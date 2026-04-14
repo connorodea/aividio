@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
 import { getDb } from '@tiktok-intel/db';
-import { VideoRepository, AnalysisRepository } from '@tiktok-intel/db';
+import { VideoRepository, AnalysisRepository, ThumbnailRepository } from '@tiktok-intel/db';
 import { formatNumber, formatPercentage } from '@tiktok-intel/shared';
 
 export function registerAnalyzeCommands(program: Command): void {
@@ -181,6 +181,83 @@ export function registerAnalyzeCommands(program: Command): void {
         }
 
         console.log('');
+      } catch (err: any) {
+        spinner.fail(chalk.red(err.message));
+        process.exit(1);
+      }
+    });
+
+  // ── analyze thumbnails ──
+  analyze
+    .command('thumbnails')
+    .description('Download and analyze video thumbnails with GPT-4o vision')
+    .option('-l, --limit <number>', 'Max thumbnails to analyze', '10')
+    .option('-m, --model <model>', 'OpenAI model to use', 'gpt-4o')
+    .action(async (opts) => {
+      const spinner = ora('Analyzing thumbnails...').start();
+      try {
+        const db = getDb();
+        const videoRepo = new VideoRepository(db);
+        const thumbRepo = new ThumbnailRepository(db);
+
+        const apiKey = process.env.OPENAI_API_KEY;
+        if (!apiKey) {
+          spinner.fail(chalk.red('OPENAI_API_KEY required for vision analysis.'));
+          process.exit(1);
+        }
+
+        const unanalyzed = thumbRepo.getUnanalyzed(parseInt(opts.limit));
+        if (unanalyzed.length === 0) {
+          spinner.info(`All thumbnails already analyzed. Total: ${chalk.green(String(thumbRepo.count()))}`);
+          return;
+        }
+
+        const { downloadThumbnail, analyzeThumbnail } = await import('@tiktok-intel/analyzer');
+        const dataDir = process.cwd();
+        let done = 0;
+
+        for (const videoId of unanalyzed) {
+          const video = videoRepo.getById(videoId);
+          if (!video) continue;
+
+          spinner.text = `[${done + 1}/${unanalyzed.length}] Downloading thumbnail for ${videoId.slice(0, 10)}...`;
+          const thumbPath = await downloadThumbnail(video, dataDir);
+          if (!thumbPath) { done++; continue; }
+
+          spinner.text = `[${done + 1}/${unanalyzed.length}] Analyzing with GPT-4o vision...`;
+          const analysis = await analyzeThumbnail(video, thumbPath, { apiKey, model: opts.model });
+
+          thumbRepo.upsert({
+            videoId: analysis.videoId,
+            thumbnailPath: analysis.thumbnailPath,
+            hasText: analysis.hasText,
+            textContent: analysis.textContent,
+            hasFace: analysis.hasFace,
+            faceCount: analysis.faceCount,
+            hasProduct: analysis.hasProduct,
+            productDescription: analysis.productDescription,
+            visualStyle: analysis.visualStyle,
+            colorPalette: analysis.colorPalette,
+            compositionNotes: analysis.compositionNotes,
+            attentionGrabScore: analysis.attentionGrabScore,
+            adCreativeInsight: analysis.adCreativeInsight,
+            model: analysis.model,
+            analyzedAt: analysis.analyzedAt,
+          });
+          done++;
+        }
+
+        spinner.succeed(`Analyzed ${chalk.green(String(done))} thumbnails. Total: ${chalk.green(String(thumbRepo.count()))}`);
+
+        // Show top results
+        const top = thumbRepo.getTopByScore(3);
+        if (top.length > 0) {
+          console.log(chalk.bold('\nTop thumbnails by attention score:\n'));
+          for (const t of top) {
+            console.log(`  ${chalk.cyan(String(t.attentionGrabScore))}/10 | ${chalk.dim(t.visualStyle)} | ${t.hasFace ? 'Face' : 'No face'} | ${t.hasText ? 'Text' : 'No text'}`);
+            console.log(`    ${chalk.yellow(t.adCreativeInsight)}\n`);
+          }
+        }
       } catch (err: any) {
         spinner.fail(chalk.red(err.message));
         process.exit(1);

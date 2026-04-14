@@ -23,6 +23,9 @@ importers:
       openai:
         specifier: ^4.80.0
         version: 4.104.0(zod@3.25.76)
+      undici:
+        specifier: ^7.0.0
+        version: 7.25.0
     devDependencies:
       '@types/node':
         specifier: ^20.0.0

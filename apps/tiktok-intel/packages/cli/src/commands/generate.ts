@@ -17,6 +17,7 @@ export function registerGenerateCommands(program: Command): void {
     .requiredOption('--product <description>', 'Your product/service description')
     .option('-m, --model <model>', 'OpenAI model to use', 'gpt-4o')
     .option('--intel', 'Use intelligence layer for data-backed brief generation', false)
+    .option('-f, --format <type>', 'Output format: default, json, adpilot', 'default')
     .option('--save', 'Save the brief to the database', true)
     .action(async (opts) => {
       const spinner = ora(`Generating creative brief for "${opts.niche}"...`).start();
@@ -84,47 +85,88 @@ export function registerGenerateCommands(program: Command): void {
           spinner.succeed('Creative brief generated.');
         }
 
-        // Print the brief
-        console.log(chalk.bold(`\n${'='.repeat(60)}`));
-        console.log(chalk.bold.cyan(`  CREATIVE BRIEF: ${opts.niche.toUpperCase()}`));
-        console.log(chalk.bold(`${'='.repeat(60)}\n`));
+        // Output based on format
+        if (opts.format === 'json') {
+          console.log(JSON.stringify(brief, null, 2));
+        } else if (opts.format === 'adpilot') {
+          // AdPilot-compatible campaign config
+          const adpilotConfig = {
+            campaign: {
+              name: `TikTok-Intel: ${opts.niche} — ${new Date().toISOString().split('T')[0]}`,
+              objective: 'CONVERSIONS',
+              status: 'PAUSED',
+            },
+            adSet: {
+              name: `${opts.niche} — ${brief.hook.type} hook`,
+              targeting: {
+                interests: brief.hashtags.niche,
+                age_min: 18,
+                age_max: 44,
+              },
+            },
+            creative: {
+              name: `${brief.hook.type}_${brief.body.length}scenes_${brief.totalDurationSeconds}s`,
+              body: brief.hook.script,
+              title: brief.body[0]?.textOverlay || brief.hook.script.slice(0, 40),
+              call_to_action: brief.cta.type === 'app_download' ? 'INSTALL_MOBILE_APP'
+                : brief.cta.type === 'direct_url' ? 'LEARN_MORE'
+                : brief.cta.type === 'link_in_bio' ? 'LEARN_MORE'
+                : 'LEARN_MORE',
+              link_description: brief.cta.script,
+            },
+            brief,
+            metadata: {
+              source: 'tiktok-intel',
+              prompt_version: brief.promptVersion,
+              niche: opts.niche,
+              product: opts.product,
+              generated_at: brief.createdAt,
+            },
+          };
+          console.log(JSON.stringify(adpilotConfig, null, 2));
+        } else {
+          // Default pretty print
+          console.log(chalk.bold(`\n${'='.repeat(60)}`));
+          console.log(chalk.bold.cyan(`  CREATIVE BRIEF: ${opts.niche.toUpperCase()}`));
+          console.log(chalk.bold(`${'='.repeat(60)}\n`));
 
-        console.log(chalk.bold('HOOK (first 3 seconds):'));
-        console.log(`  Type: ${chalk.cyan(brief.hook.type)}`);
-        console.log(`  Script: "${chalk.white(brief.hook.script)}"`);
-        console.log(`  Duration: ${brief.hook.durationSeconds}s\n`);
+          console.log(chalk.bold('HOOK (first 3 seconds):'));
+          console.log(`  Type: ${chalk.cyan(brief.hook.type)}`);
+          console.log(`  Script: "${chalk.white(brief.hook.script)}"`);
+          console.log(`  Duration: ${brief.hook.durationSeconds}s\n`);
 
-        console.log(chalk.bold('BODY:'));
-        for (const scene of brief.body) {
-          console.log(`  Scene ${scene.scene} (${scene.durationSeconds}s):`);
-          console.log(`    ${scene.description}`);
-          if (scene.textOverlay) {
-            console.log(`    Text: "${chalk.yellow(scene.textOverlay)}"`);
+          console.log(chalk.bold('BODY:'));
+          for (const scene of brief.body) {
+            console.log(`  Scene ${scene.scene} (${scene.durationSeconds}s):`);
+            console.log(`    ${scene.description}`);
+            if (scene.textOverlay) {
+              console.log(`    Text: "${chalk.yellow(scene.textOverlay)}"`);
+            }
           }
+
+          console.log(chalk.bold('\nCTA:'));
+          console.log(`  Type: ${chalk.cyan(brief.cta.type)}`);
+          console.log(`  Script: "${brief.cta.script}"`);
+          console.log(`  Placement: ${brief.cta.placement}\n`);
+
+          console.log(chalk.bold('MUSIC:'));
+          console.log(`  ${brief.music.recommendation}`);
+          console.log(`  ${chalk.dim(brief.music.reasoning)}\n`);
+
+          console.log(chalk.bold('HASHTAGS:'));
+          console.log(`  Trending: ${brief.hashtags.trending.map(h => chalk.blue(`#${h}`)).join(' ')}`);
+          console.log(`  Niche:    ${brief.hashtags.niche.map(h => chalk.green(`#${h}`)).join(' ')}`);
+          if (brief.hashtags.branded.length > 0) {
+            console.log(`  Branded:  ${brief.hashtags.branded.map(h => chalk.magenta(`#${h}`)).join(' ')}`);
+          }
+
+          console.log(chalk.bold('\nA/B VARIANT:'));
+          console.log(`  Change: ${brief.abVariant.change}`);
+          console.log(`  Why: ${chalk.dim(brief.abVariant.reasoning)}\n`);
+
+          console.log(`Total duration: ${chalk.cyan(String(brief.totalDurationSeconds))}s`);
+          console.log(chalk.bold(`\n${'='.repeat(60)}\n`));
         }
-
-        console.log(chalk.bold('\nCTA:'));
-        console.log(`  Type: ${chalk.cyan(brief.cta.type)}`);
-        console.log(`  Script: "${brief.cta.script}"`);
-        console.log(`  Placement: ${brief.cta.placement}\n`);
-
-        console.log(chalk.bold('MUSIC:'));
-        console.log(`  ${brief.music.recommendation}`);
-        console.log(`  ${chalk.dim(brief.music.reasoning)}\n`);
-
-        console.log(chalk.bold('HASHTAGS:'));
-        console.log(`  Trending: ${brief.hashtags.trending.map(h => chalk.blue(`#${h}`)).join(' ')}`);
-        console.log(`  Niche:    ${brief.hashtags.niche.map(h => chalk.green(`#${h}`)).join(' ')}`);
-        if (brief.hashtags.branded.length > 0) {
-          console.log(`  Branded:  ${brief.hashtags.branded.map(h => chalk.magenta(`#${h}`)).join(' ')}`);
-        }
-
-        console.log(chalk.bold('\nA/B VARIANT:'));
-        console.log(`  Change: ${brief.abVariant.change}`);
-        console.log(`  Why: ${chalk.dim(brief.abVariant.reasoning)}\n`);
-
-        console.log(`Total duration: ${chalk.cyan(String(brief.totalDurationSeconds))}s`);
-        console.log(chalk.bold(`\n${'='.repeat(60)}\n`));
       } catch (err: any) {
         spinner.fail(chalk.red(err.message));
         process.exit(1);

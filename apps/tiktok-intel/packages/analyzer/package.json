@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@tiktok-intel/shared": "workspace:*",
-    "openai": "^4.80.0"
+    "openai": "^4.80.0",
+    "undici": "^7.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

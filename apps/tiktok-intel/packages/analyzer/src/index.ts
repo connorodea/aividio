@@ -14,3 +14,6 @@ export { cosineSimilarity, searchSimilar } from './embeddings';
 
 // Intelligence layer
 export { queryIntelligence, type IntelligenceRepos } from './intelligence';
+
+// Vision
+export { downloadThumbnail, downloadThumbnails, analyzeThumbnail, type ThumbnailAnalysis } from './vision';
