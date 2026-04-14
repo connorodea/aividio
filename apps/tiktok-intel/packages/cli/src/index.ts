@@ -8,6 +8,7 @@ import { registerDbCommands } from './commands/db';
 import { registerAnalyzeCommands } from './commands/analyze';
 import { registerGenerateCommands } from './commands/generate';
 import { registerPipelineCommands } from './commands/pipeline';
+import { registerIntelCommands } from './commands/intel';
 
 // Load .env from project root
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
@@ -25,5 +26,6 @@ registerDbCommands(program);
 registerAnalyzeCommands(program);
 registerGenerateCommands(program);
 registerPipelineCommands(program);
+registerIntelCommands(program);
 
 program.parse();

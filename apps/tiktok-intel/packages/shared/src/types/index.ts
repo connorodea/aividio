@@ -172,6 +172,72 @@ export interface CreativeBrief {
   createdAt: string;
 }
 
+// ── Intelligence Layer Types ──
+
+export type DurationBucket = '0-10' | '10-15' | '15-25' | '25-45' | '45-60' | '60+';
+export type MusicType = 'original' | 'trending' | 'other';
+
+export interface ScoringDimensions {
+  hookType?: HookType;
+  contentFormat?: ContentFormat;
+  durationBucket?: DurationBucket;
+  musicType?: MusicType;
+  pacing?: 'fast' | 'medium' | 'slow';
+  ctaType?: CtaType;
+}
+
+export interface ScoringResult {
+  dimensions: ScoringDimensions;
+  sampleCount: number;
+  avgViews: number;
+  avgLikesPerView: number;
+  avgSharesPerView: number;
+  avgCommentsPerView: number;
+  viralCount: number;
+  strongCount: number;
+  avgEngagementScore: number;
+  confidence: number;
+}
+
+export interface CreativeFormula {
+  id?: number;
+  formula: string;
+  hookType: HookType;
+  contentFormat: ContentFormat;
+  durationBucket: DurationBucket;
+  musicType: MusicType;
+  pacing?: string;
+  ctaType?: CtaType;
+  engagementMultiplier: number;
+  sampleCount: number;
+  confidence: number;
+  viralRate: number;
+  computedAt: string;
+}
+
+export interface CorrelationResult {
+  attribute: string;
+  value: string;
+  engagementImpact: number;
+  viralRate: number;
+  sampleCount: number;
+  confidence: number;
+}
+
+export interface EmbeddingSearchResult {
+  videoId: string;
+  similarity: number;
+  sourceText: string;
+  video?: TikTokVideo;
+  analysis?: VideoAnalysis;
+}
+
+export interface IntelligenceContext {
+  topFormulas: CreativeFormula[];
+  correlations: CorrelationResult[];
+  relevantExamples: EmbeddingSearchResult[];
+}
+
 // ── Config Types ──
 
 export interface AppConfig {

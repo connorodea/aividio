@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
 import { getDb } from '@tiktok-intel/db';
-import { VideoRepository, AnalysisRepository, CreativeRepository } from '@tiktok-intel/db';
+import { VideoRepository, AnalysisRepository, CreativeRepository, EmbeddingRepository, ScoringRepository } from '@tiktok-intel/db';
 
 export function registerGenerateCommands(program: Command): void {
   const generate = program
@@ -16,6 +16,7 @@ export function registerGenerateCommands(program: Command): void {
     .requiredOption('--niche <niche>', 'Target niche or hashtag')
     .requiredOption('--product <description>', 'Your product/service description')
     .option('-m, --model <model>', 'OpenAI model to use', 'gpt-4o')
+    .option('--intel', 'Use intelligence layer for data-backed brief generation', false)
     .option('--save', 'Save the brief to the database', true)
     .action(async (opts) => {
       const spinner = ora(`Generating creative brief for "${opts.niche}"...`).start();
@@ -35,16 +36,46 @@ export function registerGenerateCommands(program: Command): void {
         }
 
         const existingAnalyses = analysisRepo.getForVideos(videos.map((v) => v.id));
+        let brief;
 
-        spinner.text = `Generating brief from ${videos.length} videos (${existingAnalyses.size} analyzed)...`;
+        if (opts.intel) {
+          // Intelligence-powered brief
+          spinner.text = `Querying intelligence layer...`;
+          const { queryIntelligence, generateIntelligentBrief } = await import('@tiktok-intel/analyzer');
 
-        const { generateBrief } = await import('@tiktok-intel/analyzer');
-        const brief = await generateBrief(videos, existingAnalyses, {
-          niche: opts.niche,
-          product: opts.product,
-          model: opts.model,
-          apiKey: process.env.OPENAI_API_KEY!,
-        });
+          const embeddingRepo = new EmbeddingRepository(db);
+          const scoringRepo = new ScoringRepository(db);
+
+          const intelligence = await queryIntelligence({
+            getTopFormulas: (n, c) => scoringRepo.getTopFormulas(n, c),
+            getAllEmbeddings: (t) => embeddingRepo.getAll(t),
+            getVideoById: (id) => videoRepo.getById(id),
+            getAnalysisForVideo: (id) => analysisRepo.getForVideo(id),
+          }, {
+            apiKey: process.env.OPENAI_API_KEY!,
+            niche: opts.niche,
+            product: opts.product,
+          });
+
+          spinner.text = `Generating data-backed brief (${intelligence.topFormulas.length} formulas, ${intelligence.relevantExamples.length} examples)...`;
+
+          brief = await generateIntelligentBrief(videos, existingAnalyses, {
+            niche: opts.niche,
+            product: opts.product,
+            model: opts.model,
+            apiKey: process.env.OPENAI_API_KEY!,
+            intelligence,
+          });
+        } else {
+          spinner.text = `Generating brief from ${videos.length} videos (${existingAnalyses.size} analyzed)...`;
+          const { generateBrief } = await import('@tiktok-intel/analyzer');
+          brief = await generateBrief(videos, existingAnalyses, {
+            niche: opts.niche,
+            product: opts.product,
+            model: opts.model,
+            apiKey: process.env.OPENAI_API_KEY!,
+          });
+        }
 
         if (opts.save) {
           const id = creativeRepo.save(brief);

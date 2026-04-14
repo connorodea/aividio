@@ -1,4 +1,4 @@
-import type { TikTokVideo, VideoAnalysis, CreativeBrief } from '@tiktok-intel/shared';
+import type { TikTokVideo, VideoAnalysis, CreativeBrief, IntelligenceContext } from '@tiktok-intel/shared';
 import { callWithTool, type AICallOptions } from '../openai-client';
 import {
   buildCreativeBriefPrompt,
@@ -62,6 +62,57 @@ export async function generateBrief(
     totalDurationSeconds: result.totalDurationSeconds,
     model: options.model,
     promptVersion: CREATIVE_GEN_PROMPT_VERSION,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export interface GenerateIntelligentBriefOptions extends GenerateBriefOptions {
+  intelligence: IntelligenceContext;
+}
+
+/**
+ * Generate a creative brief informed by statistical scoring + semantic search.
+ */
+export async function generateIntelligentBrief(
+  videos: TikTokVideo[],
+  analyses: Map<string, VideoAnalysis>,
+  options: GenerateIntelligentBriefOptions
+): Promise<CreativeBrief> {
+  const { buildIntelligentBriefPrompt, CREATIVE_GEN_V2_PROMPT_VERSION } = await import('../prompts/creative-gen.v2');
+
+  const prompt = buildIntelligentBriefPrompt(videos, analyses, options.intelligence, {
+    niche: options.niche,
+    product: options.product,
+  });
+
+  const result = await callWithTool<{
+    hook: { script: string; type: string; durationSeconds: number };
+    body: Array<{ scene: number; description: string; durationSeconds: number; textOverlay?: string }>;
+    cta: { type: string; script: string; placement: string };
+    music: { recommendation: string; reasoning: string };
+    hashtags: { trending: string[]; niche: string[]; branded: string[] };
+    abVariant: { change: string; reasoning: string };
+    totalDurationSeconds: number;
+  }>(
+    'You are a world-class TikTok creative director backed by a data intelligence system. Create a statistically-grounded creative brief.',
+    prompt,
+    CREATIVE_BRIEF_TOOL,
+    options
+  );
+
+  return {
+    niche: options.niche,
+    product: options.product,
+    sourceVideoIds: videos.map((v) => v.id),
+    hook: { script: result.hook.script, type: result.hook.type as any, durationSeconds: result.hook.durationSeconds },
+    body: result.body,
+    cta: { type: result.cta.type as any, script: result.cta.script, placement: result.cta.placement as any },
+    music: result.music,
+    hashtags: result.hashtags,
+    abVariant: result.abVariant,
+    totalDurationSeconds: result.totalDurationSeconds,
+    model: options.model,
+    promptVersion: CREATIVE_GEN_V2_PROMPT_VERSION,
     createdAt: new Date().toISOString(),
   };
 }
