@@ -5,6 +5,7 @@ dist/
 
 # Data (local only)
 data/
+media/
 *.db
 *.db-journal
 *.db-wal
