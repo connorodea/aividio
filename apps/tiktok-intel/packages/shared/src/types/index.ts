@@ -177,7 +177,7 @@ export interface CreativeBrief {
 export interface AppConfig {
   tiktokApiKey: string;
   tiktokApiProvider: 'ensembledata' | 'tikhub';
-  anthropicApiKey: string;
+  openaiApiKey: string;
   proxyUrl?: string;
   dataDir: string;
 }

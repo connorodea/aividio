@@ -15,7 +15,7 @@ export function registerGenerateCommands(program: Command): void {
     .description('Generate a creative brief for a niche + product')
     .requiredOption('--niche <niche>', 'Target niche or hashtag')
     .requiredOption('--product <description>', 'Your product/service description')
-    .option('-m, --model <model>', 'Claude model to use', 'claude-sonnet-4-20250514')
+    .option('-m, --model <model>', 'OpenAI model to use', 'gpt-4o')
     .option('--save', 'Save the brief to the database', true)
     .action(async (opts) => {
       const spinner = ora(`Generating creative brief for "${opts.niche}"...`).start();
@@ -43,7 +43,7 @@ export function registerGenerateCommands(program: Command): void {
           niche: opts.niche,
           product: opts.product,
           model: opts.model,
-          apiKey: process.env.ANTHROPIC_API_KEY!,
+          apiKey: process.env.OPENAI_API_KEY!,
         });
 
         if (opts.save) {
@@ -106,7 +106,7 @@ export function registerGenerateCommands(program: Command): void {
     .description('Generate hook variations for a niche')
     .requiredOption('--niche <niche>', 'Target niche or hashtag')
     .option('-c, --count <number>', 'Number of hooks to generate', '10')
-    .option('-m, --model <model>', 'Claude model to use', 'claude-sonnet-4-20250514')
+    .option('-m, --model <model>', 'OpenAI model to use', 'gpt-4o')
     .action(async (opts) => {
       const spinner = ora(`Generating ${opts.count} hook ideas for "${opts.niche}"...`).start();
       try {
@@ -119,7 +119,7 @@ export function registerGenerateCommands(program: Command): void {
           niche: opts.niche,
           count: parseInt(opts.count),
           model: opts.model,
-          apiKey: process.env.ANTHROPIC_API_KEY!,
+          apiKey: process.env.OPENAI_API_KEY!,
         });
 
         spinner.succeed(`Generated ${hooks.length} hooks.\n`);

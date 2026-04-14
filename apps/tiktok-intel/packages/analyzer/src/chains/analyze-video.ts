@@ -1,6 +1,6 @@
 import type { TikTokVideo, VideoAnalysis } from '@tiktok-intel/shared';
 import { calculateEngagement } from '@tiktok-intel/shared';
-import { callWithTool, type ClaudeCallOptions } from '../claude-client';
+import { callWithTool, type AICallOptions } from '../openai-client';
 import {
   buildVideoAnalysisPrompt,
   VIDEO_ANALYSIS_TOOL,
@@ -8,12 +8,12 @@ import {
 } from '../prompts/video-analysis.v1';
 
 /**
- * Analyze a single TikTok video using Claude.
+ * Analyze a single TikTok video using OpenAI.
  * Returns a structured VideoAnalysis object.
  */
 export async function analyzeVideo(
   video: TikTokVideo,
-  options: ClaudeCallOptions
+  options: AICallOptions
 ): Promise<VideoAnalysis> {
   const prompt = buildVideoAnalysisPrompt(video);
   const engagement = calculateEngagement(video);

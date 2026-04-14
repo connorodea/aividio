@@ -1,12 +1,12 @@
 import type { TikTokVideo, VideoAnalysis, TrendAnalysis } from '@tiktok-intel/shared';
-import { callWithTool, type ClaudeCallOptions } from '../claude-client';
+import { callWithTool, type AICallOptions } from '../openai-client';
 import {
   buildTrendAnalysisPrompt,
   TREND_ANALYSIS_TOOL,
   TREND_ANALYSIS_PROMPT_VERSION,
 } from '../prompts/trend-analysis.v1';
 
-export interface TrendAnalysisOptions extends ClaudeCallOptions {
+export interface TrendAnalysisOptions extends AICallOptions {
   niche: string;
 }
 

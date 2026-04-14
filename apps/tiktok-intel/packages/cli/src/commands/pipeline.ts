@@ -19,7 +19,7 @@ export function registerPipelineCommands(program: Command): void {
     .requiredOption('--product <description>', 'Your product/service description')
     .option('-l, --limit <number>', 'Videos to scrape', '50')
     .option('-d, --depth <level>', 'Analysis depth: quick, standard, full', 'standard')
-    .option('-m, --model <model>', 'Claude model', 'claude-sonnet-4-20250514')
+    .option('-m, --model <model>', 'OpenAI model', 'gpt-4o')
     .action(async (opts) => {
       const startTime = Date.now();
       console.log(chalk.bold.cyan('\n  TikTok Intel Pipeline\n'));
@@ -76,7 +76,7 @@ export function registerPipelineCommands(program: Command): void {
             spinner2.text = `Step 2/4: Analyzing ${done + 1}/${toAnalyze.length}...`;
             const analysis = await analyzeVideo(video, {
               model: opts.model,
-              apiKey: process.env.ANTHROPIC_API_KEY!,
+              apiKey: process.env.OPENAI_API_KEY!,
             });
             analysisRepo.saveVideoAnalysis(analysis);
             done++;
@@ -99,7 +99,7 @@ export function registerPipelineCommands(program: Command): void {
         const trend = await analyzeTrend(videos, existingAnalyses, {
           niche: opts.niche,
           model: opts.model,
-          apiKey: process.env.ANTHROPIC_API_KEY!,
+          apiKey: process.env.OPENAI_API_KEY!,
         });
 
         analysisRepo.saveTrendAnalysis(trend, videos.map((v) => v.id));
@@ -119,7 +119,7 @@ export function registerPipelineCommands(program: Command): void {
           niche: opts.niche,
           product: opts.product,
           model: opts.model,
-          apiKey: process.env.ANTHROPIC_API_KEY!,
+          apiKey: process.env.OPENAI_API_KEY!,
         });
 
         const briefId = creativeRepo.save(brief);

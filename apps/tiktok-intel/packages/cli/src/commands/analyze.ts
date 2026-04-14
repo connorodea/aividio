@@ -14,7 +14,7 @@ export function registerAnalyzeCommands(program: Command): void {
   analyze
     .command('video <videoId>')
     .description('Analyze a single video with AI')
-    .option('-m, --model <model>', 'Claude model to use', 'claude-sonnet-4-20250514')
+    .option('-m, --model <model>', 'OpenAI model to use', 'gpt-4o')
     .action(async (videoId: string, opts) => {
       const spinner = ora('Analyzing video...').start();
       try {
@@ -40,7 +40,7 @@ export function registerAnalyzeCommands(program: Command): void {
         const { analyzeVideo } = await import('@tiktok-intel/analyzer');
         const analysis = await analyzeVideo(video, {
           model: opts.model,
-          apiKey: process.env.ANTHROPIC_API_KEY!,
+          apiKey: process.env.OPENAI_API_KEY!,
         });
 
         analysisRepo.saveVideoAnalysis(analysis);
@@ -60,7 +60,7 @@ export function registerAnalyzeCommands(program: Command): void {
     .option('--author <username>', 'Filter by author')
     .option('-l, --limit <number>', 'Max videos to analyze', '20')
     .option('--min-views <number>', 'Minimum view count', '0')
-    .option('-m, --model <model>', 'Claude model to use', 'claude-sonnet-4-20250514')
+    .option('-m, --model <model>', 'OpenAI model to use', 'gpt-4o')
     .action(async (opts) => {
       const spinner = ora('Finding unanalyzed videos...').start();
       try {
@@ -102,7 +102,7 @@ export function registerAnalyzeCommands(program: Command): void {
 
           const analysis = await analyzeVideo(video, {
             model: opts.model,
-            apiKey: process.env.ANTHROPIC_API_KEY!,
+            apiKey: process.env.OPENAI_API_KEY!,
           });
           analysisRepo.saveVideoAnalysis(analysis);
           completed++;
@@ -121,7 +121,7 @@ export function registerAnalyzeCommands(program: Command): void {
     .description('Analyze trends across a niche or hashtag')
     .requiredOption('--niche <niche>', 'Niche or hashtag to analyze')
     .option('--days <number>', 'Look back N days', '7')
-    .option('-m, --model <model>', 'Claude model to use', 'claude-sonnet-4-20250514')
+    .option('-m, --model <model>', 'OpenAI model to use', 'gpt-4o')
     .action(async (opts) => {
       const spinner = ora(`Analyzing trends for "${opts.niche}"...`).start();
       try {
@@ -148,7 +148,7 @@ export function registerAnalyzeCommands(program: Command): void {
         const trend = await analyzeTrend(videos, existingAnalyses, {
           niche: opts.niche,
           model: opts.model,
-          apiKey: process.env.ANTHROPIC_API_KEY!,
+          apiKey: process.env.OPENAI_API_KEY!,
         });
 
         analysisRepo.saveTrendAnalysis(trend, videos.map((v) => v.id));

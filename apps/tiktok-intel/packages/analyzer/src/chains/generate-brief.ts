@@ -1,5 +1,5 @@
 import type { TikTokVideo, VideoAnalysis, CreativeBrief } from '@tiktok-intel/shared';
-import { callWithTool, type ClaudeCallOptions } from '../claude-client';
+import { callWithTool, type AICallOptions } from '../openai-client';
 import {
   buildCreativeBriefPrompt,
   CREATIVE_BRIEF_TOOL,
@@ -8,7 +8,7 @@ import {
   HOOKS_TOOL,
 } from '../prompts/creative-gen.v1';
 
-export interface GenerateBriefOptions extends ClaudeCallOptions {
+export interface GenerateBriefOptions extends AICallOptions {
   niche: string;
   product: string;
 }
@@ -66,7 +66,7 @@ export async function generateBrief(
   };
 }
 
-export interface GenerateHooksOptions extends ClaudeCallOptions {
+export interface GenerateHooksOptions extends AICallOptions {
   niche: string;
   count: number;
 }
