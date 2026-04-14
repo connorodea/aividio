@@ -2,20 +2,20 @@ import type { TikTokVideo, VideoAnalysis } from '@tiktok-intel/shared';
 import { calculateEngagement } from '@tiktok-intel/shared';
 import { callWithTool, type AICallOptions } from '../openai-client';
 import {
-  buildVideoAnalysisPrompt,
-  VIDEO_ANALYSIS_TOOL,
-  VIDEO_ANALYSIS_PROMPT_VERSION,
-} from '../prompts/video-analysis.v1';
+  buildVideoAnalysisPromptV11,
+  VIDEO_ANALYSIS_V11_TOOL,
+  VIDEO_ANALYSIS_V11_PROMPT_VERSION,
+} from '../prompts/video-analysis.v1.1';
 
 /**
- * Analyze a single TikTok video using OpenAI.
- * Returns a structured VideoAnalysis object.
+ * Analyze a single TikTok video using OpenAI (v1.1 prompt).
+ * Now includes ad signals, virality factors, and replicability scoring.
  */
 export async function analyzeVideo(
   video: TikTokVideo,
   options: AICallOptions
 ): Promise<VideoAnalysis> {
-  const prompt = buildVideoAnalysisPrompt(video);
+  const prompt = buildVideoAnalysisPromptV11(video);
   const engagement = calculateEngagement(video);
 
   const result = await callWithTool<{
@@ -27,10 +27,20 @@ export async function analyzeVideo(
       targetDemographic: string;
       productIntegration: string;
     };
+    adSignals: {
+      isLikelyAd: boolean;
+      adIndicators: string[];
+      adFormat: string;
+    };
+    viralityFactors: {
+      primaryDriver: string;
+      replicabilityScore: number;
+      keyTakeaway: string;
+    };
   }>(
-    'You are an expert TikTok creative strategist. Analyze the video and provide structured output.',
+    'You are an elite TikTok ad creative analyst. Reverse-engineer this video for ad intelligence.',
     prompt,
-    VIDEO_ANALYSIS_TOOL,
+    VIDEO_ANALYSIS_V11_TOOL,
     options
   );
 
@@ -53,9 +63,19 @@ export async function analyzeVideo(
       targetDemographic: result.contentSignals.targetDemographic,
       productIntegration: result.contentSignals.productIntegration as any,
     },
+    adSignals: {
+      isLikelyAd: result.adSignals.isLikelyAd,
+      adIndicators: result.adSignals.adIndicators,
+      adFormat: result.adSignals.adFormat as any,
+    },
+    viralityFactors: {
+      primaryDriver: result.viralityFactors.primaryDriver,
+      replicabilityScore: Math.max(1, Math.min(10, result.viralityFactors.replicabilityScore)),
+      keyTakeaway: result.viralityFactors.keyTakeaway,
+    },
     engagement,
     model: options.model,
-    promptVersion: VIDEO_ANALYSIS_PROMPT_VERSION,
+    promptVersion: VIDEO_ANALYSIS_V11_PROMPT_VERSION,
     analyzedAt: new Date().toISOString(),
   };
 }

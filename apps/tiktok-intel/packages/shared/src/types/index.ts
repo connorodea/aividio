@@ -70,6 +70,8 @@ export type ContentFormat =
   | 'skit'
   | 'testimonial'
   | 'ugc'
+  | 'motivation'
+  | 'lifehack'
   | 'other';
 
 export type CtaType =
@@ -110,6 +112,16 @@ export interface VideoAnalysis {
     productIntegration: 'native' | 'obvious' | 'none';
   };
   engagement: EngagementMetrics;
+  adSignals?: {
+    isLikelyAd: boolean;
+    adIndicators: string[];
+    adFormat: 'spark_ad' | 'ugc_ad' | 'influencer_ad' | 'brand_direct' | 'organic' | 'unclear';
+  };
+  viralityFactors?: {
+    primaryDriver: string;
+    replicabilityScore: number;
+    keyTakeaway: string;
+  };
   model: string;
   promptVersion: string;
   analyzedAt: string;

@@ -201,6 +201,22 @@ function printVideoAnalysis(analysis: any): void {
   console.log(`    Likes/view: ${formatPercentage(analysis.engagement.likesPerView)}`);
   console.log(`    Shares/view: ${formatPercentage(analysis.engagement.sharesPerView)}`);
   console.log(`    Comments/view: ${formatPercentage(analysis.engagement.commentsPerView)}`);
+
+  // v1.1 fields
+  if (analysis.adSignals) {
+    const ad = analysis.adSignals;
+    const adLabel = ad.isLikelyAd ? chalk.red('PAID AD') : chalk.green('ORGANIC');
+    console.log(`  Ad Signal: ${adLabel} (${chalk.dim(ad.adFormat)})`);
+    if (ad.adIndicators?.length > 0) {
+      console.log(`    Indicators: ${chalk.dim(ad.adIndicators.join(', '))}`);
+    }
+  }
+  if (analysis.viralityFactors) {
+    const vf = analysis.viralityFactors;
+    console.log(`  Virality Driver: ${chalk.cyan(vf.primaryDriver)}`);
+    console.log(`  Replicability: ${chalk.cyan(String(vf.replicabilityScore))}/10`);
+    console.log(`  Key Takeaway: ${chalk.yellow(vf.keyTakeaway)}`);
+  }
   console.log('');
 }
 
