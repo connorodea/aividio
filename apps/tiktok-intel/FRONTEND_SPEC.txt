@@ -1,0 +1,2882 @@
+================================================================================
+TIKTOK INTEL — FRONTEND SPECIFICATION FOR v0.dev
+Complete API Spec, Data Models, Pages, and Design System
+================================================================================
+
+This document is a comprehensive specification for building the entire frontend
+of "TikTok Intel" — a TikTok Creative Intelligence Platform. It is designed to
+be fed directly to v0.dev (Vercel's AI frontend builder) to generate a
+production-quality Next.js dashboard application.
+
+Tech Stack: Next.js 14+ (App Router), TypeScript, Tailwind CSS, shadcn/ui,
+Recharts for charts, TanStack Table for data tables.
+
+================================================================================
+PART 1: PRODUCT DESCRIPTION
+================================================================================
+
+## What It Is
+
+TikTok Intel is a TikTok Creative Intelligence Platform that reverse-engineers
+winning TikTok content and generates data-backed creative briefs for ads. It
+scrapes TikTok videos (by user, hashtag, or trending), runs AI-powered analysis
+on each video's hook, structure, engagement, and ad signals, identifies
+statistical patterns and "creative formulas" that correlate with virality, and
+then generates complete creative briefs — including hook scripts, scene
+breakdowns, CTAs, music recommendations, hashtags, and A/B variants.
+
+## Who It's For
+
+- Performance marketers and media buyers running TikTok ad campaigns
+- Creative strategists at agencies and DTC brands
+- UGC content creators looking to replicate viral patterns
+- Growth teams who need data-backed creative direction
+
+## Key User Flows
+
+Flow 1: Scrape & Discover
+  User enters a TikTok username, hashtag, or requests trending content.
+  The system scrapes videos and stores them in the database.
+  User browses a grid of scraped videos, sorted by views/likes/shares.
+
+Flow 2: Analyze & Understand
+  User selects a video or runs a batch analysis on unanalyzed videos.
+  AI analyzes each video's hook type, content format, pacing, CTA,
+  emotional tone, ad signals, and virality factors.
+  User views detailed analysis cards with engagement metrics.
+
+Flow 3: Intelligence & Patterns
+  User runs the scoring engine to compute a statistical matrix.
+  The system identifies winning "creative formulas" — combinations of
+  hook type + content format + duration + music that outperform.
+  Correlation analysis shows which individual attributes predict engagement.
+  Semantic search via vector embeddings lets users find similar content.
+
+Flow 4: Generate & Execute
+  User provides a niche and product description.
+  The system generates a complete creative brief backed by real data:
+  hook script, scene-by-scene body, CTA, music, hashtags, A/B variant.
+  User can also generate standalone hook variations.
+
+Flow 5: Full Pipeline
+  One-click execution: scrape -> analyze -> trend -> generate brief.
+  Real-time progress tracking across all four pipeline steps.
+
+
+================================================================================
+PART 2: COMPLETE API SPECIFICATION (REST)
+================================================================================
+
+Base URL: /api
+Authentication: Bearer token in Authorization header
+Content-Type: application/json
+
+## Standard Response Envelope
+
+All responses use this wrapper:
+
+Success:
+{
+  "success": true,
+  "data": { ... },
+  "meta": {
+    "timestamp": "2026-04-14T12:00:00.000Z",
+    "requestId": "req_abc123"
+  }
+}
+
+Error:
+{
+  "success": false,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Human-readable error message",
+    "details": { ... }
+  },
+  "meta": {
+    "timestamp": "2026-04-14T12:00:00.000Z",
+    "requestId": "req_abc123"
+  }
+}
+
+Error Codes:
+  VALIDATION_ERROR (400) — invalid input
+  UNAUTHORIZED (401) — missing or invalid token
+  NOT_FOUND (404) — resource not found
+  INSUFFICIENT_DATA (422) — not enough data to perform operation
+  RATE_LIMITED (429) — too many requests
+  INTERNAL_ERROR (500) — server error
+  PROVIDER_ERROR (502) — upstream TikTok API or OpenAI error
+
+## Standard Pagination
+
+Query params: ?page=1&limit=20
+Response meta includes:
+{
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "total": 347,
+    "totalPages": 18,
+    "hasMore": true
+  }
+}
+
+## Standard Sorting
+
+Query params: ?sort=views&order=desc
+Default: sort=views, order=desc
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 1: POST /api/scrape/user
+--------------------------------------------------------------------------------
+
+Description: Scrape videos from a specific TikTok user's profile.
+This is an async operation — returns a job ID and the client polls for status.
+
+Request:
+{
+  "username": "charlidamelio",
+  "limit": 30,
+  "sort": "views"
+}
+
+Parameters:
+  username (string, required) — TikTok username without @
+  limit (integer, optional, default=30, max=100) — number of videos to scrape
+  sort (string, optional, default="views") — one of: "views", "likes", "shares", "recent"
+
+Response (202 Accepted):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_scrape_a1b2c3",
+    "status": "running",
+    "type": "scrape_user",
+    "params": {
+      "username": "charlidamelio",
+      "limit": 30,
+      "sort": "views"
+    },
+    "createdAt": "2026-04-14T12:00:00.000Z"
+  }
+}
+
+Poll endpoint: GET /api/jobs/:jobId (see Job Polling below)
+
+Completed job data:
+{
+  "success": true,
+  "data": {
+    "jobId": "job_scrape_a1b2c3",
+    "status": "completed",
+    "type": "scrape_user",
+    "result": {
+      "videosScraped": 30,
+      "videosSaved": 28,
+      "source": "playwright",
+      "hasMore": true,
+      "topVideos": [
+        {
+          "id": "7321456789012345678",
+          "description": "POV: when you finally nail the choreography #dance #fyp",
+          "views": 45200000,
+          "likes": 5100000,
+          "author": {
+            "username": "charlidamelio",
+            "nickname": "Charli D'Amelio",
+            "verified": true,
+            "followers": 151000000
+          }
+        }
+      ]
+    },
+    "createdAt": "2026-04-14T12:00:00.000Z",
+    "completedAt": "2026-04-14T12:01:23.000Z"
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 2: POST /api/scrape/hashtag
+--------------------------------------------------------------------------------
+
+Description: Scrape videos by hashtag.
+
+Request:
+{
+  "hashtag": "skincare",
+  "limit": 50,
+  "sort": "views"
+}
+
+Parameters:
+  hashtag (string, required) — hashtag without # prefix
+  limit (integer, optional, default=30, max=100)
+  sort (string, optional, default="views") — "views", "likes", "shares", "recent"
+
+Response (202 Accepted):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_scrape_b2c3d4",
+    "status": "running",
+    "type": "scrape_hashtag",
+    "params": {
+      "hashtag": "skincare",
+      "limit": 50,
+      "sort": "views"
+    },
+    "createdAt": "2026-04-14T12:00:00.000Z"
+  }
+}
+
+Completed job result shape same as scrape/user.
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 3: POST /api/scrape/trending
+--------------------------------------------------------------------------------
+
+Description: Scrape trending/explore videos.
+
+Request:
+{
+  "limit": 30,
+  "region": "US"
+}
+
+Parameters:
+  limit (integer, optional, default=30, max=100)
+  region (string, optional, default="US") — ISO country code
+
+Response (202 Accepted):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_scrape_c3d4e5",
+    "status": "running",
+    "type": "scrape_trending",
+    "params": {
+      "limit": 30,
+      "region": "US"
+    },
+    "createdAt": "2026-04-14T12:00:00.000Z"
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT: GET /api/jobs/:jobId
+--------------------------------------------------------------------------------
+
+Description: Poll for async job status (scraping, analysis, pipeline, etc.)
+
+Response (running):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_scrape_a1b2c3",
+    "status": "running",
+    "type": "scrape_user",
+    "progress": {
+      "step": 1,
+      "totalSteps": 1,
+      "stepLabel": "Scraping @charlidamelio...",
+      "percentage": 45
+    },
+    "createdAt": "2026-04-14T12:00:00.000Z"
+  }
+}
+
+Status values: "pending", "running", "completed", "failed"
+
+Response (failed):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_scrape_a1b2c3",
+    "status": "failed",
+    "type": "scrape_user",
+    "error": {
+      "code": "PROVIDER_ERROR",
+      "message": "TikTok blocked the request. Try again later."
+    },
+    "createdAt": "2026-04-14T12:00:00.000Z",
+    "failedAt": "2026-04-14T12:00:45.000Z"
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 4: GET /api/videos
+--------------------------------------------------------------------------------
+
+Description: List all scraped videos with filtering, sorting, and pagination.
+
+Query Parameters:
+  page (integer, default=1)
+  limit (integer, default=20, max=100)
+  sort (string, default="views") — "views", "likes", "shares", "comments", "recent", "duration"
+  order (string, default="desc") — "asc", "desc"
+  hashtag (string, optional) — filter by hashtag
+  author (string, optional) — filter by author username
+  minViews (integer, optional) — minimum view count
+  maxViews (integer, optional) — maximum view count
+  source (string, optional) — "ensembledata", "tikhub", "playwright", "manual"
+  analyzed (boolean, optional) — filter by analysis status
+  search (string, optional) — search in description text
+
+Response:
+{
+  "success": true,
+  "data": {
+    "videos": [
+      {
+        "id": "7321456789012345678",
+        "description": "This $5 serum changed my skin overnight #skincare #beauty #viral",
+        "hashtags": ["skincare", "beauty", "viral"],
+        "mentions": [],
+        "author": {
+          "id": "6812345678901234567",
+          "username": "skincarebyhyram",
+          "nickname": "Hyram",
+          "bio": "Skincare specialist",
+          "followers": 6800000,
+          "following": 312,
+          "totalLikes": 203000000,
+          "videoCount": 452,
+          "verified": true,
+          "avatarUrl": "https://p16-sign-va.tiktokcdn.com/avatar.jpeg"
+        },
+        "music": {
+          "id": "7123456789012345678",
+          "title": "original sound - Hyram",
+          "author": "Hyram",
+          "isOriginal": true,
+          "duration": 28,
+          "playUrl": "",
+          "coverUrl": ""
+        },
+        "views": 12500000,
+        "likes": 1800000,
+        "shares": 245000,
+        "comments": 34000,
+        "durationSeconds": 28,
+        "createdAt": 1712678400,
+        "videoUrl": "https://v16-webapp.tiktok.com/video.mp4",
+        "thumbnailUrl": "https://p16-sign.tiktokcdn.com/thumb.jpeg",
+        "webUrl": "https://www.tiktok.com/@skincarebyhyram/video/7321456789012345678",
+        "scrapedAt": "2026-04-14T10:30:00.000Z",
+        "source": "playwright",
+        "hasAnalysis": true
+      },
+      {
+        "id": "7321456789012345679",
+        "description": "Dermatologist reacts to viral skincare hacks #dermatologist #skincare",
+        "hashtags": ["dermatologist", "skincare"],
+        "mentions": [],
+        "author": {
+          "id": "6812345678901234568",
+          "username": "dermdoctor",
+          "nickname": "Dr. Shah",
+          "bio": "Board-certified dermatologist",
+          "followers": 18200000,
+          "following": 89,
+          "totalLikes": 412000000,
+          "videoCount": 1203,
+          "verified": true,
+          "avatarUrl": "https://p16-sign-va.tiktokcdn.com/avatar2.jpeg"
+        },
+        "music": {
+          "id": "7123456789012345680",
+          "title": "Aesthetic",
+          "author": "Tollan Kim",
+          "isOriginal": false,
+          "duration": 45,
+          "playUrl": "",
+          "coverUrl": ""
+        },
+        "views": 8700000,
+        "likes": 920000,
+        "shares": 178000,
+        "comments": 21000,
+        "durationSeconds": 45,
+        "createdAt": 1712592000,
+        "videoUrl": "https://v16-webapp.tiktok.com/video2.mp4",
+        "thumbnailUrl": "https://p16-sign.tiktokcdn.com/thumb2.jpeg",
+        "webUrl": "https://www.tiktok.com/@dermdoctor/video/7321456789012345679",
+        "scrapedAt": "2026-04-14T10:30:00.000Z",
+        "source": "playwright",
+        "hasAnalysis": false
+      }
+    ]
+  },
+  "meta": {
+    "pagination": {
+      "page": 1,
+      "limit": 20,
+      "total": 347,
+      "totalPages": 18,
+      "hasMore": true
+    },
+    "timestamp": "2026-04-14T12:00:00.000Z"
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 5: GET /api/videos/:id
+--------------------------------------------------------------------------------
+
+Description: Get a single video with full details, including its analysis if available.
+
+Response:
+{
+  "success": true,
+  "data": {
+    "video": {
+      "id": "7321456789012345678",
+      "description": "This $5 serum changed my skin overnight #skincare #beauty #viral",
+      "hashtags": ["skincare", "beauty", "viral"],
+      "mentions": [],
+      "author": {
+        "id": "6812345678901234567",
+        "username": "skincarebyhyram",
+        "nickname": "Hyram",
+        "bio": "Skincare specialist",
+        "followers": 6800000,
+        "following": 312,
+        "totalLikes": 203000000,
+        "videoCount": 452,
+        "verified": true,
+        "avatarUrl": "https://p16-sign-va.tiktokcdn.com/avatar.jpeg"
+      },
+      "music": {
+        "id": "7123456789012345678",
+        "title": "original sound - Hyram",
+        "author": "Hyram",
+        "isOriginal": true,
+        "duration": 28,
+        "playUrl": "",
+        "coverUrl": ""
+      },
+      "views": 12500000,
+      "likes": 1800000,
+      "shares": 245000,
+      "comments": 34000,
+      "durationSeconds": 28,
+      "createdAt": 1712678400,
+      "videoUrl": "https://v16-webapp.tiktok.com/video.mp4",
+      "thumbnailUrl": "https://p16-sign.tiktokcdn.com/thumb.jpeg",
+      "webUrl": "https://www.tiktok.com/@skincarebyhyram/video/7321456789012345678",
+      "scrapedAt": "2026-04-14T10:30:00.000Z",
+      "source": "playwright"
+    },
+    "analysis": {
+      "videoId": "7321456789012345678",
+      "hook": {
+        "type": "bold_claim",
+        "text": "This $5 serum changed my skin overnight",
+        "effectiveness": 9
+      },
+      "structure": {
+        "format": "review",
+        "pacing": "fast",
+        "ctaType": "link_in_bio",
+        "ctaPlacement": "end"
+      },
+      "contentSignals": {
+        "emotionalTone": ["excitement", "surprise", "trust"],
+        "persuasionTechniques": ["social_proof", "scarcity", "authority"],
+        "targetDemographic": "Women 18-35 interested in affordable skincare",
+        "productIntegration": "native"
+      },
+      "engagement": {
+        "likesPerView": 0.144,
+        "sharesPerView": 0.0196,
+        "commentsPerView": 0.00272,
+        "tier": "viral"
+      },
+      "adSignals": {
+        "isLikelyAd": false,
+        "adIndicators": [],
+        "adFormat": "organic"
+      },
+      "viralityFactors": {
+        "primaryDriver": "Relatable transformation + specific price point creates curiosity",
+        "replicabilityScore": 8,
+        "keyTakeaway": "Low price + dramatic result in the hook drives massive engagement"
+      },
+      "model": "gpt-4o",
+      "promptVersion": "v1.1",
+      "analyzedAt": "2026-04-14T11:00:00.000Z"
+    }
+  }
+}
+
+If no analysis exists, the "analysis" field is null.
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 6: POST /api/analyze/video/:id
+--------------------------------------------------------------------------------
+
+Description: Analyze a single video with AI. Returns immediately if already analyzed.
+
+Request:
+{
+  "model": "gpt-4o",
+  "forceReanalyze": false
+}
+
+Parameters:
+  model (string, optional, default="gpt-4o") — OpenAI model
+  forceReanalyze (boolean, optional, default=false) — re-analyze even if existing
+
+Response (200 — already analyzed):
+{
+  "success": true,
+  "data": {
+    "analysis": {
+      "videoId": "7321456789012345678",
+      "hook": {
+        "type": "bold_claim",
+        "text": "This $5 serum changed my skin overnight",
+        "effectiveness": 9
+      },
+      "structure": {
+        "format": "review",
+        "pacing": "fast",
+        "ctaType": "link_in_bio",
+        "ctaPlacement": "end"
+      },
+      "contentSignals": {
+        "emotionalTone": ["excitement", "surprise", "trust"],
+        "persuasionTechniques": ["social_proof", "scarcity", "authority"],
+        "targetDemographic": "Women 18-35 interested in affordable skincare",
+        "productIntegration": "native"
+      },
+      "engagement": {
+        "likesPerView": 0.144,
+        "sharesPerView": 0.0196,
+        "commentsPerView": 0.00272,
+        "tier": "viral"
+      },
+      "adSignals": {
+        "isLikelyAd": false,
+        "adIndicators": [],
+        "adFormat": "organic"
+      },
+      "viralityFactors": {
+        "primaryDriver": "Relatable transformation + specific price point creates curiosity",
+        "replicabilityScore": 8,
+        "keyTakeaway": "Low price + dramatic result in the hook drives massive engagement"
+      },
+      "model": "gpt-4o",
+      "promptVersion": "v1.1",
+      "analyzedAt": "2026-04-14T11:00:00.000Z"
+    },
+    "cached": true
+  }
+}
+
+Response (202 — started analysis, async):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_analyze_d4e5f6",
+    "status": "running",
+    "type": "analyze_video",
+    "videoId": "7321456789012345679"
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 7: POST /api/analyze/batch
+--------------------------------------------------------------------------------
+
+Description: Analyze all unanalyzed videos matching a filter. Async operation.
+
+Request:
+{
+  "hashtag": "skincare",
+  "author": null,
+  "limit": 20,
+  "minViews": 10000,
+  "model": "gpt-4o"
+}
+
+Parameters:
+  hashtag (string, optional) — filter by hashtag
+  author (string, optional) — filter by author username
+  limit (integer, optional, default=20, max=50) — max videos to analyze
+  minViews (integer, optional, default=0) — minimum view threshold
+  model (string, optional, default="gpt-4o")
+
+Response (202 Accepted):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_batch_e5f6g7",
+    "status": "running",
+    "type": "analyze_batch",
+    "params": {
+      "hashtag": "skincare",
+      "limit": 20,
+      "minViews": 10000,
+      "model": "gpt-4o"
+    },
+    "estimatedVideos": 18
+  }
+}
+
+Completed job result:
+{
+  "jobId": "job_batch_e5f6g7",
+  "status": "completed",
+  "type": "analyze_batch",
+  "result": {
+    "analyzed": 18,
+    "skipped": 2,
+    "failed": 0,
+    "totalTokensUsed": 45200,
+    "estimatedCostCents": 112
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 8: POST /api/analyze/trend
+--------------------------------------------------------------------------------
+
+Description: Run trend analysis across a niche or hashtag. Async operation.
+
+Request:
+{
+  "niche": "skincare",
+  "days": 7,
+  "model": "gpt-4o"
+}
+
+Parameters:
+  niche (string, required) — niche keyword or hashtag
+  days (integer, optional, default=7) — look back N days
+  model (string, optional, default="gpt-4o")
+
+Response (202 Accepted):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_trend_f6g7h8",
+    "status": "running",
+    "type": "analyze_trend",
+    "params": {
+      "niche": "skincare",
+      "days": 7
+    }
+  }
+}
+
+Completed job result:
+{
+  "jobId": "job_trend_f6g7h8",
+  "status": "completed",
+  "type": "analyze_trend",
+  "result": {
+    "trend": {
+      "niche": "skincare",
+      "hashtag": "skincare",
+      "videoCount": 47,
+      "dateRange": {
+        "from": "2026-04-07T00:00:00.000Z",
+        "to": "2026-04-14T00:00:00.000Z"
+      },
+      "dominantFormats": [
+        { "format": "review", "percentage": 34.2 },
+        { "format": "tutorial", "percentage": 28.1 },
+        { "format": "transformation", "percentage": 15.6 },
+        { "format": "comparison", "percentage": 10.8 },
+        { "format": "storytime", "percentage": 6.3 }
+      ],
+      "topHookPatterns": [
+        { "type": "bold_claim", "avgEngagement": 0.142, "count": 14 },
+        { "type": "curiosity_gap", "avgEngagement": 0.118, "count": 11 },
+        { "type": "question", "avgEngagement": 0.095, "count": 9 },
+        { "type": "visual", "avgEngagement": 0.087, "count": 7 },
+        { "type": "shock", "avgEngagement": 0.076, "count": 6 }
+      ],
+      "musicTrends": [
+        { "title": "Aesthetic", "author": "Tollan Kim", "useCount": 8, "velocity": "peaking" },
+        { "title": "original sound", "author": "various", "useCount": 22, "velocity": "rising" },
+        { "title": "MONTAGEM PR FUNK", "author": "DJ Brunin", "useCount": 4, "velocity": "declining" }
+      ],
+      "contentGaps": [
+        "Budget skincare routines for men (underserved audience)",
+        "Before/after timelapse format (high share potential, low saturation)",
+        "Ingredient deep-dives with scientific backing (authority play)"
+      ],
+      "saturationSignal": "rising",
+      "model": "gpt-4o",
+      "promptVersion": "v1.0",
+      "analyzedAt": "2026-04-14T12:05:00.000Z"
+    }
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 9: GET /api/analyses
+--------------------------------------------------------------------------------
+
+Description: List all video analyses with optional filtering.
+
+Query Parameters:
+  page (integer, default=1)
+  limit (integer, default=20, max=100)
+  hookType (string, optional) — filter by hook type
+  format (string, optional) — filter by content format
+  tier (string, optional) — filter by engagement tier: "viral", "strong", "average", "underperforming"
+  isAd (boolean, optional) — filter by ad detection
+  sort (string, default="analyzedAt") — "analyzedAt", "effectiveness", "likesPerView"
+  order (string, default="desc")
+
+Response:
+{
+  "success": true,
+  "data": {
+    "analyses": [
+      {
+        "videoId": "7321456789012345678",
+        "hook": {
+          "type": "bold_claim",
+          "text": "This $5 serum changed my skin overnight",
+          "effectiveness": 9
+        },
+        "structure": {
+          "format": "review",
+          "pacing": "fast",
+          "ctaType": "link_in_bio",
+          "ctaPlacement": "end"
+        },
+        "contentSignals": {
+          "emotionalTone": ["excitement", "surprise", "trust"],
+          "persuasionTechniques": ["social_proof", "scarcity", "authority"],
+          "targetDemographic": "Women 18-35 interested in affordable skincare",
+          "productIntegration": "native"
+        },
+        "engagement": {
+          "likesPerView": 0.144,
+          "sharesPerView": 0.0196,
+          "commentsPerView": 0.00272,
+          "tier": "viral"
+        },
+        "adSignals": {
+          "isLikelyAd": false,
+          "adIndicators": [],
+          "adFormat": "organic"
+        },
+        "viralityFactors": {
+          "primaryDriver": "Relatable transformation + specific price point",
+          "replicabilityScore": 8,
+          "keyTakeaway": "Low price + dramatic result in the hook"
+        },
+        "model": "gpt-4o",
+        "promptVersion": "v1.1",
+        "analyzedAt": "2026-04-14T11:00:00.000Z",
+        "video": {
+          "id": "7321456789012345678",
+          "description": "This $5 serum changed my skin overnight #skincare",
+          "views": 12500000,
+          "likes": 1800000,
+          "author": {
+            "username": "skincarebyhyram",
+            "verified": true
+          },
+          "thumbnailUrl": "https://p16-sign.tiktokcdn.com/thumb.jpeg"
+        }
+      }
+    ]
+  },
+  "meta": {
+    "pagination": {
+      "page": 1,
+      "limit": 20,
+      "total": 142,
+      "totalPages": 8,
+      "hasMore": true
+    }
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 10: GET /api/analyses/:videoId
+--------------------------------------------------------------------------------
+
+Description: Get the analysis for a specific video.
+
+Response:
+{
+  "success": true,
+  "data": {
+    "analysis": {
+      "videoId": "7321456789012345678",
+      "hook": {
+        "type": "bold_claim",
+        "text": "This $5 serum changed my skin overnight",
+        "effectiveness": 9
+      },
+      "structure": {
+        "format": "review",
+        "pacing": "fast",
+        "ctaType": "link_in_bio",
+        "ctaPlacement": "end"
+      },
+      "contentSignals": {
+        "emotionalTone": ["excitement", "surprise", "trust"],
+        "persuasionTechniques": ["social_proof", "scarcity", "authority"],
+        "targetDemographic": "Women 18-35 interested in affordable skincare",
+        "productIntegration": "native"
+      },
+      "engagement": {
+        "likesPerView": 0.144,
+        "sharesPerView": 0.0196,
+        "commentsPerView": 0.00272,
+        "tier": "viral"
+      },
+      "adSignals": {
+        "isLikelyAd": false,
+        "adIndicators": [],
+        "adFormat": "organic"
+      },
+      "viralityFactors": {
+        "primaryDriver": "Relatable transformation + specific price point creates curiosity",
+        "replicabilityScore": 8,
+        "keyTakeaway": "Low price + dramatic result in the hook drives massive engagement"
+      },
+      "model": "gpt-4o",
+      "promptVersion": "v1.1",
+      "analyzedAt": "2026-04-14T11:00:00.000Z"
+    }
+  }
+}
+
+404 if video or analysis not found.
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 11: POST /api/generate/brief
+--------------------------------------------------------------------------------
+
+Description: Generate a creative brief for a niche + product. Async operation.
+
+Request:
+{
+  "niche": "skincare",
+  "product": "A $19.99 vitamin C serum that brightens skin in 2 weeks",
+  "model": "gpt-4o",
+  "useIntelligence": true,
+  "save": true
+}
+
+Parameters:
+  niche (string, required)
+  product (string, required) — description of your product/service
+  model (string, optional, default="gpt-4o")
+  useIntelligence (boolean, optional, default=false) — use intelligence layer for data-backed brief
+  save (boolean, optional, default=true) — save to database
+
+Response (202 Accepted):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_brief_g7h8i9",
+    "status": "running",
+    "type": "generate_brief"
+  }
+}
+
+Completed job result:
+{
+  "jobId": "job_brief_g7h8i9",
+  "status": "completed",
+  "type": "generate_brief",
+  "result": {
+    "brief": {
+      "id": 12,
+      "niche": "skincare",
+      "product": "A $19.99 vitamin C serum that brightens skin in 2 weeks",
+      "sourceVideoIds": [
+        "7321456789012345678",
+        "7321456789012345679",
+        "7321456789012345680"
+      ],
+      "hook": {
+        "script": "I spent $200 on vitamin C serums so you don't have to — this $19 one won.",
+        "type": "bold_claim",
+        "durationSeconds": 3
+      },
+      "body": [
+        {
+          "scene": 1,
+          "description": "Close-up of all the expensive serums on a vanity. Creator picks them up one by one, shaking head.",
+          "durationSeconds": 5,
+          "textOverlay": "I tried 12 vitamin C serums..."
+        },
+        {
+          "scene": 2,
+          "description": "Creator holds up the product, genuine surprise expression. Side-by-side skin comparison (before/after photos).",
+          "durationSeconds": 8,
+          "textOverlay": "This $19 one actually WORKED"
+        },
+        {
+          "scene": 3,
+          "description": "Application close-up showing texture, absorption. Creator narrates what makes it different (stable vitamin C, no irritation).",
+          "durationSeconds": 7,
+          "textOverlay": "Stable vitamin C + zero irritation"
+        },
+        {
+          "scene": 4,
+          "description": "2-week timelapse results. Real skin footage. Creator reacts genuinely.",
+          "durationSeconds": 5,
+          "textOverlay": "2 weeks later..."
+        }
+      ],
+      "cta": {
+        "type": "link_in_bio",
+        "script": "Link in bio if you want to try it — trust me, your skin will thank you.",
+        "placement": "end"
+      },
+      "music": {
+        "recommendation": "Trending lo-fi or aesthetic beat — something calm and aspirational",
+        "reasoning": "Skincare content performs best with non-distracting audio that lets the visual transformation speak. Original sound with voiceover also performs well in this niche."
+      },
+      "hashtags": {
+        "trending": ["fyp", "viral", "tiktokmademebuyit"],
+        "niche": ["skincare", "vitaminc", "skincareroutine", "glowup", "affordableskincare"],
+        "branded": ["yourbrandname"]
+      },
+      "abVariant": {
+        "change": "Replace bold_claim hook with question hook: 'Why is everyone switching to this $19 serum?'",
+        "reasoning": "Question hooks in skincare have 12% lower avg engagement but 23% higher comment rate, which boosts algorithmic distribution on TikTok."
+      },
+      "totalDurationSeconds": 28,
+      "model": "gpt-4o",
+      "promptVersion": "v2.1",
+      "createdAt": "2026-04-14T12:10:00.000Z"
+    }
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 12: GET /api/briefs
+--------------------------------------------------------------------------------
+
+Description: List all generated creative briefs.
+
+Query Parameters:
+  page (integer, default=1)
+  limit (integer, default=20)
+  niche (string, optional) — filter by niche
+  sort (string, default="createdAt") — "createdAt"
+  order (string, default="desc")
+
+Response:
+{
+  "success": true,
+  "data": {
+    "briefs": [
+      {
+        "id": 12,
+        "niche": "skincare",
+        "product": "A $19.99 vitamin C serum that brightens skin in 2 weeks",
+        "hookType": "bold_claim",
+        "hookScript": "I spent $200 on vitamin C serums so you don't have to — this $19 one won.",
+        "totalDurationSeconds": 28,
+        "sceneCount": 4,
+        "sourceVideoCount": 3,
+        "model": "gpt-4o",
+        "createdAt": "2026-04-14T12:10:00.000Z"
+      },
+      {
+        "id": 11,
+        "niche": "fitness",
+        "product": "Home workout resistance band set",
+        "hookType": "curiosity_gap",
+        "hookScript": "I replaced my gym membership with this $25 kit — here's what happened.",
+        "totalDurationSeconds": 32,
+        "sceneCount": 5,
+        "sourceVideoCount": 5,
+        "model": "gpt-4o",
+        "createdAt": "2026-04-13T15:30:00.000Z"
+      }
+    ]
+  },
+  "meta": {
+    "pagination": {
+      "page": 1,
+      "limit": 20,
+      "total": 12,
+      "totalPages": 1,
+      "hasMore": false
+    }
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 13: GET /api/briefs/:id
+--------------------------------------------------------------------------------
+
+Description: Get a single creative brief by ID with full details.
+
+Response: Same as the "brief" object in the generate endpoint result above.
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 14: POST /api/generate/hooks
+--------------------------------------------------------------------------------
+
+Description: Generate hook variations for a niche.
+
+Request:
+{
+  "niche": "skincare",
+  "count": 10,
+  "model": "gpt-4o"
+}
+
+Parameters:
+  niche (string, required)
+  count (integer, optional, default=10, max=25)
+  model (string, optional, default="gpt-4o")
+
+Response (202 Accepted, then completed):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_hooks_h8i9j0",
+    "status": "completed",
+    "type": "generate_hooks",
+    "result": {
+      "hooks": [
+        {
+          "type": "bold_claim",
+          "script": "Dermatologists hate this $5 trick that cleared my acne in 3 days",
+          "reasoning": "Leverages authority conflict + specific low price + time-bound promise. Bold claims drive 14.2% avg engagement in skincare niche."
+        },
+        {
+          "type": "question",
+          "script": "Why is nobody talking about this ingredient?",
+          "reasoning": "Curiosity gap + implied insider knowledge. Question hooks in skincare drive 34% more comments than average."
+        },
+        {
+          "type": "curiosity_gap",
+          "script": "I've been using the wrong moisturizer for 10 years. Here's what happened when I switched.",
+          "reasoning": "Personal revelation + time-specific claim creates strong curiosity. Story-driven hooks retain 22% longer."
+        },
+        {
+          "type": "shock",
+          "script": "Your 'clean' skincare routine is actually destroying your skin barrier",
+          "reasoning": "Contrarian take challenges common belief. Shock hooks generate 2.3x more shares in beauty content."
+        },
+        {
+          "type": "pov",
+          "script": "POV: Your esthetician sees your skincare routine for the first time",
+          "reasoning": "Relatable POV format drives high save rate. Professional reaction content is trending upward."
+        },
+        {
+          "type": "visual",
+          "script": "[No text — extreme close-up of product texture, then cut to glowing skin]",
+          "reasoning": "Visual-only hooks in skincare hold attention 18% longer. ASMR-adjacent content trending."
+        },
+        {
+          "type": "story",
+          "script": "A year ago my skin was so bad I wouldn't leave the house. This is my journey.",
+          "reasoning": "Transformation narrative with emotional vulnerability. Story hooks have the highest completion rate."
+        },
+        {
+          "type": "bold_claim",
+          "script": "This one product replaced my entire 10-step routine",
+          "reasoning": "Simplification appeal + product-centric. Minimalist skincare content is in a rising trend."
+        },
+        {
+          "type": "curiosity_gap",
+          "script": "The skincare ingredient that's banned in Europe but legal in the US",
+          "reasoning": "Geographic regulation angle creates urgency and curiosity. High share potential."
+        },
+        {
+          "type": "question",
+          "script": "What if I told you SPF in your moisturizer isn't enough?",
+          "reasoning": "Challenges assumption with a 'what if' frame. Educational hooks build trust and followers."
+        }
+      ],
+      "niche": "skincare",
+      "basedOnVideoCount": 47
+    }
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 15: POST /api/intel/score
+--------------------------------------------------------------------------------
+
+Description: Build/rebuild the scoring matrix from all analyzed data. Async operation.
+
+Request:
+{
+  "minSamples": 2
+}
+
+Parameters:
+  minSamples (integer, optional, default=2) — minimum sample size per combo
+
+Response (202 Accepted):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_score_i9j0k1",
+    "status": "running",
+    "type": "intel_score"
+  }
+}
+
+Completed job result:
+{
+  "jobId": "job_score_i9j0k1",
+  "status": "completed",
+  "type": "intel_score",
+  "result": {
+    "matrixSize": 86,
+    "formulasGenerated": 23,
+    "correlationsComputed": 42,
+    "topFormulas": [
+      {
+        "id": 1,
+        "formula": "bold_claim + review + 15-25s + original",
+        "hookType": "bold_claim",
+        "contentFormat": "review",
+        "durationBucket": "15-25",
+        "musicType": "original",
+        "pacing": "fast",
+        "ctaType": "link_in_bio",
+        "engagementMultiplier": 2.8,
+        "sampleCount": 14,
+        "confidence": 0.87,
+        "viralRate": 0.43,
+        "computedAt": "2026-04-14T12:15:00.000Z"
+      },
+      {
+        "id": 2,
+        "formula": "curiosity_gap + tutorial + 25-45s + trending",
+        "hookType": "curiosity_gap",
+        "contentFormat": "tutorial",
+        "durationBucket": "25-45",
+        "musicType": "trending",
+        "pacing": "medium",
+        "ctaType": "comment_cta",
+        "engagementMultiplier": 2.3,
+        "sampleCount": 11,
+        "confidence": 0.79,
+        "viralRate": 0.36,
+        "computedAt": "2026-04-14T12:15:00.000Z"
+      },
+      {
+        "id": 3,
+        "formula": "question + comparison + 10-15s + original",
+        "hookType": "question",
+        "contentFormat": "comparison",
+        "durationBucket": "10-15",
+        "musicType": "original",
+        "pacing": "fast",
+        "ctaType": "follow_cta",
+        "engagementMultiplier": 2.1,
+        "sampleCount": 8,
+        "confidence": 0.72,
+        "viralRate": 0.25,
+        "computedAt": "2026-04-14T12:15:00.000Z"
+      }
+    ],
+    "topCorrelations": [
+      {
+        "attribute": "hookType",
+        "value": "bold_claim",
+        "engagementImpact": 0.45,
+        "viralRate": 0.38,
+        "sampleCount": 28,
+        "confidence": 0.91
+      },
+      {
+        "attribute": "contentFormat",
+        "value": "review",
+        "engagementImpact": 0.32,
+        "viralRate": 0.29,
+        "sampleCount": 35,
+        "confidence": 0.88
+      },
+      {
+        "attribute": "durationBucket",
+        "value": "15-25",
+        "engagementImpact": 0.21,
+        "viralRate": 0.25,
+        "sampleCount": 42,
+        "confidence": 0.93
+      },
+      {
+        "attribute": "pacing",
+        "value": "fast",
+        "engagementImpact": 0.18,
+        "viralRate": 0.22,
+        "sampleCount": 56,
+        "confidence": 0.95
+      },
+      {
+        "attribute": "musicType",
+        "value": "original",
+        "engagementImpact": 0.14,
+        "viralRate": 0.19,
+        "sampleCount": 61,
+        "confidence": 0.94
+      },
+      {
+        "attribute": "ctaType",
+        "value": "link_in_bio",
+        "engagementImpact": -0.08,
+        "viralRate": 0.12,
+        "sampleCount": 22,
+        "confidence": 0.71
+      },
+      {
+        "attribute": "productIntegration",
+        "value": "native",
+        "engagementImpact": 0.28,
+        "viralRate": 0.31,
+        "sampleCount": 19,
+        "confidence": 0.76
+      },
+      {
+        "attribute": "hookType",
+        "value": "unknown",
+        "engagementImpact": -0.52,
+        "viralRate": 0.04,
+        "sampleCount": 12,
+        "confidence": 0.68
+      }
+    ]
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 16: GET /api/intel/formulas
+--------------------------------------------------------------------------------
+
+Description: Get top-performing creative formulas from the scoring engine.
+
+Query Parameters:
+  top (integer, optional, default=10) — number of formulas to return
+  minConfidence (number, optional, default=0.3) — minimum confidence threshold (0-1)
+
+Response:
+{
+  "success": true,
+  "data": {
+    "formulas": [
+      {
+        "id": 1,
+        "formula": "bold_claim + review + 15-25s + original",
+        "hookType": "bold_claim",
+        "contentFormat": "review",
+        "durationBucket": "15-25",
+        "musicType": "original",
+        "pacing": "fast",
+        "ctaType": "link_in_bio",
+        "engagementMultiplier": 2.8,
+        "sampleCount": 14,
+        "confidence": 0.87,
+        "viralRate": 0.43,
+        "computedAt": "2026-04-14T12:15:00.000Z"
+      },
+      {
+        "id": 2,
+        "formula": "curiosity_gap + tutorial + 25-45s + trending",
+        "hookType": "curiosity_gap",
+        "contentFormat": "tutorial",
+        "durationBucket": "25-45",
+        "musicType": "trending",
+        "pacing": "medium",
+        "ctaType": "comment_cta",
+        "engagementMultiplier": 2.3,
+        "sampleCount": 11,
+        "confidence": 0.79,
+        "viralRate": 0.36,
+        "computedAt": "2026-04-14T12:15:00.000Z"
+      },
+      {
+        "id": 3,
+        "formula": "question + comparison + 10-15s + original",
+        "hookType": "question",
+        "contentFormat": "comparison",
+        "durationBucket": "10-15",
+        "musicType": "original",
+        "pacing": "fast",
+        "ctaType": "follow_cta",
+        "engagementMultiplier": 2.1,
+        "sampleCount": 8,
+        "confidence": 0.72,
+        "viralRate": 0.25,
+        "computedAt": "2026-04-14T12:15:00.000Z"
+      },
+      {
+        "id": 4,
+        "formula": "shock + storytime + 25-45s + trending",
+        "hookType": "shock",
+        "contentFormat": "storytime",
+        "durationBucket": "25-45",
+        "musicType": "trending",
+        "pacing": "fast",
+        "ctaType": "soft_sell",
+        "engagementMultiplier": 1.9,
+        "sampleCount": 6,
+        "confidence": 0.61,
+        "viralRate": 0.33,
+        "computedAt": "2026-04-14T12:15:00.000Z"
+      },
+      {
+        "id": 5,
+        "formula": "visual + transformation + 10-15s + original",
+        "hookType": "visual",
+        "contentFormat": "transformation",
+        "durationBucket": "10-15",
+        "musicType": "original",
+        "pacing": "fast",
+        "ctaType": "none",
+        "engagementMultiplier": 1.7,
+        "sampleCount": 9,
+        "confidence": 0.74,
+        "viralRate": 0.22,
+        "computedAt": "2026-04-14T12:15:00.000Z"
+      }
+    ],
+    "totalFormulas": 23,
+    "lastComputedAt": "2026-04-14T12:15:00.000Z"
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 17: POST /api/intel/embed
+--------------------------------------------------------------------------------
+
+Description: Generate vector embeddings for all analyzed, un-embedded videos. Async.
+
+Request:
+{
+  "limit": 100
+}
+
+Parameters:
+  limit (integer, optional, default=100, max=500)
+
+Response (202 Accepted):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_embed_j0k1l2",
+    "status": "running",
+    "type": "intel_embed",
+    "estimatedVideos": 45
+  }
+}
+
+Completed job result:
+{
+  "jobId": "job_embed_j0k1l2",
+  "status": "completed",
+  "type": "intel_embed",
+  "result": {
+    "embedded": 45,
+    "totalEmbeddings": 142,
+    "model": "text-embedding-3-small",
+    "dimensions": 1536
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 18: POST /api/intel/search
+--------------------------------------------------------------------------------
+
+Description: Semantic search for videos matching a natural language query.
+
+Request:
+{
+  "query": "affordable skincare products that went viral with transformation results",
+  "top": 10,
+  "minSimilarity": 0.2
+}
+
+Parameters:
+  query (string, required) — natural language search query
+  top (integer, optional, default=10, max=50)
+  minSimilarity (number, optional, default=0.2) — minimum cosine similarity (0-1)
+
+Response:
+{
+  "success": true,
+  "data": {
+    "results": [
+      {
+        "videoId": "7321456789012345678",
+        "similarity": 0.89,
+        "sourceText": "bold_claim hook | review format | fast pacing | link_in_bio CTA | viral tier | This $5 serum changed my skin overnight #skincare #beauty #viral | @skincarebyhyram | 12.5M views",
+        "video": {
+          "id": "7321456789012345678",
+          "description": "This $5 serum changed my skin overnight #skincare #beauty #viral",
+          "views": 12500000,
+          "likes": 1800000,
+          "shares": 245000,
+          "comments": 34000,
+          "durationSeconds": 28,
+          "thumbnailUrl": "https://p16-sign.tiktokcdn.com/thumb.jpeg",
+          "webUrl": "https://www.tiktok.com/@skincarebyhyram/video/7321456789012345678",
+          "author": {
+            "username": "skincarebyhyram",
+            "nickname": "Hyram",
+            "verified": true,
+            "followers": 6800000
+          }
+        },
+        "analysis": {
+          "hook": {
+            "type": "bold_claim",
+            "text": "This $5 serum changed my skin overnight",
+            "effectiveness": 9
+          },
+          "structure": {
+            "format": "review",
+            "pacing": "fast"
+          },
+          "engagement": {
+            "tier": "viral",
+            "likesPerView": 0.144
+          }
+        }
+      },
+      {
+        "videoId": "7321456789012345680",
+        "similarity": 0.82,
+        "sourceText": "curiosity_gap hook | transformation format | medium pacing | This ingredient transformed my skin in 14 days #skincare #glowup | @beautyguru | 5.2M views",
+        "video": {
+          "id": "7321456789012345680",
+          "description": "This ingredient transformed my skin in 14 days #skincare #glowup",
+          "views": 5200000,
+          "likes": 680000,
+          "shares": 92000,
+          "comments": 15000,
+          "durationSeconds": 35,
+          "thumbnailUrl": "https://p16-sign.tiktokcdn.com/thumb3.jpeg",
+          "webUrl": "https://www.tiktok.com/@beautyguru/video/7321456789012345680",
+          "author": {
+            "username": "beautyguru",
+            "nickname": "Beauty Guru",
+            "verified": false,
+            "followers": 890000
+          }
+        },
+        "analysis": {
+          "hook": {
+            "type": "curiosity_gap",
+            "text": "This ingredient transformed my skin in 14 days",
+            "effectiveness": 7
+          },
+          "structure": {
+            "format": "transformation",
+            "pacing": "medium"
+          },
+          "engagement": {
+            "tier": "strong",
+            "likesPerView": 0.131
+          }
+        }
+      }
+    ],
+    "query": "affordable skincare products that went viral with transformation results",
+    "totalEmbeddings": 142
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 19: GET /api/db/stats
+--------------------------------------------------------------------------------
+
+Description: Get database statistics overview.
+
+Response:
+{
+  "success": true,
+  "data": {
+    "stats": {
+      "totalVideos": 347,
+      "totalAnalyses": 142,
+      "totalBriefs": 12,
+      "totalEmbeddings": 142,
+      "totalFormulas": 23,
+      "sourceBreakdown": [
+        { "source": "playwright", "count": 312 },
+        { "source": "ensembledata", "count": 28 },
+        { "source": "manual", "count": 7 }
+      ],
+      "topHashtags": [
+        { "hashtag": "skincare", "count": 89 },
+        { "hashtag": "fyp", "count": 76 },
+        { "hashtag": "beauty", "count": 54 },
+        { "hashtag": "viral", "count": 48 },
+        { "hashtag": "tiktokmademebuyit", "count": 41 },
+        { "hashtag": "fitness", "count": 38 },
+        { "hashtag": "recipe", "count": 29 },
+        { "hashtag": "fashion", "count": 24 },
+        { "hashtag": "lifehack", "count": 19 },
+        { "hashtag": "motivation", "count": 15 }
+      ],
+      "engagementDistribution": {
+        "viral": 28,
+        "strong": 47,
+        "average": 52,
+        "underperforming": 15
+      },
+      "hookTypeDistribution": {
+        "bold_claim": 34,
+        "curiosity_gap": 28,
+        "question": 22,
+        "visual": 18,
+        "shock": 16,
+        "story": 12,
+        "pov": 8,
+        "unknown": 4
+      },
+      "formatDistribution": {
+        "review": 31,
+        "tutorial": 27,
+        "transformation": 22,
+        "comparison": 16,
+        "storytime": 14,
+        "ugc": 11,
+        "day_in_life": 8,
+        "lifehack": 6,
+        "testimonial": 4,
+        "skit": 3
+      },
+      "recentActivity": [
+        { "type": "scrape", "detail": "Scraped 30 videos for #skincare", "timestamp": "2026-04-14T10:30:00.000Z" },
+        { "type": "analyze", "detail": "Analyzed 18 videos (batch)", "timestamp": "2026-04-14T11:00:00.000Z" },
+        { "type": "brief", "detail": "Generated brief for skincare", "timestamp": "2026-04-14T12:10:00.000Z" },
+        { "type": "score", "detail": "Rebuilt scoring matrix (86 combos, 23 formulas)", "timestamp": "2026-04-14T12:15:00.000Z" }
+      ]
+    }
+  }
+}
+
+
+--------------------------------------------------------------------------------
+ENDPOINT 20: POST /api/pipeline/run
+--------------------------------------------------------------------------------
+
+Description: Run the full intelligence pipeline: scrape -> analyze -> trend -> brief. Async.
+
+Request:
+{
+  "niche": "skincare",
+  "product": "A $19.99 vitamin C serum that brightens skin in 2 weeks",
+  "limit": 50,
+  "depth": "standard",
+  "model": "gpt-4o"
+}
+
+Parameters:
+  niche (string, required) — target niche keyword or hashtag
+  product (string, required) — product/service description
+  limit (integer, optional, default=50, max=100) — videos to scrape
+  depth (string, optional, default="standard") — "quick" (10 videos), "standard" (20), "full" (50)
+  model (string, optional, default="gpt-4o")
+
+Response (202 Accepted):
+{
+  "success": true,
+  "data": {
+    "jobId": "job_pipeline_k1l2m3",
+    "status": "running",
+    "type": "pipeline",
+    "params": {
+      "niche": "skincare",
+      "product": "A $19.99 vitamin C serum that brightens skin in 2 weeks",
+      "limit": 50,
+      "depth": "standard"
+    }
+  }
+}
+
+Poll response shows per-step progress:
+{
+  "success": true,
+  "data": {
+    "jobId": "job_pipeline_k1l2m3",
+    "status": "running",
+    "type": "pipeline",
+    "progress": {
+      "step": 2,
+      "totalSteps": 4,
+      "stepLabel": "Analyzing videos (8/20)...",
+      "percentage": 40,
+      "steps": [
+        { "step": 1, "label": "Scraping TikTok data", "status": "completed", "result": "Scraped 42 videos" },
+        { "step": 2, "label": "Analyzing videos", "status": "running", "detail": "8 of 20 analyzed" },
+        { "step": 3, "label": "Trend analysis", "status": "pending" },
+        { "step": 4, "label": "Creative brief generation", "status": "pending" }
+      ]
+    }
+  }
+}
+
+Completed job result:
+{
+  "jobId": "job_pipeline_k1l2m3",
+  "status": "completed",
+  "type": "pipeline",
+  "result": {
+    "steps": [
+      { "step": 1, "label": "Scrape", "status": "completed", "detail": "Scraped 42 videos for #skincare" },
+      { "step": 2, "label": "Analyze", "status": "completed", "detail": "Analyzed 20 videos" },
+      { "step": 3, "label": "Trend", "status": "completed", "detail": "Trend analysis: rising saturation" },
+      { "step": 4, "label": "Brief", "status": "completed", "detail": "Brief generated (ID: 12)" }
+    ],
+    "briefId": 12,
+    "videosScraped": 42,
+    "videosAnalyzed": 20,
+    "elapsedSeconds": 187,
+    "brief": {
+      "id": 12,
+      "niche": "skincare",
+      "product": "A $19.99 vitamin C serum that brightens skin in 2 weeks",
+      "hook": {
+        "script": "I spent $200 on vitamin C serums so you don't have to — this $19 one won.",
+        "type": "bold_claim",
+        "durationSeconds": 3
+      },
+      "totalDurationSeconds": 28,
+      "createdAt": "2026-04-14T12:15:00.000Z"
+    }
+  }
+}
+
+
+================================================================================
+PART 3: FULL DATA MODELS (JSON Schema)
+================================================================================
+
+Every type from the system, with JSON Schema definitions and example values.
+
+--- TikTokAuthor ---
+{
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "example": "6812345678901234567" },
+    "username": { "type": "string", "example": "skincarebyhyram" },
+    "nickname": { "type": "string", "example": "Hyram" },
+    "bio": { "type": "string", "example": "Skincare specialist | Helping you build better routines" },
+    "followers": { "type": "integer", "example": 6800000 },
+    "following": { "type": "integer", "example": 312 },
+    "totalLikes": { "type": "integer", "example": 203000000 },
+    "videoCount": { "type": "integer", "example": 452 },
+    "verified": { "type": "boolean", "example": true },
+    "avatarUrl": { "type": "string", "format": "uri", "example": "https://p16-sign-va.tiktokcdn.com/avatar.jpeg" }
+  },
+  "required": ["id", "username", "nickname", "bio", "followers", "following", "totalLikes", "videoCount", "verified", "avatarUrl"]
+}
+
+--- TikTokMusic ---
+{
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "example": "7123456789012345678" },
+    "title": { "type": "string", "example": "original sound - Hyram" },
+    "author": { "type": "string", "example": "Hyram" },
+    "isOriginal": { "type": "boolean", "example": true },
+    "duration": { "type": "integer", "description": "Duration in seconds", "example": 28 },
+    "playUrl": { "type": "string", "format": "uri", "example": "" },
+    "coverUrl": { "type": "string", "format": "uri", "example": "" }
+  },
+  "required": ["id", "title", "author", "isOriginal", "duration", "playUrl", "coverUrl"]
+}
+
+--- TikTokVideo ---
+{
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "example": "7321456789012345678" },
+    "description": { "type": "string", "example": "This $5 serum changed my skin overnight #skincare #beauty #viral" },
+    "hashtags": { "type": "array", "items": { "type": "string" }, "example": ["skincare", "beauty", "viral"] },
+    "mentions": { "type": "array", "items": { "type": "string" }, "example": [] },
+    "author": { "$ref": "#/TikTokAuthor" },
+    "music": { "$ref": "#/TikTokMusic" },
+    "views": { "type": "integer", "example": 12500000 },
+    "likes": { "type": "integer", "example": 1800000 },
+    "shares": { "type": "integer", "example": 245000 },
+    "comments": { "type": "integer", "example": 34000 },
+    "durationSeconds": { "type": "number", "example": 28 },
+    "createdAt": { "type": "integer", "description": "Unix timestamp", "example": 1712678400 },
+    "videoUrl": { "type": "string", "format": "uri" },
+    "thumbnailUrl": { "type": "string", "format": "uri" },
+    "webUrl": { "type": "string", "format": "uri", "example": "https://www.tiktok.com/@skincarebyhyram/video/7321456789012345678" },
+    "scrapedAt": { "type": "string", "format": "date-time", "example": "2026-04-14T10:30:00.000Z" },
+    "source": { "type": "string", "enum": ["ensembledata", "tikhub", "playwright", "manual"], "example": "playwright" }
+  },
+  "required": ["id", "description", "hashtags", "mentions", "author", "music", "views", "likes", "shares", "comments", "durationSeconds", "createdAt", "videoUrl", "thumbnailUrl", "webUrl", "scrapedAt", "source"]
+}
+
+--- ScrapingSource ---
+{
+  "type": "string",
+  "enum": ["ensembledata", "tikhub", "playwright", "manual"]
+}
+
+--- HookType ---
+{
+  "type": "string",
+  "enum": ["question", "shock", "curiosity_gap", "bold_claim", "visual", "story", "pov", "unknown"]
+}
+
+--- ContentFormat ---
+{
+  "type": "string",
+  "enum": ["tutorial", "storytime", "comparison", "transformation", "day_in_life", "review", "duet", "stitch", "skit", "testimonial", "ugc", "motivation", "lifehack", "other"]
+}
+
+--- CtaType ---
+{
+  "type": "string",
+  "enum": ["link_in_bio", "comment_cta", "direct_url", "app_download", "follow_cta", "soft_sell", "none"]
+}
+
+--- EngagementTier ---
+{
+  "type": "string",
+  "enum": ["viral", "strong", "average", "underperforming"]
+}
+
+--- EngagementMetrics ---
+{
+  "type": "object",
+  "properties": {
+    "likesPerView": { "type": "number", "example": 0.144 },
+    "sharesPerView": { "type": "number", "example": 0.0196 },
+    "commentsPerView": { "type": "number", "example": 0.00272 },
+    "tier": { "$ref": "#/EngagementTier", "example": "viral" }
+  },
+  "required": ["likesPerView", "sharesPerView", "commentsPerView", "tier"]
+}
+
+--- VideoAnalysis ---
+{
+  "type": "object",
+  "properties": {
+    "videoId": { "type": "string", "example": "7321456789012345678" },
+    "hook": {
+      "type": "object",
+      "properties": {
+        "type": { "$ref": "#/HookType", "example": "bold_claim" },
+        "text": { "type": "string", "example": "This $5 serum changed my skin overnight" },
+        "effectiveness": { "type": "integer", "minimum": 1, "maximum": 10, "example": 9 }
+      },
+      "required": ["type", "text", "effectiveness"]
+    },
+    "structure": {
+      "type": "object",
+      "properties": {
+        "format": { "$ref": "#/ContentFormat", "example": "review" },
+        "pacing": { "type": "string", "enum": ["fast", "medium", "slow"], "example": "fast" },
+        "ctaType": { "$ref": "#/CtaType", "example": "link_in_bio" },
+        "ctaPlacement": { "type": "string", "enum": ["beginning", "middle", "end", "none"], "example": "end" }
+      },
+      "required": ["format", "pacing", "ctaType", "ctaPlacement"]
+    },
+    "contentSignals": {
+      "type": "object",
+      "properties": {
+        "emotionalTone": { "type": "array", "items": { "type": "string" }, "example": ["excitement", "surprise", "trust"] },
+        "persuasionTechniques": { "type": "array", "items": { "type": "string" }, "example": ["social_proof", "scarcity", "authority"] },
+        "targetDemographic": { "type": "string", "example": "Women 18-35 interested in affordable skincare" },
+        "productIntegration": { "type": "string", "enum": ["native", "obvious", "none"], "example": "native" }
+      },
+      "required": ["emotionalTone", "persuasionTechniques", "targetDemographic", "productIntegration"]
+    },
+    "engagement": { "$ref": "#/EngagementMetrics" },
+    "adSignals": {
+      "type": "object",
+      "nullable": true,
+      "properties": {
+        "isLikelyAd": { "type": "boolean", "example": false },
+        "adIndicators": { "type": "array", "items": { "type": "string" }, "example": [] },
+        "adFormat": { "type": "string", "enum": ["spark_ad", "ugc_ad", "influencer_ad", "brand_direct", "organic", "unclear"], "example": "organic" }
+      }
+    },
+    "viralityFactors": {
+      "type": "object",
+      "nullable": true,
+      "properties": {
+        "primaryDriver": { "type": "string", "example": "Relatable transformation + specific price point creates curiosity" },
+        "replicabilityScore": { "type": "integer", "minimum": 1, "maximum": 10, "example": 8 },
+        "keyTakeaway": { "type": "string", "example": "Low price + dramatic result in the hook drives massive engagement" }
+      }
+    },
+    "model": { "type": "string", "example": "gpt-4o" },
+    "promptVersion": { "type": "string", "example": "v1.1" },
+    "analyzedAt": { "type": "string", "format": "date-time", "example": "2026-04-14T11:00:00.000Z" }
+  },
+  "required": ["videoId", "hook", "structure", "contentSignals", "engagement", "model", "promptVersion", "analyzedAt"]
+}
+
+--- TrendAnalysis ---
+{
+  "type": "object",
+  "properties": {
+    "niche": { "type": "string", "example": "skincare" },
+    "hashtag": { "type": "string", "nullable": true, "example": "skincare" },
+    "videoCount": { "type": "integer", "example": 47 },
+    "dateRange": {
+      "type": "object",
+      "properties": {
+        "from": { "type": "string", "format": "date-time", "example": "2026-04-07T00:00:00.000Z" },
+        "to": { "type": "string", "format": "date-time", "example": "2026-04-14T00:00:00.000Z" }
+      }
+    },
+    "dominantFormats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "format": { "$ref": "#/ContentFormat" },
+          "percentage": { "type": "number", "example": 34.2 }
+        }
+      }
+    },
+    "topHookPatterns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": { "$ref": "#/HookType" },
+          "avgEngagement": { "type": "number", "example": 0.142 },
+          "count": { "type": "integer", "example": 14 }
+        }
+      }
+    },
+    "musicTrends": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "author": { "type": "string" },
+          "useCount": { "type": "integer" },
+          "velocity": { "type": "string", "enum": ["rising", "peaking", "declining"] }
+        }
+      }
+    },
+    "contentGaps": { "type": "array", "items": { "type": "string" } },
+    "saturationSignal": { "type": "string", "enum": ["rising", "peaking", "declining", "saturated"] },
+    "model": { "type": "string" },
+    "promptVersion": { "type": "string" },
+    "analyzedAt": { "type": "string", "format": "date-time" }
+  }
+}
+
+--- CreativeBrief ---
+{
+  "type": "object",
+  "properties": {
+    "id": { "type": "integer", "nullable": true, "example": 12 },
+    "niche": { "type": "string", "example": "skincare" },
+    "product": { "type": "string", "example": "A $19.99 vitamin C serum that brightens skin in 2 weeks" },
+    "sourceVideoIds": { "type": "array", "items": { "type": "string" }, "example": ["7321456789012345678", "7321456789012345679"] },
+    "hook": {
+      "type": "object",
+      "properties": {
+        "script": { "type": "string", "example": "I spent $200 on vitamin C serums so you don't have to — this $19 one won." },
+        "type": { "$ref": "#/HookType", "example": "bold_claim" },
+        "durationSeconds": { "type": "integer", "example": 3 }
+      }
+    },
+    "body": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "scene": { "type": "integer", "example": 1 },
+          "description": { "type": "string", "example": "Close-up of all the expensive serums on a vanity." },
+          "durationSeconds": { "type": "integer", "example": 5 },
+          "textOverlay": { "type": "string", "nullable": true, "example": "I tried 12 vitamin C serums..." }
+        }
+      }
+    },
+    "cta": {
+      "type": "object",
+      "properties": {
+        "type": { "$ref": "#/CtaType", "example": "link_in_bio" },
+        "script": { "type": "string", "example": "Link in bio if you want to try it." },
+        "placement": { "type": "string", "enum": ["beginning", "middle", "end"], "example": "end" }
+      }
+    },
+    "music": {
+      "type": "object",
+      "properties": {
+        "recommendation": { "type": "string", "example": "Trending lo-fi or aesthetic beat" },
+        "reasoning": { "type": "string", "example": "Skincare content performs best with non-distracting audio." }
+      }
+    },
+    "hashtags": {
+      "type": "object",
+      "properties": {
+        "trending": { "type": "array", "items": { "type": "string" }, "example": ["fyp", "viral", "tiktokmademebuyit"] },
+        "niche": { "type": "array", "items": { "type": "string" }, "example": ["skincare", "vitaminc", "glowup"] },
+        "branded": { "type": "array", "items": { "type": "string" }, "example": ["yourbrandname"] }
+      }
+    },
+    "abVariant": {
+      "type": "object",
+      "properties": {
+        "change": { "type": "string", "example": "Replace bold_claim with question hook" },
+        "reasoning": { "type": "string", "example": "Question hooks drive 23% higher comment rate." }
+      }
+    },
+    "totalDurationSeconds": { "type": "integer", "example": 28 },
+    "model": { "type": "string", "example": "gpt-4o" },
+    "promptVersion": { "type": "string", "example": "v2.1" },
+    "createdAt": { "type": "string", "format": "date-time", "example": "2026-04-14T12:10:00.000Z" }
+  }
+}
+
+--- DurationBucket ---
+{
+  "type": "string",
+  "enum": ["0-10", "10-15", "15-25", "25-45", "45-60", "60+"]
+}
+
+--- MusicType ---
+{
+  "type": "string",
+  "enum": ["original", "trending", "other"]
+}
+
+--- ScoringDimensions ---
+{
+  "type": "object",
+  "properties": {
+    "hookType": { "$ref": "#/HookType" },
+    "contentFormat": { "$ref": "#/ContentFormat" },
+    "durationBucket": { "$ref": "#/DurationBucket" },
+    "musicType": { "$ref": "#/MusicType" },
+    "pacing": { "type": "string", "enum": ["fast", "medium", "slow"] },
+    "ctaType": { "$ref": "#/CtaType" }
+  }
+}
+
+--- ScoringResult ---
+{
+  "type": "object",
+  "properties": {
+    "dimensions": { "$ref": "#/ScoringDimensions" },
+    "sampleCount": { "type": "integer", "example": 14 },
+    "avgViews": { "type": "number", "example": 8540000 },
+    "avgLikesPerView": { "type": "number", "example": 0.132 },
+    "avgSharesPerView": { "type": "number", "example": 0.018 },
+    "avgCommentsPerView": { "type": "number", "example": 0.0024 },
+    "viralCount": { "type": "integer", "example": 6 },
+    "strongCount": { "type": "integer", "example": 5 },
+    "avgEngagementScore": { "type": "number", "example": 0.152 },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1, "example": 0.87 }
+  }
+}
+
+--- CreativeFormula ---
+{
+  "type": "object",
+  "properties": {
+    "id": { "type": "integer", "nullable": true, "example": 1 },
+    "formula": { "type": "string", "example": "bold_claim + review + 15-25s + original" },
+    "hookType": { "$ref": "#/HookType", "example": "bold_claim" },
+    "contentFormat": { "$ref": "#/ContentFormat", "example": "review" },
+    "durationBucket": { "$ref": "#/DurationBucket", "example": "15-25" },
+    "musicType": { "$ref": "#/MusicType", "example": "original" },
+    "pacing": { "type": "string", "nullable": true, "example": "fast" },
+    "ctaType": { "type": "string", "nullable": true, "example": "link_in_bio" },
+    "engagementMultiplier": { "type": "number", "example": 2.8 },
+    "sampleCount": { "type": "integer", "example": 14 },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1, "example": 0.87 },
+    "viralRate": { "type": "number", "minimum": 0, "maximum": 1, "example": 0.43 },
+    "computedAt": { "type": "string", "format": "date-time", "example": "2026-04-14T12:15:00.000Z" }
+  }
+}
+
+--- CorrelationResult ---
+{
+  "type": "object",
+  "properties": {
+    "attribute": { "type": "string", "example": "hookType" },
+    "value": { "type": "string", "example": "bold_claim" },
+    "engagementImpact": { "type": "number", "description": "Relative to average; positive = better, negative = worse", "example": 0.45 },
+    "viralRate": { "type": "number", "example": 0.38 },
+    "sampleCount": { "type": "integer", "example": 28 },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1, "example": 0.91 }
+  }
+}
+
+--- EmbeddingSearchResult ---
+{
+  "type": "object",
+  "properties": {
+    "videoId": { "type": "string", "example": "7321456789012345678" },
+    "similarity": { "type": "number", "minimum": 0, "maximum": 1, "example": 0.89 },
+    "sourceText": { "type": "string", "example": "bold_claim hook | review format | fast pacing | link_in_bio CTA | viral tier | This $5 serum changed my skin overnight" },
+    "video": { "$ref": "#/TikTokVideo", "nullable": true },
+    "analysis": { "$ref": "#/VideoAnalysis", "nullable": true }
+  }
+}
+
+--- ScrapeOptions ---
+{
+  "type": "object",
+  "properties": {
+    "limit": { "type": "integer", "default": 30, "example": 30 },
+    "since": { "type": "integer", "nullable": true, "description": "Unix timestamp", "example": 1712073600 },
+    "sort": { "type": "string", "enum": ["views", "likes", "shares", "recent"], "default": "views" },
+    "region": { "type": "string", "nullable": true, "example": "US" }
+  }
+}
+
+--- ScrapeResult ---
+{
+  "type": "object",
+  "properties": {
+    "videos": { "type": "array", "items": { "$ref": "#/TikTokVideo" } },
+    "hasMore": { "type": "boolean", "example": true },
+    "cursor": { "type": "string", "nullable": true },
+    "source": { "$ref": "#/ScrapingSource", "example": "playwright" }
+  }
+}
+
+
+================================================================================
+PART 4: FRONTEND PAGES & COMPONENTS
+================================================================================
+
+All pages use a shared layout:
+- Left sidebar navigation (collapsible)
+- Top header with app name "TikTok Intel", search bar, and user avatar
+- Main content area
+
+Sidebar navigation items:
+  1. Dashboard (icon: BarChart3)
+  2. Scraper (icon: Download)
+  3. Videos (icon: Video)
+  4. Analysis (icon: Brain)
+  5. Briefs (icon: FileText)
+  6. Intelligence (icon: Zap)
+  7. Search (icon: Search)
+  8. Pipeline (icon: Workflow)
+
+Each sidebar item has a badge showing the count (e.g., Videos: 347, Briefs: 12).
+
+
+--------------------------------------------------------------------------------
+PAGE 1: Dashboard (/dashboard)
+--------------------------------------------------------------------------------
+
+Purpose: High-level overview of all data, recent activity, and top intelligence.
+
+Layout: 3-column grid at top, charts in middle, activity feed at bottom.
+
+Components:
+
+1. Stat Cards Row (4 cards, top of page):
+   - Total Videos (large number, e.g., "347", with small +12 today indicator)
+   - Total Analyzed (e.g., "142", percentage of total: "41%")
+   - Creative Briefs (e.g., "12")
+   - Top Formula Multiplier (e.g., "2.8x", with formula name below)
+   Source: GET /api/db/stats
+
+2. Engagement Distribution Chart (donut/pie chart):
+   - 4 segments: viral (magenta), strong (green), average (yellow), underperforming (red)
+   - Center shows total analyzed count
+   Source: GET /api/db/stats -> engagementDistribution
+
+3. Hook Type Performance Bar Chart (horizontal bar chart):
+   - Each hook type with avg engagement rate bar
+   - Color-coded by performance
+   Source: GET /api/db/stats -> hookTypeDistribution
+
+4. Content Format Breakdown Chart (horizontal bar chart or treemap):
+   - Shows distribution of content formats
+   Source: GET /api/db/stats -> formatDistribution
+
+5. Top 5 Creative Formulas Card:
+   - Ranked list showing: formula string, engagement multiplier badge, viral rate, confidence
+   - Each row is clickable -> navigates to Intelligence page
+   Source: GET /api/intel/formulas?top=5
+
+6. Recent Activity Feed (timeline):
+   - Shows last 10 actions: scrapes, analyses, briefs generated, scoring runs
+   - Each item has icon, description, relative timestamp
+   Source: GET /api/db/stats -> recentActivity
+
+7. Top Videos Carousel (horizontal scroll):
+   - Show top 10 videos by views as thumbnail cards
+   - Each shows: thumbnail, view count, like count, engagement tier badge
+   - Click navigates to video detail page
+   Source: GET /api/videos?sort=views&limit=10
+
+API endpoints called:
+  GET /api/db/stats
+  GET /api/intel/formulas?top=5
+  GET /api/videos?sort=views&limit=10
+
+
+--------------------------------------------------------------------------------
+PAGE 2: Scraper (/scraper)
+--------------------------------------------------------------------------------
+
+Purpose: Interface for scraping TikTok content by user, hashtag, or trending.
+
+Layout: Tab interface at top (User | Hashtag | Trending), form below, results below that.
+
+Components:
+
+1. Scrape Mode Tabs:
+   - "By User" tab: text input for username, limit slider (10-100), sort dropdown
+   - "By Hashtag" tab: text input for hashtag, limit slider, sort dropdown
+   - "Trending" tab: region dropdown (US, GB, DE, FR, JP, KR, BR, IN), limit slider
+
+2. Scrape Form:
+   - Input field (username or hashtag depending on tab)
+   - Limit: number input or slider, default 30
+   - Sort: dropdown with options (views, likes, shares, recent)
+   - Region: dropdown (Trending tab only)
+   - "Start Scraping" button (large, primary cyan button)
+
+3. Active Job Progress Card (appears after clicking Start):
+   - Shows animated progress bar
+   - Status text: "Launching browser...", "Scraping @user...", "Saving to database..."
+   - Cancel button
+   Source: Poll GET /api/jobs/:jobId every 2 seconds
+
+4. Scrape Results Card (appears when complete):
+   - Summary: "Scraped 28 videos from @username via playwright"
+   - "Has more" indicator if pagination available
+   - Top 5 videos table preview (id, views, author, description snippet)
+   - "View All Videos" button -> navigates to Videos page filtered by source
+
+5. Scrape History Table (below the form):
+   - Shows recent scrape jobs with: type, target, count, source, timestamp
+   - Status badges: completed (green), failed (red), running (cyan pulse)
+
+API endpoints called:
+  POST /api/scrape/user (or /hashtag or /trending)
+  GET /api/jobs/:jobId (polling)
+
+
+--------------------------------------------------------------------------------
+PAGE 3: Videos (/videos)
+--------------------------------------------------------------------------------
+
+Purpose: Browse, filter, and sort all scraped videos in the database.
+
+Layout: Filter bar at top, toggle between grid/table view, paginated content.
+
+Components:
+
+1. Filter Bar (sticky top):
+   - Search input (searches description text)
+   - Hashtag filter (dropdown/combobox with top hashtags)
+   - Author filter (text input with autocomplete)
+   - View count range (min/max number inputs)
+   - Source filter (multi-select: playwright, ensembledata, tikhub, manual)
+   - Analyzed filter (All / Analyzed Only / Unanalyzed Only)
+   - Sort dropdown (views, likes, shares, comments, recent, duration)
+   - View toggle (grid icon / table icon)
+
+2. Grid View (default):
+   - Responsive card grid (4 columns desktop, 2 tablet, 1 mobile)
+   - Each card shows:
+     - Thumbnail image (16:9 aspect ratio, dark placeholder if none)
+     - Engagement tier badge (top-right corner, color-coded)
+     - View count (eye icon + number)
+     - Like count (heart icon + number)
+     - Share count (share icon + number)
+     - Author username + verified badge
+     - Description (2-line truncated)
+     - Hashtag pills (first 3, +N more)
+     - Duration badge (bottom-right of thumbnail)
+     - "Analyzed" checkmark badge if analysis exists
+   - Click navigates to /videos/:id
+
+3. Table View (alternative):
+   - Columns: Thumbnail (tiny), ID (truncated), Author, Description (truncated),
+     Views, Likes, Shares, Comments, Duration, Analyzed, Source, Scraped At
+   - Sortable columns (click header to sort)
+   - Row click navigates to /videos/:id
+
+4. Pagination:
+   - Page numbers at bottom
+   - "Showing 1-20 of 347 videos"
+   - Items per page selector (20, 50, 100)
+
+5. Bulk Actions Bar (appears when videos selected via checkboxes):
+   - "Analyze Selected" button -> triggers batch analysis
+   - "Export Selected" button -> downloads JSON/CSV
+   - Selection count indicator
+
+API endpoints called:
+  GET /api/videos (with all filter/sort/page params)
+  POST /api/analyze/batch (bulk action)
+
+
+--------------------------------------------------------------------------------
+PAGE 4: Video Detail (/videos/:id)
+--------------------------------------------------------------------------------
+
+Purpose: Full detail view of a single video with its AI analysis.
+
+Layout: Two-column on desktop. Left: video info. Right: analysis (or "Analyze" CTA).
+
+Components:
+
+1. Video Header:
+   - Large thumbnail with play overlay (clicking opens webUrl in new tab)
+   - Video ID (monospace, copyable)
+   - "Open on TikTok" button (external link to webUrl)
+   - Duration badge
+   - Source badge (playwright, etc.)
+   - Scraped timestamp
+
+2. Author Card:
+   - Avatar, username, nickname, verified badge
+   - Follower count, total likes, video count
+   - "View all videos by this author" link
+
+3. Engagement Stats Row (4 metric cards):
+   - Views (large number + eye icon)
+   - Likes (number + heart icon, with likes/view ratio below)
+   - Shares (number + share icon, with shares/view ratio below)
+   - Comments (number + message icon, with comments/view ratio below)
+   - Engagement tier badge (large, color-coded: viral=magenta, strong=green, average=yellow, underperforming=red)
+
+4. Content Info:
+   - Full description text
+   - Hashtag pills (clickable -> filter Videos page)
+   - Mentions (if any)
+   - Music info: title, author, original/trending badge
+
+5. Analysis Panel (right column):
+   If analysis exists:
+   - Hook Section:
+     - Type badge (e.g., "bold_claim" in cyan pill)
+     - Hook text (quoted, italic)
+     - Effectiveness meter (1-10 bar/gauge)
+   - Structure Section:
+     - Format badge (e.g., "review")
+     - Pacing indicator (fast/medium/slow with visual indicator)
+     - CTA type + placement
+   - Content Signals Section:
+     - Emotional tone tags (pills)
+     - Persuasion techniques tags
+     - Target demographic text
+     - Product integration badge (native/obvious/none)
+   - Ad Signal Section:
+     - Large badge: "ORGANIC" (green) or "PAID AD" (red)
+     - Ad format label
+     - Indicators list (if any)
+   - Virality Section:
+     - Primary driver (highlighted text)
+     - Replicability score (gauge, 1-10)
+     - Key takeaway (callout box)
+   - Meta info: model used, prompt version, analyzed timestamp
+
+   If no analysis:
+   - "This video hasn't been analyzed yet" message
+   - Large "Analyze with AI" button
+   - Model selector dropdown (gpt-4o default)
+   - Progress indicator when analysis is running
+
+API endpoints called:
+  GET /api/videos/:id
+  POST /api/analyze/video/:id (if user clicks analyze)
+  GET /api/jobs/:jobId (polling during analysis)
+
+
+--------------------------------------------------------------------------------
+PAGE 5: Analysis (/analysis)
+--------------------------------------------------------------------------------
+
+Purpose: Browse all analyses, run batch analysis, and view trend analysis.
+
+Layout: Tabs (Video Analyses | Batch Analysis | Trend Analysis).
+
+Components:
+
+TAB 1: Video Analyses List
+1. Filter Bar:
+   - Hook type filter (dropdown)
+   - Content format filter (dropdown)
+   - Engagement tier filter (dropdown)
+   - Ad detection filter (All / Organic / Paid)
+   - Sort dropdown (date, effectiveness, likes/view)
+
+2. Analysis Cards Grid:
+   - Each card shows:
+     - Video thumbnail (small)
+     - Video description (truncated)
+     - Hook type badge + effectiveness score
+     - Content format badge
+     - Engagement tier badge
+     - Likes/view ratio
+     - Ad/Organic badge
+     - "View Details" link -> /videos/:id
+   Source: GET /api/analyses
+
+TAB 2: Batch Analysis
+1. Batch Analysis Form:
+   - Hashtag filter input
+   - Author filter input
+   - Min views input
+   - Limit slider (5-50, default 20)
+   - Model selector
+   - "Start Batch Analysis" button
+
+2. Batch Job Progress:
+   - Progress bar: "Analyzing 8/20..."
+   - Estimated cost display
+   - Cancel button
+   Source: Poll GET /api/jobs/:jobId
+
+3. Batch Results Summary:
+   - Analyzed count, skipped count, failed count
+   - Token usage and estimated cost
+   - "View Analyses" button
+
+   Source: POST /api/analyze/batch
+
+TAB 3: Trend Analysis
+1. Trend Analysis Form:
+   - Niche input (required)
+   - Days lookback (7, 14, 30)
+   - Model selector
+   - "Analyze Trends" button
+
+2. Trend Results Dashboard:
+   - Saturation Signal (large badge: rising/peaking/declining/saturated with color)
+   - Video count analyzed
+   - Date range
+
+3. Dominant Formats Chart (horizontal bar):
+   - Format name + percentage bar + count
+
+4. Hook Pattern Performance Chart (scatter or bar):
+   - Hook type vs. avg engagement, bubble size = count
+
+5. Music Trends Table:
+   - Title, author, use count, velocity badge (rising=green, peaking=yellow, declining=red)
+
+6. Content Gaps Card (highlighted list):
+   - Each gap as a callout card with arrow icon
+   - These are opportunities for the user to exploit
+
+   Source: POST /api/analyze/trend, GET /api/jobs/:jobId
+
+
+--------------------------------------------------------------------------------
+PAGE 6: Creative Briefs List (/briefs)
+--------------------------------------------------------------------------------
+
+Purpose: Browse all generated creative briefs and generate new ones.
+
+Layout: Brief list with generate form at top.
+
+Components:
+
+1. Generate Brief Form (collapsible card at top):
+   - Niche input (required, with suggestions from existing hashtags)
+   - Product description textarea (required)
+   - Use Intelligence toggle (checkbox)
+   - Model selector
+   - "Generate Brief" button
+   Source: POST /api/generate/brief
+
+2. Generate Hooks Button (secondary):
+   - Niche input (same as above)
+   - Count slider (5-25, default 10)
+   - "Generate Hooks" button
+   Source: POST /api/generate/hooks
+
+3. Brief Cards Grid (2 columns):
+   - Each card shows:
+     - Niche badge (e.g., "skincare" pill)
+     - Product text (truncated)
+     - Hook type badge + hook script preview (1 line)
+     - Total duration
+     - Scene count
+     - Source video count
+     - Creation date
+     - "View Full Brief" button -> /briefs/:id
+   Source: GET /api/briefs
+
+4. Hooks Results Modal (appears after hook generation):
+   - Numbered list of hooks
+   - Each: hook type badge, script text, reasoning (expandable)
+   - "Copy All" button, "Copy" button per hook
+
+
+--------------------------------------------------------------------------------
+PAGE 7: Brief Detail (/briefs/:id)
+--------------------------------------------------------------------------------
+
+Purpose: Full creative brief view with all details for execution.
+
+Layout: Single column, structured sections with visual hierarchy.
+
+Components:
+
+1. Brief Header:
+   - Large title: "Creative Brief: SKINCARE"
+   - Niche badge
+   - Product description
+   - Total duration badge (e.g., "28s")
+   - Creation date
+   - Model + prompt version
+   - "Copy Brief" button (copies formatted text to clipboard)
+   - "Export as PDF" button (nice-to-have)
+
+2. Hook Section (highlighted card with cyan left border):
+   - "HOOK (first 3 seconds)" heading
+   - Hook type badge
+   - Large script text (the actual hook script)
+   - Duration: "3s"
+
+3. Body Scenes (vertical timeline):
+   - Each scene as a card in a vertical timeline layout:
+     - Scene number circle
+     - Duration badge
+     - Description text
+     - Text overlay (if any, shown in a yellow-highlighted callout)
+   - Visual connection lines between scenes
+
+4. CTA Section (highlighted card with green left border):
+   - "CALL TO ACTION" heading
+   - CTA type badge
+   - Script text
+   - Placement badge (beginning/middle/end)
+
+5. Music Recommendation Card:
+   - Recommendation text
+   - Reasoning (dimmed text)
+
+6. Hashtags Section:
+   - Three rows with labels:
+     - Trending: cyan pills
+     - Niche: green pills
+     - Branded: magenta pills
+   - "Copy All Hashtags" button
+
+7. A/B Variant Card (with yellow left border):
+   - "A/B TEST VARIANT" heading
+   - Change description
+   - Reasoning text
+
+8. Source Videos Section (at bottom):
+   - Small thumbnail cards of the videos this brief was based on
+   - Each links to /videos/:id
+
+API endpoints called:
+  GET /api/briefs/:id
+
+
+--------------------------------------------------------------------------------
+PAGE 8: Intelligence (/intelligence)
+--------------------------------------------------------------------------------
+
+Purpose: View scoring matrix, correlations, formulas, and manage the intelligence engine.
+
+Layout: Action bar at top, three sections below.
+
+Components:
+
+1. Action Bar:
+   - "Rebuild Scoring Matrix" button with min-samples input
+   - "Generate Embeddings" button with limit input
+   - Last computed timestamp
+   Source: POST /api/intel/score, POST /api/intel/embed
+
+2. Top Creative Formulas Section:
+   - Sortable table of formulas:
+     - Rank (#)
+     - Formula (human-readable string)
+     - Engagement Multiplier (large, bold, green text like "2.8x")
+     - Viral Rate (percentage)
+     - Sample Count
+     - Confidence (progress bar or percentage)
+     - Pacing
+     - CTA Type
+   - Each row expandable to show scoring dimensions breakdown
+   Source: GET /api/intel/formulas
+
+3. Correlation Matrix Section:
+   - Horizontal bar chart showing engagement impact per attribute
+   - Positive bars extend right (green), negative extend left (red)
+   - Each bar labeled: "hookType=bold_claim: +45%"
+   - Sample count and confidence shown
+   Source: Part of POST /api/intel/score result (cached)
+
+4. Scoring Heatmap (advanced visualization):
+   - Grid: rows = hook types, columns = content formats
+   - Cell color = avg engagement score (red to green gradient)
+   - Cell size or opacity = sample count (bigger = more data)
+   - Hover shows full stats
+
+5. Embedding Stats Card:
+   - Total embeddings count
+   - Coverage percentage (embedded / total analyzed)
+   - Model used
+   - "Generate Missing Embeddings" button
+
+API endpoints called:
+  GET /api/intel/formulas
+  POST /api/intel/score
+  POST /api/intel/embed
+  GET /api/jobs/:jobId (polling)
+
+
+--------------------------------------------------------------------------------
+PAGE 9: Semantic Search (/search)
+--------------------------------------------------------------------------------
+
+Purpose: Natural language search across all embedded video content.
+
+Layout: Search bar at top (prominent), results below.
+
+Components:
+
+1. Search Bar (large, centered, prominent):
+   - Large text input with placeholder: "Search for content patterns, topics, or strategies..."
+   - "Search" button
+   - Advanced options (expandable):
+     - Max results slider (5-50, default 10)
+     - Min similarity slider (0.0-1.0, default 0.2)
+
+2. Search Suggestions (shown when search is empty):
+   - Example queries as clickable chips:
+     - "affordable products with viral transformation reveals"
+     - "comedy skits promoting apps"
+     - "POV content with high share rates"
+     - "tutorial format with question hooks"
+     - "motivational content with original sound"
+
+3. Search Results List:
+   - Each result card shows:
+     - Similarity score (large percentage badge, color-coded: >80% green, >60% yellow, <60% dim)
+     - Video thumbnail (medium)
+     - Video description
+     - Author info (username, verified badge, followers)
+     - Engagement stats row (views, likes, shares)
+     - If analysis exists: hook type badge, content format badge, engagement tier badge
+     - "View Video" link -> /videos/:id
+   - Results sorted by similarity (highest first)
+
+4. No Results State:
+   - "No matching videos found" message
+   - Suggestions: "Try broadening your search" or "Generate more embeddings"
+
+5. Empty State (no embeddings):
+   - "No embeddings generated yet" message
+   - "Go to Intelligence page to generate embeddings" link
+
+API endpoints called:
+  POST /api/intel/search
+
+
+--------------------------------------------------------------------------------
+PAGE 10: Pipeline (/pipeline)
+--------------------------------------------------------------------------------
+
+Purpose: Run the full intelligence pipeline (scrape -> analyze -> trend -> brief) with one click.
+
+Layout: Form at top, progress tracker in middle, result at bottom.
+
+Components:
+
+1. Pipeline Configuration Form:
+   - Niche input (required, large, prominent)
+   - Product description textarea (required)
+   - Limit slider (10-100, default 50)
+   - Depth selector (3 radio buttons):
+     - Quick (10 videos analyzed, ~1 min)
+     - Standard (20 videos analyzed, ~3 min) [default]
+     - Full (50 videos analyzed, ~8 min)
+   - Model selector (gpt-4o default)
+   - Large "Run Full Pipeline" button (cyan, prominent, with rocket icon)
+
+2. Pipeline Progress Tracker (appears after starting):
+   - Vertical stepper with 4 steps:
+     Step 1: "Scraping TikTok Data" — icon: Download
+     Step 2: "Analyzing Videos (8/20)" — icon: Brain
+     Step 3: "Identifying Trends" — icon: TrendingUp
+     Step 4: "Generating Creative Brief" — icon: FileText
+   - Each step has status:
+     - Pending: gray circle, dimmed text
+     - Running: cyan pulsing circle, bold text, spinner
+     - Completed: green checkmark, result summary text
+     - Failed: red X, error message
+   - Overall progress bar at top
+   - Elapsed time counter
+   - Cancel button
+   Source: Poll GET /api/jobs/:jobId every 2 seconds
+
+3. Pipeline Result (appears when complete):
+   - Success banner: "Pipeline completed in 187s"
+   - Summary stats: videos scraped, analyzed, trend status
+   - Preview of generated brief (same layout as Brief Detail page)
+   - "View Full Brief" button -> /briefs/:id
+   - "Run Another Pipeline" button
+
+4. Pipeline History (below):
+   - Table of past pipeline runs
+   - Columns: Niche, Product, Videos, Duration, Status, Brief ID, Timestamp
+   - Click row to view the generated brief
+
+API endpoints called:
+  POST /api/pipeline/run
+  GET /api/jobs/:jobId (polling)
+
+
+================================================================================
+PART 5: DESIGN SYSTEM NOTES
+================================================================================
+
+## Color Palette
+
+Background:
+  --bg-primary: #0a0a0f (near-black with blue tint, inspired by TikTok dark mode)
+  --bg-secondary: #12121a (card backgrounds)
+  --bg-tertiary: #1a1a2e (hover states, elevated surfaces)
+  --bg-input: #16161f (form inputs)
+
+Borders:
+  --border-default: #2a2a3d (subtle borders)
+  --border-hover: #3a3a5d (on hover)
+
+Text:
+  --text-primary: #e8e8ed (near-white)
+  --text-secondary: #8888a0 (dimmed/muted text)
+  --text-tertiary: #555570 (very muted, timestamps)
+
+Accent Colors:
+  --accent-cyan: #00f0ff (primary accent — actions, links, highlighted data)
+  --accent-magenta: #ff00ff (viral tier, special highlights)
+  --accent-green: #00ff88 (positive metrics, success states)
+  --accent-red: #ff3355 (negative metrics, errors, paid ad indicator)
+  --accent-yellow: #ffcc00 (warnings, average tier, text overlays)
+  --accent-blue: #3366ff (hashtags, secondary links)
+
+Engagement Tier Colors:
+  viral: #ff00ff (magenta)
+  strong: #00ff88 (green)
+  average: #ffcc00 (yellow)
+  underperforming: #ff3355 (red)
+
+Saturation Signal Colors:
+  rising: #00ff88 (green)
+  peaking: #ffcc00 (yellow)
+  declining: #ff3355 (red)
+  saturated: #ff0044 (dark red)
+
+Music Velocity Colors:
+  rising: #00ff88
+  peaking: #ffcc00
+  declining: #ff3355
+
+## Typography
+
+Font Family: Inter (sans-serif), monospace for IDs and code
+Headings: Inter, font-weight 700, tracking tight
+Body: Inter, font-weight 400
+Numbers/metrics: Inter, font-weight 600, tabular-nums
+
+Sizes:
+  Page title: 28px
+  Section heading: 20px
+  Card title: 16px
+  Body: 14px
+  Caption/meta: 12px
+  Stat number (large): 36px
+
+## Component Patterns
+
+Cards:
+  - Rounded corners (border-radius: 12px)
+  - Subtle border (1px solid var(--border-default))
+  - Background: var(--bg-secondary)
+  - Hover: slight border color change + subtle shadow
+  - Padding: 20px
+
+Badges/Pills:
+  - Small rounded pills for types (hook type, content format, engagement tier)
+  - Background color with 15% opacity, text in full color
+  - Example: hook type "bold_claim" = cyan background at 15%, cyan text
+  - Font size 12px, padding 4px 10px
+
+Buttons:
+  - Primary: cyan background, dark text, rounded, hover glow effect
+  - Secondary: transparent with cyan border, cyan text
+  - Destructive: red background
+  - Ghost: no background, text only, hover shows bg
+  - All buttons have 8px border-radius
+
+Tables:
+  - Striped rows (alternate bg-secondary and bg-primary)
+  - Sticky header
+  - Hover row highlight
+  - Sortable column indicators (arrow icons)
+
+Forms:
+  - Dark input backgrounds (var(--bg-input))
+  - Cyan focus ring
+  - Labels above inputs
+  - Validation errors in red below input
+
+## Chart Recommendations
+
+1. Engagement Distribution (Dashboard):
+   Type: Donut chart
+   Library: Recharts PieChart
+   Colors: viral=magenta, strong=green, average=yellow, underperforming=red
+   Center label: total count
+
+2. Hook Type Performance (Dashboard):
+   Type: Horizontal bar chart
+   Library: Recharts BarChart (layout="vertical")
+   Bars colored by tier performance
+   Show count labels on bars
+
+3. Content Format Breakdown (Dashboard):
+   Type: Horizontal bar chart or treemap
+   Library: Recharts BarChart or Treemap
+   Show percentage labels
+
+4. Trend Dominant Formats (Analysis):
+   Type: Horizontal bar chart
+   Sorted by percentage descending
+
+5. Hook Pattern Scatter (Analysis):
+   Type: Bubble chart or bar chart
+   X: hook type, Y: avg engagement, Size: count
+
+6. Correlation Impact (Intelligence):
+   Type: Diverging horizontal bar chart
+   Green bars right (positive impact), red bars left (negative)
+   Centered at zero
+
+7. Scoring Heatmap (Intelligence):
+   Type: Heatmap grid
+   Rows: hook types (8)
+   Columns: content formats (14)
+   Color: red-to-green gradient based on engagement score
+   Opacity: based on sample count
+
+## Layout & Responsive Behavior
+
+Breakpoints:
+  Mobile: <768px (single column, hamburger menu)
+  Tablet: 768-1024px (2-column grids, collapsed sidebar)
+  Desktop: >1024px (full sidebar, 3-4 column grids)
+
+Sidebar:
+  Desktop: 240px fixed width, always visible
+  Tablet: collapsible icon-only mode (60px)
+  Mobile: hidden, hamburger toggle
+
+Content max-width: 1400px, centered
+
+## Loading & Empty States
+
+Loading:
+  - Skeleton cards/rows matching the component shape
+  - Pulsing animation (subtle opacity change)
+  - Never show spinners inside content areas; use skeletons
+
+Empty States:
+  - Illustration or icon (dimmed)
+  - Descriptive heading: "No videos scraped yet"
+  - Action button: "Start Scraping"
+  - Never show blank/white space
+
+Error States:
+  - Red-tinted card with error icon
+  - Error message text
+  - "Retry" button
+  - Detailed error expandable (for debugging)
+
+Progress Indicators:
+  - Scraping/analysis jobs: linear progress bar + status text
+  - Pipeline: vertical stepper with per-step status
+  - Brief generation: spinner with "Generating..." text
+  - All async operations should poll every 2 seconds
+
+## Animations & Transitions
+
+- Page transitions: fade in (150ms ease)
+- Card hover: border color transition (200ms)
+- Badge appearance: scale from 0.8 to 1.0 (150ms ease-out)
+- Progress bar: smooth width transition (300ms)
+- Sidebar collapse: width transition (200ms)
+- Number counters: animate from 0 to value on initial load (500ms)
+- Toast notifications: slide in from top-right, auto-dismiss after 5s
+
+## Toast Notifications
+
+Use toast system for:
+  - Scrape started/completed/failed
+  - Analysis started/completed/failed
+  - Brief generated
+  - Scoring matrix rebuilt
+  - Embeddings generated
+  - Clipboard copy confirmation
+
+Toast types: success (green), error (red), warning (yellow), info (cyan)
+
+## Keyboard Shortcuts
+
+  Cmd+K: Open global search (semantic search)
+  Cmd+N: New scrape
+  Cmd+B: New brief
+  Cmd+P: New pipeline run
+  Escape: Close modals/panels
+
+
+================================================================================
+END OF SPECIFICATION
+================================================================================
+
+This spec covers:
+  - 20 REST API endpoints with full request/response JSON shapes
+  - 13 data models as JSON Schema with example values
+  - 10 frontend pages with detailed component descriptions
+  - Complete design system (colors, typography, components, charts, animations)
+  - Async job polling pattern for all long-running operations
+  - Responsive layout specifications
+  - Loading, empty, and error states
+
+Feed this entire file to v0.dev to generate the full Next.js dashboard application.
