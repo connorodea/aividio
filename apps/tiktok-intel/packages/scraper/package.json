@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@tiktok-intel/shared": "workspace:*",
+    "playwright": "^1.52.0",
     "undici": "^7.0.0"
   },
   "devDependencies": {

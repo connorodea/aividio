@@ -34,13 +34,12 @@ export function registerPipelineCommands(program: Command): void {
       const creativeRepo = new CreativeRepository(db);
 
       // ── Step 1: Scrape ──
-      const spinner = ora('Step 1/4: Scraping TikTok data...').start();
+      const spinner = ora('Step 1/4: Scraping TikTok data (launching browser)...').start();
+      const scraper = createScraper({
+        tiktokApiKey: process.env.TIKTOK_API_KEY,
+        tiktokApiProvider: process.env.TIKTOK_API_PROVIDER,
+      });
       try {
-        const scraper = createScraper({
-          tiktokApiKey: process.env.TIKTOK_API_KEY,
-          tiktokApiProvider: process.env.TIKTOK_API_PROVIDER,
-        });
-
         const result = await scraper.scrapeHashtag(opts.niche, {
           limit: parseInt(opts.limit),
           sort: 'views',
@@ -51,6 +50,8 @@ export function registerPipelineCommands(program: Command): void {
       } catch (err: any) {
         spinner.fail(`Step 1/4: Scrape failed — ${chalk.red(err.message)}`);
         console.log(chalk.dim('  Falling back to existing database data...\n'));
+      } finally {
+        await scraper.close();
       }
 
       // ── Step 2: Per-Video Analysis ──

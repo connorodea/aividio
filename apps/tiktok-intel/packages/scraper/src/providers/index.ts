@@ -1,8 +1,10 @@
 import type { ScrapeOptions, ScrapeResult, TikTokAuthor } from '@tiktok-intel/shared';
 import { ScraperProvider } from './base';
+import { PlaywrightProvider } from './playwright';
 import { EnsembledataProvider } from './ensembledata';
 
 export { ScraperProvider } from './base';
+export { PlaywrightProvider } from './playwright';
 export { EnsembledataProvider } from './ensembledata';
 
 /**
@@ -11,9 +13,13 @@ export { EnsembledataProvider } from './ensembledata';
  */
 export class ScraperManager {
   private providers: ScraperProvider[] = [];
+  private playwrightInstance: PlaywrightProvider | null = null;
 
   addProvider(provider: ScraperProvider): void {
     this.providers.push(provider);
+    if (provider instanceof PlaywrightProvider) {
+      this.playwrightInstance = provider;
+    }
   }
 
   get activeProviders(): string[] {
@@ -36,12 +42,21 @@ export class ScraperManager {
     return this.withFallback((provider) => provider.getUserInfo(username));
   }
 
+  /**
+   * Clean up browser resources. Call when done scraping.
+   */
+  async close(): Promise<void> {
+    if (this.playwrightInstance) {
+      await this.playwrightInstance.close();
+    }
+  }
+
   private async withFallback<T>(
     operation: (provider: ScraperProvider) => Promise<T>
   ): Promise<T> {
     if (this.providers.length === 0) {
       throw new Error(
-        'No scraper providers configured. Set TIKTOK_API_KEY in .env or run `tiktok-intel config`.'
+        'No scraper providers configured. This should not happen — Playwright is the default.'
       );
     }
 
@@ -66,27 +81,31 @@ export class ScraperManager {
 
 /**
  * Create a ScraperManager from environment config.
+ *
+ * Default: Playwright (no API key needed) — scrapes TikTok web pages directly.
+ * Optional: If TIKTOK_API_KEY is set, adds paid API as primary (faster, more reliable)
+ *           with Playwright as fallback.
  */
-export function createScraper(config: {
+export function createScraper(config?: {
   tiktokApiKey?: string;
   tiktokApiProvider?: string;
 }): ScraperManager {
   const manager = new ScraperManager();
 
-  if (config.tiktokApiKey) {
+  // If a paid API key is provided, use it as primary (faster, no browser overhead)
+  if (config?.tiktokApiKey) {
     const provider = config.tiktokApiProvider || 'ensembledata';
-
     switch (provider) {
       case 'ensembledata':
         manager.addProvider(new EnsembledataProvider(config.tiktokApiKey));
         break;
-      // Future: case 'tikhub': ...
       default:
         manager.addProvider(new EnsembledataProvider(config.tiktokApiKey));
     }
   }
 
-  // Future: add Playwright fallback if no API key or as secondary
+  // Always add Playwright as fallback (or primary if no API key)
+  manager.addProvider(new PlaywrightProvider());
 
   return manager;
 }
