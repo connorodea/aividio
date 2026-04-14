@@ -1,0 +1,31 @@
+node_modules/
+dist/
+*.js.map
+*.d.ts.map
+
+# Data (local only)
+data/
+*.db
+*.db-journal
+*.db-wal
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Turbo
+.turbo/
+
+# Logs
+*.log
+npm-debug.log*
