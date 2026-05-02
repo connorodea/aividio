@@ -1,0 +1,36 @@
+# env
+.env
+.env.local
+.env.*.local
+
+# python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+build/
+dist/
+.eggs/
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# generated output
+output/
+runs/
+*.png.tmp
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo
+
+# logs
+*.log
