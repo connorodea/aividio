@@ -1,0 +1,21 @@
+recording_root: "~/Movies/OBS_Recordings"
+library_root: "~/Movies/AutoCut"
+music_root: "~/Music/Pipeline Music"
+obs:
+  host: "localhost"
+  port: 4455
+  password_env: "OBS_PASSWORD"
+pipeline:
+  whisper_cli: "/opt/homebrew/bin/whisper-cli"
+  whisper_model: "~/Library/Application Support/MacVoiceInput/Models/ggml-base.en.bin"
+  filler_words: ["uh", "um", "like", "you know", "actually", "basically", "so", "hmm", "er"]
+  silence_threshold_s: 0.4
+  max_silence_s: 1.5
+  transition_s: 0.5
+  captions_burn: true
+  target_height: 1080
+  make_vertical: true
+tts:
+  model: "gpt-4o-mini-tts"
+  voice: "alloy"
+  rate: 1.0

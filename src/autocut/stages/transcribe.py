@@ -18,6 +18,7 @@ def transcribe(video: Path, cfg: AppConfig, out_dir: Path) -> Path:
     json_out = out_dir / "words.json"
     if json_out.exists():
         return json_out
+    audio_wav = out_dir / "audio.wav"
 
     model = Path(cfg.pipeline.whisper_model).expanduser()
     if not model.exists():
@@ -27,9 +28,13 @@ def transcribe(video: Path, cfg: AppConfig, out_dir: Path) -> Path:
         raise RuntimeError(f"whisper-cli not found: {cli}")
 
     run([
+        "ffmpeg", "-y", "-i", str(video),
+        "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(audio_wav),
+    ])
+    run([
         cli,
         "-m", str(model),
-        "-f", str(video),
+        "-f", str(audio_wav),
         "-ojf",
         "--output-file", str(out_dir / "raw"),
     ])
