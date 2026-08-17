@@ -47,6 +47,9 @@ class PipelineConfig(BaseModel):
     captions_burn: bool = True
     target_height: int = 1080
     make_vertical: bool = True
+    render_backend: str = "ffmpeg"  # "ffmpeg" | "openshot"
+    openshot_python: str = "/opt/homebrew/bin/python3.14"
+    openshot_script: str = "~/Developer/autocut/scripts/render_openshot.py"
 
 
 class TTSConfig(BaseModel):
