@@ -1568,3 +1568,37 @@ cd ~/Developer/autocut && git add -A && git commit -m "feat: record command wrap
 
 **Type consistency:** `Recording` dataclass (`source`, `project_dir`, `raw_dir`, `work_dir`, `out_dir`) is used consistently across `library.py`, `pipeline.py`, `qc.py`. `compute_keep_segments` signature matches between Task 6 and its calls in Task 12. `run_pipeline(rec, cfg, voiceover_script, skip_music, skip_burn)` matches the CLI call in Task 12.
 ```
+
+---
+
+## Deviations & Additions (executed 2026-08-16)
+
+All tasks above are implemented and verified. Deviations from the original plan, recorded so future sessions don't redo them:
+
+### Whisper schema (Task 5/6)
+- `whisper-cli -ojf` (not `-oj`) is required for word timestamps. Output lives under `transcription[*].tokens[*]` with `offsets.from/to` in **milliseconds**; control tokens `[_BEG_]`/`[_TT_*]` must be filtered. `-oj` gives only segment-level text.
+- whisper-cli needs a **16 kHz mono WAV**; it silently produces no output on mp4/mov input. The transcribe stage converts via ffmpeg first.
+
+### ffmpeg build limits (Task 10)
+- Homebrew ffmpeg 8.1/9.0 has **no libass** → no `subtitles`/`drawtext` filters. Captions are burned via ImageMagick PNG overlays chained with ffmpeg `overlay` + `enable='between(t,a,b)'`. Requires `-shortest` (looped image inputs never end) and `-loop 1` per image.
+
+### OpenShot integration (added — user chose Full libopenshot)
+- Repos: `~/Developer/openshot/{openshot-qt,libopenshot,libopenshot-audio}` (openshot-qt = connorodea fork; libopenshot + audio = upstream).
+- **Build recipe (macOS 26, arm64):**
+  - `brew install swig qt opencv@4 zeromq cppzmq libomp` (ffmpeg already present; opencv 5 breaks libopenshot, use opencv@4).
+  - libopenshot-audio: remove `"-framework AGL"` from `CMakeLists.txt` (AGL removed from macOS 26 SDK; no symbols used). Prefix `/opt/homebrew`.
+  - libopenshot: `-DENABLE_RUBY=0` (Ruby bindings fail on macOS 26), `-DENABLE_OPENCV=ON -DENABLE_MAGICK=OFF`, `-DCMAKE_PREFIX_PATH="/opt/homebrew;/opt/homebrew/opt/opencv@4"`, and OpenMP flags pointing at keg-only libomp (`-DOpenMP_C_FLAGS="-Xpreprocessor -fopenmp" -DOpenMP_omp_LIBRARY=/opt/homebrew/opt/libomp/lib/libomp.dylib` + `-I` include).
+  - **FFmpeg 9 API patch** in `src/FFmpegWriter.cpp`: replace `codec->supported_samplerates`, `codec->ch_layouts`, `codec->sample_fmts`, `codec->pix_fmts` with `avcodec_get_supported_config(...)` (guarded `#if LIBAVCODEC_VERSION_MAJOR >= 62`). Also fixed an inverted `av_channel_layout_compare` branch.
+  - Python bindings are **Python 3.14-only** (`/opt/homebrew/python/_openshot.so` + `openshot.py`). AutoCut shells out to `/opt/homebrew/bin/python3.14` via `scripts/render_openshot.py` (never import from uv's 3.13 venv).
+  - **GC crash**: clips added to a `Timeline` must be retained (`tl._clips.append(clip)`); libopenshot holds raw C++ pointers and dereferences collected clips → SIGSEGV/SIGBUS in `Timeline::GetFrame`.
+  - `tl.GetMaxFrame()` over-reports (1830 for a 60-frame clip) — compute total frames from the EDL segments instead.
+- Render backend toggle: `config.yaml` → `pipeline.render_backend: ffmpeg | openshot`. OpenShot path builds a multi-track Timeline (picture + VO + music) and writes an OpenShot `.osp` project for GUI editing.
+- `.osp` is written from the job spec in pure Python (SWIG `Json` class is not exported).
+- libopenshot/libopenshot-audio source patches are committed locally (see their git logs).
+
+### Recording layer (Task 0)
+- OBS 32 websocket config lives in `~/Library/Application Support/obs-studio/global.ini` under `[General]` (`WSEnabled`, `WSAuthEnabled`, `WSPassword`, `WSPort`, `WSAlertsEnabled`) — not the legacy `plugin_config/obs-websocket/config.json`. Password already in `~/SonyCameraCapture2026/.env`.
+- `sob doctor`/`autosetup` all pass; sources + scenes wired. Only remaining manual step: pick the physical device in OBS Properties (Sony Camera → Guermok USB3 Video, Microphone → Wireless MICRO).
+
+### Known limitation
+- OpenCut handoff (`build_opencut_project.py`) still fails at its web-app `createCanvasSurface` step; AutoCut catches it and skips gracefully. The libopenshot `.osp` is the working editable-handoff path.

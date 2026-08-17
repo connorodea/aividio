@@ -56,6 +56,48 @@ def edit(
 
 
 @app.command()
+def record(
+    seconds: float = typer.Option(0.0, help="Record for N seconds, then stop (0 = until Ctrl+C)"),
+    profile: str = typer.Option("talking_head", help="sob profile"),
+    sob_dir: str = typer.Option("~/SonyCameraCapture2026", help="sob tool working dir"),
+    edit_after: bool = typer.Option(True, help="Auto-ingest + AI-edit when done"),
+):
+    """Start an OBS recording via sob, stop it, then ingest + edit."""
+    import json
+    import subprocess
+    import time
+
+    sob_root = Path(sob_dir).expanduser()
+    cfg_file = sob_root / "config.yaml"
+
+    subprocess.run(["sob", "start", "--profile", profile, "-c", str(cfg_file)], check=True, cwd=sob_root)
+    print(f"recording... (profile={profile})")
+    try:
+        if seconds > 0:
+            time.sleep(seconds)
+            subprocess.run(["sob", "stop", "-c", str(cfg_file)], check=True, cwd=sob_root)
+        else:
+            input("press Enter to stop recording...")
+            subprocess.run(["sob", "stop", "-c", str(cfg_file)], check=True, cwd=sob_root)
+    finally:
+        pass
+
+    if not edit_after:
+        return
+    res = subprocess.run(
+        ["sob", "recent", "-n", "1", "--json", "-c", str(cfg_file)],
+        check=True, capture_output=True, text=True, cwd=sob_root,
+    )
+    recs = json.loads(res.stdout)
+    if not recs:
+        print("no new recording found")
+        return
+    newest = Path(recs[0]["path"] if isinstance(recs[0], dict) else recs[0])
+    ingest()  # copies newest into library
+    edit(newest)
+
+
+@app.command()
 def watch():
     """Watch the OBS recording root and ingest new files continuously."""
     cfg = load_config()
