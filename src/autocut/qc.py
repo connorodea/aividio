@@ -17,9 +17,14 @@ def probe(path: Path) -> dict:
 def contact_sheet(video: Path, out_dir: Path, n: int = 4) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / "contact-sheet.jpg"
+    dur = float(probe(video)["format"].get("duration", 0) or 0)
+    # never request more frames than the video can provide
+    if dur > 0:
+        n = max(1, min(n, int(dur)))
+    fps_expr = f"1/{n}:round=down" if n > 1 else "1"
     run([
         "ffmpeg", "-y", "-i", str(video),
-        "-vf", f"fps=1/{n}:round=down,scale=480:-2,tile=1x{n}",
+        "-vf", f"fps={fps_expr},scale=480:-2,tile=1x{n}",
         "-frames:v", "1", str(out),
     ])
     return out

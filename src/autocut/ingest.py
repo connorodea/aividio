@@ -11,12 +11,12 @@ MEDIA_EXTS = {".mov", ".mp4", ".mkv"}
 
 
 def find_new_sources(recording_root: Path, library_root: Path) -> list[Path]:
-    """Return OBS files not yet imported (no matching project dir)."""
+    """Return OBS files not yet imported (raw copy not present in library)."""
     new = []
     for f in sorted(recording_root.rglob("*")):
         if f.is_file() and f.suffix.lower() in MEDIA_EXTS:
             project_dir = project_for_source(library_root, f)
-            if not project_dir.exists():
+            if not (project_dir / "raw" / f.name).exists():
                 new.append(f)
     return new
 

@@ -75,4 +75,6 @@ def compute_keep_segments(
             cur_end = w["end"] + silence_threshold
     if cur_end - cur_start >= min_keep_s:
         segs.append((cur_start, cur_end))
+    # never start before the source begins
+    segs = [(max(s, 0.0), e) for s, e in segs]
     return segs
