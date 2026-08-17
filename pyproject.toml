@@ -3,7 +3,13 @@ name = "autocut"
 version = "0.1.0"
 description = "Record Sony a7II via OBS, auto-ingest, and AI-edit locally."
 requires-python = ">=3.13"
-dependencies = ["typer>=0.26", "pydantic>=2.13", "PyYAML>=6.0", "openai>=2.0"]
+dependencies = [
+    "typer>=0.26",
+    "pydantic>=2.13",
+    "PyYAML>=6.0",
+    "openai>=2.0",
+    "rumps>=0.4.0",
+]
 
 [project.scripts]
 autocut = "autocut.cli:app"
