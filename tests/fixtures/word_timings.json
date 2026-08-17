@@ -1,0 +1,25 @@
+{
+  "systeminfo": {},
+  "model": {},
+  "params": {},
+  "result": {"language": "en"},
+  "transcription": [
+    {
+      "timestamps": {"from": "00:00:00,000", "to": "00:00:03,000"},
+      "offsets": {"from": 0, "to": 3000},
+      "text": " uh hello world um this is a test",
+      "tokens": [
+        {"text": "[_BEG_]", "offsets": {"from": 0, "to": 0}},
+        {"text": " uh", "offsets": {"from": 100, "to": 400}},
+        {"text": " hello", "offsets": {"from": 500, "to": 800}},
+        {"text": " world", "offsets": {"from": 800, "to": 1100}},
+        {"text": " um", "offsets": {"from": 1200, "to": 1500}},
+        {"text": " this", "offsets": {"from": 1600, "to": 1800}},
+        {"text": " is", "offsets": {"from": 1800, "to": 2000}},
+        {"text": " a", "offsets": {"from": 2000, "to": 2100}},
+        {"text": " test", "offsets": {"from": 2100, "to": 2400}},
+        {"text": "[_TT_130]", "offsets": {"from": 3000, "to": 3000}}
+      ]
+    }
+  ]
+}
