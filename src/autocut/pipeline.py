@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .config import AppConfig
 from .library import Recording
-from .qc import contact_sheet, probe, write_manifest
+from .qc import build_opencut, contact_sheet, probe, write_manifest
 from .stages import captions, cut, edl, music, render, transcribe, voiceover
 
 
@@ -53,13 +53,14 @@ def run_pipeline(
 
     # 6. captions
     cap_path = music_path
+    srt_path = None
     if not skip_burn:
-        srt = captions.words_to_srt(
+        srt_path = captions.words_to_srt(
             edl.load_words(words_json),
             rec.work_dir / "captions" / "captions.srt",
         )
         cap_path = captions.burn_captions(
-            music_path, srt, rec.work_dir / "captions"
+            music_path, srt_path, rec.work_dir / "captions"
         )
 
     # 7. render
@@ -68,7 +69,15 @@ def run_pipeline(
     if cfg.pipeline.make_vertical:
         artifacts["vertical"] = render.render_vertical(master, rec.out_dir)
 
-    # 8. qc + manifest
+    # 8. qc + manifest + opencut handoff
     artifacts["contact_sheet"] = contact_sheet(master, rec.out_dir)
+    if srt_path is not None:
+        artifacts["captions"] = srt_path
     write_manifest(rec, artifacts, cfg, {"probe": probe(master)["format"]})
+    try:
+        oc = build_opencut(rec, artifacts)
+        if oc is not None:
+            artifacts["opencut"] = oc
+    except Exception as exc:  # OpenCut is a nicety; never block the render
+        print(f"opencut handoff skipped: {exc}")
     return artifacts

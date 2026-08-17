@@ -39,3 +39,21 @@ def write_manifest(rec, artifacts: dict[str, Path], cfg, extra: dict | None = No
     out = rec.out_dir / "manifest.json"
     out.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return out
+
+
+def build_opencut(rec, artifacts: dict[str, Path]) -> Path | None:
+    """Create an editable OpenCut project from the picture master (reuse edit-video skill)."""
+    script = Path("/Users/connorodea/.claude/skills/edit-video/scripts/build_opencut_project.py")
+    master = artifacts.get("master")
+    if not master:
+        return None
+    out = rec.out_dir / "opencut-project"
+    import shutil
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True, exist_ok=True)
+    run([
+        "python3", str(script), "--name", rec.project_dir.name,
+        "--output-dir", str(out), "--picture", str(master),
+    ])
+    return out
