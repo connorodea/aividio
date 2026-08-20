@@ -3,15 +3,13 @@
 ## Done
 - [x] Phase 1 — core pipeline: `clipmaker.py` (yt-dlp + Pillow + ffmpeg), verified end-to-end.
 
-## Proposed phases (not started, ordered by dependency)
+## Proposed phases (ordered by dependency)
 
-- [ ] Phase 2 — HTTP API (FastAPI wrapper over `clipmaker.py`). Becomes the one
-      backend every other interface calls.
-- [ ] Phase 3 — MCP server (thin wrapper over the API) so agentic systems can
-      call it as a tool.
+- [x] Phase 2 — HTTP API (`api.py`, FastAPI, job-queue: POST/poll/download). Verified live.
+- [x] Phase 3 — MCP server (`mcp_server.py`, one `create_clip` tool). Registered
+      user-scope, connects clean (`claude mcp list`).
+- [x] Phase 5 — Claude Code Skill (`~/.claude/skills/clip-machine/`). Registered globally.
 - [ ] Phase 4 — ACP support (Agent Client Protocol) for ACP-speaking editors/agents.
-- [ ] Phase 5 — Claude Code Skill (SKILL.md) wrapping the CLI/API for repeatable
-      use inside Claude Code sessions.
 - [ ] Phase 6 — Frontend (web UI to queue/preview/export clips), designed via
       Refero MCP.
 - [ ] Phase 7 — SaaS-ification: auth, billing, multi-tenant hosting (Hetzner CO),

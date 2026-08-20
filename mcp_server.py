@@ -7,14 +7,14 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server import MCPServer
 
 from clipmaker import build_video, download_clip
 
 OUTPUT_DIR = Path(__file__).parent / "outputs"
 OUTPUT_DIR.mkdir(exist_ok=True)
 
-mcp = FastMCP("clip-machine")
+mcp = MCPServer("clip-machine")
 
 
 @mcp.tool()

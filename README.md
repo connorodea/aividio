@@ -5,10 +5,19 @@ hashtag bar + quote box with one highlighted keyword, burned onto a cropped
 clip. Built for the "faceless clip page" content format (find footage,
 re-cut, add a hook + hashtags, post).
 
-## Usage
+## Setup
 
 ```
-python3 clipmaker.py \
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+Also requires `yt-dlp` and `ffmpeg` on PATH (system-installed, not in the venv).
+
+## Usage — CLI
+
+```
+.venv/bin/python clipmaker.py \
   --url "https://youtu.be/VIDEO_ID" \
   --start 0:12 --end 0:33 \
   --hashtags "#Entrepreneurship #Leadership #StartupLife" \
@@ -17,7 +26,23 @@ python3 clipmaker.py \
   --output out.mp4
 ```
 
-Requires `yt-dlp`, `ffmpeg`, and Pillow (`pip install pillow`).
+## Usage — HTTP API
+
+```
+.venv/bin/uvicorn api:app
+```
+
+- `POST /clips` — JSON body `{url, start, end, hashtags, quote, highlight}` → `{job_id}`
+- `GET /clips/{job_id}` — poll status (`queued`/`running`/`done`/`failed`)
+- `GET /clips/{job_id}/download` — fetch the mp4 once `done`
+
+## Usage — MCP
+
+Registered as `clip-machine` in Claude Code's user-scope MCP config
+(`claude mcp list`). Exposes one tool, `create_clip`, same fields as
+above. Any agentic system that speaks MCP can call it directly.
+
+Also available as a Claude Code skill: `~/.claude/skills/clip-machine/`.
 
 ## Legal note
 
