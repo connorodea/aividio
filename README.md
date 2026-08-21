@@ -44,6 +44,27 @@ above. Any agentic system that speaks MCP can call it directly.
 
 Also available as a Claude Code skill: `~/.claude/skills/clip-machine/`.
 
+## Usage — ACP
+
+`acp_agent.py` speaks the Agent Client Protocol over stdio, for
+ACP-speaking editors/agents (e.g. Zed). Prompt is plain text, one
+`key: value` per line:
+
+```
+url: https://youtu.be/VIDEO_ID
+start: 0:12
+end: 0:33
+hashtags: #Entrepreneurship #Leadership
+quote: Anyone who wants to make more than they take, has my respect
+highlight: respect
+```
+
+`highlight` is optional; the other five fields are required. Run directly
+with `.venv/bin/python acp_agent.py`, or point an ACP client's agent
+command at it. Handshake (`initialize`/`new_session`/`prompt`) verified via
+`scripts/test_acp.py`; the render itself reuses the same `download_clip`/
+`build_video` functions already verified through the CLI and MCP paths.
+
 ## Legal note
 
 Fair use for redistributing whole interview segments is a case-by-case

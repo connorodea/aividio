@@ -9,7 +9,8 @@
 - [x] Phase 3 — MCP server (`mcp_server.py`, one `create_clip` tool). Registered
       user-scope, connects clean (`claude mcp list`).
 - [x] Phase 5 — Claude Code Skill (`~/.claude/skills/clip-machine/`). Registered globally.
-- [ ] Phase 4 — ACP support (Agent Client Protocol) for ACP-speaking editors/agents.
+- [x] Phase 4 — ACP support (`acp_agent.py`). Handshake verified
+      (`scripts/test_acp.py`: initialize/new_session/prompt + error path).
 - [ ] Phase 6 — Frontend (web UI to queue/preview/export clips), designed via
       Refero MCP.
 - [ ] Phase 7 — SaaS-ification: auth, billing, multi-tenant hosting (Hetzner CO),
