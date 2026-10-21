@@ -10,3 +10,7 @@ python-multipart==0.0.6
 python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
 aiofiles==23.2.1
+anthropic==0.21.0
+pytest==7.4.3
+pytest-asyncio==0.21.1
+httpx==0.25.2
