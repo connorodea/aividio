@@ -1,0 +1,78 @@
+"""Job execution with explicit state transitions. Used by the Celery task and by tests."""
+
+import logging
+import uuid
+
+from sqlalchemy import select, update
+
+from video_studio.config import Settings
+from video_studio.db import TERMINAL, Job, JobStatus, session_scope, utcnow
+from video_studio.pipeline import Cancelled, Providers, run_pipeline
+from video_studio.providers.base import ProviderError
+from video_studio.render import RenderError
+from video_studio.storage import job_dir
+
+log = logging.getLogger(__name__)
+
+
+class RetryableJobError(Exception):
+    pass
+
+
+def claim(job_id: uuid.UUID) -> Job | None:
+    """Move a queued (or interrupted running) job to RUNNING. Returns None if nothing to do."""
+    with session_scope() as db:
+        job = db.execute(select(Job).where(Job.id == job_id).with_for_update()).scalar_one_or_none()
+        if job is None or job.status in TERMINAL:
+            return None
+        if job.cancel_requested:
+            job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
+            return None
+        job.status = JobStatus.RUNNING
+        job.attempts += 1
+        job.started_at = job.started_at or utcnow()
+        job.error = None
+        db.flush()
+        db.expunge(job)
+        return job
+
+
+def _set(job_id: uuid.UUID, **values: object) -> None:
+    with session_scope() as db:
+        db.execute(update(Job).where(Job.id == job_id).values(**values))
+
+
+def _cancel_requested(job_id: uuid.UUID) -> bool:
+    with session_scope() as db:
+        return bool(db.scalar(select(Job.cancel_requested).where(Job.id == job_id)))
+
+
+def execute(job_id: uuid.UUID, settings: Settings, providers: Providers, final_attempt: bool) -> JobStatus:
+    job = claim(job_id)
+    if job is None:
+        with session_scope() as db:
+            current = db.scalar(select(Job.status).where(Job.id == job_id))
+        return current or JobStatus.FAILED
+    directory = job_dir(settings.data_dir, job.tenant_id, job.id)
+    try:
+        summary = run_pipeline(job.topic, directory, providers, settings,
+                               on_stage=lambda s: _set(job_id, stage=s),
+                               is_cancelled=lambda: _cancel_requested(job_id))
+    except Cancelled:
+        _set(job_id, status=JobStatus.CANCELLED, finished_at=utcnow())
+        return JobStatus.CANCELLED
+    except (ProviderError, RenderError, OSError) as exc:
+        retryable = getattr(exc, "retryable", isinstance(exc, OSError))
+        log.warning("job %s failed (retryable=%s): %s", job_id, retryable, exc)
+        if retryable and not final_attempt:
+            _set(job_id, status=JobStatus.QUEUED, error=str(exc)[:2000])
+            raise RetryableJobError(str(exc)) from exc
+        _set(job_id, status=JobStatus.FAILED, error=str(exc)[:2000], finished_at=utcnow())
+        return JobStatus.FAILED
+    except Exception as exc:
+        log.exception("job %s crashed", job_id)
+        _set(job_id, status=JobStatus.FAILED, error=f"internal error: {type(exc).__name__}",
+             finished_at=utcnow())
+        return JobStatus.FAILED
+    _set(job_id, status=JobStatus.SUCCEEDED, result=summary, stage=None, finished_at=utcnow())
+    return JobStatus.SUCCEEDED

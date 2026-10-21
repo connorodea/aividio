@@ -51,3 +51,6 @@ logs/
 
 # IDE
 .history/
+
+var/
+.ruff_cache/

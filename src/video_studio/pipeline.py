@@ -1,0 +1,164 @@
+"""Topic -> script -> media -> narration -> captions -> timeline -> MP4.
+
+Every stage writes its result into the job directory atomically. A re-run skips
+stages whose output already exists, so retries resume instead of starting over.
+"""
+
+import hashlib
+import json
+import os
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from video_studio.audio import concat_wavs, wav_duration_ms
+from video_studio.captions import Cue, cues_for_sentence, merge_short, to_srt
+from video_studio.config import Settings
+from video_studio.providers.base import MediaProvider, ProviderError, Script, ScriptProvider, TTSProvider
+from video_studio.render import render, verify_output
+from video_studio.timeline import Asset, AudioClip, Caption, Timeline, VisualClip
+
+TAIL_MS = 600
+STAGES = ("script", "media", "narration", "timeline", "render")
+
+
+class Cancelled(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Providers:
+    script: ScriptProvider
+    media: MediaProvider
+    tts: TTSProvider
+
+
+def build_providers(settings: Settings) -> Providers:
+    from video_studio.providers.offline import DeterministicScriptProvider, EspeakTTS, ProceduralMediaProvider
+
+    if settings.script_provider == "openrouter":
+        from video_studio.providers.openrouter_script import OpenRouterScriptProvider
+
+        if not settings.openrouter_api_key:
+            raise ProviderError("VS_OPENROUTER_API_KEY is not set", retryable=False)
+        script: ScriptProvider = OpenRouterScriptProvider(settings.openrouter_api_key, settings.openrouter_model)
+    else:
+        script = DeterministicScriptProvider()
+    if settings.media_provider == "pexels":
+        from video_studio.providers.pexels import PexelsMediaProvider
+
+        if not settings.pexels_api_key:
+            raise ProviderError("VS_PEXELS_API_KEY is not set", retryable=False)
+        media: MediaProvider = PexelsMediaProvider(settings.pexels_api_key)
+    else:
+        media = ProceduralMediaProvider()
+    return Providers(script=script, media=media, tts=EspeakTTS())
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _write_json(path: Path, data: object) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True))
+    os.replace(tmp, path)
+
+
+def plan_timeline(script: Script, media: list[dict], narration_rel: str, narration_sha: str,
+                  spans: list[tuple[int, int]], width: int = 1080, height: int = 1920) -> Timeline:
+    """Pure function: one scene per sentence, visuals tile the timeline, captions follow speech."""
+    if len(spans) != len(script.sentences) or len(media) != len(spans):
+        raise ValueError("script, media and narration spans must align")
+    narration_ms = spans[-1][0] + spans[-1][1]
+    duration = narration_ms + TAIL_MS
+    assets = [Asset(id="narration", kind="audio", path=narration_rel, sha256=narration_sha,
+                    provenance={"source": "tts", "license": "generated"})]
+    items: list = [AudioClip(asset_id="narration", start_ms=0, duration_ms=narration_ms)]
+    for i, (m, (start, _)) in enumerate(zip(media, spans, strict=True)):
+        aid = f"visual_{i:02d}"
+        assets.append(Asset(id=aid, kind=m["kind"], path=m["path"], sha256=m["sha256"],
+                            provenance=m["provenance"]))
+        v_start = 0 if i == 0 else start
+        v_end = spans[i + 1][0] if i + 1 < len(spans) else duration
+        items.append(VisualClip(asset_id=aid, start_ms=v_start, duration_ms=v_end - v_start,
+                                motion="zoom_in" if i % 2 == 0 else "zoom_out"))
+    cues: list[Cue] = []
+    for sentence, (start, dur) in zip(script.sentences, spans, strict=True):
+        cues.extend(cues_for_sentence(sentence, start, dur))
+    for c in merge_short(cues):
+        items.append(Caption(text=c.text, start_ms=c.start_ms, duration_ms=c.duration_ms))
+    return Timeline(width=width, height=height, duration_ms=duration, assets=assets, items=items)
+
+
+def run_pipeline(
+    topic: str,
+    job_dir: Path,
+    providers: Providers,
+    settings: Settings,
+    on_stage: Callable[[str], None] = lambda _s: None,
+    is_cancelled: Callable[[], bool] = lambda: False,
+) -> dict:
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    def checkpoint(stage: str) -> None:
+        if is_cancelled():
+            raise Cancelled(stage)
+        on_stage(stage)
+
+    checkpoint("script")
+    script_path = job_dir / "script.json"
+    if not script_path.exists():
+        s = providers.script.generate(topic)
+        _write_json(script_path, {**asdict(s), "provider": providers.script.name})
+    raw = json.loads(script_path.read_text())
+    script = Script(title=raw["title"], sentences=raw["sentences"], search_terms=raw["search_terms"])
+
+    checkpoint("media")
+    media_path = job_dir / "media.json"
+    if not media_path.exists():
+        terms = script.search_terms or [script.title]
+        media = []
+        for i in range(len(script.sentences)):
+            r = providers.media.fetch(terms[i % len(terms)], i, job_dir / "media", 1080, 1920)
+            media.append({"path": str(r.path.relative_to(job_dir)), "kind": r.kind, "sha256": _sha256(r.path),
+                          "provenance": r.provenance.model_dump(exclude_none=True)})
+        _write_json(media_path, media)
+    media = json.loads(media_path.read_text())
+
+    checkpoint("narration")
+    narr_meta = job_dir / "narration.json"
+    narration = job_dir / "audio" / "narration.wav"
+    if not narr_meta.exists():
+        parts = [providers.tts.synthesize(s, job_dir / "audio" / f"line_{i:02d}.wav")
+                 for i, s in enumerate(script.sentences)]
+        for p in parts:
+            if wav_duration_ms(p) <= 0:
+                raise ProviderError(f"TTS produced empty audio for {p.name}", retryable=True)
+        spans = concat_wavs(parts, narration)
+        _write_json(narr_meta, {"spans": spans, "sha256": _sha256(narration), "provider": providers.tts.name})
+    narr = json.loads(narr_meta.read_text())
+
+    checkpoint("timeline")
+    tl_path = job_dir / "timeline.json"
+    if not tl_path.exists():
+        tl = plan_timeline(script, media, str(narration.relative_to(job_dir)), narr["sha256"],
+                           [tuple(s) for s in narr["spans"]])
+        _write_json(tl_path, tl.model_dump(mode="json"))
+    tl = Timeline.model_validate_json(tl_path.read_text())
+
+    checkpoint("render")
+    out = job_dir / "output.mp4"
+    srt = job_dir / "captions.srt"
+    if not out.exists():
+        render(tl, job_dir, job_dir / "work", out, timeout_s=settings.render_timeout_s)
+    srt.write_text(to_srt([Cue(c.text, c.start_ms, c.duration_ms) for c in tl.captions()]))
+    summary = verify_output(out, tl)
+    summary.update({"sha256": _sha256(out), "captions": len(tl.captions()), "scenes": len(tl.visuals()),
+                    "title": script.title})
+    _write_json(job_dir / "verify.json", summary)
+    return summary

@@ -1,85 +1,75 @@
-version: '3.8'
+name: video-studio
+
+x-app: &app
+  build: .
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    VS_DATABASE_URL: postgresql+psycopg://video:video@postgres:5432/video_studio
+    VS_REDIS_URL: redis://redis:6379/0
+    VS_DATA_DIR: /data
+  volumes:
+    - video_data:/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_USER: video
       POSTGRES_PASSWORD: video
       POSTGRES_DB: video_studio
     ports:
-      - "5432:5432"
+      - "127.0.0.1:55432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U video"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      test: ["CMD-SHELL", "pg_isready -U video -d video_studio"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:56379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    environment:
+      VS_DATABASE_URL: postgresql+psycopg://video:video@postgres:5432/video_studio
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   api:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    command: python -m uvicorn src.video_studio.main:app --host 0.0.0.0 --port 8080 --reload
-    environment:
-      DATABASE_URL: postgresql://video:video@postgres:5432/video_studio
-      REDIS_URL: redis://redis:6379/0
-      PORT: 8080
+    <<: *app
+    command: ["uvicorn", "video_studio.api:app", "--host", "0.0.0.0", "--port", "8080"]
     ports:
-      - "8080:8080"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - .:/workspace
-      - /workspace/__pycache__
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    command: celery -A src.video_studio.tasks celery_app worker --loglevel=info
-    environment:
-      DATABASE_URL: postgresql://video:video@postgres:5432/video_studio
-      REDIS_URL: redis://redis:6379/0
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - .:/workspace
-      - /workspace/__pycache__
-
-  beat:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    command: celery -A src.video_studio.tasks celery_app beat --loglevel=info
-    environment:
-      DATABASE_URL: postgresql://video:video@postgres:5432/video_studio
-      REDIS_URL: redis://redis:6379/0
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - .:/workspace
-      - /workspace/__pycache__
+    <<: *app
+    command: ["celery", "-A", "video_studio.worker", "worker", "--loglevel=INFO", "--concurrency=2"]
 
 volumes:
-  postgres_data:
+  pg_data:
+  video_data:

@@ -1,0 +1,74 @@
+import os
+import tempfile
+from pathlib import Path
+
+_DATA = Path(tempfile.mkdtemp(prefix="vs-test-"))
+_BASE_DB = os.environ.get("VS_TEST_DATABASE_URL",
+                          "postgresql+psycopg://video:video@localhost:55432/video_studio_test")
+os.environ.update({
+    "VS_DATABASE_URL": _BASE_DB,
+    "VS_DATA_DIR": str(_DATA),
+    "VS_SIGNING_SECRET": "test-signing-secret-not-for-production",
+    "VS_CELERY_EAGER": "true",
+    "VS_SCRIPT_PROVIDER": "deterministic",
+    "VS_MEDIA_PROVIDER": "procedural",
+    "VS_PUBLIC_BASE_URL": "http://testserver",
+})
+
+import pytest  # noqa: E402
+from sqlalchemy import create_engine, text  # noqa: E402
+from sqlalchemy.engine import make_url  # noqa: E402
+
+
+def _db_available() -> bool:
+    url = make_url(_BASE_DB)
+    admin = url.set(database="postgres")
+    try:
+        eng = create_engine(admin, isolation_level="AUTOCOMMIT")
+        with eng.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{url.database}" WITH (FORCE)'))
+            c.execute(text(f'CREATE DATABASE "{url.database}"'))
+        eng.dispose()
+        return True
+    except Exception:
+        return False
+
+
+@pytest.fixture(scope="session")
+def database() -> str:
+    if not _db_available():
+        pytest.skip("PostgreSQL not reachable; start it with `docker compose up -d postgres`")
+    from alembic import command
+    from alembic.config import Config
+
+    cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "migrations"))
+    command.upgrade(cfg, "head")
+    return _BASE_DB
+
+
+@pytest.fixture
+def data_dir() -> Path:
+    return _DATA
+
+
+@pytest.fixture
+def client(database):
+    from fastapi.testclient import TestClient
+
+    from video_studio.api import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def make_tenant(database):
+    from video_studio.db import create_tenant, session_scope
+
+    def _make(name: str = "t") -> tuple[str, dict]:
+        with session_scope() as db:
+            tenant, key = create_tenant(db, name)
+            return str(tenant.id), {"Authorization": f"Bearer {key}"}
+
+    return _make
