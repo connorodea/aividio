@@ -1,0 +1,60 @@
+import uuid
+from datetime import timedelta
+
+import pytest
+
+from video_studio.db import Job, JobStatus, create_tenant, session_scope, utcnow
+
+pytestmark = pytest.mark.db
+
+
+@pytest.fixture
+def no_enqueue(monkeypatch):
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda job_id: None)
+
+
+def test_free_plan_concurrency_limit(client, make_tenant, no_enqueue):
+    _, h = make_tenant("free-conc", plan="free")
+    assert client.post("/v1/jobs", json={"topic": "first job"}, headers=h).status_code == 202
+    r = client.post("/v1/jobs", json={"topic": "second job"}, headers=h)
+    assert r.status_code == 429
+    assert r.json()["detail"] == "concurrency limit reached"
+    assert r.headers["Retry-After"] == "30"
+
+
+def test_cancelled_job_frees_the_slot(client, make_tenant, no_enqueue):
+    _, h = make_tenant("free-cancel", plan="free")
+    job = client.post("/v1/jobs", json={"topic": "first job"}, headers=h).json()
+    client.post(f"/v1/jobs/{job['id']}/cancel", headers=h)
+    assert client.post("/v1/jobs", json={"topic": "second job"}, headers=h).status_code == 202
+
+
+def test_monthly_budget_exhausted(client, make_tenant, no_enqueue):
+    tenant_id, h = make_tenant("free-budget", plan="free")
+    with session_scope() as db:
+        db.add(Job(tenant_id=uuid.UUID(tenant_id), topic="old", status=JobStatus.SUCCEEDED,
+                   result={"duration_ms": 299_001}, finished_at=utcnow() - timedelta(minutes=1)))
+    r = client.post("/v1/jobs", json={"topic": "over budget"}, headers=h)
+    assert r.status_code == 429
+    assert r.json()["detail"] == "monthly render quota exceeded"
+    assert int(r.headers["Retry-After"]) > 0
+
+
+def test_usage_from_other_tenant_not_counted(client, make_tenant, no_enqueue):
+    other_id, _ = make_tenant("heavy", plan="free")
+    _, h = make_tenant("light", plan="free")
+    with session_scope() as db:
+        db.add(Job(tenant_id=uuid.UUID(other_id), topic="big", status=JobStatus.SUCCEEDED,
+                   result={"duration_ms": 900_000}, finished_at=utcnow()))
+    assert client.post("/v1/jobs", json={"topic": "mine"}, headers=h).status_code == 202
+
+
+def test_business_plan_allows_parallel_jobs(client, make_tenant, no_enqueue):
+    _, h = make_tenant("biz", plan="business")
+    codes = [client.post("/v1/jobs", json={"topic": f"job {i}"}, headers=h).status_code for i in range(5)]
+    assert codes == [202] * 5
+
+
+def test_unknown_plan_rejected(database):
+    with session_scope() as db, pytest.raises(ValueError, match="unknown plan"):
+        create_tenant(db, "x", "platinum")

@@ -180,7 +180,7 @@
     "VS-04-001": {
       "evidence": "",
       "linear_id": "",
-      "note": "",
+      "note": "CLI client with live progress shipped (PR #5); Next.js dashboard drafting",
       "phase": "P3",
       "priority": "P1",
       "prs": [],
@@ -233,13 +233,13 @@
       "updated": "2026-10-21"
     },
     "VS-05-001": {
-      "evidence": "",
+      "evidence": "tests/test_quota_api.py, tests/test_quotas.py",
       "linear_id": "",
-      "note": "",
+      "note": "plans + admission (concurrency, monthly seconds, 429 Retry-After) live; per-plan max video length not yet enforced in the pipeline",
       "phase": "P4",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "In Progress",
       "title": "Implement usage accounting and quotas",
       "updated": "2026-10-21"
     },

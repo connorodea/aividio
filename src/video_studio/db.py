@@ -50,6 +50,7 @@ class Tenant(Base):
     __tablename__ = "tenants"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200))
+    plan: Mapped[str] = mapped_column(String(32), default="free", server_default="free")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -119,9 +120,13 @@ def hash_key(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def create_tenant(db: Session, name: str) -> tuple[Tenant, str]:
+def create_tenant(db: Session, name: str, plan: str = "free") -> tuple[Tenant, str]:
     """Create a tenant with one API key. The raw key is returned once and never stored."""
-    tenant = Tenant(name=name)
+    from video_studio.quotas import PLANS
+
+    if plan not in PLANS:
+        raise ValueError(f"unknown plan {plan!r}; choose one of {', '.join(PLANS)}")
+    tenant = Tenant(name=name, plan=plan)
     db.add(tenant)
     db.flush()
     raw = API_KEY_PREFIX + secrets.token_urlsafe(32)

@@ -27,7 +27,7 @@ def _create_tenant(args: argparse.Namespace) -> int:
     from video_studio.db import create_tenant, session_scope
 
     with session_scope() as db:
-        tenant, key = create_tenant(db, args.name)
+        tenant, key = create_tenant(db, args.name, args.plan)
         print(json.dumps({"tenant_id": str(tenant.id), "api_key": key}))
     return 0
 
@@ -297,6 +297,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("create-tenant", help="[server] Create a tenant and print its API key once")
     p.add_argument("name")
+    p.add_argument("--plan", default="free", choices=["free", "pro", "business"])
     p.set_defaults(func=_create_tenant)
 
     args = parser.parse_args(argv)
