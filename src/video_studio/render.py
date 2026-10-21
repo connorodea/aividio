@@ -3,6 +3,9 @@
 import json
 import shutil
 import subprocess
+import tempfile
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +28,26 @@ def _run(cmd: list[str], timeout: int) -> None:
         raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
     if proc.returncode != 0:
         raise RenderError(proc.stderr.decode(errors="replace")[-2000:])
+
+
+def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction: Callable[[float], None]) -> None:
+    """Run ffmpeg with `-progress pipe:1` and report out_time / total_s as it encodes."""
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen([cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]],
+                                stdout=subprocess.PIPE, stderr=err, text=True)
+        deadline = time.monotonic() + timeout
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if time.monotonic() > deadline:
+                proc.kill()
+                proc.wait()
+                raise RenderError(f"ffmpeg timed out after {timeout}s")
+            key, _, value = line.strip().partition("=")
+            if key == "out_time_us" and value.isdigit() and total_s > 0:
+                on_fraction(min(int(value) / 1e6 / total_s, 1.0))
+        if proc.wait() != 0:
+            err.seek(0)
+            raise RenderError(err.read().decode(errors="replace")[-2000:])
 
 
 def _ffmpeg() -> str:
@@ -118,8 +141,16 @@ def render_caption_png(text: str, style: CaptionStyle, width: int, height: int, 
     return CaptionImage(out, x, y)
 
 
-def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeout_s: int = 900) -> Path:
-    """Render `tl` to `out_path`. Asset paths in the timeline are relative to `asset_root`."""
+Progress = Callable[[float, str], None]
+SEGMENT_SHARE = 0.45  # share of render time spent on per-scene segments; the rest is the final encode
+
+
+def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeout_s: int = 900,
+           progress: Progress = lambda _f, _d: None) -> Path:
+    """Render `tl` to `out_path`. Asset paths in the timeline are relative to `asset_root`.
+
+    `progress(fraction, detail)` is called with fraction in [0, 1] of this render.
+    """
     work_dir.mkdir(parents=True, exist_ok=True)
     visuals = _check_visual_coverage(tl)
     fps = tl.fps
@@ -131,8 +162,10 @@ def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeo
             raise RenderError(f"visual clip {i} is shorter than one frame")
         asset = tl.asset(clip.asset_id)
         seg = work_dir / f"seg_{i:03d}.mp4"
+        progress(SEGMENT_SHARE * i / len(visuals), f"scene {i + 1}/{len(visuals)}")
         _run(_segment_cmd(tl, clip, asset_root / asset.path, asset.kind, frames, seg), timeout_s)
         segments.append(seg)
+    progress(SEGMENT_SHARE, "compositing captions and audio")
 
     concat_list = work_dir / "segments.txt"
     concat_list.write_text("".join(f"file '{s.name}'\n" for s in segments))
@@ -180,11 +213,13 @@ def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeo
     filter_file.write_text(";\n".join(filters))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_out = out_path.with_suffix(".partial.mp4")
-    _run([_ffmpeg(), "-hide_banner", "-y", *inputs, "-/filter_complex", str(filter_file), *maps,
+    _run_with_progress([_ffmpeg(), "-hide_banner", "-y", *inputs, "-/filter_complex", str(filter_file), *maps,
           "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(fps),
           "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-t", f"{total_s:.3f}",
-          "-movflags", "+faststart", str(tmp_out)], timeout_s)
+          "-movflags", "+faststart", str(tmp_out)], timeout_s, total_s,
+                       lambda f: progress(SEGMENT_SHARE + (1 - SEGMENT_SHARE) * f, f"encoding {f:.0%}"))
     tmp_out.replace(out_path)
+    progress(1.0, "encoded")
     return out_path
 
 

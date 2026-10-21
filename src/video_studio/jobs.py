@@ -1,6 +1,7 @@
 """Job execution with explicit state transitions. Used by the Celery task and by tests."""
 
 import logging
+import time
 import uuid
 
 from sqlalchemy import select, update
@@ -54,10 +55,21 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers, final_a
             current = db.scalar(select(Job.status).where(Job.id == job_id))
         return current or JobStatus.FAILED
     directory = job_dir(settings.data_dir, job.tenant_id, job.id)
+    last = {"t": 0.0, "p": -1.0}
+
+    def on_progress(fraction: float, detail: str) -> None:
+        # Throttle DB writes: at most ~2/s unless the bar moved by 2 points.
+        now = time.monotonic()
+        if fraction < 1.0 and now - last["t"] < 0.5 and fraction - last["p"] < 0.02:
+            return
+        last.update(t=now, p=fraction)
+        _set(job_id, progress=fraction, detail=detail[:160])
+
     try:
         summary = run_pipeline(job.topic, directory, providers, settings,
                                on_stage=lambda s: _set(job_id, stage=s),
-                               is_cancelled=lambda: _cancel_requested(job_id))
+                               is_cancelled=lambda: _cancel_requested(job_id),
+                               on_progress=on_progress)
     except Cancelled:
         _set(job_id, status=JobStatus.CANCELLED, finished_at=utcnow())
         return JobStatus.CANCELLED
@@ -74,5 +86,6 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers, final_a
         _set(job_id, status=JobStatus.FAILED, error=f"internal error: {type(exc).__name__}",
              finished_at=utcnow())
         return JobStatus.FAILED
-    _set(job_id, status=JobStatus.SUCCEEDED, result=summary, stage=None, finished_at=utcnow())
+    _set(job_id, status=JobStatus.SUCCEEDED, result=summary, stage=None, progress=1.0, detail="done",
+         finished_at=utcnow())
     return JobStatus.SUCCEEDED
