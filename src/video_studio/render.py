@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from video_studio.timeline import CaptionStyle, Timeline, VisualClip
 
-FONT_PATH = Path(__file__).resolve().parents[2] / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
+FONT_PATH = Path(__file__).resolve().parent / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
 MAX_ZOOM = 1.15
 
 
