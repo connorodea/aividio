@@ -2,9 +2,9 @@
   "schema": 1,
   "tasks": {
     "VS-01-001": {
-      "evidence": "",
+      "evidence": "docs/P0_LICENSE_AUDIT.md",
       "linear_id": "",
-      "note": "font + Pexels + eSpeak checked; docs/P0_LICENSE_AUDIT.md has an unverified claim to correct",
+      "note": "audit done from primary sources; automated license gate (scripts/license_check.py) still missing",
       "phase": "P0",
       "priority": "P0",
       "prs": [],
@@ -13,13 +13,13 @@
       "updated": "2026-10-21"
     },
     "VS-01-002": {
-      "evidence": "",
+      "evidence": "docs/P0_LICENSE_AUDIT.md: licenses via gh/HF/PyPI APIs, commits pinned",
       "linear_id": "",
       "note": "",
       "phase": "P0",
       "priority": "P0",
       "prs": [],
-      "status": "Backlog",
+      "status": "Done",
       "title": "Review upstream repositories and pin commits",
       "updated": "2026-10-21"
     },
