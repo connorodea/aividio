@@ -1,46 +1,63 @@
-# P0 License Audit — Video Studio
+# License audit (VS-01-001 / VS-01-002)
 
-**Status**: In Progress  
-**Last Updated**: 2026-10-21
+Checked 2026-10-21 from primary sources: GitHub license API (`gh api repos/<r>/license`),
+Hugging Face model API (`cardData.license`), PyPI metadata, and `ffmpeg -version` inside our image.
+This is an engineering review, not legal advice. Items marked **Counsel** need a lawyer before a
+commercial launch.
 
-## Scope
+> Correction: an earlier draft of this file said Whisper weights were CC-BY-NC-4.0. That was wrong.
+> openai/whisper (code and weights) is MIT, and Systran/faster-whisper-small is MIT.
 
-Audit FOSS dependencies and model weights against commercial usage terms. Verify FFmpeg build and GPL/LGPL compatibility.
+## Policy
 
-## Candidates Reviewed
+1. Copyleft (GPL) components run **only as separate programs** (subprocess or separate container),
+   never imported into `video_studio`. Our code stays under our own license.
+2. Every media asset carries provenance (source, license, URL, author) in the timeline.
+3. Non-commercial or source-available-with-restrictions code is reference-only: no copying.
 
-### ✅ Approved — MIT/Apache-2.0
+## Upstream code (pinned for reference)
 
-- **faster-whisper** (MIT) — ASR transcription
-  - Dependency: `openai-whisper` (MIT)
-  - Model weights: CC-BY-NC-4.0 (non-commercial) — **BLOCKER: requires license exception for commercial use**
-  
-### ⚠️ Blocked — Non-Commercial Restrictions
+| Project | License | Pinned commit | Use |
+|---|---|---|---|
+| harry0703/MoneyPrinterTurbo | MIT | `6992380c5e82` | Reference only. No code vendored; our pipeline is independent. |
+| jongan69/ClipCaptionAI | MIT | `43d24a2c5fe0` | Reference only. |
+| SYSTRAN/faster-whisper | MIT | `9e472ae9de8b` | Candidate for word-level caption timing (VS-03-004). |
+| openai/whisper | MIT (code + weights) | `86098128c0b4` | Weights usable commercially. |
+| thewh1teagle/kokoro-onnx | MIT | `3596b2676428` | TTS candidate; **pulls GPL-3 phonemizer** (see below). |
+| hexgrad/kokoro | Apache-2.0 | `dfb907a02bba` | Reference. |
+| rhasspy/piper | MIT, **archived** | `73c04d81d559` | Not used (unmaintained). |
+| OHF-Voice/piper1-gpl | GPL-3.0 | `619f513580c0` | Not used in-process; would need process isolation. |
+| remotion-dev/remotion | Remotion License (company license required above a size) | `1ca84d5657ac` | **Not adopted.** |
+| IgorShadurin/app.yumcut.com | PolyForm Noncommercial 1.0.0 | `7423bb9f09b6` | **Do not reuse.** UX reference only. |
 
-- **OpenAI Whisper model weights** — CC-BY-NC-4.0
-  - **Decision**: Use Piper TTS + open ASR models instead
-  - Alternatives: `nemo-models` (Apache 2.0) or open Vosk/Silero models
+## Model weights
 
-### ⏳ Pending Verification
+| Model | License | HF revision |
+|---|---|---|
+| hexgrad/Kokoro-82M | Apache-2.0 | `f3ff3571791e` |
+| onnx-community/Kokoro-82M-v1.0-ONNX | Apache-2.0 | `1939ad2a8e41` |
+| Systran/faster-whisper-small | MIT | `536b0662742c` |
 
-- **MoneyPrinterTurbo** — Claimed MIT, requires source pinning and transitive dependency check
-- **FFmpeg** — LGPL/GPL binary configuration must be verified (–enable-gpl, –enable-libx264 implications)
-- **ClipCaptionAI** — License status unclear in repo
-- **Remotion** — Commercial license review required before adoption
+## Runtime binaries and libraries in use
 
-## Recommendation
+| Component | License | How we use it | Obligation |
+|---|---|---|---|
+| FFmpeg 7.1.5 (Debian, `--enable-gpl --enable-libx264`) | GPL-2.0+ build | Separate process | If the image is **distributed** to customers (self-hosted sales), provide FFmpeg/x264 source or a written offer. **Counsel** for the distribution model. |
+| eSpeak NG 1.52 | GPL-3.0 | Separate process | Same as FFmpeg. Output audio is not covered by the GPL. |
+| phonemizer 3.4 (dep of kokoro-onnx) | GPL-3.0 | **Must not** be imported into `video_studio` | Run Kokoro in its own process/venv. |
+| espeakng-loader | MIT | — | — |
+| DejaVu Sans Bold (bundled font) | Bitstream Vera license + public-domain changes | Embedded in renders | License file shipped at `src/video_studio/assets/fonts/DejaVu-LICENSE.txt`. |
+| Python deps (FastAPI, SQLAlchemy, psycopg, Celery, Pillow, httpx, Alembic) | MIT / BSD / LGPL-3 (psycopg) / HPND (Pillow) | Imported | psycopg is LGPL-3: dynamic use is fine; do not modify-and-ship without source. |
 
-**Postpone upstream integration pending explicit vendor review and legal sign-off.**
+## Media sources
 
-Use in-house implementations for:
-1. Script generation (LLM-based via Claude API)
-2. Caption generation and layout
-3. Voiceover (Piper TTS with Apache models)
-4. Footage selection (keyword + metadata search, no third-party feeds initially)
+| Source | License | Notes |
+|---|---|---|
+| Procedural backgrounds | Original generated work | Default offline mode. |
+| Pexels | Pexels License (free commercial use, no attribution required) | We still store author + URL. Pexels forbids reselling unmodified clips and implying endorsement. |
 
-## Next Steps
+## Open items
 
-1. Verify FFmpeg LGPL build with counsel
-2. Pin and vendor MoneyPrinterTurbo source at audit-verified commit
-3. Document all model weight licenses in binary artifacts
-4. Create CI gate to prevent unlicensed weights from shipping
+- **Counsel:** distribution model for self-hosted customers (GPL source-offer duties for FFmpeg/x264/eSpeak NG).
+- Automated gate: fail the build if a new dependency has a GPL/AGPL/non-commercial license and is
+  imported in-process (planned: `scripts/license_check.py`).
