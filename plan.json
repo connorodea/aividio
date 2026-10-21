@@ -1,0 +1,703 @@
+{
+  "version": "1.0",
+  "project": {
+    "name": "Video Studio",
+    "goal": "Commercial self-hostable short-form video creation SaaS",
+    "mvp": "Topic to captioned, narrated 1080x1920 MP4 via API and dashboard",
+    "no_github_actions": true
+  },
+  "stack": {
+    "frontend": "Next.js",
+    "api": "FastAPI",
+    "database": "PostgreSQL",
+    "queue": "Celery Redis",
+    "renderer": "FFmpeg",
+    "speech": "Piper/Chatterbox subject to model licenses",
+    "asr": "faster-whisper",
+    "storage": "S3-compatible"
+  },
+  "foss_candidates": [
+    {
+      "name": "MoneyPrinterTurbo",
+      "url": "https://github.com/harry0703/MoneyPrinterTurbo",
+      "role": "video pipeline reference",
+      "gate": "verify MIT at pinned commit and transitive dependencies"
+    },
+    {
+      "name": "ClipCaptionAI",
+      "url": "https://github.com/jongan69/ClipCaptionAI",
+      "role": "captions and editing reference",
+      "gate": "verify license"
+    },
+    {
+      "name": "faster-whisper",
+      "url": "https://github.com/SYSTRAN/faster-whisper",
+      "role": "transcription",
+      "gate": "verify license and model weights"
+    },
+    {
+      "name": "FFmpeg",
+      "url": "https://github.com/FFmpeg/FFmpeg",
+      "role": "rendering",
+      "gate": "review LGPL/GPL binary configuration"
+    },
+    {
+      "name": "Remotion",
+      "url": "https://github.com/remotion-dev/remotion",
+      "role": "optional composition",
+      "gate": "review commercial license before adoption"
+    },
+    {
+      "name": "YumCut",
+      "url": "https://github.com/IgorShadurin/app.yumcut.com",
+      "role": "UX reference only",
+      "gate": "do not reuse commercially without authorization"
+    }
+  ],
+  "agent_rules": [
+    "Never copy proprietary Revid code or assets",
+    "No GitHub Actions",
+    "No secrets in git",
+    "No incomplete stubs presented as production",
+    "Pin and audit FOSS licenses",
+    "Tests and proof required for Done",
+    "Use official publishing APIs",
+    "Linear owns engineering status; Sheets owns reporting; Todoist owns personal actions"
+  ],
+  "definition_of_done": [
+    "Acceptance criteria met",
+    "Unit and integration tests pass",
+    "Security and licensing checks complete",
+    "Documentation and evidence URL recorded"
+  ],
+  "milestones": [
+    {
+      "phase": "P0",
+      "name": "Discovery & licenses",
+      "exit_gate": "All critical tasks accepted with evidence"
+    },
+    {
+      "phase": "P1",
+      "name": "Platform & data",
+      "exit_gate": "All critical tasks accepted with evidence"
+    },
+    {
+      "phase": "P2",
+      "name": "Video generation",
+      "exit_gate": "All critical tasks accepted with evidence"
+    },
+    {
+      "phase": "P3",
+      "name": "Frontend & editor",
+      "exit_gate": "All critical tasks accepted with evidence"
+    },
+    {
+      "phase": "P4",
+      "name": "SaaS & security",
+      "exit_gate": "All critical tasks accepted with evidence"
+    },
+    {
+      "phase": "P5",
+      "name": "Distribution & analytics",
+      "exit_gate": "All critical tasks accepted with evidence"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "VS-01-001",
+      "phase": "P0",
+      "title": "Audit licenses, dependencies, model weights and FFmpeg build",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-01-002",
+      "phase": "P0",
+      "title": "Review upstream repositories and pin commits",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-01-003",
+      "phase": "P0",
+      "title": "Define architecture and canonical video timeline schema",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-01-004",
+      "phase": "P0",
+      "title": "Threat model and media rights policy",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-02-001",
+      "phase": "P1",
+      "title": "Bootstrap monorepo, Docker Compose and local CI",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-02-002",
+      "phase": "P1",
+      "title": "Create database schema and migrations",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-02-003",
+      "phase": "P1",
+      "title": "Build authentication and tenant isolation",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-02-004",
+      "phase": "P1",
+      "title": "Build durable job queue with retry and cancellation",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-02-005",
+      "phase": "P1",
+      "title": "Implement object storage and signed URLs",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-03-001",
+      "phase": "P2",
+      "title": "Implement provider-neutral script generator",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-03-002",
+      "phase": "P2",
+      "title": "Implement media search with provenance",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-03-003",
+      "phase": "P2",
+      "title": "Implement local voice generation",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-03-004",
+      "phase": "P2",
+      "title": "Implement Whisper transcription and timings",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-03-005",
+      "phase": "P2",
+      "title": "Implement scene planner and caption layout",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-03-006",
+      "phase": "P2",
+      "title": "Implement FFmpeg video renderer",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-03-007",
+      "phase": "P2",
+      "title": "Implement end-to-end smoke render and quality checks",
+      "status": "Backlog",
+      "priority": "P0",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-04-001",
+      "phase": "P3",
+      "title": "Build Next.js dashboard and project CRUD",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-04-002",
+      "phase": "P3",
+      "title": "Build template catalog and configuration",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-04-003",
+      "phase": "P3",
+      "title": "Build preview and export UI",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-04-004",
+      "phase": "P3",
+      "title": "Build editable timeline and captions",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-04-005",
+      "phase": "P3",
+      "title": "Accessibility and browser tests",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-05-001",
+      "phase": "P4",
+      "title": "Implement usage accounting and quotas",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-05-002",
+      "phase": "P4",
+      "title": "Implement Stripe subscriptions and webhooks",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-05-003",
+      "phase": "P4",
+      "title": "Add monitoring, audit logs and alerting",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-05-004",
+      "phase": "P4",
+      "title": "Implement backups and restore tests",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-05-005",
+      "phase": "P4",
+      "title": "Run load, security and cross-tenant tests",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-06-001",
+      "phase": "P5",
+      "title": "Implement long-video clip discovery",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-06-002",
+      "phase": "P5",
+      "title": "Implement batch campaigns",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-06-003",
+      "phase": "P5",
+      "title": "Integrate official publishing APIs",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-06-004",
+      "phase": "P5",
+      "title": "Implement analytics and A/B testing",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    },
+    {
+      "id": "VS-06-005",
+      "phase": "P5",
+      "title": "Implement feedback optimization and public API",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Working implementation or documented decision",
+        "Automated positive/negative tests",
+        "Security and licensing reviewed",
+        "Reproducible evidence and docs"
+      ]
+    }
+  ],
+  "integration": {
+    "key": "task.id",
+    "linear": "engineering source of truth",
+    "sheets": "reporting and reconciliation",
+    "todoist": "selected personal reminders only",
+    "sync": "Linear to Sheets; flagged actions to Todoist; idempotent external ID mapping; no blind bidirectional synchronization"
+  }
+}

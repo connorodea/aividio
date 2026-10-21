@@ -1,0 +1,2 @@
+# Video Studio Agent Contract
+Read plan.json first. Select highest-priority unblocked task. Audit upstream licenses before reusing code. Implement complete functionality with unit/integration tests, error handling, tenant isolation, and documentation. For video changes produce an actual playable MP4 and verify audio, captions, duration and 9:16 resolution. Never mark Done without evidence. Update Linear, then Sheets. Todoist is for human follow-ups only. No GitHub Actions, secrets, proprietary Revid.ai code or unlicensed assets.
