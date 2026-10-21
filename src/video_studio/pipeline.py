@@ -20,6 +20,8 @@ from video_studio.timeline import Asset, AudioClip, Caption, Timeline, VisualCli
 
 TAIL_MS = 600
 STAGES = ("script", "media", "narration", "timeline", "render")
+# Share of total wall time each stage takes on a typical offline run; used only for the progress bar.
+STAGE_WEIGHTS = {"script": 0.02, "media": 0.08, "narration": 0.12, "timeline": 0.01, "render": 0.77}
 
 
 class Cancelled(Exception):
@@ -102,13 +104,19 @@ def run_pipeline(
     settings: Settings,
     on_stage: Callable[[str], None] = lambda _s: None,
     is_cancelled: Callable[[], bool] = lambda: False,
+    on_progress: Callable[[float, str], None] = lambda _f, _d: None,
 ) -> dict:
     job_dir.mkdir(parents=True, exist_ok=True)
+    done_before = {s: sum(STAGE_WEIGHTS[x] for x in STAGES[: STAGES.index(s)]) for s in STAGES}
+
+    def report(stage: str, fraction: float, detail: str) -> None:
+        on_progress(round(done_before[stage] + STAGE_WEIGHTS[stage] * fraction, 4), f"{stage}: {detail}")
 
     def checkpoint(stage: str) -> None:
         if is_cancelled():
             raise Cancelled(stage)
         on_stage(stage)
+        report(stage, 0.0, "started")
 
     checkpoint("script")
     script_path = job_dir / "script.json"
@@ -124,6 +132,7 @@ def run_pipeline(
         terms = script.search_terms or [script.title]
         media = []
         for i in range(len(script.sentences)):
+            report("media", i / len(script.sentences), f"visual {i + 1}/{len(script.sentences)}")
             r = providers.media.fetch(terms[i % len(terms)], i, job_dir / "media", 1080, 1920)
             media.append({"path": str(r.path.relative_to(job_dir)), "kind": r.kind, "sha256": _sha256(r.path),
                           "provenance": r.provenance.model_dump(exclude_none=True)})
@@ -134,8 +143,10 @@ def run_pipeline(
     narr_meta = job_dir / "narration.json"
     narration = job_dir / "audio" / "narration.wav"
     if not narr_meta.exists():
-        parts = [providers.tts.synthesize(s, job_dir / "audio" / f"line_{i:02d}.wav")
-                 for i, s in enumerate(script.sentences)]
+        parts = []
+        for i, s in enumerate(script.sentences):
+            report("narration", i / len(script.sentences), f"line {i + 1}/{len(script.sentences)}")
+            parts.append(providers.tts.synthesize(s, job_dir / "audio" / f"line_{i:02d}.wav"))
         for p in parts:
             if wav_duration_ms(p) <= 0:
                 raise ProviderError(f"TTS produced empty audio for {p.name}", retryable=True)
@@ -155,10 +166,12 @@ def run_pipeline(
     out = job_dir / "output.mp4"
     srt = job_dir / "captions.srt"
     if not out.exists():
-        render(tl, job_dir, job_dir / "work", out, timeout_s=settings.render_timeout_s)
+        render(tl, job_dir, job_dir / "work", out, timeout_s=settings.render_timeout_s,
+               progress=lambda f, d: report("render", f, d))
     srt.write_text(to_srt([Cue(c.text, c.start_ms, c.duration_ms) for c in tl.captions()]))
     summary = verify_output(out, tl)
     summary.update({"sha256": _sha256(out), "captions": len(tl.captions()), "scenes": len(tl.visuals()),
                     "title": script.title})
     _write_json(job_dir / "verify.json", summary)
+    on_progress(1.0, "verified")
     return summary

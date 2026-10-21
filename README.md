@@ -22,6 +22,20 @@ Default mode is fully offline and free: template script, generated backgrounds, 
 Set `VS_SCRIPT_PROVIDER=openrouter` + `VS_OPENROUTER_API_KEY` for LLM scripts, and
 `VS_MEDIA_PROVIDER=pexels` + `VS_PEXELS_API_KEY` for stock video.
 
+## CLI
+
+```bash
+video-studio login --url http://localhost:8080      # prompts for the API key; saved with mode 600
+video-studio make "How tides work" --open           # live progress, then downloads + storyboard
+video-studio jobs                                   # recent jobs table
+video-studio watch <id> | show <id> | cancel <id>
+video-studio demo                                   # full end-to-end product check, PASS/FAIL table
+```
+
+`make`/`show` print the output summary, a scene + caption timeline strip, an audio waveform, and
+terminal thumbnails of each scene, and save `contact_sheet.png` next to the MP4.
+Set `VS_CLI_RECORD=run.svg` to save the terminal output as an SVG.
+
 ## Develop
 
 ```bash

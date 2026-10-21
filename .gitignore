@@ -54,3 +54,7 @@ logs/
 
 var/
 .ruff_cache/
+
+# Claude Code runtime files
+.claude/*.lock
+.claude/settings.local.json
