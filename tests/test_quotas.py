@@ -1,0 +1,233 @@
+from dataclasses import FrozenInstanceError
+from datetime import UTC, date, datetime, timedelta, timezone
+
+import pytest
+
+from video_studio.quotas import (
+    PLANS,
+    Decision,
+    Plan,
+    Usage,
+    billing_period_start,
+    charge,
+    check_admission,
+    clamp_target_duration,
+    next_period_start,
+)
+
+FREE = PLANS["free"]
+
+
+def utc(*args: int) -> datetime:
+    return datetime(*args, tzinfo=UTC)
+
+
+def test_plans_catalog():
+    assert PLANS == {
+        "free": Plan(name="free", monthly_render_seconds=300, max_concurrent_jobs=1, max_video_seconds=60),
+        "pro": Plan(name="pro", monthly_render_seconds=6000, max_concurrent_jobs=3, max_video_seconds=180),
+        "business": Plan(name="business", monthly_render_seconds=60000, max_concurrent_jobs=10,
+                         max_video_seconds=600),
+    }
+
+
+def test_period_start_on_anchor_day():
+    assert billing_period_start(utc(2025, 6, 15), 15) == date(2025, 6, 15)
+
+
+def test_period_start_before_anchor_rolls_to_previous_month():
+    assert billing_period_start(utc(2025, 6, 14, 23, 59, 59), 15) == date(2025, 5, 15)
+
+
+def test_january_rolls_to_december_of_previous_year():
+    assert billing_period_start(utc(2025, 1, 5), 15) == date(2024, 12, 15)
+
+
+def test_anchor_31_in_feb_non_leap():
+    assert billing_period_start(utc(2025, 2, 27, 23, 59, 59), 31) == date(2025, 1, 31)
+    assert billing_period_start(utc(2025, 2, 28), 31) == date(2025, 2, 28)
+    assert billing_period_start(utc(2025, 3, 1), 31) == date(2025, 2, 28)
+    assert billing_period_start(utc(2025, 3, 30, 23, 59, 59), 31) == date(2025, 2, 28)
+    assert billing_period_start(utc(2025, 3, 31), 31) == date(2025, 3, 31)
+
+
+def test_anchor_31_in_feb_leap_year():
+    assert billing_period_start(utc(2024, 2, 28, 23, 59, 59), 31) == date(2024, 1, 31)
+    assert billing_period_start(utc(2024, 2, 29), 31) == date(2024, 2, 29)
+    assert billing_period_start(utc(2024, 3, 1), 31) == date(2024, 2, 29)
+
+
+def test_anchor_30_clamps_to_28_in_feb():
+    assert billing_period_start(utc(2025, 2, 27), 30) == date(2025, 1, 30)
+    assert billing_period_start(utc(2025, 2, 28), 30) == date(2025, 2, 28)
+
+
+def test_period_is_evaluated_in_now_own_timezone():
+    local = datetime(2025, 2, 28, 1, 0, tzinfo=timezone(timedelta(hours=2)))
+    assert local.astimezone(UTC).date() == date(2025, 2, 27)
+    assert billing_period_start(local, 31) == date(2025, 2, 28)
+
+
+def test_naive_now_rejected():
+    with pytest.raises(ValueError):
+        billing_period_start(datetime(2025, 2, 10), 31)
+
+
+@pytest.mark.parametrize("anchor_day", [0, 32, -1])
+def test_anchor_day_out_of_range_rejected(anchor_day):
+    with pytest.raises(ValueError):
+        billing_period_start(utc(2025, 2, 10), anchor_day)
+
+
+def test_next_period_start_adds_one_month_with_clamping():
+    assert next_period_start(date(2025, 1, 31)) == date(2025, 2, 28)
+    assert next_period_start(date(2024, 1, 31)) == date(2024, 2, 29)
+    assert next_period_start(date(2025, 2, 28)) == date(2025, 3, 28)
+    assert next_period_start(date(2024, 12, 31)) == date(2025, 1, 31)
+    assert next_period_start(date(2025, 6, 1)) == date(2025, 7, 1)
+
+
+def test_admission_allowed_within_limits():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=299, jobs_running=0)
+    assert check_admission(FREE, usage, utc(2025, 2, 15, 12)) == Decision(allowed=True)
+
+
+@pytest.mark.parametrize(
+    "plan_name, render_seconds_used, jobs_running",
+    [("free", 299, 0), ("pro", 5999, 2), ("business", 59999, 9)],
+)
+def test_admission_allowed_one_below_each_limit(plan_name, render_seconds_used, jobs_running):
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=render_seconds_used,
+                  jobs_running=jobs_running)
+    assert check_admission(PLANS[plan_name], usage, utc(2025, 2, 15)).allowed is True
+
+
+@pytest.mark.parametrize(
+    "plan_name, render_seconds_used, jobs_running",
+    [("free", 300, 1), ("pro", 6000, 3), ("business", 60000, 10)],
+)
+def test_admission_denied_at_exact_limits(plan_name, render_seconds_used, jobs_running):
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=render_seconds_used,
+                  jobs_running=jobs_running)
+    decision = check_admission(PLANS[plan_name], usage, utc(2025, 2, 15))
+    assert decision == Decision(allowed=False, reason="concurrency limit reached", retry_after_s=30)
+
+
+def test_admission_denies_concurrency_with_fixed_retry_after():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=0, jobs_running=1)
+    decision = check_admission(FREE, usage, utc(2025, 2, 15, 12))
+    assert decision.allowed is False
+    assert decision.reason == "concurrency limit reached"
+    assert decision.retry_after_s == 30
+
+
+def test_concurrency_is_checked_before_the_monthly_quota():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=300, jobs_running=1)
+    decision = check_admission(FREE, usage, utc(2025, 2, 15, 12))
+    assert decision.reason == "concurrency limit reached"
+    assert decision.retry_after_s == 30
+
+
+def test_admission_denies_exhausted_monthly_quota_with_exact_retry_after():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=300, jobs_running=0)
+    decision = check_admission(FREE, usage, utc(2025, 2, 15, 12))
+    assert decision.allowed is False
+    assert decision.reason == "monthly render quota exceeded"
+    # 12.5 days from 2025-02-15T12:00Z to the next period start, 2025-02-28T00:00Z.
+    assert decision.retry_after_s == 1_080_000
+
+
+def test_admission_quota_retry_after_in_leap_year():
+    usage = Usage(period_start=date(2024, 1, 31), render_seconds_used=300)
+    decision = check_admission(FREE, usage, utc(2024, 2, 15))
+    assert decision.allowed is False
+    # 14 days from 2024-02-15T00:00Z to 2024-02-29T00:00Z.
+    assert decision.retry_after_s == 1_209_600
+
+
+def test_admission_quota_retry_rounds_partial_seconds_up():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=300)
+    decision = check_admission(FREE, usage, utc(2025, 2, 27, 23, 59, 59, 500_000))
+    assert decision.retry_after_s == 1
+
+
+def test_admission_quota_retry_is_zero_when_usage_period_is_stale():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=300)
+    decision = check_admission(FREE, usage, utc(2025, 6, 1))
+    assert decision.allowed is False
+    assert decision.retry_after_s == 0
+
+
+def test_admission_rejects_naive_now():
+    usage = Usage(period_start=date(2025, 1, 31))
+    with pytest.raises(ValueError):
+        check_admission(FREE, usage, datetime(2025, 2, 15))
+
+
+def test_charging_until_the_limit_blocks_admission():
+    usage = Usage(period_start=date(2025, 1, 31))
+    for _ in range(5):
+        usage = charge(usage, 60_000)
+    assert usage.render_seconds_used == 300
+    decision = check_admission(FREE, usage, utc(2025, 2, 15, 12))
+    assert decision.reason == "monthly render quota exceeded"
+
+
+def test_charge_rounds_1_ms_up_to_a_full_second():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=10)
+    assert charge(usage, 1).render_seconds_used == 11
+
+
+def test_charge_counts_exactly_1000_ms_as_one_second():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=10)
+    assert charge(usage, 1000).render_seconds_used == 11
+
+
+def test_charge_rounds_1001_ms_up_to_two_seconds():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=10)
+    assert charge(usage, 1001).render_seconds_used == 12
+
+
+def test_charge_of_zero_ms_leaves_usage_unchanged():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=10)
+    assert charge(usage, 0) == usage
+
+
+def test_charge_never_reduces_usage():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=10)
+    assert charge(usage, -5_000).render_seconds_used == 10
+
+
+def test_charge_returns_new_usage_and_keeps_other_fields():
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=10, jobs_running=2)
+    charged = charge(usage, 2_500)
+    assert charged is not usage
+    assert charged == Usage(period_start=date(2025, 1, 31), render_seconds_used=13, jobs_running=2)
+    assert usage.render_seconds_used == 10
+
+
+def test_usage_is_immutable():
+    usage = Usage(period_start=date(2025, 1, 31))
+    with pytest.raises(FrozenInstanceError):
+        usage.render_seconds_used = 5
+
+
+def test_clamp_target_duration_within_plan_is_unchanged():
+    assert clamp_target_duration(FREE, 60) == 60
+    assert clamp_target_duration(PLANS["pro"], 30) == 30
+
+
+def test_clamp_target_duration_caps_at_plan_max():
+    assert clamp_target_duration(FREE, 61) == 60
+    assert clamp_target_duration(PLANS["business"], 3_600) == 600
+
+
+def test_clamp_target_duration_floors_at_one_second():
+    assert clamp_target_duration(FREE, 0) == 1
+    assert clamp_target_duration(FREE, -10) == 1
+
+
+def test_next_period_keeps_anchor_after_short_month():
+    from video_studio.quotas import next_period_start
+    assert next_period_start(date(2027, 2, 28), anchor_day=31) == date(2027, 3, 31)
+    assert next_period_start(date(2027, 2, 28)) == date(2027, 3, 28)

@@ -66,9 +66,9 @@ def client(database):
 def make_tenant(database):
     from video_studio.db import create_tenant, session_scope
 
-    def _make(name: str = "t") -> tuple[str, dict]:
+    def _make(name: str = "t", plan: str = "business") -> tuple[str, dict]:
         with session_scope() as db:
-            tenant, key = create_tenant(db, name)
+            tenant, key = create_tenant(db, name, plan)
             return str(tenant.id), {"Authorization": f"Bearer {key}"}
 
     return _make

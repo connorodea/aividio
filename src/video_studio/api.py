@@ -91,6 +91,13 @@ def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
             if existing.topic != body.topic:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different topic")
             return _out(existing)
+    from video_studio.usage import admit
+
+    decision = admit(db, tenant_id, utcnow())
+    if not decision.allowed:
+        db.rollback()
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, decision.reason,
+                            headers={"Retry-After": str(decision.retry_after_s or 60)})
     job = Job(tenant_id=tenant_id, topic=body.topic, idempotency_key=idempotency_key)
     db.add(job)
     try:
