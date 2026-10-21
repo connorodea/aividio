@@ -1,0 +1,36 @@
+import uuid
+
+from celery import Celery
+
+from video_studio.config import get_settings
+from video_studio.jobs import RetryableJobError, execute
+from video_studio.pipeline import build_providers
+
+_settings = get_settings()
+celery_app = Celery("video_studio", broker=_settings.redis_url, backend=None)
+celery_app.conf.update(
+    task_serializer="json",
+    accept_content=["json"],
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    worker_prefetch_multiplier=1,
+    task_always_eager=_settings.celery_eager,
+    task_eager_propagates=True,
+    broker_connection_retry_on_startup=True,
+)
+app = celery_app
+
+
+@celery_app.task(name="video_studio.generate", bind=True, max_retries=_settings.max_retries)
+def generate(self, job_id: str) -> str:
+    settings = get_settings()
+    final = self.request.retries >= self.max_retries
+    try:
+        status = execute(uuid.UUID(job_id), settings, build_providers(settings), final_attempt=final)
+    except RetryableJobError as exc:
+        raise self.retry(exc=exc, countdown=min(300, 15 * 2 ** self.request.retries)) from exc
+    return status.value
+
+
+def enqueue(job_id: uuid.UUID) -> None:
+    generate.delay(str(job_id))

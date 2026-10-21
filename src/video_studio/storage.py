@@ -1,0 +1,64 @@
+"""Tenant-scoped job storage on the local filesystem plus HMAC-signed download tokens.
+
+Layout: <data_dir>/tenants/<tenant_id>/jobs/<job_id>/...
+A token binds (tenant, job, file name, expiry); nothing else is downloadable.
+"""
+
+import base64
+import hashlib
+import hmac
+import json
+import time
+import uuid
+from pathlib import Path
+
+DOWNLOADABLE = {"output.mp4": "video/mp4", "captions.srt": "application/x-subrip",
+                "timeline.json": "application/json"}
+
+
+class SigningError(ValueError):
+    pass
+
+
+def job_dir(data_dir: Path, tenant_id: uuid.UUID, job_id: uuid.UUID) -> Path:
+    return data_dir / "tenants" / str(tenant_id) / "jobs" / str(job_id)
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def sign(secret: str, tenant_id: uuid.UUID, job_id: uuid.UUID, name: str, ttl_s: int,
+         now: float | None = None) -> str:
+    if not secret:
+        raise SigningError("signing secret is not configured")
+    if name not in DOWNLOADABLE:
+        raise SigningError(f"{name} is not downloadable")
+    exp = int((now if now is not None else time.time()) + ttl_s)
+    payload = json.dumps({"t": str(tenant_id), "j": str(job_id), "n": name, "e": exp},
+                         separators=(",", ":"), sort_keys=True).encode()
+    mac = hmac.new(secret.encode(), payload, hashlib.sha256).digest()
+    return f"{_b64(payload)}.{_b64(mac)}"
+
+
+def verify(secret: str, token: str, now: float | None = None) -> tuple[uuid.UUID, uuid.UUID, str]:
+    if not secret:
+        raise SigningError("signing secret is not configured")
+    try:
+        p64, m64 = token.split(".", 1)
+        payload, mac = _unb64(p64), _unb64(m64)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise SigningError("malformed token") from exc
+    expected = hmac.new(secret.encode(), payload, hashlib.sha256).digest()
+    if not hmac.compare_digest(mac, expected):
+        raise SigningError("bad signature")
+    data = json.loads(payload)
+    if data["e"] < (now if now is not None else time.time()):
+        raise SigningError("token expired")
+    if data["n"] not in DOWNLOADABLE:
+        raise SigningError("file not downloadable")
+    return uuid.UUID(data["t"]), uuid.UUID(data["j"]), data["n"]

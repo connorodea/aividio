@@ -1,0 +1,222 @@
+"""Timeline -> MP4. The renderer reads only the timeline and the files it references."""
+
+import json
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+from video_studio.timeline import CaptionStyle, Timeline, VisualClip
+
+FONT_PATH = Path(__file__).resolve().parents[2] / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
+MAX_ZOOM = 1.15
+
+
+class RenderError(RuntimeError):
+    pass
+
+
+def _run(cmd: list[str], timeout: int) -> None:
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
+    if proc.returncode != 0:
+        raise RenderError(proc.stderr.decode(errors="replace")[-2000:])
+
+
+def _ffmpeg() -> str:
+    path = shutil.which("ffmpeg")
+    if not path:
+        raise RenderError("ffmpeg is not installed")
+    return path
+
+
+def _frame(ms: int, fps: int) -> int:
+    return round(ms * fps / 1000)
+
+
+def _check_visual_coverage(tl: Timeline) -> list[VisualClip]:
+    visuals = tl.visuals()
+    cursor = 0
+    for v in visuals:
+        if v.start_ms != cursor:
+            raise RenderError(f"visual track has a gap or overlap at {cursor} ms")
+        cursor = v.start_ms + v.duration_ms
+    if cursor != tl.duration_ms:
+        raise RenderError("visual track does not cover the whole timeline")
+    return visuals
+
+
+def _segment_cmd(tl: Timeline, clip: VisualClip, src: Path, kind: str, frames: int, out: Path) -> list[str]:
+    w, h, fps = tl.width, tl.height, tl.fps
+    common_out = ["-frames:v", str(frames), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                  "-pix_fmt", "yuv420p", "-r", str(fps), str(out)]
+    if kind == "image":
+        n = max(frames - 1, 1)
+        zoom = {
+            "zoom_in": f"1+{MAX_ZOOM - 1}*on/{n}",
+            "zoom_out": f"{MAX_ZOOM}-{MAX_ZOOM - 1}*on/{n}",
+            "none": "1",
+        }[clip.motion]
+        vf = (f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
+              f"zoompan=z='{zoom}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps},"
+              "setsar=1")
+        return [_ffmpeg(), "-hide_banner", "-y", "-i", str(src), "-vf", vf, *common_out]
+    vf = (f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps},setsar=1")
+    return [_ffmpeg(), "-hide_banner", "-y", "-stream_loop", "-1", "-i", str(src), "-vf", vf, *common_out]
+
+
+def _hex_rgba(value: str) -> tuple[int, int, int, int]:
+    v = value.lstrip("#")
+    if len(v) not in (6, 8):
+        raise RenderError(f"bad colour {value}")
+    r, g, b = (int(v[i : i + 2], 16) for i in (0, 2, 4))
+    return r, g, b, int(v[6:8], 16) if len(v) == 8 else 255
+
+
+def _wrap(text: str, font: ImageFont.FreeTypeFont, max_w: int, draw: ImageDraw.ImageDraw) -> list[str]:
+    lines: list[str] = []
+    for word in text.split():
+        trial = f"{lines[-1]} {word}" if lines else word
+        if lines and draw.textlength(trial, font=font) <= max_w:
+            lines[-1] = trial
+        else:
+            lines.append(word)
+    return lines
+
+
+@dataclass(frozen=True)
+class CaptionImage:
+    path: Path
+    x: int
+    y: int
+
+
+def render_caption_png(text: str, style: CaptionStyle, width: int, height: int, out: Path) -> CaptionImage:
+    font = ImageFont.truetype(str(FONT_PATH), style.font_size)
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    max_w = int(width * style.max_width_ratio)
+    lines = _wrap(text, font, max_w, probe)
+    line_h = int(style.font_size * 1.22)
+    pad = style.font_size // 3 + style.stroke_width
+    text_w = max(int(probe.textlength(line, font=font)) for line in lines)
+    box_w, box_h = text_w + 2 * pad, line_h * len(lines) + 2 * pad
+    img = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    if style.box_color:
+        draw.rounded_rectangle([0, 0, box_w - 1, box_h - 1], radius=pad, fill=_hex_rgba(style.box_color))
+    for i, line in enumerate(lines):
+        lw = draw.textlength(line, font=font)
+        draw.text(((box_w - lw) / 2, pad + i * line_h), line, font=font, fill=_hex_rgba(style.text_color),
+                  stroke_width=style.stroke_width, stroke_fill=_hex_rgba(style.stroke_color))
+    img.save(out, format="PNG")
+    x = (width - box_w) // 2
+    y = min(max(int(height * style.y_ratio) - box_h // 2, 0), height - box_h)
+    return CaptionImage(out, x, y)
+
+
+def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeout_s: int = 900) -> Path:
+    """Render `tl` to `out_path`. Asset paths in the timeline are relative to `asset_root`."""
+    work_dir.mkdir(parents=True, exist_ok=True)
+    visuals = _check_visual_coverage(tl)
+    fps = tl.fps
+
+    segments: list[Path] = []
+    for i, clip in enumerate(visuals):
+        frames = _frame(clip.start_ms + clip.duration_ms, fps) - _frame(clip.start_ms, fps)
+        if frames < 1:
+            raise RenderError(f"visual clip {i} is shorter than one frame")
+        asset = tl.asset(clip.asset_id)
+        seg = work_dir / f"seg_{i:03d}.mp4"
+        _run(_segment_cmd(tl, clip, asset_root / asset.path, asset.kind, frames, seg), timeout_s)
+        segments.append(seg)
+
+    concat_list = work_dir / "segments.txt"
+    concat_list.write_text("".join(f"file '{s.name}'\n" for s in segments))
+    base = work_dir / "base.mp4"
+    _run([_ffmpeg(), "-hide_banner", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+          "-c", "copy", str(base)], timeout_s)
+
+    inputs: list[str] = ["-i", str(base)]
+    filters: list[str] = []
+    audio = tl.audio()
+    for a in audio:
+        inputs += ["-i", str(asset_root / tl.asset(a.asset_id).path)]
+    caption_imgs = [
+        render_caption_png(c.text, tl.caption_style, tl.width, tl.height, work_dir / f"cap_{i:03d}.png")
+        for i, c in enumerate(tl.captions())
+    ]
+    for ci in caption_imgs:
+        inputs += ["-i", str(ci.path)]
+
+    v_label = "0:v"
+    first_cap = 1 + len(audio)
+    for i, (cue, ci) in enumerate(zip(tl.captions(), caption_imgs, strict=True)):
+        start, end = cue.start_ms / 1000, (cue.start_ms + cue.duration_ms) / 1000
+        nxt = f"v{i}"
+        filters.append(f"[{v_label}][{first_cap + i}:v]overlay=x={ci.x}:y={ci.y}:"
+                       f"enable='gte(t,{start:.3f})*lt(t,{end:.3f})'[{nxt}]")
+        v_label = nxt
+
+    total_s = tl.duration_ms / 1000
+    a_labels = []
+    for i, a in enumerate(audio):
+        delay = a.start_ms
+        filters.append(f"[{1 + i}:a]aresample=44100,aformat=channel_layouts=stereo,"
+                       f"atrim=0:{a.duration_ms / 1000:.3f},adelay={delay}|{delay},volume={a.gain_db}dB[a{i}]")
+        a_labels.append(f"[a{i}]")
+    if a_labels:
+        mix = (f"{''.join(a_labels)}amix=inputs={len(a_labels)}:normalize=0" if len(a_labels) > 1
+               else f"{a_labels[0]}anull")
+        filters.append(f"{mix},apad,atrim=0:{total_s:.3f}[aout]")
+    else:
+        filters.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{total_s:.3f}[aout]")
+
+    maps = ["-map", f"[{v_label}]" if v_label != "0:v" else "0:v", "-map", "[aout]"]
+    filter_file = work_dir / "filters.txt"
+    filter_file.write_text(";\n".join(filters))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_out = out_path.with_suffix(".partial.mp4")
+    _run([_ffmpeg(), "-hide_banner", "-y", *inputs, "-/filter_complex", str(filter_file), *maps,
+          "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(fps),
+          "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-t", f"{total_s:.3f}",
+          "-movflags", "+faststart", str(tmp_out)], timeout_s)
+    tmp_out.replace(out_path)
+    return out_path
+
+
+def probe(path: Path) -> dict:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RenderError("ffprobe is not installed")
+    proc = subprocess.run([ffprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
+                           str(path)], capture_output=True, timeout=60, check=True)
+    return json.loads(proc.stdout)
+
+
+def verify_output(path: Path, tl: Timeline, tolerance_ms: int = 150) -> dict:
+    """Check the rendered file matches the timeline contract. Returns a summary; raises on mismatch."""
+    info = probe(path)
+    video = [s for s in info["streams"] if s["codec_type"] == "video"]
+    audio = [s for s in info["streams"] if s["codec_type"] == "audio"]
+    problems = []
+    if len(video) != 1 or len(audio) != 1:
+        problems.append(f"expected 1 video + 1 audio stream, got {len(video)} + {len(audio)}")
+    else:
+        v, a = video[0], audio[0]
+        if (v["width"], v["height"]) != (tl.width, tl.height):
+            problems.append(f"resolution {v['width']}x{v['height']} != {tl.width}x{tl.height}")
+        if v["codec_name"] != "h264" or v.get("pix_fmt") != "yuv420p":
+            problems.append(f"video codec {v['codec_name']}/{v.get('pix_fmt')}")
+        if a["codec_name"] != "aac":
+            problems.append(f"audio codec {a['codec_name']}")
+    duration_ms = round(float(info["format"]["duration"]) * 1000)
+    if abs(duration_ms - tl.duration_ms) > tolerance_ms:
+        problems.append(f"duration {duration_ms} ms != {tl.duration_ms} ms")
+    if problems:
+        raise RenderError("output verification failed: " + "; ".join(problems))
+    return {"width": tl.width, "height": tl.height, "duration_ms": duration_ms,
+            "video_codec": "h264", "audio_codec": "aac", "size_bytes": path.stat().st_size}
