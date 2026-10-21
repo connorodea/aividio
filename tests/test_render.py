@@ -1,0 +1,52 @@
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from video_studio.config import Settings
+from video_studio.pipeline import Providers, run_pipeline
+from video_studio.providers.base import MediaResult
+from video_studio.providers.offline import DeterministicScriptProvider, EspeakTTS
+from video_studio.render import probe
+from video_studio.timeline import Provenance
+
+pytestmark = pytest.mark.render
+
+
+class LandscapeVideoMedia:
+    """Short landscape clips, so the renderer must crop to portrait and loop to fill each scene."""
+
+    name = "test-video"
+
+    def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / f"clip_{index}.mp4"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                        "-i", "testsrc2=size=640x360:rate=25:duration=1.5", "-pix_fmt", "yuv420p", str(path)],
+                       check=True)
+        return MediaResult(path=path, kind="video", provenance=Provenance(source="test", license="generated"))
+
+
+def test_pipeline_with_video_clips(tmp_path):
+    providers = Providers(script=DeterministicScriptProvider(), media=LandscapeVideoMedia(), tts=EspeakTTS())
+    summary = run_pipeline("Why bees matter", tmp_path, providers, Settings())
+    assert (summary["width"], summary["height"]) == (1080, 1920)
+    info = probe(tmp_path / "output.mp4")
+    v = next(s for s in info["streams"] if s["codec_type"] == "video")
+    assert int(v["nb_frames"]) == round(summary["duration_ms"] * 30 / 1000)
+
+
+def test_pipeline_resumes_without_redoing_stages(tmp_path):
+    calls = []
+
+    class CountingScript(DeterministicScriptProvider):
+        def generate(self, topic):
+            calls.append(topic)
+            return super().generate(topic)
+
+    providers = Providers(script=CountingScript(), media=LandscapeVideoMedia(), tts=EspeakTTS())
+    run_pipeline("Why bees matter", tmp_path, providers, Settings())
+    first = (tmp_path / "output.mp4").stat().st_mtime_ns
+    run_pipeline("Why bees matter", tmp_path, providers, Settings())
+    assert calls == ["Why bees matter"]
+    assert (tmp_path / "output.mp4").stat().st_mtime_ns == first
