@@ -50,3 +50,15 @@ def test_pipeline_resumes_without_redoing_stages(tmp_path):
     run_pipeline("Why bees matter", tmp_path, providers, Settings())
     assert calls == ["Why bees matter"]
     assert (tmp_path / "output.mp4").stat().st_mtime_ns == first
+
+
+def test_progress_is_monotonic_and_completes(tmp_path):
+    seen: list[tuple[float, str]] = []
+    providers = Providers(script=DeterministicScriptProvider(), media=LandscapeVideoMedia(), tts=EspeakTTS())
+    run_pipeline("Why owls hunt at night", tmp_path, providers, Settings(),
+                 on_progress=lambda f, d: seen.append((f, d)))
+    fractions = [f for f, _ in seen]
+    assert fractions == sorted(fractions)
+    assert fractions[-1] == 1.0
+    assert any(d.startswith("render: encoding") for _, d in seen)
+    assert any(0.3 < f < 0.95 for f in fractions)

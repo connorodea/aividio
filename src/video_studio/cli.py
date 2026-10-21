@@ -1,12 +1,19 @@
 import argparse
+import getpass
 import json
+import re
+import subprocess
 import sys
+import time
 from pathlib import Path
 
-from video_studio.config import get_settings
+TERMINAL = {"succeeded", "failed", "cancelled"}
 
+
+# ---------- server-side admin commands (run where the database is reachable) ----------
 
 def _render(args: argparse.Namespace) -> int:
+    from video_studio.config import get_settings
     from video_studio.pipeline import build_providers, run_pipeline
 
     settings = get_settings()
@@ -25,18 +32,285 @@ def _create_tenant(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------- client commands (talk to the HTTP API) ----------
+
+_CONSOLE = None
+
+
+def _console():
+    """One shared console. VS_CLI_RECORD=<file.svg> also saves everything printed as an SVG."""
+    global _CONSOLE
+    if _CONSOLE is None:
+        import atexit
+        import os
+
+        from rich.console import Console
+
+        record_to = os.environ.get("VS_CLI_RECORD")
+        _CONSOLE = Console(record=bool(record_to), width=100 if record_to else None)
+        if record_to:
+            atexit.register(lambda: _CONSOLE.save_svg(record_to, title="video-studio"))
+    return _CONSOLE
+
+
+def _client():
+    from video_studio.client import Client, ClientConfig
+
+    return Client(ClientConfig.load())
+
+
+def _login(args: argparse.Namespace) -> int:
+    from video_studio.client import Client, ClientConfig, ClientError
+
+    key = args.key or getpass.getpass("API key: ").strip()
+    cfg = ClientConfig(args.url.rstrip("/"), key)
+    try:
+        c = Client(cfg)
+        c.health()
+        c.jobs(limit=1)
+    except (ClientError, OSError) as exc:
+        _console().print(f"[red]login failed:[/] {exc}")
+        return 1
+    path = cfg.save()
+    _console().print(f"[green]logged in[/] to {cfg.url} — saved to {path} (mode 600)")
+    return 0
+
+
+def _watch(client, job_id: str, console) -> dict:
+    from rich.live import Live
+
+    from video_studio.tui import progress_panel
+
+    started, tick = time.monotonic(), 0
+    job = client.job(job_id)
+    with Live(progress_panel(job, started, tick), console=console, refresh_per_second=8) as live:
+        while job["status"] not in TERMINAL:
+            time.sleep(0.4)
+            tick += 1
+            job = client.job(job_id)
+            live.update(progress_panel(job, started, tick))
+    return job
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "video"
+
+
+def _report(client, job: dict, out_root: Path, console, open_after: bool) -> dict[str, Path]:
+    from video_studio import tui
+
+    out = out_root / f"{job['id'][:8]}-{_slug(job['topic'])}"
+    links = client.files(job["id"])
+    files = {name: client.download(url, out / name) for name, url in links.items()}
+    console.print(tui.summary_table(job["result"], files))
+    timeline = json.loads(files["timeline.json"].read_text())
+    console.print()
+    console.print(tui.timeline_strip(timeline))
+    wave = tui.waveform(files["output.mp4"])
+    if wave is not None:
+        console.print(wave)
+    scenes = sorted((i for i in timeline["items"] if i["type"] == "visual"), key=lambda i: i["start_ms"])
+    times = [(s["start_ms"] + s["duration_ms"] / 2) / 1000 for s in scenes][:6]
+    caps = sorted((i for i in timeline["items"] if i["type"] == "caption"), key=lambda i: i["start_ms"])
+    labels = []
+    for t in times:
+        cue = next((c["text"] for c in caps if c["start_ms"] / 1000 <= t < (c["start_ms"] + c["duration_ms"]) / 1000),
+                   "")
+        labels.append(f"{t:4.1f}s {cue}")
+    frames = tui.extract_frames(files["output.mp4"], times, out / "frames")
+    if frames:
+        console.print()
+        console.print("[bold]Storyboard[/] (scene midpoints)")
+        console.print(tui.storyboard(frames, labels))
+        sheet = tui.contact_sheet(frames, out / "contact_sheet.png")
+        files["contact_sheet.png"] = sheet
+        console.print(f"contact sheet: {sheet}")
+    else:
+        console.print("[yellow]ffmpeg not found: skipped storyboard and waveform[/]")
+    if open_after and sys.platform == "darwin":
+        subprocess.run(["open", str(files["output.mp4"])], check=False)
+    return files
+
+
+def _make(args: argparse.Namespace) -> int:
+    console = _console()
+    c = _client()
+    job = c.create_job(args.topic, args.idempotency_key)
+    console.print(f"created job [magenta]{job['id']}[/]")
+    job = _watch(c, job["id"], console)
+    if job["status"] != "succeeded":
+        console.print(f"[red]job {job['status']}:[/] {job.get('error') or ''}")
+        return 1
+    _report(c, job, Path(args.out), console, args.open)
+    return 0
+
+
+def _watch_cmd(args: argparse.Namespace) -> int:
+    console = _console()
+    c = _client()
+    job = _watch(c, args.job_id, console)
+    if job["status"] == "succeeded" and args.download:
+        _report(c, job, Path(args.out), console, False)
+    return 0 if job["status"] == "succeeded" else 1
+
+
+def _show(args: argparse.Namespace) -> int:
+    console = _console()
+    c = _client()
+    job = c.job(args.job_id)
+    if job["status"] != "succeeded":
+        console.print(f"job is {job['status']}: {job.get('error') or job.get('detail') or ''}")
+        return 1
+    _report(c, job, Path(args.out), console, args.open)
+    return 0
+
+
+def _jobs(args: argparse.Namespace) -> int:
+    from rich.table import Table
+
+    console = _console()
+    rows = _client().jobs(limit=args.limit)
+    t = Table(title=f"Jobs ({len(rows)})")
+    for col in ("id", "status", "progress", "topic", "created", "duration"):
+        t.add_column(col)
+    colors = {"succeeded": "green", "failed": "red", "cancelled": "yellow", "running": "cyan"}
+    for j in rows:
+        dur = f"{j['result']['duration_ms'] / 1000:.1f}s" if j.get("result") else ""
+        t.add_row(j["id"][:8], f"[{colors.get(j['status'], 'white')}]{j['status']}[/]", f"{j['progress']:.0%}",
+                  j["topic"][:40], j["created_at"][:19].replace("T", " "), dur)
+    console.print(t)
+    return 0
+
+
+def _cancel(args: argparse.Namespace) -> int:
+    job = _client().cancel(args.job_id)
+    _console().print(f"job {job['id'][:8]} -> {job['status']}")
+    return 0
+
+
+def _demo(args: argparse.Namespace) -> int:
+    """Full product check through the public API, with a PASS/FAIL table at the end."""
+    import httpx
+    from rich.table import Table
+
+    from video_studio.client import ClientError
+    from video_studio.render import probe
+    from video_studio.timeline import Timeline
+
+    console = _console()
+    checks: list[tuple[str, bool, str]] = []
+
+    def check(name: str, ok: bool, detail: str = "") -> bool:
+        checks.append((name, ok, detail))
+        return ok
+
+    c = _client()
+    try:
+        check("API health", c.health()["status"] == "ok", c.cfg.url)
+        job = c.create_job(args.topic)
+        check("job accepted", job["status"] == "queued", job["id"])
+        job = _watch(c, job["id"], console)
+        check("job succeeded", job["status"] == "succeeded", job.get("error") or "")
+        check("progress reached 100%", job["progress"] >= 1.0, f"{job['progress']:.0%}")
+        if job["status"] == "succeeded":
+            files = _report(c, job, Path(args.out), console, False)
+            info = probe(files["output.mp4"])
+            v = next(s for s in info["streams"] if s["codec_type"] == "video")
+            a = [s for s in info["streams"] if s["codec_type"] == "audio"]
+            check("video is 1080x1920 H.264", (v["width"], v["height"], v["codec_name"]) == (1080, 1920, "h264"),
+                  f"{v['width']}x{v['height']} {v['codec_name']}")
+            check("audio track present (AAC)", len(a) == 1 and a[0]["codec_name"] == "aac")
+            dur = float(info["format"]["duration"])
+            check("duration matches timeline", abs(dur * 1000 - job["result"]["duration_ms"]) < 150, f"{dur:.2f}s")
+            srt = files["captions.srt"].read_text()
+            n_cues = len(re.findall(r"^\d+\n\d\d:\d\d:\d\d,\d{3} --> ", srt, re.M))
+            check("captions synced (SRT cues = timeline captions)", n_cues == job["result"]["captions"],
+                  f"{n_cues} cues")
+            Timeline.model_validate_json(files["timeline.json"].read_text())
+            check("timeline.json validates", True)
+            link = c.files(job["id"])["output.mp4"]
+            forged = httpx.get(link[:-3] + ("AAA" if not link.endswith("AAA") else "BBB"), timeout=30)
+            check("tampered download link rejected", forged.status_code == 403, f"HTTP {forged.status_code}")
+            other = httpx.get(f"{c.cfg.url}/v1/jobs/{job['id']}", headers={"Authorization": "Bearer vs_invalid"},
+                              timeout=30)
+            check("invalid API key rejected", other.status_code == 401, f"HTTP {other.status_code}")
+    except (ClientError, OSError) as exc:
+        check("no client errors", False, str(exc))
+
+    t = Table(title="End-to-end check")
+    t.add_column("check")
+    t.add_column("result")
+    t.add_column("detail", style="dim")
+    for name, ok, detail in checks:
+        t.add_row(name, "[green]PASS[/]" if ok else "[red]FAIL[/]", detail)
+    console.print(t)
+    passed = all(ok for _, ok, _ in checks)
+    console.print(f"[bold {'green' if passed else 'red'}]{sum(ok for _, ok, _ in checks)}/{len(checks)} passed[/]")
+    return 0 if passed else 1
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="video-studio")
+    parser = argparse.ArgumentParser(prog="video-studio", description="Video Studio CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("render", help="Run the full pipeline locally for one topic")
-    r.add_argument("topic")
-    r.add_argument("--out", required=True, help="Job directory")
-    r.set_defaults(func=_render)
-    t = sub.add_parser("create-tenant", help="Create a tenant and print its API key once")
-    t.add_argument("name")
-    t.set_defaults(func=_create_tenant)
+
+    p = sub.add_parser("login", help="Save API URL and key")
+    p.add_argument("--url", default="http://localhost:8080")
+    p.add_argument("--key", help="API key (prompted if omitted)")
+    p.set_defaults(func=_login)
+
+    p = sub.add_parser("make", help="Create a video, watch it render, download and preview it")
+    p.add_argument("topic")
+    p.add_argument("--out", default="videos")
+    p.add_argument("--open", action="store_true", help="Open the MP4 when done (macOS)")
+    p.add_argument("--idempotency-key")
+    p.set_defaults(func=_make)
+
+    p = sub.add_parser("watch", help="Live progress for a job")
+    p.add_argument("job_id")
+    p.add_argument("--download", action="store_true")
+    p.add_argument("--out", default="videos")
+    p.set_defaults(func=_watch_cmd)
+
+    p = sub.add_parser("show", help="Download and preview a finished job")
+    p.add_argument("job_id")
+    p.add_argument("--out", default="videos")
+    p.add_argument("--open", action="store_true")
+    p.set_defaults(func=_show)
+
+    p = sub.add_parser("jobs", help="List recent jobs")
+    p.add_argument("--limit", type=int, default=20)
+    p.set_defaults(func=_jobs)
+
+    p = sub.add_parser("cancel", help="Cancel a job")
+    p.add_argument("job_id")
+    p.set_defaults(func=_cancel)
+
+    p = sub.add_parser("demo", help="Run a full end-to-end product check with PASS/FAIL results")
+    p.add_argument("--topic", default="How bees make honey")
+    p.add_argument("--out", default="videos")
+    p.set_defaults(func=_demo)
+
+    p = sub.add_parser("render", help="[server] Run the pipeline locally for one topic, no API")
+    p.add_argument("topic")
+    p.add_argument("--out", required=True, help="Job directory")
+    p.set_defaults(func=_render)
+
+    p = sub.add_parser("create-tenant", help="[server] Create a tenant and print its API key once")
+    p.add_argument("name")
+    p.set_defaults(func=_create_tenant)
+
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        from video_studio.client import ClientError
+
+        if isinstance(exc, ClientError):
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        raise
 
 
 if __name__ == "__main__":

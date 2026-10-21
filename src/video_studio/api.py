@@ -53,6 +53,8 @@ class JobOut(BaseModel):
     topic: str
     status: JobStatus
     stage: str | None
+    progress: float
+    detail: str | None
     attempts: int
     error: str | None
     result: dict | None
