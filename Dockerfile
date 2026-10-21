@@ -1,7 +1,18 @@
-FROM python:3.12-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+FROM python:3.13-slim
+
 WORKDIR /workspace
-COPY app ./app
-ENV DATA_DIR=/data PORT=8080
+
+RUN apt-get update && apt-get install -y \
+    gcc \
+    postgresql-client \
+    ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
 EXPOSE 8080
-CMD ["python", "-m", "app.main"]
+
+CMD ["python", "-m", "uvicorn", "src.video_studio.main:app", "--host", "0.0.0.0", "--port", "8080"]
