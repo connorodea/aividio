@@ -210,6 +210,24 @@ def _batch(args: argparse.Namespace) -> int:
     return 0 if ok == len(batch["jobs"]) else 1
 
 
+def _clips(args: argparse.Namespace) -> int:
+    from rich.table import Table
+
+    from video_studio.clips import find_clips, parse_srt
+
+    clips = find_clips(parse_srt(Path(args.srt).read_text(encoding="utf-8-sig")), args.min, args.max, args.count)
+    t = Table(title=f"Top {len(clips)} clips")
+    for col in ("start", "end", "len", "score", "text", "why"):
+        t.add_column(col, overflow="fold")
+    for c in clips:
+        t.add_row(f"{c.start_ms / 1000:.1f}s", f"{c.end_ms / 1000:.1f}s", f"{(c.end_ms - c.start_ms) / 1000:.0f}s",
+                  f"{c.score:.2f}", c.text[:90], ", ".join(c.reasons))
+    _console().print(t)
+    if args.json:
+        print(json.dumps([c.__dict__ for c in clips], default=list))
+    return 0
+
+
 def _templates(args: argparse.Namespace) -> int:
     from rich.table import Table
 
@@ -313,6 +331,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--download", action="store_true")
     p.add_argument("--out", default="videos")
     p.set_defaults(func=_batch)
+
+    p = sub.add_parser("clips", help="Find the best short clips in a long video's SRT transcript")
+    p.add_argument("srt")
+    p.add_argument("--min", type=int, default=20)
+    p.add_argument("--max", type=int, default=60)
+    p.add_argument("--count", type=int, default=5)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=_clips)
 
     p = sub.add_parser("templates", help="List video templates")
     p.set_defaults(func=_templates)
