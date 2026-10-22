@@ -134,7 +134,7 @@ Request body (`application/json`, required) — `JobCreate`:
 | Field | Type | Required | Constraints / default |
 |---|---|---|---|
 | `topic` | string | yes | 3–500 characters |
-| `template` | string | no | Defaults to `"bold"`; a template name from `GET /v1/templates` |
+| `template` | string | no | Defaults to `"bold"`; a template name from `GET /v1/templates`, or `"auto"` for the tenant's current `GET /v1/recommendations` pick (resolved once, at creation) |
 
 Responses: `202` — `JobOut` for the queued job; `422` — validation error.
 
@@ -236,7 +236,7 @@ Responses: `202` — `BatchOut`; `422` — validation error.
 |---|---|---|
 | `id` | string (uuid) | Batch identifier |
 | `name` | string | Batch name |
-| `template` | string | Template applied to every job in the batch |
+| `template` | string | Template applied to every job in the batch; `"auto"` resolves once to the recommended template |
 | `created_at` | string (date-time) | Creation time |
 | `counts` | object | Maps each job status to the number of jobs in that status |
 | `progress` | number | Aggregate progress of the batch's jobs |

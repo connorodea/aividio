@@ -71,6 +71,10 @@ def current_tenant(request: Request, db: DbSession, authorization: Annotated[str
 TenantId = Annotated[uuid.UUID, Depends(current_tenant)]
 
 
+# Resolved at creation time to the tenant's recommended template (GET /v1/recommendations).
+AUTO_TEMPLATE = "auto"
+
+
 class JobCreate(BaseModel):
     topic: str = Field(min_length=3, max_length=500)
     template: str = "bold"
@@ -80,8 +84,8 @@ class JobCreate(BaseModel):
     def _known_template(cls, v: str) -> str:
         from video_studio.templates import TEMPLATES
 
-        if v not in TEMPLATES:
-            raise ValueError(f"unknown template; choose one of {', '.join(TEMPLATES)}")
+        if v != AUTO_TEMPLATE and v not in TEMPLATES:
+            raise ValueError(f"unknown template; choose one of {', '.join(TEMPLATES)} or {AUTO_TEMPLATE}")
         return v
 
     @field_validator("topic")
@@ -196,7 +200,8 @@ def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
         audit("job.rejected_quota", reason=decision.reason)
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, decision.reason,
                             headers={"Retry-After": str(decision.retry_after_s or 60)})
-    job = Job(tenant_id=tenant_id, topic=body.topic, template=body.template, idempotency_key=idempotency_key)
+    job = Job(tenant_id=tenant_id, topic=body.topic, template=_resolve_template(db, tenant_id, body.template),
+              idempotency_key=idempotency_key)
     db.add(job)
     try:
         db.commit()
@@ -318,10 +323,11 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
     if usage.render_seconds_used >= plan.monthly_render_seconds:
         db.rollback()
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "monthly render quota exceeded")
-    batch = Batch(tenant_id=tenant_id, name=body.name, template=body.template)
+    template = _resolve_template(db, tenant_id, body.template)
+    batch = Batch(tenant_id=tenant_id, name=body.name, template=template)
     db.add(batch)
     db.flush()
-    jobs = [Job(tenant_id=tenant_id, topic=t, template=body.template, batch_id=batch.id) for t in body.topics]
+    jobs = [Job(tenant_id=tenant_id, topic=t, template=template, batch_id=batch.id) for t in body.topics]
     db.add_all(jobs)
     db.commit()
     for job in jobs:
@@ -610,6 +616,14 @@ def get_experiment(experiment_id: uuid.UUID, tenant_id: TenantId, db: DbSession)
 def get_recommendation(tenant_id: TenantId, db: DbSession,
                        half_life_days: Annotated[float, Query(gt=0, le=365)] = 30.0) -> dict:
     """Recommend a default template from this tenant's significant A/B experiments."""
+    return _recommendation(db, tenant_id, half_life_days)
+
+
+def _resolve_template(db: Session, tenant_id: uuid.UUID, template: str) -> str:
+    return _recommendation(db, tenant_id)["template"] if template == AUTO_TEMPLATE else template
+
+
+def _recommendation(db: Session, tenant_id: uuid.UUID, half_life_days: float = 30.0) -> dict:
     from video_studio.db import Experiment, ExperimentObservation, ExperimentVariant
     from video_studio.experiments import Observation
     from video_studio.recommend import ExperimentResult, recommend
