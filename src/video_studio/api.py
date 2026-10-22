@@ -421,6 +421,96 @@ def export_job(job_id: uuid.UUID, body: ExportRequest, tenant_id: TenantId, db: 
     return _derive_job(db, tenant_id, parent, exported, "job.exported", preset=body.preset)
 
 
+class CheckoutRequest(BaseModel):
+    plan: str
+
+    @field_validator("plan")
+    @classmethod
+    def _paid_plan(cls, v: str) -> str:
+        if v not in ("pro", "business"):
+            raise ValueError("plan must be pro or business")
+        return v
+
+
+def _stripe():
+    from video_studio.billing import StripeClient
+
+    key = get_settings().stripe_secret_key
+    if not key:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "billing is not configured")
+    return StripeClient(key)
+
+
+def _customer_id(db: Session, tenant: Tenant, stripe) -> str:
+    if not tenant.stripe_customer_id:
+        tenant.stripe_customer_id = stripe.create_customer(str(tenant.id), tenant.name, f"customer-{tenant.id}")
+        db.commit()
+    return tenant.stripe_customer_id
+
+
+@app.post("/v1/billing/checkout")
+def billing_checkout(body: CheckoutRequest, tenant_id: TenantId, db: DbSession) -> dict:
+    from video_studio.billing import PLAN_LOOKUP_KEYS, BillingError
+
+    stripe = _stripe()
+    tenant = db.get(Tenant, tenant_id)
+    lookup = next(k for k, plan in PLAN_LOOKUP_KEYS.items() if plan == body.plan)
+    s = get_settings()
+    try:
+        customer = _customer_id(db, tenant, stripe)
+        url = stripe.create_checkout_session(customer, stripe.price_for_lookup_key(lookup), s.billing_success_url,
+                                             s.billing_cancel_url, str(tenant_id),
+                                             f"checkout-{tenant_id}-{body.plan}-{uuid.uuid4().hex[:8]}")
+    except BillingError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    audit("billing.checkout_started", plan=body.plan)
+    return {"url": url}
+
+
+@app.post("/v1/billing/portal")
+def billing_portal(tenant_id: TenantId, db: DbSession) -> dict:
+    from video_studio.billing import BillingError
+
+    stripe = _stripe()
+    tenant = db.get(Tenant, tenant_id)
+    if not tenant.stripe_customer_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "no billing account yet; start a checkout first")
+    try:
+        return {"url": stripe.create_portal_session(tenant.stripe_customer_id, get_settings().billing_success_url)}
+    except BillingError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+
+
+@app.post("/v1/billing/webhook")
+async def billing_webhook(request: Request) -> dict:
+    """Stripe webhook: signature-verified; switches the tenant's plan on subscription changes."""
+    from video_studio.billing import BillingError, plan_change_from_event, verify_webhook
+    from video_studio.db import session_scope
+
+    secret = get_settings().stripe_webhook_secret
+    if not secret:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "billing is not configured")
+    payload = await request.body()
+    try:
+        event = verify_webhook(payload, request.headers.get("stripe-signature", ""), secret)
+    except BillingError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    change = plan_change_from_event(event)
+    if change and change[0] and change[1]:
+        try:
+            tenant_uuid = uuid.UUID(change[0])
+        except ValueError:
+            return {"received": True, "applied": False}
+        with session_scope() as db:
+            tenant = db.get(Tenant, tenant_uuid)
+            if tenant is None:
+                return {"received": True, "applied": False}
+            tenant.plan = change[1]
+        audit("billing.plan_changed", tenant=change[0], plan=change[1], stripe_event=event.get("type"))
+        return {"received": True, "applied": True, "plan": change[1]}
+    return {"received": True, "applied": False}
+
+
 class DownloadLinks(BaseModel):
     expires_in: int
     files: dict[str, str]

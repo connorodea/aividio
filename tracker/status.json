@@ -244,15 +244,15 @@
       "updated": "2026-10-21"
     },
     "VS-05-002": {
-      "evidence": "",
+      "evidence": "tests/test_billing.py, tests/test_billing_api.py",
       "linear_id": "",
-      "note": "",
+      "note": "Stripe checkout/portal/signed webhook -> plan switch built and tested with mocked Stripe + real HMAC signatures; live test-mode run waits for the Video Studio Stripe account (stripe login)",
       "phase": "P4",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "In Progress",
       "title": "Implement Stripe subscriptions and webhooks",
-      "updated": "2026-10-21"
+      "updated": "2026-10-22"
     },
     "VS-05-003": {
       "evidence": "promtool check rules/config SUCCESS; live Prometheus scraped api (up), 6 rules loaded",
@@ -310,15 +310,15 @@
       "updated": "2026-10-21"
     },
     "VS-06-003": {
-      "evidence": "",
+      "evidence": "tests/test_youtube.py",
       "linear_id": "",
-      "note": "",
+      "note": "YouTube Shorts + regular video publishing via official API (CLI); live upload waits for the OAuth client",
       "phase": "P5",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "In Progress",
       "title": "Integrate official publishing APIs",
-      "updated": "2026-10-21"
+      "updated": "2026-10-22"
     },
     "VS-06-004": {
       "evidence": "tests/test_analytics.py; live CLI stats on 36 real jobs",

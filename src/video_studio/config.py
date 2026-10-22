@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     s3_access_key: str | None = Field(default=None, repr=False)
     s3_secret_key: str | None = Field(default=None, repr=False)
 
+    stripe_secret_key: str = Field(default="", repr=False)
+    stripe_webhook_secret: str = Field(default="", repr=False)
+    billing_success_url: str = "http://localhost:3100/?billing=success"
+    billing_cancel_url: str = "http://localhost:3100/?billing=cancelled"
+
     log_level: str = "INFO"
     rate_limit_backend: Literal["redis", "memory", "off"] = "redis"
     metrics_token: str = Field(default="", repr=False)

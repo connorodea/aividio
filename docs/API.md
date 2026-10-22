@@ -351,6 +351,22 @@ secrets and avoid logging them.
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/jobs/$JOB_ID/files"
 ```
 
+### `POST /v1/billing/checkout`
+
+Start a Stripe Checkout for a paid plan. Body: `{"plan": "pro" | "business"}`. Creates the tenant's Stripe customer
+once, resolves the price by lookup key (`vs_pro_monthly`, `vs_business_monthly`) and returns `{"url": ...}` to
+redirect the user to. `422` for other plans, `503` when billing is not configured, `502/503` for Stripe errors.
+
+### `POST /v1/billing/portal`
+
+Returns `{"url": ...}` for the Stripe customer portal (manage or cancel). `409` before the first checkout.
+
+### `POST /v1/billing/webhook`
+
+Stripe webhook endpoint (no API key; authenticated by the `Stripe-Signature` header, 5-minute tolerance).
+Subscription created/updated (active, trialing) set the tenant's plan from the price lookup key; deleted, canceled,
+unpaid or incomplete_expired set it back to `free`; past_due keeps the current plan. `400` on a bad signature.
+
 ### `GET /v1/media/{token}`
 
 Download one artifact. `token` is the signed token at the end of a files URL; no
