@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     kokoro_model: Path = Path("var/models/kokoro-v1.0.onnx")
     kokoro_voices: Path = Path("var/models/voices-v1.0.bin")
     kokoro_voice: str = "af_heart"
+    caption_timing: Literal["estimate", "whisper"] = "estimate"
+    whisper_model: str = "base.en"
 
     openrouter_api_key: str = Field(default="", repr=False)
     openrouter_model: str = "z-ai/glm-5.3"
