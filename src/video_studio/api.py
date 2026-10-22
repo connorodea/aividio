@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
@@ -25,7 +25,27 @@ app.add_middleware(RequestContextMiddleware)
 DbSession = Annotated[Session, Depends(get_session)]
 
 
-def current_tenant(db: DbSession, authorization: Annotated[str | None, Header()] = None) -> uuid.UUID:
+_LIMITER = None
+
+
+def _limiter():
+    global _LIMITER
+    if _LIMITER is None:
+        from video_studio.ratelimit import MemoryRateLimiter, RedisRateLimiter
+
+        backend = get_settings().rate_limit_backend
+        if backend == "redis":
+            import redis
+
+            _LIMITER = RedisRateLimiter(redis.Redis.from_url(get_settings().redis_url, socket_timeout=0.5))
+        elif backend == "memory":
+            _LIMITER = MemoryRateLimiter()
+        else:
+            _LIMITER = False
+    return _LIMITER
+
+
+def current_tenant(request: Request, db: DbSession, authorization: Annotated[str | None, Header()] = None) -> uuid.UUID:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing bearer token",
                             headers={"WWW-Authenticate": "Bearer"})
@@ -35,6 +55,16 @@ def current_tenant(db: DbSession, authorization: Annotated[str | None, Header()]
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid API key",
                             headers={"WWW-Authenticate": "Bearer"})
     bind(tenant_id=str(key.tenant_id))
+    limiter = _limiter()
+    if limiter:
+        from video_studio.ratelimit import LIMITS
+
+        kind = "read" if request.method in ("GET", "HEAD") else "write"
+        verdict = limiter.hit(f"{key.id}:{kind}", LIMITS[kind])
+        if not verdict.allowed:
+            audit("rate_limited", kind=kind)
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "rate limit exceeded",
+                                headers={"Retry-After": str(max(1, verdict.retry_after_s))})
     return key.tenant_id
 
 

@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     s3_secret_key: str | None = Field(default=None, repr=False)
 
     log_level: str = "INFO"
+    rate_limit_backend: Literal["redis", "memory", "off"] = "redis"
     metrics_token: str = Field(default="", repr=False)
 
     celery_eager: bool = False

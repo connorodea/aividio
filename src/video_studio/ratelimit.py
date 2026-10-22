@@ -1,0 +1,166 @@
+"""Per-API-key token-bucket rate limiting (Redis-backed, with in-memory fallback)."""
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol
+
+import redis
+import redis.exceptions
+
+logger = logging.getLogger(__name__)
+
+_MIN_TTL_MS = 1000
+_FAIL_OPEN_LOG_INTERVAL_S = 60.0
+
+# Refill a bucket to full; then allow capacity tokens at once, then deny with
+# a retry_after that accounts for the cost being requested.
+_REFILL_LUA = """
+local key = KEYS[1]
+local capacity = tonumber(ARGV[1])
+local refill_per_s = tonumber(ARGV[2])
+local cost = tonumber(ARGV[3])
+local now_ms = redis.call('TIME')
+local now = tonumber(now_ms[1]) * 1000 + math.floor(tonumber(now_ms[2]) / 1000)
+
+local bucket = redis.call('HMGET', key, 'tokens', 'ts')
+local tokens = tonumber(bucket[1])
+local ts = tonumber(bucket[2])
+if tokens == nil then
+  tokens = capacity
+  ts = now
+end
+
+local elapsed_ms = math.max(0, now - ts)
+local refill_ms = 0
+if refill_per_s > 0 then
+  refill_ms = elapsed_ms * refill_per_s
+end
+tokens = math.min(capacity, tokens + refill_ms / 1000.0)
+
+local allowed = 0
+if cost <= tokens then
+  tokens = tokens - cost
+  allowed = 1
+end
+local remaining = math.floor(tokens)
+
+local retry_after_ms = 0
+if allowed == 0 then
+  local deficit = cost - tokens
+  if refill_per_s > 0 then
+    retry_after_ms = math.ceil(deficit / refill_per_s * 1000.0)
+  else
+    retry_after_ms = -1
+  end
+end
+
+local ttl_ms
+if refill_per_s > 0 then
+  ttl_ms = math.ceil((capacity - tokens) / refill_per_s * 1000.0)
+else
+  ttl_ms = 0
+end
+ttl_ms = math.max(1, ttl_ms)
+redis.call('HMSET', key, 'tokens', tokens, 'ts', now)
+redis.call('PEXPIRE', key, ttl_ms)
+
+return {allowed, remaining, retry_after_ms}
+"""
+
+
+@dataclass(frozen=True)
+class Limit:
+    """Token bucket shape: burst capacity and steady-state refill rate."""
+
+    capacity: int
+    refill_per_s: float
+
+
+@dataclass(frozen=True)
+class Verdict:
+    allowed: bool
+    remaining: int
+    retry_after_s: int
+
+
+class RateLimiter(Protocol):
+    def hit(self, key: str, limit: Limit, cost: int = 1) -> Verdict: ...
+
+
+class _FailOpen:
+    _last_warning_ts: float = 0.0
+    _lock = threading.Lock()
+
+    @classmethod
+    def warn(cls) -> Verdict:
+        now = time.monotonic()
+        with cls._lock:
+            if now - cls._last_warning_ts >= _FAIL_OPEN_LOG_INTERVAL_S:
+                cls._last_warning_ts = now
+                logger.warning("RateLimiter unavailable; failing open", exc_info=True)
+        return Verdict(allowed=True, remaining=-1, retry_after_s=0)
+
+
+class RedisRateLimiter:
+    def __init__(self, client: redis.Redis, prefix: str = "vs:rl:") -> None:
+        self._client = client
+        self._prefix = prefix
+        self._script = client.register_script(_REFILL_LUA)
+
+    def hit(self, key: str, limit: Limit, cost: int = 1) -> Verdict:
+        try:
+            allowed, remaining, retry_after_ms = self._script(
+                keys=[self._prefix + key],
+                args=[limit.capacity, limit.refill_per_s, cost],
+                client=self._client,
+            )
+        except redis.exceptions.RedisError:
+            return _FailOpen.warn()
+        allowed_b = bool(int(allowed))
+        retry_ms = int(retry_after_ms)
+        retry_s = -1 if retry_ms < 0 else -(-retry_ms // 1000)  # ceil div
+        return Verdict(allowed_b, int(remaining), retry_s)
+
+
+class MemoryRateLimiter:
+    """Thread-safe in-memory bucket, clock injectable for deterministic tests."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._tokens: dict[str, float] = {}
+        self._ts: dict[str, float] = {}
+
+    def _state(self, key: str, limit: Limit) -> tuple[float, float]:
+        now = self._clock()
+        tokens = self._tokens.get(key)
+        ts = self._ts.get(key)
+        if tokens is None:
+            return float(limit.capacity), now
+        elapsed = max(0.0, now - ts)
+        return min(float(limit.capacity), tokens + elapsed * limit.refill_per_s), now
+
+    def hit(self, key: str, limit: Limit, cost: int = 1) -> Verdict:
+        with self._lock:
+            tokens, now = self._state(key, limit)
+            if cost <= tokens:
+                tokens -= cost
+                allowed = True
+                retry_after_s = 0
+            else:
+                allowed = False
+                if limit.refill_per_s > 0:
+                    retry_after_s = -(
+                        -int((cost - tokens) / limit.refill_per_s * 1000) // 1000
+                    )
+                else:
+                    retry_after_s = -1
+            self._tokens[key] = tokens
+            self._ts[key] = now
+            return Verdict(allowed, int(tokens), retry_after_s)
+
+
+LIMITS = {"write": Limit(30, 0.5), "read": Limit(240, 4.0)}
