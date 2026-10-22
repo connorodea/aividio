@@ -98,6 +98,8 @@ export function CreateJobForm() {
       }
       setTopic("");
       router.refresh();
+    } catch {
+      setError("Could not reach the server. Please try again.");
     } finally {
       setBusy(false);
     }
