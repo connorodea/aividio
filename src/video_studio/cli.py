@@ -485,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="videos")
     p.add_argument("--open", action="store_true", help="Open the MP4 when done (macOS)")
     p.add_argument("--idempotency-key")
-    p.add_argument("--template", default="bold", help="bold | minimal | karaoke | calm | auto (your recommended template; see `recommend`)")
+    p.add_argument("--template", default="bold", help="bold | minimal | karaoke | calm | auto (= `recommend` pick)")
     p.set_defaults(func=_make)
 
     p = sub.add_parser("batch", help="Render one video per line of a text file, with a live table")
