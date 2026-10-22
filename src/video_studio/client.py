@@ -89,6 +89,9 @@ class Client:
     def analytics(self, days: int = 30) -> dict:
         return self._check(self._get("/v1/analytics", params={"days": days}))
 
+    def recommendation(self, half_life_days: float = 30.0) -> dict:
+        return self._check(self._get("/v1/recommendations", params={"half_life_days": half_life_days}))
+
     def templates(self) -> list:
         return self._check(self._get("/v1/templates"))
 

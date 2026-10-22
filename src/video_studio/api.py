@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
@@ -604,6 +604,32 @@ def record_observation(experiment_id: uuid.UUID, body: ObservationIn, tenant_id:
 @app.get("/v1/experiments/{experiment_id}")
 def get_experiment(experiment_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> dict:
     return _experiment_out(db, _owned_experiment(db, tenant_id, experiment_id))
+
+
+@app.get("/v1/recommendations")
+def get_recommendation(tenant_id: TenantId, db: DbSession,
+                       half_life_days: Annotated[float, Query(gt=0, le=365)] = 30.0) -> dict:
+    """Recommend a default template from this tenant's significant A/B experiments."""
+    from video_studio.db import Experiment, ExperimentObservation, ExperimentVariant
+    from video_studio.experiments import Observation
+    from video_studio.recommend import ExperimentResult, recommend
+    from video_studio.templates import DEFAULT_TEMPLATE, TEMPLATES
+
+    exps = db.execute(select(Experiment).where(Experiment.tenant_id == tenant_id)).scalars().all()
+    ids = [e.id for e in exps]
+    variants: dict = {i: {} for i in ids}
+    observations: dict = {i: [] for i in ids}
+    last_seen = {e.id: e.created_at for e in exps}
+    if ids:
+        for v in db.execute(select(ExperimentVariant).where(ExperimentVariant.experiment_id.in_(ids))).scalars():
+            variants[v.experiment_id][v.key] = v.template
+        for o in db.execute(select(ExperimentObservation)
+                            .where(ExperimentObservation.experiment_id.in_(ids))).scalars():
+            observations[o.experiment_id].append(Observation(o.variant, o.impressions, o.views,
+                                                             o.watch_seconds, o.likes))
+            last_seen[o.experiment_id] = max(last_seen[o.experiment_id], o.recorded_at)
+    results = [ExperimentResult(str(i), last_seen[i], variants[i], observations[i]) for i in ids]
+    return recommend(results, TEMPLATES, DEFAULT_TEMPLATE, datetime.now(UTC), half_life_days)
 
 
 class DownloadLinks(BaseModel):

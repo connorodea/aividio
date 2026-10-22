@@ -344,6 +344,24 @@ def _experiment(args: argparse.Namespace) -> int:
     return 0
 
 
+def _recommend(args: argparse.Namespace) -> int:
+    from rich.table import Table
+
+    r = _client().recommendation(args.half_life_days)
+    console = _console()
+    console.print(f"[bold]Recommended template:[/bold] {r['template']}  (confidence: {r['confidence']})")
+    if r["reason"]:
+        console.print(f"[dim]{r['reason']}[/dim]")
+    t = Table(title="Evidence from A/B experiments")
+    for col in ("template", "win weight", "wins", "lost", "view rate"):
+        t.add_column(col)
+    for name, v in sorted(r["scores"].items(), key=lambda kv: -kv[1]["win_weight"]):
+        rate = "n/a" if v["pooled_view_rate"] is None else f"{v['pooled_view_rate']:.1%}"
+        t.add_row(name, f"{v['win_weight']:.2f}", str(v["wins"]), str(v["tried"]), rate)
+    console.print(t)
+    return 0
+
+
 def _stats(args: argparse.Namespace) -> int:
     from rich.table import Table
     from rich.text import Text
@@ -538,6 +556,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("stats", help="Usage analytics for your account")
     p.add_argument("--days", type=int, default=30)
     p.set_defaults(func=_stats)
+
+    p = sub.add_parser("recommend", help="Best template for you, from your A/B experiments")
+    p.add_argument("--half-life-days", type=float, default=30.0, help="how fast old experiments lose weight")
+    p.set_defaults(func=_recommend)
 
     p = sub.add_parser("templates", help="List video templates")
     p.set_defaults(func=_templates)
