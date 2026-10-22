@@ -211,13 +211,13 @@
       "updated": "2026-10-21"
     },
     "VS-04-004": {
-      "evidence": "",
+      "evidence": "tests/test_edits.py, tests/test_edit_api.py (real re-render)",
       "linear_id": "",
-      "note": "",
+      "note": "caption edit API (text/timing/style) re-renders as a child job reusing script/media/narration; web editor pending",
       "phase": "P3",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "In Progress",
       "title": "Build editable timeline and captions",
       "updated": "2026-10-21"
     },
