@@ -1,0 +1,16 @@
+[project]
+name = "kokoro-tts-sidecar"
+version = "0.1.0"
+description = "Kokoro TTS sidecar for video_studio; isolates the GPL-3 phonemizer dependency chain from the main application."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = "GPL-3.0-or-later"
+dependencies = [
+    "kokoro-onnx>=0.4,<1",
+    "numpy>=2.1,<3",
+]
+
+[tool.uv]
+# Script-only project: uv installs dependencies but never builds or installs
+# the project itself, so synth.py runs straight from this directory.
+package = false

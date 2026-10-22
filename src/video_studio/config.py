@@ -19,7 +19,11 @@ class Settings(BaseSettings):
 
     script_provider: Literal["deterministic", "openrouter"] = "deterministic"
     media_provider: Literal["procedural", "pexels"] = "procedural"
-    tts_provider: Literal["espeak"] = "espeak"
+    tts_provider: Literal["espeak", "kokoro"] = "espeak"
+    kokoro_command: str = "uv run -q --project services/kokoro_tts python services/kokoro_tts/synth.py"
+    kokoro_model: Path = Path("var/models/kokoro-v1.0.onnx")
+    kokoro_voices: Path = Path("var/models/voices-v1.0.bin")
+    kokoro_voice: str = "af_heart"
 
     openrouter_api_key: str = Field(default="", repr=False)
     openrouter_model: str = "z-ai/glm-5.3"

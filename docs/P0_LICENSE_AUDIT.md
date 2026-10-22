@@ -44,7 +44,7 @@ commercial launch.
 |---|---|---|---|
 | FFmpeg 7.1.5 (Debian, `--enable-gpl --enable-libx264`) | GPL-2.0+ build | Separate process | If the image is **distributed** to customers (self-hosted sales), provide FFmpeg/x264 source or a written offer. **Counsel** for the distribution model. |
 | eSpeak NG 1.52 | GPL-3.0 | Separate process | Same as FFmpeg. Output audio is not covered by the GPL. |
-| phonemizer 3.4 (dep of kokoro-onnx) | GPL-3.0 | **Must not** be imported into `video_studio` | Run Kokoro in its own process/venv. |
+| phonemizer 3.4 (dep of kokoro-onnx) | GPL-3.0 | Only inside `services/kokoro_tts` (own uv project, separate process); a test asserts the main process never imports it | Sidecar is GPL-3.0-or-later; distribute its source with it. |
 | espeakng-loader | MIT | — | — |
 | DejaVu Sans Bold (bundled font) | Bitstream Vera license + public-domain changes | Embedded in renders | License file shipped at `src/video_studio/assets/fonts/DejaVu-LICENSE.txt`. |
 | Python deps (FastAPI, SQLAlchemy, psycopg, Celery, Pillow, httpx, Alembic) | MIT / BSD / LGPL-3 (psycopg) / HPND (Pillow) | Imported | psycopg is LGPL-3: dynamic use is fine; do not modify-and-ship without source. |

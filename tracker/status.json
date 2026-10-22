@@ -123,13 +123,13 @@
       "updated": "2026-10-21"
     },
     "VS-03-003": {
-      "evidence": "",
+      "evidence": "real Kokoro render 21.1 s 1080x1920; tests/test_kokoro_proc.py incl. no-GPL-import check",
       "linear_id": "",
-      "note": "eSpeak NG works offline; higher-quality licensed voice missing",
+      "note": "eSpeak NG (default) + Kokoro-82M via a process-isolated GPL sidecar (VS_TTS_PROVIDER=kokoro); template wpm -> speed. Not yet in the Docker image; model reloads per sentence",
       "phase": "P2",
       "priority": "P0",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Implement local voice generation",
       "updated": "2026-10-21"
     },
