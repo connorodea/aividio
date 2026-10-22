@@ -56,7 +56,18 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
     else:
         media = ProceduralMediaProvider()
     wpm = (template or get_template(DEFAULT_TEMPLATE)).tts_words_per_minute
-    return Providers(script=script, media=media, tts=EspeakTTS(words_per_minute=wpm))
+    if settings.tts_provider == "kokoro":
+        import shlex
+
+        from video_studio.providers.kokoro_proc import KokoroProcessTTS
+
+        # Kokoro's natural pace is about 165 wpm; templates express pace in wpm.
+        tts: TTSProvider = KokoroProcessTTS(shlex.split(settings.kokoro_command), settings.kokoro_model.resolve(),
+                                            settings.kokoro_voices.resolve(), voice=settings.kokoro_voice,
+                                            speed=round(wpm / 165, 3))
+    else:
+        tts = EspeakTTS(words_per_minute=wpm)
+    return Providers(script=script, media=media, tts=tts)
 
 
 def _sha256(path: Path) -> str:
