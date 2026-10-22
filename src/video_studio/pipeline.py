@@ -86,7 +86,7 @@ def _write_json(path: Path, data: object) -> None:
 
 def plan_timeline(script: Script, media: list[dict], narration_rel: str, narration_sha: str,
                   spans: list[tuple[int, int]], width: int = 1080, height: int = 1920,
-                  template: Template | None = None) -> Timeline:
+                  template: Template | None = None, cues: list[Cue] | None = None) -> Timeline:
     """Pure function: one scene per sentence, visuals tile the timeline, captions follow speech."""
     if len(spans) != len(script.sentences) or len(media) != len(spans):
         raise ValueError("script, media and narration spans must align")
@@ -104,13 +104,35 @@ def plan_timeline(script: Script, media: list[dict], narration_rel: str, narrati
         v_end = spans[i + 1][0] if i + 1 < len(spans) else duration
         items.append(VisualClip(asset_id=aid, start_ms=v_start, duration_ms=v_end - v_start,
                                 motion=template.motion_pattern[i % len(template.motion_pattern)]))
-    cues: list[Cue] = []
-    for sentence, (start, dur) in zip(script.sentences, spans, strict=True):
-        cues.extend(cues_for_sentence(sentence, start, dur, template.words_per_caption))
-    for c in merge_short(cues):
+    if cues is None:
+        cues = []
+        for sentence, (start, dur) in zip(script.sentences, spans, strict=True):
+            cues.extend(cues_for_sentence(sentence, start, dur, template.words_per_caption))
+        cues = merge_short(cues)
+    for c in cues:
         items.append(Caption(text=c.text, start_ms=c.start_ms, duration_ms=c.duration_ms))
     return Timeline(width=width, height=height, duration_ms=duration, assets=assets, items=items,
                     caption_style=template.caption_style)
+
+
+_ALIGNERS: dict[str, object] = {}
+
+
+def _aligned_cues(job_dir: Path, narration: Path, script: Script, spans: list, settings: Settings,
+                  template: Template | None) -> list[Cue]:
+    """Word-timed cues from the narration audio; recognised words are cached in words.json for resumes."""
+    from video_studio.align import WhisperAligner, Word, align_cues
+
+    words_path = job_dir / "words.json"
+    if words_path.exists():
+        words = [Word(**w) for w in json.loads(words_path.read_text())]
+    else:
+        aligner = _ALIGNERS.setdefault(settings.whisper_model, WhisperAligner(model_size=settings.whisper_model))
+        words = aligner.words(narration)
+        _write_json(words_path, [w.__dict__ for w in words])
+    bounds = [(start, start + dur) for start, dur in spans]
+    max_words = (template or get_template(DEFAULT_TEMPLATE)).words_per_caption
+    return align_cues(script.sentences, bounds, words, max_words)
 
 
 def run_pipeline(
@@ -174,8 +196,12 @@ def run_pipeline(
     checkpoint("timeline")
     tl_path = job_dir / "timeline.json"
     if not tl_path.exists():
+        spans = [tuple(s) for s in narr["spans"]]
+        cues = None
+        if settings.caption_timing == "whisper":
+            cues = _aligned_cues(job_dir, narration, script, spans, settings, template)
         tl = plan_timeline(script, media, str(narration.relative_to(job_dir)), narr["sha256"],
-                           [tuple(s) for s in narr["spans"]], template=template)
+                           spans, template=template, cues=cues)
         _write_json(tl_path, tl.model_dump(mode="json"))
     tl = Timeline.model_validate_json(tl_path.read_text())
 

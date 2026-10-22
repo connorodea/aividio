@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 
@@ -77,3 +78,31 @@ def test_template_drives_timeline(tmp_path):
     assert tl.caption_style == tpl.caption_style
     assert max(len(c.text.split()) for c in tl.captions()) <= 3  # 2 per cue, short cues merge
     assert [v.motion for v in tl.visuals()][:3] == ["zoom_in", "zoom_in", "zoom_out"]
+
+
+def test_whisper_caption_timing_uses_aligned_words(tmp_path, monkeypatch):
+    from video_studio import pipeline
+    from video_studio.align import Word
+    from video_studio.timeline import Timeline
+
+    class FakeAligner:
+        calls = 0
+
+        def words(self, wav_path):
+            FakeAligner.calls += 1
+            spans = json.loads((tmp_path / "narration.json").read_text())["spans"]
+            sentences = json.loads((tmp_path / "script.json").read_text())["sentences"]
+            out = []
+            for (start, dur), sentence in zip(spans, sentences, strict=True):
+                toks = sentence.split()
+                step = dur // len(toks)
+                out += [Word(t, start + i * step + 7, start + (i + 1) * step) for i, t in enumerate(toks)]
+            return out
+
+    monkeypatch.setitem(pipeline._ALIGNERS, "fake", FakeAligner())
+    settings = Settings(caption_timing="whisper", whisper_model="fake")
+    providers = Providers(script=DeterministicScriptProvider(), media=LandscapeVideoMedia(), tts=EspeakTTS())
+    run_pipeline("Why stars twinkle", tmp_path, providers, settings)
+    tl = Timeline.model_validate_json((tmp_path / "timeline.json").read_text())
+    assert FakeAligner.calls == 1 and (tmp_path / "words.json").exists()
+    assert tl.captions()[1].start_ms % 1 == 0 and any(c.start_ms % 10 == 7 for c in tl.captions())

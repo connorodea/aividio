@@ -21,6 +21,11 @@ dependencies = [
 [project.scripts]
 video-studio = "video_studio.cli:main"
 
+[project.optional-dependencies]
+asr = [
+    "faster-whisper>=1.2.1",
+]
+
 [dependency-groups]
 dev = [
     "moto[s3]>=5.2.4",

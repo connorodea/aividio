@@ -90,7 +90,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
-    deps = tomllib.loads(PYPROJECT.read_text())["project"]["dependencies"]
+    project = tomllib.loads(PYPROJECT.read_text())["project"]
+    # Optional extras ship to users too (e.g. `asr`), so they are held to the same policy.
+    deps = project["dependencies"] + [d for extra in project.get("optional-dependencies", {}).values() for d in extra]
     rows = []
     for key, dist in sorted(runtime_closure(deps).items()):
         meta = dist.metadata

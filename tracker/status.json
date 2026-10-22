@@ -134,13 +134,13 @@
       "updated": "2026-10-21"
     },
     "VS-03-004": {
-      "evidence": "",
+      "evidence": "tests/test_align.py, whisper pipeline test; real Kokoro narration: 67 words in 4.3 s, corrections up to -317 ms",
       "linear_id": "",
-      "note": "",
+      "note": "faster-whisper word timings (optional `asr` extra), script-worded aligned cues, VS_CAPTION_TIMING=whisper; words cached per job",
       "phase": "P2",
       "priority": "P0",
       "prs": [],
-      "status": "Backlog",
+      "status": "Done",
       "title": "Implement Whisper transcription and timings",
       "updated": "2026-10-21"
     },
