@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from video_studio.audio import concat_wavs, wav_duration_ms
+from video_studio.audio import GAP_MS, concat_wavs, wav_duration_ms
 from video_studio.captions import Cue, cues_for_sentence, merge_short, to_srt
 from video_studio.config import Settings
 from video_studio.providers.base import MediaProvider, ProviderError, Script, ScriptProvider, TTSProvider
@@ -144,6 +144,7 @@ def run_pipeline(
     is_cancelled: Callable[[], bool] = lambda: False,
     on_progress: Callable[[float, str], None] = lambda _f, _d: None,
     template: Template | None = None,
+    max_duration_ms: int | None = None,
 ) -> dict:
     job_dir.mkdir(parents=True, exist_ok=True)
     done_before = {s: sum(STAGE_WEIGHTS[x] for x in STAGES[: STAGES.index(s)]) for s in STAGES}
@@ -182,13 +183,25 @@ def run_pipeline(
     narr_meta = job_dir / "narration.json"
     narration = job_dir / "audio" / "narration.wav"
     if not narr_meta.exists():
-        parts = []
+        tail = (template or get_template(DEFAULT_TEMPLATE)).tail_ms
+        parts: list[Path] = []
+        total = 0
         for i, s in enumerate(script.sentences):
             report("narration", i / len(script.sentences), f"line {i + 1}/{len(script.sentences)}")
-            parts.append(providers.tts.synthesize(s, job_dir / "audio" / f"line_{i:02d}.wav"))
-        for p in parts:
-            if wav_duration_ms(p) <= 0:
-                raise ProviderError(f"TTS produced empty audio for {p.name}", retryable=True)
+            part = providers.tts.synthesize(s, job_dir / "audio" / f"line_{i:02d}.wav")
+            dur = wav_duration_ms(part)
+            if dur <= 0:
+                raise ProviderError(f"TTS produced empty audio for {part.name}", retryable=True)
+            projected = total + (GAP_MS if parts else 0) + dur
+            # Always keep the first sentence; stop before a sentence that would push past the plan's length.
+            if max_duration_ms is not None and parts and projected + tail > max_duration_ms:
+                script = Script(title=script.title, sentences=script.sentences[:i], search_terms=script.search_terms)
+                _write_json(script_path, {**raw, "sentences": script.sentences, "truncated_to_ms": max_duration_ms})
+                media = media[:i]
+                _write_json(media_path, media)
+                break
+            parts.append(part)
+            total = projected
         spans = concat_wavs(parts, narration)
         _write_json(narr_meta, {"spans": spans, "sha256": _sha256(narration), "provider": providers.tts.name})
     narr = json.loads(narr_meta.read_text())

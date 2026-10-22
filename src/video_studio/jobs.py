@@ -61,6 +61,14 @@ def _cancel_requested(job_id: uuid.UUID) -> bool:
         return bool(db.scalar(select(Job.cancel_requested).where(Job.id == job_id)))
 
 
+def _max_duration_ms(tenant_id: uuid.UUID) -> int:
+    from video_studio.db import Tenant
+    from video_studio.usage import plan_for
+
+    with session_scope() as db:
+        return plan_for(db.get(Tenant, tenant_id)).max_video_seconds * 1000
+
+
 def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, final_attempt: bool) -> JobStatus:
     job = claim(job_id)
     if job is None:
@@ -91,7 +99,8 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
         summary = run_pipeline(job.topic, directory, providers, settings,
                                on_stage=lambda s: _set(job_id, stage=s),
                                is_cancelled=lambda: _cancel_requested(job_id),
-                               on_progress=on_progress, template=template)
+                               on_progress=on_progress, template=template,
+                               max_duration_ms=_max_duration_ms(job.tenant_id))
     except Cancelled:
         _set(job_id, status=JobStatus.CANCELLED, finished_at=utcnow())
         return JobStatus.CANCELLED
