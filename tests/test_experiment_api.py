@@ -58,3 +58,22 @@ def test_recommendation_follows_significant_winner(client, make_tenant, no_enque
     assert rec["scores"]["karaoke"]["wins"] == 1 and rec["scores"]["bold"]["tried"] == 1
     assert client.get("/v1/recommendations", headers=other).json()["confidence"] == "none"
     assert client.get("/v1/recommendations?half_life_days=0", headers=h).status_code == 422
+
+
+def test_auto_template_resolves_to_recommendation(client, make_tenant, no_enqueue):
+    _, h = make_tenant("auto", plan="business")
+    job = client.post("/v1/jobs", json={"topic": "Why owls hoot", "template": "auto"}, headers=h).json()
+    assert job["template"] == "bold"  # no evidence yet: system default
+    exp = client.post("/v1/experiments", json={"topic": "Why cats purr", "templates": ["bold", "calm"]},
+                      headers=h).json()
+    for variant, views in (("A", 150), ("B", 220)):
+        client.post(f"/v1/experiments/{exp['id']}/observations", headers=h,
+                    json={"variant": variant, "impressions": 1000, "views": views, "watch_seconds": 900.0,
+                          "likes": 10})
+    job = client.post("/v1/jobs", json={"topic": "Why owls hoot", "template": "auto"}, headers=h).json()
+    assert job["template"] == "calm"
+    batch = client.post("/v1/batches", json={"name": "b", "topics": ["one topic"], "template": "auto"},
+                        headers=h).json()
+    assert batch["template"] == "calm"
+    assert client.post("/v1/jobs", json={"topic": "Why owls hoot", "template": "Auto"},
+                       headers=h).status_code == 422
