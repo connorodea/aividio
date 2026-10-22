@@ -106,8 +106,12 @@ def recommend(
             bucket = scores[variant_map[observation.variant]]
             bucket["impressions"] += observation.impressions
             bucket["views"] += observation.views
-            bucket["experiments"] += 1
+        for template in {variant_map[o.variant] for o in obs}:
+            scores[template]["experiments"] += 1
 
+        # A template removed from the catalog can leave one comparable variant: no winner to declare.
+        if len(variant_map) < 2:
+            continue
         variants = [
             experiments.Variant(key=key, template=template)
             for key, template in variant_map.items()

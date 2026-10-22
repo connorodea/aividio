@@ -102,3 +102,19 @@ def test_naive_now_rejected():
     result = make_result("e1", NOW, "tpl-a", "tpl-b")
     with pytest.raises(ValueError):
         recommend([result], TEMPLATES, DEFAULT, NOW.replace(tzinfo=None))
+
+
+def test_experiments_counts_experiments_not_observations():
+    result = make_result("e1", NOW, "tpl-a", "tpl-b")
+    doubled = ExperimentResult(result.experiment_id, result.finished_at, result.variants,
+                               result.observations + result.observations)
+    out = recommend([doubled], TEMPLATES, DEFAULT, NOW)
+    assert out["scores"]["tpl-a"]["experiments"] == 1
+    assert out["scores"]["tpl-a"]["impressions"] == 2000
+
+
+def test_experiment_with_one_known_variant_pools_but_never_wins():
+    removed = make_result("e1", NOW, "tpl-a", "tpl-retired")
+    out = recommend([removed], TEMPLATES, DEFAULT, NOW)
+    assert out["template"] == DEFAULT and out["confidence"] == "none"
+    assert out["scores"]["tpl-a"]["impressions"] == 1000 and out["scores"]["tpl-a"]["wins"] == 0

@@ -50,6 +50,9 @@ def test_idempotency(client, make_tenant, no_enqueue):
     b = client.post("/v1/jobs", json={"topic": "same topic"}, headers=h1).json()
     assert a["id"] == b["id"] and len(no_enqueue) == 1
     assert client.post("/v1/jobs", json={"topic": "other topic"}, headers=h1).status_code == 409
+    assert client.post("/v1/jobs", json={"topic": "same topic", "template": "calm"}, headers=h1).status_code == 409
+    replay = client.post("/v1/jobs", json={"topic": "same topic", "template": "auto"}, headers=h1)
+    assert replay.status_code in (200, 202) and replay.json()["id"] == a["id"]
 
 
 def test_cancel_queued_job(client, make_tenant, no_enqueue):
@@ -71,6 +74,23 @@ def test_enqueue_failure_marks_job_failed(client, make_tenant, monkeypatch):
     assert client.post("/v1/jobs", json={"topic": "queue down"}, headers=h).status_code == 503
     jobs = client.get("/v1/jobs", headers=h).json()
     assert jobs[0]["status"] == "failed"
+
+
+def test_batch_enqueue_failure_fails_stranded_jobs(client, make_tenant, monkeypatch):
+    _, h = make_tenant(plan="business")
+    calls = []
+
+    def flaky(job_id):
+        calls.append(job_id)
+        if len(calls) == 2:
+            raise ConnectionError("redis down")
+
+    monkeypatch.setattr("video_studio.worker.enqueue", flaky)
+    r = client.post("/v1/batches", json={"name": "b", "topics": ["first topic", "second topic", "third topic"]},
+                    headers=h)
+    assert r.status_code == 503
+    statuses = sorted(j["status"] for j in client.get("/v1/jobs", headers=h).json())
+    assert statuses == ["failed", "failed", "queued"]
 
 
 def test_media_rejects_forged_tokens(client):
