@@ -189,13 +189,13 @@
       "updated": "2026-10-21"
     },
     "VS-04-002": {
-      "evidence": "",
+      "evidence": "tests/test_templates.py, test_template_drives_timeline, karaoke render contact sheet",
       "linear_id": "",
-      "note": "",
+      "note": "4 templates (bold/minimal/karaoke/calm) drive caption style, words per cue, motion, voice speed, tail; API + CLI; web picker pending",
       "phase": "P3",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "Done",
       "title": "Build template catalog and configuration",
       "updated": "2026-10-21"
     },

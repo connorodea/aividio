@@ -73,6 +73,7 @@ class Job(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
     idempotency_key: Mapped[str | None] = mapped_column(String(128))
     topic: Mapped[str] = mapped_column(String(500))
+    template: Mapped[str] = mapped_column(String(32), default="bold", server_default="bold")
     status: Mapped[JobStatus] = mapped_column(
         Enum(JobStatus, name="job_status", values_callable=lambda e: [m.value for m in e]),
         default=JobStatus.QUEUED, index=True)

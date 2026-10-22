@@ -5,7 +5,6 @@ from celery.signals import setup_logging
 
 from video_studio.config import get_settings
 from video_studio.jobs import RetryableJobError, execute
-from video_studio.pipeline import build_providers
 
 _settings = get_settings()
 celery_app = Celery("video_studio", broker=_settings.redis_url, backend=None)
@@ -34,7 +33,7 @@ def generate(self, job_id: str) -> str:
     settings = get_settings()
     final = self.request.retries >= self.max_retries
     try:
-        status = execute(uuid.UUID(job_id), settings, build_providers(settings), final_attempt=final)
+        status = execute(uuid.UUID(job_id), settings, None, final_attempt=final)
     except RetryableJobError as exc:
         raise self.retry(exc=exc, countdown=min(300, 15 * 2 ** self.request.retries)) from exc
     return status.value

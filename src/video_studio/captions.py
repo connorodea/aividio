@@ -27,12 +27,12 @@ def _weight(text: str) -> int:
     return max(1, len(re.sub(r"[^\w]", "", text)))
 
 
-def cues_for_sentence(sentence: str, start_ms: int, duration_ms: int) -> list[Cue]:
+def cues_for_sentence(sentence: str, start_ms: int, duration_ms: int, max_words: int = MAX_WORDS) -> list[Cue]:
     """Split one spoken sentence into cues; time is shared by character weight.
 
     Cues are contiguous and exactly cover [start_ms, start_ms + duration_ms).
     """
-    chunks = chunk_words(sentence)
+    chunks = chunk_words(sentence, max_words)
     if not chunks:
         return []
     weights = [_weight(c) for c in chunks]

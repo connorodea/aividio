@@ -58,9 +58,12 @@ class Client:
     def health(self) -> dict:
         return self._check(self.http.get("/health"))
 
-    def create_job(self, topic: str, idempotency_key: str | None = None) -> dict:
+    def create_job(self, topic: str, idempotency_key: str | None = None, template: str = "bold") -> dict:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
-        return self._check(self.http.post("/v1/jobs", json={"topic": topic}, headers=headers))
+        return self._check(self.http.post("/v1/jobs", json={"topic": topic, "template": template}, headers=headers))
+
+    def templates(self) -> list:
+        return self._check(self.http.get("/v1/templates"))
 
     def job(self, job_id: str) -> dict:
         return self._check(self.http.get(f"/v1/jobs/{job_id}"))
