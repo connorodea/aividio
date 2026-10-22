@@ -200,13 +200,13 @@
       "updated": "2026-10-21"
     },
     "VS-04-003": {
-      "evidence": "",
+      "evidence": "test_export_presets_rerender_at_new_aspect (real renders, ffprobe dims)",
       "linear_id": "",
-      "note": "job page has player + SRT/timeline downloads; no export presets yet",
+      "note": "job page player + downloads; export presets vertical/square/landscape via API + CLI",
       "phase": "P3",
       "priority": "P1",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Build preview and export UI",
       "updated": "2026-10-21"
     },
