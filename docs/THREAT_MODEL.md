@@ -1,0 +1,119 @@
+# Threat model (VS-01-004)
+
+Scope: the `video_studio` system as built (see `docs/ARCHITECTURE.md`). STRIDE per component across the
+trust boundaries below. For each threat: scenario, existing control (with the file/function that
+implements it — only controls visible in this codebase), residual risk, and a follow-up.
+
+## Trust boundaries
+
+```
+[Internet] ──HTTPS──> [API (api.py)]          TB-1: unauthenticated clients -> API
+[API] ──────SQL──────> [Postgres]             TB-2: API/worker -> DB (docker network)
+[API] ──enqueue──────> [Redis/Celery] ──────> [Worker (jobs.py)]   TB-3: Redis broker -> worker
+[Worker] ────────────> [renderer / ffmpeg subprocess]             TB-4: worker -> OS processes
+[Worker] ──HTTPS──> [OpenRouter / Pexels / TTS sidecar]           TB-5: worker -> external providers
+[Worker] ──────────> [<data_dir> files] / [S3]                    TB-6: worker -> storage
+[Client] ──signed URL──> [/v1/media/<token>] -> files              TB-7: bearer of token -> media bytes
+[Dashboard] ─────────> [API]                                    TB-8: Next.js UI -> API (planned)
+```
+
+## Data classification
+
+| Data | Class | Handling |
+|---|---|---|
+| API keys | Secret | Only SHA-256 hashes stored (`db.py: hash_key`); raw key shown once at creation (`db.py: create_tenant`). |
+| Signing secret / metrics token | Secret | Config settings (`config.get_settings`); never logged. |
+| Job topics, scripts | Customer confidential | Stored in Postgres and job JSON artifacts; appear in job listings only for the owning tenant (`api.py: list_jobs` filters `tenant_id`). |
+| Generated media (output.mp4 etc.) | Customer confidential | Downloadable only by signed URL binding tenant+job+file+expiry (`storage.py: sign/verify`). |
+| Audit/metric events | Internal | `observability.audit` / `render_prometheus`. |
+
+## STRIDE per component
+
+### 1. API (`src/video_studio/api.py`)
+
+| Threat | Scenario | Existing control | Residual risk | Follow-up |
+|---|---|---|---|---|
+| Spoofing | Attacker guesses/brute-forces a bearer key | 256-bit `secrets.token_urlsafe(32)` keys (`db.py: create_tenant`); lookup is hash equality on `key_hash` | No per-key rate limit or lockout on `/v1/*`; constant-time DB lookup is not a rate limiter | Per-key rate limiting + failed-auth counters (top-10 #1) |
+| Tampering | Tenant A requests tenant B's job | Every job query filters `Job.tenant_id == tenant_id` (`api.py: current_tenant`, `_owned_job`, `list_jobs`, `get_batch`) | None visible for reads; revoke latency after key compromise | Re-authn on download link issuance for high-value files |
+| Repudiation | Tenant denies creating jobs | `audit("job.created", ...)` and `job.cancel_requested` events (`api.py`); idempotency keys recorded | Audit stream not tamper-evident, retention unbounded/unspecified | Ship audit events to append-only sink |
+| Info disclosure | Media URLs leaked and replayed | HMAC tokens bind tenant+job+filename+expiry, constant-time MAC compare (`storage.py: sign/verify`) | Tokens valid until expiry, no revocation; filenames limited to `DOWNLOADABLE` | Short TTLs by default; add per-job token revocation list |
+| DoS | Batch of 50 topics × many requests | `MAX_BATCH = 50` and topic length bounds (`api.py: BatchCreate`) | `/v1/jobs` has no rate limit; quota check (`usage.admit`) runs before job insert but batch path checks only monthly seconds | Rate limiting per key (#1) |
+| Elevation | Path traversal via media filename | `verify` rejects any name not in `DOWNLOADABLE` (`storage.py`); `job_dir` interpolates only UUIDs | UUID strings not re-validated post-parse — low risk | None urgent |
+
+### 2. Worker / job runner (`jobs.py`, `pipeline.py`)
+
+| Threat | Scenario | Existing control | Residual risk | Follow-up |
+|---|---|---|---|---|
+| DoS / crash-loop | Worker OOM mid-render | `acks_late` + `reject_on_worker_lost` redeliver; resumable stages skip existing artifacts (ARCHITECTURE.md) | No CPU/RAM cap on the container beyond compose defaults | ffmpeg resource limits (cgroup/`ulimit`) (#4) |
+| Tampering | Prompt injection via topic: topic text reaches the LLM (OpenRouter) | `JobCreate` normalizes and bounds topic length (`api.py: _clean`) | A crafted topic can steer the generated script (brand-impersonation, disallowed-content nudging); no output filter on script text | Prompt-injection mitigations + content policy filter (#5) |
+| Info disclosure | Provider responses embed secrets/logs | Providers raise `ProviderError`; nothing logged verbatim is claimed — logging config is `configure_logging` only | Unreviewed log lines may carry topics/scripts | Log scrubbing pass + topic allowlist of PII patterns |
+| Repudiation | Stage claims done without artifact | Artifacts written atomically per stage; timeline records sha256 per asset (ARCHITECTURE.md) | No signature over `timeline.json` | Sign timeline with the signing secret and verify before render |
+| DoS | Cancellation ignored | Cooperative cancel checked before every stage (ARCHITECTURE.md) | Long ffmpeg segments unbounded mid-stage | Stage-level timeout + kill (#4) |
+
+### 3. Renderer / ffmpeg subprocesses
+
+| Threat | Scenario | Existing control | Residual risk | Follow-up |
+|---|---|---|---|---|
+| Tampering/EoP | Malformed media (from Pexels or procedural) hits ffmpeg CVEs | Render reads only timeline-listed assets with sha256 provenance (ARCHITECTURE.md) | ffmpeg runs as the worker's user with full network; no sandbox | Run ffmpeg in a gVisor/`--cap-drop=ALL` container, no network namespace (#4) |
+| DoS | Decode of a 10 GB "image" exhausts disk/CPU | Output verification (`render.py` ffprobe checks) bounds the *output*, not input | Unbounded input decode time/space | Input size/duration caps pre-decode (#4) |
+| Spoofing | Wrong file rendered | Timeline validation rejects unknown assets and out-of-range items (ARCHITECTURE.md) | Files on disk mutable between validation and render | Verify sha256 at render time, not just record |
+
+### 4. Postgres
+
+| Threat | Scenario | Existing control | Residual risk | Follow-up |
+|---|---|---|---|---|
+| Spoofing | Stolen DB creds pivot to all tenants | Creds only in `compose.yaml`/env; API keys still useless (hash-only) | Single DB role with full read incl. topics/scripts | Separate read-only role for metrics; least-privilege roles |
+| DoS | Connection exhaustion | `pool_pre_ping` (`db.py: get_engine`) | No pool cap / query timeout visible | Set pool size + statement timeout |
+
+### 5. Redis / Celery broker
+
+| Threat | Scenario | Existing control | Residual risk | Follow-up |
+|---|---|---|---|---|
+| Spoofing | Anyone on the network enqueues/cancels jobs | None visible: `redis://redis:6379/0` with no password (compose.yaml) | Full broker write access from any container on the network | Redis AUTH + TLS or broker ACL (#2) |
+| Tampering | Forged task message injects arbitrary job_id | Worker presumably treats job_id as a UUID key; queue access = code execution risk | Task payload not authenticated | Broker auth (#2) |
+| DoS | Queue flooded | Quota admission (`api.py: admit`) rejects over-quota jobs before enqueue | Rejected jobs still hit DB; queue has no depth cap | Queue depth alerting |
+
+### 6. Object storage / signed URLs
+
+| Threat | Scenario | Existing control | Residual risk | Follow-up |
+|---|---|---|---|---|
+| Info disclosure | Presigned S3 URL over-scoped | Local path signs a closed filename set (`storage.py: sign`); S3 path presigns `object_key(tenant, job, name)` from `DOWNLOADABLE` (`api.py: job_files`) | S3 URLs carry no content-type/attachment enforcement; bucket policy unreviewed | Restrict bucket to private + verify key scheme per file |
+| SSRF | Worker fetches attacker-chosen URL (provider media) | Media URLs come from the provider response, not the request body | Provider-compromised or injected URL could point at 169.254.169.254 / internal hosts | Egress allowlist for provider fetches (#3) |
+| Replay | URL shared publicly | Expiry embedded and checked (`storage.py: verify`) | Long TTLs; no per-download cap | Short TTL + optional one-time tokens |
+
+### 7. Next.js dashboard (planned)
+
+| Threat | Scenario | Existing control | Residual risk | Follow-up |
+|---|---|---|---|---|
+| Spoofing | Dashboard session vs API key confusion | None built yet | Whole surface is residual | Same-origin sessions, CSRF tokens, no key display after creation |
+| XSS | Generated captions/scripts rendered in UI | None yet | Caption text is customer content shown back to them only | Escape at render; CSP |
+
+### 8. TTS sidecar (`services/kokoro_tts`, separate process)
+
+| Threat | Scenario | Existing control | Residual risk | Follow-up |
+|---|---|---|---|---|
+| License/EoP | GPL phonemizer imported in-process | Sidecar is its own uv project; test asserts main process never imports it (P0_LICENSE_AUDIT.md) | Sidecar accepts whatever text worker sends | Keep interface text-only; no file paths over the boundary |
+| DoS | Malformed script text crashes sidecar | Retryable `ProviderError` classification (providers/base.py) | Crash → job retry loop | Cap sidecar input length; restart policy |
+
+### 9. External providers (OpenRouter, Pexels)
+
+| Threat | Scenario | Existing control | Residual risk | Follow-up |
+|---|---|---|---|---|
+| Spoofing/DoS | Provider outage stalls jobs | `ProviderError(retryable=...)`; runner retries only retryable (ARCHITECTURE.md); offline test mode | Provider keys' secrecy depends on env handling; not visible here | Vault provider keys; per-provider circuit breaker |
+| Tampering | Provider returns malicious URL/content | Provenance (source, license, URL, author) recorded in timeline (P0_LICENSE_AUDIT.md) | Content not scanned before decode | SSRF allowlist (#3); AV-scan downloads |
+| Data exfil | Job topic sent to third parties | Inherent to the design (LLM + stock media) | Privacy notice needed | Tenant opt-out / self-hosted-only mode |
+
+## Top 10 prioritized follow-ups
+
+1. **Per-key rate limiting** on `/v1/*` (auth failures, job creation, batch creation) — `api.py`.
+2. **Redis AUTH/TLS** and broker ACL so only API/worker can enqueue (`compose.yaml`, `worker.py`).
+3. **SSRF egress allowlist** for all provider URL fetches (deny link-local, private ranges).
+4. **ffmpeg resource limits**: CPU/mem caps, stage timeout, input size caps, no-network sandbox.
+5. **Prompt-injection hardening**: topic/script content policy filter + system-prompt isolation.
+6. **Token hardening**: shorter default signed-URL TTLs, per-job revocation.
+7. **Signed timeline**: HMAC over `timeline.json` verified before render (integrity of the render contract).
+8. **Least-privilege DB roles** + statement timeouts for API vs. metrics paths.
+9. **Append-only audit sink** with retention policy for `observability.audit` events.
+10. **Dashboard threat pass** before Next.js ships (sessions, CSRF, CSP, error-page leakage).
+
+### END ===
