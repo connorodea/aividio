@@ -1,0 +1,101 @@
+name: video-studio
+
+# Production stack on the Video Studio VPS (ssh HetznerVS). Images are built on the release machine and
+# loaded over SSH by scripts/release.sh, so the server holds no source code and no registry credentials.
+# VS_IMAGE_TAG selects the release; vs-deploy.sh sets it.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  image: video-studio-api:${VS_IMAGE_TAG:?set VS_IMAGE_TAG}
+  restart: unless-stopped
+  logging: *default-logging
+  env_file: .env
+  environment:
+    VS_DATABASE_URL: postgresql+psycopg://video:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/video_studio
+    VS_REDIS_URL: redis://:${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}@redis:6379/0
+    VS_DATA_DIR: /data
+  volumes:
+    - video_data:/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: video
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: video_studio
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U video -d video_studio"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    logging: *default-logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}", "--appendonly", "yes"]
+    environment:
+      REDISCLI_AUTH: ${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    logging: *default-logging
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    profiles: ["migrate"]
+
+  api:
+    <<: *app
+    command: ["uvicorn", "video_studio.api:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers",
+              "--forwarded-allow-ips", "*"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *app
+    command: ["celery", "-A", "video_studio.worker", "worker", "--loglevel=INFO", "--concurrency=2"]
+    mem_limit: ${VS_WORKER_MEM_LIMIT:-5g}
+    pids_limit: 2048
+
+  web:
+    image: video-studio-web:${VS_IMAGE_TAG:?set VS_IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      VS_API_URL: http://api:8080
+    ports:
+      - "127.0.0.1:3100:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    logging: *default-logging
+
+volumes:
+  pg_data:
+  redis_data:
+  video_data:
