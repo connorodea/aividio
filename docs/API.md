@@ -102,6 +102,14 @@ Responses: `200` — a JSON object.
 curl -s "$BASE/health"
 ```
 
+### `GET /ready`
+
+Readiness probe (no auth): `200 {"status":"ok","database":"ok","redis":"ok"}` when both dependencies answer,
+`503 {"status":"degraded", ...}` naming which one is down. `/health` is liveness only.
+
+When the database is unavailable, every endpoint that needs it returns `503 {"detail":"database unavailable"}`
+with `Retry-After: 5`.
+
 ### `GET /metrics`
 
 Prometheus text-format exposition. Job counts come from the database, so they include

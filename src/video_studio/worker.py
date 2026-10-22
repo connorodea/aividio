@@ -1,7 +1,7 @@
 import uuid
 
 from celery import Celery
-from celery.signals import setup_logging
+from celery.signals import setup_logging, worker_ready
 
 from video_studio.config import get_settings
 from video_studio.jobs import JobDeferred, RetryableJobError, execute
@@ -19,6 +19,27 @@ celery_app.conf.update(
     broker_connection_retry_on_startup=True,
 )
 app = celery_app
+
+
+@worker_ready.connect
+def _start_reaper(**_kwargs) -> None:
+    """Every 60 s, re-queue jobs whose worker died mid-run, so a crash never leaves a job stuck."""
+    import threading
+
+    from video_studio.jobs import reap_stale
+
+    def loop() -> None:
+        while True:
+            try:
+                for job_id in reap_stale():
+                    enqueue(job_id)
+            except Exception:
+                import logging
+
+                logging.getLogger(__name__).warning("reaper pass failed", exc_info=True)
+            threading.Event().wait(60)
+
+    threading.Thread(target=loop, name="stale-job-reaper", daemon=True).start()
 
 
 @setup_logging.connect
