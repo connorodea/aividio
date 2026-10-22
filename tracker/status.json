@@ -299,13 +299,13 @@
       "updated": "2026-10-21"
     },
     "VS-06-002": {
-      "evidence": "",
+      "evidence": "tests/test_batches.py; Docker run: 4/4 succeeded on free plan, 1 at a time",
       "linear_id": "",
-      "note": "",
+      "note": "POST/GET /v1/batches (<=50 topics), worker defers at plan concurrency without spending retries, CLI `batch` with live table + download",
       "phase": "P5",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "Done",
       "title": "Implement batch campaigns",
       "updated": "2026-10-21"
     },

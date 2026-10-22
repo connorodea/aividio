@@ -46,3 +46,21 @@ def test_config_saved_private(tmp_path, monkeypatch):
     monkeypatch.delenv("VS_API_URL", raising=False)
     monkeypatch.delenv("VS_API_KEY", raising=False)
     assert ClientConfig.load().url == "http://x"
+
+
+def test_client_retries_get_on_dropped_connection():
+    import httpx
+
+    from video_studio.client import Client
+
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return httpx.Response(200, json={"status": "ok"})
+
+    http = httpx.Client(base_url="http://x", transport=httpx.MockTransport(handler))
+    assert Client(ClientConfig("http://x", "k"), http=http).health() == {"status": "ok"}
+    assert calls["n"] == 2

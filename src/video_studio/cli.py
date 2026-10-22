@@ -182,6 +182,34 @@ def _jobs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _batch(args: argparse.Namespace) -> int:
+    from rich.live import Live
+
+    from video_studio.tui import batch_table
+
+    console = _console()
+    topics = [line.strip() for line in Path(args.file).read_text().splitlines() if line.strip()]
+    c = _client()
+    batch = c.create_batch(args.name or Path(args.file).stem, topics, args.template)
+    console.print(f"created batch [magenta]{batch['id']}[/] with {len(batch['jobs'])} jobs")
+    started = time.monotonic()
+    with Live(batch_table(batch, started), console=console, refresh_per_second=4) as live:
+        while any(j["status"] not in TERMINAL for j in batch["jobs"]):
+            time.sleep(1)
+            batch = c.batch(batch["id"])
+            live.update(batch_table(batch, started))
+    ok = batch["counts"]["succeeded"]
+    console.print(f"[bold]{ok}/{len(batch['jobs'])} succeeded[/]")
+    if args.download:
+        for j in batch["jobs"]:
+            if j["status"] == "succeeded":
+                out = Path(args.out) / f"{j['id'][:8]}-{_slug(j['topic'])}"
+                for name, url in c.files(j["id"]).items():
+                    c.download(url, out / name)
+        console.print(f"downloaded to {args.out}/")
+    return 0 if ok == len(batch["jobs"]) else 1
+
+
 def _templates(args: argparse.Namespace) -> int:
     from rich.table import Table
 
@@ -277,6 +305,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--idempotency-key")
     p.add_argument("--template", default="bold", help="bold | minimal | karaoke | calm (see `templates`)")
     p.set_defaults(func=_make)
+
+    p = sub.add_parser("batch", help="Render one video per line of a text file, with a live table")
+    p.add_argument("file")
+    p.add_argument("--name")
+    p.add_argument("--template", default="bold")
+    p.add_argument("--download", action="store_true")
+    p.add_argument("--out", default="videos")
+    p.set_defaults(func=_batch)
 
     p = sub.add_parser("templates", help="List video templates")
     p.set_defaults(func=_templates)

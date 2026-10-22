@@ -4,7 +4,7 @@ import logging
 import time
 import uuid
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from video_studio.config import Settings
 from video_studio.db import TERMINAL, Job, JobStatus, session_scope, utcnow
@@ -20,6 +20,10 @@ class RetryableJobError(Exception):
     pass
 
 
+class JobDeferred(Exception):
+    """The tenant is at its plan's concurrency limit; try again later without spending a retry."""
+
+
 def claim(job_id: uuid.UUID) -> Job | None:
     """Move a queued (or interrupted running) job to RUNNING. Returns None if nothing to do."""
     with session_scope() as db:
@@ -29,6 +33,15 @@ def claim(job_id: uuid.UUID) -> Job | None:
         if job.cancel_requested:
             job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
             return None
+        if job.status == JobStatus.QUEUED:
+            from video_studio.db import Tenant
+            from video_studio.usage import plan_for
+
+            tenant = db.execute(select(Tenant).where(Tenant.id == job.tenant_id).with_for_update()).scalar_one()
+            running = db.scalar(select(func.count()).select_from(Job).where(
+                Job.tenant_id == job.tenant_id, Job.status == JobStatus.RUNNING)) or 0
+            if running >= plan_for(tenant).max_concurrent_jobs:
+                raise JobDeferred(str(job_id))
         job.status = JobStatus.RUNNING
         job.attempts += 1
         job.started_at = job.started_at or utcnow()
