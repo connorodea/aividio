@@ -4,7 +4,7 @@ from celery import Celery
 from celery.signals import setup_logging
 
 from video_studio.config import get_settings
-from video_studio.jobs import RetryableJobError, execute
+from video_studio.jobs import JobDeferred, RetryableJobError, execute
 
 _settings = get_settings()
 celery_app = Celery("video_studio", broker=_settings.redis_url, backend=None)
@@ -34,6 +34,8 @@ def generate(self, job_id: str) -> str:
     final = self.request.retries >= self.max_retries
     try:
         status = execute(uuid.UUID(job_id), settings, None, final_attempt=final)
+    except JobDeferred as exc:
+        raise self.retry(exc=exc, countdown=20, max_retries=None) from exc
     except RetryableJobError as exc:
         raise self.retry(exc=exc, countdown=min(300, 15 * 2 ** self.request.retries)) from exc
     return status.value

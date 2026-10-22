@@ -54,6 +54,21 @@ def progress_panel(job: dict, started: float, tick: int) -> Panel:
     return Panel(body, title=title, border_style=status_style, width=72)
 
 
+def batch_table(batch: dict, started: float) -> Table:
+    t = Table(title=f"Batch {batch['name']} — {batch['progress']:.0%} — {_fmt_s(time.monotonic() - started)}",
+              title_justify="left")
+    t.add_column("#", justify="right", style="dim")
+    t.add_column("topic", max_width=40)
+    t.add_column("status")
+    t.add_column("progress", width=24)
+    t.add_column("detail", style="dim", max_width=30)
+    colors = {"succeeded": "green", "failed": "red", "cancelled": "yellow", "running": "cyan"}
+    for i, j in enumerate(batch["jobs"], 1):
+        t.add_row(str(i), j["topic"], Text(j["status"], style=colors.get(j["status"], "white")),
+                  ProgressBar(total=1.0, completed=float(j["progress"] or 0), width=20), j.get("detail") or "")
+    return t
+
+
 def summary_table(result: dict, files: dict[str, Path]) -> Table:
     t = Table(title="Output", show_header=False, box=None, padding=(0, 2))
     t.add_column(style="bold")

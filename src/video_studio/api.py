@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from video_studio import __version__
 from video_studio.config import get_settings
-from video_studio.db import TERMINAL, ApiKey, Job, JobStatus, get_session, hash_key, utcnow
+from video_studio.db import TERMINAL, ApiKey, Batch, Job, JobStatus, Tenant, get_session, hash_key, utcnow
 from video_studio.observability import RequestContextMiddleware, audit, bind, configure_logging, render_prometheus
 from video_studio.storage import DOWNLOADABLE, SigningError, job_dir, sign, verify
 
@@ -187,6 +187,76 @@ def cancel_job(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> JobOut:
     db.commit()
     audit("job.cancel_requested", job_id=str(job.id), status=job.status.value)
     return _out(job)
+
+
+MAX_BATCH = 50
+
+
+class BatchCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    topics: list[str] = Field(min_length=1, max_length=MAX_BATCH)
+    template: str = "bold"
+
+    @field_validator("topics")
+    @classmethod
+    def _clean_topics(cls, topics: list[str]) -> list[str]:
+        cleaned = [" ".join(t.split()) for t in topics]
+        bad = [i for i, t in enumerate(cleaned) if not 3 <= len(t) <= 500]
+        if bad:
+            raise ValueError(f"topics at positions {bad} must be 3-500 characters")
+        return cleaned
+
+    _check_template = field_validator("template")(JobCreate._known_template.__func__)
+
+
+class BatchOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    template: str
+    created_at: datetime
+    counts: dict[str, int]
+    progress: float
+    jobs: list[JobOut]
+
+
+def _batch_out(batch: Batch, jobs: list[Job]) -> BatchOut:
+    counts = {s.value: sum(j.status == s for j in jobs) for s in JobStatus}
+    progress = sum(j.progress for j in jobs) / len(jobs) if jobs else 0.0
+    return BatchOut(id=batch.id, name=batch.name, template=batch.template, created_at=batch.created_at,
+                    counts=counts, progress=round(progress, 4), jobs=[_out(j) for j in jobs])
+
+
+@app.post("/v1/batches", status_code=status.HTTP_202_ACCEPTED, response_model=BatchOut)
+def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> BatchOut:
+    """Queue one job per topic. Workers start at most the plan's concurrency limit at once (the rest wait
+    in the queue); an exhausted monthly budget rejects the whole batch."""
+    from video_studio.usage import current_usage, plan_for
+    from video_studio.worker import enqueue
+
+    tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
+    plan, usage = plan_for(tenant), current_usage(db, tenant, utcnow())
+    if usage.render_seconds_used >= plan.monthly_render_seconds:
+        db.rollback()
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "monthly render quota exceeded")
+    batch = Batch(tenant_id=tenant_id, name=body.name, template=body.template)
+    db.add(batch)
+    db.flush()
+    jobs = [Job(tenant_id=tenant_id, topic=t, template=body.template, batch_id=batch.id) for t in body.topics]
+    db.add_all(jobs)
+    db.commit()
+    for job in jobs:
+        enqueue(job.id)
+    audit("batch.created", batch_id=str(batch.id), jobs=len(jobs))
+    return _batch_out(batch, jobs)
+
+
+@app.get("/v1/batches/{batch_id}", response_model=BatchOut)
+def get_batch(batch_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> BatchOut:
+    batch = db.execute(select(Batch).where(Batch.id == batch_id, Batch.tenant_id == tenant_id)).scalar_one_or_none()
+    if batch is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "batch not found")
+    jobs = list(db.execute(select(Job).where(Job.batch_id == batch.id).order_by(Job.created_at, Job.id)).scalars())
+    return _batch_out(batch, jobs)
 
 
 class DownloadLinks(BaseModel):

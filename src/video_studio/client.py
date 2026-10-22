@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,6 +47,17 @@ class Client:
         self.http = http or httpx.Client(base_url=cfg.url, timeout=30,
                                          headers={"Authorization": f"Bearer {cfg.api_key}"})
 
+    def _get(self, path: str, **kw) -> httpx.Response:
+        """GETs are idempotent, so retry transport errors (e.g. a keep-alive connection the server just closed)."""
+        for attempt in range(3):
+            try:
+                return self.http.get(path, **kw)
+            except httpx.TransportError:
+                if attempt == 2:
+                    raise
+                time.sleep(0.5 * (attempt + 1))
+        raise AssertionError("unreachable")
+
     def _check(self, r: httpx.Response) -> dict | list:
         if r.is_error:
             try:
@@ -56,26 +68,32 @@ class Client:
         return r.json()
 
     def health(self) -> dict:
-        return self._check(self.http.get("/health"))
+        return self._check(self._get("/health"))
 
     def create_job(self, topic: str, idempotency_key: str | None = None, template: str = "bold") -> dict:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
         return self._check(self.http.post("/v1/jobs", json={"topic": topic, "template": template}, headers=headers))
 
     def templates(self) -> list:
-        return self._check(self.http.get("/v1/templates"))
+        return self._check(self._get("/v1/templates"))
+
+    def create_batch(self, name: str, topics: list[str], template: str = "bold") -> dict:
+        return self._check(self.http.post("/v1/batches", json={"name": name, "topics": topics, "template": template}))
+
+    def batch(self, batch_id: str) -> dict:
+        return self._check(self._get(f"/v1/batches/{batch_id}"))
 
     def job(self, job_id: str) -> dict:
-        return self._check(self.http.get(f"/v1/jobs/{job_id}"))
+        return self._check(self._get(f"/v1/jobs/{job_id}"))
 
     def jobs(self, limit: int = 20) -> list:
-        return self._check(self.http.get("/v1/jobs", params={"limit": limit}))
+        return self._check(self._get("/v1/jobs", params={"limit": limit}))
 
     def cancel(self, job_id: str) -> dict:
         return self._check(self.http.post(f"/v1/jobs/{job_id}/cancel"))
 
     def files(self, job_id: str) -> dict:
-        return self._check(self.http.get(f"/v1/jobs/{job_id}/files"))["files"]
+        return self._check(self._get(f"/v1/jobs/{job_id}/files"))["files"]
 
     def download(self, url: str, dest: Path) -> Path:
         dest.parent.mkdir(parents=True, exist_ok=True)
