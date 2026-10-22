@@ -191,6 +191,9 @@ def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
         if existing:
             if existing.topic != body.topic:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different topic")
+            # "auto" may resolve differently over time, so only an explicit template can conflict.
+            if body.template != AUTO_TEMPLATE and existing.template != body.template:
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different template")
             return _out(existing)
     from video_studio.usage import admit
 
@@ -316,7 +319,6 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
     """Queue one job per topic. Workers start at most the plan's concurrency limit at once (the rest wait
     in the queue); an exhausted monthly budget rejects the whole batch."""
     from video_studio.usage import current_usage, plan_for
-    from video_studio.worker import enqueue
 
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
     plan, usage = plan_for(tenant), current_usage(db, tenant, utcnow())
@@ -330,8 +332,7 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
     jobs = [Job(tenant_id=tenant_id, topic=t, template=template, batch_id=batch.id) for t in body.topics]
     db.add_all(jobs)
     db.commit()
-    for job in jobs:
-        enqueue(job.id)
+    _enqueue_all(db, jobs)
     audit("batch.created", batch_id=str(batch.id), jobs=len(jobs))
     return _batch_out(batch, jobs)
 
@@ -354,7 +355,6 @@ def _derive_job(db: Session, tenant_id: uuid.UUID, parent: Job, timeline, event:
     import shutil
 
     from video_studio.usage import admit
-    from video_studio.worker import enqueue
 
     decision = admit(db, tenant_id, utcnow())
     if not decision.allowed:
@@ -375,7 +375,7 @@ def _derive_job(db: Session, tenant_id: uuid.UUID, parent: Job, timeline, event:
             shutil.copy2(src / name, dst / name)
     (dst / "timeline.json").write_text(timeline.model_dump_json(indent=2))
     db.commit()
-    enqueue(child.id)
+    _enqueue_all(db, [child])
     audit(event, job_id=str(child.id), source_job_id=str(parent.id), **audit_fields)
     db.refresh(child)
     return _out(child)
@@ -562,7 +562,6 @@ def create_experiment(body: ExperimentCreate, tenant_id: TenantId, db: DbSession
     from video_studio.experiments import plan_variants
     from video_studio.templates import TEMPLATES
     from video_studio.usage import current_usage, plan_for
-    from video_studio.worker import enqueue
 
     try:
         variants = plan_variants(body.templates, TEMPLATES)
@@ -585,8 +584,7 @@ def create_experiment(body: ExperimentCreate, tenant_id: TenantId, db: DbSession
         db.add(ExperimentVariant(experiment_id=exp.id, key=v.key, template=v.template, job_id=job.id))
         jobs.append(job)
     db.commit()
-    for job in jobs:
-        enqueue(job.id)
+    _enqueue_all(db, jobs)
     audit("experiment.created", experiment_id=str(exp.id), variants=len(jobs))
     return _experiment_out(db, exp)
 
@@ -617,6 +615,22 @@ def get_recommendation(tenant_id: TenantId, db: DbSession,
                        half_life_days: Annotated[float, Query(gt=0, le=365)] = 30.0) -> dict:
     """Recommend a default template from this tenant's significant A/B experiments."""
     return _recommendation(db, tenant_id, half_life_days)
+
+
+def _enqueue_all(db: Session, jobs: list[Job]) -> None:
+    """Enqueue committed jobs; if the broker fails, fail the jobs not yet enqueued and answer 503."""
+    from video_studio.worker import enqueue
+
+    for i, job in enumerate(jobs):
+        try:
+            enqueue(job.id)
+        except Exception as exc:
+            log.exception("enqueue failed for job %s", job.id)
+            now = utcnow()
+            for stranded in jobs[i:]:
+                stranded.status, stranded.error, stranded.finished_at = JobStatus.FAILED, "could not enqueue job", now
+            db.commit()
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "job queue unavailable") from exc
 
 
 def _resolve_template(db: Session, tenant_id: uuid.UUID, template: str) -> str:
