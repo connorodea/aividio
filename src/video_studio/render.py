@@ -202,14 +202,16 @@ def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeo
     inputs: list[str] = ["-i", str(base)]
     filters: list[str] = []
     audio = tl.audio()
+    # Single-threaded decoders for audio and caption stills: each input otherwise spawns one decoder thread
+    # per CPU, and ~20 inputs x 2 concurrent jobs exhausts the worker's pids limit (EAGAIN).
     for a in audio:
-        inputs += ["-i", str(asset_root / tl.asset(a.asset_id).path)]
+        inputs += ["-threads", "1", "-i", str(asset_root / tl.asset(a.asset_id).path)]
     caption_imgs = [
         render_caption_png(c.text, tl.caption_style, tl.width, tl.height, work_dir / f"cap_{i:03d}.png")
         for i, c in enumerate(tl.captions())
     ]
     for ci in caption_imgs:
-        inputs += ["-i", str(ci.path)]
+        inputs += ["-threads", "1", "-i", str(ci.path)]
 
     v_label = "0:v"
     first_cap = 1 + len(audio)

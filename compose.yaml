@@ -73,7 +73,7 @@ services:
     <<: *app
     command: ["celery", "-A", "video_studio.worker", "worker", "--loglevel=INFO", "--concurrency=2"]
     mem_limit: ${VS_WORKER_MEM_LIMIT:-4g}
-    pids_limit: 512
+    pids_limit: 2048
 
 volumes:
   pg_data:
