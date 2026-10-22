@@ -321,15 +321,15 @@
       "updated": "2026-10-22"
     },
     "VS-06-004": {
-      "evidence": "tests/test_analytics.py; live CLI stats on 36 real jobs",
+      "evidence": "tests/test_experiments.py, test_experiment_api.py; live CLI experiment: winner A p=0.0032",
       "linear_id": "",
-      "note": "per-tenant analytics (GET /v1/analytics, CLI stats); A/B testing not yet",
+      "note": "analytics API/CLI + A/B template experiments with recorded observations and a two-proportion z-test winner",
       "phase": "P5",
       "priority": "P1",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Implement analytics and A/B testing",
-      "updated": "2026-10-21"
+      "updated": "2026-10-22"
     },
     "VS-06-005": {
       "evidence": "tests/test_docs.py",

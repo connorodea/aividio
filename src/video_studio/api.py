@@ -511,6 +511,101 @@ async def billing_webhook(request: Request) -> dict:
     return {"received": True, "applied": False}
 
 
+class ExperimentCreate(BaseModel):
+    topic: str = Field(min_length=3, max_length=500)
+    templates: list[str] = Field(min_length=2, max_length=4)
+
+
+class ObservationIn(BaseModel):
+    variant: str = Field(pattern="^[A-D]$")
+    impressions: int = Field(ge=0)
+    views: int = Field(ge=0)
+    watch_seconds: float = Field(ge=0)
+    likes: int = Field(ge=0)
+
+
+def _experiment_out(db: Session, exp) -> dict:
+    from video_studio.db import ExperimentObservation, ExperimentVariant
+    from video_studio.experiments import Observation, Variant, summarize
+
+    rows = db.execute(select(ExperimentVariant).where(ExperimentVariant.experiment_id == exp.id)
+                      .order_by(ExperimentVariant.key)).scalars().all()
+    obs = db.execute(select(ExperimentObservation).where(ExperimentObservation.experiment_id == exp.id)).scalars()
+    observations = [Observation(o.variant, o.impressions, o.views, o.watch_seconds, o.likes) for o in obs]
+    jobs = {j.id: j for j in db.execute(select(Job).where(Job.id.in_([r.job_id for r in rows]))).scalars()}
+    return {"id": str(exp.id), "topic": exp.topic, "created_at": exp.created_at.isoformat(),
+            "variants": [{"key": r.key, "template": r.template, "job_id": str(r.job_id),
+                          "status": jobs[r.job_id].status.value} for r in rows],
+            "results": summarize([Variant(r.key, r.template) for r in rows], observations)}
+
+
+def _owned_experiment(db: Session, tenant_id: uuid.UUID, experiment_id: uuid.UUID):
+    from video_studio.db import Experiment
+
+    exp = db.execute(select(Experiment).where(Experiment.id == experiment_id,
+                                              Experiment.tenant_id == tenant_id)).scalar_one_or_none()
+    if exp is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "experiment not found")
+    return exp
+
+
+@app.post("/v1/experiments", status_code=status.HTTP_202_ACCEPTED)
+def create_experiment(body: ExperimentCreate, tenant_id: TenantId, db: DbSession) -> dict:
+    """Render one topic with 2-4 templates (variants A-D) to compare their performance."""
+    from video_studio.db import Experiment, ExperimentVariant
+    from video_studio.experiments import plan_variants
+    from video_studio.templates import TEMPLATES
+    from video_studio.usage import current_usage, plan_for
+    from video_studio.worker import enqueue
+
+    try:
+        variants = plan_variants(body.templates, TEMPLATES)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
+    usage = current_usage(db, tenant, utcnow())
+    if usage.render_seconds_used >= plan_for(tenant).monthly_render_seconds:
+        db.rollback()
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "monthly render quota exceeded")
+    topic = " ".join(body.topic.split())
+    exp = Experiment(tenant_id=tenant_id, topic=topic)
+    db.add(exp)
+    db.flush()
+    jobs = []
+    for v in variants:
+        job = Job(tenant_id=tenant_id, topic=topic, template=v.template)
+        db.add(job)
+        db.flush()
+        db.add(ExperimentVariant(experiment_id=exp.id, key=v.key, template=v.template, job_id=job.id))
+        jobs.append(job)
+    db.commit()
+    for job in jobs:
+        enqueue(job.id)
+    audit("experiment.created", experiment_id=str(exp.id), variants=len(jobs))
+    return _experiment_out(db, exp)
+
+
+@app.post("/v1/experiments/{experiment_id}/observations", status_code=status.HTTP_201_CREATED)
+def record_observation(experiment_id: uuid.UUID, body: ObservationIn, tenant_id: TenantId, db: DbSession) -> dict:
+    """Record performance numbers for one variant (e.g. copied from platform analytics)."""
+    from video_studio.db import ExperimentObservation, ExperimentVariant
+
+    exp = _owned_experiment(db, tenant_id, experiment_id)
+    known = set(db.scalars(select(ExperimentVariant.key).where(ExperimentVariant.experiment_id == exp.id)))
+    if body.variant not in known:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"unknown variant {body.variant}")
+    if body.views > body.impressions:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "views cannot exceed impressions")
+    db.add(ExperimentObservation(experiment_id=exp.id, **body.model_dump()))
+    db.commit()
+    return _experiment_out(db, exp)
+
+
+@app.get("/v1/experiments/{experiment_id}")
+def get_experiment(experiment_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> dict:
+    return _experiment_out(db, _owned_experiment(db, tenant_id, experiment_id))
+
+
 class DownloadLinks(BaseModel):
     expires_in: int
     files: dict[str, str]

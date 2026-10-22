@@ -316,6 +316,34 @@ def _export(args: argparse.Namespace) -> int:
     return 0
 
 
+def _experiment(args: argparse.Namespace) -> int:
+    from rich.table import Table
+
+    c, console = _client(), _console()
+    if args.ecmd == "create":
+        exp = c.create_experiment(args.topic, args.templates.split(","))
+    elif args.ecmd == "record":
+        exp = c.record_observation(args.experiment_id, variant=args.variant, impressions=args.impressions,
+                                   views=args.views, watch_seconds=args.watch_seconds, likes=args.likes)
+    else:
+        exp = c.experiment(args.experiment_id)
+    res = exp["results"]
+    t = Table(title=f"Experiment {exp['id']} — {exp['topic']}")
+    for col in ("variant", "template", "job", "impressions", "views", "view rate", "avg watch s"):
+        t.add_column(col)
+    stats = res.get("variants") or {}
+    for v in exp["variants"]:
+        s = stats.get(v["key"], {})
+        rate = s.get("view_rate")
+        t.add_row(v["key"], v["template"], f"{v['job_id'][:8]} {v['status']}", str(s.get("impressions", 0)),
+                  str(s.get("views", 0)), "-" if rate is None else f"{rate:.1%}",
+                  "-" if s.get("avg_watch_s") is None else f"{s['avg_watch_s']:.1f}")
+    console.print(t)
+    console.print(f"winner: [bold]{res.get('winner') or '-'}[/]" + (f"  ({res['reason']})" if res.get("reason") else "")
+                  + (f"  z={res['z']:.2f} p={res['p']:.4f}" if res.get("p") is not None else ""))
+    return 0
+
+
 def _stats(args: argparse.Namespace) -> int:
     from rich.table import Table
     from rich.text import Text
@@ -489,6 +517,23 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="videos")
     p.add_argument("--open", action="store_true")
     p.set_defaults(func=_export)
+
+    p = sub.add_parser("experiment", help="A/B test templates on one topic")
+    esub = p.add_subparsers(dest="ecmd", required=True)
+    e = esub.add_parser("create")
+    e.add_argument("topic")
+    e.add_argument("--templates", required=True, help="comma-separated, 2-4 template ids")
+    e.set_defaults(func=_experiment)
+    e = esub.add_parser("record")
+    e.add_argument("experiment_id")
+    e.add_argument("--variant", required=True)
+    for name in ("impressions", "views", "likes"):
+        e.add_argument(f"--{name}", type=int, required=True)
+    e.add_argument("--watch-seconds", type=float, required=True)
+    e.set_defaults(func=_experiment)
+    e = esub.add_parser("show")
+    e.add_argument("experiment_id")
+    e.set_defaults(func=_experiment)
 
     p = sub.add_parser("stats", help="Usage analytics for your account")
     p.add_argument("--days", type=int, default=30)

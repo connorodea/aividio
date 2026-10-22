@@ -367,6 +367,24 @@ Stripe webhook endpoint (no API key; authenticated by the `Stripe-Signature` hea
 Subscription created/updated (active, trialing) set the tenant's plan from the price lookup key; deleted, canceled,
 unpaid or incomplete_expired set it back to `free`; past_due keeps the current plan. `400` on a bad signature.
 
+### `POST /v1/experiments`
+
+A/B test templates on one topic. Body: `{"topic": str (3-500), "templates": [2-4 distinct template ids]}`.
+Creates one job per variant (keys `A`-`D`) and returns the experiment with its variants and results. `422` for
+invalid templates, `429` when the monthly budget is spent.
+
+### `POST /v1/experiments/{experiment_id}/observations`
+
+Record performance for one variant: `{"variant": "A"-"D", "impressions", "views" (<= impressions),
+"watch_seconds", "likes"}` (all >= 0). Returns `201` with the updated experiment. `404` for other tenants' experiments,
+`422` for unknown variants or inconsistent numbers.
+
+### `GET /v1/experiments/{experiment_id}`
+
+Variants (template, job id, status) and `results`: per-variant totals, view rate, average watch time, like rate,
+and a `winner` only when every variant has >= 100 impressions and the leader's view rate beats the runner-up with
+a two-proportion z-test p < 0.05 (`z` and `p` are reported); otherwise `winner` is null with a `reason`.
+
 ### `GET /v1/media/{token}`
 
 Download one artifact. `token` is the signed token at the end of a files URL; no

@@ -77,6 +77,15 @@ class Client:
     def export(self, job_id: str, preset: str) -> dict:
         return self._check(self.http.post(f"/v1/jobs/{job_id}/exports", json={"preset": preset}))
 
+    def create_experiment(self, topic: str, templates: list[str]) -> dict:
+        return self._check(self.http.post("/v1/experiments", json={"topic": topic, "templates": templates}))
+
+    def record_observation(self, experiment_id: str, **numbers) -> dict:
+        return self._check(self.http.post(f"/v1/experiments/{experiment_id}/observations", json=numbers))
+
+    def experiment(self, experiment_id: str) -> dict:
+        return self._check(self._get(f"/v1/experiments/{experiment_id}"))
+
     def analytics(self, days: int = 30) -> dict:
         return self._check(self._get("/v1/analytics", params={"days": days}))
 
