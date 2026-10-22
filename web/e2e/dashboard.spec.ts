@@ -171,5 +171,20 @@ test("stats page shows usage", async ({ page }) => {
   await page.getByRole("link", { name: "Stats" }).click();
   await expect(page).toHaveURL(/\/stats/);
   await expect(page.getByText(/success rate/i).first()).toBeVisible();
-  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("table").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recommended template" })).toBeVisible();
+});
+
+test("form preselects and labels the recommended template", async ({ page }) => {
+  await page.route("**/api/recommendations", (route) =>
+    route.fulfill({ json: { template: "calm", confidence: "low", reason: null, scores: {} } }),
+  );
+  await login(page);
+  const picker = page.getByLabel("Template");
+  await expect(picker).toHaveValue("calm");
+  await expect(picker.locator("option[value=calm]")).toHaveText(/\(recommended\)/);
+  await expect(page.getByText("Recommended from your A/B tests (confidence: low)")).toBeVisible();
+  await picker.selectOption("bold");
+  await expect(picker).toHaveValue("bold");
+  await expect(picker.locator("option[value=calm]")).toHaveText(/\(recommended\)/);
 });

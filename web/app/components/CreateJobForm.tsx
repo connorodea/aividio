@@ -1,9 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Template = { id: string; name: string; description: string };
+
+type Recommendation = {
+  template: string;
+  confidence: "none" | "low" | "medium" | "high";
+};
 
 const FALLBACK_TEMPLATES: Template[] = [{ id: "bold", name: "Bold", description: "" }];
 
@@ -11,9 +16,12 @@ export function CreateJobForm() {
   const router = useRouter();
   const [topic, setTopic] = useState("");
   const [templates, setTemplates] = useState<Template[]>(FALLBACK_TEMPLATES);
+  const [templatesLoaded, setTemplatesLoaded] = useState(false);
   const [template, setTemplate] = useState("bold");
+  const [recommended, setRecommended] = useState<Recommendation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const touchedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,12 +43,42 @@ export function CreateJobForm() {
         setTemplate(list.some((t) => t.id === "bold") ? "bold" : list[0].id);
       } catch {
         // Any load failure leaves the fallback 'bold' option in place; submission stays available.
+      } finally {
+        if (!cancelled) setTemplatesLoaded(true);
       }
     })();
     return () => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!templatesLoaded) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/recommendations");
+        if (!res.ok) return;
+        const data: unknown = await res.json().catch(() => null);
+        if (cancelled || typeof data !== "object" || data === null) return;
+        const { template: pick, confidence: conf } = data as Record<string, unknown>;
+        if (typeof pick !== "string" || !templates.some((t) => t.id === pick)) return;
+        if (conf !== "low" && conf !== "medium" && conf !== "high") return;
+        setRecommended({ template: pick, confidence: conf });
+        if (!touchedRef.current) setTemplate(pick);
+      } catch {
+        // Recommendation failures are silent and never block the form.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [templatesLoaded, templates]);
+
+  function pickTemplate(value: string) {
+    touchedRef.current = true;
+    setTemplate(value);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -91,19 +129,24 @@ export function CreateJobForm() {
         <select
           id="template"
           value={template}
-          onChange={(e) => setTemplate(e.target.value)}
+          onChange={(e) => pickTemplate(e.target.value)}
           aria-describedby={selected?.description ? "template-description" : undefined}
           className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
         >
           {templates.map((t) => (
             <option key={t.id} value={t.id}>
-              {t.name}
+              {t.id === recommended?.template ? `${t.name} (recommended)` : t.name}
             </option>
           ))}
         </select>
         {selected?.description ? (
           <p id="template-description" className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             {selected.description}
+          </p>
+        ) : null}
+        {recommended ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Recommended from your A/B tests (confidence: {recommended.confidence})
           </p>
         ) : null}
       </div>
