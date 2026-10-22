@@ -112,3 +112,16 @@ test("inputs are labelled and progress is announced as a progressbar", async ({ 
   await expect(progress).toHaveAttribute("aria-valuemin", "0");
   await expect(progress).toHaveAttribute("aria-valuemax", "100");
 });
+
+test("template picker sends the chosen template", async ({ page }) => {
+  await login(page);
+  const select = page.getByLabel("Template");
+  await expect(select.locator("option")).toHaveCount(4);
+  await select.selectOption("karaoke");
+  await expect(page.getByText("Word-by-word emphasis", { exact: false })).toBeVisible();
+  const topic = `e2e template ${crypto.randomUUID()}`;
+  await createJob(page, topic);
+  await expect(page.getByRole("row").filter({ hasText: topic })).toBeVisible();
+  const jobs = await (await page.request.get("/api/jobs")).json();
+  expect(jobs.find((j: { topic: string }) => j.topic === topic)?.template).toBe("karaoke");
+});
