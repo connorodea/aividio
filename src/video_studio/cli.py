@@ -262,6 +262,47 @@ def _repurpose(args: argparse.Namespace) -> int:
     return 0 if clips else 1
 
 
+YT_DIR = Path.home() / ".config" / "video-studio"
+
+
+def _youtube_login(args: argparse.Namespace) -> int:
+    from video_studio.youtube import login
+
+    login(Path(args.client_secrets).expanduser(), YT_DIR / "youtube_token.json", open_browser=not args.no_browser)
+    _console().print(f"[green]YouTube connected[/] — token saved to {YT_DIR / 'youtube_token.json'} (mode 600)")
+    return 0
+
+
+def _publish(args: argparse.Namespace) -> int:
+    import tempfile
+
+    from rich.progress import Progress
+
+    from video_studio.render import probe
+    from video_studio.youtube import VideoMeta, build_metadata, classify, load_credentials, upload
+
+    console = _console()
+    c = _client()
+    job = c.job(args.job_id)
+    if job["status"] != "succeeded":
+        console.print(f"[red]job is {job['status']}; only succeeded jobs can be published[/]")
+        return 1
+    creds = load_credentials(YT_DIR / "youtube_token.json")
+    with tempfile.TemporaryDirectory() as tmp:
+        video = c.download(c.files(job["id"])["output.mp4"], Path(tmp) / "output.mp4")
+        v = next(s for s in probe(video)["streams"] if s["codec_type"] == "video")
+        meta = VideoMeta(int(v["width"]), int(v["height"]), job["result"]["duration_ms"])
+        kind = args.kind if args.kind != "auto" else classify(meta)
+        title = args.title or job["result"].get("title") or job["topic"]
+        body = build_metadata(kind, title, args.description or job["topic"], args.tag or [], args.privacy)
+        with Progress(console=console) as bar:
+            task = bar.add_task(f"uploading {kind}", total=1.0)
+            video_id = upload(creds, video, body, progress=lambda f: bar.update(task, completed=f))
+    url = f"https://youtube.com/shorts/{video_id}" if kind == "short" else f"https://youtu.be/{video_id}"
+    console.print(f"[green]published as {kind}[/] ({args.privacy}): {url}")
+    return 0
+
+
 def _export(args: argparse.Namespace) -> int:
     console = _console()
     c = _client()
@@ -417,6 +458,22 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_clips)
 
+    p = sub.add_parser("youtube", help="YouTube account commands")
+    ysub = p.add_subparsers(dest="ycmd", required=True)
+    yl = ysub.add_parser("login", help="Connect a YouTube channel (OAuth in your browser)")
+    yl.add_argument("--client-secrets", default="~/.config/gcloud/video-studio-youtube-client.json")
+    yl.add_argument("--no-browser", action="store_true")
+    yl.set_defaults(func=_youtube_login)
+
+    p = sub.add_parser("publish", help="Upload a finished video to YouTube (Short or regular video)")
+    p.add_argument("job_id")
+    p.add_argument("--privacy", default="private", choices=["private", "unlisted", "public"])
+    p.add_argument("--kind", default="auto", choices=["auto", "short", "video"])
+    p.add_argument("--title")
+    p.add_argument("--description")
+    p.add_argument("--tag", action="append")
+    p.set_defaults(func=_publish)
+
     p = sub.add_parser("repurpose", help="Cut the best vertical clips out of a long video (needs the asr extra)")
     p.add_argument("video")
     p.add_argument("--out", default="clips")
@@ -482,8 +539,9 @@ def main(argv: list[str] | None = None) -> int:
         return 130
     except Exception as exc:
         from video_studio.client import ClientError
+        from video_studio.youtube import PublishError
 
-        if isinstance(exc, ClientError):
+        if isinstance(exc, ClientError | PublishError):
             print(f"error: {exc}", file=sys.stderr)
             return 1
         raise

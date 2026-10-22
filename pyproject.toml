@@ -25,6 +25,11 @@ video-studio = "video_studio.cli:main"
 asr = [
     "faster-whisper>=1.2.1",
 ]
+publish = [
+    "google-api-python-client>=2.201.0",
+    "google-auth>=2.62.0",
+    "google-auth-oauthlib>=1.5.0",
+]
 
 [dependency-groups]
 dev = [
