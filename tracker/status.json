@@ -90,13 +90,13 @@
       "updated": "2026-10-21"
     },
     "VS-02-005": {
-      "evidence": "",
+      "evidence": "tests/test_objectstore.py, tests/test_s3_backend.py (moto, real render)",
       "linear_id": "",
-      "note": "local signed URLs done; S3-compatible backend missing",
+      "note": "local HMAC links or S3 presigned links (VS_STORAGE_BACKEND=s3); keys tenant-scoped",
       "phase": "P1",
       "priority": "P0",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Implement object storage and signed URLs",
       "updated": "2026-10-21"
     },

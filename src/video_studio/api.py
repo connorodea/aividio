@@ -157,6 +157,13 @@ def job_files(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> Download
     if job.status != JobStatus.SUCCEEDED:
         raise HTTPException(status.HTTP_409_CONFLICT, "job has not succeeded")
     s = get_settings()
+    if s.storage_backend == "s3":
+        from video_studio.objectstore import from_settings, object_key
+
+        store = from_settings(s)
+        return DownloadLinks(expires_in=s.signed_url_ttl_s, files={
+            name: store.presigned_get(object_key(tenant_id, job_id, name), s.signed_url_ttl_s, name)
+            for name in DOWNLOADABLE})
     try:
         links = {
             name: f"{s.public_base_url}/v1/media/"
