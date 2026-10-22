@@ -135,8 +135,8 @@ def _report(client, job: dict, out_root: Path, console, open_after: bool) -> dic
 def _make(args: argparse.Namespace) -> int:
     console = _console()
     c = _client()
-    job = c.create_job(args.topic, args.idempotency_key)
-    console.print(f"created job [magenta]{job['id']}[/]")
+    job = c.create_job(args.topic, args.idempotency_key, args.template)
+    console.print(f"created job [magenta]{job['id']}[/] with template [bold]{job['template']}[/]")
     job = _watch(c, job["id"], console)
     if job["status"] != "succeeded":
         console.print(f"[red]job {job['status']}:[/] {job.get('error') or ''}")
@@ -179,6 +179,18 @@ def _jobs(args: argparse.Namespace) -> int:
         t.add_row(j["id"][:8], f"[{colors.get(j['status'], 'white')}]{j['status']}[/]", f"{j['progress']:.0%}",
                   j["topic"][:40], j["created_at"][:19].replace("T", " "), dur)
     console.print(t)
+    return 0
+
+
+def _templates(args: argparse.Namespace) -> int:
+    from rich.table import Table
+
+    t = Table(title="Templates")
+    for col in ("id", "name", "description"):
+        t.add_column(col)
+    for tpl in _client().templates():
+        t.add_row(tpl["id"], tpl["name"], tpl["description"])
+    _console().print(t)
     return 0
 
 
@@ -263,7 +275,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="videos")
     p.add_argument("--open", action="store_true", help="Open the MP4 when done (macOS)")
     p.add_argument("--idempotency-key")
+    p.add_argument("--template", default="bold", help="bold | minimal | karaoke | calm (see `templates`)")
     p.set_defaults(func=_make)
+
+    p = sub.add_parser("templates", help="List video templates")
+    p.set_defaults(func=_templates)
 
     p = sub.add_parser("watch", help="Live progress for a job")
     p.add_argument("job_id")

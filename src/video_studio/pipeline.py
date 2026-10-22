@@ -16,6 +16,7 @@ from video_studio.captions import Cue, cues_for_sentence, merge_short, to_srt
 from video_studio.config import Settings
 from video_studio.providers.base import MediaProvider, ProviderError, Script, ScriptProvider, TTSProvider
 from video_studio.render import render, verify_output
+from video_studio.templates import DEFAULT_TEMPLATE, Template, get_template
 from video_studio.timeline import Asset, AudioClip, Caption, Timeline, VisualClip
 
 TAIL_MS = 600
@@ -35,7 +36,7 @@ class Providers:
     tts: TTSProvider
 
 
-def build_providers(settings: Settings) -> Providers:
+def build_providers(settings: Settings, template: Template | None = None) -> Providers:
     from video_studio.providers.offline import DeterministicScriptProvider, EspeakTTS, ProceduralMediaProvider
 
     if settings.script_provider == "openrouter":
@@ -54,7 +55,8 @@ def build_providers(settings: Settings) -> Providers:
         media: MediaProvider = PexelsMediaProvider(settings.pexels_api_key)
     else:
         media = ProceduralMediaProvider()
-    return Providers(script=script, media=media, tts=EspeakTTS())
+    wpm = (template or get_template(DEFAULT_TEMPLATE)).tts_words_per_minute
+    return Providers(script=script, media=media, tts=EspeakTTS(words_per_minute=wpm))
 
 
 def _sha256(path: Path) -> str:
@@ -72,12 +74,14 @@ def _write_json(path: Path, data: object) -> None:
 
 
 def plan_timeline(script: Script, media: list[dict], narration_rel: str, narration_sha: str,
-                  spans: list[tuple[int, int]], width: int = 1080, height: int = 1920) -> Timeline:
+                  spans: list[tuple[int, int]], width: int = 1080, height: int = 1920,
+                  template: Template | None = None) -> Timeline:
     """Pure function: one scene per sentence, visuals tile the timeline, captions follow speech."""
     if len(spans) != len(script.sentences) or len(media) != len(spans):
         raise ValueError("script, media and narration spans must align")
+    template = template or get_template(DEFAULT_TEMPLATE)
     narration_ms = spans[-1][0] + spans[-1][1]
-    duration = narration_ms + TAIL_MS
+    duration = narration_ms + template.tail_ms
     assets = [Asset(id="narration", kind="audio", path=narration_rel, sha256=narration_sha,
                     provenance={"source": "tts", "license": "generated"})]
     items: list = [AudioClip(asset_id="narration", start_ms=0, duration_ms=narration_ms)]
@@ -88,13 +92,14 @@ def plan_timeline(script: Script, media: list[dict], narration_rel: str, narrati
         v_start = 0 if i == 0 else start
         v_end = spans[i + 1][0] if i + 1 < len(spans) else duration
         items.append(VisualClip(asset_id=aid, start_ms=v_start, duration_ms=v_end - v_start,
-                                motion="zoom_in" if i % 2 == 0 else "zoom_out"))
+                                motion=template.motion_pattern[i % len(template.motion_pattern)]))
     cues: list[Cue] = []
     for sentence, (start, dur) in zip(script.sentences, spans, strict=True):
-        cues.extend(cues_for_sentence(sentence, start, dur))
+        cues.extend(cues_for_sentence(sentence, start, dur, template.words_per_caption))
     for c in merge_short(cues):
         items.append(Caption(text=c.text, start_ms=c.start_ms, duration_ms=c.duration_ms))
-    return Timeline(width=width, height=height, duration_ms=duration, assets=assets, items=items)
+    return Timeline(width=width, height=height, duration_ms=duration, assets=assets, items=items,
+                    caption_style=template.caption_style)
 
 
 def run_pipeline(
@@ -105,6 +110,7 @@ def run_pipeline(
     on_stage: Callable[[str], None] = lambda _s: None,
     is_cancelled: Callable[[], bool] = lambda: False,
     on_progress: Callable[[float, str], None] = lambda _f, _d: None,
+    template: Template | None = None,
 ) -> dict:
     job_dir.mkdir(parents=True, exist_ok=True)
     done_before = {s: sum(STAGE_WEIGHTS[x] for x in STAGES[: STAGES.index(s)]) for s in STAGES}
@@ -158,7 +164,7 @@ def run_pipeline(
     tl_path = job_dir / "timeline.json"
     if not tl_path.exists():
         tl = plan_timeline(script, media, str(narration.relative_to(job_dir)), narr["sha256"],
-                           [tuple(s) for s in narr["spans"]])
+                           [tuple(s) for s in narr["spans"]], template=template)
         _write_json(tl_path, tl.model_dump(mode="json"))
     tl = Timeline.model_validate_json(tl_path.read_text())
 

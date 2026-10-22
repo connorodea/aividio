@@ -62,3 +62,18 @@ def test_progress_is_monotonic_and_completes(tmp_path):
     assert fractions[-1] == 1.0
     assert any(d.startswith("render: encoding") for _, d in seen)
     assert any(0.3 < f < 0.95 for f in fractions)
+
+
+def test_template_drives_timeline(tmp_path):
+    from video_studio.pipeline import build_providers
+    from video_studio.templates import get_template
+    from video_studio.timeline import Timeline
+
+    tpl = get_template("karaoke")
+    providers = build_providers(Settings(), tpl)
+    assert providers.tts.wpm == tpl.tts_words_per_minute
+    run_pipeline("Why cats purr", tmp_path, providers, Settings(), template=tpl)
+    tl = Timeline.model_validate_json((tmp_path / "timeline.json").read_text())
+    assert tl.caption_style == tpl.caption_style
+    assert max(len(c.text.split()) for c in tl.captions()) <= 3  # 2 per cue, short cues merge
+    assert [v.motion for v in tl.visuals()][:3] == ["zoom_in", "zoom_in", "zoom_out"]

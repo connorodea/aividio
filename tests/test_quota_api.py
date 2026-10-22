@@ -58,3 +58,13 @@ def test_business_plan_allows_parallel_jobs(client, make_tenant, no_enqueue):
 def test_unknown_plan_rejected(database):
     with session_scope() as db, pytest.raises(ValueError, match="unknown plan"):
         create_tenant(db, "x", "platinum")
+
+
+def test_template_validation_and_catalog(client, make_tenant, no_enqueue):
+    _, h = make_tenant("tpl")
+    assert client.post("/v1/jobs", json={"topic": "x y z", "template": "nope"}, headers=h).status_code == 422
+    job = client.post("/v1/jobs", json={"topic": "karaoke topic", "template": "karaoke"}, headers=h).json()
+    assert job["template"] == "karaoke"
+    ids = [t["id"] for t in client.get("/v1/templates", headers=h).json()]
+    assert ids[0] == "bold" and set(ids) == {"bold", "minimal", "karaoke", "calm"}
+    assert client.get("/v1/templates").status_code == 401

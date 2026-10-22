@@ -42,6 +42,16 @@ TenantId = Annotated[uuid.UUID, Depends(current_tenant)]
 
 class JobCreate(BaseModel):
     topic: str = Field(min_length=3, max_length=500)
+    template: str = "bold"
+
+    @field_validator("template")
+    @classmethod
+    def _known_template(cls, v: str) -> str:
+        from video_studio.templates import TEMPLATES
+
+        if v not in TEMPLATES:
+            raise ValueError(f"unknown template; choose one of {', '.join(TEMPLATES)}")
+        return v
 
     @field_validator("topic")
     @classmethod
@@ -55,6 +65,7 @@ class JobCreate(BaseModel):
 class JobOut(BaseModel):
     id: uuid.UUID
     topic: str
+    template: str
     status: JobStatus
     stage: str | None
     progress: float
@@ -121,7 +132,7 @@ def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
         audit("job.rejected_quota", reason=decision.reason)
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, decision.reason,
                             headers={"Retry-After": str(decision.retry_after_s or 60)})
-    job = Job(tenant_id=tenant_id, topic=body.topic, idempotency_key=idempotency_key)
+    job = Job(tenant_id=tenant_id, topic=body.topic, template=body.template, idempotency_key=idempotency_key)
     db.add(job)
     try:
         db.commit()
@@ -138,6 +149,13 @@ def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
     db.refresh(job)
     audit("job.created", job_id=str(job.id))
     return _out(job)
+
+
+@app.get("/v1/templates")
+def templates(_tenant_id: TenantId) -> list[dict]:
+    from video_studio.templates import catalog
+
+    return catalog()
 
 
 @app.get("/v1/jobs", response_model=list[JobOut])

@@ -48,7 +48,7 @@ def _cancel_requested(job_id: uuid.UUID) -> bool:
         return bool(db.scalar(select(Job.cancel_requested).where(Job.id == job_id)))
 
 
-def execute(job_id: uuid.UUID, settings: Settings, providers: Providers, final_attempt: bool) -> JobStatus:
+def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, final_attempt: bool) -> JobStatus:
     job = claim(job_id)
     if job is None:
         with session_scope() as db:
@@ -58,6 +58,11 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers, final_a
 
     bind(job_id=str(job.id), tenant_id=str(job.tenant_id))
     log.info("job started", extra={"attempt": job.attempts})
+    from video_studio.pipeline import build_providers
+    from video_studio.templates import get_template
+
+    template = get_template(job.template)
+    providers = providers or build_providers(settings, template)
     directory = job_dir(settings.data_dir, job.tenant_id, job.id)
     last = {"t": 0.0, "p": -1.0}
 
@@ -73,7 +78,7 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers, final_a
         summary = run_pipeline(job.topic, directory, providers, settings,
                                on_stage=lambda s: _set(job_id, stage=s),
                                is_cancelled=lambda: _cancel_requested(job_id),
-                               on_progress=on_progress)
+                               on_progress=on_progress, template=template)
     except Cancelled:
         _set(job_id, status=JobStatus.CANCELLED, finished_at=utcnow())
         return JobStatus.CANCELLED
