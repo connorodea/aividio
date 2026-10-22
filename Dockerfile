@@ -9,6 +9,18 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv PAT
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
+# Kokoro TTS runs as a separate process from its own venv (GPL phonemizer chain stays out of video_studio).
+# Models are pinned by checksum; selecting it is still opt-in via VS_TTS_PROVIDER=kokoro.
+COPY services/kokoro_tts/pyproject.toml services/kokoro_tts/uv.lock /opt/kokoro/
+RUN cd /opt/kokoro && UV_PROJECT_ENVIRONMENT=/opt/kokoro/.venv uv sync --frozen --no-dev \
+ && mkdir -p /opt/kokoro/models \
+ && python -c "import urllib.request as u; b='https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/'; [u.urlretrieve(b + n, '/opt/kokoro/models/' + n) for n in ('kokoro-v1.0.onnx', 'voices-v1.0.bin')]" \
+ && echo "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5  /opt/kokoro/models/kokoro-v1.0.onnx" | sha256sum -c - \
+ && echo "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d  /opt/kokoro/models/voices-v1.0.bin" | sha256sum -c -
+COPY services/kokoro_tts/synth.py /opt/kokoro/
+ENV VS_KOKORO_COMMAND="/opt/kokoro/.venv/bin/python /opt/kokoro/synth.py" \
+    VS_KOKORO_MODEL=/opt/kokoro/models/kokoro-v1.0.onnx \
+    VS_KOKORO_VOICES=/opt/kokoro/models/voices-v1.0.bin
 COPY . .
 RUN uv sync --frozen --no-dev \
  && useradd --system --uid 10001 app \

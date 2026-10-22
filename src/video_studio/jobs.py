@@ -129,6 +129,9 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
     from video_studio.observability import bind
 
     bind(job_id=str(job.id), tenant_id=str(job.tenant_id))
+    from video_studio.telemetry import set_job_context
+
+    set_job_context(str(job.id), str(job.tenant_id))
     log.info("job started", extra={"attempt": job.attempts})
     from video_studio.pipeline import build_providers
     from video_studio.templates import get_template

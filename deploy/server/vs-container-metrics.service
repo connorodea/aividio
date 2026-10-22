@@ -1,0 +1,6 @@
+[Unit]
+Description=Video Studio container health metrics for node-exporter
+
+[Service]
+Type=oneshot
+ExecStart=/opt/video-studio/vs-container-metrics.sh
