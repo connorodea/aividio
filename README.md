@@ -8,6 +8,7 @@ Self-hosted short-form video generation: topic → script → visuals → narrat
 ```bash
 cp .env.example .env
 python3 -c "import secrets; print(secrets.token_urlsafe(48))"   # paste into VS_SIGNING_SECRET
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # paste into VS_REDIS_PASSWORD (compose requires it)
 docker compose up -d --build --wait
 docker compose exec api video-studio create-tenant "My team"     # prints the API key once
 

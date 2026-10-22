@@ -43,6 +43,7 @@ class Settings(BaseSettings):
 
     celery_eager: bool = False
     render_timeout_s: int = 900
+    render_threads: int = 2
     max_retries: int = 3
 
 
