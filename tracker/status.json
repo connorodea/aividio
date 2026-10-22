@@ -178,13 +178,13 @@
       "updated": "2026-10-21"
     },
     "VS-04-001": {
-      "evidence": "",
+      "evidence": "PR #10 agent-browser run",
       "linear_id": "",
-      "note": "CLI client with live progress shipped (PR #5); Next.js dashboard drafting",
+      "note": "CLI (PR #5) + Next.js dashboard (PR #10), browser-tested",
       "phase": "P3",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "Done",
       "title": "Build Next.js dashboard and project CRUD",
       "updated": "2026-10-21"
     },
@@ -266,13 +266,13 @@
       "updated": "2026-10-21"
     },
     "VS-05-004": {
-      "evidence": "",
+      "evidence": "manual restore test 2026-10-21: 13->12 jobs, marker row gone, alembic 0003, /data restored",
       "linear_id": "",
-      "note": "",
+      "note": "scripts/backup.sh + scripts/restore.sh (checksummed, --yes guard)",
       "phase": "P4",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "Done",
       "title": "Implement backups and restore tests",
       "updated": "2026-10-21"
     },
