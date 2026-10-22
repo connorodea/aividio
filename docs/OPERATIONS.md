@@ -79,3 +79,22 @@ scripts/gate.sh          # ruff, dependency license check, full pytest suite
 scripts/gate.sh --web    # + dashboard frozen install, typecheck, production build
 scripts/gate.sh --docker # + build the stack and render one real job end to end (ffprobe-checked)
 ```
+
+## Load testing
+
+```bash
+# one API key per line (one simulated user each); never downloads media
+python scripts/loadtest.py --url http://localhost:8080 --keys keys.txt --duration-s 60 --read-rps 3 --create-every-s 40
+```
+
+Exit code 1 on any 5xx or when read p95 exceeds `--max-p95-ms` (default 500).
+
+Baseline 2026-10-21 (MacBook, Docker via OrbStack, machine under heavy unrelated load, 5 pro-plan users, 60 s):
+
+| endpoint | requests | p50 ms | p95 ms | p99 ms | errors |
+|---|---|---|---|---|---|
+| GET /v1/jobs | 656 | 8.5 | 80.3 | 276.4 | 0 |
+| GET /v1/jobs/{id} | 243 | 10.0 | 130.1 | 464.6 | 0 |
+| POST /v1/jobs | 8 | 29.3 | 171.0 | 213.0 | 0 |
+
+Jobs: 8 created, 7 succeeded inside the window, 1 still rendering (worker concurrency 2).

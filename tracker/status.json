@@ -277,13 +277,13 @@
       "updated": "2026-10-21"
     },
     "VS-05-005": {
-      "evidence": "tests/test_security.py",
+      "evidence": "docs/OPERATIONS.md baseline (0 errors, read p95 80-130 ms); tests/test_security.py",
       "linear_id": "",
-      "note": "9 adversarial cross-tenant/auth/token/traversal tests pass; load test not done",
+      "note": "load test script + baseline; 9 adversarial security tests; cross-tenant checks across API/batches/edits/analytics",
       "phase": "P4",
       "priority": "P1",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Run load, security and cross-tenant tests",
       "updated": "2026-10-21"
     },
