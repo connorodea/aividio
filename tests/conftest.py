@@ -13,6 +13,7 @@ os.environ.update({
     "VS_SCRIPT_PROVIDER": "deterministic",
     "VS_MEDIA_PROVIDER": "procedural",
     "VS_PUBLIC_BASE_URL": "http://testserver",
+    "VS_RATE_LIMIT_BACKEND": "memory",
 })
 
 import pytest  # noqa: E402

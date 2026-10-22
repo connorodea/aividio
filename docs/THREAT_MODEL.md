@@ -122,3 +122,4 @@ implements it — only controls visible in this codebase), residual risk, and a 
 
 - 2026-10-21: Redis now requires a password (`VS_REDIS_PASSWORD`, compose fails without it).
 - 2026-10-21: ffmpeg runs with a thread cap and an RLIMIT_CPU cap; the worker container has `mem_limit` (default 4g) and `pids_limit: 512`. RLIMIT_AS was tried and rejected: ffmpeg's virtual reservations exceed 8 GB with ~20 inputs.
+- 2026-10-21: per-API-key token-bucket rate limits (write 30 burst / 0.5 per s, read 240 / 4 per s) via an atomic Redis Lua script; fails open if Redis is down.
