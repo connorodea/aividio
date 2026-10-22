@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export DOCKER_CONTEXT="${DOCKER_CONTEXT:-orbstack}"
 
-echo "== lint"; uv run ruff check src tests migrations
+echo "== lint"; uv run ruff check src tests migrations scripts
+echo "== licenses"; uv run python scripts/license_check.py | tail -1
 echo "== postgres"; docker compose up -d --wait postgres redis >/dev/null
 echo "== tests"; uv run pytest -q
 
