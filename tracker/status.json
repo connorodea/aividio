@@ -211,13 +211,13 @@
       "updated": "2026-10-21"
     },
     "VS-04-004": {
-      "evidence": "tests/test_edits.py, tests/test_edit_api.py (real re-render)",
+      "evidence": "Playwright 8/8 incl. browser edit -> child SRT contains the edit; tests/test_edit_api.py",
       "linear_id": "",
-      "note": "caption edit API (text/timing/style) re-renders as a child job reusing script/media/narration; web editor pending",
+      "note": "caption edit API + web caption editor (edit text, re-render as child job)",
       "phase": "P3",
       "priority": "P1",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Build editable timeline and captions",
       "updated": "2026-10-21"
     },
