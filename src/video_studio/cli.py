@@ -228,6 +228,36 @@ def _clips(args: argparse.Namespace) -> int:
     return 0
 
 
+def _stats(args: argparse.Namespace) -> int:
+    from rich.table import Table
+    from rich.text import Text
+
+    from video_studio.tui import SPARK
+
+    s = _client().analytics(args.days)
+    console = _console()
+    t = Table(title=f"Last {s['window_days']} days", show_header=False, box=None, padding=(0, 2))
+    rate = "n/a" if s["success_rate"] is None else f"{s['success_rate']:.0%}"
+    rows = [("jobs", s["jobs_total"]), ("success rate", rate), ("rendered", f"{s['rendered_seconds']} s"),
+            ("median turnaround", f"{s['median_turnaround_s']} s"),
+            ("p95 turnaround", f"{s['p95_turnaround_s']} s"),
+            ("retries", s["retries"]), ("edits", s["edits"]), ("batch jobs", s["batch_jobs"])]
+    for k, v in rows:
+        t.add_row(Text(k, style="bold"), str(v))
+    console.print(t)
+    counts = [d["created"] for d in s["daily"]]
+    top = max(counts) or 1
+    console.print(Text("jobs/day ", style="bold") + Text("".join(SPARK[min(7, c * 8 // (top + 1))] for c in counts),
+                                                       style="cyan") + Text(f"  (max {max(counts)})", style="dim"))
+    by = Table(title="By template")
+    for col in ("template", "jobs", "succeeded", "rendered s"):
+        by.add_column(col)
+    for name, v in sorted(s["by_template"].items()):
+        by.add_row(name, str(v["jobs"]), str(v["succeeded"]), f"{v['rendered_seconds']:.0f}")
+    console.print(by)
+    return 0
+
+
 def _templates(args: argparse.Namespace) -> int:
     from rich.table import Table
 
@@ -339,6 +369,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--count", type=int, default=5)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_clips)
+
+    p = sub.add_parser("stats", help="Usage analytics for your account")
+    p.add_argument("--days", type=int, default=30)
+    p.set_defaults(func=_stats)
 
     p = sub.add_parser("templates", help="List video templates")
     p.set_defaults(func=_templates)
