@@ -19,9 +19,14 @@ usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --pro-cents) PRO_CENTS="${2:-}"; shift 2 ;;
-    --business-cents) BUSINESS_CENTS="${2:-}"; shift 2 ;;
-    --currency) CURRENCY="${2:-}"; shift 2 ;;
+    --pro-cents|--business-cents|--currency)
+      [[ $# -ge 2 ]] || { echo "error: $1 needs a value" >&2; exit 2; }
+      case "$1" in
+        --pro-cents) PRO_CENTS="$2" ;;
+        --business-cents) BUSINESS_CENTS="$2" ;;
+        --currency) CURRENCY="$2" ;;
+      esac
+      shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $1" >&2; usage ;;
@@ -50,8 +55,15 @@ if [[ "$account_name" != "$EXPECTED_ACCOUNT" ]]; then
   exit 1
 fi
 
-# Test mode only: the CLI uses the test key unless --live is passed, and this script never passes it.
 s() { stripe --project-name "$PROJECT" "$@"; }
+
+# Test mode only. The CLI uses the project's test key unless --live is passed, but a project logged in with a
+# live key would still act on live data, so confirm with a read-only call before writing anything.
+livemode="$(s balance retrieve | python3 -c 'import json,sys; print(json.load(sys.stdin).get("livemode"))')"
+if [[ "$livemode" != "False" ]]; then
+  echo "error: Stripe CLI project '$PROJECT' is not in test mode (livemode=$livemode); refusing to continue" >&2
+  exit 1
+fi
 
 obj_id() { python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])'; }
 first_id() { python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(d[0]["id"] if d else "")'; }
@@ -64,15 +76,16 @@ ensure_plan() {
     echo "ok      $lookup_key already has active price $existing"
     return
   fi
+  # A lookup key stays reserved by an archived price, so a new price must take it over explicitly.
   if (( DRY_RUN )); then
     echo "dry-run would create product '$name' and a monthly $CURRENCY $cents-cent price with lookup_key $lookup_key"
     return
   fi
-  local product price
-  product="$(s products create -d "name=$name" -d "metadata[lookup_key]=$lookup_key" | obj_id)"
-  price="$(s prices create -d "product=$product" -d "unit_amount=$cents" -d "currency=$CURRENCY" \
-    -d "recurring[interval]=month" -d "lookup_key=$lookup_key" | obj_id)"
-  echo "created $lookup_key: product $product, price $price"
+  # product_data creates the product in the same request, so a failed price never leaves an orphan product.
+  local price
+  price="$(s prices create -d "product_data[name]=$name" -d "unit_amount=$cents" -d "currency=$CURRENCY" \
+    -d "recurring[interval]=month" -d "lookup_key=$lookup_key" -d "transfer_lookup_key=true" | obj_id)"
+  echo "created $lookup_key: price $price ($name)"
 }
 
 echo "Stripe account: $account_name (test mode)"
