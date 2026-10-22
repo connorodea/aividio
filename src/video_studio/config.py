@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     signed_url_ttl_s: int = 900
 
     script_provider: Literal["deterministic", "openrouter"] = "deterministic"
-    media_provider: Literal["procedural", "pexels"] = "procedural"
+    media_provider: Literal["procedural", "pexels", "fal"] = "procedural"
     tts_provider: Literal["espeak", "kokoro"] = "espeak"
     kokoro_command: str = "uv run -q --project services/kokoro_tts python services/kokoro_tts/synth.py"
     kokoro_model: Path = Path("var/models/kokoro-v1.0.onnx")
@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     openrouter_api_key: str = Field(default="", repr=False)
     openrouter_model: str = "z-ai/glm-5.3"
     pexels_api_key: str = Field(default="", repr=False)
+    # fal.ai AI visuals: FLUX schnell images, plus LTX-Video clips for the first `fal_video_scenes` scenes.
+    fal_api_key: str = Field(default="", repr=False)
+    fal_image_model: str = "fal-ai/flux/schnell"
+    fal_video_model: str = "fal-ai/ltx-video"
+    fal_video_scenes: int = Field(default=1, ge=0, le=20)
+    fal_max_usd_per_job: float = Field(default=0.25, gt=0, le=10)
 
     storage_backend: Literal["local", "s3"] = "local"
     s3_bucket: str = ""
