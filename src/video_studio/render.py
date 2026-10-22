@@ -17,13 +17,39 @@ FONT_PATH = Path(__file__).resolve().parent / "assets" / "fonts" / "DejaVuSans-B
 MAX_ZOOM = 1.15
 
 
+def _limits(timeout: int):
+    """preexec_fn capping CPU seconds for one ffmpeg process (Linux only).
+
+    Memory is capped by the worker container's cgroup (compose mem_limit), not RLIMIT_AS: ffmpeg with many
+    inputs reserves >8 GB of virtual address space while its resident use is far lower, so an address-space
+    cap breaks normal renders.
+    """
+    import sys
+
+    if not sys.platform.startswith("linux"):
+        return None
+
+    def apply() -> None:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout + 5))
+
+    return apply
+
+
+def _threads() -> list[str]:
+    from video_studio.config import get_settings
+
+    return ["-threads", str(max(1, get_settings().render_threads))]
+
+
 class RenderError(RuntimeError):
     pass
 
 
 def _run(cmd: list[str], timeout: int) -> None:
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=_limits(timeout))
     except subprocess.TimeoutExpired as exc:
         raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
     if proc.returncode != 0:
@@ -34,7 +60,7 @@ def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction
     """Run ffmpeg with `-progress pipe:1` and report out_time / total_s as it encodes."""
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen([cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]],
-                                stdout=subprocess.PIPE, stderr=err, text=True)
+                                stdout=subprocess.PIPE, stderr=err, text=True, preexec_fn=_limits(timeout))
         deadline = time.monotonic() + timeout
         assert proc.stdout is not None
         for line in proc.stdout:
@@ -75,7 +101,7 @@ def _check_visual_coverage(tl: Timeline) -> list[VisualClip]:
 
 def _segment_cmd(tl: Timeline, clip: VisualClip, src: Path, kind: str, frames: int, out: Path) -> list[str]:
     w, h, fps = tl.width, tl.height, tl.fps
-    common_out = ["-frames:v", str(frames), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+    common_out = ["-frames:v", str(frames), "-an", *_threads(), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                   "-pix_fmt", "yuv420p", "-r", str(fps), str(out)]
     if kind == "image":
         n = max(frames - 1, 1)
@@ -214,7 +240,7 @@ def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeo
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_out = out_path.with_suffix(".partial.mp4")
     _run_with_progress([_ffmpeg(), "-hide_banner", "-y", *inputs, "-/filter_complex", str(filter_file), *maps,
-          "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(fps),
+          *_threads(), "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(fps),
           "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-t", f"{total_s:.3f}",
           "-movflags", "+faststart", str(tmp_out)], timeout_s, total_s,
                        lambda f: progress(SEGMENT_SHARE + (1 - SEGMENT_SHARE) * f, f"encoding {f:.0%}"))

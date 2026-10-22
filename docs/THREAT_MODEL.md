@@ -117,3 +117,8 @@ implements it — only controls visible in this codebase), residual risk, and a 
 10. **Dashboard threat pass** before Next.js ships (sessions, CSRF, CSP, error-page leakage).
 
 ### END ===
+
+## Status updates
+
+- 2026-10-21: Redis now requires a password (`VS_REDIS_PASSWORD`, compose fails without it).
+- 2026-10-21: ffmpeg runs with a thread cap and an RLIMIT_CPU cap; the worker container has `mem_limit` (default 4g) and `pids_limit: 512`. RLIMIT_AS was tried and rejected: ffmpeg's virtual reservations exceed 8 GB with ~20 inputs.

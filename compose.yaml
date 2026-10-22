@@ -7,7 +7,7 @@ x-app: &app
       required: false
   environment:
     VS_DATABASE_URL: postgresql+psycopg://video:video@postgres:5432/video_studio
-    VS_REDIS_URL: redis://redis:6379/0
+    VS_REDIS_URL: redis://:${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}@redis:6379/0
     VS_DATA_DIR: /data
   volumes:
     - video_data:/data
@@ -38,6 +38,9 @@ services:
 
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}"]
+    environment:
+      REDISCLI_AUTH: ${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}
     ports:
       - "127.0.0.1:56379:6379"
     healthcheck:
@@ -69,6 +72,8 @@ services:
   worker:
     <<: *app
     command: ["celery", "-A", "video_studio.worker", "worker", "--loglevel=INFO", "--concurrency=2"]
+    mem_limit: ${VS_WORKER_MEM_LIMIT:-4g}
+    pids_limit: 512
 
 volumes:
   pg_data:
