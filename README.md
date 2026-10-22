@@ -62,7 +62,10 @@ Needs `ffmpeg` and `espeak-ng` on PATH for local renders.
 
 ## Docs
 
+- `docs/API.md` — full API reference (a test fails if a route is undocumented).
 - `docs/ARCHITECTURE.md` — how it works and which rules the code enforces.
+- `docs/OPERATIONS.md` — monitoring, alerts, backup/restore, load testing.
+- `docs/THREAT_MODEL.md`, `docs/MEDIA_RIGHTS.md` — security and content policy.
 - `docs/P0_LICENSE_AUDIT.md` — licenses, pinned upstream commits, obligations.
 - `tracker/status.json` — task status keyed by `plan.json` IDs.
 
