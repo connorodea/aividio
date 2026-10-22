@@ -54,6 +54,10 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers, final_a
         with session_scope() as db:
             current = db.scalar(select(Job.status).where(Job.id == job_id))
         return current or JobStatus.FAILED
+    from video_studio.observability import bind
+
+    bind(job_id=str(job.id), tenant_id=str(job.tenant_id))
+    log.info("job started", extra={"attempt": job.attempts})
     directory = job_dir(settings.data_dir, job.tenant_id, job.id)
     last = {"t": 0.0, "p": -1.0}
 
@@ -102,4 +106,5 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers, final_a
             return JobStatus.FAILED
     _set(job_id, status=JobStatus.SUCCEEDED, result=summary, stage=None, progress=1.0, detail="done",
          finished_at=utcnow())
+    log.info("job succeeded", extra={"duration_ms": summary["duration_ms"], "size_bytes": summary["size_bytes"]})
     return JobStatus.SUCCEEDED

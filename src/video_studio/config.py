@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     s3_access_key: str | None = Field(default=None, repr=False)
     s3_secret_key: str | None = Field(default=None, repr=False)
 
+    log_level: str = "INFO"
+    metrics_token: str = Field(default="", repr=False)
+
     celery_eager: bool = False
     render_timeout_s: int = 900
     max_retries: int = 3

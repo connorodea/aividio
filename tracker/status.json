@@ -255,13 +255,13 @@
       "updated": "2026-10-21"
     },
     "VS-05-003": {
-      "evidence": "",
+      "evidence": "tests/test_observability.py; docker worker JSON logs; /metrics",
       "linear_id": "",
-      "note": "",
+      "note": "JSON logs + request ids + /metrics + audit events done; alert rules/notification not yet",
       "phase": "P4",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "In Progress",
       "title": "Add monitoring, audit logs and alerting",
       "updated": "2026-10-21"
     },
