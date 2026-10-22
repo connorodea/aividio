@@ -1,0 +1,78 @@
+groups:
+  - name: video_studio_api
+    interval: 30s
+    rules:
+      - alert: APIDown
+        expr: up{job="video-studio-api"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "API metrics scrape failing"
+          description: "Prometheus cannot scrape api:8080/metrics; the API may be down or unreachable."
+          runbook: "1) docker compose ps api  2) docker compose logs api --tail 200  3) curl http://127.0.0.1:8080/health"
+
+      - alert: High5xxRate
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[10m])) by (route)
+            /
+            clamp_min(sum(rate(http_requests_total[10m])) by (route), 1e-9)
+          ) > 0.05
+          and
+          sum(rate(http_requests_total[10m])) by (route) >= 20 / (10 * 60)
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "Elevated 5xx rate on {{ $labels.route }}"
+          description: "More than 5% of requests to {{ $labels.route }} return 5xx over the last 10 minutes."
+          runbook: "1) docker compose logs api --tail 500 | grep -E ' 5[0-9]{2} '  2) check postgres health: docker compose ps postgres  3) check recent migrations/deploys"
+
+      - alert: SlowRequests
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, route) (rate(http_request_duration_seconds_bucket{route!~".*/media/.*|.*/files|/metrics|/health"}[10m]))
+          ) > 2
+          and on (route)
+          sum by (route) (rate(http_request_duration_seconds_count{route!~".*/media/.*|.*/files|/metrics|/health"}[10m])) > 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "p95 latency above 2s on {{ $labels.route }}"
+          description: "Non-media route {{ $labels.route }} has a 10-minute p95 latency above 2 seconds."
+          runbook: "1) check DB load: docker compose exec postgres psql -U video -d video_studio  2) docker compose logs api --tail 300  3) check host CPU/IO"
+
+  - name: video_studio_jobs
+    interval: 30s
+    rules:
+      - alert: QueueBacklog
+        expr: video_studio_jobs{status="queued"} > 50
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Job queue backlog growing"
+          description: "More than 50 jobs have been queued for at least 15 minutes; workers may be saturated."
+          runbook: "1) docker compose ps worker  2) docker compose logs worker --tail 200  3) raise --concurrency or add worker replicas"
+
+      - alert: JobsFailing
+        expr: increase(video_studio_jobs{status="failed"}[30m]) > 5
+        for: 0m
+        labels:
+          severity: page
+        annotations:
+          summary: "Jobs failing at elevated rate"
+          description: "More than 5 jobs failed within the last 30 minutes (cumulative failed count jumped)."
+          runbook: "1) find failing jobs in the DB or worker logs  2) docker compose logs worker --tail 500  3) check disk space on the video_data volume"
+
+      - alert: NoWorkers
+        expr: (video_studio_jobs{status="queued"} > 0) and (video_studio_jobs{status="running"} == 0)
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Queued jobs but no running workers"
+          description: "Jobs are queued yet nothing is running for 10 minutes; the celery worker may be dead."
+          runbook: "1) docker compose ps worker  2) docker compose restart worker  3) docker compose logs worker --tail 200"

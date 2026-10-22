@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  external_labels:
+    deployment: video_studio
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: video-studio-api
+    metrics_path: /metrics
+    scheme: http
+    # When VS_METRICS_TOKEN is set on the API, mount the token and uncomment:
+    # authorization:
+    #   type: Bearer
+    #   credentials_file: /etc/prometheus/metrics_token
+    static_configs:
+      - targets:
+          - api:8080
+        labels:
+          service: api
