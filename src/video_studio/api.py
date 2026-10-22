@@ -183,6 +183,22 @@ def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
     return _out(job)
 
 
+@app.get("/v1/analytics")
+def analytics(tenant_id: TenantId, db: DbSession, days: Annotated[int, Query(ge=1, le=365)] = 30) -> dict:
+    from datetime import timedelta
+
+    from video_studio.analytics import JobRow, summarize
+
+    now = utcnow()
+    jobs = db.execute(select(Job).where(Job.tenant_id == tenant_id,
+                                        Job.created_at >= now - timedelta(days=days))).scalars()
+    rows = [JobRow(status=j.status.value, template=j.template, created_at=j.created_at, started_at=j.started_at,
+                   finished_at=j.finished_at, duration_ms=(j.result or {}).get("duration_ms"), attempts=j.attempts,
+                   batch_id=str(j.batch_id) if j.batch_id else None,
+                   source_job_id=str(j.source_job_id) if j.source_job_id else None) for j in jobs]
+    return summarize(rows, now, days)
+
+
 @app.get("/v1/templates")
 def templates(_tenant_id: TenantId) -> list[dict]:
     from video_studio.templates import catalog

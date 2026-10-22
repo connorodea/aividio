@@ -74,6 +74,9 @@ class Client:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
         return self._check(self.http.post("/v1/jobs", json={"topic": topic, "template": template}, headers=headers))
 
+    def analytics(self, days: int = 30) -> dict:
+        return self._check(self._get("/v1/analytics", params={"days": days}))
+
     def templates(self) -> list:
         return self._check(self._get("/v1/templates"))
 

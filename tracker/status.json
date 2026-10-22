@@ -321,13 +321,13 @@
       "updated": "2026-10-21"
     },
     "VS-06-004": {
-      "evidence": "",
+      "evidence": "tests/test_analytics.py; live CLI stats on 36 real jobs",
       "linear_id": "",
-      "note": "",
+      "note": "per-tenant analytics (GET /v1/analytics, CLI stats); A/B testing not yet",
       "phase": "P5",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "In Progress",
       "title": "Implement analytics and A/B testing",
       "updated": "2026-10-21"
     },
