@@ -7,3 +7,5 @@ var
 .ruff_cache
 *.zip
 *.xlsx
+web/node_modules
+web/.next

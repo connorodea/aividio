@@ -1,0 +1,53 @@
+# Video Studio Dashboard
+
+Next.js 15 (App Router, TypeScript) dashboard for the Video Studio API.
+
+## Run
+
+1. Install and build:
+
+```bash
+cd web
+npm install
+```
+
+2. Set `VS_API_URL` (server-side env, e.g. in `.env.local` or your process
+environment) to the Python API base URL, default `http://localhost:8000`.
+
+3. Development:
+
+```bash
+npm run dev        # http://localhost:3000
+```
+
+Production:
+
+```bash
+npm run build
+npm start
+```
+
+Quality:
+
+```bash
+npm run lint
+npm run typecheck
+```
+
+## Auth
+
+- Visit `/login` and paste an API key; `POST /api/auth` stores it in an
+  httpOnly, `SameSite=Strict`, Secure-in-production cookie named `vs_key`.
+- The key is never exposed to client JavaScript: middleware redirects
+  unauthenticated users to `/login`, and every API call runs server-side
+  (route handlers / server components) forwarding `Authorization: Bearer`.
+- `/logout` clears the cookie.
+
+## Pages
+
+- `/` — jobs table (status badge, progress bar, topic, created) polling every
+  2 s, plus a create-job form (topic 3-500 chars, API errors surfaced).
+- `/jobs/[id]` — live progress/stage/detail while running, cancel button while
+  queued/running, and on success a `<video controls>` player for the signed
+  `output.mp4` plus download links for `captions.srt` and `timeline.json`
+  (signed URLs fetched server-side from `/v1/jobs/{id}/files`).

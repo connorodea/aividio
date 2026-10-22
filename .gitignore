@@ -3,18 +3,18 @@ __pycache__/
 *$py.class
 *.so
 .Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
+/build/
+/develop-eggs/
+/dist/
+/downloads/
+/eggs/
 .eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
+/lib/
+/lib64/
+/parts/
+/sdist/
+/var/
+/wheels/
 *.egg-info/
 .installed.cfg
 *.egg
@@ -52,9 +52,15 @@ logs/
 # IDE
 .history/
 
-var/
+/var/
 .ruff_cache/
 
 # Claude Code runtime files
 .claude/*.lock
 .claude/settings.local.json
+
+# web dashboard
+web/node_modules/
+web/.next/
+web/next-env.d.ts
+*.tsbuildinfo
