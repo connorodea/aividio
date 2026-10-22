@@ -106,3 +106,21 @@ def test_whisper_caption_timing_uses_aligned_words(tmp_path, monkeypatch):
     tl = Timeline.model_validate_json((tmp_path / "timeline.json").read_text())
     assert FakeAligner.calls == 1 and (tmp_path / "words.json").exists()
     assert tl.captions()[1].start_ms % 1 == 0 and any(c.start_ms % 10 == 7 for c in tl.captions())
+
+
+def test_max_duration_truncates_script_media_and_narration(tmp_path):
+    from video_studio.timeline import Timeline
+
+    providers = Providers(script=DeterministicScriptProvider(), media=LandscapeVideoMedia(), tts=EspeakTTS())
+    summary = run_pipeline("Why stars twinkle", tmp_path, providers, Settings(), max_duration_ms=8000)
+    assert summary["duration_ms"] <= 8000
+    script = json.loads((tmp_path / "script.json").read_text())
+    assert script["truncated_to_ms"] == 8000 and 1 <= len(script["sentences"]) < 6
+    tl = Timeline.model_validate_json((tmp_path / "timeline.json").read_text())
+    assert len(tl.visuals()) == len(script["sentences"]) == len(json.loads((tmp_path / "media.json").read_text()))
+
+
+def test_max_duration_keeps_at_least_one_sentence(tmp_path):
+    providers = Providers(script=DeterministicScriptProvider(), media=LandscapeVideoMedia(), tts=EspeakTTS())
+    run_pipeline("Why stars twinkle", tmp_path, providers, Settings(), max_duration_ms=1)
+    assert len(json.loads((tmp_path / "script.json").read_text())["sentences"]) == 1

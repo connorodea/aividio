@@ -222,24 +222,24 @@
       "updated": "2026-10-21"
     },
     "VS-04-005": {
-      "evidence": "web/e2e/dashboard.spec.ts run 2026-10-21: 6 passed (35 s)",
+      "evidence": "8/8 passed 2026-10-21",
       "linear_id": "",
-      "note": "Playwright suite 6/6 green (auth, job lifecycle, video, captions, logout, labels/progressbar a11y); not yet part of scripts/gate.sh",
+      "note": "Playwright 8 tests (auth, lifecycle, video, captions, edit flow, template picker) + label/progressbar a11y checks; run with E2E_CHANNEL=chrome pnpm e2e",
       "phase": "P3",
       "priority": "P1",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Accessibility and browser tests",
       "updated": "2026-10-21"
     },
     "VS-05-001": {
-      "evidence": "tests/test_quota_api.py, tests/test_quotas.py",
+      "evidence": "tests/test_quotas.py, test_quota_api.py, test_batches.py, max_duration render tests",
       "linear_id": "",
-      "note": "plans + admission (concurrency, monthly seconds, 429 Retry-After) live; per-plan max video length not yet enforced in the pipeline",
+      "note": "plans: monthly seconds, concurrency (API + worker deferral), max video length (narration capped per plan)",
       "phase": "P4",
       "priority": "P1",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Implement usage accounting and quotas",
       "updated": "2026-10-21"
     },
