@@ -311,30 +311,20 @@ def get_batch(batch_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> BatchO
 _EDIT_REUSE = ("script.json", "media.json", "narration.json", "media", "audio", "words.json")
 
 
-@app.post("/v1/jobs/{job_id}/edits", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
-def edit_job(job_id: uuid.UUID, body: EditRequest, tenant_id: TenantId, db: DbSession) -> JobOut:
-    """Re-render a finished job with edited captions as a new job; script, media and narration are reused."""
+def _derive_job(db: Session, tenant_id: uuid.UUID, parent: Job, timeline, event: str, **audit_fields) -> JobOut:
+    """Create a child job that re-renders `timeline`, reusing the parent's script, media and narration."""
     import shutil
 
-    from video_studio.edits import apply_edits
-    from video_studio.timeline import Timeline
     from video_studio.usage import admit
     from video_studio.worker import enqueue
 
-    parent = _owned_job(db, tenant_id, job_id)
-    if parent.status != JobStatus.SUCCEEDED:
-        raise HTTPException(status.HTTP_409_CONFLICT, "only succeeded jobs can be edited")
-    s = get_settings()
-    src = job_dir(s.data_dir, tenant_id, parent.id)
-    try:
-        edited = apply_edits(Timeline.model_validate_json((src / "timeline.json").read_text()), body)
-    except ValueError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     decision = admit(db, tenant_id, utcnow())
     if not decision.allowed:
         db.rollback()
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, decision.reason,
                             headers={"Retry-After": str(decision.retry_after_s or 60)})
+    s = get_settings()
+    src = job_dir(s.data_dir, tenant_id, parent.id)
     child = Job(tenant_id=tenant_id, topic=parent.topic, template=parent.template, source_job_id=parent.id)
     db.add(child)
     db.flush()
@@ -345,12 +335,58 @@ def edit_job(job_id: uuid.UUID, body: EditRequest, tenant_id: TenantId, db: DbSe
             shutil.copytree(src / name, dst / name)
         elif (src / name).is_file():
             shutil.copy2(src / name, dst / name)
-    (dst / "timeline.json").write_text(edited.model_dump_json(indent=2))
+    (dst / "timeline.json").write_text(timeline.model_dump_json(indent=2))
     db.commit()
     enqueue(child.id)
-    audit("job.edited", job_id=str(child.id), source_job_id=str(parent.id), captions=len(body.captions))
+    audit(event, job_id=str(child.id), source_job_id=str(parent.id), **audit_fields)
     db.refresh(child)
     return _out(child)
+
+
+def _finished_timeline(db: Session, tenant_id: uuid.UUID, job_id: uuid.UUID):
+    from video_studio.timeline import Timeline
+
+    parent = _owned_job(db, tenant_id, job_id)
+    if parent.status != JobStatus.SUCCEEDED:
+        raise HTTPException(status.HTTP_409_CONFLICT, "only succeeded jobs can be edited or exported")
+    path = job_dir(get_settings().data_dir, tenant_id, parent.id) / "timeline.json"
+    return parent, Timeline.model_validate_json(path.read_text())
+
+
+@app.post("/v1/jobs/{job_id}/edits", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
+def edit_job(job_id: uuid.UUID, body: EditRequest, tenant_id: TenantId, db: DbSession) -> JobOut:
+    """Re-render a finished job with edited captions as a new job; script, media and narration are reused."""
+    from video_studio.edits import apply_edits
+
+    parent, tl = _finished_timeline(db, tenant_id, job_id)
+    try:
+        edited = apply_edits(tl, body)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return _derive_job(db, tenant_id, parent, edited, "job.edited", captions=len(body.captions))
+
+
+EXPORT_PRESETS = {"vertical": (1080, 1920), "square": (1080, 1080), "landscape": (1920, 1080)}
+
+
+class ExportRequest(BaseModel):
+    preset: str
+
+    @field_validator("preset")
+    @classmethod
+    def _known(cls, v: str) -> str:
+        if v not in EXPORT_PRESETS:
+            raise ValueError(f"unknown preset; choose one of {', '.join(EXPORT_PRESETS)}")
+        return v
+
+
+@app.post("/v1/jobs/{job_id}/exports", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
+def export_job(job_id: uuid.UUID, body: ExportRequest, tenant_id: TenantId, db: DbSession) -> JobOut:
+    """Re-render a finished job at another aspect ratio. Visuals are re-cropped; captions keep their style."""
+    parent, tl = _finished_timeline(db, tenant_id, job_id)
+    width, height = EXPORT_PRESETS[body.preset]
+    exported = tl.model_copy(update={"width": width, "height": height})
+    return _derive_job(db, tenant_id, parent, exported, "job.exported", preset=body.preset)
 
 
 class DownloadLinks(BaseModel):

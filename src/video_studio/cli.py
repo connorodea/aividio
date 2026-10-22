@@ -228,6 +228,19 @@ def _clips(args: argparse.Namespace) -> int:
     return 0
 
 
+def _export(args: argparse.Namespace) -> int:
+    console = _console()
+    c = _client()
+    job = c.export(args.job_id, args.preset)
+    console.print(f"export job [magenta]{job['id']}[/] ({args.preset})")
+    job = _watch(c, job["id"], console)
+    if job["status"] != "succeeded":
+        console.print(f"[red]export {job['status']}:[/] {job.get('error') or ''}")
+        return 1
+    _report(c, job, Path(args.out), console, args.open)
+    return 0
+
+
 def _stats(args: argparse.Namespace) -> int:
     from rich.table import Table
     from rich.text import Text
@@ -369,6 +382,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--count", type=int, default=5)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_clips)
+
+    p = sub.add_parser("export", help="Re-render a finished video as vertical, square or landscape")
+    p.add_argument("job_id")
+    p.add_argument("--preset", required=True, choices=["vertical", "square", "landscape"])
+    p.add_argument("--out", default="videos")
+    p.add_argument("--open", action="store_true")
+    p.set_defaults(func=_export)
 
     p = sub.add_parser("stats", help="Usage analytics for your account")
     p.add_argument("--days", type=int, default=30)

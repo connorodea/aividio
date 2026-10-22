@@ -43,3 +43,22 @@ def test_edit_errors_and_isolation(client, make_tenant, monkeypatch):
     monkeypatch.setattr("video_studio.worker.enqueue", lambda job_id: None)
     queued = client.post("/v1/jobs", json={"topic": "still queued"}, headers=ha).json()
     assert client.post(f"/v1/jobs/{queued['id']}/edits", json=edit, headers=ha).status_code == 409
+
+
+def test_export_presets_rerender_at_new_aspect(client, make_tenant, data_dir):
+    import subprocess
+
+    tenant_id, h = make_tenant("exporter")
+    parent = _succeeded_job(client, h, "Why rainbows form")
+    assert client.post(f"/v1/jobs/{parent['id']}/exports", json={"preset": "cinema"}, headers=h).status_code == 422
+    base = data_dir / "tenants" / tenant_id / "jobs"
+    for preset, (w, ht) in {"square": (1080, 1080), "landscape": (1920, 1080)}.items():
+        r = client.post(f"/v1/jobs/{parent['id']}/exports", json={"preset": preset}, headers=h)
+        assert r.status_code == 202, r.text
+        child = client.get(f"/v1/jobs/{r.json()['id']}", headers=h).json()
+        assert child["status"] == "succeeded", child["error"]
+        assert (child["result"]["width"], child["result"]["height"]) == (w, ht)
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                              "stream=width,height", "-of", "csv=p=0", str(base / child["id"] / "output.mp4")],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        assert out == f"{w},{ht}"
