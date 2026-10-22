@@ -64,3 +64,5 @@ web/node_modules/
 web/.next/
 web/next-env.d.ts
 *.tsbuildinfo
+web/test-results/
+web/playwright-report/
