@@ -2,13 +2,13 @@
   "schema": 1,
   "tasks": {
     "VS-01-001": {
-      "evidence": "docs/P0_LICENSE_AUDIT.md",
+      "evidence": "docs/P0_LICENSE_AUDIT.md; tests/test_license_check.py; 56/56 runtime packages ALLOW",
       "linear_id": "",
-      "note": "audit done from primary sources; automated license gate (scripts/license_check.py) still missing",
+      "note": "audit + automated gate (scripts/license_check.py in scripts/gate.sh)",
       "phase": "P0",
       "priority": "P0",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Audit licenses, dependencies, model weights and FFmpeg build",
       "updated": "2026-10-21"
     },

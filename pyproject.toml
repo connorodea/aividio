@@ -24,6 +24,7 @@ video-studio = "video_studio.cli:main"
 [dependency-groups]
 dev = [
     "moto[s3]>=5.2.4",
+    "packaging>=26.3",
     "pytest>=8.3",
     "ruff>=0.8",
 ]
