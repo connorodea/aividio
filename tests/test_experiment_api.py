@@ -1,0 +1,42 @@
+import pytest
+
+pytestmark = pytest.mark.db
+
+
+@pytest.fixture
+def no_enqueue(monkeypatch):
+    calls = []
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda job_id: calls.append(job_id))
+    return calls
+
+
+def test_experiment_lifecycle(client, make_tenant, no_enqueue):
+    _, h = make_tenant("exp", plan="business")
+    r = client.post("/v1/experiments", json={"topic": "Why cats purr", "templates": ["bold", "karaoke"]}, headers=h)
+    assert r.status_code == 202, r.text
+    exp = r.json()
+    assert [(v["key"], v["template"]) for v in exp["variants"]] == [("A", "bold"), ("B", "karaoke")]
+    assert len(no_enqueue) == 2 and exp["results"]["winner"] is None
+    for variant, views in (("A", 200), ("B", 150)):
+        r = client.post(f"/v1/experiments/{exp['id']}/observations", headers=h,
+                        json={"variant": variant, "impressions": 1000, "views": views, "watch_seconds": 900.0,
+                              "likes": 10})
+        assert r.status_code == 201
+    result = client.get(f"/v1/experiments/{exp['id']}", headers=h).json()["results"]
+    assert result["winner"] == "A" and result["p"] < 0.05
+
+
+def test_experiment_validation_and_isolation(client, make_tenant, no_enqueue):
+    _, ha = make_tenant("exp-a", plan="business")
+    _, hb = make_tenant("exp-b", plan="business")
+    assert client.post("/v1/experiments", json={"topic": "abc", "templates": ["bold"]}, headers=ha).status_code == 422
+    assert client.post("/v1/experiments", json={"topic": "abc", "templates": ["bold", "nope"]},
+                       headers=ha).status_code == 422
+    exp = client.post("/v1/experiments", json={"topic": "abc def", "templates": ["bold", "calm"]}, headers=ha).json()
+    obs = {"variant": "C", "impressions": 10, "views": 5, "watch_seconds": 1.0, "likes": 0}
+    assert client.post(f"/v1/experiments/{exp['id']}/observations", json=obs, headers=ha).status_code == 422
+    obs.update(variant="A", views=50)
+    assert client.post(f"/v1/experiments/{exp['id']}/observations", json=obs, headers=ha).status_code == 422
+    assert client.get(f"/v1/experiments/{exp['id']}", headers=hb).status_code == 404
+    obs.update(views=5)
+    assert client.post(f"/v1/experiments/{exp['id']}/observations", json=obs, headers=hb).status_code == 404
