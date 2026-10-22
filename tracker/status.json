@@ -222,13 +222,13 @@
       "updated": "2026-10-21"
     },
     "VS-04-005": {
-      "evidence": "",
+      "evidence": "web/e2e/dashboard.spec.ts run 2026-10-21: 6 passed (35 s)",
       "linear_id": "",
-      "note": "",
+      "note": "Playwright suite 6/6 green (auth, job lifecycle, video, captions, logout, labels/progressbar a11y); not yet part of scripts/gate.sh",
       "phase": "P3",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "In Progress",
       "title": "Accessibility and browser tests",
       "updated": "2026-10-21"
     },

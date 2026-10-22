@@ -51,3 +51,15 @@ npm run typecheck
   queued/running, and on success a `<video controls>` player for the signed
   `output.mp4` plus download links for `captions.srt` and `timeline.json`
   (signed URLs fetched server-side from `/v1/jobs/{id}/files`).
+
+## End-to-end tests (Playwright)
+
+Needs the API stack and this dashboard running (`docker compose up -d --wait`, then `pnpm build && pnpm start -p 3100`)
+and an API key for a tenant on a plan that allows a few parallel jobs:
+
+```bash
+E2E_CHANNEL=chrome E2E_API_KEY=vs_... pnpm e2e
+```
+
+`E2E_CHANNEL=chrome` uses the installed Chrome; drop it to use Playwright's bundled browser
+(`npx playwright install chromium`). `E2E_BASE_URL` overrides `http://localhost:3100`.
