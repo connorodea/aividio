@@ -1,6 +1,7 @@
 import uuid
 
 from celery import Celery
+from celery.signals import setup_logging
 
 from video_studio.config import get_settings
 from video_studio.jobs import RetryableJobError, execute
@@ -19,6 +20,13 @@ celery_app.conf.update(
     broker_connection_retry_on_startup=True,
 )
 app = celery_app
+
+
+@setup_logging.connect
+def _json_logging(**_kwargs) -> None:
+    from video_studio.observability import configure_logging
+
+    configure_logging(get_settings().log_level)
 
 
 @celery_app.task(name="video_studio.generate", bind=True, max_retries=_settings.max_retries)

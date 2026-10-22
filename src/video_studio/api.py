@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -13,10 +13,13 @@ from sqlalchemy.orm import Session
 from video_studio import __version__
 from video_studio.config import get_settings
 from video_studio.db import TERMINAL, ApiKey, Job, JobStatus, get_session, hash_key, utcnow
+from video_studio.observability import RequestContextMiddleware, audit, bind, configure_logging, render_prometheus
 from video_studio.storage import DOWNLOADABLE, SigningError, job_dir, sign, verify
 
 log = logging.getLogger(__name__)
+configure_logging(get_settings().log_level)
 app = FastAPI(title="Video Studio API", version=__version__)
+app.add_middleware(RequestContextMiddleware)
 
 DbSession = Annotated[Session, Depends(get_session)]
 
@@ -30,6 +33,7 @@ def current_tenant(db: DbSession, authorization: Annotated[str | None, Header()]
     if key is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid API key",
                             headers={"WWW-Authenticate": "Bearer"})
+    bind(tenant_id=str(key.tenant_id))
     return key.tenant_id
 
 
@@ -79,6 +83,24 @@ def health() -> dict:
     return {"status": "ok", "version": __version__}
 
 
+@app.get("/metrics", response_class=PlainTextResponse)
+def metrics(db: DbSession, authorization: Annotated[str | None, Header()] = None) -> PlainTextResponse:
+    """Prometheus text format. Job counts come from the database so they include every worker process."""
+    import hmac
+
+    token = get_settings().metrics_token
+    if token and not hmac.compare_digest(authorization or "", f"Bearer {token}"):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "metrics token required")
+    from sqlalchemy import func
+
+    counts = dict(db.execute(select(Job.status, func.count()).group_by(Job.status)).all())
+    lines = ["# HELP video_studio_jobs Jobs currently in each status (all tenants).",
+             "# TYPE video_studio_jobs gauge"]
+    lines += [f'video_studio_jobs{{status="{s.value}"}} {counts.get(s, 0)}' for s in JobStatus]
+    return PlainTextResponse(render_prometheus() + "\n".join(lines) + "\n",
+                             media_type="text/plain; version=0.0.4")
+
+
 @app.post("/v1/jobs", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
 def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
                idempotency_key: Annotated[str | None, Header(max_length=128)] = None) -> JobOut:
@@ -96,6 +118,7 @@ def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
     decision = admit(db, tenant_id, utcnow())
     if not decision.allowed:
         db.rollback()
+        audit("job.rejected_quota", reason=decision.reason)
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, decision.reason,
                             headers={"Retry-After": str(decision.retry_after_s or 60)})
     job = Job(tenant_id=tenant_id, topic=body.topic, idempotency_key=idempotency_key)
@@ -113,6 +136,7 @@ def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
         db.commit()
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "job queue unavailable") from exc
     db.refresh(job)
+    audit("job.created", job_id=str(job.id))
     return _out(job)
 
 
@@ -143,6 +167,7 @@ def cancel_job(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> JobOut:
     if job.status == JobStatus.QUEUED:
         job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
     db.commit()
+    audit("job.cancel_requested", job_id=str(job.id), status=job.status.value)
     return _out(job)
 
 
