@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from video_studio import __version__
 from video_studio.config import get_settings
 from video_studio.db import TERMINAL, ApiKey, Batch, Job, JobStatus, Tenant, get_session, hash_key, utcnow
+from video_studio.edits import EditRequest
 from video_studio.observability import RequestContextMiddleware, audit, bind, configure_logging, render_prometheus
 from video_studio.storage import DOWNLOADABLE, SigningError, job_dir, sign, verify
 
@@ -66,6 +67,7 @@ class JobOut(BaseModel):
     id: uuid.UUID
     topic: str
     template: str
+    source_job_id: uuid.UUID | None = None
     status: JobStatus
     stage: str | None
     progress: float
@@ -257,6 +259,52 @@ def get_batch(batch_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> BatchO
         raise HTTPException(status.HTTP_404_NOT_FOUND, "batch not found")
     jobs = list(db.execute(select(Job).where(Job.batch_id == batch.id).order_by(Job.created_at, Job.id)).scalars())
     return _batch_out(batch, jobs)
+
+
+# Stage artifacts an edit re-uses; everything render produces is left behind so it runs again.
+_EDIT_REUSE = ("script.json", "media.json", "narration.json", "media", "audio", "words.json")
+
+
+@app.post("/v1/jobs/{job_id}/edits", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
+def edit_job(job_id: uuid.UUID, body: EditRequest, tenant_id: TenantId, db: DbSession) -> JobOut:
+    """Re-render a finished job with edited captions as a new job; script, media and narration are reused."""
+    import shutil
+
+    from video_studio.edits import apply_edits
+    from video_studio.timeline import Timeline
+    from video_studio.usage import admit
+    from video_studio.worker import enqueue
+
+    parent = _owned_job(db, tenant_id, job_id)
+    if parent.status != JobStatus.SUCCEEDED:
+        raise HTTPException(status.HTTP_409_CONFLICT, "only succeeded jobs can be edited")
+    s = get_settings()
+    src = job_dir(s.data_dir, tenant_id, parent.id)
+    try:
+        edited = apply_edits(Timeline.model_validate_json((src / "timeline.json").read_text()), body)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    decision = admit(db, tenant_id, utcnow())
+    if not decision.allowed:
+        db.rollback()
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, decision.reason,
+                            headers={"Retry-After": str(decision.retry_after_s or 60)})
+    child = Job(tenant_id=tenant_id, topic=parent.topic, template=parent.template, source_job_id=parent.id)
+    db.add(child)
+    db.flush()
+    dst = job_dir(s.data_dir, tenant_id, child.id)
+    dst.mkdir(parents=True)
+    for name in _EDIT_REUSE:
+        if (src / name).is_dir():
+            shutil.copytree(src / name, dst / name)
+        elif (src / name).is_file():
+            shutil.copy2(src / name, dst / name)
+    (dst / "timeline.json").write_text(edited.model_dump_json(indent=2))
+    db.commit()
+    enqueue(child.id)
+    audit("job.edited", job_id=str(child.id), source_job_id=str(parent.id), captions=len(body.captions))
+    db.refresh(child)
+    return _out(child)
 
 
 class DownloadLinks(BaseModel):

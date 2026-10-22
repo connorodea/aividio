@@ -84,6 +84,8 @@ class Job(Base):
     topic: Mapped[str] = mapped_column(String(500))
     template: Mapped[str] = mapped_column(String(32), default="bold", server_default="bold")
     batch_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("batches.id", ondelete="SET NULL"), index=True)
+    source_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_jobs_source_job_id"))
     status: Mapped[JobStatus] = mapped_column(
         Enum(JobStatus, name="job_status", values_callable=lambda e: [m.value for m in e]),
         default=JobStatus.QUEUED, index=True)
