@@ -35,13 +35,13 @@
       "updated": "2026-10-21"
     },
     "VS-01-004": {
-      "evidence": "",
+      "evidence": "docs/THREAT_MODEL.md, docs/MEDIA_RIGHTS.md (every cited path/identifier checked against the code)",
       "linear_id": "",
-      "note": "",
+      "note": "STRIDE threat model per component with cited controls + top-10 follow-ups; media rights policy",
       "phase": "P0",
       "priority": "P0",
       "prs": [],
-      "status": "Backlog",
+      "status": "Done",
       "title": "Threat model and media rights policy",
       "updated": "2026-10-21"
     },
