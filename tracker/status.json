@@ -332,15 +332,15 @@
       "updated": "2026-10-22"
     },
     "VS-06-005": {
-      "evidence": "tests/test_docs.py",
+      "evidence": "tests/test_recommend.py, tests/test_experiment_api.py::test_recommendation_follows_significant_winner, tests/test_docs.py; live `video-studio recommend` on the dev stack returned bold (confidence low) from the real A/B experiment (p=0.0032)",
       "linear_id": "",
-      "note": "public API reference (docs/API.md) kept in sync by a test; Python client in package; feedback optimisation loop not yet",
+      "note": "public API reference (docs/API.md) kept in sync by a test; Python client; feedback loop: GET /v1/recommendations + `video-studio recommend` rank templates by recency-decayed significant A/B wins per tenant. No new dependencies.",
       "phase": "P5",
       "priority": "P1",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Implement feedback optimization and public API",
-      "updated": "2026-10-21"
+      "updated": "2026-10-22"
     }
   }
 }

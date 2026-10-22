@@ -385,6 +385,18 @@ Variants (template, job id, status) and `results`: per-variant totals, view rate
 and a `winner` only when every variant has >= 100 impressions and the leader's view rate beats the runner-up with
 a two-proportion z-test p < 0.05 (`z` and `p` are reported); otherwise `winner` is null with a `reason`.
 
+### `GET /v1/recommendations`
+
+Recommends a default template from this tenant's own A/B experiments. Only experiments with a significant
+`winner` add evidence; each adds weight `0.5 ** (age_days / half_life_days)` to its winning template, where age
+is measured from the experiment's latest observation. The highest weight wins; ties go to the higher pooled view
+rate, then the template id. `confidence` is `none` (no significant experiment; `template` is the default `bold`
+and `reason` says why), `low` (total weight <= 1), `medium` (<= 2.5) or `high`. `scores` gives per-template
+`win_weight`, `wins`, `tried` (lost a significant experiment), `impressions`, `views`, `experiments` and
+`pooled_view_rate`.
+
+Parameters: query `half_life_days` (number, > 0, <= 365, default 30).
+
 ### `GET /v1/media/{token}`
 
 Download one artifact. `token` is the signed token at the end of a files URL; no
