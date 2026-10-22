@@ -4,7 +4,7 @@ import logging
 import time
 import uuid
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 
 from video_studio.config import Settings
 from video_studio.db import TERMINAL, Job, JobStatus, session_scope, utcnow
@@ -20,6 +20,10 @@ class RetryableJobError(Exception):
     pass
 
 
+HEARTBEAT_S = 15
+STALE_AFTER_S = 90
+
+
 class JobDeferred(Exception):
     """The tenant is at its plan's concurrency limit; try again later without spending a retry."""
 
@@ -33,6 +37,9 @@ def claim(job_id: uuid.UUID) -> Job | None:
         if job.cancel_requested:
             job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
             return None
+        if job.status == JobStatus.RUNNING and job.heartbeat_at is not None and \
+                (utcnow() - job.heartbeat_at).total_seconds() < STALE_AFTER_S:
+            return None  # another worker is alive and working on it (e.g. a late broker redelivery)
         if job.status == JobStatus.QUEUED:
             from video_studio.db import Tenant
             from video_studio.usage import plan_for
@@ -43,12 +50,56 @@ def claim(job_id: uuid.UUID) -> Job | None:
             if running >= plan_for(tenant).max_concurrent_jobs:
                 raise JobDeferred(str(job_id))
         job.status = JobStatus.RUNNING
+        job.heartbeat_at = utcnow()
         job.attempts += 1
         job.started_at = job.started_at or utcnow()
         job.error = None
         db.flush()
         db.expunge(job)
         return job
+
+
+def reap_stale(stale_after_s: int = STALE_AFTER_S) -> list[uuid.UUID]:
+    """Re-queue RUNNING jobs whose worker stopped heart-beating (crash, OOM kill, host restart).
+
+    The UPDATE is atomic, so several workers reaping at once never re-queue the same job twice.
+    """
+    from datetime import timedelta
+
+    cutoff = utcnow() - timedelta(seconds=stale_after_s)
+    with session_scope() as db:
+        stale = or_(Job.heartbeat_at < cutoff, and_(Job.heartbeat_at.is_(None), Job.started_at < cutoff))
+        rows = db.execute(update(Job).where(Job.status == JobStatus.RUNNING, stale)
+                          .values(status=JobStatus.QUEUED, detail="worker lost; re-queued").returning(Job.id)).all()
+    ids = [r[0] for r in rows]
+    if ids:
+        log.warning("re-queued %d stale running job(s): %s", len(ids), ", ".join(str(i)[:8] for i in ids))
+    return ids
+
+
+class _Heartbeat:
+    """Background thread stamping heartbeat_at while a job runs, independent of progress callbacks."""
+
+    def __init__(self, job_id: uuid.UUID) -> None:
+        import threading
+
+        self._job_id, self._stop = job_id, threading.Event()
+        self._thread = threading.Thread(target=self._run, name=f"heartbeat-{job_id}", daemon=True)
+
+    def _run(self) -> None:
+        while not self._stop.wait(HEARTBEAT_S):
+            try:
+                _set(self._job_id, heartbeat_at=utcnow())
+            except Exception:  # a missed beat is harmless; the next one retries
+                log.warning("heartbeat failed for %s", self._job_id, exc_info=True)
+
+    def __enter__(self) -> "_Heartbeat":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._stop.set()
+        self._thread.join(timeout=5)
 
 
 def _set(job_id: uuid.UUID, **values: object) -> None:
@@ -96,11 +147,12 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
         _set(job_id, progress=fraction, detail=detail[:160])
 
     try:
-        summary = run_pipeline(job.topic, directory, providers, settings,
-                               on_stage=lambda s: _set(job_id, stage=s),
-                               is_cancelled=lambda: _cancel_requested(job_id),
-                               on_progress=on_progress, template=template,
-                               max_duration_ms=_max_duration_ms(job.tenant_id))
+        with _Heartbeat(job_id):
+            summary = run_pipeline(job.topic, directory, providers, settings,
+                                   on_stage=lambda s: _set(job_id, stage=s),
+                                   is_cancelled=lambda: _cancel_requested(job_id),
+                                   on_progress=on_progress, template=template,
+                                   max_duration_ms=_max_duration_ms(job.tenant_id))
     except Cancelled:
         _set(job_id, status=JobStatus.CANCELLED, finished_at=utcnow())
         return JobStatus.CANCELLED

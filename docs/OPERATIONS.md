@@ -98,3 +98,19 @@ Baseline 2026-10-21 (MacBook, Docker via OrbStack, machine under heavy unrelated
 | POST /v1/jobs | 8 | 29.3 | 171.0 | 213.0 | 0 |
 
 Jobs: 8 created, 7 succeeded inside the window, 1 still rendering (worker concurrency 2).
+
+## End-to-end edge-case suite
+
+```bash
+python scripts/e2e_edge.py                # 13 API scenarios against http://localhost:8080
+python scripts/e2e_edge.py --chaos        # + worker SIGKILL mid-render, Redis down, Postgres down (local only)
+```
+
+Result 2026-10-22 on the Docker stack: 13/13 API scenarios pass; chaos scenarios pass (worker crash recovers on
+attempt 2 via heartbeat + reaper; Redis down -> reads 200, creates 503; Postgres down -> 503 JSON + Retry-After,
+automatic recovery).
+
+Reliability rules the suite enforces:
+- A running job's worker stamps `heartbeat_at` every 15 s. Each worker re-queues RUNNING jobs whose heartbeat
+  is older than 90 s (every 60 s), and they resume from their saved stages.
+- `/health` is liveness; `/ready` checks Postgres and Redis and returns 503 when either is down.

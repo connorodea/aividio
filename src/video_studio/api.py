@@ -4,10 +4,10 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from video_studio import __version__
@@ -121,9 +121,41 @@ def _owned_job(db: Session, tenant_id: uuid.UUID, job_id: uuid.UUID) -> Job:
     return job
 
 
+@app.exception_handler(OperationalError)
+def _db_unavailable(_request: Request, exc: OperationalError) -> JSONResponse:
+    log.error("database unavailable: %s", type(exc.orig).__name__ if exc.orig else exc)
+    return JSONResponse({"detail": "database unavailable"}, status_code=503, headers={"Retry-After": "5"})
+
+
 @app.get("/health")
 def health() -> dict:
+    """Liveness: the process is up. Use /ready for dependency checks."""
     return {"status": "ok", "version": __version__}
+
+
+@app.get("/ready")
+def ready() -> JSONResponse:
+    """Readiness: database and Redis reachable. 503 when either is down."""
+    from sqlalchemy import text
+
+    from video_studio.db import get_engine
+
+    checks: dict[str, str] = {}
+    try:
+        with get_engine().connect() as conn:
+            conn.execute(text("select 1"))
+        checks["database"] = "ok"
+    except Exception as exc:
+        checks["database"] = f"down: {type(exc).__name__}"
+    try:
+        import redis
+
+        redis.Redis.from_url(get_settings().redis_url, socket_timeout=1).ping()
+        checks["redis"] = "ok"
+    except Exception as exc:
+        checks["redis"] = f"down: {type(exc).__name__}"
+    ok = all(v == "ok" for v in checks.values())
+    return JSONResponse({"status": "ok" if ok else "degraded", **checks}, status_code=200 if ok else 503)
 
 
 @app.get("/metrics", response_class=PlainTextResponse)
