@@ -46,13 +46,13 @@
       "updated": "2026-10-21"
     },
     "VS-02-001": {
-      "evidence": "",
+      "evidence": "gate runs throughout PRs #1-#21",
       "linear_id": "",
-      "note": "compose + local gate exist; no MinIO yet",
+      "note": "compose stack (postgres, redis, migrate, api, worker) + scripts/gate.sh local CI (--web, --docker); GitHub Actions disabled",
       "phase": "P1",
       "priority": "P0",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Bootstrap monorepo, Docker Compose and local CI",
       "updated": "2026-10-21"
     },
@@ -202,11 +202,11 @@
     "VS-04-003": {
       "evidence": "",
       "linear_id": "",
-      "note": "",
+      "note": "job page has player + SRT/timeline downloads; no export presets yet",
       "phase": "P3",
       "priority": "P1",
       "prs": [],
-      "status": "Backlog",
+      "status": "In Progress",
       "title": "Build preview and export UI",
       "updated": "2026-10-21"
     },
