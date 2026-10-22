@@ -15,6 +15,7 @@ dependencies = [
     "httpx>=0.28",
     "pillow>=11.0",
     "rich>=15.0.0",
+    "boto3>=1.43.117",
 ]
 
 [project.scripts]
@@ -22,6 +23,7 @@ video-studio = "video_studio.cli:main"
 
 [dependency-groups]
 dev = [
+    "moto[s3]>=5.2.4",
     "pytest>=8.3",
     "ruff>=0.8",
 ]

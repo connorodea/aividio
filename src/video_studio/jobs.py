@@ -11,7 +11,7 @@ from video_studio.db import TERMINAL, Job, JobStatus, session_scope, utcnow
 from video_studio.pipeline import Cancelled, Providers, run_pipeline
 from video_studio.providers.base import ProviderError
 from video_studio.render import RenderError
-from video_studio.storage import job_dir
+from video_studio.storage import DOWNLOADABLE, job_dir
 
 log = logging.getLogger(__name__)
 
@@ -86,6 +86,20 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers, final_a
         _set(job_id, status=JobStatus.FAILED, error=f"internal error: {type(exc).__name__}",
              finished_at=utcnow())
         return JobStatus.FAILED
+    if settings.storage_backend == "s3":
+        from video_studio.objectstore import from_settings, object_key
+
+        try:
+            store = from_settings(settings)
+            for name, content_type in DOWNLOADABLE.items():
+                store.put_file(object_key(job.tenant_id, job.id, name), directory / name, content_type)
+        except Exception as exc:
+            log.warning("job %s upload failed: %s", job_id, exc)
+            if not final_attempt:
+                _set(job_id, status=JobStatus.QUEUED, error=f"upload failed: {type(exc).__name__}")
+                raise RetryableJobError(str(exc)) from exc
+            _set(job_id, status=JobStatus.FAILED, error="upload failed", finished_at=utcnow())
+            return JobStatus.FAILED
     _set(job_id, status=JobStatus.SUCCEEDED, result=summary, stage=None, progress=1.0, detail="done",
          finished_at=utcnow())
     return JobStatus.SUCCEEDED
