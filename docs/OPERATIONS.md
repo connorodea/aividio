@@ -114,3 +114,20 @@ Reliability rules the suite enforces:
 - A running job's worker stamps `heartbeat_at` every 15 s. Each worker re-queues RUNNING jobs whose heartbeat
   is older than 90 s (every 60 s), and they resume from their saved stages.
 - `/health` is liveness; `/ready` checks Postgres and Redis and returns 503 when either is down.
+
+## Billing setup (Stripe test mode)
+
+Video Studio uses its own Stripe account, never another business's. All steps use the Stripe CLI.
+
+1. Log the CLI into the Video Studio account under its own project name:
+   `stripe login --project-name video-studio`
+2. Create the plan prices (idempotent; existing lookup keys are left alone). Amounts are in cents and have
+   no defaults; `--dry-run` shows what would be created:
+   `scripts/stripe_setup.sh --pro-cents <N> --business-cents <N>`
+   The script refuses to run unless the project's account name is `Video Studio`
+   (override with `VS_STRIPE_ACCOUNT_NAME`). Prices get the lookup keys `vs_pro_monthly` and
+   `vs_business_monthly`, which `billing.PLAN_LOOKUP_KEYS` maps to the `pro` and `business` plans.
+3. Forward webhooks to the local API and copy the printed signing secret into `VS_STRIPE_WEBHOOK_SECRET`:
+   `stripe listen --project-name video-studio --forward-to localhost:8080/v1/billing/webhook`
+4. Set `VS_STRIPE_SECRET_KEY` to the account's test secret key, then exercise the flow:
+   `stripe trigger --project-name video-studio checkout.session.completed`
