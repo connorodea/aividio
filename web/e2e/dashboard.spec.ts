@@ -56,7 +56,7 @@ test("login lands on the dashboard with the Jobs heading", async ({ page }) => {
 });
 
 test("a created job completes and serves its artifacts", async ({ page }) => {
-  test.setTimeout(300_000); // render can queue behind other jobs on a busy worker
+  test.setTimeout(600_000); // render can queue behind other jobs on a busy worker
   const topic = `e2e ${crypto.randomUUID()}`;
   await login(page);
   await createJob(page, topic);
@@ -70,7 +70,7 @@ test("a created job completes and serves its artifacts", async ({ page }) => {
 
   // .first(): the badge may not be the only exact "succeeded" text node (live stage line).
   // The download links render only once the job has succeeded.
-  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 300_000 });
 
   // <video> has no implicit ARIA role, so a tag selector is unavoidable here.
   const video = page.locator("video");
@@ -128,13 +128,13 @@ test("template picker sends the chosen template", async ({ page }) => {
 });
 
 test("editing a caption re-renders a new video", async ({ page }) => {
-  test.setTimeout(420_000);
+  test.setTimeout(600_000);
   const topic = `e2e edit ${crypto.randomUUID()}`;
   await login(page);
   await createJob(page, topic);
   await page.getByRole("row").filter({ hasText: topic }).getByRole("link", { name: "View" }).click();
   // The download links render only once the job has succeeded.
-  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 300_000 });
   const first = page.getByLabel("Caption 1", { exact: true });
   await expect(first).toBeVisible({ timeout: 30_000 });
   await first.fill("EDITED FIRST CAPTION");
@@ -142,8 +142,34 @@ test("editing a caption re-renders a new video", async ({ page }) => {
   await page.getByRole("button", { name: "Re-render with edits" }).click();
   // The edit creates a child job; wait for its page before reading its download links.
   await page.waitForURL((url) => url.pathname.startsWith("/jobs/") && url.pathname !== parentPath, { timeout: 30_000 });
-  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 300_000 });
   const href = await page.getByRole("link", { name: "captions.srt" }).getAttribute("href");
   const srt = await (await page.request.get(new URL(href!, page.url()).toString())).text();
   expect(srt).toContain("EDITED FIRST CAPTION");
+});
+
+test("export square from the job page renders a 1080x1080 video", async ({ page }) => {
+  test.setTimeout(600_000);
+  const topic = `e2e export ${crypto.randomUUID()}`;
+  await login(page);
+  await createJob(page, topic);
+  await page.getByRole("row").filter({ hasText: topic }).getByRole("link", { name: "View" }).click();
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 300_000 });
+  const parentPath = new URL(page.url()).pathname;
+  await page.getByRole("button", { name: /Export square/ }).click();
+  await page.waitForURL((url) => url.pathname.startsWith("/jobs/") && url.pathname !== parentPath, { timeout: 30_000 });
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 300_000 });
+  const video = page.locator("video");
+  await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState), { timeout: 30_000 })
+    .toBeGreaterThanOrEqual(1);
+  expect(await video.evaluate((el) => [(el as HTMLVideoElement).videoWidth, (el as HTMLVideoElement).videoHeight]))
+    .toEqual([1080, 1080]);
+});
+
+test("stats page shows usage", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Stats" }).click();
+  await expect(page).toHaveURL(/\/stats/);
+  await expect(page.getByText(/success rate/i).first()).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 });

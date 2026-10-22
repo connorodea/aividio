@@ -13,11 +13,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/" className="text-lg font-semibold">
               Video Studio
             </Link>
+            <div className="flex items-center gap-4">
+            <Link href="/stats" className="text-sm underline underline-offset-4">
+              Stats
+            </Link>
             <form action="/logout" method="post">
               <button type="submit" className="text-sm underline underline-offset-4">
                 Log out
               </button>
             </form>
+            </div>
           </nav>
         </header>
         <main className="mx-auto max-w-4xl px-4 py-6">{children}</main>

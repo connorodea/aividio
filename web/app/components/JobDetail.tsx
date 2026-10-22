@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { STATUS_STYLES, type DownloadLinks, type Job } from "@/lib/types";
 import { CaptionEditor } from "./CaptionEditor";
+import { ExportButtons } from "./ExportButtons";
 
 function Progress({ value }: { value: number }) {
   return (
@@ -101,6 +102,7 @@ export function JobDetail({ initial }: { initial: Job }) {
               </a>
             </li>
           </ul>
+          <ExportButtons jobId={job.id} />
           <CaptionEditor jobId={job.id} />
         </div>
       ) : null}
