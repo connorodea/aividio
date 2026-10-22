@@ -53,6 +53,8 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
         if not settings.pexels_api_key:
             raise ProviderError("VS_PEXELS_API_KEY is not set", retryable=False)
         media: MediaProvider = PexelsMediaProvider(settings.pexels_api_key)
+    elif settings.media_provider == "fal":
+        media = _fal_media(settings)
     else:
         media = ProceduralMediaProvider()
     wpm = (template or get_template(DEFAULT_TEMPLATE)).tts_words_per_minute
@@ -68,6 +70,34 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
     else:
         tts = EspeakTTS(words_per_minute=wpm)
     return Providers(script=script, media=media, tts=tts)
+
+
+def _fal_media(settings: Settings) -> MediaProvider:
+    from video_studio.providers.fal import (
+        CostBudget,
+        FalClient,
+        FalImageProvider,
+        FallbackMediaProvider,
+        FalVideoProvider,
+    )
+    from video_studio.providers.offline import ProceduralMediaProvider
+
+    if not settings.fal_api_key:
+        raise ProviderError("VS_FAL_API_KEY is not set", retryable=False)
+    # One budget per job: build_providers runs once per pipeline run.
+    client, budget = FalClient(settings.fal_api_key), CostBudget(settings.fal_max_usd_per_job)
+    if settings.pexels_api_key:
+        from video_studio.providers.pexels import PexelsMediaProvider
+
+        free: MediaProvider = PexelsMediaProvider(settings.pexels_api_key)
+    else:
+        free = ProceduralMediaProvider()
+    # A fal failure or an exhausted budget degrades to free stock footage instead of failing the job.
+    image = FallbackMediaProvider(FalImageProvider(client, budget, settings.fal_image_model), free)
+    if settings.fal_video_scenes == 0:
+        return image
+    video = FalVideoProvider(client, budget, image, settings.fal_video_scenes, settings.fal_video_model)
+    return FallbackMediaProvider(video, image)
 
 
 def _sha256(path: Path) -> str:
