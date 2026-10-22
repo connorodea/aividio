@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { STATUS_STYLES, type DownloadLinks, type Job } from "@/lib/types";
+import { CaptionEditor } from "./CaptionEditor";
 
 function Progress({ value }: { value: number }) {
   return (
@@ -100,6 +101,7 @@ export function JobDetail({ initial }: { initial: Job }) {
               </a>
             </li>
           </ul>
+          <CaptionEditor jobId={job.id} />
         </div>
       ) : null}
     </section>

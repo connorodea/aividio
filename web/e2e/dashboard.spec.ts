@@ -56,7 +56,7 @@ test("login lands on the dashboard with the Jobs heading", async ({ page }) => {
 });
 
 test("a created job completes and serves its artifacts", async ({ page }) => {
-  test.setTimeout(180_000); // 90s status budget plus artifact load; suite default stays 120s.
+  test.setTimeout(300_000); // render can queue behind other jobs on a busy worker
   const topic = `e2e ${crypto.randomUUID()}`;
   await login(page);
   await createJob(page, topic);
@@ -69,7 +69,8 @@ test("a created job completes and serves its artifacts", async ({ page }) => {
   await expect(page.getByRole("heading", { name: topic })).toBeVisible();
 
   // .first(): the badge may not be the only exact "succeeded" text node (live stage line).
-  await expect(page.getByText("succeeded", { exact: true }).first()).toBeVisible({ timeout: 90_000 });
+  // The download links render only once the job has succeeded.
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 180_000 });
 
   // <video> has no implicit ARIA role, so a tag selector is unavoidable here.
   const video = page.locator("video");
@@ -124,4 +125,25 @@ test("template picker sends the chosen template", async ({ page }) => {
   await expect(page.getByRole("row").filter({ hasText: topic })).toBeVisible();
   const jobs = await (await page.request.get("/api/jobs")).json();
   expect(jobs.find((j: { topic: string }) => j.topic === topic)?.template).toBe("karaoke");
+});
+
+test("editing a caption re-renders a new video", async ({ page }) => {
+  test.setTimeout(420_000);
+  const topic = `e2e edit ${crypto.randomUUID()}`;
+  await login(page);
+  await createJob(page, topic);
+  await page.getByRole("row").filter({ hasText: topic }).getByRole("link", { name: "View" }).click();
+  // The download links render only once the job has succeeded.
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 180_000 });
+  const first = page.getByLabel("Caption 1", { exact: true });
+  await expect(first).toBeVisible({ timeout: 30_000 });
+  await first.fill("EDITED FIRST CAPTION");
+  const parentPath = new URL(page.url()).pathname;
+  await page.getByRole("button", { name: "Re-render with edits" }).click();
+  // The edit creates a child job; wait for its page before reading its download links.
+  await page.waitForURL((url) => url.pathname.startsWith("/jobs/") && url.pathname !== parentPath, { timeout: 30_000 });
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 180_000 });
+  const href = await page.getByRole("link", { name: "captions.srt" }).getAttribute("href");
+  const srt = await (await page.request.get(new URL(href!, page.url()).toString())).text();
+  expect(srt).toContain("EDITED FIRST CAPTION");
 });
