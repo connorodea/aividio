@@ -228,6 +228,40 @@ def _clips(args: argparse.Namespace) -> int:
     return 0
 
 
+def _repurpose(args: argparse.Namespace) -> int:
+    """Long video -> transcript (Whisper) -> best clips -> vertical MP4s with SRT sidecars. Runs locally."""
+    from rich.table import Table
+
+    from video_studio.align import WhisperAligner
+    from video_studio.captions import Cue
+    from video_studio.clips import find_clips
+    from video_studio.longvideo import cut_vertical, extract_audio_wav, probe_media, segments_from_words
+
+    console = _console()
+    src, out = Path(args.video), Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    info = probe_media(src)
+    console.print(f"source: {info['width']}x{info['height']}, {info['duration_ms'] / 1000:.1f} s")
+    if not info["has_audio"]:
+        console.print("[red]source has no audio track; nothing to transcribe[/]")
+        return 1
+    wav = extract_audio_wav(src, out / "audio.wav")
+    with console.status("transcribing with Whisper…"):
+        words = WhisperAligner(model_size=args.whisper_model).words(wav)
+    segments = segments_from_words([(w.text, w.start_ms, w.end_ms) for w in words])
+    console.print(f"{len(words)} words, {len(segments)} segments")
+    clips = find_clips(segments, args.min, args.max, args.count)
+    cues = [Cue(s.text, s.start_ms, s.end_ms - s.start_ms) for s in segments]
+    t = Table(title=f"{len(clips)} clips")
+    for col in ("#", "range", "score", "file"):
+        t.add_column(col)
+    for i, clip in enumerate(clips, 1):
+        path = cut_vertical(src, clip, out / f"clip_{i:02d}.mp4", srt_cues=cues)
+        t.add_row(str(i), f"{clip.start_ms / 1000:.1f}-{clip.end_ms / 1000:.1f}s", f"{clip.score:.2f}", str(path))
+    console.print(t)
+    return 0 if clips else 1
+
+
 def _export(args: argparse.Namespace) -> int:
     console = _console()
     c = _client()
@@ -382,6 +416,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--count", type=int, default=5)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_clips)
+
+    p = sub.add_parser("repurpose", help="Cut the best vertical clips out of a long video (needs the asr extra)")
+    p.add_argument("video")
+    p.add_argument("--out", default="clips")
+    p.add_argument("--count", type=int, default=3)
+    p.add_argument("--min", type=int, default=20)
+    p.add_argument("--max", type=int, default=60)
+    p.add_argument("--whisper-model", default="base.en")
+    p.set_defaults(func=_repurpose)
 
     p = sub.add_parser("export", help="Re-render a finished video as vertical, square or landscape")
     p.add_argument("job_id")

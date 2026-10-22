@@ -288,13 +288,13 @@
       "updated": "2026-10-21"
     },
     "VS-06-001": {
-      "evidence": "tests/test_clips.py; run on a 104 s stitched transcript",
+      "evidence": "tests/test_longvideo.py; real 105 s source -> 2 clips 1080x1920 with SRT",
       "linear_id": "",
-      "note": "transcript-based clip finder + CLI `clips` done; long-video upload, ASR and cutting not yet",
+      "note": "`video-studio repurpose`: probe -> extract audio -> Whisper words -> segments -> best clips -> vertical MP4 + SRT sidecars (local CLI; no upload endpoint yet)",
       "phase": "P5",
       "priority": "P1",
       "prs": [],
-      "status": "In Progress",
+      "status": "Done",
       "title": "Implement long-video clip discovery",
       "updated": "2026-10-21"
     },
