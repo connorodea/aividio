@@ -58,9 +58,13 @@ async function fetchRecommendations(): Promise<Recommendations | null> {
 }
 
 export default async function StatsPage() {
-  const [analyticsRes, recs] = await Promise.all([api("/v1/analytics?days=30"), fetchRecommendations()]);
+  // api() rejects when the backend is unreachable; treat that like an error status, not a page crash.
+  const [analyticsRes, recs] = await Promise.all([
+    api("/v1/analytics?days=30").catch(() => null),
+    fetchRecommendations(),
+  ]);
 
-  if (!analyticsRes.ok) {
+  if (!analyticsRes || !analyticsRes.ok) {
     return (
       <section className="space-y-4">
         <h1 className="text-xl font-semibold">Stats (last 30 days)</h1>
