@@ -5,6 +5,7 @@ from celery.signals import setup_logging, worker_ready
 
 from video_studio.config import get_settings
 from video_studio.jobs import JobDeferred, RetryableJobError, execute
+from video_studio.telemetry import init_telemetry
 
 _settings = get_settings()
 celery_app = Celery("video_studio", broker=_settings.redis_url, backend=None)
@@ -19,6 +20,7 @@ celery_app.conf.update(
     broker_connection_retry_on_startup=True,
 )
 app = celery_app
+init_telemetry("worker", _settings)
 
 
 @worker_ready.connect

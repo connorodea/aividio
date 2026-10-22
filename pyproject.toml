@@ -16,6 +16,7 @@ dependencies = [
     "pillow>=11.0",
     "rich>=15.0.0",
     "boto3>=1.43.117",
+    "sentry-sdk[celery,fastapi]>=2.40,<3",
 ]
 
 [project.scripts]

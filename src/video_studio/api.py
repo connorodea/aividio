@@ -16,10 +16,12 @@ from video_studio.db import TERMINAL, ApiKey, Batch, Job, JobStatus, Tenant, get
 from video_studio.edits import EditRequest
 from video_studio.observability import RequestContextMiddleware, audit, bind, configure_logging, render_prometheus
 from video_studio.storage import DOWNLOADABLE, SigningError, job_dir, sign, verify
+from video_studio.telemetry import init_telemetry
 
 log = logging.getLogger(__name__)
 configure_logging(get_settings().log_level)
 app = FastAPI(title="Video Studio API", version=__version__)
+init_telemetry("api", get_settings())
 app.add_middleware(RequestContextMiddleware)
 
 DbSession = Annotated[Session, Depends(get_session)]

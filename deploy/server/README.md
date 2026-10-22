@@ -34,3 +34,31 @@ keeps the newer schema, so every migration must stay backward compatible with th
 - Logs: `cd /opt/video-studio && VS_IMAGE_TAG=$(cat CURRENT_TAG) docker compose -f compose.prod.yaml logs -f api worker`
 - Redeploy a loaded tag: `/opt/video-studio/vs-deploy.sh <X.Y.Z>`
 - Each release adds about 1.5 GB of images; old tags are kept (nothing is deleted automatically).
+
+## Monitoring and alerts
+
+| Layer | What | Where |
+|---|---|---|
+| Outside uptime | Cloudflare Worker `video-studio-uptime` checks `/ready` every 5 min; emails on down (2 failed runs) and on recovery | `deploy/uptime-worker`, status at https://video-studio-uptime.connorodea.workers.dev/status |
+| Metrics + alerts | Prometheus (30 d), Alertmanager (email via Resend from studio@medicalrxlab.com), node-exporter, blackbox probes of `/ready` and `/login` + TLS expiry | `/opt/video-studio/monitoring` (`deploy/server/monitoring`), UI at `ssh -L 9090:localhost:9090 HetznerVS` |
+| Container health | `vs-container-metrics.timer` writes running/healthy/restart counts every minute (cAdvisor cannot read Docker 29) | node-exporter textfile collector |
+| App errors | Sentry project `video-studio` (Upscaled Distribution LLC org); bodies, cookies, auth headers and API keys are scrubbed | `VS_SENTRY_DSN` in `.env` |
+
+Alert rules: `deploy/server/monitoring/rules.yml` (host disk/memory/CPU, containers, endpoints, TLS, scrape targets,
+backups) plus the app rules in `deploy/prometheus/alerts.yml`. Validate before deploying:
+`docker run --rm -v $PWD/deploy:/w --entrypoint promtool prom/prometheus:v2.53.0 check rules /w/server/monitoring/rules.yml`.
+After editing `.env` alert settings, run `monitoring/render-alertmanager.sh` and restart alertmanager.
+
+## Backups
+
+- `vs-backup.timer` (03:30 UTC): `pg_dump -Fc` to `/var/backups/video-studio/`, then restores it into a throwaway
+  Postgres and checks row counts before marking success (`vs_backup_last_success_timestamp_seconds`; `BackupStale`
+  alerts after 30 h). Nothing is pruned automatically.
+- Hetzner daily server backups (7 kept) cover the whole disk, including rendered media.
+- Restore: `docker compose -f compose.prod.yaml exec -T postgres pg_restore -U video -d video_studio --clean --no-owner < <dump>`.
+
+## Hardening
+
+ufw (SSH + HTTPS only), SSH keys only, fail2ban, unattended security upgrades, nginx security headers
+(`nginx/vs-security.conf`) and a per-IP API rate limit (`nginx/vs-ratelimit.conf`) in front of the per-key limiter,
+TLS via certbot with automatic renewal, all app ports bound to 127.0.0.1, secrets only in `/opt/video-studio/.env` (600).

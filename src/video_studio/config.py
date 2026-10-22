@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     fal_video_scenes: int = Field(default=1, ge=0, le=20)
     fal_max_usd_per_job: float = Field(default=0.25, gt=0, le=10)
 
+    # Sentry error tracking; off unless a DSN is set. See video_studio.telemetry for what is scrubbed.
+    sentry_dsn: str = Field(default="", repr=False)
+    sentry_environment: str = "production"
+    sentry_traces_sample_rate: float = Field(default=0.05, ge=0, le=1)
+
     storage_backend: Literal["local", "s3"] = "local"
     s3_bucket: str = ""
     s3_endpoint_url: str | None = None
