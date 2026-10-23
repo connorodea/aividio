@@ -231,3 +231,21 @@ def test_next_period_keeps_anchor_after_short_month():
     from video_studio.quotas import next_period_start
     assert next_period_start(date(2027, 2, 28), anchor_day=31) == date(2027, 3, 31)
     assert next_period_start(date(2027, 2, 28)) == date(2027, 3, 28)
+
+
+def test_bulk_rejection_caps_queue_depth_and_projected_spend():
+    from datetime import date
+
+    from video_studio.quotas import PLANS, Usage
+    from video_studio.usage import bulk_rejection
+
+    free, business = PLANS["free"], PLANS["business"]
+    fresh = Usage(period_start=date(2026, 10, 1))
+    assert bulk_rejection(free, fresh, 5) is None  # 5 x 60 s = the 300 s month
+    assert "monthly render quota" in bulk_rejection(free, fresh, 6)
+    assert "queued jobs" in bulk_rejection(free, fresh, 11)
+    busy = Usage(period_start=date(2026, 10, 1), jobs_running=99)
+    assert bulk_rejection(business, busy, 1) is None
+    assert "queued jobs" in bulk_rejection(business, busy, 2)
+    spent = Usage(period_start=date(2026, 10, 1), render_seconds_used=59_950)
+    assert "monthly render quota" in bulk_rejection(business, spent, 1)

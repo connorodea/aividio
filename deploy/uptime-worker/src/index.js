@@ -77,7 +77,29 @@ function formatDuration(ms) {
   return `${hours}h ${mins % 60}m`;
 }
 
+const HEARTBEAT_STALE_MS = 15 * 60 * 1000;
+
+// Dead-man's switch for the server's own monitoring: Alertmanager posts its always-firing Watchdog alert to
+// /heartbeat every 5 minutes. If those stop, Prometheus or Alertmanager (or the box) is down, so say so.
+async function checkHeartbeat(env, now) {
+  const last = await env.STATE.get("heartbeat");
+  const raw = await env.STATE.get("heartbeat_state");
+  const state = raw ? JSON.parse(raw) : { stale: false };
+  if (!last) return; // never armed yet: nothing to compare against
+  const age = now.getTime() - new Date(last).getTime();
+  const stale = age > HEARTBEAT_STALE_MS;
+  if (stale && !state.stale) {
+    await sendEmail(env, "MONITORING SILENT: no Alertmanager heartbeat",
+      `The server's monitoring stopped reporting.\nLast heartbeat: ${last} (${formatDuration(age)} ago).\n` +
+      "Prometheus, Alertmanager or the whole server may be down; check: ssh HetznerVS 'docker ps'.\n");
+  } else if (!stale && state.stale) {
+    await sendEmail(env, "MONITORING RECOVERED: heartbeat is back", `Heartbeat received at ${last}.\n`);
+  }
+  if (stale !== state.stale) await env.STATE.put("heartbeat_state", JSON.stringify({ stale }));
+}
+
 export async function scheduled(event, env, ctx) {
+  await checkHeartbeat(env, new Date());
   const result = await checkWithRetry(env.TARGET_URL);
   const now = new Date();
   const prev = await getState(env.STATE);
@@ -123,10 +145,19 @@ export async function scheduled(event, env, ctx) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/heartbeat") {
+      const auth = request.headers.get("Authorization") || "";
+      if (!env.HEARTBEAT_TOKEN || auth !== `Bearer ${env.HEARTBEAT_TOKEN}`) {
+        return new Response("Unauthorized\n", { status: 401 });
+      }
+      await env.STATE.put("heartbeat", new Date().toISOString());
+      return new Response(null, { status: 204 });
+    }
     if (request.method === "GET" && url.pathname === "/status") {
       const state = await getState(env.STATE);
+      const heartbeat = await env.STATE.get("heartbeat");
       return new Response(
-        JSON.stringify(state ?? { state: "unknown", since: null, failures: 0 }),
+        JSON.stringify({ ...(state ?? { state: "unknown", since: null, failures: 0 }), heartbeat }),
         {
           status: 200,
           headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },

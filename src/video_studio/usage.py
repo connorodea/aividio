@@ -32,3 +32,22 @@ def admit(db: Session, tenant_id: uuid.UUID, now: datetime) -> Decision:
     """Lock the tenant row so concurrent requests are admitted one at a time, then decide."""
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
     return check_admission(plan_for(tenant), current_usage(db, tenant, now), now, anchor_day=tenant.created_at.day)
+
+
+# Bulk creation (batches, experiments) queues many jobs at once, so it is checked against what the jobs would
+# cost, not only against what has been used: a queue-depth cap per plan, and projected render seconds using a
+# typical video length.
+QUEUE_DEPTH_PER_SLOT = 10
+ESTIMATED_VIDEO_SECONDS = 60
+
+
+def bulk_rejection(plan, usage, new_jobs: int) -> str | None:
+    """Reason to refuse queueing `new_jobs` more jobs, or None when they fit the plan."""
+    pending = usage.jobs_running + new_jobs
+    if pending > plan.max_concurrent_jobs * QUEUE_DEPTH_PER_SLOT:
+        return (f"too many queued jobs: {pending} would exceed this plan's limit of "
+                f"{plan.max_concurrent_jobs * QUEUE_DEPTH_PER_SLOT}")
+    estimate = min(plan.max_video_seconds, ESTIMATED_VIDEO_SECONDS)
+    if usage.render_seconds_used + pending * estimate > plan.monthly_render_seconds:
+        return "these jobs would exceed the monthly render quota"
+    return None

@@ -23,7 +23,8 @@ x-app: &app
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   environment:
-    VS_DATABASE_URL: postgresql+psycopg://video:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/video_studio
+    # statement_timeout bounds any runaway query to 60 s.
+    VS_DATABASE_URL: postgresql+psycopg://video:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/video_studio?options=-c%20statement_timeout%3D60000
     VS_REDIS_URL: redis://:${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}@redis:6379/0
     VS_DATA_DIR: /data
   volumes:
@@ -38,6 +39,7 @@ services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    mem_limit: 1536m
     environment:
       POSTGRES_USER: video
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -54,7 +56,10 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--requirepass", "${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}", "--appendonly", "yes"]
+    # noeviction is right for a job broker; the cap turns runaway growth into errors and an alert, not an OOM kill.
+    command: ["redis-server", "--requirepass", "${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}", "--appendonly", "yes",
+              "--maxmemory", "512mb"]
+    mem_limit: 768m
     environment:
       REDISCLI_AUTH: ${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}
     volumes:
@@ -78,6 +83,10 @@ services:
               "--forwarded-allow-ips", "*"]
     ports:
       - "127.0.0.1:8080:8080"
+    mem_limit: 1g
+    pids_limit: 512
+    # The only app service on the monitoring network: Prometheus can scrape it but cannot reach postgres or redis.
+    networks: [default, monitoring]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
       interval: 5s
@@ -86,9 +95,18 @@ services:
 
   worker:
     <<: *app
-    command: ["celery", "-A", "video_studio.worker", "worker", "--loglevel=INFO", "--concurrency=2"]
+    command: ["celery", "-A", "video_studio.worker", "worker", "--loglevel=INFO", "--concurrency=2", "--without-mingle"]
     mem_limit: ${VS_WORKER_MEM_LIMIT:-5g}
     pids_limit: 2048
+    # Let in-flight renders finish on deploy instead of being killed after the default 10 s (acks_late redelivers
+    # anything that still gets cut off).
+    stop_grace_period: 120s
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A video_studio.worker inspect ping -d celery@$$HOSTNAME --timeout 10 >/dev/null"]
+      interval: 60s
+      timeout: 20s
+      start_period: 60s
+      retries: 3
 
   web:
     image: video-studio-web:${VS_IMAGE_TAG:?set VS_IMAGE_TAG}
@@ -109,6 +127,11 @@ services:
       api:
         condition: service_healthy
     logging: *default-logging
+
+networks:
+  default:
+  monitoring:
+    name: video-studio-monitoring
 
 volumes:
   pg_data:

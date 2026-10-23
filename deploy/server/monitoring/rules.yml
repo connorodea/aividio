@@ -130,3 +130,23 @@ groups:
           summary: "No verified database backup in 30 hours"
           description: "vs-backup.timer has not completed a verified backup recently."
           runbook: "journalctl -u vs-backup.service -n 50; systemctl start vs-backup.service"
+
+  - name: meta
+    rules:
+      - alert: RebootPending
+        expr: vs_reboot_required == 1
+        for: 36h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host has waited over 36 h for a reboot to finish security updates"
+          description: "Unattended-upgrades reboots at 04:30 UTC; this means that did not happen."
+          runbook: "ssh HetznerVS 'cat /var/run/reboot-required.pkgs; systemctl status unattended-upgrades'; reboot in a quiet window"
+
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: heartbeat
+        annotations:
+          summary: "Always firing: proves Prometheus, rules and Alertmanager are alive"
+          description: "Delivered every 5 min to the uptime Worker's /heartbeat; silence there means monitoring is down."

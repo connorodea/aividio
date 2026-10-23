@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from video_studio.providers import netguard
 from video_studio.providers.base import MediaResult, ProviderError
 from video_studio.timeline import Provenance
 
@@ -105,6 +106,7 @@ class FalClient:
                 )
 
     def download(self, url: str, dest: Path, max_bytes: int) -> Path:
+        netguard.require_public_https(url)
         deadline = self._clock() + self._timeout_s
         dest.parent.mkdir(parents=True, exist_ok=True)
         part = dest.parent / f"{dest.name}.part"

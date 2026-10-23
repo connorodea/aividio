@@ -58,7 +58,8 @@ groups:
           runbook: "1) docker compose ps worker  2) docker compose logs worker --tail 200  3) raise --concurrency or add worker replicas"
 
       - alert: JobsFailing
-        expr: increase(video_studio_jobs{status="failed"}[30m]) > 5
+        # video_studio_jobs is a gauge of current counts, so use delta(), not increase() (which assumes a counter).
+        expr: delta(video_studio_jobs{status="failed"}[30m]) > 5
         for: 0m
         labels:
           severity: page

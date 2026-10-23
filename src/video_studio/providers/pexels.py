@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+from video_studio.providers import netguard
 from video_studio.providers.base import MediaResult, ProviderError
 from video_studio.timeline import Provenance
 
@@ -106,6 +107,7 @@ class PexelsMediaProvider:
         return max(files, key=lambda item: (item.get("height", 0), item.get("width", 0)))
 
     def _download(self, video_id: int, link: str, out_dir: Path) -> Path:
+        netguard.require_public_https(link)
         target = out_dir / f"pexels_{video_id}.mp4"
         part = out_dir / f"{target.name}.part"
         out_dir.mkdir(parents=True, exist_ok=True)

@@ -153,14 +153,16 @@ def ready() -> JSONResponse:
             conn.execute(text("select 1"))
         checks["database"] = "ok"
     except Exception as exc:
-        checks["database"] = f"down: {type(exc).__name__}"
+        log.warning("readiness: database down (%s)", type(exc).__name__)
+        checks["database"] = "down"
     try:
         import redis
 
         redis.Redis.from_url(get_settings().redis_url, socket_timeout=1).ping()
         checks["redis"] = "ok"
     except Exception as exc:
-        checks["redis"] = f"down: {type(exc).__name__}"
+        log.warning("readiness: redis down (%s)", type(exc).__name__)
+        checks["redis"] = "down"
     ok = all(v == "ok" for v in checks.values())
     return JSONResponse({"status": "ok" if ok else "degraded", **checks}, status_code=200 if ok else 503)
 
@@ -320,14 +322,14 @@ def _batch_out(batch: Batch, jobs: list[Job]) -> BatchOut:
 @app.post("/v1/batches", status_code=status.HTTP_202_ACCEPTED, response_model=BatchOut)
 def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> BatchOut:
     """Queue one job per topic. Workers start at most the plan's concurrency limit at once (the rest wait
-    in the queue); an exhausted monthly budget rejects the whole batch."""
-    from video_studio.usage import current_usage, plan_for
+    in the queue); a batch that would overrun the queue cap or the monthly budget is rejected whole."""
+    from video_studio.usage import bulk_rejection, current_usage, plan_for
 
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
     plan, usage = plan_for(tenant), current_usage(db, tenant, utcnow())
-    if usage.render_seconds_used >= plan.monthly_render_seconds:
+    if reason := bulk_rejection(plan, usage, len(body.topics)):
         db.rollback()
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "monthly render quota exceeded")
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, reason)
     template = _resolve_template(db, tenant_id, body.template)
     batch = Batch(tenant_id=tenant_id, name=body.name, template=template)
     db.add(batch)
@@ -577,7 +579,7 @@ def create_experiment(body: ExperimentCreate, tenant_id: TenantId, db: DbSession
     from video_studio.db import Experiment, ExperimentVariant
     from video_studio.experiments import plan_variants
     from video_studio.templates import TEMPLATES
-    from video_studio.usage import current_usage, plan_for
+    from video_studio.usage import bulk_rejection, current_usage, plan_for
 
     try:
         variants = plan_variants(body.templates, TEMPLATES)
@@ -585,9 +587,9 @@ def create_experiment(body: ExperimentCreate, tenant_id: TenantId, db: DbSession
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
     usage = current_usage(db, tenant, utcnow())
-    if usage.render_seconds_used >= plan_for(tenant).monthly_render_seconds:
+    if reason := bulk_rejection(plan_for(tenant), usage, len(variants)):
         db.rollback()
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "monthly render quota exceeded")
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, reason)
     topic = " ".join(body.topic.split())
     exp = Experiment(tenant_id=tenant_id, topic=topic)
     db.add(exp)

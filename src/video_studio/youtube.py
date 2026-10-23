@@ -136,7 +136,7 @@ def _api_reason(exc: Exception) -> str:
     if content:
         try:
             return json.loads(content.decode("utf-8"))["error"]["errors"][0]["reason"]
-        except (ValueError, KeyError, AttributeError, TypeError):
+        except (ValueError, KeyError, IndexError, AttributeError, TypeError):
             pass
     return getattr(getattr(exc, "resp", None), "reason", None) or str(exc)
 

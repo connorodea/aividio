@@ -9,7 +9,10 @@ from typing import Any
 from video_studio import __version__
 
 _SENSITIVE_HEADERS = {"authorization", "cookie", "x-api-key", "stripe-signature"}
-_TOKEN_RE = re.compile(r"vs_[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]+|Bearer\s+\S+")
+# API keys, Stripe keys, bearer headers and signed media download tokens (/v1/media/<payload>.<mac>).
+_TOKEN_RE = re.compile(
+    r"vs_[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]+|Bearer\s+\S+|(?<=/v1/media/)[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
+)
 _REDACTED = "[redacted]"
 
 

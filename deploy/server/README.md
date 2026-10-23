@@ -70,3 +70,21 @@ Every request is logged twice with one shared id: nginx writes a JSON line to
 rotated by logrotate, 14 days) and forwards `X-Request-ID` to the API, whose JSON logs (`docker logs
 video-studio-api-1`) carry the same `request_id`, plus tenant and job ids where known. A client-supplied
 `X-Request-ID` is kept, so a caller can trace its own calls: `grep <id> /var/log/nginx/video-studio.access.log`.
+
+## Host hardening (files in `deploy/server/host`, applied 2026-10-23)
+
+| File | Installed at | Purpose |
+|---|---|---|
+| `10-hardening.conf` | `/etc/ssh/sshd_config.d/` | keys only, no X11/agent forwarding, MaxAuthTries 3 |
+| `60-hardening.sysctl` | `/etc/sysctl.d/60-hardening.conf` | no ICMP redirects, log martians |
+| `jail.local` | `/etc/fail2ban/jail.d/video-studio.local` | sshd, nginx-botsearch, nginx-limit-req jails |
+| `52video-studio-upgrades` | `/etc/apt/apt.conf.d/52video-studio` | patch Docker too; auto-reboot 04:30 UTC (after the backup) |
+| `daemon.json` | `/etc/docker/daemon.json` | live-restore, no-new-privileges, log limits |
+| `vs-reboot-metric.sh` | `/opt/video-studio/` | `vs_reboot_required` metric, `RebootPending` alert |
+
+nginx: `nginx/vs-default-server.conf` (sites-enabled/00-default) drops requests for the bare IP or unknown hosts;
+`X-Forwarded-For` is overwritten with the real client address; 429s carry the security headers.
+
+Monitoring runs on its own Docker network (`video-studio-monitoring`) shared only with the API; `/metrics`
+requires `VS_METRICS_TOKEN`. Alertmanager posts an always-firing `Watchdog` alert to the uptime Worker's
+`/heartbeat` every 5 minutes; the Worker emails if those heartbeats stop for 15 minutes (dead-man's switch).

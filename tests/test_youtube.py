@@ -198,3 +198,12 @@ def test_login_wiring(monkeypatch, tmp_path):
     token = tmp_path / "token.json"
     yt.login(secrets, token, open_browser=False)
     assert json.loads(token.read_text())["token"] == "tok"
+
+
+def test_api_reason_falls_back_when_errors_list_is_empty():
+    from types import SimpleNamespace
+
+    from video_studio.youtube import _api_reason
+
+    exc = SimpleNamespace(content=b'{"error": {"errors": []}}', resp=SimpleNamespace(reason="Forbidden"))
+    assert _api_reason(exc) == "Forbidden"
