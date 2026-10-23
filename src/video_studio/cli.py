@@ -222,9 +222,11 @@ def _clips(args: argparse.Namespace) -> int:
     for c in clips:
         t.add_row(f"{c.start_ms / 1000:.1f}s", f"{c.end_ms / 1000:.1f}s", f"{(c.end_ms - c.start_ms) / 1000:.0f}s",
                   f"{c.score:.2f}", c.text[:90], ", ".join(c.reasons))
-    _console().print(t)
     if args.json:
+        # stdout carries only the JSON so it can be piped (e.g. into jq).
         print(json.dumps([c.__dict__ for c in clips], default=list))
+    else:
+        _console().print(t)
     return 0
 
 

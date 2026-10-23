@@ -7,7 +7,7 @@ from video_studio.providers.base import ProviderError
 
 
 def _resolve_to(monkeypatch, *ips):
-    monkeypatch.setattr(netguard.socket, "getaddrinfo",
+    monkeypatch.setattr(netguard, "_resolve",
                         lambda host, port, *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))
                                                       for ip in ips])
 
@@ -42,7 +42,7 @@ def test_unresolvable_host_is_retryable(monkeypatch):
     def boom(*a, **k):
         raise socket.gaierror("nope")
 
-    monkeypatch.setattr(netguard.socket, "getaddrinfo", boom)
+    monkeypatch.setattr(netguard, "_resolve", boom)
     with pytest.raises(ProviderError) as err:
         netguard.require_public_https("https://gone.example/x.mp4")
     assert err.value.retryable is True

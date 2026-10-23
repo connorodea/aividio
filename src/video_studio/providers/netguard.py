@@ -10,6 +10,9 @@ from urllib.parse import urlsplit
 
 from video_studio.providers.base import ProviderError
 
+# Indirection so tests can fake DNS for provider hosts without patching socket.getaddrinfo process-wide.
+_resolve = socket.getaddrinfo
+
 
 def require_public_https(url: str) -> None:
     parts = urlsplit(url)
@@ -17,7 +20,7 @@ def require_public_https(url: str) -> None:
         raise ProviderError(f"refusing non-https download URL from provider: {parts.scheme or '?'}://...",
                             retryable=False)
     try:
-        infos = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
+        infos = _resolve(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
     except socket.gaierror as exc:
         raise ProviderError(f"cannot resolve download host {parts.hostname}", retryable=True) from exc
     for info in infos:

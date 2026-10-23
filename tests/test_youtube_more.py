@@ -693,7 +693,6 @@ def test_upload_hands_the_same_credentials_to_the_service_factory(tmp_path, fake
     assert received == [credentials]
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: build_metadata strips < and > from the title but not the description")
 def test_metadata_description_has_angle_brackets_removed():
     # YouTube Data API: snippet.description may contain any UTF-8 character except < and >.
     body = build_metadata("video", "t", "use <b>bold</b> text")

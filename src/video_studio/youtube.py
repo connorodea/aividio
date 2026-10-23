@@ -96,8 +96,9 @@ def build_metadata(
     if privacy not in ("private", "unlisted", "public"):
         raise ValueError(f"invalid privacyStatus: {privacy!r}")
 
+    # The Data API rejects < and > anywhere in the title or description.
     title = title.replace("<", "").replace(">", "")[:100]
-    description = description or ""
+    description = (description or "").replace("<", "").replace(">", "")
 
     if kind == "short" and "#shorts" not in title.lower():
         candidate = f"{title} #Shorts".strip()

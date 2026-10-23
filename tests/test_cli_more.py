@@ -412,7 +412,7 @@ Then they come back loaded with nectar and the cycle starts again for the colony
 """
 
 
-def test_clips_table_and_json(console, tmp_path, capsys):
+def test_clips_json_mode(console, tmp_path, capsys):
     srt = tmp_path / "talk.srt"
     srt.write_text("﻿" + SRT, encoding="utf-8")  # a BOM must not break parsing
     assert cli.main(["clips", str(srt), "--min", "10", "--max", "40", "--count", "2", "--json"]) == 0
@@ -421,7 +421,7 @@ def test_clips_table_and_json(console, tmp_path, capsys):
     first = printed[0]
     assert set(first) == {"start_ms", "end_ms", "score", "text", "reasons"}
     assert 10_000 <= first["end_ms"] - first["start_ms"] <= 40_000 and isinstance(first["reasons"], list)
-    assert f"Top {len(printed)} clips" in _out(console)
+    assert "clips" not in _out(console), "--json must not also print the table"
 
 
 def test_clips_without_json_prints_only_the_table(console, tmp_path, capsys):
@@ -580,7 +580,6 @@ def test_publish_error_is_reported_cleanly(use_client, console, tmp_path, monkey
     assert "error: not logged in" in capsys.readouterr().err
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: `clips --json` prints the rich table to stdout too, so stdout is not JSON")
 def test_clips_json_output_is_machine_readable(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli, "_CONSOLE", None)  # the real shared console
     monkeypatch.delenv("VS_CLI_RECORD", raising=False)

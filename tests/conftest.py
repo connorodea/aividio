@@ -86,4 +86,5 @@ def _offline_dns(monkeypatch):
     def fake(host, port, *args, **kwargs):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", port))]
 
-    monkeypatch.setattr(netguard.socket, "getaddrinfo", fake)
+    # Patch only netguard's resolver: patching socket.getaddrinfo itself also redirected Postgres connections.
+    monkeypatch.setattr(netguard, "_resolve", fake)
