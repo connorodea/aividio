@@ -17,8 +17,9 @@ _resolve = socket.getaddrinfo
 def require_public_https(url: str) -> None:
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname:
-        raise ProviderError(f"refusing non-https download URL from provider: {parts.scheme or '?'}://...",
-                            retryable=False)
+        raise ProviderError(
+            f"refusing non-https download URL from provider: {parts.scheme or '?'}://...", retryable=False
+        )
     try:
         infos = _resolve(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
     except socket.gaierror as exc:
@@ -26,5 +27,4 @@ def require_public_https(url: str) -> None:
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if not ip.is_global:
-            raise ProviderError(f"refusing download from non-public address {ip} ({parts.hostname})",
-                                retryable=False)
+            raise ProviderError(f"refusing download from non-public address {ip} ({parts.hostname})", retryable=False)

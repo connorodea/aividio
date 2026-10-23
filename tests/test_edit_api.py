@@ -15,8 +15,9 @@ def _succeeded_job(client, h, topic="How tides work"):
 def test_edit_rerenders_with_new_caption_and_reuses_narration(client, make_tenant, data_dir):
     tenant_id, h = make_tenant("editor")
     parent = _succeeded_job(client, h)
-    r = client.post(f"/v1/jobs/{parent['id']}/edits",
-                    json={"captions": [{"index": 0, "text": "EDITED OPENING LINE"}]}, headers=h)
+    r = client.post(
+        f"/v1/jobs/{parent['id']}/edits", json={"captions": [{"index": 0, "text": "EDITED OPENING LINE"}]}, headers=h
+    )
     assert r.status_code == 202, r.text
     child = client.get(f"/v1/jobs/{r.json()['id']}", headers=h).json()
     assert child["status"] == "succeeded", child["error"]
@@ -58,9 +59,23 @@ def test_export_presets_rerender_at_new_aspect(client, make_tenant, data_dir):
         child = client.get(f"/v1/jobs/{r.json()['id']}", headers=h).json()
         assert child["status"] == "succeeded", child["error"]
         assert (child["result"]["width"], child["result"]["height"]) == (w, ht)
-        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                              "stream=width,height", "-of", "csv=p=0", str(base / child["id"] / "output.mp4")],
-                             capture_output=True, text=True, check=True).stdout.strip()
+        out = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height",
+                "-of",
+                "csv=p=0",
+                str(base / child["id"] / "output.mp4"),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
         assert out == f"{w},{ht}"
 
 

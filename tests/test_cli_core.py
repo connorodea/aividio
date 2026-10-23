@@ -10,24 +10,47 @@ from video_studio import cli, tui
 
 
 def _ok_job(job_id="job-123", status="succeeded", progress=1.0, error=None, detail=None):
-    return {"id": job_id, "topic": "How bees make honey", "template": "bold", "status": status, "stage": "render",
-            "progress": progress, "error": error, "detail": detail,
-            "created_at": "2025-01-01T00:00:00",
-            "result": {"title": "Honey", "width": 1080, "height": 1920, "duration_ms": 10000,
-                       "video_codec": "h264", "audio_codec": "aac", "scenes": 2, "captions": 1,
-                       "size_bytes": 1_000_000, "sha256": "ab" * 32}}
+    return {
+        "id": job_id,
+        "topic": "How bees make honey",
+        "template": "bold",
+        "status": status,
+        "stage": "render",
+        "progress": progress,
+        "error": error,
+        "detail": detail,
+        "created_at": "2025-01-01T00:00:00",
+        "result": {
+            "title": "Honey",
+            "width": 1080,
+            "height": 1920,
+            "duration_ms": 10000,
+            "video_codec": "h264",
+            "audio_codec": "aac",
+            "scenes": 2,
+            "captions": 1,
+            "size_bytes": 1_000_000,
+            "sha256": "ab" * 32,
+        },
+    }
 
 
 def _fake_files(job_id):
-    return {"output.mp4": "http://x/f/output.mp4", "timeline.json": "http://x/f/timeline.json",
-            "captions.srt": "http://x/f/captions.srt"}
+    return {
+        "output.mp4": "http://x/f/output.mp4",
+        "timeline.json": "http://x/f/timeline.json",
+        "captions.srt": "http://x/f/captions.srt",
+    }
 
 
 TIMELINE = {"duration_ms": 10000, "items": []}
 SRT = "1\n00:00:00,000 --> 00:00:01,000\nhi\n"
 
-FAKE_CONTENT = {"timeline.json": json.dumps(TIMELINE).encode(), "output.mp4": b"\x00\x00mp4",
-                "captions.srt": SRT.encode()}
+FAKE_CONTENT = {
+    "timeline.json": json.dumps(TIMELINE).encode(),
+    "output.mp4": b"\x00\x00mp4",
+    "captions.srt": SRT.encode(),
+}
 
 
 class FakeClient:
@@ -86,12 +109,28 @@ def fake_client_factory(plain_console, monkeypatch):
 
 
 def test_jobs_lists_rows(fake_client_factory, capsys):
-    fake_client_factory(FakeClient(jobs_list=[
-        {"id": "abcdefgh", "status": "succeeded", "progress": 1.0, "topic": "cats", "created_at": "2025-01-01T12:00:00",
-         "result": {"duration_ms": 5000}},
-        {"id": "ijklmnop", "status": "failed", "progress": 0.2, "topic": "dogs", "created_at": "2025-01-02T12:00:00",
-         "result": None},
-    ]))
+    fake_client_factory(
+        FakeClient(
+            jobs_list=[
+                {
+                    "id": "abcdefgh",
+                    "status": "succeeded",
+                    "progress": 1.0,
+                    "topic": "cats",
+                    "created_at": "2025-01-01T12:00:00",
+                    "result": {"duration_ms": 5000},
+                },
+                {
+                    "id": "ijklmnop",
+                    "status": "failed",
+                    "progress": 0.2,
+                    "topic": "dogs",
+                    "created_at": "2025-01-02T12:00:00",
+                    "result": None,
+                },
+            ]
+        )
+    )
     assert cli.main(["jobs", "--limit", "5"]) == 0
     out = capsys.readouterr().out
     assert "Jobs (2)" in out and "succeeded" in out and "failed" in out and "cats" in out
@@ -161,8 +200,12 @@ def test_make_happy_and_failed(fake_client_factory, capsys, monkeypatch, tmp_pat
     monkeypatch.setattr(cli.time, "sleep", lambda *_: None)
     c = FakeClient(job=_ok_job("job-abc"))
     fake_client_factory(c)
-    assert cli.main(["make", "How bees make honey", "--out", str(tmp_path),
-                     "--idempotency-key", "k1", "--template", "calm"]) == 0
+    assert (
+        cli.main(
+            ["make", "How bees make honey", "--out", str(tmp_path), "--idempotency-key", "k1", "--template", "calm"]
+        )
+        == 0
+    )
     assert ("create", "How bees make honey", "k1", "calm") in c.calls
     out = capsys.readouterr().out
     assert "created job job-abc with template bold" in out
@@ -237,8 +280,9 @@ def test_render_command(monkeypatch, capsys):
 def test_render_generic_error_propagates(monkeypatch):
     monkeypatch.setattr("video_studio.config.get_settings", lambda: object())
     monkeypatch.setattr("video_studio.pipeline.build_providers", lambda s: None)
-    monkeypatch.setattr("video_studio.pipeline.run_pipeline",
-                        lambda *a, **k: (_ for _ in ()).throw(ValueError("disk full")))
+    monkeypatch.setattr(
+        "video_studio.pipeline.run_pipeline", lambda *a, **k: (_ for _ in ()).throw(ValueError("disk full"))
+    )
     with pytest.raises(ValueError, match="disk full"):
         cli.main(["render", "bees", "--out", "o"])
 
@@ -252,8 +296,7 @@ def test_create_tenant(monkeypatch, capsys):
         yield object()
 
     monkeypatch.setattr("video_studio.db.session_scope", fake_scope)
-    monkeypatch.setattr("video_studio.db.create_tenant",
-                        lambda db, name, plan: (Tenant(), f"vs_{name}_{plan}"))
+    monkeypatch.setattr("video_studio.db.create_tenant", lambda db, name, plan: (Tenant(), f"vs_{name}_{plan}"))
     assert cli.main(["create-tenant", "acme", "--plan", "pro"]) == 0
     out = capsys.readouterr().out
     data = json.loads(out)
@@ -264,11 +307,18 @@ def _patch_demo_guts(monkeypatch):
     monkeypatch.setattr(tui, "waveform", lambda *a, **k: None)
     monkeypatch.setattr(tui, "extract_frames", lambda *a, **k: [])
     monkeypatch.setattr(cli.time, "sleep", lambda *_: None)
-    monkeypatch.setattr("video_studio.render.probe", lambda path: {
-        "format": {"duration": "10.0"},
-        "streams": [{"codec_type": "video", "width": 1080, "height": 1920, "codec_name": "h264"},
-                    {"codec_type": "audio", "codec_name": "aac"}]})
+    monkeypatch.setattr(
+        "video_studio.render.probe",
+        lambda path: {
+            "format": {"duration": "10.0"},
+            "streams": [
+                {"codec_type": "video", "width": 1080, "height": 1920, "codec_name": "h264"},
+                {"codec_type": "audio", "codec_name": "aac"},
+            ],
+        },
+    )
     from video_studio.timeline import Timeline
+
     monkeypatch.setattr(Timeline, "model_validate_json", staticmethod(lambda data: None))
 
     def fake_get(url, **kw):

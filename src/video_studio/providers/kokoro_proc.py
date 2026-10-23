@@ -75,13 +75,9 @@ class KokoroProcessTTS:
                     env={**os.environ, "TMPDIR": scratch},
                 )
         except subprocess.TimeoutExpired as exc:
-            raise ProviderError(
-                f"kokoro sidecar timed out after {self._timeout_s}s", retryable=True
-            ) from exc
+            raise ProviderError(f"kokoro sidecar timed out after {self._timeout_s}s", retryable=True) from exc
         except OSError as exc:
-            raise ProviderError(
-                f"kokoro sidecar could not be started: {exc}", retryable=False
-            ) from exc
+            raise ProviderError(f"kokoro sidecar could not be started: {exc}", retryable=False) from exc
 
         # A parseable status line outranks the exit code: the sidecar may exit
         # non-zero while still reporting a well-defined, retryable failure.

@@ -64,9 +64,13 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
         from video_studio.providers.kokoro_proc import KokoroProcessTTS
 
         # Kokoro's natural pace is about 165 wpm; templates express pace in wpm.
-        tts: TTSProvider = KokoroProcessTTS(shlex.split(settings.kokoro_command), settings.kokoro_model.resolve(),
-                                            settings.kokoro_voices.resolve(), voice=settings.kokoro_voice,
-                                            speed=round(wpm / 165, 3))
+        tts: TTSProvider = KokoroProcessTTS(
+            shlex.split(settings.kokoro_command),
+            settings.kokoro_model.resolve(),
+            settings.kokoro_voices.resolve(),
+            voice=settings.kokoro_voice,
+            speed=round(wpm / 165, 3),
+        )
     else:
         tts = EspeakTTS(words_per_minute=wpm)
     return Providers(script=script, media=media, tts=tts)
@@ -114,26 +118,46 @@ def _write_json(path: Path, data: object) -> None:
     os.replace(tmp, path)
 
 
-def plan_timeline(script: Script, media: list[dict], narration_rel: str, narration_sha: str,
-                  spans: list[tuple[int, int]], width: int = 1080, height: int = 1920,
-                  template: Template | None = None, cues: list[Cue] | None = None) -> Timeline:
+def plan_timeline(
+    script: Script,
+    media: list[dict],
+    narration_rel: str,
+    narration_sha: str,
+    spans: list[tuple[int, int]],
+    width: int = 1080,
+    height: int = 1920,
+    template: Template | None = None,
+    cues: list[Cue] | None = None,
+) -> Timeline:
     """Pure function: one scene per sentence, visuals tile the timeline, captions follow speech."""
     if len(spans) != len(script.sentences) or len(media) != len(spans):
         raise ValueError("script, media and narration spans must align")
     template = template or get_template(DEFAULT_TEMPLATE)
     narration_ms = spans[-1][0] + spans[-1][1]
     duration = narration_ms + template.tail_ms
-    assets = [Asset(id="narration", kind="audio", path=narration_rel, sha256=narration_sha,
-                    provenance={"source": "tts", "license": "generated"})]
+    assets = [
+        Asset(
+            id="narration",
+            kind="audio",
+            path=narration_rel,
+            sha256=narration_sha,
+            provenance={"source": "tts", "license": "generated"},
+        )
+    ]
     items: list = [AudioClip(asset_id="narration", start_ms=0, duration_ms=narration_ms)]
     for i, (m, (start, _)) in enumerate(zip(media, spans, strict=True)):
         aid = f"visual_{i:02d}"
-        assets.append(Asset(id=aid, kind=m["kind"], path=m["path"], sha256=m["sha256"],
-                            provenance=m["provenance"]))
+        assets.append(Asset(id=aid, kind=m["kind"], path=m["path"], sha256=m["sha256"], provenance=m["provenance"]))
         v_start = 0 if i == 0 else start
         v_end = spans[i + 1][0] if i + 1 < len(spans) else duration
-        items.append(VisualClip(asset_id=aid, start_ms=v_start, duration_ms=v_end - v_start,
-                                motion=template.motion_pattern[i % len(template.motion_pattern)]))
+        items.append(
+            VisualClip(
+                asset_id=aid,
+                start_ms=v_start,
+                duration_ms=v_end - v_start,
+                motion=template.motion_pattern[i % len(template.motion_pattern)],
+            )
+        )
     if cues is None:
         cues = []
         for sentence, (start, dur) in zip(script.sentences, spans, strict=True):
@@ -141,15 +165,22 @@ def plan_timeline(script: Script, media: list[dict], narration_rel: str, narrati
         cues = merge_short(cues)
     for c in cues:
         items.append(Caption(text=c.text, start_ms=c.start_ms, duration_ms=c.duration_ms))
-    return Timeline(width=width, height=height, duration_ms=duration, assets=assets, items=items,
-                    caption_style=template.caption_style)
+    return Timeline(
+        width=width,
+        height=height,
+        duration_ms=duration,
+        assets=assets,
+        items=items,
+        caption_style=template.caption_style,
+    )
 
 
 _ALIGNERS: dict[str, object] = {}
 
 
-def _aligned_cues(job_dir: Path, narration: Path, script: Script, spans: list, settings: Settings,
-                  template: Template | None) -> list[Cue]:
+def _aligned_cues(
+    job_dir: Path, narration: Path, script: Script, spans: list, settings: Settings, template: Template | None
+) -> list[Cue]:
     """Word-timed cues from the narration audio; recognised words are cached in words.json for resumes."""
     from video_studio.align import WhisperAligner, Word, align_cues
 
@@ -204,8 +235,14 @@ def run_pipeline(
         for i in range(len(script.sentences)):
             report("media", i / len(script.sentences), f"visual {i + 1}/{len(script.sentences)}")
             r = providers.media.fetch(terms[i % len(terms)], i, job_dir / "media", 1080, 1920)
-            media.append({"path": str(r.path.relative_to(job_dir)), "kind": r.kind, "sha256": _sha256(r.path),
-                          "provenance": r.provenance.model_dump(exclude_none=True)})
+            media.append(
+                {
+                    "path": str(r.path.relative_to(job_dir)),
+                    "kind": r.kind,
+                    "sha256": _sha256(r.path),
+                    "provenance": r.provenance.model_dump(exclude_none=True),
+                }
+            )
         _write_json(media_path, media)
     media = json.loads(media_path.read_text())
 
@@ -243,8 +280,9 @@ def run_pipeline(
         cues = None
         if settings.caption_timing == "whisper":
             cues = _aligned_cues(job_dir, narration, script, spans, settings, template)
-        tl = plan_timeline(script, media, str(narration.relative_to(job_dir)), narr["sha256"],
-                           spans, template=template, cues=cues)
+        tl = plan_timeline(
+            script, media, str(narration.relative_to(job_dir)), narr["sha256"], spans, template=template, cues=cues
+        )
         _write_json(tl_path, tl.model_dump(mode="json"))
     tl = Timeline.model_validate_json(tl_path.read_text())
 
@@ -252,12 +290,19 @@ def run_pipeline(
     out = job_dir / "output.mp4"
     srt = job_dir / "captions.srt"
     if not out.exists():
-        render(tl, job_dir, job_dir / "work", out, timeout_s=settings.render_timeout_s,
-               progress=lambda f, d: report("render", f, d))
+        render(
+            tl,
+            job_dir,
+            job_dir / "work",
+            out,
+            timeout_s=settings.render_timeout_s,
+            progress=lambda f, d: report("render", f, d),
+        )
     srt.write_text(to_srt([Cue(c.text, c.start_ms, c.duration_ms) for c in tl.captions()]))
     summary = verify_output(out, tl)
-    summary.update({"sha256": _sha256(out), "captions": len(tl.captions()), "scenes": len(tl.visuals()),
-                    "title": script.title})
+    summary.update(
+        {"sha256": _sha256(out), "captions": len(tl.captions()), "scenes": len(tl.visuals()), "title": script.title}
+    )
     _write_json(job_dir / "verify.json", summary)
     on_progress(1.0, "verified")
     return summary

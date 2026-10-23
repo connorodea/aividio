@@ -59,8 +59,13 @@ def _run(cmd: list[str], timeout: int) -> None:
 def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction: Callable[[float], None]) -> None:
     """Run ffmpeg with `-progress pipe:1` and report out_time / total_s as it encodes."""
     with tempfile.TemporaryFile() as err:
-        proc = subprocess.Popen([cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]],
-                                stdout=subprocess.PIPE, stderr=err, text=True, preexec_fn=_limits(timeout))
+        proc = subprocess.Popen(
+            [cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]],
+            stdout=subprocess.PIPE,
+            stderr=err,
+            text=True,
+            preexec_fn=_limits(timeout),
+        )
         deadline = time.monotonic() + timeout
         assert proc.stdout is not None
         for line in proc.stdout:
@@ -101,8 +106,23 @@ def _check_visual_coverage(tl: Timeline) -> list[VisualClip]:
 
 def _segment_cmd(tl: Timeline, clip: VisualClip, src: Path, kind: str, frames: int, out: Path) -> list[str]:
     w, h, fps = tl.width, tl.height, tl.fps
-    common_out = ["-frames:v", str(frames), "-an", *_threads(), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-                  "-pix_fmt", "yuv420p", "-r", str(fps), str(out)]
+    common_out = [
+        "-frames:v",
+        str(frames),
+        "-an",
+        *_threads(),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-r",
+        str(fps),
+        str(out),
+    ]
     if kind == "image":
         n = max(frames - 1, 1)
         zoom = {
@@ -110,11 +130,13 @@ def _segment_cmd(tl: Timeline, clip: VisualClip, src: Path, kind: str, frames: i
             "zoom_out": f"{MAX_ZOOM}-{MAX_ZOOM - 1}*on/{n}",
             "none": "1",
         }[clip.motion]
-        vf = (f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
-              f"zoompan=z='{zoom}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps},"
-              "setsar=1")
+        vf = (
+            f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
+            f"zoompan=z='{zoom}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps},"
+            "setsar=1"
+        )
         return [_ffmpeg(), "-hide_banner", "-y", "-i", str(src), "-vf", vf, *common_out]
-    vf = (f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps},setsar=1")
+    vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps},setsar=1"
     return [_ffmpeg(), "-hide_banner", "-y", "-stream_loop", "-1", "-i", str(src), "-vf", vf, *common_out]
 
 
@@ -159,8 +181,14 @@ def render_caption_png(text: str, style: CaptionStyle, width: int, height: int, 
         draw.rounded_rectangle([0, 0, box_w - 1, box_h - 1], radius=pad, fill=_hex_rgba(style.box_color))
     for i, line in enumerate(lines):
         lw = draw.textlength(line, font=font)
-        draw.text(((box_w - lw) / 2, pad + i * line_h), line, font=font, fill=_hex_rgba(style.text_color),
-                  stroke_width=style.stroke_width, stroke_fill=_hex_rgba(style.stroke_color))
+        draw.text(
+            ((box_w - lw) / 2, pad + i * line_h),
+            line,
+            font=font,
+            fill=_hex_rgba(style.text_color),
+            stroke_width=style.stroke_width,
+            stroke_fill=_hex_rgba(style.stroke_color),
+        )
     img.save(out, format="PNG")
     x = (width - box_w) // 2
     y = min(max(int(height * style.y_ratio) - box_h // 2, 0), height - box_h)
@@ -171,8 +199,14 @@ Progress = Callable[[float, str], None]
 SEGMENT_SHARE = 0.45  # share of render time spent on per-scene segments; the rest is the final encode
 
 
-def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeout_s: int = 900,
-           progress: Progress = lambda _f, _d: None) -> Path:
+def render(
+    tl: Timeline,
+    asset_root: Path,
+    work_dir: Path,
+    out_path: Path,
+    timeout_s: int = 900,
+    progress: Progress = lambda _f, _d: None,
+) -> Path:
     """Render `tl` to `out_path`. Asset paths in the timeline are relative to `asset_root`.
 
     `progress(fraction, detail)` is called with fraction in [0, 1] of this render.
@@ -196,8 +230,23 @@ def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeo
     concat_list = work_dir / "segments.txt"
     concat_list.write_text("".join(f"file '{s.name}'\n" for s in segments))
     base = work_dir / "base.mp4"
-    _run([_ffmpeg(), "-hide_banner", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
-          "-c", "copy", str(base)], timeout_s)
+    _run(
+        [
+            _ffmpeg(),
+            "-hide_banner",
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(concat_list),
+            "-c",
+            "copy",
+            str(base),
+        ],
+        timeout_s,
+    )
 
     inputs: list[str] = ["-i", str(base)]
     filters: list[str] = []
@@ -218,20 +267,27 @@ def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeo
     for i, (cue, ci) in enumerate(zip(tl.captions(), caption_imgs, strict=True)):
         start, end = cue.start_ms / 1000, (cue.start_ms + cue.duration_ms) / 1000
         nxt = f"v{i}"
-        filters.append(f"[{v_label}][{first_cap + i}:v]overlay=x={ci.x}:y={ci.y}:"
-                       f"enable='gte(t,{start:.3f})*lt(t,{end:.3f})'[{nxt}]")
+        filters.append(
+            f"[{v_label}][{first_cap + i}:v]overlay=x={ci.x}:y={ci.y}:"
+            f"enable='gte(t,{start:.3f})*lt(t,{end:.3f})'[{nxt}]"
+        )
         v_label = nxt
 
     total_s = tl.duration_ms / 1000
     a_labels = []
     for i, a in enumerate(audio):
         delay = a.start_ms
-        filters.append(f"[{1 + i}:a]aresample=44100,aformat=channel_layouts=stereo,"
-                       f"atrim=0:{a.duration_ms / 1000:.3f},adelay={delay}|{delay},volume={a.gain_db}dB[a{i}]")
+        filters.append(
+            f"[{1 + i}:a]aresample=44100,aformat=channel_layouts=stereo,"
+            f"atrim=0:{a.duration_ms / 1000:.3f},adelay={delay}|{delay},volume={a.gain_db}dB[a{i}]"
+        )
         a_labels.append(f"[a{i}]")
     if a_labels:
-        mix = (f"{''.join(a_labels)}amix=inputs={len(a_labels)}:normalize=0" if len(a_labels) > 1
-               else f"{a_labels[0]}anull")
+        mix = (
+            f"{''.join(a_labels)}amix=inputs={len(a_labels)}:normalize=0"
+            if len(a_labels) > 1
+            else f"{a_labels[0]}anull"
+        )
         filters.append(f"{mix},apad,atrim=0:{total_s:.3f}[aout]")
     else:
         filters.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{total_s:.3f}[aout]")
@@ -241,11 +297,42 @@ def render(tl: Timeline, asset_root: Path, work_dir: Path, out_path: Path, timeo
     filter_file.write_text(";\n".join(filters))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_out = out_path.with_suffix(".partial.mp4")
-    _run_with_progress([_ffmpeg(), "-hide_banner", "-y", *inputs, "-/filter_complex", str(filter_file), *maps,
-          *_threads(), "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(fps),
-          "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-t", f"{total_s:.3f}",
-          "-movflags", "+faststart", str(tmp_out)], timeout_s, total_s,
-                       lambda f: progress(SEGMENT_SHARE + (1 - SEGMENT_SHARE) * f, f"encoding {f:.0%}"))
+    _run_with_progress(
+        [
+            _ffmpeg(),
+            "-hide_banner",
+            "-y",
+            *inputs,
+            "-/filter_complex",
+            str(filter_file),
+            *maps,
+            *_threads(),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-r",
+            str(fps),
+            "-c:a",
+            "aac",
+            "-b:a",
+            "160k",
+            "-ar",
+            "44100",
+            "-t",
+            f"{total_s:.3f}",
+            "-movflags",
+            "+faststart",
+            str(tmp_out),
+        ],
+        timeout_s,
+        total_s,
+        lambda f: progress(SEGMENT_SHARE + (1 - SEGMENT_SHARE) * f, f"encoding {f:.0%}"),
+    )
     tmp_out.replace(out_path)
     progress(1.0, "encoded")
     return out_path
@@ -255,8 +342,12 @@ def probe(path: Path) -> dict:
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
         raise RenderError("ffprobe is not installed")
-    proc = subprocess.run([ffprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
-                           str(path)], capture_output=True, timeout=60, check=True)
+    proc = subprocess.run(
+        [ffprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
+        capture_output=True,
+        timeout=60,
+        check=True,
+    )
     return json.loads(proc.stdout)
 
 
@@ -281,5 +372,11 @@ def verify_output(path: Path, tl: Timeline, tolerance_ms: int = 150) -> dict:
         problems.append(f"duration {duration_ms} ms != {tl.duration_ms} ms")
     if problems:
         raise RenderError("output verification failed: " + "; ".join(problems))
-    return {"width": tl.width, "height": tl.height, "duration_ms": duration_ms,
-            "video_codec": "h264", "audio_codec": "aac", "size_bytes": path.stat().st_size}
+    return {
+        "width": tl.width,
+        "height": tl.height,
+        "duration_ms": duration_ms,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "size_bytes": path.stat().st_size,
+    }

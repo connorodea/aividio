@@ -34,9 +34,7 @@ EXPECTED_TITLE = "Coffee: From Cherry to Cup"
 
 
 def _reply(content: str) -> httpx.Response:
-    return httpx.Response(
-        200, json={"choices": [{"message": {"role": "assistant", "content": content}}]}
-    )
+    return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": content}}]})
 
 
 @contextlib.contextmanager

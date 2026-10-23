@@ -50,8 +50,9 @@ class ClientConfig:
 class Client:
     def __init__(self, cfg: ClientConfig, http: httpx.Client | None = None) -> None:
         self.cfg = cfg
-        self.http = http or httpx.Client(base_url=cfg.url, timeout=30,
-                                         headers={"Authorization": f"Bearer {cfg.api_key}"})
+        self.http = http or httpx.Client(
+            base_url=cfg.url, timeout=30, headers={"Authorization": f"Bearer {cfg.api_key}"}
+        )
 
     def _get(self, path: str, **kw) -> httpx.Response:
         """GETs are idempotent, so retry transport errors (e.g. a keep-alive connection the server just closed)."""
@@ -71,8 +72,11 @@ class Client:
             except ValueError:
                 detail = r.text[:200]
             retry = r.headers.get("Retry-After")
-            raise ClientError(f"HTTP {r.status_code}: {detail}", status=r.status_code,
-                              retry_after=float(retry) if retry and retry.replace(".", "", 1).isdigit() else None)
+            raise ClientError(
+                f"HTTP {r.status_code}: {detail}",
+                status=r.status_code,
+                retry_after=float(retry) if retry and retry.replace(".", "", 1).isdigit() else None,
+            )
         return r.json()
 
     def health(self) -> dict:

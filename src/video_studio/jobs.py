@@ -38,16 +38,25 @@ def claim(job_id: uuid.UUID) -> Job | None:
         if job.cancel_requested:
             job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
             return None
-        if job.status == JobStatus.RUNNING and job.heartbeat_at is not None and \
-                (utcnow() - job.heartbeat_at).total_seconds() < STALE_AFTER_S:
+        if (
+            job.status == JobStatus.RUNNING
+            and job.heartbeat_at is not None
+            and (utcnow() - job.heartbeat_at).total_seconds() < STALE_AFTER_S
+        ):
             return None  # another worker is alive and working on it (e.g. a late broker redelivery)
         if job.status == JobStatus.QUEUED:
             from video_studio.db import Tenant
             from video_studio.usage import plan_for
 
             tenant = db.execute(select(Tenant).where(Tenant.id == job.tenant_id).with_for_update()).scalar_one()
-            running = db.scalar(select(func.count()).select_from(Job).where(
-                Job.tenant_id == job.tenant_id, Job.status == JobStatus.RUNNING)) or 0
+            running = (
+                db.scalar(
+                    select(func.count())
+                    .select_from(Job)
+                    .where(Job.tenant_id == job.tenant_id, Job.status == JobStatus.RUNNING)
+                )
+                or 0
+            )
             if running >= plan_for(tenant).max_concurrent_jobs:
                 raise JobDeferred(str(job_id))
         job.status = JobStatus.RUNNING
@@ -70,8 +79,12 @@ def reap_stale(stale_after_s: int = STALE_AFTER_S) -> list[uuid.UUID]:
     cutoff = utcnow() - timedelta(seconds=stale_after_s)
     with session_scope() as db:
         stale = or_(Job.heartbeat_at < cutoff, and_(Job.heartbeat_at.is_(None), Job.started_at < cutoff))
-        rows = db.execute(update(Job).where(Job.status == JobStatus.RUNNING, stale)
-                          .values(status=JobStatus.QUEUED, detail="worker lost; re-queued").returning(Job.id)).all()
+        rows = db.execute(
+            update(Job)
+            .where(Job.status == JobStatus.RUNNING, stale)
+            .values(status=JobStatus.QUEUED, detail="worker lost; re-queued")
+            .returning(Job.id)
+        ).all()
     ids = [r[0] for r in rows]
     if ids:
         log.warning("re-queued %d stale running job(s): %s", len(ids), ", ".join(str(i)[:8] for i in ids))
@@ -152,11 +165,17 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
 
     try:
         with _Heartbeat(job_id):
-            summary = run_pipeline(job.topic, directory, providers, settings,
-                                   on_stage=lambda s: _set(job_id, stage=s),
-                                   is_cancelled=lambda: _cancel_requested(job_id),
-                                   on_progress=on_progress, template=template,
-                                   max_duration_ms=_max_duration_ms(job.tenant_id))
+            summary = run_pipeline(
+                job.topic,
+                directory,
+                providers,
+                settings,
+                on_stage=lambda s: _set(job_id, stage=s),
+                is_cancelled=lambda: _cancel_requested(job_id),
+                on_progress=on_progress,
+                template=template,
+                max_duration_ms=_max_duration_ms(job.tenant_id),
+            )
     except Cancelled:
         _set(job_id, status=JobStatus.CANCELLED, finished_at=utcnow())
         return JobStatus.CANCELLED
@@ -170,8 +189,7 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
         return JobStatus.FAILED
     except Exception as exc:
         log.exception("job %s crashed", job_id)
-        _set(job_id, status=JobStatus.FAILED, error=f"internal error: {type(exc).__name__}",
-             finished_at=utcnow())
+        _set(job_id, status=JobStatus.FAILED, error=f"internal error: {type(exc).__name__}", finished_at=utcnow())
         return JobStatus.FAILED
     if settings.storage_backend == "s3":
         from video_studio.objectstore import from_settings, object_key
@@ -189,7 +207,14 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
             return JobStatus.FAILED
     # Render intermediates are only needed while rendering; edits and exports reuse script, media and narration.
     shutil.rmtree(directory / "work", ignore_errors=True)
-    _set(job_id, status=JobStatus.SUCCEEDED, result=summary, stage=None, progress=1.0, detail="done",
-         finished_at=utcnow())
+    _set(
+        job_id,
+        status=JobStatus.SUCCEEDED,
+        result=summary,
+        stage=None,
+        progress=1.0,
+        detail="done",
+        finished_at=utcnow(),
+    )
     log.info("job succeeded", extra={"duration_ms": summary["duration_ms"], "size_bytes": summary["size_bytes"]})
     return JobStatus.SUCCEEDED

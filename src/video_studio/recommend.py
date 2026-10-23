@@ -93,11 +93,7 @@ def recommend(
 
     for result in results:
         # Keep only variants whose template id is in the tenant's catalog.
-        variant_map = {
-            key: template
-            for key, template in result.variants.items()
-            if template in scores
-        }
+        variant_map = {key: template for key, template in result.variants.items() if template in scores}
         obs = [o for o in result.observations if o.variant in variant_map]
         if not variant_map or not obs:
             continue
@@ -112,10 +108,7 @@ def recommend(
         # A template removed from the catalog can leave one comparable variant: no winner to declare.
         if len(variant_map) < 2:
             continue
-        variants = [
-            experiments.Variant(key=key, template=template)
-            for key, template in variant_map.items()
-        ]
+        variants = [experiments.Variant(key=key, template=template) for key, template in variant_map.items()]
         summary = experiments.summarize(variants, obs)
         winner = summary.get("winner")
         if winner is None:
@@ -133,9 +126,7 @@ def recommend(
 
     for bucket in scores.values():
         impressions = bucket["impressions"]
-        bucket["pooled_view_rate"] = (
-            bucket["views"] / impressions if impressions else None
-        )
+        bucket["pooled_view_rate"] = bucket["views"] / impressions if impressions else None
 
     output: dict = {
         "template": default,

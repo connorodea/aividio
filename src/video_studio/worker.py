@@ -60,7 +60,7 @@ def generate(self, job_id: str) -> str:
     except JobDeferred as exc:
         raise self.retry(exc=exc, countdown=20, max_retries=None) from exc
     except RetryableJobError as exc:
-        raise self.retry(exc=exc, countdown=min(300, 15 * 2 ** self.request.retries)) from exc
+        raise self.retry(exc=exc, countdown=min(300, 15 * 2**self.request.retries)) from exc
     return status.value
 
 

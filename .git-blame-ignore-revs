@@ -1,0 +1,3 @@
+# Mechanical reformatting; git blame skips these (scripts/setup-dev.sh sets blame.ignoreRevsFile).
+# style(repo): apply ruff format to all Python
+bee41493af942cb3b69b917f11485b6d764a86e4

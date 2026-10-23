@@ -62,13 +62,21 @@ async def tour(args) -> list[tuple[str, bool, str]]:
         job_screen = app.screen
         checks.append(("job created from the menu", True, job_screen.job_id))
         try:
-            await wait_for(pilot, lambda: job_screen.job["status"] == "running" and job_screen.job["progress"] > 0.1,
-                           args.timeout, "the job to start rendering")
+            await wait_for(
+                pilot,
+                lambda: job_screen.job["status"] == "running" and job_screen.job["progress"] > 0.1,
+                args.timeout,
+                "the job to start rendering",
+            )
             shot("10-job-running")
         except TimeoutError:
             pass
-        await wait_for(pilot, lambda: job_screen.job["status"] in {"succeeded", "failed", "cancelled"},
-                       args.timeout, "the job to finish")
+        await wait_for(
+            pilot,
+            lambda: job_screen.job["status"] in {"succeeded", "failed", "cancelled"},
+            args.timeout,
+            "the job to finish",
+        )
         status = job_screen.job["status"]
         checks.append(("job succeeded", status == "succeeded", job_screen.job.get("error") or ""))
         await settle(pilot)
@@ -79,16 +87,36 @@ async def tour(args) -> list[tuple[str, bool, str]]:
             await settle(pilot)
             files = app.downloaded.get(job_id, {})
             video = files.get("output.mp4")
-            checks.append(("downloaded output.mp4", bool(video and video.stat().st_size > 0),
-                           str(video) if video else "missing"))
+            checks.append(
+                ("downloaded output.mp4", bool(video and video.stat().st_size > 0), str(video) if video else "missing")
+            )
             if video and shutil.which("ffprobe"):
-                info = json.loads(subprocess.run(
-                    ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration",
-                     "-of", "json", str(video)], capture_output=True, check=True, text=True).stdout)
+                info = json.loads(
+                    subprocess.run(
+                        [
+                            "ffprobe",
+                            "-v",
+                            "error",
+                            "-show_entries",
+                            "stream=codec_type,width,height:format=duration",
+                            "-of",
+                            "json",
+                            str(video),
+                        ],
+                        capture_output=True,
+                        check=True,
+                        text=True,
+                    ).stdout
+                )
                 v = next(s for s in info["streams"] if s["codec_type"] == "video")
                 audio = any(s["codec_type"] == "audio" for s in info["streams"])
-                checks.append(("video is 1080x1920 with audio", (v["width"], v["height"], audio) == (1080, 1920, True),
-                               f"{v['width']}x{v['height']} audio={audio} {float(info['format']['duration']):.1f}s"))
+                checks.append(
+                    (
+                        "video is 1080x1920 with audio",
+                        (v["width"], v["height"], audio) == (1080, 1920, True),
+                        f"{v['width']}x{v['height']} audio={audio} {float(info['format']['duration']):.1f}s",
+                    )
+                )
             job_screen.action_storyboard()
             await settle(pilot, 2)
             shot("12-job-storyboard")
@@ -106,8 +134,9 @@ async def tour(args) -> list[tuple[str, bool, str]]:
             await settle(pilot, 0.5)
             shot("14-purge-confirm")
             await pilot.click("#purge-yes")
-            await wait_for(pilot, lambda: isinstance(app.screen, JobScreen) and app.screen.job.get("purged_at"),
-                           30, "the purge")
+            await wait_for(
+                pilot, lambda: isinstance(app.screen, JobScreen) and app.screen.job.get("purged_at"), 30, "the purge"
+            )
             await settle(pilot)
             shot("15-job-purged")
             purged = client.job(job_id)
@@ -120,8 +149,17 @@ async def tour(args) -> list[tuple[str, bool, str]]:
         while len(app.screen_stack) > 1:
             app.pop_screen()
         await settle(pilot)
-        sections = ["dashboard", "create", "library", "batches", "experiments", "analytics", "templates",
-                    "account", "doctor"]
+        sections = [
+            "dashboard",
+            "create",
+            "library",
+            "batches",
+            "experiments",
+            "analytics",
+            "templates",
+            "account",
+            "doctor",
+        ]
         if args.with_batch:
             batch_view = app.query_one("#batches")
             app.action_section("batches")
@@ -150,8 +188,13 @@ async def tour(args) -> list[tuple[str, bool, str]]:
                 exp_view.record()
                 await settle(pilot)
             res = exp_view.experiment["results"]
-            checks.append(("experiment has a winner", res.get("winner") is not None,
-                           f"winner {res.get('winner')} p={res.get('p')}"))
+            checks.append(
+                (
+                    "experiment has a winner",
+                    res.get("winner") is not None,
+                    f"winner {res.get('winner')} p={res.get('p')}",
+                )
+            )
         for i, sid in enumerate(sections, 1):
             app.action_section(sid)
             await settle(pilot, 2 if sid == "doctor" else 1)

@@ -41,12 +41,22 @@ class StatusHeader(Static):
 
     def show(self, url: str | None, plan: str | None, api: str, latency_ms: float | None) -> None:
         dot = {"ok": "green", "degraded": "yellow"}.get(api, "red")
-        t = Text.assemble((" ▶ Video Studio ", "bold black on magenta"), "  ",
-                          ("server ", "dim"), (url or "not logged in", "bold"), "   ",
-                          ("plan ", "dim"), (plan or "-", "bold cyan"), "   ",
-                          ("API ", "dim"), ("● ", dot), (api, f"bold {dot}"),
-                          (f" {latency_ms:.0f} ms" if latency_ms is not None else "", "dim"), "   ",
-                          (f"v{__version__}", "dim"))
+        t = Text.assemble(
+            (" ▶ Video Studio ", "bold black on magenta"),
+            "  ",
+            ("server ", "dim"),
+            (url or "not logged in", "bold"),
+            "   ",
+            ("plan ", "dim"),
+            (plan or "-", "bold cyan"),
+            "   ",
+            ("API ", "dim"),
+            ("● ", dot),
+            (api, f"bold {dot}"),
+            (f" {latency_ms:.0f} ms" if latency_ms is not None else "", "dim"),
+            "   ",
+            (f"v{__version__}", "dim"),
+        )
         self.update(t)
 
 
@@ -64,8 +74,15 @@ class StudioApp(App):
         Binding("escape", "focus_nav", "Menu", show=False),
     ]
 
-    def __init__(self, client: Client | None = None, *, client_factory: Callable[[ClientConfig], Client] = Client,
-                 download_dir: Path | None = None, poll_interval: float = 0.5, auto_connect: bool = True) -> None:
+    def __init__(
+        self,
+        client: Client | None = None,
+        *,
+        client_factory: Callable[[ClientConfig], Client] = Client,
+        download_dir: Path | None = None,
+        poll_interval: float = 0.5,
+        auto_connect: bool = True,
+    ) -> None:
         super().__init__()
         self.client_factory = client_factory
         self.download_dir = download_dir or Path(os.environ.get("VS_DOWNLOAD_DIR", "videos"))
@@ -90,8 +107,13 @@ class StudioApp(App):
         yield StatusHeader(id="status-header")
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
-                yield OptionList(*[Option(Text.assemble((f" {key} ", "bold reverse"), f"  {label}"), id=sid)
-                                   for sid, label, key in SECTIONS], id="nav")
+                yield OptionList(
+                    *[
+                        Option(Text.assemble((f" {key} ", "bold reverse"), f"  {label}"), id=sid)
+                        for sid, label, key in SECTIONS
+                    ],
+                    id="nav",
+                )
             with ContentSwitcher(initial="dashboard", id="views"):
                 for sid, _, _ in SECTIONS:
                     yield VIEW_CLASSES[sid](id=sid)
@@ -103,8 +125,12 @@ class StudioApp(App):
         self.refresh_status()
         if self.client is None:
             self.action_section("account")
-            self.notify(self.login_error or "Log in on the Account screen.", title="Not logged in",
-                        severity="warning", timeout=8)
+            self.notify(
+                self.login_error or "Log in on the Account screen.",
+                title="Not logged in",
+                severity="warning",
+                timeout=8,
+            )
 
     # ------------------------------------------------------------ API plumbing
 
@@ -138,8 +164,7 @@ class StudioApp(App):
     def update_header(self) -> None:
         url = self.client.cfg.url if self.client else None
         plan = (self.account_info or {}).get("plan")
-        self.query_one(StatusHeader).show(url, plan, self.api_status if self.client else "logged out",
-                                          self.latency_ms)
+        self.query_one(StatusHeader).show(url, plan, self.api_status if self.client else "logged out", self.latency_ms)
 
     @work(exclusive=True, group="status")
     async def refresh_status(self) -> None:

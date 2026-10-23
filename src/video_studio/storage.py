@@ -12,8 +12,7 @@ import time
 import uuid
 from pathlib import Path
 
-DOWNLOADABLE = {"output.mp4": "video/mp4", "captions.srt": "application/x-subrip",
-                "timeline.json": "application/json"}
+DOWNLOADABLE = {"output.mp4": "video/mp4", "captions.srt": "application/x-subrip", "timeline.json": "application/json"}
 
 
 class SigningError(ValueError):
@@ -32,15 +31,15 @@ def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def sign(secret: str, tenant_id: uuid.UUID, job_id: uuid.UUID, name: str, ttl_s: int,
-         now: float | None = None) -> str:
+def sign(secret: str, tenant_id: uuid.UUID, job_id: uuid.UUID, name: str, ttl_s: int, now: float | None = None) -> str:
     if not secret:
         raise SigningError("signing secret is not configured")
     if name not in DOWNLOADABLE:
         raise SigningError(f"{name} is not downloadable")
     exp = int((now if now is not None else time.time()) + ttl_s)
-    payload = json.dumps({"t": str(tenant_id), "j": str(job_id), "n": name, "e": exp},
-                         separators=(",", ":"), sort_keys=True).encode()
+    payload = json.dumps(
+        {"t": str(tenant_id), "j": str(job_id), "n": name, "e": exp}, separators=(",", ":"), sort_keys=True
+    ).encode()
     mac = hmac.new(secret.encode(), payload, hashlib.sha256).digest()
     return f"{_b64(payload)}.{_b64(mac)}"
 

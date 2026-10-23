@@ -91,9 +91,7 @@ def test_retime_moves_and_resizes_captions():
 def test_caption_style_is_replaced_when_given():
     tl = _timeline()
     style = CaptionStyle(font_size=120, text_color="#00FF00", box_color=None, y_ratio=0.4)
-    out = apply_edits(
-        tl, EditRequest(captions=[CaptionEdit(index=0, text="hi")], caption_style=style)
-    )
+    out = apply_edits(tl, EditRequest(captions=[CaptionEdit(index=0, text="hi")], caption_style=style))
     assert out.caption_style == style
     assert tl.caption_style == CaptionStyle()  # input keeps the default style
 

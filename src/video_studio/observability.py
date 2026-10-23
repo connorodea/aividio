@@ -25,7 +25,9 @@ request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 tenant_id_var: ContextVar[str | None] = ContextVar("tenant_id", default=None)
 job_id_var: ContextVar[str | None] = ContextVar("job_id", default=None)
 _CONTEXT_VARS: dict[str, ContextVar[str | None]] = {
-    "request_id": request_id_var, "tenant_id": tenant_id_var, "job_id": job_id_var,
+    "request_id": request_id_var,
+    "tenant_id": tenant_id_var,
+    "job_id": job_id_var,
 }
 
 
@@ -38,11 +40,34 @@ def bind(**values: Any) -> None:
         _CONTEXT_VARS[name].set(value)
 
 
-_RESERVED = frozenset({
-    "args", "asctime", "created", "exc_info", "exc_text", "filename", "funcName", "levelname", "levelno",
-    "lineno", "message", "msecs", "module", "msg", "name", "pathname", "process", "processName",
-    "relativeCreated", "stack", "stack_info", "taskName", "thread", "threadName",
-})
+_RESERVED = frozenset(
+    {
+        "args",
+        "asctime",
+        "created",
+        "exc_info",
+        "exc_text",
+        "filename",
+        "funcName",
+        "levelname",
+        "levelno",
+        "lineno",
+        "message",
+        "msecs",
+        "module",
+        "msg",
+        "name",
+        "pathname",
+        "process",
+        "processName",
+        "relativeCreated",
+        "stack",
+        "stack_info",
+        "taskName",
+        "thread",
+        "threadName",
+    }
+)
 
 
 class JsonFormatter(logging.Formatter):
@@ -86,8 +111,7 @@ def configure_logging(level: str = "INFO") -> None:
     root.setLevel(level.upper())
 
 
-BUCKETS: tuple[float, ...] = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0,
-                              2.5, 5.0, 7.5, 10.0)
+BUCKETS: tuple[float, ...] = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0)
 
 
 def _fmt(value: float) -> str:
@@ -139,8 +163,7 @@ class _Metric:
         return _Bound(self, self._resolve(label_values, named))
 
     def _preamble(self) -> list[str]:
-        return [f"# HELP {self.name} {_escape_help(self.documentation)}",
-                f"# TYPE {self.name} {self.family}"]
+        return [f"# HELP {self.name} {_escape_help(self.documentation)}", f"# TYPE {self.name} {self.family}"]
 
 
 class _Bound:
@@ -208,7 +231,7 @@ class Histogram(_Metric):
             labels = _render_labels(self.label_names, key)
             for i, bound in enumerate(BUCKETS):
                 lines.append(f"{self.name}_bucket{_bucket_labels(labels, _fmt(bound))} {buckets[i]}")
-            lines.append(f'{self.name}_bucket{_bucket_labels(labels, "+Inf")} {buckets[-1]}')
+            lines.append(f"{self.name}_bucket{_bucket_labels(labels, '+Inf')} {buckets[-1]}")
             lines.append(f"{self.name}_sum{labels} {_fmt(total)}")
             lines.append(f"{self.name}_count{labels} {count}")
         if not series and not self.label_names:
@@ -246,14 +269,15 @@ class Registry:
 
 
 REGISTRY = Registry()
-http_requests_total = REGISTRY.counter("http_requests_total",
-                                       "HTTP requests by method, route template and status.",
-                                       ("method", "route", "status"))
-http_request_duration_seconds = REGISTRY.histogram("http_request_duration_seconds",
-                                                   "HTTP request latency by method, route template and status.",
-                                                   ("method", "route", "status"))
-jobs_finished_total = REGISTRY.counter("jobs_finished_total", "Finished jobs by terminal status.",
-                                        ("status",))
+http_requests_total = REGISTRY.counter(
+    "http_requests_total", "HTTP requests by method, route template and status.", ("method", "route", "status")
+)
+http_request_duration_seconds = REGISTRY.histogram(
+    "http_request_duration_seconds",
+    "HTTP request latency by method, route template and status.",
+    ("method", "route", "status"),
+)
+jobs_finished_total = REGISTRY.counter("jobs_finished_total", "Finished jobs by terminal status.", ("status",))
 render_duration_seconds = REGISTRY.histogram("render_duration_seconds", "Time spent rendering a video.")
 
 
@@ -296,10 +320,11 @@ class RequestContextMiddleware:
             route = getattr(scope.get("route"), "path", None) or "unmatched"
             elapsed = time.perf_counter() - started
             http_requests_total.inc(method=scope["method"], route=route, status=str(status))
-            http_request_duration_seconds.observe(elapsed, method=scope["method"], route=route,
-                                                 status=str(status))
-            _HTTP_LOG.info("http_request", extra={"method": scope["method"], "route": route,
-                                                  "status": status, "duration_s": round(elapsed, 6)})
+            http_request_duration_seconds.observe(elapsed, method=scope["method"], route=route, status=str(status))
+            _HTTP_LOG.info(
+                "http_request",
+                extra={"method": scope["method"], "route": route, "status": status, "duration_s": round(elapsed, 6)},
+            )
             request_id_var.reset(token)
 
 

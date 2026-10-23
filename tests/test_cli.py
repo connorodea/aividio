@@ -21,8 +21,14 @@ def test_half_block_size():
 
 
 def test_progress_panel_marks_stages():
-    job = {"id": "abcdef123456", "topic": "t", "status": "running", "stage": "narration", "progress": 0.3,
-           "detail": "narration: line 2/6"}
+    job = {
+        "id": "abcdef123456",
+        "topic": "t",
+        "status": "running",
+        "stage": "narration",
+        "progress": 0.3,
+        "detail": "narration: line 2/6",
+    }
     out = _render(tui.progress_panel(job, started=0.0, tick=0))
     assert out.count("✔") == 2 and "30%" in out and "narration: line 2/6" in out
 
@@ -31,8 +37,15 @@ def test_timeline_strip_marks_every_caption():
     def item(kind, start, dur):
         return {"type": kind, "start_ms": start, "duration_ms": dur}
 
-    tl = {"duration_ms": 10000, "items": [item("visual", 0, 5000), item("visual", 5000, 5000),
-                                          item("caption", 0, 1000), item("caption", 6000, 1000)]}
+    tl = {
+        "duration_ms": 10000,
+        "items": [
+            item("visual", 0, 5000),
+            item("visual", 5000, 5000),
+            item("caption", 0, 1000),
+            item("caption", 6000, 1000),
+        ],
+    }
     out = _render(tui.timeline_strip(tl, width=40))
     assert out.splitlines()[1].count("│") == 2
 

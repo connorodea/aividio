@@ -42,12 +42,15 @@ Set `VS_CLI_RECORD=run.svg` to save the terminal output as an SVG.
 
 ## Develop
 
+Workflow rules (worktrees, Conventional Commits, gate, squash merges, releases): [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ```bash
+scripts/setup-dev.sh       # once per clone: git hooks + dependencies
 uv sync
 docker compose up -d --wait postgres redis
 uv run alembic upgrade head
 uv run video-studio render "Why sleep matters" --out var/demo     # one job, no API
-scripts/gate.sh            # merge gate: ruff + tests (add --docker for a full stack render)
+scripts/gate.sh            # merge gate: ruff + tests (--web, --docker; --post-status marks the PR green)
 ```
 
 Needs `ffmpeg` and `espeak-ng` on PATH for local renders.

@@ -35,8 +35,10 @@ def billing_env(monkeypatch):
             return httpx.Response(200, json={"url": "https://portal.stripe.test/p1"})
         return httpx.Response(404, json={"error": {"message": "unexpected"}})
 
-    monkeypatch.setattr("video_studio.api._stripe",
-                        lambda: StripeClient("sk_test_dummy", httpx.Client(transport=httpx.MockTransport(handler))))
+    monkeypatch.setattr(
+        "video_studio.api._stripe",
+        lambda: StripeClient("sk_test_dummy", httpx.Client(transport=httpx.MockTransport(handler))),
+    )
     yield calls
     get_settings.cache_clear()
 
@@ -53,9 +55,18 @@ def _signed(event: dict, secret: str = SECRET, ts: int | None = None) -> tuple[b
 
 
 def _sub_event(kind: str, tenant_id: str, status: str = "active", lookup: str = "vs_pro_monthly") -> dict:
-    return {"id": f"evt_{uuid.uuid4().hex[:8]}", "type": kind, "data": {"object": {
-        "object": "subscription", "status": status, "metadata": {"tenant_id": tenant_id},
-        "items": {"data": [{"price": {"lookup_key": lookup}}]}}}}
+    return {
+        "id": f"evt_{uuid.uuid4().hex[:8]}",
+        "type": kind,
+        "data": {
+            "object": {
+                "object": "subscription",
+                "status": status,
+                "metadata": {"tenant_id": tenant_id},
+                "items": {"data": [{"price": {"lookup_key": lookup}}]},
+            }
+        },
+    }
 
 
 def test_checkout_creates_customer_once_and_returns_url(client, make_tenant, billing_env):

@@ -145,4 +145,3 @@ class TestSummarizeMath:
         variants = two_variants()
         with pytest.raises(ValueError, match="negative"):
             summarize(variants, [obs])
-

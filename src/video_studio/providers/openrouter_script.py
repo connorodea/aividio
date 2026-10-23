@@ -132,13 +132,9 @@ class OpenRouterScriptProvider:
             raise ProviderError(f"OpenRouter request failed: {exc}", retryable=True) from exc
 
         if response.status_code in _RETRYABLE_STATUS or response.is_server_error:
-            raise ProviderError(
-                f"OpenRouter responded with HTTP {response.status_code}", retryable=True
-            )
+            raise ProviderError(f"OpenRouter responded with HTTP {response.status_code}", retryable=True)
         if response.is_error:
-            raise ProviderError(
-                f"OpenRouter responded with HTTP {response.status_code}", retryable=False
-            )
+            raise ProviderError(f"OpenRouter responded with HTTP {response.status_code}", retryable=False)
 
         try:
             body = response.json()
@@ -148,9 +144,7 @@ class OpenRouterScriptProvider:
         try:
             content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise ProviderError(
-                "OpenRouter response contained no message content", retryable=True
-            ) from exc
+            raise ProviderError("OpenRouter response contained no message content", retryable=True) from exc
 
         if not isinstance(content, str) or not content.strip():
             raise ProviderError("OpenRouter returned empty content", retryable=True)

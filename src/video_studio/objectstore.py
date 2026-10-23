@@ -42,25 +42,27 @@ def _check_tenant_prefix(prefix: str) -> None:
 class ObjectStore(Protocol):
     """Storage backend contract for finished job artifacts."""
 
-    def put_file(self, key: str, path: Path, content_type: str) -> None:
-        ...
+    def put_file(self, key: str, path: Path, content_type: str) -> None: ...
 
-    def presigned_get(self, key: str, ttl_s: int, filename: str) -> str:
-        ...
+    def presigned_get(self, key: str, ttl_s: int, filename: str) -> str: ...
 
-    def exists(self, key: str) -> bool:
-        ...
+    def exists(self, key: str) -> bool: ...
 
-    def delete_prefix(self, prefix: str) -> int:
-        ...
+    def delete_prefix(self, prefix: str) -> int: ...
 
 
 class S3ObjectStore(ObjectStore):
     """boto3-backed store; targets AWS when endpoint_url is None, any S3-compatible endpoint otherwise."""
 
-    def __init__(self, bucket: str, endpoint_url: str | None = None, region: str = "us-east-1",
-                 access_key: str | None = None, secret_key: str | None = None,
-                 client: BaseClient | None = None) -> None:
+    def __init__(
+        self,
+        bucket: str,
+        endpoint_url: str | None = None,
+        region: str = "us-east-1",
+        access_key: str | None = None,
+        secret_key: str | None = None,
+        client: BaseClient | None = None,
+    ) -> None:
         self._bucket = bucket
         self._region = region
         self._aws = endpoint_url is None
@@ -72,8 +74,13 @@ class S3ObjectStore(ObjectStore):
                 # Self-hosted endpoints have no wildcard DNS for virtual-host style buckets.
                 config = Config(signature_version="s3v4", s3={"addressing_style": "path"})
             self._client = boto3.client(
-                "s3", endpoint_url=endpoint_url, region_name=region,
-                aws_access_key_id=access_key, aws_secret_access_key=secret_key, config=config)
+                "s3",
+                endpoint_url=endpoint_url,
+                region_name=region,
+                aws_access_key_id=access_key,
+                aws_secret_access_key=secret_key,
+                config=config,
+            )
 
     def put_file(self, key: str, path: Path, content_type: str) -> None:
         extra: dict[str, str] = {"ContentType": content_type}
@@ -88,9 +95,9 @@ class S3ObjectStore(ObjectStore):
         safe = filename.replace('"', "").replace("\r", "").replace("\n", "")
         return self._client.generate_presigned_url(
             "get_object",
-            Params={"Bucket": self._bucket, "Key": key,
-                    "ResponseContentDisposition": f'attachment; filename="{safe}"'},
-            ExpiresIn=ttl_s)
+            Params={"Bucket": self._bucket, "Key": key, "ResponseContentDisposition": f'attachment; filename="{safe}"'},
+            ExpiresIn=ttl_s,
+        )
 
     def exists(self, key: str) -> bool:
         try:
@@ -109,9 +116,8 @@ class S3ObjectStore(ObjectStore):
         keys = [obj["Key"] for page in pages for obj in page.get("Contents", ())]
         deleted = 0
         for start in range(0, len(keys), _DELETE_BATCH):
-            batch = [{"Key": key} for key in keys[start:start + _DELETE_BATCH]]
-            response = self._client.delete_objects(Bucket=self._bucket,
-                                                   Delete={"Objects": batch, "Quiet": True})
+            batch = [{"Key": key} for key in keys[start : start + _DELETE_BATCH]]
+            response = self._client.delete_objects(Bucket=self._bucket, Delete={"Objects": batch, "Quiet": True})
             if response.get("Errors"):
                 raise RuntimeError(f"delete_objects failed under {prefix!r}: {response['Errors'][0]}")
             deleted += len(batch)
@@ -140,5 +146,10 @@ class S3ObjectStore(ObjectStore):
 def from_settings(settings) -> "S3ObjectStore":
     if not settings.s3_bucket:
         raise ValueError("VS_S3_BUCKET is required when VS_STORAGE_BACKEND=s3")
-    return S3ObjectStore(settings.s3_bucket, endpoint_url=settings.s3_endpoint_url, region=settings.s3_region,
-                         access_key=settings.s3_access_key, secret_key=settings.s3_secret_key)
+    return S3ObjectStore(
+        settings.s3_bucket,
+        endpoint_url=settings.s3_endpoint_url,
+        region=settings.s3_region,
+        access_key=settings.s3_access_key,
+        secret_key=settings.s3_secret_key,
+    )

@@ -77,8 +77,15 @@ def test_procedural_media_is_reproducible(tmp_path):
 
 
 def _media(n: int) -> list[dict]:
-    return [{"path": f"m{i}.png", "kind": "image", "sha256": "0" * 64,
-             "provenance": {"source": "procedural", "license": "generated"}} for i in range(n)]
+    return [
+        {
+            "path": f"m{i}.png",
+            "kind": "image",
+            "sha256": "0" * 64,
+            "provenance": {"source": "procedural", "license": "generated"},
+        }
+        for i in range(n)
+    ]
 
 
 def test_plan_timeline_tiles_visuals_and_validates():
@@ -92,8 +99,11 @@ def test_plan_timeline_tiles_visuals_and_validates():
 
 
 def test_timeline_rejects_unknown_asset_and_overrun():
-    base = {"duration_ms": 1000, "assets": [], "items": [
-        {"type": "visual", "asset_id": "nope", "start_ms": 0, "duration_ms": 1000}]}
+    base = {
+        "duration_ms": 1000,
+        "assets": [],
+        "items": [{"type": "visual", "asset_id": "nope", "start_ms": 0, "duration_ms": 1000}],
+    }
     with pytest.raises(ValidationError, match="unknown asset"):
         Timeline.model_validate(base)
     base["items"] = [{"type": "caption", "text": "x", "start_ms": 900, "duration_ms": 200}]

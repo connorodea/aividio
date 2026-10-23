@@ -3,6 +3,8 @@
 # Usage: scripts/gate.sh          lint + full test suite (needs Postgres on :55432)
 #        scripts/gate.sh --docker  also builds the stack and renders one job end to end
 #        scripts/gate.sh --web     also type-checks and builds the Next.js dashboard
+#        scripts/gate.sh --post-status  on success, marks HEAD green on GitHub (status "local-gate"),
+#                                       which the main branch ruleset requires before a PR can merge
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DOCKER_CONTEXT="${DOCKER_CONTEXT:-orbstack}"
@@ -10,7 +12,15 @@ export DOCKER_CONTEXT="${DOCKER_CONTEXT:-orbstack}"
 # Optional features (Whisper alignment, YouTube publishing) have tests too: install every extra so a fresh
 # checkout runs the same suite as a long-lived one.
 uv sync -q --all-extras
+if [[ " $* " == *" --post-status "* ]]; then
+  # The status names a commit, so the tested tree must be exactly that commit and GitHub must have it.
+  [[ -z "$(git status --porcelain)" ]] || { echo "--post-status needs a clean tree" >&2; exit 1; }
+  git fetch -q origin
+  [[ -n "$(git branch -r --contains HEAD)" ]] || { echo "--post-status needs HEAD pushed first" >&2; exit 1; }
+fi
+
 echo "== lint"; uv run ruff check src tests migrations scripts
+echo "== format"; uv run ruff format --check src tests migrations scripts >/dev/null
 echo "== licenses"; uv run python scripts/license_check.py | tail -1
 echo "== postgres"; docker compose up -d --wait postgres redis >/dev/null
 echo "== migrations"; uv run alembic upgrade head >/dev/null && uv run alembic check
@@ -35,5 +45,15 @@ if [[ " $* " == *" --docker "* ]]; then
   tmp=$(mktemp -t vsgate).mp4; curl -fsS -o "$tmp" "$url"
   ffprobe -v error -show_entries stream=codec_name,width,height:format=duration -of compact "$tmp"
   rm -f "$tmp"
+fi
+if [[ " $* " == *" --post-status "* ]]; then
+  ran="lint format licenses migrations tests"
+  [[ " $* " == *" --web "* ]] && ran+=" web"
+  [[ " $* " == *" --docker "* ]] && ran+=" docker-e2e"
+  sha="$(git rev-parse HEAD)"
+  repo="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+  env -u GITHUB_TOKEN gh api -X POST "repos/$repo/statuses/$sha" -f state=success -f context=local-gate \
+    -f description="$ran on $(hostname -s)" >/dev/null
+  echo "posted local-gate=success for $sha"
 fi
 echo "GATE PASSED"

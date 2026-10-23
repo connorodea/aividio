@@ -86,8 +86,9 @@ def test_batch_enqueue_failure_fails_stranded_jobs(client, make_tenant, monkeypa
             raise ConnectionError("redis down")
 
     monkeypatch.setattr("video_studio.worker.enqueue", flaky)
-    r = client.post("/v1/batches", json={"name": "b", "topics": ["first topic", "second topic", "third topic"]},
-                    headers=h)
+    r = client.post(
+        "/v1/batches", json={"name": "b", "topics": ["first topic", "second topic", "third topic"]}, headers=h
+    )
     assert r.status_code == 503
     statuses = sorted(j["status"] for j in client.get("/v1/jobs", headers=h).json())
     assert statuses == ["failed", "failed", "queued"]
@@ -111,8 +112,13 @@ def test_end_to_end_render_and_download(client, make_tenant, tmp_path):
     assert video.status_code == 200 and video.headers["content-type"] == "video/mp4"
     out = tmp_path / "dl.mp4"
     out.write_bytes(video.content)
-    probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_streams",
-                                       "-show_format", str(out)], capture_output=True, check=True).stdout)
+    probe = json.loads(
+        subprocess.run(
+            ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(out)],
+            capture_output=True,
+            check=True,
+        ).stdout
+    )
     kinds = sorted(s["codec_type"] for s in probe["streams"])
     assert kinds == ["audio", "video"]
     v = next(s for s in probe["streams"] if s["codec_type"] == "video")
@@ -148,14 +154,15 @@ def test_purge_requires_confirmation_then_deletes_files(client, make_tenant, no_
     tenant_id, h = make_tenant(plan="business")
     _, other = make_tenant("purge-other", plan="business")
     job = client.post("/v1/jobs", json={"topic": "purge me please"}, headers=h).json()
-    assert client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": True},
-                       headers=h).status_code == 409  # still queued
+    assert (
+        client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": True}, headers=h).status_code == 409
+    )  # still queued
     d = _finish(job["id"], tmp_path, tenant_id)
     assert client.post(f"/v1/jobs/{job['id']}/purge", json={}, headers=h).status_code == 422
-    assert client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": False},
-                       headers=h).status_code == 422
-    assert client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": True},
-                       headers=other).status_code == 404
+    assert client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": False}, headers=h).status_code == 422
+    assert (
+        client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": True}, headers=other).status_code == 404
+    )
     assert d.exists()
     r = client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": True}, headers=h)
     assert r.status_code == 200 and r.json()["purged_at"]
@@ -165,4 +172,3 @@ def test_purge_requires_confirmation_then_deletes_files(client, make_tenant, no_
     assert client.get(f"/v1/jobs/{job['id']}/files", headers=h).status_code == 410
     assert client.post(f"/v1/jobs/{job['id']}/exports", json={"preset": "square"}, headers=h).status_code == 410
     assert client.get(f"/v1/jobs/{job['id']}", headers=h).json()["purged_at"]
-

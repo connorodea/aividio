@@ -3,18 +3,19 @@ import tempfile
 from pathlib import Path
 
 _DATA = Path(tempfile.mkdtemp(prefix="vs-test-"))
-_BASE_DB = os.environ.get("VS_TEST_DATABASE_URL",
-                          "postgresql+psycopg://video:video@localhost:55432/video_studio_test")
-os.environ.update({
-    "VS_DATABASE_URL": _BASE_DB,
-    "VS_DATA_DIR": str(_DATA),
-    "VS_SIGNING_SECRET": "test-signing-secret-not-for-production",
-    "VS_CELERY_EAGER": "true",
-    "VS_SCRIPT_PROVIDER": "deterministic",
-    "VS_MEDIA_PROVIDER": "procedural",
-    "VS_PUBLIC_BASE_URL": "http://testserver",
-    "VS_RATE_LIMIT_BACKEND": "memory",
-})
+_BASE_DB = os.environ.get("VS_TEST_DATABASE_URL", "postgresql+psycopg://video:video@localhost:55432/video_studio_test")
+os.environ.update(
+    {
+        "VS_DATABASE_URL": _BASE_DB,
+        "VS_DATA_DIR": str(_DATA),
+        "VS_SIGNING_SECRET": "test-signing-secret-not-for-production",
+        "VS_CELERY_EAGER": "true",
+        "VS_SCRIPT_PROVIDER": "deterministic",
+        "VS_MEDIA_PROVIDER": "procedural",
+        "VS_PUBLIC_BASE_URL": "http://testserver",
+        "VS_RATE_LIMIT_BACKEND": "memory",
+    }
+)
 
 import pytest  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402

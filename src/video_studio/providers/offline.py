@@ -111,6 +111,7 @@ class EspeakTTS:
         except subprocess.TimeoutExpired as exc:
             raise ProviderError("espeak-ng timed out", retryable=True) from exc
         except subprocess.CalledProcessError as exc:
-            raise ProviderError(f"espeak-ng failed: {exc.stderr.decode(errors='replace')[:200]}",
-                                retryable=False) from exc
+            raise ProviderError(
+                f"espeak-ng failed: {exc.stderr.decode(errors='replace')[:200]}", retryable=False
+            ) from exc
         return out_path

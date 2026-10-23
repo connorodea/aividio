@@ -74,9 +74,11 @@ def test_tenant_b_gets_404_never_403_for_tenant_a_job(client, make_tenant):
     _, auth_b = _tenant(make_tenant, "iso-b")
     job_id = _create_job(client, auth_a, "acme confidential launch roadmap")
 
-    for resp in (client.get(f"/v1/jobs/{job_id}", headers=auth_b),
-                 client.post(f"/v1/jobs/{job_id}/cancel", headers=auth_b),
-                 client.get(f"/v1/jobs/{job_id}/files", headers=auth_b)):
+    for resp in (
+        client.get(f"/v1/jobs/{job_id}", headers=auth_b),
+        client.post(f"/v1/jobs/{job_id}/cancel", headers=auth_b),
+        client.get(f"/v1/jobs/{job_id}/files", headers=auth_b),
+    ):
         assert resp.status_code == 404
         assert resp.json() == {"detail": "job not found"}
 
@@ -99,18 +101,24 @@ def test_revoked_api_key_is_rejected(client, make_tenant):
     with session_scope() as db:
         key = db.execute(select(ApiKey).where(ApiKey.key_hash == hash_key(raw_key))).scalar_one()
         key.revoked_at = utcnow()
-    for resp in (client.get("/v1/jobs", headers=auth),
-                 client.post("/v1/jobs", json={"topic": "after revocation"}, headers=auth),
-                 client.get("/v1/templates", headers=auth),
-                 client.get(f"/v1/jobs/{uuid.uuid4()}", headers=auth)):
+    for resp in (
+        client.get("/v1/jobs", headers=auth),
+        client.post("/v1/jobs", json={"topic": "after revocation"}, headers=auth),
+        client.get("/v1/templates", headers=auth),
+        client.get(f"/v1/jobs/{uuid.uuid4()}", headers=auth),
+    ):
         assert resp.status_code == 401
         assert resp.headers.get("WWW-Authenticate") == "Bearer"
         assert raw_key not in resp.text
 
 
 def test_missing_or_malformed_credentials_are_rejected(client):
-    for headers in ({}, {"Authorization": "Bearer not-a-real-key"},
-                    {"Authorization": "Token abc"}, {"Authorization": "Bearer "}):
+    for headers in (
+        {},
+        {"Authorization": "Bearer not-a-real-key"},
+        {"Authorization": "Token abc"},
+        {"Authorization": "Bearer "},
+    ):
         resp = client.get("/v1/jobs", headers=headers)
         assert resp.status_code == 401
         assert resp.headers.get("WWW-Authenticate") == "Bearer"
@@ -132,12 +140,14 @@ def test_media_token_cannot_be_repointed(client, make_tenant, data_dir):
     assert client.get(f"/v1/media/{token}").status_code == 200  # positive control
     assert _tamper(token) == token  # canonical re-encode round-trips
 
-    for forged in (_tamper(token, j=str(uuid.uuid4())),  # other job
-                   _tamper(token, t=tenant_b),  # other tenant
-                   _tamper(token, n="captions.srt"),  # other file, same job
-                   _tamper(token, e=int(time.time()) + 10**9),  # extended expiry
-                   token.rsplit(".", 1)[0],  # MAC stripped
-                   token + "AAAA"):  # MAC mangled
+    for forged in (
+        _tamper(token, j=str(uuid.uuid4())),  # other job
+        _tamper(token, t=tenant_b),  # other tenant
+        _tamper(token, n="captions.srt"),  # other file, same job
+        _tamper(token, e=int(time.time()) + 10**9),  # extended expiry
+        token.rsplit(".", 1)[0],  # MAC stripped
+        token + "AAAA",
+    ):  # MAC mangled
         assert client.get(f"/v1/media/{forged}").status_code == 403, forged
 
 
@@ -162,14 +172,20 @@ def test_traversal_never_reaches_the_filesystem(client, make_tenant, data_dir):
     valid = _mint(secret, {**base, "n": "output.mp4"})
     assert client.get(f"/v1/media/{valid}").status_code == 404  # minting is correct
 
-    for name in ("../x", "%2e%2e/", "../../../canary.txt", "..%2f..%2f..%2fcanary.txt",
-                 "output.mp4/../../../canary.txt", "./output.mp4", "output.mp4%00"):
+    for name in (
+        "../x",
+        "%2e%2e/",
+        "../../../canary.txt",
+        "..%2f..%2f..%2fcanary.txt",
+        "output.mp4/../../../canary.txt",
+        "./output.mp4",
+        "output.mp4%00",
+    ):
         resp = client.get(f"/v1/media/{_mint(secret, {**base, 'n': name})}")
         assert resp.status_code == 403, name
         assert "top-secret-canary" not in resp.text
 
-    for url in ("/v1/media/..%2f..%2f..%2fcanary.txt", "/v1/media/%2e%2e%2fcanary.txt",
-                "/v1/media/..", "/v1/media/."):
+    for url in ("/v1/media/..%2f..%2f..%2fcanary.txt", "/v1/media/%2e%2e%2fcanary.txt", "/v1/media/..", "/v1/media/."):
         resp = client.get(url)
         assert resp.status_code in {403, 404}, url
         assert "top-secret-canary" not in resp.text
@@ -181,20 +197,16 @@ def test_invalid_requests_are_rejected_without_side_effects(client, make_tenant)
     _, auth = _tenant(make_tenant, "validation")
     rejects = [
         client.post("/v1/jobs", json={"topic": "a" * 501}, headers=auth),
-        client.post("/v1/jobs", content=b"this is not json",
-                    headers={**auth, "Content-Type": "application/json"}),
-        client.post("/v1/jobs", content=b"plain text",
-                    headers={**auth, "Content-Type": "text/plain"}),
+        client.post("/v1/jobs", content=b"this is not json", headers={**auth, "Content-Type": "application/json"}),
+        client.post("/v1/jobs", content=b"plain text", headers={**auth, "Content-Type": "text/plain"}),
         client.post("/v1/jobs", json=[{"topic": "array body"}], headers=auth),
-        client.post("/v1/jobs", json={"topic": "idempotency key"},
-                    headers={**auth, "Idempotency-Key": "k" * 129}),
+        client.post("/v1/jobs", json={"topic": "idempotency key"}, headers={**auth, "Idempotency-Key": "k" * 129}),
     ]
     for resp in rejects:
         assert resp.status_code == 422, resp.text
     assert client.get("/v1/jobs", headers=auth).json() == []
 
-    accepted = client.post("/v1/jobs", json={"topic": "b" * 500},
-                          headers={**auth, "Idempotency-Key": "k" * 128})
+    accepted = client.post("/v1/jobs", json={"topic": "b" * 500}, headers={**auth, "Idempotency-Key": "k" * 128})
     assert accepted.status_code == 202
     assert len(client.get("/v1/jobs", headers=auth).json()) == 1
 

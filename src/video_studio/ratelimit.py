@@ -153,9 +153,7 @@ class MemoryRateLimiter:
             else:
                 allowed = False
                 if limit.refill_per_s > 0:
-                    retry_after_s = -(
-                        -int((cost - tokens) / limit.refill_per_s * 1000) // 1000
-                    )
+                    retry_after_s = -(-int((cost - tokens) / limit.refill_per_s * 1000) // 1000)
                 else:
                     retry_after_s = -1
             self._tokens[key] = tokens

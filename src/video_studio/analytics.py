@@ -34,9 +34,7 @@ def summarize(rows: Iterable[JobRow], now: datetime, days: int = 30) -> dict:
     in_window = [r for r in rows if window_start <= r.created_at <= now]
 
     by_status: dict[str, int] = defaultdict(int)
-    by_template: dict[str, dict[str, float]] = defaultdict(
-        lambda: {"jobs": 0, "succeeded": 0, "rendered_seconds": 0.0}
-    )
+    by_template: dict[str, dict[str, float]] = defaultdict(lambda: {"jobs": 0, "succeeded": 0, "rendered_seconds": 0.0})
     # The chart shows the last `days` calendar days; totals use the inclusive [now - days, now] window,
     # so a job at the very start of that window counts in totals but has no chart day.
     daily: dict[str, dict[str, int]] = {}
@@ -88,12 +86,9 @@ def summarize(rows: Iterable[JobRow], now: datetime, days: int = 30) -> dict:
         "p95_turnaround_s": _percentile(turnarounds, 95),
         "retries": retries,
         "by_template": {
-            t: {**stats, "rendered_seconds": round(stats["rendered_seconds"], 1)}
-            for t, stats in by_template.items()
+            t: {**stats, "rendered_seconds": round(stats["rendered_seconds"], 1)} for t, stats in by_template.items()
         },
         "edits": edits,
         "batch_jobs": batch_jobs,
-        "daily": [
-            {"date": date, **counts} for date, counts in sorted(daily.items())
-        ],
+        "daily": [{"date": date, **counts} for date, counts in sorted(daily.items())],
     }

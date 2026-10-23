@@ -48,22 +48,13 @@ def plan_variants(templates: list[str], valid: Iterable[str]) -> list[Variant]:
     seen: dict[str, str] = {}
     for template in templates:
         if template not in valid_ids:
-            raise ValueError(
-                f"unknown template id {template!r}; valid ids: "
-                f"{', '.join(sorted(valid_ids))}"
-            )
+            raise ValueError(f"unknown template id {template!r}; valid ids: {', '.join(sorted(valid_ids))}")
         if template not in seen:
             seen[template] = ""
     distinct = list(seen)
     if not MIN_VARIANTS <= len(distinct) <= MAX_VARIANTS:
-        raise ValueError(
-            f"experiments need {MIN_VARIANTS}-{MAX_VARIANTS} distinct templates, "
-            f"got {len(distinct)}"
-        )
-    return [
-        Variant(key=key, template=template)
-        for key, template in zip(VARIANT_KEYS, distinct, strict=False)
-    ]
+        raise ValueError(f"experiments need {MIN_VARIANTS}-{MAX_VARIANTS} distinct templates, got {len(distinct)}")
+    return [Variant(key=key, template=template) for key, template in zip(VARIANT_KEYS, distinct, strict=False)]
 
 
 def _two_proportion_p_value(p1: float, n1: int, p2: float, n2: int) -> tuple[float, float]:
@@ -80,35 +71,20 @@ def _two_proportion_p_value(p1: float, n1: int, p2: float, n2: int) -> tuple[flo
     return z, p_value
 
 
-def _validate_observations(
-    variants: list[Variant], observations: Iterable[Observation]
-) -> None:
+def _validate_observations(variants: list[Variant], observations: Iterable[Observation]) -> None:
     known = {v.key for v in variants}
     for obs in observations:
         if obs.variant not in known:
             raise ValueError(f"observation for unknown variant {obs.variant!r}")
-        if (
-            obs.impressions < 0
-            or obs.views < 0
-            or obs.likes < 0
-            or obs.watch_seconds < 0.0
-        ):
-            raise ValueError(
-                f"observation for variant {obs.variant!r} has negative numbers"
-            )
+        if obs.impressions < 0 or obs.views < 0 or obs.likes < 0 or obs.watch_seconds < 0.0:
+            raise ValueError(f"observation for variant {obs.variant!r} has negative numbers")
         if obs.views > obs.impressions:
-            raise ValueError(
-                f"observation for variant {obs.variant!r} has views > impressions"
-            )
+            raise ValueError(f"observation for variant {obs.variant!r} has views > impressions")
         if obs.likes > obs.views:
-            raise ValueError(
-                f"observation for variant {obs.variant!r} has likes > views"
-            )
+            raise ValueError(f"observation for variant {obs.variant!r} has likes > views")
 
 
-def summarize(
-    variants: list[Variant], observations: Iterable[Observation]
-) -> dict:
+def summarize(variants: list[Variant], observations: Iterable[Observation]) -> dict:
     """Aggregate observations per variant and decide a winner by view rate.
 
     Returns per-variant totals and rates, plus a ``winner`` key that is only set
@@ -152,10 +128,7 @@ def summarize(
         "reason": REASON_NOT_SIGNIFICANT,
     }
 
-    if any(
-        per_variant[v.key]["impressions"] < MIN_IMPRESSIONS_FOR_DECISION
-        for v in variants
-    ):
+    if any(per_variant[v.key]["impressions"] < MIN_IMPRESSIONS_FOR_DECISION for v in variants):
         result["reason"] = REASON_INSUFFICIENT
         return result
 
@@ -165,9 +138,7 @@ def summarize(
         reverse=True,
     )
     leader, runner_up = ranked[0], ranked[1]
-    if leader == runner_up or (
-        per_variant[leader]["view_rate"] == per_variant[runner_up]["view_rate"]
-    ):
+    if leader == runner_up or (per_variant[leader]["view_rate"] == per_variant[runner_up]["view_rate"]):
         return result
 
     z, p = _two_proportion_p_value(

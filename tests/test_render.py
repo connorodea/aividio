@@ -22,9 +22,23 @@ class LandscapeVideoMedia:
     def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / f"clip_{index}.mp4"
-        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
-                        "-i", "testsrc2=size=640x360:rate=25:duration=1.5", "-pix_fmt", "yuv420p", str(path)],
-                       check=True)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=640x360:rate=25:duration=1.5",
+                "-pix_fmt",
+                "yuv420p",
+                str(path),
+            ],
+            check=True,
+        )
         return MediaResult(path=path, kind="video", provenance=Provenance(source="test", license="generated"))
 
 
@@ -56,8 +70,9 @@ def test_pipeline_resumes_without_redoing_stages(tmp_path):
 def test_progress_is_monotonic_and_completes(tmp_path):
     seen: list[tuple[float, str]] = []
     providers = Providers(script=DeterministicScriptProvider(), media=LandscapeVideoMedia(), tts=EspeakTTS())
-    run_pipeline("Why owls hunt at night", tmp_path, providers, Settings(),
-                 on_progress=lambda f, d: seen.append((f, d)))
+    run_pipeline(
+        "Why owls hunt at night", tmp_path, providers, Settings(), on_progress=lambda f, d: seen.append((f, d))
+    )
     fractions = [f for f, _ in seen]
     assert fractions == sorted(fractions)
     assert fractions[-1] == 1.0

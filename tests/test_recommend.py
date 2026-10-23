@@ -67,9 +67,7 @@ def test_recency_decay_newer_wins():
     new_result = make_result("new", NOW, "tpl-c", "tpl-a")
     old_one = make_result("old1", NOW - old_days, "tpl-b", "tpl-a")
     old_two = make_result("old2", NOW - old_days, "tpl-b", "tpl-c")
-    out = recommend(
-        [old_one, old_two, new_result], TEMPLATES, DEFAULT, NOW, half_life_days=30.0
-    )
+    out = recommend([old_one, old_two, new_result], TEMPLATES, DEFAULT, NOW, half_life_days=30.0)
     # tpl-b: 0.25 + 0.25 = 0.5 total; tpl-c: 1.0 from the fresh experiment.
     assert out["scores"]["tpl-b"]["win_weight"] == pytest.approx(0.5)
     assert out["scores"]["tpl-c"]["win_weight"] == pytest.approx(1.0)
@@ -78,14 +76,10 @@ def test_recency_decay_newer_wins():
 
 def test_tie_break_by_pooled_view_rate():
     first = make_result("e1", NOW, "tpl-a", "tpl-b", win_rate=300, impressions=1000)
-    second = make_result(
-        "e2", NOW, "tpl-c", "tpl-d", win_rate=600, impressions=1000
-    )
+    second = make_result("e2", NOW, "tpl-c", "tpl-d", win_rate=600, impressions=1000)
     out = recommend([first, second], TEMPLATES, DEFAULT, NOW)
     # Equal weight (1.0 each); tpl-c pooled rate 0.6 beats tpl-a's 0.3.
-    assert out["scores"]["tpl-a"]["win_weight"] == pytest.approx(
-        out["scores"]["tpl-c"]["win_weight"]
-    )
+    assert out["scores"]["tpl-a"]["win_weight"] == pytest.approx(out["scores"]["tpl-c"]["win_weight"])
     assert out["template"] == "tpl-c"
 
 
@@ -106,8 +100,9 @@ def test_naive_now_rejected():
 
 def test_experiments_counts_experiments_not_observations():
     result = make_result("e1", NOW, "tpl-a", "tpl-b")
-    doubled = ExperimentResult(result.experiment_id, result.finished_at, result.variants,
-                               result.observations + result.observations)
+    doubled = ExperimentResult(
+        result.experiment_id, result.finished_at, result.variants, result.observations + result.observations
+    )
     out = recommend([doubled], TEMPLATES, DEFAULT, NOW)
     assert out["scores"]["tpl-a"]["experiments"] == 1
     assert out["scores"]["tpl-a"]["impressions"] == 2000

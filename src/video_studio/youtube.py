@@ -153,9 +153,7 @@ def upload(
 ) -> str:
     video_path = Path(video_path)
     if not video_path.is_file() or video_path.stat().st_size == 0:
-        raise PublishError(
-            f"video file missing or empty: {video_path}", retryable=False
-        )
+        raise PublishError(f"video file missing or empty: {video_path}", retryable=False)
 
     if service_factory is None:
         from googleapiclient.discovery import build as _build
@@ -172,9 +170,7 @@ def upload(
         chunksize=chunk_size,
         resumable=True,
     )
-    request = service.videos().insert(
-        part="snippet,status", body=body, media_body=media
-    )
+    request = service.videos().insert(part="snippet,status", body=body, media_body=media)
 
     attempt = 0
     while True:
@@ -188,14 +184,10 @@ def upload(
             if status_code == 403:
                 if _api_reason(exc) == "quotaExceeded":
                     raise PublishError("YouTube quota exceeded", retryable=True) from exc
-                raise PublishError(
-                    f"YouTube API error: {_api_reason(exc)}", retryable=False
-                ) from exc
+                raise PublishError(f"YouTube API error: {_api_reason(exc)}", retryable=False) from exc
             if status_code is not None:
                 if status_code not in _RETRY_STATUSES:
-                    raise PublishError(
-                        f"YouTube API error: {_api_reason(exc)}", retryable=False
-                    ) from exc
+                    raise PublishError(f"YouTube API error: {_api_reason(exc)}", retryable=False) from exc
             if attempt >= _MAX_RETRIES:
                 raise PublishError(
                     f"YouTube upload failed after {attempt} retries: {exc}",

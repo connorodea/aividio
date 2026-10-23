@@ -26,8 +26,7 @@ def aws():
 @pytest.fixture()
 def client(aws):
     # Pin sigv4 so presigned URLs deterministically expose the expiry as X-Amz-Expires.
-    return boto3.client("s3", region_name="us-east-1",
-                        config=Config(signature_version="s3v4"), **FAKE_CREDS)
+    return boto3.client("s3", region_name="us-east-1", config=Config(signature_version="s3v4"), **FAKE_CREDS)
 
 
 @pytest.fixture()
@@ -94,8 +93,7 @@ def test_delete_prefix_removes_1500_objects(store, client):
 def test_delete_prefix_stays_within_its_scope(store, client):
     tenant, job, other = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     doomed = [object_key(tenant, job, name) for name in DOWNLOADABLE]
-    keep = [object_key(tenant, uuid.uuid4(), "output.mp4"),
-            object_key(other, uuid.uuid4(), "timeline.json")]
+    keep = [object_key(tenant, uuid.uuid4(), "output.mp4"), object_key(other, uuid.uuid4(), "timeline.json")]
     for key in doomed + keep:
         client.put_object(Bucket=BUCKET, Key=key, Body=b"x")
 
@@ -117,8 +115,7 @@ def test_ensure_bucket_is_idempotent(aws):
 
 
 def test_ensure_bucket_for_non_default_region(aws):
-    store = S3ObjectStore(bucket=EU_BUCKET, region="eu-central-1",
-                          access_key="testing", secret_key="testing")
+    store = S3ObjectStore(bucket=EU_BUCKET, region="eu-central-1", access_key="testing", secret_key="testing")
     store.ensure_bucket()
     store.ensure_bucket()
     assert EU_BUCKET in _bucket_names("eu-central-1")

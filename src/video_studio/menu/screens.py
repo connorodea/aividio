@@ -41,6 +41,7 @@ def open_in_player(path: Path) -> str | None:
 
 # ---------------------------------------------------------------- confirmations
 
+
 class ConfirmScreen(ModalScreen[bool]):
     BINDINGS = [Binding("escape", "dismiss(False)", "Cancel")]
 
@@ -73,12 +74,23 @@ class PurgeScreen(ModalScreen[bool]):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog danger"):
             yield Label("I downloaded it — delete it from the server", classes="title")
-            yield Static(id="purge-body", content=Text.assemble(
-                "The video, captions, timeline and source media of job ", (self.job["id"][:8], "bold magenta"),
-                " will be deleted from the server. This cannot be undone.\n\n",
-                (f"Downloaded in this session to {self.downloaded_to}" if self.downloaded_to else
-                 "⚠ You have NOT downloaded this job in this session. Download it first unless you have a copy.",
-                 "green" if self.downloaded_to else "bold yellow")))
+            yield Static(
+                id="purge-body",
+                content=Text.assemble(
+                    "The video, captions, timeline and source media of job ",
+                    (self.job["id"][:8], "bold magenta"),
+                    " will be deleted from the server. This cannot be undone.\n\n",
+                    (
+                        f"Downloaded in this session to {self.downloaded_to}"
+                        if self.downloaded_to
+                        else (
+                            "⚠ You have NOT downloaded this job in this session. "
+                            "Download it first unless you have a copy."
+                        ),
+                        "green" if self.downloaded_to else "bold yellow",
+                    ),
+                ),
+            )
             yield Input(placeholder="Type delete to confirm", id="purge-confirm")
             with Horizontal(classes="buttons"):
                 yield Button("Delete from server", id="purge-yes", variant="error", disabled=True)
@@ -95,6 +107,7 @@ class PurgeScreen(ModalScreen[bool]):
 
 # ---------------------------------------------------------------- help
 
+
 class HelpScreen(ModalScreen[None]):
     BINDINGS = [Binding("escape,q,question_mark", "dismiss", "Close")]
 
@@ -104,9 +117,16 @@ class HelpScreen(ModalScreen[None]):
         t.add_column()
         for _, label, key in SECTIONS:
             t.add_row(key, label)
-        for key, what in (("n", "new video"), ("r", "refresh the current screen"), ("tab / shift+tab", "move focus"),
-                          ("enter", "open / submit"), ("escape", "back / close"), ("?", "this help"),
-                          ("q", "quit"), ("mouse", "click anything; scroll with the wheel")):
+        for key, what in (
+            ("n", "new video"),
+            ("r", "refresh the current screen"),
+            ("tab / shift+tab", "move focus"),
+            ("enter", "open / submit"),
+            ("escape", "back / close"),
+            ("?", "this help"),
+            ("q", "quit"),
+            ("mouse", "click anything; scroll with the wheel"),
+        ):
             t.add_row(key, what)
         with Vertical(classes="dialog"):
             yield Static(t)
@@ -118,6 +138,7 @@ class HelpScreen(ModalScreen[None]):
 
 
 # ---------------------------------------------------------------- live job view
+
 
 class JobScreen(Screen):
     BINDINGS = [
@@ -165,8 +186,12 @@ class JobScreen(Screen):
 
     def on_mount(self) -> None:
         app = self.app
-        self.query_one(StatusHeader).show(app.client.cfg.url if app.client else None,
-                                          (app.account_info or {}).get("plan"), app.api_status, app.latency_ms)
+        self.query_one(StatusHeader).show(
+            app.client.cfg.url if app.client else None,
+            (app.account_info or {}).get("plan"),
+            app.api_status,
+            app.latency_ms,
+        )
         self.set_buttons()
         self.poll()
 
@@ -198,10 +223,19 @@ class JobScreen(Screen):
         self.job = job
         if first and job.get("started_at") is None:
             self.started = time.monotonic()
-        title = Text.assemble(("Job ", "bold"), (job["id"][:8], "bold magenta"), "  ",
-                              (job["status"], {"succeeded": "bold green", "failed": "bold red",
-                                               "cancelled": "bold yellow"}.get(job["status"], "bold cyan")),
-                              ("   template ", "dim"), (job["template"], "bold"))
+        title = Text.assemble(
+            ("Job ", "bold"),
+            (job["id"][:8], "bold magenta"),
+            "  ",
+            (
+                job["status"],
+                {"succeeded": "bold green", "failed": "bold red", "cancelled": "bold yellow"}.get(
+                    job["status"], "bold cyan"
+                ),
+            ),
+            ("   template ", "dim"),
+            (job["template"], "bold"),
+        )
         if job.get("source_job_id"):
             title.append(f"   from {job['source_job_id'][:8]}", style="dim")
         title.append(f"\n{job['topic']}", style="italic")
@@ -210,15 +244,15 @@ class JobScreen(Screen):
         progress = float(job.get("progress") or 0)
         self.query_one("#job-progress", ProgressBar).update(progress=progress)
         elapsed = time.monotonic() - self.started
-        self.query_one("#job-eta", Static).update(
-            f"  elapsed {fmt_seconds(elapsed)}   ETA {eta(progress, elapsed)}")
+        self.query_one("#job-eta", Static).update(f"  elapsed {fmt_seconds(elapsed)}   ETA {eta(progress, elapsed)}")
         detail = job.get("error") or job.get("detail") or ("waiting for a worker" if job["status"] == "queued" else "")
         self.query_one("#job-detail", Static).update(detail)
         marker = (job["status"], job.get("stage"), job.get("detail"))
         if marker != self.last_stage:
             self.last_stage = marker
-            self.query_one(RichLog).write(f"{time.strftime('%H:%M:%S')}  {job['status']:<9} "
-                                          f"{job.get('stage') or '-':<9} {detail}")
+            self.query_one(RichLog).write(
+                f"{time.strftime('%H:%M:%S')}  {job['status']:<9} {job.get('stage') or '-':<9} {detail}"
+            )
         if job["status"] == "succeeded" and (first or not self.timeline):
             result = job.get("result") or {}
             if result:
@@ -238,8 +272,15 @@ class JobScreen(Screen):
     def set_buttons(self) -> None:
         job = self.job or {}
         ok = job.get("status") == "succeeded" and not job.get("purged_at")
-        for bid in ("act-download", "act-open", "act-storyboard", "act-square", "act-landscape", "act-edit",
-                    "act-purge"):
+        for bid in (
+            "act-download",
+            "act-open",
+            "act-storyboard",
+            "act-square",
+            "act-landscape",
+            "act-edit",
+            "act-purge",
+        ):
             self.query_one(f"#{bid}", Button).display = ok
         self.query_one("#act-cancel", Button).display = bool(job) and job.get("status") not in TERMINAL
 
@@ -325,8 +366,10 @@ class JobScreen(Screen):
             if wave is not None:
                 parts.append(wave)
             if frames:
-                parts += [Text("Storyboard (scene midpoints)", style="bold underline"),
-                          tui.storyboard(frames, [f"{t:4.1f}s" for t in times], cols=14)]
+                parts += [
+                    Text("Storyboard (scene midpoints)", style="bold underline"),
+                    tui.storyboard(frames, [f"{t:4.1f}s" for t in times], cols=14),
+                ]
                 sheet = tui.contact_sheet(frames, out / "contact_sheet.png")
                 parts.append(Text(f"contact sheet: {sheet}", style="dim"))
             else:
@@ -413,6 +456,7 @@ class JobScreen(Screen):
 
 # ---------------------------------------------------------------- caption editor
 
+
 class CaptionEditor(Screen):
     """Pick a caption, type new text, render the edit as a new job."""
 
@@ -445,8 +489,13 @@ class CaptionEditor(Screen):
         t.clear()
         for i, c in enumerate(self.cues):
             new = self.edits.get(i)
-            t.add_row(str(i), f"{c['start_ms'] / 1000:.1f}s", new or c.get("text", ""),
-                      Text("✎", style="bold yellow") if new else "", key=str(i))
+            t.add_row(
+                str(i),
+                f"{c['start_ms'] / 1000:.1f}s",
+                new or c.get("text", ""),
+                Text("✎", style="bold yellow") if new else "",
+                key=str(i),
+            )
         if self.cues:
             t.move_cursor(row=min(row, len(self.cues) - 1))
         self.query_one("#cap-summary", Static).update(f"{len(self.edits)} caption(s) edited")

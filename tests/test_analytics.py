@@ -5,14 +5,27 @@ import pytest
 from video_studio.analytics import JobRow, summarize
 
 
-def make(status="succeeded", template="bold", created=None, finished=None,
-         duration_ms=None, attempts=1, batch_id=None, source_job_id=None):
+def make(
+    status="succeeded",
+    template="bold",
+    created=None,
+    finished=None,
+    duration_ms=None,
+    attempts=1,
+    batch_id=None,
+    source_job_id=None,
+):
     created = created or datetime(2025, 1, 15, 12, tzinfo=UTC)
     return JobRow(
-        status=status, template=template, created_at=created,
-        started_at=created, finished_at=finished,
-        duration_ms=duration_ms, attempts=attempts,
-        batch_id=batch_id, source_job_id=source_job_id,
+        status=status,
+        template=template,
+        created_at=created,
+        started_at=created,
+        finished_at=finished,
+        duration_ms=duration_ms,
+        attempts=attempts,
+        batch_id=batch_id,
+        source_job_id=source_job_id,
     )
 
 
@@ -54,10 +67,7 @@ class TestSuccessRate:
 
 class TestTurnaround:
     def test_percentiles(self):
-        rows = [
-            make(created=NOW - timedelta(seconds=s), finished=NOW)
-            for s in (10, 20, 30, 40, 100)
-        ]
+        rows = [make(created=NOW - timedelta(seconds=s), finished=NOW) for s in (10, 20, 30, 40, 100)]
         out = summarize(rows, NOW, 30)
         # nearest-rank: median -> 3rd of 5 sorted, p95 -> 5th of 5
         assert out["median_turnaround_s"] == 30
@@ -75,9 +85,11 @@ class TestRetries:
 
 class TestByTemplate:
     def test_by_template(self):
-        rows = [make(template="bold", duration_ms=1500),
-                make(template="bold", duration_ms=500),
-                make(template="calm", status="failed")]
+        rows = [
+            make(template="bold", duration_ms=1500),
+            make(template="bold", duration_ms=500),
+            make(template="calm", status="failed"),
+        ]
         out = summarize(rows, NOW, 30)
         assert out["by_template"]["bold"] == {"jobs": 2, "succeeded": 2, "rendered_seconds": 2.0}
         assert out["by_template"]["calm"] == {"jobs": 1, "succeeded": 0, "rendered_seconds": 0.0}
@@ -92,15 +104,18 @@ class TestDaily:
         assert daily[0]["date"] == (NOW - timedelta(days=6)).date().isoformat()
         assert daily[-1]["date"] == NOW.date().isoformat()
         assert daily[-1] == {"date": NOW.date().isoformat(), "created": 2, "succeeded": 2, "failed": 0}
-        assert daily[-2] == {"date": (NOW - timedelta(days=1)).date().isoformat(),
-                             "created": 1, "succeeded": 0, "failed": 1}
+        assert daily[-2] == {
+            "date": (NOW - timedelta(days=1)).date().isoformat(),
+            "created": 1,
+            "succeeded": 0,
+            "failed": 1,
+        }
         assert all(d["created"] == 0 for d in daily[:-2])
 
 
 class TestEditsAndBatches:
     def test_counts(self):
-        rows = [make(batch_id="b1"), make(source_job_id="j1"),
-                make(batch_id="b2", source_job_id="j2"), make()]
+        rows = [make(batch_id="b1"), make(source_job_id="j1"), make(batch_id="b2", source_job_id="j2"), make()]
         out = summarize(rows, NOW, 30)
         assert out["edits"] == 2
         assert out["batch_jobs"] == 2

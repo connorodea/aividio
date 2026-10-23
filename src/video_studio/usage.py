@@ -18,11 +18,20 @@ def current_usage(db: Session, tenant: Tenant, now: datetime) -> Usage:
     anchor = tenant.created_at.day
     start = billing_period_start(now, anchor)
     period_start_dt = datetime.combine(start, datetime.min.time(), tzinfo=now.tzinfo)
-    running = db.scalar(select(func.count()).select_from(Job).where(
-        Job.tenant_id == tenant.id, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))) or 0
+    running = (
+        db.scalar(
+            select(func.count())
+            .select_from(Job)
+            .where(Job.tenant_id == tenant.id, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
+        )
+        or 0
+    )
     usage = Usage(period_start=start, render_seconds_used=0, jobs_running=running)
-    results = db.scalars(select(Job.result).where(
-        Job.tenant_id == tenant.id, Job.status == JobStatus.SUCCEEDED, Job.finished_at >= period_start_dt))
+    results = db.scalars(
+        select(Job.result).where(
+            Job.tenant_id == tenant.id, Job.status == JobStatus.SUCCEEDED, Job.finished_at >= period_start_dt
+        )
+    )
     for result in results:
         usage = charge(usage, int((result or {}).get("duration_ms", 0)))
     return usage
@@ -45,8 +54,10 @@ def bulk_rejection(plan, usage, new_jobs: int) -> str | None:
     """Reason to refuse queueing `new_jobs` more jobs, or None when they fit the plan."""
     pending = usage.jobs_running + new_jobs
     if pending > plan.max_concurrent_jobs * QUEUE_DEPTH_PER_SLOT:
-        return (f"too many queued jobs: {pending} would exceed this plan's limit of "
-                f"{plan.max_concurrent_jobs * QUEUE_DEPTH_PER_SLOT}")
+        return (
+            f"too many queued jobs: {pending} would exceed this plan's limit of "
+            f"{plan.max_concurrent_jobs * QUEUE_DEPTH_PER_SLOT}"
+        )
     estimate = min(plan.max_video_seconds, ESTIMATED_VIDEO_SECONDS)
     if usage.render_seconds_used + pending * estimate > plan.monthly_render_seconds:
         return "these jobs would exceed the monthly render quota"

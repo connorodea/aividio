@@ -32,8 +32,15 @@ def test_cancelled_job_frees_the_slot(client, make_tenant, no_enqueue):
 def test_monthly_budget_exhausted(client, make_tenant, no_enqueue):
     tenant_id, h = make_tenant("free-budget", plan="free")
     with session_scope() as db:
-        db.add(Job(tenant_id=uuid.UUID(tenant_id), topic="old", status=JobStatus.SUCCEEDED,
-                   result={"duration_ms": 299_001}, finished_at=utcnow() - timedelta(minutes=1)))
+        db.add(
+            Job(
+                tenant_id=uuid.UUID(tenant_id),
+                topic="old",
+                status=JobStatus.SUCCEEDED,
+                result={"duration_ms": 299_001},
+                finished_at=utcnow() - timedelta(minutes=1),
+            )
+        )
     r = client.post("/v1/jobs", json={"topic": "over budget"}, headers=h)
     assert r.status_code == 429
     assert r.json()["detail"] == "monthly render quota exceeded"
@@ -44,8 +51,15 @@ def test_usage_from_other_tenant_not_counted(client, make_tenant, no_enqueue):
     other_id, _ = make_tenant("heavy", plan="free")
     _, h = make_tenant("light", plan="free")
     with session_scope() as db:
-        db.add(Job(tenant_id=uuid.UUID(other_id), topic="big", status=JobStatus.SUCCEEDED,
-                   result={"duration_ms": 900_000}, finished_at=utcnow()))
+        db.add(
+            Job(
+                tenant_id=uuid.UUID(other_id),
+                topic="big",
+                status=JobStatus.SUCCEEDED,
+                result={"duration_ms": 900_000},
+                finished_at=utcnow(),
+            )
+        )
     assert client.post("/v1/jobs", json={"topic": "mine"}, headers=h).status_code == 202
 
 
@@ -73,8 +87,15 @@ def test_template_validation_and_catalog(client, make_tenant, no_enqueue):
 def test_account_reports_plan_limits_and_usage(client, make_tenant, no_enqueue):
     tenant_id, h = make_tenant("acct", plan="pro")
     with session_scope() as db:
-        db.add(Job(tenant_id=uuid.UUID(tenant_id), topic="done", status=JobStatus.SUCCEEDED,
-                   result={"duration_ms": 41_500}, finished_at=utcnow()))
+        db.add(
+            Job(
+                tenant_id=uuid.UUID(tenant_id),
+                topic="done",
+                status=JobStatus.SUCCEEDED,
+                result={"duration_ms": 41_500},
+                finished_at=utcnow(),
+            )
+        )
     client.post("/v1/jobs", json={"topic": "running job"}, headers=h)
     body = client.get("/v1/account", headers=h).json()
     assert body["tenant_id"] == tenant_id and body["name"] == "acct" and body["plan"] == "pro"

@@ -4,6 +4,7 @@ Production helpers are thin, typed wrappers around the ffmpeg toolchain. All
 ffmpeg calls go through a single runner so behaviour (timeouts, error
 surfaces) is consistent.
 """
+
 from __future__ import annotations
 
 import json
@@ -25,9 +26,7 @@ class MediaError(ValueError):
 
 
 def _run(cmd: Sequence[str], timeout: int = FFMPEG_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
-    proc = subprocess.run(
-        list(cmd), capture_output=True, text=True, timeout=timeout, check=False
-    )
+    proc = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, check=False)
     if proc.returncode != 0:
         raise MediaError(f"command failed ({proc.returncode}): {' '.join(cmd)}\n{proc.stderr.strip()}")
     return proc
@@ -41,8 +40,10 @@ def probe_media(path: str | Path) -> dict:
     proc = _run(
         [
             FFPROBE,
-            "-v", "error",
-            "-print_format", "json",
+            "-v",
+            "error",
+            "-print_format",
+            "json",
             "-show_streams",
             "-show_format",
             str(path),
@@ -72,11 +73,17 @@ def extract_audio_wav(src: str | Path, out_wav: str | Path) -> Path:
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     _run(
         [
-            FFMPEG, "-y", "-i", str(src),
+            FFMPEG,
+            "-y",
+            "-i",
+            str(src),
             "-vn",
-            "-ac", "1",
-            "-ar", str(AUDIO_WAV_RATE),
-            "-c:a", "pcm_s16le",
+            "-ac",
+            "1",
+            "-ar",
+            str(AUDIO_WAV_RATE),
+            "-c:a",
+            "pcm_s16le",
             str(out_wav),
         ]
     )
@@ -125,22 +132,29 @@ def cut_vertical(
     scaled_h = round(src_h * scale)
     x = (scaled_w - width) // 2
     y = (scaled_h - height) // 2
-    vf = (
-        f"scale={scaled_w}:{scaled_h}:flags=lanczos,"
-        f"crop={width}:{height}:{x}:{y},setsar=1"
-    )
+    vf = f"scale={scaled_w}:{scaled_h}:flags=lanczos,crop={width}:{height}:{x}:{y},setsar=1"
     _run(
         [
-            FFMPEG, "-y",
-            "-i", str(src),
-            "-ss", f"{start_ms / 1000:.3f}",
-            "-to", f"{end_ms / 1000:.3f}",
-            "-vf", vf,
-            "-c:v", "libx264",
-            "-pix_fmt", "yuv420p",
-            "-c:a", "aac",
-            "-ar", "44100",
-            "-movflags", "+faststart",
+            FFMPEG,
+            "-y",
+            "-i",
+            str(src),
+            "-ss",
+            f"{start_ms / 1000:.3f}",
+            "-to",
+            f"{end_ms / 1000:.3f}",
+            "-vf",
+            vf,
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-ar",
+            "44100",
+            "-movflags",
+            "+faststart",
             str(out_mp4),
         ]
     )

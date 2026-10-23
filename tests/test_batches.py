@@ -16,9 +16,15 @@ def queued(monkeypatch):
 
 def test_batch_creates_one_job_per_topic(client, make_tenant, queued):
     _, h = make_tenant("batcher")
-    r = client.post("/v1/batches", json={"name": "Week 1", "template": "calm",
-                                         "topics": ["Why sleep matters", "How tides work", "  Why  bees buzz "]},
-                    headers=h)
+    r = client.post(
+        "/v1/batches",
+        json={
+            "name": "Week 1",
+            "template": "calm",
+            "topics": ["Why sleep matters", "How tides work", "  Why  bees buzz "],
+        },
+        headers=h,
+    )
     assert r.status_code == 202, r.text
     b = r.json()
     assert len(b["jobs"]) == 3 and len(queued) == 3
@@ -35,8 +41,10 @@ def test_batch_validation(client, make_tenant, queued):
     assert bad.status_code == 422 and "positions [1]" in bad.text
     assert client.post("/v1/batches", json={"name": "x", "topics": ["t" * 5] * 51}, headers=h).status_code == 422
     assert client.post("/v1/batches", json={"name": "x", "topics": []}, headers=h).status_code == 422
-    assert client.post("/v1/batches", json={"name": "x", "topics": ["abc"], "template": "nope"},
-                       headers=h).status_code == 422
+    assert (
+        client.post("/v1/batches", json={"name": "x", "topics": ["abc"], "template": "nope"}, headers=h).status_code
+        == 422
+    )
     assert queued == []
 
 
@@ -52,8 +60,15 @@ def test_batch_rejected_when_budget_spent(client, make_tenant, queued):
 
     tenant_id, h = make_tenant("batch-budget", plan="free")
     with session_scope() as db:
-        db.add(Job(tenant_id=uuid.UUID(tenant_id), topic="old", status=JobStatus.SUCCEEDED,
-                   result={"duration_ms": 300_000}, finished_at=utcnow()))
+        db.add(
+            Job(
+                tenant_id=uuid.UUID(tenant_id),
+                topic="old",
+                status=JobStatus.SUCCEEDED,
+                result={"duration_ms": 300_000},
+                finished_at=utcnow(),
+            )
+        )
     assert client.post("/v1/batches", json={"name": "x", "topics": ["abc def"]}, headers=h).status_code == 429
 
 
@@ -72,5 +87,6 @@ def test_worker_defers_at_concurrency_limit(make_tenant):
     with session_scope() as db:
         assert db.get(Job, waiting_id).status == JobStatus.QUEUED
         db.query(Job).filter(Job.topic == "busy", Job.tenant_id == uuid.UUID(tenant_id)).update(
-            {"status": JobStatus.SUCCEEDED})
+            {"status": JobStatus.SUCCEEDED}
+        )
     assert claim(waiting_id).status == JobStatus.RUNNING

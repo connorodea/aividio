@@ -13,7 +13,7 @@ from video_studio.providers.kokoro_proc import KokoroProcessTTS
 MODEL = Path("/models/kokoro.onnx")
 VOICES = Path("/models/voices")
 
-FAKE_SIDECAR = '''
+FAKE_SIDECAR = """
 import json
 import sys
 import time
@@ -63,7 +63,7 @@ elif mode == "ok-empty-file":
     print(json.dumps({"ok": True}))
 else:
     raise SystemExit("unknown mode: " + mode)
-'''
+"""
 
 
 def _command(tmp_path: Path, mode: str) -> list[str]:
@@ -201,9 +201,11 @@ def test_creates_missing_output_directory(tmp_path: Path) -> None:
 def test_main_process_never_imports_gpl_tts_code() -> None:
     import subprocess
 
-    code = ("import sys, video_studio.providers.kokoro_proc, video_studio.pipeline; "
-            "bad = [m for m in ('kokoro_onnx', 'phonemizer', 'espeakng_loader') if m in sys.modules]; "
-            "print(bad); sys.exit(1 if bad else 0)")
+    code = (
+        "import sys, video_studio.providers.kokoro_proc, video_studio.pipeline; "
+        "bad = [m for m in ('kokoro_onnx', 'phonemizer', 'espeakng_loader') if m in sys.modules]; "
+        "print(bad); sys.exit(1 if bad else 0)"
+    )
     assert subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0
 
 

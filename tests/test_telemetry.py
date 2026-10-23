@@ -10,8 +10,13 @@ from video_studio.telemetry import init_telemetry, scrub
 def _event():
     return {
         "request": {
-            "headers": {"Authorization": "Bearer vs_abcdefghijklmnopqrstu", "Cookie": "vs_key=x",
-                        "X-Api-Key": "k", "Stripe-Signature": "t=1", "User-Agent": "curl"},
+            "headers": {
+                "Authorization": "Bearer vs_abcdefghijklmnopqrstu",
+                "Cookie": "vs_key=x",
+                "X-Api-Key": "k",
+                "Stripe-Signature": "t=1",
+                "User-Agent": "curl",
+            },
             "cookies": {"vs_key": "secret"},
             "data": {"topic": "private"},
         },
@@ -90,8 +95,10 @@ def test_set_job_context_hashes_tenant(monkeypatch):
 
 
 def test_scrub_masks_signed_media_tokens():
-    event = {"request": {"url": "https://studio.example/v1/media/eyJ0IjoxfQ.c2lnbmF0dXJl"},
-             "transaction": "GET /v1/media/eyJ0IjoxfQ.c2lnbmF0dXJl"}
+    event = {
+        "request": {"url": "https://studio.example/v1/media/eyJ0IjoxfQ.c2lnbmF0dXJl"},
+        "transaction": "GET /v1/media/eyJ0IjoxfQ.c2lnbmF0dXJl",
+    }
     out = scrub(event, {})
     assert out["request"]["url"] == "https://studio.example/v1/media/[redacted]"
     assert out["transaction"] == "GET /v1/media/[redacted]"

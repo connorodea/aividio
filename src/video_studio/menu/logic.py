@@ -26,16 +26,27 @@ EXAMPLE_TOPICS = [
     "How bees make honey",
     "Three habits that make you a faster reader",
 ]
-STAGE_LABELS = [("script", "Script"), ("media", "Visuals"), ("narration", "Narration"), ("timeline", "Captions"),
-                ("render", "Render")]
-STATUS_STYLES = {"succeeded": "bold black on green", "failed": "bold white on red",
-                 "cancelled": "bold black on yellow", "running": "bold black on cyan", "queued": "bold white on blue"}
+STAGE_LABELS = [
+    ("script", "Script"),
+    ("media", "Visuals"),
+    ("narration", "Narration"),
+    ("timeline", "Captions"),
+    ("render", "Render"),
+]
+STATUS_STYLES = {
+    "succeeded": "bold black on green",
+    "failed": "bold white on red",
+    "cancelled": "bold black on yellow",
+    "running": "bold black on cyan",
+    "queued": "bold white on blue",
+}
 TERMINAL = {"succeeded", "failed", "cancelled"}
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 BLOCKS = " ▁▂▃▄▅▆▇█"
 
 
 # ---------------------------------------------------------------- errors
+
 
 def _detail(exc: ClientError) -> str:
     text = str(exc)
@@ -75,6 +86,7 @@ def describe_error(exc: BaseException) -> str:
 
 # ---------------------------------------------------------------- formatting
 
+
 def mask_key(key: str | None) -> str:
     if not key:
         return "(none)"
@@ -104,8 +116,11 @@ def bar(fraction: float, width: int = 30, color: str | None = None) -> Text:
 
 def quota_line(label: str, used: float, total: float, unit: str = "", width: int = 30) -> Text:
     fraction = used / total if total else 0.0
-    return (Text(f"{label:<16}", style="bold") + bar(fraction, width)
-            + Text(f" {used:g}/{total:g}{unit}  {fraction:.0%}", style="dim"))
+    return (
+        Text(f"{label:<16}", style="bold")
+        + bar(fraction, width)
+        + Text(f" {used:g}/{total:g}{unit}  {fraction:.0%}", style="dim")
+    )
 
 
 def bar_chart(rows: list[tuple[str, float]], width: int = 30, fmt: str = "{:g}") -> Text:
@@ -199,17 +214,26 @@ SORT_KEYS = {
 }
 
 
-def filter_jobs(jobs: list[dict], text: str = "", status: str = "all", sort: str = "created",
-                descending: bool = True) -> list[dict]:
+def filter_jobs(
+    jobs: list[dict], text: str = "", status: str = "all", sort: str = "created", descending: bool = True
+) -> list[dict]:
     needle = text.strip().lower()
-    rows = [j for j in jobs
-            if (status == "all" or j.get("status") == status)
-            and (not needle or needle in (j.get("topic") or "").lower() or j.get("id", "").startswith(needle)
-                 or needle == (j.get("template") or ""))]
+    rows = [
+        j
+        for j in jobs
+        if (status == "all" or j.get("status") == status)
+        and (
+            not needle
+            or needle in (j.get("topic") or "").lower()
+            or j.get("id", "").startswith(needle)
+            or needle == (j.get("template") or "")
+        )
+    ]
     return sorted(rows, key=SORT_KEYS.get(sort, SORT_KEYS["created"]), reverse=descending)
 
 
 # ---------------------------------------------------------------- doctor
+
 
 @dataclass(frozen=True)
 class Check:
@@ -231,9 +255,14 @@ def clock_skew(date_header: str | None, now: datetime) -> float | None:
     return (now - server).total_seconds()
 
 
-def run_doctor(client, which: Callable[[str], str | None] | None = None,
-               now: Callable[[], datetime] = lambda: datetime.now(UTC), latency_samples: int = 5,
-               max_latency_ms: float = 1000, max_skew_s: float = 30) -> list[Check]:
+def run_doctor(
+    client,
+    which: Callable[[str], str | None] | None = None,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    latency_samples: int = 5,
+    max_latency_ms: float = 1000,
+    max_skew_s: float = 30,
+) -> list[Check]:
     """Connectivity, auth, clock skew, local tools and latency. Each check reports, none raises."""
     which = which or shutil.which
     checks: list[Check] = []
@@ -243,17 +272,28 @@ def run_doctor(client, which: Callable[[str], str | None] | None = None,
         checks.append(Check("logged in", True, client.cfg.url))
         try:
             body, _, date = client.probe()
-            checks.append(Check("API reachable (/health)", body.get("status") == "ok",
-                                f"version {body.get('version', '?')}"))
+            checks.append(
+                Check("API reachable (/health)", body.get("status") == "ok", f"version {body.get('version', '?')}")
+            )
             skew = clock_skew(date, now())
-            checks.append(Check("clock skew", skew is not None and abs(skew) <= max_skew_s,
-                                "server sent no Date header" if skew is None else f"{skew:+.1f} s vs server"))
+            checks.append(
+                Check(
+                    "clock skew",
+                    skew is not None and abs(skew) <= max_skew_s,
+                    "server sent no Date header" if skew is None else f"{skew:+.1f} s vs server",
+                )
+            )
         except Exception as exc:
             checks.append(Check("API reachable (/health)", False, describe_error(exc)))
         try:
             ready = client.ready()
-            checks.append(Check("dependencies (/ready)", ready.get("status") == "ok",
-                                f"database {ready.get('database', '?')}, redis {ready.get('redis', '?')}"))
+            checks.append(
+                Check(
+                    "dependencies (/ready)",
+                    ready.get("status") == "ok",
+                    f"database {ready.get('database', '?')}, redis {ready.get('redis', '?')}",
+                )
+            )
         except Exception as exc:
             checks.append(Check("dependencies (/ready)", False, describe_error(exc)))
         try:
@@ -269,8 +309,9 @@ def run_doctor(client, which: Callable[[str], str | None] | None = None,
                 continue
         if samples:
             med = statistics.median(samples)
-            checks.append(Check("API latency", med <= max_latency_ms,
-                                f"median {med:.0f} ms over {len(samples)} requests"))
+            checks.append(
+                Check("API latency", med <= max_latency_ms, f"median {med:.0f} ms over {len(samples)} requests")
+            )
         else:
             checks.append(Check("API latency", False, "no request succeeded"))
     for tool, why in (("ffprobe", "needed to inspect downloaded videos"), ("ffmpeg", "needed for storyboards")):

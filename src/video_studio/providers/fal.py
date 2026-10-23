@@ -133,9 +133,7 @@ class FalClient:
                         for chunk in response.iter_bytes():
                             written += len(chunk)
                             if written > max_bytes:
-                                raise ProviderError(
-                                    f"fal download of {url} exceeds {max_bytes} bytes", retryable=False
-                                )
+                                raise ProviderError(f"fal download of {url} exceeds {max_bytes} bytes", retryable=False)
                             handle.write(chunk)
                     part.replace(dest)
                     return dest

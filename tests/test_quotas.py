@@ -26,8 +26,7 @@ def test_plans_catalog():
     assert PLANS == {
         "free": Plan(name="free", monthly_render_seconds=300, max_concurrent_jobs=1, max_video_seconds=60),
         "pro": Plan(name="pro", monthly_render_seconds=6000, max_concurrent_jobs=3, max_video_seconds=180),
-        "business": Plan(name="business", monthly_render_seconds=60000, max_concurrent_jobs=10,
-                         max_video_seconds=600),
+        "business": Plan(name="business", monthly_render_seconds=60000, max_concurrent_jobs=10, max_video_seconds=600),
     }
 
 
@@ -97,8 +96,7 @@ def test_admission_allowed_within_limits():
     [("free", 299, 0), ("pro", 5999, 2), ("business", 59999, 9)],
 )
 def test_admission_allowed_one_below_each_limit(plan_name, render_seconds_used, jobs_running):
-    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=render_seconds_used,
-                  jobs_running=jobs_running)
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=render_seconds_used, jobs_running=jobs_running)
     assert check_admission(PLANS[plan_name], usage, utc(2025, 2, 15)).allowed is True
 
 
@@ -107,8 +105,7 @@ def test_admission_allowed_one_below_each_limit(plan_name, render_seconds_used, 
     [("free", 300, 1), ("pro", 6000, 3), ("business", 60000, 10)],
 )
 def test_admission_denied_at_exact_limits(plan_name, render_seconds_used, jobs_running):
-    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=render_seconds_used,
-                  jobs_running=jobs_running)
+    usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=render_seconds_used, jobs_running=jobs_running)
     decision = check_admission(PLANS[plan_name], usage, utc(2025, 2, 15))
     assert decision == Decision(allowed=False, reason="concurrency limit reached", retry_after_s=30)
 
@@ -229,6 +226,7 @@ def test_clamp_target_duration_floors_at_one_second():
 
 def test_next_period_keeps_anchor_after_short_month():
     from video_studio.quotas import next_period_start
+
     assert next_period_start(date(2027, 2, 28), anchor_day=31) == date(2027, 3, 31)
     assert next_period_start(date(2027, 2, 28)) == date(2027, 3, 28)
 

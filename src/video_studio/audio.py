@@ -32,7 +32,10 @@ def concat_wavs(parts: list[Path], out_path: Path, gap_ms: int = GAP_MS) -> list
         for i, part in enumerate(parts):
             with wave.open(str(part), "rb") as w:
                 if (w.getnchannels(), w.getsampwidth(), w.getframerate()) != (
-                    params.nchannels, params.sampwidth, params.framerate):
+                    params.nchannels,
+                    params.sampwidth,
+                    params.framerate,
+                ):
                     raise ValueError(f"audio part {part.name} has a different format")
                 frames = w.readframes(w.getnframes())
                 n = w.getnframes()

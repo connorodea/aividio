@@ -43,9 +43,7 @@ def _load_wav_16k(path: Path):
 def _default_model_factory(model_size: str, device: str, compute_type: str):
     import faster_whisper
 
-    return faster_whisper.WhisperModel(
-        model_size, device=device, compute_type=compute_type
-    )
+    return faster_whisper.WhisperModel(model_size, device=device, compute_type=compute_type)
 
 
 class WhisperAligner:
@@ -151,9 +149,7 @@ def align_cues(
     prev_end = 0
     for sentence, (span_start, span_end) in zip(sentences, spans, strict=True):
         span_end = max(span_start + 1, span_end)
-        recognised = [
-            w for w in words if span_start <= (w.start_ms + w.end_ms) / 2 < span_end
-        ]
+        recognised = [w for w in words if span_start <= (w.start_ms + w.end_ms) / 2 < span_end]
         if not recognised:
             start = max(span_start, prev_end)
             duration = max(1, span_end - start)

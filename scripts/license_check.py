@@ -43,8 +43,12 @@ def license_text(expression: str | None, license_field: str | None, classifiers:
     return "; ".join(found) or "UNKNOWN"
 
 
-def classify(expression: str | None = None, license_field: str | None = None,
-             classifiers: list[str] | None = None, name: str = "") -> tuple[str, str]:
+def classify(
+    expression: str | None = None,
+    license_field: str | None = None,
+    classifiers: list[str] | None = None,
+    name: str = "",
+) -> tuple[str, str]:
     """Return (license text, verdict) where verdict is ALLOW, WARN or DENY."""
     text = license_text(expression, license_field, classifiers)
     if any(p.search(text) for p in _DENY):
@@ -62,8 +66,9 @@ def _installed() -> dict[str, md.Distribution]:
     return out
 
 
-def runtime_closure(requirements: list[str], installed: dict[str, md.Distribution] | None = None
-                    ) -> dict[str, md.Distribution]:
+def runtime_closure(
+    requirements: list[str], installed: dict[str, md.Distribution] | None = None
+) -> dict[str, md.Distribution]:
     """Installed distributions reachable from `requirements`, honouring markers and requested extras."""
     installed = _installed() if installed is None else installed
     env = default_environment()
@@ -96,8 +101,7 @@ def main() -> int:
     rows = []
     for key, dist in sorted(runtime_closure(deps).items()):
         meta = dist.metadata
-        text, verdict = classify(meta.get("License-Expression"), meta.get("License"),
-                                 meta.get_all("Classifier"), key)
+        text, verdict = classify(meta.get("License-Expression"), meta.get("License"), meta.get_all("Classifier"), key)
         rows.append({"name": key, "version": dist.version, "license": text, "verdict": verdict})
     if args.json:
         print(json.dumps(rows, indent=2))

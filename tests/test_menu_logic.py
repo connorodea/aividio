@@ -8,23 +8,31 @@ from video_studio.client import ClientError
 from video_studio.menu import logic
 
 
-@pytest.mark.parametrize(("exc", "expected"), [
-    (ClientError("HTTP 401: invalid API key", status=401), "Not authorized (401): invalid API key. Check the API key"),
-    (ClientError("HTTP 403: nope", status=403), "Forbidden (403): nope."),
-    (ClientError("HTTP 404: job not found", status=404), "Not found (404): job not found."),
-    (ClientError("HTTP 409: job is running", status=409), "Conflict (409): job is running."),
-    (ClientError("HTTP 410: files purged", status=410), "Gone (410): files purged."),
-    (ClientError("HTTP 422: bad topic", status=422), "Invalid input (422): bad topic"),
-    (ClientError("HTTP 429: monthly render quota exceeded", status=429, retry_after=30),
-     "Too many requests (429): monthly render quota exceeded. Retry in 30 s."),
-    (ClientError("HTTP 429: slow down", status=429), "Too many requests (429): slow down."),
-    (ClientError("HTTP 503: database unavailable", status=503), "Server error (503): database unavailable."),
-    (ClientError("not logged in: run login"), "not logged in: run login"),
-    (httpx.ConnectError("connection refused"), "Cannot reach the server: connection refused."),
-    (httpx.ReadTimeout("slow"), "The server did not answer in time"),
-    (OSError("disk full"), "Local file or network error: disk full"),
-    (ValueError("boom"), "Unexpected error (ValueError): boom"),
-])
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (
+            ClientError("HTTP 401: invalid API key", status=401),
+            "Not authorized (401): invalid API key. Check the API key",
+        ),
+        (ClientError("HTTP 403: nope", status=403), "Forbidden (403): nope."),
+        (ClientError("HTTP 404: job not found", status=404), "Not found (404): job not found."),
+        (ClientError("HTTP 409: job is running", status=409), "Conflict (409): job is running."),
+        (ClientError("HTTP 410: files purged", status=410), "Gone (410): files purged."),
+        (ClientError("HTTP 422: bad topic", status=422), "Invalid input (422): bad topic"),
+        (
+            ClientError("HTTP 429: monthly render quota exceeded", status=429, retry_after=30),
+            "Too many requests (429): monthly render quota exceeded. Retry in 30 s.",
+        ),
+        (ClientError("HTTP 429: slow down", status=429), "Too many requests (429): slow down."),
+        (ClientError("HTTP 503: database unavailable", status=503), "Server error (503): database unavailable."),
+        (ClientError("not logged in: run login"), "not logged in: run login"),
+        (httpx.ConnectError("connection refused"), "Cannot reach the server: connection refused."),
+        (httpx.ReadTimeout("slow"), "The server did not answer in time"),
+        (OSError("disk full"), "Local file or network error: disk full"),
+        (ValueError("boom"), "Unexpected error (ValueError): boom"),
+    ],
+)
 def test_describe_error_is_one_plain_sentence(exc, expected):
     message = logic.describe_error(exc)
     assert message.startswith(expected)
@@ -37,8 +45,10 @@ def test_client_error_carries_status_and_retry_after():
     def handler(request):
         return httpx.Response(429, json={"detail": "rate limited"}, headers={"Retry-After": "7"})
 
-    c = Client(ClientConfig("http://api", "k"), http=httpx.Client(base_url="http://api",
-                                                                  transport=httpx.MockTransport(handler)))
+    c = Client(
+        ClientConfig("http://api", "k"),
+        http=httpx.Client(base_url="http://api", transport=httpx.MockTransport(handler)),
+    )
     with pytest.raises(ClientError) as info:
         c.account()
     assert info.value.status == 429 and info.value.retry_after == 7.0
@@ -58,8 +68,10 @@ def test_client_new_routes():
             return httpx.Response(200, json={"status": "ok"}, headers={"Date": "Fri, 23 Oct 2026 12:00:00 GMT"})
         return httpx.Response(200, json={"ok": True} if request.method == "POST" else [])
 
-    c = Client(ClientConfig("http://api", "k"), http=httpx.Client(base_url="http://api",
-                                                                  transport=httpx.MockTransport(handler)))
+    c = Client(
+        ClientConfig("http://api", "k"),
+        http=httpx.Client(base_url="http://api", transport=httpx.MockTransport(handler)),
+    )
     assert c.ready()["redis"] == "down"
     body, elapsed, date = c.probe()
     assert body == {"status": "ok"} and elapsed >= 0 and date.startswith("Fri")
@@ -74,8 +86,10 @@ def test_client_ready_ok_and_error():
     from video_studio.client import Client, ClientConfig
 
     responses = iter([httpx.Response(200, json={"status": "ok"}), httpx.Response(500, text="boom")])
-    c = Client(ClientConfig("http://api", "k"), http=httpx.Client(
-        base_url="http://api", transport=httpx.MockTransport(lambda r: next(responses))))
+    c = Client(
+        ClientConfig("http://api", "k"),
+        http=httpx.Client(base_url="http://api", transport=httpx.MockTransport(lambda r: next(responses))),
+    )
     assert c.ready() == {"status": "ok"}
     with pytest.raises(ClientError, match="HTTP 500"):
         c.ready()
@@ -128,8 +142,10 @@ def test_stage_timeline_marks():
 
 
 def test_caption_preview_limits():
-    timeline = {"items": [{"type": "caption", "start_ms": i * 1000, "text": f"cue {i}"} for i in range(10)]
-                + [{"type": "visual", "start_ms": 0}]}
+    timeline = {
+        "items": [{"type": "caption", "start_ms": i * 1000, "text": f"cue {i}"} for i in range(10)]
+        + [{"type": "visual", "start_ms": 0}]
+    }
     assert len(logic.caption_cues(timeline)) == 10
     text = logic.caption_preview(timeline, limit=3).plain
     assert "cue 0" in text and "cue 3" not in text and "… 7 more" in text
@@ -165,19 +181,35 @@ def test_doctor_all_pass():
     checks = logic.run_doctor(FakeClient(), which=lambda t: f"/bin/{t}", latency_samples=2)
     assert all(c.ok for c in checks), checks
     names = [c.name for c in checks]
-    assert names == ["logged in", "API reachable (/health)", "clock skew", "dependencies (/ready)",
-                     "API key accepted", "API latency", "ffprobe installed", "ffmpeg installed"]
+    assert names == [
+        "logged in",
+        "API reachable (/health)",
+        "clock skew",
+        "dependencies (/ready)",
+        "API key accepted",
+        "API latency",
+        "ffprobe installed",
+        "ffmpeg installed",
+    ]
 
 
 def test_doctor_not_logged_in_and_missing_tools():
     checks = logic.run_doctor(None, which=lambda t: None)
-    assert [(c.name, c.ok) for c in checks] == [("logged in", False), ("ffprobe installed", False),
-                                                ("ffmpeg installed", False)]
+    assert [(c.name, c.ok) for c in checks] == [
+        ("logged in", False),
+        ("ffprobe installed", False),
+        ("ffmpeg installed", False),
+    ]
 
 
 def test_doctor_reports_failures_without_raising():
-    down = FakeClient(fail={"probe": httpx.ConnectError("refused"), "ready": httpx.ConnectError("refused"),
-                            "account": ClientError("HTTP 401: invalid API key", status=401)})
+    down = FakeClient(
+        fail={
+            "probe": httpx.ConnectError("refused"),
+            "ready": httpx.ConnectError("refused"),
+            "account": ClientError("HTTP 401: invalid API key", status=401),
+        }
+    )
     checks = {c.name: c for c in logic.run_doctor(down, which=lambda t: "/x", latency_samples=2)}
     assert not checks["API reachable (/health)"].ok and "Cannot reach" in checks["API reachable (/health)"].detail
     assert not checks["dependencies (/ready)"].ok
@@ -187,8 +219,12 @@ def test_doctor_reports_failures_without_raising():
 
 def test_doctor_flags_skew_and_degraded():
     fc = FakeClient(ready_status="degraded")
-    checks = {c.name: c for c in logic.run_doctor(
-        fc, which=lambda t: "/x", latency_samples=1, now=lambda: datetime(2030, 1, 1, tzinfo=UTC))}
+    checks = {
+        c.name: c
+        for c in logic.run_doctor(
+            fc, which=lambda t: "/x", latency_samples=1, now=lambda: datetime(2030, 1, 1, tzinfo=UTC)
+        )
+    }
     assert not checks["clock skew"].ok and "vs server" in checks["clock skew"].detail
     assert not checks["dependencies (/ready)"].ok and "redis down" in checks["dependencies (/ready)"].detail
     fc.probe = lambda: ({"status": "ok"}, 0.01, None)

@@ -21,16 +21,10 @@ class Template(BaseModel, frozen=True):
     name: str = Field(min_length=1, max_length=64)
     description: str = Field(min_length=1, max_length=280)
     caption_style: CaptionStyle
-    motion_pattern: list[Motion] = Field(
-        min_length=1, max_length=4, description="Cycled across visual scenes"
-    )
+    motion_pattern: list[Motion] = Field(min_length=1, max_length=4, description="Cycled across visual scenes")
     words_per_caption: int = Field(ge=2, le=6)
-    tts_words_per_minute: int = Field(
-        ge=130, le=200, description="Narration speed used to time captions"
-    )
-    tail_ms: int = Field(
-        ge=300, le=1500, description="Extra hold time appended to each caption"
-    )
+    tts_words_per_minute: int = Field(ge=130, le=200, description="Narration speed used to time captions")
+    tail_ms: int = Field(ge=300, le=1500, description="Extra hold time appended to each caption")
 
     def motion_for(self, scene_index: int) -> Motion:
         """Motion for the n-th visual clip; the pattern cycles over scenes."""
@@ -58,8 +52,7 @@ TEMPLATES: dict[str, Template] = {
             id="minimal",
             name="Minimal",
             description=(
-                "Clean and quiet. Smaller thin-stroked captions without a box, "
-                "near-static visuals, unhurried pacing."
+                "Clean and quiet. Smaller thin-stroked captions without a box, near-static visuals, unhurried pacing."
             ),
             caption_style=CaptionStyle(
                 font_size=54,
@@ -121,9 +114,7 @@ def get_template(template_id: str) -> Template:
     try:
         return TEMPLATES[template_id]
     except KeyError:
-        raise KeyError(
-            f"unknown template id {template_id!r}; valid ids: {', '.join(sorted(TEMPLATES))}"
-        ) from None
+        raise KeyError(f"unknown template id {template_id!r}; valid ids: {', '.join(sorted(TEMPLATES))}") from None
 
 
 def catalog() -> list[dict]:

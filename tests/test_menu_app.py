@@ -68,14 +68,18 @@ def rendered(app, selector: str, width: int = 160) -> str:
 
 # ---------------------------------------------------------------- navigation & header
 
+
 async def test_navigation_keys_header_and_help(tmp_path):
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
         await settle(pilot)
         header = rendered(app, "#status-header")
         assert "http://fake:8080" in header and "pro" in header and "ok" in header and "12 ms" in header
-        for key, section in zip("123456789", ["dashboard", "create", "library", "batches", "experiments",
-                                              "analytics", "templates", "account", "doctor"], strict=True):
+        for key, section in zip(
+            "123456789",
+            ["dashboard", "create", "library", "batches", "experiments", "analytics", "templates", "account", "doctor"],
+            strict=True,
+        ):
             app.action_focus_nav()
             await pilot.press(key)
             await settle(pilot)
@@ -125,8 +129,9 @@ async def test_header_shows_unauthorized_and_down(tmp_path):
         assert "API ● ok" in header and "plan -" in header
         assert "unavailable: Not found (404)" in rendered(app, "#dash-quota")
         assert app.query_one("#dash-jobs", DataTable).row_count == 4
-    app = make_app(tmp_path, FakeClient(fail={"probe": httpx.ConnectError("refused"),
-                                              "health": httpx.ConnectError("refused")}))
+    app = make_app(
+        tmp_path, FakeClient(fail={"probe": httpx.ConnectError("refused"), "health": httpx.ConnectError("refused")})
+    )
     async with app.run_test(size=SIZE) as pilot:
         await settle(pilot)
         assert "down" in rendered(app, "#status-header")
@@ -166,6 +171,7 @@ async def test_loads_saved_config(tmp_path):
 
 # ---------------------------------------------------------------- dashboard
 
+
 async def test_dashboard_health_quota_sparkline_and_jobs(tmp_path):
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
@@ -192,6 +198,7 @@ async def test_dashboard_partial_failure_keeps_health(tmp_path):
 
 
 # ---------------------------------------------------------------- create → live job
+
 
 async def test_create_flow_runs_to_success(tmp_path):
     fc = FakeClient()
@@ -232,9 +239,12 @@ async def test_create_flow_runs_to_success(tmp_path):
 
 
 async def test_create_validation_and_errors(tmp_path):
-    fc = FakeClient(fail={"create_job": ClientError("HTTP 429: monthly render quota exceeded", status=429,
-                                                    retry_after=3600),
-                          "recommendation": httpx.ConnectError("x")})
+    fc = FakeClient(
+        fail={
+            "create_job": ClientError("HTTP 429: monthly render quota exceeded", status=429, retry_after=3600),
+            "recommendation": httpx.ConnectError("x"),
+        }
+    )
     app = make_app(tmp_path, fc)
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("create")
@@ -537,6 +547,7 @@ async def test_open_player_reports_missing_opener(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- library
 
+
 async def test_library_filter_sort_more_and_open(tmp_path):
     fc = FakeClient()
     app = make_app(tmp_path, fc)
@@ -555,16 +566,19 @@ async def test_library_filter_sort_more_and_open(tmp_path):
         app.query_one("#lib-status", Select).value = "all"
         await pilot.pause()
         view = app.query_one("#library")
-        table.post_message(DataTable.HeaderSelected(table, table.ordered_columns[4].key, 4,
-                                                    table.ordered_columns[4].label))
+        table.post_message(
+            DataTable.HeaderSelected(table, table.ordered_columns[4].key, 4, table.ordered_columns[4].label)
+        )
         await pilot.pause()
         assert view.sort == "topic" and view.descending
-        table.post_message(DataTable.HeaderSelected(table, table.ordered_columns[4].key, 4,
-                                                    table.ordered_columns[4].label))
+        table.post_message(
+            DataTable.HeaderSelected(table, table.ordered_columns[4].key, 4, table.ordered_columns[4].label)
+        )
         await pilot.pause()
         assert not view.descending and "sorted by topic ↑" in static_text(app, "#lib-summary")
-        table.post_message(DataTable.HeaderSelected(table, table.ordered_columns[0].key, 0,
-                                                    table.ordered_columns[0].label))
+        table.post_message(
+            DataTable.HeaderSelected(table, table.ordered_columns[0].key, 0, table.ordered_columns[0].label)
+        )
         await pilot.pause()
         assert view.sort == "topic"
         await pilot.click("#lib-more")
@@ -586,6 +600,7 @@ async def test_library_error(tmp_path):
 
 
 # ---------------------------------------------------------------- batches
+
 
 async def test_batch_create_and_watch(tmp_path):
     fc = FakeClient()
@@ -640,8 +655,7 @@ async def test_batch_open_by_id_and_errors(tmp_path):
         await pilot.pause(0.1)
         await settle(pilot)
         assert view.batch["name"] == "old"
-        fc.fail["create_batch"] = ClientError("HTTP 429: these jobs would exceed the monthly render quota",
-                                              status=429)
+        fc.fail["create_batch"] = ClientError("HTTP 429: these jobs would exceed the monthly render quota", status=429)
         app.query_one("#batch-topics", TextArea).text = "one\ntwo"
         await pilot.click("#batch-create")
         await settle(pilot)
@@ -649,6 +663,7 @@ async def test_batch_open_by_id_and_errors(tmp_path):
 
 
 # ---------------------------------------------------------------- experiments
+
 
 async def test_experiment_create_record_and_winner(tmp_path):
     fc = FakeClient()
@@ -719,6 +734,7 @@ async def test_experiment_open_and_errors(tmp_path):
 
 # ---------------------------------------------------------------- analytics, templates
 
+
 async def test_analytics_kpis_and_charts(tmp_path):
     fc = FakeClient()
     app = make_app(tmp_path, fc)
@@ -760,6 +776,7 @@ async def test_templates_gallery(tmp_path):
 
 
 # ---------------------------------------------------------------- account
+
 
 async def test_account_shows_masked_key_and_switches_server(tmp_path):
     made = []
@@ -876,6 +893,7 @@ async def test_logout_reports_unwritable_config(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- doctor
 
+
 async def test_doctor_table(tmp_path, monkeypatch):
     monkeypatch.setattr("video_studio.menu.logic.shutil.which", lambda name: None)
     app = make_app(tmp_path)
@@ -893,6 +911,7 @@ async def test_doctor_table(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------- entry points
+
 
 async def test_cli_opens_menu_without_command(monkeypatch):
     from video_studio import cli

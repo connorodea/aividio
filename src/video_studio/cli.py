@@ -12,13 +12,19 @@ TERMINAL = {"succeeded", "failed", "cancelled"}
 
 # ---------- server-side admin commands (run where the database is reachable) ----------
 
+
 def _render(args: argparse.Namespace) -> int:
     from video_studio.config import get_settings
     from video_studio.pipeline import build_providers, run_pipeline
 
     settings = get_settings()
-    summary = run_pipeline(args.topic, Path(args.out), build_providers(settings), settings,
-                           on_stage=lambda s: print(f"stage: {s}", file=sys.stderr))
+    summary = run_pipeline(
+        args.topic,
+        Path(args.out),
+        build_providers(settings),
+        settings,
+        on_stage=lambda s: print(f"stage: {s}", file=sys.stderr),
+    )
     print(json.dumps(summary, indent=2))
     return 0
 
@@ -114,8 +120,9 @@ def _report(client, job: dict, out_root: Path, console, open_after: bool) -> dic
     caps = sorted((i for i in timeline["items"] if i["type"] == "caption"), key=lambda i: i["start_ms"])
     labels = []
     for t in times:
-        cue = next((c["text"] for c in caps if c["start_ms"] / 1000 <= t < (c["start_ms"] + c["duration_ms"]) / 1000),
-                   "")
+        cue = next(
+            (c["text"] for c in caps if c["start_ms"] / 1000 <= t < (c["start_ms"] + c["duration_ms"]) / 1000), ""
+        )
         labels.append(f"{t:4.1f}s {cue}")
     frames = tui.extract_frames(files["output.mp4"], times, out / "frames")
     if frames:
@@ -176,8 +183,14 @@ def _jobs(args: argparse.Namespace) -> int:
     colors = {"succeeded": "green", "failed": "red", "cancelled": "yellow", "running": "cyan"}
     for j in rows:
         dur = f"{j['result']['duration_ms'] / 1000:.1f}s" if j.get("result") else ""
-        t.add_row(j["id"][:8], f"[{colors.get(j['status'], 'white')}]{j['status']}[/]", f"{j['progress']:.0%}",
-                  j["topic"][:40], j["created_at"][:19].replace("T", " "), dur)
+        t.add_row(
+            j["id"][:8],
+            f"[{colors.get(j['status'], 'white')}]{j['status']}[/]",
+            f"{j['progress']:.0%}",
+            j["topic"][:40],
+            j["created_at"][:19].replace("T", " "),
+            dur,
+        )
     console.print(t)
     return 0
 
@@ -220,8 +233,14 @@ def _clips(args: argparse.Namespace) -> int:
     for col in ("start", "end", "len", "score", "text", "why"):
         t.add_column(col, overflow="fold")
     for c in clips:
-        t.add_row(f"{c.start_ms / 1000:.1f}s", f"{c.end_ms / 1000:.1f}s", f"{(c.end_ms - c.start_ms) / 1000:.0f}s",
-                  f"{c.score:.2f}", c.text[:90], ", ".join(c.reasons))
+        t.add_row(
+            f"{c.start_ms / 1000:.1f}s",
+            f"{c.end_ms / 1000:.1f}s",
+            f"{(c.end_ms - c.start_ms) / 1000:.0f}s",
+            f"{c.score:.2f}",
+            c.text[:90],
+            ", ".join(c.reasons),
+        )
     if args.json:
         # stdout carries only the JSON so it can be piped (e.g. into jq).
         print(json.dumps([c.__dict__ for c in clips], default=list))
@@ -325,8 +344,14 @@ def _experiment(args: argparse.Namespace) -> int:
     if args.ecmd == "create":
         exp = c.create_experiment(args.topic, args.templates.split(","))
     elif args.ecmd == "record":
-        exp = c.record_observation(args.experiment_id, variant=args.variant, impressions=args.impressions,
-                                   views=args.views, watch_seconds=args.watch_seconds, likes=args.likes)
+        exp = c.record_observation(
+            args.experiment_id,
+            variant=args.variant,
+            impressions=args.impressions,
+            views=args.views,
+            watch_seconds=args.watch_seconds,
+            likes=args.likes,
+        )
     else:
         exp = c.experiment(args.experiment_id)
     res = exp["results"]
@@ -337,12 +362,21 @@ def _experiment(args: argparse.Namespace) -> int:
     for v in exp["variants"]:
         s = stats.get(v["key"], {})
         rate = s.get("view_rate")
-        t.add_row(v["key"], v["template"], f"{v['job_id'][:8]} {v['status']}", str(s.get("impressions", 0)),
-                  str(s.get("views", 0)), "-" if rate is None else f"{rate:.1%}",
-                  "-" if s.get("avg_watch_s") is None else f"{s['avg_watch_s']:.1f}")
+        t.add_row(
+            v["key"],
+            v["template"],
+            f"{v['job_id'][:8]} {v['status']}",
+            str(s.get("impressions", 0)),
+            str(s.get("views", 0)),
+            "-" if rate is None else f"{rate:.1%}",
+            "-" if s.get("avg_watch_s") is None else f"{s['avg_watch_s']:.1f}",
+        )
     console.print(t)
-    console.print(f"winner: [bold]{res.get('winner') or '-'}[/]" + (f"  ({res['reason']})" if res.get("reason") else "")
-                  + (f"  z={res['z']:.2f} p={res['p']:.4f}" if res.get("p") is not None else ""))
+    console.print(
+        f"winner: [bold]{res.get('winner') or '-'}[/]"
+        + (f"  ({res['reason']})" if res.get("reason") else "")
+        + (f"  z={res['z']:.2f} p={res['p']:.4f}" if res.get("p") is not None else "")
+    )
     return 0
 
 
@@ -374,17 +408,26 @@ def _stats(args: argparse.Namespace) -> int:
     console = _console()
     t = Table(title=f"Last {s['window_days']} days", show_header=False, box=None, padding=(0, 2))
     rate = "n/a" if s["success_rate"] is None else f"{s['success_rate']:.0%}"
-    rows = [("jobs", s["jobs_total"]), ("success rate", rate), ("rendered", f"{s['rendered_seconds']} s"),
-            ("median turnaround", f"{s['median_turnaround_s']} s"),
-            ("p95 turnaround", f"{s['p95_turnaround_s']} s"),
-            ("retries", s["retries"]), ("edits", s["edits"]), ("batch jobs", s["batch_jobs"])]
+    rows = [
+        ("jobs", s["jobs_total"]),
+        ("success rate", rate),
+        ("rendered", f"{s['rendered_seconds']} s"),
+        ("median turnaround", f"{s['median_turnaround_s']} s"),
+        ("p95 turnaround", f"{s['p95_turnaround_s']} s"),
+        ("retries", s["retries"]),
+        ("edits", s["edits"]),
+        ("batch jobs", s["batch_jobs"]),
+    ]
     for k, v in rows:
         t.add_row(Text(k, style="bold"), str(v))
     console.print(t)
     counts = [d["created"] for d in s["daily"]]
     top = max(counts) or 1
-    console.print(Text("jobs/day ", style="bold") + Text("".join(SPARK[min(7, c * 8 // (top + 1))] for c in counts),
-                                                       style="cyan") + Text(f"  (max {max(counts)})", style="dim"))
+    console.print(
+        Text("jobs/day ", style="bold")
+        + Text("".join(SPARK[min(7, c * 8 // (top + 1))] for c in counts), style="cyan")
+        + Text(f"  (max {max(counts)})", style="dim")
+    )
     by = Table(title="By template")
     for col in ("template", "jobs", "succeeded", "rendered s"):
         by.add_column(col)
@@ -415,8 +458,10 @@ def _cancel(args: argparse.Namespace) -> int:
 def _purge(args: argparse.Namespace) -> int:
     console = _console()
     if not args.yes:
-        answer = input(f"Have you downloaded and saved job {args.job_id[:8]}? Its video will be deleted from the "
-                       "server and cannot be recovered. Type 'delete' to confirm: ")
+        answer = input(
+            f"Have you downloaded and saved job {args.job_id[:8]}? Its video will be deleted from the "
+            "server and cannot be recovered. Type 'delete' to confirm: "
+        )
         if answer.strip().lower() != "delete":
             console.print("not deleted")
             return 1
@@ -454,22 +499,27 @@ def _demo(args: argparse.Namespace) -> int:
             info = probe(files["output.mp4"])
             v = next(s for s in info["streams"] if s["codec_type"] == "video")
             a = [s for s in info["streams"] if s["codec_type"] == "audio"]
-            check("video is 1080x1920 H.264", (v["width"], v["height"], v["codec_name"]) == (1080, 1920, "h264"),
-                  f"{v['width']}x{v['height']} {v['codec_name']}")
+            check(
+                "video is 1080x1920 H.264",
+                (v["width"], v["height"], v["codec_name"]) == (1080, 1920, "h264"),
+                f"{v['width']}x{v['height']} {v['codec_name']}",
+            )
             check("audio track present (AAC)", len(a) == 1 and a[0]["codec_name"] == "aac")
             dur = float(info["format"]["duration"])
             check("duration matches timeline", abs(dur * 1000 - job["result"]["duration_ms"]) < 150, f"{dur:.2f}s")
             srt = files["captions.srt"].read_text()
             n_cues = len(re.findall(r"^\d+\n\d\d:\d\d:\d\d,\d{3} --> ", srt, re.M))
-            check("captions synced (SRT cues = timeline captions)", n_cues == job["result"]["captions"],
-                  f"{n_cues} cues")
+            check(
+                "captions synced (SRT cues = timeline captions)", n_cues == job["result"]["captions"], f"{n_cues} cues"
+            )
             Timeline.model_validate_json(files["timeline.json"].read_text())
             check("timeline.json validates", True)
             link = c.files(job["id"])["output.mp4"]
             forged = httpx.get(link[:-3] + ("AAA" if not link.endswith("AAA") else "BBB"), timeout=30)
             check("tampered download link rejected", forged.status_code == 403, f"HTTP {forged.status_code}")
-            other = httpx.get(f"{c.cfg.url}/v1/jobs/{job['id']}", headers={"Authorization": "Bearer vs_invalid"},
-                              timeout=30)
+            other = httpx.get(
+                f"{c.cfg.url}/v1/jobs/{job['id']}", headers={"Authorization": "Bearer vs_invalid"}, timeout=30
+            )
             check("invalid API key rejected", other.status_code == 401, f"HTTP {other.status_code}")
     except (ClientError, OSError) as exc:
         check("no client errors", False, str(exc))
@@ -493,8 +543,9 @@ def _menu(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="video-studio",
-                                     description="Video Studio CLI. Run with no command for the interactive app.")
+    parser = argparse.ArgumentParser(
+        prog="video-studio", description="Video Studio CLI. Run with no command for the interactive app."
+    )
     parser.add_argument("--no-color", action="store_true", help="no colors (same as NO_COLOR=1)")
     sub = parser.add_subparsers(dest="cmd")
 

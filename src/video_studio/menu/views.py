@@ -67,6 +67,7 @@ class View(VerticalScroll):
 
 # ---------------------------------------------------------------- 1. dashboard
 
+
 class DashboardView(View):
     reload_on_show = True
 
@@ -113,18 +114,27 @@ class DashboardView(View):
         try:
             acct = await app.call(client.account, quiet=True)
         except ApiFailed as exc:
-            self.query_one("#dash-quota", Static).update(Group(
-                Text("Quota", style="bold underline"), Text(f"unavailable: {exc}", style="yellow")))
+            self.query_one("#dash-quota", Static).update(
+                Group(Text("Quota", style="bold underline"), Text(f"unavailable: {exc}", style="yellow"))
+            )
         else:
             app.account_info = acct
             app.update_header()
             limits, usage = acct["limits"], acct["usage"]
-            self.query_one("#dash-quota", Static).update(Group(
-                Text(f"Quota — {acct['name']} ({acct['plan']} plan)", style="bold underline"),
-                quota_line("render seconds", usage["render_seconds_used"], limits["monthly_render_seconds"], "s", 18),
-                quota_line("running jobs", usage["jobs_running"], limits["max_concurrent_jobs"], "", 18),
-                Text(f"period {usage['period_start']} → {usage['period_end']}  ·  max video "
-                     f"{limits['max_video_seconds']}s", style="dim")))
+            self.query_one("#dash-quota", Static).update(
+                Group(
+                    Text(f"Quota — {acct['name']} ({acct['plan']} plan)", style="bold underline"),
+                    quota_line(
+                        "render seconds", usage["render_seconds_used"], limits["monthly_render_seconds"], "s", 18
+                    ),
+                    quota_line("running jobs", usage["jobs_running"], limits["max_concurrent_jobs"], "", 18),
+                    Text(
+                        f"period {usage['period_start']} → {usage['period_end']}  ·  max video "
+                        f"{limits['max_video_seconds']}s",
+                        style="dim",
+                    ),
+                )
+            )
         try:
             jobs = await app.call(client.jobs, limit=8)
             stats = await app.call(client.analytics, 14)
@@ -133,12 +143,20 @@ class DashboardView(View):
         counts = [d["created"] for d in stats["daily"]]
         self.query_one("#dash-spark", Sparkline).data = counts
         self.query_one("#dash-spark-label", Static).update(
-            f"{sum(counts)} jobs in 14 days · max {max(counts, default=0)}/day · {sparkline(counts)}")
+            f"{sum(counts)} jobs in 14 days · max {max(counts, default=0)}/day · {sparkline(counts)}"
+        )
         table = self.query_one("#dash-jobs", DataTable)
         table.clear()
         for j in jobs:
-            table.add_row(j["id"][:8], status_chip(j["status"]), f"{float(j['progress'] or 0):.0%}", j["template"],
-                          j["topic"][:48], j["created_at"][:16].replace("T", " "), key=j["id"])
+            table.add_row(
+                j["id"][:8],
+                status_chip(j["status"]),
+                f"{float(j['progress'] or 0):.0%}",
+                j["template"],
+                j["topic"][:48],
+                j["created_at"][:16].replace("T", " "),
+                key=j["id"],
+            )
 
     @on(DataTable.RowSelected, "#dash-jobs")
     def _open(self, event: DataTable.RowSelected) -> None:
@@ -146,6 +164,7 @@ class DashboardView(View):
 
 
 # ---------------------------------------------------------------- 2. create
+
 
 class CreateView(View):
     def compose(self) -> ComposeResult:
@@ -184,16 +203,23 @@ class CreateView(View):
         for tpl in self.templates:
             star = "★ " if tpl["id"] == self.recommended else "  "
             style = tpl.get("caption_style", {})
-            line = Text.assemble((star, "bold yellow"), (f"{tpl['name']:<10}", "bold"), "  ",
-                                 (tpl["description"][:60], "dim"))
+            line = Text.assemble(
+                (star, "bold yellow"), (f"{tpl['name']:<10}", "bold"), "  ", (tpl["description"][:60], "dim")
+            )
             if tpl["id"] == self.recommended:
                 line.append(f"  recommended ({self.rec_confidence})", style="yellow")
             line.append(f"\n     captions {style.get('font_size', '?')}px  ", style="dim")
-            line.append("Aa", style=f"bold {style.get('text_color', '#FFFFFF')[:7]} on "
-                                    f"{(style.get('box_color') or '#000000')[:7]}")
+            line.append(
+                "Aa",
+                style=f"bold {style.get('text_color', '#FFFFFF')[:7]} on {(style.get('box_color') or '#000000')[:7]}",
+            )
             lst.add_option(Option(line, id=tpl["id"]))
-        lst.add_option(Option(Text.assemble(("  auto", "bold"), "      use the recommended template at creation",
-                                            style="dim"), id="auto"))
+        lst.add_option(
+            Option(
+                Text.assemble(("  auto", "bold"), "      use the recommended template at creation", style="dim"),
+                id="auto",
+            )
+        )
         pick = self.recommended if self.recommended in {t["id"] for t in self.templates} else "bold"
         idx = lst.get_option_index(pick) if pick in {t["id"] for t in self.templates} else 0
         lst.highlighted = idx
@@ -239,11 +265,19 @@ class CreateView(View):
 
 # ---------------------------------------------------------------- 3. library
 
+
 class LibraryView(View):
     reload_on_show = True
 
-    COLUMNS = [("id", None), ("status", "status"), ("progress", "progress"), ("template", "template"),
-               ("topic", "topic"), ("created", "created"), ("duration", "duration")]
+    COLUMNS = [
+        ("id", None),
+        ("status", "status"),
+        ("progress", "progress"),
+        ("template", "template"),
+        ("topic", "topic"),
+        ("created", "created"),
+        ("duration", "duration"),
+    ]
 
     def compose(self) -> ComposeResult:
         yield Label("Library — click a column header to sort, Enter opens a job", classes="title")
@@ -282,11 +316,20 @@ class LibraryView(View):
         t = self.query_one("#lib-table", DataTable)
         t.clear()
         for j in rows:
-            t.add_row(j["id"][:8], status_chip(j["status"]), f"{float(j['progress'] or 0):.0%}", j["template"],
-                      j["topic"][:50], j["created_at"][:16].replace("T", " "), _duration(j), key=j["id"])
+            t.add_row(
+                j["id"][:8],
+                status_chip(j["status"]),
+                f"{float(j['progress'] or 0):.0%}",
+                j["template"],
+                j["topic"][:50],
+                j["created_at"][:16].replace("T", " "),
+                _duration(j),
+                key=j["id"],
+            )
         arrow = "↓" if self.descending else "↑"
         self.query_one("#lib-summary", Static).update(
-            f"{len(rows)} of {len(self.jobs)} loaded jobs · sorted by {self.sort} {arrow}")
+            f"{len(rows)} of {len(self.jobs)} loaded jobs · sorted by {self.sort} {arrow}"
+        )
 
     @on(Input.Changed, "#lib-filter")
     @on(Select.Changed, "#lib-status")
@@ -313,6 +356,7 @@ class LibraryView(View):
 
 # ---------------------------------------------------------------- 4. batches
 
+
 class BatchesView(View):
     def compose(self) -> ComposeResult:
         yield Label("Batches — one video per topic line", classes="title")
@@ -332,7 +376,8 @@ class BatchesView(View):
         self.timer = None
         self.query_one("#batch-table", DataTable).add_columns("#", "id", "status", "progress", "topic", "detail")
         self.query_one("#batch-topics", TextArea).text = "\n".join(
-            ["How volcanoes form", "Why the sky is blue", "How bees make honey"])
+            ["How volcanoes form", "Why the sky is blue", "How bees make honey"]
+        )
 
     def fetch(self) -> None:
         if self.batch:
@@ -344,8 +389,7 @@ class BatchesView(View):
 
     @work(exclusive=True, group="batch-create")
     async def create(self) -> None:
-        topics = [line.strip() for line in self.query_one("#batch-topics", TextArea).text.splitlines()
-                  if line.strip()]
+        topics = [line.strip() for line in self.query_one("#batch-topics", TextArea).text.splitlines() if line.strip()]
         name = self.query_one("#batch-name", Input).value.strip() or "menu batch"
         template = self.query_one("#batch-template", Input).value.strip() or "bold"
         if not topics:
@@ -392,16 +436,29 @@ class BatchesView(View):
         b = self.batch
         done = all(j["status"] in TERMINAL for j in b["jobs"])
         counts = "  ".join(f"{k} {v}" for k, v in sorted(b["counts"].items()) if v)
-        self.query_one("#batch-summary", Static).update(Text.assemble(
-            ("Batch ", "bold"), (b["id"][:8], "bold magenta"), f"  {b['name']}  ·  {b['template']}  ·  ",
-            (f"{b['progress']:.0%}", "bold"), f"  ·  {counts}", ("  ✔ finished" if done else "  ⟳ running",
-                                                               "green" if done else "cyan")))
+        self.query_one("#batch-summary", Static).update(
+            Text.assemble(
+                ("Batch ", "bold"),
+                (b["id"][:8], "bold magenta"),
+                f"  {b['name']}  ·  {b['template']}  ·  ",
+                (f"{b['progress']:.0%}", "bold"),
+                f"  ·  {counts}",
+                ("  ✔ finished" if done else "  ⟳ running", "green" if done else "cyan"),
+            )
+        )
         self.query_one("#batch-progress", ProgressBar).update(progress=float(b["progress"]))
         t = self.query_one("#batch-table", DataTable)
         t.clear()
         for i, j in enumerate(b["jobs"], 1):
-            t.add_row(str(i), j["id"][:8], status_chip(j["status"]), bar(float(j["progress"] or 0), 16, "cyan"),
-                      j["topic"][:40], (j.get("detail") or "")[:40], key=j["id"])
+            t.add_row(
+                str(i),
+                j["id"][:8],
+                status_chip(j["status"]),
+                bar(float(j["progress"] or 0), 16, "cyan"),
+                j["topic"][:40],
+                (j.get("detail") or "")[:40],
+                key=j["id"],
+            )
         if done and self.timer is not None:
             self.timer.stop()
             self.timer = None
@@ -412,6 +469,7 @@ class BatchesView(View):
 
 
 # ---------------------------------------------------------------- 5. experiments
+
 
 class ExperimentsView(View):
     def compose(self) -> ComposeResult:
@@ -485,17 +543,20 @@ class ExperimentsView(View):
             self.app.notify("Create or open an experiment first.", severity="warning")
             return
         try:
-            numbers = {"impressions": int(self.query_one("#obs-impressions", Input).value),
-                       "views": int(self.query_one("#obs-views", Input).value),
-                       "watch_seconds": float(self.query_one("#obs-watch", Input).value),
-                       "likes": int(self.query_one("#obs-likes", Input).value or 0)}
+            numbers = {
+                "impressions": int(self.query_one("#obs-impressions", Input).value),
+                "views": int(self.query_one("#obs-views", Input).value),
+                "watch_seconds": float(self.query_one("#obs-watch", Input).value),
+                "likes": int(self.query_one("#obs-likes", Input).value or 0),
+            }
         except ValueError:
             self.app.notify("Fill impressions, views and watch seconds with numbers.", severity="warning")
             return
         variant = self.query_one("#obs-variant", Select).value
         try:
-            self.experiment = await self.app.call(self.app.require_client().record_observation,
-                                                  self.experiment["id"], variant=variant, **numbers)
+            self.experiment = await self.app.call(
+                self.app.require_client().record_observation, self.experiment["id"], variant=variant, **numbers
+            )
         except ApiFailed:
             return
         self.app.notify(f"Recorded variant {variant}.")
@@ -514,26 +575,38 @@ class ExperimentsView(View):
             s = stats.get(v["key"], {})
             rate = s.get("view_rate")
             rates.append((f"{v['key']} {v['template']}", (rate or 0) * 100))
-            t.add_row(Text(v["key"], style="bold yellow" if res.get("winner") == v["key"] else "bold"),
-                      v["template"], Text.assemble(v["job_id"][:8] + " ", status_chip(v["status"])),
-                      str(s.get("impressions", 0)), str(s.get("views", 0)),
-                      Text.assemble(bar((rate or 0) / top_rate, 10, "cyan"),
-                                    f" {rate:.1%}" if rate is not None else " -"),
-                      "-" if s.get("avg_watch_s") is None else f"{s['avg_watch_s']:.1f}s")
+            t.add_row(
+                Text(v["key"], style="bold yellow" if res.get("winner") == v["key"] else "bold"),
+                v["template"],
+                Text.assemble(v["job_id"][:8] + " ", status_chip(v["status"])),
+                str(s.get("impressions", 0)),
+                str(s.get("views", 0)),
+                Text.assemble(bar((rate or 0) / top_rate, 10, "cyan"), f" {rate:.1%}" if rate is not None else " -"),
+                "-" if s.get("avg_watch_s") is None else f"{s['avg_watch_s']:.1f}s",
+            )
         winner = res.get("winner")
         verdict = Text.assemble(("Winner: ", "bold"), (winner or "none yet", "bold green" if winner else "yellow"))
         if res.get("p") is not None:
             verdict.append(f"   z = {res['z']:.2f}   p = {res['p']:.4f}", style="bold")
-            verdict.append("  (significant)" if res["p"] < 0.05 else "  (not significant)",
-                           style="green" if res["p"] < 0.05 else "dim")
+            verdict.append(
+                "  (significant)" if res["p"] < 0.05 else "  (not significant)",
+                style="green" if res["p"] < 0.05 else "dim",
+            )
         if res.get("reason"):
             verdict.append(f"\n{res['reason']}", style="dim")
-        self.query_one("#exp-results", Static).update(Group(
-            t, Text(""), Text("View rate by variant (%)", style="bold underline"),
-            bar_chart(rates, 30, "{:.1f}%"), verdict))
+        self.query_one("#exp-results", Static).update(
+            Group(
+                t,
+                Text(""),
+                Text("View rate by variant (%)", style="bold underline"),
+                bar_chart(rates, 30, "{:.1f}%"),
+                verdict,
+            )
+        )
 
 
 # ---------------------------------------------------------------- 6. analytics
+
 
 class AnalyticsView(View):
     reload_on_show = True
@@ -560,31 +633,46 @@ class AnalyticsView(View):
             return
         rate = "n/a" if s["success_rate"] is None else f"{s['success_rate']:.0%}"
         kpis = Table.grid(padding=(0, 3))
-        cells = [("jobs", s["jobs_total"]), ("success", rate), ("rendered", f"{s['rendered_seconds']:.0f}s"),
-                 ("median", f"{s['median_turnaround_s'] or '-'}s"), ("p95", f"{s['p95_turnaround_s'] or '-'}s"),
-                 ("retries", s["retries"]), ("edits", s["edits"]), ("batch jobs", s["batch_jobs"])]
+        cells = [
+            ("jobs", s["jobs_total"]),
+            ("success", rate),
+            ("rendered", f"{s['rendered_seconds']:.0f}s"),
+            ("median", f"{s['median_turnaround_s'] or '-'}s"),
+            ("p95", f"{s['p95_turnaround_s'] or '-'}s"),
+            ("retries", s["retries"]),
+            ("edits", s["edits"]),
+            ("batch jobs", s["batch_jobs"]),
+        ]
         for _ in cells:
             kpis.add_column(justify="center")
         kpis.add_row(*[Text(str(v), style="bold cyan") for _, v in cells])
         kpis.add_row(*[Text(k, style="dim") for k, _ in cells])
         self.query_one("#an-kpis", Static).update(kpis)
         by = sorted(s["by_template"].items(), key=lambda kv: -kv[1]["jobs"])
-        self.query_one("#an-templates", Static).update(Group(
-            Text("Jobs by template", style="bold underline"), bar_chart([(k, v["jobs"]) for k, v in by], 24),
-            Text("Rendered seconds by template", style="bold underline"),
-            bar_chart([(k, v["rendered_seconds"]) for k, v in by], 24, "{:.0f}s")))
+        self.query_one("#an-templates", Static).update(
+            Group(
+                Text("Jobs by template", style="bold underline"),
+                bar_chart([(k, v["jobs"]) for k, v in by], 24),
+                Text("Rendered seconds by template", style="bold underline"),
+                bar_chart([(k, v["rendered_seconds"]) for k, v in by], 24, "{:.0f}s"),
+            )
+        )
         daily = s["daily"]
         counts = [d["created"] for d in daily]
         ok = sum(d["succeeded"] for d in daily)
         failed = sum(d["failed"] for d in daily)
         labels = (daily[0]["date"][5:], daily[-1]["date"][5:]) if daily else None
-        self.query_one("#an-daily", Static).update(Group(
-            Text(f"Jobs per day — max {max(counts, default=0)}", style="bold underline"),
-            column_chart(counts[-60:], 8, labels),
-            Text.assemble(("succeeded ", "dim"), (str(ok), "green"), ("   failed ", "dim"), (str(failed), "red"))))
+        self.query_one("#an-daily", Static).update(
+            Group(
+                Text(f"Jobs per day — max {max(counts, default=0)}", style="bold underline"),
+                column_chart(counts[-60:], 8, labels),
+                Text.assemble(("succeeded ", "dim"), (str(ok), "green"), ("   failed ", "dim"), (str(failed), "red")),
+            )
+        )
 
 
 # ---------------------------------------------------------------- 7. templates
+
 
 class TemplatesView(View):
     def compose(self) -> ComposeResult:
@@ -609,23 +697,33 @@ class TemplatesView(View):
         for tpl in templates:
             st = tpl.get("caption_style", {})
             fg, box = st.get("text_color", "#FFFFFF")[:7], (st.get("box_color") or "#000000")[:7]
-            card = Table(title=Text.assemble(("★ " if tpl["id"] == recommended else "", "yellow"),
-                                             (tpl["name"], "bold")), show_header=False, width=46,
-                         border_style="yellow" if tpl["id"] == recommended else "magenta", title_justify="left")
+            card = Table(
+                title=Text.assemble(("★ " if tpl["id"] == recommended else "", "yellow"), (tpl["name"], "bold")),
+                show_header=False,
+                width=46,
+                border_style="yellow" if tpl["id"] == recommended else "magenta",
+                title_justify="left",
+            )
             card.add_column()
             card.add_row(Text(tpl["description"], style="italic"))
             card.add_row(Text.assemble(("  The quick brown fox  ", f"bold {fg} on {box}")))
-            card.add_row(Text(f"id {tpl['id']} · font {st.get('font_size', '?')}px · stroke "
-                              f"{st.get('stroke_width', '?')} · y {st.get('y_ratio', '?')}", style="dim"))
+            card.add_row(
+                Text(
+                    f"id {tpl['id']} · font {st.get('font_size', '?')}px · stroke "
+                    f"{st.get('stroke_width', '?')} · y {st.get('y_ratio', '?')}",
+                    style="dim",
+                )
+            )
             if tpl["id"] == recommended:
                 card.add_row(Text("recommended for your account", style="yellow"))
             cards.append(card)
         for i in range(0, len(cards), 2):
-            grid.add_row(*cards[i:i + 2])
+            grid.add_row(*cards[i : i + 2])
         self.query_one("#tpl-gallery", Static).update(grid)
 
 
 # ---------------------------------------------------------------- 8. account
+
 
 class AccountView(View):
     def compose(self) -> ComposeResult:
@@ -719,11 +817,14 @@ class AccountView(View):
             self.app.notify("Logged out. The API key was removed from the config file.")
             self.show()
 
-        self.app.push_screen(ConfirmScreen("Log out?", "The saved API key is removed from the config file. "
-                                                       "The server URL is kept."), done)
+        self.app.push_screen(
+            ConfirmScreen("Log out?", "The saved API key is removed from the config file. The server URL is kept."),
+            done,
+        )
 
 
 # ---------------------------------------------------------------- 9. doctor
+
 
 class DoctorView(View):
     def compose(self) -> ComposeResult:
@@ -746,13 +847,25 @@ class DoctorView(View):
         t = self.query_one("#doc-table", DataTable)
         t.clear()
         for c in checks:
-            t.add_row(c.name, Text(" PASS ", style="bold black on green") if c.ok
-                      else Text(" FAIL ", style="bold white on red"), c.detail)
+            t.add_row(
+                c.name,
+                Text(" PASS ", style="bold black on green") if c.ok else Text(" FAIL ", style="bold white on red"),
+                c.detail,
+            )
         passed = sum(c.ok for c in checks)
-        self.query_one("#doc-summary", Static).update(Text(
-            f"{passed}/{len(checks)} passed", style="bold green" if passed == len(checks) else "bold red"))
+        self.query_one("#doc-summary", Static).update(
+            Text(f"{passed}/{len(checks)} passed", style="bold green" if passed == len(checks) else "bold red")
+        )
 
 
-VIEW_CLASSES = {"dashboard": DashboardView, "create": CreateView, "library": LibraryView, "batches": BatchesView,
-                "experiments": ExperimentsView, "analytics": AnalyticsView, "templates": TemplatesView,
-                "account": AccountView, "doctor": DoctorView}
+VIEW_CLASSES = {
+    "dashboard": DashboardView,
+    "create": CreateView,
+    "library": LibraryView,
+    "batches": BatchesView,
+    "experiments": ExperimentsView,
+    "analytics": AnalyticsView,
+    "templates": TemplatesView,
+    "account": AccountView,
+    "doctor": DoctorView,
+}

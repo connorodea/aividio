@@ -23,13 +23,23 @@ def source_video(tmp_path_factory) -> Path:
     path = tmp_path_factory.mktemp("longvideo") / "source.mp4"
     subprocess.run(
         [
-            "ffmpeg", "-y",
-            "-f", "lavfi",
-            "-i", f"testsrc2=size={SRC_W}x{SRC_H}:rate=25:duration={SRC_DUR}",
-            "-f", "lavfi",
-            "-i", "sine=frequency=440:sample_rate=44100:duration=12",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-shortest",
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc2=size={SRC_W}x{SRC_H}:rate=25:duration={SRC_DUR}",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=44100:duration=12",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
             str(path),
         ],
         check=True,
@@ -57,10 +67,21 @@ def test_extract_audio(source_video, tmp_path):
     wav = extract_audio_wav(source_video, tmp_path / "audio.wav")
     assert wav.exists()
     out = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "a:0",
-         "-show_entries", "stream=sample_rate,channels,codec_name",
-         "-of", "default=nw=1:nk=0", str(wav)],
-        check=True, capture_output=True, text=True,
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=sample_rate,channels,codec_name",
+            "-of",
+            "default=nw=1:nk=0",
+            str(wav),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout
     assert "pcm_s16le" in out
     assert "16000" in out
@@ -76,9 +97,21 @@ def test_cut_vertical(source_video, tmp_path):
     assert info["width"] == 1080
     assert info["height"] == 1920
     out_streams = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0",
-         "-show_entries", "stream=codec_name,pix_fmt", "-of", "csv=p=0", str(out)],
-        check=True, capture_output=True, text=True,
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_name,pix_fmt",
+            "-of",
+            "csv=p=0",
+            str(out),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
     assert "h264" in out_streams
     assert "yuv420p" in out_streams
@@ -101,9 +134,13 @@ def test_cut_vertical_sidecar_srt(source_video, tmp_path):
 
 def test_segments_from_words():
     words = [
-        ("One", 0, 300), ("two.", 400, 800),
-        ("Three", 2000, 2300), ("four?", 2400, 2900),
-        ("Five", 15_000, 15_300), ("six", 15_600, 16_000), ("seven", 17_500, 17_800),
+        ("One", 0, 300),
+        ("two.", 400, 800),
+        ("Three", 2000, 2300),
+        ("four?", 2400, 2900),
+        ("Five", 15_000, 15_300),
+        ("six", 15_600, 16_000),
+        ("seven", 17_500, 17_800),
     ]
     segs = segments_from_words(words, max_gap_ms=700, max_len_ms=8000)
     # "six" ends at 16.0 s and "seven" starts at 17.5 s: a 1.5 s gap > max_gap_ms, so it breaks there too.

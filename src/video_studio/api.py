@@ -49,13 +49,14 @@ def _limiter():
 
 def current_tenant(request: Request, db: DbSession, authorization: Annotated[str | None, Header()] = None) -> uuid.UUID:
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing bearer token",
-                            headers={"WWW-Authenticate": "Bearer"})
-    key = db.execute(select(ApiKey).where(ApiKey.key_hash == hash_key(authorization[7:].strip()),
-                                          ApiKey.revoked_at.is_(None))).scalar_one_or_none()
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "missing bearer token", headers={"WWW-Authenticate": "Bearer"}
+        )
+    key = db.execute(
+        select(ApiKey).where(ApiKey.key_hash == hash_key(authorization[7:].strip()), ApiKey.revoked_at.is_(None))
+    ).scalar_one_or_none()
     if key is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid API key",
-                            headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid API key", headers={"WWW-Authenticate": "Bearer"})
     bind(tenant_id=str(key.tenant_id))
     limiter = _limiter()
     if limiter:
@@ -65,8 +66,11 @@ def current_tenant(request: Request, db: DbSession, authorization: Annotated[str
         verdict = limiter.hit(f"{key.id}:{kind}", LIMITS[kind])
         if not verdict.allowed:
             audit("rate_limited", kind=kind)
-            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "rate limit exceeded",
-                                headers={"Retry-After": str(max(1, verdict.retry_after_s))})
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "rate limit exceeded",
+                headers={"Retry-After": str(max(1, verdict.retry_after_s))},
+            )
     return key.tenant_id
 
 
@@ -178,21 +182,24 @@ def metrics(db: DbSession, authorization: Annotated[str | None, Header()] = None
     from sqlalchemy import func
 
     counts = dict(db.execute(select(Job.status, func.count()).group_by(Job.status)).all())
-    lines = ["# HELP video_studio_jobs Jobs currently in each status (all tenants).",
-             "# TYPE video_studio_jobs gauge"]
+    lines = ["# HELP video_studio_jobs Jobs currently in each status (all tenants).", "# TYPE video_studio_jobs gauge"]
     lines += [f'video_studio_jobs{{status="{s.value}"}} {counts.get(s, 0)}' for s in JobStatus]
-    return PlainTextResponse(render_prometheus() + "\n".join(lines) + "\n",
-                             media_type="text/plain; version=0.0.4")
+    return PlainTextResponse(render_prometheus() + "\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
 
 @app.post("/v1/jobs", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
-def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
-               idempotency_key: Annotated[str | None, Header(max_length=128)] = None) -> JobOut:
+def create_job(
+    body: JobCreate,
+    tenant_id: TenantId,
+    db: DbSession,
+    idempotency_key: Annotated[str | None, Header(max_length=128)] = None,
+) -> JobOut:
     from video_studio.worker import enqueue
 
     if idempotency_key:
-        existing = db.execute(select(Job).where(Job.tenant_id == tenant_id,
-                                                Job.idempotency_key == idempotency_key)).scalar_one_or_none()
+        existing = db.execute(
+            select(Job).where(Job.tenant_id == tenant_id, Job.idempotency_key == idempotency_key)
+        ).scalar_one_or_none()
         if existing:
             if existing.topic != body.topic:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different topic")
@@ -206,10 +213,17 @@ def create_job(body: JobCreate, tenant_id: TenantId, db: DbSession,
     if not decision.allowed:
         db.rollback()
         audit("job.rejected_quota", reason=decision.reason)
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, decision.reason,
-                            headers={"Retry-After": str(decision.retry_after_s or 60)})
-    job = Job(tenant_id=tenant_id, topic=body.topic, template=_resolve_template(db, tenant_id, body.template),
-              idempotency_key=idempotency_key)
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            decision.reason,
+            headers={"Retry-After": str(decision.retry_after_s or 60)},
+        )
+    job = Job(
+        tenant_id=tenant_id,
+        topic=body.topic,
+        template=_resolve_template(db, tenant_id, body.template),
+        idempotency_key=idempotency_key,
+    )
     db.add(job)
     try:
         db.commit()
@@ -235,12 +249,23 @@ def analytics(tenant_id: TenantId, db: DbSession, days: Annotated[int, Query(ge=
     from video_studio.analytics import JobRow, summarize
 
     now = utcnow()
-    jobs = db.execute(select(Job).where(Job.tenant_id == tenant_id,
-                                        Job.created_at >= now - timedelta(days=days))).scalars()
-    rows = [JobRow(status=j.status.value, template=j.template, created_at=j.created_at, started_at=j.started_at,
-                   finished_at=j.finished_at, duration_ms=(j.result or {}).get("duration_ms"), attempts=j.attempts,
-                   batch_id=str(j.batch_id) if j.batch_id else None,
-                   source_job_id=str(j.source_job_id) if j.source_job_id else None) for j in jobs]
+    jobs = db.execute(
+        select(Job).where(Job.tenant_id == tenant_id, Job.created_at >= now - timedelta(days=days))
+    ).scalars()
+    rows = [
+        JobRow(
+            status=j.status.value,
+            template=j.template,
+            created_at=j.created_at,
+            started_at=j.started_at,
+            finished_at=j.finished_at,
+            duration_ms=(j.result or {}).get("duration_ms"),
+            attempts=j.attempts,
+            batch_id=str(j.batch_id) if j.batch_id else None,
+            source_job_id=str(j.source_job_id) if j.source_job_id else None,
+        )
+        for j in jobs
+    ]
     return summarize(rows, now, days)
 
 
@@ -256,11 +281,17 @@ def account(tenant_id: TenantId, db: DbSession) -> dict:
         "tenant_id": str(tenant.id),
         "name": tenant.name,
         "plan": plan.name,
-        "limits": {"monthly_render_seconds": plan.monthly_render_seconds,
-                   "max_concurrent_jobs": plan.max_concurrent_jobs, "max_video_seconds": plan.max_video_seconds},
-        "usage": {"period_start": usage.period_start.isoformat(),
-                  "period_end": next_period_start(usage.period_start, tenant.created_at.day).isoformat(),
-                  "render_seconds_used": usage.render_seconds_used, "jobs_running": usage.jobs_running},
+        "limits": {
+            "monthly_render_seconds": plan.monthly_render_seconds,
+            "max_concurrent_jobs": plan.max_concurrent_jobs,
+            "max_video_seconds": plan.max_video_seconds,
+        },
+        "usage": {
+            "period_start": usage.period_start.isoformat(),
+            "period_end": next_period_start(usage.period_start, tenant.created_at.day).isoformat(),
+            "render_seconds_used": usage.render_seconds_used,
+            "jobs_running": usage.jobs_running,
+        },
     }
 
 
@@ -272,8 +303,9 @@ def templates(_tenant_id: TenantId) -> list[dict]:
 
 
 @app.get("/v1/jobs", response_model=list[JobOut])
-def list_jobs(tenant_id: TenantId, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 20,
-              before: datetime | None = None) -> list[JobOut]:
+def list_jobs(
+    tenant_id: TenantId, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 20, before: datetime | None = None
+) -> list[JobOut]:
     q = select(Job).where(Job.tenant_id == tenant_id)
     if before:
         q = q.where(Job.created_at < before)
@@ -288,8 +320,9 @@ def get_job(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> JobOut:
 
 @app.post("/v1/jobs/{job_id}/cancel", response_model=JobOut)
 def cancel_job(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> JobOut:
-    job = db.execute(select(Job).where(Job.id == job_id, Job.tenant_id == tenant_id)
-                     .with_for_update()).scalar_one_or_none()
+    job = db.execute(
+        select(Job).where(Job.id == job_id, Job.tenant_id == tenant_id).with_for_update()
+    ).scalar_one_or_none()
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
     if job.status in TERMINAL:
@@ -335,8 +368,15 @@ class BatchOut(BaseModel):
 def _batch_out(batch: Batch, jobs: list[Job]) -> BatchOut:
     counts = {s.value: sum(j.status == s for j in jobs) for s in JobStatus}
     progress = sum(j.progress for j in jobs) / len(jobs) if jobs else 0.0
-    return BatchOut(id=batch.id, name=batch.name, template=batch.template, created_at=batch.created_at,
-                    counts=counts, progress=round(progress, 4), jobs=[_out(j) for j in jobs])
+    return BatchOut(
+        id=batch.id,
+        name=batch.name,
+        template=batch.template,
+        created_at=batch.created_at,
+        counts=counts,
+        progress=round(progress, 4),
+        jobs=[_out(j) for j in jobs],
+    )
 
 
 @app.post("/v1/batches", status_code=status.HTTP_202_ACCEPTED, response_model=BatchOut)
@@ -395,8 +435,11 @@ def _derive_job(db: Session, tenant_id: uuid.UUID, parent: Job, timeline, event:
     decision = admit(db, tenant_id, utcnow())
     if not decision.allowed:
         db.rollback()
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, decision.reason,
-                            headers={"Retry-After": str(decision.retry_after_s or 60)})
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            decision.reason,
+            headers={"Retry-After": str(decision.retry_after_s or 60)},
+        )
     _require_files(parent)
     s = get_settings()
     src = job_dir(s.data_dir, tenant_id, parent.id)
@@ -502,9 +545,14 @@ def billing_checkout(body: CheckoutRequest, tenant_id: TenantId, db: DbSession) 
     s = get_settings()
     try:
         customer = _customer_id(db, tenant, stripe)
-        url = stripe.create_checkout_session(customer, stripe.price_for_lookup_key(lookup), s.billing_success_url,
-                                             s.billing_cancel_url, str(tenant_id),
-                                             f"checkout-{tenant_id}-{body.plan}-{uuid.uuid4().hex[:8]}")
+        url = stripe.create_checkout_session(
+            customer,
+            stripe.price_for_lookup_key(lookup),
+            s.billing_success_url,
+            s.billing_cancel_url,
+            str(tenant_id),
+            f"checkout-{tenant_id}-{body.plan}-{uuid.uuid4().hex[:8]}",
+        )
     except BillingError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
     audit("billing.checkout_started", plan=body.plan)
@@ -572,22 +620,34 @@ def _experiment_out(db: Session, exp) -> dict:
     from video_studio.db import ExperimentObservation, ExperimentVariant
     from video_studio.experiments import Observation, Variant, summarize
 
-    rows = db.execute(select(ExperimentVariant).where(ExperimentVariant.experiment_id == exp.id)
-                      .order_by(ExperimentVariant.key)).scalars().all()
+    rows = (
+        db.execute(
+            select(ExperimentVariant).where(ExperimentVariant.experiment_id == exp.id).order_by(ExperimentVariant.key)
+        )
+        .scalars()
+        .all()
+    )
     obs = db.execute(select(ExperimentObservation).where(ExperimentObservation.experiment_id == exp.id)).scalars()
     observations = [Observation(o.variant, o.impressions, o.views, o.watch_seconds, o.likes) for o in obs]
     jobs = {j.id: j for j in db.execute(select(Job).where(Job.id.in_([r.job_id for r in rows]))).scalars()}
-    return {"id": str(exp.id), "topic": exp.topic, "created_at": exp.created_at.isoformat(),
-            "variants": [{"key": r.key, "template": r.template, "job_id": str(r.job_id),
-                          "status": jobs[r.job_id].status.value} for r in rows],
-            "results": summarize([Variant(r.key, r.template) for r in rows], observations)}
+    return {
+        "id": str(exp.id),
+        "topic": exp.topic,
+        "created_at": exp.created_at.isoformat(),
+        "variants": [
+            {"key": r.key, "template": r.template, "job_id": str(r.job_id), "status": jobs[r.job_id].status.value}
+            for r in rows
+        ],
+        "results": summarize([Variant(r.key, r.template) for r in rows], observations),
+    }
 
 
 def _owned_experiment(db: Session, tenant_id: uuid.UUID, experiment_id: uuid.UUID):
     from video_studio.db import Experiment
 
-    exp = db.execute(select(Experiment).where(Experiment.id == experiment_id,
-                                              Experiment.tenant_id == tenant_id)).scalar_one_or_none()
+    exp = db.execute(
+        select(Experiment).where(Experiment.id == experiment_id, Experiment.tenant_id == tenant_id)
+    ).scalar_one_or_none()
     if exp is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "experiment not found")
     return exp
@@ -649,8 +709,9 @@ def get_experiment(experiment_id: uuid.UUID, tenant_id: TenantId, db: DbSession)
 
 
 @app.get("/v1/recommendations")
-def get_recommendation(tenant_id: TenantId, db: DbSession,
-                       half_life_days: Annotated[float, Query(gt=0, le=365)] = 30.0) -> dict:
+def get_recommendation(
+    tenant_id: TenantId, db: DbSession, half_life_days: Annotated[float, Query(gt=0, le=365)] = 30.0
+) -> dict:
     """Recommend a default template from this tenant's significant A/B experiments."""
     return _recommendation(db, tenant_id, half_life_days)
 
@@ -689,10 +750,12 @@ def _recommendation(db: Session, tenant_id: uuid.UUID, half_life_days: float = 3
     if ids:
         for v in db.execute(select(ExperimentVariant).where(ExperimentVariant.experiment_id.in_(ids))).scalars():
             variants[v.experiment_id][v.key] = v.template
-        for o in db.execute(select(ExperimentObservation)
-                            .where(ExperimentObservation.experiment_id.in_(ids))).scalars():
-            observations[o.experiment_id].append(Observation(o.variant, o.impressions, o.views,
-                                                             o.watch_seconds, o.likes))
+        for o in db.execute(
+            select(ExperimentObservation).where(ExperimentObservation.experiment_id.in_(ids))
+        ).scalars():
+            observations[o.experiment_id].append(
+                Observation(o.variant, o.impressions, o.views, o.watch_seconds, o.likes)
+            )
             last_seen[o.experiment_id] = max(last_seen[o.experiment_id], o.recorded_at)
     results = [ExperimentResult(str(i), last_seen[i], variants[i], observations[i]) for i in ids]
     return recommend(results, TEMPLATES, DEFAULT_TEMPLATE, datetime.now(UTC), half_life_days)
@@ -742,13 +805,16 @@ def job_files(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> Download
         from video_studio.objectstore import from_settings, object_key
 
         store = from_settings(s)
-        return DownloadLinks(expires_in=s.signed_url_ttl_s, files={
-            name: store.presigned_get(object_key(tenant_id, job_id, name), s.signed_url_ttl_s, name)
-            for name in DOWNLOADABLE})
+        return DownloadLinks(
+            expires_in=s.signed_url_ttl_s,
+            files={
+                name: store.presigned_get(object_key(tenant_id, job_id, name), s.signed_url_ttl_s, name)
+                for name in DOWNLOADABLE
+            },
+        )
     try:
         links = {
-            name: f"{s.public_base_url}/v1/media/"
-            + sign(s.signing_secret, tenant_id, job_id, name, s.signed_url_ttl_s)
+            name: f"{s.public_base_url}/v1/media/" + sign(s.signing_secret, tenant_id, job_id, name, s.signed_url_ttl_s)
             for name in DOWNLOADABLE
         }
     except SigningError as exc:

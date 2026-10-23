@@ -296,10 +296,13 @@ def test_redis_limiter_translates_a_negative_retry_after_to_minus_one():
     assert verdict == Verdict(False, 0, -1)  # no refill: there is no meaningful wait time
 
 
-@pytest.mark.parametrize("error", [
-    redis.exceptions.ConnectionError("connection refused"),
-    redis.exceptions.TimeoutError("socket timed out"),
-])
+@pytest.mark.parametrize(
+    "error",
+    [
+        redis.exceptions.ConnectionError("connection refused"),
+        redis.exceptions.TimeoutError("socket timed out"),
+    ],
+)
 def test_redis_limiter_fails_open_on_redis_errors(error):
     verdict = RedisRateLimiter(_FakeRedis(_FakeScript(error=error))).hit("k", Limit(10, 1.0))
     assert verdict == Verdict(True, -1, 0)  # availability beats limiting while Redis is down
@@ -481,8 +484,9 @@ def test_execute_success_records_progress_and_result(make_tenant, monkeypatch):
     tid, _ = make_tenant("rt-exec-success", plan="business")
     job_id = _make_job(tid, status=JobStatus.QUEUED)
 
-    def fake_run_pipeline(topic, _directory, providers_arg, _settings, *, on_stage, is_cancelled, on_progress,
-                          template, max_duration_ms):
+    def fake_run_pipeline(
+        topic, _directory, providers_arg, _settings, *, on_stage, is_cancelled, on_progress, template, max_duration_ms
+    ):
         assert topic == "runtime test"
         assert providers_arg is _FAKE_PROVIDERS and template is _FAKE_TEMPLATE
         assert max_duration_ms > 0
@@ -515,8 +519,9 @@ def test_execute_cancellation_mid_run_marks_the_job_cancelled(make_tenant, monke
     tid, _ = make_tenant("rt-exec-cancel", plan="business")
     job_id = _make_job(tid, status=JobStatus.QUEUED)
 
-    def fake_run_pipeline(topic, _directory, _providers, _settings, *, on_stage, is_cancelled, on_progress,
-                          template, max_duration_ms):
+    def fake_run_pipeline(
+        topic, _directory, _providers, _settings, *, on_stage, is_cancelled, on_progress, template, max_duration_ms
+    ):
         on_stage("rendering")
         assert is_cancelled() is False
         with session_scope() as db:

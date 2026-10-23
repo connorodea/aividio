@@ -41,9 +41,7 @@ class CaptionEdit(BaseModel):
     @model_validator(mode="after")
     def _require_change(self) -> "CaptionEdit":
         if self.text is None and self.start_ms is None and self.duration_ms is None:
-            raise ValueError(
-                "caption edit must set at least one of text, start_ms, duration_ms"
-            )
+            raise ValueError("caption edit must set at least one of text, start_ms, duration_ms")
         return self
 
 
@@ -76,10 +74,7 @@ def apply_edits(tl: Timeline, req: EditRequest) -> Timeline:
     original = tl.captions()  # sorted by start_ms; edit indexes address this
     for edit in req.captions:
         if edit.index >= len(original):
-            raise ValueError(
-                f"unknown caption index {edit.index} "
-                f"(timeline has {len(original)} captions)"
-            )
+            raise ValueError(f"unknown caption index {edit.index} (timeline has {len(original)} captions)")
 
     merged: dict[int, Caption] = {}
     for edit in req.captions:
@@ -104,9 +99,7 @@ def apply_edits(tl: Timeline, req: EditRequest) -> Timeline:
     order = sorted(range(len(track)), key=lambda i: track[i].start_ms)
     for prev, cur in zip(order, order[1:], strict=False):
         if track[cur].start_ms < track[prev].start_ms + track[prev].duration_ms:
-            raise ValueError(
-                f"caption indexes {prev} and {cur} overlap after the edit"
-            )
+            raise ValueError(f"caption indexes {prev} and {cur} overlap after the edit")
 
     # Swap edited captions back into their original item positions; every
     # non-caption item is carried over untouched. Sorting the caption item
@@ -117,10 +110,7 @@ def apply_edits(tl: Timeline, req: EditRequest) -> Timeline:
         key=lambda p: tl.items[p].start_ms,
     )
     by_position = {positions[i]: merged[i] for i in merged}
-    new_items = [
-        by_position.get(pos, item) if item.type == "caption" else item
-        for pos, item in enumerate(tl.items)
-    ]
+    new_items = [by_position.get(pos, item) if item.type == "caption" else item for pos, item in enumerate(tl.items)]
 
     # Rebuild through the constructor so the result genuinely re-validates.
     return Timeline(

@@ -54,7 +54,7 @@ def parse_admin_json(out: str) -> dict:
     candidates = [out]
     start, end = out.find("{"), out.rfind("}")
     if start >= 0 and end > start:
-        candidates.append(out[start:end + 1])
+        candidates.append(out[start : end + 1])
     candidates += [line.strip() for line in reversed(out.splitlines())]
     for candidate in candidates:
         try:
@@ -86,7 +86,8 @@ class Stack:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
         if proc.returncode != 0:
             raise RuntimeError(
-                f"admin command failed ({proc.returncode}): {(proc.stderr or proc.stdout).strip()[:200]}")
+                f"admin command failed ({proc.returncode}): {(proc.stderr or proc.stdout).strip()[:200]}"
+            )
         creds = parse_admin_json(proc.stdout)
         return Tenant(name, str(creds["tenant_id"]), str(creds["api_key"]))
 
@@ -102,8 +103,15 @@ class Stack:
                 time.sleep(1 + attempt)
         raise AssertionError("unreachable")
 
-    def post(self, tenant: Tenant, path: str, body=None, idem: str | None = None,
-             content: bytes | None = None, content_type: str | None = None) -> httpx.Response:
+    def post(
+        self,
+        tenant: Tenant,
+        path: str,
+        body=None,
+        idem: str | None = None,
+        content: bytes | None = None,
+        content_type: str | None = None,
+    ) -> httpx.Response:
         headers = dict(tenant.auth)
         if idem is not None:
             headers["Idempotency-Key"] = idem
@@ -180,8 +188,10 @@ def scenario_happy(st: Stack):
     job_id = create(st, tenant, HAPPY_TOPIC)
     started = time.monotonic()
     job = st.poll(tenant, job_id)
-    need(job.get("status") == "succeeded",
-         f"job ended {job.get('status')}: {job.get('error') or job.get('detail') or 'poll timed out'}")
+    need(
+        job.get("status") == "succeeded",
+        f"job ended {job.get('status')}: {job.get('error') or job.get('detail') or 'poll timed out'}",
+    )
     response = st.get(tenant, f"/v1/jobs/{job_id}/files")
     need(response.status_code == 200, f"GET files -> {response.status_code}")
     links = (response.json() or {}).get("files") or {}
@@ -198,16 +208,22 @@ def scenario_happy(st: Stack):
     srt_body = st.client.get(links[srt])
     need(srt_body.status_code == 200 and srt_body.content.strip(), f"{srt} is empty or -> {srt_body.status_code}")
     st.happy = Happy(tenant, job_id, links)
-    return ("1 happy path", True, f"job {job_id[:8]} succeeded in {time.monotonic() - started:.0f}s; "
-            f"{len(links)} links OK; ftyp box OK; srt {len(srt_body.content)} B")
+    return (
+        "1 happy path",
+        True,
+        f"job {job_id[:8]} succeeded in {time.monotonic() - started:.0f}s; "
+        f"{len(links)} links OK; ftyp box OK; srt {len(srt_body.content)} B",
+    )
 
 
 def scenario_unicode(st: Stack):
     tenant = st.happy.tenant if st.happy else st.tenant("unicode", plan="business")
     job_id = create(st, tenant, UNICODE_TOPIC)
     job = st.poll(tenant, job_id)
-    need(job.get("status") == "succeeded",
-         f"job ended {job.get('status')}: {job.get('error') or job.get('detail') or 'poll timed out'}")
+    need(
+        job.get("status") == "succeeded",
+        f"job ended {job.get('status')}: {job.get('error') or job.get('detail') or 'poll timed out'}",
+    )
     need(job.get("topic") == UNICODE_TOPIC, f"topic echoed as {job.get('topic')!r}")
     return "2 unicode+emoji+RTL topic", True, f"job {job_id[:8]} succeeded with the topic echoed verbatim"
 
@@ -216,17 +232,22 @@ def scenario_topic_edges(st: Stack):
     tenant = st.tenant("length")
     topic500 = ("e2e edge maximum length topic. " * 25)[:500]
     job_id = create(st, tenant, topic500)
-    cases = [("501-char topic", {"topic": topic500 + "x", "template": "bold"}),
-             ("whitespace-only topic", {"topic": "   \t \n  ", "template": "bold"}),
-             ("missing body", None)]
+    cases = [
+        ("501-char topic", {"topic": topic500 + "x", "template": "bold"}),
+        ("whitespace-only topic", {"topic": "   \t \n  ", "template": "bold"}),
+        ("missing body", None),
+    ]
     for label, body in cases:
         response = st.post(tenant, "/v1/jobs", body)
         need(response.status_code == 422, f"{label} -> {response.status_code}")
     response = st.post(tenant, "/v1/jobs", content=b'{"topic": "unterminated', content_type="application/json")
     need(response.status_code == 422, f"non-JSON body -> {response.status_code}")
     st.try_cancel(tenant, job_id)
-    return ("3 topic length/shape edges", True,
-            "500 chars accepted; 501 chars, whitespace-only, missing body and non-JSON body all 422")
+    return (
+        "3 topic length/shape edges",
+        True,
+        "500 chars accepted; 501 chars, whitespace-only, missing body and non-JSON body all 422",
+    )
 
 
 def scenario_idempotency(st: Stack):
@@ -235,8 +256,10 @@ def scenario_idempotency(st: Stack):
     topic = "Idempotency probe topic for the e2e edge suite"
     job_id = create(st, tenant, topic, idem=key)
     replay = st.post(tenant, "/v1/jobs", {"topic": topic, "template": "bold"}, idem=key)
-    need(replay.status_code == 202 and replay.json().get("id") == job_id,
-         f"replay with the same key -> {replay.status_code}: {replay.text[:120]}")
+    need(
+        replay.status_code == 202 and replay.json().get("id") == job_id,
+        f"replay with the same key -> {replay.status_code}: {replay.text[:120]}",
+    )
     conflict = st.post(tenant, "/v1/jobs", {"topic": topic + " (different)", "template": "bold"}, idem=key)
     need(conflict.status_code == 409, f"same key with a different topic -> {conflict.status_code}")
     st.try_cancel(tenant, job_id)
@@ -251,8 +274,10 @@ def scenario_cancel(st: Stack):
     need(cancel.status_code == 200, f"cancel while queued/running -> {cancel.status_code}: {cancel.text[:120]}")
     job = st.poll(tenant, target)
     status = job.get("status")
-    need(status in ("cancelled", "succeeded"),
-         f"job ended {status}: {job.get('error') or job.get('detail') or 'poll timed out'}")
+    need(
+        status in ("cancelled", "succeeded"),
+        f"job ended {status}: {job.get('error') or job.get('detail') or 'poll timed out'}",
+    )
     again = st.post(tenant, f"/v1/jobs/{target}/cancel")
     need(again.status_code == 409, f"second cancel -> {again.status_code}")
     files = st.get(tenant, f"/v1/jobs/{target}/files")
@@ -272,8 +297,10 @@ def scenario_free_concurrency(st: Stack):
     second = st.post(tenant, "/v1/jobs", {"topic": "Free plan concurrency probe topic two", "template": "bold"})
     need(second.status_code == 429, f"second job while the first is active -> {second.status_code}")
     retry = second.headers.get("Retry-After")
-    need(retry is not None and str(retry).strip().isdigit() and int(retry) >= 1,
-         f"429 without a usable Retry-After header: {retry!r}")
+    need(
+        retry is not None and str(retry).strip().isdigit() and int(retry) >= 1,
+        f"429 without a usable Retry-After header: {retry!r}",
+    )
     st.try_cancel(tenant, first)
     return "6 free-plan concurrency", True, f"second create -> 429 with Retry-After {retry}s"
 
@@ -282,11 +309,13 @@ def scenario_cross_tenant(st: Stack):
     a, b = st.tenant("iso_a"), st.tenant("iso_b")
     job_a = create(st, a, "Cross-tenant isolation probe topic A")
     job_b = create(st, b, "Cross-tenant isolation probe topic B")
-    probes = [("GET", f"/v1/jobs/{job_a}", None),
-              ("POST", f"/v1/jobs/{job_a}/cancel", None),
-              ("GET", f"/v1/jobs/{job_a}/files", None),
-              ("POST", f"/v1/jobs/{job_a}/edits", {"captions": [{"index": 0, "text": "sneak"}]}),
-              ("POST", f"/v1/jobs/{job_a}/exports", {"preset": "square"})]
+    probes = [
+        ("GET", f"/v1/jobs/{job_a}", None),
+        ("POST", f"/v1/jobs/{job_a}/cancel", None),
+        ("GET", f"/v1/jobs/{job_a}/files", None),
+        ("POST", f"/v1/jobs/{job_a}/edits", {"captions": [{"index": 0, "text": "sneak"}]}),
+        ("POST", f"/v1/jobs/{job_a}/exports", {"preset": "square"}),
+    ]
     for method, path, body in probes:
         response = st.post(b, path, body) if method == "POST" else st.get(b, path)
         need(response.status_code == 404, f"foreign tenant {method} {path} -> {response.status_code}")
@@ -328,8 +357,10 @@ def scenario_caption_edit(st: Stack):
     child = edit.json()
     need(child.get("source_job_id") == parent, f"child source_job_id is {child.get('source_job_id')!r}")
     job = st.poll(tenant, child["id"])
-    need(job.get("status") == "succeeded",
-         f"edit child ended {job.get('status')}: {job.get('error') or job.get('detail') or 'poll timed out'}")
+    need(
+        job.get("status") == "succeeded",
+        f"edit child ended {job.get('status')}: {job.get('error') or job.get('detail') or 'poll timed out'}",
+    )
     files = st.get(tenant, f"/v1/jobs/{child['id']}/files")
     need(files.status_code == 200, f"child files -> {files.status_code}")
     links = (files.json() or {}).get("files") or {}
@@ -339,8 +370,11 @@ def scenario_caption_edit(st: Stack):
     need(srt_body.status_code == 200 and marker in srt_body.text, f"edited text missing from {srt}")
     bad = st.post(tenant, f"/v1/jobs/{parent}/edits", {"captions": [{"index": 999, "text": "bogus"}]})
     need(bad.status_code == 422, f"edit with index 999 -> {bad.status_code}")
-    return ("9 caption edit", True, f"child {child['id'][:8]} succeeded; {srt} carries the edited text; "
-            f"index 999 -> 422")
+    return (
+        "9 caption edit",
+        True,
+        f"child {child['id'][:8]} succeeded; {srt} carries the edited text; index 999 -> 422",
+    )
 
 
 def scenario_exports(st: Stack):
@@ -351,12 +385,16 @@ def scenario_exports(st: Stack):
         export = st.post(tenant, f"/v1/jobs/{parent}/exports", {"preset": preset})
         need(export.status_code == 202, f"{preset} export -> {export.status_code}: {export.text[:120]}")
         job = st.poll(tenant, export.json()["id"])
-        need(job.get("status") == "succeeded",
-             f"{preset} export ended {job.get('status')}: {job.get('error') or job.get('detail') or 'poll timed out'}")
+        need(
+            job.get("status") == "succeeded",
+            f"{preset} export ended {job.get('status')}: {job.get('error') or job.get('detail') or 'poll timed out'}",
+        )
         result = job.get("result") or {}
-        need(result.get("width") == width and result.get("height") == height,
-             f"{preset} result is {result.get('width')}x{result.get('height')}, wanted {width}x{height} "
-             f"(result keys: {sorted(result)})")
+        need(
+            result.get("width") == width and result.get("height") == height,
+            f"{preset} result is {result.get('width')}x{result.get('height')}, wanted {width}x{height} "
+            f"(result keys: {sorted(result)})",
+        )
         notes.append(f"{preset} {width}x{height}")
     return "10 exports", True, "; ".join(notes)
 
@@ -371,8 +409,10 @@ def scenario_batch(st: Stack):
     need(len(jobs) == 3, f"batch created {len(jobs)} jobs, wanted 3")
     for job in jobs:
         final = st.poll(tenant, job["id"])
-        need(final.get("status") == "succeeded",
-             f"batch job {job['id'][:8]} ended {final.get('status')}: {final.get('error') or 'poll timed out'}")
+        need(
+            final.get("status") == "succeeded",
+            f"batch job {job['id'][:8]} ended {final.get('status')}: {final.get('error') or 'poll timed out'}",
+        )
     fetched = st.get(tenant, f"/v1/batches/{batch['id']}")
     need(fetched.status_code == 200, f"GET batch -> {fetched.status_code}")
     counts = (fetched.json() or {}).get("counts") or {}
@@ -400,8 +440,11 @@ def scenario_rate_limit(st: Stack):
             break
         time.sleep(0.25)
     need(recovered, f"reads did not recover within 3 s of the burst (Retry-After {retry}s)")
-    return ("12 rate limit", True, f"burst hit 429s with Retry-After {retry}s; "
-            f"reads recovered in {time.monotonic() - started:.2f}s")
+    return (
+        "12 rate limit",
+        True,
+        f"burst hit 429s with Retry-After {retry}s; reads recovered in {time.monotonic() - started:.2f}s",
+    )
 
 
 def scenario_analytics(st: Stack):
@@ -412,8 +455,10 @@ def scenario_analytics(st: Stack):
     need(response.status_code == 200, f"GET analytics -> {response.status_code}")
     data = response.json()
     total = data.get("jobs_total")
-    need(isinstance(total, (int, float)) and total >= created,
-         f"jobs_total is {total!r}, expected >= {created} (analytics keys: {sorted(data)})")
+    need(
+        isinstance(total, (int, float)) and total >= created,
+        f"jobs_total is {total!r}, expected >= {created} (analytics keys: {sorted(data)})",
+    )
     return "13 analytics", True, f"jobs_total {total} >= {created} jobs created on this tenant"
 
 
@@ -484,8 +529,10 @@ def scenario_postgres_down(st: Stack):
         ready = st.client.get(f"{st.base}/ready")
     finally:
         _compose("start", "postgres")
-    need(r.status_code == 503 and r.json().get("detail") == "database unavailable" and r.headers.get("retry-after"),
-         f"with postgres down -> {r.status_code} {r.text[:80]}")
+    need(
+        r.status_code == 503 and r.json().get("detail") == "database unavailable" and r.headers.get("retry-after"),
+        f"with postgres down -> {r.status_code} {r.text[:80]}",
+    )
     db_down = ready.status_code == 503 and ready.json().get("database", "").startswith("down")
     need(db_down, f"/ready -> {ready.text[:80]}")
     deadline = time.monotonic() + 60
@@ -516,11 +563,17 @@ def report(results: list[tuple[str, bool, str, float]]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://localhost:8080", help="base URL of the live stack")
-    parser.add_argument("--admin-cmd", default="docker compose exec -T api video-studio create-tenant",
-                        help="shell prefix; '<cmd> NAME [--plan P]' must print {tenant_id, api_key} JSON")
+    parser.add_argument(
+        "--admin-cmd",
+        default="docker compose exec -T api video-studio create-tenant",
+        help="shell prefix; '<cmd> NAME [--plan P]' must print {tenant_id, api_key} JSON",
+    )
     parser.add_argument("--timeout-s", type=float, default=240.0, help="per-job polling timeout in seconds")
-    parser.add_argument("--chaos", action="store_true",
-                        help="also stop/kill containers (worker crash, redis down, postgres down); local stacks only")
+    parser.add_argument(
+        "--chaos",
+        action="store_true",
+        help="also stop/kill containers (worker crash, redis down, postgres down); local stacks only",
+    )
     args = parser.parse_args(argv)
     scenarios = SCENARIOS + (CHAOS if args.chaos else [])
     stack = Stack(args.url, args.admin_cmd, args.timeout_s)

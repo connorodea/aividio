@@ -25,6 +25,7 @@ def _mock(handler) -> httpx.Client:
 
 # ---------------------------------------------------------------- config
 
+
 def test_config_load_requires_login(monkeypatch, tmp_path):
     monkeypatch.setattr(client_mod, "CONFIG_PATH", tmp_path / "missing.json")
     monkeypatch.delenv("VS_API_URL", raising=False)
@@ -58,6 +59,7 @@ def test_config_save_atomic_and_private(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------- client GETs
+
 
 def test_get_retries_then_succeeds(monkeypatch):
     sleeps = []
@@ -120,8 +122,15 @@ def test_client_endpoints_payload_and_params():
     seen = []
 
     def handler(request):
-        seen.append((request.method, request.url.path, dict(request.url.params), json.loads(request.content or b"{}"),
-                      dict(request.headers)))
+        seen.append(
+            (
+                request.method,
+                request.url.path,
+                dict(request.url.params),
+                json.loads(request.content or b"{}"),
+                dict(request.headers),
+            )
+        )
         path = request.url.path
         if path == "/v1/jobs" and request.method == "POST":
             return httpx.Response(200, json={"id": "job1"})
@@ -238,18 +247,20 @@ def test_download_error_status(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- tui
 
+
 def test_progress_panel_failed_and_succeeded_and_queued():
-    failed = tui.progress_panel({"id": "f" * 12, "topic": "t", "status": "failed", "stage": "media",
-                                 "progress": 0.4, "detail": "boom"}, started=0.0, tick=0)
+    failed = tui.progress_panel(
+        {"id": "f" * 12, "topic": "t", "status": "failed", "stage": "media", "progress": 0.4, "detail": "boom"},
+        started=0.0,
+        tick=0,
+    )
     out = _render(failed)
     assert "✘" in out and "boom" in out and "failed" in out
 
-    ok = tui.progress_panel({"id": "s" * 12, "topic": "t", "status": "succeeded", "progress": 1.0},
-                            started=0.0, tick=3)
+    ok = tui.progress_panel({"id": "s" * 12, "topic": "t", "status": "succeeded", "progress": 1.0}, started=0.0, tick=3)
     assert _render(ok).count("✔") == len(tui.STAGES)
 
-    queued = tui.progress_panel({"id": "q" * 12, "topic": "t", "status": "queued", "progress": 0},
-                                started=0.0, tick=0)
+    queued = tui.progress_panel({"id": "q" * 12, "topic": "t", "status": "queued", "progress": 0}, started=0.0, tick=0)
     out_q = _render(queued)
     assert "waiting for a worker" in out_q and "ETA" not in out_q
 
@@ -261,10 +272,15 @@ def test_progress_panel_eta_and_unknown_stage():
 
 
 def test_batch_table():
-    batch = {"name": "b", "progress": 0.5,
-             "jobs": [{"topic": "t1", "status": "succeeded", "progress": 1.0, "detail": ""},
-                      {"topic": "t2", "status": "failed", "progress": 0.5, "detail": "x"},
-                      {"topic": "t3", "status": "weird", "progress": None}]}
+    batch = {
+        "name": "b",
+        "progress": 0.5,
+        "jobs": [
+            {"topic": "t1", "status": "succeeded", "progress": 1.0, "detail": ""},
+            {"topic": "t2", "status": "failed", "progress": 0.5, "detail": "x"},
+            {"topic": "t3", "status": "weird", "progress": None},
+        ],
+    }
     out = _render(tui.batch_table(batch, started=0.0))
     for s in ("t1", "t2", "t3", "succeeded", "failed", "weird"):
         assert s in out
@@ -272,9 +288,18 @@ def test_batch_table():
 
 
 def test_summary_table():
-    result = {"title": "My Vid", "width": 1280, "height": 720, "duration_ms": 2500,
-              "video_codec": "h264", "audio_codec": "aac", "scenes": 4, "captions": 8,
-              "size_bytes": 2_500_000, "sha256": "abcdef0123456789zz"}
+    result = {
+        "title": "My Vid",
+        "width": 1280,
+        "height": 720,
+        "duration_ms": 2500,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "scenes": 4,
+        "captions": 8,
+        "size_bytes": 2_500_000,
+        "sha256": "abcdef0123456789zz",
+    }
     out = _render(tui.summary_table(result, {"mp4": "/tmp/x.mp4"}))  # noqa: S108
     assert "My Vid" in out and "1280×720" in out and "2.5 s" in out
     assert "h264 / aac" in out and "abcdef0123456789…" in out and "/tmp/x.mp4" in out  # noqa: S108
@@ -295,10 +320,14 @@ def test_storyboard_and_contact_sheet(tmp_path):
 
 
 def test_timeline_strip_single_scene_fills_width_and_clamps_captions():
-    tl = {"duration_ms": 1000,
-          "items": [{"type": "visual", "start_ms": 0, "duration_ms": 200},
-                    {"type": "caption", "start_ms": 990, "duration_ms": 100},
-                    {"type": "caption", "start_ms": 400, "duration_ms": 10}]}
+    tl = {
+        "duration_ms": 1000,
+        "items": [
+            {"type": "visual", "start_ms": 0, "duration_ms": 200},
+            {"type": "caption", "start_ms": 990, "duration_ms": 100},
+            {"type": "caption", "start_ms": 400, "duration_ms": 10},
+        ],
+    }
     strip = tui.timeline_strip(tl, width=10)
     scene_line = strip.renderables[0].plain
     # "1" label plus 9 spaces of padding fill the whole strip width
@@ -323,8 +352,10 @@ def test_extract_frames_and_waveform_with_fake_ffmpeg(tmp_path, monkeypatch):
         if str(dest).endswith(".png"):
             Image.new("RGB", (30, 20), (1, 2, 3)).save(dest)
         elif kw.get("capture_output"):
+
             class R:
                 stdout = array.array("h", [0, 1000, -2000, 500] * 20).tobytes()
+
             return R()
         return None
 
@@ -334,7 +365,7 @@ def test_extract_frames_and_waveform_with_fake_ffmpeg(tmp_path, monkeypatch):
     assert calls[0][calls[0].index("-ss") + 1] == "0.500"
     wave = tui.waveform(tmp_path / "v.mp4", width=8)
     assert wave.plain.startswith("audio    ")
-    assert all(ch in tui.SPARK for ch in wave.plain[len("audio    "):].strip())
+    assert all(ch in tui.SPARK for ch in wave.plain[len("audio    ") :].strip())
 
 
 def test_waveform_empty_audio_returns_none(tmp_path, monkeypatch):

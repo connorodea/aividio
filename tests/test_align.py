@@ -326,12 +326,8 @@ def test_cues_stay_within_spans_and_never_overlap():
     assert len(cues) == 9
     assert all(cue.duration_ms >= 1 for cue in cues)
     for cue in cues:
-        assert any(
-            start <= cue.start_ms and cue.start_ms + cue.duration_ms <= end
-            for start, end in spans
-        )
+        assert any(start <= cue.start_ms and cue.start_ms + cue.duration_ms <= end for start, end in spans)
     assert all(
-        later.start_ms >= earlier.start_ms + earlier.duration_ms
-        for earlier, later in zip(cues, cues[1:], strict=False)
+        later.start_ms >= earlier.start_ms + earlier.duration_ms for earlier, later in zip(cues, cues[1:], strict=False)
     )
     assert " ".join(cue.text for cue in cues).split() == " ".join(sentences).split()

@@ -2,6 +2,7 @@
 
 Pure, deterministic module operating on transcript segments (SRT or ASR output).
 """
+
 from __future__ import annotations
 
 import re
@@ -9,12 +10,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 _SENTENCE_FINAL = (".", "?", "!")
-_TIMESTAMP_RE = re.compile(
-    r"^(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})$"
-)
-_HOOK_WORDS = frozenset(
-    {"why", "how", "secret", "mistake", "never", "stop"}
-)
+_TIMESTAMP_RE = re.compile(r"^(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})$")
+_HOOK_WORDS = frozenset({"why", "how", "secret", "mistake", "never", "stop"})
 
 
 @dataclass(frozen=True)
@@ -160,13 +157,8 @@ def find_clips(
     for cand in scored:
         if len(chosen) == count:
             break
-        if any(
-            not (cand[2] <= c[1] or cand[1] >= c[2]) for c in chosen
-        ):
+        if any(not (cand[2] <= c[1] or cand[1] >= c[2]) for c in chosen):
             continue
         chosen.append(cand)
     chosen.sort(key=lambda t: t[1])
-    return [
-        Clip(start_ms=s, end_ms=e, score=sc, text=tx, reasons=r)
-        for sc, s, e, r, tx in chosen
-    ]
+    return [Clip(start_ms=s, end_ms=e, score=sc, text=tx, reasons=r) for sc, s, e, r, tx in chosen]

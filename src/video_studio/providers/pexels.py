@@ -91,11 +91,7 @@ class PexelsMediaProvider:
 
     @staticmethod
     def _select_file(video: dict[str, Any], target_height: int) -> dict[str, Any]:
-        files = [
-            item
-            for item in (video.get("video_files") or [])
-            if item.get("file_type") == "video/mp4"
-        ]
+        files = [item for item in (video.get("video_files") or []) if item.get("file_type") == "video/mp4"]
         if not files:
             raise ProviderError("video has no mp4 files", retryable=False)
         tall_enough = [item for item in files if item.get("height", 0) >= target_height]
@@ -126,8 +122,7 @@ class PexelsMediaProvider:
                         written += len(chunk)
                         if written > MAX_DOWNLOAD_BYTES:
                             raise ProviderError(
-                                f"pexels download for video {video_id} exceeds"
-                                f" {MAX_DOWNLOAD_BYTES} bytes",
+                                f"pexels download for video {video_id} exceeds {MAX_DOWNLOAD_BYTES} bytes",
                                 retryable=False,
                             )
                         handle.write(chunk)

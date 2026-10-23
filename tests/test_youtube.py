@@ -26,9 +26,7 @@ class FakeHttpError(Exception):
     def __init__(self, status, reason):
         super().__init__(f"HTTP {status}: {reason}")
         self.resp = FakeResp(status, reason)
-        self.content = json.dumps(
-            {"error": {"errors": [{"reason": reason}]}}
-        ).encode()
+        self.content = json.dumps({"error": {"errors": [{"reason": reason}]}}).encode()
 
 
 class FakeRequest:

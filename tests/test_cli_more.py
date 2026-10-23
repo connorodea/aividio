@@ -13,22 +13,48 @@ from video_studio.client import ClientError
 from video_studio.clips import Clip
 from video_studio.youtube import PublishError
 
-TIMELINE = {"duration_ms": 4000, "items": [
-    {"type": "visual", "start_ms": 0, "duration_ms": 2000},
-    {"type": "visual", "start_ms": 2000, "duration_ms": 2000},
-    {"type": "caption", "start_ms": 0, "duration_ms": 1500, "text": "bees dance"},
-    {"type": "caption", "start_ms": 2500, "duration_ms": 1000, "text": "honey"},
-]}
-CONTENT = {"output.mp4": b"\x00\x00mp4-bytes", "timeline.json": json.dumps(TIMELINE).encode(),
-           "captions.srt": b"1\n00:00:00,000 --> 00:00:01,500\nbees dance\n"}
-RESULT = {"title": "Honey", "width": 1080, "height": 1920, "duration_ms": 4000, "video_codec": "h264",
-          "audio_codec": "aac", "scenes": 2, "captions": 2, "size_bytes": 2_000_000, "sha256": "cd" * 32}
+TIMELINE = {
+    "duration_ms": 4000,
+    "items": [
+        {"type": "visual", "start_ms": 0, "duration_ms": 2000},
+        {"type": "visual", "start_ms": 2000, "duration_ms": 2000},
+        {"type": "caption", "start_ms": 0, "duration_ms": 1500, "text": "bees dance"},
+        {"type": "caption", "start_ms": 2500, "duration_ms": 1000, "text": "honey"},
+    ],
+}
+CONTENT = {
+    "output.mp4": b"\x00\x00mp4-bytes",
+    "timeline.json": json.dumps(TIMELINE).encode(),
+    "captions.srt": b"1\n00:00:00,000 --> 00:00:01,500\nbees dance\n",
+}
+RESULT = {
+    "title": "Honey",
+    "width": 1080,
+    "height": 1920,
+    "duration_ms": 4000,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "scenes": 2,
+    "captions": 2,
+    "size_bytes": 2_000_000,
+    "sha256": "cd" * 32,
+}
 
 
 def _job(job_id="11111111-aaaa", status="succeeded", topic="How bees make honey", progress=1.0, **extra):
-    return {"id": job_id, "topic": topic, "template": "bold", "status": status, "stage": None,
-            "progress": progress, "detail": None, "error": None, "created_at": "2026-01-01T00:00:00",
-            "result": RESULT if status == "succeeded" else None, **extra}
+    return {
+        "id": job_id,
+        "topic": topic,
+        "template": "bold",
+        "status": status,
+        "stage": None,
+        "progress": progress,
+        "detail": None,
+        "error": None,
+        "created_at": "2026-01-01T00:00:00",
+        "result": RESULT if status == "succeeded" else None,
+        **extra,
+    }
 
 
 class FakeClient:
@@ -166,8 +192,11 @@ def test_login_os_error_is_reported(monkeypatch, tmp_path, console):
 
 
 def test_watch_polls_until_terminal_and_downloads(use_client, console, tmp_path, no_ffmpeg):
-    polls = [_job(status="queued", progress=0.0, result=None), _job(status="running", progress=0.5, result=None),
-             _job()]
+    polls = [
+        _job(status="queued", progress=0.0, result=None),
+        _job(status="running", progress=0.5, result=None),
+        _job(),
+    ]
     c = use_client(FakeClient(job=polls))
     assert cli.main(["watch", "11111111-aaaa", "--download", "--out", str(tmp_path)]) == 0
     assert [name for name, *_ in c.calls].count("job") == 3
@@ -210,11 +239,23 @@ def test_report_builds_storyboard_contact_sheet_and_opens_on_macos(use_client, c
 def test_batch_watches_until_done_downloads_successes_and_fails_on_partial(use_client, console, tmp_path, no_ffmpeg):
     topics = tmp_path / "topics.txt"
     topics.write_text("How bees make honey\n\n  Why the sky is blue  \n")
-    first = {"id": "b1", "name": "topics", "progress": 0.0, "counts": {"succeeded": 0},
-             "jobs": [_job("aaaaaaaa-1", status="queued", progress=0.0),
-                      _job("bbbbbbbb-2", status="queued", topic="Why the sky is blue", progress=0.0)]}
-    done = {"id": "b1", "name": "topics", "progress": 1.0, "counts": {"succeeded": 1},
-            "jobs": [_job("aaaaaaaa-1"), _job("bbbbbbbb-2", status="failed", topic="Why the sky is blue")]}
+    first = {
+        "id": "b1",
+        "name": "topics",
+        "progress": 0.0,
+        "counts": {"succeeded": 0},
+        "jobs": [
+            _job("aaaaaaaa-1", status="queued", progress=0.0),
+            _job("bbbbbbbb-2", status="queued", topic="Why the sky is blue", progress=0.0),
+        ],
+    }
+    done = {
+        "id": "b1",
+        "name": "topics",
+        "progress": 1.0,
+        "counts": {"succeeded": 1},
+        "jobs": [_job("aaaaaaaa-1"), _job("bbbbbbbb-2", status="failed", topic="Why the sky is blue")],
+    }
     c = use_client(FakeClient(create_batch=first, batch=[done]))
     rc = cli.main(["batch", str(topics), "--template", "calm", "--download", "--out", str(tmp_path / "v")])
     assert rc == 1  # one job failed
@@ -242,19 +283,36 @@ def test_batch_all_succeeded_with_explicit_name_returns_zero(use_client, console
 
 
 def test_templates_lists_catalog(use_client, console):
-    use_client(FakeClient(templates=[{"id": "bold", "name": "Bold", "description": "Big captions"},
-                                     {"id": "calm", "name": "Calm", "description": "Soft look"}]))
+    use_client(
+        FakeClient(
+            templates=[
+                {"id": "bold", "name": "Bold", "description": "Big captions"},
+                {"id": "calm", "name": "Calm", "description": "Soft look"},
+            ]
+        )
+    )
     assert cli.main(["templates"]) == 0
     out = _out(console)
     assert "Templates" in out and "Big captions" in out and "calm" in out
 
 
 def _analytics(daily_created):
-    return {"window_days": len(daily_created), "jobs_total": sum(daily_created), "success_rate": 0.75,
-            "rendered_seconds": 42, "median_turnaround_s": 30, "p95_turnaround_s": 90, "retries": 1, "edits": 2,
-            "batch_jobs": 3, "daily": [{"date": f"d{i}", "created": n} for i, n in enumerate(daily_created)],
-            "by_template": {"calm": {"jobs": 1, "succeeded": 1, "rendered_seconds": 12.4},
-                            "bold": {"jobs": 3, "succeeded": 2, "rendered_seconds": 29.6}}}
+    return {
+        "window_days": len(daily_created),
+        "jobs_total": sum(daily_created),
+        "success_rate": 0.75,
+        "rendered_seconds": 42,
+        "median_turnaround_s": 30,
+        "p95_turnaround_s": 90,
+        "retries": 1,
+        "edits": 2,
+        "batch_jobs": 3,
+        "daily": [{"date": f"d{i}", "created": n} for i, n in enumerate(daily_created)],
+        "by_template": {
+            "calm": {"jobs": 1, "succeeded": 1, "rendered_seconds": 12.4},
+            "bold": {"jobs": 3, "succeeded": 2, "rendered_seconds": 29.6},
+        },
+    }
 
 
 def test_stats_renders_summary_sparkline_and_template_breakdown(use_client, console):
@@ -279,9 +337,15 @@ def test_stats_handles_no_jobs_and_unknown_success_rate(use_client, console):
 
 
 def test_recommend_shows_pick_reason_and_evidence(use_client, console):
-    rec = {"template": "calm", "confidence": "low", "reason": "only one experiment",
-           "scores": {"bold": {"win_weight": 0.2, "wins": 0, "tried": 1, "pooled_view_rate": None},
-                      "calm": {"win_weight": 0.9, "wins": 1, "tried": 0, "pooled_view_rate": 0.125}}}
+    rec = {
+        "template": "calm",
+        "confidence": "low",
+        "reason": "only one experiment",
+        "scores": {
+            "bold": {"win_weight": 0.2, "wins": 0, "tried": 1, "pooled_view_rate": None},
+            "calm": {"win_weight": 0.9, "wins": 1, "tried": 0, "pooled_view_rate": 0.125},
+        },
+    }
     c = use_client(FakeClient(recommendation=rec))
     assert cli.main(["recommend", "--half-life-days", "7"]) == 0
     assert c.calls == [("recommendation", (7.0,), {})]
@@ -325,14 +389,21 @@ def test_export_rejects_unknown_preset():
 
 
 def _experiment(results):
-    return {"id": "exp-1", "topic": "bees", "results": results,
-            "variants": [{"key": "A", "template": "bold", "job_id": "aaaaaaaa-1111", "status": "succeeded"},
-                         {"key": "B", "template": "calm", "job_id": "bbbbbbbb-2222", "status": "running"}]}
+    return {
+        "id": "exp-1",
+        "topic": "bees",
+        "results": results,
+        "variants": [
+            {"key": "A", "template": "bold", "job_id": "aaaaaaaa-1111", "status": "succeeded"},
+            {"key": "B", "template": "calm", "job_id": "bbbbbbbb-2222", "status": "running"},
+        ],
+    }
 
 
 def test_experiment_create_splits_templates(use_client, console):
-    c = use_client(FakeClient(create_experiment=_experiment({"variants": {}, "winner": None,
-                                                              "reason": "not enough impressions"})))
+    c = use_client(
+        FakeClient(create_experiment=_experiment({"variants": {}, "winner": None, "reason": "not enough impressions"}))
+    )
     assert cli.main(["experiment", "create", "bees", "--templates", "bold,calm"]) == 0
     assert c.calls == [("create_experiment", ("bees", ["bold", "calm"]), {})]
     out = _out(console)
@@ -341,15 +412,40 @@ def test_experiment_create_splits_templates(use_client, console):
 
 
 def test_experiment_record_passes_numbers_and_shows_winner(use_client, console):
-    results = {"variants": {"A": {"impressions": 1000, "views": 300, "view_rate": 0.3, "avg_watch_s": 12.34},
-                            "B": {"impressions": 1000, "views": 100, "view_rate": 0.1, "avg_watch_s": None}},
-               "winner": "A", "reason": None, "z": 10.5, "p": 0.00001}
+    results = {
+        "variants": {
+            "A": {"impressions": 1000, "views": 300, "view_rate": 0.3, "avg_watch_s": 12.34},
+            "B": {"impressions": 1000, "views": 100, "view_rate": 0.1, "avg_watch_s": None},
+        },
+        "winner": "A",
+        "reason": None,
+        "z": 10.5,
+        "p": 0.00001,
+    }
     c = use_client(FakeClient(record_observation=_experiment(results)))
-    argv = ["experiment", "record", "exp-1", "--variant", "A", "--impressions", "1000", "--views", "300",
-            "--likes", "5", "--watch-seconds", "3702"]
+    argv = [
+        "experiment",
+        "record",
+        "exp-1",
+        "--variant",
+        "A",
+        "--impressions",
+        "1000",
+        "--views",
+        "300",
+        "--likes",
+        "5",
+        "--watch-seconds",
+        "3702",
+    ]
     assert cli.main(argv) == 0
-    assert c.calls == [("record_observation", ("exp-1",), {"variant": "A", "impressions": 1000, "views": 300,
-                                                           "watch_seconds": 3702.0, "likes": 5})]
+    assert c.calls == [
+        (
+            "record_observation",
+            ("exp-1",),
+            {"variant": "A", "impressions": 1000, "views": 300, "watch_seconds": 3702.0, "likes": 5},
+        )
+    ]
     out = _out(console)
     assert "30.0%" in out and "12.3" in out and "winner: A  z=10.50 p=0.0000" in out
 
@@ -442,8 +538,10 @@ class _Word:
 
 def _patch_longvideo(monkeypatch, has_audio=True, clips=None):
     calls: dict = {"cut": []}
-    monkeypatch.setattr("video_studio.longvideo.probe_media",
-                        lambda src: {"width": 1920, "height": 1080, "duration_ms": 90_000, "has_audio": has_audio})
+    monkeypatch.setattr(
+        "video_studio.longvideo.probe_media",
+        lambda src: {"width": 1920, "height": 1080, "duration_ms": 90_000, "has_audio": has_audio},
+    )
 
     def fake_extract(src, wav):
         calls["wav"] = wav
@@ -458,14 +556,20 @@ def _patch_longvideo(monkeypatch, has_audio=True, clips=None):
             calls["model"] = model_size
 
         def words(self, wav):
-            return [_Word("Why", 0, 400), _Word("bees?", 400, 900), _Word("Because", 2000, 2500),
-                    _Word("honey.", 2500, 3000)]
+            return [
+                _Word("Why", 0, 400),
+                _Word("bees?", 400, 900),
+                _Word("Because", 2000, 2500),
+                _Word("honey.", 2500, 3000),
+            ]
 
     monkeypatch.setattr("video_studio.longvideo.extract_audio_wav", fake_extract)
     monkeypatch.setattr("video_studio.longvideo.cut_vertical", fake_cut)
     monkeypatch.setattr("video_studio.align.WhisperAligner", FakeAligner)
-    monkeypatch.setattr("video_studio.clips.find_clips",
-                        lambda segments, mn, mx, count: calls.setdefault("find", (segments, mn, mx, count)) and clips)
+    monkeypatch.setattr(
+        "video_studio.clips.find_clips",
+        lambda segments, mn, mx, count: calls.setdefault("find", (segments, mn, mx, count)) and clips,
+    )
     return calls
 
 
@@ -473,8 +577,22 @@ def test_repurpose_transcribes_and_cuts_each_clip(console, tmp_path, monkeypatch
     found = [Clip(0, 30_000, 0.9, "Why bees?", ("hook",)), Clip(30_000, 55_000, 0.5, "Because honey.", ())]
     calls = _patch_longvideo(monkeypatch, clips=found)
     out = tmp_path / "clips"
-    rc = cli.main(["repurpose", str(tmp_path / "talk.mp4"), "--out", str(out), "--count", "2", "--min", "15",
-                   "--max", "45", "--whisper-model", "tiny.en"])
+    rc = cli.main(
+        [
+            "repurpose",
+            str(tmp_path / "talk.mp4"),
+            "--out",
+            str(out),
+            "--count",
+            "2",
+            "--min",
+            "15",
+            "--max",
+            "45",
+            "--whisper-model",
+            "tiny.en",
+        ]
+    )
     assert rc == 0
     assert calls["model"] == "tiny.en" and calls["wav"] == out / "audio.wav"
     segments, mn, mx, count = calls["find"]
@@ -505,26 +623,33 @@ def test_repurpose_refuses_silent_video(console, tmp_path, monkeypatch):
 def test_youtube_login_saves_token_under_config_dir(console, tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(cli, "YT_DIR", tmp_path / "cfg")
+
     def fake_login(secrets, token, open_browser):
         seen.update(secrets=secrets, token=token, open=open_browser)
 
     monkeypatch.setattr("video_studio.youtube.login", fake_login)
     assert cli.main(["youtube", "login", "--client-secrets", str(tmp_path / "secret.json"), "--no-browser"]) == 0
-    assert seen == {"secrets": tmp_path / "secret.json", "token": tmp_path / "cfg" / "youtube_token.json",
-                    "open": False}
+    assert seen == {
+        "secrets": tmp_path / "secret.json",
+        "token": tmp_path / "cfg" / "youtube_token.json",
+        "open": False,
+    }
     assert "YouTube connected" in _out(console)
 
 
 def _patch_publish(monkeypatch, tmp_path, width=1080, height=1920, video_id="vid123"):
     seen: dict = {}
     monkeypatch.setattr(cli, "YT_DIR", tmp_path)
+
     def fake_load(path):
         seen["token"] = path
         return "CREDS"
 
     monkeypatch.setattr("video_studio.youtube.load_credentials", fake_load)
-    monkeypatch.setattr("video_studio.render.probe", lambda video: {"streams": [
-        {"codec_type": "audio"}, {"codec_type": "video", "width": width, "height": height}]})
+    monkeypatch.setattr(
+        "video_studio.render.probe",
+        lambda video: {"streams": [{"codec_type": "audio"}, {"codec_type": "video", "width": width, "height": height}]},
+    )
 
     def fake_upload(creds, video, body, progress):
         seen.update(creds=creds, video_bytes=Path(video).read_bytes(), body=body)

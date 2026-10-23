@@ -40,8 +40,15 @@ class Journey:
         self.results: list[tuple[str, bool, str, float]] = []
 
     # -- HTTP with logging -------------------------------------------------------------------------
-    def call(self, method: str, path: str, *, key: str | None = None, expect: int | tuple[int, ...] = (200, 201, 202),
-             **kw: Any) -> httpx.Response:
+    def call(
+        self,
+        method: str,
+        path: str,
+        *,
+        key: str | None = None,
+        expect: int | tuple[int, ...] = (200, 201, 202),
+        **kw: Any,
+    ) -> httpx.Response:
         headers = dict(kw.pop("headers", {}) or {})
         token = self.key if key is None else key
         if token:
@@ -50,14 +57,26 @@ class Journey:
         response = self.http.request(method, path, headers=headers, **kw)
         ms = round((time.perf_counter() - start) * 1000, 1)
         shown = path.split("/v1/media/")[0] + "/v1/media/<token>" if "/v1/media/" in path else path.split("?token=")[0]
-        self.log.write(json.dumps({"ts": time.time(), "step": self.step, "method": method, "path": shown,
-                                   "status": response.status_code, "ms": ms,
-                                   "request_id": response.headers.get("x-request-id")}) + "\n")
+        self.log.write(
+            json.dumps(
+                {
+                    "ts": time.time(),
+                    "step": self.step,
+                    "method": method,
+                    "path": shown,
+                    "status": response.status_code,
+                    "ms": ms,
+                    "request_id": response.headers.get("x-request-id"),
+                }
+            )
+            + "\n"
+        )
         self.log.flush()
         expected = (expect,) if isinstance(expect, int) else expect
         if response.status_code not in expected:
-            raise AssertionError(f"{method} {shown} -> {response.status_code} (expected {expected}): "
-                                 f"{response.text[:200]}")
+            raise AssertionError(
+                f"{method} {shown} -> {response.status_code} (expected {expected}): {response.text[:200]}"
+            )
         return response
 
     def get(self, path: str, **kw: Any) -> Any:
@@ -94,14 +113,30 @@ class Journey:
 
     @staticmethod
     def probe(path: Path) -> dict:
-        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
-                              "stream=codec_type,width,height:format=duration", "-of", "json", str(path)],
-                             capture_output=True, text=True, check=True).stdout
+        out = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,width,height:format=duration",
+                "-of",
+                "json",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
         data = json.loads(out)
         video = next(s for s in data["streams"] if s["codec_type"] == "video")
         audio = [s for s in data["streams"] if s["codec_type"] == "audio"]
-        return {"w": video["width"], "h": video["height"], "audio": bool(audio),
-                "duration": float(data["format"]["duration"])}
+        return {
+            "w": video["width"],
+            "h": video["height"],
+            "audio": bool(audio),
+            "duration": float(data["format"]["duration"]),
+        }
 
     def run(self, name: str, fn: Callable[[], str]) -> bool:
         self.step = name
@@ -131,13 +166,18 @@ def main() -> int:
 
     def account() -> str:
         name = f"journey_{uuid.uuid4().hex[:10]}"
-        out = subprocess.run([*shlex.split(args.admin_cmd), name, "--plan", "business"], capture_output=True,
-                             text=True, check=True).stdout
-        creds = json.loads(out[out.index("{"):])
+        out = subprocess.run(
+            [*shlex.split(args.admin_cmd), name, "--plan", "business"], capture_output=True, text=True, check=True
+        ).stdout
+        creds = json.loads(out[out.index("{") :])
         j.key, state["tenant"] = creds["api_key"], creds["tenant_id"]
-        other = subprocess.run([*shlex.split(args.admin_cmd), name + "_other", "--plan", "free"],
-                               capture_output=True, text=True, check=True).stdout
-        state["other_key"] = json.loads(other[other.index("{"):])["api_key"]
+        other = subprocess.run(
+            [*shlex.split(args.admin_cmd), name + "_other", "--plan", "free"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        state["other_key"] = json.loads(other[other.index("{") :])["api_key"]
         return f"tenant {state['tenant'][:8]} (business) + a second tenant for isolation checks"
 
     def health() -> str:
@@ -168,8 +208,9 @@ def main() -> int:
         job = j.post("/v1/jobs", {"topic": topic, "template": "auto"}, headers={"Idempotency-Key": key})
         again = j.post("/v1/jobs", {"topic": topic, "template": "auto"}, headers={"Idempotency-Key": key})
         assert again["id"] == job["id"], "idempotent replay created a second job"
-        j.call("POST", "/v1/jobs", json={"topic": topic, "template": "calm"}, headers={"Idempotency-Key": key},
-               expect=409)
+        j.call(
+            "POST", "/v1/jobs", json={"topic": topic, "template": "calm"}, headers={"Idempotency-Key": key}, expect=409
+        )
         state["job"] = job["id"]
         return f"job {job['id'][:8]} template={job['template']} (auto resolved); replay same id; conflict 409"
 
@@ -184,14 +225,19 @@ def main() -> int:
         assert (p["w"], p["h"]) == (1080, 1920) and p["audio"] and 5 < p["duration"] <= 181, p
         assert mp4.read_bytes()[4:8] == b"ftyp" and "-->" in srt
         state["srt"] = srt
-        return (f"statuses {'>'.join(job['_statuses'])}; {p['w']}x{p['h']} {p['duration']:.1f}s audio; "
-                f"{srt.count('-->')} captions")
+        return (
+            f"statuses {'>'.join(job['_statuses'])}; {p['w']}x{p['h']} {p['duration']:.1f}s audio; "
+            f"{srt.count('-->')} captions"
+        )
 
     def list_and_isolation() -> str:
         jobs = j.get("/v1/jobs?limit=5")
         assert any(x["id"] == state["job"] for x in jobs)
-        for method, path in (("GET", f"/v1/jobs/{state['job']}"), ("GET", f"/v1/jobs/{state['job']}/files"),
-                             ("POST", f"/v1/jobs/{state['job']}/cancel")):
+        for method, path in (
+            ("GET", f"/v1/jobs/{state['job']}"),
+            ("GET", f"/v1/jobs/{state['job']}/files"),
+            ("POST", f"/v1/jobs/{state['job']}/cancel"),
+        ):
             j.call(method, path, key=state["other_key"], expect=404)
         j.call("GET", "/v1/jobs?limit=0", expect=422)
         return "job listed; other tenant gets 404 on read/files/cancel; limit=0 -> 422"
@@ -209,18 +255,26 @@ def main() -> int:
         return "square + landscape exports queued; unknown format -> 422"
 
     def batch() -> str:
-        b = j.post("/v1/batches", {"name": "journey batch", "topics": ["peptides in one minute",
-                                                                         "amino acids explained simply"]})
+        b = j.post(
+            "/v1/batches",
+            {"name": "journey batch", "topics": ["peptides in one minute", "amino acids explained simply"]},
+        )
         state["batch"] = b["id"]
         return f"batch {b['id'][:8]} with {len(b.get('jobs', []))} jobs"
 
     def experiment() -> str:
         exp = j.post("/v1/experiments", {"topic": "Why peptide chains fold", "templates": ["bold", "calm"]})
         for variant, views in (("A", 120), ("B", 260)):
-            j.post(f"/v1/experiments/{exp['id']}/observations",
-                   {"variant": variant, "impressions": 1000, "views": views, "watch_seconds": 900.0, "likes": 9})
-        j.call("POST", f"/v1/experiments/{exp['id']}/observations",
-               json={"variant": "A", "impressions": 1, "views": 5, "watch_seconds": 1.0, "likes": 0}, expect=422)
+            j.post(
+                f"/v1/experiments/{exp['id']}/observations",
+                {"variant": variant, "impressions": 1000, "views": views, "watch_seconds": 900.0, "likes": 9},
+            )
+        j.call(
+            "POST",
+            f"/v1/experiments/{exp['id']}/observations",
+            json={"variant": "A", "impressions": 1, "views": 5, "watch_seconds": 1.0, "likes": 0},
+            expect=422,
+        )
         result = j.get(f"/v1/experiments/{exp['id']}")["results"]
         assert result["winner"] == "B", result
         state["experiment"] = exp
@@ -274,32 +328,65 @@ def main() -> int:
         assert job["purged_at"], job
         j.call("GET", f"/v1/jobs/{state['job']}/files", expect=410)
         j.call("POST", f"/v1/jobs/{state['job']}/exports", json={"preset": "square"}, expect=410)
-        j.call("POST", f"/v1/jobs/{state['edit']}/purge", json={"confirm_downloaded": True},
-               key=state["other_key"], expect=404)
+        j.call(
+            "POST",
+            f"/v1/jobs/{state['edit']}/purge",
+            json={"confirm_downloaded": True},
+            key=state["other_key"],
+            expect=404,
+        )
         return "purge needs confirmation (422), then files and exports 410; another tenant cannot purge (404)"
 
     def billing_routes() -> str:
         checkout = j.call("POST", "/v1/billing/checkout", json={"plan": "pro"}, expect=(200, 400, 503))
-        j.call("POST", "/v1/billing/webhook", key="", content=b"{}", headers={"Stripe-Signature": "t=1,v1=bad"},
-               expect=(400, 401, 503))
+        j.call(
+            "POST",
+            "/v1/billing/webhook",
+            key="",
+            content=b"{}",
+            headers={"Stripe-Signature": "t=1,v1=bad"},
+            expect=(400, 401, 503),
+        )
         j.call("POST", "/v1/billing/portal", expect=(409, 503))
         return f"checkout -> {checkout.status_code}, portal and forged webhook rejected (Stripe not configured yet)"
 
     def cli() -> str:
         env = {**os.environ, "VS_API_URL": j.url, "VS_API_KEY": j.key}
         ran = []
-        for cmd in (["jobs"], ["show", state["job"], "--out", str(work / "cli")], ["stats"], ["recommend"],
-                    ["templates"]):
-            proc = subprocess.run(["uv", "run", "-q", "video-studio", *cmd], env=env, capture_output=True,
-                                  text=True, timeout=300)
+        for cmd in (
+            ["jobs"],
+            ["show", state["job"], "--out", str(work / "cli")],
+            ["stats"],
+            ["recommend"],
+            ["templates"],
+        ):
+            proc = subprocess.run(
+                ["uv", "run", "-q", "video-studio", *cmd], env=env, capture_output=True, text=True, timeout=300
+            )
             assert proc.returncode == 0, f"{cmd[0]}: {proc.stderr[-300:]}"
             ran.append(cmd[0])
         assert any((work / "cli").rglob("*.mp4")), "CLI show did not download the video"
         return "CLI " + ", ".join(ran) + " exit 0; show downloaded the MP4"
 
-    steps = [account, health, auth_errors, templates, create_job, render_and_verify, list_and_isolation,
-             edit_captions, exports, batch, experiment, recommendation, finish_children, cancel_and_analytics,
-             billing_routes, cli, purge_after_download]
+    steps = [
+        account,
+        health,
+        auth_errors,
+        templates,
+        create_job,
+        render_and_verify,
+        list_and_isolation,
+        edit_captions,
+        exports,
+        batch,
+        experiment,
+        recommendation,
+        finish_children,
+        cancel_and_analytics,
+        billing_routes,
+        cli,
+        purge_after_download,
+    ]
     for step in steps:
         ok = j.run(step.__name__, step)
         if not ok and step in (account, create_job):

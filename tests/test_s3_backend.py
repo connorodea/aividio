@@ -28,8 +28,10 @@ def test_job_outputs_uploaded_and_links_presigned(client, make_tenant, s3_settin
     job = client.post("/v1/jobs", json={"topic": "Why rivers bend"}, headers=h).json()
     job = client.get(f"/v1/jobs/{job['id']}", headers=h).json()
     assert job["status"] == "succeeded", job["error"]
-    keys = {o["Key"] for o in boto3.client("s3", region_name="us-east-1")
-            .list_objects_v2(Bucket="vs-test-bucket")["Contents"]}
+    keys = {
+        o["Key"]
+        for o in boto3.client("s3", region_name="us-east-1").list_objects_v2(Bucket="vs-test-bucket")["Contents"]
+    }
     prefix = f"tenants/{tenant_id}/jobs/{job['id']}/"
     assert keys == {prefix + n for n in ("output.mp4", "captions.srt", "timeline.json")}
     links = client.get(f"/v1/jobs/{job['id']}/files", headers=h).json()["files"]

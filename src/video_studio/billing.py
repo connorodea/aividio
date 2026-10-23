@@ -95,9 +95,7 @@ class StripeClient:
         except httpx.HTTPError as exc:
             raise BillingError(f"stripe unreachable: {exc}", status=503) from exc
         if response.status_code >= 500:
-            raise BillingError(
-                f"stripe server error: {response.status_code}", status=503
-            )
+            raise BillingError(f"stripe server error: {response.status_code}", status=503)
         try:
             body = response.json()
         except ValueError as exc:

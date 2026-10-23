@@ -34,10 +34,15 @@ def utcnow() -> datetime:
 
 class Base(DeclarativeBase):
     # Named constraints: Alembic cannot drop an unnamed constraint on downgrade.
-    metadata = MetaData(naming_convention={
-        "ix": "ix_%(column_0_label)s", "uq": "uq_%(table_name)s_%(column_0_name)s",
-        "ck": "ck_%(table_name)s_%(constraint_name)s", "fk": "fk_%(table_name)s_%(column_0_name)s",
-        "pk": "pk_%(table_name)s"})
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(column_0_label)s",
+            "uq": "uq_%(table_name)s_%(column_0_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
 
 
 class JobStatus(enum.StrEnum):
@@ -88,8 +93,7 @@ class Experiment(Base):
 
 class ExperimentVariant(Base):
     __tablename__ = "experiment_variants"
-    experiment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("experiments.id", ondelete="CASCADE"),
-                                                     primary_key=True)
+    experiment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("experiments.id", ondelete="CASCADE"), primary_key=True)
     key: Mapped[str] = mapped_column(String(1), primary_key=True)
     template: Mapped[str] = mapped_column(String(32))
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
@@ -120,10 +124,13 @@ class Job(Base):
     template: Mapped[str] = mapped_column(String(32), default="bold", server_default="bold")
     batch_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("batches.id", ondelete="SET NULL"), index=True)
     source_job_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_jobs_source_job_id"))
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_jobs_source_job_id")
+    )
     status: Mapped[JobStatus] = mapped_column(
         Enum(JobStatus, name="job_status", values_callable=lambda e: [m.value for m in e]),
-        default=JobStatus.QUEUED, index=True)
+        default=JobStatus.QUEUED,
+        index=True,
+    )
     stage: Mapped[str | None] = mapped_column(String(32))
     progress: Mapped[float] = mapped_column(default=0.0, server_default="0")
     detail: Mapped[str | None] = mapped_column(String(160))

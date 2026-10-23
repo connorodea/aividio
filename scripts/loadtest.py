@@ -95,9 +95,16 @@ class SimUser:
         self.pending: deque[str] = deque()
         self.outcomes: Counter[str] = Counter()
 
-    async def request(self, client: httpx.AsyncClient, endpoint: str, method: str, path: str,
-                      *, params: dict[str, str | int] | None = None,
-                      json_body: dict[str, str] | None = None) -> httpx.Response | None:
+    async def request(
+        self,
+        client: httpx.AsyncClient,
+        endpoint: str,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str | int] | None = None,
+        json_body: dict[str, str] | None = None,
+    ) -> httpx.Response | None:
         started = time.perf_counter()
         try:
             response = await client.request(method, path, params=params, json=json_body, headers=self.headers)
@@ -108,8 +115,7 @@ class SimUser:
         self.recorder.record(endpoint, status_code, (time.perf_counter() - started) * 1000.0)
         return response
 
-    async def load(self, client: httpx.AsyncClient, args: argparse.Namespace,
-                   start: float, stop_at: float) -> None:
+    async def load(self, client: httpx.AsyncClient, args: argparse.Namespace, start: float, stop_at: float) -> None:
         interval = 1.0 / args.read_rps
         read_at = start + interval * self.index / self.total_users
         tasks = [asyncio.create_task(self._read_phase(client, stop_at, read_at, interval))]
@@ -118,8 +124,7 @@ class SimUser:
             tasks.append(asyncio.create_task(self._create_phase(client, args, stop_at, create_at)))
         await asyncio.gather(*tasks)
 
-    async def _read_phase(self, client: httpx.AsyncClient, stop_at: float,
-                          next_at: float, interval: float) -> None:
+    async def _read_phase(self, client: httpx.AsyncClient, stop_at: float, next_at: float, interval: float) -> None:
         tick = 0
         while True:
             now = time.monotonic()
@@ -140,8 +145,9 @@ class SimUser:
             else:
                 next_at = max(next_at + interval, now)  # behind schedule: resume, do not burst
 
-    async def _create_phase(self, client: httpx.AsyncClient, args: argparse.Namespace,
-                            stop_at: float, next_at: float) -> None:
+    async def _create_phase(
+        self, client: httpx.AsyncClient, args: argparse.Namespace, stop_at: float, next_at: float
+    ) -> None:
         seq = 0
         while True:
             now = time.monotonic()
@@ -152,8 +158,7 @@ class SimUser:
                 return
             topic = f"{args.topic_prefix}-{self.index}-{seq}"
             seq += 1
-            response = await self.request(client, CREATE_ENDPOINT, "POST", "/v1/jobs",
-                                          json_body={"topic": topic})
+            response = await self.request(client, CREATE_ENDPOINT, "POST", "/v1/jobs", json_body={"topic": topic})
             now = time.monotonic()
             if response is not None and response.status_code == 429:
                 next_at = now + retry_after(response)
@@ -218,12 +223,10 @@ def load_keys(path: str) -> list[str]:
 
 async def run(args: argparse.Namespace, keys: list[str]) -> tuple[Recorder, Counter, float]:
     users = [SimUser(index, key, len(keys)) for index, key in enumerate(keys)]
-    limits = httpx.Limits(max_connections=max(64, 8 * len(keys)),
-                          max_keepalive_connections=max(32, 4 * len(keys)))
+    limits = httpx.Limits(max_connections=max(64, 8 * len(keys)), max_keepalive_connections=max(32, 4 * len(keys)))
     start = time.monotonic()
     stop_at = start + args.duration_s
-    async with httpx.AsyncClient(base_url=args.url, timeout=httpx.Timeout(TIMEOUT_S),
-                                 limits=limits) as client:
+    async with httpx.AsyncClient(base_url=args.url, timeout=httpx.Timeout(TIMEOUT_S), limits=limits) as client:
         await asyncio.gather(*(user.load(client, args, start, stop_at) for user in users))
         wall_s = time.monotonic() - start
         await asyncio.gather(*(user.reconcile(client) for user in users))
@@ -239,12 +242,16 @@ def print_report(recorder: Recorder, outcomes: Counter, wall_s: float) -> None:
     print("-" * len(header))
     for name, stats in sorted(recorder.endpoints.items()):
         error_pct = 100.0 * stats.errors / stats.requests if stats.requests else 0.0
-        print(f"{name:<18} {stats.requests:>9} {percentile(stats.latencies, 50):>8.1f} "
-              f"{percentile(stats.latencies, 95):>8.1f} {percentile(stats.latencies, 99):>8.1f} "
-              f"{error_pct:>7.2f} {stats.throttled:>5}")
+        print(
+            f"{name:<18} {stats.requests:>9} {percentile(stats.latencies, 50):>8.1f} "
+            f"{percentile(stats.latencies, 95):>8.1f} {percentile(stats.latencies, 99):>8.1f} "
+            f"{error_pct:>7.2f} {stats.throttled:>5}"
+        )
     print()
-    line = (f"job outcomes: created={outcomes['created']} succeeded={outcomes['succeeded']} "
-            f"failed={outcomes['failed']} still_running={outcomes['still_running']}")
+    line = (
+        f"job outcomes: created={outcomes['created']} succeeded={outcomes['succeeded']} "
+        f"failed={outcomes['failed']} still_running={outcomes['still_running']}"
+    )
     if outcomes["cancelled"]:
         line += f" cancelled={outcomes['cancelled']}"
     print(line)
@@ -253,18 +260,30 @@ def print_report(recorder: Recorder, outcomes: Counter, wall_s: float) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Load-test the Video Studio API with one simulated user per API key; "
-                    "never downloads media.")
+        description="Load-test the Video Studio API with one simulated user per API key; never downloads media."
+    )
     parser.add_argument("--url", required=True, help="base URL of the API, e.g. http://localhost:8000")
     parser.add_argument("--keys", required=True, help="file with one API key per line; one user per key")
     parser.add_argument("--duration-s", type=float, default=60.0, help="wall-clock seconds to run (default 60)")
-    parser.add_argument("--read-rps", type=float, default=1.0,
-                        help="read requests per second per user: job list and own-job polls (default 1)")
-    parser.add_argument("--create-every-s", type=float, default=0.0,
-                        help="seconds between job creations per user; 0 disables creation (default 0)")
+    parser.add_argument(
+        "--read-rps",
+        type=float,
+        default=1.0,
+        help="read requests per second per user: job list and own-job polls (default 1)",
+    )
+    parser.add_argument(
+        "--create-every-s",
+        type=float,
+        default=0.0,
+        help="seconds between job creations per user; 0 disables creation (default 0)",
+    )
     parser.add_argument("--topic-prefix", default="loadtest", help="prefix for deterministic topic names")
-    parser.add_argument("--max-p95-ms", type=float, default=500.0,
-                        help="exit 1 when the p95 of read requests exceeds this many ms (default 500)")
+    parser.add_argument(
+        "--max-p95-ms",
+        type=float,
+        default=500.0,
+        help="exit 1 when the p95 of read requests exceeds this many ms (default 500)",
+    )
     args = parser.parse_args(argv)
     if args.duration_s <= 0:
         parser.error("--duration-s must be positive")
@@ -292,10 +311,12 @@ def main(argv: list[str] | None = None) -> int:
         print("interrupted", file=sys.stderr)
         return 130
     print_report(recorder, outcomes, wall_s)
-    read_p95 = percentile([ms for name, stats in recorder.endpoints.items()
-                           if name.startswith("GET ") for ms in stats.latencies], 95)
-    server_errors = sum(count for stats in recorder.endpoints.values()
-                        for code, count in stats.statuses.items() if 500 <= code < 600)
+    read_p95 = percentile(
+        [ms for name, stats in recorder.endpoints.items() if name.startswith("GET ") for ms in stats.latencies], 95
+    )
+    server_errors = sum(
+        count for stats in recorder.endpoints.values() for code, count in stats.statuses.items() if 500 <= code < 600
+    )
     reasons = []
     if server_errors:
         reasons.append(f"{server_errors} 5xx responses")

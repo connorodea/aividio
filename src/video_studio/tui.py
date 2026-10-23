@@ -13,8 +13,13 @@ from rich.progress_bar import ProgressBar
 from rich.table import Table
 from rich.text import Text
 
-STAGES = [("script", "Script"), ("media", "Visuals"), ("narration", "Narration"), ("timeline", "Timeline"),
-          ("render", "Render")]
+STAGES = [
+    ("script", "Script"),
+    ("media", "Visuals"),
+    ("narration", "Narration"),
+    ("timeline", "Timeline"),
+    ("render", "Render"),
+]
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 SPARK = "▁▂▃▄▅▆▇█"
 SCENE_COLORS = ["#f59e0b", "#3b82f6", "#ec4899", "#10b981", "#8b5cf6", "#ef4444", "#14b8a6", "#eab308"]
@@ -45,8 +50,11 @@ def progress_panel(job: dict, started: float, tick: int) -> Panel:
     elapsed = time.monotonic() - started
     eta = f"  ETA {_fmt_s(elapsed / progress - elapsed)}" if 0.05 < progress < 1 else ""
     bar = Table.grid(padding=(0, 1))
-    bar.add_row(ProgressBar(total=1.0, completed=progress, width=40),
-                Text(f"{progress:>4.0%}", style="bold"), Text(f"{_fmt_s(elapsed)}{eta}", style="dim"))
+    bar.add_row(
+        ProgressBar(total=1.0, completed=progress, width=40),
+        Text(f"{progress:>4.0%}", style="bold"),
+        Text(f"{_fmt_s(elapsed)}{eta}", style="dim"),
+    )
     status_style = {"succeeded": "green", "failed": "red", "cancelled": "yellow"}.get(status, "cyan")
     detail = job.get("detail") or ("waiting for a worker" if status == "queued" else "")
     title = Text.assemble(("Job ", "bold"), (job["id"][:8], "bold magenta"), "  ", (status, status_style))
@@ -55,8 +63,10 @@ def progress_panel(job: dict, started: float, tick: int) -> Panel:
 
 
 def batch_table(batch: dict, started: float) -> Table:
-    t = Table(title=f"Batch {batch['name']} — {batch['progress']:.0%} — {_fmt_s(time.monotonic() - started)}",
-              title_justify="left")
+    t = Table(
+        title=f"Batch {batch['name']} — {batch['progress']:.0%} — {_fmt_s(time.monotonic() - started)}",
+        title_justify="left",
+    )
     t.add_column("#", justify="right", style="dim")
     t.add_column("topic", max_width=40)
     t.add_column("status")
@@ -64,8 +74,13 @@ def batch_table(batch: dict, started: float) -> Table:
     t.add_column("detail", style="dim", max_width=30)
     colors = {"succeeded": "green", "failed": "red", "cancelled": "yellow", "running": "cyan"}
     for i, j in enumerate(batch["jobs"], 1):
-        t.add_row(str(i), j["topic"], Text(j["status"], style=colors.get(j["status"], "white")),
-                  ProgressBar(total=1.0, completed=float(j["progress"] or 0), width=20), j.get("detail") or "")
+        t.add_row(
+            str(i),
+            j["topic"],
+            Text(j["status"], style=colors.get(j["status"], "white")),
+            ProgressBar(total=1.0, completed=float(j["progress"] or 0), width=20),
+            j.get("detail") or "",
+        )
     return t
 
 
@@ -108,9 +123,29 @@ def extract_frames(video: Path, times_s: list[float], out_dir: Path) -> list[Pat
     frames = []
     for i, t in enumerate(times_s):
         dest = out_dir / f"frame_{i:02d}.png"
-        subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(video),
-                        "-frames:v", "1", "-update", "1", "-vf", "scale=270:-2", str(dest)], check=True, timeout=60,
-                       capture_output=True)
+        subprocess.run(
+            [
+                ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-ss",
+                f"{t:.3f}",
+                "-i",
+                str(video),
+                "-frames:v",
+                "1",
+                "-update",
+                "1",
+                "-vf",
+                "scale=270:-2",
+                str(dest),
+            ],
+            check=True,
+            timeout=60,
+            capture_output=True,
+        )
         frames.append(dest)
     return frames
 
@@ -120,7 +155,7 @@ def storyboard(frames: list[Path], labels: list[str], cols: int = 16) -> Table:
     for _ in frames:
         grid.add_column()
     grid.add_row(*[half_block(Image.open(f), cols) for f in frames])
-    grid.add_row(*[Text(lbl[: cols], style="dim") for lbl in labels])
+    grid.add_row(*[Text(lbl[:cols], style="dim") for lbl in labels])
     return grid
 
 
@@ -143,24 +178,32 @@ def timeline_strip(timeline: dict, width: int = 64) -> Group:
     cursor = 0
     for n, s in enumerate(scenes):
         end = round((s["start_ms"] + s["duration_ms"]) * scale) if n < len(scenes) - 1 else width
-        scene_line.append(f"{n + 1}".center(max(end - cursor, 0), " ")[: max(end - cursor, 0)],
-                          style=f"black on {SCENE_COLORS[n % len(SCENE_COLORS)]}")
+        scene_line.append(
+            f"{n + 1}".center(max(end - cursor, 0), " ")[: max(end - cursor, 0)],
+            style=f"black on {SCENE_COLORS[n % len(SCENE_COLORS)]}",
+        )
         cursor = end
     cue_line = [" "] * width
     for c in caps:
         cue_line[min(width - 1, round(c["start_ms"] * scale))] = "│"
     axis = Text(f"0:00{' ' * (width - 9)}{_fmt_s(total / 1000):>5}", style="dim")
-    return Group(Text("scenes   ", style="bold") + scene_line,
-                 Text("captions ", style="bold") + Text("".join(cue_line), style="yellow"),
-                 Text("         ") + axis)
+    return Group(
+        Text("scenes   ", style="bold") + scene_line,
+        Text("captions ", style="bold") + Text("".join(cue_line), style="yellow"),
+        Text("         ") + axis,
+    )
 
 
 def waveform(video: Path, width: int = 64) -> Text | None:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return None
-    raw = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(video), "-ac", "1", "-ar", "8000",
-                          "-f", "s16le", "-"], capture_output=True, check=True, timeout=60).stdout
+    raw = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(video), "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+        capture_output=True,
+        check=True,
+        timeout=60,
+    ).stdout
     samples = array.array("h", raw[: len(raw) // 2 * 2])
     if not samples:
         return None
@@ -168,4 +211,5 @@ def waveform(video: Path, width: int = 64) -> Text | None:
     peaks = [max((abs(x) for x in samples[i : i + step]), default=0) for i in range(0, step * width, step)]
     top = max(peaks) or 1
     return Text("audio    ", style="bold") + Text(
-        "".join(SPARK[min(len(SPARK) - 1, p * len(SPARK) // (top + 1))] for p in peaks), style="green")
+        "".join(SPARK[min(len(SPARK) - 1, p * len(SPARK) // (top + 1))] for p in peaks), style="green"
+    )
