@@ -244,6 +244,26 @@ def analytics(tenant_id: TenantId, db: DbSession, days: Annotated[int, Query(ge=
     return summarize(rows, now, days)
 
 
+@app.get("/v1/account")
+def account(tenant_id: TenantId, db: DbSession) -> dict:
+    """The caller's tenant, plan limits and usage in the current billing period."""
+    from video_studio.quotas import next_period_start
+    from video_studio.usage import current_usage, plan_for
+
+    tenant = db.get(Tenant, tenant_id)
+    plan, usage = plan_for(tenant), current_usage(db, tenant, utcnow())
+    return {
+        "tenant_id": str(tenant.id),
+        "name": tenant.name,
+        "plan": plan.name,
+        "limits": {"monthly_render_seconds": plan.monthly_render_seconds,
+                   "max_concurrent_jobs": plan.max_concurrent_jobs, "max_video_seconds": plan.max_video_seconds},
+        "usage": {"period_start": usage.period_start.isoformat(),
+                  "period_end": next_period_start(usage.period_start, tenant.created_at.day).isoformat(),
+                  "render_seconds_used": usage.render_seconds_used, "jobs_running": usage.jobs_running},
+    }
+
+
 @app.get("/v1/templates")
 def templates(_tenant_id: TenantId) -> list[dict]:
     from video_studio.templates import catalog

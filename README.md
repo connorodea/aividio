@@ -25,6 +25,9 @@ Set `VS_SCRIPT_PROVIDER=openrouter` + `VS_OPENROUTER_API_KEY` for LLM scripts, a
 
 ## CLI
 
+`video-studio` with no command opens the interactive full-screen app: dashboard, create, live job view, library,
+batches, A/B experiments, analytics, templates, account and doctor — see [`docs/CLI.md`](docs/CLI.md).
+
 ```bash
 video-studio login --url http://localhost:8080      # prompts for the API key; saved with mode 600
 video-studio make "How tides work" --open           # live progress, then downloads + storyboard
@@ -62,6 +65,7 @@ Needs `ffmpeg` and `espeak-ng` on PATH for local renders.
 
 ## Docs
 
+- `docs/CLI.md` — the interactive terminal app: every screen, key and example.
 - `docs/API.md` — full API reference (a test fails if a route is undocumented).
 - `docs/ARCHITECTURE.md` — how it works and which rules the code enforces.
 - `docs/OPERATIONS.md` — monitoring, alerts, backup/restore, load testing.

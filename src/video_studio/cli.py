@@ -486,9 +486,20 @@ def _demo(args: argparse.Namespace) -> int:
     return 0 if passed else 1
 
 
+def _menu(args: argparse.Namespace) -> int:
+    from video_studio.menu.app import run
+
+    return run(no_color=args.no_color)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="video-studio", description="Video Studio CLI")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    parser = argparse.ArgumentParser(prog="video-studio",
+                                     description="Video Studio CLI. Run with no command for the interactive app.")
+    parser.add_argument("--no-color", action="store_true", help="no colors (same as NO_COLOR=1)")
+    sub = parser.add_subparsers(dest="cmd")
+
+    p = sub.add_parser("menu", help="Open the interactive full-screen app (the default with no command)")
+    p.set_defaults(func=_menu)
 
     p = sub.add_parser("login", help="Save API URL and key")
     p.add_argument("--url", default="http://localhost:8080")
@@ -620,6 +631,12 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=_create_tenant)
 
     args = parser.parse_args(argv)
+    if args.no_color:
+        import os
+
+        os.environ["NO_COLOR"] = "1"
+    if args.cmd is None:
+        args.func = _menu
     try:
         return args.func(args)
     except KeyboardInterrupt:

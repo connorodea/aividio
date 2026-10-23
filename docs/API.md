@@ -173,6 +173,21 @@ server-defined); `422` — validation error.
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/analytics?days=7"
 ```
 
+### `GET /v1/account`
+
+The caller's tenant, plan limits and usage in the current billing period (the CLI dashboard shows it as quota
+bars). Usage is derived from the jobs table, the same source admission control uses.
+
+Parameters: `Authorization` header.
+
+Responses: `200` — `{"tenant_id", "name", "plan", "limits": {"monthly_render_seconds", "max_concurrent_jobs",
+"max_video_seconds"}, "usage": {"period_start", "period_end", "render_seconds_used", "jobs_running"}}`
+(dates are ISO `YYYY-MM-DD`; `period_end` is the first day of the next period).
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/account"
+```
+
 ### `GET /v1/templates`
 
 List the templates usable by job and batch creation. Each entry's identifier is what

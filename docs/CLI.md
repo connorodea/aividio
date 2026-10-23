@@ -1,0 +1,176 @@
+# Video Studio CLI — interactive app
+
+`video-studio` with no command opens a full-screen terminal app (built with [Textual](https://textual.textualize.io),
+MIT). It runs every product feature through the public API, with colors, charts, live progress, keyboard and mouse.
+`video-studio menu` opens the same app. Every existing subcommand (`make`, `jobs`, `watch`, `demo`, …) still works
+as before; see `video-studio --help`.
+
+```bash
+video-studio                     # open the app (asks you to log in on first run)
+video-studio menu                # same
+video-studio --no-color          # no colors; NO_COLOR=1 does the same
+VS_DOWNLOAD_DIR=~/Movies/vs video-studio   # where downloads go (default ./videos)
+```
+
+The app reads the same config file as `video-studio login` (`~/.config/video-studio/config.json`, mode 600; the
+`VS_CLI_CONFIG` env var moves it). `VS_API_URL` and `VS_API_KEY` override the file, as for the other commands.
+
+Screenshots of every screen, recorded by `scripts/cli_tour.py` against a local server with real renders, are in
+[`docs/cli/screenshots/`](cli/screenshots/) (`01-dashboard.svg` … `09-doctor.svg`, then the job view while
+running, succeeded, with storyboard, the caption editor, the purge confirmation, after purge, and help). Open them
+in a browser; some SVG rasterizers (e.g. `rsvg-convert`) collapse leading spaces and misplace chart columns.
+
+## Layout
+
+| Part | What it shows |
+|---|---|
+| Header (top line) | server URL, account plan, API status (`ok`, `degraded`, `down`, `unauthorized`, `logged out`) with round-trip latency, CLI version. Refreshes every 20 s. |
+| Sidebar | the nine sections, numbered. Click one, or press its number. |
+| Main area | the current section. |
+| Footer | the keys that work on the current screen. |
+
+## Keys
+
+| Key | Where | Action |
+|---|---|---|
+| `1` … `9` | main screen (focus not in a text field) | go to a section |
+| `n` | main screen | Create video |
+| `r` | main screen | refresh the current section and the header |
+| `?` | anywhere | help (key list) |
+| `escape` | main screen | move focus to the sidebar (then digits navigate again) |
+| `escape` | job view, caption editor, dialogs | back / cancel |
+| `tab` / `shift+tab` | anywhere | move focus |
+| `enter` | tables, lists, inputs | open the row / pick the item / submit |
+| `q` | main screen | quit |
+| `ctrl+p` | anywhere | Textual command palette (theme, quit, screenshot) |
+| `d` `o` `s` `e` `c` `x` | job view | download, open in player, storyboard, edit captions, cancel, delete from server |
+
+The mouse works everywhere: click sidebar items, buttons, table rows and column headers; scroll with the wheel.
+
+## Screens
+
+### 1. Home
+
+Server health from `GET /ready` (API, database, Redis) and `GET /health` (version); quota bars from
+`GET /v1/account` (render seconds used this billing period, running jobs vs the plan's concurrency limit, period
+dates); jobs-per-day sparkline for the last 14 days from `GET /v1/analytics`; the 8 most recent jobs with colored
+status chips. Enter on a job opens the live job view. A server without `/v1/account` (older than 0.3.3) shows
+"quota unavailable" and everything else still works.
+
+### 2. Create video
+
+Type a topic or pick an example topic (Enter or click copies it into the field). The template list shows each
+template's caption font size and a color swatch of its caption style; the template recommended by
+`GET /v1/recommendations` has a ★ and its confidence, and is selected by default. `auto` lets the server pick the
+recommendation at creation time. Enter in the topic field or **Render video** submits `POST /v1/jobs` and opens
+the live job view.
+
+### 3. Live job view
+
+- Stage timeline: Script → Visuals → Narration → Captions → Render, with ✔ for done stages, a spinner on the active
+  one, ✘ on a failed or cancelled one.
+- Progress bar, elapsed time, ETA (from progress so far), current detail line, and a log of every stage change.
+- When the job succeeds: title, resolution, duration, scenes/captions, size, and these actions:
+
+| Button / key | Action |
+|---|---|
+| Download / `d` | downloads `output.mp4`, `captions.srt`, `timeline.json` to `VS_DOWNLOAD_DIR/<id>-<topic>/` and shows the paths and a caption preview |
+| Open in player / `o` | downloads if needed, then `open` (macOS) or `xdg-open` (Linux) |
+| Storyboard / `s` | scene/caption timeline strip, audio waveform, half-block thumbnails of scene midpoints, and `contact_sheet.png` (needs `ffmpeg`) |
+| Export square / landscape | `POST /v1/jobs/{id}/exports`, then follows the new job |
+| Edit captions / `e` | opens the caption editor |
+| I downloaded it → delete from server / `x` | purge with confirmation (below) |
+| Cancel job / `c` | `POST /v1/jobs/{id}/cancel` while the job is queued or running |
+
+**Delete from server (purge).** A dialog explains what is deleted and says whether you downloaded the job in this
+session (a warning if not). The **Delete from server** button stays disabled until you type `delete`. Only then
+does the app call `POST /v1/jobs/{id}/purge`. Afterwards the job view shows when the files were deleted and hides
+the file actions (the server answers 410 for them).
+
+**Caption editor.** A table of all captions with start times. Select a row, change the text in the field, press
+Enter (✎ marks edited rows; setting the original text back removes the edit). **Render edited video** sends
+`POST /v1/jobs/{id}/edits` with only the changed captions and follows the new job.
+
+### 4. Library
+
+All your jobs (`GET /v1/jobs`, 50 per page, **Load more** pages back with `before`). Filter by text (topic words,
+id prefix, or exact template id) and by status. Click a column header to sort by it; click again to reverse.
+Enter or click opens a job.
+
+### 5. Batches
+
+Name, template and one topic per line → **Create batch** (`POST /v1/batches`). The aggregate progress bar, status
+counts and a per-job table update live until every job is finished. Paste a batch id into the field and press
+Enter to watch an existing batch. Enter on a row opens that job.
+
+### 6. A/B experiments
+
+Create an experiment from a topic and 2-4 templates (`POST /v1/experiments`), or open one by id. Record
+observations per variant (impressions, views, watch seconds, likes). Results show per-variant view-rate bars,
+average watch time, and the verdict: the winner with `z` and `p` when significant, otherwise the server's reason.
+
+### 7. Analytics
+
+KPIs for 7, 30 or 90 days (jobs, success rate, rendered seconds, median and p95 turnaround, retries, edits, batch
+jobs), bar charts of jobs and rendered seconds per template, and a jobs-per-day column chart with succeeded/failed
+totals.
+
+### 8. Templates
+
+A card per template: description, a caption sample in the template's colors, font size, stroke, vertical
+position. The recommended template has a ★ and a yellow border.
+
+### 9. Account & settings
+
+Shows the server, the API key masked (`vs_ab…wxyz`), account name, plan and config file path. Change the URL
+(**Local** = `http://localhost:8080`, **Production** = `https://studio.medicalrxlab.com`) and/or paste a new key,
+then **Save & test**: the app calls `/health` and `GET /v1/jobs` with the new values and saves them only if both
+work (so it also works against servers older than `/v1/account`). An empty key field keeps the saved key. **Log out** (with confirmation) removes the key from the config file
+and keeps the URL.
+
+### 10. Doctor (section 9 in the sidebar)
+
+Runs and shows a PASS/FAIL table: logged in, API reachable (`/health`), clock skew against the server's `Date`
+header (fails beyond 30 s, which breaks signed download links), dependencies (`/ready`), API key accepted
+(`/v1/account`), median API latency over 5 requests (fails above 1 s), `ffprobe` and `ffmpeg` on PATH.
+
+## Errors
+
+No action shows a traceback. Failures appear as a red notification with one plain sentence:
+
+| Case | Message starts with |
+|---|---|
+| bad or revoked key | `Not authorized (401): … Check the API key on the Account screen.` (header shows `unauthorized`) |
+| job or batch not yours / missing | `Not found (404): …` |
+| action not possible in the job's state | `Conflict (409): …` |
+| files already purged | `Gone (410): … The files were already deleted from the server.` |
+| rate limit or quota | `Too many requests (429): … Retry in N s.` (N from `Retry-After`) |
+| server error / DB down | `Server error (503): … Try again shortly.` |
+| server unreachable | `Cannot reach the server: … Is it running, and is the URL right?` (header shows `down`) |
+| timeout | `The server did not answer in time (timeout).` |
+
+## Examples
+
+Make a video and keep it locally, then free the server space:
+
+1. `video-studio`, press `2`.
+2. Type `How tides are created by the moon`, press Enter.
+3. Watch the stages. When it says `succeeded`, press `d` (download), then `o` to watch it.
+4. Press `x`, type `delete`, click **Delete from server**.
+
+Switch to production: press `8`, click **Production**, paste your production key, **Save & test**.
+
+Check a broken setup: press `9`; every FAIL row says what is wrong.
+
+## Testing
+
+- `tests/test_menu_app.py` drives every screen with Textual's Pilot against an in-memory fake client
+  (`tests/fake_studio.py`); `tests/test_menu_logic.py` covers errors, charts, filtering and the doctor checks.
+  Both run offline.
+- `scripts/cli_tour.py` drives the app headlessly against a real server, saves the screenshots, and checks the
+  core flow (create from the menu → succeeded → download → 1080×1920 with audio → purge → files answer 410):
+
+```bash
+uv run python scripts/cli_tour.py --url http://localhost:8080 --key-file KEYFILE \
+    --with-batch --with-experiment --out docs/cli/screenshots
+```

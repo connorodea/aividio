@@ -322,10 +322,13 @@ def test_main_client_error_is_clean_not_traceback(fake_client_factory, capsys):
     assert "Traceback" not in err
 
 
-def test_main_no_args_exits(capsys):
-    with pytest.raises(SystemExit) as exc:
-        cli.main([])
-    assert exc.value.code == 2
+def test_main_no_args_opens_the_interactive_app(monkeypatch):
+    from video_studio.menu import app as menu_app
+
+    opened = []
+    monkeypatch.setattr(menu_app, "run", lambda no_color=False: opened.append(no_color) or 0)
+    assert cli.main([]) == 0
+    assert opened == [False]
 
 
 def test_main_unknown_command_exits():
