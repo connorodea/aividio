@@ -268,6 +268,16 @@ def main() -> int:
         j.call("GET", "/v1/analytics?days=0", expect=422)
         return f"cancel ok, re-cancel 409; analytics jobs_total={stats['jobs_total']} by_status={stats['by_status']}"
 
+    def purge_after_download() -> str:
+        j.call("POST", f"/v1/jobs/{state['job']}/purge", json={}, expect=422)
+        job = j.post(f"/v1/jobs/{state['job']}/purge", {"confirm_downloaded": True})
+        assert job["purged_at"], job
+        j.call("GET", f"/v1/jobs/{state['job']}/files", expect=410)
+        j.call("POST", f"/v1/jobs/{state['job']}/exports", json={"preset": "square"}, expect=410)
+        j.call("POST", f"/v1/jobs/{state['edit']}/purge", json={"confirm_downloaded": True},
+               key=state["other_key"], expect=404)
+        return "purge needs confirmation (422), then files and exports 410; another tenant cannot purge (404)"
+
     def billing_routes() -> str:
         checkout = j.call("POST", "/v1/billing/checkout", json={"plan": "pro"}, expect=(200, 400, 503))
         j.call("POST", "/v1/billing/webhook", key="", content=b"{}", headers={"Stripe-Signature": "t=1,v1=bad"},
@@ -289,7 +299,7 @@ def main() -> int:
 
     steps = [account, health, auth_errors, templates, create_job, render_and_verify, list_and_isolation,
              edit_captions, exports, batch, experiment, recommendation, finish_children, cancel_and_analytics,
-             billing_routes, cli]
+             billing_routes, cli, purge_after_download]
     for step in steps:
         ok = j.run(step.__name__, step)
         if not ok and step in (account, create_job):
