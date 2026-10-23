@@ -66,3 +66,4 @@ web/next-env.d.ts
 *.tsbuildinfo
 web/test-results/
 web/playwright-report/
+videos/
