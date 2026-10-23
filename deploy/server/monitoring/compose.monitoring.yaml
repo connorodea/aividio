@@ -1,8 +1,10 @@
 name: video-studio-monitoring
 
+# Own network shared only with the app's api service (see compose.prod.yaml), so a compromised exporter or
+# Prometheus cannot reach postgres or redis.
 networks:
   default:
-    name: video-studio_default
+    name: video-studio-monitoring
     external: true
 
 x-logging: &default-logging
@@ -27,6 +29,7 @@ services:
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./rules.yml:/etc/prometheus/rules.yml:ro
+      - ./metrics_token:/etc/prometheus/metrics_token:ro
       - ../alerts/app-alerts.yml:/etc/prometheus/app-alerts.yml:ro
       - prometheus_data:/prometheus
     mem_limit: 1g
@@ -35,9 +38,6 @@ services:
   alertmanager:
     image: prom/alertmanager:v0.27.0
     restart: unless-stopped
-    # the rendered config is mode 600 and holds the SMTP credential; running
-    # as root lets the container read the root-owned bind mount.
-    user: "0:0"
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager

@@ -6,6 +6,7 @@ set -euo pipefail
 DIR=/var/lib/node_exporter/textfile
 OUT="$DIR/vs_containers.prom"
 SERVICES=(api worker web postgres redis)
+MONITORING=(prometheus alertmanager node-exporter blackbox-exporter)
 
 mkdir -p "$DIR"
 {
@@ -15,8 +16,11 @@ mkdir -p "$DIR"
   echo "# TYPE vs_container_restart_count counter"
   echo "# HELP vs_container_healthy 1 if the container healthcheck reports healthy (or has none), else 0."
   echo "# TYPE vs_container_healthy gauge"
-  for svc in "${SERVICES[@]}"; do
-    name="video-studio-$svc-1"
+  targets=()
+  for svc in "${SERVICES[@]}"; do targets+=("$svc=video-studio-$svc-1"); done
+  for svc in "${MONITORING[@]}"; do targets+=("monitoring-$svc=video-studio-monitoring-$svc-1"); done
+  for target in "${targets[@]}"; do
+    svc="${target%%=*}" name="${target#*=}"
     if state="$(docker inspect -f '{{.State.Running}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name" 2>/dev/null)"; then
       read -r running restarts health <<<"$state"
     else
@@ -28,3 +32,4 @@ mkdir -p "$DIR"
   done
 } > "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
+/opt/video-studio/vs-reboot-metric.sh

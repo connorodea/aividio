@@ -73,3 +73,17 @@ def make_tenant(database):
             return str(tenant.id), {"Authorization": f"Bearer {key}"}
 
     return _make
+
+
+@pytest.fixture(autouse=True)
+def _offline_dns(monkeypatch):
+    """Provider download URLs are resolved by netguard; tests are offline, so resolve every host to a public
+    documentation address unless a test overrides socket.getaddrinfo itself."""
+    import socket
+
+    from video_studio.providers import netguard
+
+    def fake(host, port, *args, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", port))]
+
+    monkeypatch.setattr(netguard.socket, "getaddrinfo", fake)

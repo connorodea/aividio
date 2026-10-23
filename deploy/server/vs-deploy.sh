@@ -20,12 +20,18 @@ for image in "video-studio-api:$TAG" "video-studio-web:$TAG"; do
 done
 
 previous="$(cat "$CURRENT_FILE" 2>/dev/null || true)"
-compose() { VS_IMAGE_TAG="$1" docker compose -f compose.prod.yaml "${@:2}"; }
+
+worker_ok() {
+  local state
+  state="$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' video-studio-worker-1 2>/dev/null)" || return 1
+  [[ "$state" == "true 0" ]]
+}
 
 healthy() {
   local deadline=$((SECONDS + HEALTH_TIMEOUT_S))
   while (( SECONDS < deadline )); do
-    if curl -fsS -o /dev/null http://127.0.0.1:8080/ready && curl -fsS -o /dev/null http://127.0.0.1:3100/login; then
+    if curl -fsS -o /dev/null http://127.0.0.1:8080/ready && curl -fsS -o /dev/null http://127.0.0.1:3100/login \
+      && worker_ok; then
       return 0
     fi
     sleep 3
@@ -34,8 +40,17 @@ healthy() {
 }
 
 log "deploying $TAG (previous: ${previous:-none})"
+# Each release keeps its own compose file, so a rollback runs the previous release with the file it shipped with.
+cp compose.prod.yaml "compose.prod.$TAG.yaml"
+compose_for() { local f="compose.prod.$1.yaml"; [[ -f "$f" ]] && echo "$f" || echo compose.prod.yaml; }
+compose() { VS_IMAGE_TAG="$1" docker compose -f "$(compose_for "$1")" "${@:2}"; }
 # Migrations run forward only; a rollback keeps the newer schema, so migrations must stay backward compatible.
 compose "$TAG" up -d postgres redis
+# A verified dump right before migrating bounds data loss from a bad migration to zero (RPO 0 for the schema step).
+if [[ -n "$previous" && -x "$APP_DIR/vs-backup.sh" ]]; then
+  log "pre-migration backup"
+  "$APP_DIR/vs-backup.sh"
+fi
 compose "$TAG" --profile migrate run --rm migrate
 compose "$TAG" up -d --remove-orphans api worker web
 

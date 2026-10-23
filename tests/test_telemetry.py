@@ -87,3 +87,11 @@ def test_set_job_context_hashes_tenant(monkeypatch):
     assert tags["job_id"] == "job-1"
     assert tags["tenant"] != "tenant-uuid" and len(tags["tenant"]) == 12
     assert "sentry_sdk" in sys.modules
+
+
+def test_scrub_masks_signed_media_tokens():
+    event = {"request": {"url": "https://studio.example/v1/media/eyJ0IjoxfQ.c2lnbmF0dXJl"},
+             "transaction": "GET /v1/media/eyJ0IjoxfQ.c2lnbmF0dXJl"}
+    out = scrub(event, {})
+    assert out["request"]["url"] == "https://studio.example/v1/media/[redacted]"
+    assert out["transaction"] == "GET /v1/media/[redacted]"

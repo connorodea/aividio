@@ -33,12 +33,24 @@ git fetch -q origin main
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || { echo "main is not in sync with origin" >&2; exit 1; }
 git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null && { echo "tag v$VERSION already exists" >&2; exit 1; }
 
-(( SKIP_GATE )) || scripts/gate.sh
+code_version="$(python3 -c 'import re,sys; print(re.search(r"^version = \"([^\"]+)\"", open("pyproject.toml").read(), re.M).group(1))')"
+[[ "$code_version" == "$VERSION" ]] || { echo "pyproject.toml says $code_version; bump it to $VERSION first" >&2; exit 1; }
+grep -q "__version__ = \"$VERSION\"" src/video_studio/__init__.py || { echo "src/video_studio/__init__.py is not $VERSION" >&2; exit 1; }
+
+# Fail before touching the server if the app half of the release cannot finish.
+if (( DO_APP )); then
+  security find-identity -v -p codesigning | grep -q "Developer ID Application" \
+    || { echo "no Developer ID Application identity; use --server-only or install the certificate" >&2; exit 1; }
+  xcrun notarytool history --keychain-profile "${VS_NOTARY_PROFILE:-vs-notary}" >/dev/null 2>&1 \
+    || { echo "notarytool profile not usable (missing, or an Apple agreement is pending)" >&2; exit 1; }
+fi
+
+(( SKIP_GATE )) || scripts/gate.sh --web
 
 if (( DO_SERVER )); then
   for name in api web; do
     context=.; [[ "$name" == web ]] && context=web
-    docker build --platform linux/arm64 -t "video-studio-$name:$VERSION" "$context"
+    docker build --pull --platform linux/arm64 -t "video-studio-$name:$VERSION" "$context"
   done
   echo "streaming images to $SSH_HOST"
   docker save "video-studio-api:$VERSION" "video-studio-web:$VERSION" | gzip -1 | ssh "$SSH_HOST" 'gunzip | docker load'

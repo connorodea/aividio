@@ -47,7 +47,12 @@ umask 077
 tmp="$(mktemp "${OUTPUT}.tmp.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 
-envsubst '${RESEND_API_KEY} ${VS_ALERT_EMAIL_TO} ${VS_ALERT_EMAIL_FROM}' \
+export VS_HEARTBEAT_URL VS_HEARTBEAT_TOKEN
+VS_HEARTBEAT_URL="$(read_env_value VS_HEARTBEAT_URL)"
+VS_HEARTBEAT_TOKEN="$(read_env_value VS_HEARTBEAT_TOKEN)"
+[ -n "$VS_HEARTBEAT_URL" ] && [ -n "$VS_HEARTBEAT_TOKEN" ] || die "VS_HEARTBEAT_URL/VS_HEARTBEAT_TOKEN missing in ${ENV_FILE}"
+
+envsubst '${RESEND_API_KEY} ${VS_ALERT_EMAIL_TO} ${VS_ALERT_EMAIL_FROM} ${VS_HEARTBEAT_URL} ${VS_HEARTBEAT_TOKEN}' \
   <"$TEMPLATE" >"$tmp"
 
 if grep -qE '\$\{[A-Za-z_][A-Za-z0-9_]*\}' "$tmp"; then
@@ -57,5 +62,13 @@ fi
 chmod 600 "$tmp"
 mv -f "$tmp" "$OUTPUT"
 trap - EXIT
+# Alertmanager and Prometheus run as nobody (65534); give them read access to their secrets, nobody else.
+chown 65534:65534 "$OUTPUT"
+
+VS_METRICS_TOKEN="$(read_env_value VS_METRICS_TOKEN)"
+[ -n "$VS_METRICS_TOKEN" ] || die "VS_METRICS_TOKEN is missing or empty in ${ENV_FILE}"
+printf '%s' "$VS_METRICS_TOKEN" > "${SCRIPT_DIR}/metrics_token"
+chmod 400 "${SCRIPT_DIR}/metrics_token"
+chown 65534:65534 "${SCRIPT_DIR}/metrics_token"
 
 echo "render-alertmanager.sh: wrote ${OUTPUT} (mode 600)"
