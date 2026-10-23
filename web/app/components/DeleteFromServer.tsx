@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import type { Job } from "@/lib/types";
+import { Icon } from "./Icon";
+import { button } from "./ui";
 
 /** Lets the user delete a job's files from the server, but only after confirming they saved the video. */
 export function DeleteFromServer({ jobId, onDeleted }: { jobId: string; onDeleted: (job: Job) => void }) {
@@ -28,22 +30,38 @@ export function DeleteFromServer({ jobId, onDeleted }: { jobId: string; onDelete
   }
 
   return (
-    <section className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950/40">
-      <h2 className="text-sm font-semibold">Delete from server</h2>
-      <p className="text-sm text-slate-600 dark:text-slate-300">
-        We do not keep videos after you have them. Download the video first; deleting cannot be undone.
-      </p>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+    <section
+      aria-labelledby="delete-heading"
+      className="space-y-4 rounded-2xl bg-warn-soft/60 p-5 ring-1 ring-warn/25 sm:p-6"
+    >
+      <div className="flex gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-warn-soft text-warn">
+          <Icon name="trash" className="size-[18px]" />
+        </span>
+        <div>
+          <h2 id="delete-heading" className="text-lg font-semibold">
+            Delete from server
+          </h2>
+          <p className="mt-0.5 text-sm text-muted">
+            We do not keep videos after you have them. Download the video first; deleting cannot be undone.
+          </p>
+        </div>
+      </div>
+      <label className="flex cursor-pointer items-center gap-3 rounded-xl bg-surface px-3 py-3 text-sm ring-1 ring-line">
+        <input
+          type="checkbox"
+          checked={confirmed}
+          onChange={(e) => setConfirmed(e.target.checked)}
+          className="size-4 accent-[var(--vs-ink)]"
+        />
         I have downloaded and saved this video
       </label>
-      {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p> : null}
-      <button
-        type="button"
-        onClick={purge}
-        disabled={!confirmed || busy}
-        className="rounded bg-red-700 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
-      >
+      {error ? (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+      <button type="button" onClick={purge} disabled={!confirmed || busy} className={button.danger}>
         {busy ? "Deleting…" : "Delete video from server"}
       </button>
     </section>

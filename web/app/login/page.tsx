@@ -1,11 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { AuthFrame } from "../components/AuthFrame";
+import { Icon } from "../components/Icon";
+import { button } from "../components/ui";
+
+const HELP: Record<string, string> = {
+  "API key not recognised": "Check that you pasted the whole key, with no spaces. Keys start with vs_.",
+  "invalid API key": "That does not look like a key. It should be one line of letters, numbers, - and _.",
+  "API unreachable": "The server did not answer. It may be restarting; try again in a minute.",
+};
 
 export default function LoginPage() {
   const [key, setKey] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -24,40 +35,68 @@ export default function LoginPage() {
       }
       // Full navigation: the client router may hold a cached pre-login redirect for "/".
       window.location.assign("/");
+    } catch {
+      setError("API unreachable");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form onSubmit={submit} className="mx-auto max-w-sm space-y-4">
-      <h1 className="text-xl font-semibold">Log in with an API key</h1>
-      <div>
-        <label htmlFor="api-key" className="block text-sm font-medium">
-          API key
-        </label>
-        <input
-          id="api-key"
-          type="password"
-          autoComplete="off"
-          required
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-          className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-        />
-      </div>
-      {error ? (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-          {error}
+    <AuthFrame>
+      <form onSubmit={submit} className="w-full max-w-sm space-y-6">
+        <div>
+          <h1 className="font-display text-[28px] font-semibold leading-tight tracking-[-0.02em]">Log in with an API key</h1>
+          <p className="mt-2 text-[15px] text-muted">Paste the key you were given. It stays in this browser only.</p>
+        </div>
+        <div>
+          <label htmlFor="api-key" className="block text-sm font-medium">
+            API key
+          </label>
+          <div className="mt-2 flex items-center rounded-xl bg-surface ring-1 ring-line-strong focus-within:ring-2 focus-within:ring-ring">
+            <input
+              id="api-key"
+              type={shown ? "text" : "password"}
+              autoComplete="off"
+              spellCheck={false}
+              required
+              autoFocus
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="vs_…"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "login-error" : undefined}
+              className="h-12 min-w-0 flex-1 rounded-xl bg-transparent px-4 font-mono text-sm text-ink placeholder:text-faint outline-none focus-visible:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShown((s) => !s)}
+              aria-label={shown ? "Hide key" : "Show key"}
+              className="mr-1.5 inline-flex size-9 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink"
+            >
+              <Icon name={shown ? "eyeOff" : "eye"} className="size-[18px]" />
+            </button>
+          </div>
+        </div>
+        {error ? (
+          <div id="login-error" role="alert" className="flex gap-3 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">
+            <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
+            <div>
+              <p className="font-semibold">{error}</p>
+              {HELP[error] ? <p className="mt-0.5 text-ink/80">{HELP[error]}</p> : null}
+            </div>
+          </div>
+        ) : null}
+        <button type="submit" disabled={busy || key.trim().length === 0} className={`${button.primary} w-full`}>
+          {busy ? "Checking key…" : "Log in"}
+        </button>
+        <p className="text-sm text-muted">
+          No key yet?{" "}
+          <Link href="/help" className="font-medium text-ink underline underline-offset-4">
+            How to get an API key
+          </Link>
         </p>
-      ) : null}
-      <button
-        type="submit"
-        disabled={busy}
-        className="rounded bg-sky-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-      >
-        {busy ? "Logging in…" : "Log in"}
-      </button>
-    </form>
+      </form>
+    </AuthFrame>
   );
 }

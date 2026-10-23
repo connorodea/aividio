@@ -1,15 +1,28 @@
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
+export interface JobResult {
+  width?: number;
+  height?: number;
+  duration_ms?: number;
+  size_bytes?: number;
+  captions?: number;
+  scenes?: number;
+  title?: string;
+  [key: string]: unknown;
+}
+
 export interface Job {
   id: string;
   topic: string;
+  template?: string;
+  source_job_id?: string | null;
   status: JobStatus;
   stage: string | null;
   progress: number;
   detail: string | null;
   attempts: number;
   error: string | null;
-  result: Record<string, unknown> | null;
+  result: JobResult | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -21,10 +34,20 @@ export interface DownloadLinks {
   files: Record<string, string>;
 }
 
-export const STATUS_STYLES: Record<JobStatus, string> = {
-  queued: "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-200",
-  running: "bg-sky-200 text-sky-900 dark:bg-sky-900 dark:text-sky-200",
-  succeeded: "bg-green-200 text-green-900 dark:bg-green-900 dark:text-green-200",
-  failed: "bg-red-200 text-red-900 dark:bg-red-900 dark:text-red-200",
-  cancelled: "bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-200",
+export const STATUS_LABEL: Record<JobStatus, string> = {
+  queued: "Queued",
+  running: "Rendering",
+  succeeded: "Ready",
+  failed: "Failed",
+  cancelled: "Cancelled",
 };
+
+export const STATUS_STYLES: Record<JobStatus, string> = {
+  queued: "bg-sunken text-muted ring-line-strong",
+  running: "bg-info-soft text-info ring-info/30",
+  succeeded: "bg-success-soft text-success ring-success/30",
+  failed: "bg-danger-soft text-danger ring-danger/30",
+  cancelled: "bg-warn-soft text-warn ring-warn/30",
+};
+
+export const ACTIVE_STATUSES: JobStatus[] = ["queued", "running"];

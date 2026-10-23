@@ -14,9 +14,11 @@ async function login(page: Page) {
   await page.waitForURL((url) => url.pathname === "/");
 }
 
+// Generating a video opens its job page.
 async function createJob(page: Page, topic: string) {
-  await page.getByLabel("New job topic (3-500 characters)").fill(topic);
-  await page.getByRole("button", { name: "Create job" }).click();
+  await page.getByLabel("What's your video about?").fill(topic);
+  await page.getByRole("button", { name: "Generate video" }).click();
+  await page.waitForURL((url) => url.pathname.startsWith("/jobs/"));
 }
 
 // No axe dependency: verify label association directly in the DOM.
@@ -64,10 +66,6 @@ test("a created job completes and serves its artifacts", async ({ page }) => {
   await login(page);
   await createJob(page, topic);
 
-  const row = page.getByRole("row").filter({ hasText: topic });
-  await expect(row).toBeVisible();
-  await row.getByRole("link", { name: "View" }).click();
-
   await expect(page).toHaveURL(/\/jobs\//);
   await expect(page.getByRole("heading", { name: topic })).toBeVisible();
 
@@ -108,7 +106,7 @@ test("inputs are labelled and progress is announced as a progressbar", async ({ 
 
   const topic = `e2e a11y ${crypto.randomUUID()}`;
   await createJob(page, topic);
-  await expect(page.getByRole("row").filter({ hasText: topic })).toBeVisible();
+  await expect(page.getByRole("heading", { name: topic })).toBeVisible();
 
   const progress = page.getByRole("progressbar").first();
   await expect(progress).toBeVisible();
@@ -119,13 +117,14 @@ test("inputs are labelled and progress is announced as a progressbar", async ({ 
 
 test("template picker sends the chosen template", async ({ page }) => {
   await login(page);
-  const select = page.getByLabel("Template");
-  await expect(select.locator("option")).toHaveCount(4);
-  await select.selectOption("karaoke");
+  const looks = page.getByRole("group", { name: "Choose a look" }).getByRole("radio");
+  await expect(looks).toHaveCount(4);
+  await page.getByTestId("template-karaoke").click();
+  await expect(page.getByRole("radio", { name: "Karaoke", exact: true })).toBeChecked();
   await expect(page.getByText("Word-by-word emphasis", { exact: false })).toBeVisible();
   const topic = `e2e template ${crypto.randomUUID()}`;
   await createJob(page, topic);
-  await expect(page.getByRole("row").filter({ hasText: topic })).toBeVisible();
+  await expect(page.getByRole("heading", { name: topic })).toBeVisible();
   const jobs = await (await page.request.get("/api/jobs")).json();
   expect(jobs.find((j: { topic: string }) => j.topic === topic)?.template).toBe("karaoke");
 });
@@ -135,7 +134,6 @@ test("editing a caption re-renders a new video", async ({ page }) => {
   const topic = `e2e edit ${crypto.randomUUID()}`;
   await login(page);
   await createJob(page, topic);
-  await page.getByRole("row").filter({ hasText: topic }).getByRole("link", { name: "View" }).click();
   // The download links render only once the job has succeeded.
   await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   const first = page.getByLabel("Caption 1", { exact: true });
@@ -156,7 +154,6 @@ test("export square from the job page renders a 1080x1080 video", async ({ page 
   const topic = `e2e export ${crypto.randomUUID()}`;
   await login(page);
   await createJob(page, topic);
-  await page.getByRole("row").filter({ hasText: topic }).getByRole("link", { name: "View" }).click();
   await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   const parentPath = new URL(page.url()).pathname;
   await page.getByRole("button", { name: /Export square/ }).click();
@@ -183,13 +180,14 @@ test("form preselects and labels the recommended template", async ({ page }) => 
     route.fulfill({ json: { template: "calm", confidence: "low", reason: null, scores: {} } }),
   );
   await login(page);
-  const picker = page.getByLabel("Template");
-  await expect(picker).toHaveValue("calm");
-  await expect(picker.locator("option[value=calm]")).toHaveText(/\(recommended\)/);
+  const calm = page.getByRole("radio", { name: "Calm", exact: true });
+  await expect(calm).toBeChecked();
+  await expect(page.getByTestId("template-calm").getByText("Recommended", { exact: true })).toBeVisible();
   await expect(page.getByText("Recommended from your A/B tests (confidence: low)")).toBeVisible();
-  await picker.selectOption("bold");
-  await expect(picker).toHaveValue("bold");
-  await expect(picker.locator("option[value=calm]")).toHaveText(/\(recommended\)/);
+  await page.getByTestId("template-bold").click();
+  await expect(page.getByRole("radio", { name: "Bold", exact: true })).toBeChecked();
+  await expect(calm).not.toBeChecked();
+  await expect(page.getByTestId("template-calm").getByText("Recommended", { exact: true })).toBeVisible();
 });
 
 test("delete from server needs the download confirmation, then removes the files", async ({ page }) => {
@@ -197,15 +195,88 @@ test("delete from server needs the download confirmation, then removes the files
   const topic = `purge ${crypto.randomUUID()}`;
   await login(page);
   await createJob(page, topic);
-  await page.getByRole("row").filter({ hasText: topic }).getByRole("link", { name: "View" }).click();
-  await expect(page.getByRole("link", { name: "Download video (MP4)" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
+  await expect(page.getByRole("link", { name: "Download MP4" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   const button = page.getByRole("button", { name: "Delete video from server" });
   await expect(button).toBeDisabled();
   await page.getByLabel("I have downloaded and saved this video").check();
   await button.click();
   await expect(page.getByText(/deleted from the server on/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Download video (MP4)" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Download MP4" })).toHaveCount(0);
   const id = page.url().split("/jobs/")[1];
   const files = await page.request.get(`/api/jobs/${id}/files`);
   expect(files.status(), "files after purge").toBe(410);
+});
+
+test("library shows a card grid that filters by status and opens a job", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(page).toHaveURL(/\/library$/);
+  await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+  const cards = page.getByTestId("job-card");
+  await expect(cards.first()).toBeVisible();
+  await page.getByRole("button", { name: /^Ready/ }).click();
+  await expect(page.getByRole("button", { name: /^Ready/ })).toHaveAttribute("aria-pressed", "true");
+  const statuses = await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-status")));
+  expect(statuses.length).toBeGreaterThan(0);
+  expect(new Set(statuses)).toEqual(new Set(["succeeded"]));
+  await cards.first().click();
+  await expect(page).toHaveURL(/\/jobs\//);
+});
+
+test("settings masks the API key, reveals and copies it, and shows server health", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await login(page);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  const key = page.getByTestId("api-key");
+  await expect(key).not.toHaveText(apiKey);
+  await expect(key).toContainText("•");
+  await page.getByRole("button", { name: "Show API key" }).click();
+  await expect(key).toHaveText(apiKey);
+  await page.getByRole("button", { name: "Copy key" }).click();
+  await expect(page.getByTestId("toast").filter({ hasText: "API key copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(apiKey);
+  await expect(page.getByTestId("server-status")).toHaveText(/Online/);
+  await expect(page.getByTestId("server-version")).not.toHaveText("—");
+  await page.getByRole("button", { name: "Log out of this browser" }).click();
+  await expect(page).toHaveURL(/\/login/);
+});
+
+test("theme toggle switches to dark, persists across reloads, and settings can reset it", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await login(page);
+  const html = page.locator("html");
+  await expect(html).not.toHaveClass(/dark/);
+  const toggle = page.getByRole("button", { name: /theme/i }).first();
+  await toggle.click(); // system -> light
+  await toggle.click(); // light -> dark
+  await expect(html).toHaveClass(/dark/);
+  await page.reload();
+  await expect(html).toHaveClass(/dark/);
+  await page.goto("/settings");
+  await page.getByText("System", { exact: true }).click();
+  await expect(html).not.toHaveClass(/dark/);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(html).toHaveClass(/dark/);
+});
+
+test("mobile menu opens the sidebar as a drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  const nav = page.getByRole("complementary", { name: "Main" });
+  await expect(nav).toBeHidden();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await expect(nav).toBeVisible();
+  await nav.getByRole("link", { name: "Stats", exact: true }).click();
+  await expect(page).toHaveURL(/\/stats/);
+  await expect(nav).toBeHidden();
+});
+
+test("login help link explains API keys and leads back", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByRole("link", { name: "How to get an API key" }).click();
+  await expect(page).toHaveURL(/\/help$/);
+  await expect(page.getByRole("heading", { name: "How API keys work" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to log in" }).click();
+  await expect(page).toHaveURL(/\/login$/);
 });

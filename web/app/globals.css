@@ -1,13 +1,180 @@
 @import "tailwindcss";
 
+/* Theme is a class on <html> ("dark"), set before paint by the inline script in app/layout.tsx. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
+  --vs-canvas: #f3f4f6;
+  --vs-surface: #ffffff;
+  --vs-raised: #f8f9fb;
+  --vs-sunken: #eceef2;
+  --vs-ink: #12141a;
+  --vs-muted: #5a6070;
+  --vs-faint: #8a90a0;
+  --vs-line: #e3e5ea;
+  --vs-line-strong: #cfd3db;
+  --vs-accent: #ffd60a;
+  --vs-accent-hover: #f5c800;
+  --vs-on-accent: #12141a;
+  --vs-ring: #12141a;
+  --vs-success: #12795a;
+  --vs-success-soft: #e3f4ec;
+  --vs-danger: #c2261d;
+  --vs-danger-soft: #fdecea;
+  --vs-warn: #9a4a07;
+  --vs-warn-soft: #fff3e0;
+  --vs-info: #2457d6;
+  --vs-info-soft: #e8eefc;
+  --vs-scrim: rgb(18 20 26 / 0.45);
+}
+
+.dark {
+  color-scheme: dark;
+  --vs-canvas: #0f1117;
+  --vs-surface: #171a22;
+  --vs-raised: #1e222c;
+  --vs-sunken: #12141b;
+  --vs-ink: #eef0f4;
+  --vs-muted: #a2a8b6;
+  --vs-faint: #767d8d;
+  --vs-line: #2a2f3a;
+  --vs-line-strong: #3a404d;
+  --vs-accent: #ffd60a;
+  --vs-accent-hover: #ffe04a;
+  --vs-on-accent: #12141a;
+  --vs-ring: #ffd60a;
+  --vs-success: #4fd1a1;
+  --vs-success-soft: #123326;
+  --vs-danger: #ff7b72;
+  --vs-danger-soft: #3a1714;
+  --vs-warn: #f5b25c;
+  --vs-warn-soft: #382510;
+  --vs-info: #84a9ff;
+  --vs-info-soft: #172443;
+  --vs-scrim: rgb(0 0 0 / 0.6);
+}
+
+@theme inline {
+  --color-canvas: var(--vs-canvas);
+  --color-surface: var(--vs-surface);
+  --color-raised: var(--vs-raised);
+  --color-sunken: var(--vs-sunken);
+  --color-ink: var(--vs-ink);
+  --color-muted: var(--vs-muted);
+  --color-faint: var(--vs-faint);
+  --color-line: var(--vs-line);
+  --color-line-strong: var(--vs-line-strong);
+  --color-accent: var(--vs-accent);
+  --color-accent-hover: var(--vs-accent-hover);
+  --color-on-accent: var(--vs-on-accent);
+  --color-ring: var(--vs-ring);
+  --color-success: var(--vs-success);
+  --color-success-soft: var(--vs-success-soft);
+  --color-danger: var(--vs-danger);
+  --color-danger-soft: var(--vs-danger-soft);
+  --color-warn: var(--vs-warn);
+  --color-warn-soft: var(--vs-warn-soft);
+  --color-info: var(--vs-info);
+  --color-info-soft: var(--vs-info-soft);
+  --color-scrim: var(--vs-scrim);
+
+  --font-sans:
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-display:
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-caption: "Arial Black", "Helvetica Neue", Impact, ui-sans-serif, sans-serif;
+
+  --radius-frame: 14px;
+}
+
+html {
+  background: var(--vs-canvas);
 }
 
 body {
-  @apply bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100;
+  @apply bg-canvas font-sans text-ink antialiased;
+  font-feature-settings: "cv11", "ss01";
 }
 
-:focus-visible {
-  @apply outline-2 outline-offset-2 outline-sky-600 dark:outline-sky-400;
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--vs-ring);
+    outline-offset: 2px;
+  }
+}
+
+::selection {
+  background: var(--vs-accent);
+  color: var(--vs-on-accent);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Caption sample inside a 9:16 frame; sizes are in container units so they scale with the frame. */
+.caption-sample {
+  font-family: var(--font-caption);
+  font-weight: 900;
+  line-height: 1.12;
+  paint-order: stroke fill;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+@keyframes vs-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--vs-sunken) 25%, var(--vs-raised) 50%, var(--vs-sunken) 75%);
+  background-size: 200% 100%;
+  animation: vs-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes vs-scan {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+
+.render-scan {
+  animation: vs-scan 2.4s linear infinite;
+}
+
+@keyframes vs-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.toast-in {
+  animation: vs-toast-in 160ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .render-scan,
+  .toast-in {
+    animation: none;
+  }
+  * {
+    transition-duration: 0ms !important;
+  }
 }
