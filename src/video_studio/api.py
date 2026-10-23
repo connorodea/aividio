@@ -1,7 +1,7 @@
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
@@ -114,6 +114,7 @@ class JobOut(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    purged_at: datetime | None = None
 
 
 def _out(job: Job) -> JobOut:
@@ -352,6 +353,17 @@ def get_batch(batch_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> BatchO
 _EDIT_REUSE = ("script.json", "media.json", "narration.json", "media", "audio", "words.json")
 
 
+def _link_or_copy(src, dst) -> None:
+    """Hardlink unchanged inputs into a child job (no extra disk); copy if the filesystem refuses links."""
+    import os
+    import shutil
+
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
 def _derive_job(db: Session, tenant_id: uuid.UUID, parent: Job, timeline, event: str, **audit_fields) -> JobOut:
     """Create a child job that re-renders `timeline`, reusing the parent's script, media and narration."""
     import shutil
@@ -363,6 +375,7 @@ def _derive_job(db: Session, tenant_id: uuid.UUID, parent: Job, timeline, event:
         db.rollback()
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, decision.reason,
                             headers={"Retry-After": str(decision.retry_after_s or 60)})
+    _require_files(parent)
     s = get_settings()
     src = job_dir(s.data_dir, tenant_id, parent.id)
     child = Job(tenant_id=tenant_id, topic=parent.topic, template=parent.template, source_job_id=parent.id)
@@ -372,9 +385,9 @@ def _derive_job(db: Session, tenant_id: uuid.UUID, parent: Job, timeline, event:
     dst.mkdir(parents=True)
     for name in _EDIT_REUSE:
         if (src / name).is_dir():
-            shutil.copytree(src / name, dst / name)
+            shutil.copytree(src / name, dst / name, copy_function=_link_or_copy)
         elif (src / name).is_file():
-            shutil.copy2(src / name, dst / name)
+            _link_or_copy(src / name, dst / name)
     (dst / "timeline.json").write_text(timeline.model_dump_json(indent=2))
     db.commit()
     _enqueue_all(db, [child])
@@ -387,6 +400,7 @@ def _finished_timeline(db: Session, tenant_id: uuid.UUID, job_id: uuid.UUID):
     from video_studio.timeline import Timeline
 
     parent = _owned_job(db, tenant_id, job_id)
+    _require_files(parent)
     if parent.status != JobStatus.SUCCEEDED:
         raise HTTPException(status.HTTP_409_CONFLICT, "only succeeded jobs can be edited or exported")
     path = job_dir(get_settings().data_dir, tenant_id, parent.id) / "timeline.json"
@@ -662,6 +676,34 @@ def _recommendation(db: Session, tenant_id: uuid.UUID, half_life_days: float = 3
     return recommend(results, TEMPLATES, DEFAULT_TEMPLATE, datetime.now(UTC), half_life_days)
 
 
+def _require_files(job: Job) -> None:
+    if job.purged_at is not None:
+        raise HTTPException(status.HTTP_410_GONE, "this job's files were deleted after the download was confirmed")
+
+
+class PurgeRequest(BaseModel):
+    # Explicit acknowledgement: deletion cannot be undone, so the client must assert the user saved the video.
+    confirm_downloaded: Literal[True]
+
+
+@app.post("/v1/jobs/{job_id}/purge", response_model=JobOut)
+def purge_job(job_id: uuid.UUID, body: PurgeRequest, tenant_id: TenantId, db: DbSession) -> JobOut:
+    """Delete a finished job's video and working files after the user confirms they downloaded it."""
+    from video_studio.storage import purge_job_files
+
+    job = _owned_job(db, tenant_id, job_id)
+    if job.status not in TERMINAL:
+        raise HTTPException(status.HTTP_409_CONFLICT, "job is still running; cancel it or wait until it finishes")
+    if job.purged_at is None:
+        s = get_settings()
+        purge_job_files(s, tenant_id, job_id)
+        job.purged_at = utcnow()
+        db.commit()
+        audit("job.purged", job_id=str(job_id))
+    db.refresh(job)
+    return _out(job)
+
+
 class DownloadLinks(BaseModel):
     expires_in: int
     files: dict[str, str]
@@ -670,6 +712,7 @@ class DownloadLinks(BaseModel):
 @app.get("/v1/jobs/{job_id}/files", response_model=DownloadLinks)
 def job_files(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> DownloadLinks:
     job = _owned_job(db, tenant_id, job_id)
+    _require_files(job)
     if job.status != JobStatus.SUCCEEDED:
         raise HTTPException(status.HTTP_409_CONFLICT, "job has not succeeded")
     s = get_settings()

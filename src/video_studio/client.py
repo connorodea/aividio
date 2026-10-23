@@ -110,6 +110,9 @@ class Client:
     def cancel(self, job_id: str) -> dict:
         return self._check(self.http.post(f"/v1/jobs/{job_id}/cancel"))
 
+    def purge(self, job_id: str) -> dict:
+        return self._check(self.http.post(f"/v1/jobs/{job_id}/purge", json={"confirm_downloaded": True}))
+
     def files(self, job_id: str) -> dict:
         return self._check(self._get(f"/v1/jobs/{job_id}/files"))["files"]
 

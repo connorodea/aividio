@@ -1,6 +1,7 @@
 """Job execution with explicit state transitions. Used by the Celery task and by tests."""
 
 import logging
+import shutil
 import time
 import uuid
 
@@ -186,6 +187,8 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
                 raise RetryableJobError(str(exc)) from exc
             _set(job_id, status=JobStatus.FAILED, error="upload failed", finished_at=utcnow())
             return JobStatus.FAILED
+    # Render intermediates are only needed while rendering; edits and exports reuse script, media and narration.
+    shutil.rmtree(directory / "work", ignore_errors=True)
     _set(job_id, status=JobStatus.SUCCEEDED, result=summary, stage=None, progress=1.0, detail="done",
          finished_at=utcnow())
     log.info("job succeeded", extra={"duration_ms": summary["duration_ms"], "size_bytes": summary["size_bytes"]})

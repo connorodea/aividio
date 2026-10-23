@@ -410,6 +410,19 @@ def _cancel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _purge(args: argparse.Namespace) -> int:
+    console = _console()
+    if not args.yes:
+        answer = input(f"Have you downloaded and saved job {args.job_id[:8]}? Its video will be deleted from the "
+                       "server and cannot be recovered. Type 'delete' to confirm: ")
+        if answer.strip().lower() != "delete":
+            console.print("not deleted")
+            return 1
+    job = _client().purge(args.job_id)
+    console.print(f"job {job['id'][:8]}: files deleted from the server at {job['purged_at']}")
+    return 0
+
+
 def _demo(args: argparse.Namespace) -> int:
     """Full product check through the public API, with a PASS/FAIL table at the end."""
     import httpx
@@ -579,6 +592,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("jobs", help="List recent jobs")
     p.add_argument("--limit", type=int, default=20)
     p.set_defaults(func=_jobs)
+
+    p = sub.add_parser("purge", help="Delete a downloaded job's video from the server")
+    p.add_argument("job_id")
+    p.add_argument("--yes", action="store_true", help="confirm you already downloaded the video")
+    p.set_defaults(func=_purge)
 
     p = sub.add_parser("cancel", help="Cancel a job")
     p.add_argument("job_id")

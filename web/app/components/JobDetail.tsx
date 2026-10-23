@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { STATUS_STYLES, type DownloadLinks, type Job } from "@/lib/types";
 import { CaptionEditor } from "./CaptionEditor";
+import { DeleteFromServer } from "./DeleteFromServer";
 import { ExportButtons } from "./ExportButtons";
 
 function Progress({ value }: { value: number }) {
@@ -39,7 +40,7 @@ export function JobDetail({ initial }: { initial: Job }) {
   }, [active, refresh]);
 
   useEffect(() => {
-    if (job.status !== "succeeded" || links) return;
+    if (job.status !== "succeeded" || job.purged_at || links) return;
     (async () => {
       const res = await fetch(`/api/jobs/${job.id}/files`);
       if (res.ok) setLinks(await res.json());
@@ -92,6 +93,11 @@ export function JobDetail({ initial }: { initial: Job }) {
           />
           <ul className="list-disc pl-6 text-sm">
             <li>
+              <a className="underline underline-offset-4" href={links.files["output.mp4"]} download="video.mp4">
+                Download video (MP4)
+              </a>
+            </li>
+            <li>
               <a className="underline underline-offset-4" href={links.files["captions.srt"]}>
                 captions.srt
               </a>
@@ -104,7 +110,20 @@ export function JobDetail({ initial }: { initial: Job }) {
           </ul>
           <ExportButtons jobId={job.id} />
           <CaptionEditor jobId={job.id} />
+          <DeleteFromServer
+            jobId={job.id}
+            onDeleted={(updated) => {
+              setJob(updated);
+              setLinks(null);
+            }}
+          />
         </div>
+      ) : null}
+      {job.purged_at ? (
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          This video was deleted from the server on {new Date(job.purged_at).toLocaleString()} after you confirmed
+          the download.
+        </p>
       ) : null}
     </section>
   );

@@ -188,3 +188,21 @@ test("form preselects and labels the recommended template", async ({ page }) => 
   await expect(picker).toHaveValue("bold");
   await expect(picker.locator("option[value=calm]")).toHaveText(/\(recommended\)/);
 });
+
+test("delete from server needs the download confirmation, then removes the files", async ({ page }) => {
+  test.setTimeout(600_000);
+  const topic = `purge ${crypto.randomUUID()}`;
+  await login(page);
+  await createJob(page, topic);
+  await page.getByRole("row").filter({ hasText: topic }).getByRole("link", { name: "View" }).click();
+  await expect(page.getByRole("link", { name: "Download video (MP4)" })).toBeVisible({ timeout: 300_000 });
+  const button = page.getByRole("button", { name: "Delete video from server" });
+  await expect(button).toBeDisabled();
+  await page.getByLabel("I have downloaded and saved this video").check();
+  await button.click();
+  await expect(page.getByText(/deleted from the server on/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download video (MP4)" })).toHaveCount(0);
+  const id = page.url().split("/jobs/")[1];
+  const files = await page.request.get(`/api/jobs/${id}/files`);
+  expect(files.status(), "files after purge").toBe(410);
+});

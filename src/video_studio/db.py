@@ -135,6 +135,8 @@ class Job(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when the user confirmed they downloaded the video and its files were deleted from the server.
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 @lru_cache
