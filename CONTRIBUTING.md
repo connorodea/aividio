@@ -37,6 +37,7 @@ wt remove feat/short-name
 ```
 
 A new commit on the branch needs a new gate run: the status belongs to one commit.
+Keep mechanical changes (reformats, renames) in their own PR so the squash commit can go in `.git-blame-ignore-revs`.
 
 ## Releasing
 
