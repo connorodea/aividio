@@ -2,6 +2,12 @@ name: video-studio
 
 x-app: &app
   build: .
+  # Same least-privilege settings as production (deploy/server/compose.prod.yaml).
+  read_only: true
+  tmpfs:
+    - /tmp:exec,size=1g
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   env_file:
     - path: .env
       required: false

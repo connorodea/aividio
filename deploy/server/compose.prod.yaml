@@ -15,6 +15,13 @@ x-app: &app
   restart: unless-stopped
   logging: *default-logging
   env_file: .env
+  # Least privilege: non-root image user, no Linux capabilities, no privilege escalation, read-only root.
+  # /tmp must allow exec: the Kokoro phonemizer loads a shared library it copies there.
+  read_only: true
+  tmpfs:
+    - /tmp:exec,size=1g
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   environment:
     VS_DATABASE_URL: postgresql+psycopg://video:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/video_studio
     VS_REDIS_URL: redis://:${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}@redis:6379/0
@@ -86,6 +93,14 @@ services:
   web:
     image: video-studio-web:${VS_IMAGE_TAG:?set VS_IMAGE_TAG}
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /app/.next/cache:uid=10001,size=128m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 256
     environment:
       VS_API_URL: http://api:8080
     ports:
