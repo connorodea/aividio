@@ -4,6 +4,9 @@ const apiKey = process.env.E2E_API_KEY ?? "";
 
 test.skip(!apiKey, "E2E_API_KEY is not set; export a valid API key to run the dashboard E2E suite");
 
+// Renders take ~20-40 s locally but 4-7 min on the production server (CAX21 + Kokoro); override for live runs.
+const RENDER_TIMEOUT_MS = Number(process.env.E2E_RENDER_TIMEOUT_MS ?? 300_000);
+
 async function login(page: Page) {
   await page.goto("/login");
   await page.getByLabel("API key").fill(apiKey);
@@ -56,7 +59,7 @@ test("login lands on the dashboard with the Jobs heading", async ({ page }) => {
 });
 
 test("a created job completes and serves its artifacts", async ({ page }) => {
-  test.setTimeout(600_000); // render can queue behind other jobs on a busy worker
+  test.setTimeout(RENDER_TIMEOUT_MS + 300_000); // render can queue behind other jobs on a busy worker
   const topic = `e2e ${crypto.randomUUID()}`;
   await login(page);
   await createJob(page, topic);
@@ -70,7 +73,7 @@ test("a created job completes and serves its artifacts", async ({ page }) => {
 
   // .first(): the badge may not be the only exact "succeeded" text node (live stage line).
   // The download links render only once the job has succeeded.
-  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 300_000 });
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
 
   // <video> has no implicit ARIA role, so a tag selector is unavoidable here.
   const video = page.locator("video");
@@ -128,13 +131,13 @@ test("template picker sends the chosen template", async ({ page }) => {
 });
 
 test("editing a caption re-renders a new video", async ({ page }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(RENDER_TIMEOUT_MS + 300_000);
   const topic = `e2e edit ${crypto.randomUUID()}`;
   await login(page);
   await createJob(page, topic);
   await page.getByRole("row").filter({ hasText: topic }).getByRole("link", { name: "View" }).click();
   // The download links render only once the job has succeeded.
-  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 300_000 });
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   const first = page.getByLabel("Caption 1", { exact: true });
   await expect(first).toBeVisible({ timeout: 30_000 });
   await first.fill("EDITED FIRST CAPTION");
@@ -142,23 +145,23 @@ test("editing a caption re-renders a new video", async ({ page }) => {
   await page.getByRole("button", { name: "Re-render with edits" }).click();
   // The edit creates a child job; wait for its page before reading its download links.
   await page.waitForURL((url) => url.pathname.startsWith("/jobs/") && url.pathname !== parentPath, { timeout: 30_000 });
-  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 300_000 });
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   const href = await page.getByRole("link", { name: "captions.srt" }).getAttribute("href");
   const srt = await (await page.request.get(new URL(href!, page.url()).toString())).text();
   expect(srt).toContain("EDITED FIRST CAPTION");
 });
 
 test("export square from the job page renders a 1080x1080 video", async ({ page }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(RENDER_TIMEOUT_MS + 300_000);
   const topic = `e2e export ${crypto.randomUUID()}`;
   await login(page);
   await createJob(page, topic);
   await page.getByRole("row").filter({ hasText: topic }).getByRole("link", { name: "View" }).click();
-  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 300_000 });
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   const parentPath = new URL(page.url()).pathname;
   await page.getByRole("button", { name: /Export square/ }).click();
   await page.waitForURL((url) => url.pathname.startsWith("/jobs/") && url.pathname !== parentPath, { timeout: 30_000 });
-  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: 300_000 });
+  await expect(page.getByRole("link", { name: "captions.srt" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   const video = page.locator("video");
   await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState), { timeout: 30_000 })
     .toBeGreaterThanOrEqual(1);
@@ -190,12 +193,12 @@ test("form preselects and labels the recommended template", async ({ page }) => 
 });
 
 test("delete from server needs the download confirmation, then removes the files", async ({ page }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(RENDER_TIMEOUT_MS + 300_000);
   const topic = `purge ${crypto.randomUUID()}`;
   await login(page);
   await createJob(page, topic);
   await page.getByRole("row").filter({ hasText: topic }).getByRole("link", { name: "View" }).click();
-  await expect(page.getByRole("link", { name: "Download video (MP4)" })).toBeVisible({ timeout: 300_000 });
+  await expect(page.getByRole("link", { name: "Download video (MP4)" })).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   const button = page.getByRole("button", { name: "Delete video from server" });
   await expect(button).toBeDisabled();
   await page.getByLabel("I have downloaded and saved this video").check();

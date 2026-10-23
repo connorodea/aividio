@@ -1,7 +1,9 @@
 """Kokoro TTS driven through a subprocess so no GPL-licensed engine code is imported here."""
 
 import json
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 from video_studio.providers.base import ProviderError
@@ -60,14 +62,18 @@ class KokoroProcessTTS:
             "sample_rate": self._sample_rate,
         }
 
+        # The phonemizer copies libespeak-ng into a fresh temp dir on every start and never removes it; give each
+        # run its own TMPDIR and delete it, so a long-lived worker's /tmp (a size-capped tmpfs) does not fill up.
         try:
-            proc = subprocess.run(
-                self._command,
-                input=json.dumps(request),
-                capture_output=True,
-                text=True,
-                timeout=self._timeout_s,
-            )
+            with tempfile.TemporaryDirectory(prefix="kokoro-") as scratch:
+                proc = subprocess.run(
+                    self._command,
+                    input=json.dumps(request),
+                    capture_output=True,
+                    text=True,
+                    timeout=self._timeout_s,
+                    env={**os.environ, "TMPDIR": scratch},
+                )
         except subprocess.TimeoutExpired as exc:
             raise ProviderError(
                 f"kokoro sidecar timed out after {self._timeout_s}s", retryable=True

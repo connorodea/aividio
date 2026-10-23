@@ -88,3 +88,12 @@ nginx: `nginx/vs-default-server.conf` (sites-enabled/00-default) drops requests 
 Monitoring runs on its own Docker network (`video-studio-monitoring`) shared only with the API; `/metrics`
 requires `VS_METRICS_TOKEN`. Alertmanager posts an always-firing `Watchdog` alert to the uptime Worker's
 `/heartbeat` every 5 minutes; the Worker emails if those heartbeats stop for 15 minutes (dead-man's switch).
+
+### Notes from the second audit (2026-10-23)
+
+- ufw applies `/etc/ufw/sysctl.conf` after systemd-sysctl and sets `log_martians=0`; the `60-hardening` values
+  are therefore also set there (`net/ipv4/conf/{all,default}/log_martians=1`).
+- Debian's fail2ban default backend is `systemd`, which ignores `logpath`; the nginx jails set `backend = auto`
+  and nginx writes a combined-format `access.log` (media tokens masked) for `nginx-botsearch`.
+- The web container's healthcheck and the deploy gate request `/`, which runs the auth proxy; `/login` is
+  prerendered and would hide a proxy failure (this is how the 0.3.0 redirect 500 slipped through).
