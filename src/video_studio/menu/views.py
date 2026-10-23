@@ -688,7 +688,7 @@ class AccountView(View):
         try:
             client = app.client_factory(cfg)
             await app.call(client.health)
-            app.account_info = await app.call(client.account)
+            await app.call(client.jobs, limit=1)  # proves the key on every server version, like `login`
             path = await asyncio.to_thread(cfg.save)
         except ApiFailed:
             return

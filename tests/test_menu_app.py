@@ -792,10 +792,25 @@ async def test_account_shows_masked_key_and_switches_server(tmp_path):
         assert any("http(s) server URL" in n for n in notes(app))
 
 
+async def test_account_save_works_on_a_server_without_account_route(tmp_path):
+    def factory(cfg):
+        return FakeClient(cfg.url, cfg.api_key, fail={"account": ClientError("HTTP 404: Not Found", status=404)})
+
+    app = make_app(tmp_path, client_factory=factory)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("account")
+        await settle(pilot)
+        await pilot.click("#acct-prod")
+        app.query_one("#acct-key", Input).value = "vs_prod_key_abcdefghij"
+        await pilot.click("#acct-save")
+        await settle(pilot)
+        assert json.loads(client_mod.CONFIG_PATH.read_text())["url"] == "https://studio.medicalrxlab.com"
+        assert app.client.cfg.url == "https://studio.medicalrxlab.com"
+
+
 async def test_account_save_rejects_bad_key_and_unsaved_config(tmp_path, monkeypatch):
     def factory(cfg):
-        return FakeClient(cfg.url, cfg.api_key, fail={"account": ClientError("HTTP 401: invalid API key",
-                                                                              status=401)})
+        return FakeClient(cfg.url, cfg.api_key, fail={"jobs": ClientError("HTTP 401: invalid API key", status=401)})
 
     app = make_app(tmp_path, client_factory=factory)
     async with app.run_test(size=SIZE) as pilot:

@@ -124,8 +124,8 @@ position. The recommended template has a ★ and a yellow border.
 
 Shows the server, the API key masked (`vs_ab…wxyz`), account name, plan and config file path. Change the URL
 (**Local** = `http://localhost:8080`, **Production** = `https://studio.medicalrxlab.com`) and/or paste a new key,
-then **Save & test**: the app calls `/health` and `/v1/account` with the new values and saves them only if both
-work. An empty key field keeps the saved key. **Log out** (with confirmation) removes the key from the config file
+then **Save & test**: the app calls `/health` and `GET /v1/jobs` with the new values and saves them only if both
+work (so it also works against servers older than `/v1/account`). An empty key field keeps the saved key. **Log out** (with confirmation) removes the key from the config file
 and keeps the URL.
 
 ### 10. Doctor (section 9 in the sidebar)
