@@ -30,8 +30,9 @@ worker_ok() {
 healthy() {
   local deadline=$((SECONDS + HEALTH_TIMEOUT_S))
   while (( SECONDS < deadline )); do
+    # /login is prerendered and never runs the proxy; / must redirect a logged-out visitor (307), not 500.
     if curl -fsS -o /dev/null http://127.0.0.1:8080/ready && curl -fsS -o /dev/null http://127.0.0.1:3100/login \
-      && worker_ok; then
+      && [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/)" == 307 ]] && worker_ok; then
       return 0
     fi
     sleep 3
