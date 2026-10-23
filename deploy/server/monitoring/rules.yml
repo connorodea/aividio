@@ -91,7 +91,7 @@ groups:
           runbook: "systemctl status vs-container-metrics.timer; journalctl -u vs-container-metrics.service -n 50"
 
       - alert: EndpointDown
-        expr: probe_success{job="blackbox"} == 0
+        expr: probe_success{job=~"blackbox|blackbox-redirect"} == 0
         for: 3m
         labels:
           severity: page

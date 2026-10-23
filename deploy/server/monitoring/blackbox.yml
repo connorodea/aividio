@@ -1,4 +1,16 @@
 modules:
+  # A logged-out visitor to / must be redirected to /login; a 500 here means the dashboard is broken for everyone.
+  http_redirect_to_login:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      valid_status_codes: [307]
+      fail_if_header_not_matches:
+        - header: Location
+          regexp: "^https://studio\\.medicalrxlab\\.com/login$"
+
   http_2xx:
     prober: http
     timeout: 5s
