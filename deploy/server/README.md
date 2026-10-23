@@ -62,3 +62,11 @@ After editing `.env` alert settings, run `monitoring/render-alertmanager.sh` and
 ufw (SSH + HTTPS only), SSH keys only, fail2ban, unattended security upgrades, nginx security headers
 (`nginx/vs-security.conf`) and a per-IP API rate limit (`nginx/vs-ratelimit.conf`) in front of the per-key limiter,
 TLS via certbot with automatic renewal, all app ports bound to 127.0.0.1, secrets only in `/opt/video-studio/.env` (600).
+
+## Request logging and tracing
+
+Every request is logged twice with one shared id: nginx writes a JSON line to
+`/var/log/nginx/video-studio.access.log` (`nginx/vs-logging.conf`: request id, status, bytes, latency, upstream time;
+rotated by logrotate, 14 days) and forwards `X-Request-ID` to the API, whose JSON logs (`docker logs
+video-studio-api-1`) carry the same `request_id`, plus tenant and job ids where known. A client-supplied
+`X-Request-ID` is kept, so a caller can trace its own calls: `grep <id> /var/log/nginx/video-studio.access.log`.
