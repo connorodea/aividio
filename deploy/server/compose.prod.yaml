@@ -96,7 +96,9 @@ services:
   worker:
     <<: *app
     command: ["celery", "-A", "video_studio.worker", "worker", "--loglevel=INFO", "--concurrency=2", "--without-mingle"]
-    mem_limit: ${VS_WORKER_MEM_LIMIT:-5g}
+    # Sum of all limits stays under the 8 GB host (worker 3.5g + postgres 1.5g + api 1g + redis 0.75g + web 0.5g,
+    # monitoring ~1.5g with swap as headroom).
+    mem_limit: ${VS_WORKER_MEM_LIMIT:-3500m}
     pids_limit: 2048
     # Let in-flight renders finish on deploy instead of being killed after the default 10 s (acks_late redelivers
     # anything that still gets cut off).
@@ -119,6 +121,13 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
     pids_limit: 256
+    healthcheck:
+      # / runs the auth proxy (unlike the prerendered /login): a logged-out request must redirect, not 500.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/',{redirect:'manual'}).then(r=>process.exit(r.status===307?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     environment:
       VS_API_URL: http://api:8080
     ports:

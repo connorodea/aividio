@@ -44,6 +44,18 @@ elif mode == "slow":
 elif mode == "crash":
     print("sidecar exploded", file=sys.stderr)
     sys.exit(3)
+elif mode == "leak-tmp":
+    # Mimics the phonemizer: copy a library into a fresh temp dir and never clean it up.
+    import tempfile
+    leaked = tempfile.mkdtemp()
+    open(leaked + "/libespeak-ng.so", "wb").write(b"x" * 1024)
+    open(req["out"] + ".tmpdir", "w").write(leaked)
+    with wave.open(req["out"], "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(req["sample_rate"])
+        w.writeframes(bytes(range(256)))
+    print(json.dumps({"ok": True}))
 elif mode == "ok-no-file":
     print(json.dumps({"ok": True}))
 elif mode == "ok-empty-file":
@@ -193,3 +205,11 @@ def test_main_process_never_imports_gpl_tts_code() -> None:
             "bad = [m for m in ('kokoro_onnx', 'phonemizer', 'espeakng_loader') if m in sys.modules]; "
             "print(bad); sys.exit(1 if bad else 0)")
     assert subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0
+
+
+def test_sidecar_temp_files_are_removed_after_each_run(tmp_path: Path) -> None:
+    tts = _tts(_command(tmp_path, "leak-tmp"))
+    out = tmp_path / "line.wav"
+    tts.synthesize("hello there", out)
+    leaked = Path((tmp_path / "line.wav.tmpdir").read_text())
+    assert leaked.name and not leaked.exists(), "the sidecar's temp files outlived the run"
