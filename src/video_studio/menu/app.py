@@ -1,0 +1,206 @@
+"""The interactive Video Studio terminal app (`video-studio` with no arguments, or `video-studio menu`)."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import Callable
+from pathlib import Path
+
+from rich.text import Text
+from textual import on, work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.widgets import ContentSwitcher, Footer, OptionList, Static
+from textual.widgets.option_list import Option
+
+from video_studio import __version__
+from video_studio.client import Client, ClientConfig, ClientError
+from video_studio.menu.logic import describe_error
+
+SECTIONS = [
+    ("dashboard", "Home", "1"),
+    ("create", "Create video", "2"),
+    ("library", "Library", "3"),
+    ("batches", "Batches", "4"),
+    ("experiments", "A/B experiments", "5"),
+    ("analytics", "Analytics", "6"),
+    ("templates", "Templates", "7"),
+    ("account", "Account & settings", "8"),
+    ("doctor", "Doctor", "9"),
+]
+
+
+class ApiFailed(Exception):
+    """An API call failed; the user has already been told why."""
+
+
+class StatusHeader(Static):
+    """Top bar: product, server, account plan and API status."""
+
+    def show(self, url: str | None, plan: str | None, api: str, latency_ms: float | None) -> None:
+        dot = {"ok": "green", "degraded": "yellow"}.get(api, "red")
+        t = Text.assemble((" ▶ Video Studio ", "bold black on magenta"), "  ",
+                          ("server ", "dim"), (url or "not logged in", "bold"), "   ",
+                          ("plan ", "dim"), (plan or "-", "bold cyan"), "   ",
+                          ("API ", "dim"), ("● ", dot), (api, f"bold {dot}"),
+                          (f" {latency_ms:.0f} ms" if latency_ms is not None else "", "dim"), "   ",
+                          (f"v{__version__}", "dim"))
+        self.update(t)
+
+
+class StudioApp(App):
+    """Full-screen Video Studio client. Every action goes through `video_studio.client.Client`."""
+
+    TITLE = "Video Studio"
+    CSS_PATH = "studio.tcss"
+    BINDINGS = [
+        Binding("q", "quit", "Quit"),
+        Binding("r", "refresh", "Refresh"),
+        Binding("n", "section('create')", "New video"),
+        *[Binding(key, f"section('{sid}')", label, show=False) for sid, label, key in SECTIONS],
+        Binding("question_mark", "help", "Help"),
+        Binding("escape", "focus_nav", "Menu", show=False),
+    ]
+
+    def __init__(self, client: Client | None = None, *, client_factory: Callable[[ClientConfig], Client] = Client,
+                 download_dir: Path | None = None, poll_interval: float = 0.5, auto_connect: bool = True) -> None:
+        super().__init__()
+        self.client_factory = client_factory
+        self.download_dir = download_dir or Path(os.environ.get("VS_DOWNLOAD_DIR", "videos"))
+        self.poll_interval = poll_interval
+        self.account_info: dict | None = None
+        self.api_status = "unknown"
+        self.latency_ms: float | None = None
+        self.downloaded: dict[str, dict[str, Path]] = {}
+        self.client = client
+        self.login_error: str | None = None
+        if client is None and auto_connect:
+            try:
+                self.client = client_factory(ClientConfig.load())
+            except ClientError as exc:
+                self.login_error = str(exc)
+
+    # ------------------------------------------------------------ layout
+
+    def compose(self) -> ComposeResult:
+        from video_studio.menu.views import VIEW_CLASSES
+
+        yield StatusHeader(id="status-header")
+        with Horizontal(id="body"):
+            with Vertical(id="sidebar"):
+                yield OptionList(*[Option(Text.assemble((f" {key} ", "bold reverse"), f"  {label}"), id=sid)
+                                   for sid, label, key in SECTIONS], id="nav")
+            with ContentSwitcher(initial="dashboard", id="views"):
+                for sid, _, _ in SECTIONS:
+                    yield VIEW_CLASSES[sid](id=sid)
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.update_header()
+        self.set_interval(20, self.refresh_status)
+        self.refresh_status()
+        if self.client is None:
+            self.action_section("account")
+            self.notify(self.login_error or "Log in on the Account screen.", title="Not logged in",
+                        severity="warning", timeout=8)
+
+    # ------------------------------------------------------------ API plumbing
+
+    async def call(self, fn: Callable, *args, quiet: bool = False, **kwargs):
+        """Run a blocking client call off the UI thread; on failure tell the user and raise ApiFailed."""
+        try:
+            return await asyncio.to_thread(fn, *args, **kwargs)
+        except Exception as exc:
+            message = describe_error(exc)
+            if not quiet:
+                self.notify(message, title="Request failed", severity="error", timeout=8)
+            if isinstance(exc, ClientError) and exc.status == 401:
+                self.api_status = "unauthorized"
+                self.update_header()
+            raise ApiFailed(message) from exc
+
+    def require_client(self) -> Client:
+        if self.client is None:
+            self.notify("Log in first: Account & settings (8).", severity="warning")
+            raise ApiFailed("not logged in")
+        return self.client
+
+    def set_client(self, client: Client | None) -> None:
+        self.client = client
+        self.account_info = None
+        self.api_status = "unknown" if client else "logged out"
+        self.update_header()
+        if client is not None:
+            self.refresh_status()
+
+    def update_header(self) -> None:
+        url = self.client.cfg.url if self.client else None
+        plan = (self.account_info or {}).get("plan")
+        self.query_one(StatusHeader).show(url, plan, self.api_status if self.client else "logged out",
+                                          self.latency_ms)
+
+    @work(exclusive=True, group="status")
+    async def refresh_status(self) -> None:
+        if self.client is None:
+            self.update_header()
+            return
+        try:
+            _, elapsed, _ = await self.call(self.client.probe, quiet=True)
+            self.latency_ms = elapsed * 1000
+            ready = await self.call(self.client.ready, quiet=True)
+            self.api_status = "ok" if ready.get("status") == "ok" else "degraded"
+        except ApiFailed:
+            self.api_status = "down"
+        else:
+            try:
+                self.account_info = await self.call(self.client.account, quiet=True)
+            except ApiFailed as exc:
+                # A server older than /v1/account answers 404: the API is fine, only the plan is unknown.
+                if "(401)" in str(exc):
+                    self.api_status = "unauthorized"
+        self.update_header()
+
+    # ------------------------------------------------------------ navigation
+
+    def action_section(self, section: str) -> None:
+        self.query_one("#views", ContentSwitcher).current = section
+        nav = self.query_one("#nav", OptionList)
+        nav.highlighted = nav.get_option_index(section)
+        view = self.query_one(f"#{section}")
+        if hasattr(view, "load"):
+            view.load()
+
+    @on(OptionList.OptionSelected, "#nav")
+    def _nav(self, event: OptionList.OptionSelected) -> None:
+        sid = event.option.id
+        if self.query_one("#views", ContentSwitcher).current != sid:
+            self.action_section(sid)
+
+    def action_focus_nav(self) -> None:
+        self.query_one("#nav", OptionList).focus()
+
+    def action_refresh(self) -> None:
+        self.refresh_status()
+        current = self.query_one("#views", ContentSwitcher).current
+        view = self.query_one(f"#{current}")
+        if hasattr(view, "load"):
+            view.load(force=True)
+
+    def action_help(self) -> None:
+        from video_studio.menu.screens import HelpScreen
+
+        self.push_screen(HelpScreen())
+
+    def open_job(self, job_id: str) -> None:
+        from video_studio.menu.screens import JobScreen
+
+        self.push_screen(JobScreen(job_id))
+
+
+def run(no_color: bool = False) -> int:
+    if no_color:
+        os.environ["NO_COLOR"] = "1"
+    StudioApp().run()
+    return 0

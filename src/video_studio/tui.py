@@ -109,7 +109,8 @@ def extract_frames(video: Path, times_s: list[float], out_dir: Path) -> list[Pat
     for i, t in enumerate(times_s):
         dest = out_dir / f"frame_{i:02d}.png"
         subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(video),
-                        "-frames:v", "1", "-update", "1", "-vf", "scale=270:-2", str(dest)], check=True, timeout=60)
+                        "-frames:v", "1", "-update", "1", "-vf", "scale=270:-2", str(dest)], check=True, timeout=60,
+                       capture_output=True)
         frames.append(dest)
     return frames
 

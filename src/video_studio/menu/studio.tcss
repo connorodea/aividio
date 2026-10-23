@@ -1,0 +1,156 @@
+Screen {
+    background: $surface;
+}
+
+StatusHeader {
+    dock: top;
+    height: 1;
+    background: $panel;
+}
+
+#body {
+    height: 1fr;
+}
+
+#sidebar {
+    width: 26;
+    border-right: tall $primary;
+    padding: 1 0;
+}
+
+#nav {
+    border: none;
+    background: transparent;
+}
+
+#views {
+    width: 1fr;
+}
+
+#views > * {
+    padding: 0 2;
+}
+
+.title {
+    text-style: bold;
+    color: $accent;
+    margin: 1 0;
+}
+
+.subtitle {
+    text-style: bold;
+    margin-top: 1;
+}
+
+.dim {
+    color: $text-muted;
+}
+
+.row {
+    height: auto;
+}
+
+.row > Input {
+    width: 1fr;
+}
+
+.row > Select {
+    width: 22;
+}
+
+.card {
+    border: round $primary;
+    padding: 0 1;
+    width: 1fr;
+    height: auto;
+}
+
+.buttons {
+    height: auto;
+    margin: 1 0;
+}
+
+.buttons > Button {
+    margin-right: 1;
+}
+
+.buttons > Input {
+    width: 40;
+}
+
+#examples, #template-list {
+    height: auto;
+    max-height: 14;
+}
+
+#dash-spark {
+    height: 3;
+    margin: 0 0 0 0;
+}
+
+#dash-jobs, #lib-table, #batch-table, #doc-table {
+    height: auto;
+    max-height: 24;
+}
+
+#batch-topics {
+    height: 8;
+}
+
+#batch-progress, #job-progress {
+    margin: 1 0;
+}
+
+#job-body {
+    padding: 1 2;
+}
+
+#job-progress-row {
+    height: 3;
+}
+
+#job-eta {
+    width: 1fr;
+    padding: 1 0;
+}
+
+#job-actions {
+    height: auto;
+    layout: grid;
+    grid-size: 4;
+    grid-gutter: 0 1;
+}
+
+#job-actions > Button {
+    width: 100%;
+}
+
+#job-log {
+    height: 8;
+    border: round $primary;
+}
+
+ModalScreen {
+    align: center middle;
+    background: $background 60%;
+}
+
+.dialog {
+    width: 72;
+    height: auto;
+    border: thick $primary;
+    background: $panel;
+    padding: 1 2;
+}
+
+.dialog.danger {
+    border: thick $error;
+}
+
+#editor {
+    padding: 1 2;
+}
+
+#cap-table {
+    height: 1fr;
+}
