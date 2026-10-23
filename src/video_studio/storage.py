@@ -62,3 +62,14 @@ def verify(secret: str, token: str, now: float | None = None) -> tuple[uuid.UUID
     if data["n"] not in DOWNLOADABLE:
         raise SigningError("file not downloadable")
     return uuid.UUID(data["t"]), uuid.UUID(data["j"]), data["n"]
+
+
+def purge_job_files(settings, tenant_id: uuid.UUID, job_id: uuid.UUID) -> None:
+    """Delete everything stored for one job: its local directory and, with the S3 backend, its objects."""
+    import shutil
+
+    shutil.rmtree(job_dir(settings.data_dir, tenant_id, job_id), ignore_errors=True)
+    if settings.storage_backend == "s3":
+        from video_studio.objectstore import from_settings
+
+        from_settings(settings).delete_prefix(f"tenants/{tenant_id}/jobs/{job_id}/")

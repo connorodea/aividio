@@ -122,3 +122,47 @@ def test_end_to_end_render_and_download(client, make_tenant, tmp_path):
     assert srt.startswith("1\n00:00:00,000 --> ")
     other_tenant = uuid.uuid4()
     assert other_tenant != uuid.UUID(tenant_id)
+
+
+def _finish(job_id, data_dir, tenant_id):
+    """Mark a job succeeded with real files on disk, as the worker would."""
+    import uuid as _uuid
+
+    from video_studio.db import Job, JobStatus, session_scope, utcnow
+    from video_studio.storage import job_dir
+
+    d = job_dir(data_dir, _uuid.UUID(tenant_id), _uuid.UUID(job_id))
+    (d / "media").mkdir(parents=True, exist_ok=True)
+    for name in ("output.mp4", "captions.srt", "timeline.json", "script.json", "media/a.png"):
+        (d / name).write_text("x")
+    with session_scope() as db:
+        job = db.get(Job, _uuid.UUID(job_id))
+        job.status, job.finished_at = JobStatus.SUCCEEDED, utcnow()
+    return d
+
+
+def test_purge_requires_confirmation_then_deletes_files(client, make_tenant, no_enqueue, monkeypatch, tmp_path):
+    from video_studio.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
+    tenant_id, h = make_tenant(plan="business")
+    _, other = make_tenant("purge-other", plan="business")
+    job = client.post("/v1/jobs", json={"topic": "purge me please"}, headers=h).json()
+    assert client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": True},
+                       headers=h).status_code == 409  # still queued
+    d = _finish(job["id"], tmp_path, tenant_id)
+    assert client.post(f"/v1/jobs/{job['id']}/purge", json={}, headers=h).status_code == 422
+    assert client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": False},
+                       headers=h).status_code == 422
+    assert client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": True},
+                       headers=other).status_code == 404
+    assert d.exists()
+    r = client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": True}, headers=h)
+    assert r.status_code == 200 and r.json()["purged_at"]
+    assert not d.exists()
+    again = client.post(f"/v1/jobs/{job['id']}/purge", json={"confirm_downloaded": True}, headers=h)
+    assert again.status_code == 200 and again.json()["purged_at"] == r.json()["purged_at"]
+    assert client.get(f"/v1/jobs/{job['id']}/files", headers=h).status_code == 410
+    assert client.post(f"/v1/jobs/{job['id']}/exports", json={"preset": "square"}, headers=h).status_code == 410
+    assert client.get(f"/v1/jobs/{job['id']}", headers=h).json()["purged_at"]
+

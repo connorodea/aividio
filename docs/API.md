@@ -329,6 +329,14 @@ curl -X POST localhost:8080/v1/jobs/$JOB_ID/exports -H "Authorization: Bearer $K
      -H 'Content-Type: application/json' -d '{"preset":"square"}'
 ```
 
+### `POST /v1/jobs/{job_id}/purge`
+
+Deletes a finished job's files (video, captions, timeline, source media, narration) from the server after the user
+confirms they downloaded the video. Body: `{"confirm_downloaded": true}`; anything else is 422. Returns the job
+with `purged_at` set. Idempotent: purging again returns the same `purged_at`. A queued or running job is 409.
+Afterwards `GET /files`, edits and exports of that job answer **410 Gone**; the job record itself stays (status,
+timings, usage). Video Studio does not keep videos after the download is confirmed.
+
 ### `GET /v1/jobs/{job_id}/files`
 
 Signed download links to a job's artifacts; call it once the job has

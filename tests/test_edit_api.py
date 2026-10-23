@@ -62,3 +62,18 @@ def test_export_presets_rerender_at_new_aspect(client, make_tenant, data_dir):
                               "stream=width,height", "-of", "csv=p=0", str(base / child["id"] / "output.mp4")],
                              capture_output=True, text=True, check=True).stdout.strip()
         assert out == f"{w},{ht}"
+
+
+def test_scratch_removed_and_children_hardlink_media(client, make_tenant, data_dir):
+    tenant_id, h = make_tenant("linker")
+    parent = _succeeded_job(client, h, topic="Why the sky looks blue")
+    base = data_dir / "tenants" / tenant_id / "jobs"
+    assert not (base / parent["id"] / "work").exists(), "render scratch should be removed after success"
+    r = client.post(f"/v1/jobs/{parent['id']}/exports", json={"preset": "square"}, headers=h)
+    assert r.status_code == 202, r.text
+    child = client.get(f"/v1/jobs/{r.json()['id']}", headers=h).json()
+    assert child["status"] == "succeeded", child["error"]
+    media = sorted(p for p in (base / parent["id"] / "media").iterdir() if p.is_file())
+    assert media, "parent has no media to share"
+    for p in media:
+        assert (base / child["id"] / "media" / p.name).stat().st_ino == p.stat().st_ino
