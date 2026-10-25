@@ -134,6 +134,38 @@ def _max_duration_ms(tenant_id: uuid.UUID) -> int:
         return plan_for(db.get(Tenant, tenant_id)).max_video_seconds * 1000
 
 
+def _run_upload_job(job: Job, settings: Settings, directory, on_progress) -> dict:
+    """Caption an uploaded video. The source is read from local storage, or fetched from S3 when missing."""
+    from video_studio.caption_pipeline import CaptionOptions, run_caption_pipeline
+    from video_studio.db import Upload, UploadStatus
+    from video_studio.ingest import source_path
+
+    with session_scope() as db:
+        upload = db.get(Upload, job.source_upload_id)
+        if upload is None or upload.tenant_id != job.tenant_id or upload.status != UploadStatus.READY:
+            raise RenderError("the uploaded video is no longer available")
+        container, sha = upload.container, upload.sha256
+    source = source_path(settings.data_dir, job.tenant_id, job.source_upload_id)
+    if not source.exists() and settings.storage_backend == "s3":
+        from video_studio.objectstore import from_settings, upload_key
+
+        from_settings(settings).get_file(upload_key(job.tenant_id, job.source_upload_id), source)
+    if not source.exists():
+        raise RenderError("the uploaded video file is missing")
+    return run_caption_pipeline(
+        source,
+        container,
+        sha,
+        directory,
+        settings,
+        CaptionOptions.model_validate(job.options or {}),
+        on_stage=lambda s: _set(job.id, stage=s),
+        is_cancelled=lambda: _cancel_requested(job.id),
+        on_progress=on_progress,
+        max_output_ms=_max_duration_ms(job.tenant_id),
+    )
+
+
 def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, final_attempt: bool) -> JobStatus:
     job = claim(job_id)
     if job is None:
@@ -150,8 +182,10 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
     from video_studio.pipeline import build_providers
     from video_studio.templates import get_template
 
-    template = get_template(job.template)
-    providers = providers or build_providers(settings, template)
+    uploaded = job.source_upload_id is not None
+    if not uploaded:
+        template = get_template(job.template)
+        providers = providers or build_providers(settings, template)
     directory = job_dir(settings.data_dir, job.tenant_id, job.id)
     last = {"t": 0.0, "p": -1.0}
 
@@ -165,17 +199,20 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
 
     try:
         with _Heartbeat(job_id):
-            summary = run_pipeline(
-                job.topic,
-                directory,
-                providers,
-                settings,
-                on_stage=lambda s: _set(job_id, stage=s),
-                is_cancelled=lambda: _cancel_requested(job_id),
-                on_progress=on_progress,
-                template=template,
-                max_duration_ms=_max_duration_ms(job.tenant_id),
-            )
+            if uploaded:
+                summary = _run_upload_job(job, settings, directory, on_progress)
+            else:
+                summary = run_pipeline(
+                    job.topic,
+                    directory,
+                    providers,
+                    settings,
+                    on_stage=lambda s: _set(job_id, stage=s),
+                    is_cancelled=lambda: _cancel_requested(job_id),
+                    on_progress=on_progress,
+                    template=template,
+                    max_duration_ms=_max_duration_ms(job.tenant_id),
+                )
     except Cancelled:
         _set(job_id, status=JobStatus.CANCELLED, finished_at=utcnow())
         return JobStatus.CANCELLED

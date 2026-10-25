@@ -103,6 +103,22 @@ implements it — only controls visible in this codebase), residual risk, and a 
 | Tampering | Provider returns malicious URL/content | Provenance (source, license, URL, author) recorded in timeline (P0_LICENSE_AUDIT.md) | Content not scanned before decode | SSRF allowlist (#3); AV-scan downloads |
 | Data exfil | Job topic sent to third parties | Inherent to the design (LLM + stock media) | Privacy notice needed | Tenant opt-out / self-hosted-only mode |
 
+### 10. Uploaded source videos (`upload_api.py`, `ingest.py`, `caption_pipeline.py`) — added 2026-10-24
+
+Uploads are the first place customer-supplied media enters the system. Every uploaded byte is untrusted until
+`POST /v1/uploads/{id}/complete` accepts it, and it stays untrusted input to ffmpeg afterwards.
+
+| Threat | Scenario | Existing control | Residual risk | Follow-up |
+|---|---|---|---|---|
+| DoS (disk) | Huge or endless uploads fill the data volume | Declared size checked against the plan cap before any byte is accepted (`quotas.check_upload`, 413); a chunk past the declared size is refused; chunks ≤ 4 MiB; ≤ 5 unfinished uploads per tenant (429); per-plan cap on total bytes of unfinished + ready uploads (`quotas.check_upload_storage`, 413); unfinished uploads older than 24 h are deleted (`ingest.expire_uploads`, on each create and by the worker's sweep) | Up to the plan's upload storage per tenant for a day | — |
+| DoS (CPU) | A crafted file makes ffprobe/ffmpeg spin | ffprobe runs with the renderer's RLIMIT_CPU (Linux), a 30 s timeout, `-probesize 50M -analyzeduration 20M`; duration (plan cap), dimensions (≤ 4096 px) and codec allowlist are checked before any decode; every later ffmpeg call is CPU-capped and time-boxed (`render._limits`, `render_timeout_s`) | A valid but expensive stream (e.g. 4K AV1) still costs real CPU up to the job timeout | Run decode in a separate, network-less container (top-10 #4) |
+| Tampering / SSRF | A playlist (HLS/m3u8, concat list, `ffconcat`) disguised as `.mp4` makes ffmpeg fetch URLs or read local files | Magic-byte sniff first (ISO BMFF `ftyp` or Matroska EBML only); ffprobe and every ffmpeg read of the source use `-protocol_whitelist file`; the worker forces the demuxer (`-f mov` / `-f matroska`) found at upload time; the container family must match the sniffed bytes. Tests: `test_ffprobe_refuses_network_protocols`, `test_non_video_is_rejected_and_deleted` | ffmpeg demuxer/decoder CVEs on well-formed containers | Keep ffmpeg patched; sandbox (top-10 #4) |
+| Elevation (path traversal) | A file name like `../../etc/passwd.mp4` or with NULs | The file name is display metadata only (`ingest.clean_filename`): last path component, control characters removed, ≤ 200 chars. Paths on disk and S3 keys are built from UUIDs only (`ingest.source_path`, `objectstore.upload_key`) | None known | — |
+| Info disclosure / tampering | Tenant B reads, appends to, completes, deletes or captions tenant A's upload | Every upload query filters `Upload.tenant_id` (`upload_api._owned`, `api._upload_job`); the worker re-checks the upload's tenant against the job's (`jobs._run_upload_job`). Test: `test_uploads_are_tenant_isolated` | None known | — |
+| Repudiation | Disputed uploads | `audit("upload.created" / "upload.ready" / "upload.rejected" / "upload.deleted")`; sha256 of the accepted file stored on the upload and in the job timeline | Audit sink not append-only (top-10 #9) | — |
+| Info disclosure (retention) | Source videos kept after the user is done | `DELETE /v1/uploads/{id}`; purging a captioning job also deletes its source unless another unfinished job needs it ; ready uploads with no queued or running job are deleted 7 days after their check (`quotas.READY_UPLOAD_TTL`) | Source kept up to 7 days after upload | — |
+| DoS (rate) | Chunk floods | Chunks have their own per-key bucket (`ratelimit.LIMITS["upload"]`: 300 burst, 10/s) so large files do not drain the write bucket | Bandwidth is not metered per tenant | Bytes-per-hour cap |
+
 ## Top 10 prioritized follow-ups
 
 1. **Per-key rate limiting** on `/v1/*` (auth failures, job creation, batch creation) — `api.py`.

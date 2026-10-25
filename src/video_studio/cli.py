@@ -117,6 +117,8 @@ def _report(client, job: dict, out_root: Path, console, open_after: bool) -> dic
         console.print(wave)
     scenes = sorted((i for i in timeline["items"] if i["type"] == "visual"), key=lambda i: i["start_ms"])
     times = [(s["start_ms"] + s["duration_ms"] / 2) / 1000 for s in scenes][:6]
+    if job.get("source_upload_id"):  # one long shot (an uploaded video): sample it evenly instead
+        times = [timeline["duration_ms"] / 1000 * (k + 0.5) / 6 for k in range(6)]
     caps = sorted((i for i in timeline["items"] if i["type"] == "caption"), key=lambda i: i["start_ms"])
     labels = []
     for t in times:
@@ -149,6 +151,78 @@ def _make(args: argparse.Namespace) -> int:
         console.print(f"[red]job {job['status']}:[/] {job.get('error') or ''}")
         return 1
     _report(c, job, Path(args.out), console, args.open)
+    return 0
+
+
+def _caption_options(args: argparse.Namespace) -> dict:
+    return {
+        "style": args.style,
+        "remove_silences": not args.keep_silences,
+        "silence_threshold_ms": args.silence_ms,
+        "remove_fillers": not args.keep_fillers,
+        "zoom": not args.no_zoom,
+        "hook_title": not args.no_hook,
+        "hook_text": args.hook,
+        "language": args.language,
+    }
+
+
+def _caption(args: argparse.Namespace) -> int:
+    """Uploaded talking-head video -> captioned, tightened 9:16 short. Via the API, or in-process with --local."""
+    console = _console()
+    src = Path(args.video)
+    if not src.is_file():
+        console.print(f"[red]no such file:[/] {src}")
+        return 1
+    options = _caption_options(args)
+    if args.local:
+        return _caption_local(src, options, Path(args.out), console, args.open)
+    from rich.progress import BarColumn, DownloadColumn, Progress, TransferSpeedColumn
+
+    c = _client()
+    with Progress("uploading", BarColumn(), DownloadColumn(), TransferSpeedColumn(), console=console) as bar:
+        task = bar.add_task("upload", total=src.stat().st_size)
+        up = c.upload(src, lambda sent, _total: bar.update(task, completed=sent))
+    size = f"{up['width']}x{up['height']}, {up['duration_ms'] / 1000:.1f} s"
+    console.print(f"upload [magenta]{up['id']}[/] ready: {size}")
+    job = c.create_caption_job(up["id"], options)
+    console.print(f"created job [magenta]{job['id']}[/] with style [bold]{job['template']}[/]")
+    job = _watch(c, job["id"], console)
+    if job["status"] != "succeeded":
+        console.print(f"[red]job {job['status']}:[/] {job.get('error') or ''}")
+        return 1
+    _report(c, job, Path(args.out), console, args.open)
+    return 0
+
+
+def _caption_local(src: Path, options: dict, out_root: Path, console, open_after: bool) -> int:
+    from video_studio.caption_pipeline import CaptionOptions, run_caption_pipeline
+    from video_studio.config import get_settings
+    from video_studio.ingest import UploadRejected, ffprobe, sniff, validate_probe
+
+    try:
+        media = validate_probe(ffprobe(src), 24 * 3600, sniff(src))
+    except UploadRejected as exc:
+        console.print(f"[red]not usable:[/] {exc}")
+        return 1
+    out = out_root / _slug(src.stem)
+    with console.status("captioning…") as status:
+        summary = run_caption_pipeline(
+            src,
+            media.container,
+            "local",
+            out,
+            get_settings(),
+            CaptionOptions(**options),
+            on_progress=lambda f, d: status.update(f"{f:4.0%}  {d}"),
+        )
+    from video_studio.caption_pipeline import clean_work
+
+    clean_work(out)
+    console.print_json(data=summary)
+    console.print(f"[green]done[/] {out / 'output.mp4'}  (captions: {out / 'captions.srt'})")
+    if open_after and sys.platform == "darwin":
+        subprocess.run(["open", str(out / "output.mp4")], check=False)
     return 0
 
 
@@ -568,6 +642,21 @@ def main(argv: list[str] | None = None) -> int:
         help="bold | minimal | karaoke | calm | vintage-film | vhs | cinematic | auto (= `recommend` pick)",
     )
     p.set_defaults(func=_make)
+
+    p = sub.add_parser("caption", help="Caption your own talking-head video: cuts pauses, zooms, animated captions")
+    p.add_argument("video", help="MP4, MOV, M4V, WebM or MKV with an audio track")
+    p.add_argument("--style", default="pop", help="caption style id (see GET /v1/caption-styles)")
+    p.add_argument("--hook", help="hook title text for the first 2 s (default: written from the transcript)")
+    p.add_argument("--no-hook", action="store_true", help="no hook title")
+    p.add_argument("--no-zoom", action="store_true", help="no punch-in zooms")
+    p.add_argument("--keep-silences", action="store_true", help="do not cut pauses")
+    p.add_argument("--silence-ms", type=int, default=400, help="cut pauses at least this long (200-3000)")
+    p.add_argument("--keep-fillers", action="store_true", help="do not cut um/uh and restarted phrases")
+    p.add_argument("--language", help="ISO 639-1 code of the speech (default: detect)")
+    p.add_argument("--local", action="store_true", help="run on this machine instead of the API (needs ffmpeg + asr)")
+    p.add_argument("--out", default="videos")
+    p.add_argument("--open", action="store_true")
+    p.set_defaults(func=_caption)
 
     p = sub.add_parser("batch", help="Render one video per line of a text file, with a live table")
     p.add_argument("file")

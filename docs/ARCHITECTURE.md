@@ -45,6 +45,37 @@ client <──signed URL── /v1/media/<HMAC token>  (tenant, job, file, expir
    transition clips blended at scene cuts, looped textures, then captions on top; SFX and a ducked music bed
    are mixed under the narration. A missing pack file drops only that effect. See `docs/EFFECTS.md`.
 
+## Uploaded videos → captioned shorts
+
+```
+client ── POST /v1/uploads ── PATCH chunks (Upload-Offset) ── POST .../complete
+             │ size cap, ≤5 pending          │ sniff → sandboxed ffprobe → codec/audio/length rules
+             v                               v
+   <data_dir>/tenants/<t>/uploads/<u>/source.part  →  .../source   (+ S3 copy with the s3 backend)
+
+POST /v1/jobs {source_upload_id, captions} ──> worker ──> caption_pipeline.py:
+   upload      ffprobe again, extract 16 kHz audio, silencedetect, subject centre   media.json, silences.json
+   transcribe  Whisper word timings (language detected; filler-keeping prompt)      words.json
+   cut         edit_ops.build_edl: pauses/fillers/retakes out, never inside a word  edl.json
+   captions    caption_styles: pages, animation frames, hook card, zoom track       captions.json, captions.srt
+   render      ONE ffmpeg pass: trim/atrim per EDL segment → concat → crop 9:16 →
+               zoompan → overlay caption PNG track (concat demuxer) → loudnorm      output.mp4, timeline.json
+```
+
+- **One EDL for both streams.** Video and audio are cut with the same `trim`/`atrim` ranges, snapped to the
+  source frame grid, and joined by one `concat` filter, so lips and voice stay in sync. Each join has a 12 ms
+  audio fade so cuts never click.
+- **Captions are images, not subtitles.** `caption_styles.rasterize` draws every visual state of the caption
+  track (word pops, highlight moves, karaoke sweep steps, emoji bounces, the hook card) as full-frame transparent
+  PNGs and writes an `ffconcat` list with exact durations. Identical states share one file. This needs no libass,
+  like the topic pipeline's caption stills.
+- **Framing.** The 9:16 crop is centred on skin-toned pixels sampled from five frames (`skin_center_x`), a
+  dependency-free stand-in for face detection; with too little skin it falls back to the centre.
+- **Zooms are deterministic** (`edit_ops.plan_zooms`): framing alternates 1.0/1.08 at every jump cut and the
+  strongest emphasis words get an eased 1.16 punch-in, at most one per 3.5 s.
+- The output's `timeline.json` describes the finished video (one visual, the caption pages) for clients; edits and
+  exports of upload jobs are refused (409) because that timeline does not drive a re-render.
+
 ## Not built yet
 
 S3 storage, usage quotas, observability/metrics, Kokoro TTS (process-isolated), word-level ASR timing,

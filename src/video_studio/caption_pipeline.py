@@ -1,0 +1,552 @@
+"""Uploaded talking-head video -> tightened, reframed, captioned 1080x1920 short.
+
+Stages (each writes its artifact into the job directory; a re-run skips finished stages):
+  upload      probe the source, extract 16 kHz audio, detect silences      -> media.json, silences.json
+  transcribe  Whisper word timings, language auto-detected                  -> words.json
+  cut         edit decision list: silences, fillers and retakes removed     -> edl.json
+  captions    caption pages, hook title, zoom track; caption PNG track      -> captions.json, captions.srt
+  render      one ffmpeg pass: cut + crop to 9:16 + zoom + captions + audio -> output.mp4, timeline.json
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import shutil
+import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import asdict
+from pathlib import Path
+
+from pydantic import BaseModel, Field, field_validator
+
+from video_studio import caption_styles as cs
+from video_studio import edit_ops as eo
+from video_studio.captions import Cue, to_srt
+from video_studio.config import Settings
+from video_studio.pipeline import Cancelled, _sha256
+from video_studio.render import RenderError, _ffmpeg, _limits, _run_with_progress, _threads, verify_output
+from video_studio.timeline import Asset, Caption, Provenance, Timeline, VisualClip
+
+log = logging.getLogger(__name__)
+STAGES = ("upload", "transcribe", "cut", "captions", "render")
+STAGE_WEIGHTS = {"upload": 0.05, "transcribe": 0.35, "cut": 0.02, "captions": 0.13, "render": 0.45}
+WIDTH, HEIGHT, FPS = 1080, 1920, 30
+# Whisper drops "um"/"uh" unless its prompt contains them; this prompt keeps them so they can be cut.
+FILLER_PROMPT = "Umm, let me think like, hmm... Okay, here's what I'm, like, thinking. Uh, so, er, yeah."
+# The extracted audio may differ from the probed length by this much (audio tracks often end a little early).
+AUDIO_TOLERANCE_MS, AUDIO_TOLERANCE_SHARE = 1500, 0.10
+# Speech recognition gets BASE + PER_S x source seconds before the job fails (CPU Whisper runs near real time).
+TRANSCRIBE_TIMEOUT_BASE_S, TRANSCRIBE_TIMEOUT_PER_S = 60, 3.0
+
+
+class CaptionOptions(BaseModel):
+    """Per-job choices for an uploaded video. Every field is optional."""
+
+    style: str = cs.DEFAULT_STYLE
+    remove_silences: bool = True
+    silence_threshold_ms: int = Field(default=400, ge=200, le=3000, description="pauses at least this long are cut")
+    remove_fillers: bool = True
+    zoom: bool = True
+    hook_title: bool = True
+    hook_text: str | None = Field(default=None, max_length=80)
+    language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$", description="ISO 639-1 code; None detects")
+
+    @field_validator("style")
+    @classmethod
+    def _known_style(cls, v: str) -> str:
+        if v not in cs.STYLES:
+            raise ValueError(f"unknown caption style; choose one of {', '.join(cs.STYLES)}")
+        return v
+
+    @field_validator("hook_text")
+    @classmethod
+    def _clean_hook(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = " ".join(v.split())
+        return v or None
+
+
+def _write_json(path: Path, data: object) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True))
+    tmp.replace(path)
+
+
+def _run(cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=_limits(timeout))
+    except subprocess.TimeoutExpired as exc:
+        raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
+    if proc.returncode != 0:
+        raise RenderError(proc.stderr.decode(errors="replace")[-2000:])
+    return proc
+
+
+def _source_input(source: Path, container: str, limit_s: float) -> list[str]:
+    """Input options for the untrusted source: local file only, demuxer forced to what the upload check found,
+    and reading stops at `limit_s`. The container's duration field is attacker-controlled (a patched MKV header
+    can claim 30 s for 200 s of streams), so the probed length is enforced on every read, not trusted."""
+    return ["-protocol_whitelist", "file", "-f", container, "-t", f"{max(limit_s, 0.001):.3f}", "-i", str(source)]
+
+
+def _wav_ms(path: Path) -> int:
+    import wave
+
+    with wave.open(str(path)) as w:
+        return round(w.getnframes() * 1000 / w.getframerate())
+
+
+def extract_audio(source: Path, container: str, out_wav: Path, timeout: int, duration_ms: int) -> Path:
+    """16 kHz mono WAV of the first `duration_ms` of the source. Fails when the audio is much shorter than that,
+    which means the file's duration field does not describe its streams."""
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    _run(
+        [_ffmpeg(), "-hide_banner", "-y", *_source_input(source, container, duration_ms / 1000), "-vn", "-ac", "1",
+         "-ar", "16000", "-c:a", "pcm_s16le", str(out_wav)],
+        timeout,
+    )  # fmt: skip
+    try:
+        got = _wav_ms(out_wav)
+    except (OSError, EOFError, ValueError) as exc:
+        raise RenderError("the video's audio could not be read") from exc
+    if abs(got - duration_ms) > max(AUDIO_TOLERANCE_MS, duration_ms * AUDIO_TOLERANCE_SHARE):
+        out_wav.unlink(missing_ok=True)
+        raise RenderError(
+            f"the video's audio track lasts {got / 1000:.1f} s but the file says it is {duration_ms / 1000:.1f} s "
+            "long; the file may be damaged or mislabelled, so re-export it and upload it again"
+        )
+    return out_wav
+
+
+def transcribe_timeout_s(duration_ms: int) -> float:
+    return TRANSCRIBE_TIMEOUT_BASE_S + TRANSCRIBE_TIMEOUT_PER_S * duration_ms / 1000
+
+
+def _transcribe_with_timeout(transcriber, wav: Path, language: str | None, keep: bool, limit_s: float):
+    """Run speech recognition in a helper thread and give up after `limit_s`. The Whisper path also stops itself
+    at the same deadline (between segments), so an abandoned thread does not keep burning CPU for long."""
+    import threading
+
+    box: dict = {}
+
+    def work() -> None:
+        try:
+            box["result"] = transcriber(wav, language, keep)
+        except BaseException as exc:  # re-raised in the caller's thread
+            box["error"] = exc
+
+    thread = threading.Thread(target=work, name="transcribe", daemon=True)
+    thread.start()
+    thread.join(limit_s)
+    if thread.is_alive() or isinstance(box.get("error"), TimeoutError):
+        raise RenderError(f"speech recognition took longer than {limit_s:.0f} s; try a shorter video")
+    if "error" in box:
+        raise box["error"]
+    return box["result"]
+
+
+def detect_silences(wav: Path, duration_ms: int, timeout: int, noise_db: int = -35, min_s: float = 0.2) -> list:
+    proc = _run(
+        [_ffmpeg(), "-hide_banner", "-nostats", "-protocol_whitelist", "file", "-i", str(wav), "-af",
+         f"silencedetect=noise={noise_db}dB:d={min_s}", "-f", "null", "-"],
+        timeout,
+    )  # fmt: skip
+    return eo.parse_silencedetect(proc.stderr.decode(errors="replace"), duration_ms)
+
+
+# ---------- subject-aware framing ----------
+
+
+def skin_center_x(img) -> tuple[float, float] | None:
+    """Horizontal centre (0..1) of skin-toned pixels in the upper 75% of a frame, and their share of that area.
+
+    A cheap stand-in for face detection on talking-head footage: classic YCbCr skin ranges, no model, no
+    dependency. Returns None when there is too little skin to trust.
+    """
+    small = img.convert("RGB").resize((96, max(2, round(96 * img.height / img.width))))
+    ycc = small.convert("YCbCr")
+    w, h = ycc.size
+    rows = max(1, int(h * 0.75))
+    cols = [0] * w
+    total = 0
+    px = ycc.load()
+    for y in range(rows):
+        for x in range(w):
+            luma, cb, cr = px[x, y]
+            if luma > 60 and 77 <= cb <= 127 and 135 <= cr <= 173:
+                cols[x] += 1
+                total += 1
+    share = total / (w * rows)
+    if share < 0.01:
+        return None
+    centre = sum((x + 0.5) * n for x, n in enumerate(cols)) / total / w
+    return centre, share
+
+
+def subject_center(source: Path, container: str, duration_ms: int, timeout: int, samples: int = 5) -> float:
+    """Median skin centre over a few frames; 0.5 (centre crop) when nothing reliable is found."""
+    import io
+    import statistics
+
+    from PIL import Image
+
+    found: list[float] = []
+    for k in range(samples):
+        t = duration_ms * (k + 1) / (samples + 1) / 1000
+        try:
+            proc = _run(
+                [_ffmpeg(), "-hide_banner", "-ss", f"{t:.2f}",
+                 *_source_input(source, container, duration_ms / 1000 - t),
+                 "-frames:v", "1", "-vf", "scale=192:-2", "-f", "image2pipe", "-c:v", "png", "-"],
+                timeout,
+            )  # fmt: skip
+            hit = skin_center_x(Image.open(io.BytesIO(proc.stdout)))
+        except (RenderError, OSError, ValueError):
+            hit = None
+        if hit:
+            found.append(hit[0])
+    return statistics.median(found) if len(found) * 2 >= samples else 0.5
+
+
+def crop_rect(width: int, height: int, center_x: float = 0.5) -> tuple[int, int, int, int]:
+    """The largest 9:16 window in a width x height frame: (w, h, x, y), even sizes, x centred on `center_x`."""
+    if width * 16 >= height * 9:
+        h = height - height % 2
+        w = min(width, round(h * 9 / 16))
+        w -= w % 2
+        x = round(center_x * width - w / 2)
+        x = max(0, min(width - w, x))
+        return w, h, x, 0
+    w = width - width % 2
+    h = min(height, round(w * 16 / 9))
+    h -= h % 2
+    y = max(0, min(height - h, round((height - h) * 0.4)))
+    return w, h, 0, y
+
+
+# ---------- hook title ----------
+
+
+def first_sentence(text: str, max_words: int = 8) -> str:
+    """The opening sentence of the transcript, cut to `max_words` and stripped of trailing punctuation."""
+    match = re.search(r"^(.+?[.?!])(\s|$)", text.strip())
+    sentence = match.group(1) if match else text.strip()
+    words = sentence.split()
+    if len(words) > max_words:
+        words = words[:max_words]
+        return " ".join(words).rstrip(",;:") + "…"
+    return " ".join(words).rstrip(",;:.")
+
+
+def hook_text(transcript: str, settings: Settings, provider=None) -> str:
+    """A short opening title: from the script provider when one is configured, otherwise the first sentence."""
+    if provider is None and settings.script_provider == "openrouter" and settings.openrouter_api_key:
+        from video_studio.providers.openrouter_script import OpenRouterScriptProvider
+
+        provider = OpenRouterScriptProvider(settings.openrouter_api_key, settings.openrouter_model)
+    if provider is not None:
+        try:
+            title = provider.generate(f"A catchy hook title for this talking-head clip: {transcript[:400]}").title
+            title = " ".join(title.split()).strip("\"'")
+            if 2 <= len(title) <= 80:
+                return title
+        except Exception:  # a hook is a nice-to-have; never fail the job over it
+            log.warning("hook title provider failed; using the first sentence", exc_info=True)
+    return first_sentence(transcript)
+
+
+# ---------- render ----------
+
+
+def build_filtergraph(
+    edl: eo.Edl,
+    crop: tuple[int, int, int, int],
+    zoom_expr: str | None,
+    width: int = WIDTH,
+    height: int = HEIGHT,
+    fps: int = FPS,
+) -> str:
+    """filter_complex for input 0 = source, input 1 = caption PNG track. Outputs [vout] and [aout]."""
+    parts: list[str] = []
+    labels: list[str] = []
+    fade = 0.012
+    for i, s in enumerate(edl.segments):
+        a, b = s.src_start_ms / 1000, s.src_end_ms / 1000
+        d = b - a
+        parts.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]")
+        # Tiny fades at every cut so joins never click.
+        parts.append(
+            f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,"
+            f"afade=t=in:st=0:d={fade},afade=t=out:st={max(0.0, d - fade):.3f}:d={fade}[a{i}]"
+        )
+        labels.append(f"[v{i}][a{i}]")
+    parts.append(f"{''.join(labels)}concat=n={len(labels)}:v=1:a=1[vc][ac]")
+    cw, ch, cx, cy = crop
+    chain = f"[vc]fps={fps},crop={cw}:{ch}:{cx}:{cy},scale={width}:{height}:flags=lanczos,setsar=1"
+    if zoom_expr and zoom_expr != "1":
+        # y biased up: on a talking head the face sits in the upper half, so punch-ins move towards it.
+        chain += f",zoompan=z='{zoom_expr}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*0.4':d=1:s={width}x{height}:fps={fps}"
+    parts.append(chain + "[vz]")
+    parts.append("[1:v]format=rgba[cap]")
+    parts.append("[vz][cap]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]")
+    parts.append("[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100[aout]")
+    return ";\n".join(parts)
+
+
+def render_upload(
+    source: Path,
+    container: str,
+    edl: eo.Edl,
+    crop: tuple[int, int, int, int],
+    zoom_expr: str | None,
+    captions_concat: Path,
+    work_dir: Path,
+    out_path: Path,
+    timeout_s: int,
+    source_duration_ms: int,
+    progress: Callable[[float], None] = lambda _f: None,
+) -> Path:
+    work_dir.mkdir(parents=True, exist_ok=True)
+    graph = work_dir / "upload_filters.txt"
+    graph.write_text(build_filtergraph(edl, crop, zoom_expr))
+    total_s = edl.duration_ms / 1000
+    tmp = out_path.with_suffix(".partial.mp4")
+    cmd = [
+        _ffmpeg(), "-hide_banner", "-y",
+        *_source_input(source, container, source_duration_ms / 1000),
+        "-protocol_whitelist", "file", "-f", "concat", "-i", str(captions_concat),
+        "-/filter_complex", str(graph),
+        "-map", "[vout]", "-map", "[aout]",
+        *_threads(),
+        "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS),
+        "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
+        "-t", f"{total_s:.3f}", "-movflags", "+faststart", str(tmp),
+    ]  # fmt: skip
+    _run_with_progress(cmd, timeout_s, total_s, progress)
+    tmp.replace(out_path)
+    return out_path
+
+
+def output_timeline(
+    edl: eo.Edl, pages: list[cs.Page], spec: cs.CaptionStyleSpec, source_sha: str, out_name: str = "output.mp4"
+) -> Timeline:
+    """A canonical timeline describing the finished video (one visual track, the caption pages), for clients."""
+    total = edl.duration_ms
+    items: list = [VisualClip(asset_id="source", start_ms=0, duration_ms=total, motion="none")]
+    for p in pages:
+        start = min(p.start_ms, total - 1)
+        end = min(max(p.end_ms, start + 1), total)
+        text = p.text.strip()[:200]
+        if text:
+            items.append(Caption(text=text, start_ms=start, duration_ms=end - start))
+    return Timeline(
+        width=WIDTH,
+        height=HEIGHT,
+        fps=FPS,
+        duration_ms=total,
+        assets=[
+            Asset(
+                id="source",
+                kind="video",
+                path=out_name,
+                sha256=source_sha,
+                provenance=Provenance(source="upload", license="customer-owned"),
+            )
+        ],
+        items=items,
+        caption_style=spec.caption_style,
+    )
+
+
+# ---------- the pipeline ----------
+
+Transcriber = Callable[[Path, str | None, bool], tuple[list[eo.Word], str | None]]
+_ALIGNERS: dict[str, object] = {}
+
+
+def whisper_transcriber(settings: Settings, deadline: float | None = None) -> Transcriber:
+    from importlib.util import find_spec
+
+    from video_studio.align import WhisperAligner
+
+    if find_spec("faster_whisper") is None:
+        raise RenderError("speech recognition is not installed on this server (install the asr extra)")
+
+    model = settings.upload_whisper_model
+
+    def transcribe(wav: Path, language: str | None, keep_fillers: bool) -> tuple[list[eo.Word], str | None]:
+        aligner = _ALIGNERS.setdefault(model, WhisperAligner(model_size=model))
+        if model.endswith(".en"):
+            language = "en"
+        prompt = FILLER_PROMPT if keep_fillers and language in (None, "en") else None
+        words = aligner.words(wav, language=language, initial_prompt=prompt, deadline=deadline)
+        return [eo.Word(w.text, w.start_ms, w.end_ms) for w in words], aligner.language
+
+    return transcribe
+
+
+def run_caption_pipeline(
+    source: Path,
+    container: str,
+    source_sha: str,
+    job_dir: Path,
+    settings: Settings,
+    options: CaptionOptions,
+    transcriber: Transcriber | None = None,
+    on_stage: Callable[[str], None] = lambda _s: None,
+    is_cancelled: Callable[[], bool] = lambda: False,
+    on_progress: Callable[[float, str], None] = lambda _f, _d: None,
+    hook_provider=None,
+    max_output_ms: int | None = None,
+) -> dict:
+    """Caption `source` into job_dir/output.mp4. `max_output_ms` caps the finished video's length (the plan's
+    max_video_seconds for API jobs): whatever is left after the cuts is trimmed from the end."""
+    job_dir.mkdir(parents=True, exist_ok=True)
+    work = job_dir / "work"
+    timeout = settings.render_timeout_s
+    done_before = {s: sum(STAGE_WEIGHTS[x] for x in STAGES[: STAGES.index(s)]) for s in STAGES}
+    spec = cs.get_style(options.style)
+
+    def report(stage: str, fraction: float, detail: str) -> None:
+        on_progress(round(done_before[stage] + STAGE_WEIGHTS[stage] * fraction, 4), f"{stage}: {detail}")
+
+    def checkpoint(stage: str) -> None:
+        if is_cancelled():
+            raise Cancelled(stage)
+        on_stage(stage)
+        report(stage, 0.0, "started")
+
+    checkpoint("upload")
+    media_path, silences_path, wav = job_dir / "media.json", job_dir / "silences.json", work / "audio.wav"
+    if not media_path.exists():
+        from video_studio.ingest import FAMILY_DEMUXERS, UploadRejected, ffprobe, sniff, validate_probe
+
+        try:
+            family = sniff(source)
+            media = validate_probe(ffprobe(source, demuxer=FAMILY_DEMUXERS[family]), 24 * 3600, family)
+        except UploadRejected as exc:
+            raise RenderError(f"source video unreadable: {exc}") from exc
+        report("upload", 0.3, "reading the video")
+        extract_audio(source, container, wav, timeout, media.duration_ms)
+        report("upload", 0.7, "finding pauses")
+        silences = detect_silences(wav, media.duration_ms, timeout)
+        center = subject_center(source, container, media.duration_ms, timeout)
+        _write_json(silences_path, silences)
+        _write_json(media_path, {**media.to_json(), "subject_center_x": center})
+    media = json.loads(media_path.read_text())
+    silences = [tuple(s) for s in json.loads(silences_path.read_text())]
+
+    checkpoint("transcribe")
+    words_path = job_dir / "words.json"
+    if not words_path.exists():
+        if not wav.exists():
+            extract_audio(source, container, wav, timeout, media["duration_ms"])
+        report("transcribe", 0.05, "listening")
+        limit = transcribe_timeout_s(media["duration_ms"])
+        fn = transcriber or whisper_transcriber(settings, deadline=time.monotonic() + limit)
+        words, language = _transcribe_with_timeout(fn, wav, options.language, options.remove_fillers, limit)
+        _write_json(words_path, {"language": language, "words": [asdict(w) for w in words]})
+    raw = json.loads(words_path.read_text())
+    words = [eo.Word(**w) for w in raw["words"]]
+    language = raw.get("language")
+
+    checkpoint("cut")
+    edl_path = job_dir / "edl.json"
+    if not edl_path.exists():
+        cut = eo.CutOptions(
+            remove_silences=options.remove_silences,
+            min_silence_ms=options.silence_threshold_ms,
+            remove_fillers=options.remove_fillers,
+            remove_retakes=options.remove_fillers,
+        )
+        edl = eo.build_edl(words, silences, media["duration_ms"], cut)
+        if max_output_ms:
+            edl = eo.limit_edl(edl, max_output_ms)
+        edl = eo.snap_edl(edl, media["fps"])
+        _write_json(edl_path, edl.to_json())
+    edl = eo.Edl.from_json(json.loads(edl_path.read_text()))
+    out_words = [w for w in eo.remap_words(edl, words) if not eo.is_filler(w)]
+
+    checkpoint("captions")
+    plan_path = job_dir / "captions.json"
+    concat = work / "captions" / "captions.txt"
+    if not plan_path.exists() or not concat.exists():
+        pages = cs.group_pages(out_words, spec.words_per_page)
+        transcript = " ".join(w.text for w in out_words)
+        hook = None
+        if options.hook_title and (options.hook_text or transcript):
+            hook = cs.Hook(options.hook_text or hook_text(transcript, settings, hook_provider))
+        zooms = eo.plan_zooms(edl, out_words) if options.zoom else []
+        cs.rasterize(
+            pages,
+            spec,
+            edl.duration_ms,
+            work / "captions",
+            WIDTH,
+            HEIGHT,
+            hook,
+            progress=lambda f: report("captions", f, f"drawing captions {f:.0%}"),
+        )
+        _write_json(
+            plan_path,
+            {
+                "style": spec.id,
+                "hook": hook.text if hook else None,
+                "pages": [
+                    {"words": [asdict(w) for w in p.words], "start_ms": p.start_ms, "end_ms": p.end_ms} for p in pages
+                ],
+                "zooms": [asdict(z) for z in zooms],
+            },
+        )
+    plan = json.loads(plan_path.read_text())
+    pages = [cs.Page(tuple(eo.Word(**w) for w in p["words"]), p["start_ms"], p["end_ms"]) for p in plan["pages"]]
+    zooms = [eo.Zoom(**z) for z in plan["zooms"]]
+    (job_dir / "captions.srt").write_text(to_srt([Cue(p.text, p.start_ms, p.end_ms - p.start_ms) for p in pages]))
+
+    checkpoint("render")
+    out = job_dir / "output.mp4"
+    tl = output_timeline(edl, pages, spec, source_sha)
+    if not out.exists():
+        crop = crop_rect(media["width"], media["height"], media.get("subject_center_x", 0.5))
+        render_upload(
+            source,
+            container,
+            edl,
+            crop,
+            eo.zoom_expression(zooms) if zooms else None,
+            concat,
+            work,
+            out,
+            timeout,
+            media["duration_ms"],
+            progress=lambda f: report("render", f, f"encoding {f:.0%}"),
+        )
+    _write_json(job_dir / "timeline.json", tl.model_dump(mode="json"))
+    summary = verify_output(out, tl)
+    summary.update(
+        {
+            "sha256": _sha256(out),
+            "kind": "upload",
+            "style": spec.id,
+            "language": language,
+            "captions": len(pages),
+            "words": len(out_words),
+            "source_duration_ms": media["duration_ms"],
+            "removed_ms": edl.removed_ms,
+            "cuts": max(0, len(edl.segments) - 1),
+            "zooms": sum(1 for z in zooms if z.scale > 1.0),
+            "hook": plan["hook"],
+            "title": plan["hook"] or first_sentence(" ".join(w.text for w in out_words)) or "Uploaded video",
+        }
+    )
+    _write_json(job_dir / "verify.json", summary)
+    on_progress(1.0, "verified")
+    return summary
+
+
+def clean_work(job_dir: Path) -> None:
+    shutil.rmtree(job_dir / "work", ignore_errors=True)

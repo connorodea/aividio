@@ -16,6 +16,8 @@ export interface Job {
   topic: string;
   template?: string;
   source_job_id?: string | null;
+  source_upload_id?: string | null;
+  options?: CaptionOptions | null;
   status: JobStatus;
   stage: string | null;
   progress: number;
@@ -27,6 +29,22 @@ export interface Job {
   started_at: string | null;
   finished_at: string | null;
   purged_at?: string | null;
+}
+
+/** Per-job choices for a video made from an upload (POST /v1/jobs `captions`). */
+export interface CaptionOptions {
+  style: string;
+  remove_silences: boolean;
+  silence_threshold_ms?: number;
+  remove_fillers: boolean;
+  zoom: boolean;
+  hook_title: boolean;
+  hook_text?: string | null;
+}
+
+export interface Account {
+  plan: string;
+  limits: { max_upload_bytes?: number; max_upload_seconds?: number; max_video_seconds: number };
 }
 
 export interface DownloadLinks {

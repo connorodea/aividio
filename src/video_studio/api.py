@@ -5,12 +5,13 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from video_studio import __version__
+from video_studio.caption_pipeline import CaptionOptions
 from video_studio.config import get_settings
 from video_studio.db import TERMINAL, ApiKey, Batch, Job, JobStatus, Tenant, get_session, hash_key, utcnow
 from video_studio.edits import EditRequest
@@ -63,6 +64,8 @@ def current_tenant(request: Request, db: DbSession, authorization: Annotated[str
         from video_studio.ratelimit import LIMITS
 
         kind = "read" if request.method in ("GET", "HEAD") else "write"
+        if request.method == "PATCH" and request.url.path.startswith("/v1/uploads/"):
+            kind = "upload"
         verdict = limiter.hit(f"{key.id}:{kind}", LIMITS[kind])
         if not verdict.allowed:
             audit("rate_limited", kind=kind)
@@ -82,8 +85,19 @@ AUTO_TEMPLATE = "auto"
 
 
 class JobCreate(BaseModel):
-    topic: str = Field(min_length=3, max_length=500)
+    topic: str | None = Field(default=None, min_length=3, max_length=500)
     template: str = "bold"
+    # Caption an uploaded video instead of generating one from a topic (see POST /v1/uploads).
+    source_upload_id: uuid.UUID | None = None
+    captions: CaptionOptions | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> "JobCreate":
+        if self.source_upload_id is None and self.topic is None:
+            raise ValueError("give a topic, or a source_upload_id to caption an uploaded video")
+        if self.source_upload_id is None and self.captions is not None:
+            raise ValueError("captions options apply only to a job with a source_upload_id")
+        return self
 
     @field_validator("template")
     @classmethod
@@ -96,7 +110,9 @@ class JobCreate(BaseModel):
 
     @field_validator("topic")
     @classmethod
-    def _clean(cls, v: str) -> str:
+    def _clean(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
         v = " ".join(v.split())
         if len(v) < 3:
             raise ValueError("topic must have at least 3 visible characters")
@@ -108,6 +124,8 @@ class JobOut(BaseModel):
     topic: str
     template: str
     source_job_id: uuid.UUID | None = None
+    source_upload_id: uuid.UUID | None = None
+    options: dict | None = None
     status: JobStatus
     stage: str | None
     progress: float
@@ -201,6 +219,14 @@ def create_job(
             select(Job).where(Job.tenant_id == tenant_id, Job.idempotency_key == idempotency_key)
         ).scalar_one_or_none()
         if existing:
+            if body.source_upload_id is not None or existing.source_upload_id is not None:
+                if existing.source_upload_id != body.source_upload_id:
+                    raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different upload")
+                if existing.options != (body.captions or CaptionOptions()).model_dump():
+                    raise HTTPException(
+                        status.HTTP_409_CONFLICT, "idempotency key reused with different caption options"
+                    )
+                return _out(existing)
             if existing.topic != body.topic:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different topic")
             # "auto" may resolve differently over time, so only an explicit template can conflict.
@@ -218,12 +244,15 @@ def create_job(
             decision.reason,
             headers={"Retry-After": str(decision.retry_after_s or 60)},
         )
-    job = Job(
-        tenant_id=tenant_id,
-        topic=body.topic,
-        template=_resolve_template(db, tenant_id, body.template),
-        idempotency_key=idempotency_key,
-    )
+    if body.source_upload_id is not None:
+        job = _upload_job(db, tenant_id, body, idempotency_key)
+    else:
+        job = Job(
+            tenant_id=tenant_id,
+            topic=body.topic,
+            template=_resolve_template(db, tenant_id, body.template),
+            idempotency_key=idempotency_key,
+        )
     db.add(job)
     try:
         db.commit()
@@ -240,6 +269,34 @@ def create_job(
     db.refresh(job)
     audit("job.created", job_id=str(job.id))
     return _out(job)
+
+
+def _upload_job(db: Session, tenant_id: uuid.UUID, body: JobCreate, idempotency_key: str | None) -> Job:
+    """A captioning job for a ready upload owned by the caller. The upload's file name becomes the job's title."""
+    from pathlib import PurePath
+
+    from video_studio.db import Upload, UploadStatus
+
+    # Locked so the expiry sweep cannot delete it between this check and the job's commit.
+    upload = db.execute(
+        select(Upload).where(Upload.id == body.source_upload_id, Upload.tenant_id == tenant_id).with_for_update()
+    ).scalar_one_or_none()
+    if upload is None:
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "upload not found")
+    if upload.status != UploadStatus.READY:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, f"upload is {upload.status.value}, not ready")
+    options = body.captions or CaptionOptions()
+    title = " ".join(PurePath(upload.filename).stem.replace("_", " ").split())[:500]
+    return Job(
+        tenant_id=tenant_id,
+        topic=title if len(title) >= 3 else "Uploaded video",
+        template=options.style,
+        source_upload_id=upload.id,
+        options=options.model_dump(),
+        idempotency_key=idempotency_key,
+    )
 
 
 @app.get("/v1/analytics")
@@ -285,6 +342,9 @@ def account(tenant_id: TenantId, db: DbSession) -> dict:
             "monthly_render_seconds": plan.monthly_render_seconds,
             "max_concurrent_jobs": plan.max_concurrent_jobs,
             "max_video_seconds": plan.max_video_seconds,
+            "max_upload_bytes": plan.max_upload_bytes,
+            "max_upload_seconds": plan.max_upload_seconds,
+            "max_upload_storage_bytes": plan.max_upload_storage_bytes,
         },
         "usage": {
             "period_start": usage.period_start.isoformat(),
@@ -468,6 +528,8 @@ def _finished_timeline(db: Session, tenant_id: uuid.UUID, job_id: uuid.UUID):
     _require_files(parent)
     if parent.status != JobStatus.SUCCEEDED:
         raise HTTPException(status.HTTP_409_CONFLICT, "only succeeded jobs can be edited or exported")
+    if parent.source_upload_id is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "videos made from uploads cannot be edited or exported yet")
     path = job_dir(get_settings().data_dir, tenant_id, parent.id) / "timeline.json"
     return parent, Timeline.model_validate_json(path.read_text())
 
@@ -783,10 +845,36 @@ def purge_job(job_id: uuid.UUID, body: PurgeRequest, tenant_id: TenantId, db: Db
         s = get_settings()
         purge_job_files(s, tenant_id, job_id)
         job.purged_at = utcnow()
+        if job.source_upload_id is not None:
+            _purge_source_upload(db, s, tenant_id, job)
         db.commit()
         audit("job.purged", job_id=str(job_id))
     db.refresh(job)
     return _out(job)
+
+
+def _purge_source_upload(db: Session, settings, tenant_id: uuid.UUID, job: Job) -> None:
+    """Purging a captioning job also deletes the uploaded source, unless another unfinished job still needs it."""
+    from sqlalchemy import func
+
+    from video_studio.db import Upload, UploadStatus
+    from video_studio.ingest import delete_upload_files
+
+    busy = db.scalar(
+        select(func.count())
+        .select_from(Job)
+        .where(
+            Job.source_upload_id == job.source_upload_id,
+            Job.id != job.id,
+            Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+        )
+    )
+    upload = db.get(Upload, job.source_upload_id)
+    if busy or upload is None or upload.status == UploadStatus.DELETED:
+        return
+    delete_upload_files(settings, tenant_id, upload.id)
+    upload.status, upload.deleted_at = UploadStatus.DELETED, utcnow()
+    audit("upload.deleted", upload_id=str(upload.id), via="job.purge")
 
 
 class DownloadLinks(BaseModel):
@@ -833,3 +921,9 @@ def media(token: str) -> FileResponse:
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
     return FileResponse(path, media_type=DOWNLOADABLE[name], filename=name)
+
+
+# Upload routes live in their own module; imported last because it uses TenantId and DbSession from here.
+from video_studio.upload_api import router as _upload_router  # noqa: E402
+
+app.include_router(_upload_router)

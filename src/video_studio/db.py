@@ -9,6 +9,8 @@ from functools import lru_cache
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
+    Boolean,
     DateTime,
     Enum,
     ForeignKey,
@@ -111,6 +113,42 @@ class ExperimentObservation(Base):
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class UploadStatus(enum.StrEnum):
+    PENDING = "pending"  # receiving chunks
+    COMPLETING = "completing"  # all bytes received; the content check is running (no row lock held)
+    READY = "ready"  # checked and usable as a job source
+    REJECTED = "rejected"  # failed the content check; file deleted
+    DELETED = "deleted"  # removed by the user or by a job purge
+
+
+class Upload(Base):
+    """A source video uploaded by a tenant. The file lives at ingest.source_path(); nothing user-named on disk."""
+
+    __tablename__ = "uploads"
+    __table_args__ = (Index("ix_uploads_tenant_created", "tenant_id", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    filename: Mapped[str] = mapped_column(String(200))
+    content_type: Mapped[str | None] = mapped_column(String(100))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    received_bytes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    status: Mapped[UploadStatus] = mapped_column(
+        Enum(UploadStatus, name="upload_status", values_callable=lambda e: [m.value for m in e]),
+        default=UploadStatus.PENDING,
+    )
+    error: Mapped[str | None] = mapped_column(Text)
+    container: Mapped[str | None] = mapped_column(String(16))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    has_audio: Mapped[bool | None] = mapped_column(Boolean)
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
@@ -126,6 +164,11 @@ class Job(Base):
     source_job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("jobs.id", ondelete="SET NULL", name="fk_jobs_source_job_id")
     )
+    # Set for caption jobs made from an uploaded video; `options` holds that job's CaptionOptions.
+    source_upload_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("uploads.id", ondelete="SET NULL", name="fk_jobs_source_upload_id"), index=True
+    )
+    options: Mapped[dict | None] = mapped_column(JSON)
     status: Mapped[JobStatus] = mapped_column(
         Enum(JobStatus, name="job_status", values_callable=lambda e: [m.value for m in e]),
         default=JobStatus.QUEUED,

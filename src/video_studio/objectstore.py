@@ -29,6 +29,11 @@ def object_key(tenant_id: uuid.UUID, job_id: uuid.UUID, name: str) -> str:
     return f"tenants/{tenant_id}/jobs/{job_id}/{name}"
 
 
+def upload_key(tenant_id: uuid.UUID, upload_id: uuid.UUID) -> str:
+    """Object key of an uploaded source video. Built from UUIDs only; the user's file name never reaches it."""
+    return f"tenants/{uuid.UUID(str(tenant_id))}/uploads/{uuid.UUID(str(upload_id))}/source"
+
+
 def _check_tenant_prefix(prefix: str) -> None:
     match = _TENANT_PREFIX.match(prefix)
     if match is None:
@@ -47,6 +52,8 @@ class ObjectStore(Protocol):
     def presigned_get(self, key: str, ttl_s: int, filename: str) -> str: ...
 
     def exists(self, key: str) -> bool: ...
+
+    def get_file(self, key: str, path: Path) -> None: ...
 
     def delete_prefix(self, prefix: str) -> int: ...
 
@@ -88,6 +95,12 @@ class S3ObjectStore(ObjectStore):
             # SSE-S3 is an AWS-only feature; S3-compatible servers may reject the header.
             extra["ServerSideEncryption"] = "AES256"
         self._client.upload_file(str(path), self._bucket, key, ExtraArgs=extra)
+
+    def get_file(self, key: str, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".download")
+        self._client.download_file(self._bucket, key, str(tmp))
+        tmp.replace(path)
 
     def presigned_get(self, key: str, ttl_s: int, filename: str) -> str:
         if ttl_s <= 0:

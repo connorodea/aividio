@@ -109,6 +109,42 @@ class Client:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
         return self._check(self.http.post("/v1/jobs", json={"topic": topic, "template": template}, headers=headers))
 
+    def upload(self, path: Path, on_progress=lambda sent, total: None) -> dict:
+        """Upload a video in chunks, resuming from the server's offset after a dropped connection; then complete it."""
+        total = path.stat().st_size
+        up = self._check(self.http.post("/v1/uploads", json={"filename": path.name, "size_bytes": total}))
+        offset, failures = 0, 0
+        with path.open("rb") as f:
+            while offset < total:
+                f.seek(offset)
+                chunk = f.read(up["chunk_size"])
+                try:
+                    r = self.http.patch(
+                        f"/v1/uploads/{up['id']}", content=chunk, headers={"Upload-Offset": str(offset)}, timeout=120
+                    )
+                except httpx.TransportError:
+                    failures += 1
+                    if failures > 5:
+                        raise
+                    time.sleep(min(10, 2**failures))
+                    offset = self._check(self._get(f"/v1/uploads/{up['id']}"))["received_bytes"]
+                    continue
+                if r.status_code == 409 and r.headers.get("Upload-Offset", "").isdigit():
+                    offset = int(r.headers["Upload-Offset"])
+                    continue
+                offset = self._check(r)["received_bytes"]
+                on_progress(offset, total)
+        return self._check(self.http.post(f"/v1/uploads/{up['id']}/complete", timeout=300))
+
+    def create_caption_job(self, upload_id: str, options: dict | None = None) -> dict:
+        body: dict = {"source_upload_id": upload_id}
+        if options:
+            body["captions"] = options
+        return self._check(self.http.post("/v1/jobs", json=body))
+
+    def caption_styles(self) -> list:
+        return self._check(self._get("/v1/caption-styles"))
+
     def export(self, job_id: str, preset: str) -> dict:
         return self._check(self.http.post(f"/v1/jobs/{job_id}/exports", json={"preset": preset}))
 

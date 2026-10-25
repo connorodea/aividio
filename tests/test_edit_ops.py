@@ -1,0 +1,175 @@
+import pytest
+
+from video_studio.edit_ops import (
+    CutOptions,
+    Edl,
+    Segment,
+    Word,
+    build_edl,
+    find_retakes,
+    is_filler,
+    parse_silencedetect,
+    plan_zooms,
+    remap_words,
+    snap_edl,
+    to_output_ms,
+    zoom_expression,
+)
+
+
+def w(text, a, b):
+    return Word(text, a, b)
+
+
+SILENCEDETECT_LOG = """
+[silencedetect @ 0x1] silence_start: 1.5
+[silencedetect @ 0x1] silence_end: 2.5 | silence_duration: 1
+[silencedetect @ 0x1] silence_start: -0.002
+[silencedetect @ 0x1] silence_end: 0.3 | silence_duration: 0.302
+size=N/A time=00:00:04.00
+[silencedetect @ 0x1] silence_start: 3.9
+"""
+
+
+def test_parse_silencedetect_pairs_starts_and_ends_and_runs_open_silence_to_the_end():
+    assert parse_silencedetect(SILENCEDETECT_LOG, 4000) == [(1500, 2500), (0, 300), (3900, 4000)]
+
+
+def test_parse_silencedetect_clamps_and_ignores_garbage():
+    assert parse_silencedetect("silence_end: 2.0\nnothing here", 1000) == []
+    assert parse_silencedetect("silence_start: 0.5\nsilence_end: 9.0", 1000) == [(500, 1000)]
+
+
+def test_fillers_are_recognised_with_punctuation_and_case():
+    assert is_filler(w("Um,", 0, 1)) and is_filler(w("uh...", 0, 1)) and is_filler(w("Hmm", 0, 1))
+    assert not is_filler(w("like", 0, 1)) and not is_filler(w("umbrella", 0, 1))
+
+
+def test_find_retakes_drops_the_abandoned_attempt():
+    words = [w(t, i * 100, i * 100 + 90) for i, t in enumerate("so the thing is the thing is that it works".split())]
+    assert find_retakes(words) == [(1, 4)]
+
+
+def test_find_retakes_ignores_distant_repeats_and_short_runs():
+    words = [w(t, i, i + 1) for i, t in enumerate("a b c d e f g h i j k l m n o a b c".split())]
+    assert find_retakes(words, max_lookahead=12) == []
+    assert find_retakes([w("go", 0, 1), w("go", 2, 3), w("go", 4, 5)]) == []
+
+
+SPEECH = [w("Hello", 1000, 1400), w("world.", 1500, 2000), w("Next", 4000, 4300), w("part", 4400, 4800)]
+
+
+def test_build_edl_trims_lead_tail_and_long_pauses_with_padding():
+    edl = build_edl(SPEECH, [(2000, 4000)], 6000, CutOptions(min_silence_ms=400, keep_pad_ms=100))
+    assert [(s.src_start_ms, s.src_end_ms) for s in edl.segments] == [(900, 2100), (3900, 4900)]
+    assert [s.out_start_ms for s in edl.segments] == [0, 1200]
+    assert edl.duration_ms == 2200 and edl.removed_ms == 3800
+    assert {r.reason for r in edl.removals} == {"lead", "silence", "tail"}
+
+
+def test_build_edl_keeps_short_pauses():
+    edl = build_edl(SPEECH, [], 4800, CutOptions(min_silence_ms=2500, keep_pad_ms=100))
+    # The 2 s gap between "world." and "Next" is under the threshold; only the 1 s lead is not either.
+    assert [(s.src_start_ms, s.src_end_ms) for s in edl.segments] == [(0, 4800)]
+
+
+def test_build_edl_never_cuts_inside_a_kept_word():
+    # A detector "silence" that overlaps a quiet word must not eat into it.
+    edl = build_edl(SPEECH, [(1300, 1600)], 4800, CutOptions(min_silence_ms=200, keep_pad_ms=0))
+    for word in SPEECH:
+        assert to_output_ms(edl, word.start_ms) is not None and to_output_ms(edl, word.end_ms - 1) is not None
+
+
+def test_build_edl_removes_fillers_and_retakes():
+    words = [
+        w("I", 0, 100),
+        w("um", 150, 450),
+        w("went", 500, 700),
+        w("to", 750, 800),
+        w("the", 850, 900),
+        w("went", 1000, 1200),
+        w("to", 1250, 1300),
+        w("the", 1350, 1400),
+        w("shop", 1450, 1800),
+    ]
+    edl = build_edl(words, [], 1800, CutOptions(remove_silences=False))
+    reasons = {r.reason for r in edl.removals}
+    assert reasons == {"filler", "retake"}
+    kept = [x.text for x in remap_words(edl, words)]
+    assert kept == ["I", "went", "to", "the", "shop"]
+
+
+def test_build_edl_options_off_keeps_everything():
+    words = [w("um", 0, 300), w("hi", 2000, 2300)]
+    off = CutOptions(remove_silences=False, remove_fillers=False, remove_retakes=False)
+    edl = build_edl(words, [(300, 2000)], 3000, off)
+    assert edl.segments == (Segment(0, 3000, 0),) and edl.removed_ms == 0
+
+
+def test_build_edl_on_silent_clip_keeps_the_source():
+    edl = build_edl([], [(0, 5000)], 5000)
+    assert edl.segments == (Segment(0, 5000, 0),)
+
+
+def test_build_edl_rejects_bad_duration():
+    with pytest.raises(ValueError):
+        build_edl([], [], 0)
+
+
+def test_edl_json_round_trip():
+    edl = build_edl(SPEECH, [(2000, 4000)], 6000)
+    assert Edl.from_json(edl.to_json()) == edl
+
+
+def test_snap_edl_moves_cuts_onto_frames_and_keeps_order():
+    edl = Edl(10_000, (Segment(1010, 2020, 0), Segment(3005, 4990, 1010)), ())
+    snapped = snap_edl(edl, 25)  # 40 ms frames
+    for s in snapped.segments:
+        assert s.src_start_ms % 40 == 0 and s.src_end_ms % 40 == 0
+    assert snapped.segments[1].out_start_ms == snapped.segments[0].duration_ms
+
+
+def test_snap_edl_drops_sub_frame_segments():
+    edl = Edl(10_000, (Segment(0, 1000, 0), Segment(1001, 1010, 1000)), ())
+    assert len(snap_edl(edl, 30).segments) == 1
+
+
+def test_remap_words_shifts_into_output_time_and_drops_cut_words():
+    edl = Edl(6000, (Segment(1000, 2000, 0), Segment(4000, 5000, 1000)), ())
+    out = remap_words(edl, [w("a", 1100, 1300), w("gone", 2500, 2700), w("b", 4100, 4400)])
+    assert out == [w("a", 100, 300), w("b", 1100, 1400)]
+
+
+def test_plan_zooms_alternates_on_cuts_and_adds_spaced_punches():
+    edl = Edl(20_000, (Segment(0, 6000, 0), Segment(7000, 20_000, 6000)), ())
+    words = [w("this", 2000, 2200), w("NEVER", 3000, 3400), w("costs", 3500, 3900), w("100", 4000, 4300)]
+    zooms = plan_zooms(edl, words)
+    assert zooms[0].start_ms == 0 and zooms[-1].end_ms == 19_000
+    assert any(z.scale == pytest.approx(1.08) for z in zooms)
+    punches = [z for z in zooms if z.scale > 1.1]
+    assert len(punches) == 1  # NEVER and 100 are within the spacing window; the higher score wins
+    for a, b in zip(zooms, zooms[1:], strict=False):
+        assert a.end_ms <= b.start_ms
+
+
+def test_plan_zooms_leaves_the_opening_alone():
+    edl = Edl(5000, (Segment(0, 5000, 0),), ())
+    assert all(z.scale == 1.0 for z in plan_zooms(edl, [w("100!", 200, 500)]))
+
+
+def test_zoom_expression():
+    assert zoom_expression([]) == "1"
+    edl = Edl(20_000, (Segment(0, 6000, 0), Segment(7000, 20_000, 6000)), ())
+    expr = zoom_expression(plan_zooms(edl, [w("NEVER", 3000, 3400)]))
+    assert expr.startswith("1+") and "between(it," in expr and "min(1,(it-" in expr
+
+
+def test_limit_edl_caps_the_output_length():
+    from video_studio.edit_ops import Edl, Segment, limit_edl
+
+    edl = Edl(10_000, (Segment(0, 3000, 0), Segment(4000, 8000, 3000), Segment(9000, 10_000, 7000)), ())
+    capped = limit_edl(edl, 5000)
+    assert capped.duration_ms == 5000
+    assert capped.segments == (Segment(0, 3000, 0), Segment(4000, 6000, 3000))
+    assert any(r.reason == "length" and (r.start_ms, r.end_ms) == (6000, 10_000) for r in capped.removals)
+    assert limit_edl(edl, 60_000) == edl

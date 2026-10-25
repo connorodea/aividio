@@ -20,6 +20,14 @@ STAGES = [
     ("timeline", "Timeline"),
     ("render", "Render"),
 ]
+# Stages of a job made from an uploaded video (caption_pipeline.STAGES).
+UPLOAD_STAGES = [
+    ("upload", "Upload"),
+    ("transcribe", "Transcribe"),
+    ("cut", "Cut"),
+    ("captions", "Captions"),
+    ("render", "Render"),
+]
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 SPARK = "▁▂▃▄▅▆▇█"
 SCENE_COLORS = ["#f59e0b", "#3b82f6", "#ec4899", "#10b981", "#8b5cf6", "#ef4444", "#14b8a6", "#eab308"]
@@ -33,12 +41,13 @@ def _fmt_s(seconds: float) -> str:
 def progress_panel(job: dict, started: float, tick: int) -> Panel:
     status, stage = job["status"], job.get("stage")
     progress = float(job.get("progress") or 0.0)
-    done_idx = {"succeeded": len(STAGES)}.get(status)
-    current = next((i for i, (key, _) in enumerate(STAGES) if key == stage), None)
+    stages = UPLOAD_STAGES if job.get("source_upload_id") else STAGES
+    done_idx = {"succeeded": len(stages)}.get(status)
+    current = next((i for i, (key, _) in enumerate(stages) if key == stage), None)
     if done_idx is None:
         done_idx = current if current is not None else 0
     rows = Table.grid(padding=(0, 1))
-    for i, (_, label) in enumerate(STAGES):
+    for i, (_, label) in enumerate(stages):
         if i < done_idx:
             rows.add_row(Text("✔", style="green"), Text(label, style="green"))
         elif i == done_idx and status == "running":

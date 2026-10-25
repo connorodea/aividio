@@ -1,0 +1,270 @@
+"""Uploaded source videos: where they live, and how an untrusted file is checked before anything decodes it.
+
+Layout: <data_dir>/tenants/<tenant_id>/uploads/<upload_id>/source  (one file, no user-chosen name on disk).
+An upload is received in chunks into `source.part`, then `finalize` checks it in three steps:
+  1. magic bytes say MP4/MOV (ISO BMFF) or Matroska/WebM;
+  2. ffprobe, under the renderer's CPU limit and timeout, reading only the local file (protocol whitelist `file`);
+  3. the probe result must have a video stream in an allowed codec, an audio stream, sane dimensions, and a
+     duration within the tenant plan's cap.
+Only then is the file renamed to `source` and marked ready.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import uuid
+from dataclasses import asdict, dataclass
+from datetime import timedelta
+from pathlib import Path
+
+# Demuxers we accept, as ffprobe names them, mapped to the format forced when ffmpeg reads the file later.
+CONTAINERS = {"mov,mp4,m4a,3gp,3g2,mj2": "mov", "matroska,webm": "matroska"}
+# Demuxer ffprobe is forced to use for each family sniff() recognises, so it never guesses from the content.
+FAMILY_DEMUXERS = {"isobmff": "mov", "matroska": "matroska"}
+VIDEO_CODECS = frozenset({"h264", "hevc", "vp8", "vp9", "av1", "mpeg4", "prores"})
+EXTENSIONS = frozenset({".mp4", ".mov", ".m4v", ".webm", ".mkv"})
+MAX_DIMENSION = 4096
+CHUNK_SIZE = 4 * 1024 * 1024  # below the dashboard proxy's 10 MB request-body limit
+PROBE_TIMEOUT_S = 30
+
+
+class UploadRejected(ValueError):
+    """The file is not a video we accept. The message is safe to show the user."""
+
+
+def upload_dir(data_dir: Path, tenant_id: uuid.UUID, upload_id: uuid.UUID) -> Path:
+    return data_dir / "tenants" / str(tenant_id) / "uploads" / str(upload_id)
+
+
+def part_path(data_dir: Path, tenant_id: uuid.UUID, upload_id: uuid.UUID) -> Path:
+    return upload_dir(data_dir, tenant_id, upload_id) / "source.part"
+
+
+def source_path(data_dir: Path, tenant_id: uuid.UUID, upload_id: uuid.UUID) -> Path:
+    return upload_dir(data_dir, tenant_id, upload_id) / "source"
+
+
+def clean_filename(name: str) -> str:
+    """Display name only (never a path on disk): last path component, printable, at most 200 characters."""
+    base = re.split(r"[\\/]", name)[-1]
+    base = re.sub(r"[\x00-\x1f\x7f]", "", base).strip()
+    return base[:200] or "video"
+
+
+def check_extension(name: str) -> None:
+    suffix = Path(clean_filename(name)).suffix.lower()
+    if suffix not in EXTENSIONS:
+        raise UploadRejected(f"unsupported file type {suffix or '(none)'}; upload {', '.join(sorted(EXTENSIONS))}")
+
+
+def append_chunk(path: Path, offset: int, data: bytes) -> int:
+    """Write `data` at `offset`; the caller has already checked offset == bytes received. Returns the new size."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("r+b" if path.exists() else "wb") as f:
+        f.seek(offset)
+        f.write(data)
+        f.truncate()
+        return f.tell()
+
+
+def sniff(path: Path) -> str:
+    """Container family from magic bytes: 'isobmff' or 'matroska'. Raises UploadRejected otherwise."""
+    with path.open("rb") as f:
+        head = f.read(16)
+    if len(head) >= 12 and head[4:8] == b"ftyp":
+        return "isobmff"
+    if head[:4] == b"\x1a\x45\xdf\xa3":
+        return "matroska"
+    raise UploadRejected("this file is not an MP4, MOV, WebM or MKV video")
+
+
+def _limits(timeout: int):
+    from video_studio.render import _limits as render_limits
+
+    return render_limits(timeout)
+
+
+def ffprobe(path: Path, timeout: int = PROBE_TIMEOUT_S, demuxer: str | None = None) -> dict:
+    """ffprobe JSON for a local untrusted file: no network/protocol access, CPU-capped, time-boxed, and read with
+    `demuxer` (from sniff via FAMILY_DEMUXERS) instead of letting ffprobe probe for one."""
+    exe = shutil.which("ffprobe")
+    if not exe:
+        raise RuntimeError("ffprobe is not installed")
+    cmd = [
+        exe,
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-probesize",
+        "50M",
+        "-analyzeduration",
+        "20M",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+        *(["-f", demuxer] if demuxer else []),
+        str(path),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=_limits(timeout))
+    except subprocess.TimeoutExpired as exc:
+        raise UploadRejected("the video could not be read in time") from exc
+    if proc.returncode != 0:
+        raise UploadRejected("the video could not be read; it may be damaged or in an unsupported format")
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise UploadRejected("the video could not be read") from exc
+
+
+@dataclass(frozen=True)
+class MediaInfo:
+    container: str  # demuxer to force when reading: 'mov' or 'matroska'
+    duration_ms: int
+    width: int
+    height: int
+    fps: float
+    video_codec: str
+    audio_codec: str
+    rotation: int = 0
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+
+def _fps(stream: dict) -> float:
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        num, _, den = str(stream.get(key, "0/1")).partition("/")
+        try:
+            value = float(num) / float(den or 1)
+        except (ValueError, ZeroDivisionError):
+            continue
+        if 1 <= value <= 240:
+            return round(value, 3)
+    return 30.0
+
+
+def _rotation(stream: dict) -> int:
+    for side in stream.get("side_data_list", []) or []:
+        if "rotation" in side:
+            return int(round(float(side["rotation"]))) % 360
+    tag = (stream.get("tags") or {}).get("rotate")
+    return int(tag) % 360 if tag and str(tag).lstrip("-").isdigit() else 0
+
+
+def validate_probe(info: dict, max_duration_s: int, family: str) -> MediaInfo:
+    """Apply the acceptance rules to an ffprobe result. Raises UploadRejected with a user-facing reason."""
+    fmt = info.get("format") or {}
+    container = CONTAINERS.get(fmt.get("format_name", ""))
+    if container is None:
+        raise UploadRejected("unsupported container; upload MP4, MOV, WebM or MKV")
+    if (container == "mov") != (family == "isobmff"):
+        raise UploadRejected("the file's contents do not match its container")
+    streams = info.get("streams") or []
+    video = [
+        s for s in streams if s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic")
+    ]
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    if not video:
+        raise UploadRejected("no video track found")
+    if not audio:
+        raise UploadRejected("the video has no audio track, so there is nothing to caption")
+    v = video[0]
+    if v.get("codec_name") not in VIDEO_CODECS:
+        raise UploadRejected(f"unsupported video codec {v.get('codec_name')}; use H.264, HEVC, VP9 or AV1")
+    width, height = int(v.get("width") or 0), int(v.get("height") or 0)
+    if not (16 <= width <= MAX_DIMENSION and 16 <= height <= MAX_DIMENSION):
+        raise UploadRejected(f"video size {width}x{height} is outside 16-{MAX_DIMENSION} pixels")
+    try:
+        duration_ms = round(float(fmt.get("duration") or v.get("duration")) * 1000)
+    except (TypeError, ValueError) as exc:
+        raise UploadRejected("the video has no readable duration") from exc
+    if duration_ms < 1000:
+        raise UploadRejected("the video is shorter than one second")
+    if duration_ms > max_duration_s * 1000:
+        raise UploadRejected(
+            f"the video is {duration_ms / 1000:.0f} s long; your plan allows up to {max_duration_s} s per upload"
+        )
+    rotation = _rotation(v)
+    if rotation in (90, 270):
+        width, height = height, width
+    audio_codec = audio[0].get("codec_name", "")
+    return MediaInfo(container, duration_ms, width, height, _fps(v), v["codec_name"], audio_codec, rotation)
+
+
+def finalize(part: Path, dest: Path, max_duration_s: int) -> tuple[MediaInfo, str]:
+    """Check a fully received upload and move it into place. Returns its media info and sha256.
+
+    On rejection the partial file is deleted and UploadRejected is raised.
+    """
+    import hashlib
+
+    try:
+        family = sniff(part)
+        media = validate_probe(ffprobe(part, demuxer=FAMILY_DEMUXERS[family]), max_duration_s, family)
+    except UploadRejected:
+        part.unlink(missing_ok=True)
+        raise
+    h = hashlib.sha256()
+    with part.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    part.replace(dest)
+    return media, h.hexdigest()
+
+
+# A completion check (probe <= 30 s, hashing and an S3 copy of at most a few GB) never takes this long.
+STALE_CHECK = timedelta(hours=1)
+
+
+def restore_part(data_dir: Path, tenant_id: uuid.UUID, upload_id: uuid.UUID) -> None:
+    """Undo finalize's rename after an interrupted check, so the upload can be completed again."""
+    part, source = part_path(data_dir, tenant_id, upload_id), source_path(data_dir, tenant_id, upload_id)
+    if source.exists() and not part.exists():
+        source.replace(part)
+
+
+def expire_uploads(db, settings, tenant_id: uuid.UUID | None = None) -> int:
+    """Delete abandoned uploads (all tenants, or one): unfinished past PENDING_UPLOAD_TTL, or ready past
+    READY_UPLOAD_TTL with no queued or running job. A completion check that died (process killed) is returned to
+    pending after STALE_CHECK so the client can complete again. Locked rows are skipped (a request is using them;
+    the next sweep retries). Returns how many uploads were deleted; the caller commits."""
+    from sqlalchemy import and_, exists, or_, select
+
+    from video_studio.db import Job, JobStatus, Upload, UploadStatus, utcnow
+    from video_studio.quotas import PENDING_UPLOAD_TTL, READY_UPLOAD_TTL
+
+    now = utcnow()
+    in_use = exists().where(Job.source_upload_id == Upload.id, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
+    q = select(Upload).where(
+        or_(
+            and_(Upload.status == UploadStatus.PENDING, Upload.created_at < now - PENDING_UPLOAD_TTL),
+            and_(Upload.status == UploadStatus.READY, Upload.completed_at < now - READY_UPLOAD_TTL, ~in_use),
+        )
+    )
+    stuck = select(Upload).where(Upload.status == UploadStatus.COMPLETING, Upload.check_started_at < now - STALE_CHECK)
+    if tenant_id is not None:
+        q, stuck = q.where(Upload.tenant_id == tenant_id), stuck.where(Upload.tenant_id == tenant_id)
+    for upload in db.execute(stuck.with_for_update(skip_locked=True)).scalars():
+        restore_part(settings.data_dir, upload.tenant_id, upload.id)
+        upload.status, upload.check_started_at = UploadStatus.PENDING, None
+    expired = db.execute(q.with_for_update(skip_locked=True, of=Upload)).scalars().all()
+    for upload in expired:
+        delete_upload_files(settings, upload.tenant_id, upload.id)
+        reason = "expired before completion" if upload.status == UploadStatus.PENDING else "expired unused"
+        upload.status, upload.deleted_at, upload.error = UploadStatus.DELETED, now, reason
+    return len(expired)
+
+
+def delete_upload_files(settings, tenant_id: uuid.UUID, upload_id: uuid.UUID) -> None:
+    """Delete an upload's local directory and, with the S3 backend, its stored object."""
+    shutil.rmtree(upload_dir(settings.data_dir, tenant_id, upload_id), ignore_errors=True)
+    if settings.storage_backend == "s3":
+        from video_studio.objectstore import from_settings
+
+        from_settings(settings).delete_prefix(f"tenants/{tenant_id}/uploads/{upload_id}/")

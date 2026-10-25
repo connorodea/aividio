@@ -10,7 +10,7 @@ import { CaptionEditor } from "./CaptionEditor";
 import { DeleteFromServer } from "./DeleteFromServer";
 import { ExportButtons } from "./ExportButtons";
 import { Icon } from "./Icon";
-import { StageTimeline, STAGES } from "./StageTimeline";
+import { StageTimeline, stagesFor } from "./StageTimeline";
 import { TemplateFrame } from "./TemplateFrame";
 import { useToast } from "./Toast";
 import { Notice, StatusChip, button, card } from "./ui";
@@ -53,7 +53,7 @@ function eta(job: Job, now: number): string {
 
 /** Plain-language summary of a failure; the raw message stays available below it. */
 function friendlyError(job: Job): string {
-  const stage = STAGES.find((s) => s.id === job.stage)?.label.toLowerCase();
+  const stage = stagesFor(job).find((s) => s.id === job.stage)?.label.toLowerCase();
   const raw = (job.error ?? "").toLowerCase();
   if (raw.includes("quota") || raw.includes("budget")) return "Your plan's video limit was reached for this period.";
   if (raw.includes("timeout") || raw.includes("timed out")) return `The ${stage ?? "render"} step took too long and was stopped.`;
@@ -111,7 +111,11 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
       const res = await fetch("/api/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic: job.topic, template: job.template ?? "bold" }),
+        body: JSON.stringify(
+          job.source_upload_id
+            ? { source_upload_id: job.source_upload_id, captions: job.options ?? { style: job.template } }
+            : { topic: job.topic, template: job.template ?? "bold" },
+        ),
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok && typeof body.id === "string") {
@@ -185,7 +189,7 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
                         {Math.round(job.progress * 100)}%
                       </p>
                       <p className="mt-1 text-sm text-white/75">
-                        {job.status === "queued" ? "In the queue" : STAGES.find((s) => s.id === job.stage)?.hint ?? "Starting"}
+                        {job.status === "queued" ? "In the queue" : stagesFor(job).find((s) => s.id === job.stage)?.hint ?? "Starting"}
                       </p>
                     </div>
                   </div>
@@ -318,8 +322,12 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
                 </ul>
               </section>
 
-              <ExportButtons jobId={job.id} current={aspect} />
-              <CaptionEditor jobId={job.id} />
+              {job.source_upload_id ? null : (
+                <>
+                  <ExportButtons jobId={job.id} current={aspect} />
+                  <CaptionEditor jobId={job.id} />
+                </>
+              )}
               <DeleteFromServer
                 jobId={job.id}
                 onDeleted={(updated) => {

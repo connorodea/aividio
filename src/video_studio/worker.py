@@ -23,22 +23,37 @@ app = celery_app
 init_telemetry("worker", _settings)
 
 
+def periodic_pass() -> None:
+    """Re-queue jobs whose worker died mid-run, and delete expired uploads of every tenant. Each part fails alone."""
+    import logging
+
+    from video_studio.db import session_scope
+    from video_studio.ingest import expire_uploads
+    from video_studio.jobs import reap_stale
+
+    log = logging.getLogger(__name__)
+    try:
+        for job_id in reap_stale():
+            enqueue(job_id)
+    except Exception:
+        log.warning("reaper pass failed", exc_info=True)
+    try:
+        with session_scope() as db:
+            expired = expire_uploads(db, get_settings())
+        if expired:
+            log.info("deleted %d expired upload(s)", expired)
+    except Exception:
+        log.warning("upload expiry pass failed", exc_info=True)
+
+
 @worker_ready.connect
 def _start_reaper(**_kwargs) -> None:
-    """Every 60 s, re-queue jobs whose worker died mid-run, so a crash never leaves a job stuck."""
+    """Every 60 s run periodic_pass, so a crash never leaves a job stuck and abandoned uploads never hold disk."""
     import threading
-
-    from video_studio.jobs import reap_stale
 
     def loop() -> None:
         while True:
-            try:
-                for job_id in reap_stale():
-                    enqueue(job_id)
-            except Exception:
-                import logging
-
-                logging.getLogger(__name__).warning("reaper pass failed", exc_info=True)
+            periodic_pass()
             threading.Event().wait(60)
 
     threading.Thread(target=loop, name="stale-job-reaper", daemon=True).start()

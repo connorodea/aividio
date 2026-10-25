@@ -162,6 +162,18 @@ Switch to production: press `8`, click **Production**, paste your production key
 
 Check a broken setup: press `9`; every FAIL row says what is wrong.
 
+Caption your own talking-head video (no full-screen app needed):
+
+```bash
+video-studio caption talk.mp4 --style highlight --open          # upload, live stages, download, storyboard
+video-studio caption talk.mov --hook "3 things nobody tells you" --silence-ms 600
+video-studio caption talk.webm --local --no-zoom                 # in-process, no API (needs ffmpeg + the asr extra)
+```
+
+The upload is chunked and resumes after a dropped connection. Styles: `pop`, `highlight`, `sweep`, `emoji`,
+`boxed` (`GET /v1/caption-styles`). `--keep-silences`, `--keep-fillers`, `--no-zoom` and `--no-hook` turn the
+automatic edits off. The live view shows the upload stages: Upload, Transcribe, Cut, Captions, Render.
+
 ## Testing
 
 - `tests/test_menu_app.py` drives every screen with Textual's Pilot against an in-memory fake client

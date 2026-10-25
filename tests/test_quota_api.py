@@ -105,7 +105,14 @@ def test_account_reports_plan_limits_and_usage(client, make_tenant, no_enqueue):
     client.post("/v1/jobs", json={"topic": "running job"}, headers=h)
     body = client.get("/v1/account", headers=h).json()
     assert body["tenant_id"] == tenant_id and body["name"] == "acct" and body["plan"] == "pro"
-    assert body["limits"] == {"monthly_render_seconds": 6000, "max_concurrent_jobs": 3, "max_video_seconds": 180}
+    assert body["limits"] == {
+        "monthly_render_seconds": 6000,
+        "max_concurrent_jobs": 3,
+        "max_video_seconds": 180,
+        "max_upload_bytes": 1024 * 1024 * 1024,
+        "max_upload_seconds": 300,
+        "max_upload_storage_bytes": 10240 * 1024 * 1024,
+    }
     assert body["usage"]["render_seconds_used"] == 42 and body["usage"]["jobs_running"] == 1
     assert body["usage"]["period_start"] < body["usage"]["period_end"]
 

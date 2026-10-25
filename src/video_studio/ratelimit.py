@@ -161,4 +161,5 @@ class MemoryRateLimiter:
             return Verdict(allowed, int(tokens), retry_after_s)
 
 
-LIMITS = {"write": Limit(30, 0.5), "read": Limit(240, 4.0)}
+# Upload chunks (PATCH /v1/uploads/{id}) have their own bucket: a 1 GB file is ~250 chunks, far past the write burst.
+LIMITS = {"write": Limit(30, 0.5), "read": Limit(240, 4.0), "upload": Limit(300, 10.0)}

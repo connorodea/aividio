@@ -1,0 +1,231 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image, ImageDraw
+from pydantic import ValidationError
+
+from tests.upload_fixtures import SPEECH_WORDS, fake_transcriber, make_mislabelled_mkv, make_video, needs_ffmpeg
+from video_studio import caption_pipeline as cp
+from video_studio import edit_ops as eo
+from video_studio.config import get_settings
+from video_studio.pipeline import Cancelled
+from video_studio.render import RenderError, probe
+
+
+def test_options_defaults_and_validation():
+    o = cp.CaptionOptions()
+    assert (o.style, o.remove_silences, o.zoom, o.hook_title, o.language) == ("pop", True, True, True, None)
+    assert cp.CaptionOptions(hook_text="  Big   news ").hook_text == "Big news"
+    assert cp.CaptionOptions(hook_text="   ").hook_text is None
+    for bad in ({"style": "comic-sans"}, {"silence_threshold_ms": 50}, {"language": "EN-us"}, {"hook_text": "x" * 81}):
+        with pytest.raises(ValidationError):
+            cp.CaptionOptions(**bad)
+
+
+@pytest.mark.parametrize(
+    ("size", "center", "expected"),
+    [
+        ((1920, 1080, 0.5), None, (608, 1080, 656, 0)),
+        ((1920, 1080, 0.0), None, (608, 1080, 0, 0)),
+        ((1920, 1080, 1.0), None, (608, 1080, 1312, 0)),
+        ((1080, 1920, 0.5), None, (1080, 1920, 0, 0)),
+        ((1080, 2400, 0.5), None, (1080, 1920, 0, 192)),
+        ((641, 361, 0.5), None, (202, 360, 220, 0)),
+    ],
+)
+def test_crop_rect_is_9_by_16_and_inside_the_frame(size, center, expected):
+    w, h, x, y = cp.crop_rect(*size)
+    assert (w, h, x, y) == expected
+    assert w % 2 == 0 and h % 2 == 0 and x + w <= size[0] and y + h <= size[1]
+
+
+def test_first_sentence():
+    assert cp.first_sentence("Hi, I'm Scott. Growing up I saw it.") == "Hi, I'm Scott"
+    assert cp.first_sentence("one two three four five six seven eight nine ten") == (
+        "one two three four five six seven eight…"
+    )
+    assert cp.first_sentence("Why does this happen? Because.") == "Why does this happen?"
+
+
+def test_hook_text_uses_provider_and_falls_back():
+    settings = SimpleNamespace(script_provider="deterministic", openrouter_api_key="")
+    ok = SimpleNamespace(generate=lambda prompt: SimpleNamespace(title='"The one habit that matters"'))
+    assert cp.hook_text("Hello there. More.", settings, ok) == "The one habit that matters"
+
+    def boom(prompt):
+        raise RuntimeError("provider down")
+
+    assert cp.hook_text("Hello there. More.", settings, SimpleNamespace(generate=boom)) == "Hello there"
+    assert cp.hook_text("Hello there. More.", settings) == "Hello there"
+
+
+def test_skin_center_finds_an_off_centre_face():
+    img = Image.new("RGB", (320, 180), (40, 60, 90))
+    ImageDraw.Draw(img).ellipse([30, 20, 110, 120], fill=(224, 172, 140))
+    centre, share = cp.skin_center_x(img)
+    assert 0.15 < centre < 0.30 and share > 0.05
+    assert cp.skin_center_x(Image.new("RGB", (320, 180), (20, 120, 30))) is None
+
+
+def test_filtergraph_cuts_both_streams_with_the_same_edl():
+    edl = eo.Edl(5000, (eo.Segment(100, 1500, 0), eo.Segment(2600, 3900, 1400)), ())
+    graph = cp.build_filtergraph(edl, (202, 360, 220, 0), "1+between(it,1,2)*0.1")
+    assert graph.count("trim=start=") == 4  # trim + atrim per segment
+    assert "trim=start=0.100:end=1.500" in graph and "atrim=start=2.600:end=3.900" in graph
+    assert "concat=n=2:v=1:a=1" in graph and "crop=202:360:220:0" in graph and "zoompan" in graph
+    assert "[vout]" in graph and "[aout]" in graph
+    assert "zoompan" not in cp.build_filtergraph(edl, (202, 360, 220, 0), None)
+
+
+def test_output_timeline_is_valid_and_clamped():
+    edl = eo.Edl(5000, (eo.Segment(0, 2000, 0),), ())
+    pages = [
+        cp.cs.Page((eo.Word("hi", 0, 500),), 0, 900),
+        cp.cs.Page((eo.Word("bye", 1500, 1900),), 1500, 2600),
+    ]
+    tl = cp.output_timeline(edl, pages, cp.cs.get_style("pop"), "a" * 64)
+    assert tl.duration_ms == 2000 and len(tl.captions()) == 2
+    assert tl.captions()[-1].start_ms + tl.captions()[-1].duration_ms == 2000
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_pipeline_renders_a_tightened_captioned_vertical_short(tmp_path):
+    source = make_video(tmp_path / "talk.mp4", 4.0, "640x360")
+    transcriber = fake_transcriber()
+    stages: list[str] = []
+    progress: list[float] = []
+    summary = cp.run_caption_pipeline(
+        source,
+        "mov",
+        "b" * 64,
+        tmp_path / "job",
+        get_settings(),
+        cp.CaptionOptions(style="highlight", hook_text="Hello hook"),
+        transcriber=transcriber,
+        on_stage=stages.append,
+        on_progress=lambda f, _d: progress.append(f),
+    )
+    assert stages == list(cp.STAGES)
+    assert progress == sorted(progress) and progress[-1] == 1.0
+    assert transcriber.calls[0][1] is None and transcriber.calls[0][2] is True
+    job = tmp_path / "job"
+    info = probe(job / "output.mp4")
+    v = next(s for s in info["streams"] if s["codec_type"] == "video")
+    assert (v["width"], v["height"]) == (1080, 1920)
+    assert any(s["codec_type"] == "audio" for s in info["streams"])
+    duration_ms = float(info["format"]["duration"]) * 1000
+    assert duration_ms < 4000 - 600  # the 1.1 s pause (and lead/tail) were cut
+    assert summary["removed_ms"] > 600 and summary["cuts"] >= 1 and summary["kind"] == "upload"
+    assert summary["hook"] == "Hello hook" and summary["language"] == "en"
+    srt = (job / "captions.srt").read_text()
+    assert "Hello" in srt and "fast!" in srt
+    edl = json.loads((job / "edl.json").read_text())
+    assert any(r["reason"] == "silence" for r in edl["removals"])
+    timeline = json.loads((job / "timeline.json").read_text())
+    assert timeline["width"] == 1080 and abs(timeline["duration_ms"] - summary["duration_ms"]) <= 150
+
+    # A second run resumes: nothing is transcribed again.
+    cp.run_caption_pipeline(
+        source, "mov", "b" * 64, job, get_settings(), cp.CaptionOptions(style="highlight"), transcriber=transcriber
+    )
+    assert len(transcriber.calls) == 1
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_pipeline_with_everything_off_keeps_full_length(tmp_path):
+    source = make_video(tmp_path / "talk.webm", 3.0, "320x240", "webm")
+    opts = cp.CaptionOptions(style="sweep", remove_silences=False, remove_fillers=False, zoom=False, hook_title=False)
+    words = [w for w in SPEECH_WORDS if w.end_ms < 3000]
+    summary = cp.run_caption_pipeline(
+        source, "matroska", "c" * 64, tmp_path / "job", get_settings(), opts, transcriber=fake_transcriber(words)
+    )
+    assert summary["removed_ms"] == 0 and summary["zooms"] == 0 and summary["hook"] is None
+    assert abs(summary["duration_ms"] - 3000) <= 150
+
+
+def test_pipeline_honours_cancellation(tmp_path):
+    with pytest.raises(Cancelled):
+        cp.run_caption_pipeline(
+            tmp_path / "missing.mp4", "mov", "d" * 64, tmp_path / "job", get_settings(), cp.CaptionOptions(),
+            is_cancelled=lambda: True,
+        )  # fmt: skip
+
+
+def test_missing_asr_extra_is_a_clear_error(monkeypatch):
+    import importlib.util
+
+    from video_studio.render import RenderError
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None if name == "faster_whisper" else real(name))
+    with pytest.raises(RenderError, match="asr extra"):
+        cp.whisper_transcriber(get_settings())
+
+
+class _StopAfterTranscribe(Exception):
+    pass
+
+
+def _wav_seconds(path) -> float:
+    import wave
+
+    with wave.open(str(path)) as w:
+        return w.getnframes() / w.getframerate()
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_patched_duration_mkv_is_read_only_up_to_its_probed_length(tmp_path):
+    """A 200 s MKV whose header claims 30 s passes a 30 s cap; every read of it must stop at 30 s."""
+    source = make_mislabelled_mkv(tmp_path / "long.mkv", real_s=200, claimed_s=30)
+    assert abs(float(probe(source)["format"]["duration"]) - 30) < 0.5
+    heard: list[float] = []
+
+    def transcriber(wav, _lang, _keep):
+        heard.append(_wav_seconds(wav))
+        raise _StopAfterTranscribe
+
+    with pytest.raises(_StopAfterTranscribe):
+        cp.run_caption_pipeline(
+            source, "matroska", "e" * 64, tmp_path / "job", get_settings(), cp.CaptionOptions(), transcriber=transcriber
+        )
+    assert heard and heard[0] <= 30.5, f"extracted {heard[0]:.1f} s of audio from a source probed as 30 s"
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_source_shorter_than_its_header_fails_with_a_clear_error(tmp_path):
+    source = make_mislabelled_mkv(tmp_path / "short.mkv", real_s=4, claimed_s=30)
+    with pytest.raises(RenderError, match="audio track lasts"):
+        cp.run_caption_pipeline(
+            source, "matroska", "f" * 64, tmp_path / "job", get_settings(), cp.CaptionOptions(),
+            transcriber=fake_transcriber(),
+        )  # fmt: skip
+
+
+def test_transcribe_timeout_scales_with_duration():
+    assert cp.transcribe_timeout_s(120_000) > cp.transcribe_timeout_s(10_000) >= cp.TRANSCRIBE_TIMEOUT_BASE_S
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_transcription_that_overruns_its_timeout_fails_the_job(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(cp, "TRANSCRIBE_TIMEOUT_BASE_S", 0)
+    monkeypatch.setattr(cp, "TRANSCRIBE_TIMEOUT_PER_S", 0.1)
+    source = make_video(tmp_path / "talk.mp4", 4.0, "320x240")
+
+    def slow(_wav, _lang, _keep):
+        time.sleep(3)
+        return list(SPEECH_WORDS), "en"
+
+    started = time.monotonic()
+    with pytest.raises(RenderError, match="speech recognition took longer than"):
+        cp.run_caption_pipeline(
+            source, "mov", "g" * 64, tmp_path / "job", get_settings(), cp.CaptionOptions(), transcriber=slow
+        )
+    assert time.monotonic() - started < 3

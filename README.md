@@ -25,6 +25,18 @@ Set `VS_SCRIPT_PROVIDER=openrouter` + `VS_OPENROUTER_API_KEY` for LLM scripts, a
 Set `VS_EFFECTS_DIR` (or, with Docker, `VS_EFFECTS_HOST_DIR` plus `-f compose.effects.yaml`) to a FilmFusion effects pack to enable the
 `vintage-film`, `vhs` and `cinematic` looks: see [docs/EFFECTS.md](docs/EFFECTS.md).
 
+## Caption your own video
+
+Upload a talking-head clip and get back a 1080×1920 short with animated, word-timed captions, pauses and
+filler words cut, punch-in zooms and an opening hook title. Dashboard: **Create → Upload video**. CLI:
+
+```bash
+video-studio caption talk.mp4 --style highlight --open     # styles: pop, highlight, sweep, emoji, boxed
+```
+
+API: `POST /v1/uploads` (resumable chunks) then `POST /v1/jobs {"source_upload_id": ...}` — see
+[`docs/API.md`](docs/API.md). Needs the `asr` extra (faster-whisper) on the worker.
+
 ## CLI
 
 `video-studio` with no command opens the interactive full-screen app: dashboard, create, live job view, library,

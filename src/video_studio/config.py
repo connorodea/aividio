@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     kokoro_voice: str = "af_heart"
     caption_timing: Literal["estimate", "whisper"] = "estimate"
     whisper_model: str = "base.en"
+    # Uploaded videos can be in any language, so their transcription uses a multilingual model by default.
+    upload_whisper_model: str = "base"
 
     openrouter_api_key: str = Field(default="", repr=False)
     openrouter_model: str = "z-ai/glm-5.3"

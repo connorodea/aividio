@@ -10,12 +10,27 @@ export const STAGES: { id: string; label: string; hint: string }[] = [
   { id: "render", label: "Render", hint: "Encoding the 1080×1920 MP4" },
 ];
 
+// Stages of a video made from an upload (src/video_studio/caption_pipeline.py STAGES).
+export const UPLOAD_STAGES: { id: string; label: string; hint: string }[] = [
+  { id: "upload", label: "Upload", hint: "Reading your video and finding pauses" },
+  { id: "transcribe", label: "Transcribe", hint: "Listening to every word" },
+  { id: "cut", label: "Cut", hint: "Removing pauses and filler words" },
+  { id: "captions", label: "Captions", hint: "Animating captions and zooms" },
+  { id: "render", label: "Render", hint: "Encoding the 1080×1920 MP4" },
+];
+
+/** The stage list that matches how this job was made. */
+export function stagesFor(job: Job) {
+  return job.source_upload_id ? UPLOAD_STAGES : STAGES;
+}
+
 type StepState = "done" | "current" | "failed" | "todo";
 
 export function stageStates(job: Job): StepState[] {
-  if (job.status === "succeeded") return STAGES.map(() => "done");
-  const idx = STAGES.findIndex((s) => s.id === job.stage);
-  return STAGES.map((_, i) => {
+  const stages = stagesFor(job);
+  if (job.status === "succeeded") return stages.map(() => "done");
+  const idx = stages.findIndex((s) => s.id === job.stage);
+  return stages.map((_, i) => {
     if (idx < 0) return "todo";
     if (i < idx) return "done";
     if (i > idx) return "todo";
@@ -36,9 +51,10 @@ export function stageDetail(job: Job): string | null {
 export function StageTimeline({ job }: { job: Job }) {
   const states = stageStates(job);
   const detail = stageDetail(job);
+  const stages = stagesFor(job);
   return (
     <ol className="relative space-y-1" aria-label="Render stages">
-      {STAGES.map((stage, i) => {
+      {stages.map((stage, i) => {
         const state = states[i];
         return (
           <li
@@ -46,7 +62,7 @@ export function StageTimeline({ job }: { job: Job }) {
             aria-current={state === "current" ? "step" : undefined}
             className="relative flex gap-3 pb-3 last:pb-0"
           >
-            {i < STAGES.length - 1 ? (
+            {i < stages.length - 1 ? (
               <span
                 aria-hidden
                 className={`absolute left-[13px] top-7 h-[calc(100%-22px)] w-px ${state === "done" ? "bg-ink/40" : "bg-line-strong"}`}

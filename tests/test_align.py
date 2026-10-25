@@ -3,6 +3,8 @@
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from video_studio import align
 from video_studio.captions import Cue, cues_for_sentence
 
@@ -331,3 +333,12 @@ def test_cues_stay_within_spans_and_never_overlap():
         later.start_ms >= earlier.start_ms + earlier.duration_ms for earlier, later in zip(cues, cues[1:], strict=False)
     )
     assert " ".join(cue.text for cue in cues).split() == " ".join(sentences).split()
+
+
+def test_words_stops_at_the_deadline(tmp_path):
+    import time
+
+    aligner, _model, _factory = make_aligner([[FakeWhisperWord("hi", 0.0, 0.4)]])
+    with pytest.raises(TimeoutError):
+        aligner.words(tmp_path / "a.mp3", deadline=time.monotonic() - 1)
+    assert [w.text for w in aligner.words(tmp_path / "a.mp3", deadline=time.monotonic() + 60)] == ["hi"]

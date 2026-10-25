@@ -9,8 +9,35 @@ export async function GET(): Promise<NextResponse> {
   return new NextResponse(body, { status: res.status, headers: { "Content-Type": "application/json" } });
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Caption options are forwarded field by field so nothing unexpected reaches the API. */
+function captionOptions(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  if (typeof r.style === "string" && /^[a-z0-9-]{1,32}$/.test(r.style)) out.style = r.style;
+  for (const key of ["remove_silences", "remove_fillers", "zoom", "hook_title"]) {
+    if (typeof r[key] === "boolean") out[key] = r[key];
+  }
+  if (typeof r.silence_threshold_ms === "number" && Number.isInteger(r.silence_threshold_ms)) {
+    out.silence_threshold_ms = r.silence_threshold_ms;
+  }
+  if (typeof r.hook_text === "string" && r.hook_text.trim()) out.hook_text = r.hook_text.trim().slice(0, 80);
+  return out;
+}
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const input = await req.json().catch(() => null);
+  if (typeof input?.source_upload_id === "string") {
+    if (!UUID.test(input.source_upload_id)) return NextResponse.json({ error: "invalid upload id" }, { status: 400 });
+    const res = await api("/v1/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source_upload_id: input.source_upload_id, captions: captionOptions(input.captions) }),
+    });
+    return new NextResponse(await res.text(), { status: res.status, headers: { "Content-Type": "application/json" } });
+  }
   const topic = input?.topic;
   const template = typeof input?.template === "string" ? input.template : "bold";
   if (typeof topic !== "string" || topic.trim().length < 3 || topic.length > 500) {

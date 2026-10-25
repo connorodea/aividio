@@ -1,19 +1,32 @@
 import Link from "next/link";
-import { getJobs, getTemplates } from "@/lib/server";
+import { getAccount, getCaptionStyles, getJobs, getTemplates } from "@/lib/server";
 import { CreateForm } from "../components/CreateForm";
+import { CreateTabs } from "../components/CreateTabs";
+import { UploadForm } from "../components/UploadForm";
 import { RecentStrip } from "../components/LibraryGrid";
 import { Notice, PageHeader } from "../components/ui";
 
 export const dynamic = "force-dynamic";
 
 export default async function CreatePage() {
-  const [templates, jobs] = await Promise.all([getTemplates(), getJobs(5)]);
+  const [templates, jobs, styles, account] = await Promise.all([
+    getTemplates(),
+    getJobs(5),
+    getCaptionStyles(),
+    getAccount(),
+  ]);
 
   return (
     <div className="space-y-14">
       <div className="space-y-8">
-        <PageHeader title="Make a video" description="From a topic to a narrated, captioned 9:16 video in about a minute." />
-        <CreateForm initialTemplates={templates} />
+        <PageHeader
+          title="Make a video"
+          description="From a topic to a narrated, captioned 9:16 video, or upload your own talking-head clip for animated captions."
+        />
+        <CreateTabs
+          topic={<CreateForm initialTemplates={templates} />}
+          upload={<UploadForm styles={styles} account={account} />}
+        />
       </div>
 
       <section aria-labelledby="recent-heading" className="space-y-5">
