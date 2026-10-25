@@ -41,6 +41,9 @@ client <──signed URL── /v1/media/<HMAC token>  (tenant, job, file, expir
 3. Captions are drawn to PNGs with Pillow (bundled DejaVu font) and overlaid with time windows.
    This needs no libass/freetype in the ffmpeg build.
 4. Narration is mixed, padded and trimmed to the timeline length; final H.264/AAC, `+faststart`.
+5. Optional effects (`timeline.effects`, planned per job from the template and the effects pack): a LUT grade,
+   transition clips blended at scene cuts, looped textures, then captions on top; SFX and a ducked music bed
+   are mixed under the narration. A missing pack file drops only that effect. See `docs/EFFECTS.md`.
 
 ## Not built yet
 

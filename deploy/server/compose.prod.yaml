@@ -27,6 +27,9 @@ x-app: &app
     VS_DATABASE_URL: postgresql+psycopg://video:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/video_studio?options=-c%20statement_timeout%3D60000
     VS_REDIS_URL: redis://:${VS_REDIS_PASSWORD:?set VS_REDIS_PASSWORD in .env}@redis:6379/0
     VS_DATA_DIR: /data
+    # FilmFusion effects pack, synced by scripts/sync_effects.sh. Read only by the worker; when the directory
+    # is empty, renders run without effects (a warning per job).
+    VS_EFFECTS_DIR: /effects
   volumes:
     - video_data:/data
   depends_on:
@@ -98,6 +101,14 @@ services:
     command: ["celery", "-A", "video_studio.worker", "worker", "--loglevel=INFO", "--concurrency=2", "--without-mingle"]
     # Sum of all limits stays under the 8 GB host (worker 3.5g + postgres 1.5g + api 1g + redis 0.75g + web 0.5g,
     # monitoring ~1.5g with swap as headroom).
+    volumes:
+      - video_data:/data
+      - type: bind
+        source: /opt/video-studio/effects
+        target: /effects
+        read_only: true
+        bind:
+          create_host_path: true
     mem_limit: ${VS_WORKER_MEM_LIMIT:-3500m}
     pids_limit: 2048
     # Let in-flight renders finish on deploy instead of being killed after the default 10 s (acks_late redelivers

@@ -79,8 +79,14 @@ def test_template_validation_and_catalog(client, make_tenant, no_enqueue):
     assert client.post("/v1/jobs", json={"topic": "x y z", "template": "nope"}, headers=h).status_code == 422
     job = client.post("/v1/jobs", json={"topic": "karaoke topic", "template": "karaoke"}, headers=h).json()
     assert job["template"] == "karaoke"
-    ids = [t["id"] for t in client.get("/v1/templates", headers=h).json()]
-    assert ids[0] == "bold" and set(ids) == {"bold", "minimal", "karaoke", "calm"}
+    rows = client.get("/v1/templates", headers=h).json()
+    ids = [t["id"] for t in rows]
+    assert ids[0] == "bold"
+    assert set(ids) == {"bold", "minimal", "karaoke", "calm", "vintage-film", "vhs", "cinematic"}
+    # Effect templates use the same schema as the others; effect settings stay server-side.
+    assert all(set(t) == {"id", "name", "description", "caption_style"} for t in rows)
+    vhs = client.post("/v1/jobs", json={"topic": "vhs topic", "template": "vhs"}, headers=h).json()
+    assert vhs["template"] == "vhs"
     assert client.get("/v1/templates").status_code == 401
 
 

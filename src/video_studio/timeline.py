@@ -60,6 +60,93 @@ class Caption(BaseModel):
 
 Item = Annotated[VisualClip | AudioClip | Caption, Field(discriminator="type")]
 
+Blend = Literal["screen", "multiply", "overlay", "alpha"]
+
+
+class EffectAsset(BaseModel):
+    """A file from the effects pack (VS_EFFECTS_DIR). `path` is relative to the pack root, not the job."""
+
+    id: str
+    kind: Literal["transition", "overlay", "sfx", "music", "lut", "font"]
+    path: str
+    sha256: str
+    duration_ms: int | None = None
+    provenance: Provenance
+
+
+class TransitionFx(BaseModel):
+    """A transition clip blended over the picture around a scene cut."""
+
+    asset_id: str
+    start_ms: int = Field(ge=0)
+    duration_ms: int = Field(gt=0)
+    blend: Blend
+    opacity: float = Field(default=1.0, gt=0, le=1)
+
+
+class OverlayFx(BaseModel):
+    """A texture (grain, dust, VHS noise, film frame) looped over the whole video."""
+
+    asset_id: str
+    blend: Blend
+    opacity: float = Field(gt=0, le=1)
+    still: bool = False
+
+
+class SfxFx(BaseModel):
+    asset_id: str
+    start_ms: int = Field(ge=0)
+    duration_ms: int = Field(gt=0)
+    gain_db: float = 0.0
+
+
+class MusicFx(BaseModel):
+    """A music bed read from `offset_ms` into the track, under the narration."""
+
+    asset_id: str
+    offset_ms: int = Field(ge=0)
+    gain_db: float = -18.0
+    duck: bool = True
+
+
+class LutFx(BaseModel):
+    asset_id: str
+    strength: float = Field(default=1.0, gt=0, le=1)
+
+
+class Effects(BaseModel):
+    """Effects chosen for one job. Planned once (seeded by the job), stored in the timeline, rendered as-is."""
+
+    seed: str
+    assets: list[EffectAsset]
+    transitions: list[TransitionFx] = []
+    overlays: list[OverlayFx] = []
+    sfx: list[SfxFx] = []
+    music: MusicFx | None = None
+    lut: LutFx | None = None
+    caption_font: str | None = None
+
+    @model_validator(mode="after")
+    def _check_refs(self) -> "Effects":
+        kinds = {a.id: a.kind for a in self.assets}
+        if len(kinds) != len(self.assets):
+            raise ValueError("duplicate effect asset id")
+        refs = [
+            *((t.asset_id, "transition") for t in self.transitions),
+            *((o.asset_id, "overlay") for o in self.overlays),
+            *((x.asset_id, "sfx") for x in self.sfx),
+            *([(self.music.asset_id, "music")] if self.music else []),
+            *([(self.lut.asset_id, "lut")] if self.lut else []),
+            *([(self.caption_font, "font")] if self.caption_font else []),
+        ]
+        for asset_id, kind in refs:
+            if kinds.get(asset_id) != kind:
+                raise ValueError(f"effect {asset_id} is not a known {kind} asset")
+        return self
+
+    def asset(self, asset_id: str) -> EffectAsset:
+        return next(a for a in self.assets if a.id == asset_id)
+
 
 class Timeline(BaseModel):
     version: Literal["1"] = TIMELINE_VERSION
@@ -70,6 +157,7 @@ class Timeline(BaseModel):
     assets: list[Asset]
     items: list[Item]
     caption_style: CaptionStyle = CaptionStyle()
+    effects: Effects | None = None
 
     @model_validator(mode="after")
     def _check_refs(self) -> "Timeline":
@@ -81,6 +169,10 @@ class Timeline(BaseModel):
                 raise ValueError(f"unknown asset id {item.asset_id}")
             if item.start_ms + item.duration_ms > self.duration_ms:
                 raise ValueError(f"{item.type} item ends after timeline duration")
+        if self.effects:
+            for fx in (*self.effects.transitions, *self.effects.sfx):
+                if fx.start_ms + fx.duration_ms > self.duration_ms:
+                    raise ValueError("effect ends after timeline duration")
         if self.width % 2 or self.height % 2:
             raise ValueError("width and height must be even for yuv420p")
         return self

@@ -89,3 +89,11 @@ def _offline_dns(monkeypatch):
 
     # Patch only netguard's resolver: patching socket.getaddrinfo itself also redirected Postgres connections.
     monkeypatch.setattr(netguard, "_resolve", fake)
+
+
+@pytest.fixture(scope="session")
+def effects_pack(tmp_path_factory):
+    """(pack dir, manifest) built by scripts/effects_pack.py from a tiny synthetic library."""
+    from tests.effects_fixtures import build_test_pack
+
+    return build_test_pack(tmp_path_factory.mktemp("effects"))

@@ -131,3 +131,18 @@ Video Studio uses its own Stripe account, never another business's. All steps us
    `stripe listen --project-name video-studio --forward-to localhost:8080/v1/billing/webhook`
 4. Set `VS_STRIPE_SECRET_KEY` to the account's test secret key, then exercise the flow:
    `stripe trigger --project-name video-studio checkout.session.completed`
+
+## First production renders with effects
+
+Watch the first production renders with effects: memory and pids of the worker must stay under its
+`mem_limit` 3500m and `pids_limit` 2048 (`deploy/server/compose.prod.yaml`) with 2 concurrent jobs
+(`--concurrency=2`). Effects add one ffmpeg input per transition, overlay and sound, so a full template uses
+more memory and threads than a plain render. Submit two effects jobs at the same time, then watch:
+
+```bash
+ssh HetznerVS "docker stats --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.PIDs}}\t{{.CPUPerc}}' video-studio-worker-1"
+```
+
+`MemUsage` must stay well below `3.418GiB` (3500m) and `PIDs` below 2048 for both renders. If either gets
+close, or a job ends with an OOM kill (`docker inspect -f '{{.State.OOMKilled}}' video-studio-worker-1`),
+raise `VS_WORKER_MEM_LIMIT` or remove effect layers from the template before more customers use it.

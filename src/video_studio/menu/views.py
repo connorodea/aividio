@@ -362,7 +362,11 @@ class BatchesView(View):
         yield Label("Batches — one video per topic line", classes="title")
         with Horizontal(classes="row"):
             yield Input(placeholder="Batch name", id="batch-name")
-            yield Input(placeholder="Template (bold, minimal, karaoke, calm, auto)", value="bold", id="batch-template")
+            yield Input(
+                placeholder="Template (bold, calm, vintage-film, vhs, cinematic, auto…)",
+                value="bold",
+                id="batch-template",
+            )
         yield TextArea("", id="batch-topics")
         with Horizontal(classes="buttons"):
             yield Button("Create batch", id="batch-create", variant="success")

@@ -35,6 +35,13 @@ keeps the newer schema, so every migration must stay backward compatible with th
 - Redeploy a loaded tag: `/opt/video-studio/vs-deploy.sh <X.Y.Z>`
 - Each release adds about 1.5 GB of images; old tags are kept (nothing is deleted automatically).
 
+## Effects pack
+
+`/opt/video-studio/effects` holds the FilmFusion effects pack; compose mounts it read-only into the worker as
+`/effects` (`VS_EFFECTS_DIR`). Update it from the release Mac with `scripts/sync_effects.sh` (`--dry-run` first);
+it copies assets, then the manifest, and deletes nothing. Restart the worker after the first sync. An empty
+directory only turns effects off. Details: `docs/EFFECTS.md`.
+
 ## Monitoring and alerts
 
 | Layer | What | Where |

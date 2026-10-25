@@ -1,0 +1,9 @@
+# Optional: render with the FilmFusion effects pack in the local Docker stack.
+#   VS_EFFECTS_HOST_DIR=/path/to/pack docker compose -f compose.yaml -f compose.effects.yaml up -d
+# The pack is built by scripts/effects_pack.py (docs/EFFECTS.md). Without this file effects stay off.
+services:
+  worker:
+    environment:
+      VS_EFFECTS_DIR: /effects
+    volumes:
+      - ${VS_EFFECTS_HOST_DIR:?set VS_EFFECTS_HOST_DIR to an effects pack}:/effects:ro

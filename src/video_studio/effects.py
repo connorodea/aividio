@@ -1,0 +1,473 @@
+"""FilmFusion effects: the effects pack, per-job effect planning and the ffmpeg filter graph that applies it.
+
+The pack (built by scripts/effects_pack.py, mounted at VS_EFFECTS_DIR) holds transitions, film/VHS overlays,
+SFX, music, LUTs and fonts with a provenance manifest. Effects are optional: with no pack configured, or with a
+file missing or not matching its manifest size/sha256, the render still succeeds without that effect and a
+warning is logged. If ffmpeg still rejects the effects, the pipeline drops them and renders once more without.
+
+Flow: a template's `EffectsSpec` lists candidate asset ids -> `plan_effects` picks concrete assets and timings
+with an RNG seeded by the job, so a job always gets the same look but two jobs differ -> the plan is stored in
+the timeline (`Timeline.effects`) -> `render` resolves the files (`usable_effects`) and adds the graph built by
+`video_graph` / `audio_graph`.
+"""
+
+import hashlib
+import json
+import logging
+import random
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from video_studio.timeline import (
+    Blend,
+    EffectAsset,
+    Effects,
+    LutFx,
+    MusicFx,
+    OverlayFx,
+    Provenance,
+    SfxFx,
+    Timeline,
+    TransitionFx,
+)
+
+log = logging.getLogger(__name__)
+
+MANIFEST_NAME = "effects-manifest.json"
+SOURCE = "filmfusion-2024"
+Kind = Literal["transition", "overlay", "sfx", "music", "lut", "font"]
+NEUTRAL = {"screen": "black", "multiply": "white", "overlay": "0x808080"}
+
+
+# --- pack manifest -------------------------------------------------------------------------------------------
+
+
+class PackAsset(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    id: str
+    kind: Kind
+    path: str
+    source: str
+    sha256: str
+    size_bytes: int
+    license: str
+    duration_ms: int | None = None
+    blend: Blend | None = None
+    still: bool = False
+    tags: list[str] = []
+    sfx: str | None = None
+
+
+class Manifest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    version: Literal[1]
+    license: str
+    assets: list[PackAsset]
+
+
+@dataclass
+class Library:
+    root: Path
+    manifest: Manifest
+    by_id: dict[str, PackAsset] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.by_id = {a.id: a for a in self.manifest.assets}
+
+    def usable(self, asset_id: str, kind: Kind) -> PackAsset | None:
+        """The asset if the manifest lists it with that kind and its file is intact (size, sha256); warns otherwise."""
+        asset = self.by_id.get(asset_id)
+        if asset is None or asset.kind != kind:
+            log.warning("effects: %s %s is not in the pack manifest; skipped", kind, asset_id)
+            return None
+        problem = file_problem(self.root / asset.path, asset.sha256, asset.size_bytes)
+        if problem:
+            log.warning("effects: %s file %s %s; skipped", asset_id, asset.path, problem)
+            return None
+        return asset
+
+
+_DIGESTS: dict[tuple[str, int, int], str] = {}
+
+
+def file_problem(path: Path, sha256: str, size_bytes: int | None = None) -> str | None:
+    """Why `path` is not the pack file the manifest describes, or None when it is. Checks existence, then size,
+    then the sha256; the digest is computed once per file version (path, size, mtime) per process."""
+    try:
+        st = path.stat()
+    except OSError:
+        return "is missing"
+    if not path.is_file():
+        return "is missing"
+    if size_bytes is not None and st.st_size != size_bytes:
+        return f"is {st.st_size} bytes, manifest says {size_bytes}"
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    if key not in _DIGESTS:
+        digest = hashlib.sha256()
+        try:
+            with path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    digest.update(chunk)
+        except OSError:
+            return "is unreadable"
+        _DIGESTS[key] = digest.hexdigest()
+    if _DIGESTS[key] != sha256:
+        return "does not match the manifest checksum"
+    return None
+
+
+_LIBRARIES: dict[tuple[str, int], Library] = {}
+
+
+def load_library(effects_dir: Path | None) -> Library | None:
+    """The pack at `effects_dir`, or None (effects off) when unset, missing or unreadable."""
+    if effects_dir is None:
+        return None
+    manifest_path = Path(effects_dir) / MANIFEST_NAME
+    try:
+        key = (str(manifest_path.resolve()), manifest_path.stat().st_mtime_ns)
+    except OSError:
+        log.warning("effects: no pack manifest at %s; rendering without effects", manifest_path)
+        return None
+    if key not in _LIBRARIES:
+        try:
+            manifest = Manifest.model_validate(json.loads(manifest_path.read_text()))
+        except (OSError, ValueError, ValidationError) as exc:
+            log.warning("effects: unreadable pack manifest %s (%s); rendering without effects", manifest_path, exc)
+            return None
+        _LIBRARIES.clear()
+        _LIBRARIES[key] = Library(Path(effects_dir), manifest)
+    return _LIBRARIES[key]
+
+
+# --- template settings ---------------------------------------------------------------------------------------
+
+
+class OverlayLayer(BaseModel, frozen=True):
+    """One texture layer: one of `choices` is picked per job."""
+
+    choices: list[str] = Field(min_length=1)
+    opacity: float = Field(gt=0, le=1)
+    blend: Blend | None = Field(default=None, description="Override the pack's blend mode for this asset")
+
+
+class EffectsSpec(BaseModel, frozen=True):
+    """Per-template effect settings. Every list holds candidate pack ids; the job's seed picks among them."""
+
+    transitions: list[str] = []
+    transition_opacity: float = Field(default=1.0, gt=0, le=1)
+    transition_sfx: list[str] = Field(default=[], description="Sound for transitions that have none of their own")
+    sfx_gain_db: float = Field(default=-10.0, ge=-40, le=6)
+    intro_sfx: list[str] = Field(default=[], description="A hit at the very start")
+    overlays: list[OverlayLayer] = Field(default=[], max_length=3)
+    luts: list[str] = []
+    lut_strength: float = Field(default=1.0, gt=0, le=1)
+    fonts: list[str] = Field(default=[], description="Caption font; the bundled DejaVu font when empty or missing")
+    music: list[str] = []
+    music_gain_db: float = Field(default=-20.0, ge=-40, le=0)
+    duck: bool = True
+
+    def asset_ids(self) -> set[str]:
+        ids = {*self.transitions, *self.transition_sfx, *self.intro_sfx, *self.luts, *self.fonts, *self.music}
+        for layer in self.overlays:
+            ids.update(layer.choices)
+        return ids
+
+
+# --- planning ------------------------------------------------------------------------------------------------
+
+
+def _rng(seed: str) -> random.Random:
+    return random.Random(int.from_bytes(hashlib.sha256(seed.encode()).digest()[:8], "big"))  # noqa: S311
+
+
+def _fx_asset(a: PackAsset) -> EffectAsset:
+    return EffectAsset(
+        id=a.id,
+        kind=a.kind,
+        path=a.path,
+        sha256=a.sha256,
+        duration_ms=a.duration_ms,
+        provenance=Provenance(source=SOURCE, license=a.license, url=None, author=None),
+    )
+
+
+def plan_effects(
+    spec: EffectsSpec | None, library: Library | None, seed: str, cuts_ms: list[int], duration_ms: int
+) -> Effects | None:
+    """Pick concrete effects for one job. Same (spec, pack, seed, cuts) -> same plan.
+
+    `cuts_ms` are the scene boundaries (start of every visual clip after the first).
+    """
+    if spec is None or library is None:
+        return None
+    rng = _rng(seed)
+    used: dict[str, PackAsset] = {}
+
+    def pick(ids: list[str], kind: Kind, avoid: str | None = None) -> PackAsset | None:
+        pool = [a for a in (library.usable(i, kind) for i in ids) if a is not None]
+        if avoid and len(pool) > 1:
+            pool = [a for a in pool if a.id != avoid]
+        if not pool:
+            return None
+        chosen = rng.choice(pool)
+        used[chosen.id] = chosen
+        return chosen
+
+    transitions: list[TransitionFx] = []
+    sfx: list[SfxFx] = []
+    intro = pick(spec.intro_sfx, "sfx")
+    if intro and intro.duration_ms:
+        sfx.append(
+            SfxFx(
+                asset_id=intro.id,
+                start_ms=0,
+                duration_ms=min(intro.duration_ms, duration_ms),
+                gain_db=spec.sfx_gain_db,
+            )
+        )
+    last_end, last_id = 0, None
+    for cut in cuts_ms:
+        t = pick(spec.transitions, "transition", avoid=last_id)
+        if t is None or not t.duration_ms or t.blend not in NEUTRAL:
+            continue
+        dur = min(t.duration_ms, duration_ms)
+        start = min(max(cut - dur // 2, 0), duration_ms - dur)
+        if start < last_end:
+            continue  # scenes shorter than a transition: skip rather than stack two
+        transitions.append(
+            TransitionFx(asset_id=t.id, start_ms=start, duration_ms=dur, blend=t.blend, opacity=spec.transition_opacity)
+        )
+        last_end, last_id = start + dur, t.id
+        sound = library.usable(t.sfx, "sfx") if t.sfx else pick(spec.transition_sfx, "sfx")
+        if sound and sound.duration_ms:
+            used[sound.id] = sound
+            sfx.append(
+                SfxFx(
+                    asset_id=sound.id,
+                    start_ms=start,
+                    duration_ms=min(sound.duration_ms, duration_ms - start),
+                    gain_db=spec.sfx_gain_db,
+                )
+            )
+
+    overlays: list[OverlayFx] = []
+    for layer in spec.overlays:
+        o = pick(layer.choices, "overlay")
+        if o and (layer.blend or o.blend):
+            overlays.append(
+                OverlayFx(asset_id=o.id, blend=layer.blend or o.blend, opacity=layer.opacity, still=o.still)
+            )
+
+    lut = pick(spec.luts, "lut")
+    font = pick(spec.fonts, "font")
+    music_asset = pick(spec.music, "music")
+    music = None
+    if music_asset and music_asset.duration_ms:
+        # Start somewhere different in the track for each job, on a whole second, leaving room for the video.
+        room = max(music_asset.duration_ms - duration_ms - 1000, 0) // 1000
+        music = MusicFx(
+            asset_id=music_asset.id,
+            offset_ms=rng.randint(0, room) * 1000,
+            gain_db=spec.music_gain_db,
+            duck=spec.duck,
+        )
+    if not (transitions or overlays or sfx or music or lut or font):
+        return None
+    referenced = {
+        *(t.asset_id for t in transitions),
+        *(o.asset_id for o in overlays),
+        *(x.asset_id for x in sfx),
+        *([music.asset_id] if music else []),
+        *([lut.id] if lut else []),
+        *([font.id] if font else []),
+    }
+    return Effects(
+        seed=seed,
+        assets=[_fx_asset(used[i]) for i in sorted(referenced)],
+        transitions=transitions,
+        overlays=overlays,
+        sfx=sfx,
+        music=music,
+        lut=LutFx(asset_id=lut.id, strength=spec.lut_strength) if lut else None,
+        caption_font=font.id if font else None,
+    )
+
+
+def usable_effects(effects: Effects | None, root: Path | None) -> Effects | None:
+    """Drop every effect whose file is missing or corrupt under `root` (warning each); None when nothing is left."""
+    if effects is None:
+        return None
+    if root is None:
+        log.warning("effects: timeline has effects but VS_EFFECTS_DIR is not set; rendering without them")
+        return None
+    present = set()
+    for a in effects.assets:
+        problem = file_problem(root / a.path, a.sha256)
+        if problem:
+            log.warning("effects: %s file %s %s; rendering without it", a.id, a.path, problem)
+        else:
+            present.add(a.id)
+    kept = effects.model_copy(
+        update={
+            "assets": [a for a in effects.assets if a.id in present],
+            "transitions": [t for t in effects.transitions if t.asset_id in present],
+            "overlays": [o for o in effects.overlays if o.asset_id in present],
+            "sfx": [x for x in effects.sfx if x.asset_id in present],
+            "music": effects.music if effects.music and effects.music.asset_id in present else None,
+            "lut": effects.lut if effects.lut and effects.lut.asset_id in present else None,
+            "caption_font": effects.caption_font if effects.caption_font in present else None,
+        }
+    )
+    if not (kept.transitions or kept.overlays or kept.sfx or kept.music or kept.lut or kept.caption_font):
+        return None
+    return Effects.model_validate(kept.model_dump())
+
+
+# --- filter graph --------------------------------------------------------------------------------------------
+
+
+def filter_path(path: Path) -> str:
+    """Escape a file path for use as an unquoted filter option value inside a filtergraph: first the option
+    level (\\ ' :), then the graph level (\\ ' [ ] , ;). Do not wrap the result in quotes."""
+    value = str(path)
+    for ch in ("\\", "'", ":"):
+        value = value.replace(ch, "\\" + ch)
+    for ch in ("\\", "'", "[", "]", ",", ";"):
+        value = value.replace(ch, "\\" + ch)
+    return value
+
+
+def _frame(ms: int, fps: int) -> int:
+    return round(ms * fps / 1000)
+
+
+@dataclass
+class Graph:
+    """ffmpeg inputs and filter chains to append to the final composite."""
+
+    inputs: list[str] = field(default_factory=list)
+    filters: list[str] = field(default_factory=list)
+    count: int = 0  # inputs added
+
+    def add_input(self, *args: str) -> int:
+        self.inputs += ["-threads", "1", *args]
+        self.count += 1
+        return self.count - 1
+
+
+def video_graph(tl: Timeline, fx: Effects, root: Path, in_label: str, first_input: int, graph: Graph) -> str:
+    """Grade, transitions and overlays on `in_label`; returns the output label (yuv420p)."""
+    w, h, fps = tl.width, tl.height, tl.fps
+    total = _frame(tl.duration_ms, fps)
+    norm = f"fps={fps},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
+    retime = f"setpts=N/({fps}*TB)"
+    f = graph.filters
+    f.append(f"[{in_label}]{retime},format=gbrp[fx0]")
+    cur = "fx0"
+    if fx.lut:
+        lut = f"lut3d=file={filter_path(root / fx.asset(fx.lut.asset_id).path)}:interp=tetrahedral"
+        if fx.lut.strength >= 1:
+            f.append(f"[{cur}]{lut}[fxl]")
+        else:
+            f.append(
+                f"[{cur}]split[fxo][fxg];[fxg]{lut}[fxgl];[fxgl][fxo]blend=all_mode=normal:all_opacity={fx.lut.strength:.3f}[fxl]"
+            )
+        cur = "fxl"
+
+    groups: dict[tuple[str, float], list[TransitionFx]] = {}
+    for t in sorted(fx.transitions, key=lambda t: t.start_ms):
+        groups.setdefault((t.blend, t.opacity), []).append(t)
+    for g, ((blend, opacity), items) in enumerate(groups.items()):
+        neutral = NEUTRAL[blend]
+        segs: list[str] = []
+        cursor = 0
+        for i, t in enumerate(items):
+            start = _frame(t.start_ms, fps)
+            n = max(_frame(t.start_ms + t.duration_ms, fps) - start, 1)
+            if start > cursor:
+                f.append(
+                    f"color=c={neutral}:s={w}x{h}:r={fps},trim=end_frame={start - cursor},format=yuv420p[tg{g}f{i}]"
+                )
+                segs.append(f"[tg{g}f{i}]")
+            idx = first_input + graph.add_input("-i", str(root / fx.asset(t.asset_id).path))
+            f.append(
+                f"[{idx}:v]{norm},format=yuv420p,tpad=stop={n}:color={neutral},trim=end_frame={n},"
+                f"setpts=PTS-STARTPTS[tg{g}c{i}]"
+            )
+            segs.append(f"[tg{g}c{i}]")
+            cursor = start + n
+        if total > cursor:
+            f.append(f"color=c={neutral}:s={w}x{h}:r={fps},trim=end_frame={total - cursor},format=yuv420p[tg{g}e]")
+            segs.append(f"[tg{g}e]")
+        f.append(f"{''.join(segs)}concat=n={len(segs)}:v=1:a=0,{retime},format=gbrp[tg{g}]")
+        f.append(f"[{cur}][tg{g}]blend=all_mode={blend}:all_opacity={opacity:.3f}[fxt{g}]")
+        cur = f"fxt{g}"
+
+    for i, o in enumerate(fx.overlays):
+        path = str(root / fx.asset(o.asset_id).path)
+        if o.still:
+            idx = first_input + graph.add_input("-loop", "1", "-framerate", str(fps), "-i", path)
+        else:
+            idx = first_input + graph.add_input("-stream_loop", "-1", "-i", path)
+        chain = f"[{idx}:v]{norm},trim=end_frame={total},{retime}"
+        if o.blend == "alpha":
+            f.append(f"{chain},format=gbrap,colorchannelmixer=aa={o.opacity:.3f}[ov{i}]")
+            f.append(f"[{cur}][ov{i}]overlay=format=gbrp:eof_action=pass[fxo{i}]")
+        else:
+            f.append(f"{chain},format=gbrp[ov{i}]")
+            f.append(f"[{cur}][ov{i}]blend=all_mode={o.blend}:all_opacity={o.opacity:.3f}[fxo{i}]")
+        cur = f"fxo{i}"
+    f.append(f"[{cur}]format=yuv420p[fxv]")
+    return "fxv"
+
+
+def has_video(fx: Effects) -> bool:
+    return bool(fx.lut or fx.transitions or fx.overlays)
+
+
+def has_audio(fx: Effects) -> bool:
+    return bool(fx.sfx or fx.music)
+
+
+def audio_graph(tl: Timeline, fx: Effects, root: Path, speech: str, first_input: int, graph: Graph) -> str:
+    """Mix SFX and a (ducked) music bed under `speech`; returns the mixed label (44.1 kHz stereo)."""
+    f = graph.filters
+    total_s = tl.duration_ms / 1000
+    fmt = "aresample=44100,aformat=channel_layouts=stereo"
+    music = fx.music
+    duck = bool(music and music.duck)
+    if duck:
+        f.append(f"[{speech}]asplit=2[spm][sps]")
+        speech = "spm"
+    labels = [f"[{speech}]"]
+    for i, x in enumerate(fx.sfx):
+        idx = first_input + graph.add_input("-i", str(root / fx.asset(x.asset_id).path))
+        f.append(
+            f"[{idx}:a]{fmt},atrim=0:{x.duration_ms / 1000:.3f},adelay={x.start_ms}|{x.start_ms},"
+            f"volume={x.gain_db}dB[sx{i}]"
+        )
+        labels.append(f"[sx{i}]")
+    if music:
+        path = str(root / fx.asset(music.asset_id).path)
+        idx = first_input + graph.add_input("-ss", f"{music.offset_ms / 1000:.3f}", "-t", f"{total_s:.3f}", "-i", path)
+        fade_out = max(total_s - 1.5, 0)
+        f.append(f"[{idx}:a]{fmt},volume={music.gain_db}dB,afade=t=in:d=0.6,afade=t=out:st={fade_out:.3f}:d=1.5[mus]")
+        if duck:
+            f.append("[mus][sps]sidechaincompress=threshold=0.02:ratio=8:attack=15:release=350[musd]")
+            labels.append("[musd]")
+        else:
+            labels.append("[mus]")
+    f.append(f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0,alimiter=limit=0.95:level=0[fxa]")
+    return "fxa"
+
+
+def font_path(fx: Effects | None, root: Path | None) -> Path | None:
+    if fx is None or root is None or fx.caption_font is None:
+        return None
+    return root / fx.asset(fx.caption_font).path

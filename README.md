@@ -22,6 +22,8 @@ curl localhost:8080/v1/jobs/<id>/files -H "Authorization: Bearer $KEY"    # sign
 Default mode is fully offline and free: template script, generated backgrounds, eSpeak NG voice.
 Set `VS_SCRIPT_PROVIDER=openrouter` + `VS_OPENROUTER_API_KEY` for LLM scripts, and
 `VS_MEDIA_PROVIDER=pexels` + `VS_PEXELS_API_KEY` for stock video.
+Set `VS_EFFECTS_DIR` (or, with Docker, `VS_EFFECTS_HOST_DIR` plus `-f compose.effects.yaml`) to a FilmFusion effects pack to enable the
+`vintage-film`, `vhs` and `cinematic` looks: see [docs/EFFECTS.md](docs/EFFECTS.md).
 
 ## CLI
 
@@ -72,6 +74,7 @@ Needs `ffmpeg` and `espeak-ng` on PATH for local renders.
 - `docs/API.md` — full API reference (a test fails if a route is undocumented).
 - `docs/ARCHITECTURE.md` — how it works and which rules the code enforces.
 - `docs/OPERATIONS.md` — monitoring, alerts, backup/restore, load testing.
+- `docs/EFFECTS.md` — the FilmFusion effects pack: build, templates, render, sync.
 - `docs/THREAT_MODEL.md`, `docs/MEDIA_RIGHTS.md` — security and content policy.
 - `docs/P0_LICENSE_AUDIT.md` — licenses, pinned upstream commits, obligations.
 - `tracker/status.json` — task status keyed by `plan.json` IDs.

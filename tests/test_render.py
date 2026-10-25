@@ -139,3 +139,40 @@ def test_max_duration_keeps_at_least_one_sentence(tmp_path):
     providers = Providers(script=DeterministicScriptProvider(), media=LandscapeVideoMedia(), tts=EspeakTTS())
     run_pipeline("Why stars twinkle", tmp_path, providers, Settings(), max_duration_ms=1)
     assert len(json.loads((tmp_path / "script.json").read_text())["sentences"]) == 1
+
+
+class MixedColourMedia(LandscapeVideoMedia):
+    """Scene 1 is an HDR-tagged clip (bt2020 / PQ), as some Pexels videos are; the rest are SDR."""
+
+    def fetch(self, query, index, out_dir, width, height):
+        result = super().fetch(query, index, out_dir, width, height)
+        if index == 1:
+            hdr = result.path.with_name(f"hdr_{index}.mp4")
+            subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(result.path), "-c:v", "libx264",
+                 "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", str(hdr)],
+                check=True,
+            )  # fmt: skip
+            return MediaResult(path=hdr, kind="video", provenance=result.provenance)
+        return result
+
+
+def test_hdr_clip_does_not_drop_later_captions(tmp_path):
+    """Regression: a differently tagged segment re-initialised the final filter graph and lost later captions."""
+    from video_studio.timeline import Timeline
+
+    providers = Providers(script=DeterministicScriptProvider(), media=MixedColourMedia(), tts=EspeakTTS())
+    run_pipeline("Why bees matter", tmp_path, providers, Settings())
+    tl = Timeline.model_validate_json((tmp_path / "timeline.json").read_text())
+    last = tl.captions()[-1]
+    ts = (last.start_ms + last.duration_ms / 2) / 1000
+    band = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", f"{ts:.3f}", "-i", str(tmp_path / "output.mp4"), "-frames:v", "1",
+         "-vf", f"crop={tl.width}:200:0:{int(tl.height * 0.72) - 100},format=gray", "-f", "rawvideo", "-"],
+        capture_output=True,
+        check=True,
+    ).stdout  # fmt: skip
+    assert sum(1 for b in band if b > 240) > 5000  # white caption text is drawn (about 400 without it)
+    for seg in sorted((tmp_path / "work").glob("seg_*.mp4")):
+        v = next(s for s in probe(seg)["streams"] if s["codec_type"] == "video")
+        assert (v.get("color_transfer"), v.get("color_primaries")) == ("bt709", "bt709"), seg.name

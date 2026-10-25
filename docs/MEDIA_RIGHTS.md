@@ -13,6 +13,7 @@ in `docs/ARCHITECTURE.md` (timeline records sha256 + provenance for every asset)
 | Generated narration audio | Allowed | Output of our own pipeline; speech audio is ours (eSpeak/Kokoro licenses don't restrict output; see license audit) | Store text used and voice config as provenance |
 | DejaVu Sans Bold font | Allowed | Bitstream Vera + public-domain changes; redistributable and embeddable | Ship `assets/fonts/DejaVu-LICENSE.txt` with the app (it is) |
 | Whisper / faster-whisper weights | Allowed | MIT — commercial use fine (correction recorded in the license audit) | Keep pinned revisions in the audit table |
+| FilmFusion 2024 effects library (transitions, overlays, SFX, music, LUTs, fonts) | Allowed (effects pack) | Owner attests commercial licenses, 2026-10-24 (`docs/licenses/FILMFUSION_2024_ASSETS.md`) | Use only through the effects pack; each asset has a manifest entry and each job records the ones it used in its timeline |
 
 ## Prohibited sources
 
@@ -26,7 +27,7 @@ Users may **not** upload or request:
 
 We do not accept "royalty-free" claims at face value for user-supplied media. If a customer needs
 licensed assets, they must clear the license and upload to their own storage; our pipeline only
-consumes Pexels and procedural sources in this build.
+consumes Pexels, procedural sources and the owner-attested FilmFusion effects pack in this build.
 
 ## Provenance recording
 
@@ -79,5 +80,14 @@ anything (see `tracker/status.json`), and any future publishing stage must:
 
 No automated "growth" actions (mass posting, engagement automation). Those violate platform terms and
 put every tenant's access at risk.
+
+## FilmFusion effects pack (added 2026-10-24)
+
+Connor O'Dea attests that he holds commercial licenses for his 2024 FilmFusion effects library. The pack built
+from it (`scripts/effects_pack.py`) is optional (`VS_EFFECTS_DIR`); with it, templates add transitions, film and
+VHS textures, colour grades, caption fonts, SFX and a music bed. Provenance: every pack asset has an entry in
+`src/video_studio/assets/effects-manifest.json` (license `attested-by-owner-2026-10-24`, original path, sha256),
+and every job's `timeline.json` lists the effect assets it used. Asset files are never committed. Details and
+the list of what is used: `docs/licenses/FILMFUSION_2024_ASSETS.md`.
 
 ### END ===

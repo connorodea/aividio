@@ -19,7 +19,7 @@ from video_studio.templates import (
 )
 from video_studio.timeline import CaptionStyle
 
-EXPECTED_IDS = ("bold", "minimal", "karaoke", "calm")
+EXPECTED_IDS = ("bold", "minimal", "karaoke", "calm", "vintage-film", "vhs", "cinematic")
 ALLOWED_MOTIONS = frozenset({"zoom_in", "zoom_out", "none"})
 SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # lowercase words joined by single hyphens
 
