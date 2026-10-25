@@ -722,7 +722,7 @@
       "dependencies": [],
       "points": 2,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWcMRMH7Gxvrj",
       "evidence": "",
       "acceptance": [
         "POST /v1/jobs accepts {script} as an alternative to {topic} (exactly one required, 422 otherwise)",
@@ -749,7 +749,7 @@
       "dependencies": [],
       "points": 2,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWcRvfQwW3J6C",
       "evidence": "",
       "acceptance": [
         "GET /v1/voices lists the Kokoro voices that are installed, with language and gender",
@@ -778,7 +778,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWcccj9x97Q3C",
       "evidence": "",
       "acceptance": [
         "POST /v1/clips takes an uploaded long video and returns N child jobs, one vertical captioned short each",
@@ -807,7 +807,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWcrmFp886CfC",
       "evidence": "",
       "acceptance": [
         "Landscape input is cropped to 9:16 following the main face (MediaPipe, Apache-2.0) with smoothed motion",
@@ -835,7 +835,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWcxFMr6PhRvj",
       "evidence": "",
       "acceptance": [
         "At least 12 caption templates, each with a preview frame in GET /v1/templates",
@@ -865,7 +865,7 @@
       "dependencies": [],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWf2Rr63Q2c9C",
       "evidence": "",
       "acceptance": [
         "Job accepts language; ASR uses multilingual Whisper weights (MIT) with pinned revision in docs/P0_LICENSE_AUDIT.md",
@@ -893,7 +893,7 @@
       "dependencies": [],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWf7Mx83XmpxC",
       "evidence": "",
       "acceptance": [
         "POST /v1/drafts returns a script (with optional style: listicle, story, how-to, news, motivational) without rendering",
@@ -922,7 +922,7 @@
       ],
       "points": 2,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWfFmX3Qg77wj",
       "evidence": "",
       "acceptance": [
         "Each succeeded job has metadata.json (title, description, hashtags) and cover.jpg in GET /files",
@@ -951,7 +951,7 @@
       "dependencies": [],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWfQMFHFWVFGC",
       "evidence": "",
       "acceptance": [
         "Job create accepts webhook_url; delivery is HMAC-signed, retried with backoff, SSRF-guarded via providers/netguard.py",
@@ -979,7 +979,7 @@
       "dependencies": [],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWfVrmVHqVhmC",
       "evidence": "",
       "acceptance": [
         "Official TikTok Content Posting API and Instagram Graph API only (docs/MEDIA_RIGHTS.md); no browser automation",
@@ -1012,7 +1012,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWffWMP7fMHRj",
       "evidence": "",
       "acceptance": [
         "Removes filler words from word-level ASR timings with a configurable list per language",
@@ -1040,7 +1040,7 @@
       ],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWfj6QmWCqJ8C",
       "evidence": "",
       "acceptance": [
         "Dashboard transcript view; deleting words produces a child job with those spans cut",
@@ -1067,7 +1067,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWfvRJcrHFCmj",
       "evidence": "",
       "acceptance": [
         "B-roll frequency slider (0-100%) and layout per insert: cover, split 50/50, PiP",
@@ -1093,7 +1093,7 @@
       "dependencies": [],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWg3c6m86mMGj",
       "evidence": "",
       "acceptance": [
         "POST /v1/jobs/{id}/scenes edits produce a child job reusing all unchanged assets",
@@ -1121,7 +1121,7 @@
       ],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWg5mgCpq4jfj",
       "evidence": "",
       "acceptance": [
         "Timeline UI in web/ edits durations and splits; saving creates a child job",
@@ -1146,7 +1146,7 @@
       "dependencies": [],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWgG4VFFWgrmC",
       "evidence": "",
       "acceptance": [
         "POST /v1/media uploads to object storage under the tenant prefix; size/type limits per plan",
@@ -1176,7 +1176,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWgM3GGVjpFFj",
       "evidence": "",
       "acceptance": [
         "Brand kit per tenant; a job with brand_kit applies logo position/opacity, caption colors/font and intro/outro clips",
@@ -1206,7 +1206,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWgQjQMfj2v9j",
       "evidence": "",
       "acceptance": [
         "Save a job's settings (template, caption style, voice, music, effects) as a named preset; reuse in jobs and batches",
@@ -1233,7 +1233,7 @@
       "dependencies": [],
       "points": 2,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWgRvhH96MR6C",
       "evidence": "",
       "acceptance": [
         "Exports accept portrait45 (1080x1350) and fps 30/60 (60 fps limited to paid plans)",
@@ -1262,7 +1262,7 @@
       "dependencies": [],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWghXWWhFJ2Qj",
       "evidence": "",
       "acceptance": [
         "Final mix hits -14 LUFS integrated (+/- 1) measured by ffmpeg loudnorm in verify.json",
@@ -1290,7 +1290,7 @@
       "dependencies": [],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWgmfRMqfQhcC",
       "evidence": "",
       "acceptance": [
         "POST /v1/jobs accepts source {url | pdf upload | audio upload}; URL fetch goes through providers/netguard.py",
@@ -1319,7 +1319,7 @@
       "dependencies": [],
       "points": 2,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWgqjm4cJw6VC",
       "evidence": "",
       "acceptance": [
         "Job accepts style (e.g. anime, watercolor, claymation, cinematic) and quality tier; both map to fal.ai prompts/models",
@@ -1346,7 +1346,7 @@
       "dependencies": [],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWgwfgX4pjx6j",
       "evidence": "",
       "acceptance": [
         "Exports accept 1440p and 2160p on the plans that allow them; ffprobe evidence at 4K",
@@ -1375,7 +1375,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWh7cwWRWR3Jj",
       "evidence": "",
       "acceptance": [
         "Official X API v2 and LinkedIn Community Management API only",
@@ -1403,7 +1403,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWhJQpc88p9fj",
       "evidence": "",
       "acceptance": [
         "YouTube Analytics API views/watch time fill A/B observations automatically for published variants",
@@ -1430,7 +1430,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWhRXGR4fmhrj",
       "evidence": "",
       "acceptance": [
         "n8n community node (free) and a Make custom app call the public API and react to job webhooks",
@@ -1457,7 +1457,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWj2xjr6WrWvC",
       "evidence": "",
       "acceptance": [
         "A watched Drive folder creates jobs for new videos and writes results back to an output folder",
@@ -1482,7 +1482,7 @@
       "dependencies": [],
       "points": 2,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWjPc3PwH23Rj",
       "evidence": "",
       "acceptance": [
         "Public pages with no login, rate-limited per IP; generators use the offline fallback when no LLM key is set",
@@ -1507,7 +1507,7 @@
       "dependencies": [],
       "points": 2,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWjfVPF5r3P7C",
       "evidence": "",
       "acceptance": [
         "Gallery of sample renders Video Studio owns; 'use this' prefills topic, template and voice",
@@ -1534,7 +1534,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWjxC2GhggmWC",
       "evidence": "",
       "acceptance": [
         "Link import only for content the user states they own or have rights to; the statement is stored as provenance",
@@ -1559,7 +1559,7 @@
       "dependencies": [],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWm333Rx6VR2C",
       "evidence": "",
       "acceptance": [
         "Suggest topics from a licensed or official data source (e.g. YouTube Data API search) with the source shown",
@@ -1584,7 +1584,7 @@
       "dependencies": [],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWm97RwQq55WC",
       "evidence": "",
       "acceptance": [
         "Users with email login belong to a tenant with owner/editor/viewer roles; invites by email",
@@ -1612,7 +1612,7 @@
       "dependencies": [],
       "points": 2,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWmJ6rJ3hPjxj",
       "evidence": "",
       "acceptance": [
         "Stripe annual prices and one-time top-up packs under new lookup keys; webhook handles both",
@@ -1639,7 +1639,7 @@
       "dependencies": [],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWmgGhhXx6HMC",
       "evidence": "",
       "acceptance": [
         "Referral codes, attribution on checkout, monthly payout report",
@@ -1664,7 +1664,7 @@
       "dependencies": [],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWmx6QW47hvvj",
       "evidence": "",
       "acceptance": [
         "Avatar scene type rendered by a lip-sync model or API; the provider's license allows commercial output",
@@ -1692,7 +1692,7 @@
       ],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWp376WpJ972j",
       "evidence": "",
       "acceptance": [
         "Only from the account holder's own recorded video plus a recorded consent statement; deletion on request",
@@ -1717,7 +1717,7 @@
       "dependencies": [],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWp79qmp6M32C",
       "evidence": "",
       "acceptance": [
         "Clone only the account holder's voice with a recorded consent phrase; model license allows commercial use",
@@ -1745,7 +1745,7 @@
       "dependencies": [],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWpCh4c7FjqRj",
       "evidence": "",
       "acceptance": [
         "Generated tracks come from a model or API whose license permits commercial use of output",
@@ -1770,7 +1770,7 @@
       "dependencies": [],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWpHV5mW8QMVj",
       "evidence": "",
       "acceptance": [
         "Character trained once and reused across jobs; photo-to-effect clip from one image",
@@ -1796,7 +1796,7 @@
       "dependencies": [],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWpQGM5cxR5GC",
       "evidence": "",
       "acceptance": [
         "Animated text/diagram scenes rendered by our own Pillow/FFmpeg renderer or Remotion",
@@ -1821,7 +1821,7 @@
       "dependencies": [],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWpcGqjRxrVqj",
       "evidence": "",
       "acceptance": [
         "Scene cuts land on detected beats (librosa, ISC) within one frame; lyric captions timed by ASR",
@@ -1848,7 +1848,7 @@
       ],
       "points": 5,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWphQ6hCwPvFC",
       "evidence": "",
       "acceptance": [
         "Dialogue script with per-speaker voices; news mode cites its sources in the description",
@@ -1874,7 +1874,7 @@
       "dependencies": [],
       "points": 8,
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6hqcWpmPmPQ9Vr3C",
       "evidence": "",
       "acceptance": [
         "Recommendation: do not build face swap (deepfake and likeness risk); eye-contact only if a commercially licensed model exists",
