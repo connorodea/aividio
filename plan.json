@@ -100,6 +100,26 @@
       "phase": "P5",
       "name": "Distribution & analytics",
       "exit_gate": "All critical tasks accepted with evidence"
+    },
+    {
+      "phase": "P6",
+      "name": "Creator parity: core (top 10 from docs/competitive/POSITIONING.md)",
+      "exit_gate": "All critical tasks accepted with evidence"
+    },
+    {
+      "phase": "P7",
+      "name": "Editing depth, media and brand",
+      "exit_gate": "All critical tasks accepted with evidence"
+    },
+    {
+      "phase": "P8",
+      "name": "Distribution, integrations and growth",
+      "exit_gate": "All critical tasks accepted with evidence"
+    },
+    {
+      "phase": "P9",
+      "name": "Decision-gated AI generation (avatars, voices, music)",
+      "exit_gate": "Connor's decision recorded in docs/DECISIONS.md, then tasks accepted with evidence"
     }
   ],
   "tasks": [
@@ -691,6 +711,1184 @@
         "Security and licensing reviewed",
         "Reproducible evidence and docs"
       ]
+    },
+    {
+      "id": "VS-07-001",
+      "phase": "P6",
+      "title": "Script-to-video: render the user's exact script, with scene-break and pause markup",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 2,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "POST /v1/jobs accepts {script} as an alternative to {topic} (exactly one required, 422 otherwise)",
+        "Blank lines split scenes; [bracket] notes steer visuals and are never spoken; <break 1s> inserts silence",
+        "Narration text equals the submitted script word for word (checked against the timeline)",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "S",
+      "feature_map": [
+        "F-02",
+        "F-18"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-07-002",
+      "phase": "P6",
+      "title": "Voice picker and speed per job",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 2,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "GET /v1/voices lists the Kokoro voices that are installed, with language and gender",
+        "POST /v1/jobs and /v1/batches accept voice and speed (0.7-1.3); unknown voice is 422",
+        "Dashboard create form and TUI create screen offer the voice list with a short audio preview",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "S",
+      "feature_map": [
+        "F-42",
+        "F-43"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-07-003",
+      "phase": "P6",
+      "title": "Long video to shorts in the API and dashboard (Magic Clips parity)",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [
+        "branch:feat/upload-captions"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "POST /v1/clips takes an uploaded long video and returns N child jobs, one vertical captioned short each",
+        "Each clip carries its score and reason from clips.py; the dashboard lists clips sorted by score",
+        "Quota counts render seconds of the produced clips; a 60-min source on the free plan is rejected with 429",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-10",
+        "F-125"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-07-004",
+      "phase": "P6",
+      "title": "Face-tracking auto-reframe for landscape sources",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [
+        "VS-07-003"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Landscape input is cropped to 9:16 following the main face (MediaPipe, Apache-2.0) with smoothed motion",
+        "Falls back to center crop when no face is found; the fallback is recorded in verify.json",
+        "Sample MP4 from a two-person landscape clip keeps the speaker in frame in >= 90% of sampled frames",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-71"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-07-005",
+      "phase": "P6",
+      "title": "Caption style pack: 12+ templates, active-word highlight, emojis, custom fonts",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [
+        "branch:feat/upload-captions"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "At least 12 caption templates, each with a preview frame in GET /v1/templates",
+        "Per-word highlight color and emphasis words in CaptionStyle and the caption editor",
+        "Auto emoji option uses Noto Emoji (OFL) with license file shipped; fonts are OFL or user-uploaded TTF/OTF only",
+        "Custom font upload validates the file and is tenant-scoped",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-54",
+        "F-59",
+        "F-60",
+        "F-58"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-07-006",
+      "phase": "P6",
+      "title": "Multilingual captions and caption translation",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Job accepts language; ASR uses multilingual Whisper weights (MIT) with pinned revision in docs/P0_LICENSE_AUDIT.md",
+        "POST /v1/jobs/{id}/translations re-renders captions in a target language as a child job",
+        "Sample MP4s in Spanish and German with correct captions; English remains the default",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-62",
+        "F-63",
+        "F-25"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-07-007",
+      "phase": "P6",
+      "title": "Draft step: review and edit the script before rendering",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "POST /v1/drafts returns a script (with optional style: listicle, story, how-to, news, motivational) without rendering",
+        "PATCH the draft, then POST /v1/drafts/{id}/render creates the job; the rendered narration matches the edited text",
+        "Dashboard shows the draft editor before Render; quota is charged only at render",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-17",
+        "F-16"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-07-008",
+      "phase": "P6",
+      "title": "AI metadata bundle: hook title, description, hashtags, cover image",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [
+        "branch:feat/upload-captions"
+      ],
+      "points": 2,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Each succeeded job has metadata.json (title, description, hashtags) and cover.jpg in GET /files",
+        "video-studio publish uses this metadata by default; flags still override",
+        "Works offline with a deterministic fallback when no LLM key is set",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "S",
+      "feature_map": [
+        "F-19",
+        "F-20",
+        "F-26",
+        "F-98"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-07-009",
+      "phase": "P6",
+      "title": "Job webhooks, MCP server and llms.txt for agents",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Job create accepts webhook_url; delivery is HMAC-signed, retried with backoff, SSRF-guarded via providers/netguard.py",
+        "MCP server (MCP Python SDK, MIT) exposes create job, status, files, templates, voices using the tenant's API key",
+        "GET /llms.txt describes the API for agents; docs/API.md documents all three",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-110",
+        "F-114",
+        "F-117"
+      ],
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-07-010",
+      "phase": "P6",
+      "title": "Publish to TikTok and Instagram Reels, plus a scheduling queue",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Official TikTok Content Posting API and Instagram Graph API only (docs/MEDIA_RIGHTS.md); no browser automation",
+        "Schedule a post for a future time; a scheduled post survives a worker restart and publishes once",
+        "Real post on a test account for each platform, with the post URL recorded as evidence",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-104",
+        "F-105",
+        "F-107",
+        "F-108",
+        "F-109"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "Publishing from the server needs per-tenant OAuth tokens stored server-side (DECISIONS.md keeps YouTube tokens on the user's machine today): store them encrypted on the server, or keep publishing CLI-only?"
+    },
+    {
+      "id": "VS-08-001",
+      "phase": "P7",
+      "title": "Filler-word and bad-take removal for uploaded videos",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [
+        "branch:feat/upload-captions"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Removes filler words from word-level ASR timings with a configurable list per language",
+        "Before/after durations and cut list stored in timeline.json; captions stay in sync",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-68"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-002",
+      "phase": "P7",
+      "title": "Text-based editing: delete transcript words to cut the video",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [
+        "branch:feat/upload-captions",
+        "VS-08-001"
+      ],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Dashboard transcript view; deleting words produces a child job with those spans cut",
+        "Captions and audio stay in sync within one frame at every cut",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-69"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-003",
+      "phase": "P7",
+      "title": "Auto B-roll inserted into uploaded footage (full, split, picture-in-picture)",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [
+        "branch:feat/upload-captions"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "B-roll frequency slider (0-100%) and layout per insert: cover, split 50/50, PiP",
+        "Every inserted asset has a provenance record in the timeline",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-33",
+        "F-40"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-004",
+      "phase": "P7",
+      "title": "Scene editor: reorder scenes, replace or regenerate one scene's media",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "POST /v1/jobs/{id}/scenes edits produce a child job reusing all unchanged assets",
+        "Regenerate one scene from a new prompt; replace with an uploaded asset; history of child jobs shown as versions",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-72",
+        "F-75"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-005",
+      "phase": "P7",
+      "title": "Browser timeline editor (trim, split, scene durations)",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [
+        "VS-08-004"
+      ],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Timeline UI in web/ edits durations and splits; saving creates a child job",
+        "Keyboard accessible; Playwright test covers trim and split",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-73"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-006",
+      "phase": "P7",
+      "title": "Tenant media library: upload images, clips, logos and music for reuse",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "POST /v1/media uploads to object storage under the tenant prefix; size/type limits per plan",
+        "User attests rights on upload; the attestation is stored with the asset's provenance",
+        "Jobs can reference library assets as scene media or background music",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-34",
+        "F-79"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-007",
+      "phase": "P7",
+      "title": "Brand kit: logo watermark, colors, fonts, intro/outro",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [
+        "VS-08-006",
+        "VS-07-005"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Brand kit per tenant; a job with brand_kit applies logo position/opacity, caption colors/font and intro/outro clips",
+        "Sample MP4 shows the logo and intro/outro",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-120",
+        "F-97",
+        "F-88"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-008",
+      "phase": "P7",
+      "title": "User-saved presets and custom templates",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [
+        "VS-07-005",
+        "branch:feat/legacy-effects"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Save a job's settings (template, caption style, voice, music, effects) as a named preset; reuse in jobs and batches",
+        "Template catalog shows built-ins and the tenant's own templates with preview frames",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-27",
+        "F-92",
+        "F-89"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-009",
+      "phase": "P7",
+      "title": "Output options: 4:5 preset, 60 fps, GIF export, VTT and green-screen captions",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [],
+      "points": 2,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Exports accept portrait45 (1080x1350) and fps 30/60 (60 fps limited to paid plans)",
+        "GET /files includes captions.vtt; optional GIF and green-screen caption-only render",
+        "ffprobe evidence for each new output",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "S",
+      "feature_map": [
+        "F-74",
+        "F-95",
+        "F-99",
+        "F-65"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-010",
+      "phase": "P7",
+      "title": "Audio polish: loudness normalization, noise removal, waveform overlay",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Final mix hits -14 LUFS integrated (+/- 1) measured by ffmpeg loudnorm in verify.json",
+        "Noise removal for uploaded audio with RNNoise (BSD) or DeepFilterNet (MIT/Apache), process-isolated",
+        "Optional waveform overlay for audio-led videos",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-84",
+        "F-82",
+        "F-83"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-011",
+      "phase": "P7",
+      "title": "More input types: article URL, PDF, social post text, audio file to video",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "POST /v1/jobs accepts source {url | pdf upload | audio upload}; URL fetch goes through providers/netguard.py",
+        "Article and PDF are summarized to a script; audio is transcribed and gets matched visuals",
+        "One sample MP4 per input type",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-05",
+        "F-06",
+        "F-07",
+        "F-08"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-08-012",
+      "phase": "P7",
+      "title": "Per-job visual style presets and model tier",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [],
+      "points": 2,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Job accepts style (e.g. anime, watercolor, claymation, cinematic) and quality tier; both map to fal.ai prompts/models",
+        "Per-job fal cost cap still applies; the tier is visible in the timeline provenance",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "S",
+      "feature_map": [
+        "F-36",
+        "F-32"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "Per-job model tiers raise fal.ai spend per video (paid API): which tiers may each plan use, and what per-job USD cap applies to each?"
+    },
+    {
+      "id": "VS-08-013",
+      "phase": "P7",
+      "title": "Higher resolution and longer videos: 2K/4K export, up to 10-30 min",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Exports accept 1440p and 2160p on the plans that allow them; ffprobe evidence at 4K",
+        "Render-time benchmark on the production server recorded in docs/OPERATIONS.md",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-94",
+        "F-101"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "4K and 30-minute renders need more CPU than the CAX21 (4-7 min per 60 s today): approve a larger or GPU server, and which plans get 4K?"
+    },
+    {
+      "id": "VS-09-001",
+      "phase": "P8",
+      "title": "Publish to X and LinkedIn",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [
+        "VS-07-010"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Official X API v2 and LinkedIn Community Management API only",
+        "Real post on test accounts with URLs recorded",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-106"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "The X API costs money per month and LinkedIn needs partner approval: approve the X API tier spend, and apply for LinkedIn access?"
+    },
+    {
+      "id": "VS-09-002",
+      "phase": "P8",
+      "title": "Pull post analytics from YouTube (then TikTok/Instagram) into experiments and stats",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [
+        "VS-07-010"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "YouTube Analytics API views/watch time fill A/B observations automatically for published variants",
+        "Stats page shows per-post views and engagement; manual observation entry still works",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-124"
+      ],
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-09-003",
+      "phase": "P8",
+      "title": "Zapier, Make and n8n integrations",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [
+        "VS-07-009"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "n8n community node (free) and a Make custom app call the public API and react to job webhooks",
+        "Zapier app submitted with create-job action and job-finished trigger",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-115"
+      ],
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-09-004",
+      "phase": "P8",
+      "title": "Google Drive folder automation",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [
+        "VS-07-003"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "A watched Drive folder creates jobs for new videos and writes results back to an output folder",
+        "Uses the drive.file scope only",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-116"
+      ],
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-09-005",
+      "phase": "P8",
+      "title": "Free public tools for search traffic: script generator, hook generator, safe-zone checker, SRT/VTT converter",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 2,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Public pages with no login, rate-limited per IP; generators use the offline fallback when no LLM key is set",
+        "No platform video downloaders (docs/MEDIA_RIGHTS.md)",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "S",
+      "feature_map": [
+        "F-117"
+      ],
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-09-006",
+      "phase": "P8",
+      "title": "Example gallery and remixable sample projects",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 2,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Gallery of sample renders Video Studio owns; 'use this' prefills topic, template and voice",
+        "Every gallery asset has provenance",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "S",
+      "feature_map": [
+        "F-91"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-09-007",
+      "phase": "P8",
+      "title": "Import video from a YouTube or social link",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [
+        "branch:feat/upload-captions"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Link import only for content the user states they own or have rights to; the statement is stored as provenance",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-04"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "Importing from YouTube/TikTok links needs a downloader (e.g. yt-dlp) that platform terms restrict: allow owner-attested imports, or support file upload only?"
+    },
+    {
+      "id": "VS-09-008",
+      "phase": "P8",
+      "title": "Trend and idea research",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Suggest topics from a licensed or official data source (e.g. YouTube Data API search) with the source shown",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-21"
+      ],
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
+      "needs_decision": true,
+      "decision_question": "Trend research needs either official APIs with tight quotas or a paid data vendor; scraping is out: which source and monthly budget?"
+    },
+    {
+      "id": "VS-10-001",
+      "phase": "P9",
+      "title": "Team workspaces: user accounts, invites, roles, server-side sessions",
+      "status": "Backlog",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Users with email login belong to a tenant with owner/editor/viewer roles; invites by email",
+        "Dashboard uses server-side sessions instead of the API-key cookie (STATUS-2026-10-23 open item)",
+        "OIDC SSO option for the business plan",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-119",
+        "F-121"
+      ],
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
+      "needs_decision": true,
+      "decision_question": "Seats change pricing: per-seat pricing like Submagic, or unlimited seats per workspace as a differentiator?"
+    },
+    {
+      "id": "VS-10-002",
+      "phase": "P9",
+      "title": "Pricing and billing v2: annual prices, top-up packs, live mode",
+      "status": "Backlog",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 2,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Stripe annual prices and one-time top-up packs under new lookup keys; webhook handles both",
+        "Tested in Stripe test mode end to end with scripts/stripe_setup.sh guards",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "S",
+      "feature_map": [
+        "F-126",
+        "F-127"
+      ],
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
+      "needs_decision": true,
+      "decision_question": "Approve the pricing in docs/competitive/POSITIONING.md (Free / Creator $15 / Pro $29 / Business $99 hosted, annual -20%, top-up packs, $299/yr self-hosted commercial license) and say when Stripe goes live."
+    },
+    {
+      "id": "VS-10-003",
+      "phase": "P9",
+      "title": "Affiliate program",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Referral codes, attribution on checkout, monthly payout report",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-128"
+      ],
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
+      "needs_decision": true,
+      "decision_question": "Run an affiliate program, and at what commission (Submagic 30% lifetime, Revid 20% lifetime)?"
+    },
+    {
+      "id": "VS-10-004",
+      "phase": "P9",
+      "title": "Talking AI avatar presenter (stock avatars)",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Avatar scene type rendered by a lip-sync model or API; the provider's license allows commercial output",
+        "Every avatar video carries an AI-generated disclosure in metadata",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-48"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "Avatars need a paid lip-sync API or a model with a non-permissive license, plus a likeness policy: build stock avatars, and with which provider and budget?"
+    },
+    {
+      "id": "VS-10-005",
+      "phase": "P9",
+      "title": "Custom avatar of yourself",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [
+        "VS-10-004"
+      ],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Only from the account holder's own recorded video plus a recorded consent statement; deletion on request",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-49"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "Allow users to create an avatar of themselves, and what consent proof is required?"
+    },
+    {
+      "id": "VS-10-006",
+      "phase": "P9",
+      "title": "Voice cloning and voice design",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Clone only the account holder's voice with a recorded consent phrase; model license allows commercial use",
+        "Cloned voices are tenant-private and deletable",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-45",
+        "F-46",
+        "F-47"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "Voice cloning needs a consent policy and most open models are non-commercial: allow self-only cloning, and via which licensed model or paid API?"
+    },
+    {
+      "id": "VS-10-007",
+      "phase": "P9",
+      "title": "AI music generation",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Generated tracks come from a model or API whose license permits commercial use of output",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-81"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "Open music models (e.g. MusicGen weights) are non-commercial: use a paid API for AI music, or rely on the licensed FilmFusion library only?"
+    },
+    {
+      "id": "VS-10-008",
+      "phase": "P9",
+      "title": "Consistent characters and photo-to-effect clips",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Character trained once and reused across jobs; photo-to-effect clip from one image",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-37",
+        "F-87"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "Character training and effect clips run on fal.ai (paid per use): approve the spend and a per-plan cap?"
+    },
+    {
+      "id": "VS-10-009",
+      "phase": "P9",
+      "title": "Motion-graphics scenes",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Animated text/diagram scenes rendered by our own Pillow/FFmpeg renderer or Remotion",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-38"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "Remotion needs a paid company license for commercial use: buy it, or build motion graphics on our own FFmpeg renderer?"
+    },
+    {
+      "id": "VS-10-010",
+      "phase": "P9",
+      "title": "Music videos with beat and lyric sync",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Scene cuts land on detected beats (librosa, ISC) within one frame; lyric captions timed by ASR",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-09"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "Music videos need songs users have rights to: allow user-uploaded songs with a rights attestation, or only the licensed library?"
+    },
+    {
+      "id": "VS-10-011",
+      "phase": "P9",
+      "title": "Multi-speaker podcast/dialogue videos and AI news scripts",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [
+        "VS-07-002"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Dialogue script with per-speaker voices; news mode cites its sources in the description",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-23",
+        "F-24"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": true,
+      "decision_question": "AI news scripts need a paid search/news API: approve one (and budget), or ship dialogue videos only?"
+    },
+    {
+      "id": "VS-10-012",
+      "phase": "P9",
+      "title": "Face swap / character swap and eye-contact correction",
+      "status": "Backlog",
+      "priority": "P3",
+      "owner": "",
+      "dependencies": [],
+      "points": 8,
+      "linear_id": "",
+      "todoist_id": "",
+      "evidence": "",
+      "acceptance": [
+        "Recommendation: do not build face swap (deepfake and likeness risk); eye-contact only if a commercially licensed model exists",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "L",
+      "feature_map": [
+        "F-50",
+        "F-51"
+      ],
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
+      "needs_decision": true,
+      "decision_question": "Face swap carries deepfake risk; the recommendation is to not build it. Confirm skip, or approve with what safeguards?"
     }
   ],
   "integration": {
