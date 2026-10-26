@@ -244,3 +244,31 @@ def test_from_settings_modes(tmp_path):
     r = from_settings(Settings(**base, research="auto", script_provider="openrouter", research_verify_model="v"))
     assert r.config.models == {"research": "z-ai/glm-5.3", "script": "z-ai/glm-5.3", "verify": "v"}
     assert r.http._cache_dir == tmp_path / "research-cache"
+
+
+def test_synthesis_drops_claims_whose_numbers_are_not_in_their_sources():
+    from video_studio.research.factsheet import EntityResult, Subject, synthesize
+
+    src = (
+        sheet()
+        .sources["PMID:1"]
+        .model_copy(update={"excerpt": "In rats, BPC 157 improved tendon healing by 40% over three weeks."})
+    )
+    claims = {
+        "claims": [
+            {"text": "In rats, BPC-157 improved tendon healing by 40% over 3 weeks.", "sources": ["PMID:1"]},
+            {"text": "In rats, BPC-157 cut healing time by 70%.", "sources": ["PMID:1"]},
+        ]
+    }
+
+    def handler(request):
+        content = json.dumps(claims)
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}], "usage": {"cost": 0.001}})
+
+    chat = OpenRouterChat("k", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    entities = EntityResult(is_medical=True, subjects=[Subject(name="BPC-157", kind="peptide")])
+    kept, dropped = synthesize("BPC-157", entities, {"PMID:1": src}, [], chat, "m", Budget(1, 60))
+    assert [c.text for c in kept] == ["In rats, BPC-157 improved tendon healing by 40% over 3 weeks."]
+    assert dropped == [
+        {"text": "In rats, BPC-157 cut healing time by 70%.", "reason": "numbers not in the cited sources: 70"}
+    ]

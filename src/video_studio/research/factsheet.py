@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from video_studio.research.http import CachedHttp
 from video_studio.research.llm import Budget, OpenRouterChat
-from video_studio.research.rules import PRECLINICAL_MARKER, sentence_violations
+from video_studio.research.rules import PRECLINICAL_MARKER, claim_numbers, numbers_in, sentence_violations
 from video_studio.research.sources import (
     LEVEL_RANK,
     EvidenceLevel,
@@ -280,6 +280,12 @@ def synthesize(
         problems = sentence_violations(item.text)
         if problems:
             dropped.append({"text": item.text, "reason": "; ".join(f"{r}: {m}" for r, m in problems)})
+            continue
+        # The script rules let a sentence use its claim's numbers, so a claim's numbers must be in its sources.
+        source_text = " ".join(f"{sources[s].title} {sources[s].excerpt} {sources[s].year or ''}" for s in cited)
+        invented = sorted(numbers_in(item.text) - claim_numbers(source_text))
+        if invented:
+            dropped.append({"text": item.text, "reason": f"numbers not in the cited sources: {', '.join(invented)}"})
             continue
         level = _level_for(cited, sources)
         n += 1

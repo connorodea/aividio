@@ -224,6 +224,14 @@ def pubmed_queries(names: list[str], focus_terms: list[str]) -> list[tuple[str, 
 # ---------- ClinicalTrials.gov ----------
 
 
+def _phase_name(phase: str) -> str:
+    """ClinicalTrials.gov phase codes ("PHASE1", "EARLY_PHASE1", "NA") as words."""
+    m = re.fullmatch(r"(EARLY_)?PHASE(\d)", phase)
+    if not m:
+        return "not applicable" if phase == "NA" else phase
+    return f"{'Early ' if m.group(1) else ''}Phase {m.group(2)}"
+
+
 def parse_trials(body: str, subject: str) -> list[Source]:
     try:
         studies = json.loads(body).get("studies", [])
@@ -237,7 +245,8 @@ def parse_trials(body: str, subject: str) -> list[Source]:
         if not nct:
             continue
         design = ps.get("designModule", {})
-        phases = ", ".join(design.get("phases") or []) or "not applicable"
+        # "PHASE1" -> "Phase 1": a claim quoting the phase must find its number in the excerpt.
+        phases = ", ".join(_phase_name(p) for p in design.get("phases") or []) or "not applicable"
         conditions = ", ".join((ps.get("conditionsModule", {}).get("conditions") or [])[:4])
         summary = ps.get("descriptionModule", {}).get("briefSummary", "")
         start = (status.get("startDateStruct") or {}).get("date", "")

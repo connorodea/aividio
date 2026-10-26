@@ -149,3 +149,14 @@ def test_pubmed_fetch_empty_makes_no_request():
 
     http = CachedHttp(None, client=httpx.Client(transport=httpx.MockTransport(boom)))
     assert pubmed_fetch(http, [], "x") == []
+
+
+def test_trial_phases_are_written_as_words():
+    from video_studio.research.sources import _phase_name
+
+    assert [_phase_name(p) for p in ("PHASE1", "EARLY_PHASE1", "PHASE3", "NA")] == [
+        "Phase 1",
+        "Early Phase 1",
+        "Phase 3",
+        "not applicable",
+    ]
