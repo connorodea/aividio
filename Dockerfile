@@ -8,7 +8,8 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv PATH=/opt/venv/bin:$PATH
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+# The asr extra (faster-whisper) powers upload transcription and word alignment; without it upload jobs fail.
+RUN uv sync --frozen --no-dev --extra asr --no-install-project
 # Kokoro TTS runs as a separate process from its own venv (GPL phonemizer chain stays out of video_studio).
 # Models are pinned by checksum; selecting it is still opt-in via VS_TTS_PROVIDER=kokoro.
 COPY services/kokoro_tts/pyproject.toml services/kokoro_tts/uv.lock /opt/kokoro/
@@ -22,10 +23,11 @@ ENV VS_KOKORO_COMMAND="/opt/kokoro/.venv/bin/python /opt/kokoro/synth.py" \
     VS_KOKORO_MODEL=/opt/kokoro/models/kokoro-v1.0.onnx \
     VS_KOKORO_VOICES=/opt/kokoro/models/voices-v1.0.bin
 COPY . .
-RUN uv sync --frozen --no-dev \
+RUN uv sync --frozen --no-dev --extra asr \
  && useradd --system --uid 10001 app \
  && mkdir -p /data && chown app /data
 USER app
-ENV VS_DATA_DIR=/data
+# The app user has no home directory; Whisper weights download once into the data volume.
+ENV VS_DATA_DIR=/data HF_HOME=/data/models
 EXPOSE 8080
 CMD ["uvicorn", "video_studio.api:app", "--host", "0.0.0.0", "--port", "8080"]

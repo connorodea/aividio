@@ -118,7 +118,7 @@ test("inputs are labelled and progress is announced as a progressbar", async ({ 
 test("template picker sends the chosen template", async ({ page }) => {
   await login(page);
   const looks = page.getByRole("group", { name: "Choose a look" }).getByRole("radio");
-  await expect(looks).toHaveCount(4);
+  await expect(looks).toHaveCount(7);
   await page.getByTestId("template-karaoke").click();
   await expect(page.getByRole("radio", { name: "Karaoke", exact: true })).toBeChecked();
   await expect(page.getByText("Word-by-word emphasis", { exact: false })).toBeVisible();
