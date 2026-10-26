@@ -10,7 +10,7 @@ import { CaptionEditor } from "./CaptionEditor";
 import { DeleteFromServer } from "./DeleteFromServer";
 import { ExportButtons } from "./ExportButtons";
 import { Icon } from "./Icon";
-import { StageTimeline, stagesFor } from "./StageTimeline";
+import { QualityGates, StageTimeline, stagesFor } from "./StageTimeline";
 import { TemplateFrame } from "./TemplateFrame";
 import { useToast } from "./Toast";
 import { Notice, StatusChip, button, card } from "./ui";
@@ -57,6 +57,9 @@ function friendlyError(job: Job): string {
   const raw = (job.error ?? "").toLowerCase();
   if (raw.includes("quota") || raw.includes("budget")) return "Your plan's video limit was reached for this period.";
   if (raw.includes("timeout") || raw.includes("timed out")) return `The ${stage ?? "render"} step took too long and was stopped.`;
+  // Director pipeline: a quality gate that still failed after its retries, or the per-job AI cost cap.
+  if (raw.startsWith("quality gate")) return `Quality check failed at the ${stage ?? "quality"} step, after its retries.`;
+  if (raw.includes("cost cap")) return "This video reached its AI cost limit before it was finished.";
   return stage ? `Something went wrong during the ${stage} step.` : "Something went wrong while making this video.";
 }
 
@@ -245,6 +248,7 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
                 This is often temporary. Generate it again with the same topic and look.
               </Notice>
               <StageTimeline job={job} />
+              {job.result?.director ? <QualityGates summary={job.result.director} /> : null}
               {job.error ? (
                 <details className="rounded-lg bg-sunken px-3 py-2 text-sm">
                   <summary className="cursor-pointer text-muted">Technical details</summary>
@@ -321,6 +325,12 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
                   )}
                 </ul>
               </section>
+
+              {r.director ? (
+                <section className={`${card} p-5 sm:p-6`}>
+                  <QualityGates summary={r.director} />
+                </section>
+              ) : null}
 
               {job.source_upload_id ? null : (
                 <>

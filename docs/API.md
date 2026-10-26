@@ -82,12 +82,12 @@ Every job endpoint returns `JobOut`, and `BatchOut.jobs` nests it.
 | `template` | string | Template used for rendering |
 | `source_job_id` | string (uuid) or null | Set when this job came from the edits endpoint, otherwise null |
 | `status` | string | `queued`, `running`, `succeeded`, `failed` or `cancelled` |
-| `stage` | string or null | Current pipeline stage while the job runs: `research`, `script`, `media`, `narration`, `timeline`, `render` |
+| `stage` | string or null | Current pipeline stage while the job runs: `research`, `script`, `media`, `narration`, `timeline`, `render`; director jobs (docs/pipeline/PIPELINE.md): `brief`, `research`, `angle`, `outline`, `script`, `critic`, `verify`, `shots`, `assets`, `vision`, `voice`, `timing`, `assembly`, `final_qa`, `publish` |
 | `progress` | number | Worker-reported progress value |
 | `detail` | string or null | Human-readable detail for the current stage |
 | `attempts` | integer | Number of processing attempts so far |
 | `error` | string or null | Error message once the job has failed |
-| `result` | object or null | Result payload once the job has succeeded |
+| `result` | object or null | Result payload once the job has succeeded. Director jobs add `director`: `stages` (id, label, status, attempts, score, threshold, degraded, problems, cost_usd, tokens, seconds), `cost_usd`, `cap_usd`, `degraded`, `failed`; a failed director job keeps `{"director": ...}` here |
 | `created_at` | string (date-time) | When the job was queued |
 | `started_at` | string (date-time) or null | When processing began |
 | `finished_at` | string (date-time) or null | When the job reached a terminal status |

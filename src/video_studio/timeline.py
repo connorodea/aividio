@@ -59,13 +59,14 @@ class Caption(BaseModel):
 
 
 class Card(BaseModel):
-    """A template-independent text card drawn over the video: the medical disclaimer or the closing sources list.
+    """A template-independent text card drawn over the video: the medical disclaimer, the closing sources list, or
+    short on-screen text (the hook, a key number) placed by the director pipeline.
 
     Its look is fixed by the renderer (not the template's caption style) so every template shows it the same way.
     """
 
     type: Literal["card"] = "card"
-    role: Literal["disclaimer", "sources"]
+    role: Literal["disclaimer", "sources", "text"]
     heading: str = Field(default="", max_length=80)
     lines: list[Annotated[str, Field(max_length=120)]] = Field(default_factory=list, max_length=12)
     footer: str = Field(default="", max_length=120)

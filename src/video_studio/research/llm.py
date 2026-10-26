@@ -3,6 +3,7 @@
 import json
 import logging
 import time
+from base64 import b64encode
 from dataclasses import asdict, dataclass, field
 from typing import TypeVar
 
@@ -103,7 +104,10 @@ class OpenRouterChat:
                 self._sleep(min(2**attempt, 8))
                 continue
             if resp.is_error:
-                raise ProviderError(f"OpenRouter responded with HTTP {resp.status_code} during {step}", retryable=False)
+                raise ProviderError(
+                    f"OpenRouter responded with HTTP {resp.status_code} during {step}: {resp.text[:300]}",
+                    retryable=False,
+                )
             try:
                 body = resp.json()
                 content = body["choices"][0]["message"]["content"] or ""
@@ -126,15 +130,32 @@ class OpenRouterChat:
         raise ProviderError(f"OpenRouter failed during {step}: {last}", retryable=True)
 
     def structured(
-        self, step: str, model: str, system: str, user: str, schema: type[M], budget: Budget, temperature: float = 0.2
+        self,
+        step: str,
+        model: str,
+        system: str,
+        user: str,
+        schema: type[M],
+        budget: Budget,
+        temperature: float = 0.2,
+        images: list[bytes] | None = None,
     ) -> M:
-        """One JSON call validated against `schema`; one corrective retry on invalid output."""
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        """One JSON call validated against `schema`; one corrective retry on invalid output.
+
+        `images` (JPEG bytes) are sent after the text for vision models, in order."""
+        content: str | list[dict] = user
+        if images:
+            content = [{"type": "text", "text": user}] + [
+                {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b64encode(img).decode()}}
+                for img in images
+            ]
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
         content = self._call(step, model, messages, temperature, budget)
         for attempt in range(2):
             try:
                 return schema.model_validate(json.loads(_unfence(content)))
             except (ValueError, ValidationError) as exc:
+                log.warning("%s: reply did not validate (%s)", step, str(exc)[:600])
                 if attempt == 1:
                     raise ProviderError(f"{step}: model returned invalid JSON after retry", retryable=True) from exc
                 messages += [

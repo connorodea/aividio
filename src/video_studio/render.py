@@ -231,10 +231,19 @@ DISCLAIMER_STYLE = CaptionStyle(
 )
 
 
+# On-screen text (hook, key terms): large, on a solid accent box in the upper third, clear of the captions.
+TEXT_CARD_STYLE = CaptionStyle(
+    font_size=84, text_color="#FFFFFF", stroke_width=0, box_color="#111111E6", max_width_ratio=0.82, y_ratio=0.2
+)
+
+
 def render_card_png(card: Card, width: int, height: int, out: Path) -> CaptionImage:
-    """Disclaimer: a small fixed banner at the top. Sources: a full-frame closing panel."""
+    """Disclaimer: a small fixed banner at the top. Text: a bold label in the upper third. Sources: a full-frame
+    closing panel."""
     if card.role == "disclaimer":
         return render_caption_png(card.heading, DISCLAIMER_STYLE, width, height, out)
+    if card.role == "text":
+        return render_caption_png(card.heading, TEXT_CARD_STYLE, width, height, out)
     img = Image.new("RGBA", (width, height), (8, 10, 18, 236))
     draw = ImageDraw.Draw(img)
     heading = ImageFont.truetype(str(FONT_PATH), max(24, width // 13))

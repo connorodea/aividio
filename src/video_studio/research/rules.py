@@ -117,10 +117,11 @@ def numbers_in(text: str) -> set[str]:
     return nums
 
 
-def text_violations(where: str, text: str) -> list[Violation]:
-    """Content rules for text that is shown or searched but cites no claim (a title, a search term)."""
+def text_violations(where: str, text: str, allowed: set[str] | None = None) -> list[Violation]:
+    """Content rules for text that is shown or searched but cites no claim (a title, a search term, an on-screen
+    overlay). A number is allowed only when it is in `allowed` (claim_numbers of the claims the text stands for)."""
     out = [Violation(rule, None, f"{where} {match!r}") for rule, match in sentence_violations(text)]
-    if numbers_in(text):
+    if numbers_in(text) - (allowed or set()):
         out.append(Violation("unsupported_number", None, f"{where} {text!r} has a number"))
     return out
 

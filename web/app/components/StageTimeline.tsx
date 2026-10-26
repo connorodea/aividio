@@ -1,4 +1,4 @@
-import type { Job } from "@/lib/types";
+import type { DirectorSummary, Job } from "@/lib/types";
 import { Icon } from "./Icon";
 
 // Pipeline stage ids (src/video_studio/pipeline.py STAGES) with the names users see.
@@ -20,9 +20,67 @@ export const UPLOAD_STAGES: { id: string; label: string; hint: string }[] = [
   { id: "render", label: "Render", hint: "Encoding the 1080×1920 MP4" },
 ];
 
+// Director pipeline stages (src/video_studio/director/runner.py GROUPS), each with a quality gate.
+export const DIRECTOR_STAGES: { id: string; label: string; hint: string }[] = [
+  { id: "brief", label: "Brief", hint: "Choosing audience, goal, tone and length" },
+  { id: "research", label: "Research", hint: "Checking medical topics against published evidence" },
+  { id: "angle", label: "Angle & hook", hint: "Writing three hooks and picking the strongest" },
+  { id: "outline", label: "Outline", hint: "Timing the beats" },
+  { id: "script", label: "Script", hint: "Writing the narration" },
+  { id: "critic", label: "Script critic", hint: "Scoring the script" },
+  { id: "verify", label: "Fact check", hint: "Checking every line" },
+  { id: "shots", label: "Shot list", hint: "Planning a picture for every line" },
+  { id: "assets", label: "Visuals", hint: "Finding candidate footage" },
+  { id: "vision", label: "Vision QA", hint: "Picking the clips that match each line" },
+  { id: "voice", label: "Voice", hint: "Recording and pacing the voice-over" },
+  { id: "timing", label: "Timing", hint: "Aligning captions and cuts to the words" },
+  { id: "assembly", label: "Assembly", hint: "Encoding the 1080×1920 MP4" },
+  { id: "final_qa", label: "Final QA", hint: "Checking loudness, frames and captions" },
+  { id: "publish", label: "Publish", hint: "Saving your files" },
+];
+const DIRECTOR_ONLY = new Set(["brief", "angle", "outline", "critic", "verify", "shots", "assets", "vision", "voice",
+  "assembly", "final_qa", "publish"]);
+
 /** The stage list that matches how this job was made. */
 export function stagesFor(job: Job) {
-  return job.source_upload_id ? UPLOAD_STAGES : STAGES;
+  if (job.source_upload_id) return UPLOAD_STAGES;
+  if (job.result?.director || (job.stage && DIRECTOR_ONLY.has(job.stage))) return DIRECTOR_STAGES;
+  return STAGES;
+}
+
+/** Gate scores per stage of a finished (or failed) director job: score against its bar, retries, cost. */
+export function QualityGates({ summary }: { summary: DirectorSummary }) {
+  const ran = summary.stages.filter((s) => s.attempts > 0);
+  return (
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-sm font-semibold">Quality gates</h3>
+        <p className="tabular text-xs text-muted">
+          ${summary.cost_usd.toFixed(2)} of ${summary.cap_usd.toFixed(2)}
+          {summary.degraded ? " · cost saver on" : ""}
+        </p>
+      </div>
+      <ul className="divide-y divide-line rounded-lg ring-1 ring-line" aria-label="Quality gate results">
+        {ran.map((s) => (
+          <li key={s.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+            <span className={s.status === "failed" ? "font-semibold text-danger" : ""}>
+              {s.label}
+              {s.attempts > 1 ? <span className="ml-1.5 text-xs text-muted">×{s.attempts}</span> : null}
+            </span>
+            <span className="tabular text-xs text-muted" title={s.problems.join("\n") || undefined}>
+              {s.score !== null
+                ? `${s.score.toFixed(1)} / ${s.threshold?.toFixed(1) ?? "–"}`
+                : s.status === "passed"
+                  ? s.degraded
+                    ? "checks passed (judge skipped)"
+                    : "checks passed"
+                  : s.status}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 type StepState = "done" | "current" | "failed" | "todo";
@@ -30,6 +88,14 @@ type StepState = "done" | "current" | "failed" | "todo";
 export function stageStates(job: Job): StepState[] {
   const stages = stagesFor(job);
   if (job.status === "succeeded") return stages.map(() => "done");
+  const director = job.result?.director;
+  if (director) {
+    const byId = new Map(director.stages.map((s) => [s.id, s.status]));
+    return stages.map((s) => {
+      const st = byId.get(s.id);
+      return st === "passed" ? "done" : st === "failed" ? "failed" : "todo";
+    });
+  }
   const idx = stages.findIndex((s) => s.id === job.stage);
   return stages.map((_, i) => {
     if (idx < 0) return "todo";

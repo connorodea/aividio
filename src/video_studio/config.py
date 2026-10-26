@@ -41,6 +41,22 @@ class Settings(BaseSettings):
     research_cache_dir: Path | None = None  # empty = <data_dir>/research-cache
     research_cache_ttl_s: int = Field(default=7 * 86400, ge=0)
     research_contact_email: str = ""  # optional; NCBI asks E-utilities callers for a contact address
+    # Director pipeline (docs/pipeline/PIPELINE.md): staged, gated production at about $0.63-0.85 a video against
+    # $0.04 or less for the one-shot pipeline, so it is opt-in: only VS_PIPELINE=director turns it on. "auto" is
+    # kept as a valid value (an older .env may set it) and means legacy.
+    pipeline: Literal["auto", "director", "legacy"] = "legacy"
+    director_writer_model: str = "anthropic/claude-sonnet-5"
+    director_judge_model: str = "anthropic/claude-sonnet-5"
+    director_vision_model: str = "google/gemini-3.8-flash"
+    director_cheap_model: str = "anthropic/claude-haiku-5.5"
+    # AI images when fal.ai is unavailable (OpenRouter, ~$0.035 each); empty = stock only in that case.
+    director_image_model: str = "google/gemini-3.1-flash-lite-image"
+    director_max_ai_shots: int = Field(default=8, ge=0, le=20)
+    director_max_usd_per_job: float = Field(default=1.00, gt=0, le=10)
+    director_candidates: int = Field(default=3, ge=1, le=6)
+    director_max_retries: int = Field(default=2, ge=0, le=4)
+    director_music: Literal["auto", "off"] = "auto"  # auto: a ducked music bed when the template has none
+    director_align: Literal["auto", "off"] = "auto"  # auto: Whisper word timing when the asr extra is installed
     pexels_api_key: str = Field(default="", repr=False)
     # fal.ai AI visuals: FLUX schnell images, plus LTX-Video clips for the first `fal_video_scenes` scenes.
     fal_api_key: str = Field(default="", repr=False)

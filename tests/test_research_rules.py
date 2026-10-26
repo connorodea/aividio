@@ -181,3 +181,12 @@ def test_uncited_sentences_may_not_state_an_effect():
     ]
     found = [(v.rule, v.index) for v in check_script(script, claims, {"BPC-157": ["R1"]})]
     assert ("uncited_outcome", 0) in found and ("uncited_outcome", 1) not in found
+
+
+def test_shown_text_may_use_only_the_numbers_its_claims_allow():
+    from video_studio.research.rules import claim_numbers, text_violations
+
+    allowed = claim_numbers("Tendons healed 40% faster in 12 rats.")
+    assert not text_violations("overlay", "40% faster", allowed)
+    assert {v.rule for v in text_violations("overlay", "90% faster", allowed)} == {"unsupported_number"}
+    assert {v.rule for v in text_violations("overlay", "250 mcg every day", allowed)} >= {"dosing_amount", "protocol"}

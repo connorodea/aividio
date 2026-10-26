@@ -25,6 +25,7 @@ from video_studio.timeline import Asset, AudioClip, Caption, Effects, Timeline, 
 log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from video_studio.director.context import DirectorDeps
     from video_studio.research import Researcher
 
 TAIL_MS = 600
@@ -44,6 +45,84 @@ class Providers:
     tts: TTSProvider
     # Medical-topic research and fact-checking; None means scripts are written without it.
     research: "Researcher | None" = None
+    # Set when the director pipeline runs this job (docs/pipeline/PIPELINE.md).
+    director: "DirectorDeps | None" = None
+
+
+def uses_director(settings: Settings) -> bool:
+    """Opt-in: the director costs about 20x the one-shot pipeline per video."""
+    return settings.pipeline == "director"
+
+
+def _tts_factory(settings: Settings):
+    def make(voice: str, speed: float) -> TTSProvider:
+        from video_studio.providers.offline import EspeakTTS
+
+        if settings.tts_provider == "kokoro":
+            import shlex
+
+            from video_studio.providers.kokoro_proc import KokoroProcessTTS
+
+            return KokoroProcessTTS(
+                shlex.split(settings.kokoro_command),
+                settings.kokoro_model.resolve(),
+                settings.kokoro_voices.resolve(),
+                voice=voice,
+                speed=speed,
+            )
+        return EspeakTTS(words_per_minute=round(172 * speed))
+
+    return make
+
+
+def _aligner_factory(settings: Settings):
+    from importlib.util import find_spec
+
+    if settings.director_align == "off" or find_spec("faster_whisper") is None:
+        return lambda: None
+
+    def make():
+        from video_studio.align import WhisperAligner
+
+        return _ALIGNERS.setdefault(settings.whisper_model, WhisperAligner(model_size=settings.whisper_model))
+
+    return make
+
+
+def build_director(settings: Settings, research: "Researcher | None") -> "DirectorDeps":
+    from video_studio.director.context import DirectorDeps
+    from video_studio.providers.offline import ProceduralMediaProvider
+    from video_studio.research.llm import OpenRouterChat
+
+    if not settings.openrouter_api_key:
+        raise ProviderError("VS_OPENROUTER_API_KEY is not set", retryable=False)
+    stock = images = None
+    if settings.pexels_api_key:
+        from video_studio.director.media import PexelsStock
+
+        stock = PexelsStock(settings.pexels_api_key, cache_dir=settings.data_dir / "stock-cache")
+    if settings.media_provider == "fal" and settings.fal_api_key:
+        from video_studio.director.media import FalImages
+        from video_studio.providers.fal import FalClient
+
+        images = FalImages(
+            FalClient(settings.fal_api_key), settings.fal_image_model, status_file=settings.data_dir / "fal-status.json"
+        )
+    fallback_images = None
+    if settings.director_image_model and settings.media_provider != "procedural":
+        from video_studio.director.media import OpenRouterImages
+
+        fallback_images = OpenRouterImages(settings.openrouter_api_key, settings.director_image_model)
+    return DirectorDeps(
+        chat=OpenRouterChat(settings.openrouter_api_key),
+        images_fallback=fallback_images,
+        tts=_tts_factory(settings),
+        stock=stock,
+        images=images,
+        researcher=research,
+        aligner=_aligner_factory(settings),
+        fallback_media=ProceduralMediaProvider(),
+    )
 
 
 def build_providers(settings: Settings, template: Template | None = None) -> Providers:
@@ -85,7 +164,9 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
         tts = EspeakTTS(words_per_minute=wpm)
     from video_studio.research import from_settings
 
-    return Providers(script=script, media=media, tts=tts, research=from_settings(settings))
+    research = from_settings(settings)
+    director = build_director(settings, research) if uses_director(settings) else None
+    return Providers(script=script, media=media, tts=tts, research=research, director=director)
 
 
 def _fal_media(settings: Settings) -> MediaProvider:
@@ -297,6 +378,27 @@ def run_pipeline(
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
     (the job id), so a job keeps its look across retries while different jobs vary."""
     job_dir.mkdir(parents=True, exist_ok=True)
+    # Edit and export jobs arrive with a finished timeline and no director state: they only re-render (below).
+    derived = (job_dir / "timeline.json").exists() and not (job_dir / "director").exists()
+    if providers.director is not None and not derived:
+        from video_studio.director.runner import Cancelled as DirectorCancelled
+        from video_studio.director.runner import run_director
+
+        try:
+            return run_director(
+                topic,
+                job_dir,
+                providers.director,
+                settings,
+                template=template,
+                max_duration_ms=max_duration_ms,
+                seed=seed,
+                on_stage=on_stage,
+                is_cancelled=is_cancelled,
+                on_progress=on_progress,
+            )
+        except DirectorCancelled as exc:
+            raise Cancelled(str(exc)) from exc
     done_before = {s: sum(STAGE_WEIGHTS[x] for x in STAGES[: STAGES.index(s)]) for s in STAGES}
 
     def report(stage: str, fraction: float, detail: str) -> None:

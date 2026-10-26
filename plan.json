@@ -1575,6 +1575,32 @@
       "decision_question": "Trend research needs either official APIs with tight quotas or a paid data vendor; scraping is out: which source and monthly budget?"
     },
     {
+      "id": "VS-09-009",
+      "phase": "P8",
+      "title": "Director pipeline: staged, gated video production",
+      "status": "In Review",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 13,
+      "linear_id": "",
+      "todoist_id": "6hqvhJjHJw5q9hHj",
+      "evidence": "docs/pipeline/DIAGNOSIS.md, docs/pipeline/RESULTS.md (5 topics before/after, scores, cost per stage); MP4s in agent-runs/director-pipeline/samples",
+      "acceptance": [
+        "15 stages (brief to publish), each writing a typed artifact and passing a gate: deterministic checks plus an LLM judge with a rubric where judgement is needed",
+        "A failed gate retries its group at most twice with the judge's feedback, else the job fails with the gate's reason",
+        "Models per stage role from settings; per-stage tokens, cost and latency logged; per-job USD cap ($1.00) with saver mode",
+        "A failed or interrupted job resumes from the failed stage",
+        "Job page shows the stages and gate scores",
+        "Offline tests with recorded/scripted LLM replies, resume and cap tests, opt-in live test; 5 real MP4s verified (1080x1920, audio, captions)"
+      ],
+      "effort": "XL",
+      "feature_map": [],
+      "evidence_required": "scripts/gate.sh green on the PR head; real MP4s with ffprobe facts",
+      "needs_decision": false,
+      "decision_question": ""
+    },
+    {
       "id": "VS-10-001",
       "phase": "P9",
       "title": "Team workspaces: user accounts, invites, roles, server-side sessions",

@@ -166,6 +166,17 @@ def _run_upload_job(job: Job, settings: Settings, directory, on_progress) -> dic
     )
 
 
+def _partial(directory) -> dict | None:
+    """A failed director job keeps its stage list and gate scores so the dashboard can show where it stopped."""
+    import json
+
+    summary = directory / "director" / "summary.json"
+    try:
+        return {"director": json.loads(summary.read_text())} if summary.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
 def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, final_attempt: bool) -> JobStatus:
     job = claim(job_id)
     if job is None:
@@ -222,7 +233,7 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
         if retryable and not final_attempt:
             _set(job_id, status=JobStatus.QUEUED, error=str(exc)[:2000])
             raise RetryableJobError(str(exc)) from exc
-        _set(job_id, status=JobStatus.FAILED, error=str(exc)[:2000], finished_at=utcnow())
+        _set(job_id, status=JobStatus.FAILED, error=str(exc)[:2000], finished_at=utcnow(), result=_partial(directory))
         return JobStatus.FAILED
     except Exception as exc:
         log.exception("job %s crashed", job_id)

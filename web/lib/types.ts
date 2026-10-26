@@ -1,6 +1,30 @@
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
+/** One stage of the director pipeline (src/video_studio/director/runner.py stage_summary). */
+export interface DirectorStage {
+  id: string;
+  label: string;
+  status: "pending" | "running" | "passed" | "failed" | "skipped";
+  attempts: number;
+  score: number | null;
+  threshold: number | null;
+  degraded: boolean;
+  problems: string[];
+  cost_usd: number;
+  seconds: number;
+}
+
+export interface DirectorSummary {
+  pipeline: "director";
+  cost_usd: number;
+  cap_usd: number;
+  degraded: boolean;
+  failed: { stage: string; reason: string } | null;
+  stages: DirectorStage[];
+}
+
 export interface JobResult {
+  director?: DirectorSummary;
   width?: number;
   height?: number;
   duration_ms?: number;

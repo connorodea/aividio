@@ -19,6 +19,7 @@ from video_studio.research.http import CachedHttp
 
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 CTGOV = "https://clinicaltrials.gov/api/v2/studies"
+MAX_NAME_CHARS = 40
 OPENFDA = "https://api.fda.gov/drug"
 CT_FIELDS = "NCTId,BriefTitle,OverallStatus,StartDate,StudyType,Phase,Condition,BriefSummary,HasResults"
 
@@ -202,9 +203,15 @@ def clean_name(name: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w .+-]", " ", name)).strip()
 
 
+def searchable(names: list[str]) -> list[str]:
+    """Cleaned, de-duplicated names usable as search terms. Chemical (IUPAC) names come back from the entity agent
+    as synonyms; ClinicalTrials.gov rejects them ("Too complicated query") and they match nothing anywhere."""
+    out = [clean_name(n) for n in names]
+    return [n for n in dict.fromkeys(out) if n and len(n) <= MAX_NAME_CHARS and len(n.split()) <= 4]
+
+
 def _quoted(names: list[str]) -> str:
-    clean = [clean_name(n) for n in names]
-    return "(" + " OR ".join(f'"{n}"' for n in dict.fromkeys(clean) if n) + ")"
+    return "(" + " OR ".join(f'"{n}"' for n in searchable(names)) + ")"
 
 
 def pubmed_queries(names: list[str], focus_terms: list[str]) -> list[tuple[str, int]]:
@@ -273,7 +280,7 @@ def parse_trials(body: str, subject: str) -> list[Source]:
 
 
 def clinical_trials(http: CachedHttp, names: list[str], subject: str, page_size: int = 4) -> list[Source]:
-    term = " OR ".join(f'"{clean_name(n)}"' for n in dict.fromkeys(names) if clean_name(n))
+    term = " OR ".join(f'"{n}"' for n in searchable(names))
     params = {"query.intr": term, "pageSize": page_size, "format": "json", "countTotal": "false", "fields": CT_FIELDS}
     _, body = http.get(CTGOV, params)
     return parse_trials(body, subject)
