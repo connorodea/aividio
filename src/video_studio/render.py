@@ -19,8 +19,17 @@ MAX_ZOOM = 1.15
 log = logging.getLogger(__name__)
 
 
+def cpu_seconds(timeout: int) -> int:
+    """CPU-time cap for one ffmpeg process. RLIMIT_CPU counts every thread, so a multi-threaded encode uses
+    CPU seconds several times faster than wall time; the cap is the wall timeout on every core. Capping at the
+    wall timeout alone killed a 6.5-minute effects render on a 4-core server with SIGXCPU."""
+    import os
+
+    return timeout * max(1, os.cpu_count() or 1)
+
+
 def _limits(timeout: int):
-    """preexec_fn capping CPU seconds for one ffmpeg process (Linux only).
+    """preexec_fn capping CPU seconds for one ffmpeg process (Linux only). Wall time is capped by the caller.
 
     Memory is capped by the worker container's cgroup (compose mem_limit), not RLIMIT_AS: ffmpeg with many
     inputs reserves >8 GB of virtual address space while its resident use is far lower, so an address-space
@@ -30,11 +39,12 @@ def _limits(timeout: int):
 
     if not sys.platform.startswith("linux"):
         return None
+    cpu = cpu_seconds(timeout)
 
     def apply() -> None:
         import resource
 
-        resource.setrlimit(resource.RLIMIT_CPU, (timeout, timeout + 5))
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 5))
 
     return apply
 

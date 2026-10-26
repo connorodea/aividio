@@ -176,3 +176,12 @@ def test_hdr_clip_does_not_drop_later_captions(tmp_path):
     for seg in sorted((tmp_path / "work").glob("seg_*.mp4")):
         v = next(s for s in probe(seg)["streams"] if s["codec_type"] == "video")
         assert (v.get("color_transfer"), v.get("color_primaries")) == ("bt709", "bt709"), seg.name
+
+
+def test_ffmpeg_cpu_cap_allows_every_core_for_the_wall_timeout(monkeypatch):
+    from video_studio.render import cpu_seconds
+
+    monkeypatch.setattr("os.cpu_count", lambda: 4)
+    assert cpu_seconds(900) == 3600
+    monkeypatch.setattr("os.cpu_count", lambda: None)
+    assert cpu_seconds(900) == 900
