@@ -7,11 +7,13 @@ client ──HTTP──> FastAPI (api.py) ──commit──> Postgres (jobs, te
                   Redis ──> Celery worker (worker.py -> jobs.py)
                                  │
                                  v
-                  pipeline.py: script -> media -> narration -> timeline -> render
+                  pipeline.py: research -> script -> media -> narration -> timeline -> render
                                  │ each stage writes an artifact atomically
                                  v
               <data_dir>/tenants/<tenant>/jobs/<job>/{script,media,narration,timeline}.json,
                                                output.mp4, captions.srt, verify.json
+                                               (+ research.json, verification.json, description.txt
+                                                for medical topics)
                                  ^
 client <──signed URL── /v1/media/<HMAC token>  (tenant, job, file, expiry)
 ```
@@ -32,6 +34,13 @@ client <──signed URL── /v1/media/<HMAC token>  (tenant, job, file, expir
 - **Output verification.** Every render is checked with ffprobe (resolution, codecs, pixel format,
   duration within 150 ms) before the job can succeed.
 - **API keys** are stored as SHA-256 hashes; the raw key is shown once at creation.
+
+- **Medical topics are researched before they are scripted** (`research/`, docs/research/README.md). An entity
+  agent names the subject; PubMed, ClinicalTrials.gov and openFDA are queried without an LLM; a synthesis agent
+  writes cited claims; the script may use only those claims, a verifier agent and deterministic rules check
+  every sentence, and a script that still fails after one rewrite fails the job with a user-facing reason.
+  Researched timelines carry `card` items (disclaimer banner, closing sources card) drawn with a fixed look,
+  independent of the template.
 
 ## Render path
 

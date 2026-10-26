@@ -3,6 +3,7 @@ import { Icon } from "./Icon";
 
 // Pipeline stage ids (src/video_studio/pipeline.py STAGES) with the names users see.
 export const STAGES: { id: string; label: string; hint: string }[] = [
+  { id: "research", label: "Research", hint: "Checking medical topics against published evidence" },
   { id: "script", label: "Script", hint: "Writing the narration" },
   { id: "media", label: "Visuals", hint: "Finding footage for each scene" },
   { id: "narration", label: "Voice", hint: "Recording the voice-over" },

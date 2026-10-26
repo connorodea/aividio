@@ -14,6 +14,7 @@ from rich.table import Table
 from rich.text import Text
 
 STAGES = [
+    ("research", "Research"),
     ("script", "Script"),
     ("media", "Visuals"),
     ("narration", "Narration"),

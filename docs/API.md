@@ -82,7 +82,7 @@ Every job endpoint returns `JobOut`, and `BatchOut.jobs` nests it.
 | `template` | string | Template used for rendering |
 | `source_job_id` | string (uuid) or null | Set when this job came from the edits endpoint, otherwise null |
 | `status` | string | `queued`, `running`, `succeeded`, `failed` or `cancelled` |
-| `stage` | string or null | Current pipeline stage while the job runs |
+| `stage` | string or null | Current pipeline stage while the job runs: `research`, `script`, `media`, `narration`, `timeline`, `render` |
 | `progress` | number | Worker-reported progress value |
 | `detail` | string or null | Human-readable detail for the current stage |
 | `attempts` | integer | Number of processing attempts so far |
@@ -471,6 +471,11 @@ Responses: `200` — `DownloadLinks`; `422` — validation error.
 |---|---|---|
 | `expires_in` | integer | Seconds the signed links remain valid |
 | `files` | object | Maps a file name to its signed `GET /v1/media/{token}` URL |
+
+Every job has `output.mp4`, `captions.srt` and `timeline.json`. Medical/peptide videos made with the research
+guardrails (docs/research/README.md) also have `research.json` (the fact sheet: claims, sources, evidence levels,
+FDA status), `verification.json` (the verifier report per sentence, and token usage and cost per step) and
+`description.txt` (title, disclaimer, regulatory status and every source with its URL, for a post description).
 
 Links expire after `expires_in` seconds — fetch fresh ones when they do. They carry no
 API key, so anyone holding an unexpired link can download the artifact; treat them as

@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"BPC-157\" OR \"Body Protection Compound 157\" OR \"PL 14736\" OR \"pentadecapeptide BPC-157\" OR \"stable gastric pentadecapeptide\")",
+  "retmax": "4",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"235\",\"retmax\":\"4\",\"retstart\":\"0\",\"idlist\":[\"30915550\",\"40005999\",\"34267654\",\"40756949\"],\"translationset\":[],\"querytranslation\":\"\\\"BPC-157\\\"[All Fields] OR \\\"Body Protection Compound 157\\\"[All Fields] OR \\\"PL 14736\\\"[All Fields] OR \\\"pentadecapeptide BPC-157\\\"[All Fields] OR \\\"stable gastric pentadecapeptide\\\"[All Fields]\"}}\n"
+}

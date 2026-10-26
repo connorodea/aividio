@@ -11,6 +11,7 @@ import os
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from video_studio.audio import GAP_MS, concat_wavs, wav_duration_ms
 from video_studio.captions import Cue, cues_for_sentence, merge_short, to_srt
@@ -23,10 +24,13 @@ from video_studio.timeline import Asset, AudioClip, Caption, Effects, Timeline, 
 
 log = logging.getLogger(__name__)
 
+if TYPE_CHECKING:
+    from video_studio.research import Researcher
+
 TAIL_MS = 600
-STAGES = ("script", "media", "narration", "timeline", "render")
+STAGES = ("research", "script", "media", "narration", "timeline", "render")
 # Share of total wall time each stage takes on a typical offline run; used only for the progress bar.
-STAGE_WEIGHTS = {"script": 0.02, "media": 0.08, "narration": 0.12, "timeline": 0.01, "render": 0.77}
+STAGE_WEIGHTS = {"research": 0.04, "script": 0.02, "media": 0.08, "narration": 0.12, "timeline": 0.01, "render": 0.73}
 
 
 class Cancelled(Exception):
@@ -38,6 +42,8 @@ class Providers:
     script: ScriptProvider
     media: MediaProvider
     tts: TTSProvider
+    # Medical-topic research and fact-checking; None means scripts are written without it.
+    research: "Researcher | None" = None
 
 
 def build_providers(settings: Settings, template: Template | None = None) -> Providers:
@@ -77,7 +83,9 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
         )
     else:
         tts = EspeakTTS(words_per_minute=wpm)
-    return Providers(script=script, media=media, tts=tts)
+    from video_studio.research import from_settings
+
+    return Providers(script=script, media=media, tts=tts, research=from_settings(settings))
 
 
 def _fal_media(settings: Settings) -> MediaProvider:
@@ -216,6 +224,64 @@ def _aligned_cues(
     return align_cues(script.sentences, bounds, words, max_words)
 
 
+def _research(topic: str, research_path: Path, researcher: "Researcher", note: Callable[[str], None]):
+    """Decide whether the topic needs research and, if so, build and store the fact sheet."""
+    budget = researcher.budget()
+    note("identifying subject")
+    decision = researcher.decide(topic, budget)
+    if not decision.active:
+        return None, budget
+    note("fetching evidence")
+    sheet = researcher.fact_sheet(topic, decision.entities, budget)
+    _write_json(research_path, sheet.model_dump(mode="json"))
+    return sheet, budget
+
+
+def _researched_script(topic, job_dir: Path, sheet, researcher: "Researcher", budget, provider: str) -> None:
+    from video_studio.research import GuardrailBlocked
+    from video_studio.research.script import script_json
+
+    budget = budget or researcher.budget(sheet.usage)
+    try:
+        result = researcher.script(topic, sheet, budget)
+    except GuardrailBlocked as exc:
+        _write_json(job_dir / "verification.json", {**exc.report, "usage": budget.report()})
+        raise
+    _write_json(job_dir / "verification.json", {**result.report, "usage": budget.report()})
+    _write_json(job_dir / "script.json", script_json(result.script, provider))
+
+
+def _with_research_cards(tl: Timeline, job_dir: Path, sheet, title: str, claim_ids: list[list[str]]) -> Timeline:
+    from video_studio.research.cards import add_research_cards, cited_sources, description
+
+    sources = cited_sources(sheet, claim_ids)
+    (job_dir / "description.txt").write_text(description(title, sheet, sources))
+    return add_research_cards(tl, sources)
+
+
+def _check_truncated(sheet, sentences: list[str], claim_ids: list[list[str]]) -> None:
+    """A plan-length cut must not drop what the guardrails required (e.g. the regulatory sentence)."""
+    from video_studio.research.rules import check_script
+
+    problems = check_script(list(zip(sentences, claim_ids, strict=True)), sheet.claim_map(), sheet.required_claims())
+    if problems:
+        raise ProviderError(
+            "This medical video does not fit your plan's maximum length without dropping required information "
+            f"({problems[0].describe()}). Try a narrower topic or a plan with longer videos.",
+            retryable=False,
+        )
+
+
+def _research_summary(job_dir: Path, sheet) -> dict:
+    verification = job_dir / "verification.json"
+    usage = json.loads(verification.read_text()).get("usage", []) if verification.exists() else sheet.usage
+    return {
+        "claims": len(sheet.claims),
+        "sources": len(sheet.sources),
+        "cost_usd": round(sum(u["cost_usd"] for u in usage), 6),
+    }
+
+
 def run_pipeline(
     topic: str,
     job_dir: Path,
@@ -242,11 +308,34 @@ def run_pipeline(
         on_stage(stage)
         report(stage, 0.0, "started")
 
-    checkpoint("script")
     script_path = job_dir / "script.json"
+    research_path = job_dir / "research.json"
+    checkpoint("research")
+    sheet, budget = None, None
+    if research_path.exists():  # resume: the fact sheet is reused, never rebuilt
+        from video_studio.research import FactSheet
+
+        sheet = FactSheet.model_validate_json(research_path.read_text())
+    elif not script_path.exists() and providers.research is not None:
+        sheet, budget = _research(topic, research_path, providers.research, lambda d: report("research", 0.5, d))
+
+    checkpoint("script")
     if not script_path.exists():
-        s = providers.script.generate(topic)
-        _write_json(script_path, {**asdict(s), "provider": providers.script.name})
+        if sheet is not None and providers.research is not None:
+            _researched_script(topic, job_dir, sheet, providers.research, budget, providers.script.name)
+        else:
+            s = providers.script.generate(topic)
+            if providers.research is not None:
+                from video_studio.research import unresearched_medical
+
+                why = unresearched_medical([s.title, *s.sentences, *s.search_terms])
+                if why:
+                    raise ProviderError(
+                        f"This video turned out to be about a medical subject ({why}), but its topic did not look "
+                        "medical, so it was not fact-checked. Name the substance or condition in the topic.",
+                        retryable=False,
+                    )
+            _write_json(script_path, {**asdict(s), "provider": providers.script.name})
     raw = json.loads(script_path.read_text())
     script = Script(title=raw["title"], sentences=raw["sentences"], search_terms=raw["search_terms"])
 
@@ -274,6 +363,10 @@ def run_pipeline(
     narration = job_dir / "audio" / "narration.wav"
     if not narr_meta.exists():
         tail = (template or get_template(DEFAULT_TEMPLATE)).tail_ms
+        if sheet is not None:  # the closing sources card counts against the plan's maximum length too
+            from video_studio.research.cards import SOURCES_CARD_MS
+
+            tail += SOURCES_CARD_MS
         parts: list[Path] = []
         total = 0
         for i, s in enumerate(script.sentences):
@@ -286,6 +379,8 @@ def run_pipeline(
             # Always keep the first sentence; stop before a sentence that would push past the plan's length.
             if max_duration_ms is not None and parts and projected + tail > max_duration_ms:
                 script = Script(title=script.title, sentences=script.sentences[:i], search_terms=script.search_terms)
+                if sheet is not None:
+                    _check_truncated(sheet, script.sentences, raw.get("claims", [])[:i])
                 _write_json(script_path, {**raw, "sentences": script.sentences, "truncated_to_ms": max_duration_ms})
                 media = media[:i]
                 _write_json(media_path, media)
@@ -314,6 +409,8 @@ def run_pipeline(
             cues=cues,
             effects=effects,
         )
+        if sheet is not None:
+            tl = _with_research_cards(tl, job_dir, sheet, script.title, raw.get("claims", [])[: len(script.sentences)])
         _write_json(tl_path, tl.model_dump(mode="json"))
     tl = Timeline.model_validate_json(tl_path.read_text())
 
@@ -344,11 +441,15 @@ def run_pipeline(
             tl = Timeline.model_validate({**tl.model_dump(mode="json"), "effects": None})
             _write_json(tl_path, tl.model_dump(mode="json"))
             render_timeline(tl)
-    srt.write_text(to_srt([Cue(c.text, c.start_ms, c.duration_ms) for c in tl.captions()]))
+    cues = [Cue(c.text, c.start_ms, c.duration_ms) for c in tl.captions()]
+    cues += [Cue(c.srt_text(), c.start_ms, c.duration_ms) for c in tl.cards() if c.role == "sources"]
+    srt.write_text(to_srt(cues))
     summary = verify_output(out, tl)
     summary.update(
         {"sha256": _sha256(out), "captions": len(tl.captions()), "scenes": len(tl.visuals()), "title": script.title}
     )
+    if sheet is not None:
+        summary["research"] = _research_summary(job_dir, sheet)
     _write_json(job_dir / "verify.json", summary)
     on_progress(1.0, "verified")
     return summary

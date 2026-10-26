@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"semaglutide\" OR \"Ozempic\" OR \"Wegovy\" OR \"Rybelsus\" OR \"GLP-1 receptor agonist\") AND (\"weight loss\" OR \"obesity treatment\" OR \"comparative efficacy\")",
+  "retmax": "5",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"2877\",\"retmax\":\"5\",\"retstart\":\"0\",\"idlist\":[\"37099334\",\"39892489\",\"37947489\",\"40466247\",\"39719170\"],\"translationset\":[],\"querytranslation\":\"(\\\"semaglutide\\\"[All Fields] OR \\\"Ozempic\\\"[All Fields] OR \\\"Wegovy\\\"[All Fields] OR \\\"Rybelsus\\\"[All Fields] OR \\\"GLP-1 receptor agonist\\\"[All Fields]) AND (\\\"weight loss\\\"[All Fields] OR \\\"obesity treatment\\\"[All Fields] OR \\\"comparative efficacy\\\"[All Fields])\"}}\n"
+}

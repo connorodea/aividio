@@ -58,7 +58,26 @@ class Caption(BaseModel):
     duration_ms: int = Field(gt=0)
 
 
-Item = Annotated[VisualClip | AudioClip | Caption, Field(discriminator="type")]
+class Card(BaseModel):
+    """A template-independent text card drawn over the video: the medical disclaimer or the closing sources list.
+
+    Its look is fixed by the renderer (not the template's caption style) so every template shows it the same way.
+    """
+
+    type: Literal["card"] = "card"
+    role: Literal["disclaimer", "sources"]
+    heading: str = Field(default="", max_length=80)
+    lines: list[Annotated[str, Field(max_length=120)]] = Field(default_factory=list, max_length=12)
+    footer: str = Field(default="", max_length=120)
+    start_ms: int = Field(ge=0)
+    duration_ms: int = Field(gt=0)
+
+    def srt_text(self) -> str:
+        body = f"{self.heading}: {', '.join(self.lines)}." if self.lines else self.heading
+        return " ".join(p for p in (self.footer, body) if p).strip()
+
+
+Item = Annotated[VisualClip | AudioClip | Caption | Card, Field(discriminator="type")]
 
 Blend = Literal["screen", "multiply", "overlay", "alpha"]
 
@@ -165,7 +184,7 @@ class Timeline(BaseModel):
         if len(ids) != len(self.assets):
             raise ValueError("duplicate asset id")
         for item in self.items:
-            if item.type != "caption" and item.asset_id not in ids:
+            if item.type in ("visual", "audio") and item.asset_id not in ids:
                 raise ValueError(f"unknown asset id {item.asset_id}")
             if item.start_ms + item.duration_ms > self.duration_ms:
                 raise ValueError(f"{item.type} item ends after timeline duration")
@@ -185,6 +204,9 @@ class Timeline(BaseModel):
 
     def captions(self) -> list[Caption]:
         return sorted((i for i in self.items if i.type == "caption"), key=lambda i: i.start_ms)
+
+    def cards(self) -> list[Card]:
+        return sorted((i for i in self.items if i.type == "card"), key=lambda i: i.start_ms)
 
     def asset(self, asset_id: str) -> Asset:
         return next(a for a in self.assets if a.id == asset_id)

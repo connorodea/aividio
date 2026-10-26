@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"semaglutide\" OR \"Ozempic\" OR \"Wegovy\" OR \"Rybelsus\" OR \"GLP-1 receptor agonist\") AND (doping OR WADA OR \"anti-doping\")",
+  "retmax": "2",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"24\",\"retmax\":\"2\",\"retstart\":\"0\",\"idlist\":[\"31530667\",\"40880090\"],\"translationset\":[{\"from\":\"doping\",\"to\":\"\\\"doped\\\"[All Fields] OR \\\"doping in sports\\\"[MeSH Terms] OR (\\\"doping\\\"[All Fields] AND \\\"sports\\\"[All Fields]) OR \\\"doping in sports\\\"[All Fields] OR \\\"doping\\\"[All Fields] OR \\\"dopings\\\"[All Fields]\"}],\"querytranslation\":\"(\\\"semaglutide\\\"[All Fields] OR \\\"Ozempic\\\"[All Fields] OR \\\"Wegovy\\\"[All Fields] OR \\\"Rybelsus\\\"[All Fields] OR \\\"GLP-1 receptor agonist\\\"[All Fields]) AND (\\\"doped\\\"[All Fields] OR \\\"doping in sports\\\"[MeSH Terms] OR (\\\"doping\\\"[All Fields] AND \\\"sports\\\"[All Fields]) OR \\\"doping in sports\\\"[All Fields] OR \\\"doping\\\"[All Fields] OR \\\"dopings\\\"[All Fields] OR \\\"WADA\\\"[All Fields] OR \\\"anti-doping\\\"[All Fields])\"}}\n"
+}

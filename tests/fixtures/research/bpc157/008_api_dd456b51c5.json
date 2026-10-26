@@ -1,0 +1,10 @@
+{
+ "method": "GET",
+ "url": "https://api.fda.gov/drug/drugsfda.json",
+ "status": 404,
+ "params": {
+  "search": "openfda.generic_name:\"BPC-157\" openfda.brand_name:\"BPC-157\" products.brand_name:\"BPC-157\" products.active_ingredients.name:\"BPC-157\" openfda.generic_name:\"Body Protection Compound 157\" openfda.brand_name:\"Body Protection Compound 157\" products.brand_name:\"Body Protection Compound 157\" products.active_ingredients.name:\"Body Protection Compound 157\" openfda.generic_name:\"PL 14736\" openfda.brand_name:\"PL 14736\" products.brand_name:\"PL 14736\" products.active_ingredients.name:\"PL 14736\" openfda.generic_name:\"pentadecapeptide BPC-157\" openfda.brand_name:\"pentadecapeptide BPC-157\" products.brand_name:\"pentadecapeptide BPC-157\" products.active_ingredients.name:\"pentadecapeptide BPC-157\" openfda.generic_name:\"stable gastric pentadecapeptide\" openfda.brand_name:\"stable gastric pentadecapeptide\" products.brand_name:\"stable gastric pentadecapeptide\" products.active_ingredients.name:\"stable gastric pentadecapeptide\"",
+  "limit": "20"
+ },
+ "body": "{\"error\": {\"code\": \"NOT_FOUND\", \"message\": \"No matches found!\"}}"
+}

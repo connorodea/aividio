@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"tirzepatide\" OR \"Zepbound\" OR \"Mounjaro\" OR \"GIP GLP-1 receptor agonist\") AND (randomized controlled trial[pt] OR clinical trial[pt] OR meta-analysis[pt])",
+  "retmax": "4",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"10653\",\"retmax\":\"4\",\"retstart\":\"0\",\"idlist\":[\"35658024\",\"38858523\",\"38078870\",\"39555826\"],\"translationset\":[],\"querytranslation\":\"(\\\"tirzepatide\\\"[All Fields] OR \\\"Zepbound\\\"[All Fields] OR \\\"Mounjaro\\\"[All Fields] OR ((\\\"receptor\\\"[All Fields] OR \\\"receptor s\\\"[All Fields] OR \\\"receptors\\\"[All Fields]) AND (\\\"agonist\\\"[All Fields] OR \\\"agonist s\\\"[All Fields] OR \\\"agonistic\\\"[All Fields] OR \\\"agonistically\\\"[All Fields] OR \\\"agonistics\\\"[All Fields] OR \\\"agonists\\\"[MeSH Subheading] OR \\\"agonists\\\"[All Fields]))) AND (\\\"randomized controlled trial\\\"[Publication Type] OR \\\"clinical trial\\\"[Publication Type] OR \\\"meta-analysis\\\"[Publication Type])\",\"warninglist\":{\"phrasesignored\":[],\"quotedphrasesnotfound\":[\"\\\"GIPGLP-1 receptor agonist\\\"\"],\"outputmessages\":[]}}}\n"
+}

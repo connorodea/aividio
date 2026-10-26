@@ -52,9 +52,12 @@ packages = ["src/video_studio"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Live tests call paid/remote APIs; run them explicitly with `pytest -m live`.
+addopts = "-m 'not live'"
 markers = [
     "db: needs PostgreSQL (DATABASE_URL)",
     "render: runs real ffmpeg + espeak-ng renders",
+    "live: calls real external APIs (PubMed, ClinicalTrials.gov, openFDA, OpenRouter); opt-in",
 ]
 
 [tool.ruff]

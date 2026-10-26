@@ -12,7 +12,21 @@ import time
 import uuid
 from pathlib import Path
 
-DOWNLOADABLE = {"output.mp4": "video/mp4", "captions.srt": "application/x-subrip", "timeline.json": "application/json"}
+DOWNLOADABLE = {
+    "output.mp4": "video/mp4",
+    "captions.srt": "application/x-subrip",
+    "timeline.json": "application/json",
+    # Written only for researched (medical) videos: fact sheet, verifier report, description with sources.
+    "research.json": "application/json",
+    "verification.json": "application/json",
+    "description.txt": "text/plain; charset=utf-8",
+}
+OPTIONAL_DOWNLOADS = frozenset({"research.json", "verification.json", "description.txt"})
+
+
+def available_downloads(directory: Path) -> list[str]:
+    """Downloadable names for one job: the required files plus whichever optional ones it produced."""
+    return [n for n in DOWNLOADABLE if n not in OPTIONAL_DOWNLOADS or (directory / n).is_file()]
 
 
 class SigningError(ValueError):

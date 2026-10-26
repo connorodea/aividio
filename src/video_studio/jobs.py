@@ -12,7 +12,7 @@ from video_studio.db import TERMINAL, Job, JobStatus, session_scope, utcnow
 from video_studio.pipeline import Cancelled, Providers, run_pipeline
 from video_studio.providers.base import ProviderError
 from video_studio.render import RenderError
-from video_studio.storage import DOWNLOADABLE, job_dir
+from video_studio.storage import DOWNLOADABLE, available_downloads, job_dir
 
 log = logging.getLogger(__name__)
 
@@ -233,8 +233,8 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
 
         try:
             store = from_settings(settings)
-            for name, content_type in DOWNLOADABLE.items():
-                store.put_file(object_key(job.tenant_id, job.id, name), directory / name, content_type)
+            for name in available_downloads(directory):
+                store.put_file(object_key(job.tenant_id, job.id, name), directory / name, DOWNLOADABLE[name])
         except Exception as exc:
             log.warning("job %s upload failed: %s", job_id, exc)
             if not final_attempt:

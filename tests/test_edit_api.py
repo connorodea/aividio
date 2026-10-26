@@ -92,3 +92,14 @@ def test_scratch_removed_and_children_hardlink_media(client, make_tenant, data_d
     assert media, "parent has no media to share"
     for p in media:
         assert (base / child["id"] / "media" / p.name).stat().st_ino == p.stat().st_ino
+
+
+def test_edits_on_a_fact_checked_video_keep_its_rules(client, make_tenant, data_dir):
+    tenant_id, h = make_tenant("research-editor")
+    parent = _succeeded_job(client, h, "Why owls hunt at night")
+    (data_dir / "tenants" / tenant_id / "jobs" / parent["id"] / "research.json").write_text("{}")
+    url = f"/v1/jobs/{parent['id']}/edits"
+    bad = client.post(url, json={"captions": [{"index": 0, "text": "Inject 250mcg every day"}]}, headers=h)
+    assert bad.status_code == 422 and "fact-checked" in bad.text and "injection_instruction" in bad.text
+    ok = client.post(url, json={"captions": [{"index": 0, "text": "Owls hunt quietly"}]}, headers=h)
+    assert ok.status_code == 202, ok.text

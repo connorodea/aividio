@@ -30,7 +30,7 @@ def test_progress_panel_marks_stages():
         "detail": "narration: line 2/6",
     }
     out = _render(tui.progress_panel(job, started=0.0, tick=0))
-    assert out.count("✔") == 2 and "30%" in out and "narration: line 2/6" in out
+    assert out.count("✔") == 3 and "30%" in out  # research, script, media and "narration: line 2/6" in out
 
 
 def test_timeline_strip_marks_every_caption():

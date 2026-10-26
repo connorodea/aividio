@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"semaglutide\" OR \"Ozempic\" OR \"Wegovy\" OR \"Rybelsus\" OR \"GLP-1 receptor agonist\") AND (randomized controlled trial[pt] OR clinical trial[pt] OR meta-analysis[pt])",
+  "retmax": "4",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"1056\",\"retmax\":\"4\",\"retstart\":\"0\",\"idlist\":[\"40353578\",\"37952131\",\"33755728\",\"35441470\"],\"translationset\":[],\"querytranslation\":\"(\\\"semaglutide\\\"[All Fields] OR \\\"Ozempic\\\"[All Fields] OR \\\"Wegovy\\\"[All Fields] OR \\\"Rybelsus\\\"[All Fields] OR \\\"GLP-1 receptor agonist\\\"[All Fields]) AND (\\\"randomized controlled trial\\\"[Publication Type] OR \\\"clinical trial\\\"[Publication Type] OR \\\"meta-analysis\\\"[Publication Type])\"}}\n"
+}

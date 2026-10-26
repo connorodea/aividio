@@ -1,0 +1,14 @@
+{
+ "method": "GET",
+ "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+ "status": 200,
+ "params": {
+  "tool": "video-studio",
+  "db": "pubmed",
+  "term": "(\"BPC-157\" OR \"Body Protection Compound 157\" OR \"PL 14736\" OR \"pentadecapeptide BPC-157\" OR \"stable gastric pentadecapeptide\") AND (doping OR WADA OR \"anti-doping\")",
+  "retmax": "2",
+  "retmode": "json",
+  "sort": "relevance"
+ },
+ "body": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"8\",\"retmax\":\"2\",\"retstart\":\"0\",\"idlist\":[\"40005999\",\"42021992\"],\"translationset\":[{\"from\":\"doping\",\"to\":\"\\\"doped\\\"[All Fields] OR \\\"doping in sports\\\"[MeSH Terms] OR (\\\"doping\\\"[All Fields] AND \\\"sports\\\"[All Fields]) OR \\\"doping in sports\\\"[All Fields] OR \\\"doping\\\"[All Fields] OR \\\"dopings\\\"[All Fields]\"}],\"querytranslation\":\"(\\\"BPC-157\\\"[All Fields] OR \\\"Body Protection Compound 157\\\"[All Fields] OR \\\"PL 14736\\\"[All Fields] OR \\\"pentadecapeptide BPC-157\\\"[All Fields] OR \\\"stable gastric pentadecapeptide\\\"[All Fields]) AND (\\\"doped\\\"[All Fields] OR \\\"doping in sports\\\"[MeSH Terms] OR (\\\"doping\\\"[All Fields] AND \\\"sports\\\"[All Fields]) OR \\\"doping in sports\\\"[All Fields] OR \\\"doping\\\"[All Fields] OR \\\"dopings\\\"[All Fields] OR \\\"WADA\\\"[All Fields] OR \\\"anti-doping\\\"[All Fields])\"}}\n"
+}

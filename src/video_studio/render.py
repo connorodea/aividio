@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from video_studio.timeline import CaptionStyle, Timeline, VisualClip
+from video_studio.timeline import CaptionStyle, Card, Timeline, VisualClip
 
 FONT_PATH = Path(__file__).resolve().parent / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
 MAX_ZOOM = 1.15
@@ -226,6 +226,38 @@ def render_caption_png(
     return CaptionImage(out, x, y)
 
 
+DISCLAIMER_STYLE = CaptionStyle(
+    font_size=42, text_color="#FFFFFF", stroke_width=2, box_color="#000000C8", max_width_ratio=0.9, y_ratio=0.06
+)
+
+
+def render_card_png(card: Card, width: int, height: int, out: Path) -> CaptionImage:
+    """Disclaimer: a small fixed banner at the top. Sources: a full-frame closing panel."""
+    if card.role == "disclaimer":
+        return render_caption_png(card.heading, DISCLAIMER_STYLE, width, height, out)
+    img = Image.new("RGBA", (width, height), (8, 10, 18, 236))
+    draw = ImageDraw.Draw(img)
+    heading = ImageFont.truetype(str(FONT_PATH), max(24, width // 13))
+    body = ImageFont.truetype(str(FONT_PATH), max(18, width // 24))
+    small = ImageFont.truetype(str(FONT_PATH), max(16, width // 30))
+    margin = width // 12
+    y = height // 6
+    draw.text((margin, y), card.heading, font=heading, fill=(255, 255, 255, 255))
+    y += int(heading.size * 1.8)
+    for line in card.lines:
+        for wrapped in _wrap(line, body, width - 2 * margin, draw):
+            draw.text((margin, y), wrapped, font=body, fill=(214, 224, 240, 255))
+            y += int(body.size * 1.35)
+        y += body.size // 3
+    if card.footer:
+        fy = height - height // 6
+        for wrapped in _wrap(card.footer, small, width - 2 * margin, draw):
+            draw.text((margin, fy), wrapped, font=small, fill=(255, 214, 102, 255))
+            fy += int(small.size * 1.35)
+    img.save(out, format="PNG")
+    return CaptionImage(out, 0, 0)
+
+
 Progress = Callable[[float, str], None]
 SEGMENT_SHARE = 0.45  # share of render time spent on per-scene segments; the rest is the final encode
 
@@ -299,18 +331,25 @@ def render(
         )
         for i, c in enumerate(tl.captions())
     ]
-    for ci in caption_imgs:
+    card_imgs = [
+        render_card_png(c, tl.width, tl.height, work_dir / f"card_{i:02d}.png") for i, c in enumerate(tl.cards())
+    ]
+    for ci in caption_imgs + card_imgs:
         inputs += ["-threads", "1", "-i", str(ci.path)]
 
     v_label = "0:v"
     first_cap = 1 + len(audio)
+    # Effect inputs are appended after every caption and card still.
+    first_fx = first_cap + len(caption_imgs) + len(card_imgs)
     fx_graph = fxmod.Graph()
     if fx is not None and effects_root is not None and fxmod.has_video(fx):
         # Grade, transitions and textures go under the captions so the text stays clean and readable.
-        v_label = fxmod.video_graph(tl, fx, effects_root, "0:v", first_cap + len(caption_imgs), fx_graph)
+        v_label = fxmod.video_graph(tl, fx, effects_root, "0:v", first_fx, fx_graph)
         filters += fx_graph.filters
         fx_graph.filters = []
-    for i, (cue, ci) in enumerate(zip(tl.captions(), caption_imgs, strict=True)):
+    # Cards go on top of captions so the disclaimer is never covered; their stills follow the captions' inputs.
+    overlays = list(zip(tl.captions(), caption_imgs, strict=True)) + list(zip(tl.cards(), card_imgs, strict=True))
+    for i, (cue, ci) in enumerate(overlays):
         start, end = cue.start_ms / 1000, (cue.start_ms + cue.duration_ms) / 1000
         nxt = f"v{i}"
         filters.append(
@@ -335,7 +374,6 @@ def render(
         else:
             filters.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{total_s:.3f}[speech]")
         # Graph input numbers continue after the video effects' inputs, so the base index is the same.
-        first_fx = first_cap + len(caption_imgs)
         mixed = fxmod.audio_graph(tl, fx, effects_root, "speech", first_fx, fx_graph)
         filters += fx_graph.filters
         filters.append(f"[{mixed}]apad,atrim=0:{total_s:.3f}[aout]")

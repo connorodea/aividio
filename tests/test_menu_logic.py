@@ -132,13 +132,13 @@ def test_stage_timeline_marks():
     running = logic.stage_timeline({"status": "running", "stage": "narration"}, tick=1).plain
     assert "✔ Script" in running and "✔ Visuals" in running and "⠙ Narration" in running and "· Render" in running
     done = logic.stage_timeline({"status": "succeeded", "stage": None}).plain
-    assert done.count("✔") == 5
+    assert done.count("✔") == 6
     failed = logic.stage_timeline({"status": "failed", "stage": "render"}).plain
     assert "✘ Render" in failed
     cancelled = logic.stage_timeline({"status": "cancelled", "stage": None}).plain
-    assert "✘ Script" in cancelled
+    assert "✘ Research" in cancelled
     queued = logic.stage_timeline({"status": "queued", "stage": None}).plain
-    assert queued.count("·") == 5
+    assert queued.count("·") == 6
 
 
 def test_caption_preview_limits():

@@ -16,7 +16,7 @@ from video_studio.config import get_settings
 from video_studio.db import TERMINAL, ApiKey, Batch, Job, JobStatus, Tenant, get_session, hash_key, utcnow
 from video_studio.edits import EditRequest
 from video_studio.observability import RequestContextMiddleware, audit, bind, configure_logging, render_prometheus
-from video_studio.storage import DOWNLOADABLE, SigningError, job_dir, sign, verify
+from video_studio.storage import DOWNLOADABLE, SigningError, available_downloads, job_dir, sign, verify
 from video_studio.telemetry import init_telemetry
 
 log = logging.getLogger(__name__)
@@ -472,7 +472,17 @@ def get_batch(batch_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> BatchO
 
 
 # Stage artifacts an edit re-uses; everything render produces is left behind so it runs again.
-_EDIT_REUSE = ("script.json", "media.json", "narration.json", "media", "audio", "words.json")
+_EDIT_REUSE = (
+    "script.json",
+    "media.json",
+    "narration.json",
+    "media",
+    "audio",
+    "words.json",
+    "research.json",
+    "verification.json",
+    "description.txt",
+)
 
 
 def _link_or_copy(src, dst) -> None:
@@ -544,6 +554,17 @@ def edit_job(job_id: uuid.UUID, body: EditRequest, tenant_id: TenantId, db: DbSe
         edited = apply_edits(tl, body)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    if (job_dir(get_settings().data_dir, tenant_id, parent.id) / "research.json").exists():
+        # The child keeps the fact-check report and sources card, so its new captions must pass the same rules.
+        from video_studio.research.rules import edited_caption_violations
+
+        texts = [e.text for e in body.captions if e.text is not None]
+        problems = edited_caption_violations([c.text for c in tl.captions()], texts)
+        if problems:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"this video was fact-checked, and the edited captions break its rules: {'; '.join(problems[:4])}",
+            )
     return _derive_job(db, tenant_id, parent, edited, "job.edited", captions=len(body.captions))
 
 
@@ -889,6 +910,7 @@ def job_files(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> Download
     if job.status != JobStatus.SUCCEEDED:
         raise HTTPException(status.HTTP_409_CONFLICT, "job has not succeeded")
     s = get_settings()
+    names = available_downloads(job_dir(s.data_dir, tenant_id, job_id))
     if s.storage_backend == "s3":
         from video_studio.objectstore import from_settings, object_key
 
@@ -897,13 +919,13 @@ def job_files(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> Download
             expires_in=s.signed_url_ttl_s,
             files={
                 name: store.presigned_get(object_key(tenant_id, job_id, name), s.signed_url_ttl_s, name)
-                for name in DOWNLOADABLE
+                for name in names
             },
         )
     try:
         links = {
             name: f"{s.public_base_url}/v1/media/" + sign(s.signing_secret, tenant_id, job_id, name, s.signed_url_ttl_s)
-            for name in DOWNLOADABLE
+            for name in names
         }
     except SigningError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "downloads are not configured") from exc

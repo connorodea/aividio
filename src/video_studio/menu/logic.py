@@ -27,6 +27,7 @@ EXAMPLE_TOPICS = [
     "Three habits that make you a faster reader",
 ]
 STAGE_LABELS = [
+    ("research", "Research"),
     ("script", "Script"),
     ("media", "Visuals"),
     ("narration", "Narration"),
@@ -157,7 +158,7 @@ def sparkline(values: list[int]) -> str:
 
 
 def stage_timeline(job: dict, tick: int = 0) -> Text:
-    """script → media → narration → captions → render, with done/active/failed/pending marks."""
+    """research → script → media → narration → captions → render, with done/active/failed/pending marks."""
     status, stage = job["status"], job.get("stage")
     keys = [k for k, _ in STAGE_LABELS]
     if status == "succeeded":

@@ -97,7 +97,7 @@ def test_delete_prefix_stays_within_its_scope(store, client):
     for key in doomed + keep:
         client.put_object(Bucket=BUCKET, Key=key, Body=b"x")
 
-    assert store.delete_prefix(f"tenants/{tenant}/jobs/{job}/") == 3
+    assert store.delete_prefix(f"tenants/{tenant}/jobs/{job}/") == len(DOWNLOADABLE)
     assert all(not store.exists(key) for key in doomed)
     assert all(store.exists(key) for key in keep)
 
