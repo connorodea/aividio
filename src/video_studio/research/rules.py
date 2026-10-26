@@ -72,6 +72,12 @@ _WORD_VALUE = {
     "fifty": "50",
     "hundred": "100",
 }
+# A hook or sign-off cites nothing, so it may not state an effect; a question ("Does it heal tendons?") may.
+UNCITED_OUTCOME = re.compile(
+    r"\b(heal(?:s|ed|ing)?|improv\w*|reduc\w*|increas\w*|decreas\w*|lower(?:s|ed)?|boost\w*|benefits?|protects?|"
+    r"repairs?|regenerat\w*|effective|works?|helps?|fix(?:es)?|burns? fat|weight loss|anti-?aging)\b",
+    re.I,
+)
 MAX_UNCITED = 2
 MIN_SENTENCES = 3
 
@@ -159,6 +165,8 @@ def check_script(
             uncited += 1
             if numbers_in(text):
                 out.append(Violation("unsupported_number", i, "numbers in a sentence that cites no claim"))
+            if (m := UNCITED_OUTCOME.search(text)) and not text.rstrip().endswith("?"):
+                out.append(Violation("uncited_outcome", i, f"{m.group(0)!r} states a result but cites no claim"))
             continue
         allowed = set().union(*(claim_numbers(claims[c][0]) for c in known)) if known else set()
         extra = sorted(numbers_in(text) - allowed)

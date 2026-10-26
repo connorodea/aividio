@@ -170,3 +170,14 @@ def test_edited_captions_on_a_fact_checked_video():
 @pytest.mark.parametrize("text", ["Melanotan injections explained", "Weekly jabs of AOD-9604"])
 def test_injection_words_are_caught(text):
     assert "injection_instruction" in rules(text)
+
+
+def test_uncited_sentences_may_not_state_an_effect():
+    claims = {"R1": ("BPC-157 is not an FDA-approved drug.", "regulatory")}
+    script = [
+        ("BPC-157 heals injuries in people.", []),
+        ("Does it really help tendons?", []),
+        ("BPC-157 is not an FDA-approved drug.", ["R1"]),
+    ]
+    found = [(v.rule, v.index) for v in check_script(script, claims, {"BPC-157": ["R1"]})]
+    assert ("uncited_outcome", 0) in found and ("uncited_outcome", 1) not in found
