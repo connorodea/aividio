@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — S08 relevance-first affiliate offer rotation
+
+- Rotate among the strongest matching approved, enabled and unexpired offers using a bounded 30-post same-page history. Least usage wins; then least recent use and stable offer ID. Stronger tag overlap continues to take priority, independent of sales or guessed conversion data.
+- The history includes prepared and uncertain queued promotions, excludes known missed/blocked and future slots, and does not cross page boundaries. Existing post snapshots, cadence, disclosures, program restrictions and publication-time checks remain unchanged. No schema migration.
+- Seven isolated rotation regressions and one end-to-end mocked generation integration case added; 245 offline automated tests passed. See `docs/verification-s08.json`. No live affiliate program, audience or conversion performance verified.
+
 ## Unreleased — S07 read-only public media commissioning
 
 - Added explicit `probe-media POST_ID` CLI command for one existing generated JPEG. Reads only existing SQLite state and local image; compares SHA-256 with an HTTPS GET response, validates RGB JPEG decoding, 1080 × 1350 dimensions, MIME, HTTP 200 and bounded bytes/time. Returns nonzero on any failed check.

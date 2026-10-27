@@ -27,21 +27,16 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": {
-    "id": "2026-10-27T09-S08",
-    "work_package": "S08",
-    "claimed_at": "2026-10-27T09:53:09.484Z",
-    "expires_at": "2026-10-27T10:28:09.484Z",
-    "base_head": "dce69b620e45252d334d28f8336f1ec5b9b39edf"
-  },
+  "active_cycle": null,
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
     "2026-10-27T07-S06",
-    "2026-10-27T08-S07"
+    "2026-10-27T08-S07",
+    "2026-10-27T09-S08"
   ],
-  "current_cycle": "2026-10-27T09-S08",
-  "next_work_package": "S08",
+  "current_cycle": null,
+  "next_work_package": "S09",
   "backlog": [
     {
       "id": "S01",
@@ -161,13 +156,23 @@
       "id": "S08",
       "priority": 2,
       "title": "Rotate equally relevant eligible affiliate offers",
-      "status": "planned",
+      "status": "done",
       "evidence_source": "faceless_ig/affiliate.py:select_offer",
       "evidence": "Equal tag-overlap scores always prefer the lowest offer ID.",
       "acceptance_criteria": [
         "Rotate only within the strongest relevance tier using same-page history.",
         "Preserve existing promotional cadence, expiry, approval and saved-snapshot checks.",
         "Make repeated evaluation deterministic and never invent sales-based winners."
+      ],
+      "verification": "8 new tests: 7 offer-rotation regressions and one mocked generation integration; 245 full-suite tests, 11 focused tests, syntax/diff checks",
+      "changed_files": [
+        "faceless_ig/affiliate.py",
+        "faceless_ig/engine.py",
+        "faceless_ig/store.py",
+        "tests/test_offer_rotation.py",
+        "tests/test_integration.py",
+        "README.md",
+        "CHANGELOG.md"
       ]
     },
     {
@@ -253,13 +258,13 @@
     "No change to the daily content task identity, cadence or draft-only scope",
     "No live API, audience, revenue or deployment claims without actual evidence"
   ],
-  "last_checkpoint_at": "2026-10-27T09:07:45.036608+00:00",
+  "last_checkpoint_at": "2026-10-27T10:01:17.815420+00:00",
   "last_verification": {
-    "tests_passed": 237,
+    "tests_passed": 245,
     "tests_failed": 0,
-    "targeted_cli_checks": 1,
+    "targeted_cli_checks": 0,
     "release": "0.3.1",
-    "cycle_id": "2026-10-27T08-S07",
+    "cycle_id": "2026-10-27T09-S08",
     "command": "python3 -m unittest discover -s tests -q",
     "external_api_calls": false
   },

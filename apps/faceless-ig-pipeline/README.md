@@ -165,6 +165,8 @@ Copy `examples/offer.example.json` into `offers` and replace placeholders. Enabl
 
 Use `page.topic_tags` for predictable relevance matching. The example `affiliate_every_n_posts` is five: at most one promotional opportunity per five generated posts, subject to eligibility. Commission rates and payout promises are not invented.
 
+When several currently approved, enabled and unexpired offers have **the same highest tag overlap**, selection rotates using up to 30 earlier promotional posts from that page: favor the least-used matching offer, then the one used longest ago, then the smallest stable offer ID. Ready drafts and ambiguous in-flight publications count toward rotation; known missed/blocked posts and future slots do not. A stronger content match always wins regardless of rotation, and pages never share offer history. This is deterministic editorial distribution, **not** a prediction of commissions or an automatic sales optimization. Already saved offer snapshots and publication eligibility checks are unchanged.
+
 `valid_until` accepts an ISO date, valid through that UTC day, or a timezone-aware timestamp. Missing expiry means eligible until disabled; set an explicit review/expiry date for real offers. Expired or revoked offers are held at publication and removed from live destination links.
 
 Only enable redirects, UTM parameters or a sub-ID if the program permits them. The original URL stays untouched by default. With redirects disabled, bio/context pages serve direct links and local offer-request counts are unavailable; program attribution may still work.

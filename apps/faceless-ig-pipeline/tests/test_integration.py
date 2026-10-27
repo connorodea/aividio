@@ -101,6 +101,25 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(import_commissions(self.store, csv), 1)
         self.assertEqual(self.store.db.execute("SELECT sum(amount_cents),count(*) FROM commissions").fetchone()[:], (1234, 1))
 
+    def test_generation_uses_same_page_offer_history_for_equal_matches(self):
+        self.page["affiliate_every_n_posts"] = 4
+        other = {**self.offer, "id": "second-workflow-tool",
+                 "name": "Second Workflow Tool", "url": "https://example.com/second"}
+        self.config["offers"].append(other)
+        self.assertTrue(self.store.add({
+            "id": "3333333333333333", "page_id": self.page["id"],
+            "slot": "2026-10-03T17:30:00+00:00",
+            "source_url": "https://example.com/prior-affiliate",
+            "content_hash": "prior-affiliate", "status": "published",
+            "payload": {"offer": self.offer}, "image_path": "",
+            "caption": "Prior promotion", "offer_id": self.offer["id"],
+        }))
+        post_id = self.generate()
+        post = self.store.get(post_id)
+        self.assertEqual(post["offer_id"], other["id"])
+        self.assertTrue(post["caption"].startswith("Ad — I may earn a commission"))
+        self.assertEqual(json.loads(post["payload"])["offer"]["id"], other["id"])
+
     def test_private_state_and_traversal_not_served(self):
         for path in ("/state.sqlite3", "/media/../state.sqlite3", "/exports/test.json", "/.env"):
             self.assertEqual(self.request(path)["status"], "404 Not Found")

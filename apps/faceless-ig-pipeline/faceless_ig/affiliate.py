@@ -6,6 +6,7 @@ import csv
 import hashlib
 import json
 import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -59,18 +60,32 @@ def offer_matches_snapshot(offer: dict | None, payload: dict | str) -> bool:
         return False
 
 
-def select_offer(config: dict, page: dict, draft: dict, sequence: int) -> dict | None:
+def select_offer(config: dict, page: dict, draft: dict, sequence: int,
+                 recent_offer_ids: tuple[str, ...] | list[str] = ()) -> dict | None:
+    """Rotate within the strongest tag-match tier, never by unmeasured revenue.
+
+    The caller supplies previous same-page promotional posts, newest first.
+    In a tie, prefer less-used offers, then the least recently used offer,
+    then a stable offer ID. Repeating selection against the same snapshot is
+    deterministic and independent of configuration list order.
+    """
     if sequence % int(page.get("affiliate_every_n_posts", 5)):
         return None
     tags = {str(t).casefold() for t in draft.get("tags", [])}
+    usage = Counter(recent_offer_ids)
+    last_seen = {}
+    for age, offer_id in enumerate(recent_offer_ids):
+        last_seen.setdefault(offer_id, age)
     eligible = []
     for offer in config.get("offers", []):
         if not offer_eligible(offer, page["id"]):
             continue
         overlap = tags & {str(t).casefold() for t in offer.get("tags", [])}
         if overlap:
-            eligible.append((len(overlap), offer["id"], offer))
-    return sorted(eligible, key=lambda o: (-o[0], o[1]))[0][2] if eligible else None
+            offer_id = offer["id"]
+            eligible.append((-len(overlap), usage[offer_id],
+                             -last_seen.get(offer_id, len(recent_offer_ids)), offer_id, offer))
+    return min(eligible, key=lambda candidate: candidate[:4])[4] if eligible else None
 
 
 def tracked_offer_url(offer: dict, post_id: str) -> str:

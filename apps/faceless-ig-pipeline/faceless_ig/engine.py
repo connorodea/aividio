@@ -281,7 +281,8 @@ def generate_for_slot(config: dict, page: dict, slot: str, store: Store) -> str 
             save_checkpoint(store, config, page, slot, checkpoint, _now(store))
     elif image_cfg["provider"] != "editorial_graphic":
         raise ValueError("Unsupported image provider")
-    offer = select_offer(config, page, draft, store.count_posts(page["id"]) + 1)
+    offer = select_offer(config, page, draft, store.count_posts(page["id"]) + 1,
+                         store.recent_offer_ids(page["id"], before_slot=slot))
     if offer and not config["public_base_url"]:
         store.event("offer_skipped_no_public_url", {"offer_id": offer["id"]}, post_id)
         offer = None

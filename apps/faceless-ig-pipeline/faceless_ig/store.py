@@ -137,6 +137,21 @@ class Store:
     def count_posts(self, page_id: str) -> int:
         return self.db.execute("SELECT count(*) FROM posts WHERE page_id=?", (page_id,)).fetchone()[0]
 
+    def recent_offer_ids(self, page_id: str, *, before_slot: str, limit: int = 30) -> list[str]:
+        """Bounded history of earlier same-page promotions, newest first.
+
+        Include queued and possibly submitted promotions to avoid repeatedly
+        choosing one offer while a page is drafting ahead of publication.
+        Exclude missed or blocked posts that are known not to have published.
+        """
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Offer history limit must be between 1 and 100")
+        return [row[0] for row in self.db.execute("""SELECT offer_id FROM posts
+            WHERE page_id=? AND slot<? AND offer_id IS NOT NULL
+            AND status IN ('ready','container_ready','publishing',
+                           'publish_unknown','published_unresolved','published')
+            ORDER BY slot DESC,id DESC LIMIT ?""", (page_id, before_slot, limit))]
+
     def add(self, post: dict) -> bool:
         fields = ("id", "page_id", "slot", "source_url", "content_hash", "status",
                   "payload", "image_path", "caption", "offer_id")
