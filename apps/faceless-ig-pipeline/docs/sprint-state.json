@@ -27,7 +27,14 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": null,
+  "active_cycle": {
+    "cycle_id": "2026-10-27T15-S13-hygiene",
+    "work_package": "S13",
+    "purpose": "Release verification hygiene: isolate SQLite test-fixture lifetime and rerun offline gates",
+    "claimed_at": "2026-10-27T15:53:05.487Z",
+    "lease_expires_at": "2026-10-27T16:13:05.487Z",
+    "base_commit_sha": "cb90a7e003a1ec52e3dec1ffba353e90cdb74489"
+  },
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
@@ -40,7 +47,7 @@
     "2026-10-27T13-S12",
     "2026-10-27T14-S13"
   ],
-  "current_cycle": null,
+  "current_cycle": "2026-10-27T15-S13-hygiene",
   "next_work_package": "S13",
   "backlog": [
     {
