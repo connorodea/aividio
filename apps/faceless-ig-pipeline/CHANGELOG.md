@@ -2,6 +2,7 @@
 
 ## Unreleased — S13 reproducible offline release gate
 
+- Follow-up release audit eliminated 13 reproducible SQLite fixture resource warnings by explicitly closing test-only read connections and retaining transactional commit behavior. Full 275-test offline suite and eight-command offline smoke remained green; see `docs/verification-s13-hygiene.json`.
 - Add a credential-free, network-guarded integration smoke tool covering eight real CLI operations, nine rendered images across the three existing layouts, read-only diagnostics, disabled worker behavior, validated backup/paused restore and empty-account metrics. No production systems contacted.
 - Record a fresh complete 275-test offline regression run and source/CLI evidence separately from v0.3.1 and earlier S05–S12 checkpoints. Add a practical go/no-go commissioning checklist; actual Meta access, public media reachability and deployment remain unverified.
 

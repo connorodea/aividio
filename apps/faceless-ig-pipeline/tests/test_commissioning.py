@@ -1,6 +1,7 @@
 """Read-only commissioning checks must agree with persisted account identity."""
 
 import copy
+from contextlib import closing
 import json
 import os
 import sqlite3
@@ -48,7 +49,7 @@ class CommissioningTests(unittest.TestCase):
             store.close()
 
     def saved_state(self):
-        with sqlite3.connect(self.database) as database:
+        with closing(sqlite3.connect(self.database)) as database:
             return database.execute("SELECT * FROM runtime_state ORDER BY name").fetchall()
 
     def assert_no_publication(self):
@@ -100,12 +101,12 @@ class CommissioningTests(unittest.TestCase):
 
     def test_legacy_database_without_runtime_state_is_not_migrated(self):
         self.database.parent.mkdir()
-        with sqlite3.connect(self.database) as database:
+        with closing(sqlite3.connect(self.database)) as database, database:
             database.execute("CREATE TABLE legacy_marker(value TEXT)")
             database.execute("INSERT INTO legacy_marker VALUES('preserve')")
             database.execute("PRAGMA user_version=1")
         self.assertTrue(doctor(self.config, live=True)["ready_for_live"])
-        with sqlite3.connect(self.database) as database:
+        with closing(sqlite3.connect(self.database)) as database:
             tables = database.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
             self.assertEqual(tables, [("legacy_marker",)])
             self.assertEqual(database.execute("PRAGMA user_version").fetchone()[0], 1)

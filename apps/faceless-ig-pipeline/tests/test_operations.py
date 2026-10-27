@@ -1,6 +1,7 @@
 """Operational regressions: budgets, configuration, restart and explicit recovery."""
 
 import copy
+from contextlib import closing
 import json
 import sqlite3
 import tempfile
@@ -224,7 +225,7 @@ class OperationsTests(unittest.TestCase):
             self.assertEqual(set(archive.namelist()), {"state.sqlite3", "backup-manifest.json"})
             destination = self.root / "restored.sqlite3"
             destination.write_bytes(archive.read("state.sqlite3"))
-        with sqlite3.connect(destination) as restored:
+        with closing(sqlite3.connect(destination)) as restored:
             self.assertEqual(restored.execute("SELECT count(*) FROM posts").fetchone()[0], 1)
         with self.assertRaises(ValueError):
             backup(self.cfg, output)
