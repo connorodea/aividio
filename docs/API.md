@@ -140,6 +140,7 @@ Request body (`application/json`, required) — `JobCreate`:
 | `template` | string | no | Defaults to `"bold"`; a template name from `GET /v1/templates`, or `"auto"` for the tenant's current `GET /v1/recommendations` pick (resolved once, at creation) |
 | `source_upload_id` | string (uuid) | no | A `ready` upload from `POST /v1/uploads`: caption that video instead of generating one. The job's `topic` becomes the file name and `template` the caption style |
 | `captions` | object | no | Only with `source_upload_id` — `CaptionOptions`, below |
+| `script` | string | no | Narrate this text instead of a written script; not with `source_upload_id`. 20–5000 characters, at most 40 sentences after splitting on `. ! ? …` (and CJK/Arabic marks; `2.5` and `1,000` are not breaks). The `topic` becomes the title and the footage search term. Research and the director pipeline are skipped; a script that reads as medical fails the job (`error` says why) unless the operator set `VS_RESEARCH=off`. Echoed in `JobOut.options.script`; an `Idempotency-Key` replay with a different script is `409` |
 
 `CaptionOptions` (every field optional):
 
@@ -171,6 +172,13 @@ curl -s -X POST "$BASE/v1/jobs" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"topic": "Three ways octopuses escape predators", "template": "bold"}'
+```
+
+Narrate your own script:
+
+```bash
+curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"topic": "How tides work", "script": "The moon pulls on the ocean. That pull makes a bulge of water."}'
 ```
 
 Caption an uploaded video (see `POST /v1/uploads` for getting `UPLOAD_ID`):

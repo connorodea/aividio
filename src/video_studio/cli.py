@@ -144,7 +144,14 @@ def _report(client, job: dict, out_root: Path, console, open_after: bool) -> dic
 def _make(args: argparse.Namespace) -> int:
     console = _console()
     c = _client()
-    job = c.create_job(args.topic, args.idempotency_key, args.template)
+    script = None
+    if getattr(args, "script_file", None):
+        try:
+            script = Path(args.script_file).expanduser().read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise SystemExit(f"cannot read script file: {exc}") from exc
+    extra = {"script": script} if script is not None else {}
+    job = c.create_job(args.topic, args.idempotency_key, args.template, **extra)
     console.print(f"created job [magenta]{job['id']}[/] with template [bold]{job['template']}[/]")
     job = _watch(c, job["id"], console)
     if job["status"] != "succeeded":
@@ -636,6 +643,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="videos")
     p.add_argument("--open", action="store_true", help="Open the MP4 when done (macOS)")
     p.add_argument("--idempotency-key")
+    p.add_argument("--script-file", help="narrate this UTF-8 text file instead of a written script; topic = title")
     p.add_argument(
         "--template",
         default="bold",

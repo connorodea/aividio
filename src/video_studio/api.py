@@ -90,6 +90,8 @@ class JobCreate(BaseModel):
     # Caption an uploaded video instead of generating one from a topic (see POST /v1/uploads).
     source_upload_id: uuid.UUID | None = None
     captions: CaptionOptions | None = None
+    # Narrate this script instead of writing one (docs/integrations/MONEYPRINTERTURBO.md); the topic is its title.
+    script: str | None = Field(default=None, max_length=5000)
 
     @model_validator(mode="after")
     def _one_source(self) -> "JobCreate":
@@ -97,7 +99,19 @@ class JobCreate(BaseModel):
             raise ValueError("give a topic, or a source_upload_id to caption an uploaded video")
         if self.source_upload_id is None and self.captions is not None:
             raise ValueError("captions options apply only to a job with a source_upload_id")
+        if self.source_upload_id is not None and self.script is not None:
+            raise ValueError("script applies only to a job made from a topic")
         return self
+
+    @field_validator("script")
+    @classmethod
+    def _valid_script(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        from video_studio.script_text import validate_script
+
+        validate_script(v)
+        return v.strip()
 
     @field_validator("template")
     @classmethod
@@ -229,6 +243,8 @@ def create_job(
                 return _out(existing)
             if existing.topic != body.topic:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different topic")
+            if (existing.options or {}).get("script") != body.script:
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different script")
             # "auto" may resolve differently over time, so only an explicit template can conflict.
             if body.template != AUTO_TEMPLATE and existing.template != body.template:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different template")
@@ -252,6 +268,7 @@ def create_job(
             topic=body.topic,
             template=_resolve_template(db, tenant_id, body.template),
             idempotency_key=idempotency_key,
+            options={"script": body.script} if body.script is not None else None,
         )
     db.add(job)
     try:

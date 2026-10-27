@@ -153,14 +153,18 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
         if not settings.openrouter_api_key:
             raise ProviderError("VS_OPENROUTER_API_KEY is not set", retryable=False)
         script: ScriptProvider = OpenRouterScriptProvider(settings.openrouter_api_key, settings.openrouter_model)
+    elif settings.script_provider == "openai_compatible":
+        script = _openai_compatible_script(settings)
     else:
         script = DeterministicScriptProvider()
-    if settings.media_provider == "pexels":
+    if settings.media_provider == "pixabay":
+        media: MediaProvider = _pixabay_media(settings)
+    elif settings.media_provider == "pexels":
         from video_studio.providers.pexels import PexelsMediaProvider
 
         if not settings.pexels_api_key:
             raise ProviderError("VS_PEXELS_API_KEY is not set", retryable=False)
-        media: MediaProvider = PexelsMediaProvider(settings.pexels_api_key)
+        media = PexelsMediaProvider(settings.pexels_api_key)
     elif settings.media_provider in AI_MEDIA_PROVIDERS:
         media = _ai_media(settings)
     else:
@@ -186,6 +190,34 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
     research = from_settings(settings)
     director = build_director(settings, research) if uses_director(settings) else None
     return Providers(script=script, media=media, tts=tts, research=research, director=director)
+
+
+def _openai_compatible_script(settings: Settings) -> ScriptProvider:
+    from urllib.parse import urlsplit
+
+    from video_studio.providers.openrouter_script import OpenRouterScriptProvider
+
+    if not settings.llm_base_url or not settings.llm_model:
+        raise ProviderError("VS_LLM_BASE_URL and VS_LLM_MODEL must be set for openai_compatible", retryable=False)
+    host = urlsplit(settings.llm_base_url).hostname or "llm"
+    return OpenRouterScriptProvider(
+        settings.llm_api_key, settings.llm_model, base_url=settings.llm_base_url, name="openai_compatible", label=host
+    )
+
+
+def _pixabay_media(settings: Settings) -> MediaProvider:
+    """Pixabay stock video; a miss falls back to Pexels when that key is set too."""
+    from video_studio.providers.pixabay import PixabayMediaProvider
+
+    if not settings.pixabay_api_key:
+        raise ProviderError("VS_PIXABAY_API_KEY is not set", retryable=False)
+    media: MediaProvider = PixabayMediaProvider(settings.pixabay_api_key)
+    if settings.pexels_api_key:
+        from video_studio.providers.budget import FallbackMediaProvider
+        from video_studio.providers.pexels import PexelsMediaProvider
+
+        media = FallbackMediaProvider(media, PexelsMediaProvider(settings.pexels_api_key))
+    return media
 
 
 def _replicate_client(settings: Settings):
@@ -371,6 +403,39 @@ def _aligned_cues(
     return align_cues(script.sentences, bounds, words, max_words)
 
 
+# Scripts the research stage can never fact-check: the user's own text, and LLMs other than OpenRouter (research
+# runs on OpenRouter). Medical ones are refused even when research is not configured, unless it is turned off.
+_UNCHECKABLE_SCRIPTS = frozenset({"custom", "openai_compatible"})
+
+
+def _refuse_unchecked_medical(s: Script, providers: Providers, settings: Settings) -> None:
+    unchecked = providers.script.name in _UNCHECKABLE_SCRIPTS and settings.research != "off"
+    if providers.research is None and not unchecked:
+        return
+    from video_studio.research import unresearched_medical
+
+    why = unresearched_medical([s.title, *s.sentences, *s.search_terms])
+    if not why:
+        return
+    if providers.script.name == "custom":
+        raise ProviderError(
+            f"This script is about a medical subject ({why}). Scripts you write are not fact-checked, so medical "
+            "scripts are refused. Give a topic instead and the script is researched for you.",
+            retryable=False,
+        )
+    if providers.script.name == "openai_compatible":
+        raise ProviderError(
+            f"This video is about a medical subject ({why}). Medical scripts are fact-checked only when "
+            "VS_SCRIPT_PROVIDER=openrouter, so this one is refused.",
+            retryable=False,
+        )
+    raise ProviderError(
+        f"This video turned out to be about a medical subject ({why}), but its topic did not look "
+        "medical, so it was not fact-checked. Name the substance or condition in the topic.",
+        retryable=False,
+    )
+
+
 def _research(topic: str, research_path: Path, researcher: "Researcher", note: Callable[[str], None]):
     """Decide whether the topic needs research and, if so, build and store the fact sheet."""
     budget = researcher.budget()
@@ -484,7 +549,7 @@ def run_pipeline(
         from video_studio.research import FactSheet
 
         sheet = FactSheet.model_validate_json(research_path.read_text())
-    elif not script_path.exists() and providers.research is not None:
+    elif not script_path.exists() and providers.research is not None and providers.script.name != "custom":
         sheet, budget = _research(topic, research_path, providers.research, lambda d: report("research", 0.5, d))
 
     checkpoint("script")
@@ -493,16 +558,7 @@ def run_pipeline(
             _researched_script(topic, job_dir, sheet, providers.research, budget, providers.script.name)
         else:
             s = providers.script.generate(topic)
-            if providers.research is not None:
-                from video_studio.research import unresearched_medical
-
-                why = unresearched_medical([s.title, *s.sentences, *s.search_terms])
-                if why:
-                    raise ProviderError(
-                        f"This video turned out to be about a medical subject ({why}), but its topic did not look "
-                        "medical, so it was not fact-checked. Name the substance or condition in the topic.",
-                        retryable=False,
-                    )
+            _refuse_unchecked_medical(s, providers, settings)
             _write_json(script_path, {**asdict(s), "provider": providers.script.name})
     raw = json.loads(script_path.read_text())
     script = Script(title=raw["title"], sentences=raw["sentences"], search_terms=raw["search_terms"])

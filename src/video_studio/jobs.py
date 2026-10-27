@@ -177,6 +177,15 @@ def _partial(directory) -> dict | None:
         return None
 
 
+def _with_custom_script(providers: Providers, text: str) -> Providers:
+    """The user's script replaces the script provider. The director would rewrite it, so it does not run."""
+    from dataclasses import replace
+
+    from video_studio.script_text import CustomScriptProvider
+
+    return replace(providers, script=CustomScriptProvider(text), director=None)
+
+
 def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, final_attempt: bool) -> JobStatus:
     job = claim(job_id)
     if job is None:
@@ -197,6 +206,8 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
     if not uploaded:
         template = get_template(job.template)
         providers = providers or build_providers(settings, template)
+        if (job.options or {}).get("script"):
+            providers = _with_custom_script(providers, job.options["script"])
     directory = job_dir(settings.data_dir, job.tenant_id, job.id)
     last = {"t": 0.0, "p": -1.0}
 

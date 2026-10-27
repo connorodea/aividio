@@ -19,7 +19,7 @@ commercial launch.
 
 | Project | License | Pinned commit | Use |
 |---|---|---|---|
-| harry0703/MoneyPrinterTurbo | MIT | `6992380c5e82` | Reference only. No code vendored; our pipeline is independent. |
+| harry0703/MoneyPrinterTurbo | MIT (re-checked 2026-10-26) | `6992380c5e82` | Two files adapted (see below); MIT notice in `THIRD_PARTY_NOTICES.md`. Their bundled songs and fonts are **not** used. |
 | jongan69/ClipCaptionAI | MIT | `43d24a2c5fe0` | Reference only. |
 | SYSTRAN/faster-whisper | MIT | `9e472ae9de8b` | Candidate for word-level caption timing (VS-03-004). |
 | openai/whisper | MIT (code + weights) | `86098128c0b4` | Weights usable commercially. |
@@ -29,6 +29,17 @@ commercial launch.
 | OHF-Voice/piper1-gpl | GPL-3.0 | `619f513580c0` | Not used in-process; would need process isolation. |
 | remotion-dev/remotion | Remotion License (company license required above a size) | `1ca84d5657ac` | **Not adopted.** |
 | IgorShadurin/app.yumcut.com | PolyForm Noncommercial 1.0.0 | `7423bb9f09b6` | **Do not reuse.** UX reference only. |
+
+### Adapted code
+
+| Our file | Upstream file (MoneyPrinterTurbo `6992380c5e82`) | License | Obligation |
+|---|---|---|---|
+| `src/video_studio/script_text.py` | `app/utils/utils.py::split_string_by_punctuations`, `app/models/const.py::PUNCTUATIONS` | MIT | Keep the header and the notice in `THIRD_PARTY_NOTICES.md` |
+| `src/video_studio/providers/pixabay.py` | `app/services/material.py::search_videos_pixabay` | MIT | Same |
+
+Not taken from MoneyPrinterTurbo: `resource/songs/*.mp3` (no license; README says they come from YouTube videos),
+`resource/fonts/MicrosoftYaHei*`, `STHeiti*` (proprietary), `BeVietnamPro*`, `Charm*`, `UTM Kabel KT` (no license
+file shipped). Feature map: `docs/integrations/MONEYPRINTERTURBO.md`.
 
 ## Model weights
 
@@ -55,6 +66,7 @@ commercial launch.
 |---|---|---|
 | Procedural backgrounds | Original generated work | Default offline mode. |
 | Pexels | Pexels License (free commercial use, no attribution required) | We still store author + URL. Pexels forbids reselling unmodified clips and implying endorsement. |
+| Pixabay (`VS_MEDIA_PROVIDER=pixabay`, opt-in) | Pixabay Content License (free commercial use, no attribution required) | We store author + page URL. The license forbids selling unaltered copies and implying endorsement; footage of identifiable people, brands or artworks can carry third-party rights. |
 | Replicate: FLUX.1 [schnell] images (`black-forest-labs/flux-schnell`, default) | Apache-2.0 weights; outputs owned by the requester under Replicate's terms | AI images (`VS_MEDIA_PROVIDER=replicate`). Provenance `replicate:<model>`. Audited 2026-10-26; no new Python dependency (plain httpx). |
 | Replicate: Wan 2.2 image-to-video (`wan-video/wan-2.2-i2v-fast`, default) | Apache-2.0 weights; outputs owned by the requester under Replicate's terms | First-scene clips animated from a FLUX still. Changing `VS_REPLICATE_*_MODEL` needs a new row here: check the model's license page first. |
 | fal.ai: FLUX.1 [schnell] images, LTX-Video clips | Apache-2.0 / OpenRAIL-M | Optional backup to Replicate. |

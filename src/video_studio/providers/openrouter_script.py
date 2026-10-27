@@ -1,4 +1,5 @@
-"""Script generation via OpenRouter's OpenAI-compatible chat completions endpoint."""
+"""Script generation via an OpenAI-compatible chat completions endpoint: OpenRouter by default, or any other
+(OpenAI, DeepSeek, Groq, Ollama, a LiteLLM gateway) with `label`/`name` set by the caller."""
 
 import json
 from typing import Annotated
@@ -65,7 +66,7 @@ def _parse(content: str) -> _ScriptPayload:
 
 
 class OpenRouterScriptProvider:
-    name = "openrouter"
+    name: str
 
     def __init__(
         self,
@@ -73,13 +74,16 @@ class OpenRouterScriptProvider:
         model: str,
         client: httpx.Client | None = None,
         base_url: str = "https://openrouter.ai/api/v1",
+        *,
+        name: str = "openrouter",
+        label: str = "OpenRouter",
     ) -> None:
+        self.name = name
+        self._label = label
         self._url = f"{base_url.rstrip('/')}/chat/completions"
         self._model = model
-        self._headers = {
-            "Authorization": f"Bearer {api_key}",
-            "X-Title": "Video Studio",
-        }
+        # Local runtimes such as Ollama take no key.
+        self._headers = {"X-Title": "Video Studio", **({"Authorization": f"Bearer {api_key}"} if api_key else {})}
         self._client = httpx.Client() if client is None else client
 
     def generate(self, topic: str) -> Script:
@@ -107,7 +111,7 @@ class OpenRouterScriptProvider:
                 payload = _parse(content)
             except _ParseFailure as second_failure:
                 raise ProviderError(
-                    f"OpenRouter returned an invalid script after retry: {second_failure}",
+                    f"{self._label} returned an invalid script after retry: {second_failure}",
                     retryable=False,
                 ) from second_failure
         return Script(
@@ -129,23 +133,23 @@ class OpenRouterScriptProvider:
                 timeout=_REQUEST_TIMEOUT_S,
             )
         except httpx.RequestError as exc:
-            raise ProviderError(f"OpenRouter request failed: {exc}", retryable=True) from exc
+            raise ProviderError(f"{self._label} request failed: {exc}", retryable=True) from exc
 
         if response.status_code in _RETRYABLE_STATUS or response.is_server_error:
-            raise ProviderError(f"OpenRouter responded with HTTP {response.status_code}", retryable=True)
+            raise ProviderError(f"{self._label} responded with HTTP {response.status_code}", retryable=True)
         if response.is_error:
-            raise ProviderError(f"OpenRouter responded with HTTP {response.status_code}", retryable=False)
+            raise ProviderError(f"{self._label} responded with HTTP {response.status_code}", retryable=False)
 
         try:
             body = response.json()
         except ValueError as exc:
-            raise ProviderError("OpenRouter response body was not valid JSON", retryable=True) from exc
+            raise ProviderError(f"{self._label} response body was not valid JSON", retryable=True) from exc
 
         try:
             content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise ProviderError("OpenRouter response contained no message content", retryable=True) from exc
+            raise ProviderError(f"{self._label} response contained no message content", retryable=True) from exc
 
         if not isinstance(content, str) or not content.strip():
-            raise ProviderError("OpenRouter returned empty content", retryable=True)
+            raise ProviderError(f"{self._label} returned empty content", retryable=True)
         return content

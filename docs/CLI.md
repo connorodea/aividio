@@ -162,6 +162,12 @@ Switch to production: press `8`, click **Production**, paste your production key
 
 Check a broken setup: press `9`; every FAIL row says what is wrong.
 
+Narrate your own script instead of a written one (the topic is the title):
+
+```bash
+video-studio make "How tides work" --script-file tides.txt --open
+```
+
 Caption your own talking-head video (no full-screen app needed):
 
 ```bash

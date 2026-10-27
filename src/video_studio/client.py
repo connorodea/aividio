@@ -105,9 +105,12 @@ class Client:
             body["caption_style"] = caption_style
         return self._check(self.http.post(f"/v1/jobs/{job_id}/edits", json=body))
 
-    def create_job(self, topic: str, idempotency_key: str | None = None, template: str = "bold") -> dict:
+    def create_job(
+        self, topic: str, idempotency_key: str | None = None, template: str = "bold", script: str | None = None
+    ) -> dict:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
-        return self._check(self.http.post("/v1/jobs", json={"topic": topic, "template": template}, headers=headers))
+        body = {"topic": topic, "template": template, **({"script": script} if script is not None else {})}
+        return self._check(self.http.post("/v1/jobs", json=body, headers=headers))
 
     def upload(self, path: Path, on_progress=lambda sent, total: None) -> dict:
         """Upload a video in chunks, resuming from the server's offset after a dropped connection; then complete it."""
