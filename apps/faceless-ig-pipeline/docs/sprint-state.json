@@ -27,14 +27,20 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": null,
+  "active_cycle": {
+    "id": "2026-10-27T09-S08",
+    "work_package": "S08",
+    "claimed_at": "2026-10-27T09:53:09.484Z",
+    "expires_at": "2026-10-27T10:28:09.484Z",
+    "base_head": "dce69b620e45252d334d28f8336f1ec5b9b39edf"
+  },
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
     "2026-10-27T07-S06",
     "2026-10-27T08-S07"
   ],
-  "current_cycle": null,
+  "current_cycle": "2026-10-27T09-S08",
   "next_work_package": "S08",
   "backlog": [
     {
