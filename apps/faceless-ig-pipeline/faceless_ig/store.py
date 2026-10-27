@@ -279,6 +279,94 @@ class Store:
         return [dict(r) for r in self.db.execute(
             "SELECT * FROM posts WHERE status IN ('ready','container_ready') ORDER BY slot")]
 
+    def recovery_batch(self, page_ids: list[str], now: datetime, *, limit: int = 6,
+                       after_id: str | None = None) -> list[dict]:
+        """Cycle through currently due uncertain outcomes with bounded DB hydration.
+
+        Cursor is a stable post ID, not a row offset; newly inserted rows and
+        removed/reconciled posts therefore cannot cause permanent skips.
+        """
+        if type(limit) is not int or not 1 <= limit <= 50:
+            raise ValueError("Recovery batch limit must be between 1 and 50")
+        if not page_ids:
+            return []
+        marks = ",".join("?" for _ in page_ids)
+        base = f"""FROM posts AS p LEFT JOIN job_state AS j
+            ON j.job_key='recovery:' || p.id
+            WHERE p.page_id IN ({marks})
+              AND p.status IN ('publishing','publish_unknown','published_unresolved')
+              AND (j.next_attempt_at IS NULL OR j.next_attempt_at<=?)"""
+        args = [*page_ids, now.isoformat()]
+
+        def fetch(bound: str, count: int) -> list[dict]:
+            clause = f" AND p.id {bound} ?" if bound else ""
+            values = [*args, after_id] if bound else args
+            return [dict(r) for r in self.db.execute(
+                f"SELECT p.* {base}{clause} ORDER BY p.id LIMIT ?", [*values, count])]
+
+        if not isinstance(after_id, str):
+            return fetch("", limit)
+        rows = fetch(">", limit)
+        if len(rows) < limit:
+            rows += fetch("<=", limit - len(rows))
+        return rows
+
+    def publish_batch(self, page_ids: list[str], now: datetime, oldest: datetime,
+                      *, limit: int = 6, after: dict | None = None,
+                      exclude_ids: set[str] | None = None) -> list[dict]:
+        """Only currently due in-window jobs, with rotating (slot,id) cursor."""
+        if type(limit) is not int or not 1 <= limit <= 50:
+            raise ValueError("Publishing batch limit must be between 1 and 50")
+        if not page_ids:
+            return []
+        marks = ",".join("?" for _ in page_ids)
+        base = f"""FROM posts AS p LEFT JOIN job_state AS j
+            ON j.job_key='publish:' || p.id
+            WHERE p.page_id IN ({marks}) AND p.status IN ('ready','container_ready')
+              AND p.slot>=? AND p.slot<=?
+              AND (j.next_attempt_at IS NULL OR j.next_attempt_at<=?)"""
+        args = [*page_ids, oldest.isoformat(), now.isoformat(), now.isoformat()]
+        if exclude_ids:
+            # At most one tick's bounded work can be excluded; this keeps the
+            # second due pass from reprocessing a stuck post already visited.
+            if len(exclude_ids) > 50:
+                raise ValueError("Publishing exclusions exceed one tick's work cap")
+            base += f" AND p.id NOT IN ({','.join('?' for _ in exclude_ids)})"
+            args.extend(sorted(exclude_ids))
+        if (not isinstance(after, dict) or not isinstance(after.get('slot'), str)
+                or not isinstance(after.get('id'), str)):
+            after = None
+
+        def fetch(afterward: bool | None, count: int) -> list[dict]:
+            clause = ""
+            values = list(args)
+            if afterward is not None:
+                operator = ">" if afterward else "<"
+                tie_operator = ">" if afterward else "<="
+                clause = f" AND (p.slot {operator} ? OR (p.slot=? AND p.id {tie_operator} ?))"
+                values.extend([after['slot'], after['slot'], after['id']])
+            return [dict(r) for r in self.db.execute(
+                f"SELECT p.* {base}{clause} ORDER BY p.slot,p.id LIMIT ?", [*values, count])]
+
+        if after is None:
+            return fetch(None, limit)
+        rows = fetch(True, limit)
+        if len(rows) < limit:
+            rows += fetch(False, limit - len(rows))
+        return rows
+
+    def expired_batch(self, page_ids: list[str], oldest: datetime,
+                      *, limit: int = 100) -> list[dict]:
+        """Bounded maintenance of definitely missed, never-submitted posts."""
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("Expiration batch limit must be between 1 and 1000")
+        if not page_ids:
+            return []
+        marks = ",".join("?" for _ in page_ids)
+        return [dict(r) for r in self.db.execute(f"""SELECT * FROM posts
+            WHERE page_id IN ({marks}) AND status IN ('ready','container_ready')
+              AND slot<? ORDER BY slot,id LIMIT ?""", [*page_ids, oldest.isoformat(), limit])]
+
     def update(self, post_id: str, **changes):
         allowed = {"status", "container_id", "media_id", "permalink"}
         if not changes or set(changes) - allowed:

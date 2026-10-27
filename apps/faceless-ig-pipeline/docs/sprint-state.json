@@ -27,13 +27,7 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": {
-    "cycle_id": "2026-10-27T12-S11",
-    "work_package": "S11",
-    "owner": "scheduled-engineering-run",
-    "claimed_at": "2026-10-27T12:56:12.207636+00:00",
-    "expires_at": "2026-10-27T13:31:12.207636+00:00"
-  },
+  "active_cycle": null,
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
@@ -41,10 +35,11 @@
     "2026-10-27T08-S07",
     "2026-10-27T09-S08",
     "2026-10-27T10-S09",
-    "2026-10-27T11-S10"
+    "2026-10-27T11-S10",
+    "2026-10-27T12-S11"
   ],
-  "current_cycle": "2026-10-27T12-S11",
-  "next_work_package": "S11",
+  "current_cycle": null,
+  "next_work_package": "S12",
   "backlog": [
     {
       "id": "S01",
@@ -229,13 +224,23 @@
       "id": "S11",
       "priority": 3,
       "title": "Bound recovery and publication work per worker pass",
-      "status": "candidate",
+      "status": "done",
       "evidence_source": "faceless_ig/engine.py:tick",
-      "evidence": "Generation and insights are capped; recovery and publication loops can traverse an entire eligible backlog.",
+      "evidence": "Pre-fix failing tests measured 250 recovery reads, 500 publish work-item visits and 240 expiration writes. SQL-limited due batches plus persisted cursors cap recovery and publishing at six and expiry maintenance at 100 per tick.",
       "acceptance_criteria": [
         "Reproduce heartbeat delay with a large restored queue before designing a fix.",
         "Bound work with persisted or deterministic fair continuation.",
         "Keep recovery priority, uncertain-state safety and due-post grace handling."
+      ],
+      "verification": "7 deterministic new tests; 261 passing offline suite tests, 7 focused tests, py_compile and diff checks; docs/verification-s11.json",
+      "changed_files": [
+        "faceless_ig/store.py",
+        "faceless_ig/engine.py",
+        "faceless_ig/config.py",
+        "config.example.json",
+        "tests/test_bounded_worker.py",
+        "README.md",
+        "CHANGELOG.md"
       ]
     },
     {
@@ -282,15 +287,16 @@
     "No change to the daily content task identity, cadence or draft-only scope",
     "No live API, audience, revenue or deployment claims without actual evidence"
   ],
-  "last_checkpoint_at": "2026-10-27T12:06:06.347426+00:00",
+  "last_checkpoint_at": "2026-10-27T13:11:00.569652+00:00",
   "last_verification": {
-    "tests_passed": 254,
+    "tests_passed": 261,
     "tests_failed": 0,
     "targeted_cli_checks": 0,
     "release": "0.3.1",
-    "cycle_id": "2026-10-27T11-S10",
-    "command": "TMPDIR=/private/tmp .venv/bin/python -m unittest discover -s tests -q",
-    "external_api_calls": false
+    "cycle_id": "2026-10-27T12-S11",
+    "command": "TMPDIR=/private/tmp /private/tmp/faceless-ig-sprint-20261027T11-s10/repo/.venv/bin/python -m unittest discover -s tests -q",
+    "external_api_calls": false,
+    "evidence_file": "docs/verification-s11.json"
   },
   "repository": {
     "full_name": "connorodea/Faceless-ig-pipeline",

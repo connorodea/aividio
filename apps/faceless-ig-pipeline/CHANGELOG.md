@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — S11 bounded worker backlog processing
+
+- Replace unbounded recovery and publish-queue scans with SQL-filtered, bounded due batches. Persist stable cursors in runtime state, rotating through eligible rows without re-fetching the full queue into Python.
+- Limit each tick to six reconciliation work items, six in-window publishing work items **shared** across pre- and post-generation passes, and 100 expired, definitely unsubmitted rows for incremental `missed` cleanup (configurable within validated bounds). Do not process the same stalled post twice within one tick.
+- Preserve uncertain-write holds, recovery-before-publish ordering, page/account controls, cooldowns and the final grace-boundary recheck. Explicitly exclude blocked/deferred rows from eligible work; no database version change or queued-state reset.
+- Before the fix, offline regression fixtures showed 250 reconciliation calls, 500 publication work-item visits across two passes, and 240 expiry updates in a single tick. Afterward, 261 offline tests pass, including seven new bounded-backlog/config/safety regressions; see `docs/verification-s11.json`. No live Meta requests or deployment.
+
 ## Unreleased — S10 observed insight freshness and creative context
 
 - Reports include saved source URL/domain, creative template/background context and per-post insight freshness without inferring a template for legacy rows.

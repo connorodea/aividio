@@ -141,6 +141,9 @@ Values shipped in `config.example.json`:
 | `retry_base_seconds` / `retry_max_seconds` | 300 / 21600 | Exponential failure cooldown base and cap |
 | `reconcile_interval_minutes` | 15 | Interval between unresolved publication checks |
 | `max_publish_lateness_minutes` | 120 | Publication grace window; older queued posts become `missed` |
+| `max_recovery_per_tick` | 6 | Maximum uncertain-publication reconciliation attempts per worker pass |
+| `max_publish_per_tick` | 6 | Maximum in-window publication work items across both due passes in one tick |
+| `max_expired_per_tick` | 100 | Maximum definitely expired, never-submitted posts marked `missed` per tick |
 | `heartbeat_stale_seconds` | 1800 | Completed-tick heartbeat age allowed by the health check |
 
 **Daily budgets count paid generation attempts, not dollars, tokens, published posts or individual model calls.** An attempt can include writing and verification, or only verification when a written checkpoint exists. Reservations remain counted after failures. Resuming a verified draft for photo/render work consumes its separate asset limit without reserving another daily generation attempt. SQLite counters survive restarts. The budget day is when paid generation occurs, even for a later slot. Configure provider-side billing controls separately for monetary limits.
@@ -148,6 +151,8 @@ Values shipped in `config.example.json`:
 Preflight catches missing model/provider/photo configuration before reserving an attempt. No fresh relevant source also defers without consuming a daily attempt. Repeated source failures and terminal quality rejections are bounded; there is no recursive rewriting loop.
 
 Retry deadlines survive restarts. Transient failures use backoff and supported `Retry-After` values, which may exceed the ordinary cap. Definitive publishing rejections can be blocked for repair. An ambiguous publication write enters reconciliation and never automatically authorizes another submission.
+
+**Large recovered queues:** Scheduled recovery and publication now use due-only, page-scoped SQL batches rather than hydrating and traversing the entire queue. Saved ID/slot cursors ensure bounded continuation across worker ticks even when a post remains unresolved, and a post cannot be attempted twice across the pre- and post-generation due passes in one tick. Reconciliation of previously submitted or uncertain outcomes precedes new publishing work. Expired `ready`/`container_ready` posts are marked `missed` in batches, without blocking in-window posts; a large expired backlog may take multiple ticks to clear. Pauses, persistent account binding, offer checks and the last-moment publication grace check remain mandatory. The limits bound application work-item counts, not the wall-clock duration of a slow third-party request. Use `status` and `doctor` to inspect the worker heartbeat; a healthy heartbeat is not proof of publication success.
 
 ### Resume completed work and repair exports
 

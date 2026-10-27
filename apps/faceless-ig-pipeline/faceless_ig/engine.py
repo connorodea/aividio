@@ -513,26 +513,83 @@ def collect_insights(config: dict, *, store: Store | None = None,
             store.close()
 
 
-def _publish_due(config: dict, pages: dict, store: Store, result: dict):
-    for post in store.queued():
+def _recover_due(config: dict, pages: dict, store: Store, result: dict):
+    """Reconcile uncertain writes first, without unbounded remote API work."""
+    eligible = [pid for pid, page in pages.items() if page.get("auto_publish")]
+    if not eligible:
+        return
+    now = _now(store)
+    batch = store.recovery_batch(eligible, now, limit=config.get("max_recovery_per_tick", 6),
+                                 after_id=store.state("recovery_cursor"))
+    for post in batch:
         now = _now(store)
-        page = pages.get(post["page_id"])
-        if not page or not page.get("auto_publish") or not config.get("publishing_enabled"):
+        # Save scan progress before remote reads. Uncertain writes remain held,
+        # and a crash only delays a later read; it never permits resubmission.
+        store.set_state("recovery_cursor", post["id"], now)
+        page = pages[post["page_id"]]
+        key = "recovery:" + post["id"]
+        if not store.due(key, now):
             continue
+        try:
+            publisher = publisher_for(config, page)
+            check_publisher_identity(page, publisher, store)
+            recover_publication(store, post, publisher)
+            store.clear_job(key)
+            if store.get(post["id"])["status"] != "published":
+                store.defer(key, _now(store), config.get("reconcile_interval_minutes", 15) * 60,
+                            reason="awaiting_publication_evidence")
+        except Exception as exc:
+            _job_failure(config, store, key, _now(store), exc)
+            _record_failure(store, "recovery_error", exc, post["id"])
+            result["errors"] += 1
+
+
+def _publish_due(config: dict, pages: dict, store: Store, result: dict,
+                 work_budget: dict | None = None):
+    """Bound expiry maintenance and eligible publishing across both tick passes."""
+    if not config.get("publishing_enabled"):
+        return
+    eligible = [pid for pid, page in pages.items() if page.get("auto_publish")]
+    if not eligible:
+        return
+    if work_budget is None:
+        work_budget = {"publish": config.get("max_publish_per_tick", 6),
+                       "expire": config.get("max_expired_per_tick", 100), "seen": set()}
+    now = _now(store)
+    oldest = now - timedelta(minutes=config.get("max_publish_lateness_minutes", 120))
+    if work_budget["expire"] > 0:
+        # Stale posts are never submitted. Cleanup progresses by changing their
+        # status, leaving the next bounded batch visible on the next tick.
+        for post in store.expired_batch(eligible, oldest, limit=work_budget["expire"]):
+            store.update(post["id"], status="missed")
+            work_budget["expire"] -= 1
+    if work_budget["publish"] <= 0:
+        return
+    posts = store.publish_batch(eligible, now, oldest, limit=work_budget["publish"],
+                                after=store.state("publish_cursor"),
+                                exclude_ids=work_budget.setdefault("seen", set()))
+    for post in posts:
+        now = _now(store)
+        # Persist fair continuation even when a due post cannot make progress
+        # because another same-page outcome is still uncertain.
+        store.set_state("publish_cursor", {"slot": post["slot"], "id": post["id"]}, now)
+        work_budget["publish"] -= 1
+        work_budget["seen"].add(post["id"])
         slot = datetime.fromisoformat(post["slot"])
-        oldest = now - timedelta(minutes=config.get("max_publish_lateness_minutes", 120))
-        if slot < oldest:
+        if slot < now - timedelta(minutes=config.get("max_publish_lateness_minutes", 120)):
             store.update(post["id"], status="missed")
             continue
         key = "publish:" + post["id"]
         if slot > now or not store.due(key, now):
             continue
+        page = pages[post["page_id"]]
         try:
             publish_one(config, page, store, post)
-            if store.get(post["id"])["status"] == "published":
+            current_status = store.get(post["id"])["status"]
+            if current_status == "published":
                 result["published"].append(post["id"])
                 store.clear_job(key)
-            elif store.get(post["id"])["status"] == "container_ready" and store.due(key, now):
+            elif current_status == "container_ready" and store.due(key, now):
                 store.defer(key, now, 60, reason="container_processing")
         except PublisherError as exc:
             if not getattr(exc, "retryable", False) and not isinstance(exc, PublishUncertain):
@@ -563,24 +620,11 @@ def tick(config: dict, now: datetime | None = None) -> dict:
             result["paused"] = True
             return result
         if config.get("publishing_enabled"):
-            for post in store.recovery_rows():
-                page = pages.get(post["page_id"])
-                key = "recovery:" + post["id"]
-                if (page and page.get("auto_publish") and post["status"] != "container_ready"
-                        and store.due(key, now)):
-                    try:
-                        publisher = publisher_for(config, page)
-                        check_publisher_identity(page, publisher, store)
-                        recover_publication(store, post, publisher)
-                        store.clear_job(key)
-                        if store.get(post["id"])["status"] != "published":
-                            store.defer(key, now, config.get("reconcile_interval_minutes", 15) * 60,
-                                        reason="awaiting_publication_evidence")
-                    except Exception as exc:
-                        _job_failure(config, store, key, now, exc)
-                        _record_failure(store, "recovery_error", exc, post["id"])
-                        result["errors"] += 1
-        _publish_due(config, pages, store, result)
+            _recover_due(config, pages, store, result)
+        # Both due passes share these caps, including after slow generation.
+        publish_budget = {"publish": config.get("max_publish_per_tick", 6),
+                          "expire": config.get("max_expired_per_tick", 100), "seen": set()}
+        _publish_due(config, pages, store, result, publish_budget)
         # Persist rotation so a large first page does not monopolize a small tick budget.
         ordered = list(pages.values())
         if ordered:
@@ -621,7 +665,7 @@ def tick(config: dict, now: datetime | None = None) -> dict:
                     _record_failure(store, "generation_error", exc)
                     result["errors"] += 1
         # Refresh the live clock after generation; a delayed pass cannot bypass lateness.
-        _publish_due(config, pages, store, result)
+        _publish_due(config, pages, store, result, publish_budget)
         insights_config = {**config, "pages": list(pages.values())}
         measured = collect_insights(insights_config, store=store, now=_now(store))
         result["insights_recorded"] = len(measured["recorded"])
