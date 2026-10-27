@@ -27,7 +27,13 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": null,
+  "active_cycle": {
+    "cycle_id": "2026-10-27T12-S11",
+    "work_package": "S11",
+    "owner": "scheduled-engineering-run",
+    "claimed_at": "2026-10-27T12:56:12.207636+00:00",
+    "expires_at": "2026-10-27T13:31:12.207636+00:00"
+  },
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
@@ -37,7 +43,7 @@
     "2026-10-27T10-S09",
     "2026-10-27T11-S10"
   ],
-  "current_cycle": null,
+  "current_cycle": "2026-10-27T12-S11",
   "next_work_package": "S11",
   "backlog": [
     {
