@@ -27,13 +27,7 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": {
-    "cycle_id": "2026-10-27T16-S13-precloseout",
-    "work_package": "S13",
-    "claimed_at": "2026-10-27T16:53:49.785Z",
-    "expires_at": "2026-10-27T17:08:49.785Z",
-    "purpose": "Independent current-main offline release audit and evidence checkpoint"
-  },
+  "active_cycle": null,
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
@@ -45,10 +39,11 @@
     "2026-10-27T12-S11",
     "2026-10-27T13-S12",
     "2026-10-27T14-S13",
-    "2026-10-27T15-S13-hygiene"
+    "2026-10-27T15-S13-hygiene",
+    "2026-10-27T16-S13-precloseout"
   ],
-  "current_cycle": "2026-10-27T16-S13-precloseout",
-  "next_work_package": "S13",
+  "current_cycle": null,
+  "next_work_package": "S13 deadline closeout",
   "backlog": [
     {
       "id": "S01",
@@ -323,21 +318,20 @@
     "No change to the daily content task identity, cadence or draft-only scope",
     "No live API, audience, revenue or deployment claims without actual evidence"
   ],
-  "last_checkpoint_at": "2026-10-27T15:55:41.933Z",
+  "last_checkpoint_at": "2026-10-27T16:55:18.769Z",
   "last_verification": {
-    "cycle_id": "2026-10-27T15-S13-hygiene",
+    "cycle_id": "2026-10-27T16-S13-precloseout",
     "release": "0.3.1 + S05–S13",
+    "checked_source_commit": "9629d5dc9294f4e615c305bd2cd5dfc036e8e3f6",
     "tests_passed": 275,
     "tests_failed": 0,
-    "focused_tests_passed": 28,
     "cli_checks_passed": 8,
     "rendered_jpegs": 9,
-    "pre_fix_sqlite_resource_warnings": 13,
-    "post_fix_sqlite_resource_warnings": 0,
+    "resource_warnings_observed": 0,
     "command": "TMPDIR=/private/tmp PYTHONTRACEMALLOC=1 .venv/bin/python -W always::ResourceWarning -m unittest discover -s tests -q",
     "smoke_command": "TMPDIR=/private/tmp .venv/bin/python scripts/verify_offline_release.py",
     "external_api_calls": false,
-    "evidence_file": "docs/verification-s13-hygiene.json"
+    "evidence_file": "docs/verification-s13-precloseout.json"
   },
   "repository": {
     "full_name": "connorodea/Faceless-ig-pipeline",
@@ -352,5 +346,5 @@
     "completed_work_and_deadline_preserved": true,
     "daily_content_schedule_and_scope_unchanged": true
   },
-  "next_action": "Record current-head offline release audit and preserve S13 deadline-only final closeout."
+  "next_action": "At/after 2026-10-27T17:51:19Z, independently fetch remote main and confirm S13 evidence, then close the sprint without new implementation."
 }

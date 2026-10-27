@@ -82,17 +82,19 @@
     "remote_timing": "Local submission checks cannot control completion time of an already-submitted remote request."
   },
   "latest_sprint_checkpoint": {
-    "cycle_id": "2026-10-27T14-S13",
-    "checked_at": "2026-10-27T15:02:36.438690+00:00",
+    "cycle_id": "2026-10-27T16-S13-precloseout",
+    "checked_at": "2026-10-27T16:55:18.769Z",
+    "checked_source_commit": "9629d5dc9294f4e615c305bd2cd5dfc036e8e3f6",
     "tests_passed": 275,
     "tests_failed": 0,
     "new_tests_since_v0_3_1": 54,
     "cli_checks_passed": 8,
     "rendered_jpegs": 9,
-    "command": "TMPDIR=/private/tmp .venv/bin/python -m unittest discover -s tests -q",
+    "resource_warnings_observed": 0,
+    "command": "TMPDIR=/private/tmp PYTHONTRACEMALLOC=1 .venv/bin/python -W always::ResourceWarning -m unittest discover -s tests -q",
     "smoke_command": "TMPDIR=/private/tmp .venv/bin/python scripts/verify_offline_release.py",
-    "evidence_file": "docs/verification-s13.json",
-    "scope": "Offline integrated release smoke and production readiness documentation, not live commissioning.",
-    "limitations": "No live Meta/LLM/Pexels, live HTTPS host, publication, deployment or verified affiliate results."
+    "evidence_file": "docs/verification-s13-precloseout.json",
+    "scope": "Independent clean-worktree re-run against authoritative remote source; release remains offline-only and not production approved.",
+    "limitations": "No live Meta/LLM/Pexels calls, public HTTPS host, publishing, deployment or verified affiliate results."
   }
 }
