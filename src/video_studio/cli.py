@@ -150,6 +150,12 @@ def _make(args: argparse.Namespace) -> int:
             script = Path(args.script_file).expanduser().read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             raise SystemExit(f"cannot read script file: {exc}") from exc
+        from video_studio.script_text import parse_script
+
+        try:  # malformed markup is refused here with the same message the API would give (422)
+            parse_script(script)
+        except ValueError as exc:
+            raise SystemExit(f"script file: {exc}") from exc
     extra = {"script": script} if script is not None else {}
     job = c.create_job(args.topic, args.idempotency_key, args.template, **extra)
     console.print(f"created job [magenta]{job['id']}[/] with template [bold]{job['template']}[/]")

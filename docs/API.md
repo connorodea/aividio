@@ -140,7 +140,7 @@ Request body (`application/json`, required) — `JobCreate`:
 | `template` | string | no | Defaults to `"bold"`; a template name from `GET /v1/templates`, or `"auto"` for the tenant's current `GET /v1/recommendations` pick (resolved once, at creation) |
 | `source_upload_id` | string (uuid) | no | A `ready` upload from `POST /v1/uploads`: caption that video instead of generating one. The job's `topic` becomes the file name and `template` the caption style |
 | `captions` | object | no | Only with `source_upload_id` — `CaptionOptions`, below |
-| `script` | string | no | Narrate this text instead of a written script; not with `source_upload_id`. 20–5000 characters, at most 40 sentences after splitting on `. ! ? …` (and CJK/Arabic marks; `2.5` and `1,000` are not breaks). The `topic` becomes the title and the footage search term. Research and the director pipeline are skipped; a script that reads as medical fails the job (`error` says why) unless the operator set `VS_RESEARCH=off`. Echoed in `JobOut.options.script`; an `Idempotency-Key` replay with a different script is `409` |
+| `script` | string | no | Narrate this text instead of a written script; not with `source_upload_id`. 20–5000 characters, at most 40 narration lines after splitting on `. ! ? …` (and CJK/Arabic marks; `2.5` and `1,000` are not breaks) and at each `<break>`. May use [script markup](#script-markup): blank lines for scenes, `[notes]` for visuals, `<break 1s>` for pauses; malformed markup is `422`. The `topic` becomes the title and the footage search term (a scene's `[note]` replaces the search term for that scene). Research and the director pipeline are skipped; a script that reads as medical fails the job (`error` says why) unless the operator set `VS_RESEARCH=off`. Echoed in `JobOut.options.script`; an `Idempotency-Key` replay with a different script is `409` |
 
 `CaptionOptions` (every field optional):
 
@@ -179,6 +179,27 @@ Narrate your own script:
 ```bash
 curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
   -d '{"topic": "How tides work", "script": "The moon pulls on the ocean. That pull makes a bulge of water."}'
+```
+
+#### Script markup
+
+The narration is the script word for word, minus the markup below.
+
+| Markup | Effect |
+|---|---|
+| Blank line | Starts a new scene. Each scene gets one visual and may hold several sentences; the visual changes when the next scene starts speaking. A script with no blank line keeps one scene (and one visual) per sentence |
+| `[a note]` | Steers that scene's visual: it is the stock-footage search term or the AI image prompt. Never spoken and never captioned. Several notes in one scene are joined with `; ` (200 characters at most). In a script with no blank line, the note applies to every sentence |
+| `<break 1s>`, `<break 0.5s>`, `<break 500ms>` | Adds that much silence to the narration at that point (more than 0, at most 5 s each). No caption shows during the silence; a break in mid-sentence splits it into two narration lines. A break before the first word delays the narration; one after the last word holds the final visual |
+
+`422` for: a `[` never closed or a `]` with no `[` (a note cannot span a blank line), an empty `[]`, a `<break`
+with a value other than seconds/milliseconds (`<break 1 sec>`, `<break>`), a break of 0 or over 5 s, and a scene
+with no words once notes and breaks are removed. The `detail` names the scene. Text like `3 < 5` is not markup.
+
+```bash
+curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d @- <<'JSON'
+{"topic": "How tides work", "script": "[ocean waves at sunset] The moon pulls on the ocean.\n\n[earth from space] As Earth turns, coasts pass through the bulge. <break 1s> Then the water drops away.\n\n[beach at low tide] So the tide rises and falls twice a day."}
+JSON
 ```
 
 Caption an uploaded video (see `POST /v1/uploads` for getting `UPLOAD_ID`):

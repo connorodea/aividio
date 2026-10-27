@@ -9,7 +9,7 @@ import json
 import logging
 import os
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -321,11 +321,13 @@ def plan_timeline(
     cues: list[Cue] | None = None,
     effects: Effects | None = None,
 ) -> Timeline:
-    """Pure function: one scene per sentence, visuals tile the timeline, captions follow speech."""
-    if len(spans) != len(script.sentences) or len(media) != len(spans):
+    """Pure function: one visual per scene (one sentence per scene unless the script groups them), visuals tile
+    the timeline and cut where a scene starts speaking, captions follow speech (none during a <break>)."""
+    firsts = scene_starts(script)
+    if len(spans) != len(script.sentences) or len(media) != len(firsts):
         raise ValueError("script, media and narration spans must align")
     template = template or get_template(DEFAULT_TEMPLATE)
-    narration_ms = spans[-1][0] + spans[-1][1]
+    narration_ms = narration_end_ms(script, spans)
     duration = narration_ms + template.tail_ms
     assets = [
         Asset(
@@ -337,11 +339,11 @@ def plan_timeline(
         )
     ]
     items: list = [AudioClip(asset_id="narration", start_ms=0, duration_ms=narration_ms)]
-    for i, (m, (start, _)) in enumerate(zip(media, spans, strict=True)):
+    for i, (m, first) in enumerate(zip(media, firsts, strict=True)):
         aid = f"visual_{i:02d}"
         assets.append(Asset(id=aid, kind=m["kind"], path=m["path"], sha256=m["sha256"], provenance=m["provenance"]))
-        v_start = 0 if i == 0 else start
-        v_end = spans[i + 1][0] if i + 1 < len(spans) else duration
+        v_start = 0 if i == 0 else spans[first][0]
+        v_end = spans[firsts[i + 1]][0] if i + 1 < len(firsts) else duration
         items.append(
             VisualClip(
                 asset_id=aid,
@@ -368,18 +370,35 @@ def plan_timeline(
     )
 
 
+def scene_starts(script: Script) -> list[int]:
+    """Index of the first sentence of each scene."""
+    scene_of = script.scene_of()
+    return [i for i, k in enumerate(scene_of) if i == 0 or k != scene_of[i - 1]]
+
+
+def narration_end_ms(script: Script, spans: list[tuple[int, int]]) -> int:
+    """End of the narration, including silence from a <break> after the last sentence."""
+    return spans[-1][0] + spans[-1][1] + script.pauses()[len(spans) - 1]
+
+
 def plan_job_effects(
-    template: Template | None, settings: Settings, seed: str, spans: list[tuple[int, int]]
+    template: Template | None,
+    settings: Settings,
+    seed: str,
+    spans: list[tuple[int, int]],
+    script: Script | None = None,
 ) -> Effects | None:
     """The template's effects for this job, or None when effects are off or the template has none.
 
-    Scene cuts sit where each sentence after the first starts (see plan_timeline)."""
+    Scene cuts sit where each scene after the first starts speaking (see plan_timeline)."""
     template = template or get_template(DEFAULT_TEMPLATE)
     if template.effects is None or settings.effects_dir is None:
         return None
     library = load_library(settings.effects_dir)
-    duration = spans[-1][0] + spans[-1][1] + template.tail_ms
-    return plan_effects(template.effects, library, seed, [start for start, _ in spans[1:]], duration)
+    script = script or Script(title="", sentences=[""] * len(spans))
+    duration = narration_end_ms(script, spans) + template.tail_ms
+    cuts = [spans[i][0] for i in scene_starts(script)[1:]]
+    return plan_effects(template.effects, library, seed, cuts, duration)
 
 
 _ALIGNERS: dict[str, object] = {}
@@ -494,6 +513,19 @@ def _research_summary(job_dir: Path, sheet) -> dict:
     }
 
 
+def _truncated(script: Script, n: int) -> Script:
+    """The first n sentences, with their scenes, pauses and the notes of the scenes that remain."""
+    scenes = script.scenes[:n] if script.scenes is not None else None
+    notes = script.notes[: scenes[-1] + 1] if script.notes is not None and scenes else script.notes
+    return replace(
+        script,
+        sentences=script.sentences[:n],
+        scenes=scenes,
+        pauses_ms=script.pauses_ms[:n] if script.pauses_ms is not None else None,
+        notes=notes,
+    )
+
+
 def run_pipeline(
     topic: str,
     job_dir: Path,
@@ -561,16 +593,28 @@ def run_pipeline(
             _refuse_unchecked_medical(s, providers, settings)
             _write_json(script_path, {**asdict(s), "provider": providers.script.name})
     raw = json.loads(script_path.read_text())
-    script = Script(title=raw["title"], sentences=raw["sentences"], search_terms=raw["search_terms"])
+    script = Script(
+        title=raw["title"],
+        sentences=raw["sentences"],
+        search_terms=raw["search_terms"],
+        scenes=raw.get("scenes"),
+        pauses_ms=raw.get("pauses_ms"),
+        lead_ms=raw.get("lead_ms") or 0,
+        notes=raw.get("notes"),
+    )
 
     checkpoint("media")
     media_path = job_dir / "media.json"
     if not media_path.exists():
         terms = script.search_terms or [script.title]
+        notes = script.notes or []
+        n_scenes = len(scene_starts(script))
         media = []
-        for i in range(len(script.sentences)):
-            report("media", i / len(script.sentences), f"visual {i + 1}/{len(script.sentences)}")
-            r = providers.media.fetch(terms[i % len(terms)], i, job_dir / "media", 1080, 1920)
+        for i in range(n_scenes):
+            report("media", i / n_scenes, f"visual {i + 1}/{n_scenes}")
+            # A scene's [note] in a user script is its search term / image prompt.
+            query = notes[i] if i < len(notes) and notes[i] else terms[i % len(terms)]
+            r = providers.media.fetch(query, i, job_dir / "media", 1080, 1920)
             media.append(
                 {
                     "path": str(r.path.relative_to(job_dir)),
@@ -592,26 +636,28 @@ def run_pipeline(
 
             tail += SOURCES_CARD_MS
         parts: list[Path] = []
-        total = 0
+        pauses = script.pauses()
+        total = script.lead_ms
         for i, s in enumerate(script.sentences):
             report("narration", i / len(script.sentences), f"line {i + 1}/{len(script.sentences)}")
             part = providers.tts.synthesize(s, job_dir / "audio" / f"line_{i:02d}.wav")
             dur = wav_duration_ms(part)
             if dur <= 0:
                 raise ProviderError(f"TTS produced empty audio for {part.name}", retryable=True)
-            projected = total + (GAP_MS if parts else 0) + dur
+            projected = total + (GAP_MS + pauses[i - 1] if parts else 0) + dur
             # Always keep the first sentence; stop before a sentence that would push past the plan's length.
             if max_duration_ms is not None and parts and projected + tail > max_duration_ms:
-                script = Script(title=script.title, sentences=script.sentences[:i], search_terms=script.search_terms)
+                script = _truncated(script, i)
                 if sheet is not None:
                     _check_truncated(sheet, script.sentences, raw.get("claims", [])[:i])
-                _write_json(script_path, {**raw, "sentences": script.sentences, "truncated_to_ms": max_duration_ms})
-                media = media[:i]
+                kept = {k: getattr(script, k) for k in ("sentences", "scenes", "pauses_ms", "notes")}
+                _write_json(script_path, {**raw, **kept, "truncated_to_ms": max_duration_ms})
+                media = media[: len(scene_starts(script))]
                 _write_json(media_path, media)
                 break
             parts.append(part)
             total = projected
-        spans = concat_wavs(parts, narration)
+        spans = concat_wavs(parts, narration, pauses_ms=pauses[: len(parts)], lead_ms=script.lead_ms)
         _write_json(narr_meta, {"spans": spans, "sha256": _sha256(narration), "provider": providers.tts.name})
     narr = json.loads(narr_meta.read_text())
 
@@ -622,7 +668,7 @@ def run_pipeline(
         cues = None
         if settings.caption_timing == "whisper":
             cues = _aligned_cues(job_dir, narration, script, spans, settings, template)
-        effects = plan_job_effects(template, settings, seed or job_dir.name, spans)
+        effects = plan_job_effects(template, settings, seed or job_dir.name, spans, script)
         tl = plan_timeline(
             script,
             media,

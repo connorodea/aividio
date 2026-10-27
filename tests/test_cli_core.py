@@ -222,6 +222,16 @@ def test_make_happy_and_failed(fake_client_factory, capsys, monkeypatch, tmp_pat
     assert "failed" in capsys.readouterr().out
 
 
+def test_make_script_file_markup_is_checked_before_creating(fake_client_factory, tmp_path):
+    c = FakeClient(job=_ok_job("job-abc"))
+    fake_client_factory(c)
+    bad = tmp_path / "bad.txt"
+    bad.write_text("The moon pulls on the ocean.\n\n[never closed. That pull makes a bulge.", encoding="utf-8")
+    with pytest.raises(SystemExit, match=r"script file: scene 2: \[ is never closed"):
+        cli.main(["make", "Tides", "--script-file", str(bad)])
+    assert c.calls == []
+
+
 def test_login_success(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("video_studio.client.CONFIG_PATH", tmp_path / "cfg.json")
 

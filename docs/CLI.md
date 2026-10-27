@@ -168,6 +168,16 @@ Narrate your own script instead of a written one (the topic is the title):
 video-studio make "How tides work" --script-file tides.txt --open
 ```
 
+The file may use script markup (docs/API.md, "Script markup"): a blank line starts a new scene with its own
+visual, `[a note]` steers that scene's visual and is never spoken, `<break 1s>` (or `0.5s`, `500ms`; at most 5 s)
+adds a pause. A malformed file is refused before the job is queued, with the scene that is wrong:
+
+```text
+[ocean waves at sunset] The moon pulls on the ocean.
+
+[earth from space] As Earth turns, coasts pass through the bulge. <break 1s> Then the water drops away.
+```
+
 Caption your own talking-head video (no full-screen app needed):
 
 ```bash

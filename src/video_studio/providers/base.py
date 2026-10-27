@@ -12,6 +12,17 @@ class Script:
     title: str
     sentences: list[str]
     search_terms: list[str] = field(default_factory=list)
+    # User-script markup (script_text.py). None: every sentence is its own scene with no extra pause.
+    scenes: list[int] | None = None  # scene index per sentence, 0-based and non-decreasing
+    pauses_ms: list[int] | None = None  # extra silence after each sentence
+    lead_ms: int = 0  # silence before the first sentence
+    notes: list[str] | None = None  # visual note per scene ("" = none)
+
+    def scene_of(self) -> list[int]:
+        return self.scenes if self.scenes is not None else list(range(len(self.sentences)))
+
+    def pauses(self) -> list[int]:
+        return self.pauses_ms if self.pauses_ms is not None else [0] * len(self.sentences)
 
 
 class ScriptProvider(Protocol):
