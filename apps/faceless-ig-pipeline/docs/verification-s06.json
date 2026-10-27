@@ -1,0 +1,46 @@
+{
+  "cycle_id": "2026-10-27T07-S06",
+  "verified_at": "2026-10-27T08:02:56.557Z",
+  "application_version": "0.3.1",
+  "base_commit": "fb8995f3a77937feb545ef981fdcad5bbb0e7035",
+  "method": "Offline Python 3.13 unittest suite on archived v0.3.1 source, with prior S05 files reconstructed byte-for-byte from canonical GitHub; Git blob SHA of each S06 source and test matches tested local bytes.",
+  "commands": [
+    {
+      "command": "python3 -m unittest tests.test_public_listings -q",
+      "tests_passed": 3,
+      "tests_failed": 0
+    },
+    {
+      "command": "python3 -m unittest discover -s tests -q",
+      "tests_passed": 227,
+      "tests_failed": 0,
+      "duration_seconds": 5.207,
+      "prior_verified_tests": 224
+    },
+    {
+      "command": "python3 -m unittest tests.test_public_listings tests.test_funnel -q",
+      "tests_passed": 20,
+      "tests_failed": 0
+    },
+    {
+      "command": "python3 -m py_compile faceless_ig/store.py faceless_ig/web.py tests/test_public_listings.py",
+      "exit_code": 0
+    }
+  ],
+  "regressions": [
+    "Six hundred mixed rows: disabled pages, queued statuses and bad/non-object JSON do not displace valid cards",
+    "Root and per-page listings preserve thirty most recent visible cards while avoiding legacy unbounded rows()",
+    "Equal slot times have deterministic id-descending tie-break, unknown/disabled pages remain hidden and empty selection returns no rows",
+    "SQL trace proves one SELECT * FROM posts with pre-limit JSON filtering and LIMIT 30"
+  ],
+  "limitations": [
+    "Offline mocked WSGI and SQLite 3.46.1 tests; no live deployment, Meta/LLM/Pexels API requests, published posts, observed audience or affiliate sales",
+    "Uses standard modern SQLite JSON functions; deploy with SQLite supporting json_valid and json_type",
+    "Existing suite emits some ResourceWarning messages about legacy SQLite fixture cleanup; zero test failures"
+  ],
+  "source_git_blob_hashes": {
+    "faceless_ig/web.py": "c1d8b5f7a7cf1534202dcec827f5d3744052b1b3",
+    "faceless_ig/store.py": "9286b2539cf20559cf40365b3e037dfe017098b9",
+    "tests/test_public_listings.py": "dd1299876b90dd08d04b48c594e7c233febad8cd"
+  }
+}

@@ -278,6 +278,10 @@ python -m faceless_ig --config config.json report --output report.csv
 
 Snapshots retain timestamps and history. Reports use the latest observed snapshot instead of summing cumulative counters. Missing metrics remain `null`/unknown; returned zeros remain observed zeros. Ratios require known positive denominators. Missing measurements do not establish no reach or engagement.
 
+### Public reading-list performance
+
+The root reading list and `/pages/<id>` now select at most **30** published posts from enabled pages in SQLite, ordered by scheduled slot (newest first) and post ID as a deterministic tie-break. The query validates JSON drafts **before** applying the limit, so unpublished posts, disabled pages, and corrupt legacy payloads do not consume visible-card slots. It requires SQLite JSON functions (`json_valid` and `json_type`), available in modern SQLite builds. Individual-post source and affiliate approval checks are unchanged.
+
 ### Context-page and outbound-request measurement
 
 `funnel_tracking.enabled` defaults to `true`, preserving permitted redirect counting while adding aggregate `post_view`, `source_click` and `offer_click` requests. Set it explicitly to `false` to stop new counts, including legacy redirect records; links continue to work and previous observations remain stored.

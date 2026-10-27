@@ -27,20 +27,14 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": {
-    "cycle_id": "2026-10-27T07-S06",
-    "work_package": "S06",
-    "started_at": "2026-10-27T07:54:21.951Z",
-    "lease_expires_at": "2026-10-27T08:32:21.951Z",
-    "owner": "scheduled engineering run",
-    "head_when_claimed": "d922f14993680bd18a845c00537ebe45c7c70e7b"
-  },
+  "active_cycle": null,
   "completed_cycles": [
     "2026-10-27T05-initial",
-    "2026-10-27T06-S05"
+    "2026-10-27T06-S05",
+    "2026-10-27T07-S06"
   ],
-  "current_cycle": "2026-10-27T07-S06",
-  "next_work_package": "S06",
+  "current_cycle": null,
+  "next_work_package": "S07",
   "backlog": [
     {
       "id": "S01",
@@ -118,13 +112,21 @@
       "id": "S06",
       "priority": 2,
       "title": "Bound public listing reads",
-      "status": "planned",
+      "status": "done",
       "evidence_source": "faceless_ig/web.py:create_app; faceless_ig/store.py:rows",
       "evidence": "Each listing loads full historical payloads before selecting at most 30 visible cards.",
       "acceptance_criteria": [
         "Select only enabled-page published rows with stable ordering and a SQL limit.",
         "Preserve current visible-card behavior for mixed page/status histories.",
         "Show through a large fixture that hydrated rows are bounded."
+      ],
+      "verification": "tests/test_public_listings.py: 3 large and mixed-history regressions; 227 total offline tests; 20 focused tests",
+      "changed_files": [
+        "faceless_ig/store.py",
+        "faceless_ig/web.py",
+        "tests/test_public_listings.py",
+        "README.md",
+        "CHANGELOG.md"
       ]
     },
     {
@@ -236,13 +238,13 @@
     "No change to the daily content task identity, cadence or draft-only scope",
     "No live API, audience, revenue or deployment claims without actual evidence"
   ],
-  "last_checkpoint_at": "2026-10-27T06:55:11.317Z",
+  "last_checkpoint_at": "2026-10-27T08:02:56.557Z",
   "last_verification": {
-    "tests_passed": 224,
+    "tests_passed": 227,
     "tests_failed": 0,
     "targeted_cli_checks": 0,
     "release": "0.3.1",
-    "cycle_id": "2026-10-27T06-S05",
+    "cycle_id": "2026-10-27T07-S06",
     "command": "python3 -m unittest discover -s tests -q",
     "external_api_calls": false
   },

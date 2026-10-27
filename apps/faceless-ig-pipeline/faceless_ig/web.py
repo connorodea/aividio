@@ -203,18 +203,15 @@ def create_app(config: dict):
                 return respond("404 Not Found", "Page not found")
             title = str(pages[selected]["brand"]) if selected else "The reading list"
             cards = []
-            for post in store.rows():
-                if (post["status"] != "published" or not enabled_page(post["page_id"])
-                        or (selected and post["page_id"] != selected)):
-                    continue
+            visible_pages = ([selected] if selected else
+                             [page_id for page_id in pages if enabled_page(page_id)])
+            for post in store.published_listing(visible_pages, limit=30):
                 payload = payload_for(post)
                 if payload is None:
                     continue
                 draft, post_url = payload["draft"], f"/posts/{post['id']}"
                 headline = str(draft.get("headline", "Post context"))
                 cards.append(f'<article><a href="{post_url}" aria-label="Read context for {html.escape(headline, quote=True)}"><img src="/media/{post["id"]}.jpg" alt="{html.escape(headline, quote=True)}" width="1080" height="1350" loading="lazy"></a><h2>{html.escape(headline)} <em>{html.escape(str(draft.get("highlight", "")))}</em></h2><p class="context">{html.escape(str(draft.get("caption", "")))}</p><a class="button" href="{post_url}" aria-label="Read context and sources for {html.escape(headline, quote=True)}">Read context and sources</a>{offer_cta(post, payload)}{source_link(post, payload)}{photo_credit(payload)}<small>Post reference: {post["id"]}</small></article>')
-                if len(cards) == 30:
-                    break
             content = f'<h1>{html.escape(title)}</h1><p>Useful ideas. Original context. Sources you can check.</p>{"".join(cards) or "<p>Our first posts are on their way.</p>"}'
             return respond("200 OK", _document(title, content, tracking=tracking), extra=[("Cache-Control", "no-store")])
         except Exception:

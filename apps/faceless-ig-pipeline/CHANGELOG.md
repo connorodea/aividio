@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — S06 bounded public listings
+
+- Query only published rows from enabled page IDs with a parameterized SQLite limit of 30 and deterministic slot/ID ordering; avoid loading the full historical queue into Python.
+- Filter malformed and non-object draft JSON before applying LIMIT, so unsuitable historical payloads cannot crowd out valid cards. Requires SQLite JSON functions; no schema migration.
+- Three regression tests exercise 600-row mixed fixtures, public/per-page rendering, bounded hydration, ties, disabled pages and invalid limits. Full offline suite: **227 passing tests**.
+
 ## Unreleased — S05 resilient public routes
 
 - Treat optional `sync_tracking` and `record_request` failures as measurement outages, not reasons to return HTTP 500 for a verified published context page, approved source link, eligible affiliate redirect, or queued media.

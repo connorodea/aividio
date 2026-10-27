@@ -166,6 +166,24 @@ class Store:
             args.append(limit)
         return [dict(r) for r in self.db.execute(query, args)]
 
+    def published_listing(self, enabled_page_ids: list[str], *, limit: int = 30) -> list[dict]:
+        """Hydrate only visible, well-formed public cards, not the full queue.
+
+        JSON validation happens before LIMIT so invalid historical payloads
+        cannot displace valid cards. SQLite's JSON functions are required.
+        """
+        if type(limit) is not int or limit < 1:
+            raise ValueError("Public listing limit must be a positive integer")
+        if not enabled_page_ids:
+            return []
+        placeholders = ",".join("?" for _ in enabled_page_ids)
+        query = f"""SELECT * FROM posts
+            WHERE status='published' AND page_id IN ({placeholders})
+            AND CASE WHEN json_valid(payload)
+                THEN json_type(payload, '$.draft')='object' ELSE 0 END
+            ORDER BY slot DESC, id DESC LIMIT ?"""
+        return [dict(row) for row in self.db.execute(query, [*enabled_page_ids, limit])]
+
     def reserve_generation_budget(self, day: str, page_id: str, global_limit: int,
                                   page_limit: int) -> bool:
         """Reserve both scopes atomically before any paid generation call."""
