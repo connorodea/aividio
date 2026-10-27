@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — S13 reproducible offline release gate
+
+- Add a credential-free, network-guarded integration smoke tool covering eight real CLI operations, nine rendered images across the three existing layouts, read-only diagnostics, disabled worker behavior, validated backup/paused restore and empty-account metrics. No production systems contacted.
+- Record a fresh complete 275-test offline regression run and source/CLI evidence separately from v0.3.1 and earlier S05–S12 checkpoints. Add a practical go/no-go commissioning checklist; actual Meta access, public media reachability and deployment remain unverified.
+
 ## Unreleased — S12 source-grounded takeaway text format
 
 - Add opt-in page-level `creative.formats` (`headline`, `takeaway`), independent of the existing three layouts. The original headline format remains the default. Rotation is deterministic and same-page, and persists in an asset retry checkpoint.

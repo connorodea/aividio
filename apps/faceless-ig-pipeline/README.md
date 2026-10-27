@@ -22,6 +22,8 @@ The canonical source is [connorodea/Faceless-ig-pipeline](https://github.com/con
 
 Offline test, CLI and migration evidence is recorded in [docs/verification.json](docs/verification.json) and [docs/upgrade-verification.json](docs/upgrade-verification.json). These checks do not establish live end-to-end operation. Complete account-specific commissioning before enabling publication. See [CHANGELOG.md](CHANGELOG.md) for release changes.
 
+A repeatable **offline release smoke gate** runs all nine demo variants, offline diagnostics, a safely disabled worker tick, status, validated backup/restore and empty-data reporting. It isolates temporary data, removes credential variables and verifies a Python socket-blocking guard in child processes. Run `python scripts/verify_offline_release.py` after installing dependencies; see [release readiness](docs/release-readiness.md) and [S13 evidence](docs/verification-s13.json). This is not a live-service or production approval.
+
 ### Temporary improvement sprint
 
 The authorized engineering sprint runs from October 26, 2026 at 11:51 PM to October 27 at 11:51 AM in America/Denver. The first checkpoint ships the v0.3.1 reliability fixes. Hourly continuation runs resume the latest `main` commit, select a finite unfinished work package, verify changes and push another checkpoint. This is scheduled execution rather than a continuous process. The existing daily content-drafting task keeps its cadence and scope.

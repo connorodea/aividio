@@ -82,16 +82,17 @@
     "remote_timing": "Local submission checks cannot control completion time of an already-submitted remote request."
   },
   "latest_sprint_checkpoint": {
-    "cycle_id": "2026-10-27T13-S12",
-    "checked_at": "2026-10-27T13:58:10.674836+00:00",
+    "cycle_id": "2026-10-27T14-S13",
+    "checked_at": "2026-10-27T15:02:36.438690+00:00",
     "tests_passed": 275,
     "tests_failed": 0,
     "new_tests_since_v0_3_1": 54,
-    "command": "TMPDIR=/private/tmp /private/tmp/faceless-ig-sprint-20261027T11-s10/repo/.venv/bin/python -m unittest discover -s tests -q",
-    "suite_duration_seconds": 5.832,
-    "focused_tests_passed": 35,
-    "focus": "Distinct source-grounded takeaway cards with explicit opt-in, stable checkpoints and format-reporting coverage",
-    "evidence_file": "docs/verification-s12.json",
-    "limitations": "Offline mocks only; no live creative provider, Meta API, public publication, or deployment."
+    "cli_checks_passed": 8,
+    "rendered_jpegs": 9,
+    "command": "TMPDIR=/private/tmp .venv/bin/python -m unittest discover -s tests -q",
+    "smoke_command": "TMPDIR=/private/tmp .venv/bin/python scripts/verify_offline_release.py",
+    "evidence_file": "docs/verification-s13.json",
+    "scope": "Offline integrated release smoke and production readiness documentation, not live commissioning.",
+    "limitations": "No live Meta/LLM/Pexels, live HTTPS host, publication, deployment or verified affiliate results."
   }
 }

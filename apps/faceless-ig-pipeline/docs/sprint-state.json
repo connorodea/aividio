@@ -27,13 +27,7 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": {
-    "cycle_id": "2026-10-27T14-S13",
-    "work_package": "S13",
-    "claimed_at": "2026-10-27T14:53:17.369671+00:00",
-    "expires_at": "2026-10-27T15:23:17.369671+00:00",
-    "lease_holder": "scheduled-engineering-run"
-  },
+  "active_cycle": null,
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
@@ -43,9 +37,10 @@
     "2026-10-27T10-S09",
     "2026-10-27T11-S10",
     "2026-10-27T12-S11",
-    "2026-10-27T13-S12"
+    "2026-10-27T13-S12",
+    "2026-10-27T14-S13"
   ],
-  "current_cycle": "2026-10-27T14-S13",
+  "current_cycle": null,
   "next_work_package": "S13",
   "backlog": [
     {
@@ -283,13 +278,24 @@
       "id": "S13",
       "priority": 1,
       "title": "Close the sprint with one coherent verified release",
-      "status": "final",
+      "status": "verified_pending_deadline_closeout",
       "evidence_source": "docs/verification.json; docs/sprint-state.json; docs/sprint-log.jsonl",
       "evidence": "Every saved checkpoint must remain reviewable and the finite sprint needs a final report.",
       "acceptance_criteria": [
         "Run proportional integration verification and repository checks after the final changes.",
         "Keep exact evidence separate from prior-release checks, mocks and live-service limits.",
         "Commit the complete verified project and progress to the canonical repository, push without force, and verify the remote commit; close out after the deadline."
+      ],
+      "verification": "275 offline unit/integration tests, eight real offline CLI commands, nine verified 1080x1350 JPEG previews, Python socket guard, syntax and staged Git diff; docs/verification-s13.json.",
+      "changed_files": [
+        "scripts/verify_offline_release.py",
+        "docs/release-readiness.md",
+        "README.md",
+        "CHANGELOG.md",
+        "docs/verification-s13.json",
+        "docs/verification.json",
+        "docs/sprint-state.json",
+        "docs/sprint-log.jsonl"
       ]
     }
   ],
@@ -310,16 +316,18 @@
     "No change to the daily content task identity, cadence or draft-only scope",
     "No live API, audience, revenue or deployment claims without actual evidence"
   ],
-  "last_checkpoint_at": "2026-10-27T13:58:10.674836+00:00",
+  "last_checkpoint_at": "2026-10-27T15:02:36.438690+00:00",
   "last_verification": {
     "tests_passed": 275,
     "tests_failed": 0,
-    "targeted_cli_checks": 0,
+    "targeted_cli_checks": 8,
+    "rendered_jpegs": 9,
     "release": "0.3.1",
-    "cycle_id": "2026-10-27T13-S12",
-    "command": "TMPDIR=/private/tmp /private/tmp/faceless-ig-sprint-20261027T11-s10/repo/.venv/bin/python -m unittest discover -s tests -q",
+    "cycle_id": "2026-10-27T14-S13",
+    "command": "TMPDIR=/private/tmp .venv/bin/python -m unittest discover -s tests -q",
+    "smoke_command": "TMPDIR=/private/tmp .venv/bin/python scripts/verify_offline_release.py",
     "external_api_calls": false,
-    "evidence_file": "docs/verification-s12.json"
+    "evidence_file": "docs/verification-s13.json"
   },
   "repository": {
     "full_name": "connorodea/Faceless-ig-pipeline",
@@ -333,5 +341,6 @@
     "checkpoint_format": "Verified source, tests, documentation and sprint progress in a Git commit pushed to main.",
     "completed_work_and_deadline_preserved": true,
     "daily_content_schedule_and_scope_unchanged": true
-  }
+  },
+  "next_action": "At/after 2026-10-27T17:51:19Z, verify remote HEAD and progress, then perform final sprint closeout only. Do not start new implementation after 17:21:19Z."
 }
