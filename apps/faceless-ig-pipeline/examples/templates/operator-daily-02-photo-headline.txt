@@ -1,0 +1,7 @@
+Give each workflow a concrete outcome: a reconciled invoice, a reviewed draft, or a complete CRM record. Define the checks that decide whether the result is usable.
+
+For a content workflow, that could mean a supported claim, an original image, readable text, and a working destination link.
+
+Save this for your next automation build.
+
+Original editorial advice; no performance claim or affiliate offer.

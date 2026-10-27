@@ -1,0 +1,243 @@
+{
+  "schema_version": 1,
+  "sprint_id": "faceless-ig-20261027T055119Z",
+  "status": "active",
+  "started_at": "2026-10-27T05:51:19+00:00",
+  "deadline": "2026-10-27T17:51:19+00:00",
+  "timezone": "America/Denver",
+  "deadline_local": "2026-10-27T11:51:19-06:00",
+  "execution": {
+    "mode": "hourly bounded work cycles",
+    "max_cycle_minutes": 40,
+    "max_lease_minutes": 45,
+    "no_new_implementation_within_final_minutes": 30,
+    "continuous_compute_guaranteed": false
+  },
+  "automation": {
+    "title": "Improve Faceless IG Pipeline",
+    "enabled": true,
+    "schedule": "BEGIN:VEVENT\nDTSTART;TZID=America/Denver:20261027T005119\nRRULE:FREQ=HOURLY;COUNT=12\nEND:VEVENT",
+    "timing_mode": "exact_schedule",
+    "prompt_file": "docs/sprint-task-prompt.txt"
+  },
+  "daily_content_task": {
+    "title": "Faceless Instagram Content",
+    "scope": "Unchanged daily drafting task; no public posting",
+    "timezone": "America/Denver",
+    "target_local_time": "10:00",
+    "timing": "flexible daily schedule"
+  },
+  "active_cycle": null,
+  "completed_cycles": [
+    "2026-10-27T05-initial"
+  ],
+  "current_cycle": null,
+  "next_work_package": "S05",
+  "backlog": [
+    {
+      "id": "S01",
+      "priority": 1,
+      "title": "Validate downloaded and cached photo bytes",
+      "status": "done",
+      "evidence_source": "faceless_ig/content.py; faceless_ig/engine.py",
+      "evidence": "Invalid images could be saved, hashed and reused until the asset retry cap.",
+      "acceptance_criteria": [
+        "Validate JPEG/PNG/WebP format, size, dimensions, frame count and complete decoding.",
+        "Preserve verified copy and paid budgets when a legacy cache must be refetched.",
+        "Clean invalid managed caches so graphic fallback and backups remain compatible."
+      ]
+    },
+    {
+      "id": "S02",
+      "priority": 1,
+      "title": "Check the publication deadline immediately before submission",
+      "status": "done",
+      "evidence_source": "faceless_ig/engine.py:publish_one",
+      "evidence": "Slow preflight or intent commits could cross the publication grace deadline.",
+      "acceptance_criteria": [
+        "Never submit an expired, not-yet-sent request.",
+        "Retain reconciliation of already-submitted or known-published requests.",
+        "Honor pauses observed after an intent commit."
+      ]
+    },
+    {
+      "id": "S03",
+      "priority": 1,
+      "title": "Include saved account identity in live diagnostics",
+      "status": "done",
+      "evidence_source": "faceless_ig/__main__.py:doctor",
+      "evidence": "Live diagnostics checked remote identity but omitted the persisted account binding.",
+      "acceptance_criteria": [
+        "Reject saved identity mismatches before reporting readiness.",
+        "Diagnostics must not create, migrate, bind, or publish.",
+        "Handle missing/legacy state and redact malformed binding details."
+      ]
+    },
+    {
+      "id": "S04",
+      "priority": 1,
+      "title": "Validate generated backups before reporting success",
+      "status": "done",
+      "evidence_source": "faceless_ig/operations.py:backup",
+      "evidence": "SQLite integrity and file existence did not prove archives passed restore checks.",
+      "acceptance_criteria": [
+        "Run the full existing restore validator against the pending archive.",
+        "Reject missing references, corrupt images and malformed exports without installing output.",
+        "Retain original data and restore compatibility."
+      ]
+    },
+    {
+      "id": "S05",
+      "priority": 1,
+      "title": "Keep optional measurement failures from breaking valid pages and links",
+      "status": "planned",
+      "evidence_source": "faceless_ig/web.py:create_app",
+      "evidence": "sync_tracking and record_request failures reach the broad HTTP 500 handler.",
+      "acceptance_criteria": [
+        "Validated published pages and approved redirects still work when counters fail.",
+        "Eligibility, publication and allowed-destination checks remain mandatory.",
+        "Log only sanitized operational errors; do not claim unobserved requests were measured."
+      ]
+    },
+    {
+      "id": "S06",
+      "priority": 2,
+      "title": "Bound public listing reads",
+      "status": "planned",
+      "evidence_source": "faceless_ig/web.py:create_app; faceless_ig/store.py:rows",
+      "evidence": "Each listing loads full historical payloads before selecting at most 30 visible cards.",
+      "acceptance_criteria": [
+        "Select only enabled-page published rows with stable ordering and a SQL limit.",
+        "Preserve current visible-card behavior for mixed page/status histories.",
+        "Show through a large fixture that hydrated rows are bounded."
+      ]
+    },
+    {
+      "id": "S07",
+      "priority": 2,
+      "title": "Add an explicit read-only public media commissioning probe",
+      "status": "planned",
+      "evidence_source": "faceless_ig/__main__.py:doctor; faceless_ig/content.py:_fetch",
+      "evidence": "Public media origin checks are currently configuration-only.",
+      "acceptance_criteria": [
+        "Probe a specifically selected existing generated image using bounded public HTTPS retrieval.",
+        "Reject wrong bytes, HTML, unsuitable dimensions and unsafe destinations.",
+        "Do not generate, change queue state or publish; distinguish this check from live publishing eligibility."
+      ]
+    },
+    {
+      "id": "S08",
+      "priority": 2,
+      "title": "Rotate equally relevant eligible affiliate offers",
+      "status": "planned",
+      "evidence_source": "faceless_ig/affiliate.py:select_offer",
+      "evidence": "Equal tag-overlap scores always prefer the lowest offer ID.",
+      "acceptance_criteria": [
+        "Rotate only within the strongest relevance tier using same-page history.",
+        "Preserve existing promotional cadence, expiry, approval and saved-snapshot checks.",
+        "Make repeated evaluation deterministic and never invent sales-based winners."
+      ]
+    },
+    {
+      "id": "S09",
+      "priority": 2,
+      "title": "Improve discovery relevance before candidate truncation",
+      "status": "planned",
+      "evidence_source": "faceless_ig/content.py:discover; faceless_ig/editorial.py:plan_candidates",
+      "evidence": "The newest twelve fetched candidates can crowd out older relevant eligible content.",
+      "acceptance_criteria": [
+        "Use a bounded metadata shortlist while reserving room for body-only relevance.",
+        "Keep source freshness/domain constraints and bounded network work.",
+        "Prove off-topic fresh entries cannot deterministically hide every relevant candidate."
+      ]
+    },
+    {
+      "id": "S10",
+      "priority": 2,
+      "title": "Make observed content performance easier to interpret",
+      "status": "planned",
+      "evidence_source": "faceless_ig/analytics.py:build_report",
+      "evidence": "Reports lack template context and explicit current/stale/never-observed insight summaries.",
+      "acceptance_criteria": [
+        "Add source/domain and saved template metadata without changing attribution.",
+        "Separate unavailable, stale, and observed-zero metrics.",
+        "Keep page/currency/coverage boundaries and avoid automatic winner claims."
+      ]
+    },
+    {
+      "id": "S11",
+      "priority": 3,
+      "title": "Bound recovery and publication work per worker pass",
+      "status": "candidate",
+      "evidence_source": "faceless_ig/engine.py:tick",
+      "evidence": "Generation and insights are capped; recovery and publication loops can traverse an entire eligible backlog.",
+      "acceptance_criteria": [
+        "Reproduce heartbeat delay with a large restored queue before designing a fix.",
+        "Bound work with persisted or deterministic fair continuation.",
+        "Keep recovery priority, uncertain-state safety and due-post grace handling."
+      ]
+    },
+    {
+      "id": "S12",
+      "priority": 3,
+      "title": "Evaluate one distinct source-grounded takeaway format",
+      "status": "candidate",
+      "evidence_source": "faceless_ig/content.py; faceless_ig/creative.py; faceless_ig/checkpoints.py",
+      "evidence": "Three layouts currently rearrange the same headline-card format.",
+      "acceptance_criteria": [
+        "Only implement if higher-priority reliability work is verified.",
+        "Use explicit configuration, default to existing headline format, and checkpoint format choice.",
+        "Verify every new public text field and rendered geometry; demonstrate useful variation."
+      ]
+    },
+    {
+      "id": "S13",
+      "priority": 1,
+      "title": "Close the sprint with one coherent verified release",
+      "status": "final",
+      "evidence_source": "docs/verification.json; docs/sprint-state.json; docs/sprint-log.jsonl",
+      "evidence": "Every saved checkpoint must remain reviewable and the finite sprint needs a final report.",
+      "acceptance_criteria": [
+        "Run proportional integration verification and repository checks after the final changes.",
+        "Keep exact evidence separate from prior-release checks, mocks and live-service limits.",
+        "Commit the complete verified project and progress to the canonical repository, push without force, and verify the remote commit; close out after the deadline."
+      ]
+    }
+  ],
+  "continuity": {
+    "fetch_remote_before_work": true,
+    "claim_lease_with_commit_and_guarded_push_before_edits": true,
+    "refetch_and_reconcile_on_push_rejection": true,
+    "force_push_allowed": false,
+    "preserve_remote_history": true,
+    "required_log": "docs/sprint-log.jsonl",
+    "verification": "docs/verification.json"
+  },
+  "scope_limits": [
+    "No paid service enrollment or purchases",
+    "No deployment or public Instagram publication during this engineering sprint",
+    "No DMs, emails or other outreach",
+    "No credentials in chat or package",
+    "No change to the daily content task identity, cadence or draft-only scope",
+    "No live API, audience, revenue or deployment claims without actual evidence"
+  ],
+  "last_checkpoint_at": "2026-10-27T05:59:21.379117+00:00",
+  "last_verification": {
+    "tests_passed": 221,
+    "targeted_cli_checks": 6,
+    "release": "0.3.1"
+  },
+  "repository": {
+    "full_name": "connorodea/Faceless-ig-pipeline",
+    "url": "https://github.com/connorodea/Faceless-ig-pipeline",
+    "branch": "main",
+    "current_release": "0.3.1"
+  },
+  "github_handoff": {
+    "source_release": "0.3.1",
+    "reason": "Owner requested the project be pushed to the canonical GitHub repository.",
+    "checkpoint_format": "Verified source, tests, documentation and sprint progress in a Git commit pushed to main.",
+    "completed_work_and_deadline_preserved": true,
+    "daily_content_schedule_and_scope_unchanged": true
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "data_dir": "data",
+  "public_base_url": "",
+  "publishing_enabled": false,
+  "graph_api_version": "",
+  "tick_seconds": 60,
+  "lookahead_hours": 24,
+  "max_posts_per_tick": 2,
+  "generation_attempts_per_slot": 2,
+  "max_publish_lateness_minutes": 120,
+  "budget_timezone": "America/Denver",
+  "daily_generation_attempts": 12,
+  "discovery_cache_minutes": 15,
+  "retry_base_seconds": 300,
+  "retry_max_seconds": 21600,
+  "reconcile_interval_minutes": 15,
+  "heartbeat_stale_seconds": 1800,
+  "insights": {
+    "enabled": false,
+    "interval_hours": 6,
+    "lookback_days": 30,
+    "max_posts_per_tick": 6,
+    "metrics": [
+      "reach",
+      "saved",
+      "shares"
+    ]
+  },
+  "llm": {
+    "base_url": "https://api.openai.com/v1",
+    "base_url_env": "LLM_BASE_URL",
+    "api_key_env": "OPENAI_API_KEY",
+    "model": "gpt-4.1-mini",
+    "max_output_tokens": 2500,
+    "timeout_seconds": 60
+  },
+  "images": {
+    "provider": "pexels",
+    "api_key_env": "PEXELS_API_KEY",
+    "allow_editorial_graphic_fallback": false
+  },
+  "pages": [
+    {
+      "id": "operator-daily",
+      "brand": "OPERATOR DAILY",
+      "enabled": true,
+      "niche": "Practical AI tools, software automation and business workflows",
+      "audience": "Business owners, independent operators and technical founders",
+      "topic_tags": [
+        "automation",
+        "workflow",
+        "productivity",
+        "AI",
+        "software",
+        "coding"
+      ],
+      "accent": "#C7F24B",
+      "timezone": "America/Denver",
+      "slots": [
+        "11:30",
+        "17:30"
+      ],
+      "auto_publish": false,
+      "affiliate_every_n_posts": 5,
+      "source_max_age_days": 14,
+      "daily_generation_attempts": 4,
+      "editorial": {
+        "keywords": [
+          "AI",
+          "automation",
+          "workflow",
+          "productivity",
+          "software",
+          "coding"
+        ],
+        "exclude_keywords": [
+          "conference tickets"
+        ],
+        "preferred_domains": [
+          "openai.com",
+          "github.blog"
+        ],
+        "duplicate_threshold": 0.82,
+        "pillars": [
+          {
+            "id": "practical-workflows",
+            "keywords": [
+              "workflow",
+              "automation",
+              "productivity"
+            ],
+            "angles": [
+              "What changed for the user",
+              "One practical takeaway supported by the source"
+            ]
+          },
+          {
+            "id": "tool-selection",
+            "keywords": [
+              "software",
+              "AI",
+              "coding"
+            ],
+            "angles": [
+              "Who the documented capability is useful for",
+              "An explicitly documented trade-off"
+            ]
+          },
+          {
+            "id": "reliable-systems",
+            "keywords": [
+              "security",
+              "evaluation",
+              "test"
+            ],
+            "angles": [
+              "A reliability check supported by the source",
+              "A documented limitation to consider"
+            ]
+          }
+        ]
+      },
+      "feeds": [
+        "https://openai.com/news/rss.xml",
+        "https://github.blog/feed/"
+      ],
+      "allowed_domains": [
+        "openai.com",
+        "github.blog"
+      ],
+      "instagram": {
+        "login_method": "facebook",
+        "account_id": "",
+        "account_id_env": "IG_ACCOUNT_ID",
+        "token_env": "IG_ACCESS_TOKEN",
+        "expected_username": ""
+      },
+      "creative": {
+        "templates": [
+          "photo-headline",
+          "split",
+          "framed"
+        ]
+      }
+    }
+  ],
+  "offers": [],
+  "asset_attempts_per_slot": 3,
+  "checkpoint_max_age_hours": 24,
+  "funnel_tracking": {
+    "enabled": true
+  }
+}

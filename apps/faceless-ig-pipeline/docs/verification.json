@@ -1,0 +1,84 @@
+{
+  "version": "0.3.1",
+  "verification_date_local": "2026-10-26",
+  "verified_at": "2026-10-27T05:59:21.379117+00:00",
+  "timezone": "America/Denver",
+  "command": "python3 -m unittest discover -s tests -q",
+  "tests_passed": 221,
+  "tests_failed": 0,
+  "suite_duration_seconds": 4.594,
+  "baseline_tests_passed": 186,
+  "new_regression_tests": 35,
+  "cli_smoke": {
+    "checks": [
+      {
+        "command": "doctor",
+        "exit_code": 0
+      },
+      {
+        "command": "run --once",
+        "exit_code": 0
+      },
+      {
+        "command": "backup --output TEMP/backup.zip",
+        "exit_code": 0
+      },
+      {
+        "command": "inspect-backup TEMP/backup.zip",
+        "exit_code": 0
+      },
+      {
+        "command": "restore-backup TEMP/backup.zip --destination TEMP/restored",
+        "exit_code": 0
+      },
+      {
+        "command": "backup --output TEMP/invalid.zip",
+        "exit_code": 2
+      }
+    ],
+    "checks_passed": 6,
+    "external_api_calls": false,
+    "invalid_backup_not_installed": true,
+    "restored_paused": true,
+    "doctor_no_database_creation": true,
+    "harness_correction": "The first smoke harness incorrectly expected scalar generated/published counts. The application returns lists; corrected assertions and the existing globally_paused restore field, then completed all six checks."
+  },
+  "independent_review": {
+    "doctor_binding": "Read-only lookup and failure behavior reviewed; no blockers.",
+    "publication_boundaries": "Unsubmitted vs uncertain write handling, pause and injected/live clocks reviewed; no blockers.",
+    "photo_and_backup": "Cross-change corrupt-cache orphan was reproduced, fixed and independently rechecked; graphic fallback creates a valid backup.",
+    "remaining_blockers": []
+  },
+  "source_hashes": {
+    "faceless_ig/__init__.py": "655e747d67476e8c8c58391c4ea9cadbbfb90c6ed83fbdd0b2a1f28609499fe6",
+    "faceless_ig/__main__.py": "1317fbfac516f5c3c89f490d226f355c83259d9da0384be1e7c262ef92aa1d0b",
+    "faceless_ig/content.py": "7b992ab46edd94454dbdbfe688934d22c70626fe92b772889e69672fd3f9dae7",
+    "faceless_ig/engine.py": "3817411295344d25c415f5ea50181addee14d7b75644be908f9803a889c0d02a",
+    "faceless_ig/operations.py": "e1751797120f3b2650943c78c75a0ecca037a88f20596745909122871ff0563f",
+    "tests/test_content.py": "f3cb70f967b0faff19109597a3c3f2864bf9a9ad4f1085aac2b0f17ca48c8d18",
+    "tests/test_commissioning.py": "b3790c35cdc37af3873befb85dfb11c7360a3643dcd6fef6a6efd89e859e41fb",
+    "tests/test_runtime_boundaries.py": "6860f2f366220b4a7aabe456bbff529937879505f45365d499cf95cbb6bac4f8",
+    "tests/test_backup_creation.py": "c46028be1e534380da7c8225fe6b83a3df07a3586856c4a6106cadbbdde49567"
+  },
+  "coverage_added": [
+    "Full photo decode, MIME/format, file/pixel/frame limits, atomic preservation and temporary-file cleanup",
+    "Legacy corrupt-cache refetch, missing-key fallback, exhausted budgets, cleanup failure and symlink/replacement refusal",
+    "Slow preflight and intent commit, exact grace boundary, pause during intent, already-submitted recovery",
+    "Existing account binding diagnostics with no database creation/migration/binding or publication",
+    "Backup rejects missing checkpoint photos, damaged images and invalid exports before final installation"
+  ],
+  "schema": {
+    "configuration_version": 1,
+    "database_version": 3,
+    "changed_by_this_release": false
+  },
+  "previous_release_evidence": "docs/verification-v0.3.0.json retains the v0.3 186-test and 22-CLI check record; those old CLI checks were not all repeated for this patch.",
+  "upgrade_evidence": "Existing docs/upgrade-verification.json retained. No new schema migration is introduced by this patch.",
+  "limitations": {
+    "external_services": "No live Meta, LLM or Pexels API calls; network behavior uses mocks.",
+    "deployment": "No Docker build, server deployment or public Instagram publication.",
+    "business_results": "No real audience, affiliate enrollment, sales or revenue.",
+    "scheduled_execution": "Hourly bounded continuation runs are configured; future execution results are not yet observed.",
+    "remote_timing": "Local submission checks cannot control completion time of an already-submitted remote request."
+  }
+}

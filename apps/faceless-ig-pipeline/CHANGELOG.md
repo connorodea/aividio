@@ -1,0 +1,97 @@
+# Changelog
+
+## 0.3.1 — Initial 12-hour sprint checkpoint
+
+### Fixed
+
+- Validate downloaded and cached photos with bounded full decoding, supported format/MIME matching and a single-frame requirement. New photos use atomic replacement; invalid downloads preserve the previous destination.
+- Recover old corrupt photo caches without repeating verified copy or paid model work. Remove only the confirmed-invalid expected managed file before clearing its references, so graphic fallback and backups remain compatible. Changed files, symlinks and cleanup failures hold recovery instead of silently deleting unrelated data.
+- Recheck the publication grace deadline after API preparation and after the saved publish intent. Never initiate the public request after the observed deadline; preserve reconciliation of requests already sent or known published. A pause after intent safely retains the unsubmitted container.
+- Include saved account binding in `doctor --live` through a read-only existing-database lookup, without creation, migration or binding writes. A different saved account prevents readiness from passing.
+- Validate newly created backups with the full restore validator before installing the final ZIP. Missing references, corrupt image pixels and invalid exports now fail backup creation, with no completed output installed. Success includes `restore_validation` and `schema_version`.
+
+### Continuation and verification
+
+- Added a finite engineering backlog, acceptance criteria, persisted cycle log and exact temporary task prompt. The existing daily content-drafting task is unchanged.
+- 221 automated tests passed, including 35 added regressions; six targeted CLI checks passed. Independent review reproduced and verified the corrupt-cache-to-fallback-to-backup interaction. Exact current evidence is in `docs/verification.json`; v0.3 release evidence is retained separately.
+- No configuration or database schema change. No live provider/Meta calls, public publication, real sales, Docker image build or server deployment occurred.
+
+## 0.3.0 — 2026-10-27
+
+This release preserves completed generation work across downstream failures, adds visual variety and per-post context pages, and makes state restoration reviewable. Publication and scheduled insights remain disabled by default.
+
+### Added
+
+- Written and verified generation checkpoints. A written checkpoint avoids another writer call when verification is retried; a verified checkpoint avoids repeating both paid stages after photo/render failures. Reuse validates policy/model identity, checkpoint/source age, allowed source, local evidence, prior source use and current near-duplicate history.
+- Separate `asset_attempts_per_slot` control, default `3`, alongside paid generation-attempt budgets; `checkpoint_max_age_hours` defaults to `24`. Resuming verified assets does not spend another paid generation attempt. Checkpoint stage and asset-attempt counts appear in operational status.
+- Reuse of successfully fetched photographs only after matching their expected local path and saved SHA-256. Selected templates persist across asset retries.
+- Three deterministic 1080 × 1350 layouts: original `photo-headline`, image/text `split`, and centered `framed`. Per-page allowlists rotate through recent usage with deterministic tie-breaking. Templates alter presentation without changing factual copy; unsupported glyphs, insufficient accent contrast and unfit text are rejected.
+- `demo --all-templates [--output PATH]` produces all three sample posts in all three layouts. Old configs retain the original layout; the example opts into all three.
+- Per-post `/posts/POST_ID` context pages and `/read/POST_ID` source redirects, with sources, photo credits, disclosures and currently eligible matching offers. Source redirects use only saved allowed-domain HTTPS destinations.
+- Aggregate post/source/offer request observations with explicit coverage periods. `funnel_tracking.enabled` defaults to `true`; explicit `false` stops new aggregates and legacy redirect counts while links remain usable. The application stores no IP addresses, cookies, fingerprints, referrers or user-agent values.
+- `inspect-backup ARCHIVE` and `restore-backup ARCHIVE --destination PATH`, both usable without configuration or credentials. Inspection validates archive paths, hashes, supported database structure, references and media. Restore installs only into a new/empty target, preserves queue/history/account bindings, rebases known artifact paths and sets the global pause. Configuration and credentials are supplied separately; no automatic resume occurs.
+
+### Improved
+
+- Caption and JSON exports use atomic replacement. Failed exports can be rebuilt from canonical post state without model or publication calls. The worker repairs a bounded recent set; `repair-exports` checks full history and can run alongside it.
+- Retained checkpoints can resume due work while its publication grace window remains open. Retry limits and daily counters survive restart; a verifier-only retry still consumes a paid attempt, while verified asset retries use their own limit.
+- Unfinished slots reserve their sources to avoid repeated paid work across slots. Expired windows release reservations; exhausted asset checkpoints do not consume the per-tick work allowance or starve other slots.
+- Backups exclude crash-leftover partial files and unmanaged filenames so generated archives remain compatible with strict restoration checks.
+- Tracking excludes HEAD, obvious crawlers, prefetch/prerender/preview and explicit browser privacy preferences. Reports distinguish current intervals, retained observations and unknown history. No historical zeros, unique-visitor claims or conversion rates are inferred; direct-link offer requests remain unknown.
+- Legacy redirect history is preserved separately from the new coverage periods. Commission-per-click yield is unavailable when measurement windows cannot be aligned. Existing commission status, currency and audit-history rules remain in force.
+
+### Upgrade and verification
+
+- Config schema `version` remains `1`; application release is `0.3.0`. Preserve existing data/volume, page IDs, account bindings, queue/media IDs, commissions and history. Do not reset uncertain publications. See the [upgrade procedure](README.md#upgrade-from-v01-or-v02).
+- Back up before upgrading. A restored destination starts globally paused and cannot overwrite existing data or a worker lock. Hash validation detects corruption, not archive authorship; retain trusted backups and separately protected configuration.
+- See [verification](docs/verification.json) and [migration evidence](docs/upgrade-verification.json) for recorded offline tests and command checks. No live LLM, Pexels or Meta validation, real publication/insights/revenue, Docker image build or server deployment is claimed.
+- Checkpoint reuse starts only after a stage is durably saved. Source snapshots are revalidated locally rather than fetched afresh on every retry. Source scoring, duplicate detection and model grounding retain their documented limits.
+
+## 0.2.0 — 2026-10-27
+
+This release improves editorial selection, persists recurring work limits and recovery state, and adds observed performance reporting. Publication and scheduled insights remain disabled in the example configuration until configured by the operator.
+
+### Added
+
+- Deterministic ranking by niche fit, freshness, source preference and variety, with recorded score components and selection reasons.
+- Configurable pillars and angle rotation from recent page history. Off-topic articles, repeated sources and similar source titles are filtered; generated headlines receive local near-duplicate checks before image retrieval.
+- Atomic persistent daily generation-attempt budgets at global and page scope, with a configurable budget timezone. These limit attempts rather than dollars, tokens or individual model calls.
+- Generation preflight, persistent discovery caching, bounded source retries, exponential cooldowns, supported `Retry-After` handling and relevant account-level cooldowns.
+- Persistent global/page pause controls, completed-tick heartbeats, operational status and Docker health checks. Heartbeat health does not establish generation/publication success; status reports missing configuration.
+- `status`, `pause`, `resume`, `reconcile`, `retry-blocked` and `backup` commands. Reconciliation, retry and backup require a stopped worker and its exclusive lock.
+- SQLite/media backup archives with integrity and referenced-media checks and a SHA-256 manifest. Configuration and credentials require separate preservation.
+- Opt-in scheduled Instagram insights and explicit `sync-insights`. Snapshots retain history; missing metrics stay unknown, observed zeros remain zeros and cumulative observations are not summed.
+- JSON and compact CSV reports with editorial context, descriptive ratios and same-page/same-currency offer comparisons gated for human review.
+- Optional commission CSV `network` and `updated_at`, provider-scoped transaction IDs, immutable attribution, ordered corrections and audit history. Five-column v0.1 imports remain supported.
+
+### Improved
+
+- Instagram Login identity reads use `user_id,username`; Facebook Login retains `id,username`. Both normalize to the same verified account representation.
+- Persistent page rotation reduces starvation under a small per-tick generation limit.
+- Due publication runs before generation and again afterward, refreshing the clock so slow generation cannot bypass the lateness window.
+- Missing credentials and empty/off-topic discovery defer before consuming a daily attempt. Failures after reservation remain counted across restarts.
+- Definitive retryable publishing failures use persisted cooldowns and can reuse known containers. Ambiguous writes stay held for read-only reconciliation without automatically submitting again.
+- Account-binding checks now cover recovery, manual reconciliation and insights. Manual reconciliation verifies remote media, ownership and the full saved caption/reference.
+- `retry-blocked` can release a definitive rejection within the publication grace window, including after its scheduled time. Normal checks rerun; uncertain publication cannot be released this way.
+- Commission imports are atomic and idempotent. Stale snapshots are ignored; amount corrections and status downgrades require newer timestamps. Reversals are excluded from paid totals and shown separately.
+- Reports surface invalid legacy attribution and exclude it from totals. Unmeasured direct-link clicks remain unknown; provider-reported payment is not described as verified bank receipt.
+
+### Upgrade notes
+
+- Config schema `version` remains `1`; application release is `0.2.0`. Merge optional controls into existing settings without replacing page/account configuration or credentials.
+- State changes are additive. Preserve the database and media together, including page IDs, account bindings, publication IDs, source history, clicks and commissions. Existing commission IDs retain `legacy`.
+- Back up v0.1 with its writers stopped. Keep the existing Compose project name and `state` volume; do not remove the volume to upgrade.
+- Pausing does not release the worker lock. Stop the worker before `reconcile`, `retry-blocked` or `backup`.
+- Use a new page ID for another Instagram account. Never delete an uncertain post or its account binding to force another publication.
+- See the [README upgrade procedure](README.md#upgrade-from-v01-or-v02) and [upgrade verification](docs/upgrade-verification.json).
+
+### Verification and limits
+
+- Offline tests, real CLI smoke invocations and a representative upgrade from the actual v0.1 database schema passed. Details: [verification](docs/verification.json), [upgrade verification](docs/upgrade-verification.json).
+- No live LLM, Pexels or Meta operation was validated for this release. No real Instagram publication, insights collection, affiliate sale, Docker image build or server deployment is claimed.
+- Ranking and duplicate detection are heuristics; grounding checks can still err. Comparison gates are operational thresholds, not statistical significance, and never trigger strategy changes.
+- Scope remains single-image feed posts. Reels, carousels, affiliate enrollment, automatic provider transaction imports and a VideoStudio integration are not included.
+
+## 0.1.0
+
+Initial implementation: official-feed discovery, source-grounded drafting and verification, original image rendering, persistent scheduling, an official Instagram publishing adapter with uncertain-outcome recovery, affiliate eligibility/disclosure, bio/media service, click tracking, commission CSV import and Docker Compose files. Delivered with offline examples and tests; no live publication or server deployment was performed.
