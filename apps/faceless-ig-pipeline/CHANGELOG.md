@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — S12 source-grounded takeaway text format
+
+- Add opt-in page-level `creative.formats` (`headline`, `takeaway`), independent of the existing three layouts. The original headline format remains the default. Rotation is deterministic and same-page, and persists in an asset retry checkpoint.
+- A configured takeaway requires one short caption-excerpt field from the writer. Local validation checks the 110-character limit, that it occurs verbatim in the caption, claim/source validity and numeric grounding; the independent verifier sees the field. Enabling it invalidates older writing checkpoints, while headline-only checkpoint fingerprints stay compatible.
+- The rendered takeaway is visibly labeled **THE PRACTICAL TAKEAWAY**; it does not reword or infer a new public claim. All three layouts retain source labels, illustrative-image marks, and visible ad disclosures; unfit text fails rather than clipping.
+- Reports include saved `format_id` in JSON/CSV and page/format insight coverage without guessing legacy formats, comparing outcomes or changing affiliate decisions. No new database schema or live provider work.
+- Fourteen new offline regressions bring the full suite to **275 passing tests**, including integration recovery without a second LLM call, renderer bounds/disclosure for all three layouts, formatting defaults, writer/verifier checks and reporting. See `docs/verification-s12.json`. No Instagram publishing or deployment.
+
 ## Unreleased — S11 bounded worker backlog processing
 
 - Replace unbounded recovery and publish-queue scans with SQL-filtered, bounded due batches. Persist stable cursors in runtime state, rotating through eligible rows without re-fetching the full queue into Python.

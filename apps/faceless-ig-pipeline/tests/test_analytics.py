@@ -41,6 +41,28 @@ class AnalyticsTests(unittest.TestCase):
         path.write_text("external_id,post_id,amount,currency,status\n" + rows)
         import_commissions(self.store, path)
 
+    def test_source_grounded_format_reporting_does_not_infer_legacy_or_winners(self):
+        self.add_post(2)
+        with self.store.db:
+            self.store.db.execute("UPDATE posts SET payload=? WHERE id=?", (
+                json.dumps({"draft": {"headline": "Verified draft"},
+                            "layout": {"template_id": "split", "format_id": "takeaway"}}),
+                "0000000000000002"))
+        report = build_report(self.store)
+        rows = {x["post_id"]: x for x in report["posts"]}
+        self.assertIsNone(rows["0000000000000001"]["format_id"])
+        self.assertEqual(rows["0000000000000002"]["format_id"], "takeaway")
+        grouped = {x["format_id"]: x for x in report["insights_coverage"]["by_page_format"]}
+        self.assertEqual(grouped[None]["eligible_posts"], 1)
+        self.assertEqual(grouped["takeaway"]["eligible_posts"], 1)
+        self.assertEqual(grouped["takeaway"]["never_observed"], 1)
+        self.assertEqual(report["comparisons"], [])
+        csv_file = self.root / "formats.csv"
+        export_report(report, csv_file)
+        with csv_file.open() as handle:
+            csv_rows = list(csv.DictReader(handle))
+        self.assertEqual({x["format_id"] for x in csv_rows}, {"", "takeaway"})
+
     def test_missing_metrics_differ_from_zero_and_latest_uses_observation_time(self):
         first = self.insights({"reach": 100, "saved": 0, "shares": None})
         self.assertEqual(first, self.insights({"reach": 100, "saved": 0, "shares": None}))

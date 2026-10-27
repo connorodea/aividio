@@ -120,6 +120,35 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(post["caption"].startswith("Ad — I may earn a commission"))
         self.assertEqual(json.loads(post["payload"])["offer"]["id"], other["id"])
 
+    def test_takeaway_generation_persists_choice_and_recovers_without_new_llm_call(self):
+        self.page["creative"]["formats"] = ["takeaway"]
+        self.draft["caption"] += " Teams can inspect each workflow before running it."
+        self.draft["takeaway"] = "Teams can inspect each workflow before running it."
+        self.draft["claims"].append({"claim": self.draft["takeaway"],
+                                      "evidence_quote": "Teams can inspect each workflow before running it.",
+                                      "source_url": self.article["url"]})
+        slot = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        with (patch("faceless_ig.engine.discover", return_value=[self.article]),
+              patch("faceless_ig.content._llm_json", side_effect=[self.draft, {"approved": True, "reasons": []}]),
+              patch("faceless_ig.engine.render_card", side_effect=ValueError("simulated renderer failure"))):
+            with self.assertRaisesRegex(ValueError, "simulated renderer failure"):
+                generate_for_slot(self.config, self.page, slot, self.store)
+        checkpoint = self.store.db.execute("SELECT record FROM generation_checkpoints WHERE page_id=? AND slot=?",
+                                            (self.page["id"], slot)).fetchone()
+        record = json.loads(checkpoint[0])
+        self.assertEqual(record["stage"], "verified")
+        self.assertEqual(record["format_id"], "takeaway")
+        with patch("faceless_ig.content._llm_json", side_effect=AssertionError("verified copy must be reused")):
+            post_id = generate_for_slot(self.config, self.page, slot, self.store)
+        self.assertIsNotNone(post_id)
+        post = self.store.get(post_id)
+        layout = json.loads(post["payload"])["layout"]
+        self.assertEqual(layout["format_id"], "takeaway")
+        self.assertEqual(" ".join(layout["highlight_lines"]), self.draft["takeaway"].upper())
+        self.assertIn(self.draft["takeaway"], post["caption"])
+        self.assertIsNone(self.store.db.execute("SELECT record FROM generation_checkpoints WHERE page_id=? AND slot=?",
+                                                  (self.page["id"], slot)).fetchone())
+
     def test_private_state_and_traversal_not_served(self):
         for path in ("/state.sqlite3", "/media/../state.sqlite3", "/exports/test.json", "/.env"):
             self.assertEqual(self.request(path)["status"], "404 Not Found")

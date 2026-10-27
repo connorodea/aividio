@@ -111,6 +111,12 @@ def load_config(path: Path) -> dict:
                 or any(not isinstance(t, str) or t not in TEMPLATE_IDS for t in templates)
                 or len(set(templates)) != len(templates)):
             raise ConfigError("creative.templates must be a unique nonempty list of supported templates")
+        from .creative_plan import FORMAT_IDS, DEFAULT_FORMAT
+        formats = creative.setdefault("formats", [DEFAULT_FORMAT])
+        if (not isinstance(formats, list) or not formats or len(formats) > len(FORMAT_IDS)
+                or any(not isinstance(f, str) or f not in FORMAT_IDS for f in formats)
+                or len(set(formats)) != len(formats)):
+            raise ConfigError("creative.formats must be a unique nonempty list of supported formats")
     public = cfg.get("public_base_url", "").rstrip("/")
     https_url(public, allow_empty=True)
     if public and (urlsplit(public).query or urlsplit(public).fragment or

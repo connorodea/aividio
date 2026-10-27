@@ -24,6 +24,10 @@ def fingerprint(config: dict, page: dict) -> str:
             llm.get("base_url_env", "LLM_BASE_URL"),
             llm.get("base_url", "https://api.openai.com/v1"))},
     }
+    # Preserve legacy fingerprints for headline-only pages. Enabling takeaway
+    # requires a fresh draft so an old verified checkpoint cannot skip its check.
+    if "takeaway" in page.get("creative", {}).get("formats", ["headline"]):
+        policy["takeaway_required"] = True
     return hashlib.sha256(json.dumps(policy, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -86,6 +90,9 @@ def load_checkpoint(store: Store, config: dict, page: dict, slot: str,
                 or not any(host == domain or host.endswith("." + domain) for domain in domains)):
             raise ValueError
         if validate_grounding(draft, article):
+            raise ValueError
+        if ("takeaway" in page.get("creative", {}).get("formats", ["headline"])
+                and not isinstance(draft.get("takeaway"), str)):
             raise ValueError
         if record["stage"] == "verified" and record.get("verification", {}).get("approved") is not True:
             raise ValueError

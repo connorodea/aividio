@@ -144,6 +144,9 @@
           "photo-headline",
           "split",
           "framed"
+        ],
+        "formats": [
+          "headline"
         ]
       }
     }

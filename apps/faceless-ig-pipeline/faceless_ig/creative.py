@@ -16,7 +16,7 @@ import unicodedata
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
 
-from .creative_plan import DEFAULT_TEMPLATE, TEMPLATE_IDS
+from .creative_plan import DEFAULT_TEMPLATE, TEMPLATE_IDS, DEFAULT_FORMAT, FORMAT_IDS
 
 WIDTH = 1080
 HEIGHT = 1350
@@ -303,6 +303,8 @@ def render_card(
     source_label: str | None = None,
     accent: str = "#C7F24B",
     template_id: str = DEFAULT_TEMPLATE,
+    format_id: str = DEFAULT_FORMAT,
+    takeaway: str | None = None,
 ) -> dict[str, Any]:
     """Render a feed-ready image, returning text bounds for audit and QA.
 
@@ -313,8 +315,17 @@ def render_card(
     """
     if template_id not in TEMPLATE_IDS:
         raise ValueError(f"template_id must be one of: {', '.join(TEMPLATE_IDS)}")
+    if format_id not in FORMAT_IDS:
+        raise ValueError(f"format_id must be one of: {', '.join(FORMAT_IDS)}")
+    if format_id == "takeaway":
+        # This public sentence was checked with the caption and source before
+        # reaching the renderer. The title is an editorial label, not a claim.
+        if takeaway is None:
+            raise ValueError("takeaway format requires verified takeaway text")
+        headline = "THE PRACTICAL TAKEAWAY"
+        highlight = _clean(takeaway, "takeaway", 110, upper=True)
     headline = _clean(headline, "headline", 240, upper=True)
-    highlight = _clean(highlight, "highlight", 65, upper=True)
+    highlight = _clean(highlight, "highlight", 110 if format_id == "takeaway" else 65, upper=True)
     brand = _clean(brand, "brand", 42, upper=True)
     category = _clean(category, "category", 32, upper=True)
     if disclosure is not None:
@@ -347,10 +358,12 @@ def render_card(
         background_kind = "provided_image"
 
     if template_id != DEFAULT_TEMPLATE:
-        return _render_alternative(image, headline=headline, highlight=highlight,
+        result = _render_alternative(image, headline=headline, highlight=highlight,
             brand=brand, category=category, output=output, disclosure=disclosure,
             source_label=source_label, accent=accent, background_kind=background_kind,
             template_id=template_id)
+        result["format_id"] = format_id
+        return result
 
     # Broad black fades preserve legibility on any licensed background.
     overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
@@ -436,6 +449,7 @@ def render_card(
         "mode": "RGB",
         "bytes": byte_count,
         "template_id": template_id,
+        "format_id": format_id,
         "background_kind": background_kind,
         "headline_font_size": font.size,
         "headline_horizontal_scale": headline_scale,

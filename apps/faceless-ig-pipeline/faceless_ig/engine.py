@@ -145,7 +145,7 @@ def _record_failure(store: Store, kind: str, exc: Exception, post_id: str | None
 
 
 def generate_for_slot(config: dict, page: dict, slot: str, store: Store) -> str | None:
-    from .creative_plan import choose_template
+    from .creative_plan import choose_template, choose_format
     if store.state("paused:*", False) or store.state("paused:" + page["id"], False):
         raise GenerationDeferred("operator_paused", 60)
     if store.slot_exists(page["id"], slot):
@@ -273,6 +273,9 @@ def generate_for_slot(config: dict, page: dict, slot: str, store: Store) -> str 
     templates = page.get("creative", {}).get("templates", ["photo-headline"])
     if checkpoint.get("template_id") not in templates:
         checkpoint["template_id"] = choose_template(page, recent, post_id)
+    formats = page.get("creative", {}).get("formats", ["headline"])
+    if checkpoint.get("format_id") not in formats:
+        checkpoint["format_id"] = choose_format(page, recent, post_id)
     checkpoint["asset_attempts"] = checkpoint.get("asset_attempts", 0) + 1
     save_checkpoint(store, config, page, slot, checkpoint, _now(store))
     if image_cfg.get("provider", "pexels") == "pexels":
@@ -295,7 +298,8 @@ def generate_for_slot(config: dict, page: dict, slot: str, store: Store) -> str 
         category=draft["category"], output=path, background=background,
         disclosure="AD / AFFILIATE LINK" if offer else None,
         source_label=urlsplit(article["url"]).hostname,
-        accent=page.get("accent", "#C7F24B"), template_id=checkpoint["template_id"])
+        accent=page.get("accent", "#C7F24B"), template_id=checkpoint["template_id"],
+        format_id=checkpoint["format_id"], takeaway=draft.get("takeaway"))
     caption = make_caption(draft, post_id, photo, offer, config["public_base_url"])
     payload = {"draft": draft, "verification": verdict, "photo": photo, "layout": layout,
                "editorial": editorial,

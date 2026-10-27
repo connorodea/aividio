@@ -204,6 +204,7 @@ def build_report(store: Store, *, min_published_posts: int = 5,
     offer_groups = {}
     page_coverage = defaultdict(Counter)
     template_coverage = defaultdict(Counter)
+    format_coverage = defaultdict(Counter)
     for post in posts:
         payload = _payload(post["payload"])
         draft = payload.get("draft", {})
@@ -216,6 +217,8 @@ def build_report(store: Store, *, min_published_posts: int = 5,
         layout = layout if isinstance(layout, dict) else {}
         template_id = layout.get("template_id")
         template_id = template_id if isinstance(template_id, str) and template_id else None
+        format_id = layout.get("format_id")
+        format_id = format_id if format_id in ("headline", "takeaway") else None
         snapshot = latest.get(post["id"])
         metrics = json.loads(snapshot["metrics_json"]) if snapshot else {}
         unavailable = json.loads(snapshot["unavailable_json"]) if snapshot else []
@@ -233,7 +236,8 @@ def build_report(store: Store, *, min_published_posts: int = 5,
         metric_states = _metric_states(snapshot, metrics) if eligible else {}
         if eligible:
             for group in (page_coverage[post["page_id"]],
-                          template_coverage[(post["page_id"], template_id)]):
+                          template_coverage[(post["page_id"], template_id)],
+                          format_coverage[(post["page_id"], format_id)]):
                 group["eligible_posts"] += 1
                 group[insights_status] += 1
         observed_clicks = click_counts.get(post["id"], 0)
@@ -247,7 +251,8 @@ def build_report(store: Store, *, min_published_posts: int = 5,
                  "offer_id": post["offer_id"], "headline": draft.get("headline"),
                  "pillar": plan.get("pillar"), "angle": plan.get("angle"),
                  "source_url": post["source_url"], "source_domain": _source_domain(post["source_url"]),
-                 "template_id": template_id, "background_kind": layout.get("background_kind"),
+                 "template_id": template_id, "format_id": format_id,
+                 "background_kind": layout.get("background_kind"),
                  "observed_at": snapshot["observed_at"] if snapshot else None,
                  "insights_status": insights_status, "insights_age_hours": age_hours,
                  "metric_observation_state": metric_states,
@@ -324,6 +329,14 @@ def build_report(store: Store, *, min_published_posts: int = 5,
                      "never_observed": count["never_observed"]}
                     for (page_id, template_id), count in
                     sorted(template_coverage.items(), key=lambda item: (item[0][0], item[0][1] or ""))
+                ],
+                "by_page_format": [
+                    {"page_id": page_id, "format_id": format_id,
+                     "eligible_posts": count["eligible_posts"],
+                     "current": count["current"], "stale": count["stale"],
+                     "never_observed": count["never_observed"]}
+                    for (page_id, format_id), count in
+                    sorted(format_coverage.items(), key=lambda item: (item[0][0], item[0][1] or ""))
                 ]
             },
             "post_states": [{"page_id": key[0], "status": key[1], "count": value}
@@ -337,7 +350,7 @@ def build_report(store: Store, *, min_published_posts: int = 5,
             "measurement_notes": [
                 "Insights freshness is based on each post's latest matching-media observation, not the request time or a claim of current reach.",
                 "Current, stale and never-observed are separate from whether an individual metric was unavailable, unrequested or an observed zero.",
-                "Coverage groups describe measurement completeness only, not comparative template or source quality; no automatic winner is selected.",
+                "Coverage groups describe measurement completeness only, not comparative format, template or source quality; no automatic winner is selected.",
                 "Missing Instagram counters are unknown, not zero. Older snapshots are retained.",
                 "Click requests are not unique people or confirmed sales; direct-link clicks are not measured here.",
                 "Legacy click_requests are recorded totals with unknown lifetime coverage; observed zero is available only in an active funnel interval.",
@@ -360,7 +373,7 @@ def export_report(report: dict, path: Path) -> Path:
             fields = ["post_id", "page_id", "status", "offer_id", "observed_at", "reach", "saved", "shares", "click_requests",
                       "funnel_measurement_status", "funnel_period_started_at", "funnel_measured_through",
                       "post_view_requests", "source_click_requests", "offer_click_requests",
-                      "source_url", "source_domain", "template_id", "background_kind",
+                      "source_url", "source_domain", "template_id", "format_id", "background_kind",
                       "insights_status", "insights_age_hours", "reach_metric_state",
                       "saved_metric_state", "shares_metric_state"]
             writer = csv.DictWriter(handle, fieldnames=fields)

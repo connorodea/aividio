@@ -11,7 +11,7 @@ The canonical source is [connorodea/Faceless-ig-pipeline](https://github.com/con
 | Component | Status |
 |---|---|
 | Source ranking, writing and verification | Implemented; offline tests passed; live provider calls require credentials |
-| Original 1080 × 1350 image renderer | Three deterministic layouts implemented; offline creative geometry and visual checks |
+| Original 1080 × 1350 image renderer | Three deterministic layouts and opt-in source-grounded takeaway copy; offline creative geometry and visual checks |
 | Scheduling, checkpoints, budgets and operator controls | Implemented with SQLite persistence and one-worker process locking |
 | Official Instagram publisher and insights adapter | Tested against simulated API responses; no real account connected, posts published or insights fetched |
 | Affiliate matching and disclosure | Implemented; no approved offers configured |
@@ -110,7 +110,10 @@ The planner checks URLs and similar source titles against recent page history. G
 Set `creative.templates` inside each page to a nonempty, unique list of allowed layouts. The new example enables all three:
 
 ```json
-"creative": {"templates": ["photo-headline", "split", "framed"]}
+"creative": {
+  "templates": ["photo-headline", "split", "framed"],
+  "formats": ["headline"]
+}
 ```
 
 | Template ID | Layout |
@@ -122,6 +125,14 @@ Set `creative.templates` inside each page to a nonempty, unique list of allowed 
 Old configurations without this setting keep `photo-headline`. Selection balances the last 30 eligible same-page layouts, favors less recent use when counts tie, and breaks remaining ties deterministically using the post ID. The selected template is saved with the asset checkpoint and resulting layout.
 
 Templates rearrange the same source-grounded copy; they do not create new claims. Every output stays 1080 × 1350 RGB JPEG with auditable text bounds, source attribution, illustrative-image labeling and any ad disclosure. Text that cannot fit is rejected rather than clipped. Unsupported font glyphs and accents with insufficient brightness contrast are rejected. The bundled dark/white/lime palette remains the default.
+
+### Opt-in takeaway text format
+
+**Headline cards remain the default.** To make some cards focus on a source-supported practical takeaway rather than repeating the news headline, set `creative.formats` to `["headline", "takeaway"]`, or use only `["takeaway"]`. The two text formats work with the same three visual templates; no new layout or database migration is required.
+
+The writer produces a short additional `takeaway` sentence (maximum 110 characters), copied **verbatim from the caption** and covered by the source's evidence. When takeaway is enabled the sentence is required, locally checked and independently included in the verifier's review. The selected format rotates fairly within the page's recent history and is persisted with the verified draft's asset checkpoint, so a failed rendering attempt does not invoke the language model again or silently change formats. A takeaway card uses the visible editorial label **THE PRACTICAL TAKEAWAY** and the approved sentence as its large colored body; the caption still carries the original source-grounded headline and full context. Existing pages without `creative.formats` continue creating headline cards without extra writer requirements.
+
+Reports preserve the selected `format_id` in per-post JSON/CSV, with separate page/format insight coverage. Legacy posts with no saved format are reported as unknown, **not guessed**. Format coverage is not a winner, conversion, or causal-performance recommendation. Keep publication disabled until a real account and public image origin are commissioned.
 
 ## Attempt limits, caching and retries
 

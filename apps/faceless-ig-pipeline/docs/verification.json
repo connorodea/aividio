@@ -82,16 +82,16 @@
     "remote_timing": "Local submission checks cannot control completion time of an already-submitted remote request."
   },
   "latest_sprint_checkpoint": {
-    "cycle_id": "2026-10-27T12-S11",
-    "checked_at": "2026-10-27T13:11:00.569652+00:00",
-    "tests_passed": 261,
+    "cycle_id": "2026-10-27T13-S12",
+    "checked_at": "2026-10-27T13:58:10.674836+00:00",
+    "tests_passed": 275,
     "tests_failed": 0,
-    "new_tests_since_v0_3_1": 40,
+    "new_tests_since_v0_3_1": 54,
     "command": "TMPDIR=/private/tmp /private/tmp/faceless-ig-sprint-20261027T11-s10/repo/.venv/bin/python -m unittest discover -s tests -q",
-    "suite_duration_seconds": 4.475,
-    "focused_tests_passed": 7,
-    "focus": "Bound recovery, publish and expiry queues without allowing unknown writes to repeat, while keeping due posts eligible",
-    "evidence_file": "docs/verification-s11.json",
-    "limitations": "Offline fixture tests only; no live Meta API or deployment and no real-network latency measurement."
+    "suite_duration_seconds": 5.832,
+    "focused_tests_passed": 35,
+    "focus": "Distinct source-grounded takeaway cards with explicit opt-in, stable checkpoints and format-reporting coverage",
+    "evidence_file": "docs/verification-s12.json",
+    "limitations": "Offline mocks only; no live creative provider, Meta API, public publication, or deployment."
   }
 }

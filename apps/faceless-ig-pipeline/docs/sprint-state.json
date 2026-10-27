@@ -27,13 +27,7 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": {
-    "cycle_id": "2026-10-27T13-S12",
-    "work_package": "S12",
-    "started_at": "2026-10-27T13:50:07.740991+00:00",
-    "lease_expires_at": "2026-10-27T14:30:07.740991+00:00",
-    "owner": "automation-2026-10-27T13"
-  },
+  "active_cycle": null,
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
@@ -42,10 +36,11 @@
     "2026-10-27T09-S08",
     "2026-10-27T10-S09",
     "2026-10-27T11-S10",
-    "2026-10-27T12-S11"
+    "2026-10-27T12-S11",
+    "2026-10-27T13-S12"
   ],
-  "current_cycle": "2026-10-27T13-S12",
-  "next_work_package": "S12",
+  "current_cycle": null,
+  "next_work_package": "S13",
   "backlog": [
     {
       "id": "S01",
@@ -253,13 +248,29 @@
       "id": "S12",
       "priority": 3,
       "title": "Evaluate one distinct source-grounded takeaway format",
-      "status": "candidate",
+      "status": "done",
       "evidence_source": "faceless_ig/content.py; faceless_ig/creative.py; faceless_ig/checkpoints.py",
-      "evidence": "Three layouts currently rearrange the same headline-card format.",
+      "evidence": "Opt-in written takeaway is verified as a short caption excerpt, has a distinct visual label, supports all three layouts, and is saved with asset retry selection.",
       "acceptance_criteria": [
         "Only implement if higher-priority reliability work is verified.",
         "Use explicit configuration, default to existing headline format, and checkpoint format choice.",
         "Verify every new public text field and rendered geometry; demonstrate useful variation."
+      ],
+      "verification": "14 new regressions, full 275-test offline suite, 35 focused tests, syntax and Git diff checks; docs/verification-s12.json",
+      "changed_files": [
+        "faceless_ig/creative_plan.py",
+        "faceless_ig/config.py",
+        "config.example.json",
+        "faceless_ig/content.py",
+        "faceless_ig/checkpoints.py",
+        "faceless_ig/engine.py",
+        "faceless_ig/creative.py",
+        "faceless_ig/analytics.py",
+        "tests/test_takeaway_format.py",
+        "tests/test_integration.py",
+        "tests/test_analytics.py",
+        "README.md",
+        "CHANGELOG.md"
       ]
     },
     {
@@ -293,16 +304,16 @@
     "No change to the daily content task identity, cadence or draft-only scope",
     "No live API, audience, revenue or deployment claims without actual evidence"
   ],
-  "last_checkpoint_at": "2026-10-27T13:11:00.569652+00:00",
+  "last_checkpoint_at": "2026-10-27T13:58:10.674836+00:00",
   "last_verification": {
-    "tests_passed": 261,
+    "tests_passed": 275,
     "tests_failed": 0,
     "targeted_cli_checks": 0,
     "release": "0.3.1",
-    "cycle_id": "2026-10-27T12-S11",
+    "cycle_id": "2026-10-27T13-S12",
     "command": "TMPDIR=/private/tmp /private/tmp/faceless-ig-sprint-20261027T11-s10/repo/.venv/bin/python -m unittest discover -s tests -q",
     "external_api_calls": false,
-    "evidence_file": "docs/verification-s11.json"
+    "evidence_file": "docs/verification-s12.json"
   },
   "repository": {
     "full_name": "connorodea/Faceless-ig-pipeline",
