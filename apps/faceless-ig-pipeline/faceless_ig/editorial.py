@@ -166,6 +166,56 @@ def _rotation(text: str, pillars: list[dict], history: list[dict]) -> tuple[str,
     return pillar["id"], angle, diversity
 
 
+def discovery_terms(page: dict) -> tuple[list[str], list[str]]:
+    """Use the planner's exact vocabulary for the inexpensive feed-title pass."""
+    cfg = _object(page.get("editorial"))
+    explicit = _strings(cfg.get("keywords"))
+    keywords = explicit or _strings(page.get("topic_tags"))
+    if not explicit:
+        keywords += [word for word in _tokens(page.get("niche", ""))
+                     if word not in _GENERIC_NICHE and (len(word) > 2 or word in {"ai", "ml"})]
+    return list(dict.fromkeys(keywords))[:40], _strings(cfg.get("exclude_keywords"))
+
+
+def shortlist_feed_metadata(items: list[dict], page: dict, fetch_budget: int,
+                            output_limit: int) -> list[dict]:
+    """Prioritize niche-matching titles and sample other titles across feed age.
+
+    Fetches remain bounded by fetch_budget. A small, deliberately distributed
+    scouting group allows stories with generic titles but useful article bodies
+    to compete, even when the newest articles dominate a busy feed.
+    """
+    if fetch_budget < 1 or output_limit < 1:
+        raise ValueError("Discovery limits must be positive")
+    terms, excluded = discovery_terms(page)
+    kept = [item for item in items
+            if not any(_matches(term, item["title"]) for term in excluded)]
+    if not terms:
+        return kept[:fetch_budget]
+
+    def relevance(item):
+        return sum(_matches(term, item["title"]) for term in terms)
+
+    matched = [item for item in kept if relevance(item)]
+    unmatched = [item for item in kept if not relevance(item)]
+    # Reserve a few network reads for body-only relevance, even if the title
+    # pool is large. Avoid a fixed newest-only window for the unscored pool.
+    scout_count = min(len(unmatched), fetch_budget, max(2, output_limit // 3))
+    if scout_count == 1:
+        scout_indices = [0]
+    else:
+        scout_indices = [(i * (len(unmatched) - 1)) // (scout_count - 1)
+                         for i in range(scout_count)]
+    scouted = [unmatched[i] for i in scout_indices]
+    picked = {item["url"] for item in scouted}
+    # Title relevance is a metadata ordering heuristic, not an evidence score.
+    matched.sort(key=lambda item: -relevance(item))
+    ordered = scouted + matched
+    if len(ordered) < fetch_budget:
+        ordered += [item for item in unmatched if item["url"] not in picked]
+    return ordered[:fetch_budget]
+
+
 def plan_candidates(articles: list[dict], page: dict, recent_posts: list[dict],
                     now: datetime | None = None) -> list[dict]:
     """Rank relevant dated articles and attach a traceable owner-configured angle.
@@ -180,13 +230,7 @@ def plan_candidates(articles: list[dict], page: dict, recent_posts: list[dict],
         raise ValueError("Editorial planning requires a timezone-aware clock")
     now = now.astimezone(timezone.utc)
     cfg = _object(page.get("editorial"))
-    explicit = _strings(cfg.get("keywords"))
-    keywords = explicit or _strings(page.get("topic_tags"))
-    if not explicit:
-        keywords += [w for w in _tokens(page.get("niche", ""))
-                     if w not in _GENERIC_NICHE and (len(w) > 2 or w in {"ai", "ml"})]
-    keywords = list(dict.fromkeys(keywords))[:40]
-    excluded = _strings(cfg.get("exclude_keywords"))
+    keywords, excluded = discovery_terms(page)
     preferences = [d.casefold().rstrip(".") for d in _strings(cfg.get("preferred_domains"))]
     allowed = [d.casefold().rstrip(".") for d in _strings(page.get("allowed_domains"))]
     max_age = int(page.get("source_max_age_days", 14))

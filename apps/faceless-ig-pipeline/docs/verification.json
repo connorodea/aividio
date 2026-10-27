@@ -82,16 +82,16 @@
     "remote_timing": "Local submission checks cannot control completion time of an already-submitted remote request."
   },
   "latest_sprint_checkpoint": {
-    "cycle_id": "2026-10-27T09-S08",
-    "checked_at": "2026-10-27T10:01:17.815420+00:00",
-    "tests_passed": 245,
+    "cycle_id": "2026-10-27T10-S09",
+    "checked_at": "2026-10-27T11:07:48.008415+00:00",
+    "tests_passed": 250,
     "tests_failed": 0,
-    "new_tests_since_v0_3_1": 24,
-    "command": "python3 -m unittest discover -s tests -q",
-    "suite_duration_seconds": 8.93,
-    "focused_tests_passed": 11,
-    "focus": "Relevance-first approved affiliate offer rotation with deterministic bounded same-page history",
-    "evidence_file": "docs/verification-s08.json",
-    "limitations": "Offline tests and mocks; live affiliate accounts, real conversions and public publishing remain unavailable"
+    "new_tests_since_v0_3_1": 29,
+    "command": "python3.13 -m unittest discover -s tests -q",
+    "suite_duration_seconds": 7.961,
+    "focused_tests_passed": 42,
+    "focus": "Page-aware bounded feed metadata shortlisting with older-title rescue and body-only scouting",
+    "evidence_file": "docs/verification-s09.json",
+    "limitations": "Offline/mock-network tests. No live API requests or public publication; heuristic sampling cannot guarantee recall."
   }
 }

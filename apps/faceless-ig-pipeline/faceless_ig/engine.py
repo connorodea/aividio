@@ -162,12 +162,15 @@ def generate_for_slot(config: dict, page: dict, slot: str, store: Store) -> str 
             raise GenerationDeferred("missing_configuration:" + ",".join(missing), 900)
     recent = store.rows(page_id=page["id"], limit=100)
     if checkpoint is None:
-        cache_identity = json.dumps({k: page.get(k) for k in ("feeds", "allowed_domains", "source_max_age_days")}, sort_keys=True)
+        cache_identity = json.dumps(
+            {k: page.get(k) for k in ("feeds", "allowed_domains", "source_max_age_days",
+                                      "niche", "topic_tags", "editorial")}, sort_keys=True)
         cache_key = "discovery:" + hashlib.sha256(cache_identity.encode()).hexdigest()
         articles = store.cache_get(cache_key, now)
         if articles is None:
             articles = discover(page["feeds"], page["allowed_domains"],
-                                max_age_days=page.get("source_max_age_days", 14), limit=12)
+                                max_age_days=page.get("source_max_age_days", 14), limit=12,
+                                page=page)
             store.cache_set(cache_key, articles, now, config.get("discovery_cache_minutes", 15) * 60)
         candidates = plan_candidates(articles, page, recent, now=now)
         reserved = reserved_source_urls(store, config, page, slot, now)

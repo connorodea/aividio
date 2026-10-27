@@ -198,13 +198,19 @@ def _feed_entries(raw: bytes) -> list[dict]:
 
 
 def discover(feed_urls: list[str], allowed_domains: list[str], max_age_days: int = 14,
-             limit: int = 12) -> list[dict]:
-    """Return recent, dated primary articles. A failed source is skipped."""
+             limit: int = 12, *, page: dict | None = None) -> list[dict]:
+    """Return recent primary articles with bounded, niche-aware source sampling.
+
+    The original newest-first behavior remains for callers without a page.
+    A configured page explores generic-title stories across the date range,
+    rather than spending all retrievals on the newest unrelated headlines.
+    """
     if not 1 <= limit <= 100 or not 1 <= max_age_days <= 365:
         raise ValueError("limit must be 1–100 and max_age_days must be 1–365")
     now = datetime.now(timezone.utc)
     oldest = now - timedelta(days=max_age_days)
     candidates: dict[str, dict] = {}
+    normalized_domains = [d.lower().rstrip(".") for d in allowed_domains]
     for feed_url in feed_urls[:20]:
         try:
             raw, _ = _fetch(feed_url, allowed_domains)
@@ -212,7 +218,17 @@ def discover(feed_urls: list[str], allowed_domains: list[str], max_age_days: int
                 date = _parse_date(item.get("published_at", item.get("updated_at", "")))
                 if date is None or not oldest <= date <= now:
                     continue
-                split = urlsplit(urljoin(feed_url, item["url"]))
+                try:
+                    split = urlsplit(urljoin(feed_url, item["url"]))
+                    host = (split.hostname or "").lower().rstrip(".")
+                    if (split.scheme != "https" or split.username or split.password
+                            or split.port not in (None, 443) or not host
+                            or not any(host == d or host.endswith("." + d)
+                                       for d in normalized_domains)):
+                        continue
+                except ValueError:
+                    # A malformed URL or port must not discard a healthy feed.
+                    continue
                 item["url"] = urlunsplit((split.scheme, split.netloc, split.path, split.query, ""))
                 item["published_at"] = date.isoformat()
                 candidates.setdefault(item["url"], item)
@@ -220,7 +236,13 @@ def discover(feed_urls: list[str], allowed_domains: list[str], max_age_days: int
             continue
     results = []
     ordered = sorted(candidates.values(), key=lambda a: a["published_at"], reverse=True)
-    for item in ordered[:limit * 4]:
+    if page is not None:
+        from .editorial import _matches, discovery_terms, plan_candidates, shortlist_feed_metadata
+        terms, excluded = discovery_terms(page)
+        ordered = shortlist_feed_metadata(ordered, page, limit * 4, limit)
+    else:
+        ordered = ordered[:limit * 4]
+    for item in ordered:
         try:
             raw, mime = _fetch(item["url"], allowed_domains)
             if mime not in {"text/html", "application/xhtml+xml", "text/plain"}:
@@ -233,11 +255,20 @@ def discover(feed_urls: list[str], allowed_domains: list[str], max_age_days: int
                 text = parser.text()
             if len(text.split()) < 40:
                 continue
-            results.append({key: item[key] for key in ("url", "title", "published_at")} | {"text": text})
+            article = {key: item[key] for key in ("url", "title", "published_at")} | {"text": text}
+            if page is not None:
+                if any(_matches(term, article["title"]) for term in excluded):
+                    continue
+                if terms and not any(_matches(term, article["title"] + " " + text[:8000])
+                                     for term in terms):
+                    continue
+            results.append(article)
         except ContentError:
             continue
         if len(results) >= limit:
             break
+    if page is not None:
+        return [item["article"] for item in plan_candidates(results, page, [], now)]
     return results
 
 

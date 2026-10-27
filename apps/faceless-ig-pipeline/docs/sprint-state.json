@@ -27,22 +27,17 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": {
-    "cycle_id": "2026-10-27T10-S09",
-    "work_package": "S09",
-    "started_at": "2026-10-27T10:53:16.770716+00:00",
-    "lease_until": "2026-10-27T11:28:16.770716+00:00",
-    "scope": "Discovery relevance shortlist only"
-  },
+  "active_cycle": null,
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
     "2026-10-27T07-S06",
     "2026-10-27T08-S07",
-    "2026-10-27T09-S08"
+    "2026-10-27T09-S08",
+    "2026-10-27T10-S09"
   ],
-  "current_cycle": "2026-10-27T10-S09",
-  "next_work_package": "S09",
+  "current_cycle": null,
+  "next_work_package": "S10",
   "backlog": [
     {
       "id": "S01",
@@ -185,13 +180,22 @@
       "id": "S09",
       "priority": 2,
       "title": "Improve discovery relevance before candidate truncation",
-      "status": "planned",
+      "status": "done",
       "evidence_source": "faceless_ig/content.py:discover; faceless_ig/editorial.py:plan_candidates",
       "evidence": "The newest twelve fetched candidates can crowd out older relevant eligible content.",
       "acceptance_criteria": [
         "Use a bounded metadata shortlist while reserving room for body-only relevance.",
         "Keep source freshness/domain constraints and bounded network work.",
         "Prove off-topic fresh entries cannot deterministically hide every relevant candidate."
+      ],
+      "verification": "5 new mocked feed/metadata regressions; 250 full-suite offline tests, 42 focused tests, syntax/diff checks",
+      "changed_files": [
+        "faceless_ig/content.py",
+        "faceless_ig/editorial.py",
+        "faceless_ig/engine.py",
+        "tests/test_discovery_shortlist.py",
+        "README.md",
+        "CHANGELOG.md"
       ]
     },
     {
@@ -264,14 +268,14 @@
     "No change to the daily content task identity, cadence or draft-only scope",
     "No live API, audience, revenue or deployment claims without actual evidence"
   ],
-  "last_checkpoint_at": "2026-10-27T10:01:17.815420+00:00",
+  "last_checkpoint_at": "2026-10-27T11:07:48.008415+00:00",
   "last_verification": {
-    "tests_passed": 245,
+    "tests_passed": 250,
     "tests_failed": 0,
     "targeted_cli_checks": 0,
     "release": "0.3.1",
-    "cycle_id": "2026-10-27T09-S08",
-    "command": "python3 -m unittest discover -s tests -q",
+    "cycle_id": "2026-10-27T10-S09",
+    "command": "python3.13 -m unittest discover -s tests -q",
     "external_api_calls": false
   },
   "repository": {

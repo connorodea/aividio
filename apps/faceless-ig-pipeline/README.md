@@ -101,6 +101,8 @@ Treat page IDs as stable account identities. Once bound, a page cannot be redire
 
 Each selected article retains `niche_fit`, `freshness`, `source_preference` and `variety` score components, reasons, matched terms, pillar and angle. This deterministic heuristic is not a reach, accuracy or revenue forecast. Source preference cannot make an off-topic or outdated article eligible. An angle guides framing without permitting unsupported claims.
 
+The discovery fetcher first shortlists dated source metadata using the page's editorial keywords. It prioritizes titles matching the niche and reserves a small set of evenly distributed generic-title probes to find possible body-only relevance, under the same bounded article-fetch budget. Excluded titles and off-allowlist URLs are skipped before downloading article bodies. The full article text still has to pass relevance checks, and final copy is independently verified; the shortlisting heuristic does not guarantee every story is found. Discovery caches are scoped by the source configuration and editorial vocabulary, so changing page interests invalidates prior cached shortlists.
+
 The planner checks URLs and similar source titles against recent page history. Generated headline-plus-highlight text also receives a token/sequence similarity check against recent drafts and published posts. It catches exact matches and light rewrites without an embeddings service, preserves changed numbers and negation, and does not guarantee detection of every semantic paraphrase. Database uniqueness checks still protect page/slot, source and exact content hashes.
 
 ## Creative templates

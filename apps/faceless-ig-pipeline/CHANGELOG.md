@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — S09 niche-aware discovery shortlisting
+
+- Rank feed titles against the configured page keywords before exhausting the bounded article-fetch window. A relevant older title can survive large volumes of newer unrelated entries. Date, HTTPS, domain and source-validation gates remain in place.
+- Reserve a small, deterministic sample across the age range for stories with generic titles but niche-relevant article bodies. Use the existing planner to rank confirmed content; missing evidence and unrelated articles remain ineligible. Sampling is heuristic, not exhaustive.
+- Incorporate the page's niche, topic tags and editorial configuration into discovery-cache identity. Default callers without page context retain the previous newest-first behavior. No database migration.
+- Five new deterministic mock-feed regressions; 250 offline suite tests and 42 focused tests passed. See `docs/verification-s09.json`. No live source providers or Meta service validated.
+
 ## Unreleased — S08 relevance-first affiliate offer rotation
 
 - Rotate among the strongest matching approved, enabled and unexpired offers using a bounded 30-post same-page history. Least usage wins; then least recent use and stable offer ID. Stronger tag overlap continues to take priority, independent of sales or guessed conversion data.
