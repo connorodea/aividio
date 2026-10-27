@@ -2,11 +2,13 @@
 
 import copy
 import json
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from faceless_ig.funnel import build_funnel_report, record_request, sync_tracking
 from faceless_ig.store import Store
@@ -151,6 +153,58 @@ class FunnelTests(unittest.TestCase):
         self.assertEqual(report["posts"][0]["measurement_status"], "tracking_disabled")
         self.assertEqual(report["posts"][0]["current_period_requests"],
                          {"post_view": None, "source_click": None, "offer_click": None})
+
+    def test_tracking_setup_failure_cannot_block_public_read_only_routes(self):
+        # A failed optional initialization is not authority to disclose a
+        # draft, change the source destination or skip affiliate eligibility.
+        with patch("faceless_ig.web.sync_tracking", side_effect=sqlite3.OperationalError("private URL and SQL data")):
+            with self.assertLogs("faceless_ig.web", level="WARNING") as logs:
+                expected = {f"/posts/{self.post_id}": "200 OK",
+                            f"/read/{self.post_id}": "302 Found",
+                            f"/go/{self.post_id}": "302 Found",
+                            f"/media/{self.post_id}.jpg": "200 OK",
+                            "/pages/operator": "200 OK", "/": "200 OK"}
+                for path, status in expected.items():
+                    self.assertEqual(self.request(path)["status"], status, path)
+                self.assertEqual(self.request(f"/read/{self.post_id}")["headers"]["Location"],
+                                 "https://example.com/saved-source?edition=1")
+        self.assertIn("operation=sync_tracking error_type=OperationalError", " ".join(logs.output))
+        self.assertNotIn("private URL", " ".join(logs.output))
+        self.assertEqual(self.counts(), {"post_view": 1, "source_click": 2, "offer_click": 1})
+
+    def test_counter_write_failure_does_not_block_valid_content_or_redirects(self):
+        with patch("faceless_ig.web.record_request", side_effect=sqlite3.OperationalError("secret request parameter")):
+            with self.assertLogs("faceless_ig.web", level="WARNING") as logs:
+                post = self.request(f"/posts/{self.post_id}")
+                source = self.request(f"/read/{self.post_id}")
+                affiliate = self.request(f"/go/{self.post_id}")
+        self.assertEqual(post["status"], "200 OK")
+        self.assertIn("Useful &lt;context&gt;", post["body"])
+        self.assertEqual(source["status"], "302 Found")
+        self.assertEqual(source["headers"]["Location"], "https://example.com/saved-source?edition=1")
+        self.assertEqual(affiliate["status"], "302 Found")
+        self.assertEqual(affiliate["headers"]["Location"], "https://merchant.example/product")
+        self.assertEqual(self.counts(), {})  # Unobserved traffic is NOT an observed zero.
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM clicks").fetchone()[0], 0)
+        self.assertTrue(all("operation=record_request error_type=OperationalError" in item for item in logs.output))
+        self.assertNotIn("secret", " ".join(logs.output))
+
+    def test_failing_measurement_never_disables_destination_and_post_guards(self):
+        with patch("faceless_ig.web.sync_tracking", side_effect=RuntimeError("private configuration")):
+            with patch("faceless_ig.web.record_request", side_effect=RuntimeError("private counter")):
+                self.assertEqual(self.request(f"/read/{self.post_id}")["status"], "302 Found")
+                self.assertEqual(self.request(f"/go/{self.post_id}")["status"], "302 Found")
+                cfg = {**self.cfg, "offers": [{**self.offer, "approved": False}]}
+                self.assertEqual(self.request(f"/go/{self.post_id}", config=cfg)["status"], "404 Not Found")
+                with self.store.db:
+                    self.store.db.execute("UPDATE posts SET source_url=? WHERE id=?",
+                                          ("https://attacker.example/redirect", self.post_id))
+                self.assertEqual(self.request(f"/read/{self.post_id}")["status"], "404 Not Found")
+                self.store.update(self.post_id, status="ready")
+                for prefix in ("posts", "read", "go"):
+                    self.assertEqual(self.request(f"/{prefix}/{self.post_id}")["status"], "404 Not Found")
+        self.assertIsNone(self.store.db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='funnel_counts'").fetchone())
 
     def test_concurrent_requests_do_not_lose_increments_or_split_activation_period(self):
         with ThreadPoolExecutor(max_workers=4) as pool:

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — S05 resilient public routes
+
+- Treat optional `sync_tracking` and `record_request` failures as measurement outages, not reasons to return HTTP 500 for a verified published context page, approved source link, eligible affiliate redirect, or queued media.
+- Preserve all publication, page, offer-approval/snapshot and HTTPS source allowlist checks before outbound redirects. Log only the failing measurement operation and exception class, never exception messages or request data.
+- Three failure-injection regression tests cover optional initialization, write failures, and unbypassed privacy/destination gates. Verified offline suite: **224 passing tests**; no live Instagram or provider requests.
+- Reports remain request-counter summaries, not proof that every request was captured during a storage outage. Review sanitized warnings when interpreting recorded zeros.
+
 ## 0.3.1 — Initial 12-hour sprint checkpoint
 
 ### Fixed

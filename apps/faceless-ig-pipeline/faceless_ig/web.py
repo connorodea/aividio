@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import ipaddress
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -14,6 +15,9 @@ from .affiliate import offer_eligible, offer_matches_snapshot, tracked_offer_url
 from .config import load_config
 from .funnel import record_request, sync_tracking
 from .store import Store
+
+
+logger = logging.getLogger(__name__)
 
 
 def _safe_https(url: str, allowed_domains: list[str] | None = None) -> bool:
@@ -110,6 +114,17 @@ def create_app(config: dict):
         label = f'<br><small>{html.escape(str(source_title))}</small>' if source_title else ""
         return f'<p class="source"><a rel="noopener" href="/read/{post["id"]}">Read the source</a>{label}</p>'
 
+    def observe_request(store, post_id, kind, environ):
+        # Request counts are optional telemetry; never block an already
+        # authorized page or outbound link on an observation failure.
+        try:
+            record_request(store, post_id, kind, environ, enabled=tracking)
+        except Exception as exc:
+            # Errors may contain SQL, URLs or other request data. Only emit
+            # the operation and exception class; never the exception message.
+            logger.warning("funnel_observation_failed operation=record_request error_type=%s",
+                           type(exc).__name__)
+
     def app(environ, start_response):
         method = environ.get("REQUEST_METHOD", "GET")
         path = environ.get("PATH_INFO", "/")
@@ -131,7 +146,13 @@ def create_app(config: dict):
             return respond("200 OK", '{"status":"ok"}', "application/json")
         store = Store(data_dir / "state.sqlite3")
         try:
-            sync_tracking(store, tracking)
+            try:
+                sync_tracking(store, tracking)
+            except Exception as exc:
+                # Funnel coverage may be incomplete after this error. It is
+                # never safe to infer traffic, successful tracking or sales.
+                logger.warning("funnel_observation_failed operation=sync_tracking error_type=%s",
+                               type(exc).__name__)
             match = re.fullmatch(r"/media/([a-f0-9]{16})\.jpg", path)
             if match:
                 post = store.get(match[1])
@@ -156,7 +177,7 @@ def create_app(config: dict):
                     kind = "offer_click"
                 if not destination:
                     return respond("404 Not Found", "Link unavailable")
-                record_request(store, post["id"], kind, environ, enabled=tracking)
+                observe_request(store, post["id"], kind, environ)
                 return respond("302 Found", "", extra=[("Location", destination), ("Cache-Control", "no-store")])
             match = re.fullmatch(r"/posts/([a-f0-9]{16})", path)
             if match:
@@ -172,7 +193,7 @@ def create_app(config: dict):
                            f'<img src="/media/{post["id"]}.jpg" alt="{html.escape(headline, quote=True)}" width="1080" height="1350">'
                            f'<div class="context"><p>{html.escape(str(draft.get("caption", "")))}</p></div>'
                            f'{source_link(post, payload)}{offer_cta(post, payload)}{photo_credit(payload)}<small>Post reference: {post["id"]}</small>')
-                record_request(store, post["id"], "post_view", environ, enabled=tracking)
+                observe_request(store, post["id"], "post_view", environ)
                 return respond("200 OK", _document(title, content, tracking=tracking), extra=[("Cache-Control", "no-store")])
             match = re.fullmatch(r"/pages/([a-z0-9-]+)", path)
             if path != "/" and not match:

@@ -27,19 +27,13 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": {
-    "cycle_id": "2026-10-27T06-S05",
-    "work_package": "S05",
-    "started_at": "2026-10-27T06:48:45.906Z",
-    "lease_expires_at": "2026-10-27T07:30:45.906Z",
-    "owner": "scheduled engineering run",
-    "head_when_claimed": "5f323f1078ebd398675a8144f366ea4d3de33c2b"
-  },
+  "active_cycle": null,
   "completed_cycles": [
-    "2026-10-27T05-initial"
+    "2026-10-27T05-initial",
+    "2026-10-27T06-S05"
   ],
-  "current_cycle": "2026-10-27T06-S05",
-  "next_work_package": "S05",
+  "current_cycle": null,
+  "next_work_package": "S06",
   "backlog": [
     {
       "id": "S01",
@@ -97,13 +91,20 @@
       "id": "S05",
       "priority": 1,
       "title": "Keep optional measurement failures from breaking valid pages and links",
-      "status": "planned",
+      "status": "done",
       "evidence_source": "faceless_ig/web.py:create_app",
       "evidence": "sync_tracking and record_request failures reach the broad HTTP 500 handler.",
       "acceptance_criteria": [
         "Validated published pages and approved redirects still work when counters fail.",
         "Eligibility, publication and allowed-destination checks remain mandatory.",
         "Log only sanitized operational errors; do not claim unobserved requests were measured."
+      ],
+      "verification": "tests/test_funnel.py: 3 new failure-injection cases; full 224-test offline suite passed",
+      "changed_files": [
+        "faceless_ig/web.py",
+        "tests/test_funnel.py",
+        "README.md",
+        "CHANGELOG.md"
       ]
     },
     {
@@ -228,11 +229,15 @@
     "No change to the daily content task identity, cadence or draft-only scope",
     "No live API, audience, revenue or deployment claims without actual evidence"
   ],
-  "last_checkpoint_at": "2026-10-27T05:59:21.379117+00:00",
+  "last_checkpoint_at": "2026-10-27T06:55:11.317Z",
   "last_verification": {
-    "tests_passed": 221,
-    "targeted_cli_checks": 6,
-    "release": "0.3.1"
+    "tests_passed": 224,
+    "tests_failed": 0,
+    "targeted_cli_checks": 0,
+    "release": "0.3.1",
+    "cycle_id": "2026-10-27T06-S05",
+    "command": "python3 -m unittest discover -s tests -q",
+    "external_api_calls": false
   },
   "repository": {
     "full_name": "connorodea/Faceless-ig-pipeline",
