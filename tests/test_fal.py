@@ -300,7 +300,7 @@ def test_fallback_media_provider_on_primary_failure(tmp_path, caplog):
     secondary = FakeProvider("secondary")
     provider = FallbackMediaProvider(primary, secondary)
     assert provider.name == "primary+secondary"
-    with caplog.at_level(logging.WARNING, logger="video_studio.providers.fal"):
+    with caplog.at_level(logging.WARNING, logger="video_studio.providers.budget"):
         result = provider.fetch("storm clouds", 2, tmp_path, 1080, 1920)
     assert result.path.name == "secondary_02.bin"
     assert primary.calls == [("storm clouds", 2, 1080, 1920)]
@@ -313,9 +313,13 @@ def test_build_providers_wires_fal_with_free_fallback(monkeypatch):
     from video_studio.pipeline import build_providers
     from video_studio.providers.base import ProviderError as PE
 
-    media = build_providers(Settings(media_provider="fal", fal_api_key="k", pexels_api_key="")).media
+    media = build_providers(
+        Settings(media_provider="fal", fal_api_key="k", replicate_api_token="", pexels_api_key="")
+    ).media
     assert media.name == "fal_video+fal_image+procedural"
-    images_only = build_providers(Settings(media_provider="fal", fal_api_key="k", fal_video_scenes=0)).media
+    images_only = build_providers(
+        Settings(media_provider="fal", fal_api_key="k", replicate_api_token="", fal_video_scenes=0)
+    ).media
     assert images_only.name == "fal_image+procedural"
     with pytest.raises(PE):
-        build_providers(Settings(media_provider="fal", fal_api_key=""))
+        build_providers(Settings(media_provider="fal", fal_api_key="", replicate_api_token=""))

@@ -1,7 +1,7 @@
 """Asset generation and vision QA.
 
-assets: N candidates per shot (Pexels stock video/photo search, fal.ai images for `ai_image` shots), each with a
-small local thumbnail. Stock results are filtered on the shot's subject using Pexels' own descriptions (photo alt
+assets: N candidates per shot (Pexels stock video/photo search, Replicate or fal.ai images for `ai_image` shots), each
+with a small local thumbnail. Stock results are filtered on the shot's subject using Pexels' own descriptions (photo alt
 text, video page slug) before anything is downloaded: stock search is fuzzy, and "octopus opening jar" otherwise
 returns jars, jellyfish and turtles.
 
@@ -341,6 +341,7 @@ class FalImages:
     """fal.ai text-to-image (FLUX schnell by default, Apache-2.0 outputs), several images per request."""
 
     name = "fal"
+    max_batch = 6
 
     def __init__(
         self,
@@ -403,9 +404,52 @@ class FalImages:
         return out, cost
 
 
+class ReplicateImages:
+    """Replicate text-to-image (FLUX schnell by default, Apache-2.0 outputs), up to four images per prediction.
+    Unavailable for an hour after Replicate refuses the account (insufficient credit, bad token)."""
+
+    name = "replicate"
+    max_batch = 4
+
+    def __init__(self, client, model: str = "black-forest-labs/flux-schnell", price_per_image: float = 0.003) -> None:
+        self._client, self._model, self._price = client, model, price_per_image
+
+    def available(self) -> bool:
+        return self._client.available()
+
+    def generate(self, prompt: str, n: int, dest_dir: Path, tag: str) -> tuple[list[Candidate], float]:
+        from video_studio.providers.replicate import IMAGE_LICENSE, MAX_IMAGE_BYTES, image_inputs, output_urls
+
+        n = max(1, min(n, self.max_batch))
+        urls = output_urls(self._client.run(self._model, image_inputs(prompt, 1080, 1920, n)))
+        cost = round(self._price * n, 6)  # billed per generated image, including any the safety filter withheld
+        out = []
+        for i, url in enumerate(urls[:n]):
+            ext = Path(url.split("?", 1)[0]).suffix.lstrip(".").lower() or "jpg"
+            dest = dest_dir / f"replicate-{tag}-{i}.{ext}"
+            self._client.download(url, dest, MAX_IMAGE_BYTES)
+            thumb = save_thumb(dest.read_bytes(), dest_dir / "thumbs" / f"replicate-{tag}-{i}.jpg")
+            with Image.open(dest) as im:
+                w, h = im.size
+            out.append(
+                Candidate(
+                    id=f"replicate-{tag}-{i}",
+                    source=self.name,
+                    kind="image",
+                    thumb=str(thumb),
+                    path=str(dest),
+                    width=w,
+                    height=h,
+                    license=IMAGE_LICENSE,
+                )
+            )
+        return out, cost
+
+
 class OpenRouterImages:
     """Text-to-image through OpenRouter's chat API (Gemini image models), one 9:16 image per request. The AI fallback
-    when fal.ai is unavailable; about $0.035 an image (2026-10-25), so a job asks for one image per AI shot."""
+    when Replicate and fal.ai are unavailable; about $0.035 an image (2026-10-25), so a job asks for one image per AI
+    shot."""
 
     name = "openrouter_image"
     URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -490,8 +534,10 @@ def _ai_prompt(shot: Shot, style) -> str:
 
 
 def ai_sources(ctx: Ctx) -> list:
-    """AI image sources that will take a request now, cheapest first: fal, then OpenRouter images."""
-    return [x for x in (ctx.deps.images, ctx.deps.images_fallback) if x is not None and x.available()]
+    """AI image sources that will take a request now, in order: the primary (Replicate, or fal when Replicate is not
+    configured), the backup (fal when both are), then OpenRouter images."""
+    deps = ctx.deps
+    return [x for x in (deps.images, deps.images_backup, deps.images_fallback) if x is not None and x.available()]
 
 
 def ai_available(ctx: Ctx) -> bool:
@@ -540,8 +586,8 @@ def candidates_for(
     work = ctx.job_dir / "director" / "candidates"
     if shot.source == "ai_image" and not ctx.director.degraded:
         for source in ai_sources(ctx):
-            # fal draws N images for about a cent; per-image OpenRouter models get one per attempt.
-            count = n if source.name == "fal" else 1
+            # Replicate and fal draw several images per request for under a cent each; OpenRouter models get one.
+            count = min(n, getattr(source, "max_batch", 1))
             if not ctx.director.can_afford("image"):
                 break
             try:

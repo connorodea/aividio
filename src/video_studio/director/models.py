@@ -135,7 +135,7 @@ class ShotList(BaseModel):
 
 class Candidate(BaseModel):
     id: str
-    source: str  # pexels_video | pexels_photo | fal
+    source: str  # pexels_video | pexels_photo | replicate | fal | openrouter_image | procedural
     kind: Literal["image", "video"]
     thumb: str  # path relative to the job dir
     url: str | None = None  # remote file to download when chosen (stock)

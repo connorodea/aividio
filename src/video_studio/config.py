@@ -18,7 +18,9 @@ class Settings(BaseSettings):
     signed_url_ttl_s: int = 900
 
     script_provider: Literal["deterministic", "openrouter"] = "deterministic"
-    media_provider: Literal["procedural", "pexels", "fal"] = "procedural"
+    # replicate and fal both mean "AI visuals": Replicate first when its token is set, then fal when its key is set,
+    # then free stock (Pexels, else procedural).
+    media_provider: Literal["procedural", "pexels", "replicate", "fal"] = "procedural"
     tts_provider: Literal["espeak", "kokoro"] = "espeak"
     kokoro_command: str = "uv run -q --project services/kokoro_tts python services/kokoro_tts/synth.py"
     kokoro_model: Path = Path("var/models/kokoro-v1.0.onnx")
@@ -49,7 +51,7 @@ class Settings(BaseSettings):
     director_judge_model: str = "anthropic/claude-sonnet-5"
     director_vision_model: str = "google/gemini-3.8-flash"
     director_cheap_model: str = "anthropic/claude-haiku-5.5"
-    # AI images when fal.ai is unavailable (OpenRouter, ~$0.035 each); empty = stock only in that case.
+    # AI images when Replicate and fal.ai are unavailable (OpenRouter, ~$0.035 each); empty = stock only in that case.
     director_image_model: str = "google/gemini-3.1-flash-lite-image"
     director_max_ai_shots: int = Field(default=8, ge=0, le=20)
     director_max_usd_per_job: float = Field(default=1.00, gt=0, le=10)
@@ -58,7 +60,20 @@ class Settings(BaseSettings):
     director_music: Literal["auto", "off"] = "auto"  # auto: a ducked music bed when the template has none
     director_align: Literal["auto", "off"] = "auto"  # auto: Whisper word timing when the asr extra is installed
     pexels_api_key: str = Field(default="", repr=False)
-    # fal.ai AI visuals: FLUX schnell images, plus LTX-Video clips for the first `fal_video_scenes` scenes.
+    # Replicate AI visuals (primary): FLUX schnell images, plus image-to-video clips for the first
+    # `replicate_video_scenes` scenes. Prices are per output and must follow the model ids (replicate.com, 2026-10-26).
+    replicate_api_token: str = Field(default="", repr=False)
+    replicate_image_model: str = "black-forest-labs/flux-schnell"
+    replicate_image_price_usd: float = Field(default=0.003, ge=0, le=1)
+    replicate_video_model: str = "wan-video/wan-2.2-i2v-fast"
+    replicate_video_price_usd: float = Field(default=0.05, ge=0, le=5)
+    # image: animate a FLUX still (image-to-video model); text: send the prompt only (text-to-video model).
+    replicate_video_input: Literal["image", "text"] = "image"
+    replicate_video_scenes: int = Field(default=1, ge=0, le=20)
+    replicate_max_usd_per_job: float = Field(default=0.25, gt=0, le=10)
+    replicate_timeout_s: float = Field(default=300.0, ge=30, le=1800)
+    # fal.ai AI visuals (optional backup to Replicate): FLUX schnell images, plus LTX-Video clips for the first
+    # `fal_video_scenes` scenes.
     fal_api_key: str = Field(default="", repr=False)
     fal_image_model: str = "fal-ai/flux/schnell"
     fal_video_model: str = "fal-ai/ltx-video"

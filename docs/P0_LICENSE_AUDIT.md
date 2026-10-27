@@ -55,6 +55,9 @@ commercial launch.
 |---|---|---|
 | Procedural backgrounds | Original generated work | Default offline mode. |
 | Pexels | Pexels License (free commercial use, no attribution required) | We still store author + URL. Pexels forbids reselling unmodified clips and implying endorsement. |
+| Replicate: FLUX.1 [schnell] images (`black-forest-labs/flux-schnell`, default) | Apache-2.0 weights; outputs owned by the requester under Replicate's terms | AI images (`VS_MEDIA_PROVIDER=replicate`). Provenance `replicate:<model>`. Audited 2026-10-26; no new Python dependency (plain httpx). |
+| Replicate: Wan 2.2 image-to-video (`wan-video/wan-2.2-i2v-fast`, default) | Apache-2.0 weights; outputs owned by the requester under Replicate's terms | First-scene clips animated from a FLUX still. Changing `VS_REPLICATE_*_MODEL` needs a new row here: check the model's license page first. |
+| fal.ai: FLUX.1 [schnell] images, LTX-Video clips | Apache-2.0 / OpenRAIL-M | Optional backup to Replicate. |
 | FilmFusion 2024 effects library | Owner attestation (`attested-by-owner-2026-10-24`) | Connor attests commercial licenses; recorded in `docs/licenses/FILMFUSION_2024_ASSETS.md`, per-asset provenance in `src/video_studio/assets/effects-manifest.json`. Purchase records are not in the repo. |
 
 ## Open items

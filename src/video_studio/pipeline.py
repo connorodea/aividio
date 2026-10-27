@@ -10,6 +10,7 @@ import logging
 import os
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
     from video_studio.research import Researcher
 
 TAIL_MS = 600
+# Media providers that mean "AI visuals"; both use Replicate first when its token is set (see Settings).
+AI_MEDIA_PROVIDERS = ("replicate", "fal")
 STAGES = ("research", "script", "media", "narration", "timeline", "render")
 # Share of total wall time each stage takes on a typical offline run; used only for the progress bar.
 STAGE_WEIGHTS = {"research": 0.04, "script": 0.02, "media": 0.08, "narration": 0.12, "timeline": 0.01, "render": 0.73}
@@ -96,18 +99,33 @@ def build_director(settings: Settings, research: "Researcher | None") -> "Direct
 
     if not settings.openrouter_api_key:
         raise ProviderError("VS_OPENROUTER_API_KEY is not set", retryable=False)
-    stock = images = None
+    stock = None
     if settings.pexels_api_key:
         from video_studio.director.media import PexelsStock
 
         stock = PexelsStock(settings.pexels_api_key, cache_dir=settings.data_dir / "stock-cache")
-    if settings.media_provider == "fal" and settings.fal_api_key:
-        from video_studio.director.media import FalImages
-        from video_studio.providers.fal import FalClient
+    ai_images: list = []
+    if settings.media_provider in AI_MEDIA_PROVIDERS:
+        if settings.replicate_api_token:
+            from video_studio.director.media import ReplicateImages
 
-        images = FalImages(
-            FalClient(settings.fal_api_key), settings.fal_image_model, status_file=settings.data_dir / "fal-status.json"
-        )
+            ai_images.append(
+                ReplicateImages(
+                    _replicate_client(settings), settings.replicate_image_model, settings.replicate_image_price_usd
+                )
+            )
+        if settings.fal_api_key:
+            from video_studio.director.media import FalImages
+            from video_studio.providers.fal import FalClient
+
+            ai_images.append(
+                FalImages(
+                    FalClient(settings.fal_api_key),
+                    settings.fal_image_model,
+                    status_file=settings.data_dir / "fal-status.json",
+                )
+            )
+    images = ai_images[0] if ai_images else None
     fallback_images = None
     if settings.director_image_model and settings.media_provider != "procedural":
         from video_studio.director.media import OpenRouterImages
@@ -119,6 +137,7 @@ def build_director(settings: Settings, research: "Researcher | None") -> "Direct
         tts=_tts_factory(settings),
         stock=stock,
         images=images,
+        images_backup=ai_images[1] if len(ai_images) > 1 else None,
         researcher=research,
         aligner=_aligner_factory(settings),
         fallback_media=ProceduralMediaProvider(),
@@ -142,8 +161,8 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
         if not settings.pexels_api_key:
             raise ProviderError("VS_PEXELS_API_KEY is not set", retryable=False)
         media: MediaProvider = PexelsMediaProvider(settings.pexels_api_key)
-    elif settings.media_provider == "fal":
-        media = _fal_media(settings)
+    elif settings.media_provider in AI_MEDIA_PROVIDERS:
+        media = _ai_media(settings)
     else:
         media = ProceduralMediaProvider()
     wpm = (template or get_template(DEFAULT_TEMPLATE)).tts_words_per_minute
@@ -169,32 +188,79 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
     return Providers(script=script, media=media, tts=tts, research=research, director=director)
 
 
-def _fal_media(settings: Settings) -> MediaProvider:
-    from video_studio.providers.fal import (
-        CostBudget,
-        FalClient,
-        FalImageProvider,
-        FallbackMediaProvider,
-        FalVideoProvider,
+def _replicate_client(settings: Settings):
+    from video_studio.providers.replicate import ReplicateClient
+
+    return ReplicateClient(
+        settings.replicate_api_token,
+        timeout_s=settings.replicate_timeout_s,
+        status_file=settings.data_dir / "replicate-status.json",
     )
+
+
+def _ai_media(settings: Settings) -> MediaProvider:
+    """AI visuals for the one-shot pipeline: Replicate first, then fal, then free stock. Each paid provider has its
+    own per-job USD budget; a failure or an exhausted budget degrades to the next tier instead of failing the job."""
+    from video_studio.providers.budget import CostBudget, FallbackMediaProvider
     from video_studio.providers.offline import ProceduralMediaProvider
 
-    if not settings.fal_api_key:
-        raise ProviderError("VS_FAL_API_KEY is not set", retryable=False)
-    # One budget per job: build_providers runs once per pipeline run.
-    client, budget = FalClient(settings.fal_api_key), CostBudget(settings.fal_max_usd_per_job)
+    if not settings.replicate_api_token and not settings.fal_api_key:
+        raise ProviderError("VS_REPLICATE_API_TOKEN (or VS_FAL_API_KEY) is not set", retryable=False)
+    # (image provider, video provider factory taking its fallback) per paid tier, primary first.
+    tiers: list[tuple[MediaProvider, Callable[[MediaProvider], MediaProvider] | None]] = []
+    if settings.replicate_api_token:
+        from video_studio.providers.replicate import ReplicateImageProvider, ReplicateVideoProvider
+
+        # One budget per job: build_providers runs once per pipeline run.
+        r_client, r_budget = _replicate_client(settings), CostBudget(settings.replicate_max_usd_per_job)
+        r_image = ReplicateImageProvider(
+            r_client, r_budget, settings.replicate_image_model, settings.replicate_image_price_usd
+        )
+        r_video = (
+            partial(
+                ReplicateVideoProvider,
+                r_client,
+                r_budget,
+                r_image,
+                video_scenes=settings.replicate_video_scenes,
+                model=settings.replicate_video_model,
+                price_per_video=settings.replicate_video_price_usd,
+                mode=settings.replicate_video_input,
+            )
+            if settings.replicate_video_scenes
+            else None
+        )
+        tiers.append((r_image, r_video))
+    if settings.fal_api_key:
+        from video_studio.providers.fal import FalClient, FalImageProvider, FalVideoProvider
+
+        f_client, f_budget = FalClient(settings.fal_api_key), CostBudget(settings.fal_max_usd_per_job)
+        f_image = FalImageProvider(f_client, f_budget, settings.fal_image_model)
+        f_video = (
+            partial(
+                FalVideoProvider,
+                f_client,
+                f_budget,
+                video_scenes=settings.fal_video_scenes,
+                model=settings.fal_video_model,
+            )
+            if settings.fal_video_scenes
+            else None
+        )
+        tiers.append((f_image, f_video))
     if settings.pexels_api_key:
         from video_studio.providers.pexels import PexelsMediaProvider
 
-        free: MediaProvider = PexelsMediaProvider(settings.pexels_api_key)
+        images: MediaProvider = PexelsMediaProvider(settings.pexels_api_key)
     else:
-        free = ProceduralMediaProvider()
-    # A fal failure or an exhausted budget degrades to free stock footage instead of failing the job.
-    image = FallbackMediaProvider(FalImageProvider(client, budget, settings.fal_image_model), free)
-    if settings.fal_video_scenes == 0:
-        return image
-    video = FalVideoProvider(client, budget, image, settings.fal_video_scenes, settings.fal_video_model)
-    return FallbackMediaProvider(video, image)
+        images = ProceduralMediaProvider()
+    for image, _video in reversed(tiers):
+        images = FallbackMediaProvider(image, images)
+    media: MediaProvider = images
+    for _image, video in reversed(tiers):
+        if video is not None:  # clips for the first scenes; a failed clip tries the next tier, then a still
+            media = FallbackMediaProvider(video(images), media)
+    return media
 
 
 def _sha256(path: Path) -> str:

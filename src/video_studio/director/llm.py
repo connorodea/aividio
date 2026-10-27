@@ -109,7 +109,7 @@ class Director:
             self._largest[role] = max(self._largest.get(role, 0.0), cost)
 
     def charge(self, step: str, model: str, usd: float, seconds: float = 0.0) -> None:
-        """Record non-LLM spend (fal images) against the same cap."""
+        """Record non-LLM spend (AI images) against the same cap."""
         self.budget.usage.append(Usage(step, model, 0, 0, round(usd, 6), round(seconds, 2)))
 
     def usage_since(self, mark: int) -> list[Usage]:

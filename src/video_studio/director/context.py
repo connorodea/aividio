@@ -59,7 +59,8 @@ class DirectorDeps:
     chat: Chat
     tts: Callable[[str, float], TTSProvider]  # (voice, speed) -> provider
     stock: StockSource | None = None
-    images: ImageSource | None = None
+    images: ImageSource | None = None  # primary AI images: Replicate, or fal when Replicate is not configured
+    images_backup: ImageSource | None = None  # fal when Replicate is primary and a fal key is set
     images_fallback: ImageSource | None = None  # used when `images` is unavailable or fails (OpenRouter images)
     researcher: "Researcher | None" = None
     aligner: Callable[[], Aligner | None] = lambda: None

@@ -86,10 +86,12 @@ The exact wording is in `src/video_studio/director/prompts.py`; the same diction
 
 ## Stock and AI images
 
-`ai_image` shots go to fal.ai (FLUX schnell, N images per request, Apache-2.0 outputs) when `VS_MEDIA_PROVIDER=fal`
-and the key works, else to an OpenRouter image model (one 9:16 image per request, outputs owned by the requester
-under Google's API terms). When fal refuses a request outright (exhausted balance, bad key) the job remembers it
-for an hour (`<data_dir>/fal-status.json`) and goes straight to OpenRouter. With neither available, shot lists are
+`ai_image` shots go to Replicate (FLUX schnell by default, up to 4 images per prediction at $0.003 each,
+Apache-2.0) when `VS_MEDIA_PROVIDER` is `replicate` or `fal` and `VS_REPLICATE_API_TOKEN` is set; then to fal.ai
+(FLUX schnell, N images per request) when `VS_FAL_API_KEY` is set; else to an OpenRouter image model (one 9:16 image
+per request, outputs owned by the requester under Google's API terms). When Replicate refuses the account (401, 402
+insufficient credit, 403) every worker skips it for an hour (`<data_dir>/replicate-status.json`); fal does the same
+with `<data_dir>/fal-status.json` after any outright refusal. With none available, shot lists are
 planned with stock only. A stock shot that no search could match gets one AI image as its last regeneration.
 
 Pexels (Pexels License) is searched once per subject and kind, 80 results, every orientation (portrait-only

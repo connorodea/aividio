@@ -57,7 +57,7 @@ addopts = "-m 'not live'"
 markers = [
     "db: needs PostgreSQL (DATABASE_URL)",
     "render: runs real ffmpeg + espeak-ng renders",
-    "live: calls real external APIs (PubMed, ClinicalTrials.gov, openFDA, OpenRouter); opt-in",
+    "live: calls real external APIs (PubMed, ClinicalTrials.gov, openFDA, OpenRouter, Replicate); opt-in",
 ]
 
 [tool.ruff]

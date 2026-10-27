@@ -1,6 +1,5 @@
 """fal.ai queue-API media providers: cheap AI images and short vertical video clips."""
 
-import logging
 import time
 from pathlib import Path
 from types import TracebackType
@@ -11,6 +10,7 @@ import httpx
 
 from video_studio.providers import netguard
 from video_studio.providers.base import MediaResult, ProviderError
+from video_studio.providers.budget import CostBudget, FallbackMediaProvider  # noqa: F401  (re-exported)
 from video_studio.timeline import Provenance
 
 QUEUE_URL = "https://queue.fal.run"
@@ -184,27 +184,6 @@ class FalClient:
                 raise ProviderError(f"fal {method} {url} returned malformed JSON", retryable=False) from exc
 
 
-class CostBudget:
-    """Running USD budget for fal requests; charges are checked before any request is submitted."""
-
-    def __init__(self, max_usd: float) -> None:
-        self._max_usd = max_usd
-        self._spent_usd = 0.0
-
-    @property
-    def spent_usd(self) -> float:
-        return self._spent_usd
-
-    def charge(self, usd: float, what: str) -> None:
-        if self._spent_usd + usd > self._max_usd:
-            raise ProviderError(
-                f"cost budget exceeded for {what}: would spend {self._spent_usd + usd:.6f} USD"
-                f" of {self._max_usd:.6f} USD",
-                retryable=False,
-            )
-        self._spent_usd += usd
-
-
 class FalImageProvider:
     name = "fal_image"
 
@@ -295,24 +274,3 @@ class FalVideoProvider:
                 author=None,
             ),
         )
-
-
-class FallbackMediaProvider:
-    """Tries the primary provider, then the secondary one with identical arguments."""
-
-    def __init__(self, primary: Any, secondary: Any) -> None:
-        self._primary = primary
-        self._secondary = secondary
-        self.name = f"{primary.name}+{secondary.name}"
-
-    def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
-        try:
-            return self._primary.fetch(query, index, out_dir, width, height)
-        except ProviderError as exc:
-            logging.getLogger(__name__).warning(
-                "primary provider %s failed (%s); falling back to %s",
-                self._primary.name,
-                exc,
-                self._secondary.name,
-            )
-            return self._secondary.fetch(query, index, out_dir, width, height)
