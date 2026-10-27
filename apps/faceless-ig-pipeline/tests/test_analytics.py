@@ -2,6 +2,7 @@ import csv
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from faceless_ig.affiliate import import_commissions
@@ -187,6 +188,111 @@ class AnalyticsTests(unittest.TestCase):
         self.assertEqual(row["post_view_requests"], "0")
         self.assertEqual(row["offer_click_requests"], "")
         self.assertTrue(row["funnel_period_started_at"])
+
+
+    def test_insight_coverage_and_saved_template_context_by_page(self):
+        second = self.add_post(2)
+        third = self.add_post(3)
+        fourth = self.add_post(4, page="another")
+        first = "0000000000000001"
+        payload = json.loads(self.store.get(first)["payload"])
+        payload["layout"] = {"template_id": "split", "background_kind": "photo"}
+        with self.store.db:
+            self.store.db.execute("UPDATE posts SET payload=? WHERE id=?",
+                                  (json.dumps(payload), first))
+        self.insights({"reach": 0, "saved": 0, "shares": None},
+                      "2026-10-20T12:00:00Z", first)
+        self.insights({"reach": 80, "saved": 4},
+                      "2026-10-18T12:00:00Z", second)
+        with patch("faceless_ig.analytics.utc_now", return_value="2026-10-20T18:00:00+00:00"):
+            report = build_report(self.store)
+        by_post = {p["post_id"]: p for p in report["posts"]}
+        self.assertEqual(by_post[first]["source_url"], "https://example.com/1")
+        self.assertEqual(by_post[first]["source_domain"], "example.com")
+        self.assertEqual(by_post[first]["template_id"], "split")
+        self.assertEqual(by_post[first]["background_kind"], "photo")
+        self.assertEqual(by_post[third]["template_id"], None)
+        self.assertEqual(by_post[first]["insights_status"], "current")
+        self.assertEqual(by_post[first]["insights_age_hours"], 6)
+        self.assertEqual(by_post[first]["metric_observation_state"],
+                         {"reach": "observed_zero", "saved": "observed_zero",
+                          "shares": "unavailable"})
+        self.assertEqual(by_post[second]["insights_status"], "stale")
+        self.assertEqual(by_post[second]["metric_observation_state"]["shares"], "not_requested")
+        self.assertEqual(by_post[third]["insights_status"], "never_observed")
+        self.assertEqual(by_post[third]["metric_observation_state"]["reach"], "never_observed")
+        self.assertEqual(by_post[fourth]["insights_status"], "never_observed")
+        cover = {item["page_id"]: item for item in report["insights_coverage"]["by_page"]}
+        self.assertEqual(cover["operator"], {"page_id": "operator", "eligible_posts": 3,
+                                              "current": 1, "stale": 1, "never_observed": 1})
+        self.assertEqual(cover["another"]["eligible_posts"], 1)
+        template_cover = {(item["page_id"], item["template_id"]): item
+                          for item in report["insights_coverage"]["by_page_template"]}
+        self.assertEqual(template_cover[("operator", "split")]["current"], 1)
+        self.assertEqual(template_cover[("operator", None)]["stale"], 1)
+        self.assertEqual(template_cover[("operator", None)]["never_observed"], 1)
+        self.assertEqual(report["comparisons"], [])
+        with export_report(report, self.root / "s10.csv").open() as handle:
+            csv_rows = {row["post_id"]: row for row in csv.DictReader(handle)}
+        self.assertEqual(csv_rows[first]["saved"], "0")
+        self.assertEqual(csv_rows[first]["saved_metric_state"], "observed_zero")
+        self.assertEqual(csv_rows[first]["shares_metric_state"], "unavailable")
+        self.assertEqual(csv_rows[first]["template_id"], "split")
+        self.assertEqual(csv_rows[third]["reach"], "")
+        self.assertEqual(csv_rows[third]["insights_status"], "never_observed")
+
+    def test_insight_age_boundary_and_threshold_validation(self):
+        first = "0000000000000001"
+        self.insights({"reach": 0}, "2026-10-19T18:00:00Z")
+        with patch("faceless_ig.analytics.utc_now", return_value="2026-10-20T18:00:00+00:00"):
+            at_boundary = build_report(self.store)["posts"][0]
+            self.assertEqual(at_boundary["insights_status"], "current")
+            self.assertEqual(at_boundary["metric_observation_state"]["reach"], "observed_zero")
+            with self.assertRaisesRegex(ValueError, "freshness"):
+                build_report(self.store, insights_stale_after_hours=True)
+            with self.assertRaisesRegex(ValueError, "freshness"):
+                build_report(self.store, insights_stale_after_hours=0)
+            with self.assertRaisesRegex(ValueError, "freshness"):
+                build_report(self.store, insights_stale_after_hours=10000)
+        with patch("faceless_ig.analytics.utc_now", return_value="2026-10-20T18:00:01+00:00"):
+            old = build_report(self.store)["posts"][0]
+        self.assertEqual(old["insights_status"], "stale")
+        self.assertEqual(old["metric_observation_state"]["reach"], "observed_zero")
+
+    def test_media_rebinding_does_not_attribute_old_media_insights(self):
+        first = "0000000000000001"
+        self.insights({"reach": 100}, "2026-10-20T17:00:00Z")
+        self.store.update(first, media_id="different-media")
+        with patch("faceless_ig.analytics.utc_now", return_value="2026-10-20T18:00:00+00:00"):
+            unknown = build_report(self.store)["posts"][0]
+        self.assertEqual(unknown["insights_status"], "never_observed")
+        self.assertEqual(unknown["metrics"], {})
+        self.assertIsNone(unknown["observed_at"])
+        record_insights(self.store, first, {"media_id": "different-media",
+                         "metrics": {"reach": 5}, "fetched_at": "2026-10-20T16:00:00Z"})
+        with patch("faceless_ig.analytics.utc_now", return_value="2026-10-20T18:00:00+00:00"):
+            matched = build_report(self.store)["posts"][0]
+        self.assertEqual(matched["insights_status"], "current")
+        self.assertEqual(matched["metrics"]["reach"], 5)
+        self.assertEqual(matched["observed_at"], "2026-10-20T16:00:00+00:00")
+
+    def test_nonpublished_history_is_not_counted_in_insight_coverage_or_template_inference(self):
+        first = "0000000000000001"
+        with self.store.db:
+            self.store.db.execute("UPDATE posts SET source_url=?,payload=? WHERE id=?",
+                                  ("=1+1", json.dumps({"draft": {"_editorial_context": []},
+                                                      "editorial": [], "layout": []}), first))
+        self.store.update(first, status="ready")
+        report = build_report(self.store)
+        row = report["posts"][0]
+        self.assertEqual(row["insights_status"], "not_applicable")
+        self.assertEqual(row["metric_observation_state"], {})
+        self.assertIsNone(row["template_id"])
+        self.assertIsNone(row["source_domain"])
+        self.assertEqual(report["insights_coverage"]["by_page"], [])
+        with export_report(report, self.root / "safe-export.csv").open() as handle:
+            exported = next(csv.DictReader(handle))
+        self.assertEqual(exported["source_url"], "'=1+1")
 
 
 if __name__ == "__main__":

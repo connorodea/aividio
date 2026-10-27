@@ -14,6 +14,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .affiliate import init_commissions
 from .funnel import build_funnel_report
@@ -21,6 +22,7 @@ from .store import Store, utc_now
 
 
 STATUSES = ("pending", "approved", "paid", "reversed")
+CORE_INSIGHT_METRICS = ("reach", "saved", "shares")
 
 
 def init_analytics(store: Store):
@@ -116,9 +118,36 @@ def _money_bucket() -> dict:
         f"{status}_transactions": 0 for status in STATUSES}
 
 
+def _source_domain(source_url: str) -> str | None:
+    """Report the stored primary-source host without treating arbitrary text as a URL."""
+    if not isinstance(source_url, str):
+        return None
+    try:
+        parsed = urlsplit(source_url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return None
+        return parsed.hostname.lower().rstrip(".")
+    except ValueError:
+        return None
+
+
+def _metric_states(snapshot: dict | None, metrics: dict) -> dict[str, str]:
+    """Metric availability is orthogonal to the age of the observation."""
+    names = sorted(set(CORE_INSIGHT_METRICS) | set(metrics))
+    if snapshot is None:
+        return {name: "never_observed" for name in names}
+    return {
+        name: ("not_requested" if name not in metrics else
+               "unavailable" if metrics[name] is None else
+               "observed_zero" if metrics[name] == 0 else "observed_nonzero")
+        for name in names
+    }
+
+
 def build_report(store: Store, *, min_published_posts: int = 5,
                  min_paid_transactions: int = 3,
-                 funnel_tracking_enabled: bool | None = None) -> dict:
+                 funnel_tracking_enabled: bool | None = None,
+                 insights_stale_after_hours: int = 24) -> dict:
     """Build descriptive evidence for review, without automatically changing policy.
 
     Thresholds are operational review gates, not statistical significance tests.
@@ -127,6 +156,12 @@ def build_report(store: Store, *, min_published_posts: int = 5,
     if any(type(value) is not int or value < 1
            for value in (min_published_posts, min_paid_transactions)):
         raise ValueError("Review thresholds must be positive integers")
+    if (type(insights_stale_after_hours) is not int or
+            not 1 <= insights_stale_after_hours <= 24 * 365):
+        raise ValueError("Insights freshness threshold must be 1 to 8760 whole hours")
+    report_time = utc_now()
+    report_now = datetime.fromisoformat(report_time.replace("Z", "+00:00"))
+    freshness_window = timedelta(hours=insights_stale_after_hours)
     init_analytics(store)
     posts = store.rows()
     funnel = build_funnel_report(store, enabled=funnel_tracking_enabled)
@@ -135,7 +170,11 @@ def build_report(store: Store, *, min_published_posts: int = 5,
     status_counts = Counter((p["page_id"], p["status"]) for p in posts)
     latest = {}
     for row in store.db.execute("SELECT * FROM media_metrics ORDER BY observed_at DESC,id DESC"):
-        latest.setdefault(row["post_id"], dict(row))
+        post = by_id.get(row["post_id"])
+        # A previous media binding must not be presented as a current-media observation.
+        if (post and post["status"] == "published" and post.get("media_id")
+                and row["media_id"] == post["media_id"]):
+            latest.setdefault(row["post_id"], dict(row))
     click_counts = {r["post_id"]: r["requests"] for r in store.db.execute(
         "SELECT post_id,count(*) AS requests FROM clicks GROUP BY post_id")}
     revenue = defaultdict(_money_bucket)
@@ -163,13 +202,40 @@ def build_report(store: Store, *, min_published_posts: int = 5,
             bucket[count_key] += 1
     rows = []
     offer_groups = {}
+    page_coverage = defaultdict(Counter)
+    template_coverage = defaultdict(Counter)
     for post in posts:
         payload = _payload(post["payload"])
         draft = payload.get("draft", {})
-        plan = payload.get("editorial", {}) or draft.get("_editorial_context", {}).get("plan", {})
+        draft = draft if isinstance(draft, dict) else {}
+        context = draft.get("_editorial_context")
+        context = context if isinstance(context, dict) else {}
+        plan = payload.get("editorial") or context.get("plan")
+        plan = plan if isinstance(plan, dict) else {}
+        layout = payload.get("layout")
+        layout = layout if isinstance(layout, dict) else {}
+        template_id = layout.get("template_id")
+        template_id = template_id if isinstance(template_id, str) and template_id else None
         snapshot = latest.get(post["id"])
         metrics = json.loads(snapshot["metrics_json"]) if snapshot else {}
         unavailable = json.loads(snapshot["unavailable_json"]) if snapshot else []
+        eligible = post["status"] == "published" and bool(post.get("media_id"))
+        if not eligible:
+            insights_status = "not_applicable"
+        elif snapshot is None:
+            insights_status = "never_observed"
+        else:
+            observed = datetime.fromisoformat(snapshot["observed_at"].replace("Z", "+00:00"))
+            insights_status = ("stale" if report_now - observed > freshness_window
+                               else "current")
+        age_hours = (round(max(0, (report_now - observed).total_seconds()) / 3600, 2)
+                     if snapshot else None)
+        metric_states = _metric_states(snapshot, metrics) if eligible else {}
+        if eligible:
+            for group in (page_coverage[post["page_id"]],
+                          template_coverage[(post["page_id"], template_id)]):
+                group["eligible_posts"] += 1
+                group[insights_status] += 1
         observed_clicks = click_counts.get(post["id"], 0)
         offer_snapshot = payload.get("offer")
         click_tracking = (isinstance(offer_snapshot, dict)
@@ -180,7 +246,11 @@ def build_report(store: Store, *, min_published_posts: int = 5,
         entry = {"post_id": post["id"], "page_id": post["page_id"], "status": post["status"],
                  "offer_id": post["offer_id"], "headline": draft.get("headline"),
                  "pillar": plan.get("pillar"), "angle": plan.get("angle"),
+                 "source_url": post["source_url"], "source_domain": _source_domain(post["source_url"]),
+                 "template_id": template_id, "background_kind": layout.get("background_kind"),
                  "observed_at": snapshot["observed_at"] if snapshot else None,
+                 "insights_status": insights_status, "insights_age_hours": age_hours,
+                 "metric_observation_state": metric_states,
                  "metrics": metrics, "unavailable_metrics": unavailable,
                  "click_requests": clicks,
                  "observed_click_requests": observed_clicks,
@@ -238,7 +308,24 @@ def build_report(store: Store, *, min_published_posts: int = 5,
                             "status": "ready_for_human_review", "sort_metric": "paid_cents_per_published_post",
                             "offers": [x["offer_id"] for x in ordered],
                             "note": "Descriptive ranking only; exposure, timing and selection differ. No automatic strategy change."})
-    return {"schema_version": "0.3", "generated_at": utc_now(),
+    return {"schema_version": "0.3", "generated_at": report_time,
+            "insights_coverage": {
+                "stale_after_hours": insights_stale_after_hours,
+                "by_page": [
+                    {"page_id": page_id, "eligible_posts": count["eligible_posts"],
+                     "current": count["current"], "stale": count["stale"],
+                     "never_observed": count["never_observed"]}
+                    for page_id, count in sorted(page_coverage.items())
+                ],
+                "by_page_template": [
+                    {"page_id": page_id, "template_id": template_id,
+                     "eligible_posts": count["eligible_posts"],
+                     "current": count["current"], "stale": count["stale"],
+                     "never_observed": count["never_observed"]}
+                    for (page_id, template_id), count in
+                    sorted(template_coverage.items(), key=lambda item: (item[0][0], item[0][1] or ""))
+                ]
+            },
             "post_states": [{"page_id": key[0], "status": key[1], "count": value}
                             for key, value in sorted(status_counts.items())],
             "posts": rows, "offer_results": offers,
@@ -248,6 +335,9 @@ def build_report(store: Store, *, min_published_posts: int = 5,
             "review_thresholds": {"published_posts_per_offer": min_published_posts,
                                   "paid_transactions_per_offer": min_paid_transactions},
             "measurement_notes": [
+                "Insights freshness is based on each post's latest matching-media observation, not the request time or a claim of current reach.",
+                "Current, stale and never-observed are separate from whether an individual metric was unavailable, unrequested or an observed zero.",
+                "Coverage groups describe measurement completeness only, not comparative template or source quality; no automatic winner is selected.",
                 "Missing Instagram counters are unknown, not zero. Older snapshots are retained.",
                 "Click requests are not unique people or confirmed sales; direct-link clicks are not measured here.",
                 "Legacy click_requests are recorded totals with unknown lifetime coverage; observed zero is available only in an active funnel interval.",
@@ -269,12 +359,17 @@ def export_report(report: dict, path: Path) -> Path:
         with path.open("w", newline="", encoding="utf-8") as handle:
             fields = ["post_id", "page_id", "status", "offer_id", "observed_at", "reach", "saved", "shares", "click_requests",
                       "funnel_measurement_status", "funnel_period_started_at", "funnel_measured_through",
-                      "post_view_requests", "source_click_requests", "offer_click_requests"]
+                      "post_view_requests", "source_click_requests", "offer_click_requests",
+                      "source_url", "source_domain", "template_id", "background_kind",
+                      "insights_status", "insights_age_hours", "reach_metric_state",
+                      "saved_metric_state", "shares_metric_state"]
             writer = csv.DictWriter(handle, fieldnames=fields)
             writer.writeheader()
             for entry in report["posts"]:
                 row = {key: entry.get(key) for key in fields}
-                row.update({key: entry.get("metrics", {}).get(key) for key in ("reach", "saved", "shares")})
+                row.update({key: entry.get("metrics", {}).get(key) for key in CORE_INSIGHT_METRICS})
+                row.update({f"{key}_metric_state": entry.get("metric_observation_state", {}).get(key)
+                            for key in CORE_INSIGHT_METRICS})
                 funnel = entry.get("funnel", {})
                 row.update({"funnel_measurement_status": funnel.get("measurement_status"),
                             "funnel_period_started_at": funnel.get("current_period_started_at"),

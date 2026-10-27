@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — S10 observed insight freshness and creative context
+
+- Reports include saved source URL/domain, creative template/background context and per-post insight freshness without inferring a template for legacy rows.
+- Distinguish current (24-hour default), stale, never-observed and not-applicable snapshots; per-metric states separately identify unavailable, unrequested, observed zero and observed nonzero values. Page/template coverage summarizes observation completeness, not winners.
+- Use only historical insight snapshots matching the post's currently bound media ID. Preserve historical rows and cumulative metrics, existing ratio rules, page/currency boundaries, import attribution and review-only comparison policy. No schema migration.
+- Add CSV columns without removing prior fields, retaining formula-safe export. Four new regressions bring the offline suite to 254 passing tests (17 focused), with canonical macOS `TMPDIR=/private/tmp`. See `docs/verification-s10.json`. No live Instagram insights, affiliate outcomes or deployment verified.
+
 ## Unreleased — S09 niche-aware discovery shortlisting
 
 - Rank feed titles against the configured page keywords before exhausting the bounded article-fetch window. A relevant older title can survive large volumes of newer unrelated entries. Date, HTTPS, domain and source-validation gates remain in place.

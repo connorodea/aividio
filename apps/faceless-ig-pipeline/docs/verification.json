@@ -82,16 +82,16 @@
     "remote_timing": "Local submission checks cannot control completion time of an already-submitted remote request."
   },
   "latest_sprint_checkpoint": {
-    "cycle_id": "2026-10-27T10-S09",
-    "checked_at": "2026-10-27T11:07:48.008415+00:00",
-    "tests_passed": 250,
+    "cycle_id": "2026-10-27T11-S10",
+    "checked_at": "2026-10-27T12:06:06.347426+00:00",
+    "tests_passed": 254,
     "tests_failed": 0,
-    "new_tests_since_v0_3_1": 29,
-    "command": "python3.13 -m unittest discover -s tests -q",
-    "suite_duration_seconds": 7.961,
-    "focused_tests_passed": 42,
-    "focus": "Page-aware bounded feed metadata shortlisting with older-title rescue and body-only scouting",
-    "evidence_file": "docs/verification-s09.json",
-    "limitations": "Offline/mock-network tests. No live API requests or public publication; heuristic sampling cannot guarantee recall."
+    "new_tests_since_v0_3_1": 33,
+    "command": "TMPDIR=/private/tmp .venv/bin/python -m unittest discover -s tests -q",
+    "suite_duration_seconds": 3.696,
+    "focused_tests_passed": 17,
+    "focus": "Saved source/template reporting and matched-media insight freshness with orthogonal per-metric availability",
+    "evidence_file": "docs/verification-s10.json",
+    "limitations": "Offline tests in an isolated macOS venv; no live provider requests, public publication, deployment or affiliate sales."
   }
 }
