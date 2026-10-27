@@ -114,7 +114,7 @@ def doctor(config: dict, live: bool = False) -> dict:
             "ready_for_live": live and all(c["ok"] for c in checks),
             "publishing_enabled": config.get("publishing_enabled", False),
             "live_checks_requested": live,
-            "remaining_live_verification": "Verify public media retrieval and an authorized test publication, including any paid-partnership label",
+            "remaining_live_verification": "Run probe-media POST_ID to verify public JPEG bytes; separately authorize a test publication and paid-partnership label",
             "checks": checks}
 
 
@@ -141,6 +141,8 @@ def main(argv=None) -> int:
     demo_parser.add_argument("--all-templates", action="store_true", help="Render each example in all three layouts")
     doc_parser = commands.add_parser("doctor", help="Check setup; --live performs read-only Meta checks")
     doc_parser.add_argument("--live", action="store_true")
+    probe_parser = commands.add_parser("probe-media", help="Read-only public HTTPS check for an existing saved JPEG")
+    probe_parser.add_argument("post_id", help="Selected 16-character saved post ID")
     run_parser = commands.add_parser("run", help="Run persistent generation and publication loop")
     run_parser.add_argument("--once", action="store_true")
     commands.add_parser("queue", help="Show post IDs, states and slots")
@@ -182,6 +184,9 @@ def main(argv=None) -> int:
             config = load_config(args.config)
             if args.command == "doctor":
                 result = doctor(config, args.live)
+            elif args.command == "probe-media":
+                from .media_probe import probe_public_media
+                result = probe_public_media(config, args.post_id)
             elif args.command == "queue":
                 store = Store(Path(config["data_dir"]) / "state.sqlite3")
                 try:

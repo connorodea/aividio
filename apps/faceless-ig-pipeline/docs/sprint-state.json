@@ -27,20 +27,15 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": {
-    "cycle_id": "2026-10-27T08-S07",
-    "owner": "github-engineering-run-03",
-    "started_at": "2026-10-27T08:52:17.548288+00:00",
-    "expires_at": "2026-10-27T09:30:17.548288+00:00",
-    "work_package": "S07"
-  },
+  "active_cycle": null,
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
-    "2026-10-27T07-S06"
+    "2026-10-27T07-S06",
+    "2026-10-27T08-S07"
   ],
-  "current_cycle": "2026-10-27T08-S07",
-  "next_work_package": "S07",
+  "current_cycle": null,
+  "next_work_package": "S08",
   "backlog": [
     {
       "id": "S01",
@@ -139,13 +134,21 @@
       "id": "S07",
       "priority": 2,
       "title": "Add an explicit read-only public media commissioning probe",
-      "status": "planned",
+      "status": "done",
       "evidence_source": "faceless_ig/__main__.py:doctor; faceless_ig/content.py:_fetch",
       "evidence": "Public media origin checks are currently configuration-only.",
       "acceptance_criteria": [
         "Probe a specifically selected existing generated image using bounded public HTTPS retrieval.",
         "Reject wrong bytes, HTML, unsuitable dimensions and unsafe destinations.",
         "Do not generate, change queue state or publish; distinguish this check from live publishing eligibility."
+      ],
+      "verification": "10 new regression tests, 237 total offline tests, syntax and diff checks",
+      "changed_files": [
+        "faceless_ig/media_probe.py",
+        "faceless_ig/__main__.py",
+        "tests/test_media_probe.py",
+        "README.md",
+        "CHANGELOG.md"
       ]
     },
     {
@@ -244,13 +247,13 @@
     "No change to the daily content task identity, cadence or draft-only scope",
     "No live API, audience, revenue or deployment claims without actual evidence"
   ],
-  "last_checkpoint_at": "2026-10-27T08:02:56.557Z",
+  "last_checkpoint_at": "2026-10-27T09:07:45.036608+00:00",
   "last_verification": {
-    "tests_passed": 227,
+    "tests_passed": 237,
     "tests_failed": 0,
-    "targeted_cli_checks": 0,
+    "targeted_cli_checks": 1,
     "release": "0.3.1",
-    "cycle_id": "2026-10-27T07-S06",
+    "cycle_id": "2026-10-27T08-S07",
     "command": "python3 -m unittest discover -s tests -q",
     "external_api_calls": false
   },

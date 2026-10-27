@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — S07 read-only public media commissioning
+
+- Added explicit `probe-media POST_ID` CLI command for one existing generated JPEG. Reads only existing SQLite state and local image; compares SHA-256 with an HTTPS GET response, validates RGB JPEG decoding, 1080 × 1350 dimensions, MIME, HTTP 200 and bounded bytes/time. Returns nonzero on any failed check.
+- Require a global-only DNS result and pin the validated IP for the connection while preserving TLS hostname verification; refuse redirects, unsafe/malformed origins, local symlinks and unexpected file paths. No Meta token, generation, mutation or publication.
+- Ten offline regression tests cover success and read-only access, IP pinning, unsafe/mixed DNS, redirects, HTML, corrupt and incorrectly sized JPEGs, byte differences, missing/disabled state, transfer limits, time deadlines and CLI behavior. Full offline suite verification is in `docs/verification-s07.json`.
+- This probe establishes only reachability from its execution host at the time tested, **not** reachability from Meta or authorization to publish.
+
+
 ## Unreleased — S06 bounded public listings
 
 - Query only published rows from enabled page IDs with a parameterized SQLite limit of 30 and deterministic slot/ID ordering; avoid loading the full historical queue into Python.

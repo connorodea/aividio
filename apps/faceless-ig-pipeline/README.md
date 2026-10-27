@@ -189,9 +189,14 @@ Start with publication disabled. The web preview listens on loopback port 8181. 
 ```bash
 docker compose --profile public up -d
 docker compose exec worker python -m faceless_ig --config /app/config.json doctor --live
+docker compose exec worker python -m faceless_ig --config /app/config.json queue
+# Select an existing generated 16-hex-character post ID from queue:
+docker compose exec worker python -m faceless_ig --config /app/config.json probe-media POST_ID
 ```
 
-`doctor --live` reads identity and publishing quota and compares an existing saved account binding. Its binding lookup is read-only: it never creates or migrates a database or binds a new account. It does not publish, prove every scope, validate image retrieval or establish branded-content eligibility. Its `ready_for_live` field describes those checks; read `remaining_live_verification` too. During commissioning, verify public image retrieval and an account-authorized real publication, including the paid-partnership label for an affiliate post.
+`doctor --live` reads identity and publishing quota and compares an existing saved account binding. Its binding lookup is read-only: it never creates or migrates a database or binds a new account. It does not publish, prove every scope, validate image retrieval or establish branded-content eligibility. Its `ready_for_live` field describes those checks; read `remaining_live_verification` too.
+
+`probe-media POST_ID` separately performs a **read-only** external HTTPS GET for a specifically selected existing generated post. Run it from the worker host after configuring public DNS and HTTPS, while publishing remains disabled. It compares the entire response with the saved JPEG (SHA-256), requires HTTP 200 without a redirect, `image/jpeg`, a fully decoded 1080 × 1350 RGB JPEG, and a bounded transfer. It refuses local/private DNS destinations, pins a validated public IP for the TLS connection, and retains TLS certificate validation for the original hostname. It does not create the database, alter the queue, generate or publish a post, contact Meta, or prove Meta's separate network can reach your host. A failed probe exits nonzero with a sanitized diagnostic; repair the public origin, HTTPS, proxy or file and rerun. Finally, perform a separately authorized real-account publication test, including the paid-partnership label for affiliate posts, before enabling unattended publication.
 
 After commissioning, enable both publication switches. Configuration reloads each tick. Changing `data_dir` requires restarting; changing `.env` requires recreating the worker:
 
@@ -208,6 +213,7 @@ Commands follow `python -m faceless_ig --config config.json`. Replace capitalize
 | Command arguments | Purpose |
 |---|---|
 | `doctor` / `doctor --live` | Configuration checks / additional read-only Meta checks |
+| `probe-media POST_ID` | Read-only, bounded HTTPS verification that a generated JPEG is publicly retrievable byte-for-byte; no Meta request |
 | `status` | Heartbeat, last tick, missing configuration, pauses, budgets, queue, checkpoints and retry jobs |
 | `status --healthcheck` | Successful exit when the completed-tick heartbeat is recent |
 | `queue` | Stored post IDs, slots, states, offer IDs and media IDs |
