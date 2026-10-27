@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "sprint_id": "faceless-ig-20261027T055119Z",
-  "status": "active",
+  "status": "completed",
   "started_at": "2026-10-27T05:51:19+00:00",
   "deadline": "2026-10-27T17:51:19+00:00",
   "timezone": "America/Denver",
@@ -40,10 +40,11 @@
     "2026-10-27T13-S12",
     "2026-10-27T14-S13",
     "2026-10-27T15-S13-hygiene",
-    "2026-10-27T16-S13-precloseout"
+    "2026-10-27T16-S13-precloseout",
+    "2026-10-27T17-S13-closeout"
   ],
   "current_cycle": null,
-  "next_work_package": "S13 deadline closeout",
+  "next_work_package": "none — sprint completed",
   "backlog": [
     {
       "id": "S01",
@@ -280,7 +281,7 @@
       "id": "S13",
       "priority": 1,
       "title": "Close the sprint with one coherent verified release",
-      "status": "verified_pending_deadline_closeout",
+      "status": "done",
       "evidence_source": "docs/verification.json; docs/sprint-state.json; docs/sprint-log.jsonl",
       "evidence": "Every saved checkpoint must remain reviewable and the finite sprint needs a final report.",
       "acceptance_criteria": [
@@ -288,7 +289,7 @@
         "Keep exact evidence separate from prior-release checks, mocks and live-service limits.",
         "Commit the complete verified project and progress to the canonical repository, push without force, and verify the remote commit; close out after the deadline."
       ],
-      "verification": "275 offline unit/integration tests, eight real offline CLI commands, nine verified 1080x1350 JPEG previews, Python socket guard, syntax and staged Git diff; docs/verification-s13.json. Release-hygiene audit: 275 tests/28 focused; 13 SQLite fixture warnings reproduced, now zero; eight offline CLI checks; docs/verification-s13-hygiene.json.",
+      "verification": "275 offline unit/integration tests, eight real offline CLI commands, nine verified 1080x1350 JPEG previews, Python socket guard, syntax and staged Git diff; docs/verification-s13.json. Release-hygiene audit: 275 tests/28 focused; 13 SQLite fixture warnings reproduced, now zero; eight offline CLI checks; docs/verification-s13-hygiene.json. Deadline closeout: remote HEAD and test provenance independently reviewed; docs/sprint-closeout.json.",
       "changed_files": [
         "scripts/verify_offline_release.py",
         "docs/release-readiness.md",
@@ -318,7 +319,7 @@
     "No change to the daily content task identity, cadence or draft-only scope",
     "No live API, audience, revenue or deployment claims without actual evidence"
   ],
-  "last_checkpoint_at": "2026-10-27T16:55:18.769Z",
+  "last_checkpoint_at": "2026-10-27T17:57:55Z",
   "last_verification": {
     "cycle_id": "2026-10-27T16-S13-precloseout",
     "release": "0.3.1 + S05–S13",
@@ -346,5 +347,7 @@
     "completed_work_and_deadline_preserved": true,
     "daily_content_schedule_and_scope_unchanged": true
   },
-  "next_action": "At/after 2026-10-27T17:51:19Z, independently fetch remote main and confirm S13 evidence, then close the sprint without new implementation."
+  "next_action": "Sprint closed. Publication remains NO-GO pending live commissioning in docs/release-readiness.md; no further work authorized within this sprint.",
+  "closed_at": "2026-10-27T17:57:55Z",
+  "closeout_evidence_file": "docs/sprint-closeout.json"
 }
