@@ -27,7 +27,14 @@
     "target_local_time": "10:00",
     "timing": "flexible daily schedule"
   },
-  "active_cycle": null,
+  "active_cycle": {
+    "cycle_id": "2026-10-27T11-S10",
+    "work_package": "S10",
+    "started_at": "2026-10-27T11:55:24.450689+00:00",
+    "lease_expires_at": "2026-10-27T12:35:24.450689+00:00",
+    "remote_base_head": "dcd077265cd3121d46890a58d343996c831bf87c",
+    "status": "in_progress"
+  },
   "completed_cycles": [
     "2026-10-27T05-initial",
     "2026-10-27T06-S05",
@@ -36,7 +43,7 @@
     "2026-10-27T09-S08",
     "2026-10-27T10-S09"
   ],
-  "current_cycle": null,
+  "current_cycle": "2026-10-27T11-S10",
   "next_work_package": "S10",
   "backlog": [
     {
