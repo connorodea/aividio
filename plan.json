@@ -1917,6 +1917,13 @@
       "decision_question": "Face swap carries deepfake risk; the recommendation is to not build it. Confirm skip, or approve with what safeguards?"
     },
     {
+      "id": "VS-11-004",
+      "title": "Voiceovers: per-template voices and bring-your-own voiceover uploads",
+      "status": "In Review",
+      "todoist_id": "6hrG74X38c43PrXj",
+      "evidence": "tests/test_voiceover.py 38 passed (incl. measured music ducking >=6 dB under a -45 dBFS voiceover); real-Whisper render /Volumes/ToshibaODEA/agent-runs/voiceovers/evidence/voiceover_cinematic.mp4: h264 1080x1920 + aac, 11.177 s = timeline 11177 ms, 4 scenes, 8 captions"
+    },
+    {
       "id": "VS-11-005",
       "phase": "P6",
       "title": "Voicebox BYO voices: a tenant connects their own Voicebox server and narrates jobs with its profiles",

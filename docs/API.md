@@ -141,11 +141,44 @@ Request body (`application/json`, required) — `JobCreate`:
 | `source_upload_id` | string (uuid) | no | A `ready` upload from `POST /v1/uploads`: caption that video instead of generating one. The job's `topic` becomes the file name and `template` the caption style |
 | `captions` | object | no | Only with `source_upload_id` — `CaptionOptions`, below |
 | `script` | string | no | Narrate this text instead of a written script; not with `source_upload_id`. 20–5000 characters, at most 40 narration lines after splitting on `. ! ? …` (and CJK/Arabic marks; `2.5` and `1,000` are not breaks) and at each `<break>`. May use [script markup](#script-markup): blank lines for scenes, `[notes]` for visuals, `<break 1s>` for pauses; malformed markup is `422`. The `topic` becomes the title and the footage search term (a scene's `[note]` replaces the search term for that scene). Research and the director pipeline are skipped; a script that reads as medical fails the job (`error` says why) unless the operator set `VS_RESEARCH=off`. Echoed in `JobOut.options.script`; an `Idempotency-Key` replay with a different script is `409` |
-| `voice` | string | no | A voice `id` from `GET /v1/voices`; not with `source_upload_id`. Default: the server's voice (`VS_KOKORO_VOICE`, or the template's voice in the director pipeline). A voice that is not installed is `422`; so is any voice on a server that narrates with espeak (`VS_TTS_PROVIDER=espeak`): espeak voices are not mapped to Kokoro ones, so a job never silently gets a voice the caller did not pick. A `voicebox:<profile id>` voice narrates with the tenant's own Voicebox server (see [Voicebox](#voicebox-bring-your-own-voices)); it needs a saved connection that lists that profile (`422` otherwise, `503` when the Voicebox cannot be reached). Echoed in `JobOut.options.voice` |
+| `voice` | string | no | A voice `id` from `GET /v1/voices`; not with `source_upload_id`. Default: the template's voice (`voice` in `GET /v1/templates`) when it is installed on this server, else the server's voice (`VS_KOKORO_VOICE`); an espeak server ignores template voices. A voice that is not installed is `422`; so is any voice on a server that narrates with espeak (`VS_TTS_PROVIDER=espeak`): espeak voices are not mapped to Kokoro ones, so a job never silently gets a voice the caller did not pick. A `voicebox:<profile id>` voice narrates with the tenant's own Voicebox server (see [Voicebox](#voicebox-bring-your-own-voices)); it needs a saved connection that lists that profile (`422` otherwise, `503` when the Voicebox cannot be reached). Echoed in `JobOut.options.voice` |
+| `voiceover_upload_id` | string (uuid) | no | A `ready` audio upload (`kind: "audio"`, see [Voiceovers](#voiceovers)) that narrates the video instead of text-to-speech. Needs `topic` (the title and fallback footage search term); not with `source_upload_id`, `script`, `voice` or `speed` (`422`). Another tenant's or an unknown upload is `404`; one that is not `ready` is `409`; a video upload, a voiceover longer than the plan's video length minus the template's closing hold (`tail_ms`, 400–1200 ms), or a server without speech recognition (the `asr` extra) is `422`. Echoed in `JobOut.options.voiceover_upload_id`; an `Idempotency-Key` replay with a different one is `409` |
 | `speed` | number | no | 0.7–1.3, narration speed; 1.0 is the voice's natural pace (about 172 wpm). Default: the template's pace. Works with every engine (espeak: 172 × speed wpm; Voicebox: the audio's tempo is changed by this factor); not with `source_upload_id`. The director pipeline keeps its own 140–160 wpm pace gate and ignores it. Echoed in `JobOut.options.speed` |
 
 The voice, engine and speed that narrated a job are recorded in its `narration.json` (`engine`, `voice`,
 `speed`) and in the timeline's `narration` asset `provenance`.
+
+#### Voiceovers
+
+Bring your own narration: upload a recording with `POST /v1/uploads` (a `.wav`, `.mp3` or `.m4a` file name makes
+it an audio upload), then create a job with `topic` and `voiceover_upload_id`. The job:
+
+- decodes the recording (ffmpeg, local file only, demuxer forced to what the upload check found) into 22.05 kHz
+  mono WAV, loudness-normalised to -16 LUFS, so a quiet recording still pushes the template's music bed down
+  (the bed is side-chain ducked under the narration exactly as under text-to-speech);
+- transcribes it with Whisper (`VS_UPLOAD_WHISPER_MODEL`, language detected) into word timings, cached in the
+  job's `words.json`;
+- splits the words into sentences at `. ! ?`, at pauses of 0.9 s or more, and at 30 words (at most 40 sentences;
+  the shortest are merged). Each sentence is one scene: its visual starts where the sentence starts speaking,
+  and its footage search term is its three longest words (or the topic);
+- captions are the recognised words at their recognised times; the video lasts as long as the recording plus the
+  template's closing hold.
+
+Research, text-to-speech and the director pipeline do not run. A recording whose transcript reads as medical
+fails the job (`error` says why) unless the operator set `VS_RESEARCH=off`, as for a custom `script`.
+`narration.json` and the timeline's `narration` asset provenance record `engine: "voiceover"`, `source:
+"upload"`, `license: "user-supplied"` and the `upload_id`. Purging the job also deletes the voiceover upload
+unless another unfinished job uses it; it cannot be deleted, and does not expire, while a queued or running job
+uses it.
+
+```bash
+VO_ID=$(curl -s -X POST "$BASE/v1/uploads" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d "{\"filename\": \"take2.mp3\", \"size_bytes\": $(stat -f%z take2.mp3)}" | jq -r .id)
+curl -s -X PATCH "$BASE/v1/uploads/$VO_ID" -H "Authorization: Bearer $KEY" -H "Upload-Offset: 0" --data-binary @take2.mp3
+curl -s -X POST "$BASE/v1/uploads/$VO_ID/complete" -H "Authorization: Bearer $KEY"
+curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d "{\"topic\": \"How tides work\", \"template\": \"cinematic\", \"voiceover_upload_id\": \"$VO_ID\"}"
+```
 
 `CaptionOptions` (every field optional):
 
@@ -267,6 +300,12 @@ curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/account"
 
 List the templates usable by job and batch creation. Each entry's identifier is what
 `template` accepts in `POST /v1/jobs` and `POST /v1/batches`.
+
+Each entry: `id`, `name`, `description`, `caption_style` and `voice` — the Kokoro voice id that fits the
+template's tone (`bold`: `null`, the server voice; `minimal`: `af_sky`; `karaoke`: `af_bella`; `calm`:
+`af_nicole`; `vintage-film`: `bm_george`; `vhs`: `am_puck`; `cinematic`: `am_michael`). A job that names no
+`voice` narrates with it on a Kokoro server; when that voice is not in the server's voices file the server voice
+(`VS_KOKORO_VOICE`) is used instead, so the job never fails for it.
 
 Parameters: `Authorization` header.
 
@@ -398,18 +437,23 @@ curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/caption-styles"
 
 ### `POST /v1/uploads`
 
-Start a resumable upload of a source video (MP4, MOV, M4V, WebM or MKV, with an audio track).
+Start a resumable upload of a source video (MP4, MOV, M4V, WebM or MKV, with an audio track), or of a voiceover
+(WAV, MP3 or M4A; see [Voiceovers](#voiceovers)). The file name's extension decides which; `kind` in the response
+says `video` or `audio`.
 Body: `{"filename": str (display only; never used as a path), "size_bytes": int > 0, "content_type": str?}`.
 
-Returns `201` with an `UploadOut`: `id`, `filename`, `content_type`, `size_bytes`, `received_bytes`, `status`
+Returns `201` with an `UploadOut`: `id`, `kind` (`video` | `audio`), `filename`, `content_type`, `size_bytes`, `received_bytes`, `status`
 (`pending` → `completing` while the content check runs → `ready` | `rejected`; `deleted` after `DELETE`, a job
 purge or expiry), `error`, `duration_ms`, `width`,
 `height`, `created_at`, `completed_at`, `chunk_size` (send chunks of at most this many bytes; 4 MiB),
-`max_bytes` and `max_duration_s` (this plan's caps).
+`max_bytes` and `max_duration_s` (this plan's caps; for a voiceover `max_bytes` is at most 150 MB and
+`max_duration_s` is the smaller of the upload cap and the plan's video length — free 60 s, pro 180 s, business
+600 s — because the recording sets the video's length). `width` and `height` are `null` for a voiceover.
 
 Errors: `413` — larger than the plan's file cap (free 250 MB, pro 1 GB, business 3 GB), or the tenant's
 unfinished and ready uploads together would exceed the plan's upload storage (free 1 GB, pro 10 GB,
-business 30 GB; the reason says how much is used); `415` — not a video file extension; `429` — five uploads
+business 30 GB; the reason says how much is used), or a voiceover over 150 MB; `415` — not a video or
+voiceover file extension; `429` — five uploads
 already in progress. Uploads expire automatically: unfinished ones 24 h after creation, ready ones 7 days after
 their check unless a queued or running job uses them (status becomes `deleted`, `error` says why). Upload chunks draw from their own rate-limit bucket, so a large file does not use up the write
 budget.
@@ -449,13 +493,17 @@ track, a size within 16–4096 px and a length between 1 s and the plan's cap (f
 business 1800 s). `200` — `status: "ready"` with `duration_ms`, `width`, `height`. `422` — rejected (the reason is
 in `detail` and in the upload's `error`; the file is deleted). `409` — not all bytes received yet, or another
 `complete` call is still checking the file (status `completing`; poll `GET` until it is `ready` or `rejected`).
+A voiceover is checked the same way with its own rules: magic bytes must be WAV (`RIFF…WAVE`), MP3 (`ID3` or an
+MPEG frame sync) or M4A (`ftyp`); the probe must find an audio track in PCM, MP3, AAC or ALAC at 8–192 kHz with
+1–8 channels, no video track (MP3 cover art is allowed), and a length between 1 s and `max_duration_s`.
 If the check fails for a reason that is not the file's (for example the object store is down) the upload goes
 back to `pending` and `complete` can be called again; a check interrupted by a crash is returned to `pending`
 by the worker's sweep after an hour.
 
 ### `DELETE /v1/uploads/{upload_id}`
 
-Delete the uploaded file (status becomes `deleted`). `409` while a queued or running job uses it, or while its
+Delete the uploaded file (status becomes `deleted`). `409` while a queued or running job uses it (as its source
+video or its voiceover), or while its
 content check is running.
 
 ### `GET /v1/jobs/{job_id}`

@@ -21,16 +21,6 @@ RATE = 22050
 # Kokoro's measured pace at speed 1.0 on plain English (docs/pipeline/DIAGNOSIS.md: 165-179 written wpm).
 KOKORO_BASE_WPM = 172.0
 SPEED_RANGE = (0.7, 1.4)
-# Voice per template (Kokoro v1.0 voice ids); templates not listed use VS_KOKORO_VOICE.
-TEMPLATE_VOICES = {
-    "bold": "af_heart",
-    "karaoke": "af_heart",
-    "vhs": "af_heart",
-    "minimal": "af_bella",
-    "calm": "af_bella",
-    "vintage-film": "bm_george",
-    "cinematic": "am_michael",
-}
 
 
 def _ffmpeg(args: list[str]) -> None:
@@ -99,7 +89,9 @@ def concat(parts: list[Path], gaps_ms: list[int], out: Path) -> list[tuple[int, 
 
 
 def voice_for(ctx: Ctx) -> str:
-    return ctx.deps.voice or TEMPLATE_VOICES.get(ctx.template.id, ctx.settings.kokoro_voice)
+    from video_studio.voices import template_voice
+
+    return ctx.deps.voice or template_voice(ctx.settings, ctx.template)
 
 
 def target_wpm(ctx: Ctx) -> float:

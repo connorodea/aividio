@@ -105,6 +105,8 @@ class JobCreate(BaseModel):
     # Narrator for a topic job (GET /v1/voices) and its speed.
     voice: VoiceId = None
     speed: Speed = None
+    # Narrate with this audio upload (POST /v1/uploads, kind "audio") instead of text-to-speech.
+    voiceover_upload_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _one_source(self) -> "JobCreate":
@@ -116,11 +118,19 @@ class JobCreate(BaseModel):
             raise ValueError("script applies only to a job made from a topic")
         if self.source_upload_id is not None and (self.voice is not None or self.speed is not None):
             raise ValueError("voice and speed apply only to a job made from a topic")
+        if self.voiceover_upload_id is not None:
+            if self.source_upload_id is not None:
+                raise ValueError("voiceover_upload_id applies only to a job made from a topic")
+            if self.script is not None:
+                raise ValueError("a voiceover job's script and captions come from its audio; leave out script")
+            if self.voice is not None or self.speed is not None:
+                raise ValueError("voice and speed do not apply to a job narrated by a voiceover")
         return self
 
     def narration_options(self) -> dict:
         """The job's stored options for a topic job: only what the caller set."""
-        opts = {"script": self.script, "voice": self.voice, "speed": self.speed}
+        voiceover = str(self.voiceover_upload_id) if self.voiceover_upload_id else None
+        opts = {"script": self.script, "voice": self.voice, "speed": self.speed, "voiceover_upload_id": voiceover}
         return {k: v for k, v in opts.items() if v is not None}
 
     @field_validator("script")
@@ -265,8 +275,9 @@ def create_job(
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different topic")
             if (existing.options or {}).get("script") != body.script:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different script")
-            for option in ("voice", "speed"):
-                if (existing.options or {}).get(option) != getattr(body, option):
+            wanted = body.narration_options()
+            for option in ("voice", "speed", "voiceover_upload_id"):
+                if (existing.options or {}).get(option) != wanted.get(option):
                     raise HTTPException(status.HTTP_409_CONFLICT, f"idempotency key reused with a different {option}")
             # "auto" may resolve differently over time, so only an explicit template can conflict.
             if body.template != AUTO_TEMPLATE and existing.template != body.template:
@@ -287,10 +298,13 @@ def create_job(
     if body.source_upload_id is not None:
         job = _upload_job(db, tenant_id, body, idempotency_key)
     else:
+        template = _resolve_template(db, tenant_id, body.template)
+        if body.voiceover_upload_id is not None:
+            _check_voiceover(db, tenant_id, body.voiceover_upload_id, template)
         job = Job(
             tenant_id=tenant_id,
             topic=body.topic,
-            template=_resolve_template(db, tenant_id, body.template),
+            template=template,
             idempotency_key=idempotency_key,
             options=body.narration_options() or None,
         )
@@ -312,11 +326,55 @@ def create_job(
     return _out(job)
 
 
+def _unprocessable(field: str, msg: str) -> HTTPException:
+    """Same shape as a body validation error, so clients handle every bad field the same way."""
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT, [{"type": "value_error", "loc": ["body", field], "msg": msg}]
+    )
+
+
+def _check_voiceover(db: Session, tenant_id: uuid.UUID, upload_id: uuid.UUID, template: str) -> None:
+    """The voiceover must be the caller's ready audio upload, fit the plan's video length with the template's
+    closing hold, and this server must have speech recognition (its words time the captions)."""
+    from video_studio import voiceover
+    from video_studio.db import Upload, UploadStatus
+    from video_studio.ingest import is_audio
+    from video_studio.templates import get_template
+    from video_studio.usage import plan_for
+
+    # Locked so the expiry sweep cannot delete it between this check and the job's commit.
+    upload = db.execute(
+        select(Upload).where(Upload.id == upload_id, Upload.tenant_id == tenant_id).with_for_update()
+    ).scalar_one_or_none()
+    if upload is None:
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "voiceover upload not found")
+    if upload.status != UploadStatus.READY:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, f"voiceover upload is {upload.status.value}, not ready")
+    problem = None
+    max_ms = plan_for(db.get(Tenant, tenant_id)).max_video_seconds * 1000
+    tail_ms = get_template(template).tail_ms
+    if not is_audio(upload.filename):
+        problem = "this upload is a video; a voiceover is a .wav, .mp3 or .m4a upload"
+    elif (upload.duration_ms or 0) + tail_ms > max_ms:
+        problem = (
+            f"the voiceover is {upload.duration_ms / 1000:.1f} s; with the template's {tail_ms} ms closing hold the "
+            f"video would pass your plan's {max_ms // 1000} s limit"
+        )
+    elif not voiceover.asr_available():
+        problem = "voiceovers need speech recognition, which is not installed on this server (the asr extra)"
+    if problem:
+        db.rollback()
+        raise _unprocessable("voiceover_upload_id", problem)
+
+
 def _upload_job(db: Session, tenant_id: uuid.UUID, body: JobCreate, idempotency_key: str | None) -> Job:
     """A captioning job for a ready upload owned by the caller. The upload's file name becomes the job's title."""
     from pathlib import PurePath
 
     from video_studio.db import Upload, UploadStatus
+    from video_studio.ingest import is_audio
 
     # Locked so the expiry sweep cannot delete it between this check and the job's commit.
     upload = db.execute(
@@ -328,6 +386,9 @@ def _upload_job(db: Session, tenant_id: uuid.UUID, body: JobCreate, idempotency_
     if upload.status != UploadStatus.READY:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, f"upload is {upload.status.value}, not ready")
+    if is_audio(upload.filename):
+        db.rollback()
+        raise _unprocessable("source_upload_id", "this upload is audio; pass it as voiceover_upload_id with a topic")
     options = body.captions or CaptionOptions()
     title = " ".join(PurePath(upload.filename).stem.replace("_", " ").split())[:500]
     return Job(
@@ -1110,31 +1171,30 @@ def purge_job(job_id: uuid.UUID, body: PurgeRequest, tenant_id: TenantId, db: Db
         purge_job_files(s, tenant_id, job_id)
         job.purged_at = utcnow()
         if job.source_upload_id is not None:
-            _purge_source_upload(db, s, tenant_id, job)
+            _purge_source_upload(db, s, tenant_id, job, job.source_upload_id)
+        if (voiceover := (job.options or {}).get("voiceover_upload_id")) and job.source_upload_id is None:
+            _purge_source_upload(db, s, tenant_id, job, uuid.UUID(voiceover))
         db.commit()
         audit("job.purged", job_id=str(job_id))
     db.refresh(job)
     return _out(job)
 
 
-def _purge_source_upload(db: Session, settings, tenant_id: uuid.UUID, job: Job) -> None:
-    """Purging a captioning job also deletes the uploaded source, unless another unfinished job still needs it."""
+def _purge_source_upload(db: Session, settings, tenant_id: uuid.UUID, job: Job, upload_id: uuid.UUID) -> None:
+    """Purging a job also deletes the upload it was made from (its source video or its voiceover), unless another
+    unfinished job still needs it."""
     from sqlalchemy import func
 
     from video_studio.db import Upload, UploadStatus
-    from video_studio.ingest import delete_upload_files
+    from video_studio.ingest import delete_upload_files, uses_upload
 
     busy = db.scalar(
         select(func.count())
         .select_from(Job)
-        .where(
-            Job.source_upload_id == job.source_upload_id,
-            Job.id != job.id,
-            Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
-        )
+        .where(uses_upload(upload_id), Job.id != job.id, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
     )
-    upload = db.get(Upload, job.source_upload_id)
-    if busy or upload is None or upload.status == UploadStatus.DELETED:
+    upload = db.get(Upload, upload_id)
+    if busy or upload is None or upload.tenant_id != tenant_id or upload.status == UploadStatus.DELETED:
         return
     delete_upload_files(settings, tenant_id, upload.id)
     upload.status, upload.deleted_at = UploadStatus.DELETED, utcnow()

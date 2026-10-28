@@ -161,6 +161,8 @@ def _make(args: argparse.Namespace) -> int:
         except ValueError as exc:
             raise SystemExit(f"script file: {exc}") from exc
     extra = {"script": script} if script is not None else {}
+    if getattr(args, "voiceover", None):
+        extra["voiceover_upload_id"] = _upload_voiceover(c, Path(args.voiceover).expanduser(), console)
     job = c.create_job(args.topic, args.idempotency_key, args.template, **extra, **_voice_kwargs(args))
     console.print(f"created job [magenta]{job['id']}[/] with template [bold]{job['template']}[/]")
     job = _watch(c, job["id"], console)
@@ -169,6 +171,20 @@ def _make(args: argparse.Namespace) -> int:
         return 1
     _report(c, job, Path(args.out), console, args.open)
     return 0
+
+
+def _upload_voiceover(c, src: Path, console) -> str:
+    from video_studio.ingest import is_audio
+
+    if not src.is_file():
+        raise SystemExit(f"voiceover not found: {src}")
+    if not is_audio(src.name):
+        raise SystemExit("a voiceover is a .wav, .mp3 or .m4a file")
+    up = c.upload(src)
+    if up.get("status") != "ready":
+        raise SystemExit(f"voiceover rejected: {up.get('error') or up}")
+    console.print(f"voiceover [magenta]{up['id']}[/] ready: {up['duration_ms'] / 1000:.1f} s")
+    return up["id"]
 
 
 def _caption_options(args: argparse.Namespace) -> dict:
@@ -607,7 +623,7 @@ def _voice_kwargs(args: argparse.Namespace) -> dict:
 
 
 def _add_voice_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--voice", help="Kokoro voice id from `video-studio voices` (default: the server's voice)")
+    p.add_argument("--voice", help="Kokoro voice id from `video-studio voices` (default: the template's voice)")
     p.add_argument("--speed", type=_speed, help="narration speed 0.7-1.3; 1.0 = natural (default: template pace)")
 
 
@@ -731,6 +747,11 @@ def main(argv: list[str] | None = None) -> int:
         help="bold | minimal | karaoke | calm | vintage-film | vhs | cinematic | auto (= `recommend` pick)",
     )
     _add_voice_args(p)
+    p.add_argument(
+        "--voiceover",
+        metavar="FILE",
+        help="narrate with your own recording (.wav/.mp3/.m4a) instead of TTS; captions and scenes follow it",
+    )
     p.set_defaults(func=_make)
 
     p = sub.add_parser("caption", help="Caption your own talking-head video: cuts pauses, zooms, animated captions")

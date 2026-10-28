@@ -19,7 +19,7 @@ def test_at_least_four_animated_styles_with_distinct_animations():
 
 
 def test_catalog_has_the_template_schema_plus_animation():
-    template_keys = set(template_catalog()[0])
+    template_keys = set(template_catalog()[0]) - {"voice"}  # a caption style has no narration voice
     for row in cs.catalog():
         assert template_keys <= set(row)
         assert set(row["caption_style"]) == set(template_catalog()[0]["caption_style"])

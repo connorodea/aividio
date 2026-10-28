@@ -112,6 +112,17 @@ def find(settings: Settings, voice_id: str) -> Voice | None:
     return next((v for v in installed(settings) if v.id == voice_id), None)
 
 
+def template_voice(settings: Settings, template) -> str:
+    """The voice a job narrates with when it names none: its template's voice when this server has it installed,
+    else the server voice (VS_KOKORO_VOICE)."""
+    wanted = getattr(template, "voice", None)
+    if wanted and wanted != settings.kokoro_voice:
+        if find(settings, wanted) is not None:
+            return wanted
+        log.info("template voice %s is not installed; using %s", wanted, settings.kokoro_voice)
+    return settings.kokoro_voice
+
+
 def check_choice(settings: Settings, voice_id: str | None) -> str | None:
     """Why a job cannot use this voice on this server, or None when it can (or no voice was asked for)."""
     if voice_id is None:

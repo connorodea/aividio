@@ -192,6 +192,18 @@ video-studio make "How tides work" --voice bf_emma --speed 1.2 --open
 ```
 
 `--speed` must be 0.7-1.3. An unknown voice, or any voice on an espeak server, is refused with the reason.
+Without `--voice` a job narrates with its template's voice (`vintage-film`: `bm_george`, `calm`: `af_nicole`, … —
+see `GET /v1/templates`) when the server has it installed, else the server's voice.
+
+Narrate with your own recording instead of TTS (`.wav`, `.mp3` or `.m4a`; up to the plan's video length):
+
+```bash
+video-studio make "How tides work" --voiceover take2.mp3 --template cinematic --open
+```
+
+The file is uploaded first (chunked, resumable), then the job transcribes it with Whisper: captions are its words
+at their spoken times and each sentence is one scene. `--voiceover` cannot be combined with `--script-file`,
+`--voice` or `--speed` (the server answers `422`). See docs/API.md, "Voiceovers".
 
 Caption your own talking-head video (no full-screen app needed):
 

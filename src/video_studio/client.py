@@ -113,9 +113,11 @@ class Client:
         script: str | None = None,
         voice: str | None = None,
         speed: float | None = None,
+        voiceover_upload_id: str | None = None,
     ) -> dict:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
-        extra = {k: v for k, v in (("script", script), ("voice", voice), ("speed", speed)) if v is not None}
+        given = (("script", script), ("voice", voice), ("speed", speed), ("voiceover_upload_id", voiceover_upload_id))
+        extra = {k: v for k, v in given if v is not None}
         body = {"topic": topic, "template": template, **extra}
         return self._check(self.http.post("/v1/jobs", json=body, headers=headers))
 
@@ -132,7 +134,8 @@ class Client:
         return dest
 
     def upload(self, path: Path, on_progress=lambda sent, total: None) -> dict:
-        """Upload a video in chunks, resuming from the server's offset after a dropped connection; then complete it."""
+        """Upload a video (or a .wav/.mp3/.m4a voiceover) in chunks, resuming from the server's offset after a
+        dropped connection; then complete it."""
         total = path.stat().st_size
         up = self._check(self.http.post("/v1/uploads", json={"filename": path.name, "size_bytes": total}))
         offset, failures = 0, 0

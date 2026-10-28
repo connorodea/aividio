@@ -166,6 +166,36 @@ def _run_upload_job(job: Job, settings: Settings, directory, on_progress) -> dic
     )
 
 
+def _voiceover(job: Job, settings: Settings):
+    """The job's voiceover upload, read from local storage or fetched from S3 when missing; None without one."""
+    from video_studio.db import Upload, UploadStatus
+    from video_studio.ingest import is_audio, source_path
+    from video_studio.voiceover import Voiceover
+
+    upload_id = (job.options or {}).get("voiceover_upload_id")
+    if not upload_id:
+        return None
+    upload_id = uuid.UUID(upload_id)
+    with session_scope() as db:
+        upload = db.get(Upload, upload_id)
+        if (
+            upload is None
+            or upload.tenant_id != job.tenant_id
+            or upload.status != UploadStatus.READY
+            or not is_audio(upload.filename)
+        ):
+            raise RenderError("the voiceover upload is no longer available")
+        container, duration_ms, sha = upload.container, upload.duration_ms, upload.sha256
+    path = source_path(settings.data_dir, job.tenant_id, upload_id)
+    if not path.exists() and settings.storage_backend == "s3":
+        from video_studio.objectstore import from_settings, upload_key
+
+        from_settings(settings).get_file(upload_key(job.tenant_id, upload_id), path)
+    if not path.exists():
+        raise RenderError("the voiceover file is missing")
+    return Voiceover(str(upload_id), path, container, duration_ms, sha)
+
+
 def _partial(directory) -> dict | None:
     """A failed director job keeps its stage list and gate scores so the dashboard can show where it stopped."""
     import json
@@ -220,6 +250,7 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
     from video_studio.templates import get_template
 
     uploaded = job.source_upload_id is not None
+    voiceover = None
     if not uploaded:
         template = get_template(job.template)
         opts = job.options or {}
@@ -239,6 +270,8 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
 
     try:
         with _Heartbeat(job_id):
+            if not uploaded:
+                voiceover = _voiceover(job, settings)
             if uploaded:
                 summary = _run_upload_job(job, settings, directory, on_progress)
             else:
@@ -252,6 +285,7 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
                     on_progress=on_progress,
                     template=template,
                     max_duration_ms=_max_duration_ms(job.tenant_id),
+                    voiceover=voiceover,
                 )
             from video_studio.metadata import write_bundle
 

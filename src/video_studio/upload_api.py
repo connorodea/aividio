@@ -6,12 +6,13 @@ Protocol (similar to tus, without its headers):
   GET    /v1/uploads/{id}             received_bytes tells a client where to resume after a dropped connection
   POST   /v1/uploads/{id}/complete    sniff + sandboxed ffprobe + plan caps; status becomes ready or rejected
   DELETE /v1/uploads/{id}             delete the file (refused while a job is using it)
-Then POST /v1/jobs {"source_upload_id": id} makes a captioning job.
+Then POST /v1/jobs {"source_upload_id": id} makes a captioning job. An audio upload (.wav/.mp3/.m4a) is a
+voiceover instead: POST /v1/jobs {"topic": ..., "voiceover_upload_id": id} narrates a video with it.
 """
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
@@ -24,6 +25,7 @@ from video_studio.config import get_settings
 from video_studio.db import Job, JobStatus, Tenant, Upload, UploadStatus, session_scope, utcnow
 from video_studio.ingest import (
     CHUNK_SIZE,
+    MAX_AUDIO_BYTES,
     UploadRejected,
     append_chunk,
     check_extension,
@@ -31,9 +33,12 @@ from video_studio.ingest import (
     delete_upload_files,
     expire_uploads,
     finalize,
+    is_audio,
     part_path,
     restore_part,
     source_path,
+    upload_kind,
+    uses_upload,
 )
 from video_studio.observability import audit
 
@@ -51,6 +56,7 @@ class UploadCreate(BaseModel):
 
 class UploadOut(BaseModel):
     id: uuid.UUID
+    kind: Literal["video", "audio"]
     filename: str
     content_type: str | None
     size_bytes: int
@@ -73,9 +79,21 @@ def _plan(db: Session, tenant_id: uuid.UUID):
     return plan_for(db.get(Tenant, tenant_id))
 
 
+def max_bytes(plan, filename: str) -> int:
+    return min(plan.max_upload_bytes, MAX_AUDIO_BYTES) if is_audio(filename) else plan.max_upload_bytes
+
+
+def max_seconds(plan, filename: str) -> int:
+    """A voiceover sets the video's length, so it is capped by the plan's video length as well as its upload cap."""
+    if is_audio(filename):
+        return min(plan.max_upload_seconds, plan.max_video_seconds)
+    return plan.max_upload_seconds
+
+
 def _out(upload: Upload, plan) -> UploadOut:
     return UploadOut(
         id=upload.id,
+        kind=upload_kind(upload.filename),
         filename=upload.filename,
         content_type=upload.content_type,
         size_bytes=upload.size_bytes,
@@ -88,8 +106,8 @@ def _out(upload: Upload, plan) -> UploadOut:
         created_at=upload.created_at,
         completed_at=upload.completed_at,
         chunk_size=CHUNK_SIZE,
-        max_bytes=plan.max_upload_bytes,
-        max_duration_s=plan.max_upload_seconds,
+        max_bytes=max_bytes(plan, upload.filename),
+        max_duration_s=max_seconds(plan, upload.filename),
     )
 
 
@@ -115,6 +133,10 @@ def create_upload(body: UploadCreate, tenant_id: TenantId, db: DbSession) -> Upl
     decision = check_upload(plan, body.size_bytes)
     if not decision.allowed:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, decision.reason)
+    if is_audio(body.filename) and body.size_bytes > MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"voiceover files are at most {MAX_AUDIO_BYTES // (1024 * 1024)} MB"
+        )
     expire_uploads(db, get_settings(), tenant_id)
     held = db.execute(
         select(func.count(), func.coalesce(func.sum(Upload.size_bytes), 0)).where(
@@ -213,7 +235,10 @@ def complete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) ->
 
     dest = source_path(s.data_dir, tenant_id, upload_id)
     try:
-        media, sha = finalize(part_path(s.data_dir, tenant_id, upload_id), dest, plan.max_upload_seconds)
+        voiceover = {"audio": True} if is_audio(upload.filename) else {}
+        media, sha = finalize(
+            part_path(s.data_dir, tenant_id, upload_id), dest, max_seconds(plan, upload.filename), **voiceover
+        )
         if s.storage_backend == "s3":
             from video_studio.objectstore import from_settings, upload_key
 
@@ -236,7 +261,8 @@ def complete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) ->
     upload = _owned(db, tenant_id, upload_id, lock=True)
     upload.status, upload.completed_at, upload.sha256 = UploadStatus.READY, utcnow(), sha
     upload.container, upload.duration_ms, upload.has_audio = media.container, media.duration_ms, True
-    upload.width, upload.height, upload.check_started_at = media.width, media.height, None
+    upload.width, upload.height = getattr(media, "width", None), getattr(media, "height", None)
+    upload.check_started_at = None
     db.commit()
     audit("upload.ready", upload_id=str(upload.id), duration_ms=media.duration_ms)
     return _out(upload, plan)
@@ -249,7 +275,7 @@ def delete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> U
     busy = db.scalar(
         select(func.count())
         .select_from(Job)
-        .where(Job.source_upload_id == upload.id, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
+        .where(uses_upload(upload.id), Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
     )
     if busy:
         raise HTTPException(status.HTTP_409_CONFLICT, "a job is still using this upload; cancel it first")

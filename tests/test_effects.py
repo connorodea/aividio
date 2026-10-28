@@ -266,7 +266,7 @@ def test_templates_reference_only_committed_pack_ids_and_keep_the_catalog_schema
         assert all(kinds[i] == "lut" for i in t.effects.luts)
         assert all(kinds[i] == "font" for i in t.effects.fonts)
     for entry in catalog():
-        assert set(entry) == {"id", "name", "description", "caption_style"}
+        assert set(entry) == {"id", "name", "description", "caption_style", "voice"}
 
 
 @pytest.mark.render

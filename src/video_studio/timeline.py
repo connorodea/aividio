@@ -19,6 +19,8 @@ class Provenance(BaseModel):
     engine: str | None = None
     voice: str | None = None
     speed: float | None = None
+    # Narration from a voiceover upload (engine "voiceover", source "upload"): that upload's id.
+    upload_id: str | None = None
 
 
 class Asset(BaseModel):

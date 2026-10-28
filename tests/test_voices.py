@@ -166,13 +166,76 @@ def test_narration_provenance_records_voice_and_speed(tmp_path):
 
 def test_director_uses_the_jobs_voice():
     from video_studio.director.voice import voice_for
+    from video_studio.templates import get_template
 
     ctx = mock.Mock()
-    ctx.template.id, ctx.settings.kokoro_voice = "bold", "af_heart"
+    ctx.template, ctx.settings.kokoro_voice = get_template("bold"), "af_heart"
     ctx.deps.voice = None
     assert voice_for(ctx) == "af_heart"
     ctx.deps.voice = "bf_emma"
     assert voice_for(ctx) == "bf_emma"
+
+
+# --- per-template default voices (VS-11-004) ------------------------------------------------------------------------
+
+
+def test_every_template_voice_follows_the_kokoro_convention():
+    from video_studio.templates import TEMPLATES
+
+    named = {t.id: t.voice for t in TEMPLATES.values() if t.voice}
+    assert TEMPLATES["bold"].voice is None  # the default template keeps the server voice
+    assert len(set(named.values())) == len(named) >= 5  # each named voice is distinct to its template's tone
+    for voice_id in named.values():
+        assert voices.parse_voice_id(voice_id) is not None, voice_id
+
+
+def test_template_voice_used_when_installed_else_server_voice(tmp_path):
+    from video_studio.templates import get_template
+
+    s = Settings(
+        tts_provider="kokoro",
+        kokoro_voices=_voices_file(tmp_path / "v.bin", ["af_heart", "bm_george", "af_nicole"]),
+        data_dir=tmp_path,
+    )
+    assert build_providers(s, get_template("vintage-film")).tts.voice == "bm_george"
+    assert build_providers(s, get_template("vintage-film")).tts.lang == "en-gb"
+    assert build_providers(s, get_template("calm")).tts.voice == "af_nicole"
+    # am_michael is not in this voices file: the server voice narrates instead of failing the job.
+    assert build_providers(s, get_template("cinematic")).tts.voice == s.kokoro_voice == "af_heart"
+    assert build_providers(s, get_template("bold")).tts.voice == "af_heart"
+    # A job's own voice wins over its template's.
+    assert build_providers(s, get_template("vintage-film"), voice="af_nicole").tts.voice == "af_nicole"
+    # Missing voices file: server voice.
+    missing = Settings(tts_provider="kokoro", kokoro_voices=tmp_path / "nope.bin", data_dir=tmp_path)
+    assert build_providers(missing, get_template("vintage-film")).tts.voice == missing.kokoro_voice
+
+
+def test_espeak_server_ignores_template_voices():
+    from video_studio.templates import get_template
+
+    tts = build_providers(Settings(tts_provider="espeak"), get_template("vintage-film")).tts
+    assert isinstance(tts, EspeakTTS) and tts.voice == "en-us"
+
+
+def test_director_falls_back_when_the_template_voice_is_missing(tmp_path):
+    from video_studio.director.voice import voice_for
+    from video_studio.templates import get_template
+
+    ctx = mock.Mock()
+    ctx.settings = Settings(
+        tts_provider="kokoro", kokoro_voices=_voices_file(tmp_path / "v.bin", ["af_heart", "bm_george"])
+    )
+    ctx.deps.voice = None
+    ctx.template = get_template("vintage-film")
+    assert voice_for(ctx) == "bm_george"
+    ctx.template = get_template("cinematic")
+    assert voice_for(ctx) == "af_heart"
+
+
+def test_templates_api_lists_each_templates_voice():
+    from video_studio.templates import TEMPLATES, catalog
+
+    assert {e["id"]: e["voice"] for e in catalog()} == {t.id: t.voice for t in TEMPLATES.values()}
 
 
 # --- API ------------------------------------------------------------------------------------------------------------

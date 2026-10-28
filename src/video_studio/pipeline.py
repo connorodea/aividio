@@ -28,8 +28,11 @@ log = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from video_studio.director.context import DirectorDeps
     from video_studio.research import Researcher
+    from video_studio.voiceover import Transcribe, Voiceover
 
 TAIL_MS = 600
+# narration.json keys copied into the timeline's narration asset provenance.
+NARRATOR_KEYS = ("engine", "voice", "speed", "source", "license", "upload_id")
 # Media providers that mean "AI visuals"; both use Replicate first when its token is set (see Settings).
 AI_MEDIA_PROVIDERS = ("replicate", "fal")
 STAGES = ("research", "script", "media", "narration", "timeline", "render")
@@ -198,8 +201,13 @@ def build_providers(
     wpm = (template or get_template(DEFAULT_TEMPLATE)).tts_words_per_minute
     if settings.tts_provider == "kokoro":
         # Kokoro's natural pace is about 165 wpm; templates express pace in wpm. A job's speed replaces it.
+        from video_studio.voices import template_voice
+
+        # No voice asked for: the template's voice (when installed here), else the server voice.
         tts: TTSProvider = _kokoro(
-            settings, voice or settings.kokoro_voice, speed if speed is not None else round(wpm / 165, 3)
+            settings,
+            voice or template_voice(settings, template),
+            speed if speed is not None else round(wpm / 165, 3),
         )
     else:
         if voice is not None:  # the API refuses this; a server switched to espeak after the job was queued gets here
@@ -476,6 +484,21 @@ def _refuse_unchecked_medical(s: Script, providers: Providers, settings: Setting
     )
 
 
+def _refuse_unchecked_voiceover(s: Script, settings: Settings) -> None:
+    """A voiceover is the user's own words, which research cannot fact-check, so a medical one is refused."""
+    if settings.research == "off":
+        return
+    from video_studio.research import unresearched_medical
+
+    why = unresearched_medical([s.title, *s.sentences])
+    if why:
+        raise ProviderError(
+            f"This voiceover is about a medical subject ({why}). Voiceovers are not fact-checked, so medical "
+            "ones are refused. Give a topic without a voiceover instead and the script is researched for you.",
+            retryable=False,
+        )
+
+
 def _research(topic: str, research_path: Path, researcher: "Researcher", note: Callable[[str], None]):
     """Decide whether the topic needs research and, if so, build and store the fact sheet."""
     budget = researcher.budget()
@@ -558,13 +581,18 @@ def run_pipeline(
     template: Template | None = None,
     max_duration_ms: int | None = None,
     seed: str | None = None,
+    voiceover: "Voiceover | None" = None,
+    transcribe: "Transcribe | None" = None,
 ) -> dict:
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
-    (the job id), so a job keeps its look across retries while different jobs vary."""
+    (the job id), so a job keeps its look across retries while different jobs vary.
+
+    With `voiceover` the uploaded recording is the narration: its words (Whisper, or `transcribe` in tests) become
+    the script, one scene per sentence, and time the captions. Research, TTS and the director do not run."""
     job_dir.mkdir(parents=True, exist_ok=True)
     # Edit and export jobs arrive with a finished timeline and no director state: they only re-render (below).
     derived = (job_dir / "timeline.json").exists() and not (job_dir / "director").exists()
-    if providers.director is not None and not derived:
+    if providers.director is not None and not derived and voiceover is None:
         from video_studio.director.runner import Cancelled as DirectorCancelled
         from video_studio.director.runner import run_director
 
@@ -602,11 +630,23 @@ def run_pipeline(
         from video_studio.research import FactSheet
 
         sheet = FactSheet.model_validate_json(research_path.read_text())
-    elif not script_path.exists() and providers.research is not None and providers.script.name != "custom":
+    elif (
+        not script_path.exists()
+        and providers.research is not None
+        and providers.script.name != "custom"
+        and voiceover is None
+    ):
         sheet, budget = _research(topic, research_path, providers.research, lambda d: report("research", 0.5, d))
 
     checkpoint("script")
-    if not script_path.exists():
+    if not script_path.exists() and voiceover is not None:
+        from video_studio.voiceover import build_script
+
+        report("script", 0.3, "transcribing voiceover")
+        s, vo_spans = build_script(topic, voiceover, job_dir, settings, transcribe)
+        _refuse_unchecked_voiceover(s, settings)
+        _write_json(script_path, {**asdict(s), "provider": "voiceover", "spans": vo_spans})
+    elif not script_path.exists():
         if sheet is not None and providers.research is not None:
             _researched_script(topic, job_dir, sheet, providers.research, budget, providers.script.name)
         else:
@@ -650,7 +690,22 @@ def run_pipeline(
     checkpoint("narration")
     narr_meta = job_dir / "narration.json"
     narration = job_dir / "audio" / "narration.wav"
-    if not narr_meta.exists():
+    if not narr_meta.exists() and voiceover is not None:
+        # The voiceover was decoded into narration.wav with the script; the API already checked its length.
+        _write_json(
+            narr_meta,
+            {
+                "spans": raw["spans"],
+                "sha256": _sha256(narration),
+                "provider": "voiceover",
+                "engine": "voiceover",
+                "source": "upload",
+                "license": "user-supplied",
+                "upload_id": voiceover.upload_id,
+                "upload_sha256": voiceover.sha256,
+            },
+        )
+    elif not narr_meta.exists():
         tail = (template or get_template(DEFAULT_TEMPLATE)).tail_ms
         if sheet is not None:  # the closing sources card counts against the plan's maximum length too
             from video_studio.research.cards import SOURCES_CARD_MS
@@ -690,7 +745,7 @@ def run_pipeline(
     if not tl_path.exists():
         spans = [tuple(s) for s in narr["spans"]]
         cues = None
-        if settings.caption_timing == "whisper":
+        if settings.caption_timing == "whisper" or narr.get("engine") == "voiceover":
             cues = _aligned_cues(job_dir, narration, script, spans, settings, template)
         effects = plan_job_effects(template, settings, seed or job_dir.name, spans, script)
         tl = plan_timeline(
@@ -702,7 +757,7 @@ def run_pipeline(
             template=template,
             cues=cues,
             effects=effects,
-            narrator={k: narr[k] for k in ("engine", "voice", "speed") if k in narr},
+            narrator={k: narr[k] for k in NARRATOR_KEYS if k in narr},
         )
         if sheet is not None:
             tl = _with_research_cards(tl, job_dir, sheet, script.title, raw.get("claims", [])[: len(script.sentences)])
