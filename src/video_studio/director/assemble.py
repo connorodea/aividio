@@ -106,7 +106,13 @@ def build_timeline(ctx: Ctx, gain_db: float, caption_box: bool, dropped: list[st
             kind="audio",
             path=voice.file,
             sha256=voice.sha256,
-            provenance=Provenance(source="tts", license="generated"),
+            provenance=Provenance(
+                source="tts",
+                license="generated",
+                engine=ctx.settings.tts_provider,
+                voice=voice.voice if ctx.settings.tts_provider == "kokoro" else None,
+                speed=voice.speed,
+            ),
         )
     ]
     for i, t in enumerate(timing.shots):

@@ -50,8 +50,8 @@ sizes scale with your plan.
 characters), scoped to your API key. Choose a fresh key for each logical job (a UUID
 works) and reuse it only for retries of that same request: a replay of a known key
 returns the job originally created for it instead of queueing a duplicate. A replay
-with a different `topic`, explicit `template`, `source_upload_id` or `captions` options
-answers `409`. Only `POST /v1/jobs` honors the header.
+with a different `topic`, explicit `template`, `source_upload_id`, `captions` options,
+`script`, `voice` or `speed` answers `409`. Only `POST /v1/jobs` honors the header.
 
 ## Errors
 
@@ -92,7 +92,7 @@ Every job endpoint returns `JobOut`, and `BatchOut.jobs` nests it.
 | `started_at` | string (date-time) or null | When processing began |
 | `finished_at` | string (date-time) or null | When the job reached a terminal status |
 | `source_upload_id` | string (uuid) or null | The upload a captioning job was made from |
-| `options` | object or null | That job's `CaptionOptions` |
+| `options` | object or null | That job's `CaptionOptions` for a captioning job; for a topic job, only the options the caller set: `script`, `voice`, `speed` (null when none) |
 
 ## Endpoints
 
@@ -141,6 +141,11 @@ Request body (`application/json`, required) — `JobCreate`:
 | `source_upload_id` | string (uuid) | no | A `ready` upload from `POST /v1/uploads`: caption that video instead of generating one. The job's `topic` becomes the file name and `template` the caption style |
 | `captions` | object | no | Only with `source_upload_id` — `CaptionOptions`, below |
 | `script` | string | no | Narrate this text instead of a written script; not with `source_upload_id`. 20–5000 characters, at most 40 narration lines after splitting on `. ! ? …` (and CJK/Arabic marks; `2.5` and `1,000` are not breaks) and at each `<break>`. May use [script markup](#script-markup): blank lines for scenes, `[notes]` for visuals, `<break 1s>` for pauses; malformed markup is `422`. The `topic` becomes the title and the footage search term (a scene's `[note]` replaces the search term for that scene). Research and the director pipeline are skipped; a script that reads as medical fails the job (`error` says why) unless the operator set `VS_RESEARCH=off`. Echoed in `JobOut.options.script`; an `Idempotency-Key` replay with a different script is `409` |
+| `voice` | string | no | A voice `id` from `GET /v1/voices`; not with `source_upload_id`. Default: the server's voice (`VS_KOKORO_VOICE`, or the template's voice in the director pipeline). A voice that is not installed is `422`; so is any voice on a server that narrates with espeak (`VS_TTS_PROVIDER=espeak`): espeak voices are not mapped to Kokoro ones, so a job never silently gets a voice the caller did not pick. Echoed in `JobOut.options.voice` |
+| `speed` | number | no | 0.7–1.3, narration speed; 1.0 is the voice's natural pace (about 172 wpm). Default: the template's pace. Works with both engines (espeak: 172 × speed wpm); not with `source_upload_id`. The director pipeline keeps its own 140–160 wpm pace gate and ignores it. Echoed in `JobOut.options.speed` |
+
+The voice, engine and speed that narrated a job are recorded in its `narration.json` (`engine`, `voice`,
+`speed`) and in the timeline's `narration` asset `provenance`.
 
 `CaptionOptions` (every field optional):
 
@@ -172,6 +177,13 @@ curl -s -X POST "$BASE/v1/jobs" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"topic": "Three ways octopuses escape predators", "template": "bold"}'
+```
+
+Pick a voice and speed (see `GET /v1/voices`):
+
+```bash
+curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"topic": "How tides work", "voice": "bf_emma", "speed": 1.2}'
 ```
 
 Narrate your own script:
@@ -262,6 +274,49 @@ Responses: `200` — array of template objects; `422` — validation error.
 
 ```bash
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/templates"
+```
+
+### `GET /v1/voices`
+
+Narration voices installed on this server, read from its Kokoro voices file (`VS_KOKORO_VOICES`, the
+`voices-v1.0.bin` archive) at request time, not from a fixed list. Empty (`[]`) when the server narrates with
+espeak or the file is missing. Voices are the same for every tenant.
+
+Each voice: `id` (pass as `voice`), `name`, `language` (espeak code sent to the engine), `language_name`,
+`gender` (`female`/`male`) and `preview_url`. Language and gender come from the Kokoro v1.0 voice-id convention
+`<language><gender>_<name>` ([hexgrad/Kokoro-82M VOICES.md](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)):
+
+| First letter | Language | `language` |
+|---|---|---|
+| `a` | American English | `en-us` |
+| `b` | British English | `en-gb` |
+| `e` | Spanish | `es` |
+| `f` | French | `fr-fr` |
+| `h` | Hindi | `hi` |
+| `i` | Italian | `it` |
+| `j` | Japanese | `ja` |
+| `p` | Brazilian Portuguese | `pt-br` |
+| `z` | Mandarin Chinese | `cmn` |
+
+The second letter is `f` (female) or `m` (male). Ids that do not follow the convention are not listed.
+
+Responses: `200` — array of voices; `401` — bad key; `503` — the voices file is unreadable.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/voices"
+```
+
+### `GET /v1/voices/{voice_id}/preview`
+
+A short WAV (`audio/wav`) of the voice reading one sample line in its language. Rendered by the Kokoro engine
+on the first request for that voice (a few seconds), then served from `<VS_DATA_DIR>/voice-previews/`. The cache
+holds only the fixed sample line, so it is shared by all tenants.
+
+Responses: `200` — WAV; `401` — bad key; `404` — voice not installed (always, on an espeak server);
+`503` — the preview could not be rendered.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" -o heart.wav "$BASE/v1/voices/af_heart/preview"
 ```
 
 ### `GET /v1/caption-styles`
@@ -377,8 +432,10 @@ Request body (`application/json`, required) — `BatchCreate`:
 | `name` | string | yes | 1–200 characters |
 | `topics` | array of strings | yes | 1–50 items |
 | `template` | string | no | Defaults to `"bold"` |
+| `voice` | string | no | As in `POST /v1/jobs`; applied to every job |
+| `speed` | number | no | 0.7–1.3, as in `POST /v1/jobs`; applied to every job |
 
-Responses: `202` — `BatchOut`; `422` — validation error.
+Responses: `202` — `BatchOut`; `422` — validation error (including an unknown voice).
 
 `BatchOut` fields:
 

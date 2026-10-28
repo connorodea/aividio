@@ -62,7 +62,12 @@ status chips. Enter on a job opens the live job view. A server without `/v1/acco
 Type a topic or pick an example topic (Enter or click copies it into the field). The template list shows each
 template's caption font size and a color swatch of its caption style; the template recommended by
 `GET /v1/recommendations` has a ★ and its confidence, and is selected by default. `auto` lets the server pick the
-recommendation at creation time. Enter in the topic field or **Render video** submits `POST /v1/jobs` and opens
+recommendation at creation time. **Voice and speed**: the voice list comes from `GET /v1/voices` (name,
+language, gender); pick one and press **▶ Preview voice** to download its short sample WAV
+(`GET /v1/voices/{id}/preview`, saved under `<download dir>/voice-previews/`) and play it. Leave the voice on
+**Server default voice** to keep the server's voice. Type a speed from 0.7 to 1.3 (1.0 = natural pace), or leave
+it blank for the template's pace; any other value is refused before anything is sent. On a server that narrates
+with espeak the list is disabled. Enter in the topic field or **Render video** submits `POST /v1/jobs` and opens
 the live job view.
 
 ### 3. Live job view
@@ -177,6 +182,16 @@ adds a pause. A malformed file is refused before the job is queued, with the sce
 
 [earth from space] As Earth turns, coasts pass through the bulge. <break 1s> Then the water drops away.
 ```
+
+Pick a narration voice and speed (`--voice` and `--speed` also work on `batch` and the server-side `render`):
+
+```bash
+video-studio voices                                  # installed voices: id, name, language, gender
+video-studio voices --preview bf_emma --play         # save voice-bf_emma.wav and play it (macOS)
+video-studio make "How tides work" --voice bf_emma --speed 1.2 --open
+```
+
+`--speed` must be 0.7-1.3. An unknown voice, or any voice on an espeak server, is refused with the reason.
 
 Caption your own talking-head video (no full-screen app needed):
 

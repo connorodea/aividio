@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { parseRecommendation, type Recommendation, type Template } from "@/lib/templates";
+import { MAX_SPEED, MIN_SPEED, type Voice } from "@/lib/voices";
 import { Icon } from "./Icon";
 import { TemplateFrame } from "./TemplateFrame";
 import { useToast } from "./Toast";
@@ -21,7 +22,7 @@ const EXAMPLES = [
 const MIN = 3;
 const MAX = 500;
 
-export function CreateForm({ initialTemplates }: { initialTemplates: Template[] }) {
+export function CreateForm({ initialTemplates, voices = [] }: { initialTemplates: Template[]; voices?: Voice[] }) {
   const router = useRouter();
   const notify = useToast();
   const templates = initialTemplates.length > 0 ? initialTemplates : FALLBACK;
@@ -29,6 +30,12 @@ export function CreateForm({ initialTemplates }: { initialTemplates: Template[] 
   const [template, setTemplate] = useState(templates.some((t) => t.id === "bold") ? "bold" : templates[0].id);
   const [recommended, setRecommended] = useState<Recommendation | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [voice, setVoice] = useState("");
+  // null = the template's pace; a number is sent as the job's speed.
+  const [speed, setSpeed] = useState<number | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [busy, setBusy] = useState(false);
   const touched = useRef(false);
   const topicRef = useRef<HTMLTextAreaElement>(null);
@@ -58,6 +65,21 @@ export function CreateForm({ initialTemplates }: { initialTemplates: Template[] 
     setTemplate(id);
   }
 
+  async function preview() {
+    const audio = audioRef.current;
+    if (!voice || !audio) return;
+    setPreviewing(true);
+    setPreviewError(null);
+    audio.src = `/api/voices/${voice}/preview`;
+    try {
+      await audio.play();
+    } catch {
+      setPreviewError("The preview could not be played. Try again in a moment.");
+    } finally {
+      setPreviewing(false);
+    }
+  }
+
   function applyExample(text: string) {
     setTopic(text);
     topicRef.current?.focus();
@@ -77,7 +99,7 @@ export function CreateForm({ initialTemplates }: { initialTemplates: Template[] 
       const res = await fetch("/api/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic: trimmed, template }),
+        body: JSON.stringify({ topic: trimmed, template, ...(voice ? { voice } : {}), ...(speed !== null ? { speed } : {}) }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -199,6 +221,79 @@ export function CreateForm({ initialTemplates }: { initialTemplates: Template[] 
               </label>
             );
           })}
+        </div>
+      </fieldset>
+
+      <fieldset className="rounded-3xl bg-surface p-5 ring-1 ring-line sm:p-7">
+        <legend className="sr-only">Voice and speed</legend>
+        <p className="font-display text-xl font-semibold tracking-[-0.01em]" aria-hidden>
+          Voice and speed
+        </p>
+        <div className="mt-4 grid max-w-[920px] gap-5 sm:grid-cols-2">
+          <div>
+            <label htmlFor="voice" className="block text-sm font-medium">
+              Narrator
+            </label>
+            <div className="mt-2 flex items-center gap-2">
+              <select
+                id="voice"
+                data-testid="voice-select"
+                value={voice}
+                onChange={(e) => {
+                  setVoice(e.target.value);
+                  setPreviewError(null);
+                }}
+                disabled={voices.length === 0}
+                className="block w-full rounded-xl bg-sunken px-3 py-2.5 text-[15px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+              >
+                <option value="">Server default voice</option>
+                {voices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} · {v.language_name} · {v.gender}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                data-testid="voice-preview"
+                onClick={preview}
+                disabled={!voice || previewing}
+                aria-label="Play a short preview of this voice"
+                className={`${button.secondary} shrink-0`}
+              >
+                {previewing ? "Loading…" : "▶ Preview"}
+              </button>
+            </div>
+            <audio ref={audioRef} preload="none" className="hidden" onError={() => voice && setPreviewError("No preview for this voice.")} />
+            <p className="mt-1.5 text-[13px] text-muted">
+              {voices.length === 0
+                ? "This server narrates with its default voice."
+                : (previewError ?? `${voices.length} voices installed.`)}
+            </p>
+          </div>
+          <div>
+            <label htmlFor="speed" className="block text-sm font-medium">
+              Speed <span className="tabular text-muted">{speed === null ? "template pace" : `${speed.toFixed(2)}×`}</span>
+            </label>
+            <input
+              id="speed"
+              type="range"
+              min={MIN_SPEED}
+              max={MAX_SPEED}
+              step={0.05}
+              value={speed ?? 1}
+              onChange={(e) => setSpeed(Number(e.target.value))}
+              className="mt-3 block w-full accent-[var(--color-accent)]"
+            />
+            <button
+              type="button"
+              onClick={() => setSpeed(null)}
+              disabled={speed === null}
+              className="mt-1.5 text-[13px] text-muted underline-offset-4 hover:text-ink hover:underline disabled:no-underline disabled:opacity-60"
+            >
+              Use the template&apos;s pace
+            </button>
+          </div>
         </div>
       </fieldset>
 

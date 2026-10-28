@@ -99,7 +99,7 @@ def concat(parts: list[Path], gaps_ms: list[int], out: Path) -> list[tuple[int, 
 
 
 def voice_for(ctx: Ctx) -> str:
-    return TEMPLATE_VOICES.get(ctx.template.id, ctx.settings.kokoro_voice)
+    return ctx.deps.voice or TEMPLATE_VOICES.get(ctx.template.id, ctx.settings.kokoro_voice)
 
 
 def target_wpm(ctx: Ctx) -> float:

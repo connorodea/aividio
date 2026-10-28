@@ -66,6 +66,8 @@ class DirectorDeps:
     aligner: Callable[[], Aligner | None] = lambda: None
     # Offline fallback when no stock source is configured: one procedural still per shot.
     fallback_media: MediaProvider | None = None
+    # The job's chosen Kokoro voice (POST /v1/jobs `voice`); None uses the template's voice.
+    voice: str | None = None
 
 
 @dataclass

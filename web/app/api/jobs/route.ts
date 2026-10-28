@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { api } from "@/lib/api";
+import { VOICE_ID, validSpeed } from "@/lib/voices";
 
 export const dynamic = "force-dynamic";
 
@@ -46,10 +47,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!/^[a-z0-9-]{1,32}$/.test(template)) {
     return NextResponse.json({ error: "invalid template" }, { status: 400 });
   }
+  const narration: Record<string, unknown> = {};
+  if (input?.voice != null) {
+    if (typeof input.voice !== "string" || !VOICE_ID.test(input.voice)) {
+      return NextResponse.json({ error: "invalid voice" }, { status: 400 });
+    }
+    narration.voice = input.voice;
+  }
+  if (input?.speed != null) {
+    const speed = validSpeed(input.speed);
+    if (speed === null) return NextResponse.json({ error: "speed must be 0.7-1.3" }, { status: 400 });
+    narration.speed = speed;
+  }
   const res = await api("/v1/jobs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ topic: topic.trim(), template }),
+    body: JSON.stringify({ topic: topic.trim(), template, ...narration }),
   });
   const body = await res.text();
   return new NextResponse(body, { status: res.status, headers: { "Content-Type": "application/json" } });

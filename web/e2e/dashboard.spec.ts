@@ -280,3 +280,18 @@ test("login help link explains API keys and leads back", async ({ page }) => {
   await page.getByRole("link", { name: "Back to log in" }).click();
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test("create form offers installed voices with a playable preview", async ({ page }) => {
+  await login(page);
+  const select = page.getByTestId("voice-select");
+  await expect(select).toBeVisible();
+  const options = await select.locator("option").allTextContents();
+  test.skip(options.length < 2, "the server narrates with espeak, so no voices are listed");
+  const voiceId = await select.locator("option").nth(1).getAttribute("value");
+  await select.selectOption(voiceId!);
+  const res = await page.request.get(`/api/voices/${voiceId}/preview`);
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toContain("audio/wav");
+  expect((await res.body()).subarray(0, 4).toString()).toBe("RIFF");
+  await expect(page.getByTestId("voice-preview")).toBeEnabled();
+});

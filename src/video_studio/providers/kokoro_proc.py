@@ -42,6 +42,18 @@ class KokoroProcessTTS:
         self._sample_rate = sample_rate
         self._timeout_s = timeout_s
 
+    @property
+    def voice(self) -> str:
+        return self._voice
+
+    @property
+    def speed(self) -> float:
+        return self._speed
+
+    @property
+    def lang(self) -> str:
+        return self._lang
+
     def synthesize(self, text: str, out_path: Path) -> Path:
         if not text.strip():
             raise ProviderError("kokoro: refusing to synthesize empty text", retryable=False)

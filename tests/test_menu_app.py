@@ -948,3 +948,55 @@ async def test_no_color_env_renders_monochrome(tmp_path, monkeypatch):
     async with app.run_test(size=SIZE) as pilot:
         await settle(pilot)
         assert app.query_one("#views").current == "dashboard"
+
+
+# ---------------------------------------------------------------- create: voice picker
+
+
+async def test_create_with_voice_speed_and_preview(tmp_path, monkeypatch):
+    played = []
+    monkeypatch.setattr(screens, "open_in_player", lambda path: played.append(path))
+    fc = FakeClient()
+    app = make_app(tmp_path, fc)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("create")
+        await settle(pilot)
+        select = app.query_one("#voice", Select)
+        assert not select.disabled and "2 voices installed" in static_text(app, "#voice-detail")
+        assert app.query_one("#preview-voice", Button).disabled
+        select.value = "bm_george"
+        await settle(pilot)
+        assert not app.query_one("#preview-voice", Button).disabled
+        app.query_one("#create").preview_voice()
+        await settle(pilot)
+        assert "voice_preview:bm_george" in fc.calls
+        assert played and played[0].name == "bm_george.wav" and played[0].read_bytes().startswith(b"RIFF")
+        app.query_one("#speed", Input).value = "1.2"
+        app.query_one("#topic", Input).value = "How tides work"
+        await pilot.click("#submit")
+        await settle(pilot)
+        screen = app.screen
+        assert isinstance(screen, JobScreen)
+        assert fc.jobs_by_id[screen.job_id]["options"] == {"voice": "bm_george", "speed": 1.2}
+
+
+async def test_create_rejects_bad_speed_and_survives_missing_voices(tmp_path):
+    fc = FakeClient(fail={"voices": ClientError("HTTP 503: voices file unreadable", status=503)})
+    app = make_app(tmp_path, fc)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("create")
+        await settle(pilot)
+        assert app.query_one("#voice", Select).disabled
+        assert "default voice" in static_text(app, "#voice-detail")
+        app.query_one("#topic", Input).value = "How tides work"
+        for bad, msg in (("fast", "must be a number"), ("1.5", "between 0.7 and 1.3")):
+            app.query_one("#speed", Input).value = bad
+            await pilot.click("#submit")
+            await settle(pilot)
+            assert any(msg in n for n in notes(app))
+            assert not isinstance(app.screen, JobScreen)
+        app.query_one("#speed", Input).value = ""
+        await pilot.click("#submit")
+        await settle(pilot)
+        assert isinstance(app.screen, JobScreen)
+        assert fc.jobs_by_id[app.screen.job_id]["options"] is None

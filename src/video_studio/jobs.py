@@ -205,8 +205,9 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
     uploaded = job.source_upload_id is not None
     if not uploaded:
         template = get_template(job.template)
-        providers = providers or build_providers(settings, template)
-        if (job.options or {}).get("script"):
+        opts = job.options or {}
+        providers = providers or build_providers(settings, template, voice=opts.get("voice"), speed=opts.get("speed"))
+        if opts.get("script"):
             providers = _with_custom_script(providers, job.options["script"])
     directory = job_dir(settings.data_dir, job.tenant_id, job.id)
     last = {"t": 0.0, "p": -1.0}

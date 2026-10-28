@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { parseCaptionStyles, type CaptionStyleOption } from "./captionStyles";
 import { parseTemplates, type Template } from "./templates";
+import { parseVoices, type Voice } from "./voices";
 import type { Account, Job } from "./types";
 
 /** Server-side reads that degrade to null instead of crashing the page when the API is down. */
@@ -35,6 +36,17 @@ export async function getAccount(): Promise<Account | null> {
     return { plan: data.plan, limits: data.limits };
   } catch {
     return null;
+  }
+}
+
+/** Installed narration voices; empty when the server narrates with espeak or the API is down. */
+export async function getVoices(): Promise<Voice[]> {
+  try {
+    const res = await api("/v1/voices");
+    if (!res.ok) return [];
+    return parseVoices(await res.json());
+  } catch {
+    return [];
   }
 }
 

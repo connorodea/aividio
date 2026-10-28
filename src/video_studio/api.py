@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
@@ -83,6 +84,11 @@ TenantId = Annotated[uuid.UUID, Depends(current_tenant)]
 # Resolved at creation time to the tenant's recommended template (GET /v1/recommendations).
 AUTO_TEMPLATE = "auto"
 
+# A Kokoro voice id from GET /v1/voices; whether it is installed is checked per request (see _check_voice).
+VoiceId = Annotated[str | None, Field(min_length=4, max_length=48, pattern=r"^[a-z][fm]_[a-z0-9]+$")]
+# Kokoro speed: 1.0 is the voice's natural pace. None keeps the template's pace.
+Speed = Annotated[float | None, Field(ge=0.7, le=1.3, allow_inf_nan=False)]
+
 
 class JobCreate(BaseModel):
     topic: str | None = Field(default=None, min_length=3, max_length=500)
@@ -92,6 +98,9 @@ class JobCreate(BaseModel):
     captions: CaptionOptions | None = None
     # Narrate this script instead of writing one (docs/integrations/MONEYPRINTERTURBO.md); the topic is its title.
     script: str | None = Field(default=None, max_length=5000)
+    # Narrator for a topic job (GET /v1/voices) and its speed.
+    voice: VoiceId = None
+    speed: Speed = None
 
     @model_validator(mode="after")
     def _one_source(self) -> "JobCreate":
@@ -101,7 +110,14 @@ class JobCreate(BaseModel):
             raise ValueError("captions options apply only to a job with a source_upload_id")
         if self.source_upload_id is not None and self.script is not None:
             raise ValueError("script applies only to a job made from a topic")
+        if self.source_upload_id is not None and (self.voice is not None or self.speed is not None):
+            raise ValueError("voice and speed apply only to a job made from a topic")
         return self
+
+    def narration_options(self) -> dict:
+        """The job's stored options for a topic job: only what the caller set."""
+        opts = {"script": self.script, "voice": self.voice, "speed": self.speed}
+        return {k: v for k, v in opts.items() if v is not None}
 
     @field_validator("script")
     @classmethod
@@ -245,10 +261,14 @@ def create_job(
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different topic")
             if (existing.options or {}).get("script") != body.script:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different script")
+            for option in ("voice", "speed"):
+                if (existing.options or {}).get(option) != getattr(body, option):
+                    raise HTTPException(status.HTTP_409_CONFLICT, f"idempotency key reused with a different {option}")
             # "auto" may resolve differently over time, so only an explicit template can conflict.
             if body.template != AUTO_TEMPLATE and existing.template != body.template:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different template")
             return _out(existing)
+    _check_voice(body.voice)
     from video_studio.usage import admit
 
     decision = admit(db, tenant_id, utcnow())
@@ -268,7 +288,7 @@ def create_job(
             topic=body.topic,
             template=_resolve_template(db, tenant_id, body.template),
             idempotency_key=idempotency_key,
-            options={"script": body.script} if body.script is not None else None,
+            options=body.narration_options() or None,
         )
     db.add(job)
     try:
@@ -379,6 +399,54 @@ def templates(_tenant_id: TenantId) -> list[dict]:
     return catalog()
 
 
+def _check_voice(voice: str | None) -> None:
+    from video_studio.providers.base import ProviderError
+    from video_studio.voices import check_choice
+
+    try:
+        problem = check_choice(get_settings(), voice)
+    except ProviderError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    if problem:
+        # Same shape as a body validation error, so clients handle every bad field the same way.
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            [{"type": "value_error", "loc": ["body", "voice"], "msg": problem, "input": voice}],
+        )
+
+
+@app.get("/v1/voices")
+def list_voices(_tenant_id: TenantId) -> list[dict]:
+    """Kokoro voices installed on this server, from its voices file. Empty when the server narrates with espeak."""
+    from video_studio.providers.base import ProviderError
+    from video_studio.voices import installed
+
+    try:
+        return [v.to_dict() for v in installed(get_settings())]
+    except ProviderError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+
+@app.get("/v1/voices/{voice_id}/preview", response_class=FileResponse)
+def voice_preview(voice_id: Annotated[str, PathParam(max_length=48)], _tenant_id: TenantId) -> FileResponse:
+    """A short WAV of the voice reading a sample line. Rendered once per voice, then served from the cache."""
+    from video_studio.providers.base import ProviderError
+    from video_studio.voices import find, preview
+
+    settings = get_settings()
+    try:
+        voice = find(settings, voice_id)
+        if voice is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "voice not found")
+        path = preview(settings, voice)
+    except ProviderError as exc:
+        log.warning("voice preview %s failed: %s", voice_id, exc)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "voice preview could not be rendered") from exc
+    return FileResponse(
+        path, media_type="audio/wav", filename=f"{voice.id}.wav", headers={"Cache-Control": "private, max-age=86400"}
+    )
+
+
 @app.get("/v1/jobs", response_model=list[JobOut])
 def list_jobs(
     tenant_id: TenantId, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 20, before: datetime | None = None
@@ -419,6 +487,8 @@ class BatchCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     topics: list[str] = Field(min_length=1, max_length=MAX_BATCH)
     template: str = "bold"
+    voice: VoiceId = None
+    speed: Speed = None
 
     @field_validator("topics")
     @classmethod
@@ -462,6 +532,7 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
     in the queue); a batch that would overrun the queue cap or the monthly budget is rejected whole."""
     from video_studio.usage import bulk_rejection, current_usage, plan_for
 
+    _check_voice(body.voice)
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
     plan, usage = plan_for(tenant), current_usage(db, tenant, utcnow())
     if reason := bulk_rejection(plan, usage, len(body.topics)):
@@ -471,7 +542,8 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
     batch = Batch(tenant_id=tenant_id, name=body.name, template=template)
     db.add(batch)
     db.flush()
-    jobs = [Job(tenant_id=tenant_id, topic=t, template=template, batch_id=batch.id) for t in body.topics]
+    opts = {k: v for k, v in (("voice", body.voice), ("speed", body.speed)) if v is not None} or None
+    jobs = [Job(tenant_id=tenant_id, topic=t, template=template, batch_id=batch.id, options=opts) for t in body.topics]
     db.add_all(jobs)
     db.commit()
     _enqueue_all(db, jobs)

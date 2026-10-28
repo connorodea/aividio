@@ -62,20 +62,42 @@ def _tts_factory(settings: Settings):
         from video_studio.providers.offline import EspeakTTS
 
         if settings.tts_provider == "kokoro":
-            import shlex
-
-            from video_studio.providers.kokoro_proc import KokoroProcessTTS
-
-            return KokoroProcessTTS(
-                shlex.split(settings.kokoro_command),
-                settings.kokoro_model.resolve(),
-                settings.kokoro_voices.resolve(),
-                voice=voice,
-                speed=speed,
-            )
-        return EspeakTTS(words_per_minute=round(172 * speed))
+            return _kokoro(settings, voice, speed)
+        return EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed))
 
     return make
+
+
+# espeak's words per minute at what Kokoro calls speed 1.0, so a job's speed means the same pace on both engines.
+ESPEAK_BASE_WPM = 172
+
+
+def _kokoro(settings: Settings, voice: str, speed: float) -> TTSProvider:
+    import shlex
+
+    from video_studio.providers.kokoro_proc import KokoroProcessTTS
+    from video_studio.voices import language_for
+
+    return KokoroProcessTTS(
+        shlex.split(settings.kokoro_command),
+        settings.kokoro_model.resolve(),
+        settings.kokoro_voices.resolve(),
+        voice=voice,
+        speed=speed,
+        lang=language_for(voice),
+    )
+
+
+def tts_provenance(tts: TTSProvider) -> dict:
+    """What narrated a job: engine, voice and speed, recorded in narration.json and the timeline's narration asset."""
+    info: dict = {"engine": tts.name}
+    voice = getattr(tts, "voice", None)
+    if isinstance(voice, str):
+        info["voice"] = voice
+    speed = getattr(tts, "speed", None)
+    if isinstance(speed, int | float) and not isinstance(speed, bool):
+        info["speed"] = float(speed)
+    return info
 
 
 def _aligner_factory(settings: Settings):
@@ -92,7 +114,7 @@ def _aligner_factory(settings: Settings):
     return make
 
 
-def build_director(settings: Settings, research: "Researcher | None") -> "DirectorDeps":
+def build_director(settings: Settings, research: "Researcher | None", voice: str | None = None) -> "DirectorDeps":
     from video_studio.director.context import DirectorDeps
     from video_studio.providers.offline import ProceduralMediaProvider
     from video_studio.research.llm import OpenRouterChat
@@ -141,10 +163,14 @@ def build_director(settings: Settings, research: "Researcher | None") -> "Direct
         researcher=research,
         aligner=_aligner_factory(settings),
         fallback_media=ProceduralMediaProvider(),
+        voice=voice,
     )
 
 
-def build_providers(settings: Settings, template: Template | None = None) -> Providers:
+def build_providers(
+    settings: Settings, template: Template | None = None, voice: str | None = None, speed: float | None = None
+) -> Providers:
+    """`voice` and `speed` are a job's choices (POST /v1/jobs); None keeps the server voice and the template pace."""
     from video_studio.providers.offline import DeterministicScriptProvider, EspeakTTS, ProceduralMediaProvider
 
     if settings.script_provider == "openrouter":
@@ -171,24 +197,18 @@ def build_providers(settings: Settings, template: Template | None = None) -> Pro
         media = ProceduralMediaProvider()
     wpm = (template or get_template(DEFAULT_TEMPLATE)).tts_words_per_minute
     if settings.tts_provider == "kokoro":
-        import shlex
-
-        from video_studio.providers.kokoro_proc import KokoroProcessTTS
-
-        # Kokoro's natural pace is about 165 wpm; templates express pace in wpm.
-        tts: TTSProvider = KokoroProcessTTS(
-            shlex.split(settings.kokoro_command),
-            settings.kokoro_model.resolve(),
-            settings.kokoro_voices.resolve(),
-            voice=settings.kokoro_voice,
-            speed=round(wpm / 165, 3),
+        # Kokoro's natural pace is about 165 wpm; templates express pace in wpm. A job's speed replaces it.
+        tts: TTSProvider = _kokoro(
+            settings, voice or settings.kokoro_voice, speed if speed is not None else round(wpm / 165, 3)
         )
     else:
-        tts = EspeakTTS(words_per_minute=wpm)
+        if voice is not None:  # the API refuses this; a server switched to espeak after the job was queued gets here
+            log.warning("voice %s ignored: the server narrates with %s", voice, settings.tts_provider)
+        tts = EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed) if speed is not None else wpm)
     from video_studio.research import from_settings
 
     research = from_settings(settings)
-    director = build_director(settings, research) if uses_director(settings) else None
+    director = build_director(settings, research, voice) if uses_director(settings) else None
     return Providers(script=script, media=media, tts=tts, research=research, director=director)
 
 
@@ -320,6 +340,7 @@ def plan_timeline(
     template: Template | None = None,
     cues: list[Cue] | None = None,
     effects: Effects | None = None,
+    narrator: dict | None = None,
 ) -> Timeline:
     """Pure function: one visual per scene (one sentence per scene unless the script groups them), visuals tile
     the timeline and cut where a scene starts speaking, captions follow speech (none during a <break>)."""
@@ -335,7 +356,7 @@ def plan_timeline(
             kind="audio",
             path=narration_rel,
             sha256=narration_sha,
-            provenance={"source": "tts", "license": "generated"},
+            provenance={"source": "tts", "license": "generated", **(narrator or {})},
         )
     ]
     items: list = [AudioClip(asset_id="narration", start_ms=0, duration_ms=narration_ms)]
@@ -658,7 +679,10 @@ def run_pipeline(
             parts.append(part)
             total = projected
         spans = concat_wavs(parts, narration, pauses_ms=pauses[: len(parts)], lead_ms=script.lead_ms)
-        _write_json(narr_meta, {"spans": spans, "sha256": _sha256(narration), "provider": providers.tts.name})
+        narrator = tts_provenance(providers.tts)
+        _write_json(
+            narr_meta, {"spans": spans, "sha256": _sha256(narration), "provider": providers.tts.name, **narrator}
+        )
     narr = json.loads(narr_meta.read_text())
 
     checkpoint("timeline")
@@ -678,6 +702,7 @@ def run_pipeline(
             template=template,
             cues=cues,
             effects=effects,
+            narrator={k: narr[k] for k in ("engine", "voice", "speed") if k in narr},
         )
         if sheet is not None:
             tl = _with_research_cards(tl, job_dir, sheet, script.title, raw.get("claims", [])[: len(script.sentences)])

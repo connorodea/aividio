@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getAccount, getCaptionStyles, getJobs, getTemplates } from "@/lib/server";
+import { getAccount, getCaptionStyles, getJobs, getTemplates, getVoices } from "@/lib/server";
 import { CreateForm } from "../components/CreateForm";
 import { CreateTabs } from "../components/CreateTabs";
 import { UploadForm } from "../components/UploadForm";
@@ -9,11 +9,12 @@ import { Notice, PageHeader } from "../components/ui";
 export const dynamic = "force-dynamic";
 
 export default async function CreatePage() {
-  const [templates, jobs, styles, account] = await Promise.all([
+  const [templates, jobs, styles, account, voices] = await Promise.all([
     getTemplates(),
     getJobs(5),
     getCaptionStyles(),
     getAccount(),
+    getVoices(),
   ]);
 
   return (
@@ -24,7 +25,7 @@ export default async function CreatePage() {
           description="From a topic to a narrated, captioned 9:16 video, or upload your own talking-head clip for animated captions."
         />
         <CreateTabs
-          topic={<CreateForm initialTemplates={templates} />}
+          topic={<CreateForm initialTemplates={templates} voices={voices} />}
           upload={<UploadForm styles={styles} account={account} />}
         />
       </div>

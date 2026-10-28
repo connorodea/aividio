@@ -15,6 +15,10 @@ class Provenance(BaseModel):
     license: str
     url: str | None = None
     author: str | None = None
+    # Narration only: the TTS engine, voice id and speed that produced the audio.
+    engine: str | None = None
+    voice: str | None = None
+    speed: float | None = None
 
 
 class Asset(BaseModel):

@@ -106,11 +106,30 @@ class Client:
         return self._check(self.http.post(f"/v1/jobs/{job_id}/edits", json=body))
 
     def create_job(
-        self, topic: str, idempotency_key: str | None = None, template: str = "bold", script: str | None = None
+        self,
+        topic: str,
+        idempotency_key: str | None = None,
+        template: str = "bold",
+        script: str | None = None,
+        voice: str | None = None,
+        speed: float | None = None,
     ) -> dict:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
-        body = {"topic": topic, "template": template, **({"script": script} if script is not None else {})}
+        extra = {k: v for k, v in (("script", script), ("voice", voice), ("speed", speed)) if v is not None}
+        body = {"topic": topic, "template": template, **extra}
         return self._check(self.http.post("/v1/jobs", json=body, headers=headers))
+
+    def voices(self) -> list:
+        return self._check(self._get("/v1/voices"))
+
+    def voice_preview(self, voice_id: str, dest: Path) -> Path:
+        """Save the voice's preview WAV to `dest` (the server renders it once, then serves it from its cache)."""
+        r = self._get(f"/v1/voices/{voice_id}/preview", timeout=120)
+        if r.is_error:
+            self._check(r)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(r.content)
+        return dest
 
     def upload(self, path: Path, on_progress=lambda sent, total: None) -> dict:
         """Upload a video in chunks, resuming from the server's offset after a dropped connection; then complete it."""
@@ -169,8 +188,17 @@ class Client:
     def templates(self) -> list:
         return self._check(self._get("/v1/templates"))
 
-    def create_batch(self, name: str, topics: list[str], template: str = "bold") -> dict:
-        return self._check(self.http.post("/v1/batches", json={"name": name, "topics": topics, "template": template}))
+    def create_batch(
+        self,
+        name: str,
+        topics: list[str],
+        template: str = "bold",
+        voice: str | None = None,
+        speed: float | None = None,
+    ) -> dict:
+        body = {"name": name, "topics": topics, "template": template}
+        body.update({k: v for k, v in (("voice", voice), ("speed", speed)) if v is not None})
+        return self._check(self.http.post("/v1/batches", json=body))
 
     def batch(self, batch_id: str) -> dict:
         return self._check(self._get(f"/v1/batches/{batch_id}"))

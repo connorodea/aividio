@@ -148,9 +148,11 @@ class FakeClient:
         }
 
     # ------------------------------------------------------------ jobs
-    def create_job(self, topic, idempotency_key=None, template="bold"):
+    def create_job(self, topic, idempotency_key=None, template="bold", script=None, voice=None, speed=None):
         self._maybe_fail("create_job")
         job = make_job(topic, "queued", "bold" if template == "auto" else template)
+        opts = {k: v for k, v in (("voice", voice), ("speed", speed)) if v is not None}
+        job["options"] = opts or None
         self.jobs_by_id[job["id"]] = job
         return dict(job)
 
@@ -227,6 +229,22 @@ class FakeClient:
     def templates(self):
         self._maybe_fail("templates")
         return [dict(t) for t in TEMPLATES]
+
+    def voices(self):
+        self._maybe_fail("voices")
+        return [
+            {"id": "af_heart", "name": "Heart", "language": "en-us", "language_name": "American English",
+             "gender": "female", "preview_url": "/v1/voices/af_heart/preview"},
+            {"id": "bm_george", "name": "George", "language": "en-gb", "language_name": "British English",
+             "gender": "male", "preview_url": "/v1/voices/bm_george/preview"},
+        ]  # fmt: skip
+
+    def voice_preview(self, voice_id, dest):
+        self._maybe_fail("voice_preview")
+        self.calls.append(f"voice_preview:{voice_id}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"RIFF fake wav")
+        return dest
 
     def recommendation(self, half_life_days=30.0):
         self._maybe_fail("recommendation")

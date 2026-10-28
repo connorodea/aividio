@@ -18,10 +18,14 @@ def _render(args: argparse.Namespace) -> int:
     from video_studio.pipeline import build_providers, run_pipeline
 
     settings = get_settings()
+    from video_studio.voices import check_choice
+
+    if problem := check_choice(settings, getattr(args, "voice", None)):
+        raise SystemExit(problem)
     summary = run_pipeline(
         args.topic,
         Path(args.out),
-        build_providers(settings),
+        build_providers(settings, **_voice_kwargs(args)),
         settings,
         on_stage=lambda s: print(f"stage: {s}", file=sys.stderr),
     )
@@ -157,7 +161,7 @@ def _make(args: argparse.Namespace) -> int:
         except ValueError as exc:
             raise SystemExit(f"script file: {exc}") from exc
     extra = {"script": script} if script is not None else {}
-    job = c.create_job(args.topic, args.idempotency_key, args.template, **extra)
+    job = c.create_job(args.topic, args.idempotency_key, args.template, **extra, **_voice_kwargs(args))
     console.print(f"created job [magenta]{job['id']}[/] with template [bold]{job['template']}[/]")
     job = _watch(c, job["id"], console)
     if job["status"] != "succeeded":
@@ -290,7 +294,7 @@ def _batch(args: argparse.Namespace) -> int:
     console = _console()
     topics = [line.strip() for line in Path(args.file).read_text().splitlines() if line.strip()]
     c = _client()
-    batch = c.create_batch(args.name or Path(args.file).stem, topics, args.template)
+    batch = c.create_batch(args.name or Path(args.file).stem, topics, args.template, **_voice_kwargs(args))
     console.print(f"created batch [magenta]{batch['id']}[/] with {len(batch['jobs'])} jobs")
     started = time.monotonic()
     with Live(batch_table(batch, started), console=console, refresh_per_second=4) as live:
@@ -536,6 +540,51 @@ def _templates(args: argparse.Namespace) -> int:
     return 0
 
 
+def _voices(args: argparse.Namespace) -> int:
+    c = _client()
+    if args.preview:
+        dest = c.voice_preview(args.preview, Path(args.out) / f"voice-{args.preview}.wav")
+        _console().print(f"saved preview to {dest}")
+        if args.play and sys.platform == "darwin":
+            import subprocess
+
+            subprocess.run(["afplay", str(dest)], check=False)
+        return 0
+    from rich.table import Table
+
+    voices = c.voices()
+    if not voices:
+        _console().print("No selectable voices: the server narrates with espeak (set VS_TTS_PROVIDER=kokoro).")
+        return 0
+    t = Table(title="Voices")
+    for col in ("id", "name", "language", "gender"):
+        t.add_column(col)
+    for v in voices:
+        t.add_row(v["id"], v["name"], v["language_name"], v["gender"])
+    _console().print(t)
+    return 0
+
+
+def _speed(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("speed must be a number") from exc
+    if not 0.7 <= value <= 1.3:
+        raise argparse.ArgumentTypeError("speed must be between 0.7 and 1.3")
+    return value
+
+
+def _voice_kwargs(args: argparse.Namespace) -> dict:
+    """--voice/--speed as keyword arguments, only those given."""
+    return {k: v for k in ("voice", "speed") if (v := getattr(args, k, None)) is not None}
+
+
+def _add_voice_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--voice", help="Kokoro voice id from `video-studio voices` (default: the server's voice)")
+    p.add_argument("--speed", type=_speed, help="narration speed 0.7-1.3; 1.0 = natural (default: template pace)")
+
+
 def _cancel(args: argparse.Namespace) -> int:
     job = _client().cancel(args.job_id)
     _console().print(f"job {job['id'][:8]} -> {job['status']}")
@@ -655,6 +704,7 @@ def main(argv: list[str] | None = None) -> int:
         default="bold",
         help="bold | minimal | karaoke | calm | vintage-film | vhs | cinematic | auto (= `recommend` pick)",
     )
+    _add_voice_args(p)
     p.set_defaults(func=_make)
 
     p = sub.add_parser("caption", help="Caption your own talking-head video: cuts pauses, zooms, animated captions")
@@ -676,6 +726,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("file")
     p.add_argument("--name")
     p.add_argument("--template", default="bold", help="template id, or auto")
+    _add_voice_args(p)
     p.add_argument("--download", action="store_true")
     p.add_argument("--out", default="videos")
     p.set_defaults(func=_batch)
@@ -748,6 +799,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("templates", help="List video templates")
     p.set_defaults(func=_templates)
 
+    p = sub.add_parser("voices", help="List narration voices, or save (and play) a voice's preview")
+    p.add_argument("--preview", metavar="VOICE_ID", help="download this voice's preview WAV")
+    p.add_argument("--play", action="store_true", help="play the preview after download (macOS)")
+    p.add_argument("--out", default="videos")
+    p.set_defaults(func=_voices)
+
     p = sub.add_parser("watch", help="Live progress for a job")
     p.add_argument("job_id")
     p.add_argument("--download", action="store_true")
@@ -781,6 +838,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("render", help="[server] Run the pipeline locally for one topic, no API")
     p.add_argument("topic")
     p.add_argument("--out", required=True, help="Job directory")
+    _add_voice_args(p)
     p.set_defaults(func=_render)
 
     p = sub.add_parser("create-tenant", help="[server] Create a tenant and print its API key once")

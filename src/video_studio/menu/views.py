@@ -175,14 +175,80 @@ class CreateView(View):
         yield Label("Template", classes="subtitle")
         yield OptionList(Option("loading templates…", id="_loading", disabled=True), id="template-list")
         yield Static("", id="template-detail", classes="dim")
+        yield Label("Voice and speed", classes="subtitle")
+        with Horizontal(classes="buttons"):
+            yield Select([], prompt="Server default voice", allow_blank=True, id="voice")
+            yield Input(placeholder="speed 0.7-1.3 (blank = template pace)", id="speed", max_length=4)
+            yield Button("▶ Preview voice", id="preview-voice", disabled=True)
+        yield Static("", id="voice-detail", classes="dim")
         with Horizontal(classes="buttons"):
             yield Button("Render video  ⏎", id="submit", variant="success")
 
     def on_mount(self) -> None:
         self.templates: list[dict] = []
+        self.voices: list[dict] = []
         self.recommended: str | None = None
         self.selected_template = "bold"
         self.load()
+
+    def selected_voice(self) -> str | None:
+        value = self.query_one("#voice", Select).value
+        return value if isinstance(value, str) else None
+
+    def chosen_speed(self) -> float | None:
+        """The typed speed, or None when blank. Raises ValueError with a user-facing message when invalid."""
+        text = self.query_one("#speed", Input).value.strip()
+        if not text:
+            return None
+        try:
+            value = float(text)
+        except ValueError:
+            raise ValueError("Speed must be a number such as 1.2.") from None
+        if not 0.7 <= value <= 1.3:
+            raise ValueError("Speed must be between 0.7 and 1.3.")
+        return value
+
+    async def _load_voices(self) -> None:
+        try:
+            self.voices = await self.app.call(self.app.require_client().voices, quiet=True)
+        except ApiFailed:
+            self.voices = []
+        select = self.query_one("#voice", Select)
+        select.set_options(
+            (f"{v['name']}  ·  {v['language_name']} · {v['gender']}  ({v['id']})", v["id"]) for v in self.voices
+        )
+        select.disabled = not self.voices
+        self.query_one("#voice-detail", Static).update(
+            f"{len(self.voices)} voices installed. Pick one, then ▶ to hear it."
+            if self.voices
+            else "This server narrates with its default voice (no Kokoro voices installed)."
+        )
+
+    @on(Select.Changed, "#voice")
+    def _voice(self) -> None:
+        self.query_one("#preview-voice", Button).disabled = self.selected_voice() is None
+
+    @on(Button.Pressed, "#preview-voice")
+    def _preview(self) -> None:
+        self.preview_voice()
+
+    @work(exclusive=True, group="voice-preview")
+    async def preview_voice(self) -> None:
+        voice = self.selected_voice()
+        if voice is None:
+            return
+        app = self.app
+        self.query_one("#voice-detail", Static).update(f"Rendering a preview of {voice}…")
+        try:
+            dest = app.download_dir / "voice-previews" / f"{voice}.wav"
+            path = await app.call(app.require_client().voice_preview, voice, dest)
+        except ApiFailed:
+            self.query_one("#voice-detail", Static).update(f"No preview for {voice}.")
+            return
+        from video_studio.menu.screens import open_in_player
+
+        problem = open_in_player(path)
+        self.query_one("#voice-detail", Static).update(problem or f"Playing {voice} — saved at {path}")
 
     @work(exclusive=True, group="create")
     async def fetch(self) -> None:
@@ -192,6 +258,7 @@ class CreateView(View):
             self.templates = await app.call(client.templates)
         except ApiFailed:
             return
+        await self._load_voices()
         try:
             rec = await app.call(client.recommendation, quiet=True)
             self.recommended = rec.get("template")
@@ -254,8 +321,15 @@ class CreateView(View):
             self.app.notify("Type a topic of at least 3 characters.", severity="warning")
             return
         try:
+            speed = self.chosen_speed()
+        except ValueError as exc:
+            self.app.notify(str(exc), severity="warning")
+            return
+        try:
             client = self.app.require_client()
-            job = await self.app.call(client.create_job, topic, None, self.selected_template)
+            job = await self.app.call(
+                client.create_job, topic, None, self.selected_template, voice=self.selected_voice(), speed=speed
+            )
         except ApiFailed:
             return
         self.app.notify(f"Job {job['id'][:8]} queued with template {job['template']}.", title="Created")
