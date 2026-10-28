@@ -14,17 +14,31 @@ from video_studio.providers.base import ProviderError
 _resolve = socket.getaddrinfo
 
 
+def public_addresses(host: str, port: int) -> list[str]:
+    """Every address `host` resolves to, refusing the host when any of them is not public.
+
+    Callers that connect themselves should connect to one of these addresses, not resolve the name again: a second
+    lookup can return a different (internal) answer, which is how DNS rebinding gets past a check."""
+    try:
+        infos = _resolve(host, port, proto=socket.IPPROTO_TCP)
+    except socket.gaierror as exc:
+        raise ProviderError(f"cannot resolve host {host}", retryable=True) from exc
+    addresses: list[str] = []
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global:
+            raise ProviderError(f"refusing non-public address {ip} ({host})", retryable=False)
+        if str(ip) not in addresses:
+            addresses.append(str(ip))
+    if not addresses:
+        raise ProviderError(f"cannot resolve host {host}", retryable=True)
+    return addresses
+
+
 def require_public_https(url: str) -> None:
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname:
         raise ProviderError(
             f"refusing non-https download URL from provider: {parts.scheme or '?'}://...", retryable=False
         )
-    try:
-        infos = _resolve(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
-    except socket.gaierror as exc:
-        raise ProviderError(f"cannot resolve download host {parts.hostname}", retryable=True) from exc
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if not ip.is_global:
-            raise ProviderError(f"refusing download from non-public address {ip} ({parts.hostname})", retryable=False)
+    public_addresses(parts.hostname, parts.port or 443)

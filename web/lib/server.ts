@@ -39,14 +39,30 @@ export async function getAccount(): Promise<Account | null> {
   }
 }
 
-/** Installed narration voices; empty when the server narrates with espeak or the API is down. */
-export async function getVoices(): Promise<Voice[]> {
+/** Narration voices (Kokoro on this server, then the user's Voicebox profiles); empty when the API is down.
+ *  `voiceboxError` is set when a Voicebox is connected but could not be listed. */
+export async function getVoices(): Promise<{ voices: Voice[]; voiceboxError: string | null }> {
   try {
     const res = await api("/v1/voices");
-    if (!res.ok) return [];
-    return parseVoices(await res.json());
+    if (!res.ok) return { voices: [], voiceboxError: null };
+    return { voices: parseVoices(await res.json()), voiceboxError: res.headers.get("x-voicebox-error") };
   } catch {
-    return [];
+    return { voices: [], voiceboxError: null };
+  }
+}
+
+export type VoiceboxConnection = { base_url: string; has_token: boolean; updated_at: string };
+
+/** The user's saved Voicebox connection; null when there is none or the API is down. */
+export async function getVoiceboxConnection(): Promise<VoiceboxConnection | null> {
+  try {
+    const res = await api("/v1/integrations/voicebox");
+    if (!res.ok) return null;
+    const d = await res.json();
+    if (typeof d?.base_url !== "string") return null;
+    return { base_url: d.base_url, has_token: d.has_token === true, updated_at: String(d.updated_at ?? "") };
+  } catch {
+    return null;
   }
 }
 

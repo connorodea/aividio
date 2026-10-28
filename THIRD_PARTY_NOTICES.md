@@ -3,6 +3,14 @@
 Video Studio includes code adapted from the projects below. Each adapted file names its source in a header
 comment. Runtime dependencies and their licenses are listed in [docs/P0_LICENSE_AUDIT.md](docs/P0_LICENSE_AUDIT.md).
 
+## Voicebox (integrated over HTTP, no code included)
+
+- Source: https://github.com/jamiepine/voicebox (fork https://github.com/connorodea/voicebox) at commit
+  `8af7efe62fab8d33e2a5dfbedabaa45f68a5184f`, MIT License, Copyright (c) 2026 Voicebox Contributors.
+- Video Studio calls a Voicebox server that each tenant runs themselves, through its REST API
+  (`src/video_studio/providers/voicebox.py`). No Voicebox code, models or assets are copied or distributed.
+  Details: [docs/VOICEBOX.md](docs/VOICEBOX.md)
+
 ## MoneyPrinterTurbo
 
 - Source: https://github.com/harry0703/MoneyPrinterTurbo at commit `6992380c5e82f07f3e1fc46b90927b6f1c655407`

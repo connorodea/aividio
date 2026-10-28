@@ -84,8 +84,12 @@ TenantId = Annotated[uuid.UUID, Depends(current_tenant)]
 # Resolved at creation time to the tenant's recommended template (GET /v1/recommendations).
 AUTO_TEMPLATE = "auto"
 
-# A Kokoro voice id from GET /v1/voices; whether it is installed is checked per request (see _check_voice).
-VoiceId = Annotated[str | None, Field(min_length=4, max_length=48, pattern=r"^[a-z][fm]_[a-z0-9]+$")]
+# A voice id from GET /v1/voices: a Kokoro voice ("bf_emma") or a profile on the tenant's own Voicebox
+# ("voicebox:<profile id>"). Whether it exists is checked per request (see _check_voice).
+VoiceId = Annotated[
+    str | None,
+    Field(min_length=4, max_length=80, pattern=r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63})$"),
+]
 # Kokoro speed: 1.0 is the voice's natural pace. None keeps the template's pace.
 Speed = Annotated[float | None, Field(ge=0.7, le=1.3, allow_inf_nan=False)]
 
@@ -268,7 +272,7 @@ def create_job(
             if body.template != AUTO_TEMPLATE and existing.template != body.template:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different template")
             return _out(existing)
-    _check_voice(body.voice)
+    _check_voice(db, tenant_id, body.voice)
     from video_studio.usage import admit
 
     decision = admit(db, tenant_id, utcnow())
@@ -399,41 +403,81 @@ def templates(_tenant_id: TenantId) -> list[dict]:
     return catalog()
 
 
-def _check_voice(voice: str | None) -> None:
+def _voice_problem(problem: str, voice: str | None) -> HTTPException:
+    # Same shape as a body validation error, so clients handle every bad field the same way.
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        [{"type": "value_error", "loc": ["body", "voice"], "msg": problem, "input": voice}],
+    )
+
+
+def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None) -> None:
+    from video_studio import voicebox
     from video_studio.providers.base import ProviderError
     from video_studio.voices import check_choice
 
     try:
-        problem = check_choice(get_settings(), voice)
+        if voice is not None and voice.startswith(voicebox.PREFIX):
+            problem = voicebox.check_choice(get_settings(), db, tenant_id, voice)
+        else:
+            problem = check_choice(get_settings(), voice)
     except ProviderError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     if problem:
-        # Same shape as a body validation error, so clients handle every bad field the same way.
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            [{"type": "value_error", "loc": ["body", "voice"], "msg": problem, "input": voice}],
-        )
+        raise _voice_problem(problem, voice)
 
 
 @app.get("/v1/voices")
-def list_voices(_tenant_id: TenantId) -> list[dict]:
-    """Kokoro voices installed on this server, from its voices file. Empty when the server narrates with espeak."""
+def list_voices(tenant_id: TenantId, db: DbSession) -> JSONResponse:
+    """Kokoro voices installed on this server (empty when it narrates with espeak), then the profiles on the
+    tenant's own Voicebox when one is connected. A Voicebox that cannot be listed is reported in X-Voicebox-Error;
+    the Kokoro voices are still returned."""
+    from video_studio import voicebox
     from video_studio.providers.base import ProviderError
     from video_studio.voices import installed
 
+    settings = get_settings()
     try:
-        return [v.to_dict() for v in installed(get_settings())]
+        out = [{**v.to_dict(), "provider": "kokoro"} for v in installed(settings)]
     except ProviderError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    headers = {}
+    conn = voicebox.get_connection(db, tenant_id)
+    if conn is not None:
+        try:
+            out += [voicebox.voice_entry(p) for p in voicebox.profiles_for(settings, conn)]
+        except ProviderError as exc:
+            log.info("voicebox profiles unavailable: %s", exc)
+            headers["X-Voicebox-Error"] = str(exc)[:300].encode("ascii", "replace").decode()
+    return JSONResponse(out, headers=headers)
 
 
 @app.get("/v1/voices/{voice_id}/preview", response_class=FileResponse)
-def voice_preview(voice_id: Annotated[str, PathParam(max_length=48)], _tenant_id: TenantId) -> FileResponse:
-    """A short WAV of the voice reading a sample line. Rendered once per voice, then served from the cache."""
+def voice_preview(
+    voice_id: Annotated[str, PathParam(max_length=80)], tenant_id: TenantId, db: DbSession
+) -> FileResponse:
+    """A short WAV of the voice reading a sample line. Rendered once per voice, then served from the cache
+    (Voicebox previews are cached per tenant)."""
+    from video_studio import voicebox
     from video_studio.providers.base import ProviderError
     from video_studio.voices import find, preview
 
     settings = get_settings()
+    if voice_id.startswith(voicebox.PREFIX):
+        pid = voicebox.profile_id_of(voice_id)
+        conn = voicebox.get_connection(db, tenant_id)
+        if pid is None or conn is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "voice not found")
+        try:
+            path = voicebox.preview(settings, conn, pid)
+        except LookupError as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "voice not found") from exc
+        except ProviderError as exc:
+            log.info("voicebox preview %s failed: %s", voice_id, exc)
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        return FileResponse(
+            path, media_type="audio/wav", filename=f"{pid}.wav", headers={"Cache-Control": "private, max-age=3600"}
+        )
     try:
         voice = find(settings, voice_id)
         if voice is None:
@@ -445,6 +489,115 @@ def voice_preview(voice_id: Annotated[str, PathParam(max_length=48)], _tenant_id
     return FileResponse(
         path, media_type="audio/wav", filename=f"{voice.id}.wav", headers={"Cache-Control": "private, max-age=86400"}
     )
+
+
+class VoiceboxSettings(BaseModel):
+    base_url: str = Field(min_length=8, max_length=2048)
+    # Omit to keep the stored token; null or "" removes it. Never returned by GET.
+    token: str | None = Field(default=None, max_length=4096, repr=False)
+
+
+class VoiceboxOut(BaseModel):
+    base_url: str
+    has_token: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+def _voicebox_out(conn) -> VoiceboxOut:
+    return VoiceboxOut(
+        base_url=conn.base_url,
+        has_token=bool(conn.token_sealed),
+        created_at=conn.created_at,
+        updated_at=conn.updated_at,
+    )
+
+
+@app.get("/v1/integrations/voicebox", response_model=VoiceboxOut)
+def get_voicebox(tenant_id: TenantId, db: DbSession) -> VoiceboxOut:
+    from video_studio import voicebox
+
+    conn = voicebox.get_connection(db, tenant_id)
+    if conn is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no Voicebox connection")
+    return _voicebox_out(conn)
+
+
+@app.put("/v1/integrations/voicebox", response_model=VoiceboxOut)
+def put_voicebox(body: VoiceboxSettings, tenant_id: TenantId, db: DbSession) -> VoiceboxOut:
+    """Connect (or change) the tenant's own Voicebox server. The URL must be https on a public address."""
+    from video_studio import voicebox
+    from video_studio.db import VoiceboxConnection
+    from video_studio.providers.base import ProviderError
+    from video_studio.providers.voicebox import check_public, normalize_base_url
+    from video_studio.tenant_secrets import SecretError, seal
+
+    def bad(msg: str) -> HTTPException:
+        return HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            [{"type": "value_error", "loc": ["body", "base_url"], "msg": msg, "input": body.base_url}],
+        )
+
+    try:
+        url = normalize_base_url(body.base_url)
+    except ValueError as exc:
+        raise bad(str(exc)) from exc
+    try:
+        check_public(url)
+    except ProviderError as exc:
+        raise bad(f"{exc}; Video Studio only connects to public https addresses") from exc
+    conn = voicebox.get_connection(db, tenant_id)
+    if conn is None:
+        conn = VoiceboxConnection(tenant_id=tenant_id, base_url=url)
+        db.add(conn)
+    conn.base_url, conn.updated_at = url, utcnow()
+    if "token" in body.model_fields_set:
+        token = (body.token or "").strip()
+        try:
+            conn.token_sealed = seal(get_settings().signing_secret, tenant_id, token) if token else None
+        except SecretError as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    db.commit()
+    voicebox.forget(tenant_id)
+    audit("voicebox.connected", host=voicebox.client_host(conn), authenticated=bool(conn.token_sealed))
+    return _voicebox_out(conn)
+
+
+@app.delete("/v1/integrations/voicebox", status_code=status.HTTP_204_NO_CONTENT)
+def delete_voicebox(tenant_id: TenantId, db: DbSession) -> None:
+    from video_studio import voicebox
+
+    conn = voicebox.get_connection(db, tenant_id)
+    if conn is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no Voicebox connection")
+    db.delete(conn)
+    db.commit()
+    voicebox.forget(tenant_id)
+    audit("voicebox.disconnected")
+
+
+@app.post("/v1/integrations/voicebox/test")
+def test_voicebox(tenant_id: TenantId, db: DbSession) -> dict:
+    """Call the saved Voicebox's /health and list its profiles. Always 200 when a connection exists: `ok` says
+    whether it worked and `error` why not, so the dashboard can show the reason."""
+    from video_studio import voicebox
+    from video_studio.providers.base import ProviderError
+
+    conn = voicebox.get_connection(db, tenant_id)
+    if conn is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no Voicebox connection")
+    settings = get_settings()
+    host = voicebox.client_host(conn)
+    try:
+        client = voicebox.client_for(settings, conn)
+        try:
+            health = client.health()
+        finally:
+            client.close()
+        profiles = voicebox.profiles_for(settings, conn, refresh=True)
+    except ProviderError as exc:
+        return {"ok": False, "host": host, "error": str(exc), "retryable": exc.retryable}
+    return {"ok": True, "host": host, **health, "profiles": len(profiles)}
 
 
 @app.get("/v1/jobs", response_model=list[JobOut])
@@ -532,7 +685,7 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
     in the queue); a batch that would overrun the queue cap or the monthly budget is rejected whole."""
     from video_studio.usage import bulk_rejection, current_usage, plan_for
 
-    _check_voice(body.voice)
+    _check_voice(db, tenant_id, body.voice)
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
     plan, usage = plan_for(tenant), current_usage(db, tenant, utcnow())
     if reason := bulk_rejection(plan, usage, len(body.topics)):

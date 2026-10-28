@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { parseRecommendation, type Recommendation, type Template } from "@/lib/templates";
-import { MAX_SPEED, MIN_SPEED, type Voice } from "@/lib/voices";
+import { MAX_SPEED, MIN_SPEED, isVoiceboxVoice, type Voice } from "@/lib/voices";
 import { Icon } from "./Icon";
 import { TemplateFrame } from "./TemplateFrame";
 import { useToast } from "./Toast";
@@ -22,7 +23,15 @@ const EXAMPLES = [
 const MIN = 3;
 const MAX = 500;
 
-export function CreateForm({ initialTemplates, voices = [] }: { initialTemplates: Template[]; voices?: Voice[] }) {
+export function CreateForm({
+  initialTemplates,
+  voices = [],
+  voiceboxError = null,
+}: {
+  initialTemplates: Template[];
+  voices?: Voice[];
+  voiceboxError?: string | null;
+}) {
   const router = useRouter();
   const notify = useToast();
   const templates = initialTemplates.length > 0 ? initialTemplates : FALLBACK;
@@ -36,6 +45,8 @@ export function CreateForm({ initialTemplates, voices = [] }: { initialTemplates
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const kokoroVoices = voices.filter((v) => v.provider !== "voicebox");
+  const voiceboxVoices = voices.filter((v) => v.provider === "voicebox");
   const [busy, setBusy] = useState(false);
   const touched = useRef(false);
   const topicRef = useRef<HTMLTextAreaElement>(null);
@@ -70,11 +81,15 @@ export function CreateForm({ initialTemplates, voices = [] }: { initialTemplates
     if (!voice || !audio) return;
     setPreviewing(true);
     setPreviewError(null);
-    audio.src = `/api/voices/${voice}/preview`;
+    audio.src = `/api/voices/${encodeURIComponent(voice)}/preview`;
     try {
       await audio.play();
     } catch {
-      setPreviewError("The preview could not be played. Try again in a moment.");
+      setPreviewError(
+        isVoiceboxVoice(voice)
+          ? "Your Voicebox could not make a preview. Test the connection in Settings → Integrations."
+          : "The preview could not be played. Try again in a moment.",
+      );
     } finally {
       setPreviewing(false);
     }
@@ -247,11 +262,24 @@ export function CreateForm({ initialTemplates, voices = [] }: { initialTemplates
                 className="block w-full rounded-xl bg-sunken px-3 py-2.5 text-[15px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
               >
                 <option value="">Server default voice</option>
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} · {v.language_name} · {v.gender}
-                  </option>
-                ))}
+                {kokoroVoices.length > 0 ? (
+                  <optgroup label="Built-in voices">
+                    {kokoroVoices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} · {v.language_name} · {v.gender}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                {voiceboxVoices.length > 0 ? (
+                  <optgroup label="Your Voicebox" data-testid="voicebox-voices">
+                    {voiceboxVoices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} · {v.language.toUpperCase() || "—"} · Voicebox
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
               </select>
               <button
                 type="button"
@@ -261,15 +289,35 @@ export function CreateForm({ initialTemplates, voices = [] }: { initialTemplates
                 aria-label="Play a short preview of this voice"
                 className={`${button.secondary} shrink-0`}
               >
-                {previewing ? "Loading…" : "▶ Preview"}
+                {previewing ? (isVoiceboxVoice(voice) ? "Generating…" : "Loading…") : "▶ Preview"}
               </button>
             </div>
             <audio ref={audioRef} preload="none" className="hidden" onError={() => voice && setPreviewError("No preview for this voice.")} />
-            <p className="mt-1.5 text-[13px] text-muted">
-              {voices.length === 0
-                ? "This server narrates with its default voice."
-                : (previewError ?? `${voices.length} voices installed.`)}
+            <p className="mt-1.5 text-[13px] text-muted" data-testid="voice-help">
+              {previewError ??
+                (voices.length === 0
+                  ? "This server narrates with its default voice."
+                  : [
+                      kokoroVoices.length ? `${kokoroVoices.length} built-in voices` : "",
+                      voiceboxVoices.length ? `${voiceboxVoices.length} from your Voicebox` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") + ".")}
             </p>
+            {voiceboxError ? (
+              <p className="mt-1 text-[13px] text-warn" data-testid="voicebox-unreachable">
+                Your Voicebox could not be reached, so its voices are hidden.{" "}
+                <Link href="/settings#integrations" className="font-medium underline underline-offset-4">
+                  Check the connection
+                </Link>
+              </p>
+            ) : voiceboxVoices.length === 0 ? (
+              <p className="mt-1 text-[13px] text-muted">
+                <Link href="/settings#integrations" className="font-medium text-ink underline underline-offset-4">
+                  Use your own voices with Voicebox
+                </Link>
+              </p>
+            ) : null}
           </div>
           <div>
             <label htmlFor="speed" className="block text-sm font-medium">

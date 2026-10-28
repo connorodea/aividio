@@ -27,6 +27,7 @@ commercial launch.
 | hexgrad/kokoro | Apache-2.0 | `dfb907a02bba` | Reference. |
 | rhasspy/piper | MIT, **archived** | `73c04d81d559` | Not used (unmaintained). |
 | OHF-Voice/piper1-gpl | GPL-3.0 | `619f513580c0` | Not used in-process; would need process isolation. |
+| jamiepine/voicebox (fork connorodea/voicebox) | MIT (GitHub license API, both repos, 2026-10-27) | `8af7efe62fab` | Bring-your-own TTS over its REST API only (docs/VOICEBOX.md). **No code vendored**; each tenant runs their own server. |
 | remotion-dev/remotion | Remotion License (company license required above a size) | `1ca84d5657ac` | **Not adopted.** |
 | IgorShadurin/app.yumcut.com | PolyForm Noncommercial 1.0.0 | `7423bb9f09b6` | **Do not reuse.** UX reference only. |
 
@@ -58,6 +59,7 @@ file shipped). Feature map: `docs/integrations/MONEYPRINTERTURBO.md`.
 | phonemizer 3.4 (dep of kokoro-onnx) | GPL-3.0 | Only inside `services/kokoro_tts` (own uv project, separate process); a test asserts the main process never imports it | Sidecar is GPL-3.0-or-later; distribute its source with it. |
 | espeakng-loader | MIT | — | — |
 | DejaVu Sans Bold (bundled font) | Bitstream Vera license + public-domain changes | Embedded in renders | License file shipped at `src/video_studio/assets/fonts/DejaVu-LICENSE.txt`. |
+| cryptography | Apache-2.0 OR BSD-3-Clause (PyPI metadata) | Imported: seals tenant secrets (Voicebox token) | Keep the license files in distributions. |
 | Python deps (FastAPI, SQLAlchemy, psycopg, Celery, Pillow, httpx, Alembic) | MIT / BSD / LGPL-3 (psycopg) / HPND (Pillow) | Imported | psycopg is LGPL-3: dynamic use is fine; do not modify-and-ship without source. |
 
 ## Media sources

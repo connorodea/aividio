@@ -219,6 +219,7 @@ def test_api_lists_installed_voices(client, make_tenant, kokoro_env):
         "language_name": "British English",
         "gender": "female",
         "preview_url": "/v1/voices/bf_emma/preview",
+        "provider": "kokoro",
     }
     assert client.get("/v1/voices").status_code == 401
     assert client.get("/v1/voices", headers={"Authorization": "Bearer nope"}).status_code == 401

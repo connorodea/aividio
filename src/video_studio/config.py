@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     kokoro_model: Path = Path("var/models/kokoro-v1.0.onnx")
     kokoro_voices: Path = Path("var/models/voices-v1.0.bin")
     kokoro_voice: str = "af_heart"
+    # Bring-your-own Voicebox (docs/VOICEBOX.md): limits for calls to a tenant's own server.
+    voicebox_connect_timeout_s: float = Field(default=5.0, gt=0, le=30)
+    voicebox_read_timeout_s: float = Field(default=30.0, gt=0, le=120)
+    voicebox_generation_timeout_s: float = Field(default=300.0, ge=10, le=1800)
+    voicebox_profile_cache_s: float = Field(default=60.0, ge=0, le=3600)
     caption_timing: Literal["estimate", "whisper"] = "estimate"
     whisper_model: str = "base.en"
     # Uploaded videos can be in any language, so their transcription uses a multilingual model by default.

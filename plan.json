@@ -1915,6 +1915,35 @@
       "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
       "needs_decision": true,
       "decision_question": "Face swap carries deepfake risk; the recommendation is to not build it. Confirm skip, or approve with what safeguards?"
+    },
+    {
+      "id": "VS-11-005",
+      "phase": "P6",
+      "title": "Voicebox BYO voices: a tenant connects their own Voicebox server and narrates jobs with its profiles",
+      "status": "In Review",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [
+        "VS-07-002"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "6hrHVh7849RjWcgC",
+      "evidence": "PR feat/voicebox-byo. Real Voicebox 0.6.0 (jamiepine/voicebox 8af7efe, native, kokoro engine) behind a temporary cloudflared https tunnel; local API (uvicorn, scratch DB) + dashboard (standalone build). Playwright e2e/voicebox.spec.ts 4/4 (http refused, private IP refused, unreachable host reported, real connect -> picker group -> preview 200 audio/wav). API: PUT connection 200, test ok version 0.6.0 profiles 1, GET /v1/voices lists voicebox:9f531aea-..., POST /v1/jobs voice=voicebox:9f531aea-... succeeded in 34 s; narration.json engine=voicebox. ffprobe 1080x1920 h264 + aac, duration 20.700 s vs timeline 20690 ms (10 ms), mean -23.5 dB; frame at 3 s shows burned captions. MP4 /Volumes/ToshibaODEA/agent-runs/voicebox/evidence/voicebox-9f531aea-0a687d6f.mp4. Tests: tests/test_voicebox.py 34 (fake Voicebox: private IPs, http, redirect-to-private, DNS rebinding, size cap, token never echoed, tenant isolation, worker failure without fallback, full render).",
+      "acceptance": [
+        "Per-tenant Voicebox URL + optional token; token sealed at rest and never returned; set/get/delete + test-connection endpoints",
+        "https + public-only addresses at save time and on every request; redirects re-checked; timeouts and size caps; DNS rebinding cannot reach internal hosts",
+        "Jobs narrate with a chosen Voicebox profile; errors name the host, not the token; no silent fallback to another voice",
+        "GET /v1/voices lists the tenant's Voicebox profiles as their own group; dashboard settings card and picker group with preview",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-42"
+      ],
+      "evidence_required": "Real playable MP4 rendered through the API with a real Voicebox voice: 1080x1920, H.264 + AAC, duration > 0, captions burned; Playwright connect flow; scripts/gate.sh green on the PR head",
+      "needs_decision": false
     }
   ],
   "integration": {

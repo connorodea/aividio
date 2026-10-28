@@ -1,9 +1,11 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { api, apiUrl } from "@/lib/api";
+import { getVoiceboxConnection } from "@/lib/server";
 import { ApiKeyField } from "../../components/ApiKeyField";
 import { Icon } from "../../components/Icon";
 import { ThemePicker } from "../../components/ThemePicker";
+import { VoiceboxSettings } from "../../components/VoiceboxSettings";
 import { PageHeader, button, card } from "../../components/ui";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +55,12 @@ function Section({ title, description, children }: { title: string; description:
 
 export default async function SettingsPage() {
   const key = (await cookies()).get("vs_key")?.value ?? "";
-  const [health, ready, use] = await Promise.all([json(apiUrl("/health")), json(apiUrl("/ready")), usage()]);
+  const [health, ready, use, voicebox] = await Promise.all([
+    json(apiUrl("/health")),
+    json(apiUrl("/ready")),
+    usage(),
+    getVoiceboxConnection(),
+  ]);
 
   const healthy = health ? health.status === "ok" : false;
   const version = typeof health?.version === "string" ? health.version : null;
@@ -64,7 +71,10 @@ export default async function SettingsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Settings" description="Your API key, the server you are connected to, and how the app looks." />
+      <PageHeader
+        title="Settings"
+        description="Your API key, connected services, the server you are connected to, and how the app looks."
+      />
 
       <div className="space-y-4">
         <Section title="API key" description="This key signs you in here and works with the API and CLI. Keep it private.">
@@ -104,6 +114,27 @@ export default async function SettingsPage() {
             <p className="text-sm text-muted">Usage could not be loaded right now.</p>
           )}
         </Section>
+
+        <div id="integrations" className="scroll-mt-24 space-y-4">
+          <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-muted">Integrations</h2>
+          <Section
+            title="Voicebox"
+            description="Narrate videos with the voices on your own Voicebox server: presets, clones and designed voices. We never host it; your voice samples stay on your server."
+          >
+            <VoiceboxSettings initial={voicebox} />
+            <p className="mt-4 text-sm text-muted">
+              <a
+                href="https://github.com/jamiepine/voicebox"
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-ink underline underline-offset-4"
+              >
+                Get Voicebox
+              </a>{" "}
+              (free, open source). Setup guide: docs/VOICEBOX.md in the Video Studio repository.
+            </p>
+          </Section>
+        </div>
 
         <Section title="Server" description="The Video Studio API this dashboard talks to.">
           <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
