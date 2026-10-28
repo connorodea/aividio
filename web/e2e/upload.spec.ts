@@ -30,13 +30,13 @@ async function login(page: Page) {
 }
 
 async function openUploadTab(page: Page) {
-  await page.getByRole("tab", { name: "Upload video" }).click();
-  await expect(page.getByRole("tab", { name: "Upload video" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Caption my video" }).click();
+  await expect(page.getByRole("tab", { name: "Caption my video" })).toHaveAttribute("aria-selected", "true");
 }
 
 test("the topic form is still the default tab", async ({ page }) => {
   await login(page);
-  await expect(page.getByRole("tab", { name: "From a topic" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Generate a video" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("What's your video about?")).toBeVisible();
 });
 

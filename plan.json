@@ -1944,6 +1944,33 @@
       ],
       "evidence_required": "Real playable MP4 rendered through the API with a real Voicebox voice: 1080x1920, H.264 + AAC, duration > 0, captions burned; Playwright connect flow; scripts/gate.sh green on the PR head",
       "needs_decision": false
+    },
+    {
+      "acceptance": [
+        "Create flow is one numbered path: topic or own script -> look (captions and effects) -> voice incl. the Voicebox group -> render, with a summary next to the one Generate action",
+        "Own-script mode sends POST /v1/jobs script (20-5000 chars, markup help); API 422/429/503 reasons shown in plain words",
+        "Failed jobs show the API reason and the action that fixes it; Generate again keeps script, voice and speed",
+        "Result page lists every bundle file; Download MP4 leads to the confirm-download purge (retention rule unchanged)",
+        "No horizontal scroll at 390 px; labelled controls; 24 px+ targets; existing API contracts and features unchanged",
+        "Typecheck + build + full Playwright e2e green; new e2e creates a job through the UI and plays the result"
+      ],
+      "dependencies": [
+        "VS-11-005"
+      ],
+      "effort": "M",
+      "evidence": "PR feat/ui-ux-pass. docs/UX-AUDIT.md (findings with screenshot refs). Before/after: /Volumes/ToshibaODEA/agent-runs/voicebox/ui-shots/{before,after}/ (54 each: 14 pages x 390/1440 x light/dark). Local stack (uvicorn + Celery worker + next standalone, scratch DB): Playwright 27 passed, 2 skipped (real-Voicebox tunnel test, Kokoro voice list on espeak). UI-made MP4 /Volumes/ToshibaODEA/agent-runs/voicebox/evidence/ui-render-b601e454-4d85-4b2a-a478-11148cac2db0.mp4: ffprobe 1080x1920 h264 + aac, 11.4 s, mean -25.4 dB, karaoke captions burned (ui-render-frame-3s.png); played in the dashboard player (currentTime 2.59 s).",
+      "evidence_required": "Before/after screenshots at 390 and 1440, light and dark; full e2e green; one real MP4 rendered through the UI, ffprobe 1080x1920 h264+aac",
+      "feature_map": [],
+      "id": "VS-11-007",
+      "linear_id": "",
+      "needs_decision": false,
+      "owner": "",
+      "phase": "P6",
+      "points": 5,
+      "priority": "P2",
+      "status": "In Review",
+      "title": "Dashboard UI/UX pass: one create path, actionable job errors, download-then-delete",
+      "todoist_id": "6hrJcM9qCWRj3P3C"
     }
   ],
   "integration": {

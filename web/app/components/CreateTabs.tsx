@@ -4,8 +4,8 @@ import { useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 
 const TABS: { id: "topic" | "upload"; label: string; icon: IconName }[] = [
-  { id: "topic", label: "From a topic", icon: "spark" },
-  { id: "upload", label: "Upload video", icon: "upload" },
+  { id: "topic", label: "Generate a video", icon: "spark" },
+  { id: "upload", label: "Caption my video", icon: "upload" },
 ];
 
 /** Two ways to make a short: generate from a topic, or caption your own video. */

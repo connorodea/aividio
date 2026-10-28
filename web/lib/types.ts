@@ -41,7 +41,8 @@ export interface Job {
   template?: string;
   source_job_id?: string | null;
   source_upload_id?: string | null;
-  options?: CaptionOptions | null;
+  /** Caption options for an upload job; for a topic job only what the caller set (script, voice, speed). */
+  options?: (CaptionOptions & TopicOptions) | TopicOptions | null;
   status: JobStatus;
   stage: string | null;
   progress: number;
@@ -53,6 +54,13 @@ export interface Job {
   started_at: string | null;
   finished_at: string | null;
   purged_at?: string | null;
+}
+
+/** Choices a topic job was made with (JobOut.options). */
+export interface TopicOptions {
+  script?: string | null;
+  voice?: string | null;
+  speed?: number | null;
 }
 
 /** Per-job choices for a video made from an upload (POST /v1/jobs `captions`). */

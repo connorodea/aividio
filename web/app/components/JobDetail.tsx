@@ -51,16 +51,53 @@ function eta(job: Job, now: number): string {
   return `About ${formatDuration(left)} left`;
 }
 
-/** Plain-language summary of a failure; the raw message stays available below it. */
-function friendlyError(job: Job): string {
+type Failure = {
+  title: string;
+  /** What to do next. */
+  advice: string;
+  /** The API's own message when it is written for people; shown in full, not hidden. */
+  reason: string | null;
+  /** "same": retry the same input. "topic": the input itself was refused; retry from the topic. "none": retry will not help. */
+  retry: "same" | "topic" | "none";
+};
+
+/** A message written for people (the API's refusals), not a stack trace or exception repr. */
+function isReadable(raw: string): boolean {
+  return /^[A-Z]/.test(raw) && raw.length <= 600 && !/Traceback|Error\(|Exception|\bat 0x|File "/.test(raw);
+}
+
+/** Plain-language summary of a failure and the action that fixes it; the raw message stays available. */
+export function describeFailure(job: Job): Failure {
   const stage = stagesFor(job).find((s) => s.id === job.stage)?.label.toLowerCase();
-  const raw = (job.error ?? "").toLowerCase();
-  if (raw.includes("quota") || raw.includes("budget")) return "Your plan's video limit was reached for this period.";
-  if (raw.includes("timeout") || raw.includes("timed out")) return `The ${stage ?? "render"} step took too long and was stopped.`;
-  // Director pipeline: a quality gate that still failed after its retries, or the per-job AI cost cap.
-  if (raw.startsWith("quality gate")) return `Quality check failed at the ${stage ?? "quality"} step, after its retries.`;
-  if (raw.includes("cost cap")) return "This video reached its AI cost limit before it was finished.";
-  return stage ? `Something went wrong during the ${stage} step.` : "Something went wrong while making this video.";
+  const raw = job.error ?? "";
+  const low = raw.toLowerCase();
+  const reason = isReadable(raw) ? raw : null;
+  if (job.options?.script && low.includes("medical")) {
+    return {
+      title: "Your script was refused",
+      advice: reason ? "" : "Scripts you write are not fact-checked, so medical scripts are not narrated. Make it from the topic and the script is researched for you.",
+      reason,
+      retry: "topic",
+    };
+  }
+  if (low.includes("quota") || low.includes("budget") || low.includes("limit reached"))
+    return { title: "Your plan's video limit was reached", advice: "Wait for the next period or upgrade the plan in Settings.", reason, retry: "none" };
+  if (low.includes("cost cap"))
+    return { title: "This video reached its AI cost limit", advice: "Try a shorter or simpler topic.", reason, retry: "same" };
+  if (low.startsWith("quality gate"))
+    return { title: `Quality check failed at the ${stage ?? "quality"} step`, advice: "The check failed after its retries. Try a more specific topic.", reason, retry: "same" };
+  if (low.includes("voicebox"))
+    return { title: "Your Voicebox could not narrate this video", advice: "Test the connection in Settings → Integrations, or pick another voice.", reason, retry: "same" };
+  if (low.includes("timeout") || low.includes("timed out") || low.includes("worker") || low.includes("lost"))
+    return { title: `The ${stage ?? "render"} step was interrupted`, advice: "This is usually temporary. Generate it again.", reason: null, retry: "same" };
+  if (reason)
+    return { title: stage ? `The ${stage} step stopped` : "The video was not made", advice: "Change what the message names, then generate it again.", reason, retry: "same" };
+  return {
+    title: stage ? `Something went wrong during the ${stage} step` : "Something went wrong while making this video",
+    advice: "This is often temporary. Generate it again with the same settings.",
+    reason: null,
+    retry: "same",
+  };
 }
 
 export function JobDetail({ initial, template }: { initial: Job; template: Template | undefined }) {
@@ -70,6 +107,7 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
   const [links, setLinks] = useState<DownloadLinks | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
   const active = job.status === "queued" || job.status === "running";
   const now = useNow(active);
 
@@ -108,8 +146,10 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
     refresh();
   }
 
-  async function retry() {
+  /** Queue the same video again with the same choices; `asTopic` drops a refused script. */
+  async function retry(asTopic = false) {
     setRetrying(true);
+    const o = job.options ?? {};
     try {
       const res = await fetch("/api/jobs", {
         method: "POST",
@@ -117,7 +157,13 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
         body: JSON.stringify(
           job.source_upload_id
             ? { source_upload_id: job.source_upload_id, captions: job.options ?? { style: job.template } }
-            : { topic: job.topic, template: job.template ?? "bold" },
+            : {
+                topic: job.topic,
+                template: job.template ?? "bold",
+                ...(o.script && !asTopic ? { script: o.script } : {}),
+                ...(o.voice ? { voice: o.voice } : {}),
+                ...(typeof o.speed === "number" ? { speed: o.speed } : {}),
+              },
         ),
       });
       const body = await res.json().catch(() => ({}));
@@ -134,6 +180,7 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
     }
   }
 
+  const failure = job.status === "failed" ? describeFailure(job) : null;
   const r = job.result ?? {};
   const aspect = aspectLabel(r.width, r.height);
   const video = links?.files["output.mp4"];
@@ -166,7 +213,8 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:items-start">
         {/* Player column */}
-        <div className="lg:sticky lg:top-24">
+        {/* On phones a placeholder frame goes below the status, so progress and errors are seen first. */}
+        <div className={`lg:sticky lg:top-24 ${video ? "" : "max-lg:order-2"}`}>
           {video ? (
             <video
               controls
@@ -181,7 +229,7 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
               templateId={job.template ?? "bold"}
               style={template?.caption_style ?? null}
               text={active || job.purged_at ? "" : job.topic.slice(0, 60)}
-              className="mx-auto max-w-[400px] shadow-xl shadow-black/15"
+              className="mx-auto max-w-[400px] shadow-xl shadow-black/15 max-lg:max-w-[260px]"
             >
               {active ? (
                 <div className="absolute inset-0 overflow-hidden">
@@ -242,23 +290,42 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
             </section>
           ) : null}
 
-          {job.status === "failed" ? (
-            <section className={`${card} space-y-4 p-5 sm:p-6`}>
-              <Notice title={friendlyError(job)}>
-                This is often temporary. Generate it again with the same topic and look.
+          {failure ? (
+            <section className={`${card} space-y-4 p-5 sm:p-6`} data-testid="job-failure">
+              <Notice title={failure.title}>
+                {failure.reason ? <p className="font-medium text-ink">{failure.reason}</p> : null}
+                {failure.advice ? <p>{failure.advice}</p> : null}
               </Notice>
+              <div className="flex flex-wrap gap-3">
+                {failure.retry === "topic" ? (
+                  <button type="button" onClick={() => retry(true)} disabled={retrying} className={button.primary}>
+                    <Icon name="spark" className="size-4" />
+                    {retrying ? "Queuing…" : "Make it from the topic"}
+                  </button>
+                ) : failure.retry === "same" ? (
+                  <button type="button" onClick={() => retry()} disabled={retrying} className={button.primary}>
+                    <Icon name="refresh" className="size-4" />
+                    {retrying ? "Queuing…" : "Generate again"}
+                  </button>
+                ) : null}
+                {failure.title.includes("Voicebox") ? (
+                  <Link href="/settings#integrations" className={button.secondary}>
+                    Open integrations
+                  </Link>
+                ) : null}
+                <Link href="/" className={button.secondary}>
+                  <Icon name="edit" className="size-4" />
+                  Start a new video
+                </Link>
+              </div>
               <StageTimeline job={job} />
               {job.result?.director ? <QualityGates summary={job.result.director} /> : null}
-              {job.error ? (
+              {job.error && !failure.reason ? (
                 <details className="rounded-lg bg-sunken px-3 py-2 text-sm">
                   <summary className="cursor-pointer text-muted">Technical details</summary>
                   <p className="mt-2 break-words font-mono text-xs text-ink/80">{job.error}</p>
                 </details>
               ) : null}
-              <button type="button" onClick={retry} disabled={retrying} className={button.primary}>
-                <Icon name="refresh" className="size-4" />
-                {retrying ? "Queuing…" : "Generate again"}
-              </button>
             </section>
           ) : null}
 
@@ -267,7 +334,7 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
               <Notice tone="warn" title="This job was cancelled">
                 Nothing was rendered. Start it again whenever you are ready.
               </Notice>
-              <button type="button" onClick={retry} disabled={retrying} className={button.primary}>
+              <button type="button" onClick={() => retry()} disabled={retrying} className={button.primary}>
                 <Icon name="refresh" className="size-4" />
                 {retrying ? "Queuing…" : "Generate again"}
               </button>
@@ -283,7 +350,12 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
                   Download
                 </h2>
                 <div className="flex flex-wrap items-center gap-3">
-                  <a href={links.files["output.mp4"]} download="video.mp4" className={`${button.primary} grow sm:grow-0`}>
+                  <a
+                    href={links.files["output.mp4"]}
+                    download="video.mp4"
+                    onClick={() => setDownloaded(true)}
+                    className={`${button.primary} grow sm:grow-0`}
+                  >
                     <Icon name="download" className="size-[18px]" />
                     Download MP4
                   </a>
@@ -306,6 +378,8 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
                   {[
                     { name: "captions.srt", label: "Captions", note: "SRT subtitles" },
                     { name: "timeline.json", label: "Timeline", note: "Scenes and caption timing" },
+                    { name: "metadata.json", label: "Title and hashtags", note: "For posting" },
+                    { name: "cover.jpg", label: "Cover image", note: "Thumbnail" },
                   ].map((f) =>
                     links.files[f.name] ? (
                       <li key={f.name}>
@@ -340,6 +414,7 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
               )}
               <DeleteFromServer
                 jobId={job.id}
+                prompted={downloaded}
                 onDeleted={(updated) => {
                   setJob(updated);
                   setLinks(null);

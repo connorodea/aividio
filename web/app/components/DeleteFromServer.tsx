@@ -1,12 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Job } from "@/lib/types";
 import { Icon } from "./Icon";
 import { button } from "./ui";
 
 /** Lets the user delete a job's files from the server, but only after confirming they saved the video. */
-export function DeleteFromServer({ jobId, onDeleted }: { jobId: string; onDeleted: (job: Job) => void }) {
+export function DeleteFromServer({
+  jobId,
+  onDeleted,
+  prompted = false,
+}: {
+  jobId: string;
+  onDeleted: (job: Job) => void;
+  /** True right after the user clicked Download: bring this card into view and ask. */
+  prompted?: boolean;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (prompted) ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [prompted]);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +44,8 @@ export function DeleteFromServer({ jobId, onDeleted }: { jobId: string; onDelete
 
   return (
     <section
+      ref={ref}
+      id="delete-from-server"
       aria-labelledby="delete-heading"
       className="space-y-4 rounded-2xl bg-warn-soft/60 p-5 ring-1 ring-warn/25 sm:p-6"
     >
@@ -43,16 +58,18 @@ export function DeleteFromServer({ jobId, onDeleted }: { jobId: string; onDelete
             Delete from server
           </h2>
           <p className="mt-0.5 text-sm text-muted">
-            We do not keep videos after you have them. Download the video first; deleting cannot be undone.
+            {prompted
+              ? "Download started. Once the file is saved on your device, confirm below and we delete our copy."
+              : "We do not keep videos after you have them. Download the video first; deleting cannot be undone."}
           </p>
         </div>
       </div>
-      <label className="flex cursor-pointer items-center gap-3 rounded-xl bg-surface px-3 py-3 text-sm ring-1 ring-line">
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-surface px-3 py-3 text-sm ring-1 ring-line">
         <input
           type="checkbox"
           checked={confirmed}
           onChange={(e) => setConfirmed(e.target.checked)}
-          className="size-4 accent-[var(--vs-ink)]"
+          className="size-5 accent-[var(--vs-ink)]"
         />
         I have downloaded and saved this video
       </label>

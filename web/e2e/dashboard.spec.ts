@@ -121,7 +121,7 @@ test("template picker sends the chosen template", async ({ page }) => {
   await expect(looks).toHaveCount(7);
   await page.getByTestId("template-karaoke").click();
   await expect(page.getByRole("radio", { name: "Karaoke", exact: true })).toBeChecked();
-  await expect(page.getByText("Word-by-word emphasis", { exact: false })).toBeVisible();
+  await expect(page.getByTestId("template-karaoke").getByText("Word-by-word emphasis", { exact: false })).toBeVisible();
   const topic = `e2e template ${crypto.randomUUID()}`;
   await createJob(page, topic);
   await expect(page.getByRole("heading", { name: topic })).toBeVisible();

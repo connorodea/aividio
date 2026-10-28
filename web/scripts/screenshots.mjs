@@ -41,6 +41,7 @@ for (const size of sizes) {
       console.log(file);
     };
     await shot("login", "/login");
+    if (ONLY && !ONLY.includes("login")) await page.goto(`${BASE}/login`);
     await page.fill("#api-key", "vs_wrong_key_123456");
     await page.click("button[type=submit]");
     await page.waitForTimeout(1200);

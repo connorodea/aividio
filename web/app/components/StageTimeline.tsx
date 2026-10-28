@@ -11,6 +11,11 @@ export const STAGES: { id: string; label: string; hint: string }[] = [
   { id: "render", label: "Render", hint: "Encoding the 1080×1920 MP4" },
 ];
 
+// A job narrating the user's own script (POST /v1/jobs `script`): no research, the script stage only checks it.
+export const SCRIPT_STAGES = STAGES.filter((s) => s.id !== "research").map((s) =>
+  s.id === "script" ? { ...s, label: "Your script", hint: "Checking and splitting your script into scenes" } : s,
+);
+
 // Stages of a video made from an upload (src/video_studio/caption_pipeline.py STAGES).
 export const UPLOAD_STAGES: { id: string; label: string; hint: string }[] = [
   { id: "upload", label: "Upload", hint: "Reading your video and finding pauses" },
@@ -45,6 +50,8 @@ const DIRECTOR_ONLY = new Set(["brief", "angle", "outline", "critic", "verify", 
 export function stagesFor(job: Job) {
   if (job.source_upload_id) return UPLOAD_STAGES;
   if (job.result?.director || (job.stage && DIRECTOR_ONLY.has(job.stage))) return DIRECTOR_STAGES;
+  // A job with the user's own script skips research and writing; it starts by checking the script.
+  if (job.options?.script) return SCRIPT_STAGES;
   return STAGES;
 }
 

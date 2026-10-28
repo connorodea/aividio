@@ -18,11 +18,11 @@ export default async function CreatePage() {
   ]);
 
   return (
-    <div className="space-y-14">
+    <div className="space-y-14 max-lg:pb-20">
       <div className="space-y-8">
         <PageHeader
           title="Make a video"
-          description="From a topic to a narrated, captioned 9:16 video, or upload your own talking-head clip for animated captions."
+          description="Topic or script, a look, a voice: four steps to a narrated, captioned 9:16 video. Or upload your own clip for animated captions."
         />
         <CreateTabs
           topic={<CreateForm initialTemplates={templates} voices={catalog.voices} voiceboxError={catalog.voiceboxError} />}

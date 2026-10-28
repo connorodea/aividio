@@ -59,6 +59,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (speed === null) return NextResponse.json({ error: "speed must be 0.7-1.3" }, { status: 400 });
     narration.speed = speed;
   }
+  if (input?.script != null) {
+    if (typeof input.script !== "string" || input.script.trim().length < 20 || input.script.length > 5000) {
+      return NextResponse.json({ error: "script must be 20-5000 characters" }, { status: 400 });
+    }
+    narration.script = input.script.trim();
+  }
   const res = await api("/v1/jobs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

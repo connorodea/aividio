@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { parseRecommendation, type Recommendation, type Template } from "@/lib/templates";
 import { MAX_SPEED, MIN_SPEED, isVoiceboxVoice, type Voice } from "@/lib/voices";
 import { Icon } from "./Icon";
@@ -17,11 +17,47 @@ const EXAMPLES = [
   "How tides actually work",
   "3 habits that make mornings easier",
   "The 5-minute history of coffee",
-  "What happens to your body when you stop sugar",
 ];
 
+const SCRIPT_EXAMPLE = `[ocean waves at sunset] The moon pulls on the ocean.
+
+[earth from space] As Earth turns, coasts pass through the bulge. <break 1s> Then the water drops away.`;
+
+// Limits from POST /v1/jobs (docs/API.md).
 const MIN = 3;
 const MAX = 500;
+const SCRIPT_MIN = 20;
+const SCRIPT_MAX = 5000;
+// About 172 words per minute at 1.0× (docs/API.md `speed`).
+const WPM = 172;
+
+type Mode = "topic" | "script";
+
+/** The text a caption preview shows: the first spoken words, without markup. */
+function sampleLine(mode: Mode, topic: string, script: string): string {
+  const raw = mode === "script" ? script.replace(/\[[^\]]*\]/g, " ").replace(/<break[^>]*>/gi, " ") : topic;
+  const words = raw.trim().split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
+  return words || "Tides follow the moon";
+}
+
+function Step({ n, title, hint, children, id }: { n: number; title: string; hint?: ReactNode; children: ReactNode; id: string }) {
+  return (
+    <section aria-labelledby={`${id}-title`} className="relative sm:pl-12">
+      <span
+        aria-hidden
+        className="tabular mb-3 grid size-8 place-items-center rounded-full bg-ink text-sm font-semibold text-canvas sm:absolute sm:left-0 sm:top-0 sm:mb-0"
+      >
+        {n}
+      </span>
+      <h2 id={`${id}-title`} className="font-display text-xl font-semibold tracking-[-0.01em]">
+        <span className="sr-only">Step {n}: </span>
+        {title}
+      </h2>
+      {hint ? <p className="mt-1 text-sm text-muted">{hint}</p> : null}
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
 
 export function CreateForm({
   initialTemplates,
@@ -35,7 +71,9 @@ export function CreateForm({
   const router = useRouter();
   const notify = useToast();
   const templates = initialTemplates.length > 0 ? initialTemplates : FALLBACK;
+  const [mode, setMode] = useState<Mode>("topic");
   const [topic, setTopic] = useState("");
+  const [script, setScript] = useState("");
   const [template, setTemplate] = useState(templates.some((t) => t.id === "bold") ? "bold" : templates[0].id);
   const [recommended, setRecommended] = useState<Recommendation | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +88,7 @@ export function CreateForm({
   const [busy, setBusy] = useState(false);
   const touched = useRef(false);
   const topicRef = useRef<HTMLTextAreaElement>(null);
+  const scriptRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,9 +142,19 @@ export function CreateForm({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = topic.trim();
+    const scriptText = script.trim();
     if (trimmed.length < MIN) {
-      setError(`Write at least ${MIN} characters so the script has something to work with.`);
+      setError(
+        mode === "script"
+          ? `Give the video a title of at least ${MIN} characters. It is also the footage search term.`
+          : `Write at least ${MIN} characters so the script has something to work with.`,
+      );
       topicRef.current?.focus();
+      return;
+    }
+    if (mode === "script" && scriptText.length < SCRIPT_MIN) {
+      setError(`Write at least ${SCRIPT_MIN} characters of script, or switch to "From a topic".`);
+      scriptRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -114,16 +163,17 @@ export function CreateForm({
       const res = await fetch("/api/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic: trimmed, template, ...(voice ? { voice } : {}), ...(speed !== null ? { speed } : {}) }),
+        body: JSON.stringify({
+          topic: trimmed,
+          template,
+          ...(mode === "script" ? { script: scriptText } : {}),
+          ...(voice ? { voice } : {}),
+          ...(speed !== null ? { speed } : {}),
+        }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const msg = typeof body.error === "string" ? body.error : typeof body.detail === "string" ? body.detail : null;
-        setError(
-          res.status === 429
-            ? (msg ?? "You have reached a limit.") + " Wait a moment, then try again."
-            : (msg ?? `The server answered with error ${res.status}.`),
-        );
+        setError(apiError(res.status, body));
         return;
       }
       notify("Video queued. Rendering has started.", "success");
@@ -137,236 +187,384 @@ export function CreateForm({
   }
 
   const selected = templates.find((t) => t.id === template);
-  const count = topic.length;
+  const voiceName = voices.find((v) => v.id === voice)?.name ?? "Server default";
+  const scriptWords = script.replace(/\[[^\]]*\]/g, " ").replace(/<break[^>]*>/gi, " ").trim().split(/\s+/).filter(Boolean).length;
+  const estSeconds = mode === "script" && scriptWords > 0 ? Math.round((scriptWords / (WPM * (speed ?? 1))) * 60) : null;
+
+  const summary: [string, string][] = [
+    ["Source", mode === "script" ? "Your script" : "Topic, script written for you"],
+    ["Look", selected?.name ?? "Bold"],
+    ["Voice", voiceName + (voice && isVoiceboxVoice(voice) ? " (Voicebox)" : "")],
+    ["Speed", speed === null ? "Template pace" : `${speed.toFixed(2)}×`],
+    ["Format", "9:16 · 1080×1920 MP4"],
+    ...(estSeconds !== null ? ([["Length", `About ${estSeconds} s`]] as [string, string][]) : []),
+  ];
+
+  const generate = (
+    <button type="submit" disabled={busy} className={`${button.primary} w-full`}>
+      {busy ? (
+        <>
+          <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          Starting…
+        </>
+      ) : (
+        <>
+          <Icon name="spark" className="size-[18px]" />
+          Generate video
+        </>
+      )}
+    </button>
+  );
 
   return (
-    <form onSubmit={submit} className="space-y-10" noValidate>
-      <div className="rounded-3xl bg-surface p-5 ring-1 ring-line sm:p-7">
-        <label htmlFor="topic" className="block font-display text-xl font-semibold tracking-[-0.01em] sm:text-2xl">
-          What&apos;s your video about?
-        </label>
-        <p id="topic-hint" className="mt-1 text-sm text-muted">
-          One sentence is enough. We write the script, find visuals, add a voice and captions.
-        </p>
-        <textarea
-          ref={topicRef}
-          id="topic"
-          required
-          minLength={MIN}
-          maxLength={MAX}
-          rows={3}
-          value={topic}
-          onChange={(e) => setTopic(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
-          }}
-          aria-describedby="topic-hint topic-count"
-          aria-invalid={error ? true : undefined}
-          placeholder="e.g. Why the ocean is salty"
-          className="mt-4 block w-full resize-none rounded-2xl bg-sunken px-4 py-3.5 text-lg leading-relaxed text-ink placeholder:text-faint focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-xl"
-        />
-        <div className="-mx-5 mt-3 flex items-center gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-          <span className="mr-1 shrink-0 text-sm text-muted">Try</span>
-          {EXAMPLES.map((ex) => (
-            <button
-              key={ex}
-              type="button"
-              onClick={() => applyExample(ex)}
-              className="shrink-0 rounded-full bg-sunken px-3 py-1.5 text-sm text-ink/80 transition-colors hover:bg-accent hover:text-on-accent"
-            >
-              {ex}
-            </button>
-          ))}
-          <span id="topic-count" className={`tabular ml-auto shrink-0 pl-2 text-xs ${count > MAX - 50 ? "text-warn" : "text-faint"}`}>
-            {count}/{MAX}
-          </span>
-        </div>
-      </div>
-
-      <fieldset>
-        <legend className="font-display text-xl font-semibold tracking-[-0.01em]">Choose a look</legend>
-        <p className="mt-1 text-sm text-muted">
-          {recommended ? (
-            <>Recommended from your A/B tests (confidence: {recommended.confidence})</>
-          ) : (
-            "Caption style, pacing and voice speed. You can export other sizes later."
-          )}
-        </p>
-        <div className="mt-5 grid max-w-[920px] grid-cols-2 gap-4 sm:grid-cols-4">
-          {templates.map((t) => {
-            const checked = t.id === template;
-            const isRec = recommended?.template === t.id;
-            return (
-              <label
-                key={t.id}
-                data-testid={`template-${t.id}`}
-                className={`group relative cursor-pointer rounded-[20px] p-2 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
-                  checked ? "bg-surface ring-2 ring-ink" : "ring-1 ring-transparent hover:bg-surface hover:ring-line"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="template"
-                  value={t.id}
-                  checked={checked}
-                  onChange={() => pick(t.id)}
-                  aria-label={t.name}
-                  aria-describedby={t.description ? `tpl-${t.id}-desc` : undefined}
-                  className="sr-only"
-                />
-                <TemplateFrame templateId={t.id} style={t.caption_style} text="Tides follow the moon">
-                  {isRec ? (
-                    <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-on-accent">
-                      <Icon name="spark" className="size-3" />
-                      Recommended
-                    </span>
-                  ) : null}
-                  {checked ? (
-                    <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-white text-[#12141a] shadow">
-                      <Icon name="check" className="size-4" />
-                    </span>
-                  ) : null}
-                </TemplateFrame>
-                <span className="mt-3 block px-1 text-[15px] font-semibold">{t.name}</span>
-                {t.description ? (
-                  <span id={`tpl-${t.id}-desc`} className="mt-0.5 block px-1 pb-1 text-[13px] leading-snug text-muted max-sm:line-clamp-2">
-                    {t.description}
-                  </span>
-                ) : null}
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
-
-      <fieldset className="rounded-3xl bg-surface p-5 ring-1 ring-line sm:p-7">
-        <legend className="sr-only">Voice and speed</legend>
-        <p className="font-display text-xl font-semibold tracking-[-0.01em]" aria-hidden>
-          Voice and speed
-        </p>
-        <div className="mt-4 grid max-w-[920px] gap-5 sm:grid-cols-2">
-          <div>
-            <label htmlFor="voice" className="block text-sm font-medium">
-              Narrator
-            </label>
-            <div className="mt-2 flex items-center gap-2">
-              <select
-                id="voice"
-                data-testid="voice-select"
-                value={voice}
-                onChange={(e) => {
-                  setVoice(e.target.value);
-                  setPreviewError(null);
-                }}
-                disabled={voices.length === 0}
-                className="block w-full rounded-xl bg-sunken px-3 py-2.5 text-[15px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-              >
-                <option value="">Server default voice</option>
-                {kokoroVoices.length > 0 ? (
-                  <optgroup label="Built-in voices">
-                    {kokoroVoices.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name} · {v.language_name} · {v.gender}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
-                {voiceboxVoices.length > 0 ? (
-                  <optgroup label="Your Voicebox" data-testid="voicebox-voices">
-                    {voiceboxVoices.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name} · {v.language.toUpperCase() || "—"} · Voicebox
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
-              </select>
-              <button
-                type="button"
-                data-testid="voice-preview"
-                onClick={preview}
-                disabled={!voice || previewing}
-                aria-label="Play a short preview of this voice"
-                className={`${button.secondary} shrink-0`}
-              >
-                {previewing ? (isVoiceboxVoice(voice) ? "Generating…" : "Loading…") : "▶ Preview"}
-              </button>
+    <form onSubmit={submit} noValidate className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+      <div className="min-w-0 space-y-12">
+        <Step n={1} id="step-content" title="What's it about?" hint="Give a topic and we write the script, or narrate your own words.">
+          <div className="rounded-3xl bg-surface p-5 ring-1 ring-line sm:p-6">
+            <div role="radiogroup" aria-label="Script source" className="mb-4 inline-flex rounded-xl bg-sunken p-1">
+              {(
+                [
+                  ["topic", "From a topic"],
+                  ["script", "My own script"],
+                ] as [Mode, string][]
+              ).map(([id, label]) => (
+                <label
+                  key={id}
+                  className={`cursor-pointer rounded-lg px-4 py-2 text-sm font-medium transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
+                    mode === id ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="mode"
+                    value={id}
+                    checked={mode === id}
+                    onChange={() => {
+                      setMode(id);
+                      setError(null);
+                    }}
+                    className="sr-only"
+                  />
+                  {label}
+                </label>
+              ))}
             </div>
-            <audio ref={audioRef} preload="none" className="hidden" onError={() => voice && setPreviewError("No preview for this voice.")} />
-            <p className="mt-1.5 text-[13px] text-muted" data-testid="voice-help">
-              {previewError ??
-                (voices.length === 0
-                  ? "This server narrates with its default voice."
-                  : [
-                      kokoroVoices.length ? `${kokoroVoices.length} built-in voices` : "",
-                      voiceboxVoices.length ? `${voiceboxVoices.length} from your Voicebox` : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ") + ".")}
-            </p>
-            {voiceboxError ? (
-              <p className="mt-1 text-[13px] text-warn" data-testid="voicebox-unreachable">
-                Your Voicebox could not be reached, so its voices are hidden.{" "}
-                <Link href="/settings#integrations" className="font-medium underline underline-offset-4">
-                  Check the connection
-                </Link>
+
+            <label htmlFor="topic" className="block text-sm font-medium">
+              {mode === "script" ? "Title" : "What's your video about?"}
+            </label>
+            <textarea
+              ref={topicRef}
+              id="topic"
+              required
+              minLength={MIN}
+              maxLength={MAX}
+              rows={mode === "script" ? 1 : 3}
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+              }}
+              aria-describedby="topic-hint topic-count"
+              aria-invalid={error && topic.trim().length < MIN ? true : undefined}
+              placeholder={mode === "script" ? "e.g. How tides work" : "e.g. Why the ocean is salty"}
+              className="mt-2 block w-full resize-none rounded-2xl bg-sunken px-4 py-3.5 text-lg leading-relaxed text-ink placeholder:text-faint focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <div className="mt-2 flex items-start justify-between gap-3">
+              <p id="topic-hint" className="text-[13px] text-muted">
+                {mode === "script"
+                  ? "Shown as the title and used to search footage when a scene has no [note]."
+                  : "One sentence is enough. We write the script, find visuals, add a voice and captions."}
               </p>
-            ) : voiceboxVoices.length === 0 ? (
-              <p className="mt-1 text-[13px] text-muted">
-                <Link href="/settings#integrations" className="font-medium text-ink underline underline-offset-4">
-                  Use your own voices with Voicebox
-                </Link>
+              <span id="topic-count" className={`tabular shrink-0 text-xs ${topic.length > MAX - 50 ? "text-warn" : "text-muted"}`}>
+                {topic.length}/{MAX}
+              </span>
+            </div>
+
+            {mode === "topic" ? (
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <span className="mr-1 text-sm text-muted">Try</span>
+                {EXAMPLES.map((ex) => (
+                  <button
+                    key={ex}
+                    type="button"
+                    onClick={() => applyExample(ex)}
+                    className="min-h-8 rounded-full bg-sunken px-3 py-1.5 text-left text-sm text-ink/80 transition-colors hover:bg-accent hover:text-on-accent"
+                  >
+                    {ex}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-5">
+                <label htmlFor="script" className="block text-sm font-medium">
+                  Script
+                </label>
+                <textarea
+                  ref={scriptRef}
+                  id="script"
+                  data-testid="script-input"
+                  rows={8}
+                  maxLength={SCRIPT_MAX}
+                  value={script}
+                  onChange={(e) => setScript(e.target.value)}
+                  aria-describedby="script-help script-count"
+                  aria-invalid={error && script.trim().length < SCRIPT_MIN ? true : undefined}
+                  placeholder={SCRIPT_EXAMPLE}
+                  className="mt-2 block w-full resize-y rounded-2xl bg-sunken px-4 py-3.5 font-mono text-[15px] leading-relaxed text-ink placeholder:text-faint focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                <div className="mt-2 flex items-start justify-between gap-3">
+                  <ul id="script-help" className="space-y-0.5 text-[13px] text-muted">
+                    <li>The voice reads every word. A blank line starts a new scene.</li>
+                    <li>
+                      <code className="rounded bg-sunken px-1 text-ink">[ocean at dusk]</code> picks that scene&apos;s footage;{" "}
+                      <code className="rounded bg-sunken px-1 text-ink">&lt;break 1s&gt;</code> adds a pause.
+                    </li>
+                    <li>Medical scripts are refused because they are not fact-checked. Use a topic for those.</li>
+                  </ul>
+                  <span id="script-count" className={`tabular shrink-0 text-xs ${script.length > SCRIPT_MAX - 200 ? "text-warn" : "text-muted"}`}>
+                    {script.length}/{SCRIPT_MAX}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        </Step>
+
+        <Step
+          n={2}
+          id="step-look"
+          title="Choose a look"
+          hint={
+            recommended ? (
+              <>Recommended from your A/B tests (confidence: {recommended.confidence}).</>
+            ) : (
+              "Each look sets the caption style, effects and pacing. You can export other sizes later."
+            )
+          }
+        >
+          <fieldset>
+            <legend className="sr-only">Choose a look</legend>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {templates.map((t) => {
+                const checked = t.id === template;
+                const isRec = recommended?.template === t.id;
+                return (
+                  <label
+                    key={t.id}
+                    data-testid={`template-${t.id}`}
+                    className={`group relative cursor-pointer rounded-[18px] p-1.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
+                      checked ? "bg-surface ring-2 ring-ink" : "ring-1 ring-transparent hover:bg-surface hover:ring-line"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="template"
+                      value={t.id}
+                      checked={checked}
+                      onChange={() => pick(t.id)}
+                      aria-label={t.name}
+                      aria-describedby={t.description ? `tpl-${t.id}-desc` : undefined}
+                      className="sr-only"
+                    />
+                    <TemplateFrame templateId={t.id} style={t.caption_style} text="Tides follow the moon">
+                      {isRec ? (
+                        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-on-accent">
+                          <Icon name="spark" className="size-3" />
+                          Recommended
+                        </span>
+                      ) : null}
+                      {checked ? (
+                        <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-white text-[#12141a] shadow">
+                          <Icon name="check" className="size-4" />
+                        </span>
+                      ) : null}
+                    </TemplateFrame>
+                    <span className="mt-2 block px-1 text-[15px] font-semibold">{t.name}</span>
+                    {t.description ? (
+                      <span id={`tpl-${t.id}-desc`} className="mt-0.5 line-clamp-2 px-1 pb-1 text-[13px] leading-snug text-muted">
+                        {t.description}
+                      </span>
+                    ) : null}
+                  </label>
+                );
+              })}
+            </div>
+            {selected?.description ? (
+              <p className="mt-3 text-sm text-muted" aria-live="polite">
+                <span className="font-medium text-ink">{selected.name}:</span> {selected.description}
               </p>
             ) : null}
-          </div>
-          <div>
-            <label htmlFor="speed" className="block text-sm font-medium">
-              Speed <span className="tabular text-muted">{speed === null ? "template pace" : `${speed.toFixed(2)}×`}</span>
-            </label>
-            <input
-              id="speed"
-              type="range"
-              min={MIN_SPEED}
-              max={MAX_SPEED}
-              step={0.05}
-              value={speed ?? 1}
-              onChange={(e) => setSpeed(Number(e.target.value))}
-              className="mt-3 block w-full accent-[var(--color-accent)]"
-            />
-            <button
-              type="button"
-              onClick={() => setSpeed(null)}
-              disabled={speed === null}
-              className="mt-1.5 text-[13px] text-muted underline-offset-4 hover:text-ink hover:underline disabled:no-underline disabled:opacity-60"
-            >
-              Use the template&apos;s pace
-            </button>
-          </div>
-        </div>
-      </fieldset>
+          </fieldset>
+        </Step>
 
-      {error ? <Notice title="Video not created">{error}</Notice> : null}
-
-      <div className="sticky bottom-0 z-10 -mx-4 border-t border-line bg-canvas/90 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
-        <div className="flex items-center justify-between gap-4 sm:justify-start">
-          <button type="submit" disabled={busy} className={`${button.primary} w-full sm:w-auto sm:min-w-48`}>
-            {busy ? (
-              <>
-                <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                Starting…
-              </>
-            ) : (
-              <>
-                <Icon name="spark" className="size-[18px]" />
-                Generate video
-              </>
-            )}
-          </button>
-          <p className="hidden text-sm text-muted sm:block">
-            <span className="font-medium text-ink">{selected?.name ?? "Bold"}</span> · 9:16 · 1080×1920
-          </p>
-        </div>
+        <Step n={3} id="step-voice" title="Pick a voice">
+          <div className="grid gap-6 rounded-3xl bg-surface p-5 ring-1 ring-line sm:grid-cols-2 sm:p-6">
+            <div>
+              <label htmlFor="voice" className="block text-sm font-medium">
+                Narrator
+              </label>
+              <div className="mt-2 flex items-center gap-2">
+                <select
+                  id="voice"
+                  data-testid="voice-select"
+                  value={voice}
+                  onChange={(e) => {
+                    setVoice(e.target.value);
+                    setPreviewError(null);
+                  }}
+                  disabled={voices.length === 0}
+                  className="block h-11 w-full min-w-0 rounded-xl bg-sunken px-3 text-[15px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                >
+                  <option value="">Server default voice</option>
+                  {kokoroVoices.length > 0 ? (
+                    <optgroup label="Built-in voices">
+                      {kokoroVoices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} · {v.language_name} · {v.gender}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                  {voiceboxVoices.length > 0 ? (
+                    <optgroup label="Your Voicebox" data-testid="voicebox-voices">
+                      {voiceboxVoices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} · {v.language.toUpperCase() || "—"} · Voicebox
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                </select>
+                <button
+                  type="button"
+                  data-testid="voice-preview"
+                  onClick={preview}
+                  disabled={!voice || previewing}
+                  aria-label="Play a short preview of this voice"
+                  title={voice ? undefined : "Pick a voice to preview it"}
+                  className={`${button.secondary} h-11 shrink-0`}
+                >
+                  <Icon name="play" className="size-4" />
+                  {previewing ? (isVoiceboxVoice(voice) ? "Generating…" : "Loading…") : "Preview"}
+                </button>
+              </div>
+              <audio ref={audioRef} preload="none" className="hidden" onError={() => voice && setPreviewError("No preview for this voice.")} />
+              <p className="mt-2 text-[13px] text-muted" data-testid="voice-help" aria-live="polite">
+                {previewError ??
+                  (voices.length === 0
+                    ? "This server narrates with its default voice."
+                    : [
+                        kokoroVoices.length ? `${kokoroVoices.length} built-in voices` : "",
+                        voiceboxVoices.length ? `${voiceboxVoices.length} from your Voicebox` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") + ".")}
+              </p>
+              {voiceboxError ? (
+                <p className="mt-1 text-[13px] text-warn" data-testid="voicebox-unreachable">
+                  Your Voicebox could not be reached, so its voices are hidden.{" "}
+                  <Link href="/settings#integrations" className="font-medium underline underline-offset-4">
+                    Check the connection
+                  </Link>
+                </p>
+              ) : voiceboxVoices.length === 0 ? (
+                <p className="mt-1 text-[13px] text-muted">
+                  <Link href="/settings#integrations" className="font-medium text-ink underline underline-offset-4">
+                    Use your own voices with Voicebox
+                  </Link>
+                </p>
+              ) : null}
+            </div>
+            <div>
+              <div className="flex items-baseline justify-between gap-3">
+                <label htmlFor="speed" className="block text-sm font-medium">
+                  Speed
+                </label>
+                <span className="tabular text-sm text-muted" aria-hidden>
+                  {speed === null ? "Template pace" : `${speed.toFixed(2)}×`}
+                </span>
+              </div>
+              <input
+                id="speed"
+                type="range"
+                min={MIN_SPEED}
+                max={MAX_SPEED}
+                step={0.05}
+                value={speed ?? 1}
+                aria-valuetext={speed === null ? "Template pace" : `${speed.toFixed(2)} times`}
+                onChange={(e) => setSpeed(Number(e.target.value))}
+                className="mt-2 block h-11 w-full cursor-pointer accent-[var(--color-accent)]"
+              />
+              <div className="flex justify-between text-xs text-muted" aria-hidden>
+                <span>Slower</span>
+                <span>Faster</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSpeed(null)}
+                disabled={speed === null}
+                className={`${button.ghost} -ml-3 mt-1 h-9`}
+              >
+                Use the template&apos;s pace
+              </button>
+            </div>
+          </div>
+        </Step>
       </div>
+
+      {/* Render rail: the chosen look with the first words as its caption, a summary, one action. */}
+      <aside aria-labelledby="render-title" className="lg:sticky lg:top-24">
+        <div className="rounded-3xl bg-surface p-5 ring-1 ring-line">
+          <h2 id="render-title" className="font-display text-xl font-semibold tracking-[-0.01em]">
+            <span className="tabular mr-2 inline-grid size-8 place-items-center rounded-full bg-accent align-middle text-sm text-on-accent" aria-hidden>
+              4
+            </span>
+            Render
+          </h2>
+          <TemplateFrame
+            templateId={template}
+            style={selected?.caption_style ?? null}
+            text={sampleLine(mode, topic, script)}
+            className="mx-auto mt-4 hidden max-w-[200px] shadow-lg shadow-black/15 lg:block"
+          />
+          <dl className="mt-4 divide-y divide-line text-sm" data-testid="render-summary">
+            {summary.map(([k, v]) => (
+              <div key={k} className="flex items-baseline justify-between gap-3 py-2">
+                <dt className="text-muted">{k}</dt>
+                <dd className="min-w-0 truncate text-right font-medium" title={v}>
+                  {v}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {error ? (
+            <div className="mt-4">
+              <Notice title="Video not created">{error}</Notice>
+            </div>
+          ) : null}
+          <div className="mt-4 hidden lg:block">{generate}</div>
+          <p className="mt-2 hidden text-center text-xs text-muted lg:block">⌘/Ctrl + Enter also starts it</p>
+        </div>
+        {/* Phones: the action stays in reach while scrolling the steps. */}
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-canvas/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur lg:hidden">
+          {generate}
+        </div>
+      </aside>
     </form>
   );
+}
+
+/** The API's own reason when it gave one (`detail` string, or the first 422 item), else a plain status line. */
+export function apiError(status: number, body: unknown): string {
+  const b = (body ?? {}) as { error?: unknown; detail?: unknown };
+  let msg: string | null = typeof b.error === "string" ? b.error : typeof b.detail === "string" ? b.detail : null;
+  if (!msg && Array.isArray(b.detail) && b.detail.length > 0) {
+    const first = b.detail[0] as { msg?: unknown; loc?: unknown };
+    const field = Array.isArray(first.loc) ? first.loc[first.loc.length - 1] : null;
+    if (typeof first.msg === "string") msg = field ? `${String(field)}: ${first.msg.replace(/^Value error, /, "")}` : first.msg;
+  }
+  if (status === 429) return (msg ?? "You have reached a limit.") + " Wait a moment, then try again.";
+  if (status === 503) return (msg ?? "A service is down.") + " Try again in a minute.";
+  return msg ?? `The server answered with error ${status}.`;
 }
