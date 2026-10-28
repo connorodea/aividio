@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: str = Field(default="", repr=False)
     llm_model: str = ""
+    # Upload metadata (title, description, hashtags): auto = one short call to the script LLM when one is configured,
+    # else a deterministic fallback from the script. 0 USD disables the call.
+    metadata_llm: Literal["auto", "off"] = "auto"
+    metadata_max_usd_per_job: float = Field(default=0.02, ge=0, le=1)
     # Replicate AI visuals (primary): FLUX schnell images, plus image-to-video clips for the first
     # `replicate_video_scenes` scenes. Prices are per output and must follow the model ids (replicate.com, 2026-10-26).
     replicate_api_token: str = Field(default="", repr=False)

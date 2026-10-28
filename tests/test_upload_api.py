@@ -58,7 +58,7 @@ def test_upload_then_caption_job_produces_a_short(client, make_tenant, data_dir,
     assert res["removed_ms"] > 0 and res["hook"] == "Watch this" and res["zooms"] == 0
 
     files = client.get(f"/v1/jobs/{job['id']}/files", headers=h).json()["files"]
-    assert set(files) == {"output.mp4", "captions.srt", "timeline.json"}
+    assert set(files) == {"output.mp4", "captions.srt", "timeline.json", "metadata.json", "cover.jpg"}
     srt = client.get(files["captions.srt"].replace("http://testserver", "")).text
     assert "Hello" in srt
 

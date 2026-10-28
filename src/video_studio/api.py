@@ -571,6 +571,7 @@ _EDIT_REUSE = (
     "research.json",
     "verification.json",
     "description.txt",
+    "metadata.json",  # an edit keeps the title and hashtags (no second LLM call); its cover is drawn again
 )
 
 

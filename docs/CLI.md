@@ -205,6 +205,19 @@ The upload is chunked and resumes after a dropped connection. Styles: `pop`, `hi
 `boxed` (`GET /v1/caption-styles`). `--keep-silences`, `--keep-fillers`, `--no-zoom` and `--no-hook` turn the
 automatic edits off. The live view shows the upload stages: Upload, Transcribe, Cut, Captions, Render.
 
+Publish a finished video to YouTube (connect once with `video-studio youtube login`):
+
+```bash
+video-studio publish JOB_ID                                   # title, description and tags from metadata.json
+video-studio publish JOB_ID --privacy unlisted --title "My own title" --tag bread --tag baking
+```
+
+By default the upload uses the job's `metadata.json` (docs/API.md, `GET /v1/jobs/{job_id}/files`): its title, its
+description with the hashtags on a last line, and the hashtags (without `#`) as tags. `--title`, `--description`
+and `--tag` each replace their part. A job finished before `metadata.json` existed uses its title and topic, as
+before. The video's `cover.jpg` is not uploaded as a thumbnail: YouTube does not take custom thumbnails for Shorts
+through the API; download it from the job's files to use it elsewhere.
+
 ## Testing
 
 - `tests/test_menu_app.py` drives every screen with Textual's Pilot against an in-memory fake client

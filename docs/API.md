@@ -538,7 +538,7 @@ curl -X POST localhost:8080/v1/jobs/$JOB_ID/exports -H "Authorization: Bearer $K
 
 ### `POST /v1/jobs/{job_id}/purge`
 
-Deletes a finished job's files (video, captions, timeline, source media, narration) from the server after the user
+Deletes a finished job's files (video, captions, timeline, metadata.json, cover.jpg, source media, narration) from the server after the user
 confirms they downloaded the video. Body: `{"confirm_downloaded": true}`; anything else is 422. Returns the job
 with `purged_at` set. Idempotent: purging again returns the same `purged_at`. A queued or running job is 409.
 Afterwards `GET /files`, edits and exports of that job answer **410 Gone**; the job record itself stays (status,
@@ -562,6 +562,26 @@ Every job has `output.mp4`, `captions.srt` and `timeline.json`. Medical/peptide 
 guardrails (docs/research/README.md) also have `research.json` (the fact sheet: claims, sources, evidence levels,
 FDA status), `verification.json` (the verifier report per sentence, and token usage and cost per step) and
 `description.txt` (title, disclaimer, regulatory status and every source with its URL, for a post description).
+
+Every job that succeeds (topic, script, upload-caption, edit and export jobs) also has an upload bundle:
+
+- `metadata.json` — `title` (at most 100 characters), `description`, `hashtags` (3-8, each `#word`), `source`
+  (`llm` or `fallback`), `medical`, and `cover` (the frame used, the font, the title's `text_box` and the
+  `safe_zone`, both `[left, top, right, bottom]` in pixels). With `source: "llm"` it also has `usage` (provider,
+  model, tokens, `cost_usd`); a reply that was not used is named in `llm_rejected`.
+- `cover.jpg` — a frame of the video at the video's size (1080x1920 for Shorts) with the title drawn in the
+  template's caption font, inside the Shorts safe zone (14% left/right, 12% top, 25% bottom stay clear). The frame
+  is the first scene's visual, or for an uploaded video a moment with no caption on screen.
+
+The text comes from one short call to the configured script LLM (`VS_SCRIPT_PROVIDER=openrouter` or
+`openai_compatible`), capped at `VS_METADATA_MAX_USD_PER_JOB` (default 0.02; 0 turns the call off, as does
+`VS_METADATA_LLM=off`). Without an LLM, or when its reply fails the checks, a deterministic fallback is used: the
+title from the script title, the description from the script's first sentences (quoted as written), hashtags from
+the search terms. LLM text may not break the research content rules (doses, protocols, cure claims, treatment
+advice), may not add a number the script does not state, and may not bring in a medical subject. Medical videos
+never use the LLM: their description quotes the fact-checked script, then the disclaimer, regulatory status and
+sources from `description.txt`. An edit keeps its parent's `metadata.json` and draws a new cover. Jobs finished
+before this bundle existed have neither file. `POST /purge` deletes both with the rest of the job's files.
 
 Links expire after `expires_in` seconds — fetch fresh ones when they do. They carry no
 API key, so anyone holding an unexpired link can download the artifact; treat them as

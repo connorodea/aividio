@@ -424,9 +424,14 @@ def _raising_pipeline(exc: BaseException):
     return _run
 
 
+_FAKE_BUNDLE = {"title": "t", "source": "fallback"}
+
+
 def _patch_pipeline(monkeypatch, run_pipeline_fn) -> None:
     # jobs.py binds run_pipeline at import time; build_providers and get_template are imported inside execute().
     monkeypatch.setattr(jobs, "run_pipeline", run_pipeline_fn)
+    # The fake pipelines write no timeline; the metadata bundle has its own tests (tests/test_metadata*.py).
+    monkeypatch.setattr("video_studio.metadata.write_bundle", lambda *_a, **_k: _FAKE_BUNDLE)
     monkeypatch.setattr("video_studio.pipeline.build_providers", _must_not_build_providers)
     monkeypatch.setattr("video_studio.templates.get_template", lambda _name: _FAKE_TEMPLATE)
 
@@ -510,7 +515,7 @@ def test_execute_success_records_progress_and_result(make_tenant, monkeypatch):
         row = db.get(Job, job_id)
         assert row.status == JobStatus.SUCCEEDED and row.error is None
         assert row.progress == 1.0 and row.detail == "done" and row.stage is None
-        assert row.result == {"duration_ms": 250, "size_bytes": 1024}
+        assert row.result == {"duration_ms": 250, "size_bytes": 1024, "metadata": _FAKE_BUNDLE}
         assert row.finished_at is not None and row.attempts == 1 and row.heartbeat_at is not None
 
 

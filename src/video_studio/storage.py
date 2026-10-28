@@ -20,8 +20,11 @@ DOWNLOADABLE = {
     "research.json": "application/json",
     "verification.json": "application/json",
     "description.txt": "text/plain; charset=utf-8",
+    # Upload metadata (title, description, hashtags) and a cover image; every job finished since VS-07-008 has them.
+    "metadata.json": "application/json",
+    "cover.jpg": "image/jpeg",
 }
-OPTIONAL_DOWNLOADS = frozenset({"research.json", "verification.json", "description.txt"})
+OPTIONAL_DOWNLOADS = frozenset({"research.json", "verification.json", "description.txt", "metadata.json", "cover.jpg"})
 
 
 def available_downloads(directory: Path) -> list[str]:

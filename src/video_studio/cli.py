@@ -385,6 +385,31 @@ def _youtube_login(args: argparse.Namespace) -> int:
     return 0
 
 
+def _job_metadata(c, files: dict, tmp: Path) -> dict:
+    """The job's metadata.json, or {} for jobs finished before it existed."""
+    if "metadata.json" not in files:
+        return {}
+    try:
+        return json.loads(c.download(files["metadata.json"], tmp / "metadata.json").read_text())
+    except (ValueError, OSError):
+        return {}
+
+
+def publish_fields(job: dict, meta: dict, args: argparse.Namespace) -> tuple[str, str, list[str]]:
+    """Title, description and tags for an upload: the flags win, then metadata.json, then the job itself.
+    The hashtags become tags and also end the description (YouTube shows them above the title)."""
+    hashtags = [h for h in meta.get("hashtags") or [] if isinstance(h, str)]
+    title = args.title or meta.get("title") or (job.get("result") or {}).get("title") or job.get("topic") or ""
+    if args.description:
+        description = args.description
+    elif meta.get("description"):
+        description = meta["description"] + ("\n\n" + " ".join(hashtags) if hashtags else "")
+    else:
+        description = job.get("topic") or ""
+    tags = args.tag or [h.lstrip("#") for h in hashtags]
+    return title, description, tags
+
+
 def _publish(args: argparse.Namespace) -> int:
     import tempfile
 
@@ -401,12 +426,13 @@ def _publish(args: argparse.Namespace) -> int:
         return 1
     creds = load_credentials(YT_DIR / "youtube_token.json")
     with tempfile.TemporaryDirectory() as tmp:
-        video = c.download(c.files(job["id"])["output.mp4"], Path(tmp) / "output.mp4")
+        files = c.files(job["id"])
+        video = c.download(files["output.mp4"], Path(tmp) / "output.mp4")
         v = next(s for s in probe(video)["streams"] if s["codec_type"] == "video")
         meta = VideoMeta(int(v["width"]), int(v["height"]), job["result"]["duration_ms"])
         kind = args.kind if args.kind != "auto" else classify(meta)
-        title = args.title or job["result"].get("title") or job["topic"]
-        body = build_metadata(kind, title, args.description or job["topic"], args.tag or [], args.privacy)
+        title, description, tags = publish_fields(job, _job_metadata(c, files, Path(tmp)), args)
+        body = build_metadata(kind, title, description, tags, args.privacy)
         with Progress(console=console) as bar:
             task = bar.add_task(f"uploading {kind}", total=1.0)
             video_id = upload(creds, video, body, progress=lambda f: bar.update(task, completed=f))

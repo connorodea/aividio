@@ -236,6 +236,12 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
                     template=template,
                     max_duration_ms=_max_duration_ms(job.tenant_id),
                 )
+            from video_studio.metadata import write_bundle
+
+            try:
+                summary["metadata"] = write_bundle(directory, settings)
+            except Exception:  # the video is done; a missing title/cover must not fail the job
+                log.warning("job %s metadata bundle failed", job_id, exc_info=True)
     except Cancelled:
         _set(job_id, status=JobStatus.CANCELLED, finished_at=utcnow())
         return JobStatus.CANCELLED
