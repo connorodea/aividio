@@ -1000,3 +1000,39 @@ async def test_create_rejects_bad_speed_and_survives_missing_voices(tmp_path):
         await settle(pilot)
         assert isinstance(app.screen, JobScreen)
         assert fc.jobs_by_id[app.screen.job_id]["options"] is None
+
+
+# ---------------------------------------------------------------- create: caption style
+
+
+async def test_create_with_caption_style_and_font(tmp_path):
+    fc = FakeClient()
+    app = make_app(tmp_path, fc)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("create")
+        await settle(pilot)
+        assert "always on" in static_text(app, "#caption-detail")
+        app.query_one("#caption-style", Select).value = "neon"
+        await settle(pilot)
+        assert "violet outline" in static_text(app, "#caption-detail")
+        font = app.query_one("#caption-font", Select)
+        assert not font.disabled
+        font.value = "font-1"
+        app.query_one("#topic", Input).value = "How tides work"
+        await pilot.click("#submit")
+        await settle(pilot)
+        assert isinstance(app.screen, JobScreen)
+        assert fc.jobs_by_id[app.screen.job_id]["options"] == {"caption_style": "neon", "caption_font": "font-1"}
+
+
+async def test_create_without_caption_choice_sends_nothing_and_survives_errors(tmp_path):
+    fc = FakeClient(fail={"caption_styles": ClientError("HTTP 503: down", status=503)})
+    app = make_app(tmp_path, fc)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("create")
+        await settle(pilot)
+        app.query_one("#topic", Input).value = "How tides work"
+        await pilot.click("#submit")
+        await settle(pilot)
+        assert isinstance(app.screen, JobScreen)
+        assert fc.jobs_by_id[app.screen.job_id]["options"] is None

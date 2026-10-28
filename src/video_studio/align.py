@@ -181,6 +181,14 @@ def align_cues(
             else:
                 end = min(span_end, chunks[i + 1][0].start_ms)
             end = max(start + 1, end)
-            cues.append(Cue(texts[i], start, end - start))
+            script_words = texts[i].split()
+            timed = None
+            if script_words and len(script_words) == len(chunk):
+                # One recognised word per script word: keep Whisper's timing, the script's spelling.
+                timed = tuple(
+                    (t, min(max(w.start_ms, start), end - 1), min(max(w.end_ms, w.start_ms + 1, start + 1), end))
+                    for t, w in zip(script_words, chunk, strict=True)
+                )
+            cues.append(Cue(texts[i], start, end - start, timed))
             prev_end = end
     return cues

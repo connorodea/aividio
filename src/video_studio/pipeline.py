@@ -21,7 +21,17 @@ from video_studio.effects import load_library, plan_effects
 from video_studio.providers.base import MediaProvider, ProviderError, Script, ScriptProvider, TTSProvider
 from video_studio.render import RenderError, render, verify_output
 from video_studio.templates import DEFAULT_TEMPLATE, Template, get_template
-from video_studio.timeline import Asset, AudioClip, Caption, Effects, Timeline, VisualClip
+from video_studio.timeline import (
+    Asset,
+    AudioClip,
+    Caption,
+    CaptionFont,
+    CaptionPreset,
+    CaptionWord,
+    Effects,
+    Timeline,
+    VisualClip,
+)
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +52,21 @@ STAGE_WEIGHTS = {"research": 0.04, "script": 0.02, "media": 0.08, "narration": 0
 
 class Cancelled(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class CaptionChoice:
+    """Per-job caption options for a generated video. All None keeps the template's own captions.
+
+    `font_file` is the tenant's uploaded font; it is copied into the job directory so the timeline stays
+    self-contained."""
+
+    style: str | None = None
+    emoji: bool | None = None
+    font_id: str | None = None
+    font_name: str | None = None
+    font_file: Path | None = None
+    font_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -387,7 +412,8 @@ def plan_timeline(
             cues.extend(cues_for_sentence(sentence, start, dur, template.words_per_caption))
         cues = merge_short(cues)
     for c in cues:
-        items.append(Caption(text=c.text, start_ms=c.start_ms, duration_ms=c.duration_ms))
+        words = [CaptionWord(text=t, start_ms=a, end_ms=b) for t, a, b in c.words] if c.words else None
+        items.append(Caption(text=c.text, start_ms=c.start_ms, duration_ms=c.duration_ms, words=words))
     return Timeline(
         width=width,
         height=height,
@@ -397,6 +423,26 @@ def plan_timeline(
         caption_style=template.caption_style,
         effects=effects,
     )
+
+
+def with_caption_choice(tl: Timeline, job_dir: Path, choice: CaptionChoice) -> Timeline:
+    """Apply a job's caption options: a caption preset and/or the tenant's font (copied into the job)."""
+    import shutil
+
+    update: dict = {}
+    if choice.style is not None:
+        update["caption_preset"] = CaptionPreset(style=choice.style, emoji=choice.emoji)
+    if choice.font_file is not None and choice.font_id and choice.font_sha256:
+        if choice.font_file.is_file():
+            rel = Path("fonts") / f"{choice.font_id}{choice.font_file.suffix.lower()}"
+            (job_dir / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(choice.font_file, job_dir / rel)
+            update["caption_font"] = CaptionFont(
+                id=choice.font_id, name=choice.font_name or choice.font_id, path=str(rel), sha256=choice.font_sha256
+            )
+        else:
+            log.warning("caption font %s is missing; captions use the default font", choice.font_id)
+    return tl.model_copy(update=update) if update else tl
 
 
 def scene_starts(script: Script) -> list[int]:
@@ -581,6 +627,7 @@ def run_pipeline(
     template: Template | None = None,
     max_duration_ms: int | None = None,
     seed: str | None = None,
+    captions: CaptionChoice | None = None,
     voiceover: "Voiceover | None" = None,
     transcribe: "Transcribe | None" = None,
 ) -> dict:
@@ -761,6 +808,8 @@ def run_pipeline(
         )
         if sheet is not None:
             tl = _with_research_cards(tl, job_dir, sheet, script.title, raw.get("claims", [])[: len(script.sentences)])
+        if captions is not None:
+            tl = with_caption_choice(tl, job_dir, captions)
         _write_json(tl_path, tl.model_dump(mode="json"))
     tl = Timeline.model_validate_json(tl_path.read_text())
 

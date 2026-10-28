@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { parseCaptionFonts, type CaptionFont } from "./captionFonts";
 import { parseCaptionStyles, type CaptionStyleOption } from "./captionStyles";
 import { parseTemplates, type Template } from "./templates";
 import { parseVoices, type Voice } from "./voices";
@@ -36,6 +37,17 @@ export async function getAccount(): Promise<Account | null> {
     return { plan: data.plan, limits: data.limits };
   } catch {
     return null;
+  }
+}
+
+/** This tenant's uploaded caption fonts; empty when there are none or the API is down. */
+export async function getCaptionFonts(): Promise<CaptionFont[]> {
+  try {
+    const res = await api("/v1/caption-fonts");
+    if (!res.ok) return [];
+    return parseCaptionFonts(await res.json());
+  } catch {
+    return [];
   }
 }
 

@@ -12,6 +12,8 @@ class Cue:
     text: str
     start_ms: int
     duration_ms: int
+    # (word, start_ms, end_ms) per word when speech recognition timed them; None means estimate from the cue.
+    words: tuple[tuple[str, int, int], ...] | None = None
 
 
 def chunk_words(sentence: str, max_words: int = MAX_WORDS) -> list[str]:

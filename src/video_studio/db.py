@@ -149,6 +149,25 @@ class Upload(Base):
     check_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class CaptionFont(Base):
+    """A TTF/OTF font a tenant uploaded for its captions. The file lives at fonts.font_path(); nothing user-named on
+    disk. `license_attestation` is the uploader's statement that they may use the font in videos."""
+
+    __tablename__ = "caption_fonts"
+    __table_args__ = (Index("ix_caption_fonts_tenant_created", "tenant_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(100))
+    filename: Mapped[str] = mapped_column(String(200))
+    format: Mapped[str] = mapped_column(String(8))
+    family: Mapped[str] = mapped_column(String(200))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    license_attestation: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (

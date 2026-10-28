@@ -28,9 +28,40 @@ def _render(args: argparse.Namespace) -> int:
         build_providers(settings, **_voice_kwargs(args)),
         settings,
         on_stage=lambda s: print(f"stage: {s}", file=sys.stderr),
+        **({"captions": choice} if (choice := _local_caption_choice(args)) is not None else {}),
     )
     print(json.dumps(summary, indent=2))
     return 0
+
+
+def _local_caption_choice(args: argparse.Namespace):
+    """--caption-style/--caption-emoji/--caption-font-file for a local render; None keeps the template's captions."""
+    style, emoji, font = args.caption_style, args.caption_emoji, args.caption_font_file
+    if style is None and emoji is None and font is None:
+        return None
+    if emoji is not None and style is None:
+        raise SystemExit("--caption-emoji needs --caption-style")
+    from video_studio.caption_styles import STYLES
+    from video_studio.pipeline import CaptionChoice
+
+    if style is not None and style not in STYLES:
+        raise SystemExit(f"unknown caption style; choose one of {', '.join(STYLES)}")
+    if font is None:
+        return CaptionChoice(style=style, emoji=emoji)
+    import hashlib
+
+    from video_studio.fonts import FontRejected, check_font
+
+    path = Path(font).expanduser()
+    try:
+        data = path.read_bytes()
+        checked = check_font(data, path.name, 50 * 1024 * 1024)
+    except (OSError, FontRejected) as exc:
+        raise SystemExit(f"caption font: {exc}") from exc
+    sha = hashlib.sha256(data).hexdigest()
+    return CaptionChoice(
+        style=style, emoji=emoji, font_id=sha[:16], font_name=checked.family, font_file=path, font_sha256=sha
+    )
 
 
 def _create_tenant(args: argparse.Namespace) -> int:
@@ -163,7 +194,9 @@ def _make(args: argparse.Namespace) -> int:
     extra = {"script": script} if script is not None else {}
     if getattr(args, "voiceover", None):
         extra["voiceover_upload_id"] = _upload_voiceover(c, Path(args.voiceover).expanduser(), console)
-    job = c.create_job(args.topic, args.idempotency_key, args.template, **extra, **_voice_kwargs(args))
+    job = c.create_job(
+        args.topic, args.idempotency_key, args.template, **extra, **_voice_kwargs(args), **_caption_kwargs(args)
+    )
     console.print(f"created job [magenta]{job['id']}[/] with template [bold]{job['template']}[/]")
     job = _watch(c, job["id"], console)
     if job["status"] != "succeeded":
@@ -627,6 +660,68 @@ def _add_voice_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--speed", type=_speed, help="narration speed 0.7-1.3; 1.0 = natural (default: template pace)")
 
 
+def _caption_kwargs(args: argparse.Namespace) -> dict:
+    """--caption-style/--caption-font/--caption-emoji as keyword arguments, only those given."""
+    if args.caption_emoji is not None and args.caption_style is None:
+        raise SystemExit("--caption-emoji needs --caption-style")
+    return {k: v for k in ("caption_style", "caption_font", "caption_emoji") if (v := getattr(args, k)) is not None}
+
+
+def _add_caption_args(p: argparse.ArgumentParser, local: bool = False) -> None:
+    p.add_argument("--caption-style", help="caption style id from `video-studio caption-styles` (default: template's)")
+    p.add_argument(
+        "--caption-emoji",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="icons above key words (default: the style's own setting)",
+    )
+    if local:
+        p.add_argument("--caption-font-file", help="TTF/OTF font for the captions (you must hold a license for it)")
+    else:
+        p.add_argument("--caption-font", help="font id from `video-studio fonts list`")
+
+
+def _caption_styles(args: argparse.Namespace) -> int:
+    c = _client()
+    if args.preview:
+        dest = c.caption_style_preview(args.preview, Path(args.out) / f"caption-style-{args.preview}.png")
+        _console().print(f"saved preview to {dest}")
+        return 0
+    from rich.table import Table
+
+    t = Table(title="Caption styles")
+    for col in ("id", "name", "animation", "position", "box", "emoji", "description"):
+        t.add_column(col)
+    for s in c.caption_styles():
+        t.add_row(
+            s["id"], s["name"], s["animation"], s["position"], "yes" if s["box"] else "", "yes" if s["emoji"] else "",
+            s["description"],
+        )  # fmt: skip
+    _console().print(t)
+    return 0
+
+
+def _fonts(args: argparse.Namespace) -> int:
+    c, console = _client(), _console()
+    if args.fcmd == "upload":
+        font = c.upload_caption_font(Path(args.file).expanduser(), args.license, args.name or "")
+        console.print(f"uploaded font [magenta]{font['id']}[/] ({font['family']}); use --caption-font {font['id']}")
+        return 0
+    if args.fcmd == "delete":
+        font = c.delete_caption_font(args.font_id)
+        console.print(f"deleted font {font['id']} ({font['name']})")
+        return 0
+    from rich.table import Table
+
+    t = Table(title="Caption fonts")
+    for col in ("id", "name", "family", "format", "size", "license"):
+        t.add_column(col)
+    for f in c.caption_fonts():
+        t.add_row(f["id"], f["name"], f["family"], f["format"], str(f["size_bytes"]), f["license_attestation"][:40])
+    console.print(t)
+    return 0
+
+
 def _cancel(args: argparse.Namespace) -> int:
     job = _client().cancel(args.job_id)
     _console().print(f"job {job['id'][:8]} -> {job['status']}")
@@ -747,6 +842,7 @@ def main(argv: list[str] | None = None) -> int:
         help="bold | minimal | karaoke | calm | vintage-film | vhs | cinematic | auto (= `recommend` pick)",
     )
     _add_voice_args(p)
+    _add_caption_args(p)
     p.add_argument(
         "--voiceover",
         metavar="FILE",
@@ -852,6 +948,24 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="videos")
     p.set_defaults(func=_voices)
 
+    p = sub.add_parser("caption-styles", help="List caption styles, or save a style's preview PNG")
+    p.add_argument("--preview", metavar="STYLE_ID", help="download this style's preview PNG")
+    p.add_argument("--out", default="videos")
+    p.set_defaults(func=_caption_styles)
+
+    p = sub.add_parser("fonts", help="Your caption fonts: list, upload (TTF/OTF) or delete")
+    fsub = p.add_subparsers(dest="fcmd", required=True)
+    f = fsub.add_parser("list")
+    f.set_defaults(func=_fonts)
+    f = fsub.add_parser("upload")
+    f.add_argument("file", help=".ttf or .otf file")
+    f.add_argument("--license", required=True, help="your statement that you may use this font in videos")
+    f.add_argument("--name", help="display name (default: the font's family)")
+    f.set_defaults(func=_fonts)
+    f = fsub.add_parser("delete")
+    f.add_argument("font_id")
+    f.set_defaults(func=_fonts)
+
     p = sub.add_parser("watch", help="Live progress for a job")
     p.add_argument("job_id")
     p.add_argument("--download", action="store_true")
@@ -886,6 +1000,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("topic")
     p.add_argument("--out", required=True, help="Job directory")
     _add_voice_args(p)
+    _add_caption_args(p, local=True)
     p.set_defaults(func=_render)
 
     p = sub.add_parser("create-tenant", help="[server] Create a tenant and print its API key once")

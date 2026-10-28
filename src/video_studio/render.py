@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from video_studio.timeline import CaptionStyle, Card, Timeline, VisualClip
+from video_studio.timeline import Caption, CaptionStyle, Card, Timeline, VisualClip
 
 FONT_PATH = Path(__file__).resolve().parent / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
 MAX_ZOOM = 1.15
@@ -267,6 +267,48 @@ def render_card_png(card: Card, width: int, height: int, out: Path) -> CaptionIm
     return CaptionImage(out, 0, 0)
 
 
+def caption_words(captions: list[Caption]) -> list:
+    """Word timings for every caption: recognised ones when the caption has them, else the cue's time shared by
+    character count (the same weighting the cue planner uses)."""
+    import re
+
+    from video_studio.edit_ops import Word
+
+    out: list[Word] = []
+    for c in captions:
+        end = c.start_ms + c.duration_ms
+        if c.words:
+            out += [Word(w.text, max(c.start_ms, w.start_ms), min(end, max(w.end_ms, w.start_ms + 1))) for w in c.words]
+            continue
+        tokens = c.text.split()
+        weights = [max(1, len(re.sub(r"[^\w]", "", t))) for t in tokens]
+        total, acc = sum(weights), 0
+        for t, w in zip(tokens, weights, strict=True):
+            start = c.start_ms + round(c.duration_ms * acc / total)
+            acc += w
+            out.append(Word(t, start, max(start + 1, c.start_ms + round(c.duration_ms * acc / total))))
+    return out
+
+
+def render_caption_track(tl: Timeline, work_dir: Path, font_path: Path | None) -> Path:
+    """Rasterize the timeline's caption preset into one transparent overlay stream (an ffmpeg concat list)."""
+    from video_studio import caption_styles as cs
+
+    assert tl.caption_preset is not None
+    spec = cs.get_style(tl.caption_preset.style)
+    if tl.caption_preset.emoji is not None:
+        spec = spec.model_copy(update={"emoji": tl.caption_preset.emoji})
+    pages: list[cs.Page] = []
+    # Pages never span two cues, so nothing shows across a <break>; inside a cue a page holds until the next one.
+    for c in tl.captions():
+        cue = cs.group_pages(caption_words([c]), spec.words_per_page, hold_ms=0)
+        for k, page in enumerate(cue):
+            end = cue[k + 1].start_ms if k + 1 < len(cue) else c.start_ms + c.duration_ms
+            pages.append(cs.Page(page.words, page.start_ms, max(end, page.start_ms + 1)))
+    raster = cs.rasterize(pages, spec, tl.duration_ms, work_dir / "captions", tl.width, tl.height, font_path=font_path)
+    return raster.concat_file
+
+
 Progress = Callable[[float, str], None]
 SEGMENT_SHARE = 0.45  # share of render time spent on per-scene segments; the rest is the final encode
 
@@ -334,12 +376,24 @@ def render(
     for a in audio:
         inputs += ["-threads", "1", "-i", str(asset_root / tl.asset(a.asset_id).path)]
     caption_font = fxmod.font_path(fx, effects_root)
-    caption_imgs = [
-        render_caption_png(
-            c.text, tl.caption_style, tl.width, tl.height, work_dir / f"cap_{i:03d}.png", font_path=caption_font
-        )
-        for i, c in enumerate(tl.captions())
-    ]
+    if tl.caption_font is not None:
+        custom = asset_root / tl.caption_font.path
+        if custom.is_file():
+            caption_font = custom
+        else:
+            log.warning("caption font %s is missing; using the default font", tl.caption_font.id)
+    caption_track: Path | None = None
+    if tl.caption_preset is not None:
+        caption_track = render_caption_track(tl, work_dir, caption_font)
+        inputs += ["-threads", "1", "-protocol_whitelist", "file", "-f", "concat", "-i", str(caption_track)]
+        caption_imgs = []
+    else:
+        caption_imgs = [
+            render_caption_png(
+                c.text, tl.caption_style, tl.width, tl.height, work_dir / f"cap_{i:03d}.png", font_path=caption_font
+            )
+            for i, c in enumerate(tl.captions())
+        ]
     card_imgs = [
         render_card_png(c, tl.width, tl.height, work_dir / f"card_{i:02d}.png") for i, c in enumerate(tl.cards())
     ]
@@ -347,7 +401,8 @@ def render(
         inputs += ["-threads", "1", "-i", str(ci.path)]
 
     v_label = "0:v"
-    first_cap = 1 + len(audio)
+    track_inputs = 1 if caption_track is not None else 0
+    first_cap = 1 + len(audio) + track_inputs
     # Effect inputs are appended after every caption and card still.
     first_fx = first_cap + len(caption_imgs) + len(card_imgs)
     fx_graph = fxmod.Graph()
@@ -356,8 +411,13 @@ def render(
         v_label = fxmod.video_graph(tl, fx, effects_root, "0:v", first_fx, fx_graph)
         filters += fx_graph.filters
         fx_graph.filters = []
+    if caption_track is not None:
+        filters.append(f"[{1 + len(audio)}:v]format=rgba[captrack]")
+        filters.append(f"[{v_label}][captrack]overlay=0:0:eof_action=pass:format=auto[vcap]")
+        v_label = "vcap"
     # Cards go on top of captions so the disclaimer is never covered; their stills follow the captions' inputs.
-    overlays = list(zip(tl.captions(), caption_imgs, strict=True)) + list(zip(tl.cards(), card_imgs, strict=True))
+    overlays = list(zip(tl.captions(), caption_imgs, strict=True)) if caption_imgs else []
+    overlays += list(zip(tl.cards(), card_imgs, strict=True))
     for i, (cue, ci) in enumerate(overlays):
         start, end = cue.start_ms / 1000, (cue.start_ms + cue.duration_ms) / 1000
         nxt = f"v{i}"

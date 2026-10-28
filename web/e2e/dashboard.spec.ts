@@ -295,3 +295,16 @@ test("create form offers installed voices with a playable preview", async ({ pag
   expect((await res.body()).subarray(0, 4).toString()).toBe("RIFF");
   await expect(page.getByTestId("voice-preview")).toBeEnabled();
 });
+
+test("create form offers caption styles with preview stills", async ({ page }) => {
+  await login(page);
+  const neon = page.getByTestId("caption-style-neon");
+  await expect(neon).toBeVisible();
+  await expect(page.getByTestId("caption-style-template").locator("input")).toBeChecked();
+  await expect(page.getByTestId("caption-font")).toBeDisabled();
+  await neon.click();
+  await expect(neon.locator("input")).toBeChecked();
+  const img = await page.request.get("/caption-styles/neon.png");
+  expect(img.status()).toBe(200);
+  expect(img.headers()["content-type"]).toContain("image/png");
+});

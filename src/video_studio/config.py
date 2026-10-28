@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     whisper_model: str = "base.en"
     # Uploaded videos can be in any language, so their transcription uses a multilingual model by default.
     upload_whisper_model: str = "base"
+    # Tenant caption fonts (POST /v1/caption-fonts): largest accepted file and how many one tenant may keep.
+    caption_font_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    caption_fonts_per_tenant: int = Field(default=20, ge=1, le=500)
 
     openrouter_api_key: str = Field(default="", repr=False)
     openrouter_model: str = "z-ai/glm-5.3"

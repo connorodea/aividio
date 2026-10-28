@@ -143,7 +143,15 @@ Request body (`application/json`, required) — `JobCreate`:
 | `script` | string | no | Narrate this text instead of a written script; not with `source_upload_id`. 20–5000 characters, at most 40 narration lines after splitting on `. ! ? …` (and CJK/Arabic marks; `2.5` and `1,000` are not breaks) and at each `<break>`. May use [script markup](#script-markup): blank lines for scenes, `[notes]` for visuals, `<break 1s>` for pauses; malformed markup is `422`. The `topic` becomes the title and the footage search term (a scene's `[note]` replaces the search term for that scene). Research and the director pipeline are skipped; a script that reads as medical fails the job (`error` says why) unless the operator set `VS_RESEARCH=off`. Echoed in `JobOut.options.script`; an `Idempotency-Key` replay with a different script is `409` |
 | `voice` | string | no | A voice `id` from `GET /v1/voices`; not with `source_upload_id`. Default: the template's voice (`voice` in `GET /v1/templates`) when it is installed on this server, else the server's voice (`VS_KOKORO_VOICE`); an espeak server ignores template voices. A voice that is not installed is `422`; so is any voice on a server that narrates with espeak (`VS_TTS_PROVIDER=espeak`): espeak voices are not mapped to Kokoro ones, so a job never silently gets a voice the caller did not pick. A `voicebox:<profile id>` voice narrates with the tenant's own Voicebox server (see [Voicebox](#voicebox-bring-your-own-voices)); it needs a saved connection that lists that profile (`422` otherwise, `503` when the Voicebox cannot be reached). Echoed in `JobOut.options.voice` |
 | `voiceover_upload_id` | string (uuid) | no | A `ready` audio upload (`kind: "audio"`, see [Voiceovers](#voiceovers)) that narrates the video instead of text-to-speech. Needs `topic` (the title and fallback footage search term); not with `source_upload_id`, `script`, `voice` or `speed` (`422`). Another tenant's or an unknown upload is `404`; one that is not `ready` is `409`; a video upload, a voiceover longer than the plan's video length minus the template's closing hold (`tail_ms`, 400–1200 ms), or a server without speech recognition (the `asr` extra) is `422`. Echoed in `JobOut.options.voiceover_upload_id`; an `Idempotency-Key` replay with a different one is `409` |
+| `caption_style` | string | no | A caption style `id` from `GET /v1/caption-styles`; not with `source_upload_id` (uploads use `captions.style`). Replaces the template's static captions with that style's animated caption track, timed per word (Whisper word timings when the `asr` extra is installed, else the cue's time shared by word length). Default (omitted): the template's own captions, exactly as before. Burned-in captions are on either way. Unknown id is `422`. A job with a caption style runs the one-shot pipeline even when `VS_PIPELINE=director` |
+| `caption_font` | string (uuid) | no | A font `id` from `GET /v1/caption-fonts` (this tenant's). Another tenant's or a deleted font is `404`. Without `caption_style` it changes only the template captions' font |
+| `caption_emoji` | boolean | no | Icons above key words (money, fast, idea …) on or off; needs `caption_style` (`422` without). Default: the style's own setting |
 | `speed` | number | no | 0.7–1.3, narration speed; 1.0 is the voice's natural pace (about 172 wpm). Default: the template's pace. Works with every engine (espeak: 172 × speed wpm; Voicebox: the audio's tempo is changed by this factor); not with `source_upload_id`. The director pipeline keeps its own 140–160 wpm pace gate and ignores it. Echoed in `JobOut.options.speed` |
+
+Caption options are echoed in `JobOut.options` (`caption_style`, `caption_font`, `caption_emoji`) and recorded in
+the job's `timeline.json` (`caption_preset`, and `caption_font` with the font copied into the job directory, so a
+later font delete does not change a finished video). An `Idempotency-Key` replay with different caption options is
+`409`.
 
 The voice, engine and speed that narrated a job are recorded in its `narration.json` (`engine`, `voice`,
 `speed`) and in the timeline's `narration` asset `provenance`.
@@ -217,6 +225,13 @@ Pick a voice and speed (see `GET /v1/voices`):
 ```bash
 curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
   -d '{"topic": "How tides work", "voice": "bf_emma", "speed": 1.2}'
+```
+
+Pick a caption style and your own font (see `GET /v1/caption-styles`, `POST /v1/caption-fonts`):
+
+```bash
+curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d "{\"topic\": \"How tides work\", \"caption_style\": \"neon\", \"caption_font\": \"$FONT_ID\"}"
 ```
 
 Narrate your own script:
@@ -427,13 +442,77 @@ curl -s -X POST -H "Authorization: Bearer $KEY" "$BASE/v1/integrations/voicebox/
 
 ### `GET /v1/caption-styles`
 
-Animated caption styles for jobs made from uploads. Same shape as `GET /v1/templates` (`id`, `name`,
-`description`, `caption_style`) plus `animation` (`pop`, `highlight`, `sweep`, `emoji` or `boxed`) and
-`accent_color`. Pass an `id` as `captions.style` in `POST /v1/jobs`.
+Named caption styles, for generated videos (`caption_style` in `POST /v1/jobs`) and uploads (`captions.style`).
+Same shape as `GET /v1/templates` (`id`, `name`, `description`, `caption_style`) plus:
+
+| Field | Meaning |
+|---|---|
+| `animation` | `pop`, `bounce` (words appear one by one), `highlight` (the spoken word changes colour), `sweep` (colour fills each word as it is spoken), `boxed` (a box marks the spoken word), `underline` (a bar slides under the spoken word), `fade` (words fade in as spoken), `emoji`, `static` |
+| `accent_color` | Colour of the spoken word, underline or key words |
+| `font` | The default font; a `caption_font` replaces it |
+| `uppercase`, `words_per_page` | Text case and how many words show at once |
+| `position` | `upper`, `middle` or `lower`. Every style stays inside the 9:16 safe zone: below the top 10% and above the bottom 20% of the frame, which platform headers and buttons cover |
+| `box` | A rounded box is drawn behind the text |
+| `emoji` | Icons above key words by default (`caption_emoji` overrides) |
+| `active_word` | The style marks the word being spoken, using word timings |
+| `preview_url` | `GET /v1/caption-styles/{id}/preview.png` |
+
+Styles: `pop`, `highlight`, `sweep`, `emoji`, `boxed`, `classic`, `neon`, `typewriter`, `underline`, `minimal`,
+`headline`, `bounce`, `fire`, `soft-fade`. The first five keep their earlier look.
+
+Responses: `200`; `401` — bad key.
 
 ```bash
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/caption-styles"
 ```
+
+### `GET /v1/caption-styles/{style_id}/preview.png`
+
+A 360×640 PNG of the style on a plain gradient, third word just spoken. Public (no key): it holds no tenant data,
+so a page can use it as an `<img>` source. Cached for a day. `404` for an unknown style.
+
+```bash
+curl -s -o neon.png "$BASE/v1/caption-styles/neon/preview.png"
+```
+
+### `POST /v1/caption-fonts`
+
+Upload a TTF or OTF font for this tenant's captions. The request body is the raw font file
+(`Content-Type: application/octet-stream`); the rest are query parameters:
+
+| Parameter | Required | Meaning |
+|---|---|---|
+| `filename` | yes | 5–200 characters, must end in `.ttf` or `.otf` |
+| `license_attestation` | yes | 10–1000 characters: your statement that you may use this font in videos (for example `SIL Open Font License 1.1`). Stored with the font and returned by every font endpoint |
+| `name` | no | Display name (≤ 100 characters); default: the font's family and style |
+
+The font must start with a TrueType/OpenType signature (WOFF, WOFF2 and `.ttc` collections are refused) and must
+load and draw letters; this check runs in a separate process with a 15 s limit. The file is stored under a name
+built from UUIDs only. Limits: `VS_CAPTION_FONT_MAX_BYTES` (default 5 MiB) per file and
+`VS_CAPTION_FONTS_PER_TENANT` (default 20) per tenant.
+
+Responses: `201` — `CaptionFont` (`id`, `name`, `filename`, `format`, `family`, `size_bytes`, `sha256`,
+`license_attestation`, `created_at`); `401`; `409` — the tenant already has the maximum number of fonts; `413` —
+file too large; `422` — wrong extension, not a font, a font that does not load, or a missing/short attestation.
+
+```bash
+curl -s -X POST "$BASE/v1/caption-fonts?filename=Inter-Bold.ttf&license_attestation=SIL%20OFL%201.1" \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/octet-stream" --data-binary @Inter-Bold.ttf
+```
+
+### `GET /v1/caption-fonts`
+
+This tenant's fonts, newest first. Another tenant's fonts never appear.
+
+### `GET /v1/caption-fonts/{font_id}`
+
+One font. `404` when it does not exist or belongs to another tenant.
+
+### `DELETE /v1/caption-fonts/{font_id}`
+
+Delete the font file and record. Finished videos keep their look (each job holds its own copy); a queued job
+that has not started rendering falls back to the default font. `404` when it does not exist or belongs to
+another tenant.
 
 ### `POST /v1/uploads`
 

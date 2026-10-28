@@ -276,13 +276,13 @@ def test_render_command(monkeypatch, capsys):
     monkeypatch.setattr("video_studio.config.get_settings", lambda: object())
     monkeypatch.setattr("video_studio.pipeline.build_providers", lambda s: None)
 
-    def fake_run(topic, out, providers, settings, on_stage=None):
-        seen.update(topic=topic, out=out)
+    def fake_run(topic, out, providers, settings, on_stage=None, captions=None):
+        seen.update(topic=topic, out=out, captions=captions)
         return {"scenes": 2, "duration_ms": 1000}
 
     monkeypatch.setattr("video_studio.pipeline.run_pipeline", fake_run)
     assert cli.main(["render", "bees", "--out", "videos/bees"]) == 0
-    assert seen["topic"] == "bees" and str(seen["out"]).endswith("bees")
+    assert seen["topic"] == "bees" and str(seen["out"]).endswith("bees") and seen["captions"] is None
     out = capsys.readouterr().out
     assert '"scenes": 2' in out
 
@@ -403,3 +403,82 @@ def test_keyboard_interrupt_returns_130(plain_console, monkeypatch):
 
     monkeypatch.setattr(cli, "_jobs", boom)  # main() binds the handler by global name at call time
     assert cli.main(["jobs"]) == 130
+
+
+def test_make_passes_caption_options(fake_client_factory, monkeypatch, tmp_path):
+    monkeypatch.setattr(tui, "waveform", lambda *a, **k: None)
+    monkeypatch.setattr(tui, "extract_frames", lambda *a, **k: [])
+    seen = {}
+
+    class C(FakeClient):
+        def create_job(self, topic, key=None, template="bold", **kw):
+            seen.update(kw)
+            return _ok_job("job-c")
+
+    fake_client_factory(C(job=_ok_job("job-c")))
+    argv = ["make", "Tides", "--out", str(tmp_path), "--caption-style", "neon", "--no-caption-emoji"]
+    assert cli.main([*argv, "--caption-font", "f-1"]) == 0
+    assert seen == {"caption_style": "neon", "caption_emoji": False, "caption_font": "f-1"}
+    seen.clear()
+    assert cli.main(["make", "Tides", "--out", str(tmp_path)]) == 0
+    assert seen == {}  # nothing sent when no caption flag is given
+    with pytest.raises(SystemExit, match="needs --caption-style"):
+        cli.main(["make", "Tides", "--caption-emoji"])
+
+
+def test_caption_styles_and_fonts_commands(fake_client_factory, capsys, tmp_path):
+    from tests.caption_font_fixtures import TTF
+
+    calls = []
+
+    class C(FakeClient):
+        def caption_styles(self):
+            row = {"id": "neon", "name": "Neon", "animation": "highlight", "position": "middle", "box": False}
+            return [{**row, "emoji": False, "description": "Glows"}]
+
+        def caption_style_preview(self, style_id, dest):
+            calls.append(("preview", style_id))
+            return dest
+
+        def caption_fonts(self):
+            f = {"id": "f-1", "name": "Blocks", "family": "VS Test Blocks", "format": "ttf", "size_bytes": 4592}
+            return [{**f, "license_attestation": "OFL"}]
+
+        def upload_caption_font(self, path, license_attestation, name=""):
+            calls.append(("upload", path.name, license_attestation, name))
+            return {"id": "f-2", "family": "VS Test Blocks"}
+
+        def delete_caption_font(self, font_id):
+            calls.append(("delete", font_id))
+            return {"id": font_id, "name": "Blocks"}
+
+    fake_client_factory(C(job=_ok_job()))
+    assert cli.main(["caption-styles"]) == 0
+    assert "Neon" in capsys.readouterr().out
+    assert cli.main(["caption-styles", "--preview", "neon", "--out", str(tmp_path)]) == 0
+    assert cli.main(["fonts", "list"]) == 0
+    assert "VS Test Blocks" in capsys.readouterr().out
+    assert cli.main(["fonts", "upload", str(TTF), "--license", "SIL OFL 1.1"]) == 0
+    assert cli.main(["fonts", "delete", "f-1"]) == 0
+    assert calls == [("preview", "neon"), ("upload", "VSTestBlocks.ttf", "SIL OFL 1.1", ""), ("delete", "f-1")]
+    with pytest.raises(SystemExit):
+        cli.main(["fonts", "upload", str(TTF)])  # --license is required
+
+
+def test_local_render_caption_choice(tmp_path):
+    import argparse
+
+    from tests.caption_font_fixtures import TTF
+
+    def ns(**kw):
+        return argparse.Namespace(**{"caption_style": None, "caption_emoji": None, "caption_font_file": None, **kw})
+
+    assert cli._local_caption_choice(ns()) is None
+    choice = cli._local_caption_choice(ns(caption_style="bounce", caption_font_file=str(TTF)))
+    assert choice.style == "bounce" and choice.font_file == TTF and len(choice.font_sha256) == 64
+    with pytest.raises(SystemExit, match="unknown caption style"):
+        cli._local_caption_choice(ns(caption_style="nope"))
+    bad = tmp_path / "bad.ttf"
+    bad.write_bytes(b"nope")
+    with pytest.raises(SystemExit, match="caption font"):
+        cli._local_caption_choice(ns(caption_style="neon", caption_font_file=str(bad)))

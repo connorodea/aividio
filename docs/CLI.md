@@ -67,8 +67,10 @@ language, gender); pick one and press **▶ Preview voice** to download its shor
 (`GET /v1/voices/{id}/preview`, saved under `<download dir>/voice-previews/`) and play it. Leave the voice on
 **Server default voice** to keep the server's voice. Type a speed from 0.7 to 1.3 (1.0 = natural pace), or leave
 it blank for the template's pace; any other value is refused before anything is sent. On a server that narrates
-with espeak the list is disabled. Enter in the topic field or **Render video** submits `POST /v1/jobs` and opens
-the live job view.
+with espeak the list is disabled. **Captions**: burned-in captions are always on. Leave the style on
+**Template captions** to keep the template's own captions, or pick a style from `GET /v1/caption-styles` (its
+description shows below). The font list holds your uploaded fonts (`GET /v1/caption-fonts`); it is disabled when
+you have none. Enter in the topic field or **Render video** submits `POST /v1/jobs` and opens the live job view.
 
 ### 3. Live job view
 
@@ -205,6 +207,23 @@ The file is uploaded first (chunked, resumable), then the job transcribes it wit
 at their spoken times and each sentence is one scene. `--voiceover` cannot be combined with `--script-file`,
 `--voice` or `--speed` (the server answers `422`). See docs/API.md, "Voiceovers".
 
+Pick a caption style and your own font (burned-in captions stay on; without `--caption-style` the template's
+captions are used):
+
+```bash
+video-studio caption-styles                           # id, name, animation, position, box, emoji
+video-studio caption-styles --preview neon            # save caption-style-neon.png
+video-studio fonts upload Inter-Bold.ttf --license "SIL OFL 1.1"   # prints the font id
+video-studio fonts list
+video-studio make "How tides work" --caption-style neon --caption-font <font id> --open
+video-studio make "Save money fast" --caption-style highlight --caption-emoji   # icons on key words
+video-studio fonts delete <font id>
+video-studio render "How tides work" --out job1 --caption-style bounce --caption-font-file Inter-Bold.ttf  # server-side
+```
+
+`--caption-emoji`/`--no-caption-emoji` need `--caption-style`. Fonts must be `.ttf` or `.otf`, at most 5 MiB by
+default, and `--license` (your statement that you may use the font) is required.
+
 Caption your own talking-head video (no full-screen app needed):
 
 ```bash
@@ -213,8 +232,9 @@ video-studio caption talk.mov --hook "3 things nobody tells you" --silence-ms 60
 video-studio caption talk.webm --local --no-zoom                 # in-process, no API (needs ffmpeg + the asr extra)
 ```
 
-The upload is chunked and resumes after a dropped connection. Styles: `pop`, `highlight`, `sweep`, `emoji`,
-`boxed` (`GET /v1/caption-styles`). `--keep-silences`, `--keep-fillers`, `--no-zoom` and `--no-hook` turn the
+The upload is chunked and resumes after a dropped connection. Styles: any id from `video-studio caption-styles`
+(`pop`, `highlight`, `sweep`, `emoji`, `boxed`, `classic`, `neon`, `typewriter`, `underline`, `minimal`,
+`headline`, `bounce`, `fire`, `soft-fade`). `--keep-silences`, `--keep-fillers`, `--no-zoom` and `--no-hook` turn the
 automatic edits off. The live view shows the upload stages: Upload, Transcribe, Cut, Captions, Render.
 
 Publish a finished video to YouTube (connect once with `video-studio youtube login`):

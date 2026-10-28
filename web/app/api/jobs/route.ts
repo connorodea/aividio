@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { api } from "@/lib/api";
+import { FONT_ID, STYLE_ID } from "@/lib/captionFonts";
 import { VOICE_ID, validSpeed } from "@/lib/voices";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +60,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (speed === null) return NextResponse.json({ error: "speed must be 0.7-1.3" }, { status: 400 });
     narration.speed = speed;
   }
+  if (input?.caption_style != null) {
+    if (typeof input.caption_style !== "string" || !STYLE_ID.test(input.caption_style)) {
+      return NextResponse.json({ error: "invalid caption style" }, { status: 400 });
+    }
+    narration.caption_style = input.caption_style;
+  }
+  if (input?.caption_font != null) {
+    if (typeof input.caption_font !== "string" || !FONT_ID.test(input.caption_font)) {
+      return NextResponse.json({ error: "invalid caption font" }, { status: 400 });
+    }
+    narration.caption_font = input.caption_font;
+  }
+  if (typeof input?.caption_emoji === "boolean") narration.caption_emoji = input.caption_emoji;
   if (input?.script != null) {
     if (typeof input.script !== "string" || input.script.trim().length < 20 || input.script.length > 5000) {
       return NextResponse.json({ error: "script must be 20-5000 characters" }, { status: 400 });

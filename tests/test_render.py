@@ -185,3 +185,46 @@ def test_ffmpeg_cpu_cap_allows_every_core_for_the_wall_timeout(monkeypatch):
     assert cpu_seconds(900) == 3600
     monkeypatch.setattr("os.cpu_count", lambda: None)
     assert cpu_seconds(900) == 900
+
+
+def test_pipeline_with_caption_style_and_tenant_font(tmp_path):
+    """A job's caption_style replaces the template's static captions with the style's animated overlay track."""
+    from PIL import Image
+
+    from tests.caption_font_fixtures import TTF
+    from video_studio.pipeline import CaptionChoice
+    from video_studio.providers.offline import ProceduralMediaProvider
+
+    providers = Providers(script=DeterministicScriptProvider(), media=ProceduralMediaProvider(), tts=EspeakTTS())
+    choice = CaptionChoice(style="headline", font_id="blocks", font_name="Blocks", font_file=TTF, font_sha256="x")
+    summary = run_pipeline("Why bees matter", tmp_path, providers, Settings(), captions=choice)
+    tl = json.loads((tmp_path / "timeline.json").read_text())
+    assert tl["caption_preset"] == {"style": "headline", "emoji": None}
+    assert (tmp_path / tl["caption_font"]["path"]).read_bytes() == TTF.read_bytes()
+    info = probe(tmp_path / "output.mp4")
+    codecs = {s["codec_type"]: s["codec_name"] for s in info["streams"]}
+    assert codecs == {"video": "h264", "audio": "aac"}
+    assert abs(float(info["format"]["duration"]) * 1000 - summary["duration_ms"]) < 150
+    # headline draws a yellow box in the upper third while a caption is on screen
+    cap = next(i for i in tl["items"] if i["type"] == "caption")
+    frame = tmp_path / "frame.png"
+    t = (cap["start_ms"] + cap["duration_ms"] / 2) / 1000
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-ss",
+            f"{t:.3f}",
+            "-i",
+            str(tmp_path / "output.mp4"),
+            "-frames:v",
+            "1",
+            str(frame),
+        ],
+        check=True,
+    )
+    img = Image.open(frame).convert("RGB").crop((0, 192, 1080, 960))
+    yellow = sum(1 for r, g, b in img.getdata() if r > 220 and g > 180 and b < 80)
+    assert yellow > 5000

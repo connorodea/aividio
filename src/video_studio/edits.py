@@ -122,4 +122,6 @@ def apply_edits(tl: Timeline, req: EditRequest) -> Timeline:
         assets=list(tl.assets),
         items=new_items,
         caption_style=req.caption_style if req.caption_style is not None else tl.caption_style,
+        caption_preset=tl.caption_preset,
+        caption_font=tl.caption_font,
     )

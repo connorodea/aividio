@@ -827,7 +827,7 @@
       "id": "VS-07-005",
       "phase": "P6",
       "title": "Caption style pack: 12+ templates, active-word highlight, emojis, custom fonts",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P1",
       "owner": "",
       "dependencies": [
@@ -836,7 +836,7 @@
       "points": 5,
       "linear_id": "",
       "todoist_id": "6hqcWcxFMr6PhRvj",
-      "evidence": "",
+      "evidence": "Delivered as VS-11-003 (PR feat/caption-styles); see that entry.",
       "acceptance": [
         "At least 12 caption templates, each with a preview frame in GET /v1/templates",
         "Per-word highlight color and emphasis words in CaptionStyle and the caption editor",
@@ -853,6 +853,36 @@
         "F-58"
       ],
       "evidence_required": "Real playable MP4 rendered through the API on a local stack, attached to the PR: ffprobe shows the expected resolution (1080x1920 unless stated), H.264 + AAC with an audible audio stream, duration within 150 ms of the timeline; sampled frames show the captions/visuals the task changes; scripts/gate.sh green on the PR head",
+      "needs_decision": false
+    },
+    {
+      "id": "VS-11-003",
+      "phase": "P6",
+      "title": "Subtitles: caption style pack, tenant fonts, per-job caption_style",
+      "status": "In Review",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "6hrG74Mm2wfXx3wj",
+      "evidence": "PR feat/caption-styles. 14 named styles (5 existing + classic, neon, typewriter, underline, minimal, headline, bounce, fire, soft-fade) kept inside the 9:16 safe zone (10% top, 20% bottom); active-word looks (highlight, sweep, boxed, underline) use Whisper word timings when present, else character-weighted cue timing; emoji icons on key words per style or caption_emoji. Tenant TTF/OTF fonts: POST/GET/DELETE /v1/caption-fonts, 5 MiB default limit, sfnt check + sandboxed load, license_attestation required, 20 per tenant. POST /v1/jobs caption_style/caption_font/caption_emoji (defaults unchanged); GET /v1/caption-styles + /v1/caption-styles/{id}/preview.png. CLI make/render flags, caption-styles + fonts commands; TUI and dashboard pickers. API stack (uvicorn + celery solo, espeak, scratch DB): font 201, bad font 422, other tenant font 404 and job-with-font 404, unknown style 422, replay 409; job fire+tenant font+emoji succeeded, ffprobe 1080x1920 h264+aac 27.000 s vs timeline 26987 ms, mean -24.1 dB; frames show block font, orange active word, icons. Combined 4-style MP4 (neon, headline, bounce, underline+tenant font) 32.000 s h264+aac. Evidence: /Volumes/ToshibaODEA/agent-runs/subtitles/evidence/.",
+      "acceptance": [
+        "12+ named caption styles (font, colour, outline, box, position within safe zones, animation incl. active-word highlight, optional emoji)",
+        "Custom font upload per tenant (TTF/OTF, size limit, license attestation)",
+        "Per-job caption_style in API, dashboard and TUI; GET /v1/caption-styles with preview PNGs",
+        "Burned-in captions stay on by default; existing jobs and calls behave the same",
+        "Tenant isolation: another tenant's key gets 404 for every new resource",
+        "Unit + integration tests, positive and negative; evidence MP4 with at least 3 styles"
+      ],
+      "effort": "M",
+      "feature_map": [
+        "F-54",
+        "F-59",
+        "F-60",
+        "F-58"
+      ],
+      "evidence_required": "Real playable 1080x1920 MP4 (h264+aac, duration within 150 ms of the timeline) showing at least 3 styles; frames checked",
       "needs_decision": false
     },
     {

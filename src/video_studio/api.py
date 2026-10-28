@@ -107,6 +107,29 @@ class JobCreate(BaseModel):
     speed: Speed = None
     # Narrate with this audio upload (POST /v1/uploads, kind "audio") instead of text-to-speech.
     voiceover_upload_id: uuid.UUID | None = None
+    # Generated videos only (uploads use captions.style). None keeps the template's own captions; burned-in
+    # captions are always on.
+    caption_style: str | None = Field(default=None, description="a caption style id from GET /v1/caption-styles")
+    caption_font: uuid.UUID | None = Field(default=None, description="a font id from GET /v1/caption-fonts")
+    caption_emoji: bool | None = Field(default=None, description="icons on key words; None keeps the style's own")
+
+    @field_validator("caption_style")
+    @classmethod
+    def _known_caption_style(cls, v: str | None) -> str | None:
+        from video_studio.caption_styles import STYLES
+
+        if v is not None and v not in STYLES:
+            raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
+        return v
+
+    def caption_options(self) -> dict:
+        """The caption keys stored in Job.options; empty when every caption option is left at its default."""
+        opts = {
+            "caption_style": self.caption_style,
+            "caption_font": str(self.caption_font) if self.caption_font else None,
+            "caption_emoji": self.caption_emoji,
+        }
+        return {k: v for k, v in opts.items() if v is not None}
 
     @model_validator(mode="after")
     def _one_source(self) -> "JobCreate":
@@ -118,6 +141,10 @@ class JobCreate(BaseModel):
             raise ValueError("script applies only to a job made from a topic")
         if self.source_upload_id is not None and (self.voice is not None or self.speed is not None):
             raise ValueError("voice and speed apply only to a job made from a topic")
+        if self.source_upload_id is not None and self.caption_options():
+            raise ValueError("caption_style, caption_font and caption_emoji apply to generated videos; use captions")
+        if self.caption_emoji is not None and self.caption_style is None:
+            raise ValueError("caption_emoji needs a caption_style")
         if self.voiceover_upload_id is not None:
             if self.source_upload_id is not None:
                 raise ValueError("voiceover_upload_id applies only to a job made from a topic")
@@ -279,6 +306,9 @@ def create_job(
             for option in ("voice", "speed", "voiceover_upload_id"):
                 if (existing.options or {}).get(option) != wanted.get(option):
                     raise HTTPException(status.HTTP_409_CONFLICT, f"idempotency key reused with a different {option}")
+            stored = {k: v for k, v in (existing.options or {}).items() if k.startswith("caption_")}
+            if stored != body.caption_options():
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with different caption options")
             # "auto" may resolve differently over time, so only an explicit template can conflict.
             if body.template != AUTO_TEMPLATE and existing.template != body.template:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different template")
@@ -301,12 +331,21 @@ def create_job(
         template = _resolve_template(db, tenant_id, body.template)
         if body.voiceover_upload_id is not None:
             _check_voiceover(db, tenant_id, body.voiceover_upload_id, template)
+        if body.caption_font is not None:
+            from video_studio.caption_api import owned_font
+
+            try:
+                owned_font(db, tenant_id, body.caption_font)
+            except HTTPException:
+                db.rollback()
+                raise
+        options = {**body.narration_options(), **body.caption_options()}
         job = Job(
             tenant_id=tenant_id,
             topic=body.topic,
             template=template,
             idempotency_key=idempotency_key,
-            options=body.narration_options() or None,
+            options=options or None,
         )
     db.add(job)
     try:
@@ -1249,6 +1288,8 @@ def media(token: str) -> FileResponse:
 
 
 # Upload routes live in their own module; imported last because it uses TenantId and DbSession from here.
+from video_studio.caption_api import router as _caption_router  # noqa: E402
 from video_studio.upload_api import router as _upload_router  # noqa: E402
 
 app.include_router(_upload_router)
+app.include_router(_caption_router)

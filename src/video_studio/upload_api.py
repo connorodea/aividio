@@ -287,11 +287,3 @@ def delete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> U
         db.commit()
         audit("upload.deleted", upload_id=str(upload.id))
     return _out(upload, _plan(db, tenant_id))
-
-
-@router.get("/v1/caption-styles")
-def caption_styles(_tenant_id: TenantId) -> list[dict]:
-    """Animated caption styles for uploaded videos; same shape as GET /v1/templates plus `animation`."""
-    from video_studio.caption_styles import catalog
-
-    return catalog()
