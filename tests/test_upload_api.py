@@ -4,7 +4,13 @@ import uuid
 
 import pytest
 
-from tests.upload_fixtures import fake_transcriber, make_video, needs_ffmpeg
+from tests.upload_fixtures import (
+    fake_transcriber,
+    make_mislabelled_mkv,
+    make_short_audio_video,
+    make_video,
+    needs_ffmpeg,
+)
 
 pytestmark = [pytest.mark.db]
 
@@ -113,6 +119,33 @@ def test_stale_pending_uploads_expire(client, make_tenant, data_dir):
     client.post("/v1/uploads", json={"filename": "y.mp4", "size_bytes": 10}, headers=h)
     assert client.get(f"/v1/uploads/{up['id']}", headers=h).json()["status"] == "deleted"
     assert not (data_dir / "tenants" / tenant_id / "uploads" / up["id"]).exists()
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_upload_whose_audio_ends_early_is_captioned_at_full_length(client, make_tenant, tmp_path):
+    _, h = make_tenant("short-audio")
+    data = make_short_audio_video(tmp_path / "talk.mp4", video_s=11.4, audio_s=9.5).read_bytes()
+    up = upload(client, h, data, name="talk.mp4")
+    assert up["status"] == "ready", up
+    captions = {"remove_silences": False, "remove_fillers": False, "zoom": False, "hook_title": False}
+    r = client.post("/v1/jobs", json={"source_upload_id": up["id"], "captions": captions}, headers=h)
+    assert r.status_code == 202, r.text
+    job = client.get(f"/v1/jobs/{r.json()['id']}", headers=h).json()
+    assert job["status"] == "succeeded", job["error"]
+    assert abs(job["result"]["duration_ms"] - 11_400) <= 150
+
+
+@needs_ffmpeg
+def test_file_whose_video_is_shorter_than_its_header_is_rejected_at_complete(client, make_tenant, tmp_path):
+    _, h = make_tenant("lying")
+    data = make_mislabelled_mkv(tmp_path / "lying.mkv", real_s=4, claimed_s=30).read_bytes()
+    r = client.post("/v1/uploads", json={"filename": "lying.mkv", "size_bytes": len(data)}, headers=h).json()
+    client.patch(f"/v1/uploads/{r['id']}", content=data, headers={**h, "Upload-Offset": "0"})
+    done = client.post(f"/v1/uploads/{r['id']}/complete", headers=h)
+    assert done.status_code == 422 and "video track lasts 4.0 s" in done.text
+    assert client.get(f"/v1/uploads/{r['id']}", headers=h).json()["status"] == "rejected"
+    assert client.post("/v1/jobs", json={"source_upload_id": r["id"]}, headers=h).status_code == 409
 
 
 def test_non_video_is_rejected_and_deleted(client, make_tenant, data_dir):

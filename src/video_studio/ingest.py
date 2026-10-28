@@ -4,8 +4,8 @@ Layout: <data_dir>/tenants/<tenant_id>/uploads/<upload_id>/source  (one file, no
 An upload is received in chunks into `source.part`, then `finalize` checks it in three steps:
   1. magic bytes say MP4/MOV (ISO BMFF) or Matroska/WebM;
   2. ffprobe, under the renderer's CPU limit and timeout, reading only the local file (protocol whitelist `file`);
-  3. the probe result must have a video stream in an allowed codec, an audio stream, sane dimensions, and a
-     duration within the tenant plan's cap.
+  3. the probe result must have a video stream in an allowed codec, an audio stream, sane dimensions, a
+     duration within the tenant plan's cap, and a video track as long as that duration (the audio may be shorter).
 Only then is the file renamed to `source` and marked ready.
 
 A voiceover (VS-11-004) is an audio upload: the file name ends in .wav, .mp3 or .m4a, and the same three steps
@@ -40,6 +40,8 @@ MAX_AUDIO_BYTES = 150 * 1024 * 1024
 MAX_DIMENSION = 4096
 CHUNK_SIZE = 4 * 1024 * 1024  # below the dashboard proxy's 10 MB request-body limit
 PROBE_TIMEOUT_S = 30
+# A video track may end this much before or after the length the file states (encoders round the last frame).
+DURATION_TOLERANCE_MS, DURATION_TOLERANCE_SHARE = 1500, 0.10
 
 
 class UploadRejected(ValueError):
@@ -193,6 +195,22 @@ def _rotation(stream: dict) -> int:
     return int(tag) % 360 if tag and str(tag).lstrip("-").isdigit() else 0
 
 
+def durations_agree(a_ms: int, b_ms: int) -> bool:
+    return abs(a_ms - b_ms) <= max(DURATION_TOLERANCE_MS, max(a_ms, b_ms) * DURATION_TOLERANCE_SHARE)
+
+
+def stream_duration_ms(stream: dict) -> int | None:
+    """A stream's own length: `duration` (MP4/MOV) or the DURATION tag (Matroska writes HH:MM:SS.fffffffff)."""
+    try:
+        if stream.get("duration") not in (None, "", "N/A"):
+            return round(float(stream["duration"]) * 1000)
+        tags = {k.upper(): v for k, v in (stream.get("tags") or {}).items()}
+        h, m, sec = str(tags["DURATION"]).split(":")
+        return round((int(h) * 3600 + int(m) * 60 + float(sec)) * 1000)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def validate_probe(info: dict, max_duration_s: int, family: str) -> MediaInfo:
     """Apply the acceptance rules to an ffprobe result. Raises UploadRejected with a user-facing reason."""
     fmt = info.get("format") or {}
@@ -225,6 +243,14 @@ def validate_probe(info: dict, max_duration_s: int, family: str) -> MediaInfo:
     if duration_ms > max_duration_s * 1000:
         raise UploadRejected(
             f"the video is {duration_ms / 1000:.0f} s long; your plan allows up to {max_duration_s} s per upload"
+        )
+    # An audio track that ends early is normal (it is padded with silence later); a video track that does not
+    # match the stated length means the header does not describe the streams.
+    video_ms = stream_duration_ms(v)
+    if video_ms is not None and not durations_agree(video_ms, duration_ms):
+        raise UploadRejected(
+            f"the file says it is {duration_ms / 1000:.1f} s long but its video track lasts {video_ms / 1000:.1f} s; "
+            "the file may be damaged or mislabelled, so re-export it and upload it again"
         )
     rotation = _rotation(v)
     if rotation in (90, 270):

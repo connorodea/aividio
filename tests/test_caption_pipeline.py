@@ -5,7 +5,14 @@ import pytest
 from PIL import Image, ImageDraw
 from pydantic import ValidationError
 
-from tests.upload_fixtures import SPEECH_WORDS, fake_transcriber, make_mislabelled_mkv, make_video, needs_ffmpeg
+from tests.upload_fixtures import (
+    SPEECH_WORDS,
+    fake_transcriber,
+    make_mislabelled_mkv,
+    make_short_audio_video,
+    make_video,
+    needs_ffmpeg,
+)
 from video_studio import caption_pipeline as cp
 from video_studio import edit_ops as eo
 from video_studio.config import get_settings
@@ -180,7 +187,7 @@ def _wav_seconds(path) -> float:
 @pytest.mark.render
 def test_patched_duration_mkv_is_read_only_up_to_its_probed_length(tmp_path):
     """A 200 s MKV whose header claims 30 s passes a 30 s cap; every read of it must stop at 30 s."""
-    source = make_mislabelled_mkv(tmp_path / "long.mkv", real_s=200, claimed_s=30)
+    source = make_mislabelled_mkv(tmp_path / "long.mkv", real_s=200, claimed_s=30, patch_tags=True)
     assert abs(float(probe(source)["format"]["duration"]) - 30) < 0.5
     heard: list[float] = []
 
@@ -199,11 +206,60 @@ def test_patched_duration_mkv_is_read_only_up_to_its_probed_length(tmp_path):
 @pytest.mark.render
 def test_source_shorter_than_its_header_fails_with_a_clear_error(tmp_path):
     source = make_mislabelled_mkv(tmp_path / "short.mkv", real_s=4, claimed_s=30)
-    with pytest.raises(RenderError, match="audio track lasts"):
+    with pytest.raises(RenderError, match="video track lasts 4.0 s"):
         cp.run_caption_pipeline(
             source, "matroska", "f" * 64, tmp_path / "job", get_settings(), cp.CaptionOptions(),
             transcriber=fake_transcriber(),
         )  # fmt: skip
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_source_whose_every_header_lies_is_still_refused(tmp_path):
+    """Stream tags patched to agree with the 30 s header: only reading the video shows it lasts 4 s."""
+    source = make_mislabelled_mkv(tmp_path / "short.mkv", real_s=4, claimed_s=30, patch_tags=True)
+    with pytest.raises(RenderError, match="video track lasts 4.0 s and its audio 4.0 s"):
+        cp.run_caption_pipeline(
+            source, "matroska", "f" * 64, tmp_path / "job", get_settings(), cp.CaptionOptions(),
+            transcriber=fake_transcriber(),
+        )  # fmt: skip
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_audio_that_ends_before_the_video_is_padded_with_silence(tmp_path):
+    """11.4 s of video with 9.5 s of audio (a normal export): the gap is silence and the short keeps its length."""
+    source = make_short_audio_video(tmp_path / "talk.mp4", video_s=11.4, audio_s=9.5)
+    heard: list[float] = []
+    transcriber = fake_transcriber()
+
+    def listen(wav, lang, keep):
+        heard.append(_wav_seconds(wav))
+        return transcriber(wav, lang, keep)
+
+    opts = cp.CaptionOptions(remove_silences=False, remove_fillers=False, zoom=False, hook_title=False)
+    summary = cp.run_caption_pipeline(
+        source, "mov", "9" * 64, tmp_path / "job", get_settings(), opts, transcriber=listen
+    )
+    assert heard and abs(heard[0] - 11.4) < 0.1
+    info = probe(tmp_path / "job" / "output.mp4")
+    audio = next(s for s in info["streams"] if s["codec_type"] == "audio")
+    assert abs(float(info["format"]["duration"]) - 11.4) < 0.15 and abs(summary["duration_ms"] - 11_400) <= 150
+    assert abs(float(audio["duration"]) - 11.4) < 0.15
+
+
+def test_wav_padding_appends_silence(tmp_path):
+    import wave
+
+    wav = tmp_path / "a.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+        w.writeframes(b"\x01\x00" * 16000)
+    cp._pad_wav(wav, 2500)
+    with wave.open(str(wav)) as w:
+        assert w.getnframes() == 40000
+        data = w.readframes(w.getnframes())
+    assert data[:2] == b"\x01\x00" and set(data[32000:]) == {0}
 
 
 def test_transcribe_timeout_scales_with_duration():

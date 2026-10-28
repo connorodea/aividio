@@ -2,7 +2,13 @@ import uuid
 
 import pytest
 
-from tests.upload_fixtures import make_silent_video, make_video, needs_ffmpeg
+from tests.upload_fixtures import (
+    make_mislabelled_mkv,
+    make_short_audio_video,
+    make_silent_video,
+    make_video,
+    needs_ffmpeg,
+)
 from video_studio import ingest
 from video_studio.ingest import UploadRejected, validate_probe
 
@@ -90,6 +96,32 @@ def test_validate_probe_rejections(info, family, message):
         validate_probe(info, 60, family)
 
 
+def test_audio_shorter_than_the_video_is_accepted():
+    info = probe(duration="11.433")
+    info["streams"][0]["duration"] = "11.433"
+    info["streams"][1]["duration"] = "9.509"
+    assert validate_probe(info, 60, "isobmff").duration_ms == 11_433
+
+
+@pytest.mark.parametrize(
+    "vextra",
+    [{"duration": "4.0"}, {"tags": {"DURATION": "00:00:04.000000000"}}, {"tags": {"duration": "00:00:04.0"}}],
+)
+def test_video_track_shorter_than_the_stated_length_is_rejected(vextra):
+    fmt = "matroska,webm" if "tags" in vextra else "mov,mp4,m4a,3gp,3g2,mj2"
+    info = probe(fmt=fmt, duration="30")
+    info["streams"][0].update(vextra)
+    with pytest.raises(UploadRejected, match="says it is 30.0 s long but its video track lasts 4.0 s"):
+        validate_probe(info, 60, "matroska" if "tags" in vextra else "isobmff")
+
+
+@pytest.mark.parametrize(("value", "ms"), [("10.5", 10_500), ("N/A", None), (None, None)])
+def test_stream_duration_reads_duration_or_matroska_tag(value, ms):
+    assert ingest.stream_duration_ms({"duration": value}) == ms
+    assert ingest.stream_duration_ms({"tags": {"DURATION": "01:02:03.500000000"}}) == 3_723_500
+    assert ingest.stream_duration_ms({"tags": {"DURATION": "garbage"}}) is None
+
+
 def test_cover_art_is_not_a_video_track():
     info = probe()
     info["streams"][0]["disposition"] = {"attached_pic": 1}
@@ -122,6 +154,17 @@ def test_finalize_rejects_and_deletes(tmp_path):
     with pytest.raises(UploadRejected, match="could not be read"):
         ingest.finalize(junk, tmp_path / "s3", 60)
     assert not junk.exists()
+    lying = make_mislabelled_mkv(tmp_path / "lying.mkv", real_s=4, claimed_s=30)
+    with pytest.raises(UploadRejected, match="video track lasts 4.0 s"):
+        ingest.finalize(lying, tmp_path / "s4", 60)
+    assert not lying.exists()
+
+
+@needs_ffmpeg
+def test_finalize_accepts_an_mp4_whose_audio_ends_early(tmp_path):
+    part = make_short_audio_video(tmp_path / "talk.mp4", video_s=11.4, audio_s=9.5, size="320x240")
+    media, _ = ingest.finalize(part, tmp_path / "source", 60)
+    assert abs(media.duration_ms - 11_400) <= 100
 
 
 @needs_ffmpeg

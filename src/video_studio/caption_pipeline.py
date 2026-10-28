@@ -26,6 +26,7 @@ from video_studio import caption_styles as cs
 from video_studio import edit_ops as eo
 from video_studio.captions import Cue, to_srt
 from video_studio.config import Settings
+from video_studio.ingest import durations_agree
 from video_studio.pipeline import Cancelled, _sha256
 from video_studio.render import RenderError, _ffmpeg, _limits, _run_with_progress, _threads, verify_output
 from video_studio.timeline import Asset, Caption, Provenance, Timeline, VisualClip
@@ -36,8 +37,6 @@ STAGE_WEIGHTS = {"upload": 0.05, "transcribe": 0.35, "cut": 0.02, "captions": 0.
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
 # Whisper drops "um"/"uh" unless its prompt contains them; this prompt keeps them so they can be cut.
 FILLER_PROMPT = "Umm, let me think like, hmm... Okay, here's what I'm, like, thinking. Uh, so, er, yeah."
-# The extracted audio may differ from the probed length by this much (audio tracks often end a little early).
-AUDIO_TOLERANCE_MS, AUDIO_TOLERANCE_SHARE = 1500, 0.10
 # Speech recognition gets BASE + PER_S x source seconds before the job fails (CPU Whisper runs near real time).
 TRANSCRIBE_TIMEOUT_BASE_S, TRANSCRIBE_TIMEOUT_PER_S = 60, 3.0
 
@@ -100,9 +99,35 @@ def _wav_ms(path: Path) -> int:
         return round(w.getnframes() * 1000 / w.getframerate())
 
 
+def video_ms(source: Path, container: str, timeout: int, limit_ms: int) -> int:
+    """How long the source's video track really lasts (read to the end, packets copied, nothing decoded)."""
+    proc = _run(
+        [_ffmpeg(), "-hide_banner", "-nostats", *_source_input(source, container, limit_ms / 1000),
+         "-map", "0:v:0", "-c", "copy", "-f", "null", "-", "-progress", "pipe:1"],
+        timeout,
+    )  # fmt: skip
+    times = re.findall(rb"^out_time_us=(\d+)", proc.stdout, re.MULTILINE)
+    return round(int(times[-1]) / 1000) if times else 0
+
+
+def _pad_wav(path: Path, total_ms: int) -> None:
+    """Append silence to a WAV so it lasts `total_ms`."""
+    import wave
+
+    with wave.open(str(path)) as w:
+        params, frames = w.getparams(), w.readframes(w.getnframes())
+    missing = round(total_ms * params.framerate / 1000) - params.nframes
+    tmp = path.with_suffix(".pad.wav")
+    with wave.open(str(tmp), "wb") as w:
+        w.setparams(params)
+        w.writeframes(frames + b"\0" * (max(missing, 0) * params.sampwidth * params.nchannels))
+    tmp.replace(path)
+
+
 def extract_audio(source: Path, container: str, out_wav: Path, timeout: int, duration_ms: int) -> Path:
-    """16 kHz mono WAV of the first `duration_ms` of the source. Fails when the audio is much shorter than that,
-    which means the file's duration field does not describe its streams."""
+    """16 kHz mono WAV of the first `duration_ms` of the source. An audio track that ends before the video is
+    padded with silence. When the video track is also short, the file's duration field does not describe its
+    streams, and this fails."""
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     _run(
         [_ffmpeg(), "-hide_banner", "-y", *_source_input(source, container, duration_ms / 1000), "-vn", "-ac", "1",
@@ -113,12 +138,18 @@ def extract_audio(source: Path, container: str, out_wav: Path, timeout: int, dur
         got = _wav_ms(out_wav)
     except (OSError, EOFError, ValueError) as exc:
         raise RenderError("the video's audio could not be read") from exc
-    if abs(got - duration_ms) > max(AUDIO_TOLERANCE_MS, duration_ms * AUDIO_TOLERANCE_SHARE):
+    if durations_agree(got, duration_ms):
+        return out_wav
+    seen = video_ms(source, container, timeout, duration_ms)
+    if not durations_agree(seen, duration_ms):
         out_wav.unlink(missing_ok=True)
         raise RenderError(
-            f"the video's audio track lasts {got / 1000:.1f} s but the file says it is {duration_ms / 1000:.1f} s "
-            "long; the file may be damaged or mislabelled, so re-export it and upload it again"
+            f"the file says it is {duration_ms / 1000:.1f} s long but its video track lasts {seen / 1000:.1f} s "
+            f"and its audio {got / 1000:.1f} s; the file may be damaged or mislabelled, so re-export it and upload "
+            "it again"
         )
+    log.info("audio ends at %d ms of %d ms; padding the rest with silence", got, duration_ms)
+    _pad_wav(out_wav, duration_ms)
     return out_wav
 
 
@@ -278,9 +309,9 @@ def build_filtergraph(
         a, b = s.src_start_ms / 1000, s.src_end_ms / 1000
         d = b - a
         parts.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]")
-        # Tiny fades at every cut so joins never click.
+        # Tiny fades at every cut so joins never click; apad fills any part where the audio ended before the video.
         parts.append(
-            f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,"
+            f"[0:a]apad,atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,"
             f"afade=t=in:st=0:d={fade},afade=t=out:st={max(0.0, d - fade):.3f}:d={fade}[a{i}]"
         )
         labels.append(f"[v{i}][a{i}]")

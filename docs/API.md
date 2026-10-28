@@ -490,7 +490,10 @@ Check the fully received file and make it usable. The check runs before anything
 must be MP4/MOV or Matroska/WebM; `ffprobe` then reads only the local file (protocol whitelist `file`), with a CPU
 limit and a 30 s timeout; the result must have an H.264/HEVC/VP8/VP9/AV1/MPEG-4/ProRes video track, an audio
 track, a size within 16–4096 px and a length between 1 s and the plan's cap (free 120 s, pro 300 s,
-business 1800 s). `200` — `status: "ready"` with `duration_ms`, `width`, `height`. `422` — rejected (the reason is
+business 1800 s). The video track must last as long as the file says (within 1.5 s or 10%); a file whose header
+claims more than its video holds is rejected here, before any job is queued. An audio track that ends before the
+video is accepted, and the captioning job fills the rest with silence. `200` — `status: "ready"` with
+`duration_ms`, `width`, `height`. `422` — rejected (the reason is
 in `detail` and in the upload's `error`; the file is deleted). `409` — not all bytes received yet, or another
 `complete` call is still checking the file (status `completing`; poll `GET` until it is `ready` or `rejected`).
 A voiceover is checked the same way with its own rules: magic bytes must be WAV (`RIFF…WAVE`), MP3 (`ID3` or an
