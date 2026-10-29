@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Icon } from "../components/Icon";
 import { button } from "../components/ui";
 
@@ -19,9 +20,9 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
           <Icon name="refresh" className="size-4" />
           Try again
         </button>
-        <a href="/" className={button.secondary}>
+        <Link href="/" className={button.secondary}>
           Go to Create
-        </a>
+        </Link>
       </div>
     </div>
   );

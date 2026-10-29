@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Icon, type IconName } from "./Icon";
 
 export type ThemePref = "system" | "light" | "dark";
@@ -23,7 +23,11 @@ export function readTheme(): ThemePref {
   }
 }
 
+// The last choice on this page; it still holds when storage throws (private mode).
+let chosen: ThemePref | null = null;
+
 export function setTheme(pref: ThemePref) {
+  chosen = pref;
   try {
     if (pref === "system") localStorage.removeItem("vs-theme");
     else localStorage.setItem("vs-theme", pref);
@@ -34,21 +38,20 @@ export function setTheme(pref: ThemePref) {
   window.dispatchEvent(new CustomEvent("vs-theme", { detail: pref }));
 }
 
+function subscribeTheme(onChange: () => void) {
+  window.addEventListener("vs-theme", onChange);
+  return () => window.removeEventListener("vs-theme", onChange);
+}
+
 export function useTheme(): ThemePref {
-  const [pref, setPref] = useState<ThemePref>("system");
+  const pref = useSyncExternalStore(subscribeTheme, () => chosen ?? readTheme(), (): ThemePref => "system");
   useEffect(() => {
-    setPref(readTheme());
-    const onChange = (e: Event) => setPref((e as CustomEvent<ThemePref>).detail);
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const onSystem = () => {
-      if (readTheme() === "system") applyTheme("system");
+      if ((chosen ?? readTheme()) === "system") applyTheme("system");
     };
-    window.addEventListener("vs-theme", onChange);
     media.addEventListener("change", onSystem);
-    return () => {
-      window.removeEventListener("vs-theme", onChange);
-      media.removeEventListener("change", onSystem);
-    };
+    return () => media.removeEventListener("change", onSystem);
   }, []);
   return pref;
 }

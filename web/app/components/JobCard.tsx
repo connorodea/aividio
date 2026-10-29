@@ -13,27 +13,23 @@ import { StatusChip } from "./ui";
 const posterCache = new Map<string, string | null>();
 
 function usePoster(job: Job, enabled: boolean): string | null {
-  const [src, setSrc] = useState<string | null>(() => posterCache.get(job.id) ?? null);
+  const [, setFetched] = useState(0);
   useEffect(() => {
-    if (!enabled || job.status !== "succeeded" || job.purged_at) return;
-    if (posterCache.has(job.id)) {
-      setSrc(posterCache.get(job.id) ?? null);
-      return;
-    }
+    if (!enabled || job.status !== "succeeded" || job.purged_at || posterCache.has(job.id)) return;
     let cancelled = false;
     fetch(`/api/jobs/${job.id}/files`)
       .then((r) => (r.ok ? r.json() : null))
       .then((body: { files?: Record<string, string> } | null) => {
         const url = body?.files?.["output.mp4"] ?? null;
         posterCache.set(job.id, url);
-        if (!cancelled) setSrc(url);
+        if (!cancelled) setFetched((n) => n + 1);
       })
       .catch(() => posterCache.set(job.id, null));
     return () => {
       cancelled = true;
     };
   }, [enabled, job.id, job.status, job.purged_at]);
-  return src;
+  return posterCache.get(job.id) ?? null;
 }
 
 export function JobCard({ job, template }: { job: Job; template: Template | undefined }) {

@@ -60,6 +60,8 @@ export function UploadForm({ styles, account }: { styles: CaptionStyleOption[]; 
   useEffect(() => {
     if (!file) return;
     const url = URL.createObjectURL(file);
+    // The object URL must be created and revoked together in one effect; storing it is the sync step.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLocalUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);

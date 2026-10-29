@@ -34,6 +34,7 @@ export default function LoginPage() {
         return;
       }
       // Full navigation: the client router may hold a cached pre-login redirect for "/".
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/");
     } catch {
       setError("API unreachable");

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "./Icon";
 import { Skeleton, button, card } from "./ui";
@@ -16,6 +17,7 @@ function formatTime(ms: number): string {
 }
 
 export function CaptionEditor({ jobId }: { jobId: string }) {
+  const router = useRouter();
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [edits, setEdits] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
@@ -69,7 +71,7 @@ export function CaptionEditor({ jobId }: { jobId: string }) {
       });
       if (res.status === 202) {
         const body = (await res.json()) as { id?: string };
-        window.location.assign(`/jobs/${body.id ?? ""}`);
+        router.push(`/jobs/${body.id ?? ""}`);
         return;
       }
       const body = (await res.json().catch(() => ({}))) as { detail?: string; error?: string };
