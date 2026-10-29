@@ -647,7 +647,9 @@ export function apiError(status: number, body: unknown): string {
     const field = Array.isArray(first.loc) ? first.loc[first.loc.length - 1] : null;
     if (typeof first.msg === "string") msg = field ? `${String(field)}: ${first.msg.replace(/^Value error, /, "")}` : first.msg;
   }
-  if (status === 429) return (msg ?? "You have reached a limit.") + " Wait a moment, then try again.";
+  if (status === 429 && msg === "concurrency limit reached")
+    return "Your plan's limit of videos are already queued or rendering. Wait for one to finish, or cancel one on the Jobs page, then try again.";
+  if (status === 429) return (msg ? `${msg.replace(/\.$/, "")}.` : "You have reached a limit.") + " Wait a moment, then try again.";
   if (status === 503) return (msg ?? "A service is down.") + " Try again in a minute.";
   return msg ?? `The server answered with error ${status}.`;
 }

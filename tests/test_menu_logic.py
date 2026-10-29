@@ -25,6 +25,11 @@ from video_studio.menu import logic
             "Too many requests (429): monthly render quota exceeded. Retry in 30 s.",
         ),
         (ClientError("HTTP 429: slow down", status=429), "Too many requests (429): slow down."),
+        (
+            ClientError("HTTP 429: concurrency limit reached", status=429, retry_after=30),
+            "Too many requests (429): concurrency limit reached. Your plan's limit of videos are already queued or "
+            "rendering; wait for one to finish or cancel one. A batch queues more. Retry in 30 s.",
+        ),
         (ClientError("HTTP 503: database unavailable", status=503), "Server error (503): database unavailable."),
         (ClientError("not logged in: run login"), "not logged in: run login"),
         (httpx.ConnectError("connection refused"), "Cannot reach the server: connection refused."),

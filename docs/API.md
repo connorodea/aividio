@@ -36,13 +36,50 @@ sizes scale with your plan.
 
 ## Quotas
 
-- Each plan carries a monthly job quota. Every accepted job consumes one unit:
-  `POST /v1/jobs` costs 1, and `POST /v1/batches` costs one per topic.
-- An exhausted budget makes the creation endpoints answer `429` with the quota reason
-  in `detail`. A batch whose remaining budget cannot cover all of its topics is
-  rejected as a whole, so a rejected batch never queues a partial set of jobs.
-- The quota resets at the start of each billing month. Review recent usage with
-  `GET /v1/analytics`; the plan sets both the quota and the rate limits.
+- Each plan carries a monthly render budget in seconds of finished video
+  (`limits.monthly_render_seconds` in `GET /v1/account`). Every succeeded job adds its
+  video length to `usage.render_seconds_used`.
+- An exhausted budget makes the creation endpoints answer `429` with
+  `{"detail": "monthly render quota exceeded"}` and `Retry-After` set to the seconds
+  until the next billing period. A batch or experiment whose estimated length does not
+  fit the remaining budget is rejected as a whole (`"these jobs would exceed the monthly
+  render quota"`), so a rejected batch never queues a partial set of jobs.
+- The budget resets at the start of each billing period. Review usage with
+  `GET /v1/account` or `GET /v1/analytics`; the plan sets the budget, the concurrency
+  limit and the rate limits.
+
+## Concurrency limit
+
+Each plan allows a fixed number of unfinished jobs at once
+(`limits.max_concurrent_jobs` in `GET /v1/account`: free 1, pro 3, business 10).
+Unfinished means `queued` or `running`; `usage.jobs_running` counts both.
+
+**Single-job endpoints do not queue past the limit.** When the tenant already has
+that many unfinished jobs, `POST /v1/jobs`, `POST /v1/jobs/{job_id}/edits` and
+`POST /v1/jobs/{job_id}/exports` create nothing and answer:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 30
+
+{"detail": "concurrency limit reached"}
+```
+
+`Retry-After` is always `30` for this case. It is a polling hint, not a promise: the
+slot frees only when one of your jobs reaches `succeeded`, `failed` or `cancelled`
+(`POST /v1/jobs/{job_id}/cancel` frees it at once). Wait, then replay the identical
+request with the same `Idempotency-Key`. The concurrency check runs before the monthly
+budget check, so a tenant at both limits sees this reason first.
+
+**Batches queue instead.** `POST /v1/batches` accepts more jobs than the limit: the
+extra jobs stay `queued`, and workers start at most `max_concurrent_jobs` of them at
+once. A batch is refused only when the total of unfinished jobs plus its topics would
+exceed ten times the limit (free 10, pro 30, business 100), or would not fit the
+monthly budget. That refusal is `429` with a `detail` such as
+`"too many queued jobs: 31 would exceed this plan's limit of 30"` and **no
+`Retry-After` header**: retrying the same batch fails again until enough jobs finish,
+so send fewer topics or wait. `POST /v1/experiments` follows the batch rules. To make
+many videos, use a batch instead of a loop of `POST /v1/jobs`.
 
 ## Idempotency
 
@@ -58,7 +95,9 @@ with a different `topic`, explicit `template`, `source_upload_id`, `captions` op
 Every non-2xx response is a JSON object with a single top-level `detail` field.
 
 - **String form**, for operational errors including `401` (bad key) and `429` (rate
-  limit or quota): `{"detail": "<message>"}`.
+  limit, concurrency limit or quota): `{"detail": "<message>"}`. Read `detail` to tell
+  the `429` cases apart (see [Concurrency limit](#concurrency-limit) and
+  [Quotas](#quotas)).
 - **List form**, for `422` validation failures. Each item carries `loc` (array
   locating the offending input), `msg` and `type` (strings), optionally `input`
   and `ctx`:
@@ -155,6 +194,11 @@ later font delete does not change a finished video). An `Idempotency-Key` replay
 
 The voice, engine and speed that narrated a job are recorded in its `narration.json` (`engine`, `voice`,
 `speed`) and in the timeline's `narration` asset `provenance`.
+
+`429` responses: `{"detail": "concurrency limit reached"}` with `Retry-After: 30` when the tenant already has
+`max_concurrent_jobs` jobs `queued` or `running` — the job is **not** queued (see
+[Concurrency limit](#concurrency-limit); use `POST /v1/batches` to queue more); `{"detail": "monthly render quota
+exceeded"}` with `Retry-After` until the next period; or a rate-limit `429`.
 
 #### Voiceovers
 
@@ -616,9 +660,11 @@ curl -s -X POST -H "Authorization: Bearer $KEY" "$BASE/v1/jobs/$JOB_ID/cancel"
 
 ### `POST /v1/batches`
 
-Queue one job per topic. Workers start at most the plan's concurrency limit at once
-(the rest wait in the queue); an exhausted monthly budget rejects the whole batch. Each
-topic consumes one unit of the monthly quota.
+Queue one job per topic. Unlike `POST /v1/jobs`, a batch is not refused at the
+concurrency limit: workers start at most the plan's limit at once and the rest wait in
+the queue (see [Concurrency limit](#concurrency-limit)). A batch that would exceed the
+queue cap (ten times the concurrency limit, counting jobs already unfinished) or the
+monthly budget is rejected whole with `429` and no `Retry-After`.
 
 Parameters: `Authorization` header.
 
@@ -632,7 +678,8 @@ Request body (`application/json`, required) — `BatchCreate`:
 | `voice` | string | no | As in `POST /v1/jobs`; applied to every job |
 | `speed` | number | no | 0.7–1.3, as in `POST /v1/jobs`; applied to every job |
 
-Responses: `202` — `BatchOut`; `422` — validation error (including an unknown voice).
+Responses: `202` — `BatchOut`; `422` — validation error (including an unknown voice); `429` — queue cap or
+monthly budget (`detail` says which).
 
 `BatchOut` fields:
 
@@ -704,7 +751,8 @@ of it; at least one optional field must be set. `text` is whitespace-collapsed b
 | `max_width_ratio` | number | greater than 0.2, at most 1 | 0.86 |
 | `y_ratio` | number | 0–1 | 0.72 |
 
-Responses: `202` — `JobOut` for the new, queued job; `422` — validation error.
+Responses: `202` — `JobOut` for the new, queued job; `422` — validation error; `429` — concurrency limit
+(`"concurrency limit reached"`, `Retry-After: 30`; see [Concurrency limit](#concurrency-limit)) or quota.
 
 ```bash
 curl -s -X POST "$BASE/v1/jobs/$JOB_ID/edits" \
@@ -726,7 +774,8 @@ Request body:
 | `preset` | string | `vertical` (1080×1920), `square` (1080×1080) or `landscape` (1920×1080) |
 
 Responses: `202` with the child `JobOut` (`source_job_id` = the parent), `404` (not your job), `409` (parent not
-succeeded), `422` (unknown preset), `429` (quota or rate limit).
+succeeded), `422` (unknown preset), `429` (concurrency limit, quota or rate limit — see
+[Concurrency limit](#concurrency-limit)).
 
 ```bash
 curl -X POST localhost:8080/v1/jobs/$JOB_ID/exports -H "Authorization: Bearer $KEY" \
@@ -884,8 +933,13 @@ LINKS=$(curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/jobs/$JOB_ID/files")
 
 # 4) Download — no Authorization header; the signed URL is the credential
 #    and stops working once it expires (re-run step 3 for fresh links).
-curl -fL -o video.mp4 "$(echo "$LINKS" | jq -r '.files.video')"  # adjust key as needed
+curl -fL -o video.mp4 "$(echo "$LINKS" | jq -r '.files["output.mp4"]')"
 ```
+
+If step 1 answers `429` with `"concurrency limit reached"`, `jq` prints `null`: your plan's
+`max_concurrent_jobs` jobs are still queued or running. Wait for one to finish (or cancel
+one), then re-run the script; the `Idempotency-Key` keeps it from creating a duplicate.
+For many videos at once, use `POST /v1/batches`, which queues past the limit.
 
 To iterate on the captions afterwards, `POST /v1/jobs/$JOB_ID/edits` and repeat steps
 2–4 with the new job's id.

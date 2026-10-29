@@ -54,6 +54,13 @@ def _detail(exc: ClientError) -> str:
     return text.split(": ", 1)[1] if text.startswith("HTTP ") and ": " in text else text
 
 
+CONCURRENCY_DETAIL = "concurrency limit reached"
+CONCURRENCY_HINT = (
+    "Your plan's limit of videos are already queued or rendering; wait for one to finish or cancel one. "
+    "A batch queues more."
+)
+
+
 def describe_error(exc: BaseException) -> str:
     """One plain sentence for the user. Never a traceback."""
     if isinstance(exc, ClientError):
@@ -72,6 +79,8 @@ def describe_error(exc: BaseException) -> str:
             return f"Invalid input (422): {detail}"
         if code == 429:
             wait = f" Retry in {exc.retry_after:.0f} s." if exc.retry_after is not None else ""
+            if detail == CONCURRENCY_DETAIL:
+                wait = f" {CONCURRENCY_HINT}{wait}"
             return f"Too many requests (429): {detail}.{wait}"
         if code is not None and code >= 500:
             return f"Server error ({code}): {detail}. Try again shortly."

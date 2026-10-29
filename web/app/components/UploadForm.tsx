@@ -6,6 +6,7 @@ import { previewUrl, type CaptionStyleOption } from "@/lib/captionStyles";
 import { formatBytes } from "@/lib/format";
 import type { Account } from "@/lib/types";
 import { UploadError, uploadFile, type UploadInfo } from "@/lib/upload";
+import { apiError } from "./CreateForm";
 import { Icon } from "./Icon";
 import { useToast } from "./Toast";
 import { Notice, button, input } from "./ui";
@@ -135,8 +136,7 @@ export function UploadForm({ styles, account }: { styles: CaptionStyleOption[]; 
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const msg = typeof body.detail === "string" ? body.detail : typeof body.error === "string" ? body.error : null;
-        setError(res.status === 429 ? `${msg ?? "You have reached a limit."} Wait a moment, then try again.` : (msg ?? `The server answered with error ${res.status}.`));
+        setError(apiError(res.status, body));
         return;
       }
       notify("Your short is being made.", "success");

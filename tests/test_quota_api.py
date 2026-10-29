@@ -22,6 +22,21 @@ def test_free_plan_concurrency_limit(client, make_tenant, no_enqueue):
     assert r.headers["Retry-After"] == "30"
 
 
+def test_concurrency_429_body_and_batches_queue_instead(client, make_tenant, no_enqueue):
+    """docs/API.md "Concurrency limit": a single job is refused at the limit, a batch queues past it."""
+    _, h = make_tenant("free-conc-doc", plan="free")
+    assert client.post("/v1/jobs", json={"topic": "first job"}, headers=h).status_code == 202
+    r = client.post("/v1/jobs", json={"topic": "second job"}, headers=h)
+    assert (r.status_code, r.json(), r.headers["Retry-After"]) == (429, {"detail": "concurrency limit reached"}, "30")
+    b = client.post("/v1/batches", json={"name": "past limit", "topics": ["second job", "third job"]}, headers=h)
+    assert b.status_code == 202, b.text
+    assert b.json()["counts"]["queued"] == 2
+    over = client.post("/v1/batches", json={"name": "over cap", "topics": [f"topic {i}" for i in range(8)]}, headers=h)
+    assert over.status_code == 429
+    assert over.json() == {"detail": "too many queued jobs: 11 would exceed this plan's limit of 10"}
+    assert "Retry-After" not in over.headers
+
+
 def test_cancelled_job_frees_the_slot(client, make_tenant, no_enqueue):
     _, h = make_tenant("free-cancel", plan="free")
     job = client.post("/v1/jobs", json={"topic": "first job"}, headers=h).json()

@@ -151,7 +151,8 @@ No action shows a traceback. Failures appear as a red notification with one plai
 | job or batch not yours / missing | `Not found (404): …` |
 | action not possible in the job's state | `Conflict (409): …` |
 | files already purged | `Gone (410): … The files were already deleted from the server.` |
-| rate limit or quota | `Too many requests (429): … Retry in N s.` (N from `Retry-After`) |
+| rate limit or quota | `Too many requests (429): … Retry in N s.` (N from `Retry-After`; batch refusals send none) |
+| plan concurrency limit (single video, edit, export) | `Too many requests (429): concurrency limit reached. Your plan's limit of videos are already queued or rendering; wait for one to finish or cancel one. A batch queues more. Retry in 30 s.` |
 | server error / DB down | `Server error (503): … Try again shortly.` |
 | server unreachable | `Cannot reach the server: … Is it running, and is the URL right?` (header shows `down`) |
 | timeout | `The server did not answer in time (timeout).` |
