@@ -22,6 +22,26 @@ const EXAMPLES = [
   "The 5-minute history of coffee",
 ];
 
+interface Transition {
+  id: string;
+  kind: string;
+  name: string;
+}
+
+const DEFAULT_TRANSITIONS: Transition[] = [
+  { id: "auto", kind: "template", name: "Template default" },
+  { id: "none", kind: "none", name: "Hard cuts" },
+];
+
+function parseTransitions(raw: unknown): Transition[] {
+  if (!Array.isArray(raw)) return DEFAULT_TRANSITIONS;
+  const rows = raw.filter(
+    (t): t is Transition =>
+      typeof t === "object" && t !== null && typeof t.id === "string" && typeof t.name === "string" && typeof t.kind === "string",
+  );
+  return rows.some((t) => t.id === "auto") ? rows : DEFAULT_TRANSITIONS;
+}
+
 const SCRIPT_EXAMPLE = `[ocean waves at sunset] The moon pulls on the ocean.
 
 [earth from space] As Earth turns, coasts pass through the bulge. <break 1s> Then the water drops away.`;
@@ -85,6 +105,9 @@ export function CreateForm({
   const [script, setScript] = useState("");
   const [template, setTemplate] = useState(templates.some((t) => t.id === "bold") ? "bold" : templates[0].id);
   const [recommended, setRecommended] = useState<Recommendation | null>(null);
+  const [transitions, setTransitions] = useState<Transition[]>(DEFAULT_TRANSITIONS);
+  const [transition, setTransition] = useState("auto");
+  const [effects, setEffects] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [voice, setVoice] = useState("");
   // "" = the template's own captions (captions are burned in either way).
@@ -123,6 +146,23 @@ export function CreateForm({
       cancelled = true;
     };
   }, [templates]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/transitions")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (!cancelled && body) setTransitions(parseTransitions(body));
+      })
+      .catch(() => {
+        // Without the list the form still offers the template default and hard cuts.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const packOnly = transitions.find((t) => t.id === transition)?.kind === "pack";
 
   function pick(id: string) {
     touched.current = true;
@@ -183,6 +223,8 @@ export function CreateForm({
           ...(mode === "script" ? { script: scriptText } : {}),
           ...(voice ? { voice } : {}),
           ...(speed !== null ? { speed } : {}),
+          ...(transition !== "auto" ? { transition } : {}),
+          ...(effects ? {} : { effects: false }),
           ...(captionStyle ? { caption_style: captionStyle } : {}),
           ...(captionStyle && captionFont ? { caption_font: captionFont } : {}),
           ...(visualsChoice ? { visuals: visualsChoice } : {}),
@@ -418,6 +460,41 @@ export function CreateForm({
             ) : null}
           </fieldset>
 
+          <fieldset className="mt-6">
+            <legend className="text-sm font-medium">Transitions and effects</legend>
+            <p className="mt-1 text-sm text-muted">Every look adds scene transitions, a colour grade and film texture. Change them here.</p>
+            <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
+              <label className="flex items-center gap-3 text-sm">
+                <span className="font-medium">Transition</span>
+                <select
+                  data-testid="transition"
+                  value={transition}
+                  onChange={(e) => {
+                    setTransition(e.target.value);
+                    if (transitions.find((t) => t.id === e.target.value)?.kind === "pack") setEffects(true);
+                  }}
+                  className="rounded-xl bg-sunken px-3 py-2 text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {transitions.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  data-testid="effects"
+                  checked={effects}
+                  disabled={packOnly}
+                  onChange={(e) => setEffects(e.target.checked)}
+                  className="size-4 accent-current"
+                />
+                <span>Film effects (grade, texture, music, sound)</span>
+              </label>
+            </div>
+          </fieldset>
           {captionStyles.length > 0 ? (
             <fieldset className="mt-6 rounded-3xl bg-surface p-5 ring-1 ring-line sm:p-7">
               <legend className="sr-only">Caption style</legend>

@@ -172,6 +172,16 @@ Switch to production: press `8`, click **Production**, paste your production key
 
 Check a broken setup: press `9`; every FAIL row says what is wrong.
 
+Choose the scene transition, or turn the film effects off (`video-studio transitions` lists the names):
+
+```bash
+video-studio make "How tides work" --transition film-burn
+video-studio make "How tides work" --transition slideup --no-effects
+```
+
+`--transition auto` (the default) uses the template's own; `none` gives hard cuts. In the app (`video-studio`),
+the Create screen has the same two controls under the template list.
+
 Narrate your own script instead of a written one (the topic is the title):
 
 ```bash

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from video_studio.timeline import Caption, CaptionStyle, Card, Timeline, VisualClip
+from video_studio.timeline import Caption, CaptionStyle, Card, CutFx, Timeline, VisualClip
 
 FONT_PATH = Path(__file__).resolve().parent / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
 MAX_ZOOM = 1.15
@@ -267,6 +267,83 @@ def render_card_png(card: Card, width: int, height: int, out: Path) -> CaptionIm
     return CaptionImage(out, 0, 0)
 
 
+def xfade_frames(tl: Timeline, visuals: list[VisualClip]) -> list[int]:
+    """Frames of xfade at each boundary (visual i -> i+1); 0 = hard cut. A transition is at most half of each
+    neighbouring scene, so two transitions in one scene never overlap, and is dropped below 2 frames."""
+    by_at = {c.at_ms: c for c in tl.cuts}
+    fps = tl.fps
+    lengths = [_frame(v.start_ms + v.duration_ms, fps) - _frame(v.start_ms, fps) for v in visuals]
+    out = []
+    for i in range(len(visuals) - 1):
+        cut = by_at.get(visuals[i + 1].start_ms)
+        n = min(_frame(cut.duration_ms, fps), lengths[i] // 2, lengths[i + 1] // 2) if cut else 0
+        out.append(n if n >= 2 else 0)
+    return out
+
+
+def _xfade_base_cmd(
+    tl: Timeline,
+    segments: list[Path],
+    heads: list[int],
+    cuts: list[CutFx | None],
+    d: list[int],
+    lengths: list[int],
+    out: Path,
+) -> list[str]:
+    """Join the scene segments with xfade transitions. Segment i holds its scene plus the second half of the next
+    transition; `heads[i]` frames of its first picture are held in front for the first half of the previous one.
+    Each xfade starts half a transition before the cut, so the result has exactly the timeline's frame count."""
+    fps = tl.fps
+    inputs: list[str] = []
+    filters: list[str] = []
+    for i, seg in enumerate(segments):
+        inputs += ["-threads", "1", "-i", str(seg)]
+        pad = f"tpad=start={heads[i]}:start_mode=clone," if heads[i] else ""
+        filters.append(f"[{i}:v]{pad}settb=1/{fps},setpts=N,format=yuv420p[s{i}]")
+    cur, length = "s0", lengths[0]
+    for i in range(1, len(segments)):
+        nxt = f"x{i}"
+        n = d[i - 1]
+        cut = cuts[i - 1]
+        if n and cut is not None:
+            filters.append(
+                f"[{cur}][s{i}]xfade=transition={cut.name}:duration={n / fps:.6f}:"
+                f"offset={(length - n) / fps:.6f}[{nxt}]"
+            )
+            length += lengths[i] - n
+        else:
+            filters.append(f"[{cur}][s{i}]concat=n=2:v=1:a=0[{nxt}]")
+            length += lengths[i]
+        cur = nxt
+    filters.append(f"[{cur}]{BT709}[base]")
+    graph = out.parent / "base_filters.txt"
+    graph.write_text(";\n".join(filters))
+    return [
+        _ffmpeg(),
+        "-hide_banner",
+        "-y",
+        *inputs,
+        "-/filter_complex",
+        str(graph),
+        "-map",
+        "[base]",
+        *BT709_OUT,
+        "-an",
+        *_threads(),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-r",
+        str(fps),
+        str(out),
+    ]
+
+
 def caption_words(captions: list[Caption]) -> list:
     """Word timings for every caption: recognised ones when the caption has them, else the cue's time shared by
     character count (the same weighting the cue planner uses)."""
@@ -334,7 +411,12 @@ def render(
     fx = fxmod.usable_effects(tl.effects, effects_root)
     fps = tl.fps
 
+    # xfade at scene cuts: frames per boundary; a segment is rendered longer by the second half of the next one.
+    d = xfade_frames(tl, visuals)
+    tails = [n - n // 2 for n in d] + [0]
+    heads = [0] + [n // 2 for n in d]
     segments: list[Path] = []
+    lengths: list[int] = []
     for i, clip in enumerate(visuals):
         frames = _frame(clip.start_ms + clip.duration_ms, fps) - _frame(clip.start_ms, fps)
         if frames < 1:
@@ -342,30 +424,36 @@ def render(
         asset = tl.asset(clip.asset_id)
         seg = work_dir / f"seg_{i:03d}.mp4"
         progress(SEGMENT_SHARE * i / len(visuals), f"scene {i + 1}/{len(visuals)}")
-        _run(_segment_cmd(tl, clip, asset_root / asset.path, asset.kind, frames, seg), timeout_s)
+        _run(_segment_cmd(tl, clip, asset_root / asset.path, asset.kind, frames + tails[i], seg), timeout_s)
         segments.append(seg)
+        lengths.append(heads[i] + frames + tails[i])
     progress(SEGMENT_SHARE, "compositing captions and audio")
 
-    concat_list = work_dir / "segments.txt"
-    concat_list.write_text("".join(f"file '{s.name}'\n" for s in segments))
     base = work_dir / "base.mp4"
-    _run(
-        [
-            _ffmpeg(),
-            "-hide_banner",
-            "-y",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(concat_list),
-            "-c",
-            "copy",
-            str(base),
-        ],
-        timeout_s,
-    )
+    if any(d):
+        by_at = {c.at_ms: c for c in tl.cuts}
+        cuts = [by_at.get(v.start_ms) for v in visuals[1:]]
+        _run(_xfade_base_cmd(tl, segments, heads, cuts, d, lengths, base), timeout_s)
+    else:
+        concat_list = work_dir / "segments.txt"
+        concat_list.write_text("".join(f"file '{s.name}'\n" for s in segments))
+        _run(
+            [
+                _ffmpeg(),
+                "-hide_banner",
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat_list),
+                "-c",
+                "copy",
+                str(base),
+            ],
+            timeout_s,
+        )
 
     # The base video never changes parameters on purpose; never rebuild the graph mid-stream (that drops captions).
     inputs: list[str] = ["-reinit_filter", "0", "-i", str(base)]

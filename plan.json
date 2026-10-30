@@ -120,6 +120,11 @@
       "phase": "P9",
       "name": "Decision-gated AI generation (avatars, voices, music)",
       "exit_gate": "Connor's decision recorded in docs/DECISIONS.md, then tasks accepted with evidence"
+    },
+    {
+      "phase": "P10",
+      "name": "Finished-video quality: transitions, effects, subtitles, voiceovers",
+      "exit_gate": "All critical tasks accepted with evidence"
     }
   ],
   "tasks": [
@@ -1945,6 +1950,47 @@
       "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route (the route-docs test enforces it)",
       "needs_decision": true,
       "decision_question": "Face swap carries deepfake risk; the recommendation is to not build it. Confirm skip, or approve with what safeguards?"
+    },
+    {
+      "id": "VS-11-001",
+      "title": "Transitions on every video: every template (incl. default) cuts scenes with a transition; per-job transition choice in API/dashboard/TUI",
+      "priority": "P1",
+      "points": 5,
+      "todoist_id": "6hrG7469M2F2MM3C",
+      "acceptance": [
+        "Every template, including the default, has scene transitions from the FilmFusion pack",
+        "Without the pack, render succeeds with plain ffmpeg xfade transitions and result.warnings",
+        "POST /v1/jobs `transition` (GET /v1/transitions lists names; unknown = 422) in API, dashboard create form and TUI create screen",
+        "Unit + integration tests, positive and negative"
+      ],
+      "phase": "P10",
+      "owner": "claude",
+      "dependencies": [],
+      "linear_id": "",
+      "effort": "M",
+      "evidence_required": "Real 1080x1920 MP4 per template; ffprobe h264+aac, duration within 150 ms; frames checked",
+      "status": "In Review",
+      "evidence": "Evidence in /Volumes/ToshibaODEA/agent-runs/transitions-effects/evidence/: one 1080x1920 h264+aac MP4 per template (bold, minimal, karaoke, calm, vintage-film, vhs, cinematic) with the pack, plus bold-nopack (xfade fallback + warning), minimal-circleopen-noeffects and a hard-cut control; ffprobe.txt (duration diff 0-2 ms), cut-check.txt (frame change at every cut), frames/*.png Re-merged with main (caption styles, voiceovers, visuals) 2026-10-30: /Volumes/ToshibaODEA/agent-runs/loop-12h/iter1/pr86-evidence/ transition=circleopen + caption_style=neon render, ffprobe h264 1080x1920 + aac, 23.900 s = timeline; test_transition_and_caption_style_render_together."
+    },
+    {
+      "id": "VS-11-002",
+      "title": "Effects on every video: grade/texture/overlay presets per template, per-job effects option, render evidence per template",
+      "priority": "P1",
+      "points": 5,
+      "todoist_id": "6hrG74CvCxg597JC",
+      "acceptance": [
+        "Every template has an effects preset (grade, texture/overlay)",
+        "POST /v1/jobs `effects` on/off in API, dashboard and TUI",
+        "One evidence MP4 per template"
+      ],
+      "phase": "P10",
+      "owner": "claude",
+      "dependencies": [],
+      "linear_id": "",
+      "effort": "M",
+      "evidence_required": "Real 1080x1920 MP4 per template; ffprobe h264+aac, duration within 150 ms; frames checked",
+      "status": "In Review",
+      "evidence": "Evidence in /Volumes/ToshibaODEA/agent-runs/transitions-effects/evidence/: one 1080x1920 h264+aac MP4 per template (bold, minimal, karaoke, calm, vintage-film, vhs, cinematic) with the pack, plus bold-nopack (xfade fallback + warning), minimal-circleopen-noeffects and a hard-cut control; ffprobe.txt (duration diff 0-2 ms), cut-check.txt (frame change at every cut), frames/*.png Re-merged with main (caption styles, voiceovers, visuals) 2026-10-30: /Volumes/ToshibaODEA/agent-runs/loop-12h/iter1/pr86-evidence/ transition=circleopen + caption_style=neon render, ffprobe h264 1080x1920 + aac, 23.900 s = timeline; test_transition_and_caption_style_render_together."
     },
     {
       "id": "VS-11-004",

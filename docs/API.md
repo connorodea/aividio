@@ -126,12 +126,12 @@ Every job endpoint returns `JobOut`, and `BatchOut.jobs` nests it.
 | `detail` | string or null | Human-readable detail for the current stage |
 | `attempts` | integer | Number of processing attempts so far |
 | `error` | string or null | Error message once the job has failed |
-| `result` | object or null | Result payload once the job has succeeded. Director jobs add `director`: `stages` (id, label, status, attempts, score, threshold, degraded, problems, cost_usd, tokens, seconds), `cost_usd`, `cap_usd`, `degraded`, `failed`; a failed director job keeps `{"director": ...}` here |
+| `result` | object or null | Result payload once the job has succeeded. Director jobs add `director`: `stages` (id, label, status, attempts, score, threshold, degraded, problems, cost_usd, tokens, seconds), `cost_usd`, `cap_usd`, `degraded`, `failed`; a failed director job keeps `{"director": ...}` here. `warnings` (list of strings) is present when the video was made with less than was asked, e.g. no effects pack |
 | `created_at` | string (date-time) | When the job was queued |
 | `started_at` | string (date-time) or null | When processing began |
 | `finished_at` | string (date-time) or null | When the job reached a terminal status |
 | `source_upload_id` | string (uuid) or null | The upload a captioning job was made from |
-| `options` | object or null | That job's `CaptionOptions` for a captioning job; for a topic job, only the options the caller set: `script`, `voice`, `speed`, `visuals` (null when none) |
+| `options` | object or null | That job's `CaptionOptions` for a captioning job; for a topic job, only the options the caller set: `script`, `voice`, `speed`, `visuals`, and `transition`/`effects` when not the default (null when none) |
 
 ## Endpoints
 
@@ -180,6 +180,8 @@ Request body (`application/json`, required) — `JobCreate`:
 | `source_upload_id` | string (uuid) | no | A `ready` upload from `POST /v1/uploads`: caption that video instead of generating one. The job's `topic` becomes the file name and `template` the caption style |
 | `captions` | object | no | Only with `source_upload_id` — `CaptionOptions`, below |
 | `script` | string | no | Narrate this text instead of a written script; not with `source_upload_id`. 20–5000 characters, at most 40 narration lines after splitting on `. ! ? …` (and CJK/Arabic marks; `2.5` and `1,000` are not breaks) and at each `<break>`. May use [script markup](#script-markup): blank lines for scenes, `[notes]` for visuals, `<break 1s>` for pauses; malformed markup is `422`. The `topic` becomes the title and the footage search term (a scene's `[note]` replaces the search term for that scene). Research and the director pipeline are skipped; a script that reads as medical fails the job (`error` says why) unless the operator set `VS_RESEARCH=off`. Echoed in `JobOut.options.script`; an `Idempotency-Key` replay with a different script is `409` |
+| `transition` | string | no | Scene transition, default `"auto"` (the template's own). `"none"` = hard cuts. `"film-burn"`, `"film-gate"`, `"glitch"` = FilmFusion pack transitions (need `effects: true`; without the pack the template's plain transition is used and `result.warnings` says so). Any other name from `GET /v1/transitions` is a plain ffmpeg xfade (`fade`, `dissolve`, `slideup`, `circleopen`, …) that needs no pack. Unknown name: `422`. Topic jobs only |
+| `effects` | boolean | no | Default `true`: the template's effects preset from the FilmFusion pack (colour grade, film/VHS texture, caption font, SFX, music bed). `false` = none of these; transitions still follow `transition`. When the server has no pack, the video still renders, with plain xfade transitions, and `result.warnings` says so. Topic jobs only |
 | `voice` | string | no | A voice `id` from `GET /v1/voices`; not with `source_upload_id`. Default: the template's voice (`voice` in `GET /v1/templates`) when it is installed on this server, else the server's voice (`VS_KOKORO_VOICE`); an espeak server ignores template voices. A voice that is not installed is `422`; so is any voice on a server that narrates with espeak (`VS_TTS_PROVIDER=espeak`): espeak voices are not mapped to Kokoro ones, so a job never silently gets a voice the caller did not pick. A `voicebox:<profile id>` voice narrates with the tenant's own Voicebox server (see [Voicebox](#voicebox-bring-your-own-voices)); it needs a saved connection that lists that profile (`422` otherwise, `503` when the Voicebox cannot be reached). Echoed in `JobOut.options.voice` |
 | `voiceover_upload_id` | string (uuid) | no | A `ready` audio upload (`kind: "audio"`, see [Voiceovers](#voiceovers)) that narrates the video instead of text-to-speech. Needs `topic` (the title and fallback footage search term); not with `source_upload_id`, `script`, `voice` or `speed` (`422`). Another tenant's or an unknown upload is `404`; one that is not `ready` is `409`; a video upload, a voiceover longer than the plan's video length minus the template's closing hold (`tail_ms`, 400–1200 ms), or a server without speech recognition (the `asr` extra) is `422`. Echoed in `JobOut.options.voiceover_upload_id`; an `Idempotency-Key` replay with a different one is `409` |
 | `caption_style` | string | no | A caption style `id` from `GET /v1/caption-styles`; not with `source_upload_id` (uploads use `captions.style`). Replaces the template's static captions with that style's animated caption track, timed per word (Whisper word timings when the `asr` extra is installed, else the cue's time shared by word length). Default (omitted): the template's own captions, exactly as before. Burned-in captions are on either way. Unknown id is `422`. A job with a caption style runs the one-shot pipeline even when `VS_PIPELINE=director` |
@@ -377,6 +379,22 @@ Responses: `200` — array of template objects; `422` — validation error.
 
 ```bash
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/templates"
+```
+
+### `GET /v1/transitions`
+
+The names `transition` accepts in `POST /v1/jobs`. Each entry: `id`, `name` (a label), `kind`: `template`
+(`auto`), `none`, `pack` (FilmFusion pack transitions; need the pack and `effects: true`) or `xfade` (plain
+ffmpeg transitions, always available).
+
+Parameters: `Authorization` header.
+
+Responses: `200` — array of transition objects.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/transitions"
+curl -s -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" "$BASE/v1/jobs" \
+  -d '{"topic": "How tides work", "transition": "circleopen", "effects": false}'
 ```
 
 ### `GET /v1/visuals`

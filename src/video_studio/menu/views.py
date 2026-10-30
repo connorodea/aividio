@@ -12,6 +12,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import (
     Button,
+    Checkbox,
     DataTable,
     Input,
     Label,
@@ -175,6 +176,17 @@ class CreateView(View):
         yield Label("Template", classes="subtitle")
         yield OptionList(Option("loading templates…", id="_loading", disabled=True), id="template-list")
         yield Static("", id="template-detail", classes="dim")
+        from video_studio.templates import transition_catalog
+
+        with Horizontal(classes="look"):
+            yield Select(
+                [(t["name"], t["id"]) for t in transition_catalog()],
+                value="auto",
+                allow_blank=False,
+                prompt="Transition",
+                id="transition",
+            )
+            yield Checkbox("Film effects (grade, texture, music)", value=True, id="effects")
         yield Label("Voice and speed", classes="subtitle")
         with Horizontal(classes="buttons"):
             yield Select([], prompt="Server default voice", allow_blank=True, id="voice")
@@ -188,8 +200,19 @@ class CreateView(View):
             yield Select([], prompt="Server default visuals", allow_blank=True, id="visuals")
         yield Static("", id="caption-detail", classes="dim")
         yield Static("", id="visuals-detail", classes="dim")
-        with Horizontal(classes="buttons"):
+        with Horizontal(id="create-actions"):  # docked: the form is taller than most terminals
             yield Button("Render video  ⏎", id="submit", variant="success")
+
+    def look(self) -> dict:
+        """Create-job options that differ from the defaults (template transition, effects on)."""
+        transition = self.query_one("#transition", Select).value
+        effects = self.query_one("#effects", Checkbox).value
+        out: dict = {}
+        if transition not in ("auto", Select.BLANK):
+            out["transition"] = transition
+        if not effects:
+            out["effects"] = False
+        return out
 
     def on_mount(self) -> None:
         self.templates: list[dict] = []
@@ -409,6 +432,7 @@ class CreateView(View):
                 self.selected_template,
                 voice=self.selected_voice(),
                 speed=speed,
+                **self.look(),
                 **self.selected_caption(),
                 **({"visuals": v} if (v := self.selected_visuals()) else {}),
             )

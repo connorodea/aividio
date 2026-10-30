@@ -106,6 +106,9 @@ class JobCreate(BaseModel):
     captions: CaptionOptions | None = None
     # Narrate this script instead of writing one (docs/integrations/MONEYPRINTERTURBO.md); the topic is its title.
     script: str | None = Field(default=None, max_length=5000)
+    # Scene transitions (GET /v1/transitions) and the template's FilmFusion effects preset; topic jobs only.
+    transition: str = "auto"
+    effects: bool = True
     # Narrator for a topic job (GET /v1/voices) and its speed.
     voice: VoiceId = None
     speed: Speed = None
@@ -146,6 +149,12 @@ class JobCreate(BaseModel):
             raise ValueError("script applies only to a job made from a topic")
         if self.source_upload_id is not None and (self.voice is not None or self.speed is not None):
             raise ValueError("voice and speed apply only to a job made from a topic")
+        if self.source_upload_id is not None and (self.transition != "auto" or not self.effects):
+            raise ValueError("transition and effects apply only to a job made from a topic")
+        from video_studio.templates import PACK_TRANSITIONS
+
+        if self.transition in PACK_TRANSITIONS and not self.effects:
+            raise ValueError(f"transition {self.transition!r} comes from the effects pack; it needs effects on")
         if self.source_upload_id is not None and self.visuals is not None:
             raise ValueError("visuals apply only to a job made from a topic")
         if self.source_upload_id is not None and self.caption_options():
@@ -161,6 +170,11 @@ class JobCreate(BaseModel):
                 raise ValueError("voice and speed do not apply to a job narrated by a voiceover")
         return self
 
+    def look(self):
+        from video_studio.templates import Look
+
+        return Look(transition=self.transition, effects=self.effects)
+
     def narration_options(self) -> dict:
         """The job's stored options for a topic job: only what the caller set."""
         voiceover = str(self.voiceover_upload_id) if self.voiceover_upload_id else None
@@ -172,6 +186,24 @@ class JobCreate(BaseModel):
             "visuals": self.visuals,
         }
         return {k: v for k, v in opts.items() if v is not None}
+
+    def look_options(self) -> dict:
+        """The job's stored look: only what differs from the defaults, so existing jobs keep the same options."""
+        opts: dict = {}
+        if self.transition != "auto":
+            opts["transition"] = self.transition
+        if not self.effects:
+            opts["effects"] = False
+        return opts
+
+    @field_validator("transition")
+    @classmethod
+    def _known_transition(cls, v: str) -> str:
+        from video_studio.templates import TRANSITIONS
+
+        if v not in TRANSITIONS:
+            raise ValueError(f"unknown transition; choose one of {', '.join(TRANSITIONS)}")
+        return v
 
     @field_validator("script")
     @classmethod
@@ -319,6 +351,13 @@ def create_job(
             for option in ("voice", "speed", "voiceover_upload_id", "visuals"):
                 if (existing.options or {}).get(option) != wanted.get(option):
                     raise HTTPException(status.HTTP_409_CONFLICT, f"idempotency key reused with a different {option}")
+            look_keys = ("transition", "effects")
+            if {k: (existing.options or {}).get(k) for k in look_keys} != {
+                k: body.look_options().get(k) for k in look_keys
+            }:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, "idempotency key reused with different transition or effects"
+                )
             stored = {k: v for k, v in (existing.options or {}).items() if k.startswith("caption_")}
             if stored != body.caption_options():
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with different caption options")
@@ -352,7 +391,7 @@ def create_job(
             except HTTPException:
                 db.rollback()
                 raise
-        options = {**body.narration_options(), **body.caption_options()}
+        options = {**body.narration_options(), **body.look_options(), **body.caption_options()}
         job = Job(
             tenant_id=tenant_id,
             topic=body.topic,
@@ -522,6 +561,14 @@ def templates(_tenant_id: TenantId) -> list[dict]:
     from video_studio.templates import catalog
 
     return catalog()
+
+
+@app.get("/v1/transitions")
+def transitions(_tenant_id: TenantId) -> list[dict]:
+    """Names accepted by POST /v1/jobs `transition`."""
+    from video_studio.templates import transition_catalog
+
+    return transition_catalog()
 
 
 def _voice_problem(problem: str, voice: str | None) -> HTTPException:

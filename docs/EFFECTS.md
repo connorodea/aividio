@@ -23,7 +23,9 @@ uv run python scripts/effects_pack.py        # build or update the pack (cached;
 export VS_EFFECTS_DIR=/Volumes/ToshibaODEA/agent-runs/legacy-effects/pack
 ```
 
-`VS_EFFECTS_DIR` empty (the default) = effects off: offline mode and the tests render plain videos.
+`VS_EFFECTS_DIR` empty (the default) = no pack: the video still gets plain ffmpeg `xfade` transitions on every
+scene cut (each template names one, e.g. `smoothup` for `bold`), and a warning is logged and put in
+`result.warnings`.
 With Docker, set `VS_EFFECTS_HOST_DIR` to the pack and add the override:
 `docker compose -f compose.yaml -f compose.effects.yaml up -d` (mounts it read-only at `/effects`).
 
@@ -42,14 +44,29 @@ With Docker, set `VS_EFFECTS_HOST_DIR` to the pack and add the override:
 Blend modes come from the pack: a clip with a dark median frame adds light (screen), a bright one takes light
 away (multiply: film-gate mattes), a mid-grey texture uses overlay; RGBA stills composite with alpha.
 
+## Plain transitions (no pack)
+
+When the pack's transitions are not used (pack missing, `effects: false`, or a job picked an xfade name), every
+scene cut gets an ffmpeg `xfade` of 0.5 s centred on the cut (shorter in short scenes: at most half of each
+neighbouring scene). Each scene segment is rendered half a transition longer and the next scene's first picture
+is held for the other half, so the video keeps exactly the timeline's frame count and captions stay in sync. The
+cuts are stored in `timeline.json` (`cuts`).
+
+## Per-job options
+
+`POST /v1/jobs` takes `transition` (`auto`, `none`, `film-burn`, `film-gate`, `glitch`, or an xfade name; see
+`GET /v1/transitions`) and `effects` (true/false). The dashboard create form, the app's Create screen and
+`video-studio make --transition/--no-effects` set them.
+
 ## Failure behaviour
 
 | Situation | Result |
 |---|---|
-| `VS_EFFECTS_DIR` unset | No effects, no warning |
-| Pack directory or manifest missing/unreadable | Plain render, warning |
+| `VS_EFFECTS_DIR` unset | Plain xfade transitions, no pack effects, warning |
+| Pack directory or manifest missing/unreadable | Plain xfade transitions, warning |
 | A pack file missing at planning time | That candidate is skipped, warning |
 | A pack file missing at render time (timeline already planned) | That effect is left out, warning |
+| ffmpeg rejects the pack effects | Re-rendered without them, with plain xfade transitions, warning |
 | Caption font cannot be loaded | Bundled DejaVu font, warning |
 
 ## Templates
@@ -59,10 +76,13 @@ away (multiply: film-gate mattes), a mid-grey texture uses overlay; RGBA stills 
 | `vintage-film` | Warm vintage LUT, 16mm grain + dust + 8mm frame, film-burn and film-gate transitions with a projector click, cream captions, music bed |
 | `vhs` | VHS noise + chromatic bleed, glitch transitions with a whoosh, magenta grade, chunky pink captions |
 | `cinematic` | Teal/orange cinematic LUT, fine grain, film flashes with a whoosh, bold clean captions, ducked score |
-| `calm` (light) | Pastel grade at 60 %, fine grain, quiet music bed, rounded font |
-| `minimal` (light) | Cinematic grade at 50 %, fine grain |
+| `calm` (light) | Pastel grade at 60 %, fine grain, soft film flashes at 45 %, quiet music bed, rounded font |
+| `minimal` (light) | Cinematic grade at 50 %, fine grain, soft film flashes at 50 % |
+| `bold` (light, default) | Cinematic grade at 40 %, fine grain, film-flash cuts with a whoosh |
+| `karaoke` (light) | Retro grade at 40 %, light scratch texture, glitch cuts with a whoosh |
 
-`bold` and `karaoke` are unchanged.
+Plain fallback transitions: `bold` smoothup, `minimal` fade, `karaoke` pixelize, `calm` fade, `vintage-film`
+fadewhite, `vhs` hblur, `cinematic` fadeblack.
 
 ## Updating the library
 

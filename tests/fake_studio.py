@@ -160,8 +160,10 @@ class FakeClient:
         caption_font=None,
         caption_emoji=None,
         visuals=None,
+        **options,
     ):
         self._maybe_fail("create_job")
+        self.created_options = options
         job = make_job(topic, "queued", "bold" if template == "auto" else template)
         given = {
             "voice": voice,

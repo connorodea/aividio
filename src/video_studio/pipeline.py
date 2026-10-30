@@ -20,7 +20,7 @@ from video_studio.config import Settings
 from video_studio.effects import load_library, plan_effects
 from video_studio.providers.base import MediaProvider, ProviderError, Script, ScriptProvider, TTSProvider
 from video_studio.render import RenderError, render, verify_output
-from video_studio.templates import DEFAULT_TEMPLATE, Template, get_template
+from video_studio.templates import DEFAULT_TEMPLATE, Look, Template, get_template, resolve_look
 from video_studio.timeline import (
     Asset,
     AudioClip,
@@ -28,6 +28,7 @@ from video_studio.timeline import (
     CaptionFont,
     CaptionPreset,
     CaptionWord,
+    CutFx,
     Effects,
     Timeline,
     VisualClip,
@@ -470,6 +471,7 @@ def plan_timeline(
     template: Template | None = None,
     cues: list[Cue] | None = None,
     effects: Effects | None = None,
+    cuts: list[CutFx] | None = None,
     narrator: dict | None = None,
 ) -> Timeline:
     """Pure function: one visual per scene (one sentence per scene unless the script groups them), visuals tile
@@ -519,6 +521,7 @@ def plan_timeline(
         items=items,
         caption_style=template.caption_style,
         effects=effects,
+        cuts=cuts or [],
     )
 
 
@@ -559,18 +562,41 @@ def plan_job_effects(
     seed: str,
     spans: list[tuple[int, int]],
     script: Script | None = None,
+    look: Look | None = None,
 ) -> Effects | None:
-    """The template's effects for this job, or None when effects are off or the template has none.
+    """The template's effects (adjusted by the job's `look`) for this job, or None when effects are off, the
+    template has none, or the pack is missing (warned: the video then gets plain xfade transitions, see plan_cuts).
 
     Scene cuts sit where each scene after the first starts speaking (see plan_timeline)."""
     template = template or get_template(DEFAULT_TEMPLATE)
-    if template.effects is None or settings.effects_dir is None:
+    spec, _ = resolve_look(template, look)
+    if spec is None:
+        return None
+    if settings.effects_dir is None:
+        log.warning("effects: VS_EFFECTS_DIR is not set; rendering %s with plain transitions", template.id)
         return None
     library = load_library(settings.effects_dir)
     script = script or Script(title="", sentences=[""] * len(spans))
     duration = narration_end_ms(script, spans) + template.tail_ms
     cuts = [spans[i][0] for i in scene_starts(script)[1:]]
-    return plan_effects(template.effects, library, seed, cuts, duration)
+    return plan_effects(spec, library, seed, cuts, duration)
+
+
+def plan_cuts(template: Template | None, look: Look | None, effects: Effects | None, cuts_ms: list[int]) -> list[CutFx]:
+    """Plain xfade transitions on every scene cut, unless the pack's transitions cover the cuts or the job asked
+    for hard cuts. Needs no effects pack, so a video always gets transitions."""
+    _, name = resolve_look(template or get_template(DEFAULT_TEMPLATE), look)
+    if name is None or (effects is not None and effects.transitions):
+        return []
+    return [CutFx(at_ms=c, name=name) for c in cuts_ms if c > 0]
+
+
+def pack_warning(template: Template | None, look: Look | None, effects: Effects | None) -> str | None:
+    """A user-facing warning when the job asked for the effects pack and got none of it."""
+    spec, _ = resolve_look(template or get_template(DEFAULT_TEMPLATE), look)
+    if spec is None or effects is not None:
+        return None
+    return "The effects pack was not available, so this video has plain transitions and no film effects."
 
 
 _ALIGNERS: dict[str, object] = {}
@@ -724,12 +750,14 @@ def run_pipeline(
     template: Template | None = None,
     max_duration_ms: int | None = None,
     seed: str | None = None,
+    look: Look | None = None,
     captions: CaptionChoice | None = None,
     voiceover: "Voiceover | None" = None,
     transcribe: "Transcribe | None" = None,
 ) -> dict:
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
-    (the job id), so a job keeps its look across retries while different jobs vary.
+    (the job id), so a job keeps its look across retries while different jobs vary. `look` holds the job's
+    transition and effects options (default: the template's own).
 
     With `voiceover` the uploaded recording is the narration: its words (Whisper, or `transcribe` in tests) become
     the script, one scene per sentence, and time the captions. Research, TTS and the director do not run."""
@@ -885,13 +913,16 @@ def run_pipeline(
     narr = json.loads(narr_meta.read_text())
 
     checkpoint("timeline")
+    warnings: list[str] = []
     tl_path = job_dir / "timeline.json"
     if not tl_path.exists():
         spans = [tuple(s) for s in narr["spans"]]
         cues = None
         if settings.caption_timing == "whisper" or narr.get("engine") == "voiceover":
             cues = _aligned_cues(job_dir, narration, script, spans, settings, template)
-        effects = plan_job_effects(template, settings, seed or job_dir.name, spans, script)
+        effects = plan_job_effects(template, settings, seed or job_dir.name, spans, script, look)
+        if warning := pack_warning(template, look, effects):
+            warnings.append(warning)
         tl = plan_timeline(
             script,
             media,
@@ -901,6 +932,7 @@ def run_pipeline(
             template=template,
             cues=cues,
             effects=effects,
+            cuts=plan_cuts(template, look, effects, [spans[i][0] for i in scene_starts(script)[1:]]),
             narrator={k: narr[k] for k in NARRATOR_KEYS if k in narr},
         )
         if sheet is not None:
@@ -934,7 +966,10 @@ def run_pipeline(
             # A pack file that passes the size/checksum checks can still be unreadable to ffmpeg. Effects are
             # optional, so drop them for good (a retry reads timeline.json and must not hit the same file).
             log.warning("effects: render failed with effects (%s); re-rendering without them", str(exc)[-300:])
-            tl = Timeline.model_validate({**tl.model_dump(mode="json"), "effects": None})
+            warnings.append("The film effects could not be rendered, so this video has plain transitions.")
+            # Plain xfade transitions replace the pack's on the cuts, unless the job asked for hard cuts.
+            cuts = tl.cuts or plan_cuts(template, look, None, [v.start_ms for v in tl.visuals()[1:]])
+            tl = Timeline.model_validate({**tl.model_dump(mode="json"), "effects": None, "cuts": cuts})
             _write_json(tl_path, tl.model_dump(mode="json"))
             render_timeline(tl)
     cues = [Cue(c.text, c.start_ms, c.duration_ms) for c in tl.captions()]
@@ -946,6 +981,8 @@ def run_pipeline(
     )
     if sheet is not None:
         summary["research"] = _research_summary(job_dir, sheet)
+    if warnings:
+        summary["warnings"] = warnings
     _write_json(job_dir / "verify.json", summary)
     on_progress(1.0, "verified")
     return summary

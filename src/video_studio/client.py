@@ -113,18 +113,23 @@ class Client:
         script: str | None = None,
         voice: str | None = None,
         speed: float | None = None,
+        transition: str | None = None,
+        effects: bool | None = None,
         voiceover_upload_id: str | None = None,
         caption_style: str | None = None,
         caption_font: str | None = None,
         caption_emoji: bool | None = None,
         visuals: str | None = None,
     ) -> dict:
+        """Only options that are set are sent, so the server's defaults apply otherwise."""
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
         options = {
             "visuals": visuals,
             "script": script,
             "voice": voice,
             "speed": speed,
+            "transition": transition,
+            "effects": effects,
             "voiceover_upload_id": voiceover_upload_id,
             "caption_style": caption_style,
             "caption_font": caption_font,
@@ -224,6 +229,9 @@ class Client:
 
     def templates(self) -> list:
         return self._check(self._get("/v1/templates"))
+
+    def transitions(self) -> list:
+        return self._check(self._get("/v1/transitions"))
 
     def create_batch(
         self,

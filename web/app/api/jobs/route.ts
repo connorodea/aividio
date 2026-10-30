@@ -84,10 +84,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
     narration.script = input.script.trim();
   }
+  // Transition names are checked by the API (422 on an unknown name); only the shape is checked here.
+  const look: Record<string, unknown> = {};
+  if (input?.transition !== undefined) {
+    if (typeof input.transition !== "string" || !/^[a-z0-9-]{1,32}$/.test(input.transition)) {
+      return NextResponse.json({ error: "invalid transition" }, { status: 400 });
+    }
+    look.transition = input.transition;
+  }
+  if (input?.effects !== undefined) {
+    if (typeof input.effects !== "boolean") return NextResponse.json({ error: "invalid effects" }, { status: 400 });
+    look.effects = input.effects;
+  }
   const res = await api("/v1/jobs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ topic: topic.trim(), template, ...narration }),
+    body: JSON.stringify({ topic: topic.trim(), template, ...narration, ...look }),
   });
   const body = await res.text();
   return new NextResponse(body, { status: res.status, headers: { "Content-Type": "application/json" } });

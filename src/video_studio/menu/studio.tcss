@@ -154,3 +154,18 @@ ModalScreen {
 #cap-table {
     height: 1fr;
 }
+
+#create-actions {
+    dock: bottom;
+    height: auto;
+    background: $surface;
+}
+
+.look {
+    height: auto;
+    margin: 1 0 0 0;
+}
+
+#transition {
+    width: 40;
+}
