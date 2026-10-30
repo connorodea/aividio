@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { api } from "@/lib/api";
 import { FONT_ID, STYLE_ID } from "@/lib/captionFonts";
+import { isVisualsId } from "@/lib/visuals";
 import { VOICE_ID, validSpeed } from "@/lib/voices";
 
 export const dynamic = "force-dynamic";
@@ -73,6 +74,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     narration.caption_font = input.caption_font;
   }
   if (typeof input?.caption_emoji === "boolean") narration.caption_emoji = input.caption_emoji;
+  if (input?.visuals != null) {
+    if (!isVisualsId(input.visuals)) return NextResponse.json({ error: "visuals must be ai or stock" }, { status: 400 });
+    narration.visuals = input.visuals;
+  }
   if (input?.script != null) {
     if (typeof input.script !== "string" || input.script.trim().length < 20 || input.script.length > 5000) {
       return NextResponse.json({ error: "script must be 20-5000 characters" }, { status: 400 });

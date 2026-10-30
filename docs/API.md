@@ -88,7 +88,7 @@ characters), scoped to your API key. Choose a fresh key for each logical job (a 
 works) and reuse it only for retries of that same request: a replay of a known key
 returns the job originally created for it instead of queueing a duplicate. A replay
 with a different `topic`, explicit `template`, `source_upload_id`, `captions` options,
-`script`, `voice` or `speed` answers `409`. Only `POST /v1/jobs` honors the header.
+`script`, `voice`, `speed` or `visuals` answers `409`. Only `POST /v1/jobs` honors the header.
 
 ## Errors
 
@@ -131,7 +131,7 @@ Every job endpoint returns `JobOut`, and `BatchOut.jobs` nests it.
 | `started_at` | string (date-time) or null | When processing began |
 | `finished_at` | string (date-time) or null | When the job reached a terminal status |
 | `source_upload_id` | string (uuid) or null | The upload a captioning job was made from |
-| `options` | object or null | That job's `CaptionOptions` for a captioning job; for a topic job, only the options the caller set: `script`, `voice`, `speed` (null when none) |
+| `options` | object or null | That job's `CaptionOptions` for a captioning job; for a topic job, only the options the caller set: `script`, `voice`, `speed`, `visuals` (null when none) |
 
 ## Endpoints
 
@@ -186,6 +186,7 @@ Request body (`application/json`, required) — `JobCreate`:
 | `caption_font` | string (uuid) | no | A font `id` from `GET /v1/caption-fonts` (this tenant's). Another tenant's or a deleted font is `404`. Without `caption_style` it changes only the template captions' font |
 | `caption_emoji` | boolean | no | Icons above key words (money, fast, idea …) on or off; needs `caption_style` (`422` without). Default: the style's own setting |
 | `speed` | number | no | 0.7–1.3, narration speed; 1.0 is the voice's natural pace (about 172 wpm). Default: the template's pace. Works with every engine (espeak: 172 × speed wpm; Voicebox: the audio's tempo is changed by this factor); not with `source_upload_id`. The director pipeline keeps its own 140–160 wpm pace gate and ignores it. Echoed in `JobOut.options.speed` |
+| `visuals` | string | no | `"ai"` (paid AI images, plus an AI clip for the first scenes) or `"stock"` (free Pexels/Pixabay footage, else procedural; **no paid media call is made**). Default: `"ai"` on a server whose `VS_MEDIA_PROVIDER` is `replicate` or `fal`, else `"stock"` (see `GET /v1/visuals`). Any other value is `422`; not with `source_upload_id` (`422`). `"ai"` on a server without a Replicate or fal key falls back to stock and the job's `result.warnings` says so. With the director pipeline, `"stock"` gives it no image generators. Echoed in `JobOut.options.visuals` |
 
 Caption options are echoed in `JobOut.options` (`caption_style`, `caption_font`, `caption_emoji`) and recorded in
 the job's `timeline.json` (`caption_preset`, and `caption_font` with the font copied into the job directory, so a
@@ -194,6 +195,10 @@ later font delete does not change a finished video). An `Idempotency-Key` replay
 
 The voice, engine and speed that narrated a job are recorded in its `narration.json` (`engine`, `voice`,
 `speed`) and in the timeline's `narration` asset `provenance`.
+
+A finished topic job records its visuals in `result.visuals`: `{"requested": "ai" | "stock" | "default", "used":
+"ai" | "stock"}`, plus `warning` when `"ai"` fell back to stock (the same text is in `result.warnings`). Each
+visual's source (`replicate`, `fal`, `pexels`, `pixabay`, `procedural`) is in the timeline's asset `provenance`.
 
 `429` responses: `{"detail": "concurrency limit reached"}` with `Retry-After: 30` when the tenant already has
 `max_concurrent_jobs` jobs `queued` or `running` — the job is **not** queued (see
@@ -373,6 +378,26 @@ Responses: `200` — array of template objects; `422` — validation error.
 ```bash
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/templates"
 ```
+
+### `GET /v1/visuals`
+
+The per-job visuals choices, the one a job gets when it does not choose, and what each costs on this server. The
+`ai` cost note is built from the server's own price settings (`VS_REPLICATE_IMAGE_PRICE_USD`,
+`VS_REPLICATE_VIDEO_PRICE_USD`, `VS_REPLICATE_VIDEO_SCENES`, `VS_REPLICATE_MAX_USD_PER_JOB`, or the fal cap).
+
+```json
+{
+  "default": "ai",
+  "options": [
+    {"id": "ai", "name": "AI images", "available": true,
+     "cost_note": "paid: about $0.003 per AI image plus $0.05 per AI clip for the first 1 scene; capped at $0.25 a video"},
+    {"id": "stock", "name": "Free stock", "available": true,
+     "cost_note": "free: Pexels/Pixabay stock footage, no paid media calls"}
+  ]
+}
+```
+
+`available: false` on `ai` means the server has no AI media provider; a job that asks for it uses stock.
 
 ### `GET /v1/voices`
 
@@ -677,6 +702,7 @@ Request body (`application/json`, required) — `BatchCreate`:
 | `template` | string | no | Defaults to `"bold"` |
 | `voice` | string | no | As in `POST /v1/jobs`; applied to every job |
 | `speed` | number | no | 0.7–1.3, as in `POST /v1/jobs`; applied to every job |
+| `visuals` | string | no | `"ai"` or `"stock"`, as in `POST /v1/jobs`; applied to every job (`422` on any other value) |
 
 Responses: `202` — `BatchOut`; `422` — validation error (including an unknown voice); `429` — queue cap or
 monthly budget (`detail` says which).

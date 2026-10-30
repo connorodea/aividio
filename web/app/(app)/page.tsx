@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getAccount, getCaptionFonts, getCaptionStyles, getJobs, getTemplates, getVoices } from "@/lib/server";
+import { getAccount, getCaptionFonts, getCaptionStyles, getJobs, getTemplates, getVisuals, getVoices } from "@/lib/server";
 import { CreateForm } from "../components/CreateForm";
 import { CreateTabs } from "../components/CreateTabs";
 import { UploadForm } from "../components/UploadForm";
@@ -9,13 +9,14 @@ import { Notice, PageHeader } from "../components/ui";
 export const dynamic = "force-dynamic";
 
 export default async function CreatePage() {
-  const [templates, jobs, styles, account, catalog, fonts] = await Promise.all([
+  const [templates, jobs, styles, account, catalog, fonts, visuals] = await Promise.all([
     getTemplates(),
     getJobs(5),
     getCaptionStyles(),
     getAccount(),
     getVoices(),
     getCaptionFonts(),
+    getVisuals(),
   ]);
 
   return (
@@ -33,6 +34,7 @@ export default async function CreatePage() {
               voiceboxError={catalog.voiceboxError}
               captionStyles={styles}
               fonts={fonts}
+              visuals={visuals}
             />
           }
           upload={<UploadForm styles={styles} account={account} />}

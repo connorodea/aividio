@@ -2,6 +2,7 @@ import { api } from "./api";
 import { parseCaptionFonts, type CaptionFont } from "./captionFonts";
 import { parseCaptionStyles, type CaptionStyleOption } from "./captionStyles";
 import { parseTemplates, type Template } from "./templates";
+import { parseVisuals, type VisualsCatalog } from "./visuals";
 import { parseVoices, type Voice } from "./voices";
 import type { Account, Job } from "./types";
 
@@ -75,6 +76,17 @@ export async function getVoiceboxConnection(): Promise<VoiceboxConnection | null
     return { base_url: d.base_url, has_token: d.has_token === true, updated_at: String(d.updated_at ?? "") };
   } catch {
     return null;
+  }
+}
+
+/** The per-job visuals choices and their cost notes; no options when the API is down (the server default applies). */
+export async function getVisuals(): Promise<VisualsCatalog> {
+  try {
+    const res = await api("/v1/visuals");
+    if (!res.ok) return { default: null, options: [] };
+    return parseVisuals(await res.json());
+  } catch {
+    return { default: null, options: [] };
   }
 }
 

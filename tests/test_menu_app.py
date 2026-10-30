@@ -1036,3 +1036,37 @@ async def test_create_without_caption_choice_sends_nothing_and_survives_errors(t
         await settle(pilot)
         assert isinstance(app.screen, JobScreen)
         assert fc.jobs_by_id[app.screen.job_id]["options"] is None
+
+
+# ---------------------------------------------------------------- create: visuals
+
+
+async def test_create_with_stock_visuals_shows_cost_note(tmp_path):
+    fc = FakeClient()
+    app = make_app(tmp_path, fc)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("create")
+        await settle(pilot)
+        assert "AI images: paid" in static_text(app, "#visuals-detail")  # the server default and its cost
+        app.query_one("#visuals", Select).value = "stock"
+        await settle(pilot)
+        assert "no paid media calls" in static_text(app, "#visuals-detail")
+        app.query_one("#topic", Input).value = "How tides work"
+        await pilot.click("#submit")
+        await settle(pilot)
+        assert isinstance(app.screen, JobScreen)
+        assert fc.jobs_by_id[app.screen.job_id]["options"] == {"visuals": "stock"}
+
+
+async def test_create_visuals_unavailable_keeps_server_default(tmp_path):
+    fc = FakeClient(fail={"visuals": ClientError("HTTP 503: down", status=503)})
+    app = make_app(tmp_path, fc)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("create")
+        await settle(pilot)
+        assert "server's default" in static_text(app, "#visuals-detail")
+        app.query_one("#topic", Input).value = "How tides work"
+        await pilot.click("#submit")
+        await settle(pilot)
+        assert isinstance(app.screen, JobScreen)
+        assert fc.jobs_by_id[app.screen.job_id]["options"] is None

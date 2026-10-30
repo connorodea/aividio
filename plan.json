@@ -2008,6 +2008,31 @@
       "status": "In Review",
       "title": "Dashboard UI/UX pass: one create path, actionable job errors, download-then-delete",
       "todoist_id": "6hrJcM9qCWRj3P3C"
+    },
+    {
+      "acceptance": [
+        "POST /v1/jobs and POST /v1/batches accept visuals = ai | stock; any other value is 422; not with source_upload_id",
+        "No choice keeps current behaviour: ai on a server whose VS_MEDIA_PROVIDER is replicate/fal",
+        "stock uses only free stock providers (Pixabay/Pexels, else procedural) and makes zero paid media calls (test fails if any paid provider is built)",
+        "ai on a server without an AI provider falls back to stock with a job warning (result.warnings)",
+        "GET /v1/visuals lists the choices, the default and a cost note built from the server's price settings; dashboard create form and TUI create screen show the choice and its cost note; CLI make/batch/render --visuals and `video-studio visuals`",
+        "Choice recorded in job result.visuals {requested, used, warning?}; docs/API.md and docs/CLI.md updated"
+      ],
+      "dependencies": [],
+      "effort": "M",
+      "evidence": "PR feat/visuals-choice. tests/test_visuals.py (14 tests, DB tests run). Real render with visuals=stock on a server configured for Replicate+fal (dummy keys, every paid media class guarded): /Volumes/ToshibaODEA/agent-runs/e2e-fixes/visuals-choice/evidence/visuals-stock.mp4: ffprobe 1080x1920 h264 + aac, 24.5 s, mean -24.4 dB, 6 Pexels clips (media_sources.txt), captions burned (contact.png), PAID_MEDIA_CALLS=0.",
+      "evidence_required": "Test proving zero paid media calls for stock; one real 1080x1920 MP4 with visuals=stock, ffprobe h264+aac, frames checked",
+      "feature_map": [],
+      "id": "VS-11-008",
+      "linear_id": "",
+      "needs_decision": false,
+      "owner": "",
+      "phase": "P6",
+      "points": 3,
+      "priority": "P2",
+      "status": "In Review",
+      "title": "Per-job visuals: ai | stock",
+      "todoist_id": "6hrWW6mP5vmpFWGj"
     }
   ],
   "integration": {

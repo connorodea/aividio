@@ -117,9 +117,11 @@ class Client:
         caption_style: str | None = None,
         caption_font: str | None = None,
         caption_emoji: bool | None = None,
+        visuals: str | None = None,
     ) -> dict:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
         options = {
+            "visuals": visuals,
             "script": script,
             "voice": voice,
             "speed": speed,
@@ -217,6 +219,9 @@ class Client:
     def recommendation(self, half_life_days: float = 30.0) -> dict:
         return self._check(self._get("/v1/recommendations", params={"half_life_days": half_life_days}))
 
+    def visuals(self) -> dict:
+        return self._check(self._get("/v1/visuals"))
+
     def templates(self) -> list:
         return self._check(self._get("/v1/templates"))
 
@@ -227,9 +232,10 @@ class Client:
         template: str = "bold",
         voice: str | None = None,
         speed: float | None = None,
+        visuals: str | None = None,
     ) -> dict:
         body = {"name": name, "topics": topics, "template": template}
-        body.update({k: v for k, v in (("voice", voice), ("speed", speed)) if v is not None})
+        body.update({k: v for k, v in (("voice", voice), ("speed", speed), ("visuals", visuals)) if v is not None})
         return self._check(self.http.post("/v1/batches", json=body))
 
     def batch(self, batch_id: str) -> dict:

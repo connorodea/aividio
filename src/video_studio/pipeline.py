@@ -45,6 +45,8 @@ TAIL_MS = 600
 NARRATOR_KEYS = ("engine", "voice", "speed", "source", "license", "upload_id")
 # Media providers that mean "AI visuals"; both use Replicate first when its token is set (see Settings).
 AI_MEDIA_PROVIDERS = ("replicate", "fal")
+# A job's visuals (POST /v1/jobs "visuals"): paid AI images/clips, or free stock (Pexels/Pixabay, else procedural).
+VISUALS = ("ai", "stock")
 STAGES = ("research", "script", "media", "narration", "timeline", "render")
 # Share of total wall time each stage takes on a typical offline run; used only for the progress bar.
 STAGE_WEIGHTS = {"research": 0.04, "script": 0.02, "media": 0.08, "narration": 0.12, "timeline": 0.01, "render": 0.73}
@@ -78,6 +80,77 @@ class Providers:
     research: "Researcher | None" = None
     # Set when the director pipeline runs this job (docs/pipeline/PIPELINE.md).
     director: "DirectorDeps | None" = None
+
+
+def ai_visuals_available(settings: Settings) -> bool:
+    """True when this server is set up for AI visuals: an AI media provider and a Replicate or fal key."""
+    return settings.media_provider in AI_MEDIA_PROVIDERS and bool(settings.replicate_api_token or settings.fal_api_key)
+
+
+def default_visuals(settings: Settings) -> str:
+    """What a job that does not choose gets: AI on a server set to an AI media provider, so behaviour is unchanged
+    (a server set to AI without a key still fails such jobs with a config error, as before)."""
+    return "ai" if settings.media_provider in AI_MEDIA_PROVIDERS else "stock"
+
+
+@dataclass(frozen=True)
+class VisualsChoice:
+    requested: str | None  # the job's "visuals" option; None = the server default
+    used: str  # "ai" | "stock"
+    warning: str | None = None
+
+    def provenance(self) -> dict:
+        out: dict = {"requested": self.requested or "default", "used": self.used}
+        if self.warning:
+            out["warning"] = self.warning
+        return out
+
+
+def _ai_cost_note(settings: Settings) -> str:
+    """The paid side of "ai", from this server's own price settings (Replicate first when its token is set)."""
+    if settings.replicate_api_token:
+        image, clip = settings.replicate_image_price_usd, settings.replicate_video_price_usd
+        scenes, cap = settings.replicate_video_scenes, settings.replicate_max_usd_per_job
+        note = f"paid: about ${image:.3f} per AI image"
+        if scenes:
+            note += f" plus ${clip:.2f} per AI clip for the first {scenes} scene{'s' if scenes != 1 else ''}"
+        return f"{note}; capped at ${cap:.2f} a video"
+    return f"paid: fal.ai images and clips, capped at ${settings.fal_max_usd_per_job:.2f} a video"
+
+
+def visuals_catalog(settings: Settings) -> dict:
+    """GET /v1/visuals: the choices, which one a job gets by default, and what each costs on this server."""
+    ai = ai_visuals_available(settings)
+    return {
+        "default": default_visuals(settings),
+        "options": [
+            {
+                "id": "ai",
+                "name": "AI images",
+                "available": ai,
+                "cost_note": _ai_cost_note(settings) if ai else "not configured here; jobs that ask for it use stock",
+            },
+            {
+                "id": "stock",
+                "name": "Free stock",
+                "available": True,
+                "cost_note": "free: Pexels/Pixabay stock footage, no paid media calls",
+            },
+        ],
+    }
+
+
+def resolve_visuals(settings: Settings, requested: str | None) -> VisualsChoice:
+    """The visuals a job actually uses. "ai" on a server without an AI provider falls back to stock with a warning."""
+    if requested is not None and requested not in VISUALS:
+        raise ValueError(f"unknown visuals {requested!r}; choose one of {', '.join(VISUALS)}")
+    if requested is None:
+        return VisualsChoice(None, default_visuals(settings))
+    if requested == "ai" and not ai_visuals_available(settings):
+        return VisualsChoice(
+            "ai", "stock", "AI visuals are not configured on this server; free stock visuals were used instead"
+        )
+    return VisualsChoice(requested, requested)
 
 
 def uses_director(settings: Settings) -> bool:
@@ -142,7 +215,10 @@ def _aligner_factory(settings: Settings):
     return make
 
 
-def build_director(settings: Settings, research: "Researcher | None", voice: str | None = None) -> "DirectorDeps":
+def build_director(
+    settings: Settings, research: "Researcher | None", voice: str | None = None, visuals: str = "ai"
+) -> "DirectorDeps":
+    """`visuals="stock"` gives the director no image generators at all, so it picks only stock footage."""
     from video_studio.director.context import DirectorDeps
     from video_studio.providers.offline import ProceduralMediaProvider
     from video_studio.research.llm import OpenRouterChat
@@ -155,7 +231,7 @@ def build_director(settings: Settings, research: "Researcher | None", voice: str
 
         stock = PexelsStock(settings.pexels_api_key, cache_dir=settings.data_dir / "stock-cache")
     ai_images: list = []
-    if settings.media_provider in AI_MEDIA_PROVIDERS:
+    if visuals == "ai" and settings.media_provider in AI_MEDIA_PROVIDERS:
         if settings.replicate_api_token:
             from video_studio.director.media import ReplicateImages
 
@@ -177,7 +253,7 @@ def build_director(settings: Settings, research: "Researcher | None", voice: str
             )
     images = ai_images[0] if ai_images else None
     fallback_images = None
-    if settings.director_image_model and settings.media_provider != "procedural":
+    if visuals == "ai" and settings.director_image_model and settings.media_provider != "procedural":
         from video_studio.director.media import OpenRouterImages
 
         fallback_images = OpenRouterImages(settings.openrouter_api_key, settings.director_image_model)
@@ -196,9 +272,14 @@ def build_director(settings: Settings, research: "Researcher | None", voice: str
 
 
 def build_providers(
-    settings: Settings, template: Template | None = None, voice: str | None = None, speed: float | None = None
+    settings: Settings,
+    template: Template | None = None,
+    voice: str | None = None,
+    speed: float | None = None,
+    visuals: str | None = None,
 ) -> Providers:
-    """`voice` and `speed` are a job's choices (POST /v1/jobs); None keeps the server voice and the template pace."""
+    """`voice`, `speed` and `visuals` are a job's choices (POST /v1/jobs); None keeps the server voice, the template
+    pace and the server's visuals. `visuals="stock"` never builds a paid media provider."""
     from video_studio.providers.offline import DeterministicScriptProvider, EspeakTTS, ProceduralMediaProvider
 
     if settings.script_provider == "openrouter":
@@ -211,6 +292,7 @@ def build_providers(
         script = _openai_compatible_script(settings)
     else:
         script = DeterministicScriptProvider()
+    used = resolve_visuals(settings, visuals).used
     if settings.media_provider == "pixabay":
         media: MediaProvider = _pixabay_media(settings)
     elif settings.media_provider == "pexels":
@@ -220,7 +302,9 @@ def build_providers(
             raise ProviderError("VS_PEXELS_API_KEY is not set", retryable=False)
         media = PexelsMediaProvider(settings.pexels_api_key)
     elif settings.media_provider in AI_MEDIA_PROVIDERS:
-        media = _ai_media(settings)
+        media = _ai_media(settings) if used == "ai" else stock_media(settings)
+    elif visuals is not None:  # an explicit choice on a procedural server still gets real stock when a key is set
+        media = stock_media(settings)
     else:
         media = ProceduralMediaProvider()
     wpm = (template or get_template(DEFAULT_TEMPLATE)).tts_words_per_minute
@@ -241,7 +325,7 @@ def build_providers(
     from video_studio.research import from_settings
 
     research = from_settings(settings)
-    director = build_director(settings, research, voice) if uses_director(settings) else None
+    director = build_director(settings, research, voice, used) if uses_director(settings) else None
     return Providers(script=script, media=media, tts=tts, research=research, director=director)
 
 
@@ -271,6 +355,19 @@ def _pixabay_media(settings: Settings) -> MediaProvider:
 
         media = FallbackMediaProvider(media, PexelsMediaProvider(settings.pexels_api_key))
     return media
+
+
+def stock_media(settings: Settings) -> MediaProvider:
+    """Free visuals only: Pixabay (then Pexels) or Pexels when a key is set, else procedural. No paid provider."""
+    from video_studio.providers.offline import ProceduralMediaProvider
+
+    if settings.pixabay_api_key:
+        return _pixabay_media(settings)
+    if settings.pexels_api_key:
+        from video_studio.providers.pexels import PexelsMediaProvider
+
+        return PexelsMediaProvider(settings.pexels_api_key)
+    return ProceduralMediaProvider()
 
 
 def _replicate_client(settings: Settings):

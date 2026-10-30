@@ -159,6 +159,7 @@ class FakeClient:
         caption_style=None,
         caption_font=None,
         caption_emoji=None,
+        visuals=None,
     ):
         self._maybe_fail("create_job")
         job = make_job(topic, "queued", "bold" if template == "auto" else template)
@@ -168,6 +169,7 @@ class FakeClient:
             "caption_style": caption_style,
             "caption_font": caption_font,
             "caption_emoji": caption_emoji,
+            "visuals": visuals,
         }
         opts = {k: v for k, v in given.items() if v is not None}
         job["options"] = opts or None
@@ -269,6 +271,16 @@ class FakeClient:
         from video_studio.caption_styles import catalog
 
         return catalog()
+
+    def visuals(self):
+        self._maybe_fail("visuals")
+        return {
+            "default": "ai",
+            "options": [
+                {"id": "ai", "name": "AI images", "available": True, "cost_note": "paid: about $0.003 per AI image"},
+                {"id": "stock", "name": "Free stock", "available": True, "cost_note": "free: no paid media calls"},
+            ],
+        }
 
     def caption_fonts(self):
         self._maybe_fail("caption_fonts")

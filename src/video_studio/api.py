@@ -92,6 +92,10 @@ VoiceId = Annotated[
 ]
 # Kokoro speed: 1.0 is the voice's natural pace. None keeps the template's pace.
 Speed = Annotated[float | None, Field(ge=0.7, le=1.3, allow_inf_nan=False)]
+# Paid AI images/clips or free stock (GET /v1/visuals). None = the server default: "ai" when it has an AI provider.
+Visuals = Annotated[
+    Literal["ai", "stock"] | None, Field(description="ai (paid AI images) or stock (free); see GET /v1/visuals")
+]
 
 
 class JobCreate(BaseModel):
@@ -105,6 +109,7 @@ class JobCreate(BaseModel):
     # Narrator for a topic job (GET /v1/voices) and its speed.
     voice: VoiceId = None
     speed: Speed = None
+    visuals: Visuals = None
     # Narrate with this audio upload (POST /v1/uploads, kind "audio") instead of text-to-speech.
     voiceover_upload_id: uuid.UUID | None = None
     # Generated videos only (uploads use captions.style). None keeps the template's own captions; burned-in
@@ -141,6 +146,8 @@ class JobCreate(BaseModel):
             raise ValueError("script applies only to a job made from a topic")
         if self.source_upload_id is not None and (self.voice is not None or self.speed is not None):
             raise ValueError("voice and speed apply only to a job made from a topic")
+        if self.source_upload_id is not None and self.visuals is not None:
+            raise ValueError("visuals apply only to a job made from a topic")
         if self.source_upload_id is not None and self.caption_options():
             raise ValueError("caption_style, caption_font and caption_emoji apply to generated videos; use captions")
         if self.caption_emoji is not None and self.caption_style is None:
@@ -157,7 +164,13 @@ class JobCreate(BaseModel):
     def narration_options(self) -> dict:
         """The job's stored options for a topic job: only what the caller set."""
         voiceover = str(self.voiceover_upload_id) if self.voiceover_upload_id else None
-        opts = {"script": self.script, "voice": self.voice, "speed": self.speed, "voiceover_upload_id": voiceover}
+        opts = {
+            "script": self.script,
+            "voice": self.voice,
+            "speed": self.speed,
+            "voiceover_upload_id": voiceover,
+            "visuals": self.visuals,
+        }
         return {k: v for k, v in opts.items() if v is not None}
 
     @field_validator("script")
@@ -303,7 +316,7 @@ def create_job(
             if (existing.options or {}).get("script") != body.script:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different script")
             wanted = body.narration_options()
-            for option in ("voice", "speed", "voiceover_upload_id"):
+            for option in ("voice", "speed", "voiceover_upload_id", "visuals"):
                 if (existing.options or {}).get(option) != wanted.get(option):
                     raise HTTPException(status.HTTP_409_CONFLICT, f"idempotency key reused with a different {option}")
             stored = {k: v for k, v in (existing.options or {}).items() if k.startswith("caption_")}
@@ -494,6 +507,14 @@ def account(tenant_id: TenantId, db: DbSession) -> dict:
             "jobs_running": usage.jobs_running,
         },
     }
+
+
+@app.get("/v1/visuals")
+def visuals(_tenant_id: TenantId) -> dict:
+    """The per-job visuals choices ("ai" | "stock"), the default a job gets, and a cost note for each."""
+    from video_studio.pipeline import visuals_catalog
+
+    return visuals_catalog(get_settings())
 
 
 @app.get("/v1/templates")
@@ -742,6 +763,7 @@ class BatchCreate(BaseModel):
     template: str = "bold"
     voice: VoiceId = None
     speed: Speed = None
+    visuals: Visuals = None
 
     @field_validator("topics")
     @classmethod
@@ -795,7 +817,8 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
     batch = Batch(tenant_id=tenant_id, name=body.name, template=template)
     db.add(batch)
     db.flush()
-    opts = {k: v for k, v in (("voice", body.voice), ("speed", body.speed)) if v is not None} or None
+    chosen = (("voice", body.voice), ("speed", body.speed), ("visuals", body.visuals))
+    opts = {k: v for k, v in chosen if v is not None} or None
     jobs = [Job(tenant_id=tenant_id, topic=t, template=template, batch_id=batch.id, options=opts) for t in body.topics]
     db.add_all(jobs)
     db.commit()

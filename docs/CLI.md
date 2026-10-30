@@ -70,7 +70,9 @@ it blank for the template's pace; any other value is refused before anything is 
 with espeak the list is disabled. **Captions**: burned-in captions are always on. Leave the style on
 **Template captions** to keep the template's own captions, or pick a style from `GET /v1/caption-styles` (its
 description shows below). The font list holds your uploaded fonts (`GET /v1/caption-fonts`); it is disabled when
-you have none. Enter in the topic field or **Render video** submits `POST /v1/jobs` and opens the live job view.
+you have none. **Visuals**: the third list in the same row picks **AI images** (paid) or **Free stock** from
+`GET /v1/visuals`; the line below it shows the choice's cost note. Leave it on **Server default visuals** to keep the
+server's default (AI images on a server set up for them). Enter in the topic field or **Render video** submits `POST /v1/jobs` and opens the live job view.
 
 ### 3. Live job view
 
@@ -184,6 +186,17 @@ adds a pause. A malformed file is refused before the job is queued, with the sce
 [ocean waves at sunset] The moon pulls on the ocean.
 
 [earth from space] As Earth turns, coasts pass through the bulge. <break 1s> Then the water drops away.
+```
+
+Pick the visuals: `ai` (paid AI images and clips) or `stock` (free Pexels/Pixabay footage, no paid media call).
+Without `--visuals` the server's default applies (`ai` on a server set up for AI visuals). `--visuals` also works on
+`batch` and the server-side `render`. `make` prints the visuals the job used and any warning (an `ai` job on a server
+without AI falls back to stock):
+
+```bash
+video-studio visuals                                 # the choices, the default and what each costs here
+video-studio make "How bees make honey" --visuals stock
+video-studio batch topics.txt --visuals stock
 ```
 
 Pick a narration voice and speed (`--voice` and `--speed` also work on `batch` and the server-side `render`):

@@ -212,13 +212,13 @@ def _job_providers(settings: Settings, template, tenant_id: uuid.UUID, opts: dic
     from video_studio.pipeline import build_providers
     from video_studio.voicebox import PREFIX, tts_for_job
 
-    voice, speed = opts.get("voice"), opts.get("speed")
+    voice, speed, visuals = opts.get("voice"), opts.get("speed"), opts.get("visuals")
     if not (isinstance(voice, str) and voice.startswith(PREFIX)):
-        return build_providers(settings, template, voice=voice, speed=speed)
+        return build_providers(settings, template, voice=voice, speed=speed, visuals=visuals)
     from dataclasses import replace
 
     tts = tts_for_job(settings, tenant_id, voice, speed)
-    providers = build_providers(settings, template)
+    providers = build_providers(settings, template, visuals=visuals)
     director = providers.director
     if director is not None:
         director = replace(director, tts=lambda _voice, _speed: tts, voice=None)
@@ -264,6 +264,17 @@ def _caption_choice(job: Job, settings: Settings):
 
         from_settings(settings).get_file(font_key(job.tenant_id, uuid.UUID(font_id)), path)
     return replace(choice, font_id=font_id, font_name=name, font_file=path, font_sha256=sha)
+
+
+def _record_visuals(summary: dict, job: Job, settings: Settings) -> None:
+    """The job's visuals choice (asked for and used) in its result, with a warning when "ai" fell back to stock."""
+    from video_studio.pipeline import resolve_visuals
+
+    choice = resolve_visuals(settings, (job.options or {}).get("visuals"))
+    summary["visuals"] = choice.provenance()
+    if choice.warning:
+        summary["warnings"] = [*summary.get("warnings", []), choice.warning]
+        log.warning("job %s: %s", job.id, choice.warning)
 
 
 def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, final_attempt: bool) -> JobStatus:
@@ -326,6 +337,8 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
                     voiceover=voiceover,
                     **({"captions": captions} if captions is not None else {}),
                 )
+            if not uploaded:
+                _record_visuals(summary, job, settings)
             from video_studio.metadata import write_bundle
 
             try:

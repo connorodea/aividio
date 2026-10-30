@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CaptionFont } from "@/lib/captionFonts";
 import { previewUrl, type CaptionStyleOption } from "@/lib/captionStyles";
 import { parseRecommendation, type Recommendation, type Template } from "@/lib/templates";
+import type { VisualsCatalog, VisualsId } from "@/lib/visuals";
 import { MAX_SPEED, MIN_SPEED, isVoiceboxVoice, type Voice } from "@/lib/voices";
 import { Icon } from "./Icon";
 import { TemplateFrame } from "./TemplateFrame";
@@ -67,12 +68,14 @@ export function CreateForm({
   voiceboxError = null,
   captionStyles = [],
   fonts = [],
+  visuals = { default: null, options: [] },
 }: {
   initialTemplates: Template[];
   voices?: Voice[];
   voiceboxError?: string | null;
   captionStyles?: CaptionStyleOption[];
   fonts?: CaptionFont[];
+  visuals?: VisualsCatalog;
 }) {
   const router = useRouter();
   const notify = useToast();
@@ -89,6 +92,8 @@ export function CreateForm({
   const [captionFont, setCaptionFont] = useState("");
   // null = the template's pace; a number is sent as the job's speed.
   const [speed, setSpeed] = useState<number | null>(null);
+  // null = the server's default visuals; only an explicit pick is sent with the job.
+  const [visualsChoice, setVisualsChoice] = useState<VisualsId | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -180,6 +185,7 @@ export function CreateForm({
           ...(speed !== null ? { speed } : {}),
           ...(captionStyle ? { caption_style: captionStyle } : {}),
           ...(captionStyle && captionFont ? { caption_font: captionFont } : {}),
+          ...(visualsChoice ? { visuals: visualsChoice } : {}),
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -199,6 +205,8 @@ export function CreateForm({
 
   const selected = templates.find((t) => t.id === template);
   const voiceName = voices.find((v) => v.id === voice)?.name ?? "Server default";
+  const visualsOptions = visuals.options.filter((o) => o.available);
+  const visualsShown = visuals.options.find((o) => o.id === (visualsChoice ?? visuals.default));
   const scriptWords = script.replace(/\[[^\]]*\]/g, " ").replace(/<break[^>]*>/gi, " ").trim().split(/\s+/).filter(Boolean).length;
   const estSeconds = mode === "script" && scriptWords > 0 ? Math.round((scriptWords / (WPM * (speed ?? 1))) * 60) : null;
 
@@ -208,6 +216,7 @@ export function CreateForm({
     ["Voice", voiceName + (voice && isVoiceboxVoice(voice) ? " (Voicebox)" : "")],
     ["Speed", speed === null ? "Template pace" : `${speed.toFixed(2)}×`],
     ["Captions", captionStyles.find((c) => c.id === captionStyle)?.name ?? "Template captions"],
+    ["Visuals", visualsShown?.name ?? "Server default"],
     ["Format", "9:16 · 1080×1920 MP4"],
     ...(estSeconds !== null ? ([["Length", `About ${estSeconds} s`]] as [string, string][]) : []),
   ];
@@ -476,6 +485,47 @@ export function CreateForm({
                       ? "Your uploaded fonts."
                       : "Pick a caption style to use your own font."}
                 </p>
+              </div>
+            </fieldset>
+          ) : null}
+
+          {visualsOptions.length > 0 ? (
+            <fieldset className="mt-6 rounded-3xl bg-surface p-5 ring-1 ring-line sm:p-7">
+              <legend className="sr-only">Visuals</legend>
+              <p className="font-display text-xl font-semibold tracking-[-0.01em]" aria-hidden>
+                Visuals
+              </p>
+              <p className="mt-1 text-sm text-muted">AI images cost money per video; free stock costs nothing.</p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Visuals">
+                {visualsOptions.map((o) => {
+                  const checked = (visualsChoice ?? visuals.default) === o.id;
+                  return (
+                    <label
+                      key={o.id}
+                      data-testid={`visuals-${o.id}`}
+                      className={`block cursor-pointer rounded-2xl p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
+                        checked ? "bg-sunken ring-2 ring-ink" : "ring-1 ring-line hover:bg-sunken"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="visuals-create"
+                        value={o.id}
+                        checked={checked}
+                        onChange={() => setVisualsChoice(o.id)}
+                        aria-label={o.name}
+                        className="sr-only"
+                      />
+                      <span className="block text-[15px] font-semibold">
+                        {o.name}
+                        {o.id === visuals.default ? <span className="ml-2 text-[13px] font-normal text-muted">default</span> : null}
+                      </span>
+                      <span className="mt-1 block text-[13px] text-muted" data-testid={`visuals-${o.id}-cost`}>
+                        {o.cost_note}
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             </fieldset>
           ) : null}

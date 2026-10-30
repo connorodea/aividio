@@ -525,6 +525,8 @@ def test_execute_success_records_progress_and_result(make_tenant, monkeypatch):
         row = db.get(Job, job_id)
         assert row.status == JobStatus.SUCCEEDED and row.error is None
         assert row.progress == 1.0 and row.detail == "done" and row.stage is None
+        visuals = row.result.pop("visuals")  # every job records the visuals it asked for and used
+        assert {"requested", "used"} <= set(visuals)
         assert row.result == {"duration_ms": 250, "size_bytes": 1024, "metadata": _FAKE_BUNDLE}
         assert row.finished_at is not None and row.attempts == 1 and row.heartbeat_at is not None
 
