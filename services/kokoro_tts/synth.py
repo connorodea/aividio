@@ -132,9 +132,7 @@ def _encode_pcm16(samples) -> bytes:
 
 
 def _write_wav_atomic(out_path: str, pcm: bytes, rate: int) -> None:
-    fd, tmp = tempfile.mkstemp(
-        dir=os.path.dirname(out_path), prefix=".kokoro-tts-", suffix=".wav.tmp"
-    )
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(out_path), prefix=".kokoro-tts-", suffix=".wav.tmp")
     os.close(fd)
     try:
         with wave.open(tmp, "wb") as wav:
@@ -157,9 +155,7 @@ def _synthesize(job: dict) -> dict:
         from kokoro_onnx import Kokoro
 
         engine = Kokoro(job["model"], job["voices"])
-        raw, rate = engine.create(
-            job["text"], voice=job["voice"], speed=job["speed"], lang=job["lang"]
-        )
+        raw, rate = engine.create(job["text"], voice=job["voice"], speed=job["speed"], lang=job["lang"])
     samples = np.asarray(raw, dtype=np.float32).reshape(-1)
     if samples.size == 0 or not np.isfinite(samples).all():
         raise InputError("synthesis produced no usable audio samples")
