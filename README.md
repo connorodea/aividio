@@ -81,6 +81,12 @@ Needs `ffmpeg` and `espeak-ng` on PATH for local renders.
 | GET | `/v1/jobs/{id}/files` | Signed links (15 min) for `output.mp4`, `captions.srt`, `timeline.json`. |
 | GET | `/health` | Liveness. |
 
+## For agents
+
+`POST /v1/jobs` takes a signed `webhook_url`, `GET /llms.txt` describes the API, and `video-studio-mcp` (extra `mcp`) is
+an MCP server with the tools `create_job`, `job_status`, `job_files`, `list_templates`, `list_voices`. See
+[docs/API.md](docs/API.md#webhooks).
+
 ## Docs
 
 - `docs/CLI.md` — the interactive terminal app: every screen, key and example.

@@ -3,6 +3,12 @@
 Video Studio includes code adapted from the projects below. Each adapted file names its source in a header
 comment. Runtime dependencies and their licenses are listed in [docs/P0_LICENSE_AUDIT.md](docs/P0_LICENSE_AUDIT.md).
 
+## MCP Python SDK (optional dependency, no code included)
+
+- Source: https://github.com/modelcontextprotocol/python-sdk, MIT License. Installed only by the `mcp` extra for
+  `video-studio-mcp`; not in the Docker images. Audited 2026-10-31 at 1.30.0: its dependencies are MIT, BSD-3-Clause,
+  Apache-2.0 or PSF-2.0 (`scripts/license_check.py` passes).
+
 ## Voicebox (integrated over HTTP, no code included)
 
 - Source: https://github.com/jamiepine/voicebox (fork https://github.com/connorodea/voicebox) at commit

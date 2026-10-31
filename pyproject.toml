@@ -23,10 +23,14 @@ dependencies = [
 
 [project.scripts]
 video-studio = "video_studio.cli:main"
+video-studio-mcp = "video_studio.mcp_server:main"
 
 [project.optional-dependencies]
 asr = [
     "faster-whisper>=1.2.1",
+]
+mcp = [
+    "mcp>=1.20,<2",
 ]
 publish = [
     "google-api-python-client>=2.201.0",

@@ -59,6 +59,25 @@ def _start_reaper(**_kwargs) -> None:
     threading.Thread(target=loop, name="stale-job-reaper", daemon=True).start()
 
 
+@worker_ready.connect
+def _start_webhooks(**_kwargs) -> None:
+    """Send due job webhooks every 10 s on their own thread, so a slow receiver never delays the reaper."""
+    import logging
+    import threading
+
+    from video_studio.webhooks import deliver_due
+
+    def loop() -> None:
+        while True:
+            try:
+                deliver_due(get_settings())
+            except Exception:
+                logging.getLogger(__name__).warning("webhook pass failed", exc_info=True)
+            threading.Event().wait(10)
+
+    threading.Thread(target=loop, name="webhook-delivery", daemon=True).start()
+
+
 @setup_logging.connect
 def _json_logging(**_kwargs) -> None:
     from video_studio.observability import configure_logging

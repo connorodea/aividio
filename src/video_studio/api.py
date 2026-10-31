@@ -120,6 +120,18 @@ class JobCreate(BaseModel):
     caption_style: str | None = Field(default=None, description="a caption style id from GET /v1/caption-styles")
     caption_font: uuid.UUID | None = Field(default=None, description="a font id from GET /v1/caption-fonts")
     caption_emoji: bool | None = Field(default=None, description="icons on key words; None keeps the style's own")
+    # Called once when the job finishes (docs/API.md "Webhooks"); needs POST /v1/webhooks/secret first.
+    webhook_url: str | None = Field(default=None, max_length=2048)
+
+    @field_validator("webhook_url")
+    @classmethod
+    def _webhook_url_shape(cls, v: str | None) -> str | None:
+        from video_studio.webhooks import url_shape_problem
+
+        problem = url_shape_problem(v) if v is not None else None
+        if problem:
+            raise ValueError(problem)
+        return v
 
     @field_validator("caption_style")
     @classmethod
@@ -278,6 +290,14 @@ def health() -> dict:
     return {"status": "ok", "version": __version__}
 
 
+@app.get("/llms.txt", response_class=PlainTextResponse)
+def llms_txt() -> PlainTextResponse:
+    """Public, like /health: it describes the API and holds nothing about a tenant."""
+    from video_studio.llms import render
+
+    return PlainTextResponse(render(get_settings().public_base_url))
+
+
 @app.get("/ready")
 def ready() -> JSONResponse:
     """Readiness: database and Redis reachable. 503 when either is down."""
@@ -335,6 +355,10 @@ def create_job(
             select(Job).where(Job.tenant_id == tenant_id, Job.idempotency_key == idempotency_key)
         ).scalar_one_or_none()
         if existing:
+            from video_studio.webhooks import url_of
+
+            if url_of(db, existing.id) != body.webhook_url:
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different webhook_url")
             if body.source_upload_id is not None or existing.source_upload_id is not None:
                 if existing.source_upload_id != body.source_upload_id:
                     raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different upload")
@@ -366,6 +390,12 @@ def create_job(
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different template")
             return _out(existing)
     _check_voice(db, tenant_id, body.voice)
+    if body.webhook_url is not None:
+        from video_studio.webhooks import target_problem
+
+        problem = target_problem(db, tenant_id, body.webhook_url)
+        if problem:
+            raise _unprocessable("webhook_url", problem)
     from video_studio.usage import admit
 
     decision = admit(db, tenant_id, utcnow())
@@ -401,6 +431,11 @@ def create_job(
         )
     db.add(job)
     try:
+        if body.webhook_url is not None:
+            from video_studio.db import WebhookDelivery
+
+            db.flush()
+            db.add(WebhookDelivery(job_id=job.id, tenant_id=tenant_id, url=body.webhook_url))
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -1429,7 +1464,9 @@ def media(token: str) -> FileResponse:
 from video_studio.caption_api import router as _caption_router  # noqa: E402
 from video_studio.draft_api import router as _draft_router  # noqa: E402
 from video_studio.upload_api import router as _upload_router  # noqa: E402
+from video_studio.webhook_api import router as _webhook_router  # noqa: E402
 
 app.include_router(_upload_router)
 app.include_router(_caption_router)
 app.include_router(_draft_router)
+app.include_router(_webhook_router)

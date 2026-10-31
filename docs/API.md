@@ -11,7 +11,7 @@ KEY=your-api-key             # an API key issued to you
 
 ## Authentication
 
-All endpoints except `GET /health` and `GET /v1/media/{token}` require an API key sent
+All endpoints except `GET /health`, `GET /llms.txt` and `GET /v1/media/{token}` require an API key sent
 as a Bearer token:
 
 ```http
@@ -182,6 +182,7 @@ Request body (`application/json`, required) — `JobCreate`:
 | `script` | string | no | Narrate this text instead of a written script; not with `source_upload_id`. 20–5000 characters, at most 40 narration lines after splitting on `. ! ? …` (and CJK/Arabic marks; `2.5` and `1,000` are not breaks) and at each `<break>`. May use [script markup](#script-markup): blank lines for scenes, `[notes]` for visuals, `<break 1s>` for pauses; malformed markup is `422`. The `topic` becomes the title and the footage search term (a scene's `[note]` replaces the search term for that scene). Research and the director pipeline are skipped; a script that reads as medical fails the job (`error` says why) unless the operator set `VS_RESEARCH=off`. Echoed in `JobOut.options.script`; an `Idempotency-Key` replay with a different script is `409` |
 | `transition` | string | no | Scene transition, default `"auto"` (the template's own). `"none"` = hard cuts. `"film-burn"`, `"film-gate"`, `"glitch"` = FilmFusion pack transitions (need `effects: true`; without the pack the template's plain transition is used and `result.warnings` says so). Any other name from `GET /v1/transitions` is a plain ffmpeg xfade (`fade`, `dissolve`, `slideup`, `circleopen`, …) that needs no pack. Unknown name: `422`. Topic jobs only |
 | `effects` | boolean | no | Default `true`: the template's effects preset from the FilmFusion pack (colour grade, film/VHS texture, caption font, SFX, music bed). `false` = none of these; transitions still follow `transition`. When the server has no pack, the video still renders, with plain xfade transitions, and `result.warnings` says so. Topic jobs only |
+| `webhook_url` | string | no | `https` URL, at most 2048 characters, no username or password, host resolving to public addresses only (`422` otherwise). Needs a signing secret first (`422` without one). Gets one signed `POST` when the job finishes; see [Webhooks](#webhooks). An `Idempotency-Key` replay with a different URL is `409` |
 | `voice` | string | no | A voice `id` from `GET /v1/voices`; not with `source_upload_id`. Default: the template's voice (`voice` in `GET /v1/templates`) when it is installed on this server, else the server's voice (`VS_KOKORO_VOICE`); an espeak server ignores template voices. A voice that is not installed is `422`; so is any voice on a server that narrates with espeak (`VS_TTS_PROVIDER=espeak`): espeak voices are not mapped to Kokoro ones, so a job never silently gets a voice the caller did not pick. A `voicebox:<profile id>` voice narrates with the tenant's own Voicebox server (see [Voicebox](#voicebox-bring-your-own-voices)); it needs a saved connection that lists that profile (`422` otherwise, `503` when the Voicebox cannot be reached). Echoed in `JobOut.options.voice` |
 | `voiceover_upload_id` | string (uuid) | no | A `ready` audio upload (`kind: "audio"`, see [Voiceovers](#voiceovers)) that narrates the video instead of text-to-speech. Needs `topic` (the title and fallback footage search term); not with `source_upload_id`, `script`, `voice` or `speed` (`422`). Another tenant's or an unknown upload is `404`; one that is not `ready` is `409`; a video upload, a voiceover longer than the plan's video length minus the template's closing hold (`tail_ms`, 400–1200 ms), or a server without speech recognition (the `asr` extra) is `422`. Echoed in `JobOut.options.voiceover_upload_id`; an `Idempotency-Key` replay with a different one is `409` |
 | `caption_style` | string | no | A caption style `id` from `GET /v1/caption-styles`; not with `source_upload_id` (uploads use `captions.style`). Replaces the template's static captions with that style's animated caption track, timed per word (Whisper word timings when the `asr` extra is installed, else the cue's time shared by word length). Default (omitted): the template's own captions, exactly as before. Burned-in captions are on either way. Unknown id is `422`. A job with a caption style runs the one-shot pipeline even when `VS_PIPELINE=director` |
@@ -574,6 +575,88 @@ its host); `503` — the preview could not be rendered.
 ```bash
 curl -s -H "Authorization: Bearer $KEY" -o heart.wav "$BASE/v1/voices/af_heart/preview"
 ```
+
+## Webhooks
+
+Pass `webhook_url` to `POST /v1/jobs` to be called when that job reaches `succeeded`, `failed` or `cancelled`, instead
+of polling. Create the signing secret once with `POST /v1/webhooks/secret`.
+
+Each delivery is a `POST` with a JSON body:
+
+```json
+{
+  "id": "<delivery id>",
+  "event": "job.succeeded",
+  "job": {
+    "id": "<job id>", "status": "succeeded", "topic": "How tides work", "template": "bold", "error": null,
+    "duration_ms": 41230, "created_at": "...", "finished_at": "...",
+    "url": "https://<your server>/v1/jobs/<job id>", "files_url": "https://<your server>/v1/jobs/<job id>/files"
+  }
+}
+```
+
+Headers: `X-VS-Event` (`job.succeeded`, `job.failed`, `job.cancelled`), `X-VS-Delivery` (the delivery id, the same on
+every retry) and `X-VS-Signature`.
+
+**Verify the signature** on the raw body. `X-VS-Signature` is `t=<unix seconds>,v1=<hex>`, where `v1` is
+HMAC-SHA256 with your secret over `<t>.<raw body>`. Refuse a `t` older than 5 minutes.
+
+```python
+import hashlib, hmac, time
+
+def verified(secret: str, header: str, raw_body: bytes) -> bool:
+    fields = dict(part.split("=", 1) for part in header.split(","))
+    mac = hmac.new(secret.encode(), fields["t"].encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(mac, fields["v1"]) and time.time() - int(fields["t"]) < 300
+```
+
+**Answer with any 2xx within 10 seconds.** Anything else is a failure, including a redirect: redirects are not
+followed. After a failure the delivery is sent again after 30 s, 2 min, 10 min, 1 h and 6 h (6 attempts), then it is
+marked `failed`. A host that resolves to a non-public address when sending is refused and not retried. Delivery is
+at-least-once, so dedupe on `X-VS-Delivery`. A sweep runs every 10 s, so a call arrives up to about 10 s after the job
+ends. Only `POST /v1/jobs` takes a `webhook_url`; batches, draft renders, edits and exports do not.
+
+### `POST /v1/webhooks/secret`
+
+Creates the tenant's signing secret, or replaces it. The old secret stops at once, including for retries of earlier
+jobs. Answers `201` with `{"secret": "whsec_...", "created_at": "..."}`. The secret is shown only here, so store it. It
+is stored encrypted; changing the server's `VS_SIGNING_SECRET` makes it unreadable, deliveries then fail with
+`signing secret unavailable` (never sent unsigned) until you create a new one. `503` when the server has no
+`VS_SIGNING_SECRET`.
+
+### `GET /v1/webhooks/secret`
+
+`{"configured": true, "created_at": "..."}`. Never returns the secret.
+
+### `GET /v1/jobs/{job_id}/webhook`
+
+The delivery state of one job: `id`, `job_id`, `url`, `status` (`pending`, `delivered`, `failed`), `attempts`,
+`next_attempt_at` (only while `pending`), `last_status_code`, `last_error` (a fixed phrase such as `timed out` or
+`non-2xx response`) and `delivered_at`. `404` for a job with no webhook and for another tenant's job.
+
+## For agents: llms.txt and MCP
+
+### `GET /llms.txt`
+
+Public, plain text: what an agent needs to use this API ([llmstxt.org](https://llmstxt.org) layout). The dashboard's
+domain serves the same text at `/llms.txt`.
+
+**MCP server.** `video-studio-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It
+runs on your machine and calls this API with your API key, so quotas and tenant isolation are the same as for any API
+call. Tools: `create_job`, `job_status`, `job_files`, `list_templates`, `list_voices`.
+
+```bash
+uv tool install 'video-studio[mcp] @ <path to this repository>'
+```
+
+```json
+{"mcpServers": {"video-studio": {
+  "command": "video-studio-mcp",
+  "env": {"VS_API_URL": "https://<your server>", "VS_API_KEY": "<api-key>"}
+}}}
+```
+
+Without the two variables it uses the login saved by `video-studio login`, and exits with a message if there is none.
 
 ## Voicebox: bring your own voices
 

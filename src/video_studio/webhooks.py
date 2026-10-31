@@ -1,0 +1,261 @@
+"""Job completion webhooks (VS-07-009): a signed POST to the tenant's URL once a job reaches a terminal state.
+
+The delivery row is committed with the job, and the worker's sweep picks up rows whose job has finished. That covers
+every way a job can end (worker, cancel, reaper, enqueue failure) without a hook in each, and survives a crash:
+delivery is at-least-once, so receivers dedupe on the X-VS-Delivery header.
+
+A tenant picks the URL and the worker shares a network with Postgres and Redis, so every send resolves the host through
+netguard and connects to the checked address (no second lookup for DNS rebinding), never follows a redirect, and stores
+only a status code or a fixed error word, so the API is not an oracle for what the worker can reach.
+"""
+
+import hashlib
+import hmac
+import json
+import logging
+import secrets
+import threading
+import time
+import uuid
+from datetime import datetime, timedelta
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from video_studio.config import Settings
+from video_studio.db import TERMINAL, Job, WebhookDelivery, WebhookSecret, session_scope, utcnow
+from video_studio.providers import netguard
+from video_studio.providers.base import ProviderError
+from video_studio.tenant_secrets import SecretError, open_, seal
+
+log = logging.getLogger(__name__)
+
+# Seconds to wait after each failed attempt; the attempt after the last one is final.
+BACKOFF_S = (30, 120, 600, 3600, 21600)
+MAX_ATTEMPTS = len(BACKOFF_S) + 1
+TIMEOUT_S = 10.0
+# httpx's timeout is per read, so a receiver dripping one byte at a time would never hit it; this bounds the whole send.
+DEADLINE_S = 30.0
+BATCH = 10
+# A claimed row is not picked up again for this long; longer than a whole batch at the deadline, so workers do not
+# double send, and short enough that a crash mid-send only delays the retry.
+LEASE_S = 600
+SECRET_PREFIX = "whsec_"  # noqa: S105
+
+_test_transport: httpx.BaseTransport | None = None
+
+
+def url_shape_problem(url: str) -> str | None:
+    """What is wrong with the URL itself. No network here: this runs while the request body is parsed."""
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018  (raises ValueError on a bad port)
+    except ValueError:
+        return "webhook_url is not a valid URL"
+    if parts.scheme != "https" or not parts.hostname:
+        return "webhook_url must be an https URL"
+    if parts.username or parts.password:
+        return "webhook_url must not contain a username or password"
+    return None
+
+
+def target_problem(db: Session, tenant_id: uuid.UUID, url: str) -> str | None:
+    """Why a job cannot use this URL now: no signing secret, or a host that is not public."""
+    if db.get(WebhookSecret, tenant_id) is None:
+        return "create a signing secret first: POST /v1/webhooks/secret"
+    parts = urlsplit(url)
+    try:
+        netguard.public_addresses(parts.hostname, parts.port or 443)
+    except ProviderError as exc:
+        return (
+            "webhook_url host cannot be resolved" if exc.retryable else "webhook_url must resolve to public addresses"
+        )
+    return None
+
+
+def url_of(db: Session, job_id: uuid.UUID) -> str | None:
+    return db.scalar(select(WebhookDelivery.url).where(WebhookDelivery.job_id == job_id))
+
+
+def rotate_secret(db: Session, settings: Settings, tenant_id: uuid.UUID) -> tuple[str, datetime]:
+    """A new signing secret for the tenant, replacing the old one at once. The caller commits."""
+    plain = SECRET_PREFIX + secrets.token_urlsafe(32)
+    sealed = seal(settings.signing_secret, tenant_id, plain)
+    now = utcnow()
+    row = db.get(WebhookSecret, tenant_id)
+    if row is None:
+        db.add(WebhookSecret(tenant_id=tenant_id, sealed=sealed, created_at=now))
+    else:
+        row.sealed, row.created_at = sealed, now
+    return plain, now
+
+
+def sign(secret: str, timestamp: int, body: bytes) -> str:
+    """The X-VS-Signature value. The timestamp is inside the MAC, so a receiver can refuse old replays."""
+    mac = hmac.new(secret.encode(), str(timestamp).encode() + b"." + body, hashlib.sha256).hexdigest()
+    return f"t={timestamp},v1={mac}"
+
+
+def payload(delivery_id: uuid.UUID, job: Job, settings: Settings) -> dict:
+    base = settings.public_base_url.rstrip("/")
+    return {
+        "id": str(delivery_id),
+        "event": f"job.{job.status.value}",
+        "job": {
+            "id": str(job.id),
+            "status": job.status.value,
+            "topic": job.topic,
+            "template": job.template,
+            "error": job.error,
+            "duration_ms": (job.result or {}).get("duration_ms"),
+            "created_at": job.created_at.isoformat(),
+            "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+            "url": f"{base}/v1/jobs/{job.id}",
+            "files_url": f"{base}/v1/jobs/{job.id}/files",
+        },
+    }
+
+
+def _post(url: str, body: bytes, headers: dict[str, str]) -> int:
+    """POST to the address netguard checked, keeping the host for TLS verification and the Host header."""
+    parts = urlsplit(url)
+    port = parts.port or 443
+    ip = netguard.public_addresses(parts.hostname, port)[0]
+    netloc = f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
+    target = urlunsplit(("https", netloc, parts.path or "/", parts.query, ""))
+    with httpx.Client(timeout=TIMEOUT_S, follow_redirects=False, trust_env=False, transport=_test_transport) as http:
+        # stream: the receiver's body is never read, so it cannot make the worker hold a large response.
+        with http.stream(
+            "POST",
+            target,
+            content=body,
+            headers={**headers, "Host": parts.netloc},
+            extensions={"sni_hostname": parts.hostname},
+        ) as resp:
+            return resp.status_code
+
+
+def _post_within_deadline(url: str, body: bytes, headers: dict[str, str]) -> int:
+    """_post on its own daemon thread. One that outlives the deadline is abandoned: it ends when the receiver hangs up,
+    and each delivery has a fixed number of attempts, so a tenant cannot make these pile up without limit."""
+    outcome: dict = {}
+
+    def run() -> None:
+        try:
+            outcome["code"] = _post(url, body, headers)
+        except Exception as exc:
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=run, name="webhook-send", daemon=True)
+    thread.start()
+    thread.join(DEADLINE_S)
+    if thread.is_alive():
+        raise httpx.TimeoutException("webhook send passed its deadline")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["code"]
+
+
+def _attempt(url: str, body: bytes, headers: dict[str, str]) -> tuple[int | None, str | None, bool]:
+    """(status code, error word, retry?). A refused address never gets better by retrying."""
+    try:
+        code = _post_within_deadline(url, body, headers)
+    except ProviderError as exc:
+        return None, "host cannot be resolved" if exc.retryable else "host is not public", exc.retryable
+    except httpx.TimeoutException:
+        return None, "timed out", True
+    except httpx.HTTPError:
+        return None, "connection failed", True
+    if 200 <= code < 300:
+        return code, None, False
+    return code, "redirect not followed" if 300 <= code < 400 else "non-2xx response", True
+
+
+def _claim(now: datetime) -> list[dict]:
+    """Lease the due rows of finished jobs. SKIP LOCKED plus the lease keeps several workers from double sending."""
+    with session_scope() as db:
+        rows = db.execute(
+            select(WebhookDelivery, Job)
+            .join(Job, Job.id == WebhookDelivery.job_id)
+            .where(
+                WebhookDelivery.status == "pending",
+                WebhookDelivery.next_attempt_at <= now,
+                Job.status.in_(TERMINAL),
+            )
+            .order_by(WebhookDelivery.next_attempt_at)
+            .limit(BATCH)
+            .with_for_update(of=WebhookDelivery, skip_locked=True)
+        ).all()
+        claimed = []
+        for delivery, job in rows:
+            if delivery.attempts >= MAX_ATTEMPTS:  # a worker died during the last attempt
+                delivery.status = "failed"
+                continue
+            delivery.attempts += 1
+            delivery.next_attempt_at = now + timedelta(seconds=LEASE_S)
+            claimed.append(
+                {
+                    "id": delivery.id,
+                    "tenant_id": delivery.tenant_id,
+                    "url": delivery.url,
+                    "attempts": delivery.attempts,
+                    "sealed": db.scalar(
+                        select(WebhookSecret.sealed).where(WebhookSecret.tenant_id == delivery.tenant_id)
+                    ),
+                    "job": job,
+                }
+            )
+        db.flush()
+        for item in claimed:
+            db.expunge(item["job"])
+        return claimed
+
+
+def _record(delivery_id: uuid.UUID, attempts: int, code: int | None, error: str | None, retry: bool) -> str:
+    now = utcnow()
+    if error is None:
+        status = "delivered"
+    elif retry and attempts < MAX_ATTEMPTS:
+        status = "pending"
+    else:
+        status = "failed"
+    with session_scope() as db:
+        delivery = db.get(WebhookDelivery, delivery_id)
+        if delivery is None:  # the job was deleted while sending
+            return status
+        delivery.status, delivery.last_status_code, delivery.last_error = status, code, error
+        if status == "delivered":
+            delivery.delivered_at = now
+        elif status == "pending":
+            delivery.next_attempt_at = now + timedelta(seconds=BACKOFF_S[attempts - 1])
+    return status
+
+
+def deliver_due(settings: Settings) -> int:
+    """One sweep: send every due webhook and record each outcome. Returns how many were attempted."""
+    claimed = _claim(utcnow())
+    for item in claimed:
+        try:
+            if item["sealed"] is None:
+                raise SecretError("no signing secret")
+            secret = open_(settings.signing_secret, item["tenant_id"], item["sealed"])
+        except SecretError:
+            # Never send unsigned; the tenant can create a new secret before the next attempt.
+            log.warning("webhook %s: signing secret unavailable", item["id"])
+            _record(item["id"], item["attempts"], None, "signing secret unavailable", True)
+            continue
+        body = json.dumps(payload(item["id"], item["job"], settings), separators=(",", ":")).encode()
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "VideoStudio-Webhook/1",
+            "X-VS-Delivery": str(item["id"]),
+            "X-VS-Event": f"job.{item['job'].status.value}",
+            "X-VS-Signature": sign(secret, int(time.time()), body),
+        }
+        code, error, retry = _attempt(item["url"], body, headers)
+        status = _record(item["id"], item["attempts"], code, error, retry)
+        # The URL can carry the tenant's own token, so it is not logged.
+        log.info("webhook %s attempt %d: %s (%s)", item["id"], item["attempts"], status, code or error)
+    return len(claimed)

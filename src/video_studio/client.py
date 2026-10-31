@@ -120,6 +120,7 @@ class Client:
         caption_font: str | None = None,
         caption_emoji: bool | None = None,
         visuals: str | None = None,
+        webhook_url: str | None = None,
     ) -> dict:
         """Only options that are set are sent, so the server's defaults apply otherwise."""
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
@@ -134,6 +135,7 @@ class Client:
             "caption_style": caption_style,
             "caption_font": caption_font,
             "caption_emoji": caption_emoji,
+            "webhook_url": webhook_url,
         }
         body = {"topic": topic, "template": template, **{k: v for k, v in options.items() if v is not None}}
         return self._check(self.http.post("/v1/jobs", json=body, headers=headers))

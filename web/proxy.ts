@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { publicUrl } from "@/lib/publicUrl";
 
-const PUBLIC = ["/login", "/logout", "/api/auth", "/help", "/icon.svg", "/caption-styles"];
+const PUBLIC = ["/login", "/logout", "/api/auth", "/help", "/icon.svg", "/caption-styles", "/llms.txt"];
 
 export function proxy(req: NextRequest): NextResponse {
   const { pathname } = req.nextUrl;
