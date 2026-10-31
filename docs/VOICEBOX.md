@@ -10,6 +10,87 @@ downloads the speech.
 
 Integrated against Voicebox commit `8af7efe` (version 0.6.0), over its REST API only.
 
+There are two ways to connect it. Pick one in **Settings → Integrations → Voicebox**:
+
+| Mode | Who calls Voicebox | What you need | Best for |
+|---|---|---|---|
+| **On this computer** | Your browser, at `http://127.0.0.1:17493` | Voicebox running on the computer you use the dashboard on, started with `VOICEBOX_CORS_ORIGINS` | Most people: nothing is exposed to the internet |
+| **On a server (https)** | Our worker, over the internet | A public https URL (tunnel or server) | Batches, the API and CLI, jobs that run while your computer is off |
+
+# Mode 1: On this computer (browser relay)
+
+Your browser does the Voicebox work; our server never sees your Voicebox address:
+
+1. Our server writes the script (`POST /v1/scripts`; your own script is used as written).
+2. Your browser sends the script to your Voicebox (`POST /generate`, then `GET /history/{id}` until it is done,
+   then `GET /audio/{id}`).
+3. Your browser uploads the speech as a voiceover (`POST /v1/uploads`, an audio file).
+4. Your browser starts the job with `voiceover_upload_id` (`POST /v1/jobs`). Captions are timed from the
+   voiceover's words, as for any uploaded voiceover.
+
+The address is saved in this browser only (localStorage), never in your account. Keep the page open until the
+video has started; after that the job runs on our server like any other.
+
+## Start Voicebox so this site may call it
+
+Browsers block a page from reading another site's answers unless that site allows it (CORS). Voicebox allows only
+its own app by default. Add the dashboard's address (shown in Settings, for example `https://studio.example.com`):
+
+```bash
+# Voicebox from source (backend)
+VOICEBOX_CORS_ORIGINS=https://studio.example.com python -m backend.main --host 127.0.0.1 --port 17493
+# Docker
+docker run ... -e VOICEBOX_CORS_ORIGINS=https://studio.example.com -p 127.0.0.1:17493:17493 ...
+```
+
+Several origins are separated by commas. Keep Voicebox on `127.0.0.1` (not `0.0.0.0`) so other machines on your
+network cannot use it.
+
+## Connect and test
+
+**Settings → Integrations → Voicebox → On this computer**: keep `http://127.0.0.1:17493` (or your port), then
+**Save and test**. Your browser calls `/health` and `/profiles`. A failure says which part failed:
+
+| Message | Cause | Fix |
+|---|---|---|
+| Voicebox unreachable | Nothing answers at that address, or the browser was not allowed to reach your local network | Start Voicebox; check the port; allow the local-network prompt (below) |
+| Blocked by CORS | Voicebox answered but does not allow this site | Restart Voicebox with `VOICEBOX_CORS_ORIGINS=<dashboard address>` |
+| Bad response | Another program answers on that port | Check the port |
+| No answer in time | Voicebox is busy (for example loading a model) | Wait, then test again |
+
+Only `127.0.0.1` and `localhost` are accepted: the dashboard's Content-Security-Policy allows the browser to
+connect to this computer's loopback and nothing else, and an https page may call plain `http://` only there. For
+Voicebox on another machine, use Mode 2.
+
+## Browser notes
+
+- **Chrome and Edge** (recommended): the first time an https site calls your computer, Chrome asks to let the site
+  "access other apps and services on this device" / "devices on your local network". Click **Allow**. If you
+  clicked Block, open the site settings (the icon left of the address bar) and set *Local network access* to
+  Allow, then reload.
+- **Firefox**: treats `http://127.0.0.1` as secure, so calls from an https page are allowed; newer versions can
+  also ask for local-network permission. Allow it. (Not tested for this release.)
+- **Safari**: older versions block plain `http://` from an https page even to `127.0.0.1` (mixed content), and
+  the test then says *Voicebox unreachable*. If that happens, use Chrome, Edge or Firefox, or Mode 2. (Not tested
+  for this release.)
+
+Tested with Chrome against a real Voicebox 0.6.0 and a fake one (web/e2e/voicebox-local.spec.ts).
+
+## Create a video
+
+Your local voices appear in the voice picker under **On this computer**, with a preview (made by your Voicebox in
+the browser). Pick one and **Generate video**. The render panel shows each step: write the script, make the
+voiceover, upload it, start the video. **Cancel** stops before the video starts. Speed is set by your Voicebox,
+so the speed slider is off for these voices.
+
+Limits are those of a voiceover upload (docs/API.md `POST /v1/uploads` and `voiceover_upload_id`): at most 150 MB,
+and the speech plus the template's closing hold must fit your plan's video length. A medical topic or script is
+refused at the script step, because a voiceover is not fact-checked.
+
+# Mode 2: On a server (https)
+
+The rest of this guide is this mode: our worker calls your Voicebox at a public https address.
+
 ## 1. Run Voicebox
 
 Follow the Voicebox README. The two common ways:
@@ -45,7 +126,7 @@ Voicebox has no login of its own. Anyone who knows the URL can use it, so:
 
 ## 3. Connect it in Video Studio
 
-Dashboard: **Settings → Integrations → Voicebox**. Paste the https URL, and the token if your proxy needs one,
+Dashboard: **Settings → Integrations → Voicebox → On a server (https)**. Paste the https URL, and the token if your proxy needs one,
 then **Save** and **Test connection**. The test calls `/health` and lists your profiles.
 
 API:
@@ -96,6 +177,9 @@ Response bodies are capped at 2 MB (JSON) and 50 MB (audio). At most 3 redirects
 checked like the saved URL, and the token is sent only to the saved host.
 
 ## How the network guard works
+
+This guard applies to Mode 2 only. In Mode 1 our server makes no request to your Voicebox.
+
 
 The worker shares a network with the database and the queue, so a user-supplied URL is a server-side request
 forgery risk. For every request the worker resolves the host once, refuses it if any answer is not a public

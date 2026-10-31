@@ -2029,6 +2029,32 @@
       "needs_decision": false
     },
     {
+      "id": "VS-11-006",
+      "phase": "P6",
+      "title": "Voicebox on this computer (browser relay): the dashboard's browser calls a local Voicebox, uploads the voiceover, and the job narrates with it",
+      "status": "Done",
+      "priority": "P2",
+      "owner": "",
+      "dependencies": [
+        "VS-11-004",
+        "VS-11-005"
+      ],
+      "points": 5,
+      "linear_id": "",
+      "todoist_id": "6hrVfhc924Qh23qC",
+      "evidence": "PR feat/voicebox-local. Local stack (uvicorn API + Celery worker with faster-whisper base + standalone dashboard, scratch DB) in Chrome. Real Voicebox 0.6.0 (jamiepine/voicebox 8af7efe, native, kokoro 'Heart') on 127.0.0.1:17494 with VOICEBOX_CORS_ORIGINS=http://127.0.0.1:3390: browser relay script -> /generate -> upload -> job succeeded; ffprobe h264 1080x1920 + aac, 22.900 s = voiceover 22400 ms + bold tail 500 ms (0 ms off); 19 caption cues, burned (frame at 3.6 s). Fake Voicebox (espeak-ng) run: 24.267 s vs 24258 ms (9 ms). MP4s /Volumes/ToshibaODEA/agent-runs/voicebox-local/evidence/{real,fake}-output.mp4. Tests: web/e2e/voicebox-local.spec.ts 5/5 (settings ok/CORS/unreachable/bad response/invalid URL, address never sent to API, medical refused at script step, full relay fake + real); web/unit/localVoicebox.test.ts 21 (ok, CORS, unreachable, bad JSON, timeout, cancel, failed generation, deadline); tests/test_scripts_api.py 17; e2e voicebox.spec + create-flow.spec regression 6 passed. Re-verified after merging main (caption styles, transitions, visuals) at 349d268: e2e/voicebox-local.spec.ts 4 passed 1 skipped (real Voicebox not rerun), asserting a relayed job carries the form's effects choice; e2e voicebox + create-flow 6 passed 1 skipped; unit 21 passed; ffprobe /Volumes/ToshibaODEA/agent-runs/voicebox-local/evidence-merge/fake-output.mp4 h264 1080x1920 + aac, 24.267 s vs 23758+500 ms (9 ms), 19 cues, captions burned. Fake espeak voice is misheard by Whisper base ('tidesack truly' for 'tides actually'): caption text accuracy comes from the real-Voicebox run only.",
+      "acceptance": [
+        "Settings → Integrations → Voicebox has a second mode 'On this computer': URL (default http://127.0.0.1:17493) saved in the browser only (localStorage), never sent to the API",
+        "Test connection is a browser fetch of /health; errors say which failed: unreachable / CORS blocked / bad response / timeout; help explains VOICEBOX_CORS_ORIGINS and Chrome's local-network prompt",
+        "Create flow lists the local Voicebox profiles; a local voice runs: server writes the script (POST /v1/scripts, tenant-authenticated) -> browser POST /generate on the local Voicebox -> upload audio (POST /v1/uploads) -> POST /v1/jobs voiceover_upload_id; each step shows progress",
+        "The server never fetches the local URL; the server-side BYO Voicebox (VS-11-005) and its SSRF guard are unchanged",
+        "Unit tests for the browser client (ok, CORS/network error, bad JSON, timeout); Playwright e2e with a fake Voicebox on 127.0.0.1 runs the whole flow to a finished job; API tests for POST /v1/scripts",
+        "docs/VOICEBOX.md covers both modes, CORS, Chrome local-network prompt, Safari/Firefox; docs/API.md documents POST /v1/scripts"
+      ],
+      "evidence_required": "Real playable 1080x1920 MP4 made through the browser relay flow: ffprobe h264 + aac, captions present, duration matches the voiceover audio within 150 ms",
+      "needs_decision": false
+    },
+    {
       "acceptance": [
         "Create flow is one numbered path: topic or own script -> look (captions and effects) -> voice incl. the Voicebox group -> render, with a summary next to the one Generate action",
         "Own-script mode sends POST /v1/jobs script (20-5000 chars, markup help); API 422/429/503 reasons shown in plain words",

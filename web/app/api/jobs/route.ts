@@ -50,6 +50,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "invalid template" }, { status: 400 });
   }
   const narration: Record<string, unknown> = {};
+  if (input?.voiceover_upload_id != null) {
+    // Narrated by an uploaded recording (VS-11-004/006): the API refuses voice, speed and script alongside it.
+    if (typeof input.voiceover_upload_id !== "string" || !UUID.test(input.voiceover_upload_id)) {
+      return NextResponse.json({ error: "invalid voiceover upload id" }, { status: 400 });
+    }
+    narration.voiceover_upload_id = input.voiceover_upload_id;
+  }
   if (input?.voice != null) {
     if (typeof input.voice !== "string" || !VOICE_ID.test(input.voice)) {
       return NextResponse.json({ error: "invalid voice" }, { status: 400 });

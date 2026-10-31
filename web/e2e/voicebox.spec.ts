@@ -19,6 +19,7 @@ async function login(page: Page) {
 async function openIntegrations(page: Page) {
   await page.goto("/settings#integrations");
   await expect(page.getByRole("heading", { name: "Voicebox" })).toBeVisible();
+  await page.getByRole("tab", { name: "On a server (https)" }).click();
 }
 
 async function disconnectIfConnected(page: Page) {

@@ -5,7 +5,7 @@ import { getVoiceboxConnection } from "@/lib/server";
 import { ApiKeyField } from "../../components/ApiKeyField";
 import { Icon } from "../../components/Icon";
 import { ThemePicker } from "../../components/ThemePicker";
-import { VoiceboxSettings } from "../../components/VoiceboxSettings";
+import { VoiceboxModes } from "../../components/VoiceboxModes";
 import { PageHeader, button, card } from "../../components/ui";
 
 export const dynamic = "force-dynamic";
@@ -119,9 +119,9 @@ export default async function SettingsPage() {
           <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-muted">Integrations</h2>
           <Section
             title="Voicebox"
-            description="Narrate videos with the voices on your own Voicebox server: presets, clones and designed voices. We never host it; your voice samples stay on your server."
+            description="Narrate videos with the voices on your own Voicebox: presets, clones and designed voices. Run it on this computer or on a server. We never host it; your voice samples stay with you."
           >
-            <VoiceboxSettings initial={voicebox} />
+            <VoiceboxModes initial={voicebox} />
             <p className="mt-4 text-sm text-muted">
               <a
                 href="https://github.com/jamiepine/voicebox"

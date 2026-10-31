@@ -320,6 +320,40 @@ curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type
   -d "{\"source_upload_id\": \"$UPLOAD_ID\", \"captions\": {\"style\": \"highlight\", \"zoom\": true}}"
 ```
 
+### `POST /v1/scripts`
+
+The narration a topic job would speak, without starting a job. Nothing is stored. The dashboard's **Voicebox on
+this computer** mode uses it: the browser sends `text` to the user's own Voicebox, uploads the speech
+(`POST /v1/uploads`, an audio file), then starts the job with `voiceover_upload_id` (see docs/VOICEBOX.md).
+Rate-limited as a write.
+
+Request body (`application/json`, required):
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `topic` | string | yes | 3–500 characters. Without `script`, the server's script writer (`VS_SCRIPT_PROVIDER`) writes the script for it |
+| `script` | string | no | At most 5000 characters, same markup and checks as `POST /v1/jobs` `script`. Returned as the words to speak: `[notes]` and `<break>` marks removed |
+
+Response `200`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | string | The video title |
+| `text` | string | The words to narrate: `sentences` joined with spaces |
+| `sentences` | string[] | One entry per narration line |
+| `provider` | string | `custom` for your script, else the script writer's name (`deterministic`, `openrouter`, `openai_compatible`) |
+
+Errors: `401` without a valid key; `422` for a bad `topic`/`script`, or a medical topic or script (a voiceover
+is not fact-checked, so it is refused here as the job would be; operators can turn this off with
+`VS_RESEARCH=off`); `429` over the write rate limit; `503` when the script writer fails (the reason is logged,
+not returned).
+
+```bash
+curl -s -X POST "$BASE/v1/scripts" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"topic": "How tides work"}'
+# {"title": "How tides work", "text": "...", "sentences": ["...", "..."], "provider": "openrouter"}
+```
+
 ### `GET /v1/jobs`
 
 List your jobs, newest first.

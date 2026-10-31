@@ -492,6 +492,74 @@ def _upload_job(db: Session, tenant_id: uuid.UUID, body: JobCreate, idempotency_
     )
 
 
+class ScriptCreate(BaseModel):
+    topic: str = Field(min_length=3, max_length=500)
+    # The user's own script (same markup as POST /v1/jobs `script`); returned as the words to speak.
+    script: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("topic")
+    @classmethod
+    def _clean(cls, v: str) -> str:
+        return JobCreate._clean(v)
+
+    @field_validator("script")
+    @classmethod
+    def _valid_script(cls, v: str | None) -> str | None:
+        return JobCreate._valid_script(v)
+
+
+class ScriptOut(BaseModel):
+    title: str
+    # The words to narrate, markup removed: one sentence per line of `sentences`, joined with spaces in `text`.
+    text: str
+    sentences: list[str]
+    provider: str
+
+
+@app.post("/v1/scripts", response_model=ScriptOut)
+def write_script(body: ScriptCreate, _tenant_id: TenantId) -> ScriptOut:
+    """The narration a topic job would speak, without starting a job. The dashboard's "Voicebox on this computer"
+    mode sends it to the user's own Voicebox from the browser, then uploads the speech as a voiceover
+    (POST /v1/uploads, then POST /v1/jobs `voiceover_upload_id`). Nothing is stored.
+
+    A voiceover is not fact-checked, so a medical topic or script is refused here (422) as the job would be."""
+    from video_studio.pipeline import build_script_provider
+    from video_studio.providers.base import ProviderError
+    from video_studio.research import unresearched_medical
+    from video_studio.script_text import CustomScriptProvider
+
+    settings = get_settings()
+    guarded = settings.research != "off"
+
+    def refuse_medical(texts: list[str]) -> None:
+        why = unresearched_medical(texts) if guarded else None
+        if why:
+            raise _unprocessable(
+                "script" if body.script is not None else "topic",
+                f"This is about a medical subject ({why}). A voiceover from your own Voicebox is not fact-checked, "
+                "so medical ones are refused. Pick a built-in voice instead and the script is researched for you.",
+            )
+
+    refuse_medical([body.topic])
+    try:
+        provider = CustomScriptProvider(body.script) if body.script is not None else build_script_provider(settings)
+        result = provider.generate(body.topic)
+    except ProviderError as exc:
+        if body.script is not None:
+            raise _unprocessable("script", str(exc)) from exc
+        # The writer's own errors can name server settings, so the caller gets a plain message.
+        log.warning("script writer failed: %s", exc)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "the script could not be written right now; try again in a minute"
+        ) from exc
+    sentences = [" ".join(s.split()) for s in result.sentences if s.strip()]
+    if not sentences:
+        raise _unprocessable("topic", "no script could be written for this topic")
+    refuse_medical([result.title, *sentences])
+    audit("script.written", provider=provider.name, sentences=len(sentences))
+    return ScriptOut(title=result.title, text=" ".join(sentences), sentences=sentences, provider=provider.name)
+
+
 @app.get("/v1/analytics")
 def analytics(tenant_id: TenantId, db: DbSession, days: Annotated[int, Query(ge=1, le=365)] = 30) -> dict:
     from datetime import timedelta

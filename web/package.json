@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test:unit": "playwright test --config playwright.unit.config.ts"
   },
   "dependencies": {
     "next": "16.4.2",
