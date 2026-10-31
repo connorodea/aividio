@@ -354,6 +354,74 @@ curl -s -X POST "$BASE/v1/scripts" -H "Authorization: Bearer $KEY" -H "Content-T
 # {"title": "How tides work", "text": "...", "sentences": ["...", "..."], "provider": "openrouter"}
 ```
 
+### `POST /v1/drafts`
+
+Write a script without rendering, so it can be reviewed and edited first. Nothing is charged until
+`POST /v1/drafts/{id}/render`. Rate-limited as a write. A tenant can hold 500 drafts.
+
+Request body (`application/json`, required):
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `topic` | string | yes | 3–500 characters. Without `script`, the server's script writer writes the script for it |
+| `script` | string | no | Your own script, at most 5000 characters, same markup and checks as `POST /v1/jobs` `script` |
+| `style` | string | no | `listicle`, `story`, `how-to`, `news` or `motivational`. Only without `script` |
+
+Response `201`: a draft.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | The draft |
+| `topic` | string | The topic it was made from |
+| `title` | string | The video title; the job's topic when rendered |
+| `script` | string | The text to narrate, in script markup: one scene per blank line, a `[note]` steers that scene's visual |
+| `style` | string or null | The requested style |
+| `provider` | string | `custom` for your script, else the script writer's name |
+| `job_id` | uuid or null | The draft's job, once rendered |
+| `created_at`, `updated_at` | datetime | |
+
+Errors: `401` without a valid key; `422` for a bad field, `style` with `script`, or a medical topic or script
+(a draft is an editable script and is not fact-checked; start the video with `POST /v1/jobs` and a topic so it is
+researched; operators can turn this off with `VS_RESEARCH=off`); `429` at the draft limit or over the write rate
+limit; `503` when the script writer fails (the reason is logged, not returned).
+
+```bash
+curl -s -X POST "$BASE/v1/drafts" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"topic": "How tides work", "style": "how-to"}'
+```
+
+### `GET /v1/drafts`
+
+Your drafts, newest first. Query: `limit` (1–100, default 50). Response `200`: a list of drafts.
+
+### `GET /v1/drafts/{draft_id}`
+
+One draft. Errors: `404` when it does not exist or belongs to another tenant.
+
+### `PATCH /v1/drafts/{draft_id}`
+
+Edit `title` (3–500 characters) or `script` (same rules as above). Give at least one. Response `200`: the draft.
+
+Errors: `404` as above; `409` once the draft has a queued, running or finished job; `422` for a bad field or a
+medical title or script.
+
+### `DELETE /v1/drafts/{draft_id}`
+
+Delete the draft. A job already made from it stays. Response `204`. Errors: `404` as above.
+
+### `POST /v1/drafts/{draft_id}/render`
+
+Start the draft's job; this is when quota is charged. The video narrates the draft's `script` exactly, under its
+`title`. Body (optional fields, same meaning as `POST /v1/jobs`): `template`, `transition`, `effects`, `voice`,
+`speed`, `visuals`, `caption_style`, `caption_font`, `caption_emoji`. Send `{}` for the defaults.
+
+Response `202`: the job, as in `POST /v1/jobs`. A draft has one job at a time: if that job fails or is cancelled,
+edit the draft if needed and render again.
+
+Errors: `404` as above; `409` when the draft already has a queued, running or finished job (the message names it);
+`422` for a bad option or a medical draft; `429` over your plan's quota or the rate limit; `503` when the job queue
+is down.
+
 ### `GET /v1/jobs`
 
 List your jobs, newest first.

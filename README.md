@@ -74,6 +74,7 @@ Needs `ffmpeg` and `espeak-ng` on PATH for local renders.
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/v1/jobs` | `{"topic"}`; optional `Idempotency-Key` header. 202. |
+| POST | `/v1/drafts` | Write a script to review first; optional `style`. Then `PATCH` it and `POST /v1/drafts/{id}/render`. |
 | GET | `/v1/jobs` | Newest first; `limit`, `before`. |
 | GET | `/v1/jobs/{id}` | Status, stage, result summary, error. |
 | POST | `/v1/jobs/{id}/cancel` | Queued: cancels now. Running: stops before the next stage. |

@@ -65,6 +65,16 @@ const WPM = 172;
 
 type Mode = "topic" | "script";
 
+// POST /v1/drafts `style`; "" lets the writer choose.
+const SCRIPT_STYLES: [string, string][] = [
+  ["", "Any style"],
+  ["listicle", "List"],
+  ["story", "Story"],
+  ["how-to", "How-to"],
+  ["news", "News"],
+  ["motivational", "Motivational"],
+];
+
 // "Voicebox on this computer" (VS-11-006): the browser runs these steps; the server never calls the local URL.
 type RelayStep = "script" | "speech" | "upload" | "job";
 type StepState = "pending" | "active" | "done" | "failed";
@@ -125,6 +135,10 @@ export function CreateForm({
   const [mode, setMode] = useState<Mode>("topic");
   const [topic, setTopic] = useState("");
   const [script, setScript] = useState("");
+  const [scriptStyle, setScriptStyle] = useState("");
+  // Set after "Write the script first": the script fields then edit this draft, and Generate renders it.
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [drafting, setDrafting] = useState(false);
   const [template, setTemplate] = useState(templates.some((t) => t.id === "bold") ? "bold" : templates[0].id);
   const [recommended, setRecommended] = useState<Recommendation | null>(null);
   const [transitions, setTransitions] = useState<Transition[]>(DEFAULT_TRANSITIONS);
@@ -266,6 +280,54 @@ export function CreateForm({
     topicRef.current?.focus();
   }
 
+  /** The script for review only: no job, no quota. The "My own script" fields become its editor. */
+  async function writeDraft() {
+    const trimmed = topic.trim();
+    if (trimmed.length < MIN) {
+      setError(`Write at least ${MIN} characters so the script has something to work with.`);
+      topicRef.current?.focus();
+      return;
+    }
+    setDrafting(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: trimmed, ...(scriptStyle ? { style: scriptStyle } : {}) }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || typeof body.id !== "string") {
+        setError(apiError(res.status, body));
+        return;
+      }
+      setDraftId(body.id);
+      setTopic(body.title);
+      setScript(body.script);
+      setMode("script");
+      scriptRef.current?.focus();
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
+    } finally {
+      setDrafting(false);
+    }
+  }
+
+  /** Save the edits, then start the draft's job with the options on this form. */
+  async function renderDraft(id: string, title: string, text: string, options: Record<string, unknown>): Promise<Response> {
+    const saved = await fetch(`/api/drafts/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, script: text }),
+    });
+    if (!saved.ok) return saved;
+    return fetch(`/api/drafts/${id}/render`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options),
+    });
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = topic.trim();
@@ -291,22 +353,23 @@ export function CreateForm({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic: trimmed,
-          template,
-          ...(mode === "script" ? { script: scriptText } : {}),
-          ...(voice ? { voice } : {}),
-          ...(speed !== null ? { speed } : {}),
-          ...(transition !== "auto" ? { transition } : {}),
-          ...(effects ? {} : { effects: false }),
-          ...(captionStyle ? { caption_style: captionStyle } : {}),
-          ...(captionStyle && captionFont ? { caption_font: captionFont } : {}),
-          ...(visualsChoice ? { visuals: visualsChoice } : {}),
-        }),
-      });
+      const options = {
+        template,
+        ...(voice ? { voice } : {}),
+        ...(speed !== null ? { speed } : {}),
+        ...(transition !== "auto" ? { transition } : {}),
+        ...(effects ? {} : { effects: false }),
+        ...(captionStyle ? { caption_style: captionStyle } : {}),
+        ...(captionStyle && captionFont ? { caption_font: captionFont } : {}),
+        ...(visualsChoice ? { visuals: visualsChoice } : {}),
+      };
+      const res = draftId
+        ? await renderDraft(draftId, trimmed, scriptText, options)
+        : await fetch("/api/jobs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ topic: trimmed, ...(mode === "script" ? { script: scriptText } : {}), ...options }),
+          });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(apiError(res.status, body));
@@ -415,7 +478,7 @@ export function CreateForm({
   const estSeconds = mode === "script" && scriptWords > 0 ? Math.round((scriptWords / (WPM * (speed ?? 1))) * 60) : null;
 
   const summary: [string, string][] = [
-    ["Source", mode === "script" ? "Your script" : "Topic, script written for you"],
+    ["Source", draftId ? "Drafted script, edited by you" : mode === "script" ? "Your script" : "Topic, script written for you"],
     ["Look", selected?.name ?? "Bold"],
     ["Voice", voiceName + (voice && isVoiceboxVoice(voice) ? " (Voicebox)" : localProfile ? " (this computer)" : "")],
     ["Speed", localProfile ? "Set by your Voicebox" : speed === null ? "Template pace" : `${speed.toFixed(2)}×`],
@@ -466,6 +529,7 @@ export function CreateForm({
                     checked={mode === id}
                     onChange={() => {
                       setMode(id);
+                      setDraftId(null);
                       setError(null);
                     }}
                     className="sr-only"
@@ -507,6 +571,7 @@ export function CreateForm({
             </div>
 
             {mode === "topic" ? (
+              <>
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <span className="mr-1 text-sm text-muted">Try</span>
                 {EXAMPLES.map((ex) => (
@@ -520,8 +585,35 @@ export function CreateForm({
                   </button>
                 ))}
               </div>
+              <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+                <label className="flex items-center gap-2 text-sm">
+                  <span className="font-medium">Script style</span>
+                  <select
+                    data-testid="script-style"
+                    value={scriptStyle}
+                    onChange={(e) => setScriptStyle(e.target.value)}
+                    className="rounded-xl bg-sunken px-3 py-2 text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {SCRIPT_STYLES.map(([id, name]) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" data-testid="write-draft" onClick={writeDraft} disabled={drafting || busy} className={button.secondary}>
+                  {drafting ? "Writing…" : "Write the script first"}
+                </button>
+                <p className="w-full text-[13px] text-muted">Read and edit the script before you render. Nothing is charged until you render.</p>
+              </div>
+              </>
             ) : (
               <div className="mt-5">
+                {draftId ? (
+                  <p data-testid="draft-notice" className="mb-3 rounded-xl bg-sunken px-3 py-2 text-sm">
+                    Your draft is ready. Edit it, then generate the video. Nothing is charged until then.
+                  </p>
+                ) : null}
                 <label htmlFor="script" className="block text-sm font-medium">
                   Script
                 </label>

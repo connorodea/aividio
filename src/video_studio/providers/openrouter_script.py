@@ -7,7 +7,7 @@ from typing import Annotated
 import httpx
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
-from video_studio.providers.base import ProviderError, Script
+from video_studio.providers.base import SCRIPT_STYLES, ProviderError, Script
 
 _RETRYABLE_STATUS = frozenset({408, 429})
 _REQUEST_TIMEOUT_S = 60.0
@@ -86,9 +86,10 @@ class OpenRouterScriptProvider:
         self._headers = {"X-Title": "Video Studio", **({"Authorization": f"Bearer {api_key}"} if api_key else {})}
         self._client = httpx.Client() if client is None else client
 
-    def generate(self, topic: str) -> Script:
+    def generate(self, topic: str, style: str | None = None) -> Script:
+        system = f"{_SYSTEM_PROMPT} Write the narration as {SCRIPT_STYLES[style]}." if style else _SYSTEM_PROMPT
         messages: list[dict[str, str]] = [
-            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "system", "content": system},
             {"role": "user", "content": topic},
         ]
         content = self._request(messages)

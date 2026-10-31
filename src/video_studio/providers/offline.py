@@ -20,12 +20,25 @@ def _seed(text: str) -> int:
     return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big")
 
 
+# Opening and closing lines per script style; the fixed middle stays the same.
+_STYLE_LINES = {
+    "listicle": ("Here are three things to know about {s}.", "That is the list on {s}. Which one will you try?"),
+    "story": (
+        "This is the story of how one person discovered {s}.",
+        "And that is how {s} changed everything for them.",
+    ),
+    "how-to": ("Here is how to get started with {s}, step by step.", "Follow those steps and {s} gets easier."),
+    "news": ("Here is the latest on {s}.", "That is where {s} stands today."),
+    "motivational": ("You are closer to {s} than you think.", "Start with {s} today. You can do this."),
+}
+
+
 class DeterministicScriptProvider:
     """Builds a structured explainer script from the topic with fixed templates."""
 
     name = "deterministic"
 
-    def generate(self, topic: str) -> Script:
+    def generate(self, topic: str, style: str | None = None) -> Script:
         topic = re.sub(r"\s+", " ", topic).strip().rstrip(".?!")
         if not topic:
             raise ProviderError("empty topic", retryable=False)
@@ -38,6 +51,9 @@ class DeterministicScriptProvider:
             f"So pick one idea about {subject} and try it today.",
             "Follow for more short explainers like this one.",
         ]
+        if style:
+            opening, closing = _STYLE_LINES[style]
+            sentences[0], sentences[4] = opening.format(s=subject), closing.format(s=subject)
         words = [w for w in re.findall(r"[A-Za-z][A-Za-z'-]+", topic) if len(w) > 3]
         terms = list(dict.fromkeys(w.lower() for w in words))[:4] or ["abstract"]
         return Script(title=topic[:120], sentences=sentences, search_terms=terms)

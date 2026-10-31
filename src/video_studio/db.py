@@ -168,6 +168,27 @@ class CaptionFont(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Draft(Base):
+    """A script waiting for review. Rendering it makes an ordinary custom-script job, so quota is charged only then."""
+
+    __tablename__ = "drafts"
+    __table_args__ = (Index("ix_drafts_tenant_created", "tenant_id", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    topic: Mapped[str] = mapped_column(String(500))
+    title: Mapped[str] = mapped_column(String(500))
+    script: Mapped[str] = mapped_column(Text)
+    style: Mapped[str | None] = mapped_column(String(32))
+    provider: Mapped[str] = mapped_column(String(32))
+    # Part of the job's idempotency key: one job per attempt; a failed or cancelled job frees the next attempt.
+    render_attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_drafts_job_id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (

@@ -217,7 +217,7 @@ class CustomScriptProvider:
     def __init__(self, text: str) -> None:
         self._text = text
 
-    def generate(self, topic: str) -> Script:
+    def generate(self, topic: str, style: str | None = None) -> Script:
         try:
             parsed = parse_script(self._text)
         except ValueError as exc:

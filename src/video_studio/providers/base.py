@@ -25,10 +25,20 @@ class Script:
         return self.pauses_ms if self.pauses_ms is not None else [0] * len(self.sentences)
 
 
+# Script styles a draft can ask for (POST /v1/drafts), each with the direction given to an LLM writer.
+SCRIPT_STYLES = {
+    "listicle": "a numbered list: announce how many points there are, then give each one in turn",
+    "story": "a short story with a character, a problem and a turning point",
+    "how-to": "practical steps in order, each one an instruction the viewer can follow",
+    "news": "a news report: lead with what happened, then why it matters",
+    "motivational": "a direct, encouraging talk that ends with one thing the viewer can do today",
+}
+
+
 class ScriptProvider(Protocol):
     name: str
 
-    def generate(self, topic: str) -> Script: ...
+    def generate(self, topic: str, style: str | None = None) -> Script: ...
 
 
 @dataclass(frozen=True)
