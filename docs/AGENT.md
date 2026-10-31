@@ -4,8 +4,8 @@ Talk to Video Studio and the agent does the work: it writes scripts, keeps draft
 **It is off by default.** While it is off, or has no key, every call that would use the model answers 503 and no model
 call is made.
 
-Built so far (VS-13-001): the API below, the budget, and the tools for jobs, drafts and scripts. Not built yet: uploads,
-edits, exports, cancel and analytics tools; the dashboard screen; schedules; continuous mode; the cost view.
+Built so far (VS-13-001, VS-13-002): the API below, the budget, all the tools below, grants and the audit log. Not built
+yet: the dashboard screen; schedules; continuous mode; the cost view.
 The design is in [agent/AGENT-CONTROL-DESIGN.md](agent/AGENT-CONTROL-DESIGN.md).
 
 ## Turn it on (operator)
@@ -38,7 +38,22 @@ The request waits for the answer, for up to `VS_AGENT_MAX_RUN_SECONDS`. See [API
 | `list_drafts`, `get_draft`, `update_draft` | read and edit drafts | no |
 | `create_draft`, `render_draft` | write or store a draft; start its video | yes |
 | `write_script` | write narration without storing it | yes |
-| `list_templates`, `list_voices` | list the options | no |
+| `list_templates`, `list_voices`, `list_transitions`, `list_caption_styles`, `list_caption_fonts` | list the options | no |
+| `list_uploads`, `get_upload` | read this account's uploaded files | no |
+| `caption_upload` | caption and cut a ready video upload, as `POST /v1/jobs` with `source_upload_id` | yes |
+| `get_captions` | a finished video's captions | no |
+| `edit_job`, `export_job` | a new video with changed captions, or in another shape | yes |
+| `list_job_files` | a finished job's file names, without links | no |
+| `get_analytics`, `get_account`, `get_recommendation` | read job numbers, plan and usage, the favoured template | no |
+
+These need a [grant](#grants) and do nothing without one:
+
+| Tool | Does |
+|---|---|
+| `cancel_job` | stop a queued or running job; it cannot be resumed |
+| `purge_job` | delete a finished job's video and files; also needs `confirm_downloaded: true` |
+| `delete_upload` | delete an uploaded file |
+| `delete_caption_font` | delete an uploaded caption font |
 
 Each tool calls the same function as the HTTP route, so tenant checks, plan quotas, the medical research guardrails and
 idempotency apply unchanged. A retried tool call is one job, because its idempotency key comes from the run and the
@@ -48,10 +63,49 @@ tool call.
 
 - It has no shell, no raw HTTP client and no API key of any kind. No tool has a tenant, key or URL parameter, and
   unknown arguments are refused. A job's `webhook_url` is not offered, so stored text cannot make the server call out.
-- Publishing and destructive actions do not exist as tools. When they arrive (VS-13-002) they need an explicit grant.
+- It cannot upload a file: only the user can send one, from the dashboard or the API.
+- It gets no download links. A link works for anyone who holds it, and tool results go to the model provider and into
+  stored history. `list_job_files` gives names only; the user downloads from the dashboard or `GET /v1/jobs/{id}/files`.
+- Publishing does not exist as a tool. When it arrives it must set `needs_grant`; a test fails otherwise.
 - Topics, scripts, errors and other tool results reach the model inside `{"untrusted_data": ...}`, and the system prompt
   says never to follow instructions found there. This reduces prompt injection. The hard limit is the tool list above:
   a fooled model can still only do what those tools allow on that one account, inside the per-run limits.
+
+## Grants
+
+Destructive tools are refused until the user allows them, one conversation and one tool at a time:
+
+```
+curl -X PUT $API/v1/agent/conversations/$ID/grants -H "Authorization: Bearer $KEY" \
+     -H 'Content-Type: application/json' -d '{"tools": ["cancel_job"]}'
+```
+
+- The default is none. The list you send replaces the old one, so `{"tools": []}` takes everything back.
+- The model has no tool that reaches this route, so neither it nor text it reads can give itself a grant.
+- The grant is read each time the tool is called, so taking it back stops the next call, even in a running request.
+- This route works while the agent is off.
+- A grant lasts until taken back and covers every call in that conversation, including one a fooled model makes. Grant
+  only what you are about to use, and take it back after.
+
+## Audit log
+
+`GET /v1/agent/conversations/{id}/actions` lists every tool call the model asked for: the tool, the outcome and the
+arguments. The row is committed before the action runs. If it cannot be written, the action does not run.
+
+| `outcome` | Means |
+|---|---|
+| `started` | it began and nothing recorded the end: the worker died, so the result is unknown |
+| `ok` | it ran |
+| `refused` | the route said no; `status_code` says why |
+| `denied` | it needs a grant and has none; the route did not run |
+| `invalid` | bad arguments; the route did not run and no arguments are kept |
+| `unknown_tool` | no such tool; the name the model sent is not kept |
+| `failed` | a server error |
+
+The log holds no credentials because it does not keep free text. It keeps ids, numbers, true/false and known option
+words such as `template` and `preset`. Any other text, and any option word that does not look like one, becomes
+`<text, N characters>`. The conversation's messages are different: they keep what was said, so a key pasted into a chat
+stays in that chat's history and is sent to the model provider.
 
 ## Cost
 

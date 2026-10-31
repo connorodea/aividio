@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header, HTTPException, Request, status
+from fastapi import APIRouter, Header, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -167,6 +167,21 @@ def create_upload(body: UploadCreate, tenant_id: TenantId, db: DbSession) -> Upl
     db.commit()
     audit("upload.created", upload_id=str(upload.id), size_bytes=body.size_bytes)
     return _out(upload, plan)
+
+
+@router.get("/v1/uploads", response_model=list[UploadOut])
+def list_uploads(
+    tenant_id: TenantId, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 20
+) -> list[UploadOut]:
+    """This tenant's uploads, newest first, without the deleted ones."""
+    plan = _plan(db, tenant_id)
+    rows = db.execute(
+        select(Upload)
+        .where(Upload.tenant_id == tenant_id, Upload.status != UploadStatus.DELETED)
+        .order_by(Upload.created_at.desc())
+        .limit(limit)
+    ).scalars()
+    return [_out(u, plan) for u in rows]
 
 
 @router.get("/v1/uploads/{upload_id}", response_model=UploadOut)

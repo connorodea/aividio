@@ -275,6 +275,8 @@ class AgentConversation(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
     title: Mapped[str | None] = mapped_column(String(200))
+    # Tools the user allowed here that need a grant (agent/tools.py). Set only by the API, never by the model.
+    granted_tools: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -306,6 +308,28 @@ class AgentRun(Base):
     model: Mapped[str] = mapped_column(String(100))
     tool_calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentAction(Base):
+    """One tool call the model asked for, whatever became of it. `arguments` keeps ids, numbers and known option words;
+    other text is reduced to its length, so no credential can land here.
+
+    started: the action began, and stays this way if the worker died during it. ok: it ran. refused: the route said
+    no (status_code). denied: it needs a grant. invalid: bad arguments. unknown_tool: no such tool. failed: server
+    error."""
+
+    __tablename__ = "agent_actions"
+    __table_args__ = (Index("ix_agent_actions_conversation", "conversation_id", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_conversations.id", ondelete="CASCADE"))
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"))
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    tool: Mapped[str] = mapped_column(String(64))
+    outcome: Mapped[str] = mapped_column(String(16))
+    status_code: Mapped[int | None] = mapped_column(Integer)
+    arguments: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

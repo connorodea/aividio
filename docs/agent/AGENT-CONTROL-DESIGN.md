@@ -1,6 +1,6 @@
 # Conversational FilmFusion agent: implementation design
 
-Status: being built in slices (plan.json VS-13-001 to VS-13-006). Slice 1, the agent core, is in the code and off by default; see docs/AGENT.md for what exists today. Schedules, continuous mode, the dashboard and the cost view are not built yet.
+Status: being built in slices (plan.json VS-13-001 to VS-13-006). Slices 1 and 2 (agent core; remaining tools, grants and audit log) are in the code and off by default; see docs/AGENT.md for what exists today. Schedules, continuous mode, the dashboard and the cost view are not built yet.
 
 ## Goal
 

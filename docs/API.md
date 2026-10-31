@@ -647,7 +647,7 @@ included.
 
 ### `POST /v1/agent/conversations`
 
-Body: `{"title": string?}` (at most 200 characters). 201 with `{id, title, created_at, updated_at}`.
+Body: `{"title": string?}` (at most 200 characters). 201 with `{id, title, granted_tools, created_at, updated_at}`.
 
 ### `GET /v1/agent/conversations`
 
@@ -670,6 +670,23 @@ What each message did, newest first; query `limit` (1-100, default 50). A run is
 stop_reason, error, model, tool_calls, model_calls, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens,
 claude_usd, claude_unsettled_usd, started_at, finished_at}`. `claude_usd` is computed from provider-reported usage;
 `claude_unsettled_usd` is what is still reserved because the charge is not known.
+
+### `GET /v1/agent/conversations/{conversation_id}/actions`
+
+Every tool call the model asked for, newest first; query `run_id` (optional) and `limit` (1-200, default 100). An action
+is `{id, run_id, tool, outcome, status_code, arguments, created_at, finished_at}`. `outcome` is `started`, `ok`,
+`refused`, `denied`, `invalid`, `unknown_tool` or `failed`. `arguments` keeps ids, numbers, true/false and known option
+words; other text is `<text, N characters>`. See [AGENT.md](AGENT.md#audit-log).
+
+### `PUT /v1/agent/conversations/{conversation_id}/grants`
+
+Body: `{"tools": [string]}`, the whole list: anything left out is taken back. Allows the agent to use these destructive
+tools in this conversation. 200 with the conversation. 422 for a name that is not a tool taking a grant. Works while the
+agent is off. See [AGENT.md](AGENT.md#grants).
+
+### `GET /v1/agent/tools`
+
+What the agent can do: `[{name, description, paid, needs_grant}]`.
 
 ## For agents: llms.txt and MCP
 
@@ -867,6 +884,10 @@ for f in part_*; do
   offset=$((offset + $(stat -f%z "$f")))
 done
 ```
+
+### `GET /v1/uploads`
+
+This tenant's uploads, newest first, without the deleted ones. Query `limit` (1-100, default 20).
 
 ### `GET /v1/uploads/{upload_id}`
 

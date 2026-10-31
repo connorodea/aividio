@@ -6,6 +6,9 @@
   GET  /v1/agent/conversations/{id}                one, with its messages
   POST /v1/agent/conversations/{id}/messages       send a message and wait for the answer
   GET  /v1/agent/conversations/{id}/runs           what each message cost and how it ended
+  GET  /v1/agent/conversations/{id}/actions        every tool call the model asked for, and what became of it
+  PUT  /v1/agent/conversations/{id}/grants         which destructive tools the agent may use here
+  GET  /v1/agent/tools                             what it can do, and what needs a grant
 
 Off by default: while the server has no VS_AGENT_ENABLED or key, the POST routes answer 503 and make no model call.
 """
@@ -19,10 +22,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from video_studio.agent import budget, runner
+from video_studio.agent import budget, runner, tools
 from video_studio.api import DbSession, TenantId
 from video_studio.config import get_settings
-from video_studio.db import AgentConversation, AgentLedgerEntry, AgentMessage, AgentRun, utcnow
+from video_studio.db import AgentAction, AgentConversation, AgentLedgerEntry, AgentMessage, AgentRun, utcnow
 from video_studio.observability import audit
 
 router = APIRouter()
@@ -38,9 +41,33 @@ class MessageCreate(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
 
 
+class GrantsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tools: list[str] = Field(max_length=50, description="the whole list: anything left out is taken back")
+
+
+class ToolOut(BaseModel):
+    name: str
+    description: str
+    paid: bool
+    needs_grant: bool
+
+
+class ActionOut(BaseModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    tool: str
+    outcome: str
+    status_code: int | None
+    arguments: dict | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
 class ConversationOut(BaseModel):
     id: uuid.UUID
     title: str | None
+    granted_tools: list[str]
     created_at: datetime
     updated_at: datetime
 
@@ -176,6 +203,7 @@ def get_conversation(conversation_id: uuid.UUID, tenant_id: TenantId, db: DbSess
     return ConversationDetail(
         id=row.id,
         title=row.title,
+        granted_tools=row.granted_tools,
         created_at=row.created_at,
         updated_at=row.updated_at,
         messages=[MessageOut.model_validate(m, from_attributes=True) for m in messages],
@@ -209,3 +237,43 @@ def list_runs(
         select(AgentRun).where(AgentRun.conversation_id == row.id).order_by(AgentRun.started_at.desc()).limit(limit)
     ).scalars()
     return [_run_out(db, r) for r in runs]
+
+
+@router.get("/v1/agent/conversations/{conversation_id}/actions", response_model=list[ActionOut])
+def list_actions(
+    conversation_id: uuid.UUID,
+    tenant_id: TenantId,
+    db: DbSession,
+    run_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> list[ActionOut]:
+    row = _owned(db, tenant_id, conversation_id)
+    query = select(AgentAction).where(AgentAction.conversation_id == row.id)
+    if run_id is not None:
+        query = query.where(AgentAction.run_id == run_id)
+    actions = db.execute(query.order_by(AgentAction.created_at.desc()).limit(limit)).scalars()
+    return [ActionOut.model_validate(a, from_attributes=True) for a in actions]
+
+
+@router.put("/v1/agent/conversations/{conversation_id}/grants", response_model=ConversationOut)
+def set_grants(conversation_id: uuid.UUID, body: GrantsUpdate, tenant_id: TenantId, db: DbSession) -> ConversationOut:
+    """The caller's decision, never the model's: no tool reaches this route. Works while the agent is off, so a grant
+    can always be taken back."""
+    allowed = tools.grantable()
+    unknown = sorted(set(body.tools) - set(allowed))
+    if unknown:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"not a tool that takes a grant; choose from {', '.join(allowed)}"
+        )
+    row = _owned(db, tenant_id, conversation_id)
+    row.granted_tools = sorted(set(body.tools))
+    db.commit()
+    audit("agent.grants_changed", conversation_id=str(row.id), tools=row.granted_tools)
+    return ConversationOut.model_validate(row, from_attributes=True)
+
+
+@router.get("/v1/agent/tools", response_model=list[ToolOut])
+def list_tools(_tenant_id: TenantId) -> list[ToolOut]:
+    return [
+        ToolOut(name=t.name, description=t.description, paid=t.paid, needs_grant=t.needs_grant) for t in tools.TOOLS
+    ]

@@ -1,11 +1,16 @@
 """What the agent can do. Each tool calls the same route function the HTTP API runs, so tenant checks, quotas, research
 guardrails and idempotency apply unchanged. The tenant comes from the run, never from the model: no tool has a
 tenant, key, URL or shell parameter, and unknown arguments are refused. What a tool returns can quote text written by
-anyone, so it reaches the model marked as untrusted data."""
+anyone, so it reaches the model marked as untrusted data.
+
+A tool that destroys or stops something, or publishes, needs a grant the user gave through the API. The model has no
+tool that can give one, and the grant is read when the tool is called, so taking it back works at once. Download links
+are never returned: they are bearer capabilities, and this text goes to the model provider and into stored history."""
 
 import hashlib
 import json
 import logging
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -13,11 +18,14 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select
 
-from video_studio import api, draft_api
+from video_studio import api, caption_api, draft_api, upload_api
+from video_studio.caption_pipeline import CaptionOptions
 from video_studio.config import Settings
-from video_studio.db import session_scope
+from video_studio.db import AgentAction, AgentConversation, AgentRun, session_scope, utcnow
 from video_studio.draft_api import ScriptStyle
+from video_studio.edits import CaptionEdit, EditRequest
 from video_studio.observability import audit
 
 log = logging.getLogger(__name__)
@@ -40,11 +48,13 @@ class CreateJob(_Params):
     script: str | None = Field(default=None, max_length=5000, description="narrate this text instead of writing one")
     template: str = Field(default="bold", description="a name from list_templates")
     voice: str | None = Field(default=None, description="an id from list_voices")
+    voiceover_upload_id: uuid.UUID | None = Field(default=None, description="a ready audio upload to narrate with")
     speed: float | None = Field(default=None, ge=0.7, le=1.3)
     visuals: Literal["ai", "stock"] | None = None
-    transition: str = "auto"
+    transition: str = Field(default="auto", description="a name from list_transitions")
     effects: bool = True
-    caption_style: str | None = None
+    caption_style: str | None = Field(default=None, description="an id from list_caption_styles")
+    caption_font: uuid.UUID | None = Field(default=None, description="an id from list_caption_fonts")
 
 
 class Nothing(_Params):
@@ -84,6 +94,55 @@ class RenderDraft(_Params):
     transition: str = "auto"
     effects: bool = True
     caption_style: str | None = None
+
+
+class ListUploads(_Params):
+    limit: int = Field(default=10, ge=1, le=20)
+
+
+class UploadRef(_Params):
+    upload_id: uuid.UUID
+
+
+class CaptionUpload(_Params):
+    upload_id: uuid.UUID
+    style: str | None = Field(default=None, description="an id from list_caption_styles")
+    remove_silences: bool = True
+    remove_fillers: bool = True
+    zoom: bool = True
+    hook_title: bool = True
+    hook_text: str | None = Field(default=None, max_length=80)
+    language: str | None = Field(default=None, description="ISO 639-1 code; left out, it is detected")
+
+
+class CaptionChange(_Params):
+    index: int = Field(ge=0, description="a caption's index from get_captions")
+    text: str | None = None
+    start_ms: int | None = None
+    duration_ms: int | None = Field(default=None, ge=1)
+
+
+class EditJob(_Params):
+    job_id: uuid.UUID
+    captions: list[CaptionChange] = Field(min_length=1, max_length=100)
+
+
+class ExportJob(_Params):
+    job_id: uuid.UUID
+    preset: Literal["vertical", "square", "landscape"]
+
+
+class PurgeJob(_Params):
+    job_id: uuid.UUID
+    confirm_downloaded: Literal[True] = Field(description="only true when the user said they saved the video")
+
+
+class FontRef(_Params):
+    font_id: uuid.UUID
+
+
+class Analytics(_Params):
+    days: int = Field(default=30, ge=1, le=365)
 
 
 @dataclass(frozen=True)
@@ -161,6 +220,81 @@ def _render_draft(c: Context, p: RenderDraft) -> api.JobOut:
     return draft_api.render_draft(p.draft_id, body, c.tenant_id, c.db)
 
 
+def _list_uploads(c: Context, p: ListUploads) -> list[upload_api.UploadOut]:
+    return upload_api.list_uploads(c.tenant_id, c.db, limit=p.limit)
+
+
+def _get_upload(c: Context, p: UploadRef) -> upload_api.UploadOut:
+    return upload_api.get_upload(p.upload_id, c.tenant_id, c.db)
+
+
+def _delete_upload(c: Context, p: UploadRef) -> upload_api.UploadOut:
+    return upload_api.delete_upload(p.upload_id, c.tenant_id, c.db)
+
+
+def _caption_upload(c: Context, p: CaptionUpload) -> api.JobOut:
+    options = CaptionOptions(**p.model_dump(exclude={"upload_id"}, exclude_unset=True))
+    body = api.JobCreate(source_upload_id=p.upload_id, captions=options)
+    return api.create_job(body, c.tenant_id, c.db, c.idempotency_key)
+
+
+def _get_captions(c: Context, p: JobRef) -> list[dict]:
+    _, timeline = api._finished_timeline(c.db, c.tenant_id, p.job_id)
+    return [
+        {"index": i, "text": cue.text, "start_ms": cue.start_ms, "duration_ms": cue.duration_ms}
+        for i, cue in enumerate(timeline.captions())
+    ]
+
+
+def _edit_job(c: Context, p: EditJob) -> api.JobOut:
+    edits = [CaptionEdit(**e.model_dump(exclude_unset=True)) for e in p.captions]
+    return api.edit_job(p.job_id, EditRequest(captions=edits), c.tenant_id, c.db)
+
+
+def _export_job(c: Context, p: ExportJob) -> api.JobOut:
+    return api.export_job(p.job_id, api.ExportRequest(preset=p.preset), c.tenant_id, c.db)
+
+
+def _cancel_job(c: Context, p: JobRef) -> api.JobOut:
+    return api.cancel_job(p.job_id, c.tenant_id, c.db)
+
+
+def _purge_job(c: Context, p: PurgeJob) -> api.JobOut:
+    return api.purge_job(p.job_id, api.PurgeRequest(confirm_downloaded=p.confirm_downloaded), c.tenant_id, c.db)
+
+
+def _list_job_files(c: Context, p: JobRef) -> list[str]:
+    return sorted(api.job_files(p.job_id, c.tenant_id, c.db).files)
+
+
+def _list_caption_styles(c: Context, _p: Nothing) -> list[dict]:
+    return caption_api.caption_styles(c.tenant_id)
+
+
+def _list_caption_fonts(c: Context, _p: Nothing) -> list[caption_api.CaptionFontOut]:
+    return caption_api.list_caption_fonts(c.tenant_id, c.db)
+
+
+def _delete_caption_font(c: Context, p: FontRef) -> caption_api.CaptionFontOut:
+    return caption_api.delete_caption_font(p.font_id, c.tenant_id, c.db)
+
+
+def _list_transitions(c: Context, _p: Nothing) -> list[dict]:
+    return api.transitions(c.tenant_id)
+
+
+def _get_analytics(c: Context, p: Analytics) -> dict:
+    return api.analytics(c.tenant_id, c.db, days=p.days)
+
+
+def _get_account(c: Context, _p: Nothing) -> dict:
+    return api.account(c.tenant_id, c.db)
+
+
+def _get_recommendation(c: Context, _p: Nothing) -> dict:
+    return api.get_recommendation(c.tenant_id, c.db)
+
+
 @dataclass(frozen=True)
 class Tool:
     name: str
@@ -168,10 +302,11 @@ class Tool:
     params: type[_Params]
     handler: Callable[[Context, Any], Any]
     paid: bool = False  # starts a video or a paid script call
+    needs_grant: bool = False  # destroys, stops or publishes something
 
 
 # Sorted and fixed, so the prompt's prefix stays byte-identical between calls and can be cached.
-TOOLS = (
+_TOOLS = (
     Tool(
         "create_draft",
         "Save a script for review, written for a topic or given as text.",
@@ -208,7 +343,59 @@ TOOLS = (
         _write_script,
         True,
     ),
+    Tool(
+        "list_uploads",
+        "This account's uploaded files, newest first. Only the user can upload a file, from the dashboard or the API.",
+        ListUploads,
+        _list_uploads,
+    ),
+    Tool("get_upload", "One upload: status, size, length and any error.", UploadRef, _get_upload),
+    Tool(
+        "caption_upload",
+        "Start a captioned, cut version of a ready video upload. Counts against the account's quota.",
+        CaptionUpload,
+        _caption_upload,
+        True,
+    ),
+    Tool("get_captions", "A finished video's captions, with the index edit_job needs.", JobRef, _get_captions),
+    Tool(
+        "edit_job",
+        "Change a finished video's captions. Makes a new video and keeps the old one. Counts against the quota.",
+        EditJob,
+        _edit_job,
+        True,
+    ),
+    Tool(
+        "export_job",
+        "Make a finished video in another shape as a new video. Counts against the quota.",
+        ExportJob,
+        _export_job,
+        True,
+    ),
+    Tool(
+        "list_job_files",
+        "The names of a finished job's files. You get no links: the user downloads files from the dashboard.",
+        JobRef,
+        _list_job_files,
+    ),
+    Tool("list_caption_styles", "The caption styles this server offers.", Nothing, _list_caption_styles),
+    Tool("list_caption_fonts", "The caption fonts this account uploaded.", Nothing, _list_caption_fonts),
+    Tool("list_transitions", "The scene transitions this server offers.", Nothing, _list_transitions),
+    Tool("get_analytics", "Job counts, render times and failures over a number of days.", Analytics, _get_analytics),
+    Tool("get_account", "This account's plan, limits and usage this period.", Nothing, _get_account),
+    Tool("get_recommendation", "The template this account's experiments favour.", Nothing, _get_recommendation),
+    Tool("cancel_job", "Stop a queued or running job. It cannot be resumed.", JobRef, _cancel_job, needs_grant=True),
+    Tool(
+        "purge_job",
+        "Delete a finished job's video and files for good, after the user said they saved it.",
+        PurgeJob,
+        _purge_job,
+        needs_grant=True,
+    ),
+    Tool("delete_upload", "Delete an uploaded file for good.", UploadRef, _delete_upload, needs_grant=True),
+    Tool("delete_caption_font", "Delete an uploaded caption font.", FontRef, _delete_caption_font, needs_grant=True),
 )
+TOOLS = tuple(sorted(_TOOLS, key=lambda t: t.name))
 _BY_NAME = {t.name: t for t in TOOLS}
 
 
@@ -220,6 +407,10 @@ def definitions() -> list[dict]:
 def is_paid(name: str) -> bool:
     tool = _BY_NAME.get(name)
     return tool is not None and tool.paid
+
+
+def grantable() -> list[str]:
+    return [t.name for t in TOOLS if t.needs_grant]
 
 
 def _plain(value: Any) -> Any:
@@ -235,30 +426,119 @@ def _problem(exc: ValidationError) -> str:
     return "; ".join(f"{'.'.join(map(str, e['loc'])) or 'input'}: {e['msg']}" for e in exc.errors())
 
 
+# Option values safe to keep in the audit log. Anything else that is text is reduced to its length, because the model
+# chooses these strings and a user can paste anything into a chat. Everything else is denied by default.
+_AUDIT_WORDS = {"template", "visuals", "transition", "caption_style", "preset", "style", "language"}
+_AUDIT_WORD = re.compile(r"[a-z0-9_-]{1,40}")
+
+
+def _audit_value(field: str, value: Any) -> Any:
+    if value is None or isinstance(value, bool | int | float):
+        return value
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _audit_value(k, v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_audit_value(field, v) for v in value]
+    if isinstance(value, str) and field in _AUDIT_WORDS and _AUDIT_WORD.fullmatch(value):
+        return value
+    return f"<text, {len(value)} characters>" if isinstance(value, str) else "<other>"
+
+
+def _granted(tenant_id: uuid.UUID, run_id: uuid.UUID) -> list[str]:
+    with session_scope() as db:
+        return (
+            db.scalar(
+                select(AgentConversation.granted_tools)
+                .join(AgentRun, AgentRun.conversation_id == AgentConversation.id)
+                .where(AgentRun.id == run_id, AgentRun.tenant_id == tenant_id)
+            )
+            or []
+        )
+
+
+def _begin_action(
+    tenant_id: uuid.UUID, run_id: uuid.UUID, tool: str, outcome: str, arguments: dict | None
+) -> uuid.UUID:
+    with session_scope() as db:
+        conversation_id = db.scalar(select(AgentRun.conversation_id).where(AgentRun.id == run_id))
+        action = AgentAction(
+            conversation_id=conversation_id,
+            run_id=run_id,
+            tenant_id=tenant_id,
+            tool=tool,
+            outcome=outcome,
+            arguments=arguments,
+        )
+        db.add(action)
+        db.flush()
+        return action.id
+
+
+def _end_action(action_id: uuid.UUID, outcome: str, status_code: int | None) -> None:
+    with session_scope() as db:
+        action = db.get(AgentAction, action_id)
+        action.outcome, action.status_code, action.finished_at = outcome, status_code, utcnow()
+
+
+def _run_tool(
+    settings: Settings, tool: Tool, params: _Params, tenant_id: uuid.UUID, run_id: uuid.UUID, tool_use_id: str
+) -> tuple[str, str, int | None]:
+    """Returns (text for the model, outcome, status code)."""
+    try:
+        with session_scope() as db:
+            result = tool.handler(Context(tenant_id, run_id, tool_use_id, db), params)
+            text = json.dumps({"untrusted_data": _plain(result)}, ensure_ascii=False, default=str)
+    except ValidationError as exc:
+        return f"error: invalid arguments: {_problem(exc)}", "invalid", None
+    except HTTPException as exc:
+        return f"error: {exc.status_code}: {json.dumps(exc.detail, default=str)}", "refused", exc.status_code
+    except Exception:
+        log.exception("agent tool %s failed", tool.name)
+        return "error: this action failed on the server", "failed", None
+    limit = settings.agent_max_tool_result_chars
+    return (text if len(text) <= limit else text[:limit] + "...[cut]"), "ok", None
+
+
 def execute(
     settings: Settings, name: str, raw: Any, tenant_id: uuid.UUID, run_id: uuid.UUID, tool_use_id: str
 ) -> tuple[str, bool]:
     """Run one tool call. Returns (text for the model, is_error). A failed tool is the model's to explain, so nothing
-    a tool does can raise past here."""
+    a tool does can raise past here. The audit row is committed before the action, so a destructive action is never
+    unrecorded and a worker that dies mid-action leaves `started`."""
     tool = _BY_NAME.get(name)
-    ok = False
+    label = tool.name if tool else "unknown"  # the model chose `name`, so an unknown one is not kept
+    outcome = "failed"
     try:
         if tool is None:
+            outcome = "unknown_tool"
+            _begin_action(tenant_id, run_id, label, outcome, None)
             return "error: there is no such tool", True
         try:
             params = tool.params.model_validate(raw)
-            with session_scope() as db:
-                result = tool.handler(Context(tenant_id, run_id, tool_use_id, db), params)
-                text = json.dumps({"untrusted_data": _plain(result)}, ensure_ascii=False, default=str)
         except ValidationError as exc:
+            outcome = "invalid"
+            _begin_action(tenant_id, run_id, label, outcome, None)
             return f"error: invalid arguments: {_problem(exc)}", True
-        except HTTPException as exc:
-            return f"error: {exc.status_code}: {json.dumps(exc.detail, default=str)}", True
+        arguments = _audit_value("", params.model_dump(exclude_unset=True))
+        if tool.needs_grant and tool.name not in _granted(tenant_id, run_id):
+            outcome = "denied"
+            _begin_action(tenant_id, run_id, label, outcome, arguments)
+            return (
+                f"error: {tool.name} needs the user's permission and does not have it. You cannot give it. Tell the "
+                "user what you wanted to do, and that they can allow this action for this conversation.",
+                True,
+            )
+        action_id = _begin_action(tenant_id, run_id, label, "started", arguments)
+        text, outcome, status_code = _run_tool(settings, tool, params, tenant_id, run_id, tool_use_id)
+        try:
+            _end_action(action_id, outcome, status_code)
         except Exception:
-            log.exception("agent tool %s failed", name)
-            return "error: this action failed on the server", True
-        ok = True
-        limit = settings.agent_max_tool_result_chars
-        return (text if len(text) <= limit else text[:limit] + "...[cut]"), False
+            log.exception("agent action %s could not be closed", action_id)  # it stays `started`: the truth is unknown
+        return text, outcome != "ok"
+    except Exception:
+        log.exception("agent tool %s failed", label)
+        return "error: this action failed on the server", True
     finally:
-        audit("agent.tool", run_id=str(run_id), tool=name[:64] if tool else "unknown", ok=ok)
+        audit("agent.tool", run_id=str(run_id), tool=label, ok=outcome == "ok", outcome=outcome)
