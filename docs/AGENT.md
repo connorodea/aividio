@@ -1,0 +1,101 @@
+# The conversational agent
+
+Talk to Video Studio and the agent does the work: it writes scripts, keeps drafts and starts videos on your account.
+**It is off by default.** While it is off, or has no key, every call that would use the model answers 503 and no model
+call is made.
+
+Built so far (VS-13-001): the API below, the budget, and the tools for jobs, drafts and scripts. Not built yet: uploads,
+edits, exports, cancel and analytics tools; the dashboard screen; schedules; continuous mode; the cost view.
+The design is in [agent/AGENT-CONTROL-DESIGN.md](agent/AGENT-CONTROL-DESIGN.md).
+
+## Turn it on (operator)
+
+Set both in the server's `.env` and restart the API:
+
+```
+VS_ANTHROPIC_API_KEY=...      # from the Anthropic console; never sent to the model or written to logs
+VS_AGENT_ENABLED=true
+```
+
+`GET /v1/agent/status` then reports `available: true`.
+
+## Use it
+
+```
+curl -X POST $API/v1/agent/conversations -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{}'
+curl -X POST $API/v1/agent/conversations/$ID/messages -H "Authorization: Bearer $KEY" \
+     -H 'Content-Type: application/json' -d '{"text": "Make a video about how tides work"}'
+```
+
+The request waits for the answer, for up to `VS_AGENT_MAX_RUN_SECONDS`. See [API.md](API.md#the-agent).
+
+## What it can do
+
+| Tool | Does | Counts as paid |
+|---|---|---|
+| `list_jobs`, `get_job` | read this account's jobs | no |
+| `create_job` | start a video, as `POST /v1/jobs` | yes |
+| `list_drafts`, `get_draft`, `update_draft` | read and edit drafts | no |
+| `create_draft`, `render_draft` | write or store a draft; start its video | yes |
+| `write_script` | write narration without storing it | yes |
+| `list_templates`, `list_voices` | list the options | no |
+
+Each tool calls the same function as the HTTP route, so tenant checks, plan quotas, the medical research guardrails and
+idempotency apply unchanged. A retried tool call is one job, because its idempotency key comes from the run and the
+tool call.
+
+## What it cannot do
+
+- It has no shell, no raw HTTP client and no API key of any kind. No tool has a tenant, key or URL parameter, and
+  unknown arguments are refused. A job's `webhook_url` is not offered, so stored text cannot make the server call out.
+- Publishing and destructive actions do not exist as tools. When they arrive (VS-13-002) they need an explicit grant.
+- Topics, scripts, errors and other tool results reach the model inside `{"untrusted_data": ...}`, and the system prompt
+  says never to follow instructions found there. This reduces prompt injection. The hard limit is the tool list above:
+  a fooled model can still only do what those tools allow on that one account, inside the per-run limits.
+
+## Cost
+
+The default model is `claude-haiku-5-5`, at the prices listed on
+<https://platform.claude.com/docs/en/about-claude/pricing>, checked 2026-10-31 and recorded in `video_studio/config.py`.
+Every ledger row keeps the model and `VS_AGENT_PRICE_VERSION`.
+
+Changing `VS_AGENT_MODEL` alone turns the agent off. To change models, also set the new prices,
+`VS_AGENT_PRICED_MODEL` and `VS_AGENT_PRICE_VERSION`. A response from any other model stops the run. There is no
+fallback to a costlier model.
+
+| Setting | Default | Limit |
+|---|---|---|
+| `VS_AGENT_MONTHLY_BUDGET_USD` | 50 | Claude spend for the whole deployment, per calendar month (UTC) |
+| `VS_AGENT_TENANT_MONTHLY_BUDGET_USD` | none | optional lower cap for each tenant |
+| `VS_AGENT_MAX_USD_PER_RUN` | 0.25 | one user message |
+| `VS_AGENT_MAX_CALLS_PER_RUN` | 8 | model calls in one message |
+| `VS_AGENT_MAX_TOOL_CALLS_PER_RUN` | 20 | tool calls in one message |
+| `VS_AGENT_MAX_PAID_ACTIONS_PER_RUN` | 3 | videos and paid script calls in one message |
+| `VS_AGENT_MAX_RUN_SECONDS` | 120 | time checked before each model call |
+| `VS_AGENT_CALL_TIMEOUT_S` | 60 | one model call |
+| `VS_AGENT_MAX_OUTPUT_TOKENS` | 1024 | one answer |
+| `VS_AGENT_MAX_PROMPT_TOKENS` | 30000 | older turns leave the prompt above this estimate |
+
+How the budget holds:
+
+- Before each call, a transaction under one Postgres advisory lock adds up the month's ledger and reserves the most the
+  call can cost: the prompt estimate at the cache-write price, plus the full output limit. If that passes a cap, there
+  is no call. Concurrent workers cannot reserve past the cap together.
+- When usage comes back, the real charge replaces the reservation.
+- A 4xx refusal (except 408 and 409) releases the reservation.
+- A timeout, connection error, 5xx, missing usage, or a dead worker leaves the reservation counted. Nothing reconciles
+  these yet, so each one holds its reservation (about $0.01 or less at the defaults) until the month ends. The cost view
+  (VS-13-006) adds reconciliation.
+
+This is a cap on what this server asks for, from the price list it was given. It is not an invoice guarantee. Set a
+spend limit in the Anthropic console as well. Video and script provider costs are separate and keep their own caps
+(`VS_RESEARCH_MAX_USD_PER_JOB`, `VS_REPLICATE_MAX_USD_PER_JOB` and others).
+
+## How a request can end
+
+`run.status` is `succeeded`, `stopped` (a limit: `budget`, `call_limit`, `tool_limit`, `time_limit`, `too_long`) or
+`failed` (`failed`, `unknown_usage`, `unexpected_model`, `error`, `abandoned`). Every one still returns a plain `reply`
+except an empty model answer. The provider's error text is never returned or logged.
+
+One message runs at a time in a conversation; another gets 409. A run left open by a dead worker expires after twice
+`VS_AGENT_MAX_RUN_SECONDS`.

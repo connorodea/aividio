@@ -3,6 +3,11 @@
 Video Studio includes code adapted from the projects below. Each adapted file names its source in a header
 comment. Runtime dependencies and their licenses are listed in [docs/P0_LICENSE_AUDIT.md](docs/P0_LICENSE_AUDIT.md).
 
+## Anthropic Python SDK (dependency, no code included)
+
+- Source: https://github.com/anthropics/anthropic-sdk-python, MIT License. Used by `video_studio.agent`, which is off by
+  default. `scripts/license_check.py` covers it and everything it pulls in.
+
 ## MCP Python SDK (optional dependency, no code included)
 
 - Source: https://github.com/modelcontextprotocol/python-sdk, MIT License. Installed only by the `mcp` extra for

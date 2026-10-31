@@ -634,6 +634,43 @@ The delivery state of one job: `id`, `job_id`, `url`, `status` (`pending`, `deli
 `next_attempt_at` (only while `pending`), `last_status_code`, `last_error` (a fixed phrase such as `timed out` or
 `non-2xx response`) and `delivered_at`. `404` for a job with no webhook and for another tenant's job.
 
+## The agent
+
+Talk to the server in plain language; see [AGENT.md](AGENT.md). Off by default: until the operator turns it on, the two
+POST routes answer 503 with the reason, store nothing and make no model call. Another tenant's conversation is 404.
+
+### `GET /v1/agent/status`
+
+`{"available": bool, "reason": string|null, "model": string, "tenant_month_usd": number}`. `tenant_month_usd` is this
+tenant's Claude spend this calendar month (UTC), counting open and uncertain reservations. Video provider costs are not
+included.
+
+### `POST /v1/agent/conversations`
+
+Body: `{"title": string?}` (at most 200 characters). 201 with `{id, title, created_at, updated_at}`.
+
+### `GET /v1/agent/conversations`
+
+This tenant's conversations, most recently active first. Query `limit` (1-100, default 50).
+
+### `GET /v1/agent/conversations/{conversation_id}`
+
+One conversation with `messages`: `{seq, role, content, created_at}`. `content` is a list of `text`, `tool_use` and
+`tool_result` blocks.
+
+### `POST /v1/agent/conversations/{conversation_id}/messages`
+
+Body: `{"text": string}` (1-8000 characters). Waits for the answer and returns `{"run": <run>, "reply": string|null}`.
+A model failure or a used-up budget is still a 200: read `run.status` and `run.stop_reason`. 409 if this conversation is
+still answering another message.
+
+### `GET /v1/agent/conversations/{conversation_id}/runs`
+
+What each message did, newest first; query `limit` (1-100, default 50). A run is `{id, conversation_id, status,
+stop_reason, error, model, tool_calls, model_calls, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens,
+claude_usd, claude_unsettled_usd, started_at, finished_at}`. `claude_usd` is computed from provider-reported usage;
+`claude_unsettled_usd` is what is still reserved because the charge is not known.
+
 ## For agents: llms.txt and MCP
 
 ### `GET /llms.txt`

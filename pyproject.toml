@@ -19,6 +19,7 @@ dependencies = [
     "sentry-sdk[celery,fastapi]>=2.40,<3",
     "textual>=8.2.8",
     "cryptography>=44",
+    "anthropic>=2.3,<3",
 ]
 
 [project.scripts]

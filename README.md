@@ -91,6 +91,7 @@ an MCP server with the tools `create_job`, `job_status`, `job_files`, `list_temp
 
 - `docs/CLI.md` — the interactive terminal app: every screen, key and example.
 - `docs/API.md` — full API reference (a test fails if a route is undocumented).
+- `docs/AGENT.md` — the conversational agent (off by default): tools, limits and the Claude budget.
 - `docs/ARCHITECTURE.md` — how it works and which rules the code enforces.
 - `docs/OPERATIONS.md` — monitoring, alerts, backup/restore, load testing.
 - `docs/EFFECTS.md` — the FilmFusion effects pack: build, templates, render, sync.

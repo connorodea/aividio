@@ -125,6 +125,11 @@
       "phase": "P10",
       "name": "Finished-video quality: transitions, effects, subtitles, voiceovers",
       "exit_gate": "All critical tasks accepted with evidence"
+    },
+    {
+      "phase": "P11",
+      "name": "Conversational agent: chat, schedules, continuous runs, Claude budget",
+      "exit_gate": "docs/agent/AGENT-CONTROL-DESIGN.md acceptance evidence, with the live part on a real Anthropic key"
     }
   ],
   "tasks": [
@@ -2105,6 +2110,140 @@
       "status": "Done",
       "title": "Per-job visuals: ai | stock",
       "todoist_id": "6hrWW6mP5vmpFWGj"
+    },
+    {
+      "id": "VS-13-001",
+      "title": "Agent core: budget, tools for jobs/drafts/scripts, conversation API",
+      "status": "Done",
+      "priority": "P1",
+      "dependencies": [],
+      "points": 8,
+      "effort": "L",
+      "todoist_id": "6hv59wwC8hqxQQ9C",
+      "evidence": "tests/test_agent.py (real SDK on a scripted transport, no live call); agent-runs/ship-104/SHIP.RESULT.md; agent-runs/loop-12h/evidence/iter7/. Live Anthropic call NOT made: no key, agent off in production.",
+      "acceptance": [
+        "VS_AGENT_ENABLED=false or no key: 503, nothing stored, no model call",
+        "Budget reservation is atomic across workers; unknown charges keep counting",
+        "Tools run the same route functions, tenant bound by the run; cross-tenant and prompt-injection tests"
+      ],
+      "feature_map": [],
+      "phase": "P11",
+      "owner": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
+    },
+    {
+      "id": "VS-13-002",
+      "title": "Agent tools: uploads, edits, exports, cancel, assets, analytics; grants; audit log",
+      "status": "Backlog",
+      "priority": "P1",
+      "dependencies": [
+        "VS-13-001"
+      ],
+      "points": 5,
+      "effort": "M",
+      "todoist_id": "6hv59x38qfxmVGRC",
+      "evidence": "",
+      "acceptance": [
+        "Publishing and destructive tools need an explicit grant, default not granted",
+        "Audit log holds no credentials"
+      ],
+      "feature_map": [],
+      "phase": "P11",
+      "owner": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
+    },
+    {
+      "id": "VS-13-003",
+      "title": "Agent dashboard chat screen and run history",
+      "status": "Backlog",
+      "priority": "P1",
+      "dependencies": [
+        "VS-13-001"
+      ],
+      "points": 5,
+      "effort": "M",
+      "todoist_id": "6hv59x3jPGHrvrcj",
+      "evidence": "",
+      "acceptance": [
+        "Chat and run history in the dashboard, checked with Playwright or equivalent"
+      ],
+      "feature_map": [],
+      "phase": "P11",
+      "owner": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
+    },
+    {
+      "id": "VS-13-004",
+      "title": "Agent schedules",
+      "status": "Backlog",
+      "priority": "P1",
+      "dependencies": [
+        "VS-13-002"
+      ],
+      "points": 8,
+      "effort": "L",
+      "todoist_id": "6hv59x7jpF39vFXC",
+      "evidence": "",
+      "acceptance": [
+        "Postgres tables, time zone, Celery beat dispatch, atomic claim, occurrence key, lease, recovery, missed-run policy, pause and cancel"
+      ],
+      "feature_map": [],
+      "phase": "P11",
+      "owner": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
+    },
+    {
+      "id": "VS-13-005",
+      "title": "Agent continuous mode",
+      "status": "Backlog",
+      "priority": "P1",
+      "dependencies": [
+        "VS-13-004"
+      ],
+      "points": 5,
+      "effort": "M",
+      "todoist_id": "6hv59xFCPQCQV3vj",
+      "evidence": "",
+      "acceptance": [
+        "Bounded runs, delay, backoff, auto-pause on depleted budget or repeated failures, owner alert"
+      ],
+      "feature_map": [],
+      "phase": "P11",
+      "owner": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
+    },
+    {
+      "id": "VS-13-006",
+      "title": "Agent cost view, docs and acceptance evidence",
+      "status": "Backlog",
+      "priority": "P1",
+      "dependencies": [
+        "VS-13-005"
+      ],
+      "points": 5,
+      "effort": "M",
+      "todoist_id": "6hv59xHFFH4W4VcC",
+      "evidence": "",
+      "acceptance": [
+        "Estimate vs reconciled, Claude vs provider, reconciliation of uncertain charges",
+        "Live evidence on a real key, or BLOCKED in QUESTIONS.md"
+      ],
+      "feature_map": [],
+      "phase": "P11",
+      "owner": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
     }
   ],
   "integration": {

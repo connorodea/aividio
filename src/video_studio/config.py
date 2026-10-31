@@ -67,6 +67,39 @@ class Settings(BaseSettings):
     director_max_retries: int = Field(default=2, ge=0, le=4)
     director_music: Literal["auto", "off"] = "auto"  # auto: a ducked music bed when the template has none
     director_align: Literal["auto", "off"] = "auto"  # auto: Whisper word timing when the asr extra is installed
+    # Conversational agent (docs/AGENT.md). Off unless VS_AGENT_ENABLED=true and a key is set; both are the operator's
+    # step. Prices are per million tokens for `agent_priced_model` (platform.claude.com/docs/en/about-claude/pricing,
+    # checked 2026-10-31). Changing agent_model alone turns the agent off: its prices must be set and named too.
+    agent_enabled: bool = False
+    anthropic_api_key: str = Field(default="", repr=False)
+    agent_model: str = "claude-haiku-5-5"
+    agent_priced_model: str = "claude-haiku-5-5"
+    agent_price_version: str = "anthropic-2026-10-31"
+    agent_input_usd_per_mtok: float = Field(default=0.10, gt=0)
+    agent_output_usd_per_mtok: float = Field(default=0.50, gt=0)
+    agent_cache_write_usd_per_mtok: float = Field(default=0.125, gt=0)
+    agent_cache_read_usd_per_mtok: float = Field(default=0.01, gt=0)
+    # Haiku 5.5 bills every token of a request at these prices once its prompt passes the threshold.
+    agent_long_prompt_tokens: int = Field(default=100_000, gt=0)
+    agent_long_input_usd_per_mtok: float = Field(default=0.50, gt=0)
+    agent_long_output_usd_per_mtok: float = Field(default=2.50, gt=0)
+    agent_long_cache_write_usd_per_mtok: float = Field(default=0.625, gt=0)
+    agent_long_cache_read_usd_per_mtok: float = Field(default=0.05, gt=0)
+    # One cap for the whole deployment, per calendar month (UTC); the tenant cap is optional and can only lower it.
+    agent_monthly_budget_usd: float = Field(default=50.0, ge=0)
+    agent_tenant_monthly_budget_usd: float | None = Field(default=None, ge=0)
+    agent_max_usd_per_run: float = Field(default=0.25, gt=0)
+    agent_max_calls_per_run: int = Field(default=8, ge=1, le=50)
+    agent_max_tool_calls_per_run: int = Field(default=20, ge=0, le=200)
+    # Actions that start a video or a paid script call, on top of the plan's own quotas.
+    agent_max_paid_actions_per_run: int = Field(default=3, ge=0, le=50)
+    agent_max_run_seconds: float = Field(default=120.0, gt=0, le=600)
+    agent_call_timeout_s: float = Field(default=60.0, gt=0, le=600)
+    agent_max_output_tokens: int = Field(default=1024, ge=1, le=16000)
+    # Older turns are left out of the prompt to stay under this estimate. Below the long-prompt threshold on purpose.
+    agent_max_prompt_tokens: int = Field(default=30_000, ge=1000, le=100_000)
+    agent_max_tool_result_chars: int = Field(default=8000, ge=500, le=100_000)
+
     pexels_api_key: str = Field(default="", repr=False)
     pixabay_api_key: str = Field(default="", repr=False)
     # Any OpenAI-compatible chat endpoint for scripts (VS_SCRIPT_PROVIDER=openai_compatible): OpenAI, DeepSeek,
@@ -128,7 +161,7 @@ class Settings(BaseSettings):
     render_threads: int = 2
     max_retries: int = 3
 
-    @field_validator("effects_dir", mode="before")
+    @field_validator("effects_dir", "agent_tenant_monthly_budget_usd", mode="before")
     @classmethod
     def _empty_is_off(cls, v: object) -> object:
         return None if v in ("", None) else v

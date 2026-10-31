@@ -1,0 +1,211 @@
+"""Talk to the agent (docs/AGENT.md).
+
+  GET  /v1/agent/status                            whether it can answer, and this tenant's spend
+  POST /v1/agent/conversations                     start a conversation
+  GET  /v1/agent/conversations                     this tenant's conversations
+  GET  /v1/agent/conversations/{id}                one, with its messages
+  POST /v1/agent/conversations/{id}/messages       send a message and wait for the answer
+  GET  /v1/agent/conversations/{id}/runs           what each message cost and how it ended
+
+Off by default: while the server has no VS_AGENT_ENABLED or key, the POST routes answer 503 and make no model call.
+"""
+
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from video_studio.agent import budget, runner
+from video_studio.api import DbSession, TenantId
+from video_studio.config import get_settings
+from video_studio.db import AgentConversation, AgentLedgerEntry, AgentMessage, AgentRun, utcnow
+from video_studio.observability import audit
+
+router = APIRouter()
+
+
+class ConversationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, max_length=200)
+
+
+class MessageCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=8000)
+
+
+class ConversationOut(BaseModel):
+    id: uuid.UUID
+    title: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class MessageOut(BaseModel):
+    seq: int
+    role: str
+    content: list
+    created_at: datetime
+
+
+class ConversationDetail(ConversationOut):
+    messages: list[MessageOut]
+
+
+class RunOut(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    status: str
+    stop_reason: str | None
+    error: str | None
+    model: str
+    tool_calls: int
+    model_calls: int
+    input_tokens: int
+    output_tokens: int
+    cache_write_tokens: int
+    cache_read_tokens: int
+    # Provider-reported charges, and reservations whose charge is not known yet. Video provider costs are not here.
+    claude_usd: float
+    claude_unsettled_usd: float
+    started_at: datetime
+    finished_at: datetime | None
+
+
+class TurnOut(BaseModel):
+    run: RunOut
+    reply: str | None
+
+
+class AgentStatus(BaseModel):
+    available: bool
+    reason: str | None
+    model: str
+    tenant_month_usd: float
+
+
+def _usd(micros: int) -> float:
+    return micros / budget.MICROS
+
+
+def _require_available() -> None:
+    reason = runner.unavailable_reason(get_settings())
+    if reason:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, reason)
+
+
+def _owned(db: Session, tenant_id: uuid.UUID, conversation_id: uuid.UUID) -> AgentConversation:
+    row = db.execute(
+        select(AgentConversation).where(
+            AgentConversation.id == conversation_id, AgentConversation.tenant_id == tenant_id
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found")
+    return row
+
+
+def _run_out(db: Session, run: AgentRun) -> RunOut:
+    entries = db.execute(select(AgentLedgerEntry).where(AgentLedgerEntry.run_id == run.id)).scalars().all()
+    settled = [e for e in entries if e.state == "settled"]
+    return RunOut(
+        id=run.id,
+        conversation_id=run.conversation_id,
+        status=run.status,
+        stop_reason=run.stop_reason,
+        error=run.error,
+        model=run.model,
+        tool_calls=run.tool_calls,
+        model_calls=len(entries),
+        input_tokens=sum(e.input_tokens or 0 for e in settled),
+        output_tokens=sum(e.output_tokens or 0 for e in settled),
+        cache_write_tokens=sum(e.cache_write_tokens or 0 for e in settled),
+        cache_read_tokens=sum(e.cache_read_tokens or 0 for e in settled),
+        claude_usd=_usd(sum(e.actual_micros or 0 for e in settled)),
+        claude_unsettled_usd=_usd(sum(e.reserved_micros for e in entries if e.state in ("reserved", "uncertain"))),
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+    )
+
+
+@router.get("/v1/agent/status", response_model=AgentStatus)
+def agent_status(tenant_id: TenantId, db: DbSession) -> AgentStatus:
+    """The deployment's budget is the operator's, so a tenant sees only its own spend."""
+    settings = get_settings()
+    return AgentStatus(
+        available=runner.unavailable_reason(settings) is None,
+        reason=runner.unavailable_reason(settings),
+        model=settings.agent_model,
+        tenant_month_usd=_usd(budget.spent_micros(db, utcnow(), tenant_id)),
+    )
+
+
+@router.post("/v1/agent/conversations", status_code=status.HTTP_201_CREATED, response_model=ConversationOut)
+def create_conversation(body: ConversationCreate, tenant_id: TenantId, db: DbSession) -> ConversationOut:
+    _require_available()
+    row = AgentConversation(tenant_id=tenant_id, title=body.title)
+    db.add(row)
+    db.commit()
+    audit("agent.conversation_created", conversation_id=str(row.id))
+    return ConversationOut.model_validate(row, from_attributes=True)
+
+
+@router.get("/v1/agent/conversations", response_model=list[ConversationOut])
+def list_conversations(
+    tenant_id: TenantId, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 50
+) -> list[ConversationOut]:
+    query = (
+        select(AgentConversation)
+        .where(AgentConversation.tenant_id == tenant_id)
+        .order_by(AgentConversation.updated_at.desc())
+        .limit(limit)
+    )
+    return [ConversationOut.model_validate(r, from_attributes=True) for r in db.execute(query).scalars()]
+
+
+@router.get("/v1/agent/conversations/{conversation_id}", response_model=ConversationDetail)
+def get_conversation(conversation_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> ConversationDetail:
+    row = _owned(db, tenant_id, conversation_id)
+    messages = db.execute(
+        select(AgentMessage).where(AgentMessage.conversation_id == row.id).order_by(AgentMessage.seq)
+    ).scalars()
+    return ConversationDetail(
+        id=row.id,
+        title=row.title,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        messages=[MessageOut.model_validate(m, from_attributes=True) for m in messages],
+    )
+
+
+@router.post("/v1/agent/conversations/{conversation_id}/messages", response_model=TurnOut)
+def send_message(conversation_id: uuid.UUID, body: MessageCreate, tenant_id: TenantId, db: DbSession) -> TurnOut:
+    """Waits for the answer. A failure or an exhausted budget is a 200 whose run says so, with a plain reply."""
+    _require_available()
+    settings = get_settings()
+    # The model call runs for up to a couple of minutes, so this request must not sit on an open transaction.
+    db.commit()
+    try:
+        run_id = runner.start_run(settings, tenant_id, conversation_id, body.text)
+    except runner.ConversationGone as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from exc
+    except runner.RunConflict as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this conversation is still answering a message") from exc
+    turn = runner.run_turn(settings, tenant_id, conversation_id, run_id)
+    db.commit()
+    return TurnOut(run=_run_out(db, db.get(AgentRun, run_id)), reply=turn.reply)
+
+
+@router.get("/v1/agent/conversations/{conversation_id}/runs", response_model=list[RunOut])
+def list_runs(
+    conversation_id: uuid.UUID, tenant_id: TenantId, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 50
+) -> list[RunOut]:
+    row = _owned(db, tenant_id, conversation_id)
+    runs = db.execute(
+        select(AgentRun).where(AgentRun.conversation_id == row.id).order_by(AgentRun.started_at.desc()).limit(limit)
+    ).scalars()
+    return [_run_out(db, r) for r in runs]
