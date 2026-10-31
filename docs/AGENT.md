@@ -4,8 +4,8 @@ Talk to Video Studio and the agent does the work: it writes scripts, keeps draft
 **It is off by default.** While it is off, or has no key, every call that would use the model answers 503 and no model
 call is made.
 
-Built so far (VS-13-001, VS-13-002): the API below, the budget, all the tools below, grants and the audit log. Not built
-yet: the dashboard screen; schedules; continuous mode; the cost view.
+Built so far (VS-13-001 to VS-13-003): the API below, the budget, all the tools below, grants, the audit log and the
+dashboard screen. Not built yet: schedules; continuous mode; the cost view.
 The design is in [agent/AGENT-CONTROL-DESIGN.md](agent/AGENT-CONTROL-DESIGN.md).
 
 ## Turn it on (operator)
@@ -28,6 +28,17 @@ curl -X POST $API/v1/agent/conversations/$ID/messages -H "Authorization: Bearer 
 ```
 
 The request waits for the answer, for up to `VS_AGENT_MAX_RUN_SECONDS`. See [API.md](API.md#the-agent).
+
+## The dashboard screen
+
+**Agent** in the dashboard menu is the same API. Type a message and press Enter (Shift+Enter starts a new line); the first
+message starts a conversation named after it. Each message is sent once and never retried by the screen, because a repeat
+could start a second paid video. If the answer does not come back, read the run history before you send it again.
+
+Under the chat are the destructive tools you can allow for this conversation, all unchecked at the start, and the run
+history: for each message its status, tokens, Claude cost, and every action from the audit log. Model and tool text shows
+as plain text, never as markup or links. While the agent is off the screen says why, the composer is disabled, and earlier
+conversations can still be read.
 
 ## What it can do
 

@@ -675,7 +675,8 @@ def test_destructive_tools_are_denied_by_default(make_tenant, agent_on, name, ar
     words, is_error = _call(tenant_id, name, args)
     assert is_error and "permission" in words and "404" not in words  # stopped before the route ran
     with session_scope() as db:
-        assert db.scalars(select(AgentAction).where(AgentAction.tool == name)).first().outcome == "denied"
+        action = db.scalars(select(AgentAction).where(AgentAction.tenant_id == uuid.UUID(tenant_id))).one()
+        assert (action.tool, action.outcome) == (name, "denied")
 
 
 def test_a_grant_allows_one_tool_and_taking_it_back_stops_it(client, make_tenant, model):
@@ -823,7 +824,7 @@ def test_edit_of_an_unfinished_job_is_refused_as_through_the_api(make_tenant, ag
     words, is_error = _call(tenant_id, "edit_job", {"job_id": str(job), "captions": [{"index": 0, "text": "New"}]})
     assert is_error and "409" in words
     with session_scope() as db:
-        action = db.scalars(select(AgentAction).where(AgentAction.tool == "edit_job")).first()
+        action = db.scalars(select(AgentAction).where(AgentAction.tenant_id == uuid.UUID(tenant_id))).one()
         assert (action.outcome, action.status_code) == ("refused", 409) and action.finished_at
 
 

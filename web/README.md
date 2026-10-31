@@ -52,6 +52,9 @@ npm run typecheck
   `output.mp4` plus download links for `captions.srt` and `timeline.json`
   (signed URLs fetched server-side from `/v1/jobs/{id}/files`).
 
+- `/agent` — chat with the agent, allow destructive tools per conversation, and read the run history. Calls reach the
+  API through `/api/agent/*`, which forwards only the agent's own routes. See `docs/AGENT.md`.
+
 ## End-to-end tests (Playwright)
 
 Needs the API stack and this dashboard running (`docker compose up -d --wait`, then `pnpm build && pnpm start -p 3100`)
@@ -63,3 +66,6 @@ E2E_CHANNEL=chrome E2E_API_KEY=vs_... pnpm e2e
 
 `E2E_CHANNEL=chrome` uses the installed Chrome; drop it to use Playwright's bundled browser
 (`npx playwright install chromium`). `E2E_BASE_URL` overrides `http://localhost:3100`.
+
+`e2e/agent.spec.ts` needs `E2E_AGENT=on` with the API started from `e2e/agent_fake_model.py` (real agent code, scripted
+model, no call leaves the machine), or `E2E_AGENT=off` with a new tenant on an API whose agent is off.

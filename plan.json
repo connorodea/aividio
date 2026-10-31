@@ -2159,7 +2159,7 @@
     {
       "id": "VS-13-003",
       "title": "Agent dashboard chat screen and run history",
-      "status": "Backlog",
+      "status": "Done",
       "priority": "P1",
       "dependencies": [
         "VS-13-001"
@@ -2167,7 +2167,7 @@
       "points": 5,
       "effort": "M",
       "todoist_id": "6hv59x3jPGHrvrcj",
-      "evidence": "",
+      "evidence": "web/e2e/agent.spec.ts in a real browser against the real API and agent code with a scripted model: chat to a real job, cancel_job denied without a grant then ok with one, run history, audit actions, spend, model markup shown as text, agent-off state; web/unit/agent.test.ts; agent-runs/loop-12h/evidence/iter12/. Live Anthropic call NOT made: no key, agent off in production.",
       "acceptance": [
         "Chat and run history in the dashboard, checked with Playwright or equivalent"
       ],
