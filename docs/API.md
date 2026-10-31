@@ -155,13 +155,15 @@ with `Retry-After: 5`.
 ### `GET /metrics`
 
 Prometheus text-format exposition. Job counts come from the database, so they include
-every worker process. Requires the Bearer key.
+every worker process, across all tenants. This route takes the server's `VS_METRICS_TOKEN`, not a
+tenant API key.
 
-Parameters: `Authorization` header (see Authentication).
-Responses: `200` — `text/plain` metrics exposition; `422` — validation error.
+Parameters: `Authorization: Bearer <VS_METRICS_TOKEN>` header.
+Responses: `200` — `text/plain` metrics exposition; `401` — missing or wrong token; `503` — `VS_METRICS_TOKEN`
+is not set on the server, so the route is off.
 
 ```bash
-curl -s -H "Authorization: Bearer $KEY" "$BASE/metrics"
+curl -s -H "Authorization: Bearer $VS_METRICS_TOKEN" "$BASE/metrics"
 ```
 
 ### `POST /v1/jobs`

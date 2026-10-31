@@ -24,9 +24,8 @@ volumes:
   prom_data:
 ```
 
-The token file (`metrics_token`, one line) is only needed when `VS_METRICS_TOKEN` is set on the API: mount it and
-uncomment the `authorization:` block in `deploy/prometheus/prometheus.yml`.
-line from `prometheus.yml` if `/metrics` is unauthenticated. UI: http://127.0.0.1:9090 (alerts at
+`/metrics` answers 503 until `VS_METRICS_TOKEN` is set on the API, so set it and write the same value to the token
+file (`metrics_token`, one line). `deploy/prometheus/prometheus.yml` reads that file. UI: http://127.0.0.1:9090 (alerts at
 `/alerts`). Prometheus must be on the same compose network as `api` since it scrapes `api:8080`.
 
 ## Alerts

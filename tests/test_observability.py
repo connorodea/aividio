@@ -91,10 +91,18 @@ def test_middleware_request_id_and_route_template():
 
 @pytest.mark.db
 def test_api_metrics_endpoint(client, make_tenant, monkeypatch):
+    from video_studio.config import get_settings
+
     monkeypatch.setattr("video_studio.worker.enqueue", lambda job_id: None)
+    monkeypatch.setenv("VS_METRICS_TOKEN", "m-token")
+    get_settings.cache_clear()
     _, h = make_tenant()
     client.post("/v1/jobs", json={"topic": "metrics topic"}, headers=h)
-    text = client.get("/metrics").text
+    try:
+        text = client.get("/metrics", headers={"Authorization": "Bearer m-token"}).text
+    finally:
+        monkeypatch.delenv("VS_METRICS_TOKEN")
+        get_settings.cache_clear()
     assert 'video_studio_jobs{status="queued"}' in text
     assert 'http_requests_total{method="POST",route="/v1/jobs",status="202"}' in text
 
@@ -108,6 +116,28 @@ def test_metrics_token(client, monkeypatch):
     try:
         assert client.get("/metrics").status_code == 401
         assert client.get("/metrics", headers={"Authorization": "Bearer m-token"}).status_code == 200
+        # a non-ASCII header must be a refusal, not a TypeError from compare_digest
+        assert client.get("/metrics", headers={"Authorization": b"Bearer \xe9"}).status_code == 401
+    finally:
+        monkeypatch.delenv("VS_METRICS_TOKEN")
+        get_settings.cache_clear()
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("auth", [None, "Bearer ", "Bearer anything"])
+def test_metrics_refused_when_no_token_is_configured(client, make_tenant, monkeypatch, auth):
+    from video_studio.config import get_settings
+
+    monkeypatch.setenv("VS_METRICS_TOKEN", "")
+    get_settings.cache_clear()
+    try:
+        _, tenant_headers = make_tenant()
+        headers = {"Authorization": auth} if auth else {}
+        for h in (headers, tenant_headers):
+            r = client.get("/metrics", headers=h)
+            assert r.status_code == 503
+            assert "VS_METRICS_TOKEN" in r.json()["detail"]
+            assert "video_studio_jobs" not in r.text
     finally:
         monkeypatch.delenv("VS_METRICS_TOKEN")
         get_settings.cache_clear()

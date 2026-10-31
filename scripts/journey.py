@@ -184,7 +184,7 @@ def main() -> int:
         assert j.call("GET", "/health", key="").json()["status"] == "ok"
         ready = j.call("GET", "/ready", key="").json()
         assert ready == {"status": "ok", "database": "ok", "redis": "ok"}, ready
-        j.call("GET", "/metrics", key="", expect=(401, 403, 404))
+        j.call("GET", "/metrics", key="", expect=(401, 403, 404, 503))
         return "/health ok, /ready db+redis ok, /metrics not public"
 
     def auth_errors() -> str:

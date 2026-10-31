@@ -331,7 +331,10 @@ def metrics(db: DbSession, authorization: Annotated[str | None, Header()] = None
     import hmac
 
     token = get_settings().metrics_token
-    if token and not hmac.compare_digest(authorization or "", f"Bearer {token}"):
+    if not token:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "metrics are off: set VS_METRICS_TOKEN")
+    # bytes: compare_digest raises TypeError on a non-ASCII str, and a header can hold one
+    if not hmac.compare_digest((authorization or "").encode(), f"Bearer {token}".encode()):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "metrics token required")
     from sqlalchemy import func
 
