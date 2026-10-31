@@ -1,6 +1,6 @@
 .git
-.venv
-.env
+**/.venv
+**/.env
 var
 **/__pycache__
 .pytest_cache
