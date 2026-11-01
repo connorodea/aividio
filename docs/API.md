@@ -1105,6 +1105,38 @@ curl -s -X POST "$BASE/v1/jobs/$JOB_ID/edits" \
        "caption_style": {"font_size": 72, "y_ratio": 0.8}}'
 ```
 
+### `POST /v1/jobs/{job_id}/translations`
+
+Re-render a finished job with its captions in another language, as a new job. The speech
+does not change: this is subtitles, not dubbing. Works on generated and uploaded videos,
+and the new job's `source_job_id` records the original. It counts against the plan's job
+limits like any other job.
+
+Parameters: `Authorization` header; path `job_id` (string, uuid) — the finished job.
+
+Request body (`application/json`, required) — `TranslationCreate`:
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `language` | string | yes | One of `cs da de el en es fi fr hu it nl no pl pt ro ru sv tr uk`. The caption font has no Chinese, Japanese or Korean letters, and cannot shape Arabic or Hebrew, so those are refused rather than drawn wrong |
+| `captions` | array of string | no | Your own translation: one line per caption, each 1–200 characters. Without it the server's script model writes the lines |
+| `hook` | string or null | no | Max 80 characters. Your translation of an uploaded video's hook title, used only with `captions`. Without it the hook stays as it is |
+
+A model translation is not checked by a person. The finished job's `result.caption_language`
+holds the new language. The title, description and hashtags stay in the original language.
+
+Errors: `404` not this tenant's job; `409` job not succeeded, no captions, or the uploaded
+source was deleted; `410` files purged; `422` unknown language, the captions are already in
+that language, line count differs from the video's captions, the video was fact-checked
+(a translation has not been checked), or the server has no model and `captions` is missing;
+`429` over the plan's limits; `503` the model failed (nothing was charged, try again).
+
+```bash
+curl -s -X POST "$BASE/v1/jobs/$JOB_ID/translations" \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"language": "es"}'
+```
+
 ### `POST /v1/jobs/{job_id}/exports`
 
 Re-render a **succeeded** job at another aspect ratio as a new child job. The script, visuals and narration are

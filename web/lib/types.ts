@@ -32,6 +32,8 @@ export interface JobResult {
   captions?: number;
   scenes?: number;
   title?: string;
+  language?: string | null;
+  caption_language?: string;
   [key: string]: unknown;
 }
 

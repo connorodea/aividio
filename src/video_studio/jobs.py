@@ -377,6 +377,8 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
                 )
             if not uploaded:
                 _record_visuals(summary, job, settings)
+            if (job.options or {}).get("caption_language"):
+                summary["caption_language"] = job.options["caption_language"]
             from video_studio.metadata import write_bundle
 
             try:

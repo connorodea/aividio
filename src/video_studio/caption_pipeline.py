@@ -5,6 +5,7 @@ Stages (each writes its artifact into the job directory; a re-run skips finished
   transcribe  Whisper word timings, language auto-detected                  -> words.json
   cut         edit decision list: silences, fillers and retakes removed     -> edl.json
   captions    caption pages, hook title, zoom track; caption PNG track      -> captions.json, captions.srt
+              (a translation child job has translation.json and reuses the stages above)
   render      one ffmpeg pass: cut + crop to 9:16 + zoom + captions + audio -> output.mp4, timeline.json
 """
 
@@ -403,6 +404,30 @@ def output_timeline(
     )
 
 
+# ---------- translated captions ----------
+
+
+def translated_pages(pages: list[cs.Page], lines: list[str]) -> list[cs.Page]:
+    """The same pages at the same times with `lines` as their words. The speech is in another language, so no word
+    has a measured time: each page's spoken time is shared out by word length."""
+    if len(pages) != len(lines):
+        raise RenderError(f"the translation has {len(lines)} lines for {len(pages)} captions")
+    out: list[cs.Page] = []
+    for page, line in zip(pages, lines, strict=True):
+        tokens = line.split()
+        start, spoken = page.start_ms, max(page.words[-1].end_ms - page.start_ms, 1)
+        if spoken < len(tokens):  # too short to give each word a moment: the line appears as one piece
+            tokens = [line]
+        total = sum(len(t) for t in tokens)
+        words, used = [], 0
+        for token in tokens:
+            first = start + spoken * used // total
+            used += len(token)
+            words.append(eo.Word(token, first, max(start + spoken * used // total, first + 1)))
+        out.append(cs.Page(tuple(words), page.start_ms, page.end_ms))
+    return out
+
+
 # ---------- the pipeline ----------
 
 Transcriber = Callable[[Path, str | None, bool], tuple[list[eo.Word], str | None]]
@@ -540,6 +565,9 @@ def run_caption_pipeline(
     concat = work / "captions" / "captions.txt"
     if not plan_path.exists() or not concat.exists():
         pages = cs.group_pages(out_words, spec.words_per_page)
+        translation = job_dir / "translation.json"
+        if translation.exists():
+            pages = translated_pages(pages, json.loads(translation.read_text())["lines"])
         transcript = " ".join(w.text for w in out_words)
         hook = None
         if options.hook_title and (options.hook_text or transcript):

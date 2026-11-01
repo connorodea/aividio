@@ -49,6 +49,7 @@ file shipped). Feature map: `docs/integrations/MONEYPRINTERTURBO.md`.
 | hexgrad/Kokoro-82M | Apache-2.0 | `f3ff3571791e` |
 | onnx-community/Kokoro-82M-v1.0-ONNX | Apache-2.0 | `1939ad2a8e41` |
 | Systran/faster-whisper-small | MIT | `536b0662742c` |
+| Systran/faster-whisper-base (multilingual; speech recognition for uploads and voiceovers) | MIT | `ebe41f70d5b6` |
 
 ## Runtime binaries and libraries in use
 

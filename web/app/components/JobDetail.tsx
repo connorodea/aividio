@@ -12,6 +12,7 @@ import { ExportButtons } from "./ExportButtons";
 import { Icon } from "./Icon";
 import { QualityGates, StageTimeline, stagesFor } from "./StageTimeline";
 import { TemplateFrame } from "./TemplateFrame";
+import { TranslateCaptions } from "./TranslateCaptions";
 import { useToast } from "./Toast";
 import { Notice, StatusChip, button, card } from "./ui";
 
@@ -405,6 +406,11 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
                   <QualityGates summary={r.director} />
                 </section>
               ) : null}
+
+              <TranslateCaptions
+                jobId={job.id}
+                current={job.result?.caption_language ?? job.result?.language ?? null}
+              />
 
               {job.source_upload_id ? null : (
                 <>
