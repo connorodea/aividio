@@ -967,6 +967,13 @@ class BatchCreate(BaseModel):
     speed: Speed = None
     visuals: Visuals = None
 
+    @field_validator("name")
+    @classmethod
+    def _name_has_text(cls, name: str) -> str:
+        if not name.strip():
+            raise ValueError("name must not be blank")
+        return name
+
     @field_validator("topics")
     @classmethod
     def _clean_topics(cls, topics: list[str]) -> list[str]:

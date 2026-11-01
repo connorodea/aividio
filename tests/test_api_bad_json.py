@@ -20,3 +20,9 @@ def test_nul_byte_in_a_stored_name_is_a_422(client, make_tenant):
     _, h = make_tenant()
     r = client.post("/v1/batches", json={"name": "a\x00b", "topics": ["one two three"]}, headers=h)
     assert r.status_code == 422
+
+
+def test_blank_batch_name_is_refused(client, make_tenant):
+    _, h = make_tenant()
+    r = client.post("/v1/batches", json={"name": "   ", "topics": ["one two three"]}, headers=h)
+    assert r.status_code == 422, r.text
