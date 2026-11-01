@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -309,6 +310,62 @@ class AgentRun(Base):
     model: Mapped[str] = mapped_column(String(100))
     tool_calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentSchedule(Base):
+    """A prompt the agent runs at the times a cron expression names, in the schedule's time zone (docs/AGENT.md).
+
+    active: due times are dispatched. paused: nothing is dispatched; pause_reason says why when the server did it.
+    cancelled: final. granted_tools and the limits are chosen when it is created and apply to every occurrence."""
+
+    __tablename__ = "agent_schedules"
+    __table_args__ = (
+        Index("ix_agent_schedules_tenant", "tenant_id", "created_at"),
+        Index("ix_agent_schedules_due", "status", "next_run_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(200))
+    prompt: Mapped[str] = mapped_column(Text)
+    cron: Mapped[str] = mapped_column(String(100))
+    time_zone: Mapped[str] = mapped_column(String(64))
+    missed_policy: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
+    pause_reason: Mapped[str | None] = mapped_column(String(200))
+    granted_tools: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    max_usd_per_run: Mapped[float | None] = mapped_column(Float)
+    max_paid_actions: Mapped[int | None] = mapped_column(Integer)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AgentOccurrence(Base):
+    """One due time of a schedule. (schedule_id, scheduled_for) is its key, so a time can never be dispatched twice.
+
+    queued: waiting for a worker. running: a worker holds it until lease_until. Then succeeded, failed or stopped from
+    its run; missed or skipped (no run was made); cancelled (paused or cancelled before it started); lost (the worker
+    died, or no worker took it)."""
+
+    __tablename__ = "agent_occurrences"
+    __table_args__ = (
+        UniqueConstraint("schedule_id", "scheduled_for"),
+        Index("ix_agent_occurrences_open", "status", "lease_until"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    schedule_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_schedules.id", ondelete="CASCADE"))
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    scheduled_for: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16))
+    detail: Mapped[str | None] = mapped_column(String(200))
+    sends: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_conversations.id", ondelete="SET NULL"))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_runs.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

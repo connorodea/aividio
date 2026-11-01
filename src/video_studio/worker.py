@@ -78,6 +78,23 @@ def _start_webhooks(**_kwargs) -> None:
     threading.Thread(target=loop, name="webhook-delivery", daemon=True).start()
 
 
+@worker_ready.connect
+def _start_agent_schedules(**_kwargs) -> None:
+    """Dispatch due agent schedules on their own thread: a beat message would wait behind long renders for a worker
+    slot and arrive past its time. Does nothing, not even a query, while the agent is off. Row locks make this safe with
+    several workers."""
+    import threading
+
+    from video_studio.agent import schedules
+
+    def loop() -> None:
+        while True:
+            schedules.tick(get_settings(), enqueue_agent_occurrence)
+            threading.Event().wait(get_settings().agent_schedule_poll_seconds)
+
+    threading.Thread(target=loop, name="agent-schedules", daemon=True).start()
+
+
 @setup_logging.connect
 def _json_logging(**_kwargs) -> None:
     from video_studio.observability import configure_logging
@@ -96,6 +113,17 @@ def generate(self, job_id: str) -> str:
     except RetryableJobError as exc:
         raise self.retry(exc=exc, countdown=min(300, 15 * 2**self.request.retries)) from exc
     return status.value
+
+
+@celery_app.task(name="video_studio.agent_occurrence")
+def agent_occurrence(occurrence_id: str) -> str:
+    from video_studio.agent import schedules
+
+    return schedules.run_occurrence(get_settings(), uuid.UUID(occurrence_id))
+
+
+def enqueue_agent_occurrence(occurrence_id: uuid.UUID) -> None:
+    agent_occurrence.delay(str(occurrence_id))
 
 
 def enqueue(job_id: uuid.UUID) -> None:

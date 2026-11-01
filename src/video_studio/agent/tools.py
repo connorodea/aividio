@@ -137,6 +137,18 @@ class PurgeJob(_Params):
     confirm_downloaded: Literal[True] = Field(description="only true when the user said they saved the video")
 
 
+class ScheduleRef(_Params):
+    schedule_id: uuid.UUID
+
+
+class CreateSchedule(_Params):
+    name: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(min_length=1, max_length=8000, description="what to do each time; this is all the run is told")
+    cron: str = Field(max_length=100, description="minute hour day-of-month month day-of-week; 0 is Sunday")
+    time_zone: str = Field(max_length=64, description="IANA name, such as America/Denver; ask the user if unsure")
+    missed_policy: Literal["skip", "run_once"] = "skip"
+
+
 class FontRef(_Params):
     font_id: uuid.UUID
 
@@ -267,6 +279,37 @@ def _list_job_files(c: Context, p: JobRef) -> list[str]:
     return sorted(api.job_files(p.job_id, c.tenant_id, c.db).files)
 
 
+def _list_schedules(c: Context, _p: Nothing) -> Any:
+    from video_studio import agent_schedule_api as schedule_api
+
+    return schedule_api.list_schedules(c.tenant_id, c.db, limit=50)
+
+
+def _create_schedule(c: Context, p: CreateSchedule) -> Any:
+    from video_studio import agent_schedule_api as schedule_api
+
+    # Grants and spending limits are not parameters: only the user can give a schedule those, through the API.
+    return schedule_api.create_schedule(schedule_api.ScheduleCreate(**p.model_dump()), c.tenant_id, c.db)
+
+
+def _pause_schedule(c: Context, p: ScheduleRef) -> Any:
+    from video_studio import agent_schedule_api as schedule_api
+
+    return schedule_api.pause_schedule(p.schedule_id, c.tenant_id, c.db)
+
+
+def _resume_schedule(c: Context, p: ScheduleRef) -> Any:
+    from video_studio import agent_schedule_api as schedule_api
+
+    return schedule_api.resume_schedule(p.schedule_id, c.tenant_id, c.db)
+
+
+def _cancel_schedule(c: Context, p: ScheduleRef) -> Any:
+    from video_studio import agent_schedule_api as schedule_api
+
+    return schedule_api.cancel_schedule(p.schedule_id, c.tenant_id, c.db)
+
+
 def _list_caption_styles(c: Context, _p: Nothing) -> list[dict]:
     return caption_api.caption_styles(c.tenant_id)
 
@@ -384,6 +427,24 @@ _TOOLS = (
     Tool("get_analytics", "Job counts, render times and failures over a number of days.", Analytics, _get_analytics),
     Tool("get_account", "This account's plan, limits and usage this period.", Nothing, _get_account),
     Tool("get_recommendation", "The template this account's experiments favour.", Nothing, _get_recommendation),
+    Tool(
+        "list_schedules",
+        "This account's schedules: when each runs next and any reason it paused.",
+        Nothing,
+        _list_schedules,
+    ),
+    Tool(
+        "pause_schedule", "Stop a schedule from starting more runs until it is resumed.", ScheduleRef, _pause_schedule
+    ),
+    Tool(
+        "create_schedule",
+        "Run a prompt at set times. Each time spends from the budget and can start videos, so say what it will do.",
+        CreateSchedule,
+        _create_schedule,
+        needs_grant=True,
+    ),
+    Tool("resume_schedule", "Start a paused schedule again.", ScheduleRef, _resume_schedule, needs_grant=True),
+    Tool("cancel_schedule", "Stop a schedule for good.", ScheduleRef, _cancel_schedule, needs_grant=True),
     Tool("cancel_job", "Stop a queued or running job. It cannot be resumed.", JobRef, _cancel_job, needs_grant=True),
     Tool(
         "purge_job",

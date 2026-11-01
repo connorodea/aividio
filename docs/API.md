@@ -698,6 +698,35 @@ agent is off. See [AGENT.md](AGENT.md#grants).
 
 What the agent can do: `[{name, description, paid, needs_grant}]`.
 
+### `POST /v1/agent/schedules`
+
+Run a prompt at set times. Body: `{name, prompt, cron, time_zone, missed_policy?, granted_tools?, max_usd_per_run?,
+max_paid_actions?}`. `missed_policy` is `skip` (default) or `run_once`. 201 with the schedule. 422 for a bad cron or time
+zone, a cron that never runs or runs too often, or a tool a schedule cannot be given. 409 at the account's limit of
+schedules. 503 while the agent is off. See [AGENT.md](AGENT.md#schedules).
+
+### `GET /v1/agent/schedules`
+
+### `GET /v1/agent/schedules/{schedule_id}`
+
+`{id, name, prompt, cron, time_zone, missed_policy, status, pause_reason, granted_tools, max_usd_per_run, max_paid_actions,
+next_run_at, consecutive_failures, created_at, updated_at}`. `status` is `active`, `paused` or `cancelled`. `limit` on the
+list: 1 to 100, default 50.
+
+### `POST /v1/agent/schedules/{schedule_id}/pause`
+
+### `POST /v1/agent/schedules/{schedule_id}/resume`
+
+### `POST /v1/agent/schedules/{schedule_id}/cancel`
+
+200 with the schedule. 409 if it is cancelled, which is final. Pause and cancel work while the agent is off; resume answers
+503 then. Resume runs from the next time after now, and clears `pause_reason` and the failure count.
+
+### `GET /v1/agent/schedules/{schedule_id}/occurrences`
+
+Newest first: `[{id, scheduled_for, status, detail, conversation_id, run_id, started_at, finished_at}]`. `limit`: 1 to 200,
+default 50.
+
 ## For agents: llms.txt and MCP
 
 ### `GET /llms.txt`

@@ -1518,6 +1518,7 @@ def media(token: str) -> FileResponse:
 
 # Upload routes live in their own module; imported last because it uses TenantId and DbSession from here.
 from video_studio.agent_api import router as _agent_router  # noqa: E402
+from video_studio.agent_schedule_api import router as _agent_schedule_router  # noqa: E402
 from video_studio.caption_api import router as _caption_router  # noqa: E402
 from video_studio.draft_api import router as _draft_router  # noqa: E402
 from video_studio.upload_api import router as _upload_router  # noqa: E402
@@ -1528,3 +1529,4 @@ app.include_router(_caption_router)
 app.include_router(_draft_router)
 app.include_router(_webhook_router)
 app.include_router(_agent_router)
+app.include_router(_agent_schedule_router)

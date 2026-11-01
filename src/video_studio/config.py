@@ -102,6 +102,16 @@ class Settings(BaseSettings):
     # Older turns are left out of the prompt to stay under this estimate. Below the long-prompt threshold on purpose.
     agent_max_prompt_tokens: int = Field(default=30_000, ge=1000, le=100_000)
     agent_max_tool_result_chars: int = Field(default=8000, ge=500, le=100_000)
+    # Schedules (docs/AGENT.md#schedules). A worker checks for due schedules this often, only while the agent is on.
+    agent_schedule_poll_seconds: float = Field(default=30.0, ge=5, le=600)
+    # An occurrence found later than this after its time is handled by the schedule's missed-run policy.
+    agent_schedule_grace_seconds: int = Field(default=300, ge=30)
+    # A queued occurrence no worker took within this time has its message sent again, at most three times in all.
+    agent_schedule_queue_lease_seconds: int = Field(default=900, ge=60)
+    agent_schedule_min_interval_minutes: int = Field(default=60, ge=1)
+    agent_schedule_max_per_tenant: int = Field(default=10, ge=0)
+    # This many occurrences in a row that do not succeed pause the schedule.
+    agent_schedule_max_failures: int = Field(default=3, ge=1)
 
     pexels_api_key: str = Field(default="", repr=False)
     pixabay_api_key: str = Field(default="", repr=False)
