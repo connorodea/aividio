@@ -48,6 +48,15 @@ export type AgentAction = {
   finished_at: string | null;
 };
 
+export type AgentAlert = {
+  id: string;
+  schedule_id: string;
+  schedule_name: string;
+  reason: string;
+  created_at: string;
+  read_at: string | null;
+};
+
 export type ChatItem =
   | { kind: "text"; key: string; role: "user" | "assistant"; text: string }
   | { kind: "tool"; key: string; name: string; result: string | null; isError: boolean };
@@ -115,7 +124,11 @@ const ALLOWED: Record<string, RegExp[]> = {
     new RegExp(`^conversations/${UUID}$`, "i"),
     new RegExp(`^conversations/${UUID}/(runs|actions)$`, "i"),
   ],
-  POST: [/^conversations$/, new RegExp(`^conversations/${UUID}/messages$`, "i")],
+  POST: [
+    /^conversations$/,
+    new RegExp(`^conversations/${UUID}/messages$`, "i"),
+    new RegExp(`^alerts/${UUID}/read$`, "i"),
+  ],
   PUT: [new RegExp(`^conversations/${UUID}/grants$`, "i")],
 };
 

@@ -20,7 +20,15 @@ from sqlalchemy.orm import Session
 
 from video_studio.agent import runner
 from video_studio.config import Settings
-from video_studio.db import AgentConversation, AgentOccurrence, AgentRun, AgentSchedule, session_scope, utcnow
+from video_studio.db import (
+    AgentAlert,
+    AgentConversation,
+    AgentOccurrence,
+    AgentRun,
+    AgentSchedule,
+    session_scope,
+    utcnow,
+)
 
 log = logging.getLogger(__name__)
 
@@ -103,6 +111,23 @@ def first_run(settings: Settings, cron_text: str, zone_name: str, now: datetime)
     return first
 
 
+def retry_delay(settings: Settings, schedule: AgentSchedule) -> timedelta:
+    """The wait before a continuous schedule's next run, doubled for each failure in a row."""
+    doubled = schedule.delay_seconds * 2 ** min(schedule.consecutive_failures, 16)
+    return timedelta(seconds=min(doubled, max(settings.agent_continuous_max_backoff_seconds, schedule.delay_seconds)))
+
+
+def _stop(db: Session, schedule: AgentSchedule, status: str, reason: str) -> None:
+    """The server stopped this schedule. The alert is in the same transaction, so a stop always tells the owner."""
+    schedule.status, schedule.next_run_at = status, None
+    if status == "paused":
+        schedule.pause_reason = reason
+    db.add(
+        AgentAlert(tenant_id=schedule.tenant_id, schedule_id=schedule.id, schedule_name=schedule.name, reason=reason)
+    )
+    log.warning("agent schedule %s %s: %s", schedule.id, status, reason)
+
+
 def _record(
     db: Session,
     schedule: AgentSchedule,
@@ -134,16 +159,23 @@ def _record(
 def _advance(settings: Settings, db: Session, schedule: AgentSchedule, now: datetime) -> uuid.UUID | None:
     """Handle one due schedule, holding its row. Returns the occurrence to send, if any."""
     scheduled_for = schedule.next_run_at
-    schedule.next_run_at = next_after(parse_cron(schedule.cron), parse_zone(schedule.time_zone), now)
+    continuous = schedule.mode == "continuous"
     schedule.updated_at = now
-    if schedule.next_run_at is None:
-        schedule.status, schedule.pause_reason = "paused", "this cron has no more times to run"
+    if continuous:
+        schedule.next_run_at = None  # the end of this run sets it, so runs can never overlap or queue up
+    else:
+        schedule.next_run_at = next_after(parse_cron(schedule.cron), parse_zone(schedule.time_zone), now)
+        if schedule.next_run_at is None:
+            _stop(db, schedule, "paused", "this cron has no more times to run")
     occurrence = AgentOccurrence
     still_open = db.scalar(
         select(exists().where(occurrence.schedule_id == schedule.id, occurrence.status.in_(("queued", "running"))))
     )
-    late = now - scheduled_for > timedelta(seconds=settings.agent_schedule_grace_seconds)
+    # A continuous schedule names no wall-clock time, so a late run has missed nothing.
+    late = not continuous and now - scheduled_for > timedelta(seconds=settings.agent_schedule_grace_seconds)
     if still_open:
+        if continuous:  # resumed during a run: the end of that run sets the next time
+            return None
         _record(db, schedule, scheduled_for, "skipped", "the previous occurrence had not finished")
         return None
     if late and schedule.missed_policy == "skip":
@@ -188,16 +220,26 @@ def dispatch_due(settings: Settings, send: Callable[[uuid.UUID], None], now: dat
 def _note_outcome(db: Session, settings: Settings, schedule_id: uuid.UUID, ok: bool, stop_reason: str | None) -> None:
     """Keep count of failures, and pause the schedule if it should not spend again. The reason stays on the schedule."""
     schedule = db.execute(select(AgentSchedule).where(AgentSchedule.id == schedule_id).with_for_update()).scalar_one()
+    now = utcnow()
+    continuous = schedule.mode == "continuous"
     schedule.consecutive_failures = 0 if ok else schedule.consecutive_failures + 1
-    schedule.updated_at = utcnow()
-    if schedule.status != "active" or ok:
+    schedule.updated_at = now
+    if continuous:
+        schedule.runs_done += 1  # a failed run counts too, so failures cannot make a schedule run without end
+    if schedule.status != "active":
         return
-    reason = _PAUSE_NOW.get(stop_reason or "")
-    if reason is None and schedule.consecutive_failures >= settings.agent_schedule_max_failures:
-        reason = f"{schedule.consecutive_failures} occurrences in a row did not succeed"
-    if reason:
-        schedule.status, schedule.pause_reason = "paused", reason
-        log.warning("agent schedule %s paused: %s", schedule.id, reason)
+    if not ok:
+        reason = _PAUSE_NOW.get(stop_reason or "")
+        if reason is None and schedule.consecutive_failures >= settings.agent_schedule_max_failures:
+            reason = f"{schedule.consecutive_failures} occurrences in a row did not succeed"
+        if reason:
+            _stop(db, schedule, "paused", reason)
+            return
+    if continuous:
+        if schedule.runs_done >= schedule.max_runs:
+            _stop(db, schedule, "finished", f"it finished all {schedule.max_runs} runs")
+        else:
+            schedule.next_run_at = now + retry_delay(settings, schedule)
 
 
 def recover(settings: Settings, send: Callable[[uuid.UUID], None], now: datetime | None = None) -> int:
@@ -262,6 +304,10 @@ def _claim(settings: Settings, occurrence_id: uuid.UUID) -> dict | None:
         if stop:
             occurrence.status, occurrence.detail = stop
             occurrence.finished_at = now
+            if schedule.mode == "continuous" and schedule.status == "active":
+                schedule.next_run_at = now + retry_delay(
+                    settings, schedule
+                )  # no run ended, so nothing else would set it
             return None
         conversation = AgentConversation(
             tenant_id=schedule.tenant_id, title=schedule.name, granted_tools=list(schedule.granted_tools)

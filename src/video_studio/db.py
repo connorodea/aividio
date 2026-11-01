@@ -317,7 +317,10 @@ class AgentSchedule(Base):
     """A prompt the agent runs at the times a cron expression names, in the schedule's time zone (docs/AGENT.md).
 
     active: due times are dispatched. paused: nothing is dispatched; pause_reason says why when the server did it.
-    cancelled: final. granted_tools and the limits are chosen when it is created and apply to every occurrence."""
+    cancelled: final. granted_tools and the limits are chosen when it is created and apply to every occurrence.
+
+    mode cron: next_run_at comes from `cron`. mode continuous: `cron` is empty, the next run is delay_seconds after the
+    last one ended, and at runs_done == max_runs the status becomes finished, which is final."""
 
     __tablename__ = "agent_schedules"
     __table_args__ = (
@@ -331,6 +334,10 @@ class AgentSchedule(Base):
     cron: Mapped[str] = mapped_column(String(100))
     time_zone: Mapped[str] = mapped_column(String(64))
     missed_policy: Mapped[str] = mapped_column(String(16))
+    mode: Mapped[str] = mapped_column(String(16), default="cron", server_default="cron")
+    delay_seconds: Mapped[int | None] = mapped_column(Integer)
+    max_runs: Mapped[int | None] = mapped_column(Integer)
+    runs_done: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
     pause_reason: Mapped[str | None] = mapped_column(String(200))
     granted_tools: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
@@ -367,6 +374,20 @@ class AgentOccurrence(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentAlert(Base):
+    """The server stopped a schedule. Nobody watches an unattended run, so this waits until the owner reads it."""
+
+    __tablename__ = "agent_alerts"
+    __table_args__ = (Index("ix_agent_alerts_tenant", "tenant_id", "read_at", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    schedule_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_schedules.id", ondelete="CASCADE"))
+    schedule_name: Mapped[str] = mapped_column(String(200))
+    reason: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AgentAction(Base):

@@ -1,7 +1,8 @@
 import Link from "next/link";
-import type { AgentAction, AgentRun, AgentStatus, AgentTool, Conversation, ConversationDetail } from "@/lib/agent";
+import type { AgentAction, AgentAlert, AgentRun, AgentStatus, AgentTool, Conversation, ConversationDetail } from "@/lib/agent";
 import { api, isJobId } from "@/lib/api";
 import { formatUsd } from "@/lib/agent";
+import { AgentAlerts } from "../../components/AgentAlerts";
 import { AgentChat } from "../../components/AgentChat";
 import { Notice, PageHeader, button, card } from "../../components/ui";
 
@@ -20,10 +21,11 @@ async function read<T>(path: string): Promise<T | null> {
 export default async function AgentPage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
   const { c } = await searchParams;
   const asked = typeof c === "string" && isJobId(c) ? c : null;
-  const [status, conversations, tools] = await Promise.all([
+  const [status, conversations, tools, alerts] = await Promise.all([
     read<AgentStatus>("/v1/agent/status"),
     read<Conversation[]>("/v1/agent/conversations"),
     read<AgentTool[]>("/v1/agent/tools"),
+    read<AgentAlert[]>("/v1/agent/alerts?unread=true"),
   ]);
   if (!status || !conversations || !tools) {
     return (
@@ -57,6 +59,7 @@ export default async function AgentPage({ searchParams }: { searchParams: Promis
           {status.reason ?? "The operator has not turned it on."} You can still read earlier conversations.
         </Notice>
       )}
+      <AgentAlerts initial={alerts ?? []} />
       {asked && !detail ? <Notice title="Conversation not found">It does not exist on this account.</Notice> : null}
 
       <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">

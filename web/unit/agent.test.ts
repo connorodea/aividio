@@ -40,6 +40,13 @@ test("a call whose result never came stays visible as unanswered", () => {
   expect(item).toMatchObject({ result: null, isError: false });
 });
 
+test("the dashboard can mark an alert read but cannot forward anything else under alerts", () => {
+  expect(isAllowedAgentPath("POST", ["alerts", ID, "read"])).toBe(true);
+  expect(isAllowedAgentPath("POST", ["alerts", "..", "read"])).toBe(false);
+  expect(isAllowedAgentPath("DELETE", ["alerts", ID])).toBe(false);
+  expect(isAllowedAgentPath("GET", ["alerts"])).toBe(false);
+});
+
 test("small costs stay readable", () => {
   expect(formatUsd(0)).toBe("$0.00");
   expect(formatUsd(0.00001)).toBe("<$0.0001");

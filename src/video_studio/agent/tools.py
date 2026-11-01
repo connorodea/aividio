@@ -144,9 +144,16 @@ class ScheduleRef(_Params):
 class CreateSchedule(_Params):
     name: str = Field(min_length=1, max_length=200)
     prompt: str = Field(min_length=1, max_length=8000, description="what to do each time; this is all the run is told")
-    cron: str = Field(max_length=100, description="minute hour day-of-month month day-of-week; 0 is Sunday")
-    time_zone: str = Field(max_length=64, description="IANA name, such as America/Denver; ask the user if unsure")
+    mode: Literal["cron", "continuous"] = "cron"
+    cron: str | None = Field(
+        default=None, max_length=100, description="mode cron: minute hour day-of-month month day-of-week; 0 is Sunday"
+    )
+    time_zone: str | None = Field(
+        default=None, max_length=64, description="mode cron: IANA name, such as America/Denver; ask the user if unsure"
+    )
     missed_policy: Literal["skip", "run_once"] = "skip"
+    delay_seconds: int | None = Field(default=None, gt=0, description="mode continuous: seconds to wait after each run")
+    max_runs: int | None = Field(default=None, gt=0, description="mode continuous: stop after this many runs")
 
 
 class FontRef(_Params):
@@ -438,7 +445,8 @@ _TOOLS = (
     ),
     Tool(
         "create_schedule",
-        "Run a prompt at set times. Each time spends from the budget and can start videos, so say what it will do.",
+        "Run a prompt at set times, or again and again up to max_runs with mode continuous. "
+        "Each run spends from the budget and can start videos, so say what it will do.",
         CreateSchedule,
         _create_schedule,
         needs_grant=True,

@@ -727,6 +727,18 @@ list: 1 to 100, default 50.
 200 with the schedule. 409 if it is cancelled, which is final. Pause and cancel work while the agent is off; resume answers
 503 then. Resume runs from the next time after now, and clears `pause_reason` and the failure count.
 
+A continuous schedule has `"mode": "continuous"`, `delay_seconds` and `max_runs`, and no `cron` or `time_zone`. The answer
+also has `mode`, `delay_seconds`, `max_runs` and `runs_done`, and `status` can be `finished`, which `pause` and `resume`
+answer with 409. See [AGENT.md](AGENT.md#continuous-mode).
+
+### `GET /v1/agent/alerts`
+
+### `POST /v1/agent/alerts/{alert_id}/read`
+
+Schedules the server stopped, newest first: `id`, `schedule_id`, `schedule_name`, `reason`, `created_at`, `read_at`.
+`?unread=true` leaves out those already read. Both work while the agent is off; another tenant's alert is 404. See
+[AGENT.md](AGENT.md#alerts).
+
 ### `GET /v1/agent/schedules/{schedule_id}/occurrences`
 
 Newest first: `[{id, scheduled_for, status, detail, conversation_id, run_id, started_at, finished_at}]`. `limit`: 1 to 200,

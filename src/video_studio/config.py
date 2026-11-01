@@ -112,6 +112,11 @@ class Settings(BaseSettings):
     agent_schedule_max_per_tenant: int = Field(default=10, ge=0)
     # This many occurrences in a row that do not succeed pause the schedule.
     agent_schedule_max_failures: int = Field(default=3, ge=1)
+    # Continuous schedules (docs/AGENT.md#continuous-mode): the shortest wait between runs, the most runs one may ask
+    # for, and the longest wait after failures double it.
+    agent_continuous_min_delay_seconds: int = Field(default=300, ge=60)
+    agent_continuous_max_runs: int = Field(default=100, ge=1)
+    agent_continuous_max_backoff_seconds: int = Field(default=21600, ge=60)
 
     pexels_api_key: str = Field(default="", repr=False)
     pixabay_api_key: str = Field(default="", repr=False)

@@ -1,6 +1,6 @@
 # Conversational FilmFusion agent: implementation design
 
-Status: being built in slices (plan.json VS-13-001 to VS-13-006). Slices 1 and 2 (agent core; remaining tools, grants and audit log) are in the code and off by default; see docs/AGENT.md for what exists today. Schedules are in the API and the worker (VS-13-004); the dashboard chat is in (VS-13-003). Schedules on the dashboard, continuous mode and the cost view are not built yet. Dispatch runs on a worker thread, not a Celery beat process: beat messages would wait behind renders for a worker slot, and the server has little memory to spare. See docs/AGENT.md#schedules.
+Status: being built in slices (plan.json VS-13-001 to VS-13-006). Slices 1 and 2 (agent core; remaining tools, grants and audit log) are in the code and off by default; see docs/AGENT.md for what exists today. Schedules are in the API and the worker (VS-13-004); the dashboard chat is in (VS-13-003). Continuous mode and owner alerts are in too (VS-13-005); alerts show in the dashboard and API, with no email. Schedules on the dashboard and the cost view are not built yet. Dispatch runs on a worker thread, not a Celery beat process: beat messages would wait behind renders for a worker slot, and the server has little memory to spare. See docs/AGENT.md#schedules.
 
 ## Goal
 

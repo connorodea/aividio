@@ -7,6 +7,8 @@ POST /v1/agent/schedules/{id}/pause       stop dispatching; works while the agen
 POST /v1/agent/schedules/{id}/resume      dispatch again, from the next time after now
 POST /v1/agent/schedules/{id}/cancel      stop for good; works while the agent is off
 GET  /v1/agent/schedules/{id}/occurrences each due time and what became of it
+GET  /v1/agent/alerts                     schedules the server stopped; works while the agent is off
+POST /v1/agent/alerts/{id}/read           mark one read; works while the agent is off
 """
 
 import uuid
@@ -21,7 +23,7 @@ from sqlalchemy.orm import Session
 from video_studio.agent import runner, schedules
 from video_studio.api import DbSession, TenantId
 from video_studio.config import get_settings
-from video_studio.db import AgentOccurrence, AgentSchedule, Tenant, utcnow
+from video_studio.db import AgentAlert, AgentOccurrence, AgentSchedule, Tenant, utcnow
 from video_studio.observability import audit
 
 router = APIRouter()
@@ -34,9 +36,16 @@ class ScheduleCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=200)
     prompt: str = Field(min_length=1, max_length=8000)
-    cron: str = Field(max_length=100, description="minute hour day-of-month month day-of-week; 0 is Sunday")
-    time_zone: str = Field(max_length=64, description="IANA name, such as America/Denver")
+    mode: Literal["cron", "continuous"] = "cron"
+    cron: str | None = Field(
+        default=None, max_length=100, description="mode cron: minute hour day-of-month month day-of-week; 0 is Sunday"
+    )
+    time_zone: str | None = Field(
+        default=None, max_length=64, description="mode cron: IANA name, such as America/Denver"
+    )
     missed_policy: Literal["skip", "run_once"] = "skip"
+    delay_seconds: int | None = Field(default=None, gt=0, description="mode continuous: wait after each run ends")
+    max_runs: int | None = Field(default=None, gt=0, description="mode continuous: stop after this many runs")
     granted_tools: list[str] = Field(default_factory=list, max_length=50)
     max_usd_per_run: float | None = Field(default=None, gt=0)
     max_paid_actions: int | None = Field(default=None, ge=0)
@@ -49,6 +58,10 @@ class ScheduleOut(BaseModel):
     cron: str
     time_zone: str
     missed_policy: str
+    mode: str
+    delay_seconds: int | None
+    max_runs: int | None
+    runs_done: int
     status: str
     pause_reason: str | None
     granted_tools: list[str]
@@ -69,6 +82,34 @@ class OccurrenceOut(BaseModel):
     run_id: uuid.UUID | None
     started_at: datetime | None
     finished_at: datetime | None
+
+
+class AlertOut(BaseModel):
+    id: uuid.UUID
+    schedule_id: uuid.UUID
+    schedule_name: str
+    reason: str
+    created_at: datetime
+    read_at: datetime | None
+
+
+def _check_mode(body: ScheduleCreate) -> None:
+    """Raises BadSchedule if the fields do not fit the mode. The limits are the server's; a request cannot lift them."""
+    settings = get_settings()
+    if body.mode == "cron":
+        if body.cron is None or body.time_zone is None:
+            raise schedules.BadSchedule("a cron schedule needs cron and time_zone")
+        if body.delay_seconds is not None or body.max_runs is not None:
+            raise schedules.BadSchedule("delay_seconds and max_runs are only for mode continuous")
+        return
+    if body.cron is not None or body.time_zone is not None:
+        raise schedules.BadSchedule("cron and time_zone are only for mode cron")
+    if body.delay_seconds is None or body.max_runs is None:
+        raise schedules.BadSchedule("a continuous schedule needs delay_seconds and max_runs")
+    if body.delay_seconds < settings.agent_continuous_min_delay_seconds:
+        raise schedules.BadSchedule(f"delay_seconds must be at least {settings.agent_continuous_min_delay_seconds}")
+    if body.max_runs > settings.agent_continuous_max_runs:
+        raise schedules.BadSchedule(f"max_runs must be at most {settings.agent_continuous_max_runs}")
 
 
 def _require_available() -> None:
@@ -103,7 +144,13 @@ def create_schedule(body: ScheduleCreate, tenant_id: TenantId, db: DbSession) ->
             f"not a tool a schedule can be given; choose from {', '.join(allowed)}",
         )
     try:
-        first = schedules.first_run(settings, body.cron, body.time_zone, utcnow())
+        _check_mode(body)
+        # A continuous schedule starts on the next dispatch pass.
+        first = (
+            utcnow()
+            if body.mode == "continuous"
+            else schedules.first_run(settings, body.cron, body.time_zone, utcnow())
+        )
     except schedules.BadSchedule as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     # The tenant's row lock makes the count below exact under concurrent requests.
@@ -111,7 +158,7 @@ def create_schedule(body: ScheduleCreate, tenant_id: TenantId, db: DbSession) ->
     kept = db.scalar(
         select(func.count())
         .select_from(AgentSchedule)
-        .where(AgentSchedule.tenant_id == tenant_id, AgentSchedule.status != "cancelled")
+        .where(AgentSchedule.tenant_id == tenant_id, AgentSchedule.status.not_in(("cancelled", "finished")))
     )
     if kept >= settings.agent_schedule_max_per_tenant:
         raise HTTPException(
@@ -122,9 +169,12 @@ def create_schedule(body: ScheduleCreate, tenant_id: TenantId, db: DbSession) ->
         tenant_id=tenant_id,
         name=body.name,
         prompt=body.prompt,
-        cron=" ".join(body.cron.split()),
-        time_zone=body.time_zone,
+        mode=body.mode,
+        cron=" ".join((body.cron or "").split()),
+        time_zone=body.time_zone or "UTC",
         missed_policy=body.missed_policy,
+        delay_seconds=body.delay_seconds,
+        max_runs=body.max_runs,
         granted_tools=sorted(set(body.granted_tools)),
         max_usd_per_run=body.max_usd_per_run,
         max_paid_actions=body.max_paid_actions,
@@ -158,8 +208,8 @@ def get_schedule(schedule_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> 
 def pause_schedule(schedule_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> ScheduleOut:
     """Already paused stays as it is, so the reason the server paused it is not lost."""
     row = _owned(db, tenant_id, schedule_id, lock=True)
-    if row.status == "cancelled":
-        raise HTTPException(status.HTTP_409_CONFLICT, "this schedule is cancelled")
+    if row.status in ("cancelled", "finished"):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"this schedule is {row.status}")
     if row.status == "paused":
         return _out(row)
     row.status, row.updated_at = "paused", utcnow()
@@ -173,14 +223,17 @@ def resume_schedule(schedule_id: uuid.UUID, tenant_id: TenantId, db: DbSession) 
     """Times passed while paused are not made up: this is the user's choice to start again from now."""
     _require_available()
     row = _owned(db, tenant_id, schedule_id, lock=True)
-    if row.status == "cancelled":
-        raise HTTPException(status.HTTP_409_CONFLICT, "this schedule is cancelled")
+    if row.status in ("cancelled", "finished"):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"this schedule is {row.status}")
     now = utcnow()
-    upcoming = schedules.next_after(schedules.parse_cron(row.cron), schedules.parse_zone(row.time_zone), now)
+    row.consecutive_failures, row.updated_at = 0, now
+    if row.mode == "continuous":
+        upcoming = now + schedules.retry_delay(get_settings(), row)
+    else:
+        upcoming = schedules.next_after(schedules.parse_cron(row.cron), schedules.parse_zone(row.time_zone), now)
     if upcoming is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "this cron has no more times to run")
     row.status, row.pause_reason, row.next_run_at = "active", None, upcoming
-    row.consecutive_failures, row.updated_at = 0, now
     db.commit()
     audit("agent.schedule_resumed", schedule_id=str(row.id))
     return _out(row)
@@ -208,3 +261,27 @@ def list_occurrences(
         .limit(limit)
     )
     return [OccurrenceOut.model_validate(o, from_attributes=True) for o in db.execute(query).scalars()]
+
+
+@router.get("/v1/agent/alerts", response_model=list[AlertOut])
+def list_alerts(
+    tenant_id: TenantId,
+    db: DbSession,
+    unread: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[AlertOut]:
+    query = select(AgentAlert).where(AgentAlert.tenant_id == tenant_id)
+    if unread:
+        query = query.where(AgentAlert.read_at.is_(None))
+    query = query.order_by(AgentAlert.created_at.desc()).limit(limit)
+    return [AlertOut.model_validate(a, from_attributes=True) for a in db.execute(query).scalars()]
+
+
+@router.post("/v1/agent/alerts/{alert_id}/read", response_model=AlertOut)
+def read_alert(alert_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> AlertOut:
+    row = db.scalar(select(AgentAlert).where(AgentAlert.id == alert_id, AgentAlert.tenant_id == tenant_id))
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "alert not found")
+    row.read_at = row.read_at or utcnow()
+    db.commit()
+    return AlertOut.model_validate(row, from_attributes=True)
