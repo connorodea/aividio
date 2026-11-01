@@ -8,6 +8,7 @@ import base64
 import hashlib
 import hmac
 import json
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -30,6 +31,14 @@ OPTIONAL_DOWNLOADS = frozenset({"research.json", "verification.json", "descripti
 def available_downloads(directory: Path) -> list[str]:
     """Downloadable names for one job: the required files plus whichever optional ones it produced."""
     return [n for n in DOWNLOADABLE if n not in OPTIONAL_DOWNLOADS or (directory / n).is_file()]
+
+
+def check_writable(data_dir: Path) -> None:
+    """Raise OSError when the data directory cannot take a new file. The probe file is gone when this returns."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryFile(dir=data_dir) as probe:
+        probe.write(b"\0")
+        probe.flush()
 
 
 class SigningError(ValueError):

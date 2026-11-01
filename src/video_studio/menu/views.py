@@ -106,7 +106,7 @@ class DashboardView(View):
         t = Table.grid(padding=(0, 2))
         t.add_column(style="bold")
         t.add_column()
-        for name in ("status", "database", "redis"):
+        for name in ("status", "database", "redis", "storage"):
             value = ready.get(name, "?")
             t.add_row(name, Text(f"● {value}", style="green" if value == "ok" else "red"))
         t.add_row("version", health.get("version", "?"))

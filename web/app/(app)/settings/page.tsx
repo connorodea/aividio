@@ -64,7 +64,7 @@ export default async function SettingsPage() {
 
   const healthy = health ? health.status === "ok" : false;
   const version = typeof health?.version === "string" ? health.version : null;
-  const deps = ["database", "redis"].map((name) => ({
+  const deps = ["database", "redis", "storage"].map((name) => ({
     name,
     ok: ready && typeof ready[name] === "string" ? ready[name] === "ok" : null,
   }));

@@ -4,10 +4,13 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="VS_", env_file=".env", extra="ignore")
+    # hide_input_in_errors: a refused VS_DATABASE_URL holds a password, and startup errors go to the logs.
+    model_config = SettingsConfigDict(env_prefix="VS_", env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     database_url: str = "postgresql+psycopg://video:video@localhost:5432/video_studio"
     redis_url: str = "redis://localhost:6379/0"
@@ -165,6 +168,19 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_is_off(cls, v: object) -> object:
         return None if v in ("", None) else v
+
+    @field_validator("database_url")
+    @classmethod
+    def _database_url_parses(cls, v: str) -> str:
+        """Refuse to start on a URL SQLAlchemy cannot use; otherwise every keyed route answers 500 at run time."""
+        try:
+            make_url(v).get_dialect()
+        except ArgumentError:
+            # from None: the original message and traceback both quote the URL
+            raise ValueError(
+                "VS_DATABASE_URL is not a usable database URL; expected postgresql+psycopg://user:pass@host:5432/name"
+            ) from None
+        return v
 
 
 @lru_cache

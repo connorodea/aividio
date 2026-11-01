@@ -301,7 +301,8 @@ def run_doctor(
                 Check(
                     "dependencies (/ready)",
                     ready.get("status") == "ok",
-                    f"database {ready.get('database', '?')}, redis {ready.get('redis', '?')}",
+                    f"database {ready.get('database', '?')}, redis {ready.get('redis', '?')}, "
+                    f"storage {ready.get('storage', '?')}",
                 )
             )
         except Exception as exc:
