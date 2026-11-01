@@ -1,7 +1,7 @@
 # Video Studio API
 
 Public reference for a self-hosted Video Studio deployment, derived from the server's
-OpenAPI 3.1 schema (API version 0.1.0). Requests and responses are JSON except `/metrics`
+OpenAPI 3.1 schema (API version 0.5.1). Requests and responses are JSON except `/metrics`
 (Prometheus text format) and media downloads. Examples use two shell variables:
 
 ```bash
@@ -613,6 +613,7 @@ HMAC-SHA256 with your secret over `<t>.<raw body>`. Refuse a `t` older than 5 mi
 
 ```python
 import hashlib, hmac, time
+
 
 def verified(secret: str, header: str, raw_body: bytes) -> bool:
     fields = dict(part.split("=", 1) for part in header.split(","))
