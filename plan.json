@@ -2181,7 +2181,7 @@
     {
       "id": "VS-13-004",
       "title": "Agent schedules",
-      "status": "In Review",
+      "status": "Done",
       "priority": "P1",
       "dependencies": [
         "VS-13-002"
@@ -2189,7 +2189,7 @@
       "points": 8,
       "effort": "L",
       "todoist_id": "6hv59x7jpF39vFXC",
-      "evidence": "tests/test_agent_schedules.py with real Postgres and the real SDK on a scripted transport; agent-runs/loop-12h/evidence/iter20/e2e.txt: two real Celery workers, one occurrence, job succeeded h264 1080x1920 aac 26.71 s with captions.srt; all workers killed mid-run, occurrence lost and not rerun, later schedule ran; pause stopped dispatch; lost message resent. Dispatch is a worker thread, not Celery beat (docs/AGENT.md#schedules). Dashboard screen is VS-13-007. No live Anthropic call: no key, agent off in production.",
+      "evidence": "tests/test_agent_schedules.py with real Postgres and the real SDK on a scripted transport; agent-runs/loop-12h/evidence/iter20/e2e.txt: two real Celery workers, one occurrence, job succeeded h264 1080x1920 aac 26.71 s with captions.srt; all workers killed mid-run, occurrence lost and not rerun, later schedule ran; pause stopped dispatch; lost message resent. Dispatch is a worker thread, not Celery beat (docs/AGENT.md#schedules). Dashboard screen is VS-13-007. No live Anthropic call: no key, agent off in production. Merged #120, live 0.5.1-e3f1cd4 (agent-runs/ship-120/SHIP.RESULT.md); agent stays off in production.",
       "acceptance": [
         "Postgres tables, time zone, Celery beat dispatch, atomic claim, occurrence key, lease, recovery, missed-run policy, pause and cancel"
       ],
@@ -2225,7 +2225,7 @@
     {
       "id": "VS-13-005",
       "title": "Agent continuous mode",
-      "status": "In Review",
+      "status": "Done",
       "priority": "P1",
       "dependencies": [
         "VS-13-004"
@@ -2233,7 +2233,7 @@
       "points": 5,
       "effort": "M",
       "todoist_id": "6hv59xFCPQCQV3vj",
-      "evidence": "tests/test_agent_continuous.py; agent-runs/loop-12h/evidence/iter21/: e2e.txt (real worker, solo pool, scripted model: 2 real MP4s 60 s apart then finished; waits 120 s and 240 s then paused with an alert; pause and cancel), browser.txt (banner in Chrome through the real API). Alerts show in the dashboard and API only: no email service exists. Live Anthropic call NOT made: no key, agent off in production.",
+      "evidence": "tests/test_agent_continuous.py; agent-runs/loop-12h/evidence/iter21/: e2e.txt (real worker, solo pool, scripted model: 2 real MP4s 60 s apart then finished; waits 120 s and 240 s then paused with an alert; pause and cancel), browser.txt (banner in Chrome through the real API). Alerts show in the dashboard and API only: no email service exists. Live Anthropic call NOT made: no key, agent off in production. Merged #121, live 0.5.1-d7a9132 (agent-runs/ship-121/SHIP.RESULT.md); agent stays off in production.",
       "acceptance": [
         "Bounded runs, delay, backoff, auto-pause on depleted budget or repeated failures, owner alert"
       ],
