@@ -108,12 +108,26 @@ export function loadLocalVoicebox(): string | null {
   }
 }
 
+const listeners = new Set<() => void>();
+
 export function saveLocalVoicebox(url: string): void {
   globalThis.localStorage?.setItem(STORAGE_KEY, normalizeLocalUrl(url));
+  listeners.forEach((listener) => listener());
 }
 
 export function clearLocalVoicebox(): void {
   globalThis.localStorage?.removeItem(STORAGE_KEY);
+  listeners.forEach((listener) => listener());
+}
+
+/** Calls `listener` when the saved address changes: in this tab, or in another one (the `storage` event). */
+export function subscribeLocalVoicebox(listener: () => void): () => void {
+  listeners.add(listener);
+  globalThis.addEventListener?.("storage", listener);
+  return () => {
+    listeners.delete(listener);
+    globalThis.removeEventListener?.("storage", listener);
+  };
 }
 
 export function isLocalVoice(id: string): boolean {

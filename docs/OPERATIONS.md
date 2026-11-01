@@ -75,7 +75,7 @@ Before merging anything:
 
 ```
 scripts/gate.sh          # ruff, dependency license check, full pytest suite
-scripts/gate.sh --web    # + dashboard frozen install, typecheck, production build
+scripts/gate.sh --web    # + dashboard frozen install, lint, typecheck, production build
 scripts/gate.sh --docker # + build the stack and render one real job end to end (ffprobe-checked)
 ```
 

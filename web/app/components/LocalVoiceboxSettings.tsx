@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   LOCAL_VOICEBOX_DEFAULT,
   LocalVoiceboxClient,
   LocalVoiceboxError,
   clearLocalVoicebox,
-  loadLocalVoicebox,
   normalizeLocalUrl,
   saveLocalVoicebox,
   type LocalVoiceboxErrorKind,
 } from "@/lib/localVoicebox";
+import { useBrowserOrigin, useLocalVoicebox } from "@/lib/useLocalVoicebox";
 import { Icon } from "./Icon";
 import { useToast } from "./Toast";
 import { Notice, button, input } from "./ui";
@@ -37,18 +37,13 @@ function code(text: string) {
 /** Settings → Integrations → Voicebox → "On this computer". The URL is kept in this browser only. */
 export function LocalVoiceboxSettings() {
   const notify = useToast();
-  const [saved, setSaved] = useState<string | null>(null);
-  const [url, setUrl] = useState(LOCAL_VOICEBOX_DEFAULT);
-  const [origin, setOrigin] = useState("");
+  const saved = useLocalVoicebox();
+  const origin = useBrowserOrigin();
+  // What the user typed. Until then the field shows the saved address.
+  const [typed, setUrl] = useState<string | null>(null);
+  const url = typed ?? saved ?? LOCAL_VOICEBOX_DEFAULT;
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
-
-  useEffect(() => {
-    const stored = loadLocalVoicebox();
-    setSaved(stored);
-    if (stored) setUrl(stored);
-    setOrigin(window.location.origin);
-  }, []);
 
   async function test(target: string) {
     setBusy(true);
@@ -79,15 +74,13 @@ export function LocalVoiceboxSettings() {
       return;
     }
     saveLocalVoicebox(clean);
-    setSaved(clean);
-    setUrl(clean);
+    setUrl(null);
     await test(clean);
   }
 
   function forget() {
     clearLocalVoicebox();
-    setSaved(null);
-    setUrl(LOCAL_VOICEBOX_DEFAULT);
+    setUrl(null);
     setResult(null);
     notify("Local Voicebox removed from this browser.", "success");
   }

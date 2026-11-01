@@ -2,7 +2,7 @@
 # Local quality gate. GitHub Actions is disabled for this repo; this is the merge bar.
 # Usage: scripts/gate.sh          lint + full test suite (needs Postgres on :55432)
 #        scripts/gate.sh --docker  also builds the stack and renders one job end to end
-#        scripts/gate.sh --web     also type-checks and builds the Next.js dashboard
+#        scripts/gate.sh --web     also lints, type-checks and builds the Next.js dashboard
 #        scripts/gate.sh --post-status  on success, marks HEAD green on GitHub (status "local-gate"),
 #                                       which the main branch ruleset requires before a PR can merge
 set -euo pipefail
@@ -27,7 +27,7 @@ echo "== migrations"; uv run alembic upgrade head >/dev/null && uv run alembic c
 echo "== tests"; uv run pytest -q
 
 if [[ " $* " == *" --web "* ]]; then
-  echo "== web"; (cd web && pnpm install --frozen-lockfile --silent && pnpm -s typecheck && pnpm -s build >/dev/null)
+  echo "== web"; (cd web && pnpm install --frozen-lockfile --silent && pnpm -s lint && pnpm -s typecheck && pnpm -s build >/dev/null)
 fi
 
 if [[ " $* " == *" --docker "* ]]; then

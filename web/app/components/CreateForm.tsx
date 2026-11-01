@@ -10,9 +10,9 @@ import {
   LocalVoiceboxClient,
   LocalVoiceboxError,
   isLocalVoice,
-  loadLocalVoicebox,
   type LocalProfile,
 } from "@/lib/localVoicebox";
+import { useLocalVoicebox } from "@/lib/useLocalVoicebox";
 import { parseRecommendation, type Recommendation, type Template } from "@/lib/templates";
 import { UploadError, uploadFile } from "@/lib/upload";
 import type { VisualsCatalog, VisualsId } from "@/lib/visuals";
@@ -159,7 +159,7 @@ export function CreateForm({
   const kokoroVoices = voices.filter((v) => v.provider !== "voicebox");
   const voiceboxVoices = voices.filter((v) => v.provider === "voicebox");
   const [busy, setBusy] = useState(false);
-  const [localUrl, setLocalUrl] = useState<string | null>(null);
+  const localUrl = useLocalVoicebox();
   const [localProfiles, setLocalProfiles] = useState<LocalProfile[]>([]);
   const [localError, setLocalError] = useState<string | null>(null);
   const [relay, setRelay] = useState<Record<RelayStep, StepState> | null>(null);
@@ -192,11 +192,9 @@ export function CreateForm({
 
   // A Voicebox on this computer: the browser lists its profiles. Nothing here reaches our server.
   useEffect(() => {
-    const url = loadLocalVoicebox();
-    setLocalUrl(url);
-    if (!url) return;
+    if (!localUrl) return;
     const ctl = new AbortController();
-    new LocalVoiceboxClient(url)
+    new LocalVoiceboxClient(localUrl)
       .profiles(ctl.signal)
       .then((p) => {
         setLocalProfiles(p);
@@ -207,7 +205,7 @@ export function CreateForm({
         setLocalError(err instanceof Error ? err.message : "Your Voicebox could not be reached.");
       });
     return () => ctl.abort();
-  }, []);
+  }, [localUrl]);
 
   useEffect(() => {
     const urls = previews.current;

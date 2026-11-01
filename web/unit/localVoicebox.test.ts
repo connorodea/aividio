@@ -3,8 +3,12 @@ import {
   LocalVoiceboxClient,
   LocalVoiceboxError,
   audioFilename,
+  clearLocalVoicebox,
+  loadLocalVoicebox,
   normalizeLocalUrl,
   parseProfiles,
+  saveLocalVoicebox,
+  subscribeLocalVoicebox,
   type ClientDeps,
 } from "../lib/localVoicebox";
 
@@ -259,4 +263,52 @@ test("audioFilename picks an extension the voiceover upload accepts", () => {
   expect(audioFilename("audio/mpeg")).toBe("voiceover.mp3");
   expect(audioFilename("audio/mp4; codecs=mp4a")).toBe("voiceover.m4a");
   expect(audioFilename("")).toBe("voiceover.wav");
+});
+
+test.describe("saved address", () => {
+  test.beforeEach(() => {
+    const store = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    } as unknown as Storage;
+  });
+  test.afterEach(() => {
+    delete (globalThis as { localStorage?: Storage }).localStorage;
+  });
+
+  test("save and clear tell subscribers, and stop after unsubscribe", () => {
+    const seen: (string | null)[] = [];
+    const stop = subscribeLocalVoicebox(() => seen.push(loadLocalVoicebox()));
+    saveLocalVoicebox(BASE);
+    clearLocalVoicebox();
+    stop();
+    saveLocalVoicebox(BASE);
+    expect(seen).toEqual([BASE, null]);
+  });
+
+  test("a storage event from another tab tells subscribers", () => {
+    const target = new EventTarget();
+    const add = globalThis.addEventListener;
+    const remove = globalThis.removeEventListener;
+    globalThis.addEventListener = target.addEventListener.bind(target) as typeof addEventListener;
+    globalThis.removeEventListener = target.removeEventListener.bind(target) as typeof removeEventListener;
+    try {
+      let calls = 0;
+      const stop = subscribeLocalVoicebox(() => calls++);
+      target.dispatchEvent(new Event("storage"));
+      stop();
+      target.dispatchEvent(new Event("storage"));
+      expect(calls).toBe(1);
+    } finally {
+      globalThis.addEventListener = add;
+      globalThis.removeEventListener = remove;
+    }
+  });
+
+  test("the snapshot is stable while nothing changes, so React does not re-render in a loop", () => {
+    saveLocalVoicebox(BASE);
+    expect(loadLocalVoicebox()).toBe(loadLocalVoicebox());
+  });
 });

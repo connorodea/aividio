@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { loadLocalVoicebox } from "@/lib/localVoicebox";
+import { useState } from "react";
 import type { VoiceboxConnection } from "@/lib/server";
+import { useLocalVoicebox } from "@/lib/useLocalVoicebox";
 import { LocalVoiceboxSettings } from "./LocalVoiceboxSettings";
 import { VoiceboxSettings } from "./VoiceboxSettings";
 
@@ -15,11 +15,11 @@ const MODES: [Mode, string, string][] = [
 
 /** Settings → Integrations → Voicebox: a Voicebox on this computer (browser relay, VS-11-006) or on a server. */
 export function VoiceboxModes({ initial }: { initial: VoiceboxConnection | null }) {
-  const [mode, setMode] = useState<Mode>(initial ? "server" : "local");
-
-  useEffect(() => {
-    if (loadLocalVoicebox()) setMode("local");
-  }, []);
+  const saved = useLocalVoicebox();
+  const [chosen, setMode] = useState<Mode | null>(null);
+  // Keep this choice once made: removing the saved address must not move the user to the other tab.
+  if (saved && !chosen) setMode("local");
+  const mode = chosen ?? (initial ? "server" : "local");
 
   return (
     <div className="space-y-5">
