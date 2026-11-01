@@ -1,5 +1,6 @@
 """Word-level caption timing via faster-whisper (imported lazily)."""
 
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -65,7 +66,14 @@ class WhisperAligner:
         self.compute_type = compute_type
         self._model_factory = model_factory or _default_model_factory
         self._model: object | None = None
+        self._load_lock = threading.Lock()
         self.language: str | None = None  # language of the last transcription (detected when not given)
+
+    def load(self) -> None:
+        """Load the model, downloading it on first use. Later calls, and calls that arrive during a load, reuse it."""
+        with self._load_lock:
+            if self._model is None:
+                self._model = self._model_factory(self.model_size, self.device, self.compute_type)
 
     def words(
         self,
@@ -77,8 +85,7 @@ class WhisperAligner:
         """Word timings for `wav_path`. `language=None` lets Whisper detect it; see `self.language` afterwards.
 
         `deadline` (a time.monotonic() value) stops transcription between segments with TimeoutError."""
-        if self._model is None:
-            self._model = self._model_factory(self.model_size, self.device, self.compute_type)
+        self.load()
         path = Path(wav_path)
         audio: object = str(path)
         if path.suffix.lower() == ".wav" and path.is_file():

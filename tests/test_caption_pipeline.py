@@ -285,3 +285,114 @@ def test_transcription_that_overruns_its_timeout_fails_the_job(tmp_path, monkeyp
             source, "mov", "g" * 64, tmp_path / "job", get_settings(), cp.CaptionOptions(), transcriber=slow
         )
     assert time.monotonic() - started < 3
+
+
+class _FakeWhisper:
+    def transcribe(self, _audio, **_options):
+        word = SimpleNamespace(word="hello", start=0.1, end=0.5)
+        return [SimpleNamespace(words=[word])], SimpleNamespace(language="en")
+
+
+def _whisper_with_slow_load(monkeypatch, load):
+    from video_studio.align import WhisperAligner
+
+    settings = get_settings()
+    aligner = WhisperAligner(model_factory=load)
+    monkeypatch.setattr(cp, "_speech_aligner", lambda _settings: aligner)
+    return settings
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_slow_first_model_load_does_not_spend_the_transcribe_deadline(tmp_path, monkeypatch):
+    import time
+
+    import numpy  # noqa: F401  # a first import on a cold disk must not count against the short limit below
+
+    def load(*_args):
+        time.sleep(6)
+        return _FakeWhisper()
+
+    settings = _whisper_with_slow_load(monkeypatch, load)
+    monkeypatch.setattr(cp, "TRANSCRIBE_TIMEOUT_BASE_S", 0)
+    monkeypatch.setattr(cp, "TRANSCRIBE_TIMEOUT_PER_S", 1.0)  # 4 s for this 4 s video, less than the load
+    source = make_video(tmp_path / "talk.mp4", 4.0, "320x240")
+    stages = []
+
+    class Stop(Exception):
+        pass
+
+    def progress(_fraction, message):
+        stages.append(message)
+        if (tmp_path / "job" / "words.json").exists():
+            raise Stop
+
+    with pytest.raises(Stop):
+        cp.run_caption_pipeline(
+            source, "mov", "h" * 64, tmp_path / "job", settings, cp.CaptionOptions(), on_progress=progress
+        )
+    words = json.loads((tmp_path / "job" / "words.json").read_text())
+    assert [w["text"] for w in words["words"]] == ["hello"]
+    assert stages.index("transcribe: loading the speech model") < stages.index("transcribe: listening")
+
+
+def test_model_load_past_its_own_limit_says_so(monkeypatch):
+    import threading
+
+    release = threading.Event()
+    settings = _whisper_with_slow_load(monkeypatch, lambda *_: release.wait(5) and _FakeWhisper())
+    monkeypatch.setattr(cp, "MODEL_LOAD_TIMEOUT_S", 0.05)
+    try:
+        with pytest.raises(RenderError, match="still downloading") as caught:
+            cp.load_speech_model(settings)
+    finally:
+        release.set()
+    assert "shorter video" not in str(caught.value)
+
+
+def test_failed_model_load_is_a_clear_error_without_internals(monkeypatch):
+    def load(*_args):
+        raise OSError("connect to huggingface.co at 10.0.0.1 failed")
+
+    settings = _whisper_with_slow_load(monkeypatch, load)
+    with pytest.raises(RenderError, match="could not be loaded") as caught:
+        cp.load_speech_model(settings)
+    assert "10.0.0.1" not in str(caught.value)
+
+
+def test_a_failed_load_can_be_tried_again(monkeypatch):
+    calls = []
+
+    def load(*_args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("network")
+        return _FakeWhisper()
+
+    settings = _whisper_with_slow_load(monkeypatch, load)
+    with pytest.raises(RenderError):
+        cp.load_speech_model(settings)
+    cp.load_speech_model(settings)
+    assert len(calls) == 2
+
+
+def test_jobs_that_arrive_during_a_load_share_one_load():
+    import threading
+    import time
+
+    from video_studio.align import WhisperAligner
+
+    calls = []
+
+    def load(*_args):
+        calls.append(1)
+        time.sleep(0.1)
+        return _FakeWhisper()
+
+    aligner = WhisperAligner(model_factory=load)
+    threads = [threading.Thread(target=aligner.load) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(calls) == 1

@@ -267,6 +267,10 @@ A captioning job's stages are `upload` (probe, extract audio, find pauses), `tra
 `cut` (edit decision list), `captions` (caption track, hook, zooms) and `render`. Its `result` adds `kind:
 "upload"`, `style`, `language`, `source_duration_ms`, `removed_ms`, `cuts`, `zooms` and `hook`. It cannot be
 edited or exported (`409`). Purging it also deletes its uploaded source unless another unfinished job uses it.
+The first captioning job on a server with an empty model cache also downloads the Whisper weights. That download has
+its own limit of 15 minutes and does not count against the transcription limit, which scales with the video's length.
+A job past the download limit fails with `the speech model is still downloading; try again in a few minutes`, and the
+download goes on, so the next job uses it.
 The finished video is at most the plan's `max_video_seconds` (free 60 s, pro 180 s, business 600 s), the same cap
 as generated videos: whatever remains after the cuts is trimmed from the end (an edit-list removal with reason
 `length`). The source itself may be longer, up to `max_upload_seconds`, because the cuts usually shorten it.
