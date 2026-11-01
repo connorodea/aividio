@@ -132,6 +132,21 @@ def _results(request) -> list[dict]:
 # Off by default
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"agent_enabled": False},
+        {"agent_enabled": True, "anthropic_api_key": ""},
+        {"agent_enabled": True, "anthropic_api_key": "k", "agent_model": "other-model"},
+        {"agent_enabled": True, "anthropic_api_key": "k", "agent_monthly_budget_usd": 0},
+    ],
+)
+def test_unavailable_reason_is_a_full_sentence(overrides):
+    # The dashboard puts more words right after this text, so it must end a sentence by itself.
+    reason = runner.unavailable_reason(get_settings().model_copy(update=overrides))
+    assert reason and reason[0].isupper() and reason.endswith(".")
+
+
 def test_off_by_default_makes_no_call_and_stores_nothing(client, make_tenant, monkeypatch):
     called = []
     monkeypatch.setattr(runner, "build_client", lambda _s: called.append(1))

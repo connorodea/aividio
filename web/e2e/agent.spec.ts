@@ -19,6 +19,7 @@ test("off: the screen says so and cannot send", async ({ page }) => {
   await page.getByRole("link", { name: "Agent", exact: true }).first().click();
   await page.waitForURL("**/agent");
   await expect(page.getByText("The agent is off")).toBeVisible();
+  await expect(page.getByText(/\.\s+You can still read earlier conversations/)).toBeVisible();
   await expect(page.getByLabel("Message")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
   const conversations = await (await page.request.get("/api/agent/conversations")).json();

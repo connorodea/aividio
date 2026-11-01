@@ -59,13 +59,13 @@ class Turn:
 def unavailable_reason(settings: Settings) -> str | None:
     """Why the agent cannot make a model call on this server, or None. Checked before anything is stored."""
     if not settings.agent_enabled:
-        return "the agent is turned off on this server"
+        return "The agent is turned off on this server."
     if not settings.anthropic_api_key:
-        return "the agent is not configured on this server: it has no API key"
+        return "The agent is not configured on this server: it has no API key."
     if settings.agent_model != settings.agent_priced_model:
-        return "the agent is not configured on this server: its model has no prices set"
+        return "The agent is not configured on this server: its model has no prices set."
     if settings.agent_monthly_budget_usd <= 0:
-        return "the agent is not configured on this server: it has no budget"
+        return "The agent is not configured on this server: it has no budget."
     return None
 
 
