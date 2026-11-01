@@ -24,12 +24,12 @@ init_telemetry("worker", _settings)
 
 
 def periodic_pass() -> None:
-    """Re-queue jobs whose worker died mid-run, and delete expired uploads of every tenant. Each part fails alone."""
+    """Re-queue jobs whose worker died or whose message was lost; delete expired uploads. Each part fails alone."""
     import logging
 
     from video_studio.db import session_scope
     from video_studio.ingest import expire_uploads
-    from video_studio.jobs import reap_stale
+    from video_studio.jobs import reap_stale, requeue_lost
 
     log = logging.getLogger(__name__)
     try:
@@ -37,6 +37,11 @@ def periodic_pass() -> None:
             enqueue(job_id)
     except Exception:
         log.warning("reaper pass failed", exc_info=True)
+    try:
+        for job_id in requeue_lost():
+            enqueue(job_id)
+    except Exception:
+        log.warning("lost-job pass failed", exc_info=True)
     try:
         with session_scope() as db:
             expired = expire_uploads(db, get_settings())

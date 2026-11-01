@@ -112,6 +112,10 @@ automatic recovery).
 Reliability rules the suite enforces:
 - A running job's worker stamps `heartbeat_at` every 15 s. Each worker re-queues RUNNING jobs whose heartbeat
   is older than 90 s (every 60 s), and they resume from their saved stages.
+- The same pass sends a new broker message for QUEUED jobs no worker has touched for 10 minutes (Redis restarted, or
+  the message was dropped). Log line: `re-sent N queued job(s)`. A job only waiting behind a long backlog can get one
+  extra message per 10 minutes; `claim()` lets one win and the other does nothing. A job deferred at its tenant's
+  concurrency limit is stamped on each retry, so it is not picked.
 - `/health` is liveness; `/ready` checks Postgres and Redis and returns 503 when either is down.
 
 ## Billing setup (Stripe test mode)

@@ -23,6 +23,8 @@ class RetryableJobError(Exception):
 
 HEARTBEAT_S = 15
 STALE_AFTER_S = 90
+# Longer than the largest retry countdown in worker.generate (300 s), so a job waiting on its own retry is left alone.
+LOST_QUEUED_AFTER_S = 600
 
 
 class JobDeferred(Exception):
@@ -31,6 +33,14 @@ class JobDeferred(Exception):
 
 def claim(job_id: uuid.UUID) -> Job | None:
     """Move a queued (or interrupted running) job to RUNNING. Returns None if nothing to do."""
+    try:
+        return _claim(job_id)
+    except JobDeferred:
+        _set(job_id, heartbeat_at=utcnow())  # its broker message is alive: requeue_lost must leave it alone
+        raise
+
+
+def _claim(job_id: uuid.UUID) -> Job | None:
     with session_scope() as db:
         job = db.execute(select(Job).where(Job.id == job_id).with_for_update()).scalar_one_or_none()
         if job is None or job.status in TERMINAL:
@@ -82,12 +92,38 @@ def reap_stale(stale_after_s: int = STALE_AFTER_S) -> list[uuid.UUID]:
         rows = db.execute(
             update(Job)
             .where(Job.status == JobStatus.RUNNING, stale)
-            .values(status=JobStatus.QUEUED, detail="worker lost; re-queued")
+            .values(status=JobStatus.QUEUED, detail="worker lost; re-queued", heartbeat_at=utcnow())
             .returning(Job.id)
         ).all()
     ids = [r[0] for r in rows]
     if ids:
         log.warning("re-queued %d stale running job(s): %s", len(ids), ", ".join(str(i)[:8] for i in ids))
+    return ids
+
+
+def requeue_lost(lost_after_s: int = LOST_QUEUED_AFTER_S) -> list[uuid.UUID]:
+    """Find QUEUED jobs that no worker has touched for lost_after_s: their broker message is probably gone.
+
+    Redis restarted, or the message was dropped between commit and delivery. A worker can't see the queue's contents,
+    so this can also pick a job that is only waiting behind a long backlog. That is safe: claim() lets one message win
+    and the other does nothing. Stamping heartbeat_at in the UPDATE limits each job to one extra message per window,
+    however many workers run this pass.
+    """
+    from datetime import timedelta
+
+    cutoff = utcnow() - timedelta(seconds=lost_after_s)
+    with session_scope() as db:
+        rows = db.execute(
+            update(Job)
+            .where(Job.status == JobStatus.QUEUED, func.coalesce(Job.heartbeat_at, Job.created_at) < cutoff)
+            .values(heartbeat_at=utcnow())
+            .returning(Job.id)
+        ).all()
+    ids = [r[0] for r in rows]
+    if ids:
+        log.warning(
+            "re-sent %d queued job(s) with no sign of a message: %s", len(ids), ", ".join(str(i)[:8] for i in ids)
+        )
     return ids
 
 
