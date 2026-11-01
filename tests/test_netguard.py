@@ -50,3 +50,15 @@ def test_unresolvable_host_is_retryable(monkeypatch):
     with pytest.raises(ProviderError) as err:
         netguard.require_public_https("https://gone.example/x.mp4")
     assert err.value.retryable is True
+
+
+@pytest.mark.parametrize("ip", ["64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "64:ff9b::a00:1", "::127.0.0.1"])
+def test_ipv6_forms_of_an_internal_ipv4_are_refused(monkeypatch, ip):
+    monkeypatch.setattr(netguard, "_resolve", lambda *a, **k: [(10, 1, 6, "", (ip, 443))])
+    with pytest.raises(ProviderError, match="non-public"):
+        netguard.public_addresses("rebind.example", 443)
+
+
+def test_nat64_of_a_public_ipv4_is_allowed(monkeypatch):
+    monkeypatch.setattr(netguard, "_resolve", lambda *a, **k: [(10, 1, 6, "", ("64:ff9b::5db8:d70e", 443))])
+    assert netguard.public_addresses("nat64.example", 443) == ["64:ff9b::5db8:d70e"]

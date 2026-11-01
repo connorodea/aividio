@@ -12,6 +12,16 @@ from video_studio.providers.base import ProviderError
 
 # Indirection so tests can fake DNS for provider hosts without patching socket.getaddrinfo process-wide.
 _resolve = socket.getaddrinfo
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+
+
+def _embedded_ipv4_is_global(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """NAT64 (64:ff9b::/96) and IPv4-compatible (::/96) addresses count as global but carry an IPv4 target, which a
+    NAT64 gateway would reach: 64:ff9b::7f00:1 is 127.0.0.1."""
+    if ip.version == 4 or not (ip in _NAT64 or ip in _IPV4_COMPATIBLE):
+        return True
+    return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF).is_global
 
 
 def public_addresses(host: str, port: int) -> list[str]:
@@ -26,7 +36,7 @@ def public_addresses(host: str, port: int) -> list[str]:
     addresses: list[str] = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
-        if not ip.is_global:
+        if not ip.is_global or not _embedded_ipv4_is_global(ip):
             raise ProviderError(f"refusing non-public address {ip} ({host})", retryable=False)
         if str(ip) not in addresses:
             addresses.append(str(ip))
