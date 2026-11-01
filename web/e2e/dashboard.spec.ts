@@ -308,3 +308,12 @@ test("create form offers caption styles with preview stills", async ({ page }) =
   expect(img.status()).toBe(200);
   expect(img.headers()["content-type"]).toContain("image/png");
 });
+
+test("an unknown or malformed job link answers 404 on first load", async ({ page }) => {
+  await login(page);
+  for (const id of ["00000000-0000-4000-8000-000000000000", "not-a-job-id"]) {
+    const res = await page.goto(`/jobs/${id}`);
+    expect(res?.status()).toBe(404);
+    await expect(page.getByText("Video not found")).toBeVisible();
+  }
+});
