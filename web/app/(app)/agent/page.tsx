@@ -105,6 +105,7 @@ export default async function AgentPage({ searchParams }: { searchParams: Promis
           key={detail?.id ?? "new"}
           available={status.available}
           grantable={tools.filter((tool) => tool.needs_grant)}
+          allTools={tools}
           initial={detail}
           initialRuns={runs ?? []}
           initialActions={actions ?? []}

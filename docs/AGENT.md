@@ -145,6 +145,36 @@ curl -X PUT $API/v1/agent/conversations/$ID/grants -H "Authorization: Bearer $KE
 - A grant lasts until taken back and covers every call in that conversation, including one a fooled model makes. Grant
   only what you are about to use, and take it back after.
 
+## Permission modes
+
+Each tool has a mode, per conversation. The default is `auto`.
+
+| Mode | What the agent does |
+|---|---|
+| `auto` | Runs the tool. A tool from [Grants](#grants) still needs its grant. |
+| `ask` | Stops at every call and waits for the user's answer. |
+| `check_first` | Stops at the first call. After a yes, later calls in this conversation run. A no is not remembered. |
+
+```
+curl -X PUT $API/v1/agent/conversations/$ID/tool-modes -H "Authorization: Bearer $KEY" \
+     -H 'Content-Type: application/json' -d '{"modes": {"create_job": "ask", "cancel_job": "check_first"}}'
+curl $API/v1/agent/conversations/$ID/runs -H "Authorization: Bearer $KEY"     # status "waiting", with "asks"
+curl -X POST $API/v1/agent/conversations/$ID/runs/$RUN/answer -H "Authorization: Bearer $KEY" \
+     -H 'Content-Type: application/json' -d '{"approve": true}'
+```
+
+- The body replaces the whole setting. Saving clears earlier `check_first` yeses, so the agent asks again.
+- The model has no tool that reaches these routes, and a run's `asks` are the server's stored copy: a yes runs exactly
+  what was shown.
+- One answer covers every call that asked in that model turn. No tool in that turn runs before the answer.
+- A yes on a tool that needs a grant counts as the grant for that call only.
+- While a run waits, it holds no memory, no worker and no budget, and it survives a restart. It waits with no time
+  limit. New messages answer 409 until the user says yes or no.
+- The run's model call, tool and paid limits carry across the wait. Its time limit starts again after the answer.
+- A schedule's run has nobody to answer, so a tool that must ask is refused and recorded as `denied`. It never waits.
+- The dashboard shows the question in the chat, and the setting under "When to ask you first".
+- A setting applies to one conversation. There is no account-wide default yet.
+
 ## Schedules
 
 A schedule runs a prompt at set times, with nobody watching, and spends from the same budget. On the dashboard, Agent >

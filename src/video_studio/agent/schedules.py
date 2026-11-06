@@ -360,7 +360,7 @@ def run_occurrence(settings: Settings, occurrence_id: uuid.UUID, client: Any | N
         run_id = runner.start_run(limits, work["tenant_id"], work["conversation_id"], work["prompt"])
         with session_scope() as db:
             db.get(AgentOccurrence, occurrence_id).run_id = run_id
-        runner.run_turn(limits, work["tenant_id"], work["conversation_id"], run_id, client)
+        runner.run_turn(limits, work["tenant_id"], work["conversation_id"], run_id, client, can_ask=False)
         with session_scope() as db:
             run = db.get(AgentRun, run_id)
             status, stop_reason = run.status, run.stop_reason

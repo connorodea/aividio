@@ -387,6 +387,10 @@ class AgentConversation(Base):
     title: Mapped[str | None] = mapped_column(String(200))
     # Tools the user allowed here that need a grant (agent/tools.py). Set only by the API, never by the model.
     granted_tools: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    # Tool name to "ask" or "check_first"; a tool not listed is "auto". Set only by the API, never by the model.
+    tool_modes: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    # check_first tools the user has said yes to here. Changing tool_modes clears this.
+    approved_tools: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -417,7 +421,11 @@ class AgentRun(Base):
     error: Mapped[str | None] = mapped_column(String(200))
     model: Mapped[str] = mapped_column(String(100))
     tool_calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # While status is waiting: the model turn that wants an answer. It joins the history only once it is answered, so
+    # stored history never has a tool_use without its result.
+    pending: Mapped[dict | None] = mapped_column(JSON)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

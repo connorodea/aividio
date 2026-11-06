@@ -10,6 +10,7 @@ import {
   scheduleTiming,
   shiftMonth,
   titleFrom,
+  withToolMode,
   type AgentMessage,
   type ScheduleForm,
 } from "../lib/agent";
@@ -175,4 +176,18 @@ test("timing reads in words and a time reads in the schedule's zone", () => {
   );
   expect(formatInZone("2026-11-02T16:00:00Z", "America/Denver")).toContain("9:00");
   expect(formatInZone("2026-11-02T16:00:00Z", "Not/AZone")).toContain("UTC");
+});
+
+test("the dashboard can answer a waiting run and save modes, and nothing near them", () => {
+  expect(isAllowedAgentPath("POST", ["conversations", ID, "runs", ID, "answer"])).toBe(true);
+  expect(isAllowedAgentPath("POST", ["conversations", ID, "runs", "..", "answer"])).toBe(false);
+  expect(isAllowedAgentPath("GET", ["conversations", ID, "runs", ID, "answer"])).toBe(false);
+  expect(isAllowedAgentPath("PUT", ["conversations", ID, "tool-modes"])).toBe(true);
+  expect(isAllowedAgentPath("POST", ["conversations", ID, "tool-modes"])).toBe(false);
+});
+
+test("a waiting run is not a problem, and auto is not stored", () => {
+  expect(runProblem({ status: "waiting", stop_reason: null }, "I need your answer.")).toBeNull();
+  expect(withToolMode({ create_job: "ask" }, "list_jobs", "check_first")).toEqual({ create_job: "ask", list_jobs: "check_first" });
+  expect(withToolMode({ create_job: "ask" }, "create_job", "auto")).toEqual({});
 });

@@ -5,7 +5,10 @@ anyone, so it reaches the model marked as untrusted data.
 
 A tool that destroys or stops something, or publishes, needs a grant the user gave through the API. The model has no
 tool that can give one, and the grant is read when the tool is called, so taking it back works at once. Download links
-are never returned: they are bearer capabilities, and this text goes to the model provider and into stored history."""
+are never returned: they are bearer capabilities, and this text goes to the model provider and into stored history.
+
+A tool's mode says when the run stops to ask the user first: auto never, ask every time, check_first once per
+conversation. Only the API sets a mode, and the arguments the user approves are the ones that run."""
 
 import hashlib
 import json
@@ -490,6 +493,11 @@ def grantable() -> list[str]:
     return [t.name for t in TOOLS if t.needs_grant]
 
 
+def needs_answer(name: str, modes: dict, approved: list) -> bool:
+    mode = modes.get(name, "auto")
+    return mode == "ask" or (mode == "check_first" and name not in approved)
+
+
 def _plain(value: Any) -> Any:
     if isinstance(value, BaseModel):
         return value.model_dump(mode="json")
@@ -581,12 +589,34 @@ def _run_tool(
     return (text if len(text) <= limit else text[:limit] + "...[cut]"), "ok", None, job_id
 
 
+def refuse(name: str, raw: Any, tenant_id: uuid.UUID, run_id: uuid.UUID, tool_use_id: str, answered: bool) -> str:
+    """Record a call the user said no to, or could not be asked about because nobody is there. Nothing runs."""
+    tool = _BY_NAME[name]
+    outcome = "declined" if answered else "denied"
+    try:
+        arguments = _audit_value("", tool.params.model_validate(raw).model_dump(exclude_unset=True))
+    except ValidationError:
+        arguments = None
+    _begin_action(tenant_id, run_id, tool.name, outcome, arguments, tool_use_id)
+    audit("agent.tool", run_id=str(run_id), tool=tool.name, ok=False, outcome=outcome)
+    if answered:
+        return f"error: the user said no to this {tool.name} call. Do not try it again unless they ask."
+    return f"error: {tool.name} must ask the user first and nobody is here to answer, so it did not run."
+
+
 def execute(
-    settings: Settings, name: str, raw: Any, tenant_id: uuid.UUID, run_id: uuid.UUID, tool_use_id: str
+    settings: Settings,
+    name: str,
+    raw: Any,
+    tenant_id: uuid.UUID,
+    run_id: uuid.UUID,
+    tool_use_id: str,
+    approved: bool = False,
 ) -> tuple[str, bool]:
     """Run one tool call. Returns (text for the model, is_error). A failed tool is the model's to explain, so nothing
     a tool does can raise past here. The audit row is committed before the action, so a destructive action is never
-    unrecorded and a worker that dies mid-action leaves `started`."""
+    unrecorded and a worker that dies mid-action leaves `started`. `approved` means the user said yes to this tool
+    through the API, which counts as a grant for this call."""
     tool = _BY_NAME.get(name)
     label = tool.name if tool else "unknown"  # the model chose `name`, so an unknown one is not kept
     outcome = "failed"
@@ -602,7 +632,7 @@ def execute(
             _begin_action(tenant_id, run_id, label, outcome, None, tool_use_id)
             return f"error: invalid arguments: {_problem(exc)}", True
         arguments = _audit_value("", params.model_dump(exclude_unset=True))
-        if tool.needs_grant and tool.name not in _granted(tenant_id, run_id):
+        if tool.needs_grant and not approved and tool.name not in _granted(tenant_id, run_id):
             outcome = "denied"
             _begin_action(tenant_id, run_id, label, outcome, arguments, tool_use_id)
             return (

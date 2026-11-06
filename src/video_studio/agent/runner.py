@@ -42,6 +42,14 @@ class RunConflict(Exception):
     """Another message in this conversation is still being answered."""
 
 
+class RunWaiting(RunConflict):
+    """A run in this conversation is waiting for the user's answer."""
+
+
+class NotWaiting(Exception):
+    """This run is not waiting for an answer, or another request already answered it."""
+
+
 class ConversationGone(Exception):
     """No such conversation for this tenant."""
 
@@ -99,15 +107,19 @@ def start_run(settings: Settings, tenant_id: uuid.UUID, conversation_id: uuid.UU
             .where(
                 AgentRun.conversation_id == conversation_id,
                 AgentRun.status == "running",
-                AgentRun.started_at < cutoff,
+                func.coalesce(AgentRun.resumed_at, AgentRun.started_at) < cutoff,
             )
             .values(status="failed", stop_reason="abandoned", finished_at=utcnow())
         )
-        busy = db.scalar(
-            select(func.count())
-            .select_from(AgentRun)
-            .where(AgentRun.conversation_id == conversation_id, AgentRun.status == "running")
+        busy = set(
+            db.scalars(
+                select(AgentRun.status).where(
+                    AgentRun.conversation_id == conversation_id, AgentRun.status.in_(("running", "waiting"))
+                )
+            )
         )
+        if "waiting" in busy:
+            raise RunWaiting
         if busy:
             raise RunConflict
         run = AgentRun(conversation_id=conversation_id, tenant_id=tenant_id, model=settings.agent_model)
@@ -141,6 +153,50 @@ def _save(
             raise RunAbandoned
         run.tool_calls = tool_count
         _append(db, conversation, "assistant", assistant, *([results] if results else []))
+
+
+def _permissions(conversation_id: uuid.UUID) -> tuple[dict, list]:
+    with session_scope() as db:
+        row = db.execute(
+            select(AgentConversation.tool_modes, AgentConversation.approved_tools).where(
+                AgentConversation.id == conversation_id
+            )
+        ).one()
+    return row.tool_modes, row.approved_tools
+
+
+def _pause(run_id: uuid.UUID, tool_count: int, pending: dict) -> None:
+    """Stop here until the user answers. A row, not a thread, so the wait uses no memory and survives a restart."""
+    with session_scope() as db:
+        run = db.get(AgentRun, run_id)
+        if run.status != "running":
+            raise RunAbandoned
+        run.status, run.pending, run.tool_calls = "waiting", pending, tool_count
+
+
+def claim_answer(tenant_id: uuid.UUID, conversation_id: uuid.UUID, run_id: uuid.UUID, approve: bool) -> dict:
+    """Take the waiting turn, once. The conversation's row lock means two answers cannot both run its tools."""
+    with session_scope() as db:
+        conversation = db.execute(
+            select(AgentConversation)
+            .where(AgentConversation.id == conversation_id, AgentConversation.tenant_id == tenant_id)
+            .with_for_update()
+        ).scalar_one_or_none()
+        if conversation is None:
+            raise ConversationGone
+        run = db.execute(
+            select(AgentRun).where(AgentRun.id == run_id, AgentRun.conversation_id == conversation_id)
+        ).scalar_one_or_none()
+        if run is None:
+            raise ConversationGone
+        if run.status != "waiting" or run.pending is None:
+            raise NotWaiting
+        pending = {**run.pending, "approve": approve}
+        run.status, run.pending, run.resumed_at = "running", None, utcnow()
+        if approve:
+            first = [a["name"] for a in pending["asks"] if conversation.tool_modes.get(a["name"]) == "check_first"]
+            conversation.approved_tools = sorted({*conversation.approved_tools, *first})
+        return pending
 
 
 def _load(conversation_id: uuid.UUID) -> list[dict]:
@@ -226,15 +282,63 @@ def _finish(run_id: uuid.UUID, status: str, stop_reason: str, error: str | None 
             run.status, run.stop_reason, run.error, run.finished_at = status, stop_reason, error, utcnow()
 
 
-def _loop(settings: Settings, client: Any, tenant_id: uuid.UUID, conversation_id: uuid.UUID, run_id: uuid.UUID) -> Turn:
+def _loop(
+    settings: Settings,
+    client: Any,
+    tenant_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID,
+    answered: dict | None,
+    can_ask: bool,
+) -> Turn:
     tool_defs = tools.definitions()
     messages = _load(conversation_id)
     deadline = time.monotonic() + settings.agent_max_run_seconds
     calls = tool_count = paid = 0
+    if answered:
+        calls, tool_count, paid = answered["calls"], answered["tool_count"], answered["paid"]
 
     def stopped(reason: str, status: str = "stopped") -> Turn:
         _finish(run_id, status, reason)
         return Turn(run_id, STOP_NOTES[reason])
+
+    def run_tools(assistant: list, asked: set[str], approve: bool, modes: dict, approved: list) -> Turn | None:
+        """Run a model turn's tool calls and store it with their results. A Turn means the run has stopped."""
+        nonlocal tool_count, paid
+        results, over_limit = [], False
+        for block in assistant:
+            if block["type"] != "tool_use":
+                continue
+            name = block["name"]
+            if tool_count >= settings.agent_max_tool_calls_per_run:
+                over_limit = True
+                text, is_error = "error: this request reached its action limit", True
+            elif block["id"] in asked and not approve:
+                tool_count += 1
+                text, is_error = tools.refuse(name, block["input"], tenant_id, run_id, block["id"], True), True
+            elif not can_ask and tools.needs_answer(name, modes, approved):
+                tool_count += 1
+                text, is_error = tools.refuse(name, block["input"], tenant_id, run_id, block["id"], False), True
+            elif tools.is_paid(name) and paid >= settings.agent_max_paid_actions_per_run:
+                text, is_error = "error: this request reached its limit of paid actions; ask the user to continue", True
+            else:
+                paid += tools.is_paid(name)
+                tool_count += 1
+                yes = block["id"] in asked or modes.get(name) == "check_first" and name in approved
+                text, is_error = tools.execute(
+                    settings, name, block["input"], tenant_id, run_id, block["id"], approved=yes
+                )
+            results.append({"type": "tool_result", "tool_use_id": block["id"], "content": text, "is_error": is_error})
+        _save(conversation_id, run_id, tool_count, assistant, results)
+        messages.extend([{"role": "assistant", "content": assistant}, {"role": "user", "content": results}])
+        return stopped("tool_limit") if over_limit else None
+
+    if answered:
+        asked = {ask["id"] for ask in answered["asks"]}
+        modes, approved = _permissions(conversation_id)
+        ended = run_tools(answered["assistant"], asked, answered["approve"], modes, approved)
+        if ended:
+            return ended
 
     while True:
         remaining = deadline - time.monotonic()
@@ -273,32 +377,37 @@ def _loop(settings: Settings, client: Any, tenant_id: uuid.UUID, conversation_id
             _finish(run_id, "succeeded", str(response.stop_reason))
             return Turn(run_id, reply)
 
-        results, over_limit = [], False
-        for block in assistant:
-            if block["type"] != "tool_use":
-                continue
-            if tool_count >= settings.agent_max_tool_calls_per_run:
-                over_limit = True
-                text, is_error = "error: this request reached its action limit", True
-            elif tools.is_paid(block["name"]) and paid >= settings.agent_max_paid_actions_per_run:
-                text, is_error = "error: this request reached its limit of paid actions; ask the user to continue", True
-            else:
-                paid += tools.is_paid(block["name"])
-                tool_count += 1
-                text, is_error = tools.execute(settings, block["name"], block["input"], tenant_id, run_id, block["id"])
-            results.append({"type": "tool_result", "tool_use_id": block["id"], "content": text, "is_error": is_error})
-        _save(conversation_id, run_id, tool_count, assistant, results)
-        messages += [{"role": "assistant", "content": assistant}, {"role": "user", "content": results}]
-        if over_limit:
-            return stopped("tool_limit")
+        modes, approved = _permissions(conversation_id)
+        asks = [
+            {"id": b["id"], "name": b["name"], "input": b["input"]}
+            for b in assistant
+            if b["type"] == "tool_use" and tools.needs_answer(b["name"], modes, approved)
+        ]
+        if asks and can_ask:
+            # Nothing in this turn runs yet, so the answer decides before any of its tools have acted.
+            pending = {"assistant": assistant, "asks": asks, "calls": calls, "tool_count": tool_count, "paid": paid}
+            _pause(run_id, tool_count, pending)
+            return Turn(run_id, reply or "I need your answer before I go on.")
+        ended = run_tools(assistant, set(), False, modes, approved)
+        if ended:
+            return ended
 
 
 def run_turn(
-    settings: Settings, tenant_id: uuid.UUID, conversation_id: uuid.UUID, run_id: uuid.UUID, client: Any | None = None
+    settings: Settings,
+    tenant_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID,
+    client: Any | None = None,
+    *,
+    answered: dict | None = None,
+    can_ask: bool = True,
 ) -> Turn:
-    """Answer the message start_run stored. Never raises for a model or tool failure: the run records it."""
+    """Answer the message start_run stored, or carry on from what claim_answer returned. can_ask=False is for runs with
+    nobody to answer, such as a schedule's: a tool that must ask is refused instead of the run waiting for ever.
+    Never raises for a model or tool failure: the run records it."""
     try:
-        return _loop(settings, client or build_client(settings), tenant_id, conversation_id, run_id)
+        return _loop(settings, client or build_client(settings), tenant_id, conversation_id, run_id, answered, can_ask)
     except RunAbandoned:
         return Turn(run_id, STOP_NOTES["time_limit"])
     except Exception:

@@ -7,7 +7,9 @@
   POST /v1/agent/conversations/{id}/messages       send a message and wait for the answer
   GET  /v1/agent/conversations/{id}/runs           what each message cost and how it ended
   GET  /v1/agent/conversations/{id}/actions        every tool call the model asked for, and what became of it
+  POST /v1/agent/conversations/{id}/runs/{run}/answer  say yes or no to what a waiting run asked
   PUT  /v1/agent/conversations/{id}/grants         which destructive tools the agent may use here
+  PUT  /v1/agent/conversations/{id}/tool-modes     which tools stop to ask the user first
   GET  /v1/agent/tools                             what it can do, and what needs a grant
 
 Off by default: while the server has no VS_AGENT_ENABLED or key, the POST routes answer 503 and make no model call.
@@ -15,7 +17,7 @@ Off by default: while the server has no VS_AGENT_ENABLED or key, the POST routes
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -46,6 +48,18 @@ class GrantsUpdate(BaseModel):
     tools: list[str] = Field(max_length=50, description="the whole list: anything left out is taken back")
 
 
+class AnswerCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    approve: bool
+
+
+class ToolModesUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    modes: dict[str, Literal["auto", "ask", "check_first"]] = Field(
+        max_length=100, description="the whole setting: a tool left out goes back to auto"
+    )
+
+
 class ToolOut(BaseModel):
     name: str
     description: str
@@ -68,6 +82,8 @@ class ConversationOut(BaseModel):
     id: uuid.UUID
     title: str | None
     granted_tools: list[str]
+    tool_modes: dict[str, str]
+    approved_tools: list[str]
     created_at: datetime
     updated_at: datetime
 
@@ -83,6 +99,12 @@ class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
 
 
+class AskOut(BaseModel):
+    id: str
+    name: str
+    input: Any
+
+
 class RunOut(BaseModel):
     id: uuid.UUID
     conversation_id: uuid.UUID
@@ -90,6 +112,8 @@ class RunOut(BaseModel):
     stop_reason: str | None
     error: str | None
     model: str
+    # While status is waiting: the tool calls that run, exactly as shown here, if the user says yes.
+    asks: list[AskOut] | None = None
     tool_calls: int
     model_calls: int
     input_tokens: int
@@ -146,6 +170,7 @@ def _run_out(db: Session, run: AgentRun) -> RunOut:
         stop_reason=run.stop_reason,
         error=run.error,
         model=run.model,
+        asks=run.pending["asks"] if run.pending else None,
         tool_calls=run.tool_calls,
         model_calls=len(entries),
         input_tokens=sum(e.input_tokens or 0 for e in settled),
@@ -204,6 +229,8 @@ def get_conversation(conversation_id: uuid.UUID, tenant_id: TenantId, db: DbSess
         id=row.id,
         title=row.title,
         granted_tools=row.granted_tools,
+        tool_modes=row.tool_modes,
+        approved_tools=row.approved_tools,
         created_at=row.created_at,
         updated_at=row.updated_at,
         messages=[MessageOut.model_validate(m, from_attributes=True) for m in messages],
@@ -221,9 +248,37 @@ def send_message(conversation_id: uuid.UUID, body: MessageCreate, tenant_id: Ten
         run_id = runner.start_run(settings, tenant_id, conversation_id, body.text)
     except runner.ConversationGone as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from exc
+    except runner.RunWaiting as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the agent is waiting for your answer to its question") from exc
     except runner.RunConflict as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, "this conversation is still answering a message") from exc
     turn = runner.run_turn(settings, tenant_id, conversation_id, run_id)
+    db.commit()
+    return TurnOut(run=_run_out(db, db.get(AgentRun, run_id)), reply=turn.reply)
+
+
+@router.post("/v1/agent/conversations/{conversation_id}/runs/{run_id}/answer", response_model=TurnOut)
+def answer_run(
+    conversation_id: uuid.UUID, run_id: uuid.UUID, body: AnswerCreate, tenant_id: TenantId, db: DbSession
+) -> TurnOut:
+    """Yes runs the tool calls the run showed; no tells the model they did not run. Either way the run then carries on
+    and waits for the answer, as send_message does. The model has no tool that reaches this route."""
+    _require_available()
+    settings = get_settings()
+    db.commit()
+    try:
+        pending = runner.claim_answer(tenant_id, conversation_id, run_id, body.approve)
+    except runner.ConversationGone as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "run not found") from exc
+    except runner.NotWaiting as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this run is not waiting for an answer") from exc
+    audit(
+        "agent.answer",
+        run_id=str(run_id),
+        approve=body.approve,
+        tools=[ask["name"] for ask in pending["asks"]],
+    )
+    turn = runner.run_turn(settings, tenant_id, conversation_id, run_id, answered=pending)
     db.commit()
     return TurnOut(run=_run_out(db, db.get(AgentRun, run_id)), reply=turn.reply)
 
@@ -269,6 +324,23 @@ def set_grants(conversation_id: uuid.UUID, body: GrantsUpdate, tenant_id: Tenant
     row.granted_tools = sorted(set(body.tools))
     db.commit()
     audit("agent.grants_changed", conversation_id=str(row.id), tools=row.granted_tools)
+    return ConversationOut.model_validate(row, from_attributes=True)
+
+
+@router.put("/v1/agent/conversations/{conversation_id}/tool-modes", response_model=ConversationOut)
+def set_tool_modes(
+    conversation_id: uuid.UUID, body: ToolModesUpdate, tenant_id: TenantId, db: DbSession
+) -> ConversationOut:
+    """The caller's decision, never the model's. Works while the agent is off. Saving clears earlier check_first yeses,
+    so the agent asks again. A call already waiting keeps its question."""
+    known = {t.name for t in tools.TOOLS}
+    if set(body.modes) - known:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "not a tool name; see GET /v1/agent/tools")
+    row = _owned(db, tenant_id, conversation_id)
+    row.tool_modes = {name: mode for name, mode in sorted(body.modes.items()) if mode != "auto"}
+    row.approved_tools = []
+    db.commit()
+    audit("agent.tool_modes_changed", conversation_id=str(row.id), modes=row.tool_modes)
     return ConversationOut.model_validate(row, from_attributes=True)
 
 

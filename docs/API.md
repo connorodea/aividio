@@ -704,6 +704,19 @@ Body: `{"tools": [string]}`, the whole list: anything left out is taken back. Al
 tools in this conversation. 200 with the conversation. 422 for a name that is not a tool taking a grant. Works while the
 agent is off. See [AGENT.md](AGENT.md#grants).
 
+### `PUT /v1/agent/conversations/{conversation_id}/tool-modes`
+
+Body: `{"modes": {tool: "auto" | "ask" | "check_first"}}`, the whole setting: a tool left out goes back to `auto`, and
+earlier `check_first` yeses are cleared. 200 with the conversation (`tool_modes`, `approved_tools`). 422 for an unknown tool
+or mode. 404 for another tenant's conversation. Works while the agent is off. See [AGENT.md](AGENT.md#permission-modes).
+
+### `POST /v1/agent/conversations/{conversation_id}/runs/{run_id}/answer`
+
+Body: `{"approve": boolean}`. Answers a run whose `status` is `waiting`, and whose `asks` list `[{id, name, input}]` the
+tool calls. Waits for the run to go on, and returns the same `{run, reply}` as sending a message; the run can wait again.
+409 if the run is not waiting or another request answered it. 404 for another tenant's run. 503 while the agent is off.
+While a run waits, `POST .../messages` answers 409.
+
 ### `GET /v1/agent/costs`
 
 This tenant's money for one calendar month (UTC). Works while the agent is off. Query `month` (`YYYY-MM`, default this

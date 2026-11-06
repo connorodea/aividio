@@ -8,11 +8,14 @@ import {
   formatUsd,
   runProblem,
   titleFrom,
+  TOOL_MODES,
+  withToolMode,
   type AgentAction,
   type AgentRun,
   type AgentTool,
   type ChatItem,
   type ConversationDetail,
+  type ToolMode,
 } from "@/lib/agent";
 import { Notice, button, card, input } from "./ui";
 
@@ -113,12 +116,14 @@ function RunHistory({ runs, actions }: { runs: AgentRun[]; actions: AgentAction[
 export function AgentChat({
   available,
   grantable,
+  allTools,
   initial,
   initialRuns,
   initialActions,
 }: {
   available: boolean;
   grantable: AgentTool[];
+  allTools: AgentTool[];
   initial: ConversationDetail | null;
   initialRuns: AgentRun[];
   initialActions: AgentAction[];
@@ -135,6 +140,7 @@ export function AgentChat({
 
   const items = chatItems(detail?.messages ?? []);
   const running = sending === null && runs[0]?.status === "running";
+  const waiting = sending === null && runs[0]?.status === "waiting" ? runs[0] : null;
 
   useEffect(() => {
     const log = logRef.current;
@@ -155,7 +161,7 @@ export function AgentChat({
   async function send(event?: FormEvent) {
     event?.preventDefault();
     const words = text.trim();
-    if (!words || sending !== null || running) return;
+    if (!words || sending !== null || running || waiting) return;
     setSending(words);
     setProblem(null);
     setText("");
@@ -182,6 +188,43 @@ export function AgentChat({
     }
     if (id !== null && id !== detail?.id) router.replace(`/agent?c=${id}`);
     else router.refresh();
+  }
+
+  async function answer(approve: boolean) {
+    if (!detail || !waiting) return;
+    setSending(approve ? "Yes, go ahead." : "No, do not do that.");
+    setProblem(null);
+    try {
+      // Sent once, never retried: a repeat could run the tool twice, and the server refuses a second answer.
+      const turn = await call<{ run: AgentRun; reply: string | null }>(
+        `conversations/${detail.id}/runs/${waiting.id}/answer`,
+        { method: "POST", body: JSON.stringify({ approve }) },
+      );
+      setProblem(runProblem(turn.run, turn.reply));
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "The answer did not go through.");
+    } finally {
+      await reload(detail.id).catch(() => undefined);
+      setSending(null);
+    }
+    router.refresh();
+  }
+
+  async function changeMode(name: string, mode: ToolMode) {
+    if (!detail) return;
+    setSavingGrants(true);
+    setProblem(null);
+    try {
+      const saved = await call<ConversationDetail>(`conversations/${detail.id}/tool-modes`, {
+        method: "PUT",
+        body: JSON.stringify({ modes: withToolMode(detail.tool_modes, name, mode) }),
+      });
+      setDetail({ ...detail, tool_modes: saved.tool_modes, approved_tools: saved.approved_tools });
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "The change was not saved.");
+    } finally {
+      setSavingGrants(false);
+    }
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -238,6 +281,29 @@ export function AgentChat({
             </button>
           </div>
         ) : null}
+        {waiting ? (
+          <div className="space-y-3 border-t border-line px-5 py-4" data-testid="agent-ask">
+            <p className="text-sm font-medium">The agent is waiting for your answer. It wants to run:</p>
+            <ul className="space-y-2">
+              {(waiting.asks ?? []).map((ask) => (
+                <li key={ask.id} className="rounded-lg bg-sunken p-3 text-sm">
+                  <span className="font-mono font-medium">{ask.name}</span>
+                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-muted">
+                    {JSON.stringify(ask.input, null, 2)}
+                  </pre>
+                </li>
+              ))}
+            </ul>
+            <div className="flex gap-2">
+              <button type="button" disabled={!available} className={`${button.primary} disabled:opacity-50`} onClick={() => void answer(true)}>
+                Yes, run it
+              </button>
+              <button type="button" disabled={!available} className={`${button.secondary} disabled:opacity-50`} onClick={() => void answer(false)}>
+                No
+              </button>
+            </div>
+          </div>
+        ) : null}
         {problem ? (
           <div className="px-5 pb-3" data-testid="agent-problem">
             <Notice tone="warn">{problem}</Notice>
@@ -260,7 +326,7 @@ export function AgentChat({
           />
           <button
             type="submit"
-            disabled={!available || sending !== null || running || !text.trim()}
+            disabled={!available || sending !== null || running || waiting !== null || !text.trim()}
             className={`${button.primary} disabled:opacity-50`}
           >
             Send
@@ -294,6 +360,44 @@ export function AgentChat({
               </li>
             ))}
           </ul>
+        </section>
+      ) : null}
+
+      {detail ? (
+        <section aria-labelledby="agent-modes" className={`${card} p-5`}>
+          <details>
+            <summary className="cursor-pointer select-none">
+              <h2 id="agent-modes" className="inline font-display text-lg font-semibold">
+                When to ask you first
+              </h2>
+            </summary>
+            <p className="mt-2 text-sm text-muted">
+              For this conversation. Always ask stops at every call. Check first stops once, then a yes covers the rest
+              of this conversation. A yes also allows a tool from the list above for that call.
+            </p>
+            <ul className="mt-3 space-y-2">
+              {allTools.map((tool) => (
+                <li key={tool.name} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <label htmlFor={`mode-${tool.name}`} className="font-mono">
+                    {tool.name}
+                  </label>
+                  <select
+                    id={`mode-${tool.name}`}
+                    className={`${input} w-auto`}
+                    disabled={savingGrants}
+                    value={detail.tool_modes[tool.name] ?? "auto"}
+                    onChange={(event) => void changeMode(tool.name, event.target.value as ToolMode)}
+                  >
+                    {TOOL_MODES.map((mode) => (
+                      <option key={mode.value} value={mode.value}>
+                        {mode.label}
+                      </option>
+                    ))}
+                  </select>
+                </li>
+              ))}
+            </ul>
+          </details>
         </section>
       ) : null}
 

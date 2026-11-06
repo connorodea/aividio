@@ -2228,6 +2228,31 @@
       "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
     },
     {
+      "id": "VS-13-008",
+      "title": "Agent per-tool permission modes: auto, always ask, check first",
+      "status": "In Review",
+      "priority": "P1",
+      "dependencies": [
+        "VS-13-002"
+      ],
+      "points": 3,
+      "effort": "M",
+      "todoist_id": "6hvH24p35q358WMj",
+      "evidence": "tests/test_agent_permissions.py real Postgres, real SDK on a scripted transport; web/e2e/agent_permissions.spec.ts in Chrome through the real API with a scripted model, agent-runs/loop-12h/evidence/iter24/. No live Anthropic call: no key, agent off in production.",
+      "acceptance": [
+        "An ask pauses the run with no budget or memory held and survives a restart",
+        "A yes runs exactly what was shown; a no runs nothing and the model is told",
+        "The model cannot change a mode or answer",
+        "A schedule never waits"
+      ],
+      "feature_map": [],
+      "phase": "P11",
+      "owner": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
+    },
+    {
       "id": "VS-13-005",
       "title": "Agent continuous mode",
       "status": "Done",
