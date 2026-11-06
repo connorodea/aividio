@@ -5,8 +5,8 @@ Talk to Video Studio and the agent does the work: it writes scripts, keeps draft
 call is made.
 
 Built so far (VS-13-001 to VS-13-003, and the API and worker part of VS-13-004): the API below, the budget, all the tools
-below, grants, the audit log, the dashboard screen, schedules, continuous mode and alerts. Not built yet: schedules on
-the dashboard; the cost view.
+below, grants, the audit log, the dashboard screen, schedules, continuous mode, alerts, the cost view and traces. Not built yet: schedules on the
+dashboard.
 The design is in [agent/AGENT-CONTROL-DESIGN.md](agent/AGENT-CONTROL-DESIGN.md).
 
 ## Turn it on (operator)
@@ -41,6 +41,49 @@ history: for each message its status, tokens, Claude cost, and every action from
 as plain text, never as markup or links. While the agent is off the screen says why, the composer is disabled, and earlier
 conversations can still be read.
 
+## Costs and traces
+
+**Agent > Costs** and `GET /v1/agent/costs?month=YYYY-MM` show one account's month. **Agent > Trace** and
+`GET /v1/agent/conversations/{id}/trace` show each run of a conversation: every model call and tool call in order, the
+tool's result, the money, and the job it started. Both work while the agent is off. Trace results are stored tool text and
+show as plain text.
+
+| Figure | Means |
+|---|---|
+| Claude reconciled | Priced from the usage the provider reported for that call, or set by the operator after checking the console |
+| Claude estimated | A call whose charge is not known, counted at its reservation, the most it could cost. It counts against the budget until reconciled |
+| Reserved for reconciled calls | What those calls held before they ran, next to what they cost |
+| Video providers, recorded | What finished jobs wrote down: research or the director pipeline's model calls, the upload title model call, paid images and clips |
+| From the agent | The part from jobs a paid agent tool started |
+
+Claude and video provider money are never added together: the first is limited by the agent budget, the second by each
+provider's own per-job limit.
+
+**The provider figure is not a bill.** `not_recorded` in the answer lists what no job records today: the script model call
+on a job without medical research, research and paid media on a job or attempt that failed, and any difference from the
+provider's invoice, because media figures use the configured price per item. Jobs made before this existed have no record;
+`jobs_with_a_record` says how many do. The Claude figure uses the configured prices (`VS_AGENT_PRICE_VERSION`), so compare
+it with the Anthropic console now and then.
+
+### For the operator
+
+A tenant sees only its own money. The whole server's month, against the one monthly cap, and every call whose charge
+nobody knows:
+
+```
+docker exec video-studio-api-1 video-studio agent-costs [--month 2026-10]
+```
+
+A call that timed out or got a 5xx keeps counting at its reservation, because the provider may have done the work. To clear
+one, find the real charge in the Anthropic console (use `provider_message_id` and the time; a call with no billed usage is
+0), then:
+
+```
+docker exec video-studio-api-1 video-studio agent-reconcile <id> --usd 0.0012 --note "console, 2026-11-01"
+```
+
+Each entry can be reconciled once; a call that may still be running is refused. The note is kept on the entry.
+
 ## What it can do
 
 | Tool | Does | Counts as paid |
@@ -57,6 +100,7 @@ conversations can still be read.
 | `edit_job`, `export_job` | a new video with changed captions, or in another shape | yes |
 | `list_job_files` | a finished job's file names, without links | no |
 | `get_analytics`, `get_account`, `get_recommendation` | read job numbers, plan and usage, the favoured template | no |
+| `get_costs` | this account's Claude and video provider money this month | no |
 | `list_schedules`, `pause_schedule` | read this account's schedules; stop one until it is resumed | no |
 
 These need a [grant](#grants) and do nothing without one:

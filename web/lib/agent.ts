@@ -57,6 +57,71 @@ export type AgentAlert = {
   read_at: string | null;
 };
 
+export type ClaudeCosts = {
+  reconciled_usd: number;
+  estimated_usd: number;
+  charged_usd: number;
+  reserved_for_reconciled_usd: number;
+  model_calls: number;
+  reconciled_calls: number;
+  estimated_calls: number;
+  uncertain_calls: number;
+  refused_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_write_tokens: number;
+  cache_read_tokens: number;
+};
+
+export type AgentCosts = {
+  month: string;
+  model: string;
+  price_version: string;
+  tenant_cap_usd: number | null;
+  claude: ClaudeCosts;
+  provider: {
+    recorded_usd: number;
+    jobs: number;
+    jobs_with_a_record: number;
+    agent_recorded_usd: number;
+    agent_jobs: number;
+    not_recorded: string[];
+  };
+};
+
+export type TraceEvent = {
+  kind: "model_call" | "tool_call";
+  at: string;
+  finished_at: string | null;
+  state: string | null;
+  model: string | null;
+  reserved_usd: number | null;
+  charged_usd: number | null;
+  estimated: boolean | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_write_tokens: number | null;
+  cache_read_tokens: number | null;
+  note: string | null;
+  tool: string | null;
+  outcome: string | null;
+  status_code: number | null;
+  arguments: unknown;
+  result: string | null;
+  job_id: string | null;
+  job_status: string | null;
+  provider_usd: number | null;
+};
+
+export type RunTrace = { run: AgentRun; events: TraceEvent[] };
+
+/** The month before or after a "YYYY-MM" month. */
+export function shiftMonth(month: string, by: number): string {
+  const [year, number] = month.split("-").map(Number);
+  const date = new Date(Date.UTC(year, number - 1 + by, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
 export type ChatItem =
   | { kind: "text"; key: string; role: "user" | "assistant"; text: string }
   | { kind: "tool"; key: string; name: string; result: string | null; isError: boolean };
@@ -120,6 +185,7 @@ const ALLOWED: Record<string, RegExp[]> = {
   GET: [
     /^status$/,
     /^tools$/,
+    /^costs$/,
     /^conversations$/,
     new RegExp(`^conversations/${UUID}$`, "i"),
     new RegExp(`^conversations/${UUID}/(runs|actions)$`, "i"),

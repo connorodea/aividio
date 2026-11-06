@@ -81,6 +81,8 @@ class Providers:
     research: "Researcher | None" = None
     # Set when the director pipeline runs this job (docs/pipeline/PIPELINE.md).
     director: "DirectorDeps | None" = None
+    # The per-job spend of each paid media tier this job can use.
+    media_budgets: tuple = ()
 
 
 def ai_visuals_available(settings: Settings) -> bool:
@@ -281,6 +283,7 @@ def build_providers(
 ) -> Providers:
     """`voice`, `speed` and `visuals` are a job's choices (POST /v1/jobs); None keeps the server voice, the template
     pace and the server's visuals. `visuals="stock"` never builds a paid media provider."""
+    media_budgets: list = []
     from video_studio.providers.offline import EspeakTTS, ProceduralMediaProvider
 
     script = build_script_provider(settings)
@@ -294,7 +297,7 @@ def build_providers(
             raise ProviderError("VS_PEXELS_API_KEY is not set", retryable=False)
         media = PexelsMediaProvider(settings.pexels_api_key)
     elif settings.media_provider in AI_MEDIA_PROVIDERS:
-        media = _ai_media(settings) if used == "ai" else stock_media(settings)
+        media = _ai_media(settings, media_budgets) if used == "ai" else stock_media(settings)
     elif visuals is not None:  # an explicit choice on a procedural server still gets real stock when a key is set
         media = stock_media(settings)
     else:
@@ -318,7 +321,9 @@ def build_providers(
 
     research = from_settings(settings)
     director = build_director(settings, research, voice, used) if uses_director(settings) else None
-    return Providers(script=script, media=media, tts=tts, research=research, director=director)
+    return Providers(
+        script=script, media=media, tts=tts, research=research, director=director, media_budgets=tuple(media_budgets)
+    )
 
 
 def build_script_provider(settings: Settings) -> ScriptProvider:
@@ -387,7 +392,7 @@ def _replicate_client(settings: Settings):
     )
 
 
-def _ai_media(settings: Settings) -> MediaProvider:
+def _ai_media(settings: Settings, budgets: list | None = None) -> MediaProvider:
     """AI visuals for the one-shot pipeline: Replicate first, then fal, then free stock. Each paid provider has its
     own per-job USD budget; a failure or an exhausted budget degrades to the next tier instead of failing the job."""
     from video_studio.providers.budget import CostBudget, FallbackMediaProvider
@@ -402,6 +407,8 @@ def _ai_media(settings: Settings) -> MediaProvider:
 
         # One budget per job: build_providers runs once per pipeline run.
         r_client, r_budget = _replicate_client(settings), CostBudget(settings.replicate_max_usd_per_job)
+        if budgets is not None:
+            budgets.append(r_budget)
         r_image = ReplicateImageProvider(
             r_client, r_budget, settings.replicate_image_model, settings.replicate_image_price_usd
         )
@@ -424,6 +431,8 @@ def _ai_media(settings: Settings) -> MediaProvider:
         from video_studio.providers.fal import FalClient, FalImageProvider, FalVideoProvider
 
         f_client, f_budget = FalClient(settings.fal_api_key), CostBudget(settings.fal_max_usd_per_job)
+        if budgets is not None:
+            budgets.append(f_budget)
         f_image = FalImageProvider(f_client, f_budget, settings.fal_image_model)
         f_video = (
             partial(
@@ -987,6 +996,8 @@ def run_pipeline(
     )
     if sheet is not None:
         summary["research"] = _research_summary(job_dir, sheet)
+    if providers.media_budgets:
+        summary["media_cost_usd"] = round(sum(b.spent_usd for b in providers.media_budgets), 6)
     if warnings:
         summary["warnings"] = warnings
     _write_json(job_dir / "verify.json", summary)

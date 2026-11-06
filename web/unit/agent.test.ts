@@ -5,6 +5,7 @@ import {
   formatUsd,
   isAllowedAgentPath,
   runProblem,
+  shiftMonth,
   titleFrom,
   type AgentMessage,
 } from "../lib/agent";
@@ -45,6 +46,14 @@ test("the dashboard can mark an alert read but cannot forward anything else unde
   expect(isAllowedAgentPath("POST", ["alerts", "..", "read"])).toBe(false);
   expect(isAllowedAgentPath("DELETE", ["alerts", ID])).toBe(false);
   expect(isAllowedAgentPath("GET", ["alerts"])).toBe(false);
+});
+
+test("the cost screen can read costs, and months step across a year", () => {
+  expect(isAllowedAgentPath("GET", ["costs"])).toBe(true);
+  expect(isAllowedAgentPath("POST", ["costs"])).toBe(false);
+  expect(shiftMonth("2026-01", -1)).toBe("2025-12");
+  expect(shiftMonth("2026-12", 1)).toBe("2027-01");
+  expect(shiftMonth("2026-10", 1)).toBe("2026-11");
 });
 
 test("small costs stay readable", () => {

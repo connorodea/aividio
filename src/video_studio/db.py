@@ -444,6 +444,11 @@ class AgentAction(Base):
     outcome: Mapped[str] = mapped_column(String(16))
     status_code: Mapped[int | None] = mapped_column(Integer)
     arguments: Mapped[dict | None] = mapped_column(JSON)
+    tool_use_id: Mapped[str | None] = mapped_column(String(200))
+    # The job a paid tool started. Its provider cost is on the job.
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_agent_actions_job_id"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -451,7 +456,8 @@ class AgentAction(Base):
 class AgentLedgerEntry(Base):
     """One model call's charge, in millionths of a dollar. It outlives its tenant and run: the money was spent.
 
-    reserved: written before the call. settled: the provider's usage is known. released: the provider refused the
+    reserved: written before the call. settled: the provider's usage is known, or an operator reconciled the charge
+    (the note then starts "reconciled:"). released: the provider refused the
     call, so nothing was charged. uncertain: the outcome is unknown, so the reservation keeps counting."""
 
     __tablename__ = "agent_ledger"

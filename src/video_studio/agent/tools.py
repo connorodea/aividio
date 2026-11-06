@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
 from video_studio import api, caption_api, draft_api, upload_api
+from video_studio.agent import costs
 from video_studio.caption_pipeline import CaptionOptions
 from video_studio.config import Settings
 from video_studio.db import AgentAction, AgentConversation, AgentRun, session_scope, utcnow
@@ -333,6 +334,10 @@ def _list_transitions(c: Context, _p: Nothing) -> list[dict]:
     return api.transitions(c.tenant_id)
 
 
+def _get_costs(c: Context, _p: Nothing) -> dict:
+    return costs.tenant_month(c.db, c.tenant_id, None, utcnow())
+
+
 def _get_analytics(c: Context, p: Analytics) -> dict:
     return api.analytics(c.tenant_id, c.db, days=p.days)
 
@@ -432,6 +437,7 @@ _TOOLS = (
     Tool("list_caption_fonts", "The caption fonts this account uploaded.", Nothing, _list_caption_fonts),
     Tool("list_transitions", "The scene transitions this server offers.", Nothing, _list_transitions),
     Tool("get_analytics", "Job counts, render times and failures over a number of days.", Analytics, _get_analytics),
+    Tool("get_costs", "This month's Claude and video provider spending on this account.", Nothing, _get_costs),
     Tool("get_account", "This account's plan, limits and usage this period.", Nothing, _get_account),
     Tool("get_recommendation", "The template this account's experiments favour.", Nothing, _get_recommendation),
     Tool(
@@ -528,7 +534,7 @@ def _granted(tenant_id: uuid.UUID, run_id: uuid.UUID) -> list[str]:
 
 
 def _begin_action(
-    tenant_id: uuid.UUID, run_id: uuid.UUID, tool: str, outcome: str, arguments: dict | None
+    tenant_id: uuid.UUID, run_id: uuid.UUID, tool: str, outcome: str, arguments: dict | None, tool_use_id: str
 ) -> uuid.UUID:
     with session_scope() as db:
         conversation_id = db.scalar(select(AgentRun.conversation_id).where(AgentRun.id == run_id))
@@ -539,35 +545,38 @@ def _begin_action(
             tool=tool,
             outcome=outcome,
             arguments=arguments,
+            tool_use_id=tool_use_id[:200],
         )
         db.add(action)
         db.flush()
         return action.id
 
 
-def _end_action(action_id: uuid.UUID, outcome: str, status_code: int | None) -> None:
+def _end_action(action_id: uuid.UUID, outcome: str, status_code: int | None, job_id: uuid.UUID | None) -> None:
     with session_scope() as db:
         action = db.get(AgentAction, action_id)
         action.outcome, action.status_code, action.finished_at = outcome, status_code, utcnow()
+        action.job_id = job_id
 
 
 def _run_tool(
     settings: Settings, tool: Tool, params: _Params, tenant_id: uuid.UUID, run_id: uuid.UUID, tool_use_id: str
-) -> tuple[str, str, int | None]:
-    """Returns (text for the model, outcome, status code)."""
+) -> tuple[str, str, int | None, uuid.UUID | None]:
+    """Returns (text for the model, outcome, status code, the job a paid tool started)."""
     try:
         with session_scope() as db:
             result = tool.handler(Context(tenant_id, run_id, tool_use_id, db), params)
             text = json.dumps({"untrusted_data": _plain(result)}, ensure_ascii=False, default=str)
+            job_id = result.id if tool.paid and isinstance(result, api.JobOut) else None
     except ValidationError as exc:
-        return f"error: invalid arguments: {_problem(exc)}", "invalid", None
+        return f"error: invalid arguments: {_problem(exc)}", "invalid", None, None
     except HTTPException as exc:
-        return f"error: {exc.status_code}: {json.dumps(exc.detail, default=str)}", "refused", exc.status_code
+        return f"error: {exc.status_code}: {json.dumps(exc.detail, default=str)}", "refused", exc.status_code, None
     except Exception:
         log.exception("agent tool %s failed", tool.name)
-        return "error: this action failed on the server", "failed", None
+        return "error: this action failed on the server", "failed", None, None
     limit = settings.agent_max_tool_result_chars
-    return (text if len(text) <= limit else text[:limit] + "...[cut]"), "ok", None
+    return (text if len(text) <= limit else text[:limit] + "...[cut]"), "ok", None, job_id
 
 
 def execute(
@@ -582,27 +591,27 @@ def execute(
     try:
         if tool is None:
             outcome = "unknown_tool"
-            _begin_action(tenant_id, run_id, label, outcome, None)
+            _begin_action(tenant_id, run_id, label, outcome, None, tool_use_id)
             return "error: there is no such tool", True
         try:
             params = tool.params.model_validate(raw)
         except ValidationError as exc:
             outcome = "invalid"
-            _begin_action(tenant_id, run_id, label, outcome, None)
+            _begin_action(tenant_id, run_id, label, outcome, None, tool_use_id)
             return f"error: invalid arguments: {_problem(exc)}", True
         arguments = _audit_value("", params.model_dump(exclude_unset=True))
         if tool.needs_grant and tool.name not in _granted(tenant_id, run_id):
             outcome = "denied"
-            _begin_action(tenant_id, run_id, label, outcome, arguments)
+            _begin_action(tenant_id, run_id, label, outcome, arguments, tool_use_id)
             return (
                 f"error: {tool.name} needs the user's permission and does not have it. You cannot give it. Tell the "
                 "user what you wanted to do, and that they can allow this action for this conversation.",
                 True,
             )
-        action_id = _begin_action(tenant_id, run_id, label, "started", arguments)
-        text, outcome, status_code = _run_tool(settings, tool, params, tenant_id, run_id, tool_use_id)
+        action_id = _begin_action(tenant_id, run_id, label, "started", arguments, tool_use_id)
+        text, outcome, status_code, job_id = _run_tool(settings, tool, params, tenant_id, run_id, tool_use_id)
         try:
-            _end_action(action_id, outcome, status_code)
+            _end_action(action_id, outcome, status_code, job_id)
         except Exception:
             log.exception("agent action %s could not be closed", action_id)  # it stays `started`: the truth is unknown
         return text, outcome != "ok"

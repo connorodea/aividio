@@ -2252,7 +2252,7 @@
     {
       "id": "VS-13-006",
       "title": "Agent cost view, docs and acceptance evidence",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P1",
       "dependencies": [
         "VS-13-005"
@@ -2260,7 +2260,7 @@
       "points": 5,
       "effort": "M",
       "todoist_id": "6hv59xHFFH4W4VcC",
-      "evidence": "",
+      "evidence": "API, dashboard, CLI reconcile, traces, tests/test_agent_costs.py; Chrome e2e with scripted model, agent-runs/loop-12h/evidence/iter22/. Live Anthropic call and invoice compare BLOCKED: no key in production. Script model call not recorded per job.",
       "acceptance": [
         "Estimate vs reconciled, Claude vs provider, reconciliation of uncertain charges",
         "Live evidence on a real key, or BLOCKED in QUESTIONS.md"

@@ -313,8 +313,8 @@ def test_write_bundle_writes_both_files_and_resumes_without_a_second_call(tmp_pa
     _timeline(tmp_path)
     (tmp_path / "script.json").write_text(json.dumps({"title": SCRIPT.title, "sentences": SENTENCES}))
     out = write_bundle(tmp_path, _settings(), _client([LLM_REPLY]))
-    assert out == {"title": LLM_REPLY["title"], "source": "llm"}
     meta = json.loads((tmp_path / "metadata.json").read_text())
+    assert out == {"title": LLM_REPLY["title"], "source": "llm", "cost_usd": meta["usage"]["cost_usd"]}
     assert meta["cover"]["frame"] == "visual_00" and meta["cover"]["width"] == 1080
     assert Image.open(tmp_path / "cover.jpg").size == (1080, 1920)
     # A retry (or an edit that re-uses metadata.json) redraws a missing cover and never calls the LLM again.

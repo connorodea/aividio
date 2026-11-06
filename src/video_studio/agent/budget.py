@@ -10,10 +10,10 @@ import json
 import math
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -22,6 +22,10 @@ from video_studio.db import AgentLedgerEntry, session_scope, utcnow
 
 _LOCK_KEY = 0x5653_4147  # "VSAG": serializes every reservation in this deployment.
 MICROS = 1_000_000
+
+
+class ReconcileRefused(Exception):
+    """This entry's charge is already known, or its call may still be running. str() is safe to print."""
 
 
 class BudgetRefused(Exception):
@@ -153,3 +157,34 @@ def mark_uncertain(entry_id: uuid.UUID, note: str, provider_message_id: str | No
     with session_scope() as db:
         entry = db.get(AgentLedgerEntry, entry_id)
         entry.state, entry.note, entry.provider_message_id = "uncertain", note[:100], provider_message_id
+
+
+def _open_cutoff(settings: Settings, now: datetime) -> datetime:
+    # The same margin that closes a dead run: a reservation this old has no live call behind it.
+    return now - timedelta(seconds=2 * settings.agent_max_run_seconds)
+
+
+def unresolved(settings: Settings, db: Session, now: datetime) -> list[AgentLedgerEntry]:
+    """Every entry whose charge nobody knows, oldest first. Each keeps counting against the cap until reconciled."""
+    entry = AgentLedgerEntry
+    query = select(entry).where(
+        or_(entry.state == "uncertain", and_(entry.state == "reserved", entry.created_at < _open_cutoff(settings, now)))
+    )
+    return list(db.execute(query.order_by(entry.created_at)).scalars())
+
+
+def reconcile(settings: Settings, entry_id: uuid.UUID, actual: int, note: str) -> None:
+    """An operator read the real charge from the provider's console (0 if it did not bill) and records it."""
+    if actual < 0:
+        raise ReconcileRefused("the charge cannot be negative")
+    now = utcnow()
+    with session_scope() as db:
+        entry = db.execute(select(AgentLedgerEntry).where(AgentLedgerEntry.id == entry_id).with_for_update()).scalar()
+        if entry is None:
+            raise ReconcileRefused("no such ledger entry")
+        if entry.state not in ("uncertain", "reserved"):
+            raise ReconcileRefused(f"this entry is already {entry.state}")
+        if entry.state == "reserved" and entry.created_at >= _open_cutoff(settings, now):
+            raise ReconcileRefused("this call may still be running; try again later")
+        entry.state, entry.actual_micros, entry.settled_at = "settled", actual, now
+        entry.note = f"reconciled: {note}"[:100]

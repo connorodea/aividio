@@ -49,9 +49,19 @@ export default async function AgentPage({ searchParams }: { searchParams: Promis
         title="Agent"
         description="Ask for what you want in plain words. The agent writes scripts, keeps drafts and starts videos on your account."
         actions={
-          <p className="text-sm text-muted" data-testid="agent-month-spend">
-            Claude this month: <span className="font-mono text-ink">{formatUsd(status.tenant_month_usd)}</span>
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-muted" data-testid="agent-month-spend">
+              Claude this month: <span className="font-mono text-ink">{formatUsd(status.tenant_month_usd)}</span>
+            </p>
+            {detail ? (
+              <Link href={`/agent/trace?c=${detail.id}`} className={button.secondary}>
+                Trace
+              </Link>
+            ) : null}
+            <Link href="/agent/costs" className={button.secondary}>
+              Costs
+            </Link>
+          </div>
         }
       />
       {status.available ? null : (

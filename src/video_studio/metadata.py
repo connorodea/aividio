@@ -409,4 +409,5 @@ def write_bundle(job_dir: Path, settings: Settings, client: httpx.Client | None 
         )
         meta = {**meta, "cover": {"file": "cover.jpg", "frame": frame, **info}}
         _write_json(meta_path, meta)
-    return {"title": meta["title"], "source": meta["source"]}
+    usage = meta.get("usage") or {}
+    return {"title": meta["title"], "source": meta["source"], **({"cost_usd": usage["cost_usd"]} if usage else {})}

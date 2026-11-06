@@ -704,6 +704,33 @@ Body: `{"tools": [string]}`, the whole list: anything left out is taken back. Al
 tools in this conversation. 200 with the conversation. 422 for a name that is not a tool taking a grant. Works while the
 agent is off. See [AGENT.md](AGENT.md#grants).
 
+### `GET /v1/agent/costs`
+
+This tenant's money for one calendar month (UTC). Works while the agent is off. Query `month` (`YYYY-MM`, default this
+month); 422 for anything else.
+
+`{month, model, price_version, tenant_cap_usd, claude, provider}`.
+
+- `claude`: `{reconciled_usd, estimated_usd, charged_usd, reserved_for_reconciled_usd, model_calls, reconciled_calls,
+  estimated_calls, uncertain_calls, refused_calls, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens}`.
+  `charged_usd` is `reconciled_usd` plus `estimated_usd`.
+- `provider`: `{recorded_usd, jobs, jobs_with_a_record, agent_recorded_usd, agent_jobs, not_recorded}`. Only what jobs wrote
+  down; `not_recorded` lists what is not counted. Not added to the Claude money. See
+  [AGENT.md](AGENT.md#costs-and-traces).
+
+### `GET /v1/agent/conversations/{conversation_id}/trace`
+
+What each run did, newest run first. Works while the agent is off. Query `limit` (1-50 runs, default 20). 404 for another
+tenant's conversation.
+
+`[{run, events}]`, with `run` as in the runs list and `events` in the order they happened, each with `kind`, `at` and
+`finished_at`:
+
+- `model_call`: `state`, `model`, `price_version`, `provider_message_id`, `reserved_usd`, `charged_usd`, `estimated` (true
+  when `charged_usd` is only the reservation), the four token counts and `note`.
+- `tool_call`: `tool`, `outcome`, `status_code`, `arguments`, `result` (the text the model got, at most 2000 characters;
+  untrusted data), and for a paid tool that started a job, `job_id`, `job_status` and `provider_usd`.
+
 ### `GET /v1/agent/tools`
 
 What the agent can do: `[{name, description, paid, needs_grant}]`.

@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 TERMINAL = {"succeeded", "failed", "cancelled"}
@@ -80,6 +81,68 @@ def _create_tenant(args: argparse.Namespace) -> int:
     with session_scope() as db:
         tenant, key = create_tenant(db, args.name, args.plan)
         print(json.dumps({"tenant_id": str(tenant.id), "api_key": key}))
+    return 0
+
+
+def _agent_costs(args: argparse.Namespace) -> int:
+    """The deployment's month: the cap is one number for all tenants, so only the server's operator sees the total."""
+    from video_studio.agent import budget, costs
+    from video_studio.config import get_settings
+    from video_studio.db import session_scope, utcnow
+
+    settings, now = get_settings(), utcnow()
+    try:
+        start, end = costs.month_range(args.month, now)
+    except ValueError:
+        print("month must look like 2026-10", file=sys.stderr)
+        return 2
+    with session_scope() as db:
+        summary = costs.claude_summary(db, start, end)
+        open_entries = [
+            {
+                "id": str(e.id),
+                "state": e.state,
+                "tenant_id": str(e.tenant_id) if e.tenant_id else None,
+                "reserved_usd": e.reserved_micros / budget.MICROS,
+                "provider_message_id": e.provider_message_id,
+                "note": e.note,
+                "created_at": e.created_at.isoformat(),
+            }
+            for e in budget.unresolved(settings, db, now)
+        ]
+    print(
+        json.dumps(
+            {
+                "month": start.strftime("%Y-%m"),
+                "budget_usd": settings.agent_monthly_budget_usd,
+                "remaining_usd": max(0.0, settings.agent_monthly_budget_usd - summary["charged_usd"]),
+                "price_version": settings.agent_price_version,
+                **summary,
+                "to_reconcile": open_entries,
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _agent_reconcile(args: argparse.Namespace) -> int:
+    from decimal import Decimal, InvalidOperation
+
+    from video_studio.agent import budget
+    from video_studio.config import get_settings
+
+    try:
+        actual = int(Decimal(args.usd) * budget.MICROS)
+        entry_id = uuid.UUID(args.entry_id)
+        budget.reconcile(get_settings(), entry_id, actual, args.note)
+    except (InvalidOperation, ValueError, OverflowError):
+        print("give a ledger entry id and a dollar amount such as 0.0123", file=sys.stderr)
+        return 2
+    except budget.ReconcileRefused as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps({"id": str(entry_id), "state": "settled", "charged_usd": actual / budget.MICROS}))
     return 0
 
 
@@ -1147,6 +1210,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     p.add_argument("--plan", default="free", choices=["free", "pro", "business"])
     p.set_defaults(func=_create_tenant)
+
+    p = sub.add_parser(
+        "agent-costs", help="[server] The agent's Claude spend for the whole server, and what to reconcile"
+    )
+    p.add_argument("--month", help="YYYY-MM, UTC; default this month")
+    p.set_defaults(func=_agent_costs)
+
+    p = sub.add_parser("agent-reconcile", help="[server] Record the real charge of a call whose cost is unknown")
+    p.add_argument("entry_id")
+    p.add_argument("--usd", required=True, help="the charge in the provider's console; 0 if it did not bill")
+    p.add_argument("--note", required=True, help="where the figure came from")
+    p.set_defaults(func=_agent_reconcile)
 
     args = parser.parse_args(argv)
     if args.no_color:
