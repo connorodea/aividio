@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     # Tenant caption fonts (POST /v1/caption-fonts): largest accepted file and how many one tenant may keep.
     caption_font_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
     caption_fonts_per_tenant: int = Field(default=20, ge=1, le=500)
+    asset_max_bytes: int = Field(default=500 * 1024 * 1024, ge=1024)
+    assets_per_tenant: int = Field(default=200, ge=1, le=5000)
 
     openrouter_api_key: str = Field(default="", repr=False)
     openrouter_model: str = "z-ai/glm-5.3"

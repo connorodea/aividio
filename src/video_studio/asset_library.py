@@ -11,6 +11,7 @@ import json
 import re
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
@@ -19,6 +20,27 @@ from video_studio.timeline import Provenance
 
 VIDEO_SUFFIXES: Final = frozenset({".mp4", ".mov", ".webm", ".mkv"})
 Fetch = Callable[[str, int, Path], MediaResult]
+
+
+class AssetRejected(ValueError):
+    """The upload is not an acceptable clip (name, type or size)."""
+
+
+class AssetExists(AssetRejected):
+    """A clip with that name is already in the library."""
+
+
+class AssetLimit(AssetRejected):
+    """The library already holds the most clips this tenant may keep."""
+
+
+@dataclass(frozen=True)
+class ClipEntry:
+    name: str
+    size_bytes: int
+    tags: list[str]
+    license: str | None
+    author: str | None
 
 
 def library_dir(data_dir: Path, tenant_id: uuid.UUID) -> Path:
@@ -90,3 +112,65 @@ def chain_fetch(*fetches: Fetch | None) -> Fetch | None:
         raise error
 
     return fetch
+
+
+def _clean_name(filename: str) -> str:
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    stem, dot, suffix = base.rpartition(".")
+    suffix = f".{suffix.lower()}" if dot else ""
+    slug = "-".join(t for t in re.split(r"[^a-z0-9]+", stem.lower()) if t)
+    if suffix not in VIDEO_SUFFIXES or not slug:
+        allowed = ", ".join(sorted(VIDEO_SUFFIXES))
+        raise AssetRejected(f"a clip needs a name and one of these endings: {allowed}")
+    return slug[:80] + suffix
+
+
+def _entry(clip: Path) -> ClipEntry:
+    meta = _sidecar(clip)
+    tags = [str(t) for t in meta.get("tags") or []]
+    return ClipEntry(clip.name, clip.stat().st_size, tags, meta.get("license"), meta.get("author"))
+
+
+def add_clip(
+    directory: Path,
+    filename: str,
+    data: bytes,
+    tags: list[str] | None = None,
+    license: str | None = None,
+    author: str | None = None,
+    max_clips: int | None = None,
+) -> ClipEntry:
+    name = _clean_name(filename)
+    if not data:
+        raise AssetRejected("the clip is empty")
+    if max_clips is not None and len(list_clips(directory)) >= max_clips:
+        raise AssetLimit(f"{max_clips} clips are already uploaded; delete one first")
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / name
+    try:
+        with target.open("xb") as f:
+            f.write(data)
+    except FileExistsError:
+        raise AssetExists(f"{name} is already in the library; delete it first") from None
+    meta = {"tags": sorted({t.strip().lower() for t in tags or [] if t.strip()})}
+    if license:
+        meta["license"] = license
+    if author:
+        meta["author"] = author
+    target.with_suffix(".json").write_text(json.dumps(meta))
+    return _entry(target)
+
+
+def list_clips(directory: Path) -> list[ClipEntry]:
+    if not directory.is_dir():
+        return []
+    clips = sorted(p for p in directory.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_SUFFIXES)
+    return [_entry(p) for p in clips]
+
+
+def remove_clip(directory: Path, name: str) -> None:
+    clip = directory / name
+    if Path(name).name != name or clip.suffix.lower() not in VIDEO_SUFFIXES or not clip.is_file():
+        raise FileNotFoundError(name)
+    clip.unlink()
+    clip.with_suffix(".json").unlink(missing_ok=True)

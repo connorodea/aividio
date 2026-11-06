@@ -6,6 +6,7 @@ It runs on the user's machine over stdio and holds no privileges of its own: it 
 
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 from video_studio.client import Client, ClientConfig, ClientError
 
@@ -66,6 +67,23 @@ def build_server(client_factory: Callable[[], Client] | None = None):
     def list_voices() -> list:
         """The narrator voices this account can use."""
         return make_client().voices()
+
+    @server.tool()
+    def list_assets() -> list:
+        """The B-roll clips in this account's library (name, size, tags, license, author). Captioned videos match a
+        clip's tags to the narration and use it before any stock footage."""
+        return make_client().assets()
+
+    @server.tool()
+    def upload_asset(path: str, tags: str = "", license: str = "", author: str = "") -> dict:
+        """Add a local video file (.mp4, .mov, .webm, .mkv) to the B-roll library. `tags` is comma-separated; the words
+        in the file name count as tags too. `license` and `author` appear in the video's credits."""
+        return make_client().upload_asset(Path(path), tags, license, author)
+
+    @server.tool()
+    def delete_asset(name: str) -> dict:
+        """Remove a clip from the B-roll library by the name list_assets shows."""
+        return make_client().delete_asset(name)
 
     return server
 
