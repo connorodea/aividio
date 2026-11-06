@@ -41,9 +41,14 @@ tasks:
     todoist_id: 6hwcF9pc6gFqmgXj
     title: port server.py from mcp<2 FastMCP to mcp 2.x (the Hermes venv already runs mcp 2.3.0)
     spec_ref: "phase 1 to_verify"
-    status: todo
+    status: done
+    pr: [14]
     needs: []
     done_when: pyproject pins mcp>=2; test_server passes; `hermes mcp test lanes` on hermes-1 still lists 10 tools
+    note: >-
+      Deployed to hermes-1 /opt/aividio-orchestrator 2026-11-06 (backup /home/connor/aividio-orchestrator-pre-orch005);
+      venv mcp 2.3.0; `hermes mcp test lanes` lists 11 tools (the 10 + lane_create from ORCH-004). The running
+      gateway's lanes-mcp (pid 36807) keeps the old code in memory until it restarts (see ORCH-017).
   - id: ORCH-006
     todoist_id: 6hwcF9r4MXWQWVXC
     title: mac adapter (ssh to the Mac, nohup claude -p, pid + heartbeat liveness) with a fake ssh transport

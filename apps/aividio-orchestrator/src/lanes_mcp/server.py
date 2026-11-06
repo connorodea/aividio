@@ -7,7 +7,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from lanes_mcp.guards import Refused
 
@@ -33,8 +33,8 @@ def _safe(fn: Callable[[], object]) -> object:
         return {"refused": str(e)}
 
 
-def build_server(service) -> FastMCP:
-    mcp = FastMCP("lanes-mcp")
+def build_server(service) -> MCPServer:
+    mcp = MCPServer("lanes-mcp")
 
     @mcp.tool()
     def lane_list() -> object:

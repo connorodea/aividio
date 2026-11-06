@@ -26,3 +26,5 @@ Deviations from `docs/plans/2026-11-06-phase2-hermes-brain.md`.
 | 5 | 9 Step 8 | Keys `model.provider` = `openrouter`, `model.default` = `deepseek/deepseek-v4.1-flash-1017` | Keys from Hermes `config.py` (canonical `model.default`). Dated snapshot chosen over the rolling `deepseek/deepseek-v4.1-flash` alias. |
 | 6 | 9 Step 2-3 | rsync with `--backup --backup-dir=/home/connor/aividio-orchestrator-pre-p2`; config backups before append/set | Litigation hold: nothing replaced without a kept copy. |
 | 7 | 10 | `hermes cron status` warns "no scheduler" with the timer running | Only the gateway writes `cron/ticker_heartbeat`; `hermes cron tick` runs `cron.scheduler.tick(headless=True)`. Cosmetic. |
+
+ORCH-005 (2026-11-06): the `mcp<2` rows above are superseded. lanes-mcp now pins `mcp>=2` (2.3.0) and uses `mcp.server.mcpserver.MCPServer`; the `<2` pin is gone. Both venvs on hermes-1 now run mcp 2.3.0.

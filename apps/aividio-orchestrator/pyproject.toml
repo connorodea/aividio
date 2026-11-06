@@ -3,7 +3,7 @@ name = "lanes-mcp"
 version = "0.1.0"
 description = "Tool layer for the AIVIDIO Hermes orchestrator: lanes, guard rails, runtime adapters"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.7", "pyyaml>=6", "mcp>=1.2,<2"]
+dependencies = ["pydantic>=2.7", "pyyaml>=6", "mcp>=2"]
 
 [project.scripts]
 lanes-mcp = "lanes_mcp.server:main"
