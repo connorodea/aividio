@@ -522,6 +522,7 @@ def test_tool_call_limit_still_answers_every_tool_use(client, make_tenant, model
 
 def test_paid_action_limit_refuses_more_videos(client, make_tenant, model, agent_on):
     agent_on.setenv("VS_AGENT_MAX_PAID_ACTIONS_PER_RUN", "1")
+    agent_on.setenv("VS_AGENT_MAX_RUN_SECONDS", "600")  # create_job renders inline; a loaded host takes over 120 s
     get_settings.cache_clear()
     tenant_id, h = make_tenant()
     calls = [
