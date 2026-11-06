@@ -6,6 +6,7 @@ import json
 import httpx
 import pytest
 from textual.widgets import Button, DataTable, Input, OptionList, Select, Static, TextArea
+from textual.worker import WorkerCancelled
 
 import video_studio.client as client_mod
 from tests.fake_studio import FakeClient
@@ -33,7 +34,10 @@ def make_app(tmp_path, client=None, **kw):
 async def settle(pilot, rounds: int = 3) -> None:
     for _ in range(rounds):
         await pilot.pause()
-        await pilot.app.workers.wait_for_complete()
+        try:
+            await pilot.app.workers.wait_for_complete()
+        except WorkerCancelled:  # an exclusive worker (the job poll) was replaced by a newer one: expected
+            pass
     await pilot.pause()
 
 

@@ -8,6 +8,7 @@ import hashlib
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -121,13 +122,23 @@ class EspeakTTS:
         if not self.binary:
             raise ProviderError("espeak-ng is not installed", retryable=False)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        cmd = [self.binary, "-v", self.voice, "-s", str(self.wpm), "-w", str(out_path), "--", text]
-        try:
-            subprocess.run(cmd, check=True, capture_output=True, timeout=60)
-        except subprocess.TimeoutExpired as exc:
-            raise ProviderError("espeak-ng timed out", retryable=True) from exc
-        except subprocess.CalledProcessError as exc:
-            raise ProviderError(
-                f"espeak-ng failed: {exc.stderr.decode(errors='replace')[:200]}", retryable=False
-            ) from exc
+        # espeak-ng cannot open a -w path of about 200 characters or more and still exits 0, so it writes
+        # to a short temporary name and the file is moved into place.
+        with tempfile.TemporaryDirectory(prefix="vs-espeak-") as tmp:
+            short = Path(tmp) / "out.wav"
+            cmd = [self.binary, "-v", self.voice, "-s", str(self.wpm), "-w", str(short), "--", text]
+            try:
+                done = subprocess.run(cmd, check=True, capture_output=True, timeout=60)
+            except subprocess.TimeoutExpired as exc:
+                raise ProviderError("espeak-ng timed out", retryable=True) from exc
+            except subprocess.CalledProcessError as exc:
+                raise ProviderError(
+                    f"espeak-ng failed: {exc.stderr.decode(errors='replace')[:200]}", retryable=False
+                ) from exc
+            if not short.is_file() or short.stat().st_size == 0:
+                raise ProviderError(
+                    f"espeak-ng wrote no audio: {(done.stderr or b'').decode(errors='replace')[:200]}",
+                    retryable=False,
+                )
+            shutil.move(short, out_path)
         return out_path
