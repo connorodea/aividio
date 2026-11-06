@@ -7,12 +7,20 @@ fetches one clip per slot (tenant asset library first, then stock) and fills `Br
 
 from __future__ import annotations
 
+import logging
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
-from typing import Final, Literal, get_args
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, Literal, get_args
 
+from video_studio.config import Settings
 from video_studio.edit_ops import EMPHASIS_WORDS, FILLERS, Word
+
+if TYPE_CHECKING:
+    from video_studio.providers.base import MediaResult
+
+log = logging.getLogger(__name__)
 
 Layout = Literal["full", "rounded", "split-50", "split-35", "pip-tr", "pip-br"]
 LAYOUTS: Final = get_args(Layout)
@@ -150,3 +158,49 @@ def broll_filter_complex(
         parts.append(f"[{cur}][b{i}]overlay={xy}:enable='{gate}':eof_action=pass[{nxt}]")
         cur = nxt
     return ";".join(parts), cur
+
+
+# ---------- fetching ----------
+
+Fetch = Callable[[str, int, Path], "MediaResult"]  # (query, slot index, download dir) -> clip
+
+
+def stock_fetch(settings: Settings) -> Fetch | None:
+    """Pexels search-and-download when this deployment has a key; None means B-roll is unavailable here."""
+    if not settings.pexels_api_key:
+        return None
+    from video_studio.providers.pexels import PexelsMediaProvider
+
+    provider = PexelsMediaProvider(settings.pexels_api_key)
+    return lambda query, index, out_dir: provider.fetch(query, index, out_dir, 1080, 1920)
+
+
+def fetch_slots(slots: Sequence[BrollSlot], fetch: Fetch, out_dir: Path) -> tuple[list[BrollSlot], list[dict]]:
+    """Fill each slot's clip. A slot whose search or download fails is dropped, never fatal: the talking head stays.
+
+    Returns the usable slots and one credit per clip (query, source, license, author, url) for the job record.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths: list[str | None] = []
+    credits: list[dict] = []
+    for i, slot in enumerate(slots):
+        try:
+            clip = fetch(slot.query, i, out_dir)
+        except Exception:  # noqa: BLE001 - provider errors, network, empty results: all mean "no clip for this slot"
+            log.warning("no b-roll for %r", slot.query, exc_info=True)
+            paths.append(None)
+            continue
+        paths.append(str(clip.path))
+        p = clip.provenance
+        credits.append(
+            {"query": slot.query, "source": p.source, "license": p.license, "author": p.author, "url": p.url}
+        )
+    return with_paths(slots, paths), credits
+
+
+def slots_to_json(slots: Sequence[BrollSlot], credits: Sequence[dict]) -> dict:
+    return {"slots": [asdict(s) for s in slots], "credits": list(credits)}
+
+
+def slots_from_json(data: dict) -> list[BrollSlot]:
+    return [BrollSlot(**s) for s in data["slots"]]

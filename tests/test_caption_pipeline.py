@@ -397,3 +397,119 @@ def test_jobs_that_arrive_during_a_load_share_one_load():
     for t in threads:
         t.join()
     assert len(calls) == 1
+
+
+def test_broll_options_default_off_and_reject_unknown_layouts():
+    assert cp.CaptionOptions().broll_frequency == 0
+    assert cp.CaptionOptions(broll_frequency=40, broll_layout="pip-tr").broll_layout == "pip-tr"
+    with pytest.raises(ValidationError):
+        cp.CaptionOptions(broll_layout="spiral")
+    with pytest.raises(ValidationError):
+        cp.CaptionOptions(broll_frequency=101)
+
+
+def test_filtergraph_overlays_broll_under_the_captions():
+    edl = eo.Edl(5000, (eo.Segment(0, 3000, 0),), ())
+    slots = [cp.broll.BrollSlot(1500, 2500, "mountain", "rounded", "a.mp4")]
+    graph = cp.build_filtergraph(edl, (202, 360, 220, 0), None, broll_slots=slots)
+    assert "[2:v]" in graph and "enable='between(t,1.500,2.500)'" in graph
+    assert graph.index("[2:v]") < graph.index("[1:v]format=rgba[cap]")
+    assert "[v0][cap]overlay" in graph  # captions go on top of the b-roll
+    assert "[vz][cap]overlay" not in graph
+    assert "[2:v]" not in cp.build_filtergraph(edl, (202, 360, 220, 0), None)
+
+
+def _broll_words():
+    texts = [
+        "Today",
+        "we",
+        "talk",
+        "about",
+        "mountain",
+        "climbing",
+        "adventures",
+        "and",
+        "ocean",
+        "swimming",
+        "journeys",
+    ]
+    return [eo.Word(t, 300 + i * 300, 300 + i * 300 + 250) for i, t in enumerate(texts)]
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_pipeline_inserts_broll_and_records_credits(tmp_path):
+    from video_studio.providers.base import MediaResult
+    from video_studio.timeline import Provenance
+
+    source = make_video(tmp_path / "talk.mp4", 4.0, "640x360")
+    clip = make_video(tmp_path / "stock.mp4", 3.0, "320x240")
+    asked: list[str] = []
+
+    def fetch(query, index, out_dir):
+        asked.append(query)
+        return MediaResult(clip, "video", Provenance(source="pexels", license="Pexels License", author="Ann"))
+
+    opts = cp.CaptionOptions(
+        style="pop", remove_silences=False, remove_fillers=False, zoom=False, hook_title=False, broll_frequency=60
+    )
+    job = tmp_path / "job"
+    summary = cp.run_caption_pipeline(
+        source,
+        "mov",
+        "d" * 64,
+        job,
+        get_settings(),
+        opts,
+        transcriber=fake_transcriber(_broll_words()),
+        broll_fetch=fetch,
+    )
+    assert asked and summary["broll"] == len(asked)
+    saved = json.loads((job / "broll.json").read_text())
+    assert saved["credits"][0]["license"] == "Pexels License" and saved["slots"][0]["path"] == str(clip)
+    info = probe(job / "output.mp4")
+    assert any(s["codec_type"] == "audio" for s in info["streams"])
+
+    # Resuming does not search or download again.
+    cp.run_caption_pipeline(
+        source,
+        "mov",
+        "d" * 64,
+        job,
+        get_settings(),
+        opts,
+        transcriber=fake_transcriber(_broll_words()),
+        broll_fetch=fetch,
+    )
+    assert len(asked) == summary["broll"]
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_broll_failures_never_fail_the_job(tmp_path):
+    source = make_video(tmp_path / "talk.mp4", 4.0, "640x360")
+
+    def broken(query, index, out_dir):
+        raise RuntimeError("stock search is down")
+
+    opts = cp.CaptionOptions(
+        style="pop", remove_silences=False, remove_fillers=False, zoom=False, hook_title=False, broll_frequency=60
+    )
+    summary = cp.run_caption_pipeline(
+        source, "mov", "e" * 64, tmp_path / "job", get_settings(), opts,
+        transcriber=fake_transcriber(_broll_words()), broll_fetch=broken,
+    )  # fmt: skip
+    assert summary["broll"] == 0 and (tmp_path / "job" / "output.mp4").exists()
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_broll_without_a_stock_key_is_skipped(tmp_path, monkeypatch):
+    monkeypatch.setenv("VS_PEXELS_API_KEY", "")
+    get_settings.cache_clear()
+    source = make_video(tmp_path / "talk.mp4", 3.0, "320x240")
+    opts = cp.CaptionOptions(style="pop", hook_title=False, broll_frequency=50)
+    summary = cp.run_caption_pipeline(
+        source, "mov", "f" * 64, tmp_path / "job", get_settings(), opts, transcriber=fake_transcriber()
+    )
+    assert summary["broll"] == 0
