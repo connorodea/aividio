@@ -160,6 +160,10 @@ error. The error does not quote the URL.
 When the database is unavailable, every endpoint that needs it returns `503 {"detail":"database unavailable"}`
 with `Retry-After: 5`.
 
+When the server already has `VS_API_MAX_INFLIGHT` requests in flight (default 50), or no database connection frees up
+within `VS_DB_POOL_TIMEOUT_S`, an endpoint returns `503 {"detail":"server busy, retry shortly"}` with `Retry-After: 1`.
+`/health` and `/v1/media/{token}` are not limited.
+
 ### `GET /metrics`
 
 Prometheus text-format exposition. Job counts come from the database, so they include
