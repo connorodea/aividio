@@ -118,6 +118,58 @@ def channel_id_for(authorized_user: dict, service_factory=None) -> str:
     return items[0]["id"]
 
 
+def credentials_from(authorized_user: dict):
+    """OAuth credentials from a channel profile's stored credential (``channels.open_credential``). The client
+    library refreshes the access token on first use; a revoked refresh token surfaces there as ``kind="auth"``."""
+    from google.oauth2.credentials import Credentials
+
+    try:
+        return Credentials.from_authorized_user_info(authorized_user, SCOPES)
+    except Exception:
+        raise PublishError("the channel credential is not a valid OAuth credential", kind="auth") from None
+
+
+def video_status(credentials, video_ids: list[str], service_factory=None) -> dict[str, dict]:
+    """``videos.list(part=status,processingDetails)`` for up to 50 ids, keyed by video id.
+
+    An id YouTube does not list is missing from the result, so callers must only treat absence as "gone" after this
+    returns; a failed call always raises PublishError (``auth``, ``quota``, ``network`` retryable, else ``rejected``).
+    """
+    if not video_ids:
+        return {}
+    if len(video_ids) > 50:
+        raise ValueError("videos.list accepts at most 50 ids per call")
+    if service_factory is None:
+        from googleapiclient.discovery import build as _build
+
+        def service_factory(c):
+            return _build("youtube", "v3", credentials=c, cache_discovery=False)
+
+    refresh_error = _refresh_error()
+    try:
+        resp = (
+            service_factory(credentials)
+            .videos()
+            .list(part="status,processingDetails", id=",".join(video_ids), maxResults=50)
+            .execute()
+        )
+    except Exception as exc:
+        if refresh_error is not None and isinstance(exc, refresh_error):
+            raise PublishError("YouTube credentials expired or were revoked", kind="auth") from None
+        code = _http_status(exc)
+        if code is None and not isinstance(exc, _transport_errors()):
+            raise  # a bug, not a failed request
+        reason = _api_reason(exc) if code is not None else type(exc).__name__
+        if code == 401:
+            raise PublishError("YouTube rejected the credentials", kind="auth") from None
+        if code == 403 and reason in _QUOTA_REASONS:
+            raise PublishError(f"YouTube quota exceeded ({reason})", retryable=True, kind="quota") from None
+        if code is None or code in _RETRY_STATUSES or (code == 403 and reason in _RATE_REASONS):
+            raise PublishError(f"YouTube status check failed: {reason}", retryable=True, kind="network") from None
+        raise PublishError(f"YouTube status check refused: {reason}", kind="rejected") from None
+    return {item["id"]: item for item in resp.get("items") or [] if isinstance(item.get("id"), str)}
+
+
 def _utf8_truncate(text: str, max_bytes: int) -> str:
     data = text.encode("utf-8")[:max_bytes]
     while data:
@@ -136,9 +188,15 @@ def build_metadata(
     privacy: str = "private",
     category_id: str = "22",
     made_for_kids: bool = False,
+    publish_at: str | None = None,
+    contains_synthetic_media: bool | None = None,
 ) -> dict:
+    """``publish_at`` is an RFC 3339 UTC time; YouTube honours it only on a private video.
+    ``contains_synthetic_media`` sets status.containsSyntheticMedia (YouTube's altered/synthetic content flag)."""
     if privacy not in ("private", "unlisted", "public"):
         raise ValueError(f"invalid privacyStatus: {privacy!r}")
+    if publish_at is not None and privacy != "private":
+        raise ValueError("publish_at needs privacy 'private': YouTube makes the video public at that time")
 
     # The Data API rejects < and > anywhere in the title or description.
     title = title.replace("<", "").replace(">", "")[:100]
@@ -162,6 +220,11 @@ def build_metadata(
         kept.append(tag)
         total += len(tag)
 
+    status: dict = {"privacyStatus": privacy, "selfDeclaredMadeForKids": made_for_kids}
+    if publish_at is not None:
+        status["publishAt"] = publish_at
+    if contains_synthetic_media is not None:
+        status["containsSyntheticMedia"] = contains_synthetic_media
     return {
         "snippet": {
             "title": title,
@@ -169,10 +232,7 @@ def build_metadata(
             "tags": kept,
             "categoryId": category_id,
         },
-        "status": {
-            "privacyStatus": privacy,
-            "selfDeclaredMadeForKids": made_for_kids,
-        },
+        "status": status,
     }
 
 
@@ -334,3 +394,43 @@ def upload(
             )
         progress(1.0)
         return video_id
+
+
+_SESSION_PREFIX = "https://www.googleapis.com/upload/youtube/"
+
+
+def probe_session(session_uri: str, size: int, http=None) -> tuple[str, str | None]:
+    """Ask YouTube what happened to a resumable upload session, without sending any video bytes.
+
+    Google's resumable protocol: an empty PUT with ``Content-Range: bytes */<size>`` returns 200/201 and the
+    ``videos`` resource when the upload completed, 308 while it is still open, and 404/410 once the session is
+    gone. Returns ``("complete", video_id)``, ``("incomplete", None)`` or ``("gone", None)``. "gone" does not prove
+    that no video exists; the caller must still check the channel. Any other answer raises a retryable PublishError.
+    """
+    if not session_uri.startswith(_SESSION_PREFIX):
+        raise PublishError("not a YouTube upload session URI", kind="bad_response")
+    if http is None:
+        import httplib2
+
+        http = httplib2.Http(timeout=30)
+    headers = {"Content-Length": "0", "Content-Range": f"bytes */{size}"}
+    try:
+        resp, content = http.request(session_uri, method="PUT", body=b"", headers=headers)
+    except _transport_errors() as exc:
+        raise PublishError(
+            f"upload session check failed: {type(exc).__name__}", retryable=True, kind="network"
+        ) from None
+    code = int(resp.status)
+    if code in (200, 201):
+        try:
+            video_id = json.loads(content.decode("utf-8")).get("id")
+        except (ValueError, AttributeError):
+            video_id = None
+        if not isinstance(video_id, str) or not video_id:
+            raise PublishError("upload session finished without a video id", kind="bad_response", outcome_unknown=True)
+        return "complete", video_id
+    if code == 308:
+        return "incomplete", None
+    if code in (404, 410):
+        return "gone", None
+    raise PublishError(f"upload session check returned HTTP {code}", retryable=True, kind="network")

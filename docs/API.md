@@ -981,6 +981,65 @@ YouTube refused the lookup; `503` the server cannot seal secrets (`VS_SIGNING_SE
 
 Forget the credential. Responses: `204`; `404`.
 
+## Publications
+
+A publication is the reviewed intent to put one finished job's `output.mp4` on one channel profile. Nothing here
+uploads: the worker (`VS_PUBLISHING_ENABLED=true`) claims `approved` rows. CLI: `video-studio publications`. States and recovery rules:
+[docs/PUBLICATIONS.md](PUBLICATIONS.md). All routes are tenant-scoped; another tenant's id is `404`.
+`PublicationOut` has `id`, `channel_id`, `job_id`, `state`, `metadata` (title, description, tags, privacy, kind,
+disclosures, `destination_channel_id`, `channel_version`), `metadata_version`, `artifact_sha256`,
+`approved_metadata_version`, `approved_at`, `publish_at` (UTC), `publish_at_local` (channel time zone),
+`display_timezone`, `external_video_id`, `has_upload_session` (the session URI itself is never returned),
+`attempts`, `next_attempt_at`, `last_error`, `last_error_kind`, `created_at`, `updated_at`.
+
+### `POST /v1/publications`
+
+Body: `{"job_id": uuid, "channel_id": uuid?, "title"?, "description"?, "tags"?, "privacy": "private"|"unlisted"|"public" (default private), "publish_at": RFC 3339?, "next_slot": bool?}`.
+`channel_id` defaults to the job's channel. Title, description and tags default to the job's `metadata.json`, else
+the topic; the channel's `description_notice` and synthetic-media setting are applied. `next_slot` schedules at the
+channel's next cadence slot. Responses: `201` draft; `404` job or channel not found; `409` job not succeeded or
+purged, `output.mp4` not on this server, job made for a different channel, or a live publication of this video
+on this channel already exists (`detail.existing_id`); `422` no channel, `publish_at` in the past or not private,
+`publish_at` with `next_slot`, or no cadence.
+
+### `GET /v1/publications`
+
+Newest first. Query: `channel_id`, `state`, `limit` (1–500, default 100).
+
+### `GET /v1/publications/{pub_id}`
+
+One `PublicationOut`; `404` if it is not yours.
+
+### `PATCH /v1/publications/{pub_id}`
+
+Body: any of `title`, `description`, `tags`, `privacy`, `publish_at` (`null` clears it). A change bumps
+`metadata_version` and drops the approval (state back to `awaiting_review`); an identical value changes nothing.
+`409` once the video is uploading or on YouTube.
+
+### `POST /v1/publications/{pub_id}/submit`
+
+Draft → awaiting_review.
+
+### `POST /v1/publications/{pub_id}/approve`
+
+Body `{"metadata_version": int, "artifact_sha256": str}`: both must
+match what is current, else `409`.
+
+### `POST /v1/publications/{pub_id}/cancel`
+
+Returns `{"publication": PublicationOut, "note": str}`; it is `409`
+once YouTube holds the video (change or delete it in YouTube Studio).
+
+### `POST /v1/publications/{pub_id}/reconcile`
+
+Only for `reconciliation_required`. Asks YouTube about the saved upload session and never uploads
+(`502` if YouTube does not answer).
+
+### `POST /v1/publications/{pub_id}/resolve`
+
+Only for `reconciliation_required`, after you checked the channel. Body: `{"video_id": str}` (found on the channel → `processing`) or
+`{"confirmed_absent": true}` (→ `approved`, will upload again).
+
 ### `POST /v1/uploads`
 
 Start a resumable upload of a source video (MP4, MOV, M4V, WebM or MKV, with an audio track), or of a voiceover

@@ -23,6 +23,7 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    text,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -301,6 +302,77 @@ class VoiceboxConnection(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
     base_url: Mapped[str] = mapped_column(String(2048))
     token_sealed: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PublicationState(enum.StrEnum):
+    """Lifecycle of one publication (docs/PUBLICATIONS.md)."""
+
+    DRAFT = "draft"
+    AWAITING_REVIEW = "awaiting_review"
+    APPROVED = "approved"
+    UPLOADING = "uploading"
+    PROCESSING = "processing"
+    SCHEDULED = "scheduled"
+    PUBLISHED = "published"
+    FAILED = "failed"
+    CANCELED = "canceled"
+    RECONCILIATION_REQUIRED = "reconciliation_required"
+
+
+class Publication(Base):
+    """The intent to put one rendered video on one channel, and everything known about that attempt.
+
+    The partial unique index allows one live (not canceled) publication per channel and artifact checksum, so a
+    duplicate request or a duplicate task delivery cannot create a second record for the same intent.
+    """
+
+    __tablename__ = "publications"
+    __table_args__ = (
+        Index(
+            "uq_publications_live_intent",
+            "channel_profile_id",
+            "artifact_sha256",
+            unique=True,
+            postgresql_where=text("state <> 'canceled'"),
+        ),
+        Index("ix_publications_tenant_created", "tenant_id", "created_at"),
+        Index("ix_publications_state_next", "state", "next_attempt_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    channel_profile_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("channel_profiles.id", ondelete="RESTRICT", name="fk_publications_channel_profile_id")
+    )
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_publications_job_id"), index=True
+    )
+    state: Mapped[PublicationState] = mapped_column(
+        Enum(PublicationState, name="publication_state", values_callable=lambda e: [m.value for m in e]),
+        default=PublicationState.DRAFT,
+    )
+    artifact_path: Mapped[str] = mapped_column(String(1024))
+    artifact_sha256: Mapped[str] = mapped_column(String(64))
+    # Title, description, tags, privacy and disclosures as they will be sent. Every material edit bumps the version.
+    meta: Mapped[dict] = mapped_column("metadata", JSON)
+    metadata_version: Mapped[int] = mapped_column(Integer, default=1)
+    # UTC. None means "publish when processing finishes" (privacy from the metadata); set means YouTube publishAt.
+    publish_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The channel's IANA timezone when the publication was planned, for display and DST explanations.
+    display_timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    approved_metadata_version: Mapped[int | None] = mapped_column(Integer)
+    approved_artifact_sha256: Mapped[str | None] = mapped_column(String(64))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Resumable upload session URI, sealed with tenant_secrets: it accepts bytes without OAuth.
+    upload_session_sealed: Mapped[str | None] = mapped_column(Text)
+    external_video_id: Mapped[str | None] = mapped_column(String(32))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claimed_by: Mapped[str | None] = mapped_column(String(128))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_kind: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

@@ -2326,7 +2326,7 @@
       "id": "VS-12-003",
       "phase": "P10",
       "title": "Durable publication records, approval and scheduling with reconciliation",
-      "status": "Backlog",
+      "status": "In Progress",
       "priority": "P1",
       "owner": "",
       "dependencies": [
@@ -2339,7 +2339,7 @@
       "todoist_id": "6hrjpMH94CjqQQ8C",
       "needs_decision": false,
       "feature_map": [],
-      "evidence": "",
+      "evidence": "Slice 1 (iteration 3): publications table (migration 0016), state machine, intent dedupe, approval bound to metadata version + SHA-256, SKIP LOCKED claim + lease, sealed session URI, reconcile via resumable-session probe, DST scheduling. tests/test_publications.py 29 passed (DB, 0 skipped); related 169 passed. Evidence: agent-runs/yt-24h/evidence/iter-3/. Slice 2 (iteration 4): /v1/publications API (create from a succeeded job output.mp4 with channel guard, list/get, patch, submit, approve, cancel, reconcile, resolve; tenant + channel isolation). tests/test_publication_api.py 10 passed; related 142 passed, 0 skipped (evidence/iter-4/). Slice 3 (iteration 5, 285e44f): Celery task video_studio.publish_due (per-call claim token; duplicate deliveries cannot double-upload), worker.publication_pass (expire_leases always; VS_PUBLISHING_ENABLED default off gates uploads + poll_youtube), youtube.video_status/credentials_from. tests/test_publications.py 41 + tests/test_youtube_status.py 13; related 205 passed, 0 skipped (evidence/iter-5/). Not yet: CLI, captions/thumbnails. Live upload BLOCKED (TASK-0002).",
       "evidence_required": "Tests + command output; for video changes a playable MP4 with ffprobe and frame/audio checks",
       "acceptance": [
         "States draft..published plus failed, canceled, reconciliation_required",

@@ -49,6 +49,32 @@ def periodic_pass() -> None:
             log.info("deleted %d expired upload(s)", expired)
     except Exception:
         log.warning("upload expiry pass failed", exc_info=True)
+    try:
+        publication_pass()
+    except Exception:
+        log.warning("publication pass failed", exc_info=True)
+
+
+def publication_pass() -> dict:
+    """Send stopped uploads to reconciliation; when publishing is on, start due uploads and poll YouTube."""
+    import logging
+
+    from video_studio import publications
+    from video_studio.db import session_scope
+
+    settings = get_settings()
+    with session_scope() as db:
+        lost = publications.expire_leases(db)
+        due = publications.due_count(db)
+    if lost:
+        logging.getLogger(__name__).warning("%d publication upload(s) need reconciliation", len(lost))
+    if not settings.publishing_enabled:
+        return {"lost": len(lost), "started": 0, "changed": 0}
+    started = min(due, settings.publish_batch)
+    for _ in range(started):
+        publish_due.delay()
+    changed = publications.poll_youtube(session_scope, settings.signing_secret)
+    return {"lost": len(lost), "started": started, "changed": len(changed)}
 
 
 @worker_ready.connect
@@ -133,3 +159,13 @@ def enqueue_agent_occurrence(occurrence_id: uuid.UUID) -> None:
 
 def enqueue(job_id: uuid.UUID) -> None:
     generate.delay(str(job_id))
+
+
+@celery_app.task(name="video_studio.publish_due")
+def publish_due() -> str | None:
+    """Upload one due publication. Takes no id on purpose: each delivery claims its own record (publications.py)."""
+    from video_studio import publications
+    from video_studio.db import session_scope
+
+    result = publications.publish_due(session_scope, get_settings().signing_secret)
+    return None if result is None else f"{result[0]}:{result[1].value}"

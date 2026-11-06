@@ -517,3 +517,113 @@ def test_channels_commands(fake_client_factory, capsys, tmp_path):
         ("create", {"slug": "ops", "name": "ops", "config": {"voice": "am_adam", "timezone": "America/Denver"}}),
         ("edit", "c-1", {"name": "Ops 2", "config": {"voice": "am_adam", "timezone": "America/Denver"}}),
     ]
+
+
+def _pub(**over):
+    pub = {
+        "id": "p-1",
+        "state": "awaiting_review",
+        "metadata": {"title": "Rename invoices", "privacy": "private"},
+        "metadata_version": 3,
+        "artifact_sha256": "ab" * 32,
+        "publish_at_local": "2026-11-02T09:00:00-07:00",
+        "external_video_id": None,
+        "last_error": None,
+    }
+    return {**pub, **over}
+
+
+class PubClient(FakeClient):
+    def __init__(self, **kw):
+        super().__init__(job=_ok_job(), **kw)
+        self.pub_calls = []
+
+    def publications(self, channel_id=None, state=None, limit=100):
+        self.pub_calls.append(("list", channel_id, state, limit))
+        return [_pub(last_error="quota: try later")]
+
+    def publication(self, pub_id):
+        self.pub_calls.append(("get", pub_id))
+        return _pub(id=pub_id)
+
+    def create_publication(self, body):
+        self.pub_calls.append(("create", body))
+        return _pub(state="draft")
+
+    def update_publication(self, pub_id, body):
+        self.pub_calls.append(("edit", pub_id, body))
+        return _pub(metadata_version=4)
+
+    def publication_action(self, pub_id, action, body=None):
+        self.pub_calls.append((action, pub_id, body))
+        if action == "cancel":
+            return {"publication": _pub(state="canceled"), "note": "canceled before upload; nothing was sent"}
+        if action == "approve":
+            return _pub(state="approved")
+        if action == "resolve":
+            return _pub(state="published", external_video_id=(body or {}).get("video_id"))
+        return _pub()
+
+
+def test_publications_list_show_create_edit(fake_client_factory, capsys):
+    c = PubClient()
+    fake_client_factory(c)
+    assert cli.main(["publications", "list", "--state", "awaiting_review", "--channel", "ch-1"]) == 0
+    out = capsys.readouterr().out
+    assert "p-1" in out and "Rename invoices" in out and "quota" in out
+    assert cli.main(["publications", "show", "p-1"]) == 0
+    assert "artifact_sha256" in capsys.readouterr().out
+    argv = ["publications", "create", "job-1", "--tags", "ops, ai,", "--privacy", "unlisted", "--next-slot"]
+    assert cli.main(argv) == 0
+    assert "draft" in capsys.readouterr().out
+    assert cli.main(["publications", "edit", "p-1", "--title", "New", "--publish-at", "2026-11-03T09:00:00Z"]) == 0
+    assert cli.main(["publications", "edit", "p-1", "--clear-schedule"]) == 0
+    assert c.pub_calls == [
+        ("list", "ch-1", "awaiting_review", 100),
+        ("get", "p-1"),
+        ("create", {"job_id": "job-1", "tags": ["ops", "ai"], "privacy": "unlisted", "next_slot": True}),
+        ("edit", "p-1", {"title": "New", "publish_at": "2026-11-03T09:00:00Z"}),
+        ("edit", "p-1", {"publish_at": None}),
+    ]
+    with pytest.raises(SystemExit, match="nothing to change"):
+        cli.main(["publications", "edit", "p-1"])
+    with pytest.raises(SystemExit):  # argparse: --publish-at and --next-slot are exclusive
+        cli.main(["publications", "create", "job-1", "--publish-at", "2026-11-03T09:00:00Z", "--next-slot"])
+
+
+def test_publications_approve_sends_the_shown_version(fake_client_factory, capsys, monkeypatch):
+    c = PubClient()
+    fake_client_factory(c)
+    monkeypatch.setattr("builtins.input", lambda prompt: "no")
+    assert cli.main(["publications", "approve", "p-1"]) == 1
+    assert "not approved" in capsys.readouterr().out
+    assert [call[0] for call in c.pub_calls] == ["get"]
+    monkeypatch.setattr("builtins.input", lambda prompt: "approve")
+    assert cli.main(["publications", "approve", "p-1"]) == 0
+    out = capsys.readouterr().out
+    assert "Rename invoices" in out and "ab" * 32 in out and "approved" in out
+    assert c.pub_calls[-1] == ("approve", "p-1", {"metadata_version": 3, "artifact_sha256": "ab" * 32})
+    assert cli.main(["publications", "approve", "p-1", "--yes"]) == 0
+
+
+def test_publications_cancel_submit_reconcile_resolve(fake_client_factory, capsys):
+    c = PubClient()
+    fake_client_factory(c)
+    assert cli.main(["publications", "cancel", "p-1"]) == 0
+    out = capsys.readouterr().out
+    assert "canceled" in out and "nothing was sent" in out
+    assert cli.main(["publications", "submit", "p-1"]) == 0
+    assert cli.main(["publications", "reconcile", "p-1"]) == 0
+    assert cli.main(["publications", "resolve", "p-1", "--video-id", "dQw4w9WgXcQ"]) == 0
+    assert "dQw4w9WgXcQ" in capsys.readouterr().out
+    assert cli.main(["publications", "resolve", "p-1", "--confirmed-absent"]) == 0
+    assert c.pub_calls == [
+        ("cancel", "p-1", None),
+        ("submit", "p-1", None),
+        ("reconcile", "p-1", None),
+        ("resolve", "p-1", {"video_id": "dQw4w9WgXcQ"}),
+        ("resolve", "p-1", {"confirmed_absent": True}),
+    ]
+    for argv in (["resolve", "p-1"], ["resolve", "p-1", "--video-id", "abcdefg", "--confirmed-absent"]):
+        with pytest.raises(SystemExit, match="exactly one"):
+            cli.main(["publications", *argv])

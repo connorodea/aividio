@@ -892,6 +892,113 @@ def _channels(args: argparse.Namespace) -> int:
     return 0
 
 
+PUBLICATION_STATES = (
+    "draft",
+    "awaiting_review",
+    "approved",
+    "uploading",
+    "processing",
+    "scheduled",
+    "published",
+    "failed",
+    "canceled",
+    "reconciliation_required",
+)
+
+
+def _publication_line(pub: dict) -> str:
+    when = pub.get("publish_at_local") or "not scheduled"
+    video = f" video {pub['external_video_id']}" if pub.get("external_video_id") else ""
+    return f"publication [magenta]{pub['id']}[/] {pub['state']} v{pub['metadata_version']} ({when}){video}"
+
+
+def _publication_metadata(args: argparse.Namespace) -> dict:
+    body: dict = {}
+    if args.title:
+        body["title"] = args.title
+    if args.description is not None:
+        body["description"] = args.description
+    if args.tags is not None:
+        body["tags"] = [t.strip() for t in args.tags.split(",") if t.strip()]
+    if args.privacy:
+        body["privacy"] = args.privacy
+    if args.publish_at:
+        body["publish_at"] = args.publish_at
+    return body
+
+
+def _publications(args: argparse.Namespace) -> int:
+    import json
+
+    c, console = _client(), _console()
+    cmd = args.pcmd
+    if cmd == "list":
+        from rich.table import Table
+
+        t = Table(title="Publications")
+        for col in ("id", "state", "title", "version", "publish at (channel time)", "video", "last error"):
+            t.add_column(col)
+        for pub in c.publications(channel_id=args.channel, state=args.state, limit=args.limit):
+            t.add_row(
+                pub["id"],
+                pub["state"],
+                str(pub["metadata"].get("title", ""))[:40],
+                str(pub["metadata_version"]),
+                pub.get("publish_at_local") or "",
+                pub.get("external_video_id") or "",
+                (pub.get("last_error") or "")[:40],
+            )
+        console.print(t)
+        return 0
+    if cmd == "show":
+        console.print_json(json.dumps(c.publication(args.pub_id)))
+        return 0
+    if cmd == "create":
+        body = {"job_id": args.job_id, **_publication_metadata(args)}
+        if args.channel:
+            body["channel_id"] = args.channel
+        if args.next_slot:
+            body["next_slot"] = True
+        pub = c.create_publication(body)
+    elif cmd == "edit":
+        body = _publication_metadata(args)
+        if args.clear_schedule:
+            body["publish_at"] = None
+        if not body:
+            raise SystemExit("nothing to change: give --title, --description, --tags, --privacy or --publish-at")
+        pub = c.update_publication(args.pub_id, body)
+    elif cmd == "approve":
+        # Approve exactly the video and metadata version shown here; a later edit makes the server refuse it.
+        pub = c.publication(args.pub_id)
+        meta = pub["metadata"]
+        console.print(f"title: {meta.get('title', '')}")
+        console.print(f"privacy: {meta.get('privacy', '')}  publish at: {pub.get('publish_at_local') or 'on upload'}")
+        console.print(f"metadata version {pub['metadata_version']}, video sha256 {pub['artifact_sha256']}")
+        if not args.yes:
+            answer = input("Type 'approve' to let the worker upload this exact video and metadata: ")
+            if answer.strip().lower() != "approve":
+                console.print("not approved")
+                return 1
+        body = {"metadata_version": pub["metadata_version"], "artifact_sha256": pub["artifact_sha256"]}
+        pub = c.publication_action(args.pub_id, "approve", body)
+    elif cmd == "cancel":
+        out = c.publication_action(args.pub_id, "cancel")
+        pub = out["publication"]
+        if out.get("note"):
+            console.print(out["note"])
+    elif cmd == "resolve":
+        if bool(args.video_id) == bool(args.confirmed_absent):
+            raise SystemExit("give exactly one of --video-id or --confirmed-absent")
+        body = {"video_id": args.video_id} if args.video_id else {"confirmed_absent": True}
+        pub = c.publication_action(args.pub_id, "resolve", body)
+    else:  # submit, reconcile
+        pub = c.publication_action(args.pub_id, cmd)
+    console.print(_publication_line(pub))
+    if pub.get("last_error"):
+        console.print(f"last error: {pub['last_error']}")
+    return 0
+
+
 def _cancel(args: argparse.Namespace) -> int:
     job = _client().cancel(args.job_id)
     _console().print(f"job {job['id'][:8]} -> {job['status']}")
@@ -1164,6 +1271,51 @@ def main(argv: list[str] | None = None) -> int:
         f.add_argument("--youtube-channel-id", help="UC... id of the channel this profile publishes to")
         f.add_argument("--config", help="JSON file with the whole ChannelConfig (edit: replaces it, new version)")
         f.set_defaults(func=_channels)
+
+    p = sub.add_parser(
+        "publications",
+        help="YouTube publications (docs/PUBLICATIONS.md): list, show, create, edit, submit, approve, cancel, ...",
+    )
+    psub = p.add_subparsers(dest="pcmd", required=True)
+    f = psub.add_parser("list")
+    f.add_argument("--channel", help="channel profile id")
+    f.add_argument("--state", choices=PUBLICATION_STATES)
+    f.add_argument("--limit", type=int, default=100)
+    f.set_defaults(func=_publications)
+    for name in ("create", "edit"):
+        f = psub.add_parser(name)
+        if name == "create":
+            f.add_argument("job_id", help="a succeeded job whose files are still kept")
+            f.add_argument("--channel", help="channel profile id (default: the job's channel)")
+        else:
+            f.add_argument("pub_id")
+        f.add_argument("--title")
+        f.add_argument("--description")
+        f.add_argument("--tags", help="comma-separated")
+        f.add_argument("--privacy", choices=("private", "unlisted", "public"))
+        when = f.add_mutually_exclusive_group()
+        when.add_argument("--publish-at", help="ISO 8601 time with offset, e.g. 2026-11-02T09:00:00-07:00")
+        if name == "create":
+            when.add_argument("--next-slot", action="store_true", help="the channel's next cadence slot")
+        else:
+            when.add_argument("--clear-schedule", action="store_true", help="remove publish_at")
+        f.set_defaults(func=_publications)
+    for name in ("show", "submit", "reconcile"):
+        f = psub.add_parser(name)
+        f.add_argument("pub_id")
+        f.set_defaults(func=_publications)
+    f = psub.add_parser("approve", help="approve the shown video + metadata version for upload")
+    f.add_argument("pub_id")
+    f.add_argument("--yes", action="store_true", help="do not ask")
+    f.set_defaults(func=_publications)
+    f = psub.add_parser("cancel", help="cancel before upload (cannot remove a video YouTube already has)")
+    f.add_argument("pub_id")
+    f.set_defaults(func=_publications)
+    f = psub.add_parser("resolve", help="settle reconciliation_required after checking YouTube Studio")
+    f.add_argument("pub_id")
+    f.add_argument("--video-id", help="the video YouTube did create")
+    f.add_argument("--confirmed-absent", action="store_true", help="you checked: no video was created")
+    f.set_defaults(func=_publications)
 
     p = sub.add_parser("watch", help="Live progress for a job")
     p.add_argument("job_id")

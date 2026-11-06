@@ -54,5 +54,5 @@ Unknown keys are rejected (`422`) so a typo does not silently do nothing.
 
 - Spend limits and cadence are stored and validated but not enforced; publication records (VS-12-003) and the
   cost work will use them.
-- No CLI or web screen yet; use the API. The live binding call has not run against YouTube (no OAuth client,
+- No web screen yet; use the API or `video-studio channels` (docs/CLI.md). The live binding call has not run against YouTube (no OAuth client,
   TASK-0002); it is tested with Google's client objects and a fake service.

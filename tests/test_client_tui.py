@@ -380,3 +380,29 @@ def test_waveform_empty_audio_returns_none(tmp_path, monkeypatch):
 
 def test_fmt_s():
     assert tui._fmt_s(-5) == "0:00" and tui._fmt_s(65) == "1:05"
+
+
+def test_client_publication_endpoints():
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path, dict(request.url.params), json.loads(request.content or b"{}")))
+        listing = request.url.path == "/v1/publications" and request.method == "GET"
+        return httpx.Response(200, json=[] if listing else {})
+
+    c = Client(ClientConfig("http://api", "sek"), http=_mock(handler))
+    assert c.publications() == []
+    assert seen[-1][:3] == ("GET", "/v1/publications", {"limit": "100"})
+    c.publications(channel_id="ch1", state="approved", limit=5)
+    assert seen[-1][2] == {"channel_id": "ch1", "state": "approved", "limit": "5"}
+    c.publication("p1")
+    assert seen[-1][:2] == ("GET", "/v1/publications/p1")
+    c.create_publication({"job_id": "j1"})
+    assert seen[-1][0::3] == ("POST", {"job_id": "j1"}) and seen[-1][1] == "/v1/publications"
+    c.update_publication("p1", {"publish_at": None})
+    assert seen[-1][:2] == ("PATCH", "/v1/publications/p1") and seen[-1][3] == {"publish_at": None}
+    c.publication_action("p1", "approve", {"metadata_version": 2, "artifact_sha256": "a" * 64})
+    assert seen[-1][:2] == ("POST", "/v1/publications/p1/approve") and seen[-1][3]["metadata_version"] == 2
+    c.publication_action("p1", "submit")
+    assert seen[-1][:2] == ("POST", "/v1/publications/p1/submit")
+    assert c.publication_action("p1", "submit") == {}

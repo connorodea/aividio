@@ -174,6 +174,27 @@ class Client:
     def update_channel(self, profile_id: str, body: dict) -> dict:
         return self._check(self.http.patch(f"/v1/channels/{profile_id}", json=body))
 
+    def publications(self, channel_id: str | None = None, state: str | None = None, limit: int = 100) -> list:
+        params: dict = {"limit": limit}
+        if channel_id:
+            params["channel_id"] = channel_id
+        if state:
+            params["state"] = state
+        return self._check(self._get("/v1/publications", params=params))
+
+    def publication(self, pub_id: str) -> dict:
+        return self._check(self._get(f"/v1/publications/{pub_id}"))
+
+    def create_publication(self, body: dict) -> dict:
+        return self._check(self.http.post("/v1/publications", json=body))
+
+    def update_publication(self, pub_id: str, body: dict) -> dict:
+        return self._check(self.http.patch(f"/v1/publications/{pub_id}", json=body))
+
+    def publication_action(self, pub_id: str, action: str, body: dict | None = None) -> dict:
+        """POST submit | approve | cancel | reconcile | resolve."""
+        return self._check(self.http.post(f"/v1/publications/{pub_id}/{action}", json=body or {}))
+
     def voices(self) -> list:
         return self._check(self._get("/v1/voices"))
 

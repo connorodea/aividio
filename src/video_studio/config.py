@@ -181,6 +181,10 @@ class Settings(BaseSettings):
     effects_dir: Path | None = None
 
     celery_eager: bool = False
+    # Off by default: when on, the worker uploads approved publications to YouTube with each channel's own bound
+    # credential and polls processing status (docs/PUBLICATIONS.md). Lease expiry runs either way.
+    publishing_enabled: bool = False
+    publish_batch: int = Field(default=3, ge=1, le=20)
     render_timeout_s: int = 900
     render_threads: int = 2
     max_retries: int = 3

@@ -258,6 +258,17 @@ video-studio channels show <profile id>                       # current config a
 video-studio channels edit <profile id> --config operator-daily.json --youtube-channel-id UC...   # new version
 ```
 
+Publications ([PUBLICATIONS.md](PUBLICATIONS.md)) take a finished job to YouTube only after you approve the exact
+video and metadata version:
+
+```bash
+video-studio publications create <job id> --next-slot   # draft at the channel's next cadence slot
+video-studio publications submit <id>                    # awaiting review
+video-studio publications approve <id>                   # prints title, version, sha256; asks you to type 'approve'
+video-studio publications list --state approved
+video-studio publications cancel <id>
+```
+
 Caption your own talking-head video (no full-screen app needed):
 
 ```bash
