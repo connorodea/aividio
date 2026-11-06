@@ -60,3 +60,12 @@ def check_budget(
         spent_rt = store.month_to_date(runtime=lane.runtime, now=now)
         if spent_rt >= cap:
             raise Refused(f"runtime budget reached for {lane.runtime}: ${spent_rt:.2f} of ${cap:.2f}")
+
+
+def check_brain_budget(store: Store, runtime_caps: dict[str, float], now: datetime | None = None) -> None:
+    cap = runtime_caps.get("brain")
+    if cap is None:
+        return
+    spent = store.month_to_date(runtime="brain", now=now)
+    if spent >= cap:
+        raise Refused(f"brain budget reached: ${spent:.2f} of ${cap:.2f} this month; tick refused")

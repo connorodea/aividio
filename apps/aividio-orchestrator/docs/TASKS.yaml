@@ -22,7 +22,8 @@ tasks:
     todoist_id: 6hwcF9MVXHFrQ6pj
     title: brain spend cap - record each tick's OpenRouter cost in the spend ledger (runtime "brain"), refuse the tick over cap
     spec_ref: "6 Budget"
-    status: todo
+    status: done
+    pr: [9]
     needs: []
     done_when: unit tests with a fake usage source; tick_record carries cost; cap read from orchestrator.yaml runtime_caps_usd.brain
   - id: ORCH-004
@@ -117,3 +118,10 @@ tasks:
     status: blocked
     needs: [ORCH-015]
     blocked_on: Connor decides after 6 clean shadow ticks with the lanes imported
+  - id: ORCH-017
+    todoist_id: 6hwcG3H5fhGJ4M4j
+    title: deploy the brain spend cap on hermes-1 (OpenRouter key file outside .env, openrouter_key_file + runtime_caps_usd.brain in orchestrator.yaml, ExecCondition unit)
+    spec_ref: "6 Budget"
+    status: todo
+    needs: [ORCH-003]
+    done_when: lanes-mcp-brain-gate exits 0 on hermes-1; one tick line shows cost=; key value never printed

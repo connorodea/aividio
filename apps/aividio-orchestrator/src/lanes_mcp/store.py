@@ -18,6 +18,9 @@ create table if not exists handles (
 create table if not exists spend (
   lane_id text not null, runtime text not null, usd real not null, ts real not null
 );
+create table if not exists brain_usage (
+  total_usd real not null, ts real not null
+);
 create table if not exists needs_connor (
   id integer primary key autoincrement, lane_id text, question text not null, exact_command text,
   created_at real not null, resolved_at real
@@ -83,6 +86,18 @@ class Store:
         if lane_id:
             sql, args = sql + " and lane_id=?", [*args, lane_id]
         return float(self.db.execute(sql, args).fetchone()[0])
+
+    def brain_reading(self, total_usd: float, ts: float | None = None) -> float:
+        """Store a cumulative usage reading; the rise since the last one is this tick's brain spend.
+        First reading or a drop (new key) is a baseline: 0."""
+        row = self.db.execute("select total_usd from brain_usage order by rowid desc limit 1").fetchone()
+        cost = total_usd - row[0] if row and total_usd >= row[0] else 0.0
+        ts = ts or time.time()
+        with self.db:
+            self.db.execute("insert into brain_usage values (?,?)", (total_usd, ts))
+            if cost > 0:
+                self.db.execute("insert into spend values (?,?,?,?)", ("_brain", "brain", cost, ts))
+        return cost
 
     def needs_connor_add(self, question: str, exact_command: str | None, lane_id: str | None = None) -> int:
         with self.db:

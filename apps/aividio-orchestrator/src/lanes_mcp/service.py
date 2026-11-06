@@ -9,17 +9,25 @@ from pydantic import ValidationError
 
 from lanes_mcp.adapters.base import Adapter
 from lanes_mcp.config import Config
-from lanes_mcp.guards import Refused, check_budget, check_lane
+from lanes_mcp.guards import Refused, check_brain_budget, check_budget, check_lane
 from lanes_mcp.kanban import Kanban
 from lanes_mcp.schemas import Lane, load_lane, parse_result
 from lanes_mcp.store import Store
+from lanes_mcp.usage import UsageSource
 
 
 class LaneService:
     def __init__(
-        self, cfg: Config, store: Store, kanban: Kanban, adapters: dict[str, Adapter], runner=None
+        self,
+        cfg: Config,
+        store: Store,
+        kanban: Kanban,
+        adapters: dict[str, Adapter],
+        runner=None,
+        usage: UsageSource | None = None,
     ) -> None:
         self.cfg, self.store, self.kanban, self.adapters, self.runner = cfg, store, kanban, adapters, runner
+        self.usage = usage
 
     def load(self, lane_id: str) -> Lane:
         return load_lane(self.cfg.lanes_root / lane_id / "lane.yaml")
@@ -132,6 +140,7 @@ class LaneService:
         return self.launch(lane_id)
 
     def list(self) -> list[dict]:
+        check_brain_budget(self.store, self.cfg.runtime_caps_usd)  # first call of every tick
         out = []
         for p in sorted(self.cfg.lanes_root.glob("*/lane.yaml")):
             try:
@@ -190,7 +199,15 @@ class LaneService:
     def tick_record(self, line: str) -> dict:
         ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         one = " ".join(line.split())[:500]
+        cost = None
+        if self.usage is not None:
+            total = self.usage.total_usd()
+            if total is None:
+                one += " cost=unknown"
+            else:
+                cost = self.store.brain_reading(total)
+                one += f" cost=${cost:.4f} brain_mtd=${self.store.month_to_date(runtime='brain'):.4f}"
         self.cfg.tick_log.parent.mkdir(parents=True, exist_ok=True)
         with self.cfg.tick_log.open("a") as f:
             f.write(f"{ts} [{self.cfg.mode}] {one}\n")
-        return {"logged": True, "ts": ts}
+        return {"logged": True, "ts": ts, "cost_usd": cost}

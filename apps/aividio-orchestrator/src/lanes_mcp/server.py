@@ -84,7 +84,7 @@ def build_server(service) -> FastMCP:
 
     @mcp.tool()
     def tick_record(line: str) -> object:
-        """Write this tick's one-line summary (lanes seen, dead, done, refused, notified)."""
+        """Write this tick's one-line summary (lanes, dead, done, refused, notified) + brain cost."""
         return _safe(lambda: service.tick_record(line))
 
     return mcp
@@ -97,6 +97,7 @@ def main() -> None:
     from lanes_mcp.runner import SubprocessRunner
     from lanes_mcp.service import LaneService
     from lanes_mcp.store import Store
+    from lanes_mcp.usage import OpenRouterUsage
 
     cfg = load_config(Path(os.environ.get("LANES_MCP_CONFIG", "~/.config/lanes-mcp/orchestrator.yaml")))
     runner = SubprocessRunner()
@@ -106,5 +107,6 @@ def main() -> None:
         Kanban(runner, cfg.hermes_bin, cfg.kanban_board),
         {"vps": VpsAdapter(runner, cfg.ssh_targets, cfg.systemd_scope)},
         runner=runner,
+        usage=OpenRouterUsage(cfg.openrouter_key_file) if cfg.openrouter_key_file else None,
     )
     build_server(service).run()

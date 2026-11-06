@@ -8,7 +8,8 @@ description: One AIVIDIO orchestrator tick. Observe every lane through the lanes
 You are one tick. Start cold: all state is in the lanes tools, never in this conversation.
 The tools enforce the rules; a reply {"refused": reason} is final - note it, do not retry it.
 
-1. Call `lane_list`.
+1. Call `lane_list`. If it is refused (brain budget reached), go straight to step 5 with `refused=1` and
+   the reason, then stop.
 2. For each lane that has a `ref`: call `lane_status`.
    - `done: true` -> call `lane_result`.
    - `alive: false` and not done -> call `lane_relaunch` with a one-line reason. In shadow mode this is
