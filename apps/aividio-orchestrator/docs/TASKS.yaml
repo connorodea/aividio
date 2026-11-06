@@ -133,8 +133,15 @@ tasks:
     todoist_id: 6hwcFCWJj5FqgCmC
     title: live smoke of the modal adapter (10-task fanout)
     spec_ref: "9 Live smoke (b)"
-    status: todo
+    status: blocked
+    pr: [21]
     needs: [ORCH-007]
+    blocked_on: >-
+      Spend. A live `fanout run` bills Modal compute (profile connorodea) and one OpenRouter model call per
+      task (`fanout ping` = "one tiny call; prints model and cost"). The 24h loop may make no paid calls.
+      Also: the `modal` CLI is not installed on the Mac (only ~/.local/bin/fanout). needs_connor: approve
+      one 10-task smoke (expected well under $1) and say which runner (Mac or hermes-1) runs it.
+    done_when: one 10-task fanout through the modal adapter reaches done with a results JSONL; `fanout cost` recorded
   - id: ORCH-014
     todoist_id: 6hwcFCg755C7jH6C
     title: bg mirror - lanes-mcp writes each running lane as a context-checkpoint bg entry on the Mac
