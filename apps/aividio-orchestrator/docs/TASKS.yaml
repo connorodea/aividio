@@ -96,9 +96,14 @@ tasks:
     todoist_id: 6hwcFC987GH9j82C
     title: lane.yaml generator for today's running lanes (from context-checkpoint bg + run.sh + PROMPT.md); write files, do not import
     spec_ref: "7.1"
-    status: todo
+    status: done
+    pr: [15]
     needs: []
     done_when: script + tests; generated lane.yaml files validate with load_lane; QL/QB guard passes on all of them
+    note: >-
+      Fleet PR verified (`lanes-gen`). Verifier fixes: a bg entry no longer falls back to the only lane dir
+      (it must name its dir via lane_dir/workdir/paths/id), and `approved` comes only from --approved, never
+      from bg added_at. The real lane.yaml files for today's lanes are written in ORCH-015, not here.
 
   - id: ORCH-011
     todoist_id: 6hwcFCH4h7MjPM6C
