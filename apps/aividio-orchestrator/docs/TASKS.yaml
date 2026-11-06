@@ -1,0 +1,119 @@
+# The one task list for the AIVIDIO orchestrator. Loops and lanes work ONLY from this file.
+# Rules:
+# - Pick the first task with status `todo` whose `needs` are all `done` and whose `blocked_on` is empty.
+# - One task = one branch = one PR. The PR that finishes a task also sets its status to `done` and fills `pr`.
+# - A task that cannot finish: status `blocked`, `blocked_on` says why, and a needs_connor line if only Connor can fix it.
+# - Never delete a task. Add new tasks at the end with the next id.
+# - Todoist mirror: project "AIVIDIO - AI Video Automation", one task per entry (`todoist_id`); close it when done.
+schema: aividio.tasks/v1
+spec: docs/specs/2026-11-05-orchestrator-design.md
+tasks:
+  - id: ORCH-001
+    title: lanes-mcp phase 1 (schemas, guards, store, kanban, vps adapter, MCP server)
+    status: done
+    pr: [2, 3, 4]
+  - id: ORCH-002
+    title: phase 2 Hermes brain in shadow mode + Telegram notify
+    status: done
+    pr: [5, 6, 7]
+    note: cron job 1d29c4d09265 is PAUSED until OpenRouter has credit (ORCH-012)
+
+  - id: ORCH-003
+    todoist_id: 6hwcF9MVXHFrQ6pj
+    title: brain spend cap - record each tick's OpenRouter cost in the spend ledger (runtime "brain"), refuse the tick over cap
+    spec_ref: "6 Budget"
+    status: todo
+    needs: []
+    done_when: unit tests with a fake usage source; tick_record carries cost; cap read from orchestrator.yaml runtime_caps_usd.brain
+  - id: ORCH-004
+    todoist_id: 6hwcF9XQPQW8m54j
+    title: lane_create tool + backlog approval markers ([approved YYYY-MM-DD] / Todoist label approved)
+    spec_ref: "4.3, 5.5"
+    status: todo
+    needs: []
+    done_when: lane_create writes lane.yaml with status ready and never starts it; unapproved items go to needs_connor; tests
+  - id: ORCH-005
+    todoist_id: 6hwcF9pc6gFqmgXj
+    title: port server.py from mcp<2 FastMCP to mcp 2.x (the Hermes venv already runs mcp 2.3.0)
+    spec_ref: "phase 1 to_verify"
+    status: todo
+    needs: []
+    done_when: pyproject pins mcp>=2; test_server passes; `hermes mcp test lanes` on hermes-1 still lists 10 tools
+  - id: ORCH-006
+    todoist_id: 6hwcF9r4MXWQWVXC
+    title: mac adapter (ssh to the Mac, nohup claude -p, pid + heartbeat liveness) with a fake ssh transport
+    spec_ref: "4.4, 8 (Mac unreachable -> blocked)"
+    status: todo
+    needs: []
+    done_when: unit tests only; live smoke is ORCH-011
+  - id: ORCH-007
+    todoist_id: 6hwcF9xCXX9Jhjgj
+    title: modal adapter (fanout run manifest / modal run; MODAL_PROFILE=connorodea enforced) with a fake modal transport
+    spec_ref: "4.4, 10 step 3"
+    status: todo
+    needs: []
+    done_when: unit tests only; live smoke is ORCH-013
+  - id: ORCH-008
+    todoist_id: 6hwcFC4jpRP94wVC
+    title: deepagent adapter (phase 3b; connorodea/deepagents + connorodea/langchain forks pinned, LangGraph SQLite checkpointer, thread_id = lane+attempt)
+    spec_ref: "DEC-ORCH-0001"
+    status: todo
+    needs: [ORCH-005]
+    done_when: unit tests with a fake graph runner; pinned commits recorded; live run is a later task (needs credit)
+  - id: ORCH-009
+    todoist_id: 6hwcFC5hRQXxVmXC
+    title: contract test - replay a recorded tick transcript against lanes-mcp with fake adapters, same kanban transitions
+    spec_ref: "9 Contract"
+    status: todo
+    needs: []
+    done_when: tests/contract/ with one recorded transcript fixture and a passing replay test
+  - id: ORCH-010
+    todoist_id: 6hwcFC987GH9j82C
+    title: lane.yaml generator for today's running lanes (from context-checkpoint bg + run.sh + PROMPT.md); write files, do not import
+    spec_ref: "7.1"
+    status: todo
+    needs: []
+    done_when: script + tests; generated lane.yaml files validate with load_lane; QL/QB guard passes on all of them
+
+  - id: ORCH-011
+    todoist_id: 6hwcFCH4h7MjPM6C
+    title: Mac <-> hermes-1 link (Tailscale or reverse SSH) + live smoke of the mac adapter (no-op claude -p lane)
+    spec_ref: "10 step 4, 11"
+    status: blocked
+    needs: [ORCH-006]
+    blocked_on: Connor must run `tailscale up` on the Mac and on hermes-1 once
+  - id: ORCH-012
+    todoist_id: 6hwcFCMwQxCj76VC
+    title: resume the brain cron job and verify 6 clean shadow ticks
+    spec_ref: "7.3"
+    status: blocked
+    needs: [ORCH-002]
+    blocked_on: OpenRouter credit is -0.20 (Connor tops up)
+  - id: ORCH-013
+    todoist_id: 6hwcFCWJj5FqgCmC
+    title: live smoke of the modal adapter (10-task fanout)
+    spec_ref: "9 Live smoke (b)"
+    status: blocked
+    needs: [ORCH-007]
+    blocked_on: OpenRouter credit is -0.20
+  - id: ORCH-014
+    todoist_id: 6hwcFCg755C7jH6C
+    title: bg mirror - lanes-mcp writes each running lane as a context-checkpoint bg entry on the Mac
+    spec_ref: "4.2"
+    status: blocked
+    needs: [ORCH-011]
+    blocked_on: needs the Mac link
+  - id: ORCH-015
+    todoist_id: 6hwcFCj4Gw8jGMWj
+    title: migrate running lanes into kanban (status running, current pid as handle), shadow-observe them
+    spec_ref: "7.2"
+    status: blocked
+    needs: [ORCH-010, ORCH-011, ORCH-012]
+    blocked_on: needs the Mac link and 6 shadow ticks
+  - id: ORCH-016
+    todoist_id: 6hwcFCpVPg43CGxC
+    title: switch mode shadow -> live and stop the old ff-supervisor loop by its recorded pid
+    spec_ref: "7.3"
+    status: blocked
+    needs: [ORCH-015]
+    blocked_on: Connor decides after 6 clean shadow ticks with the lanes imported
