@@ -26,7 +26,15 @@ echo "== licenses"; uv run python scripts/license_check.py | tail -1
 # checkout gets its own test database (tests/conftest.py), so parallel gates no longer collide on the port.
 if nc -z 127.0.0.1 55432 2>/dev/null; then echo "== postgres (reusing :55432)"; docker compose up -d --wait redis >/dev/null
 else echo "== postgres"; docker compose up -d --wait postgres redis >/dev/null; fi
-echo "== migrations"; uv run alembic upgrade head >/dev/null && uv run alembic check
+# Alembic needs an explicit database: without one it falls back to config.py's localhost:5432 default. Two
+# separate commands, because set -e ignores a failure on the left of && and the gate would carry on.
+mig_db="video_studio_migcheck_$(python3 -c 'import hashlib,os;print(hashlib.sha1(os.getcwd().encode()).hexdigest()[:8])')"
+export VS_DATABASE_URL="postgresql+psycopg://video:video@localhost:55432/$mig_db"
+echo "== migrations"
+PGPASSWORD=video psql -h localhost -p 55432 -U video -d postgres -qc "DROP DATABASE IF EXISTS \"$mig_db\"" -c "CREATE DATABASE \"$mig_db\""
+uv run alembic upgrade head >/dev/null
+uv run alembic check
+unset VS_DATABASE_URL
 echo "== tests"; uv run pytest -q
 
 if [[ " $* " == *" --web "* ]]; then
