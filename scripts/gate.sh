@@ -22,7 +22,10 @@ fi
 echo "== lint"; uv run ruff check src tests migrations scripts
 echo "== format"; uv run ruff format --check src tests migrations scripts >/dev/null
 echo "== licenses"; uv run python scripts/license_check.py | tail -1
-echo "== postgres"; docker compose up -d --wait postgres redis >/dev/null
+# A Postgres already answering on :55432 (another worktree's stack, or a host server) is reused: each
+# checkout gets its own test database (tests/conftest.py), so parallel gates no longer collide on the port.
+if nc -z 127.0.0.1 55432 2>/dev/null; then echo "== postgres (reusing :55432)"; docker compose up -d --wait redis >/dev/null
+else echo "== postgres"; docker compose up -d --wait postgres redis >/dev/null; fi
 echo "== migrations"; uv run alembic upgrade head >/dev/null && uv run alembic check
 echo "== tests"; uv run pytest -q
 

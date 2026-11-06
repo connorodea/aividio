@@ -1,9 +1,15 @@
+import hashlib
 import os
 import tempfile
 from pathlib import Path
 
 _DATA = Path(tempfile.mkdtemp(prefix="vs-test-"))
-_BASE_DB = os.environ.get("VS_TEST_DATABASE_URL", "postgresql+psycopg://video:video@localhost:55432/video_studio_test")
+# One test database per checkout: the session fixture drops and recreates it, so a shared name lets
+# parallel worktrees kill each other's connections mid-run.
+_CHECKOUT = hashlib.sha1(str(Path(__file__).resolve().parents[1]).encode(), usedforsecurity=False).hexdigest()[:8]
+_BASE_DB = os.environ.get(
+    "VS_TEST_DATABASE_URL", f"postgresql+psycopg://video:video@localhost:55432/video_studio_test_{_CHECKOUT}"
+)
 os.environ.update(
     {
         "VS_DATABASE_URL": _BASE_DB,
