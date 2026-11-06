@@ -21,3 +21,8 @@ Deviations from `docs/plans/2026-11-06-phase2-hermes-brain.md`.
 |---|---|---|---|
 | 1 | 2 (config test) | `from pathlib import Path` and `Config` imported at the top of `tests/test_config.py`, not appended mid-file | An import below other code is ruff E402; the gate would fail. |
 | 2 | 4 (store test) | Re-split the old-DB DDL string in `test_notified_column_added_to_old_db` | ruff E501 (112 > 110). Text unchanged. |
+| 3 | 9 Step 5 | Installed `python-telegram-bot[webhooks]==22.8` into `/opt/hermes-orchestrator/venv` (`uv pip install --python …`) | `hermes send` failed: "python-telegram-bot not installed". Pin = Hermes `pyproject.toml` `telegram` extra. Used `uv pip` on the orchestrator venv instead of `hermes pm install`, so nothing outside that venv changes. |
+| 4 | 9 Step 6 | Installed `mcp==2.3.0`, `httpx2==2.15.1`, `starlette==1.9.0` into the same venv; piped `Y` to `hermes mcp add` | Hermes' MCP client needs its `mcp` extra (pins from its `pyproject.toml`). `mcp add` asks "Enable all 10 tools? [Y/n/select]" and cancels on EOF. lanes-mcp keeps `mcp<2` in its own venv; separate venvs, no conflict. |
+| 5 | 9 Step 8 | Keys `model.provider` = `openrouter`, `model.default` = `deepseek/deepseek-v4.1-flash-1017` | Keys from Hermes `config.py` (canonical `model.default`). Dated snapshot chosen over the rolling `deepseek/deepseek-v4.1-flash` alias. |
+| 6 | 9 Step 2-3 | rsync with `--backup --backup-dir=/home/connor/aividio-orchestrator-pre-p2`; config backups before append/set | Litigation hold: nothing replaced without a kept copy. |
+| 7 | 10 | `hermes cron status` warns "no scheduler" with the timer running | Only the gateway writes `cron/ticker_heartbeat`; `hermes cron tick` runs `cron.scheduler.tick(headless=True)`. Cosmetic. |
