@@ -58,6 +58,9 @@ export default async function AgentPage({ searchParams }: { searchParams: Promis
                 Trace
               </Link>
             ) : null}
+            <Link href="/agent/schedules" className={button.secondary}>
+              Schedules
+            </Link>
             <Link href="/agent/costs" className={button.secondary}>
               Costs
             </Link>

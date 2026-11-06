@@ -2208,7 +2208,7 @@
     {
       "id": "VS-13-007",
       "title": "Schedules on the agent dashboard screen",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P1",
       "dependencies": [
         "VS-13-004"
@@ -2216,7 +2216,7 @@
       "points": 3,
       "effort": "S",
       "todoist_id": "6hvG2PWgVmpCRp9C",
-      "evidence": "",
+      "evidence": "agent-runs/loop-12h/evidence/iter23: browser.txt on-state Chrome 1 passed through real API and real worker with scripted model; browser-off.txt off-state 1 passed; schedules.png; web/unit/agent.test.ts 14 passed",
       "acceptance": [
         "List, create, pause, resume and cancel schedules and read occurrences on the Agent screen, checked with Playwright or equivalent"
       ],

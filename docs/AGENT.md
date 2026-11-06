@@ -4,9 +4,8 @@ Talk to Video Studio and the agent does the work: it writes scripts, keeps draft
 **It is off by default.** While it is off, or has no key, every call that would use the model answers 503 and no model
 call is made.
 
-Built so far (VS-13-001 to VS-13-003, and the API and worker part of VS-13-004): the API below, the budget, all the tools
-below, grants, the audit log, the dashboard screen, schedules, continuous mode, alerts, the cost view and traces. Not built yet: schedules on the
-dashboard.
+Built so far (VS-13-001 to VS-13-007): the API below, the budget, all the tools below, grants, the audit log, the dashboard
+screens, schedules, continuous mode, alerts, the cost view and traces.
 The design is in [agent/AGENT-CONTROL-DESIGN.md](agent/AGENT-CONTROL-DESIGN.md).
 
 ## Turn it on (operator)
@@ -148,7 +147,9 @@ curl -X PUT $API/v1/agent/conversations/$ID/grants -H "Authorization: Bearer $KE
 
 ## Schedules
 
-A schedule runs a prompt at set times, with nobody watching, and spends from the same budget.
+A schedule runs a prompt at set times, with nobody watching, and spends from the same budget. On the dashboard, Agent >
+Schedules lists them, makes them, pauses, resumes and cancels them, and shows each past run with a link to its conversation
+and trace. The API:
 
 ```
 curl -X POST $API/v1/agent/schedules -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{

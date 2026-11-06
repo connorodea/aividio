@@ -57,6 +57,113 @@ export type AgentAlert = {
   read_at: string | null;
 };
 
+export type AgentSchedule = {
+  id: string;
+  name: string;
+  prompt: string;
+  cron: string;
+  time_zone: string;
+  missed_policy: string;
+  mode: "cron" | "continuous";
+  delay_seconds: number | null;
+  max_runs: number | null;
+  runs_done: number;
+  status: "active" | "paused" | "cancelled" | "finished";
+  pause_reason: string | null;
+  granted_tools: string[];
+  max_usd_per_run: number | null;
+  max_paid_actions: number | null;
+  next_run_at: string | null;
+  consecutive_failures: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ScheduleOccurrence = {
+  id: string;
+  scheduled_for: string;
+  status: string;
+  detail: string | null;
+  conversation_id: string | null;
+  run_id: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
+export type ScheduleForm = {
+  name: string;
+  prompt: string;
+  mode: "cron" | "continuous";
+  cron: string;
+  timeZone: string;
+  missedPolicy: "skip" | "run_once";
+  delayMinutes: string;
+  maxRuns: string;
+  maxUsdPerRun: string;
+  grantedTools: string[];
+};
+
+/** The server refuses these on a schedule: a schedule that could make or restart schedules could multiply its spending. */
+export const NOT_FOR_SCHEDULES = new Set(["create_schedule", "resume_schedule", "cancel_schedule"]);
+
+function positive(text: string): number | null {
+  const value = Number(text);
+  return text.trim() !== "" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** The request body for a new schedule, or what to fix. The server checks the cron, the zone and its own limits. */
+export function scheduleBody(form: ScheduleForm): { body: Record<string, unknown> } | { problem: string } {
+  const name = form.name.trim();
+  const prompt = form.prompt.trim();
+  if (!name) return { problem: "Give the schedule a name." };
+  if (!prompt) return { problem: "Say what the agent should do each time." };
+  const common: Record<string, unknown> = { name, prompt, granted_tools: form.grantedTools };
+  if (form.maxUsdPerRun.trim() !== "") {
+    const limit = positive(form.maxUsdPerRun);
+    if (limit === null) return { problem: "The limit per run must be an amount above zero." };
+    common.max_usd_per_run = limit;
+  }
+  if (form.mode === "cron") {
+    const cron = form.cron.trim();
+    const zone = form.timeZone.trim();
+    if (!cron) return { problem: "Say when to run, as a cron line." };
+    if (!zone) return { problem: "Give a time zone, such as America/Denver." };
+    return { body: { ...common, mode: "cron", cron, time_zone: zone, missed_policy: form.missedPolicy } };
+  }
+  const minutes = positive(form.delayMinutes);
+  if (minutes === null) return { problem: "Say how many minutes to wait after each run." };
+  const runs = positive(form.maxRuns);
+  if (runs === null || !Number.isInteger(runs)) return { problem: "Say how many runs to do, as a whole number." };
+  return { body: { ...common, mode: "continuous", delay_seconds: Math.round(minutes * 60), max_runs: runs } };
+}
+
+/** How often a schedule runs, in words. */
+export function scheduleTiming(row: Pick<AgentSchedule, "mode" | "cron" | "time_zone" | "delay_seconds" | "max_runs" | "runs_done">): string {
+  if (row.mode === "continuous") {
+    const minutes = Math.round((row.delay_seconds ?? 0) / 60);
+    return `Again and again, ${minutes} min apart: ${row.runs_done} of ${row.max_runs} runs done`;
+  }
+  return `${row.cron} (${row.time_zone})`;
+}
+
+/** The same text on the server and in the browser, in the zone the schedule names, so the page does not change on load. */
+export function formatInZone(at: string, zone: string): string {
+  const date = new Date(at);
+  const options: Intl.DateTimeFormatOptions = {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  };
+  try {
+    return date.toLocaleString("en-US", { ...options, timeZone: zone });
+  } catch {
+    return date.toLocaleString("en-US", { ...options, timeZone: "UTC" });
+  }
+}
+
 export type ClaudeCosts = {
   reconciled_usd: number;
   estimated_usd: number;
@@ -187,6 +294,7 @@ const ALLOWED: Record<string, RegExp[]> = {
     /^tools$/,
     /^costs$/,
     /^conversations$/,
+    new RegExp(`^schedules/${UUID}/occurrences$`, "i"),
     new RegExp(`^conversations/${UUID}$`, "i"),
     new RegExp(`^conversations/${UUID}/(runs|actions)$`, "i"),
   ],
@@ -194,6 +302,8 @@ const ALLOWED: Record<string, RegExp[]> = {
     /^conversations$/,
     new RegExp(`^conversations/${UUID}/messages$`, "i"),
     new RegExp(`^alerts/${UUID}/read$`, "i"),
+    /^schedules$/,
+    new RegExp(`^schedules/${UUID}/(pause|resume|cancel)$`, "i"),
   ],
   PUT: [new RegExp(`^conversations/${UUID}/grants$`, "i")],
 };
