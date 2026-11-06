@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from video_studio import __version__
+from video_studio import __version__, openapi_doc
 from video_studio.caption_pipeline import CaptionOptions
 from video_studio.config import get_settings
 from video_studio.db import TERMINAL, ApiKey, Batch, Job, JobStatus, Tenant, get_session, hash_key, utcnow
@@ -35,6 +35,7 @@ from video_studio.telemetry import init_telemetry
 log = logging.getLogger(__name__)
 configure_logging(get_settings().log_level)
 app = FastAPI(title="Video Studio API", version=__version__)
+openapi_doc.install(app)
 init_telemetry("api", get_settings())
 app.add_middleware(RequestContextMiddleware)
 
