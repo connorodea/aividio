@@ -27,6 +27,8 @@ class Config(BaseModel):
     notify_target: str | None = None  # hermes send target, e.g. "telegram" (home channel)
     tick_log: Path | None = None
     openrouter_key_file: Path | None = None  # brain cost source (spec 6); a file path, never the key
+    deepagent_python: str | None = None  # venv python with deploy/deepagent/requirements.txt (DEC-ORCH-0001)
+    deepagent_checkpoint_db: Path | None = None  # LangGraph SQLite checkpointer (default under lanes_root)
     backlogs: list[Path] = []  # spec 5.5: the only files lane_create reads approval markers from
 
     @model_validator(mode="after")
@@ -35,6 +37,8 @@ class Config(BaseModel):
             self.pause_file = self.lanes_root / "PAUSE"
         if self.tick_log is None:
             self.tick_log = self.lanes_root / "ticks.log"
+        if self.deepagent_checkpoint_db is None:
+            self.deepagent_checkpoint_db = self.lanes_root / "deepagent.sqlite"
         return self
 
 

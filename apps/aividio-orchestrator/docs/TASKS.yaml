@@ -76,9 +76,13 @@ tasks:
     todoist_id: 6hwcFC4jpRP94wVC
     title: deepagent adapter (phase 3b; connorodea/deepagents + connorodea/langchain forks pinned, LangGraph SQLite checkpointer, thread_id = lane+attempt)
     spec_ref: "DEC-ORCH-0001"
-    status: todo
+    status: done
+    pr: [19]
     needs: [ORCH-005]
     done_when: unit tests with a fake graph runner; pinned commits recorded; live run is a later task (needs credit)
+    note: >-
+      Worker process in its own venv (deploy/deepagent/requirements.txt pins deepagents 70dfbd5, langchain bb6a25a).
+      Relaunch resumes via --resume-thread <lane>-<N-1>. Real DeepAgentGraph never run: no tools, no cost (ORCH-020).
   - id: ORCH-009
     todoist_id: 6hwcFC5hRQXxVmXC
     title: contract test - replay a recorded tick transcript against lanes-mcp with fake adapters, same kanban transitions
@@ -181,3 +185,13 @@ tasks:
     done_when: >-
       lane_create on a `todoist:<id>` source reads that task's labels through a Runner (FakeRunner in tests);
       label approved -> created; no label or reader error -> needs_connor; no network in tests
+  - id: ORCH-020
+    todoist_id: 6hwf82FJ2hgPGm9j
+    title: deepagent live - install deploy/deepagent venv on hermes-1, wire lanes-mcp tools + sandboxed fs backend + cost, one live smoke lane
+    spec_ref: "DEC-ORCH-0001"
+    status: todo
+    needs: [ORCH-008]
+    done_when: >-
+      deepagent_python set in hermes-1 orchestrator.yaml; DeepAgentGraph has lanes-mcp tools (langchain-mcp-adapters)
+      and a per-lane sandboxed filesystem; one shadow-safe smoke lane writes RESULT.yaml LIVE with cost_usd;
+      a killed attempt resumes from its checkpoint on relaunch

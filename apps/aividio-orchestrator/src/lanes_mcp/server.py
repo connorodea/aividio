@@ -103,6 +103,7 @@ def build_server(service) -> MCPServer:
 
 
 def main() -> None:
+    from lanes_mcp.adapters.deepagent import DeepagentAdapter
     from lanes_mcp.adapters.mac import MacAdapter
     from lanes_mcp.adapters.modal import ModalAdapter
     from lanes_mcp.adapters.vps import VpsAdapter
@@ -123,6 +124,9 @@ def main() -> None:
             "vps": VpsAdapter(runner, cfg.ssh_targets, cfg.systemd_scope),
             "mac": MacAdapter(runner, cfg.ssh_targets, cfg.lanes_root),
             "modal": ModalAdapter(runner, cfg.lanes_root),
+            "deepagent": DeepagentAdapter(
+                runner, cfg.lanes_root, cfg.deepagent_python, cfg.deepagent_checkpoint_db
+            ),
         },
         runner=runner,
         usage=OpenRouterUsage(cfg.openrouter_key_file) if cfg.openrouter_key_file else None,

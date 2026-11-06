@@ -27,7 +27,7 @@ class Lane(BaseModel):
     owner: str = "Connor"
     approved: date | None = None
     source: str
-    runtime: Literal["mac", "modal", "vps"]
+    runtime: Literal["mac", "modal", "vps", "deepagent"]
     host: str | None = None
     workdir: str
     command: str | None = None
@@ -55,6 +55,8 @@ class Lane(BaseModel):
             raise ValueError("lane needs command or prompt_file")
         if self.runtime == "vps" and not (self.host and self.command):
             raise ValueError("vps lane needs host and command")
+        if self.runtime == "deepagent" and not self.prompt_file:
+            raise ValueError("deepagent lane needs prompt_file")
         return self
 
 

@@ -51,3 +51,16 @@ No plan doc; these are the places the design's 4.4 text left a choice.
 | 3 | A `prompt_file` lane becomes a one-task manifest `{"id": <lane>, "prompt": <text>}` | That is the `modal-fanout` manifest row shape (`runner.py` PASSTHROUGH keys). |
 | 4 | The fanout manifest's text goes through `check_litigation` before launch | The service only checks lane fields and prompt_file; manifest prompts are what the pool actually runs. |
 | 5 | `store.handles` gets a `log_path` column (alter on old DBs) | Verifier fix: `active_handle()` dropped `Handle.log_path`, so `logs()` for mac and modal lanes returned "" after any store round-trip. |
+
+# Plan deviations — ORCH-008 deepagent adapter
+
+Plan: `docs/plans/2026-11-06-orch-008-deepagent-adapter.md`. Decision: DEC-ORCH-0001
+(`/Volumes/ToshibaODEA/lanes/orchestrator-p1/DECISION-agent-stack.yaml`).
+
+| # | Change | Reason |
+|---|---|---|
+| 1 | The graph runs in a separate worker process (`python -m lanes_mcp.deepagent_worker`) in its own venv (`deepagent_python`) | lanes-mcp stays free of LangChain; the deepagents stack pins its own langchain-core. Same nohup + pid supervision as the modal adapter. |
+| 2 | Resume = attempt N copies the last checkpoint of thread `<lane>-<N-1>` into thread `<lane>-<N>` (`--resume-thread`) | The decision says both "thread_id = lane id + attempt" and "relaunch resumes from the last checkpoint"; every launch increments the attempt, so resume has to bridge two threads. |
+| 3 | `runtime: deepagent` requires `prompt_file`; a `command` alone is refused by the schema | A deep agent runs a prompt, not a shell command. |
+| 4 | A graph crash writes RESULT.yaml `PARTIAL` (exit 1); a RESULT.yaml older than this run is replaced | PARTIAL is not in `done_when`, so the brain sees the error and may relaunch; a stale PARTIAL from attempt N-1 must not hide attempt N's result. |
+| 5 | `DeepAgentGraph` (the real runner) has no tools wired yet (no lanes-mcp via langchain-mcp-adapters, no sandboxed shell backend) and reports `cost_usd: null` | done_when is unit tests with a fake graph; the real runner was never executed (deps not installed, no paid calls). Tools, sandbox, cost and the live run are ORCH-020. |
