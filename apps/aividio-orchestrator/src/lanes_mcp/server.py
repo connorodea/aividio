@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -26,11 +27,16 @@ TOOL_NAMES = [
 ]
 
 
+_CALLS = threading.Lock()
+
+
 def _safe(fn: Callable[[], object]) -> object:
-    try:
-        return fn()
-    except Refused as e:
-        return {"refused": str(e)}
+    # One tool call at a time: the store's sqlite connection is shared across mcp worker threads.
+    with _CALLS:
+        try:
+            return fn()
+        except Refused as e:
+            return {"refused": str(e)}
 
 
 def build_server(service) -> MCPServer:

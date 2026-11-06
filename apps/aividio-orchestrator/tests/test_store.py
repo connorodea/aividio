@@ -93,3 +93,23 @@ def test_log_path_column_added_to_old_db(tmp_path):
     assert s.active_handle("x") == ("t_1", h())
     s.record_start("y", "t_2", Handle("mac", "m", "7", 1, 1.0, "/l"))
     assert s.active_handle("y")[1].log_path == "/l"
+
+
+def test_store_is_usable_from_the_mcp_worker_thread(tmp_path):
+    # mcp 2.x runs sync tools in a worker thread; the store is built on the main thread.
+    import threading
+
+    s = Store(tmp_path / "s.db")
+    errors: list[BaseException] = []
+
+    def work():
+        try:
+            s.needs_connor_add("q from worker", None, "l1")
+        except BaseException as e:
+            errors.append(e)
+
+    t = threading.Thread(target=work)
+    t.start()
+    t.join()
+    assert errors == []
+    assert [i["question"] for i in s.needs_connor_list()] == ["q from worker"]

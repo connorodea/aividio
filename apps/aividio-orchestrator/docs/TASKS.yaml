@@ -83,9 +83,15 @@ tasks:
     todoist_id: 6hwcFC5hRQXxVmXC
     title: contract test - replay a recorded tick transcript against lanes-mcp with fake adapters, same kanban transitions
     spec_ref: "9 Contract"
-    status: todo
+    status: done
+    pr: [11]
     needs: []
     done_when: tests/contract/ with one recorded transcript fixture and a passing replay test
+    note: >-
+      Fleet PR verified. The fixture is hand-transcribed (no tick recorder yet) and now says so. Replay
+      against real Store + MCPServer found that mcp 2.x runs sync tools in worker threads while Store's
+      sqlite connection was thread-bound: every store-touching tool call crashed since ORCH-005. Fixed
+      (check_same_thread=False + one tool call at a time in server._safe). Added a shadow-mode replay.
   - id: ORCH-010
     todoist_id: 6hwcFC987GH9j82C
     title: lane.yaml generator for today's running lanes (from context-checkpoint bg + run.sh + PROMPT.md); write files, do not import
