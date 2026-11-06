@@ -87,16 +87,16 @@ tasks:
     todoist_id: 6hwcFCMwQxCj76VC
     title: resume the brain cron job and verify 6 clean shadow ticks
     spec_ref: "7.3"
-    status: blocked
+    status: todo
     needs: [ORCH-002]
-    blocked_on: OpenRouter credit is -0.20 (Connor tops up)
+    done_when: 6 clean [shadow] lines in hermes-1:/srv/lanes/ticks.log (read-only `tail`); job resumed 2026-11-06 20:05Z
   - id: ORCH-013
     todoist_id: 6hwcFCWJj5FqgCmC
     title: live smoke of the modal adapter (10-task fanout)
     spec_ref: "9 Live smoke (b)"
     status: blocked
     needs: [ORCH-007]
-    blocked_on: OpenRouter credit is -0.20
+    blocked_on: needs ORCH-007
   - id: ORCH-014
     todoist_id: 6hwcFCg755C7jH6C
     title: bg mirror - lanes-mcp writes each running lane as a context-checkpoint bg entry on the Mac
@@ -122,6 +122,25 @@ tasks:
     todoist_id: 6hwcG3H5fhGJ4M4j
     title: deploy the brain spend cap on hermes-1 (OpenRouter key file outside .env, openrouter_key_file + runtime_caps_usd.brain in orchestrator.yaml, ExecCondition unit)
     spec_ref: "6 Budget"
-    status: todo
+    status: blocked
+    pr: [13]
     needs: [ORCH-003]
+    blocked_on: >-
+      Files deployed 2026-11-06 20:20Z (docs/ORCH-017-DEPLOY.md) and lanes-mcp-brain-gate exits 0, but no
+      tick shows cost= yet. Since the 20:05Z resume a Hermes gateway (pid 36709, `gateway run --idle-exit`)
+      runs the cron job and keeps one lanes-mcp (pid 36807) alive with the pre-deploy code. The loop may not
+      kill pids it did not start. Connor: restart that gateway once (or stop it and let the timer tick).
+      While the gateway runs ticks, the timer's ExecCondition gate does not apply; only lane_list's refusal does.
     done_when: lanes-mcp-brain-gate exits 0 on hermes-1; one tick line shows cost=; key value never printed
+  - id: ORCH-018
+    todoist_id: 6hwcJCGV8Fwjhqjj
+    title: dedicated OpenRouter key for the Hermes brain (the shared key makes per-tick brain cost over-count)
+    spec_ref: "6 Budget"
+    status: blocked
+    needs: [ORCH-017]
+    blocked_on: >-
+      Connor creates a brain-only OpenRouter key (optional per-key limit) and writes it to both
+      hermes-1:/var/lib/hermes-orchestrator/.env and /etc/lanes-mcp/openrouter.key (mode 600).
+      Today both hold the Mac's shared key (lifetime usage $257), so Mac/fleet spend in a 10-min
+      window is booked as brain spend and can trip runtime_caps_usd.brain (10) early.
+    done_when: one tick's cost= matches that key's own usage delta; brain_mtd stays under the cap with the fleet running
