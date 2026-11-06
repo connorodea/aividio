@@ -287,6 +287,19 @@ class Client:
     def job(self, job_id: str) -> dict:
         return self._check(self._get(f"/v1/jobs/{job_id}"))
 
+    def wait(self, job_id: str, timeout_s: float = 3600, poll_s: float = 3, sleep=time.sleep) -> dict:
+        """Poll a job until it leaves queued/running; raise ClientError if it fails, is cancelled or times out."""
+        deadline = time.monotonic() + timeout_s
+        while True:
+            job = self.job(job_id)
+            if job["status"] == "succeeded":
+                return job
+            if job["status"] in ("failed", "cancelled"):
+                raise ClientError(f"job {job_id} {job['status']}: {job.get('error') or job.get('detail') or ''}")
+            if time.monotonic() >= deadline:
+                raise ClientError(f"job {job_id} still {job['status']} after {timeout_s:.0f}s")
+            sleep(poll_s)
+
     def jobs(self, limit: int = 20, before: str | None = None) -> list:
         params: dict = {"limit": limit}
         if before:
