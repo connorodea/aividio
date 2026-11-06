@@ -257,3 +257,19 @@ def test_preview_on_background_is_opaque(tmp_path):
     out = cs.render_preview(cs.get_style("headline"), tmp_path / "p.png", 360, 640, background=True)
     img = Image.open(out)
     assert img.size == (360, 640) and img.getchannel("A").getextrema() == (255, 255)
+
+
+# ---------- 20+ style pack (S1) ----------
+
+
+def test_pack_has_twenty_plus_styles_with_creator_looks():
+    assert len(cs.STYLES) >= 22
+    assert {"hormozi", "beast", "documentary", "podcast", "retro", "comic", "mint", "breaking"} <= set(cs.STYLES)
+    rows = cs.catalog()
+    assert len({r["name"] for r in rows}) == len(rows)
+    # Each new look differs from every other in at least one of colour, position, animation or size.
+    looks = {
+        (s.animation, s.accent_color, s.caption_style.text_color, s.caption_style.y_ratio, s.caption_style.font_size)
+        for s in cs.STYLES.values()
+    }
+    assert len(looks) == len(cs.STYLES)

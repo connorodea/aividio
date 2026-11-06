@@ -319,7 +319,9 @@ def _cancel_schedule(c: Context, p: ScheduleRef) -> Any:
 
 
 def _list_caption_styles(c: Context, _p: Nothing) -> list[dict]:
-    return caption_api.caption_styles(c.tenant_id)
+    # The full catalog (style blobs, preview urls) outgrows agent_max_tool_result_chars; the model only picks an id.
+    keep = ("id", "name", "description", "animation")
+    return [{k: s[k] for k in keep if k in s} for s in caption_api.caption_styles(c.tenant_id)]
 
 
 def _list_caption_fonts(c: Context, _p: Nothing) -> list[caption_api.CaptionFontOut]:
