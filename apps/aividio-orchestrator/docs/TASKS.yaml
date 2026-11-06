@@ -120,9 +120,15 @@ tasks:
     todoist_id: 6hwcFCMwQxCj76VC
     title: resume the brain cron job and verify 6 clean shadow ticks
     spec_ref: "7.3"
-    status: todo
+    status: done
+    pr: [20]
     needs: [ORCH-002]
     done_when: 6 clean [shadow] lines in hermes-1:/srv/lanes/ticks.log (read-only `tail`); job resumed 2026-11-06 20:05Z
+    note: >-
+      Verified 2026-11-06 23:01Z (read-only tail): 17 [shadow] lines 20:05Z-22:55Z, about every 10-11 min,
+      all refused=0, no errors. Weak signal: every tick saw only the unreferenced smoke-sleep lane
+      (alive=dead=done=stalled=0), so no tick has observed a real lane yet (that is ORCH-015). No line
+      shows cost= yet (ORCH-017: the gateway still holds pre-deploy lanes-mcp).
   - id: ORCH-013
     todoist_id: 6hwcFCWJj5FqgCmC
     title: live smoke of the modal adapter (10-task fanout)
