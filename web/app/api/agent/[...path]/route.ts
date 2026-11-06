@@ -13,7 +13,7 @@ async function forward(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
   try {
     const res = await api(`/v1/agent/${path.join("/")}${req.nextUrl.search}`, {
       method: req.method,
-      ...(req.method === "GET"
+      ...(req.method === "GET" || req.method === "DELETE"
         ? {}
         : { headers: { "Content-Type": "application/json" }, body: await req.text() }),
     });
@@ -29,3 +29,4 @@ async function forward(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
 export const GET = forward;
 export const POST = forward;
 export const PUT = forward;
+export const DELETE = forward;

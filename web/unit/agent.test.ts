@@ -5,6 +5,7 @@ import {
   formatInZone,
   formatUsd,
   isAllowedAgentPath,
+  noteAuthor,
   runProblem,
   scheduleBody,
   scheduleTiming,
@@ -51,6 +52,17 @@ test("the dashboard can mark an alert read but cannot forward anything else unde
   expect(isAllowedAgentPath("POST", ["alerts", "..", "read"])).toBe(false);
   expect(isAllowedAgentPath("DELETE", ["alerts", ID])).toBe(false);
   expect(isAllowedAgentPath("GET", ["alerts"])).toBe(false);
+});
+
+test("the memory section can read, add and delete notes and nothing else", () => {
+  expect(isAllowedAgentPath("GET", ["memory"])).toBe(true);
+  expect(isAllowedAgentPath("POST", ["memory"])).toBe(true);
+  expect(isAllowedAgentPath("DELETE", ["memory", ID])).toBe(true);
+  expect(isAllowedAgentPath("DELETE", ["memory"])).toBe(false);
+  expect(isAllowedAgentPath("DELETE", ["memory", ".."])).toBe(false);
+  expect(isAllowedAgentPath("DELETE", ["conversations", ID])).toBe(false);
+  expect(noteAuthor({ source: "agent" })).toBe("Added by the agent");
+  expect(noteAuthor({ source: "user" })).toBe("Added by you");
 });
 
 test("the cost screen can read costs, and months step across a year", () => {

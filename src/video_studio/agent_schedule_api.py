@@ -29,7 +29,7 @@ from video_studio.observability import audit
 router = APIRouter()
 
 # A schedule that may make or restart schedules could multiply its own spending, so none of these can be granted to one.
-SCHEDULE_TOOLS = frozenset({"create_schedule", "resume_schedule", "cancel_schedule"})
+SCHEDULE_TOOLS = frozenset({"create_schedule", "resume_schedule", "cancel_schedule", "forget_note"})
 
 
 class ScheduleCreate(BaseModel):

@@ -744,6 +744,22 @@ tenant's conversation.
 - `tool_call`: `tool`, `outcome`, `status_code`, `arguments`, `result` (the text the model got, at most 2000 characters;
   untrusted data), and for a paid tool that started a job, `job_id`, `job_status` and `provider_usd`.
 
+### `GET /v1/agent/memory`
+
+This tenant's notes, oldest first: `[{id, text, source, run_id, created_at}]`. `source` is `user` or `agent`; `run_id` is
+the run that wrote an agent's note. Works while the agent is off. See [AGENT.md](AGENT.md#memory).
+
+### `POST /v1/agent/memory`
+
+Body: `{"text": string}`, 1-300 characters; whitespace folds to one line. 201 with the note, or the note already kept with
+the same text. 422 if it is blank, holds control characters or looks like a key or token (the text is not echoed). 409 at
+the limit, `VS_AGENT_MEMORY_MAX_NOTES`. Works while the agent is off.
+
+### `DELETE /v1/agent/memory/{note_id}`
+
+200 with the deleted note. 404 if there is no such note on this tenant. The next run no longer sends it to the model. Works
+while the agent is off.
+
 ### `GET /v1/agent/tools`
 
 What the agent can do: `[{name, description, paid, needs_grant}]`.

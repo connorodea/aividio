@@ -1,7 +1,8 @@
 """The API with its real agent code and a scripted model, for agent.spec.ts. No call leaves this machine.
 
 Run: VS_AGENT_ENABLED=true VS_ANTHROPIC_API_KEY=not-a-real-key uv run python web/e2e/agent_fake_model.py <port>
-Words in the user's message pick what the model does: "make" creates a job, "cancel <id>" cancels one.
+Words in the user's message pick what the model does: "make" creates a job, "cancel <id>" cancels one, "remember" keeps
+a note.
 """
 
 import json
@@ -50,6 +51,8 @@ def _model(request: httpx.Request) -> httpx.Response:
     cancel = re.search(r"cancel ([0-9a-f-]{36})", words)
     if cancel:
         return _tool("cancel_job", {"job_id": cancel[1]})
+    if "remember" in words:
+        return _tool("remember", {"text": "Prefer a calm voice"})
     if "make" in words:
         return _tool("create_job", {"topic": "How tides work"})
     return _reply([{"type": "text", "text": "What should the video be about?"}], "end_turn")

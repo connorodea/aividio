@@ -124,7 +124,7 @@ export type ScheduleForm = {
 };
 
 /** The server refuses these on a schedule: a schedule that could make or restart schedules could multiply its spending. */
-export const NOT_FOR_SCHEDULES = new Set(["create_schedule", "resume_schedule", "cancel_schedule"]);
+export const NOT_FOR_SCHEDULES = new Set(["create_schedule", "resume_schedule", "cancel_schedule", "forget_note"]);
 
 function positive(text: string): number | null {
   const value = Number(text);
@@ -182,6 +182,19 @@ export function formatInZone(at: string, zone: string): string {
   } catch {
     return date.toLocaleString("en-US", { ...options, timeZone: "UTC" });
   }
+}
+
+export type AgentNote = {
+  id: string;
+  text: string;
+  source: "user" | "agent";
+  run_id: string | null;
+  created_at: string;
+};
+
+/** Who wrote a note, because the agent's own notes can be wrong. */
+export function noteAuthor(note: Pick<AgentNote, "source">): string {
+  return note.source === "agent" ? "Added by the agent" : "Added by you";
 }
 
 export type ClaudeCosts = {
@@ -313,12 +326,14 @@ const ALLOWED: Record<string, RegExp[]> = {
     /^status$/,
     /^tools$/,
     /^costs$/,
+    /^memory$/,
     /^conversations$/,
     new RegExp(`^schedules/${UUID}/occurrences$`, "i"),
     new RegExp(`^conversations/${UUID}$`, "i"),
     new RegExp(`^conversations/${UUID}/(runs|actions)$`, "i"),
   ],
   POST: [
+    /^memory$/,
     /^conversations$/,
     new RegExp(`^conversations/${UUID}/messages$`, "i"),
     new RegExp(`^conversations/${UUID}/runs/${UUID}/answer$`, "i"),
@@ -327,6 +342,7 @@ const ALLOWED: Record<string, RegExp[]> = {
     new RegExp(`^schedules/${UUID}/(pause|resume|cancel)$`, "i"),
   ],
   PUT: [new RegExp(`^conversations/${UUID}/(grants|tool-modes)$`, "i")],
+  DELETE: [new RegExp(`^memory/${UUID}$`, "i")],
 };
 
 /** The dashboard forwards only these paths, so a crafted path cannot reach any other API route with the user's key. */

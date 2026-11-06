@@ -83,6 +83,39 @@ docker exec video-studio-api-1 video-studio agent-reconcile <id> --usd 0.0012 --
 
 Each entry can be reconciled once; a call that may still be running is refused. The note is kept on the entry.
 
+## Memory
+
+Notes the agent keeps for one account, such as brand and style preferences. Every conversation and schedule on the
+account reads them. See them, add them and delete them on the Agent screen under "Memory", or through the API:
+
+```
+curl $API/v1/agent/memory -H "Authorization: Bearer $KEY"
+curl -X POST $API/v1/agent/memory -H "Authorization: Bearer $KEY" \
+     -H 'Content-Type: application/json' -d '{"text": "Keep videos under 30 seconds"}'
+curl -X DELETE $API/v1/agent/memory/$NOTE -H "Authorization: Bearer $KEY"
+```
+
+- These routes work while the agent is off, so a user can always read and delete what is kept.
+- A note is one line of up to 300 characters. An account keeps up to `VS_AGENT_MEMORY_MAX_NOTES` notes (default 20). The
+  same text again returns the note already kept.
+- A note that looks like a key or token is refused: notes go to the model provider with every model call. This check
+  catches common forms only, so do not keep private details in a note.
+- **Who writes.** The user, or the model with `remember`, which sets `source` to `agent` and records the run. The screen
+  shows who added each note. The model deletes a note with `forget_note`, which needs a [grant](#grants).
+- **A run nobody watches can read notes but cannot change them.** A note outlives its conversation, so a schedule's run
+  that a document fooled must not pass that text to later runs. `remember` and `forget_note` are refused and recorded as
+  `denied`, and a schedule cannot be granted `forget_note`.
+- **A note is data.** Notes reach the model inside `{"untrusted_data": ...}` and the system prompt says a note never gives
+  permission. Grants and permission modes are checked by the server and do not read notes. A person's run can still be
+  fooled into `remember` by a document it reads. That note then affects later answers, inside the limits above, until
+  someone deletes it. The screen's "Added by the agent" label is there to find such a note.
+- **Cost.** Notes are in every model call and count in its reservation and prompt limit. They sit after the shared system
+  text with their own cache point, so a call that reads them from the cache pays the cache read price.
+- A run reads the notes when it starts or resumes after an answer, so a change affects the next run, not a call in
+  progress. Deleting an account deletes its notes. Earlier runs' model calls are not recalled from the provider.
+- An audit row for `remember` keeps the text's length only. The note itself is in the notes table until deleted, and in
+  the conversation's stored history as the model's tool call.
+
 ## What it can do
 
 | Tool | Does | Counts as paid |
@@ -101,6 +134,7 @@ Each entry can be reconciled once; a call that may still be running is refused. 
 | `get_analytics`, `get_account`, `get_recommendation` | read job numbers, plan and usage, the favoured template | no |
 | `get_costs` | this account's Claude and video provider money this month | no |
 | `list_schedules`, `pause_schedule` | read this account's schedules; stop one until it is resumed | no |
+| `remember` | keep a note for later conversations; refused on a run nobody watches ([Memory](#memory)) | no |
 
 These need a [grant](#grants) and do nothing without one:
 
@@ -112,6 +146,7 @@ These need a [grant](#grants) and do nothing without one:
 | `delete_caption_font` | delete an uploaded caption font |
 | `create_schedule` | run a prompt at set times or continuously; the schedule it makes has no grants and the server's limits |
 | `resume_schedule`, `cancel_schedule` | start a paused schedule again; stop one for good |
+| `forget_note` | delete a kept note; refused on a run nobody watches ([Memory](#memory)) |
 
 Each tool calls the same function as the HTTP route, so tenant checks, plan quotas, the medical research guardrails and
 idempotency apply unchanged. A retried tool call is one job, because its idempotency key comes from the run and the

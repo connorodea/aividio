@@ -533,6 +533,20 @@ class AgentAction(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class AgentNote(Base):
+    """Something the agent keeps for this tenant across conversations (docs/AGENT.md#memory). `source` says who wrote
+    it: the user through the API, or the model, in which case `run_id` is the run that did."""
+
+    __tablename__ = "agent_notes"
+    __table_args__ = (UniqueConstraint("tenant_id", "text", name="uq_agent_notes_tenant_text"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    text: Mapped[str] = mapped_column(String(300))
+    source: Mapped[str] = mapped_column(String(10))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_runs.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class AgentLedgerEntry(Base):
     """One model call's charge, in millionths of a dollar. It outlives its tenant and run: the money was spent.
 

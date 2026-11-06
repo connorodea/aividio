@@ -671,7 +671,7 @@ def _probe(path) -> tuple[dict, float]:
 
 
 def test_every_destructive_tool_needs_a_grant_and_no_paid_one_does():
-    risky = ("delete", "purge", "cancel", "publish", "remove", "post", "create_schedule", "resume_schedule")
+    risky = ("delete", "purge", "cancel", "publish", "remove", "post", "create_schedule", "resume_schedule", "forget")
     for tool in tools.TOOLS:
         assert tool.needs_grant == any(word in tool.name for word in risky), tool.name
         assert not (tool.needs_grant and tool.paid), tool.name
@@ -681,6 +681,7 @@ def test_every_destructive_tool_needs_a_grant_and_no_paid_one_does():
         "create_schedule",
         "delete_caption_font",
         "delete_upload",
+        "forget_note",
         "purge_job",
         "resume_schedule",
     ]

@@ -2253,6 +2253,32 @@
       "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
     },
     {
+      "id": "VS-13-009",
+      "title": "Agent memory: per-tenant notes across conversations",
+      "status": "In Review",
+      "priority": "P1",
+      "dependencies": [
+        "VS-13-002"
+      ],
+      "points": 3,
+      "effort": "M",
+      "todoist_id": "6hvH7wcC5QV4C9wC",
+      "evidence": "tests/test_agent_memory.py real Postgres, real SDK on a scripted transport; web/e2e/agent_memory.spec.ts in Chrome through the real API with a scripted model, agent-runs/loop-12h/evidence/iter25/. No live Anthropic call: no key, agent off in production.",
+      "acceptance": [
+        "A note written in one conversation reaches the model in the next, as untrusted data",
+        "The user can read, add and delete notes, also while the agent is off",
+        "A note gives no permission",
+        "A run nobody watches cannot change notes",
+        "Another tenant cannot read, delete or receive a note"
+      ],
+      "feature_map": [],
+      "phase": "P11",
+      "owner": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
+    },
+    {
       "id": "VS-13-005",
       "title": "Agent continuous mode",
       "status": "Done",
