@@ -486,6 +486,35 @@ def test_pipeline_inserts_broll_and_records_credits(tmp_path):
 
 @needs_ffmpeg
 @pytest.mark.render
+def test_pipeline_uses_the_tenant_asset_library_before_stock(tmp_path):
+    source = make_video(tmp_path / "talk.mp4", 4.0, "640x360")
+    library = tmp_path / "assets"
+    library.mkdir()
+    words = _broll_words()
+    for w in words:
+        make_video(library / f"{w.text.strip('.,').lower()}.mp4", 3.0, "320x240")
+    opts = cp.CaptionOptions(
+        style="pop", remove_silences=False, remove_fillers=False, zoom=False, hook_title=False, broll_frequency=60
+    )
+    job = tmp_path / "job"
+    summary = cp.run_caption_pipeline(
+        source,
+        "mov",
+        "e" * 64,
+        job,
+        get_settings(),
+        opts,
+        transcriber=fake_transcriber(words),
+        asset_dir=library,
+    )
+    saved = json.loads((job / "broll.json").read_text())
+    assert summary["broll"] >= 1
+    assert {c["source"] for c in saved["credits"]} == {"tenant-library"}
+    assert all(s["path"].startswith(str(library)) for s in saved["slots"])
+
+
+@needs_ffmpeg
+@pytest.mark.render
 def test_broll_failures_never_fail_the_job(tmp_path):
     source = make_video(tmp_path / "talk.mp4", 4.0, "640x360")
 

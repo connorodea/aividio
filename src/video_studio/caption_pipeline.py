@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, field_validator
 from video_studio import broll
 from video_studio import caption_styles as cs
 from video_studio import edit_ops as eo
+from video_studio.asset_library import chain_fetch, library_fetch
 from video_studio.captions import Cue, to_srt, to_vtt
 from video_studio.config import Settings
 from video_studio.ingest import durations_agree
@@ -509,6 +510,7 @@ def run_caption_pipeline(
     hook_provider=None,
     max_output_ms: int | None = None,
     broll_fetch: broll.Fetch | None = None,
+    asset_dir: Path | None = None,
 ) -> dict:
     """Caption `source` into job_dir/output.mp4. `max_output_ms` caps the finished video's length (the plan's
     max_video_seconds for API jobs): whatever is left after the cuts is trimmed from the end."""
@@ -618,9 +620,11 @@ def run_caption_pipeline(
     broll_slots: list[broll.BrollSlot] = []
     broll_path = job_dir / "broll.json"
     if options.broll_frequency and not broll_path.exists():
-        fetch = broll_fetch or broll.stock_fetch(settings)
+        fetch = broll_fetch or chain_fetch(library_fetch(asset_dir) if asset_dir else None, broll.stock_fetch(settings))
         if fetch is None:
-            log.warning("B-roll requested but no stock provider is configured; continuing without it")
+            log.warning(
+                "B-roll requested but no asset library clips or stock provider are configured; continuing without it"
+            )
             slots, credits = [], []
         else:
             planned = broll.plan_broll(out_words, edl.duration_ms, options.broll_frequency, options.broll_layout)
