@@ -28,3 +28,14 @@ Deviations from `docs/plans/2026-11-06-phase2-hermes-brain.md`.
 | 7 | 10 | `hermes cron status` warns "no scheduler" with the timer running | Only the gateway writes `cron/ticker_heartbeat`; `hermes cron tick` runs `cron.scheduler.tick(headless=True)`. Cosmetic. |
 
 ORCH-005 (2026-11-06): the `mcp<2` rows above are superseded. lanes-mcp now pins `mcp>=2` (2.3.0) and uses `mcp.server.mcpserver.MCPServer`; the `<2` pin is gone. Both venvs on hermes-1 now run mcp 2.3.0.
+
+# Plan deviations — ORCH-006 mac adapter
+
+No plan doc; these are the places the design's 4.4/8 text left a choice.
+
+| # | Change | Reason |
+|---|---|---|
+| 1 | `Handle.log_path: str \| None = None` added to `adapters/base.py` | The mac lane's output is a file, not journald, and `logs(handle)` only receives the handle. Default keeps every existing vps handle equal. |
+| 2 | mac `mtime` uses `stat -f %m` (BSD), not vps `stat -c %Y` (GNU) | The target is macOS; GNU `stat -c` does not exist there. |
+| 3 | `MacAdapter` reads `prompt_file` from `lanes_root/<lane.id>/<prompt_file>` | Spec 4.5 says prompt_file is relative to the lane dir; the lane dir lives on the orchestrator, while `workdir` is the Mac repo. |
+| 4 | ssh failure (exit 255) during `start` or `alive` raises `AdapterError("mac unreachable: ...")`; `read/mtime` return None | Spec 8: a Mac lane stays blocked and is never relaunched. `alive` must raise, not return False: `relaunch` treats False as dead and closes the handle of a lane that may still run on a sleeping Mac (verifier fix). |

@@ -97,6 +97,7 @@ def build_server(service) -> MCPServer:
 
 
 def main() -> None:
+    from lanes_mcp.adapters.mac import MacAdapter
     from lanes_mcp.adapters.vps import VpsAdapter
     from lanes_mcp.config import load_config
     from lanes_mcp.kanban import Kanban
@@ -111,7 +112,10 @@ def main() -> None:
         cfg,
         Store(cfg.state_db),
         Kanban(runner, cfg.hermes_bin, cfg.kanban_board),
-        {"vps": VpsAdapter(runner, cfg.ssh_targets, cfg.systemd_scope)},
+        {
+            "vps": VpsAdapter(runner, cfg.ssh_targets, cfg.systemd_scope),
+            "mac": MacAdapter(runner, cfg.ssh_targets, cfg.lanes_root),
+        },
         runner=runner,
         usage=OpenRouterUsage(cfg.openrouter_key_file) if cfg.openrouter_key_file else None,
     )

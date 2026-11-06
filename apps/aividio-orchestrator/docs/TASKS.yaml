@@ -53,9 +53,13 @@ tasks:
     todoist_id: 6hwcF9r4MXWQWVXC
     title: mac adapter (ssh to the Mac, nohup claude -p, pid + heartbeat liveness) with a fake ssh transport
     spec_ref: "4.4, 8 (Mac unreachable -> blocked)"
-    status: todo
+    status: done
+    pr: [10]
     needs: []
     done_when: unit tests only; live smoke is ORCH-011
+    note: >-
+      Fleet PR verified. Verifier fix: alive() raises "mac unreachable" on ssh exit 255 instead of
+      returning False, so relaunch never closes the handle of a lane on a sleeping Mac.
   - id: ORCH-007
     todoist_id: 6hwcF9xCXX9Jhjgj
     title: modal adapter (fanout run manifest / modal run; MODAL_PROFILE=connorodea enforced) with a fake modal transport
