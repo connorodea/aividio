@@ -131,7 +131,7 @@ Every job endpoint returns `JobOut`, and `BatchOut.jobs` nests it.
 | `started_at` | string (date-time) or null | When processing began |
 | `finished_at` | string (date-time) or null | When the job reached a terminal status |
 | `source_upload_id` | string (uuid) or null | The upload a captioning job was made from |
-| `options` | object or null | That job's `CaptionOptions` for a captioning job; for a topic job, only the options the caller set: `script`, `voice`, `speed`, `visuals`, and `transition`/`effects` when not the default (null when none) |
+| `options` | object or null | That job's `CaptionOptions` for a captioning job; for a topic job, only the options the caller set: `script`, `voice`, `speed`, `visuals`, and `transition`/`effects` when not the default (null when none), plus the values a channel profile filled in and `channel` (see `channel_id`) |
 
 ## Endpoints
 
@@ -199,6 +199,7 @@ Request body (`application/json`, required) — `JobCreate`:
 | `caption_font` | string (uuid) | no | A font `id` from `GET /v1/caption-fonts` (this tenant's). Another tenant's or a deleted font is `404`. Without `caption_style` it changes only the template captions' font |
 | `caption_emoji` | boolean | no | Icons above key words (money, fast, idea …) on or off; needs `caption_style` (`422` without). Default: the style's own setting |
 | `speed` | number | no | 0.7–1.3, narration speed; 1.0 is the voice's natural pace (about 172 wpm). Default: the template's pace. Works with every engine (espeak: 172 × speed wpm; Voicebox: the audio's tempo is changed by this factor); not with `source_upload_id`. The director pipeline keeps its own 140–160 wpm pace gate and ignores it. Echoed in `JobOut.options.speed` |
+| `channel_id` | string (uuid) | no | A channel profile `id` from `POST /v1/channels` (this tenant's; another tenant's is `404`); not with `source_upload_id` (`422`). The profile's current `voice`, `speed`, `caption_style` and `template` fill in whatever this request leaves out (a voiceover job takes no voice or speed). The job records `options.channel` = `{id, slug, version, youtube_channel_id}`; later profile edits do not change it. An `Idempotency-Key` replay is compared with the profile version the first request used; a different `channel_id` is `409`. See [Channel profiles](#channel-profiles) |
 | `visuals` | string | no | `"ai"` (paid AI images, plus an AI clip for the first scenes) or `"stock"` (free Pexels/Pixabay footage, else procedural; **no paid media call is made**). Default: `"ai"` on a server whose `VS_MEDIA_PROVIDER` is `replicate` or `fal`, else `"stock"` (see `GET /v1/visuals`). Any other value is `422`; not with `source_upload_id` (`422`). `"ai"` on a server without a Replicate or fal key falls back to stock and the job's `result.warnings` says so. With the director pipeline, `"stock"` gives it no image generators. Echoed in `JobOut.options.visuals` |
 
 Caption options are echoed in `JobOut.options` (`caption_style`, `caption_font`, `caption_emoji`) and recorded in
@@ -895,6 +896,59 @@ One font. `404` when it does not exist or belongs to another tenant.
 Delete the font file and record. Finished videos keep their look (each job holds its own copy); a queued job
 that has not started rendering falls back to the default font. `404` when it does not exist or belongs to
 another tenant.
+
+## Channel profiles
+
+A channel profile describes one YouTube channel a tenant runs: audience, niche, language, tone, series,
+production defaults, research sources, restrictions, calls to action, disclosures, timezone, cadence and spend
+limits (full field list in [CHANNELS.md](CHANNELS.md)). Profiles are versioned: an edit that changes `config`
+writes a new `version`, and every job made for a profile keeps the version it was made from.
+
+`ChannelOut`: `id`, `slug`, `name`, `version`, `youtube_channel_id` (`UC` + 22 characters, or null),
+`credential` (`{"connected": bool, "bound_at"?}`; the credential itself is never returned), `config`,
+`created_at`, `updated_at`. Every route is `404` for another tenant's profile.
+
+### `POST /v1/channels`
+
+Body: `slug` (`[a-z0-9-]`, 2–48, unique per tenant, else `409`), `name`, optional `youtube_channel_id`, optional
+`config` (`ChannelConfig`; unknown keys are `422`). Responses: `201` `ChannelOut` (version 1); `409`; `422`.
+
+```bash
+curl -s -X POST "$BASE/v1/channels" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"slug":"operator-daily","name":"OPERATOR DAILY","config":{"voice":"am_adam","timezone":"America/Denver"}}'
+```
+
+### `GET /v1/channels`
+
+This tenant's profiles, sorted by `slug`. Responses: `200` list of `ChannelOut`.
+
+### `GET /v1/channels/{profile_id}`
+
+Responses: `200` `ChannelOut` with the current `config`; `404`.
+
+### `GET /v1/channels/{profile_id}/versions/{version}`
+
+An older config, exactly as the jobs made from it saw it. Responses: `200` `{version, config, created_at}`; `404`.
+
+### `PATCH /v1/channels/{profile_id}`
+
+Body (all optional): `name`; `config` (the whole `ChannelConfig`, replacing the current one; a changed config is
+version N+1, an identical one keeps N); `youtube_channel_id` (`null` clears it). Changing `youtube_channel_id`
+disconnects the credential, because it was verified for the old channel. Responses: `200` `ChannelOut`; `404`;
+`422`.
+
+### `PUT /v1/channels/{profile_id}/credential`
+
+Connect a YouTube OAuth credential (the authorized-user JSON that `video-studio youtube login` writes:
+`client_id`, `client_secret`, `refresh_token`; `token_uri` may only be Google's). The server asks YouTube which
+channel the credential acts for (`channels.list mine=true`, needs the `youtube.readonly` scope) and stores it,
+sealed with the tenant's key, only when that is the profile's `youtube_channel_id`. Responses: `200`
+`ChannelOut`; `422` no `youtube_channel_id` yet, missing fields, or a credential for another channel; `502`
+YouTube refused the lookup; `503` the server cannot seal secrets (`VS_SIGNING_SECRET` unset).
+
+### `DELETE /v1/channels/{profile_id}/credential`
+
+Forget the credential. Responses: `204`; `404`.
 
 ### `POST /v1/uploads`
 

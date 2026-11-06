@@ -8,7 +8,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+# youtube.readonly lets a channel profile check which channel a credential belongs to (channel_id_for).
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
 
 _MAX_RETRIES = 5
 _RETRY_STATUSES = {429, 500, 502, 503, 504}
@@ -86,6 +87,35 @@ def load_credentials(token_path: Path):
             raise PublishError(hint) from None
         _save_credentials(creds, token_path)
     return creds
+
+
+def channel_id_for(authorized_user: dict, service_factory=None) -> str:
+    """The id ("UC...") of the channel an OAuth authorized-user credential acts for (channels.list mine=true).
+    Never logs or returns any part of the credential."""
+    from google.oauth2.credentials import Credentials
+
+    try:
+        creds = Credentials.from_authorized_user_info(authorized_user, SCOPES)
+    except Exception:
+        raise PublishError("the credential is not a valid OAuth authorized-user credential") from None
+    if service_factory is None:
+        from googleapiclient.discovery import build as _build
+
+        def service_factory(c):
+            return _build("youtube", "v3", credentials=c, cache_discovery=False)
+
+    try:
+        resp = service_factory(creds).channels().list(part="id", mine=True).execute()
+    except Exception as exc:
+        raise PublishError(
+            f"the YouTube channel lookup failed ({type(exc).__name__}); a credential made before channel profiles "
+            "lacks the youtube.readonly scope and needs a new login",
+            retryable=False,
+        ) from None
+    items = resp.get("items") or []
+    if len(items) != 1 or not isinstance(items[0].get("id"), str):
+        raise PublishError(f"the credential can act for {len(items)} channels; expected exactly one")
+    return items[0]["id"]
 
 
 def _utf8_truncate(text: str, max_bytes: int) -> str:

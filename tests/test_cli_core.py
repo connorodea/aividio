@@ -482,3 +482,38 @@ def test_local_render_caption_choice(tmp_path):
     bad.write_bytes(b"nope")
     with pytest.raises(SystemExit, match="caption font"):
         cli._local_caption_choice(ns(caption_style="neon", caption_font_file=str(bad)))
+
+
+def test_channels_commands(fake_client_factory, capsys, tmp_path):
+    calls = []
+    row = {"id": "c-1", "slug": "ops", "name": "Ops", "version": 2, "youtube_channel_id": None}
+
+    class C(FakeClient):
+        def channels(self):
+            return [{**row, "credential": {"connected": True}}]
+
+        def channel(self, profile_id):
+            return {**row, "config": {"voice": "am_adam"}}
+
+        def create_channel(self, body):
+            calls.append(("create", body))
+            return {**row, "version": 1}
+
+        def update_channel(self, profile_id, body):
+            calls.append(("edit", profile_id, body))
+            return row
+
+    cfg = tmp_path / "ops.json"
+    cfg.write_text('{"voice": "am_adam", "timezone": "America/Denver"}')
+    fake_client_factory(C(job=_ok_job()))
+    assert cli.main(["channels", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "ops" in out and "connected" in out
+    assert cli.main(["channels", "show", "c-1"]) == 0
+    assert "am_adam" in capsys.readouterr().out
+    assert cli.main(["channels", "create", "ops", "--config", str(cfg)]) == 0
+    assert cli.main(["channels", "edit", "c-1", "--name", "Ops 2", "--config", str(cfg)]) == 0
+    assert calls == [
+        ("create", {"slug": "ops", "name": "ops", "config": {"voice": "am_adam", "timezone": "America/Denver"}}),
+        ("edit", "c-1", {"name": "Ops 2", "config": {"voice": "am_adam", "timezone": "America/Denver"}}),
+    ]

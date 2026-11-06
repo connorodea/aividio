@@ -133,6 +133,9 @@ class JobCreate(BaseModel):
     caption_style: str | None = Field(default=None, description="a caption style id from GET /v1/caption-styles")
     caption_font: uuid.UUID | None = Field(default=None, description="a font id from GET /v1/caption-fonts")
     caption_emoji: bool | None = Field(default=None, description="icons on key words; None keeps the style's own")
+    # Make the video for this channel profile (POST /v1/channels): its voice, speed, caption style and template
+    # fill in whatever this request leaves out, and the job records the profile version (docs/CHANNELS.md).
+    channel_id: uuid.UUID | None = None
     # Called once when the job finishes (docs/API.md "Webhooks"); needs POST /v1/webhooks/secret first.
     webhook_url: str | None = Field(default=None, max_length=2048)
 
@@ -184,8 +187,10 @@ class JobCreate(BaseModel):
             raise ValueError("visuals apply only to a job made from a topic")
         if self.source_upload_id is not None and self.caption_options():
             raise ValueError("caption_style, caption_font and caption_emoji apply to generated videos; use captions")
-        if self.caption_emoji is not None and self.caption_style is None:
+        if self.caption_emoji is not None and self.caption_style is None and self.channel_id is None:
             raise ValueError("caption_emoji needs a caption_style")
+        if self.source_upload_id is not None and self.channel_id is not None:
+            raise ValueError("channel_id applies only to a job made from a topic")
         if self.voiceover_upload_id is not None:
             if self.source_upload_id is not None:
                 raise ValueError("voiceover_upload_id applies only to a job made from a topic")
@@ -421,6 +426,11 @@ def create_job(
                         status.HTTP_409_CONFLICT, "idempotency key reused with different caption options"
                     )
                 return _out(existing)
+            if existing.channel_profile_id != body.channel_id:
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different channel")
+            if body.channel_id is not None:
+                # Compare against the profile version the first request used, not one edited since.
+                _apply_channel(db, tenant_id, body, version=(existing.options or {}).get("channel", {}).get("version"))
             if existing.topic != body.topic:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different topic")
             if (existing.options or {}).get("script") != body.script:
@@ -443,6 +453,7 @@ def create_job(
             if body.template != AUTO_TEMPLATE and existing.template != body.template:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different template")
             return _out(existing)
+    channel = _apply_channel(db, tenant_id, body) if body.channel_id is not None else None
     _check_voice(db, tenant_id, body.voice)
     if body.webhook_url is not None:
         from video_studio.webhooks import target_problem
@@ -476,12 +487,15 @@ def create_job(
                 db.rollback()
                 raise
         options = {**body.narration_options(), **body.look_options(), **body.caption_options()}
+        if channel is not None:
+            options["channel"] = channel
         job = Job(
             tenant_id=tenant_id,
             topic=body.topic,
             template=template,
             idempotency_key=idempotency_key,
             options=options or None,
+            channel_profile_id=body.channel_id,
         )
     db.add(job)
     try:
@@ -504,6 +518,36 @@ def create_job(
     db.refresh(job)
     audit("job.created", job_id=str(job.id))
     return _out(job)
+
+
+def _apply_channel(db: Session, tenant_id: uuid.UUID, body: JobCreate, version: int | None = None) -> dict:
+    """Fill the request's unset production options from the channel profile's current version, in place, and
+    return the snapshot the job stores. The job keeps these values even if the profile is edited later."""
+    from video_studio import channels
+
+    profile = channels.owned(db, tenant_id, body.channel_id)
+    if profile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "channel not found")
+    from video_studio.db import ChannelProfileVersion
+
+    if version is None:
+        row = channels.current_version(db, profile)
+    else:
+        row = db.get(ChannelProfileVersion, (profile.id, version))
+    if row is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the channel version this request first used no longer exists")
+    config = channels.ChannelConfig.model_validate(row.config)
+    defaults = config.job_defaults()
+    if body.voiceover_upload_id is not None:
+        defaults.pop("voice", None), defaults.pop("speed", None)
+    for key, value in defaults.items():
+        if getattr(body, key) is None:
+            setattr(body, key, value)
+    if config.template is not None and "template" not in body.model_fields_set:
+        body.template = config.template
+    if body.caption_emoji is not None and body.caption_style is None:
+        raise _unprocessable("caption_emoji", "caption_emoji needs a caption_style (none set here or on the channel)")
+    return channels.job_snapshot(profile, row)
 
 
 def _unprocessable(field: str, msg: str) -> HTTPException:
@@ -1697,12 +1741,14 @@ def media(token: str) -> FileResponse:
 from video_studio.agent_api import router as _agent_router  # noqa: E402
 from video_studio.agent_schedule_api import router as _agent_schedule_router  # noqa: E402
 from video_studio.caption_api import router as _caption_router  # noqa: E402
+from video_studio.channel_api import router as _channel_router  # noqa: E402
 from video_studio.draft_api import router as _draft_router  # noqa: E402
 from video_studio.upload_api import router as _upload_router  # noqa: E402
 from video_studio.webhook_api import router as _webhook_router  # noqa: E402
 
 app.include_router(_upload_router)
 app.include_router(_caption_router)
+app.include_router(_channel_router)
 app.include_router(_draft_router)
 app.include_router(_webhook_router)
 app.include_router(_agent_router)

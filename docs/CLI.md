@@ -248,6 +248,16 @@ video-studio render "How tides work" --out job1 --caption-style bounce --caption
 `--caption-emoji`/`--no-caption-emoji` need `--caption-style`. Fonts must be `.ttf` or `.otf`, at most 5 MiB by
 default, and `--license` (your statement that you may use the font) is required.
 
+Channel profiles ([CHANNELS.md](CHANNELS.md)) hold a channel's niche, voice, style, cadence and limits. Jobs
+made with `channel_id` (API) take their defaults from the profile's current version:
+
+```bash
+video-studio channels create operator-daily --name "OPERATOR DAILY" --config operator-daily.json
+video-studio channels list                                    # id, slug, version, channel, credential
+video-studio channels show <profile id>                       # current config as JSON
+video-studio channels edit <profile id> --config operator-daily.json --youtube-channel-id UC...   # new version
+```
+
 Caption your own talking-head video (no full-screen app needed):
 
 ```bash

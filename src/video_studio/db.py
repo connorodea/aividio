@@ -229,6 +229,42 @@ class Job(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set when the user confirmed they downloaded the video and its files were deleted from the server.
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The channel profile this job was made for; options["channel"] records which version (channels.job_snapshot).
+    channel_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("channel_profiles.id", ondelete="SET NULL", name="fk_jobs_channel_profile_id"), index=True
+    )
+
+
+class ChannelProfile(Base):
+    """One YouTube channel a tenant runs (docs/CHANNELS.md). The editable settings live in versions."""
+
+    __tablename__ = "channel_profiles"
+    __table_args__ = (UniqueConstraint("tenant_id", "slug", name="uq_channel_profiles_tenant_slug"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    slug: Mapped[str] = mapped_column(String(48))
+    name: Mapped[str] = mapped_column(String(200))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    # The external channel this profile publishes to ("UC..."), and the channel the sealed credential was
+    # verified against. They must match before the credential is used.
+    youtube_channel_id: Mapped[str | None] = mapped_column(String(24))
+    credential_sealed: Mapped[str | None] = mapped_column(Text)
+    credential_channel_id: Mapped[str | None] = mapped_column(String(24))
+    credential_bound_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChannelProfileVersion(Base):
+    """An immutable copy of a profile's settings. Rows are only ever added."""
+
+    __tablename__ = "channel_profile_versions"
+    profile_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("channel_profiles.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    config: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class WebhookSecret(Base):

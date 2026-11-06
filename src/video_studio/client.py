@@ -162,6 +162,18 @@ class Client:
     def delete_caption_font(self, font_id: str) -> dict:
         return self._check(self.http.delete(f"/v1/caption-fonts/{font_id}"))
 
+    def channels(self) -> list:
+        return self._check(self._get("/v1/channels"))
+
+    def channel(self, profile_id: str) -> dict:
+        return self._check(self._get(f"/v1/channels/{profile_id}"))
+
+    def create_channel(self, body: dict) -> dict:
+        return self._check(self.http.post("/v1/channels", json=body))
+
+    def update_channel(self, profile_id: str, body: dict) -> dict:
+        return self._check(self.http.patch(f"/v1/channels/{profile_id}", json=body))
+
     def voices(self) -> list:
         return self._check(self._get("/v1/voices"))
 
