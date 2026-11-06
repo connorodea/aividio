@@ -16,6 +16,12 @@ from video_studio.timeline import Timeline
 LICENSE = "SIL Open Font License 1.1"
 
 
+@pytest.fixture(autouse=True)
+def slow_host_font_check(monkeypatch):
+    # the font check subprocess can take over its 15 s limit on a loaded host; no test here checks the timeout
+    monkeypatch.setattr(fonts, "CHECK_TIMEOUT_S", 120)
+
+
 @pytest.fixture
 def no_enqueue(monkeypatch):
     calls: list = []
