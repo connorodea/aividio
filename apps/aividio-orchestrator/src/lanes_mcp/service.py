@@ -1,0 +1,158 @@
+"""LaneService: the operations behind the MCP tools (spec 4.3). Every launch passes the guard rails first."""
+
+from __future__ import annotations
+
+import time
+
+from pydantic import ValidationError
+
+from lanes_mcp.adapters.base import Adapter
+from lanes_mcp.config import Config
+from lanes_mcp.guards import Refused, check_budget, check_lane
+from lanes_mcp.kanban import Kanban
+from lanes_mcp.schemas import Lane, load_lane, parse_result
+from lanes_mcp.store import Store
+
+
+class LaneService:
+    def __init__(self, cfg: Config, store: Store, kanban: Kanban, adapters: dict[str, Adapter]) -> None:
+        self.cfg, self.store, self.kanban, self.adapters = cfg, store, kanban, adapters
+
+    def load(self, lane_id: str) -> Lane:
+        return load_lane(self.cfg.lanes_root / lane_id / "lane.yaml")
+
+    def _adapter(self, lane: Lane) -> Adapter:
+        if lane.runtime not in self.adapters:
+            raise Refused(f"runtime {lane.runtime!r} has no adapter yet")
+        return self.adapters[lane.runtime]
+
+    def _prompt_text(self, lane: Lane) -> str | None:
+        if not lane.prompt_file:
+            return None
+        return (self.cfg.lanes_root / lane.id / lane.prompt_file).read_text()
+
+    def launch(self, lane_id: str) -> dict:
+        lane = self.load(lane_id)
+        check_lane(
+            lane,
+            self._prompt_text(lane),
+            deploy_patterns=self.cfg.deploy_patterns,
+            pause_file=self.cfg.pause_file,
+        )
+        check_budget(self.store, lane, self.cfg.runtime_caps_usd)
+        adapter = self._adapter(lane)
+        active = self.store.active_handle(lane.id)
+        if active and adapter.alive(active[1]):
+            raise Refused(f"lane {lane.id} is already running ({active[1].ref})")
+        attempt = self.store.attempts(lane.id) + 1
+        if attempt > lane.max_retries + 1:
+            raise Refused(f"lane {lane.id}: no retries left ({attempt - 1} attempts)")
+        task_id = self.kanban.ensure(lane)
+        task = self.kanban.get(task_id)
+        if task.get("status") == "blocked":
+            self.kanban.unblock(task_id)
+        handle = adapter.start(lane, attempt)
+        self.store.record_start(lane.id, task_id, handle)
+        if task.get("status") != "running":
+            self.kanban.claim(task_id, ttl=1800)
+        self.kanban.comment(task_id, f"launched attempt {attempt} on {handle.runtime}:{handle.ref}")
+        return {
+            "lane": lane.id,
+            "task_id": task_id,
+            "attempt": attempt,
+            "runtime": handle.runtime,
+            "ref": handle.ref,
+        }
+
+    def status(self, lane_id: str) -> dict:
+        lane = self.load(lane_id)
+        adapter = self._adapter(lane)
+        active = self.store.active_handle(lane.id)
+        alive = bool(active and adapter.alive(active[1]))
+        hb = adapter.mtime(lane, lane.heartbeat_file)
+        res = self._read_result(lane, adapter)
+        return {
+            "lane": lane.id,
+            "runtime": lane.runtime,
+            "task_id": self.store.task_id(lane.id),
+            "attempts": self.store.attempts(lane.id),
+            "ref": active[1].ref if active else None,
+            "alive": alive,
+            "heartbeat_age_s": round(time.time() - hb) if hb else None,
+            "result": res.get("result"),
+            "result_error": res.get("error"),
+            "done": res["done"],
+            "logs": adapter.logs(active[1], 10) if active else "",
+        }
+
+    def _read_result(self, lane: Lane, adapter: Adapter) -> dict:
+        text = adapter.read(lane, lane.result_file)
+        if text is None:
+            return {"done": False, "result": None}
+        try:
+            r = parse_result(text)
+        except (ValidationError, ValueError) as e:
+            return {"done": False, "result": None, "error": f"invalid RESULT.yaml: {str(e)[:300]}"}
+        return {"done": r.status in lane.done_when.result_status_in, "result": r.model_dump(by_alias=True)}
+
+    def result(self, lane_id: str) -> dict:
+        lane = self.load(lane_id)
+        res = self._read_result(lane, self._adapter(lane))
+        task_id = self.store.task_id(lane.id)
+        if res["done"] and task_id:
+            self.kanban.complete(task_id, f"{res['result']['status']}: {res['result']['summary']}")
+            self.store.close_handle(lane.id)
+            for item in res["result"]["needs_connor"]:
+                self.store.needs_connor_add(item["question"], item["exact_command"], lane_id=lane.id)
+            if res["result"]["cost_usd"]:
+                self.store.add_spend(lane.id, lane.runtime, float(res["result"]["cost_usd"]))
+        return {"lane": lane.id, **res}
+
+    def relaunch(self, lane_id: str, reason: str) -> dict:
+        st = self.status(lane_id)
+        if st["alive"]:
+            raise Refused(f"lane {lane_id} is still alive; not relaunching")
+        if st["done"]:
+            raise Refused(f"lane {lane_id} is done; not relaunching")
+        lane = self.load(lane_id)
+        if st["attempts"] >= lane.max_retries + 1:
+            raise Refused(f"lane {lane_id}: no retries left ({st['attempts']} attempts)")
+        self.store.close_handle(lane_id)
+        if st["task_id"]:
+            self.kanban.comment(st["task_id"], f"relaunch: {reason}")
+        return self.launch(lane_id)
+
+    def list(self) -> list[dict]:
+        out = []
+        for p in sorted(self.cfg.lanes_root.glob("*/lane.yaml")):
+            try:
+                lane = load_lane(p)
+            except (ValidationError, ValueError) as e:
+                out.append({"lane": p.parent.name, "error": str(e)[:200]})
+                continue
+            active = self.store.active_handle(lane.id)
+            out.append(
+                {
+                    "lane": lane.id,
+                    "runtime": lane.runtime,
+                    "approved": str(lane.approved) if lane.approved else None,
+                    "attempts": self.store.attempts(lane.id),
+                    "ref": active[1].ref if active else None,
+                    "spent_month_usd": self.store.month_to_date(lane_id=lane.id),
+                }
+            )
+        return out
+
+    def budget(self) -> dict:
+        return {
+            rt: {"spent": self.store.month_to_date(runtime=rt), "cap": cap}
+            for rt, cap in self.cfg.runtime_caps_usd.items()
+        }
+
+    def needs_connor_add(
+        self, question: str, exact_command: str | None = None, lane_id: str | None = None
+    ) -> int:
+        return self.store.needs_connor_add(question, exact_command, lane_id)
+
+    def needs_connor_list(self) -> list[dict]:
+        return self.store.needs_connor_list()

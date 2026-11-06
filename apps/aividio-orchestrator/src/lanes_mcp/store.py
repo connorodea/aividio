@@ -1,0 +1,97 @@
+"""lanes-mcp's own state (spec 4.2): adapter handles, spend ledger, needs_connor queue.
+Rows are never deleted."""
+
+from __future__ import annotations
+
+import sqlite3
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from lanes_mcp.adapters.base import Handle
+
+SCHEMA = """
+create table if not exists handles (
+  lane_id text not null, task_id text not null, runtime text not null, host text,
+  ref text not null, attempt integer not null, started_at real not null, active integer not null default 1
+);
+create table if not exists spend (
+  lane_id text not null, runtime text not null, usd real not null, ts real not null
+);
+create table if not exists needs_connor (
+  id integer primary key autoincrement, lane_id text, question text not null, exact_command text,
+  created_at real not null, resolved_at real
+);
+"""
+
+
+class Store:
+    def __init__(self, path: Path) -> None:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(path)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("pragma journal_mode=wal")
+        self.db.executescript(SCHEMA)
+
+    def record_start(self, lane_id: str, task_id: str, h: Handle) -> None:
+        with self.db:
+            self.db.execute("update handles set active=0 where lane_id=?", (lane_id,))
+            self.db.execute(
+                "insert into handles values (?,?,?,?,?,?,?,1)",
+                (lane_id, task_id, h.runtime, h.host, h.ref, h.attempt, h.started_at),
+            )
+
+    def active_handle(self, lane_id: str) -> tuple[str, Handle] | None:
+        row = self.db.execute(
+            "select * from handles where lane_id=? and active=1 order by rowid desc limit 1", (lane_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        return row["task_id"], Handle(
+            row["runtime"], row["host"], row["ref"], row["attempt"], row["started_at"]
+        )
+
+    def close_handle(self, lane_id: str) -> None:
+        with self.db:
+            self.db.execute("update handles set active=0 where lane_id=?", (lane_id,))
+
+    def attempts(self, lane_id: str) -> int:
+        return self.db.execute("select count(*) from handles where lane_id=?", (lane_id,)).fetchone()[0]
+
+    def task_id(self, lane_id: str) -> str | None:
+        row = self.db.execute(
+            "select task_id from handles where lane_id=? order by rowid desc limit 1", (lane_id,)
+        ).fetchone()
+        return row[0] if row else None
+
+    def add_spend(self, lane_id: str, runtime: str, usd: float, ts: float | None = None) -> None:
+        with self.db:
+            self.db.execute("insert into spend values (?,?,?,?)", (lane_id, runtime, usd, ts or time.time()))
+
+    def month_to_date(
+        self, *, runtime: str | None = None, lane_id: str | None = None, now: datetime | None = None
+    ) -> float:
+        now = now or datetime.now(UTC)
+        start = datetime(now.year, now.month, 1, tzinfo=UTC).timestamp()
+        sql, args = "select coalesce(sum(usd),0) from spend where ts>=?", [start]
+        if runtime:
+            sql, args = sql + " and runtime=?", [*args, runtime]
+        if lane_id:
+            sql, args = sql + " and lane_id=?", [*args, lane_id]
+        return float(self.db.execute(sql, args).fetchone()[0])
+
+    def needs_connor_add(self, question: str, exact_command: str | None, lane_id: str | None = None) -> int:
+        with self.db:
+            cur = self.db.execute(
+                "insert into needs_connor (lane_id, question, exact_command, created_at) values (?,?,?,?)",
+                (lane_id, question, exact_command, time.time()),
+            )
+        return int(cur.lastrowid)
+
+    def needs_connor_list(self) -> list[dict]:
+        rows = self.db.execute("select * from needs_connor where resolved_at is null order by id").fetchall()
+        return [dict(r) for r in rows]
+
+    def needs_connor_resolve(self, item_id: int) -> None:
+        with self.db:
+            self.db.execute("update needs_connor set resolved_at=? where id=?", (time.time(), item_id))

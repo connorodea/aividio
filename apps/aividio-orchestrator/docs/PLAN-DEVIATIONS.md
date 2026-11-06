@@ -1,0 +1,12 @@
+# Plan deviations — Phase 1 lanes-mcp
+
+Deviations from `docs/plans/2026-11-06-phase1-lanes-mcp.md`. Each is the smallest change that makes the
+plan's own tests pass.
+
+| # | Task | Change | Reason |
+|---|---|---|---|
+| 1 | 5 (guards) | `schemas.LANE_ID` `{1,62}` → `{0,62}` (1-char ids allowed) | `tests/test_guards.py` builds lanes with ids `x` and `y`; the Task 3 regex required ≥ 2 chars, so 6 guard tests failed in fixture setup. A 1-char id is harmless; `Bad_ID` is still rejected. |
+| 2 | 9 (gate) | `pyproject.toml` `[tool.ruff] extend-exclude = ["docs"]` | ruff 0.17.4 (resolved by `ruff>=0.6`) formats Python code blocks inside Markdown, so `ruff format --check .` failed on the plan doc itself. The plan's code blocks are reference text, not package code. |
+| 3 | 9 (gate) | Wrapped 4 lines > 110 chars (docstrings in `kanban.py`, `store.py`, `tests/fakes.py`; the `spend` DDL line in `store.py`) | `ruff check` E501. Text unchanged, line breaks only. |
+| 4 | 9 (gate) | Ran `uv run ruff format .` once, as the plan's Step 5 allows | Reflowed plan code in 9 files (layout only). |
+| 5 | 10 (server) | `pyproject.toml` `mcp>=1.2` → `mcp>=1.2,<2` (resolves mcp 1.30.0) | `uv sync` resolved mcp 2.3.0, which removed `mcp.server.fastmcp` (FastMCP renamed `MCPServer`). Pinning below 2 keeps the plan's server code as written. Porting to mcp 2.x is a later, separate change. |
