@@ -100,7 +100,7 @@ def test_invalid_privacy():
 
 
 def test_upload_happy_path(tmp_path):
-    req = FakeRequest([(None, FakeStatus(0.5)), ({"id": "abc"}, None)])
+    req = FakeRequest([(FakeStatus(0.5), None), (None, {"id": "abc"})])
     seen = []
     vid = upload(
         object(),
@@ -117,7 +117,7 @@ def test_upload_retries_on_503(tmp_path):
     steps = [
         FakeHttpError(503, "backendError"),
         FakeHttpError(503, "backendError"),
-        ({"id": "ok"}, None),
+        (None, {"id": "ok"}),
     ]
     req = FakeRequest(steps)
     slept = []
@@ -161,7 +161,7 @@ def test_upload_client_error_not_retryable(tmp_path):
 
 
 def test_upload_missing_file(tmp_path):
-    req = FakeRequest([({"id": "x"}, None)])
+    req = FakeRequest([(None, {"id": "x"})])
     with pytest.raises(PublishError):
         upload(
             object(),
@@ -169,7 +169,7 @@ def test_upload_missing_file(tmp_path):
             {"snippet": {}, "status": {}},
             service_factory=lambda c: FakeService(req),
         )
-    assert req.steps == [({"id": "x"}, None)]  # the upload request was never started
+    assert req.steps == [(None, {"id": "x"})]  # the upload request was never started
 
 
 def test_login_wiring(monkeypatch, tmp_path):

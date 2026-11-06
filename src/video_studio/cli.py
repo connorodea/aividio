@@ -513,8 +513,28 @@ def _publish(args: argparse.Namespace) -> int:
             task = bar.add_task(f"uploading {kind}", total=1.0)
             video_id = upload(creds, video, body, progress=lambda f: bar.update(task, completed=f))
     url = f"https://youtube.com/shorts/{video_id}" if kind == "short" else f"https://youtu.be/{video_id}"
+    record_publication(YT_DIR / "publications.jsonl", job["id"], video_id, kind, args.privacy, url)
     console.print(f"[green]published as {kind}[/] ({args.privacy}): {url}")
     return 0
+
+
+def record_publication(path: Path, job_id: str, video_id: str, kind: str, privacy: str, url: str) -> None:
+    """Append the upload to a local JSONL log (mode 600) so the YouTube video id outlives the terminal."""
+    import os
+    from datetime import UTC, datetime
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = {
+        "job_id": job_id,
+        "video_id": video_id,
+        "kind": kind,
+        "privacy": privacy,
+        "url": url,
+        "uploaded_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a") as f:
+        f.write(json.dumps(line) + "\n")
 
 
 def _export(args: argparse.Namespace) -> int:

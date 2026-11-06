@@ -673,6 +673,20 @@ def test_publish_vertical_short(use_client, console, tmp_path, monkeypatch):
     assert "published as short (unlisted): https://youtube.com/shorts/vid123" in _out(console)
 
 
+def test_publish_records_the_youtube_video_id(use_client, console, tmp_path, monkeypatch):
+    _patch_publish(monkeypatch, tmp_path, video_id="realId_123")
+    use_client(FakeClient(job=[_job()]))
+    assert cli.main(["publish", "11111111-aaaa"]) == 0
+    assert cli.main(["publish", "11111111-aaaa", "--kind", "video"]) == 0
+    log = tmp_path / "publications.jsonl"
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [r["video_id"] for r in rows] == ["realId_123", "realId_123"]
+    assert rows[0]["job_id"] == _job()["id"] and rows[0]["kind"] == "short" and rows[1]["kind"] == "video"
+    assert rows[0]["url"] == "https://youtube.com/shorts/realId_123" and rows[0]["privacy"] == "private"
+    assert rows[0]["uploaded_at"].endswith("+00:00")
+    assert log.stat().st_mode & 0o777 == 0o600
+
+
 def test_publish_landscape_as_regular_video_with_overrides(use_client, console, tmp_path, monkeypatch):
     seen = _patch_publish(monkeypatch, tmp_path, width=1920, height=1080, video_id="abc")
     use_client(FakeClient(job=[_job()]))

@@ -74,7 +74,7 @@ class BodylessHttpError(Exception):
 class ChunkScript:
     """Resumable upload request whose next_chunk() replays scripted steps.
 
-    Each step is either a (response, status) tuple or an exception instance to raise,
+    Each step is either a (status, response) tuple — Google's next_chunk() order — or an exception instance to raise,
     which is exactly the interface upload() relies on.
     """
 
@@ -484,11 +484,11 @@ def test_upload_rejects_empty_video_file(tmp_path, fake_google_api):
 def test_upload_reports_progress_across_resumable_chunks(tmp_path, fake_google_api):
     script = ChunkScript(
         [
-            (None, FakeStatus(0.0)),
-            (None, FakeStatus(0.25)),
-            (None, FakeStatus(0.5)),
-            (None, FakeStatus(0.75)),
-            ({"id": "chunked-1"}, None),
+            (FakeStatus(0.0), None),
+            (FakeStatus(0.25), None),
+            (FakeStatus(0.5), None),
+            (FakeStatus(0.75), None),
+            (None, {"id": "chunked-1"}),
         ]
     )
     progress_log: list = []
@@ -507,9 +507,9 @@ def test_upload_reports_progress_across_resumable_chunks(tmp_path, fake_google_a
 def test_upload_resumes_the_same_request_after_mid_stream_error(tmp_path, fake_google_api):
     script = ChunkScript(
         [
-            (None, FakeStatus(0.4)),
+            (FakeStatus(0.4), None),
             JsonHttpError(502, "backendError"),
-            ({"id": "resumed"}, None),
+            (None, {"id": "resumed"}),
         ]
     )
     naps: list = []
@@ -530,7 +530,7 @@ def test_upload_resumes_the_same_request_after_mid_stream_error(tmp_path, fake_g
 
 @pytest.mark.parametrize("status", [500, 502, 503, 504])
 def test_upload_retries_transient_server_errors(tmp_path, fake_google_api, status):
-    script = ChunkScript([JsonHttpError(status, "backendError"), ({"id": "ok"}, None)])
+    script = ChunkScript([JsonHttpError(status, "backendError"), (None, {"id": "ok"})])
     naps: list = []
     video_id = upload(
         object(),
@@ -587,8 +587,9 @@ def test_upload_quota_exceeded_maps_to_retryable_publish_error(tmp_path, fake_go
             service_factory=lambda creds: FakeYouTube(script),
             sleep=naps.append,
         )
-    assert str(excinfo.value) == "YouTube quota exceeded"
+    assert str(excinfo.value).startswith("YouTube quota exceeded (quotaExceeded)")
     assert excinfo.value.retryable is True
+    assert excinfo.value.kind == "quota"
     assert naps == []  # quota errors are surfaced, never retried in-process
 
 
@@ -596,7 +597,7 @@ def test_upload_quota_exceeded_maps_to_retryable_publish_error(tmp_path, fake_go
     "error",
     [
         RawHttpError(403, "forbidden", b"<html>blocked</html>"),
-        RawHttpError(403, "uploadLimitExceeded", b'{"error": {"message": "no errors list"}}'),
+        RawHttpError(403, "insufficientPermissions", b'{"error": {"message": "no errors list"}}'),
         BodylessHttpError(403, "accountSuspended"),
     ],
     ids=lambda error: error.resp.reason,
@@ -618,7 +619,7 @@ def test_upload_403_reason_falls_back_when_body_is_unusable(tmp_path, fake_googl
 
 
 def test_upload_retries_connection_errors_without_http_status(tmp_path, fake_google_api):
-    script = ChunkScript([ConnectionError("socket reset"), ({"id": "plain-ok"}, None)])
+    script = ChunkScript([ConnectionError("socket reset"), (None, {"id": "plain-ok"})])
     naps: list = []
     video_id = upload(
         object(),
@@ -650,7 +651,7 @@ def test_upload_gives_up_after_max_retries(tmp_path, fake_google_api):
 
 
 def test_upload_default_service_factory_wires_the_google_client(tmp_path, fake_google_api):
-    script = ChunkScript([({"id": "wired"}, None)])
+    script = ChunkScript([(None, {"id": "wired"})])
     service = FakeYouTube(script)
     build_calls: list = []
 
@@ -675,7 +676,7 @@ def test_upload_default_service_factory_wires_the_google_client(tmp_path, fake_g
 
 
 def test_upload_hands_the_same_credentials_to_the_service_factory(tmp_path, fake_google_api):
-    script = ChunkScript([({"id": "creds-ok"}, None)])
+    script = ChunkScript([(None, {"id": "creds-ok"})])
     credentials = object()
     received: list = []
 
