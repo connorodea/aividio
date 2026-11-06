@@ -5,7 +5,7 @@ import time
 import pytest
 import redis
 
-from video_studio.ratelimit import Limit, MemoryRateLimiter, RedisRateLimiter
+from video_studio.ratelimit import LIMITS, Limit, MemoryRateLimiter, RedisRateLimiter
 
 REDIS_URL = os.environ.get("VS_TEST_REDIS_URL")
 
@@ -129,3 +129,43 @@ def test_api_returns_429_after_write_burst(client, make_tenant, monkeypatch):
     r = client.post("/v1/jobs", json={"topic": "again"}, headers=h)
     assert r.status_code == 429 and int(r.headers["Retry-After"]) >= 1
     assert client.get("/v1/jobs", headers=h).status_code == 200  # reads use their own bucket
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "tier"),
+    [
+        ("GET", "/v1/jobs", "read"),
+        ("HEAD", "/v1/jobs/abc", "read"),
+        ("POST", "/v1/jobs", "write"),
+        ("PATCH", "/v1/uploads/u1", "upload"),
+        ("POST", "/v1/jobs/j1/exports", "export"),
+        ("POST", "/v1/jobs/j1/edits", "export"),
+        ("POST", "/v1/jobs/j1/translations", "export"),
+        ("POST", "/v1/drafts/d1/render", "export"),
+        ("POST", "/v1/batches", "export"),
+        ("POST", "/v1/jobs/j1/cancel", "write"),
+        ("GET", "/v1/jobs/j1/exports", "read"),
+    ],
+)
+def test_tier_for_request(method, path, tier):
+    from video_studio.ratelimit import tier_for
+
+    assert tier_for(method, path) == tier
+
+
+def test_export_tier_is_tighter_than_write():
+    assert LIMITS["export"].capacity < LIMITS["write"].capacity
+    assert LIMITS["export"].refill_per_s < LIMITS["write"].refill_per_s
+
+
+@pytest.mark.db
+def test_api_export_burst_is_limited_apart_from_writes(client, make_tenant, monkeypatch):
+    from video_studio import api
+    from video_studio.ratelimit import Limit
+
+    monkeypatch.setitem(LIMITS, "export", Limit(1, 0.001))
+    monkeypatch.setattr(api, "_LIMITER", MemoryRateLimiter())
+    _, h = make_tenant("exp-burst", plan="business")
+    codes = [client.post("/v1/jobs/none/exports", json={}, headers=h).status_code for _ in range(2)]
+    assert codes[1] == 429 and codes[0] != 429
+    assert client.post("/v1/jobs/none/cancel", headers=h).status_code != 429  # writes keep their own bucket

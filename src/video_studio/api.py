@@ -79,11 +79,9 @@ def current_tenant(request: Request, db: DbSession, authorization: Annotated[str
     bind(tenant_id=str(key.tenant_id))
     limiter = _limiter()
     if limiter:
-        from video_studio.ratelimit import LIMITS
+        from video_studio.ratelimit import LIMITS, tier_for
 
-        kind = "read" if request.method in ("GET", "HEAD") else "write"
-        if request.method == "PATCH" and request.url.path.startswith("/v1/uploads/"):
-            kind = "upload"
+        kind = tier_for(request.method, request.url.path)
         verdict = limiter.hit(f"{key.id}:{kind}", LIMITS[kind])
         if not verdict.allowed:
             audit("rate_limited", kind=kind)

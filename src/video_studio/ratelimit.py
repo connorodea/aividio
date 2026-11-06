@@ -1,6 +1,7 @@
 """Per-API-key token-bucket rate limiting (Redis-backed, with in-memory fallback)."""
 
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -162,4 +163,28 @@ class MemoryRateLimiter:
 
 
 # Upload chunks (PATCH /v1/uploads/{id}) have their own bucket: a 1 GB file is ~250 chunks, far past the write burst.
-LIMITS = {"write": Limit(30, 0.5), "read": Limit(240, 4.0), "upload": Limit(300, 10.0)}
+# Renders, edits, translations and exports each start minutes of CPU/GPU work, so they get a tighter bucket than
+# ordinary writes: a burst of 10, then one every 10 s.
+LIMITS = {
+    "write": Limit(30, 0.5),
+    "read": Limit(240, 4.0),
+    "upload": Limit(300, 10.0),
+    "export": Limit(10, 0.1),
+}
+
+_EXPORT_PATHS = (
+    re.compile(r"^/v1/jobs/[^/]+/(exports|edits|translations)$"),
+    re.compile(r"^/v1/drafts/[^/]+/render$"),
+    re.compile(r"^/v1/batches$"),
+)
+
+
+def tier_for(method: str, path: str) -> str:
+    """Which LIMITS bucket a request is charged to: read, write, upload or export."""
+    if method in ("GET", "HEAD"):
+        return "read"
+    if method == "PATCH" and path.startswith("/v1/uploads/"):
+        return "upload"
+    if method == "POST" and any(p.match(path) for p in _EXPORT_PATHS):
+        return "export"
+    return "write"
