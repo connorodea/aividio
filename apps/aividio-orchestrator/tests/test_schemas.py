@@ -61,3 +61,11 @@ def test_parse_result_rejects_missing_summary():
 def test_parse_result_rejects_non_mapping():
     with pytest.raises(ValueError, match="mapping"):
         parse_result("- just\n- a list\n")
+
+
+def test_result_ignores_unknown_keys():
+    r = parse_result(
+        "schema: aividio.lane_result/v1\nstatus: LIVE\nsummary: ok\ntest_count: 51\nsmoke: skipped\n"
+    )
+    assert r.status == "LIVE"
+    assert not hasattr(r, "test_count")

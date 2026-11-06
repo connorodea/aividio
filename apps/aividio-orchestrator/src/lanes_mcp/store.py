@@ -32,6 +32,10 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("pragma journal_mode=wal")
         self.db.executescript(SCHEMA)
+        cols = {r[1] for r in self.db.execute("pragma table_info(needs_connor)")}
+        if "notified_at" not in cols:
+            with self.db:
+                self.db.execute("alter table needs_connor add column notified_at real")
 
     def record_start(self, lane_id: str, task_id: str, h: Handle) -> None:
         with self.db:
@@ -95,3 +99,15 @@ class Store:
     def needs_connor_resolve(self, item_id: int) -> None:
         with self.db:
             self.db.execute("update needs_connor set resolved_at=? where id=?", (time.time(), item_id))
+
+    def needs_connor_unnotified(self) -> list[dict]:
+        rows = self.db.execute(
+            "select * from needs_connor where resolved_at is null and notified_at is null order by id"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def needs_connor_mark_notified(self, ids: list[int]) -> None:
+        with self.db:
+            self.db.executemany(
+                "update needs_connor set notified_at=? where id=?", [(time.time(), i) for i in ids]
+            )

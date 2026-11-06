@@ -30,7 +30,9 @@ RESULT_OK = "schema: aividio.lane_result/v1\nstatus: LIVE\nsummary: smoke passed
 def env(tmp_path):
     (tmp_path / "lanes" / "smoke").mkdir(parents=True)
     (tmp_path / "lanes" / "smoke" / "lane.yaml").write_text(LANE)
-    cfg = Config(lanes_root=tmp_path / "lanes", state_db=tmp_path / "state.db", systemd_scope="system")
+    cfg = Config(
+        lanes_root=tmp_path / "lanes", state_db=tmp_path / "state.db", systemd_scope="system", mode="live"
+    )
     r = FakeRunner()
     r.on("kanban create", stdout=json.dumps({"id": "t_1", "status": "ready"}))
     r.on("kanban show", stdout=json.dumps({"task": {"id": "t_1", "status": "ready"}}))
@@ -111,3 +113,60 @@ def test_list_and_needs_connor(env):
     assert [x["lane"] for x in svc.list()] == ["smoke"]
     svc.needs_connor_add("Create the Telegram bot", "open https://t.me/BotFather", lane_id=None)
     assert svc.needs_connor_list()[0]["question"] == "Create the Telegram bot"
+
+
+def test_shadow_refuses_launch(env):
+    svc, r, cfg = env
+    svc.cfg = cfg.model_copy(update={"mode": "shadow"})
+    with pytest.raises(Refused, match="shadow"):
+        svc.launch("smoke")
+    assert not any("systemd-run" in c for c in r.joined())
+
+
+def test_shadow_refuses_relaunch(env):
+    svc, r, cfg = env
+    svc.cfg = cfg.model_copy(update={"mode": "shadow"})
+    with pytest.raises(Refused, match="shadow"):
+        svc.relaunch("smoke", "dead")
+
+
+def test_notify_sends_once(env):
+    svc, r, cfg = env
+    svc.cfg = cfg.model_copy(update={"notify_target": "telegram"})
+    svc.runner = r
+    for n in range(7):
+        svc.needs_connor_add(f"q{n}", f"cmd{n}")
+    out = svc.needs_connor_notify()
+    assert out == {"sent": 5, "pending": 2}
+    sends = [c for c in r.calls if "send" in c]
+    assert len(sends) == 1 and sends[0][:4] == ["hermes", "send", "--to", "telegram"]
+    assert "q0" in sends[0][-1] and "cmd0" in sends[0][-1] and "q5" not in sends[0][-1]
+    assert svc.needs_connor_notify() == {"sent": 2, "pending": 0}
+    assert svc.needs_connor_notify() == {"sent": 0, "pending": 0}
+
+
+def test_notify_without_target(env):
+    svc, r, cfg = env
+    svc.needs_connor_add("q", None)
+    assert svc.needs_connor_notify() == {"sent": 0, "pending": 1, "reason": "no notify_target"}
+
+
+def test_notify_failure_keeps_items(env):
+    svc, r, cfg = env
+    svc.cfg = cfg.model_copy(update={"notify_target": "telegram"})
+    svc.runner = r
+    r.on("send --to", code=1, stderr="no token")
+    svc.needs_connor_add("q", None)
+    out = svc.needs_connor_notify()
+    assert out["sent"] == 0 and "no token" in out["error"]
+    assert len(svc.store.needs_connor_unnotified()) == 1
+
+
+def test_tick_record_appends(env):
+    svc, r, cfg = env
+    svc.tick_record("3 lanes, 0 dead, shadow")
+    svc.tick_record("second\nline")
+    lines = cfg.tick_log.read_text().splitlines()
+    assert len(lines) == 2
+    assert lines[0].endswith("3 lanes, 0 dead, shadow") and lines[0][:4].isdigit()
+    assert lines[1].endswith("second line")

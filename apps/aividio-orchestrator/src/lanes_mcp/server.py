@@ -20,6 +20,8 @@ TOOL_NAMES = [
     "budget_check",
     "needs_connor_add",
     "needs_connor_list",
+    "needs_connor_notify",
+    "tick_record",
 ]
 
 
@@ -75,6 +77,16 @@ def build_server(service) -> FastMCP:
         """Open questions for Connor."""
         return _safe(service.needs_connor_list)
 
+    @mcp.tool()
+    def needs_connor_notify() -> object:
+        """Send up to 5 not-yet-sent questions to Connor (Telegram). Call once per tick, last."""
+        return _safe(service.needs_connor_notify)
+
+    @mcp.tool()
+    def tick_record(line: str) -> object:
+        """Write this tick's one-line summary (lanes seen, dead, done, refused, notified)."""
+        return _safe(lambda: service.tick_record(line))
+
     return mcp
 
 
@@ -93,5 +105,6 @@ def main() -> None:
         Store(cfg.state_db),
         Kanban(runner, cfg.hermes_bin, cfg.kanban_board),
         {"vps": VpsAdapter(runner, cfg.ssh_targets, cfg.systemd_scope)},
+        runner=runner,
     )
     build_server(service).run()

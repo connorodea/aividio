@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime
 
 from pydantic import ValidationError
 
@@ -15,8 +16,10 @@ from lanes_mcp.store import Store
 
 
 class LaneService:
-    def __init__(self, cfg: Config, store: Store, kanban: Kanban, adapters: dict[str, Adapter]) -> None:
-        self.cfg, self.store, self.kanban, self.adapters = cfg, store, kanban, adapters
+    def __init__(
+        self, cfg: Config, store: Store, kanban: Kanban, adapters: dict[str, Adapter], runner=None
+    ) -> None:
+        self.cfg, self.store, self.kanban, self.adapters, self.runner = cfg, store, kanban, adapters, runner
 
     def load(self, lane_id: str) -> Lane:
         return load_lane(self.cfg.lanes_root / lane_id / "lane.yaml")
@@ -31,7 +34,12 @@ class LaneService:
             return None
         return (self.cfg.lanes_root / lane.id / lane.prompt_file).read_text()
 
+    def _live_only(self, action: str) -> None:
+        if self.cfg.mode != "live":
+            raise Refused(f"shadow mode: {action} is off until 6 clean shadow ticks (spec 7.3)")
+
     def launch(self, lane_id: str) -> dict:
+        self._live_only("launch")
         lane = self.load(lane_id)
         check_lane(
             lane,
@@ -109,6 +117,7 @@ class LaneService:
         return {"lane": lane.id, **res}
 
     def relaunch(self, lane_id: str, reason: str) -> dict:
+        self._live_only("relaunch")
         st = self.status(lane_id)
         if st["alive"]:
             raise Refused(f"lane {lane_id} is still alive; not relaunching")
@@ -156,3 +165,32 @@ class LaneService:
 
     def needs_connor_list(self) -> list[dict]:
         return self.store.needs_connor_list()
+
+    def needs_connor_notify(self) -> dict:
+        items = self.store.needs_connor_unnotified()
+        if not self.cfg.notify_target or self.runner is None:
+            return {"sent": 0, "pending": len(items), "reason": "no notify_target"}
+        batch = items[:5]
+        if not batch:
+            return {"sent": 0, "pending": 0}
+        lines = ["AIVIDIO orchestrator needs you:"]
+        for i in batch:
+            lane = f"[{i['lane_id']}] " if i["lane_id"] else ""
+            cmd = f"\n   -> {i['exact_command']}" if i["exact_command"] else ""
+            lines.append(f"{i['id']}. {lane}{i['question']}{cmd}")
+        r = self.runner.run(
+            [self.cfg.hermes_bin, "send", "--to", self.cfg.notify_target, "--quiet", "\n".join(lines)],
+            timeout=60,
+        )
+        if r.code != 0:
+            return {"sent": 0, "pending": len(items), "error": (r.stderr or r.stdout).strip()[:300]}
+        self.store.needs_connor_mark_notified([i["id"] for i in batch])
+        return {"sent": len(batch), "pending": len(items) - len(batch)}
+
+    def tick_record(self, line: str) -> dict:
+        ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        one = " ".join(line.split())[:500]
+        self.cfg.tick_log.parent.mkdir(parents=True, exist_ok=True)
+        with self.cfg.tick_log.open("a") as f:
+            f.write(f"{ts} [{self.cfg.mode}] {one}\n")
+        return {"logged": True, "ts": ts}

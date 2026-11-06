@@ -12,3 +12,12 @@ plan's own tests pass.
 | 5 | 10 (server) | `pyproject.toml` `mcp>=1.2` → `mcp>=1.2,<2` (resolves mcp 1.30.0) | `uv sync` resolved mcp 2.3.0, which removed `mcp.server.fastmcp` (FastMCP renamed `MCPServer`). Pinning below 2 keeps the plan's server code as written. Porting to mcp 2.x is a later, separate change. |
 | 6 | 11 (live) | `Kanban.ensure` passes `--max-retries max(1, lane.max_retries)` (+ test) | Live probe of Hermes v0.22.7: `kanban: --max-retries must be >= 1 (got 0)`. The smoke lane uses `max_retries: 0` (no relaunch). Kanban's value is only its failure circuit breaker; lanes-mcp enforces the relaunch limit itself. |
 | 7 | 11 (live) | Orchestrator Hermes = separate v0.22.7 editable install in `/opt/hermes-orchestrator`; `hermes_bin` set in config; `systemd_scope: user` | hermes-1 had only the second-brain's Hermes v0.19.0 (no `--completion-contract`; PyPI max 0.19.0). The brief forbids touching the second-brain install. See `docs/SMOKE.md`. |
+
+# Plan deviations — Phase 2 Hermes brain
+
+Deviations from `docs/plans/2026-11-06-phase2-hermes-brain.md`.
+
+| # | Task | Change | Reason |
+|---|---|---|---|
+| 1 | 2 (config test) | `from pathlib import Path` and `Config` imported at the top of `tests/test_config.py`, not appended mid-file | An import below other code is ruff E402; the gate would fail. |
+| 2 | 4 (store test) | Re-split the old-DB DDL string in `test_notified_column_added_to_old_db` | ruff E501 (112 > 110). Text unchanged. |

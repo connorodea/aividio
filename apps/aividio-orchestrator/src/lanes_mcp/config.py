@@ -23,11 +23,16 @@ class Config(BaseModel):
     systemd_scope: Literal["user", "system"] = "user"
     hermes_bin: str = "hermes"
     kanban_board: str | None = None
+    mode: Literal["shadow", "live"] = "shadow"  # spec 7.3: no launches until 6 clean shadow ticks
+    notify_target: str | None = None  # hermes send target, e.g. "telegram" (home channel)
+    tick_log: Path | None = None
 
     @model_validator(mode="after")
-    def _default_pause(self) -> Config:
+    def _defaults(self) -> Config:
         if self.pause_file is None:
             self.pause_file = self.lanes_root / "PAUSE"
+        if self.tick_log is None:
+            self.tick_log = self.lanes_root / "ticks.log"
         return self
 
 

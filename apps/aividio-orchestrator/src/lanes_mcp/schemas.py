@@ -71,7 +71,7 @@ class PullRequest(BaseModel):
 
 
 class LaneResult(BaseModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     schema_id: Literal["aividio.lane_result/v1"] = Field(alias="schema")
     status: Literal["LIVE", "STOP", "PARTIAL"]
