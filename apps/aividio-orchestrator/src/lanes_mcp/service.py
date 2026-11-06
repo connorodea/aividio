@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from pathlib import Path
 
+import yaml
 from pydantic import ValidationError
 
 from lanes_mcp.adapters.base import Adapter
+from lanes_mcp.backlog import approval_for
 from lanes_mcp.config import Config
-from lanes_mcp.guards import Refused, check_brain_budget, check_budget, check_lane
+from lanes_mcp.guards import (
+    Refused,
+    check_brain_budget,
+    check_budget,
+    check_deploy,
+    check_lane,
+    check_litigation,
+)
 from lanes_mcp.kanban import Kanban
-from lanes_mcp.schemas import Lane, load_lane, parse_result
+from lanes_mcp.schemas import Lane, load_lane, parse_result, write_lane
 from lanes_mcp.store import Store
 from lanes_mcp.usage import UsageSource
 
@@ -31,6 +41,70 @@ class LaneService:
 
     def load(self, lane_id: str) -> Lane:
         return load_lane(self.cfg.lanes_root / lane_id / "lane.yaml")
+
+    def create(self, draft: dict | str, *, today: date | None = None) -> dict:
+        """Write a lane from an approved backlog item with status `ready`; never start it (spec 4.3, 5.5).
+
+        Approval is read here from the configured backlog file, never taken from the caller or the draft.
+        """
+        data = yaml.safe_load(draft) if isinstance(draft, str) else dict(draft)
+        if not isinstance(data, dict):
+            raise ValueError("lane draft must be a mapping")
+        lane = Lane.model_validate(data)
+
+        path = self.cfg.lanes_root / lane.id / "lane.yaml"
+        if path.exists():
+            raise Refused(f"lane {lane.id} already exists at {path}")
+
+        check_litigation(lane.id, lane.goal, lane.source, lane.workdir, lane.command, lane.host)
+        check_deploy(lane, None, self.cfg.deploy_patterns)
+
+        today = today or datetime.now(UTC).date()
+        approved = approval_for(lane.source, self._backlog_text(lane.source), today=today)
+        if approved is None:
+            return {
+                "created": False,
+                "lane": lane.id,
+                "needs_connor": self._approval_request(lane, today),
+                "reason": "not approved",
+            }
+
+        lane = lane.model_copy(update={"approved": approved})
+        write_lane(path, lane)
+        task_id = self.kanban.ensure(lane)
+        status = self.kanban.get(task_id).get("status", "ready")
+        return {
+            "created": True,
+            "lane": lane.id,
+            "task_id": task_id,
+            "status": status,
+            "approved": approved.isoformat(),
+        }
+
+    def _backlog_text(self, source: str) -> str | None:
+        """Text of the configured backlog that `source` (`path#anchor`) names, or None."""
+        name = source.partition("#")[0]
+        if not name or name.startswith("todoist:"):
+            return None
+        for backlog in self.cfg.backlogs:
+            posix = Path(backlog).as_posix()
+            if posix == name or posix.endswith("/" + name.lstrip("/")):
+                return Path(backlog).read_text() if Path(backlog).exists() else None
+        return None
+
+    def _approval_request(self, lane: Lane, today: date) -> int:
+        question = f"Approve lane {lane.id} from {lane.source} (no approval marker)"
+        if lane.source.startswith("todoist:"):
+            question += "; lanes-mcp has no Todoist label reader yet"
+            how = f"add the item to a configured backlog with [approved {today.isoformat()}]"
+        else:
+            how = (
+                f"add [approved {today.isoformat()}] to {lane.source} (a backlog listed in orchestrator.yaml)"
+            )
+        for item in self.store.needs_connor_list():
+            if item["lane_id"] == lane.id and item["question"] == question:
+                return int(item["id"])
+        return self.store.needs_connor_add(question, how, lane_id=lane.id)
 
     def _adapter(self, lane: Lane) -> Adapter:
         if lane.runtime not in self.adapters:

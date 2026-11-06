@@ -27,6 +27,7 @@ class Config(BaseModel):
     notify_target: str | None = None  # hermes send target, e.g. "telegram" (home channel)
     tick_log: Path | None = None
     openrouter_key_file: Path | None = None  # brain cost source (spec 6); a file path, never the key
+    backlogs: list[Path] = []  # spec 5.5: the only files lane_create reads approval markers from
 
     @model_validator(mode="after")
     def _defaults(self) -> Config:

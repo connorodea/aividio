@@ -1,4 +1,5 @@
 import json
+from datetime import date
 
 import pytest
 
@@ -6,6 +7,7 @@ from lanes_mcp.adapters.vps import VpsAdapter
 from lanes_mcp.config import Config
 from lanes_mcp.guards import Refused
 from lanes_mcp.kanban import Kanban
+from lanes_mcp.schemas import load_lane
 from lanes_mcp.service import LaneService
 from lanes_mcp.store import Store
 from tests.fakes import FakeRunner
@@ -170,3 +172,117 @@ def test_tick_record_appends(env):
     assert len(lines) == 2
     assert lines[0].endswith("3 lanes, 0 dead, shadow") and lines[0][:4].isdigit()
     assert lines[1].endswith("second line")
+
+
+BACKLOG = """\
+# Backlog
+
+## T4 faceless-scout [approved 2026-11-05]
+- YouTube discovery
+
+## T5 unapproved follow-up
+- needs Connor
+"""
+
+DRAFT = {
+    "schema": "aividio.lane/v1",
+    "id": "fresh",
+    "goal": "start the next approved backlog item",
+    "source": "lanes/ff-parity/BACKLOG.md#T4",
+    "runtime": "vps",
+    "host": "local",
+    "workdir": "/srv/lanes/fresh",
+    "command": "sleep 30",
+}
+
+
+@pytest.fixture
+def cenv(env, tmp_path):
+    svc, r, cfg = env
+    backlog = tmp_path / "repo" / "lanes" / "ff-parity" / "BACKLOG.md"
+    backlog.parent.mkdir(parents=True)
+    backlog.write_text(BACKLOG)
+    cfg.backlogs = [backlog]
+    return svc, r, cfg
+
+
+def test_create_approved_item_writes_ready_lane_and_never_starts(cenv):
+    svc, r, cfg = cenv
+    out = svc.create(DRAFT)
+    assert out == {
+        "created": True,
+        "lane": "fresh",
+        "task_id": "t_1",
+        "status": "ready",
+        "approved": "2026-11-05",
+    }
+    lane = load_lane(cfg.lanes_root / "fresh" / "lane.yaml")
+    assert lane.approved == date(2026, 11, 5)
+    assert any(c.startswith("hermes kanban create fresh") for c in r.joined())
+    assert not any("systemd-run" in c or "is-active" in c for c in r.joined())
+
+
+def test_create_unapproved_item_queues_needs_connor_and_writes_nothing(cenv):
+    svc, r, cfg = cenv
+    draft = {**DRAFT, "id": "later", "source": "lanes/ff-parity/BACKLOG.md#T5"}
+    out = svc.create(draft)
+    assert out["created"] is False and out["lane"] == "later"
+    assert out["needs_connor"] == svc.needs_connor_list()[0]["id"]
+    assert "approv" in svc.needs_connor_list()[0]["question"].lower()
+    assert not (cfg.lanes_root / "later" / "lane.yaml").exists()
+    assert not any("kanban create" in c for c in r.joined())
+
+
+def test_create_unapproved_twice_queues_one_needs_connor_item(cenv):
+    svc, _, _ = cenv
+    draft = {**DRAFT, "id": "later", "source": "lanes/ff-parity/BACKLOG.md#T5"}
+    first = svc.create(draft)["needs_connor"]
+    assert svc.create(draft)["needs_connor"] == first
+    assert len(svc.needs_connor_list()) == 1
+
+
+def test_create_ignores_approved_date_in_the_draft(cenv):
+    svc, _, cfg = cenv
+    draft = {**DRAFT, "id": "forged", "source": "lanes/ff-parity/BACKLOG.md#T5", "approved": "2026-11-01"}
+    assert svc.create(draft)["created"] is False
+    assert not (cfg.lanes_root / "forged" / "lane.yaml").exists()
+
+
+def test_create_reads_only_configured_backlogs(cenv, tmp_path):
+    svc, _, cfg = cenv
+    other = tmp_path / "elsewhere" / "BACKLOG.md"
+    other.parent.mkdir()
+    other.write_text(BACKLOG)
+    draft = {**DRAFT, "id": "stray", "source": f"{other}#T4"}
+    assert svc.create(draft)["created"] is False
+    assert not (cfg.lanes_root / "stray" / "lane.yaml").exists()
+
+
+def test_create_todoist_source_needs_connor_until_a_reader_exists(cenv):
+    svc, _, cfg = cenv
+    draft = {**DRAFT, "id": "from-todoist", "source": "todoist:6hwcF9"}
+    out = svc.create(draft)
+    assert out["created"] is False
+    assert "todoist" in svc.needs_connor_list()[0]["question"].lower()
+
+
+def test_create_accepts_yaml_draft_string(cenv):
+    svc, _, cfg = cenv
+    text = "\n".join(f"{k}: {v}" for k, v in DRAFT.items())
+    assert svc.create(text)["created"] is True
+    assert load_lane(cfg.lanes_root / "fresh" / "lane.yaml").goal == DRAFT["goal"]
+
+
+def test_create_refuses_duplicate_lane(cenv):
+    svc, _, _ = cenv
+    svc.create(DRAFT)
+    with pytest.raises(Refused, match="already exists"):
+        svc.create(DRAFT)
+
+
+def test_create_refuses_litigation_terms(cenv):
+    svc, _, cfg = cenv
+    draft = {**DRAFT, "id": "bad-lane", "goal": "QuickLotz ingest"}
+    with pytest.raises(Refused, match="litigation"):
+        svc.create(draft)
+    assert not (cfg.lanes_root / "bad-lane" / "lane.yaml").exists()

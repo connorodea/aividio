@@ -30,9 +30,13 @@ tasks:
     todoist_id: 6hwcF9XQPQW8m54j
     title: lane_create tool + backlog approval markers ([approved YYYY-MM-DD] / Todoist label approved)
     spec_ref: "4.3, 5.5"
-    status: todo
+    status: done
+    pr: [16]
     needs: []
     done_when: lane_create writes lane.yaml with status ready and never starts it; unapproved items go to needs_connor; tests
+    note: >-
+      Approval is read only from orchestrator.yaml `backlogs` files. hermes-1 orchestrator.yaml has no
+      `backlogs` yet, so lane_create sends every item to needs_connor until it is set (and lanes-mcp redeployed).
   - id: ORCH-005
     todoist_id: 6hwcF9pc6gFqmgXj
     title: port server.py from mcp<2 FastMCP to mcp 2.x (the Hermes venv already runs mcp 2.3.0)
@@ -144,3 +148,12 @@ tasks:
       Today both hold the Mac's shared key (lifetime usage $257), so Mac/fleet spend in a 10-min
       window is booked as brain spend and can trip runtime_caps_usd.brain (10) early.
     done_when: one tick's cost= matches that key's own usage delta; brain_mtd stays under the cap with the fleet running
+  - id: ORCH-019
+    todoist_id: 6hwcWM8h8WJfqVjj
+    title: Todoist approval reader for lane_create (label `approved` read by code via a fake transport, never from the caller)
+    spec_ref: "5.5"
+    status: todo
+    needs: [ORCH-004]
+    done_when: >-
+      lane_create on a `todoist:<id>` source reads that task's labels through a Runner (FakeRunner in tests);
+      label approved -> created; no label or reader error -> needs_connor; no network in tests

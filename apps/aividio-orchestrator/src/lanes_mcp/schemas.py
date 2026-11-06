@@ -90,6 +90,16 @@ def load_lane(path: Path) -> Lane:
     return Lane.model_validate(data)
 
 
+def write_lane(path: Path, lane: Lane) -> None:
+    """Write a validated lane atomically; callers never overwrite an existing lane."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = lane.model_dump(by_alias=True, exclude_none=True, mode="json")
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(yaml.safe_dump(data, sort_keys=False))
+    tmp.replace(path)
+
+
 def parse_result(text: str) -> LaneResult:
     data = yaml.safe_load(text)
     if not isinstance(data, dict):

@@ -17,6 +17,7 @@ TOOL_NAMES = [
     "lane_status",
     "lane_relaunch",
     "lane_result",
+    "lane_create",
     "budget_check",
     "needs_connor_add",
     "needs_connor_list",
@@ -59,6 +60,11 @@ def build_server(service) -> FastMCP:
     def lane_result(lane_id: str) -> object:
         """Parse RESULT.yaml; when done, complete the kanban task and queue its needs_connor items."""
         return _safe(lambda: service.result(lane_id))
+
+    @mcp.tool()
+    def lane_create(draft: dict) -> object:
+        """Write a new lane from an approved backlog item; status ready, never started."""
+        return _safe(lambda: service.create(draft))
 
     @mcp.tool()
     def budget_check() -> object:
