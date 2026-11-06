@@ -10,7 +10,7 @@ import yaml
 from pydantic import ValidationError
 
 from lanes_mcp.adapters.base import Adapter
-from lanes_mcp.backlog import approval_for
+from lanes_mcp.backlog import TodoistLabels, approval_for
 from lanes_mcp.config import Config
 from lanes_mcp.guards import (
     Refused,
@@ -35,9 +35,11 @@ class LaneService:
         adapters: dict[str, Adapter],
         runner=None,
         usage: UsageSource | None = None,
+        todoist: TodoistLabels | None = None,
     ) -> None:
         self.cfg, self.store, self.kanban, self.adapters, self.runner = cfg, store, kanban, adapters, runner
         self.usage = usage
+        self.todoist = todoist
 
     def load(self, lane_id: str) -> Lane:
         return load_lane(self.cfg.lanes_root / lane_id / "lane.yaml")
@@ -45,7 +47,8 @@ class LaneService:
     def create(self, draft: dict | str, *, today: date | None = None) -> dict:
         """Write a lane from an approved backlog item with status `ready`; never start it (spec 4.3, 5.5).
 
-        Approval is read here from the configured backlog file, never taken from the caller or the draft.
+        Approval is read here from the configured backlog file or the Todoist task's labels,
+        never taken from the caller or the draft.
         """
         data = yaml.safe_load(draft) if isinstance(draft, str) else dict(draft)
         if not isinstance(data, dict):
@@ -60,7 +63,8 @@ class LaneService:
         check_deploy(lane, None, self.cfg.deploy_patterns)
 
         today = today or datetime.now(UTC).date()
-        approved = approval_for(lane.source, self._backlog_text(lane.source), today=today)
+        labels = self._todoist_labels(lane.source)
+        approved = approval_for(lane.source, self._backlog_text(lane.source), labels=labels, today=today)
         if approved is None:
             return {
                 "created": False,
@@ -92,11 +96,18 @@ class LaneService:
                 return Path(backlog).read_text() if Path(backlog).exists() else None
         return None
 
+    def _todoist_labels(self, source: str) -> list[str] | None:
+        if not source.startswith("todoist:") or self.todoist is None:
+            return None
+        return self.todoist.labels(source.removeprefix("todoist:"))
+
     def _approval_request(self, lane: Lane, today: date) -> int:
         question = f"Approve lane {lane.id} from {lane.source} (no approval marker)"
-        if lane.source.startswith("todoist:"):
-            question += "; lanes-mcp has no Todoist label reader yet"
+        if lane.source.startswith("todoist:") and self.todoist is None:
+            question += "; lanes-mcp has no Todoist reader (todoist_bin unset in orchestrator.yaml)"
             how = f"add the item to a configured backlog with [approved {today.isoformat()}]"
+        elif lane.source.startswith("todoist:"):
+            how = f"add the label `approved` to Todoist task {lane.source.removeprefix('todoist:')}"
         else:
             how = (
                 f"add [approved {today.isoformat()}] to {lane.source} (a backlog listed in orchestrator.yaml)"

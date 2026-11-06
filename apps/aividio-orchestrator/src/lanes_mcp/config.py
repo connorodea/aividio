@@ -30,6 +30,7 @@ class Config(BaseModel):
     deepagent_python: str | None = None  # venv python with deploy/deepagent/requirements.txt (DEC-ORCH-0001)
     deepagent_checkpoint_db: Path | None = None  # LangGraph SQLite checkpointer (default under lanes_root)
     backlogs: list[Path] = []  # spec 5.5: the only files lane_create reads approval markers from
+    todoist_bin: str | None = None  # `td` CLI for todoist:<id> approval labels; None = no Todoist reader
 
     @model_validator(mode="after")
     def _defaults(self) -> Config:

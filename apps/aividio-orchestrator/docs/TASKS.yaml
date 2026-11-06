@@ -193,11 +193,16 @@ tasks:
     todoist_id: 6hwcWM8h8WJfqVjj
     title: Todoist approval reader for lane_create (label `approved` read by code via a fake transport, never from the caller)
     spec_ref: "5.5"
-    status: todo
+    status: done
+    pr: [22]
     needs: [ORCH-004]
     done_when: >-
       lane_create on a `todoist:<id>` source reads that task's labels through a Runner (FakeRunner in tests);
       label approved -> created; no label or reader error -> needs_connor; no network in tests
+    note: >-
+      Opt-in: orchestrator.yaml `todoist_bin` (path to `td`) turns the reader on; unset = every todoist:<id>
+      lane goes to needs_connor as before. hermes-1 has no `td` and no Todoist token today, so it stays off
+      there until both exist (not deployed).
   - id: ORCH-020
     todoist_id: 6hwf82FJ2hgPGm9j
     title: deepagent live - install deploy/deepagent venv on hermes-1, wire lanes-mcp tools + sandboxed fs backend + cost, one live smoke lane

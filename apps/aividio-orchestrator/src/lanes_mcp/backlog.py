@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, date, datetime
 
 APPROVAL_MARKER = re.compile(r"\[approved\s+(\d{4}-\d{2}-\d{2})\]", re.IGNORECASE)
 HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 TODOIST_APPROVED_LABEL = "approved"
+TODOIST_ID = re.compile(r"^[A-Za-z0-9]{1,64}$")
 
 
 def parse_approval_marker(text: str | None) -> date | None:
@@ -66,3 +68,30 @@ def approval_for(
     _, anchor = _split_source(source)
     section = section_for_anchor(backlog_text, anchor)
     return parse_approval_marker(section)
+
+
+class TodoistLabels:
+    """Reads a Todoist task's labels with the `td` CLI through the Runner (spec 5.5).
+
+    Any doubt (bad id, failed call, odd reply, reply for another task) returns None: "not approved".
+    """
+
+    def __init__(self, runner, td_bin: str = "td") -> None:
+        self.runner, self.td_bin = runner, td_bin
+
+    def labels(self, task_id: str) -> list[str] | None:
+        if not TODOIST_ID.match(task_id):
+            return None
+        res = self.runner.run([self.td_bin, "task", "view", f"id:{task_id}", "--json"], timeout=30)
+        if res.code != 0:
+            return None
+        try:
+            data = json.loads(res.stdout)
+        except ValueError:
+            return None
+        if not isinstance(data, dict) or str(data.get("id")) != task_id:
+            return None
+        labels = data.get("labels")
+        if not isinstance(labels, list):
+            return None
+        return [str(label) for label in labels]

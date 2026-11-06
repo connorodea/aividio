@@ -4,6 +4,7 @@ from datetime import date
 import pytest
 
 from lanes_mcp.adapters.vps import VpsAdapter
+from lanes_mcp.backlog import TodoistLabels
 from lanes_mcp.config import Config
 from lanes_mcp.guards import Refused
 from lanes_mcp.kanban import Kanban
@@ -258,12 +259,55 @@ def test_create_reads_only_configured_backlogs(cenv, tmp_path):
     assert not (cfg.lanes_root / "stray" / "lane.yaml").exists()
 
 
-def test_create_todoist_source_needs_connor_until_a_reader_exists(cenv):
-    svc, _, cfg = cenv
-    draft = {**DRAFT, "id": "from-todoist", "source": "todoist:6hwcF9"}
-    out = svc.create(draft)
+TODOIST_DRAFT = {**DRAFT, "id": "from-todoist", "source": "todoist:6hwcF9"}
+
+
+def test_create_todoist_source_needs_connor_without_a_reader(cenv):
+    svc, r, cfg = cenv
+    out = svc.create(TODOIST_DRAFT)
     assert out["created"] is False
-    assert "todoist" in svc.needs_connor_list()[0]["question"].lower()
+    assert "no todoist reader" in svc.needs_connor_list()[0]["question"].lower()
+    assert not any("task view" in c for c in r.joined())
+
+
+@pytest.fixture
+def tenv(cenv):
+    svc, r, cfg = cenv
+    svc.todoist = TodoistLabels(r)
+    return svc, r, cfg
+
+
+def test_create_todoist_label_approved_writes_ready_lane(tenv):
+    svc, r, cfg = tenv
+    r.on("task view id:6hwcF9", stdout=json.dumps({"id": "6hwcF9", "labels": ["orchestrator", "Approved"]}))
+    out = svc.create(TODOIST_DRAFT, today=date(2026, 11, 6))
+    assert out["created"] is True and out["approved"] == "2026-11-06"
+    assert load_lane(cfg.lanes_root / "from-todoist" / "lane.yaml").approved == date(2026, 11, 6)
+    assert not any("systemd-run" in c for c in r.joined())
+
+
+def test_create_todoist_without_label_needs_connor(tenv):
+    svc, r, cfg = tenv
+    r.on("task view id:6hwcF9", stdout=json.dumps({"id": "6hwcF9", "labels": ["orchestrator"]}))
+    out = svc.create(TODOIST_DRAFT)
+    assert out["created"] is False
+    item = svc.needs_connor_list()[0]
+    assert "label `approved`" in item["exact_command"] and "6hwcF9" in item["exact_command"]
+    assert not (cfg.lanes_root / "from-todoist" / "lane.yaml").exists()
+
+
+def test_create_todoist_reader_error_needs_connor(tenv):
+    svc, r, cfg = tenv
+    r.on("task view id:6hwcF9", code=1, stderr="auth failed")
+    assert svc.create(TODOIST_DRAFT)["created"] is False
+    assert not (cfg.lanes_root / "from-todoist" / "lane.yaml").exists()
+
+
+def test_create_todoist_ignores_approved_date_in_the_draft(tenv):
+    svc, r, cfg = tenv
+    r.on("task view id:6hwcF9", stdout=json.dumps({"id": "6hwcF9", "labels": []}))
+    assert svc.create({**TODOIST_DRAFT, "approved": "2026-11-01"})["created"] is False
+    assert not (cfg.lanes_root / "from-todoist" / "lane.yaml").exists()
 
 
 def test_create_accepts_yaml_draft_string(cenv):
