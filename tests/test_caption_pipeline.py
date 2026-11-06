@@ -126,6 +126,8 @@ def test_pipeline_renders_a_tightened_captioned_vertical_short(tmp_path):
     assert duration_ms < 4000 - 600  # the 1.1 s pause (and lead/tail) were cut
     assert summary["removed_ms"] > 600 and summary["cuts"] >= 1 and summary["kind"] == "upload"
     assert summary["hook"] == "Hello hook" and summary["language"] == "en"
+    speakers = json.loads((job / "speakers.json").read_text())
+    assert summary["speakers"] == speakers["speakers"] >= 1 and len(speakers["labels"]) == len(SPEECH_WORDS)
     srt = (job / "captions.srt").read_text()
     assert "Hello" in srt and "fast!" in srt
     assert (job / "captions.vtt").read_text().startswith("WEBVTT\n\n00:00:")

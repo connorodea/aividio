@@ -583,6 +583,16 @@ def run_caption_pipeline(
     words = [eo.Word(**w) for w in raw["words"]]
     language = raw.get("language")
 
+    speakers_path = job_dir / "speakers.json"
+    if not speakers_path.exists() and wav.exists():
+        try:
+            from video_studio.diarize import label_wav
+
+            labels = label_wav(wav, words)
+            _write_json(speakers_path, {"speakers": max(labels, default=-1) + 1, "labels": labels})
+        except Exception:
+            log.warning("speaker labels failed; the video is captioned without them", exc_info=True)
+
     checkpoint("cut")
     edl_path = job_dir / "edl.json"
     if not edl_path.exists():
@@ -691,6 +701,7 @@ def run_caption_pipeline(
             "language": language,
             "captions": len(pages),
             "words": len(out_words),
+            "speakers": json.loads(speakers_path.read_text())["speakers"] if speakers_path.exists() else None,
             "source_duration_ms": media["duration_ms"],
             "removed_ms": edl.removed_ms,
             "cuts": max(0, len(edl.segments) - 1),
