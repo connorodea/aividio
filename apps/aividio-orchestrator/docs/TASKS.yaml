@@ -64,9 +64,14 @@ tasks:
     todoist_id: 6hwcF9xCXX9Jhjgj
     title: modal adapter (fanout run manifest / modal run; MODAL_PROFILE=connorodea enforced) with a fake modal transport
     spec_ref: "4.4, 10 step 3"
-    status: todo
+    status: done
+    pr: [12]
     needs: []
     done_when: unit tests only; live smoke is ORCH-013
+    note: >-
+      Liveness is the local `fanout run` / `modal run` client pid (the client blocks until the pool ends),
+      not Modal app state; see PLAN-DEVIATIONS ORCH-007. Verifier also fixed state.db dropping
+      Handle.log_path (mac + modal logs() were empty after a store round-trip). Not deployed to hermes-1.
   - id: ORCH-008
     todoist_id: 6hwcFC4jpRP94wVC
     title: deepagent adapter (phase 3b; connorodea/deepagents + connorodea/langchain forks pinned, LangGraph SQLite checkpointer, thread_id = lane+attempt)
@@ -107,9 +112,8 @@ tasks:
     todoist_id: 6hwcFCWJj5FqgCmC
     title: live smoke of the modal adapter (10-task fanout)
     spec_ref: "9 Live smoke (b)"
-    status: blocked
+    status: todo
     needs: [ORCH-007]
-    blocked_on: needs ORCH-007
   - id: ORCH-014
     todoist_id: 6hwcFCg755C7jH6C
     title: bg mirror - lanes-mcp writes each running lane as a context-checkpoint bg entry on the Mac

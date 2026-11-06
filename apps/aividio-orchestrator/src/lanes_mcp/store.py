@@ -13,7 +13,8 @@ from lanes_mcp.adapters.base import Handle
 SCHEMA = """
 create table if not exists handles (
   lane_id text not null, task_id text not null, runtime text not null, host text,
-  ref text not null, attempt integer not null, started_at real not null, active integer not null default 1
+  ref text not null, attempt integer not null, started_at real not null, active integer not null default 1,
+  log_path text
 );
 create table if not exists spend (
   lane_id text not null, runtime text not null, usd real not null, ts real not null
@@ -39,13 +40,17 @@ class Store:
         if "notified_at" not in cols:
             with self.db:
                 self.db.execute("alter table needs_connor add column notified_at real")
+        if "log_path" not in {r[1] for r in self.db.execute("pragma table_info(handles)")}:
+            with self.db:
+                self.db.execute("alter table handles add column log_path text")
 
     def record_start(self, lane_id: str, task_id: str, h: Handle) -> None:
         with self.db:
             self.db.execute("update handles set active=0 where lane_id=?", (lane_id,))
             self.db.execute(
-                "insert into handles values (?,?,?,?,?,?,?,1)",
-                (lane_id, task_id, h.runtime, h.host, h.ref, h.attempt, h.started_at),
+                "insert into handles (lane_id, task_id, runtime, host, ref, attempt, started_at, log_path)"
+                " values (?,?,?,?,?,?,?,?)",
+                (lane_id, task_id, h.runtime, h.host, h.ref, h.attempt, h.started_at, h.log_path),
             )
 
     def active_handle(self, lane_id: str) -> tuple[str, Handle] | None:
@@ -55,7 +60,7 @@ class Store:
         if row is None:
             return None
         return row["task_id"], Handle(
-            row["runtime"], row["host"], row["ref"], row["attempt"], row["started_at"]
+            row["runtime"], row["host"], row["ref"], row["attempt"], row["started_at"], row["log_path"]
         )
 
     def close_handle(self, lane_id: str) -> None:

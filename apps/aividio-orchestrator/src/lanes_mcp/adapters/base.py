@@ -1,4 +1,4 @@
-"""What every runtime adapter (vps now; mac, modal later) must provide."""
+"""What every runtime adapter (vps, mac, modal) must provide."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class Handle:
     ref: str  # systemd unit / pid / Modal app id
     attempt: int
     started_at: float
-    log_path: str | None = None  # adapters without a log service (mac) point at their own file
+    log_path: str | None = None  # adapters without a log service (mac, modal) point at their own file
 
 
 class Adapter(Protocol):

@@ -67,3 +67,29 @@ def test_notified_column_added_to_old_db(tmp_path):
     db.close()
     s = Store(p)
     assert [i["question"] for i in s.needs_connor_unnotified()] == ["q"]
+
+
+def test_handle_log_path_roundtrips(tmp_path):
+    s = Store(tmp_path / "state.db")
+    handle = Handle("modal", None, "4242", 1, 100.0, "/w/.lanes/x-1.log")
+    s.record_start("x", "t_1", handle)
+    assert s.active_handle("x") == ("t_1", handle)
+
+
+def test_log_path_column_added_to_old_db(tmp_path):
+    import sqlite3
+
+    p = tmp_path / "old.db"
+    db = sqlite3.connect(p)
+    db.execute(
+        "create table handles (lane_id text not null, task_id text not null, runtime text not null,"
+        " host text, ref text not null, attempt integer not null, started_at real not null,"
+        " active integer not null default 1)"
+    )
+    db.execute("insert into handles values ('x', 't_1', 'vps', 'local', 'lane-x-1', 1, 100.0, 1)")
+    db.commit()
+    db.close()
+    s = Store(p)
+    assert s.active_handle("x") == ("t_1", h())
+    s.record_start("y", "t_2", Handle("mac", "m", "7", 1, 1.0, "/l"))
+    assert s.active_handle("y")[1].log_path == "/l"

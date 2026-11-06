@@ -39,3 +39,15 @@ No plan doc; these are the places the design's 4.4/8 text left a choice.
 | 2 | mac `mtime` uses `stat -f %m` (BSD), not vps `stat -c %Y` (GNU) | The target is macOS; GNU `stat -c` does not exist there. |
 | 3 | `MacAdapter` reads `prompt_file` from `lanes_root/<lane.id>/<prompt_file>` | Spec 4.5 says prompt_file is relative to the lane dir; the lane dir lives on the orchestrator, while `workdir` is the Mac repo. |
 | 4 | ssh failure (exit 255) during `start` or `alive` raises `AdapterError("mac unreachable: ...")`; `read/mtime` return None | Spec 8: a Mac lane stays blocked and is never relaunched. `alive` must raise, not return False: `relaunch` treats False as dead and closes the handle of a lane that may still run on a sleeping Mac (verifier fix). |
+
+# Plan deviations — ORCH-007 modal adapter
+
+No plan doc; these are the places the design's 4.4 text left a choice.
+
+| # | Change | Reason |
+|---|---|---|
+| 1 | `alive` = `kill -0` on the local `fanout run` / `modal run` client pid, not "Modal app state + results JSONL growth" | `fanout run` blocks until the Modal pool ends and writes results itself, so the client pid is a true liveness signal and needs no Modal API call. Results land in `workdir/.lanes/<lane>-<attempt>.results.jsonl` (default `--out`) for `lane_result`/the brain to read. |
+| 2 | Only `fanout run` and `modal run` are accepted; a command that names `MODAL_PROFILE` is refused; the adapter exports `MODAL_PROFILE=connorodea` | Spec "enforced by the adapter". No `modal deploy` / secret commands can go through a lane. |
+| 3 | A `prompt_file` lane becomes a one-task manifest `{"id": <lane>, "prompt": <text>}` | That is the `modal-fanout` manifest row shape (`runner.py` PASSTHROUGH keys). |
+| 4 | The fanout manifest's text goes through `check_litigation` before launch | The service only checks lane fields and prompt_file; manifest prompts are what the pool actually runs. |
+| 5 | `store.handles` gets a `log_path` column (alter on old DBs) | Verifier fix: `active_handle()` dropped `Handle.log_path`, so `logs()` for mac and modal lanes returned "" after any store round-trip. |
