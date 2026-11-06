@@ -39,7 +39,7 @@ class Kanban:
             "--max-runtime",
             str(int(lane.max_runtime_h * 3600)),
             "--max-retries",
-            str(lane.max_retries),
+            str(max(1, lane.max_retries)),
             "--json",
         )
         return json.loads(out)["id"]

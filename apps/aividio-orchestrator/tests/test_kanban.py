@@ -34,6 +34,14 @@ def test_ensure_creates_with_idempotency_key():
     assert "--assignee" not in argv
 
 
+def test_ensure_floors_max_retries_at_one():
+    # Hermes rejects --max-retries 0; a lane with max_retries 0 (no relaunch) still needs a valid task.
+    r = FakeRunner().on("kanban create", stdout=json.dumps({"id": "t_1", "status": "ready"}))
+    Kanban(r).ensure(LANE.model_copy(update={"max_retries": 0}))
+    argv = r.calls[0]
+    assert argv[argv.index("--max-retries") + 1] == "1"
+
+
 def test_board_flag_goes_before_subcommand():
     r = FakeRunner().on("kanban", stdout="[]")
     Kanban(r, board="lanes").list()

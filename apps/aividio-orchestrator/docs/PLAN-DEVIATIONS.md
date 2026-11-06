@@ -10,3 +10,4 @@ plan's own tests pass.
 | 3 | 9 (gate) | Wrapped 4 lines > 110 chars (docstrings in `kanban.py`, `store.py`, `tests/fakes.py`; the `spend` DDL line in `store.py`) | `ruff check` E501. Text unchanged, line breaks only. |
 | 4 | 9 (gate) | Ran `uv run ruff format .` once, as the plan's Step 5 allows | Reflowed plan code in 9 files (layout only). |
 | 5 | 10 (server) | `pyproject.toml` `mcp>=1.2` → `mcp>=1.2,<2` (resolves mcp 1.30.0) | `uv sync` resolved mcp 2.3.0, which removed `mcp.server.fastmcp` (FastMCP renamed `MCPServer`). Pinning below 2 keeps the plan's server code as written. Porting to mcp 2.x is a later, separate change. |
+| 6 | 11 (live) | `Kanban.ensure` passes `--max-retries max(1, lane.max_retries)` (+ test) | Live probe of Hermes v0.22.7: `kanban: --max-retries must be >= 1 (got 0)`. The smoke lane uses `max_retries: 0` (no relaunch). Kanban's value is only its failure circuit breaker; lanes-mcp enforces the relaunch limit itself. |
