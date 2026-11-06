@@ -3,7 +3,15 @@ import subprocess
 
 import pytest
 
-from video_studio.broll import LAYOUTS, BrollSlot, broll_filter_complex, keyword_candidates, plan_broll
+from video_studio.broll import (
+    LAYOUTS,
+    BrollSlot,
+    broll_filter_complex,
+    keyword_candidates,
+    manual_slots,
+    merge_manual,
+    plan_broll,
+)
 from video_studio.edit_ops import Word
 
 
@@ -144,3 +152,51 @@ def test_every_layout_renders_with_real_ffmpeg(layout, tmp_path):
         check=True,
     ).stdout.split(",")
     assert probe[:2] == ["540", "960"] and abs(float(probe[2]) - 5) < 0.2
+
+
+def test_manual_slots_take_the_given_times_query_and_layout():
+    slots = manual_slots(
+        [
+            {"start_ms": 4000, "end_ms": 6000, "query": " ocean waves ", "layout": "pip-br"},
+            {"start_ms": 2000, "end_ms": 3000, "query": "city"},
+        ],
+        total_ms=10_000,
+        default_layout="rounded",
+    )
+    assert slots == [BrollSlot(2000, 3000, "city", "rounded"), BrollSlot(4000, 6000, "ocean waves", "pip-br")]
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"start_ms": 3000, "end_ms": 3000, "query": "x"},
+        {"start_ms": 3000, "end_ms": 3200, "query": "x"},
+        {"start_ms": -1, "end_ms": 2000, "query": "x"},
+        {"start_ms": 9000, "end_ms": 10_500, "query": "x"},
+        {"start_ms": 1000, "end_ms": 2000, "query": "  "},
+        {"start_ms": 1000, "end_ms": 2000, "query": "x", "layout": "spiral"},
+    ],
+)
+def test_manual_slots_reject_bad_windows(item):
+    with pytest.raises(ValueError):
+        manual_slots([item], total_ms=10_000, default_layout="full")
+
+
+def test_manual_slots_reject_overlap():
+    with pytest.raises(ValueError, match="overlap"):
+        manual_slots(
+            [{"start_ms": 1000, "end_ms": 3000, "query": "a"}, {"start_ms": 2500, "end_ms": 4000, "query": "b"}],
+            total_ms=10_000,
+            default_layout="full",
+        )
+
+
+def test_merge_manual_keeps_manual_and_drops_auto_slots_that_collide():
+    manual = [BrollSlot(5000, 7000, "dog", "full")]
+    auto = [
+        BrollSlot(2000, 4000, "sea", "full"),
+        BrollSlot(6500, 8000, "sky", "full"),
+        BrollSlot(9000, 10_000, "hill", "full"),
+    ]
+    merged = merge_manual(auto, manual)
+    assert [s.query for s in merged] == ["sea", "dog", "hill"]

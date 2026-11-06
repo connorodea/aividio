@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from video_studio import broll
 from video_studio import caption_styles as cs
@@ -45,6 +45,20 @@ TRANSCRIBE_TIMEOUT_BASE_S, TRANSCRIBE_TIMEOUT_PER_S = 60, 3.0
 MODEL_LOAD_TIMEOUT_S = 900  # the first job on an empty model cache downloads the weights
 
 
+class ManualBroll(BaseModel):
+    """One B-roll cutaway placed by hand; times are on the edited (output) timeline."""
+
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+    query: str = Field(min_length=1, max_length=80, description="what to search the asset library and stock for")
+    layout: str | None = Field(default=None, description="defaults to broll_layout")
+
+    @model_validator(mode="after")
+    def _window(self) -> ManualBroll:
+        broll.manual_slots([self.model_dump()], total_ms=self.end_ms)  # one slot: checks query, layout, length
+        return self
+
+
 class CaptionOptions(BaseModel):
     """Per-job choices for an uploaded video. Every field is optional."""
 
@@ -60,6 +74,9 @@ class CaptionOptions(BaseModel):
         default=0, ge=0, le=100, description="percent of the video covered by transcript-matched stock B-roll; 0 is off"
     )
     broll_layout: str = Field(default="full", description="full, rounded, split-50, split-35, pip-tr or pip-br")
+    broll_manual: list[ManualBroll] = Field(
+        default_factory=list, max_length=50, description="cutaways placed by hand; they win over automatic ones"
+    )
 
     @field_validator("broll_layout")
     @classmethod
@@ -619,7 +636,7 @@ def run_caption_pipeline(
         )
     broll_slots: list[broll.BrollSlot] = []
     broll_path = job_dir / "broll.json"
-    if options.broll_frequency and not broll_path.exists():
+    if (options.broll_frequency or options.broll_manual) and not broll_path.exists():
         fetch = broll_fetch or chain_fetch(library_fetch(asset_dir) if asset_dir else None, broll.stock_fetch(settings))
         if fetch is None:
             log.warning(
@@ -628,6 +645,12 @@ def run_caption_pipeline(
             slots, credits = [], []
         else:
             planned = broll.plan_broll(out_words, edl.duration_ms, options.broll_frequency, options.broll_layout)
+            planned = broll.merge_manual(
+                planned,
+                broll.manual_slots(
+                    [m.model_dump() for m in options.broll_manual], edl.duration_ms, options.broll_layout
+                ),
+            )
             slots, credits = broll.fetch_slots(planned, fetch, work / "broll")
         _write_json(broll_path, broll.slots_to_json(slots, credits))
     if broll_path.exists():

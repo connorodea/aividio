@@ -484,6 +484,54 @@ def test_pipeline_inserts_broll_and_records_credits(tmp_path):
     assert len(asked) == summary["broll"]
 
 
+def test_manual_broll_option_validates_and_needs_no_frequency():
+    opts = cp.CaptionOptions(broll_manual=[{"start_ms": 1000, "end_ms": 3000, "query": "sea", "layout": "pip-tr"}])
+    assert opts.broll_frequency == 0 and opts.broll_manual[0].layout == "pip-tr"
+    with pytest.raises(ValueError):
+        cp.CaptionOptions(broll_manual=[{"start_ms": 3000, "end_ms": 1000, "query": "sea"}])
+    with pytest.raises(ValueError):
+        cp.CaptionOptions(broll_manual=[{"start_ms": 1000, "end_ms": 3000, "query": "sea", "layout": "spiral"}])
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_pipeline_places_manual_broll_at_the_given_times(tmp_path):
+    from video_studio.providers.base import MediaResult
+    from video_studio.timeline import Provenance
+
+    source = make_video(tmp_path / "talk.mp4", 4.0, "640x360")
+    clip = make_video(tmp_path / "stock.mp4", 3.0, "320x240")
+    asked: list[str] = []
+
+    def fetch(query, index, out_dir):
+        asked.append(query)
+        return MediaResult(clip, "video", Provenance(source="pexels", license="Pexels License", author="Ann"))
+
+    opts = cp.CaptionOptions(
+        style="pop",
+        remove_silences=False,
+        remove_fillers=False,
+        zoom=False,
+        hook_title=False,
+        broll_manual=[{"start_ms": 1000, "end_ms": 2500, "query": "harbor", "layout": "split-35"}],
+    )
+    job = tmp_path / "job"
+    summary = cp.run_caption_pipeline(
+        source,
+        "mov",
+        "e" * 64,
+        job,
+        get_settings(),
+        opts,
+        transcriber=fake_transcriber(_broll_words()),
+        broll_fetch=fetch,
+    )
+    assert asked == ["harbor"] and summary["broll"] == 1
+    slot = json.loads((job / "broll.json").read_text())["slots"][0]
+    assert (slot["start_ms"], slot["end_ms"], slot["layout"]) == (1000, 2500, "split-35")
+    assert probe(job / "output.mp4")["streams"]
+
+
 @needs_ffmpeg
 @pytest.mark.render
 def test_pipeline_uses_the_tenant_asset_library_before_stock(tmp_path):

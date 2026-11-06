@@ -30,6 +30,7 @@ TAIL_MS: Final = 500
 MIN_SLOT_MS: Final = 1000
 MAX_SLOT_MS: Final = 4000
 GAP_MS: Final = 1000
+MANUAL_MIN_MS: Final = 500
 
 STOPWORDS: Final = frozenset(
     """about after again also because been before being between both could does doing down each even every from
@@ -103,6 +104,37 @@ def plan_broll(
         chosen.append(BrollSlot(start, end, c.query, layout))
         used += end - start
     return sorted(chosen, key=lambda s: s.start_ms)
+
+
+def manual_slots(items: Sequence[dict], total_ms: int, default_layout: str = "full") -> list[BrollSlot]:
+    """Slots the user placed by hand, on the output timeline. Bad windows raise: they were asked for, not guessed."""
+    out: list[BrollSlot] = []
+    for it in items:
+        start, end = int(it["start_ms"]), int(it["end_ms"])
+        query = str(it.get("query", "")).strip()
+        layout = it.get("layout") or default_layout
+        if not query:
+            raise ValueError("a manual B-roll slot needs a search query")
+        if layout not in LAYOUTS:
+            raise ValueError(f"unknown layout {layout!r}; one of {', '.join(LAYOUTS)}")
+        if start < 0 or end > total_ms:
+            raise ValueError(f"B-roll {start}-{end} ms falls outside the {total_ms} ms video")
+        if end - start < MANUAL_MIN_MS:
+            raise ValueError(f"B-roll must last at least {MANUAL_MIN_MS} ms")
+        out.append(BrollSlot(start, end, query, layout))
+    out.sort(key=lambda s: s.start_ms)
+    for a, b in zip(out, out[1:], strict=False):
+        if b.start_ms < a.end_ms:
+            raise ValueError(f"manual B-roll slots overlap at {b.start_ms} ms")
+    return out
+
+
+def merge_manual(auto: Sequence[BrollSlot], manual: Sequence[BrollSlot]) -> list[BrollSlot]:
+    """Manual slots always win; an automatic slot that touches one (within GAP_MS) is dropped."""
+    kept = [
+        a for a in auto if not any(a.start_ms < m.end_ms + GAP_MS and a.end_ms + GAP_MS > m.start_ms for m in manual)
+    ]
+    return sorted([*kept, *manual], key=lambda s: s.start_ms)
 
 
 def with_paths(slots: Sequence[BrollSlot], paths: Sequence[str | None]) -> list[BrollSlot]:
