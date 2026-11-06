@@ -253,6 +253,9 @@ made with `channel_id` (API) take their defaults from the profile's current vers
 
 ```bash
 video-studio channels create operator-daily --name "OPERATOR DAILY" --config operator-daily.json
+video-studio pilot --channel-config docs/pilots/operator-daily/operator-daily.json \
+  --brief docs/pilots/operator-daily/ep001-invoice-renamer.json --out pilot1   # server-side; verified package, docs/PILOTS.md
+video-studio pilot-register --tenant <id> --channel operator-daily --package pilot1  # job + publication awaiting review
 video-studio channels list                                    # id, slug, version, channel, credential
 video-studio channels show <profile id>                       # current config as JSON
 video-studio channels edit <profile id> --config operator-daily.json --youtube-channel-id UC...   # new version

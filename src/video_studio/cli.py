@@ -45,6 +45,67 @@ def _render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pilot(args: argparse.Namespace) -> int:
+    from video_studio.channels import ChannelConfig
+    from video_studio.config import get_settings
+    from video_studio.pilot import PilotBrief, PilotError, build_package, load_json_model
+
+    try:
+        channel = load_json_model(ChannelConfig, Path(args.channel_config))
+        brief = load_json_model(PilotBrief, Path(args.brief))
+        slug = args.channel_slug or Path(args.channel_config).stem
+        manifest = build_package(
+            channel,
+            brief,
+            Path(args.out),
+            get_settings(),
+            channel_slug=slug,
+            on_stage=lambda s: print(f"stage: {s}", file=sys.stderr),
+        )
+    except PilotError as exc:
+        raise SystemExit(f"pilot: {exc}") from exc
+    print(json.dumps({k: manifest[k] for k in ("verification", "degraded", "review", "costs")}, indent=2))
+    return 0 if manifest["verification"]["ok"] else 1
+
+
+def _pilot_register(args: argparse.Namespace) -> int:
+    import uuid
+    from datetime import datetime
+
+    from video_studio.config import get_settings
+    from video_studio.db import session_scope
+    from video_studio.pilot import PilotError, register_package
+
+    publish_at = None
+    if args.publish_at:
+        publish_at = datetime.fromisoformat(args.publish_at)
+        if publish_at.tzinfo is None:
+            raise SystemExit("pilot-register: --publish-at needs a timezone offset, e.g. 2026-11-02T14:00:00+00:00")
+    try:
+        with session_scope() as db:
+            job, pub = register_package(
+                db,
+                get_settings(),
+                uuid.UUID(args.tenant),
+                args.channel,
+                Path(args.package),
+                publish_at=publish_at,
+            )
+            out = {
+                "job_id": str(job.id),
+                "publication_id": str(pub.id),
+                "state": pub.state.value,
+                "metadata_version": pub.metadata_version,
+                "next": "review it, then approve: POST /v1/publications/{id}/approve (docs/PUBLICATIONS.md)",
+            }
+    except PilotError as exc:
+        raise SystemExit(f"pilot-register: {exc}") from exc
+    except ValueError as exc:
+        raise SystemExit(f"pilot-register: {exc}") from exc
+    print(json.dumps(out, indent=2))
+    return 0
+
+
 def _local_caption_choice(args: argparse.Namespace):
     """--caption-style/--caption-emoji/--caption-font-file for a local render; None keeps the template's captions."""
     style, emoji, font = args.caption_style, args.caption_emoji, args.caption_font_file
@@ -1357,6 +1418,25 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("visuals", help="Show the visuals choices (ai | stock), the default and what each costs")
     p.set_defaults(func=_visuals)
+
+    p = sub.add_parser(
+        "pilot", help="[server] Render a channel pilot short from a brief and keep a verified package (docs/PILOTS.md)"
+    )
+    p.add_argument("--channel-config", required=True, help="channel profile config JSON (as for `channels create`)")
+    p.add_argument("--brief", required=True, help="episode brief JSON")
+    p.add_argument("--out", required=True, help="Job directory (re-run to resume)")
+    p.add_argument("--channel-slug", help="slug recorded in package.json (default: the config file name)")
+    p.set_defaults(func=_pilot)
+
+    p = sub.add_parser(
+        "pilot-register",
+        help="[server] Register a verified pilot package as a job and a publication awaiting review",
+    )
+    p.add_argument("--tenant", required=True, help="tenant id")
+    p.add_argument("--channel", required=True, help="channel profile slug (its config must match the package's)")
+    p.add_argument("--package", required=True, help="pilot job directory with package.json")
+    p.add_argument("--publish-at", help="ISO time with offset; the video stays private until then")
+    p.set_defaults(func=_pilot_register)
 
     p = sub.add_parser("create-tenant", help="[server] Create a tenant and print its API key once")
     p.add_argument("name")

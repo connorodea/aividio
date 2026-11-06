@@ -1,0 +1,8 @@
+{
+  "series": "automate-a-task",
+  "title": "Stop renaming invoices by hand",
+  "script": "[messy folder of invoice files] Every month, someone opens a folder of invoice files and renames each one by hand.\n\n[file names changing in a list] Here is a rule that does it for you. Read the vendor and the date from the file, then rename it as date, vendor, amount.\n\n[warning sign on a scanned page] The rule cannot read a scan that has no text in it. So it moves those files into a folder for a person to check, and never guesses a name.\n\n[checklist] Start with one folder. Check the first results yourself. Then let it run every month.",
+  "sources": [],
+  "no_sources_reason": "A how-to on synthetic data. The script states a procedure and its limit; it makes no factual, statistical or performance claim that needs a source.",
+  "call_to_action": 0
+}

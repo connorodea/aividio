@@ -2339,7 +2339,7 @@
       "todoist_id": "6hrjpMH94CjqQQ8C",
       "needs_decision": false,
       "feature_map": [],
-      "evidence": "Slice 1 (iteration 3): publications table (migration 0016), state machine, intent dedupe, approval bound to metadata version + SHA-256, SKIP LOCKED claim + lease, sealed session URI, reconcile via resumable-session probe, DST scheduling. tests/test_publications.py 29 passed (DB, 0 skipped); related 169 passed. Evidence: agent-runs/yt-24h/evidence/iter-3/. Slice 2 (iteration 4): /v1/publications API (create from a succeeded job output.mp4 with channel guard, list/get, patch, submit, approve, cancel, reconcile, resolve; tenant + channel isolation). tests/test_publication_api.py 10 passed; related 142 passed, 0 skipped (evidence/iter-4/). Slice 3 (iteration 5, 285e44f): Celery task video_studio.publish_due (per-call claim token; duplicate deliveries cannot double-upload), worker.publication_pass (expire_leases always; VS_PUBLISHING_ENABLED default off gates uploads + poll_youtube), youtube.video_status/credentials_from. tests/test_publications.py 41 + tests/test_youtube_status.py 13; related 205 passed, 0 skipped (evidence/iter-5/). Not yet: CLI, captions/thumbnails. Live upload BLOCKED (TASK-0002).",
+      "evidence": "Slice 1 (iteration 3): publications table (migration 0016), state machine, intent dedupe, approval bound to metadata version + SHA-256, SKIP LOCKED claim + lease, sealed session URI, reconcile via resumable-session probe, DST scheduling. tests/test_publications.py 29 passed (DB, 0 skipped); related 169 passed. Evidence: agent-runs/yt-24h/evidence/iter-3/. Slice 2 (iteration 4): /v1/publications API (create from a succeeded job output.mp4 with channel guard, list/get, patch, submit, approve, cancel, reconcile, resolve; tenant + channel isolation). tests/test_publication_api.py 10 passed; related 142 passed, 0 skipped (evidence/iter-4/). Slice 3 (iteration 5, 285e44f): Celery task video_studio.publish_due (per-call claim token; duplicate deliveries cannot double-upload), worker.publication_pass (expire_leases always; VS_PUBLISHING_ENABLED default off gates uploads + poll_youtube), youtube.video_status/credentials_from. tests/test_publications.py 41 + tests/test_youtube_status.py 13; related 205 passed, 0 skipped (evidence/iter-5/). Slice 4 (iteration 8, bf50352): CLI video-studio publications list|show|create|edit|submit|approve|cancel|reconcile|resolve (approve sends the version + sha it displayed); API.md one heading per route (test_docs was red since slice 2). Related 247 passed, 0 skipped; real smoke through the app on the demo DB: edit -> v2, approve v2, cancel (evidence/iter-8/smoke-cli.txt). Not yet: captions/thumbnails upload, processing timeout. Live upload BLOCKED (TASK-0002).",
       "evidence_required": "Tests + command output; for video changes a playable MP4 with ffprobe and frame/audio checks",
       "acceptance": [
         "States draft..published plus failed, canceled, reconciliation_required",
@@ -2353,7 +2353,7 @@
       "id": "VS-12-004",
       "phase": "P10",
       "title": "OPERATOR DAILY pilot: one original short from brief to publication package",
-      "status": "Backlog",
+      "status": "In Progress",
       "priority": "P1",
       "owner": "",
       "dependencies": [
@@ -2366,7 +2366,7 @@
       "todoist_id": "6hrjpMJqHg7cqH5j",
       "needs_decision": false,
       "feature_map": [],
-      "evidence": "",
+      "evidence": "Slice 1 (iteration 6): src/video_studio/pilot.py + `video-studio pilot` (docs/PILOTS.md); OPERATOR DAILY channel config + brief ep001 in docs/pilots/operator-daily/. Rendered locally with Kokoro am_michael + procedural visuals, $0: 1080x1920, 33.81 s, mean -27.0 dB, 22 caption cues in order, 100% script words in captions, full decode clean, 3 sampled frames inspected, Whisper base.en transcript matches the script word for word. package.json records channel config, brief, artifact sha256, provenance, costs (0, no paid calls), degraded parts (procedural visuals, fallback metadata), review required. tests/test_pilot.py 14 passed; related 143 passed, 0 skipped (evidence/iter-6/). Slice 2 (iteration 7, 4727523): `video-studio pilot-register` / pilot.register_package turns a verified package into a succeeded job (keyed by video sha256, channel version snapshot) + publication in awaiting_review; refuses failed verification, changed artifacts, unsaved channel config, other tenant. tests/test_pilot_register.py 8 passed; related 149 passed, 0 skipped. Real ep001 package registered twice into a migrated DB: same job/publication ids, copied output.mp4 sha 6d3a3f2b... identical (evidence/iter-7/). Not yet: stock/demo visuals instead of procedural. Private upload BLOCKED (TASK-0002).",
       "evidence_required": "Tests + command output; for video changes a playable MP4 with ffprobe and frame/audio checks",
       "acceptance": [
         "Brief -> supported script -> assets -> narration -> captions -> render -> QA -> publication record",
