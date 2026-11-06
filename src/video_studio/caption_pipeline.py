@@ -4,7 +4,7 @@ Stages (each writes its artifact into the job directory; a re-run skips finished
   upload      probe the source, extract 16 kHz audio, detect silences      -> media.json, silences.json
   transcribe  Whisper word timings, language auto-detected                  -> words.json
   cut         edit decision list: silences, fillers and retakes removed     -> edl.json
-  captions    caption pages, hook title, zoom track; caption PNG track      -> captions.json, captions.srt
+  captions    caption pages, hook title, zoom track; caption PNG track      -> captions.json, captions.srt, captions.vtt
               (a translation child job has translation.json and reuses the stages above)
   render      one ffmpeg pass: cut + crop to 9:16 + zoom + captions + audio -> output.mp4, timeline.json
 """
@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from video_studio import caption_styles as cs
 from video_studio import edit_ops as eo
-from video_studio.captions import Cue, to_srt
+from video_studio.captions import Cue, to_srt, to_vtt
 from video_studio.config import Settings
 from video_studio.ingest import durations_agree
 from video_studio.pipeline import Cancelled, _sha256
@@ -597,7 +597,9 @@ def run_caption_pipeline(
     plan = json.loads(plan_path.read_text())
     pages = [cs.Page(tuple(eo.Word(**w) for w in p["words"]), p["start_ms"], p["end_ms"]) for p in plan["pages"]]
     zooms = [eo.Zoom(**z) for z in plan["zooms"]]
-    (job_dir / "captions.srt").write_text(to_srt([Cue(p.text, p.start_ms, p.end_ms - p.start_ms) for p in pages]))
+    page_cues = [Cue(p.text, p.start_ms, p.end_ms - p.start_ms) for p in pages]
+    (job_dir / "captions.srt").write_text(to_srt(page_cues))
+    (job_dir / "captions.vtt").write_text(to_vtt(page_cues))
 
     checkpoint("render")
     out = job_dir / "output.mp4"

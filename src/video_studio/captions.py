@@ -73,3 +73,19 @@ def to_srt(cues: list[Cue]) -> str:
         for i, c in enumerate(cues, start=1)
     ]
     return "\n".join(blocks)
+
+
+def vtt_timestamp(ms: int) -> str:
+    return srt_timestamp(ms).replace(",", ".")
+
+
+def _vtt_text(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def to_vtt(cues: list[Cue]) -> str:
+    blocks = [
+        f"{vtt_timestamp(c.start_ms)} --> {vtt_timestamp(c.start_ms + c.duration_ms)}\n{_vtt_text(c.text)}\n"
+        for c in cues
+    ]
+    return "WEBVTT\n\n" + "\n".join(blocks)

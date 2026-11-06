@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from video_studio.audio import concat_wavs, wav_duration_ms
-from video_studio.captions import Cue, chunk_words, cues_for_sentence, merge_short, srt_timestamp, to_srt
+from video_studio.captions import Cue, chunk_words, cues_for_sentence, merge_short, srt_timestamp, to_srt, to_vtt
 from video_studio.pipeline import plan_timeline
 from video_studio.providers.base import Script
 from video_studio.providers.offline import DeterministicScriptProvider, ProceduralMediaProvider
@@ -126,3 +126,11 @@ def test_signing_roundtrip_and_rejections():
         sign("s3cret", t, j, "../../etc/passwd", 60)
     with pytest.raises(SigningError, match="not configured"):
         sign("", t, j, "output.mp4", 60)
+
+
+def test_to_vtt_has_header_dot_timestamps_and_escapes_markup():
+    out = to_vtt([Cue("Fish & <chips>", 0, 1500), Cue("Next", 3_661_005, 500)])
+    assert out == (
+        "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nFish &amp; &lt;chips&gt;\n\n01:01:01.005 --> 01:01:01.505\nNext\n"
+    )
+    assert to_vtt([]) == "WEBVTT\n\n"
