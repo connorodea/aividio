@@ -126,7 +126,11 @@ def main() -> None:
             "mac": MacAdapter(runner, cfg.ssh_targets, cfg.lanes_root),
             "modal": ModalAdapter(runner, cfg.lanes_root),
             "deepagent": DeepagentAdapter(
-                runner, cfg.lanes_root, cfg.deepagent_python, cfg.deepagent_checkpoint_db
+                runner,
+                cfg.lanes_root,
+                cfg.deepagent_python,
+                cfg.deepagent_checkpoint_db,
+                cfg.deepagent_lanes_mcp,
             ),
         },
         runner=runner,

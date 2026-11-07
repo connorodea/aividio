@@ -1,15 +1,19 @@
 # deepagent lane venv (DEC-ORCH-0001). Separate from the lanes-mcp venv; orchestrator.yaml
-# `deepagent_python` points at this venv's python. Pins recorded 2026-11-06 (ORCH-008); not installed yet.
+# `deepagent_python` points at this venv's python. Pins recorded 2026-11-06 (ORCH-008). Installed on the Mac only
+# (offline test venv, ORCH-020); not on hermes-1 yet.
 #
 # Forks (pinned commits):
 #   connorodea/deepagents  70dfbd597ae3d1ac348f6c46892464868f24b070  (deepagents 0.7.34, 2026-11-05)
 #   connorodea/langchain   bb6a25a878527136dcb1a20507d5c20049427f96  (monorepo; packages from libs/)
-deepagents @ git+https://github.com/connorodea/deepagents@70dfbd597ae3d1ac348f6c46892464868f24b070#subdirectory=libs/deepagents
-langchain-core @ git+https://github.com/connorodea/langchain@bb6a25a878527136dcb1a20507d5c20049427f96#subdirectory=libs/core
-langchain @ git+https://github.com/connorodea/langchain@bb6a25a878527136dcb1a20507d5c20049427f96#subdirectory=libs/langchain_v1
-langchain-openai @ git+https://github.com/connorodea/langchain@bb6a25a878527136dcb1a20507d5c20049427f96#subdirectory=libs/partners/openai
+deepagents @ https://github.com/connorodea/deepagents/archive/70dfbd597ae3d1ac348f6c46892464868f24b070.tar.gz#subdirectory=libs/deepagents
+langchain-core @ https://github.com/connorodea/langchain/archive/bb6a25a878527136dcb1a20507d5c20049427f96.tar.gz#subdirectory=libs/core
+langchain @ https://github.com/connorodea/langchain/archive/bb6a25a878527136dcb1a20507d5c20049427f96.tar.gz#subdirectory=libs/langchain_v1
+langchain-openai @ https://github.com/connorodea/langchain/archive/bb6a25a878527136dcb1a20507d5c20049427f96.tar.gz#subdirectory=libs/partners/openai
+# Archive URLs, not git+: a git clone of the langchain monorepo failed twice (early EOF); the tarball of the
+# same commit installs in ~3 min (ORCH-020).
 # Upstream LangGraph (graph + persistence), latest on PyPI 2026-11-06.
 langgraph==1.2.20
 langgraph-checkpoint-sqlite==3.1.3
 langchain-mcp-adapters==0.3.2
+aiosqlite==0.22.1  # AsyncSqliteSaver (the graph runs async: MCP tools are async-only), ORCH-020
 # The worker module itself: install lanes-mcp from the deployed tree, e.g. `-e /opt/aividio-orchestrator`.

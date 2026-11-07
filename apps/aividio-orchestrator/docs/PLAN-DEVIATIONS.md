@@ -64,3 +64,17 @@ Plan: `docs/plans/2026-11-06-orch-008-deepagent-adapter.md`. Decision: DEC-ORCH-
 | 3 | `runtime: deepagent` requires `prompt_file`; a `command` alone is refused by the schema | A deep agent runs a prompt, not a shell command. |
 | 4 | A graph crash writes RESULT.yaml `PARTIAL` (exit 1); a RESULT.yaml older than this run is replaced | PARTIAL is not in `done_when`, so the brain sees the error and may relaunch; a stale PARTIAL from attempt N-1 must not hide attempt N's result. |
 | 5 | `DeepAgentGraph` (the real runner) has no tools wired yet (no lanes-mcp via langchain-mcp-adapters, no sandboxed shell backend) and reports `cost_usd: null` | done_when is unit tests with a fake graph; the real runner was never executed (deps not installed, no paid calls). Tools, sandbox, cost and the live run are ORCH-020. |
+
+# Plan deviations — ORCH-020 deepagent live (code part)
+
+Plan: `docs/plans/2026-11-07-orch-020-deepagent-live.md`.
+
+| # | Change | Reason |
+|---|---|---|
+| 1 | The lane agent gets only `lane_list`, `lane_status`, `lane_result`, `budget_check` from lanes-mcp | DEC-ORCH-0001 says "lanes-mcp via langchain-mcp-adapters" without a tool list. A lane that can launch, relaunch or create lanes routes around the brain and the approval markers (spec 5.5). |
+| 2 | "Sandboxed" = deepagents `FilesystemBackend(root_dir=workdir, virtual_mode=True)` and no shell backend | No `execute` tool means nothing runs on the host. virtual_mode blocks `..` and absolute paths outside the workdir; deepagents says it is not process isolation, so a shell backend needs a real sandbox first (later task). |
+| 3 | The graph runs async (`astream`, `AsyncSqliteSaver`, `aiosqlite` pinned) | MCP tools from langchain-mcp-adapters are async-only. |
+| 4 | Model built with `disable_streaming=True` and `extra_body.usage.include` | OpenRouter's `usage.cost` reaches `response_metadata.token_usage` only on a full (non-streamed) response. |
+| 5 | lanes-mcp runs from its own venv (`deepagent_lanes_mcp` = its binary) | The deepagent venv's `mcp` is 1.x (langchain-mcp-adapters' client); lanes-mcp needs mcp 2.x. The stdio test takes `LANES_MCP_PYTHON`. |
+| 6 | requirements.txt uses GitHub archive tarballs of the pinned commits, not `git+` | Two `git+` clones of the langchain monorepo failed with early EOF; the tarball of the same commit installed. |
+| 7 | The live smoke lane and the hermes-1 install are not done | Paid model calls. ORCH-020 stays `blocked` on Connor's spend approval. |

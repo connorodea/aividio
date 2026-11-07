@@ -207,8 +207,15 @@ tasks:
     todoist_id: 6hwf82FJ2hgPGm9j
     title: deepagent live - install deploy/deepagent venv on hermes-1, wire lanes-mcp tools + sandboxed fs backend + cost, one live smoke lane
     spec_ref: "DEC-ORCH-0001"
-    status: todo
+    status: blocked
+    pr: [23]
     needs: [ORCH-008]
+    blocked_on: >-
+      Spend. Tools (read-only lanes-mcp), the sandboxed fs backend, per-attempt cost and checkpoint resume are
+      built and proven offline against the real deepagents graph with a scripted model (tests/test_deepagent_graph.py).
+      Left: install the venv on hermes-1, set deepagent_python + deepagent_lanes_mcp in its orchestrator.yaml, and
+      run one smoke lane. The smoke lane makes real OpenRouter model calls (paid); the 24h loop makes none.
+      needs_connor: approve one small smoke lane (expected well under $0.10).
     done_when: >-
       deepagent_python set in hermes-1 orchestrator.yaml; DeepAgentGraph has lanes-mcp tools (langchain-mcp-adapters)
       and a per-lane sandboxed filesystem; one shadow-safe smoke lane writes RESULT.yaml LIVE with cost_usd;

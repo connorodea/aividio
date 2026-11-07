@@ -29,6 +29,9 @@ class Config(BaseModel):
     openrouter_key_file: Path | None = None  # brain cost source (spec 6); a file path, never the key
     deepagent_python: str | None = None  # venv python with deploy/deepagent/requirements.txt (DEC-ORCH-0001)
     deepagent_checkpoint_db: Path | None = None  # LangGraph SQLite checkpointer (default under lanes_root)
+    deepagent_lanes_mcp: str | None = (
+        None  # lanes-mcp binary: deepagent lanes' read-only tools; None = no tools
+    )
     backlogs: list[Path] = []  # spec 5.5: the only files lane_create reads approval markers from
     todoist_bin: str | None = None  # `td` CLI for todoist:<id> approval labels; None = no Todoist reader
 

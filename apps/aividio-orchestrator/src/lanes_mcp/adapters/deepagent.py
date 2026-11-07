@@ -27,11 +27,13 @@ class DeepagentAdapter:
         lanes_root: Path | str,
         python: str | None,
         checkpoint_db: Path | str | None = None,
+        lanes_mcp: str | None = None,
     ) -> None:
         self.runner = runner
         self.lanes_root = Path(lanes_root)
         self.python = python
         self.checkpoint_db = Path(checkpoint_db) if checkpoint_db else self.lanes_root / "deepagent.sqlite"
+        self.lanes_mcp = lanes_mcp
 
     def _command(self, lane: Lane, attempt: int) -> tuple[list[str], Path]:
         if not self.python:
@@ -52,6 +54,8 @@ class DeepagentAdapter:
         ]  # fmt: skip
         if attempt > 1:
             argv += ["--resume-thread", f"{lane.id}-{attempt - 1}"]
+        if self.lanes_mcp:
+            argv += ["--lanes-mcp", self.lanes_mcp]
         return argv, workdir / ".lanes" / f"{lane.id}-{attempt}.log"
 
     def start(self, lane: Lane, attempt: int) -> Handle:

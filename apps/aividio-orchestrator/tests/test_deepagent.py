@@ -227,3 +227,67 @@ def test_worker_default_graph_is_lazy():
     # Importing the worker must not import LangChain: lanes-mcp's own venv does not have it.
     assert "deepagents" not in sys.modules
     assert isinstance(worker.DeepAgentGraph(), worker.GraphRunner)
+
+
+# --- ORCH-020: lanes-mcp tools, cost ---
+
+
+def test_start_passes_lanes_mcp_when_configured(lanes_root, workdir):
+    r = FakeRunner().on("nohup bash", stdout="5151\n")
+    a = DeepagentAdapter(r, lanes_root, python=PY, checkpoint_db=DB, lanes_mcp="/opt/o/.venv/bin/lanes-mcp")
+    a.start(lane(workdir=str(workdir)), attempt=1)
+    assert "--lanes-mcp /opt/o/.venv/bin/lanes-mcp" in worker_argv(r.calls[0][2])
+
+
+def test_start_without_lanes_mcp_passes_no_flag(lanes_root, workdir):
+    r = FakeRunner().on("nohup bash", stdout="5151\n")
+    adapter(r, lanes_root).start(lane(workdir=str(workdir)), attempt=1)
+    assert "--lanes-mcp" not in r.calls[0][2]
+
+
+def test_lane_tools_are_read_only():
+    assert worker.LANE_TOOLS == frozenset({"lane_list", "lane_status", "lane_result", "budget_check"})
+
+
+def test_lanes_mcp_connection_is_stdio_with_limited_env(monkeypatch):
+    monkeypatch.setenv("LANES_MCP_CONFIG", "/etc/lanes-mcp/orchestrator.yaml")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-secret")
+    conn = worker.lanes_mcp_connection("/opt/o/.venv/bin/lanes-mcp")
+    lanes = conn["lanes"]
+    assert lanes["transport"] == "stdio" and lanes["command"] == "/opt/o/.venv/bin/lanes-mcp"
+    assert lanes["args"] == []
+    assert lanes["env"]["LANES_MCP_CONFIG"] == "/etc/lanes-mcp/orchestrator.yaml"
+    assert "OPENROUTER_API_KEY" not in lanes["env"]
+
+
+class Msg:
+    def __init__(self, cost=None, meta=True):
+        self.response_metadata = {"token_usage": {"cost": cost}} if meta else {}
+
+
+def test_attempt_cost_sums_only_new_messages():
+    msgs = [Msg(0.5), Msg(None, meta=False), Msg(0.01), Msg(0.02)]
+    assert worker.attempt_cost(msgs, start=2) == pytest.approx(0.03)
+
+
+def test_attempt_cost_is_none_when_no_message_reports_cost():
+    assert worker.attempt_cost([Msg(meta=False), Msg(None)], start=0) is None
+    assert worker.attempt_cost([Msg(0.5)], start=1) is None
+
+
+def test_worker_builds_default_graph_with_lanes_mcp(lanes_root, workdir, monkeypatch):
+    built = {}
+
+    class Spy(FakeGraph):
+        def __init__(self, lanes_mcp=None):
+            super().__init__()
+            built["lanes_mcp"] = lanes_mcp
+
+    monkeypatch.setattr(worker, "DeepAgentGraph", Spy)
+    argv = [
+        "--prompt", str(lanes_root / "research/PROMPT.md"), "--workdir", str(workdir),
+        "--thread-id", "research-1", "--checkpoint-db", str(workdir / "cp.sqlite"),
+        "--model", "m/x", "--lanes-mcp", "/opt/o/.venv/bin/lanes-mcp",
+    ]  # fmt: skip
+    assert worker.main(argv) == 0
+    assert built["lanes_mcp"] == "/opt/o/.venv/bin/lanes-mcp"
