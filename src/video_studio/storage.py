@@ -16,6 +16,9 @@ from pathlib import Path
 DOWNLOADABLE = {
     "output.mp4": "video/mp4",
     "captions.srt": "application/x-subrip",
+    # Written by uploaded-video jobs: WebVTT cues, and the words with a speaker number plus speaker turns.
+    "captions.vtt": "text/vtt; charset=utf-8",
+    "transcript.json": "application/json",
     "timeline.json": "application/json",
     # Written only for researched (medical) videos: fact sheet, verifier report, description with sources.
     "research.json": "application/json",
@@ -25,7 +28,17 @@ DOWNLOADABLE = {
     "metadata.json": "application/json",
     "cover.jpg": "image/jpeg",
 }
-OPTIONAL_DOWNLOADS = frozenset({"research.json", "verification.json", "description.txt", "metadata.json", "cover.jpg"})
+OPTIONAL_DOWNLOADS = frozenset(
+    {
+        "captions.vtt",
+        "transcript.json",
+        "research.json",
+        "verification.json",
+        "description.txt",
+        "metadata.json",
+        "cover.jpg",
+    }
+)
 
 
 def available_downloads(directory: Path) -> list[str]:
