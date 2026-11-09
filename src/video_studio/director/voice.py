@@ -88,7 +88,7 @@ def concat(parts: list[Path], gaps_ms: list[int], out: Path) -> list[tuple[int, 
     return spans
 
 
-def voice_for(ctx: Ctx) -> str:
+def voice_for(ctx: Ctx) -> str | None:
     from video_studio.voices import template_voice
 
     return ctx.deps.voice or template_voice(ctx.settings, ctx.template)

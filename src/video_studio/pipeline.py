@@ -162,11 +162,13 @@ def uses_director(settings: Settings) -> bool:
 
 
 def _tts_factory(settings: Settings):
-    def make(voice: str, speed: float) -> TTSProvider:
+    def make(voice: str | None, speed: float) -> TTSProvider:
         from video_studio.providers.offline import EspeakTTS
 
         if settings.tts_provider == "kokoro":
             return _kokoro(settings, voice, speed)
+        if settings.tts_provider == "fish_audio":
+            return _fish_audio(settings, voice or settings.fish_audio_voice or None, speed)
         return EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed))
 
     return make
@@ -174,6 +176,16 @@ def _tts_factory(settings: Settings):
 
 # espeak's words per minute at what Kokoro calls speed 1.0, so a job's speed means the same pace on both engines.
 ESPEAK_BASE_WPM = 172
+
+
+def _fish_audio(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
+    from video_studio.providers.fish_audio_tts import MODELS, FishAudioTTS
+
+    if not settings.fish_api_key:
+        raise ProviderError("VS_FISH_API_KEY is not set", retryable=False)
+    if settings.fish_audio_tts_model not in MODELS:
+        raise ProviderError("fish audio: unsupported model", retryable=False)
+    return FishAudioTTS(settings.fish_api_key, voice=voice, model=settings.fish_audio_tts_model, speed=speed)
 
 
 def _kokoro(settings: Settings, voice: str, speed: float) -> TTSProvider:
@@ -311,6 +323,12 @@ def build_providers(
         tts: TTSProvider = _kokoro(
             settings,
             voice or template_voice(settings, template),
+            speed if speed is not None else round(wpm / 165, 3),
+        )
+    elif settings.tts_provider == "fish_audio":
+        tts = _fish_audio(
+            settings,
+            voice or settings.fish_audio_voice or None,
             speed if speed is not None else round(wpm / 165, 3),
         )
     else:

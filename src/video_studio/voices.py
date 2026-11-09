@@ -112,9 +112,11 @@ def find(settings: Settings, voice_id: str) -> Voice | None:
     return next((v for v in installed(settings) if v.id == voice_id), None)
 
 
-def template_voice(settings: Settings, template) -> str:
+def template_voice(settings: Settings, template) -> str | None:
     """The voice a job narrates with when it names none: its template's voice when this server has it installed,
     else the server voice (VS_KOKORO_VOICE)."""
+    if settings.tts_provider == "fish_audio":
+        return settings.fish_audio_voice or None
     wanted = getattr(template, "voice", None)
     if wanted and wanted != settings.kokoro_voice:
         if find(settings, wanted) is not None:

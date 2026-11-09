@@ -57,7 +57,7 @@ class Aligner(Protocol):
 @dataclass
 class DirectorDeps:
     chat: Chat
-    tts: Callable[[str, float], TTSProvider]  # (voice, speed) -> provider
+    tts: Callable[[str | None, float], TTSProvider]  # (voice, speed) -> provider
     stock: StockSource | None = None
     images: ImageSource | None = None  # primary AI images: Replicate, or fal when Replicate is not configured
     images_backup: ImageSource | None = None  # fal when Replicate is primary and a fal key is set

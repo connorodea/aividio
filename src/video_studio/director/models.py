@@ -204,7 +204,7 @@ class VoiceLine(BaseModel):
 
 
 class Voice(BaseModel):
-    voice: str
+    voice: str | None
     speed: float
     wpm: float
     loudness_lufs: float
