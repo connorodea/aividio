@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ from textual import on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, DataTable, Footer, Input, Label, ProgressBar, RichLog, Static
 
@@ -158,6 +160,7 @@ class JobScreen(Screen):
         self.started = time.monotonic()
         self.tick = 0
         self.timer = None
+        self._polling = False
         self.last_stage: tuple | None = None
         self.timeline: dict | None = None
 
@@ -195,22 +198,40 @@ class JobScreen(Screen):
         self.set_buttons()
         self.poll()
 
+    def on_unmount(self) -> None:
+        if self.timer is not None:
+            self.timer.stop()
+            self.timer = None
+
     # ------------------------------------------------------------ polling
 
     def start_polling(self) -> None:
         if self.timer is None:
-            self.timer = self.set_interval(self.app.poll_interval, self.poll)
+            self.timer = self.set_interval(self.app.poll_interval, self._tick_poll)
+
+    def _tick_poll(self) -> None:
+        if not self._polling:
+            self.poll()
 
     @work(exclusive=True, group="job-poll")
     async def poll(self) -> None:
+        if self._polling:
+            return
+        self._polling = True
         try:
             job = await self.app.call(self.app.require_client().job, self.job_id, quiet=self.job is not None)
         except ApiFailed as exc:
-            if self.job is None:
-                self.query_one("#job-title", Static).update(Text(f"Could not load job: {exc}", style="red"))
+            if self.job is None and self.is_attached:
+                with contextlib.suppress(NoMatches):
+                    self.query_one("#job-title", Static).update(Text(f"Could not load job: {exc}", style="red"))
+            return
+        finally:
+            self._polling = False
+        if not self.is_attached:
             return
         self.tick += 1
-        self.show(job)
+        with contextlib.suppress(NoMatches):
+            self.show(job)
         if job["status"] in TERMINAL:
             if self.timer is not None:
                 self.timer.stop()

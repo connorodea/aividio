@@ -558,10 +558,16 @@ class BatchesView(View):
     def on_mount(self) -> None:
         self.batch: dict | None = None
         self.timer = None
+        self._polling = False
         self.query_one("#batch-table", DataTable).add_columns("#", "id", "status", "progress", "topic", "detail")
         self.query_one("#batch-topics", TextArea).text = "\n".join(
             ["How volcanoes form", "Why the sky is blue", "How bees make honey"]
         )
+
+    def on_unmount(self) -> None:
+        if self.timer is not None:
+            self.timer.stop()
+            self.timer = None
 
     def fetch(self) -> None:
         if self.batch:
@@ -604,15 +610,24 @@ class BatchesView(View):
 
     def start_polling(self) -> None:
         if self.timer is None:
-            self.timer = self.set_interval(self.app.poll_interval, self.poll)
+            self.timer = self.set_interval(self.app.poll_interval, self._tick_poll)
+
+    def _tick_poll(self) -> None:
+        if not self._polling:
+            self.poll()
 
     @work(exclusive=True, group="batch-poll")
     async def poll(self) -> None:
-        if not self.batch:
+        if not self.batch or self._polling:
             return
+        self._polling = True
         try:
             self.batch = await self.app.call(self.app.require_client().batch, self.batch["id"], quiet=True)
         except ApiFailed:
+            return
+        finally:
+            self._polling = False
+        if not self.is_attached:
             return
         self.show_batch()
 

@@ -34,10 +34,11 @@ def make_app(tmp_path, client=None, **kw):
 async def settle(pilot, rounds: int = 3) -> None:
     for _ in range(rounds):
         await pilot.pause()
-        try:
-            await pilot.app.workers.wait_for_complete()
-        except WorkerCancelled:  # an exclusive worker (the job poll) was replaced by a newer one: expected
-            pass
+        for worker in list(pilot.app.workers):
+            try:
+                await worker.wait()
+            except WorkerCancelled:  # an exclusive worker (the job poll) was replaced by a newer one: expected
+                pass
     await pilot.pause()
 
 
@@ -443,6 +444,29 @@ async def test_cancel_running_job(tmp_path):
 
 async def test_cancel_error_is_shown(tmp_path):
     fc = FakeClient(fail={"cancel": ClientError("HTTP 409: job already finished", status=409)})
+    job = fc.create_job("stuck job")
+    app = make_app(tmp_path, fc)
+    async with app.run_test(size=SIZE) as pilot:
+        app.open_job(job["id"])
+        await settle(pilot)
+        await pilot.click("#act-cancel")
+        await settle(pilot)
+        assert any("Conflict (409)" in n for n in notes(app))
+
+
+async def test_cancel_error_is_shown_under_slow_poll_and_cancel(tmp_path):
+    import time
+
+    class SlowPollAndCancelClient(FakeClient):
+        def job(self, job_id):
+            time.sleep(0.03)
+            return super().job(job_id)
+
+        def cancel(self, job_id):
+            time.sleep(0.12)
+            return super().cancel(job_id)
+
+    fc = SlowPollAndCancelClient(fail={"cancel": ClientError("HTTP 409: job already finished", status=409)})
     job = fc.create_job("stuck job")
     app = make_app(tmp_path, fc)
     async with app.run_test(size=SIZE) as pilot:
