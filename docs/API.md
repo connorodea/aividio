@@ -704,6 +704,17 @@ Body: `{"text": string}` (1-8000 characters). Waits for the answer and returns `
 A model failure or a used-up budget is still a 200: read `run.status` and `run.stop_reason`. 409 if this conversation is
 still answering another message.
 
+### `GET /v1/agent/conversations/{conversation_id}/outcomes`
+
+This conversation's videos checked against a brief, newest first, each with its `status`, `reason`, `revisions`,
+`max_revisions`, `brief`, and `passes`: one `{job_id, score, passed, checks, at}` for each video checked. See
+[Outcomes](AGENT.md#outcomes). Query: `limit` (1 to 100, default 50). 404 for another account's conversation.
+
+### `POST /v1/agent/conversations/{conversation_id}/outcomes/{outcome_id}/cancel`
+
+Starts no more checks or revisions, and answers the outcome. Doing it again changes nothing. A run already going keeps
+going: use `.../interrupt` for that. Works while the agent is off. 404 for another account's outcome.
+
 ### `GET /v1/agent/conversations/{conversation_id}/runs`
 
 What each message did, newest first; query `limit` (1-100, default 50). A run is `{id, conversation_id, status,

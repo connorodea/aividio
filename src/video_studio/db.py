@@ -527,6 +527,37 @@ class AgentOccurrence(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class AgentOutcome(Base):
+    """A finished video checked against a brief, and sent back for revision up to max_revisions times
+    (video_studio.agent.outcomes). `job_id` is the video being checked now; `passes` has every check so far.
+
+    watching: its job has not finished. revising: a revision is due. revision_running: a run is making the next video.
+    passed, failed, cancelled, unverifiable: closed; `reason` says why."""
+
+    __tablename__ = "agent_outcomes"
+    __table_args__ = (
+        Index("ix_agent_outcomes_open", "status", "lease_until"),
+        Index("ix_agent_outcomes_conversation", "conversation_id", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_conversations.id", ondelete="CASCADE"))
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"))
+    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), index=True)
+    revision_run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_runs.id", ondelete="SET NULL"))
+    brief: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default="watching")
+    reason: Mapped[str | None] = mapped_column(String(200))
+    revisions: Mapped[int] = mapped_column(Integer, default=0)
+    max_revisions: Mapped[int] = mapped_column(Integer)
+    passes: Mapped[list] = mapped_column(JSON, default=list)
+    sends: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class AgentAlert(Base):
     """The server stopped a schedule. Nobody watches an unattended run, so this waits until the owner reads it."""
 

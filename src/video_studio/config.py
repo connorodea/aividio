@@ -134,6 +134,11 @@ class Settings(BaseSettings):
     agent_continuous_min_delay_seconds: int = Field(default=300, ge=60)
     agent_continuous_max_runs: int = Field(default=100, ge=1)
     agent_continuous_max_backoff_seconds: int = Field(default=21600, ge=60)
+    # Outcomes (docs/AGENT.md#outcomes): how many times a video can go back, the paid actions one revision may use, and
+    # how many unfinished outcomes an account can have.
+    agent_outcome_max_revisions: int = Field(default=2, ge=0, le=5)
+    agent_outcome_max_paid_per_revision: int = Field(default=2, ge=1, le=10)
+    agent_outcome_max_open_per_tenant: int = Field(default=10, ge=0)
 
     pexels_api_key: str = Field(default="", repr=False)
     pixabay_api_key: str = Field(default="", repr=False)

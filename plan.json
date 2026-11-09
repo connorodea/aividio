@@ -2560,6 +2560,26 @@
         "Chapters rendered and resumable independently; description chapters",
         "One verified landscape episode and one coherent vertical derivative"
       ]
+    },
+    {
+      "priority": "P1",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-13-012",
+      "title": "Agent outcomes: check a finished video against its brief, bounded revisions",
+      "status": "In Review",
+      "dependencies": [
+        "VS-13-010"
+      ],
+      "todoist_id": "6hvHh6Hxx6q3QmXC",
+      "evidence": [
+        "/Volumes/ToshibaODEA/agent-runs/loop-12h/evidence/iter28/real.txt: real pipeline MP4 failed duration, a scripted-model revision made a longer one, it passed with score 1.0, h264 1080x1920 aac; flow.txt: flow tests. No live Anthropic call; dashboard screen not built."
+      ],
+      "acceptance": [
+        "Checks are real ffprobe, ffmpeg and caption measurements",
+        "Revisions stop at the limit and every model call is charged to the budget",
+        "Off by default: the worker pass makes no query"
+      ]
     }
   ],
   "integration": {

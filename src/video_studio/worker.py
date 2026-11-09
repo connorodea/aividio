@@ -116,11 +116,12 @@ def _start_agent_schedules(**_kwargs) -> None:
     several workers."""
     import threading
 
-    from video_studio.agent import schedules
+    from video_studio.agent import outcomes, schedules
 
     def loop() -> None:
         while True:
             schedules.tick(get_settings(), enqueue_agent_occurrence)
+            outcomes.tick(get_settings(), enqueue_agent_outcome)
             threading.Event().wait(get_settings().agent_schedule_poll_seconds)
 
     threading.Thread(target=loop, name="agent-schedules", daemon=True).start()
@@ -155,6 +156,17 @@ def agent_occurrence(occurrence_id: str) -> str:
 
 def enqueue_agent_occurrence(occurrence_id: uuid.UUID) -> None:
     agent_occurrence.delay(str(occurrence_id))
+
+
+@celery_app.task(name="video_studio.agent_outcome")
+def agent_outcome(outcome_id: str) -> str:
+    from video_studio.agent import outcomes
+
+    return outcomes.run_revision(get_settings(), uuid.UUID(outcome_id))
+
+
+def enqueue_agent_outcome(outcome_id: uuid.UUID) -> None:
+    agent_outcome.delay(str(outcome_id))
 
 
 def enqueue(job_id: uuid.UUID) -> None:

@@ -24,13 +24,14 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from video_studio import api, caption_api, draft_api, upload_api
 from video_studio.agent import costs
+from video_studio.agent.grader import Brief
 from video_studio.caption_pipeline import CaptionOptions
-from video_studio.config import Settings
-from video_studio.db import AgentAction, AgentConversation, AgentRun, session_scope, utcnow
+from video_studio.config import Settings, get_settings
+from video_studio.db import AgentAction, AgentConversation, AgentOutcome, AgentRun, session_scope, utcnow
 from video_studio.draft_api import ScriptStyle
 from video_studio.edits import CaptionEdit, EditRequest
 from video_studio.observability import audit
@@ -178,6 +179,10 @@ class Remember(_Params):
 
 class NoteRef(_Params):
     note_id: uuid.UUID
+
+
+class SetOutcome(Brief):
+    job_id: uuid.UUID = Field(description="the job to check when it finishes; it can still be running")
 
 
 @dataclass(frozen=True)
@@ -373,6 +378,37 @@ def _remember(c: Context, p: Remember) -> Any:
     return memory_api.add_note(c.db, c.tenant_id, p.text, "agent", c.run_id)
 
 
+def _set_outcome(c: Context, p: SetOutcome) -> dict:
+    settings = get_settings()
+    job = api.get_job(p.job_id, c.tenant_id, c.db)
+    run = c.db.get(AgentRun, c.run_id)
+    # A revision's video is followed by the server. A new outcome here would start the revision count again.
+    if c.db.scalar(select(AgentOutcome.id).where(AgentOutcome.revision_run_id == c.run_id).limit(1)):
+        raise HTTPException(409, "this run is a revision: the server already checks the video it makes")
+    row = c.db.scalar(
+        select(AgentOutcome).where(AgentOutcome.conversation_id == run.conversation_id, AgentOutcome.job_id == job.id)
+    )
+    if row is None:
+        waiting = c.db.scalar(
+            select(func.count())
+            .select_from(AgentOutcome)
+            .where(AgentOutcome.tenant_id == c.tenant_id, AgentOutcome.finished_at.is_(None))
+        )
+        if waiting >= settings.agent_outcome_max_open_per_tenant:
+            raise HTTPException(429, "this account has too many videos waiting for a check")
+        row = AgentOutcome(
+            tenant_id=c.tenant_id,
+            conversation_id=run.conversation_id,
+            run_id=c.run_id,
+            job_id=job.id,
+            brief=p.model_dump(mode="json", exclude={"job_id"}),
+            max_revisions=settings.agent_outcome_max_revisions,
+        )
+        c.db.add(row)
+        c.db.flush()
+    return {"outcome_id": str(row.id), "status": row.status, "max_revisions": row.max_revisions}
+
+
 def _forget_note(c: Context, p: NoteRef) -> Any:
     from video_studio import agent_memory_api as memory_api
 
@@ -499,6 +535,13 @@ _TOOLS = (
     ),
     Tool("delete_upload", "Delete an uploaded file for good.", UploadRef, _delete_upload, needs_grant=True),
     Tool("delete_caption_font", "Delete an uploaded caption font.", FontRef, _delete_caption_font, needs_grant=True),
+    Tool(
+        "set_outcome",
+        "Have the server check a video when it finishes, against what the user asked for: length, shape, audio, "
+        "captions and words they must hear. If it fails, the server asks you for a new video, a set number of times.",
+        SetOutcome,
+        _set_outcome,
+    ),
     Tool(
         "remember",
         "Keep a short preference for this account's later conversations, when the user asks you to.",

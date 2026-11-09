@@ -139,6 +139,51 @@ curl -X DELETE $API/v1/agent/memory/$NOTE -H "Authorization: Bearer $KEY"
 - An audit row for `remember` keeps the text's length only. The note itself is in the notes table until deleted, and in
   the conversation's stored history as the model's tool call.
 
+## Outcomes
+
+`set_outcome` gives a job a brief. When the job ends, the server measures the video and needs no model to do it:
+
+| Check | Measured with | Fails when |
+|---|---|---|
+| `video_file` | ffprobe | `output.mp4` is missing or cannot be read |
+| `shape` | ffprobe | not the brief's `shape`: vertical 1080x1920 (default), square 1080x1080, landscape 1920x1080 |
+| `duration` | ffprobe | outside `min_seconds` to `max_seconds`; only checked if the brief sets one |
+| `audio`, `audio_not_silent` | ffprobe, ffmpeg `volumedetect` | no track, or its loudest point is under -60 dB; `audio: false` skips both |
+| `captions`, `captions_timing` | `captions.srt` | no captions, or the last ends over 1 s after the video; `captions: false` skips both |
+| `must_mention` | `captions.srt` | a phrase in the brief is not there as whole words, ignoring case and punctuation |
+
+The score is the part of the checks that passed. A video passes only if all of them did. A job that failed scores 0.
+
+**A failed video goes back.** The server adds a message to the conversation, marked as automatic, with the failed checks
+inside `untrusted_data`, and starts a run nobody watches. It follows the server's rules for such runs: a tool that must ask
+is refused. The run then has `VS_AGENT_OUTCOME_MAX_PAID_PER_REVISION` (2) paid actions. The server takes the last job the
+run really started and checks that against the same brief. The model has no way to change the brief or the count, and
+`set_outcome` is refused during a revision.
+
+**It always ends.** After `VS_AGENT_OUTCOME_MAX_REVISIONS` (2) revisions a video that still fails closes as `failed`.
+
+| `status` | Means |
+|---|---|
+| `watching` | its job has not ended |
+| `revising`, `revision_running` | a revision is due, or a run is making the next video |
+| `passed` | every check passed |
+| `failed` | out of revisions, or a revision made no new video, hit a spending limit, or lost its worker; `reason` says which |
+| `cancelled` | the user cancelled it, stopped the revision run, or cancelled the job |
+| `unverifiable` | the job or its files are gone, or the server could not run ffmpeg. No revision starts: this says nothing about the video |
+
+**Every pass costs.** A revision's model calls reserve from the same [budget](#cost) as any other, so an exhausted budget
+ends the outcome as `failed` with no call made. Each video started counts against the plan's quota, as any job does. A run
+open in the conversation goes first, and the revision waits for it. A revision whose worker dies is closed, not repeated,
+because it may have started a paid video.
+
+Read it with `GET .../outcomes`. `POST .../outcomes/{id}/cancel` starts no more checks or revisions; `.../interrupt`
+stops a run already going. Events `outcome_graded` and `outcome_finished` join the conversation's stream. The dashboard
+has no screen for this yet.
+
+**What it does not judge.** These are facts about the file. Nothing here watches the picture or decides if the video is
+good, and `must_mention` reads captions, not the audio. A video with wrong facts can pass. Tell the model what to look at
+only with words it can find in the captions.
+
 ## What it can do
 
 | Tool | Does | Counts as paid |
@@ -157,6 +202,7 @@ curl -X DELETE $API/v1/agent/memory/$NOTE -H "Authorization: Bearer $KEY"
 | `get_analytics`, `get_account`, `get_recommendation` | read job numbers, plan and usage, the favoured template | no |
 | `get_costs` | this account's Claude and video provider money this month | no |
 | `list_schedules`, `pause_schedule` | read this account's schedules; stop one until it is resumed | no |
+| `set_outcome` | have the server check a video against the user's brief when it finishes ([Outcomes](#outcomes)) | no |
 | `remember` | keep a note for later conversations; refused on a run nobody watches ([Memory](#memory)) | no |
 
 These need a [grant](#grants) and do nothing without one:

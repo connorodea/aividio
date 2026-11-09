@@ -8,6 +8,8 @@
   GET  /v1/agent/conversations/{id}/events         what happened, in order, after a given seq
   GET  /v1/agent/conversations/{id}/runs           what each message cost and how it ended
   GET  /v1/agent/conversations/{id}/actions        every tool call the model asked for, and what became of it
+  GET  /v1/agent/conversations/{id}/outcomes       each video's checks against its brief, and its revisions
+  POST /v1/agent/conversations/{id}/outcomes/{outcome}/cancel  stop checking and revising that video
   POST /v1/agent/conversations/{id}/runs/{run}/answer  say yes or no to what a waiting run asked
   POST /v1/agent/conversations/{id}/runs/{run}/interrupt  stop a run at its next step
   POST /v1/agent/conversations/{id}/runs/{run}/steer   give a running run more words
@@ -39,6 +41,7 @@ from video_studio.db import (
     AgentEvent,
     AgentLedgerEntry,
     AgentMessage,
+    AgentOutcome,
     AgentRun,
     utcnow,
 )
@@ -455,6 +458,60 @@ def answer_run(
     turn = runner.run_turn(settings, tenant_id, conversation_id, run_id, answered=pending)
     db.commit()
     return TurnOut(run=_run_out(db, db.get(AgentRun, run_id)), reply=turn.reply)
+
+
+class OutcomeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    job_id: uuid.UUID | None
+    brief: dict
+    status: str
+    reason: str | None
+    revisions: int
+    max_revisions: int
+    passes: list[dict]
+    created_at: datetime
+    finished_at: datetime | None
+
+
+@router.get("/v1/agent/conversations/{conversation_id}/outcomes", response_model=list[OutcomeOut])
+def list_outcomes(
+    conversation_id: uuid.UUID, tenant_id: TenantId, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 50
+) -> list[AgentOutcome]:
+    row = _owned(db, tenant_id, conversation_id)
+    return list(
+        db.scalars(
+            select(AgentOutcome)
+            .where(AgentOutcome.conversation_id == row.id)
+            .order_by(AgentOutcome.created_at.desc())
+            .limit(limit)
+        )
+    )
+
+
+@router.post("/v1/agent/conversations/{conversation_id}/outcomes/{outcome_id}/cancel", response_model=OutcomeOut)
+def cancel_outcome(
+    conversation_id: uuid.UUID, outcome_id: uuid.UUID, tenant_id: TenantId, db: DbSession
+) -> AgentOutcome:
+    """No more checks or revisions start. Works while the agent is off. A run already going is not stopped by this:
+    that is what .../interrupt is for. Any video it started keeps going."""
+    conversation = _owned(db, tenant_id, conversation_id)
+    row = db.execute(
+        select(AgentOutcome)
+        .where(AgentOutcome.id == outcome_id, AgentOutcome.conversation_id == conversation.id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(404, "no such outcome")
+    if row.finished_at is None:
+        row.status, row.reason, row.finished_at, row.lease_until = "cancelled", "the user cancelled it", utcnow(), None
+        row.updated_at = utcnow()
+        runner.emit_after_run(
+            db, row.run_id, "outcome_finished", outcome_id=str(row.id), status=row.status, reason=row.reason
+        )
+    return row
 
 
 @router.get("/v1/agent/conversations/{conversation_id}/runs", response_model=list[RunOut])

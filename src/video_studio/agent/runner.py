@@ -150,6 +150,12 @@ def _emit_for(run_id: uuid.UUID, kind: str, **data: Any) -> None:
         _emit(db, run, kind, **data)
 
 
+def emit_after_run(db: Any, run_id: uuid.UUID, kind: str, **data: Any) -> None:
+    """Add to the stream of a run that may have ended, as part of the caller's transaction."""
+    _conversation, run = _locked(db, run_id)
+    _emit(db, run, kind, **data)
+
+
 def note_closed(run_id: uuid.UUID, stop_reason: str) -> None:
     """Another part of the server closed this run; put that in its stream."""
     _emit_for(run_id, "run_finished", status="failed", stop_reason=stop_reason, reply=None)
