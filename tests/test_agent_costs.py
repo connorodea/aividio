@@ -158,10 +158,9 @@ def test_trace_shows_each_call_result_and_cost_in_order(client, make_tenant, mod
 
 def test_reading_a_job_does_not_claim_it_for_the_agent(client, make_tenant, model):
     _, h = make_tenant()
-    conversation, _run_id = _make_a_job(client, h, model)
+    conversation, run_id = _make_a_job(client, h, model)
     with session_scope() as db:
-        action = db.execute(select(AgentAction).where(AgentAction.tool == "create_job")).scalars().all()[-1]
-        job_id = str(action.job_id)
+        job_id = str(db.execute(select(AgentAction).where(AgentAction.run_id == run_id)).scalar_one().job_id)
     model(tool_use("get_job", {"job_id": job_id}), text("Queued."))
     _say(client, h, conversation, "How is it going?")
     [newest, _older] = client.get(f"/v1/agent/conversations/{conversation}/trace", headers=h).json()

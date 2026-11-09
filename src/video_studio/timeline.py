@@ -31,12 +31,16 @@ class Asset(BaseModel):
     provenance: Provenance
 
 
+# A colour the renderer can draw. Refused here, because past this point a bad one only fails the job after it queued.
+_COLOR = r"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+
+
 class CaptionStyle(BaseModel):
     font_size: int = Field(default=68, ge=16, le=200)
-    text_color: str = "#FFFFFF"
-    stroke_color: str = "#000000"
+    text_color: str = Field(default="#FFFFFF", pattern=_COLOR)
+    stroke_color: str = Field(default="#000000", pattern=_COLOR)
     stroke_width: int = Field(default=6, ge=0, le=20)
-    box_color: str | None = "#000000A0"
+    box_color: str | None = Field(default="#000000A0", pattern=_COLOR)
     max_width_ratio: float = Field(default=0.86, gt=0.2, le=1.0)
     y_ratio: float = Field(default=0.72, ge=0.0, le=1.0)
 

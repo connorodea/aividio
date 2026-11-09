@@ -193,11 +193,12 @@ only with words it can find in the captions.
 | `list_drafts`, `get_draft`, `update_draft` | read and edit drafts | no |
 | `create_draft`, `render_draft` | write or store a draft; start its video | yes |
 | `write_script` | write narration without storing it | yes |
-| `list_templates`, `list_voices`, `list_transitions`, `list_caption_styles`, `list_caption_fonts` | list the options | no |
+| `list_templates`, `list_voices`, `list_transitions`, `list_visuals`, `list_caption_styles`, `list_caption_fonts` | list the options | no |
+| `get_batch`, `get_experiment` | read a batch or template experiment the user started | no |
 | `list_uploads`, `get_upload` | read this account's uploaded files | no |
 | `caption_upload` | caption and cut a ready video upload, as `POST /v1/jobs` with `source_upload_id` | yes |
 | `get_captions` | a finished video's captions | no |
-| `edit_job`, `export_job` | a new video with changed captions, or in another shape | yes |
+| `edit_job`, `export_job` | a new video with changed caption words, timing or look, or in another shape | yes |
 | `list_job_files` | a finished job's file names, without links | no |
 | `get_analytics`, `get_account`, `get_recommendation` | read job numbers, plan and usage, the favoured template | no |
 | `get_costs` | this account's Claude and video provider money this month | no |
@@ -212,6 +213,7 @@ These need a [grant](#grants) and do nothing without one:
 | `cancel_job` | stop a queued or running job; it cannot be resumed |
 | `purge_job` | delete a finished job's video and files; also needs `confirm_downloaded: true` |
 | `delete_upload` | delete an uploaded file |
+| `delete_draft` | delete a draft; its video, if any, stays |
 | `delete_caption_font` | delete an uploaded caption font |
 | `create_schedule` | run a prompt at set times or continuously; the schedule it makes has no grants and the server's limits |
 | `resume_schedule`, `cancel_schedule` | start a paused schedule again; stop one for good |
@@ -225,6 +227,8 @@ tool call.
 
 - It has no shell, no raw HTTP client and no API key of any kind. No tool has a tenant, key or URL parameter, and
   unknown arguments are refused. A job's `webhook_url` is not offered, so stored text cannot make the server call out.
+- [Edit surface](agent/EDIT-SURFACE.md) lists every route with its tool, why a route has none, and the edits the API
+  itself cannot do yet. A test fails if a new route or job option is in neither list.
 - It cannot upload a file: only the user can send one, from the dashboard or the API.
 - It gets no download links. A link works for anyone who holds it, and tool results go to the model provider and into
   stored history. `list_job_files` gives names only; the user downloads from the dashboard or `GET /v1/jobs/{id}/files`.

@@ -2600,6 +2600,28 @@
         "Stop checking closes an open check",
         "The server's revision message is not shown as the user's words"
       ]
+    },
+    {
+      "priority": "P1",
+      "effort": "S",
+      "points": 3,
+      "id": "VS-13-014",
+      "title": "Agent edit surface: every API create and edit option, or a stated reason",
+      "status": "In Review",
+      "dependencies": [
+        "VS-13-013"
+      ],
+      "todoist_id": "6hvJ29M6VmRjJ5Qj",
+      "evidence": [
+        "/Volumes/ToshibaODEA/agent-runs/loop-12h/evidence/iter30: scoped-tests.txt; restyled.png; ffprobe.txt. docs/agent/EDIT-SURFACE.md is read by tests/test_agent_surface.py. No live Anthropic call."
+      ],
+      "acceptance": [
+        "Every /v1 route outside /v1/agent has a tool or a stated reason, enforced by a test",
+        "Every request option of the create and edit routes reaches its tool, enforced by a test",
+        "edit_job can change the look of all captions, proved on a real MP4",
+        "The trace shows a refused, denied, declined and approved tool call, with results and cost",
+        "What the API cannot do is listed, not claimed"
+      ]
     }
   ],
   "integration": {

@@ -29,12 +29,13 @@ from sqlalchemy import func, select
 from video_studio import api, caption_api, draft_api, upload_api
 from video_studio.agent import costs
 from video_studio.agent.grader import Brief
-from video_studio.caption_pipeline import CaptionOptions
+from video_studio.caption_pipeline import CaptionOptions, ManualBroll
 from video_studio.config import Settings, get_settings
 from video_studio.db import AgentAction, AgentConversation, AgentOutcome, AgentRun, session_scope, utcnow
 from video_studio.draft_api import ScriptStyle
 from video_studio.edits import CaptionEdit, EditRequest
 from video_studio.observability import audit
+from video_studio.timeline import CaptionStyle
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,10 @@ class CreateJob(_Params):
     effects: bool = True
     caption_style: str | None = Field(default=None, description="an id from list_caption_styles")
     caption_font: uuid.UUID | None = Field(default=None, description="an id from list_caption_fonts")
+    caption_emoji: bool | None = Field(default=None, description="icons on key words; left out, the style decides")
+    channel_id: uuid.UUID | None = Field(default=None, description="a channel profile id; fills options left out")
+    preset_id: uuid.UUID | None = Field(default=None, description="a preset id; fills options left out")
+    brand_kit_id: uuid.UUID | None = Field(default=None, description="a brand kit id; fills options left out")
 
 
 class Nothing(_Params):
@@ -102,6 +107,16 @@ class RenderDraft(_Params):
     transition: str = "auto"
     effects: bool = True
     caption_style: str | None = None
+    caption_font: uuid.UUID | None = None
+    caption_emoji: bool | None = None
+
+
+class BatchRef(_Params):
+    batch_id: uuid.UUID
+
+
+class ExperimentRef(_Params):
+    experiment_id: uuid.UUID
 
 
 class ListUploads(_Params):
@@ -112,16 +127,36 @@ class UploadRef(_Params):
     upload_id: uuid.UUID
 
 
+class BrollCutaway(_Params, ManualBroll):
+    pass
+
+
 class CaptionUpload(_Params):
     upload_id: uuid.UUID
     style: str | None = Field(default=None, description="an id from list_caption_styles")
     remove_silences: bool = True
+    silence_threshold_ms: int = Field(default=400, ge=200, le=3000, description="pauses at least this long are cut")
+    silence_pace: Literal["natural", "fast", "extra_fast"] | None = Field(
+        default=None, description="pause pace preset; overrides silence_threshold_ms"
+    )
     remove_fillers: bool = True
+    remove_bad_takes: bool | None = Field(
+        default=None, description="cut abandoned takes and keep the last; left out, follows remove_fillers"
+    )
     zoom: bool = True
+    zoom_style: Literal["smooth", "linear", "expo", "crash", "pulse", "drift"] = "smooth"
     hook_title: bool = True
     hook_text: str | None = Field(default=None, max_length=80)
     hook_template: str = Field(default="card", description="card, banner, bold or slide")
     language: str | None = Field(default=None, description="ISO 639-1 code; left out, it is detected")
+    aspect: Literal["9:16", "4:5", "1:1", "16:9", "original"] = "9:16"
+    broll_frequency: int = Field(
+        default=0, ge=0, le=100, description="percent of the video covered by stock B-roll; 0 is off"
+    )
+    broll_layout: Literal["full", "rounded", "split-50", "split-35", "pip-tr", "pip-br"] = "full"
+    broll_manual: list[BrollCutaway] = Field(
+        default_factory=list, max_length=50, description="cutaways placed by hand; they win over automatic ones"
+    )
 
 
 class CaptionChange(_Params):
@@ -131,9 +166,16 @@ class CaptionChange(_Params):
     duration_ms: int | None = Field(default=None, ge=1)
 
 
+class CaptionLook(_Params, CaptionStyle):
+    pass
+
+
 class EditJob(_Params):
     job_id: uuid.UUID
     captions: list[CaptionChange] = Field(min_length=1, max_length=100)
+    caption_style: CaptionLook | None = Field(
+        default=None, description="a new look for every caption: colours as #RRGGBB or #RRGGBBAA, size, position"
+    )
 
 
 class ExportJob(_Params):
@@ -255,6 +297,11 @@ def _update_draft(c: Context, p: UpdateDraft) -> draft_api.DraftOut:
     return draft_api.update_draft(p.draft_id, body, c.tenant_id, c.db)
 
 
+def _delete_draft(c: Context, p: DraftRef) -> dict:
+    draft_api.delete_draft(p.draft_id, c.tenant_id, c.db)
+    return {"deleted": str(p.draft_id)}
+
+
 def _render_draft(c: Context, p: RenderDraft) -> api.JobOut:
     body = draft_api.DraftRender(**p.model_dump(exclude={"draft_id"}, exclude_unset=True))
     return draft_api.render_draft(p.draft_id, body, c.tenant_id, c.db)
@@ -273,7 +320,10 @@ def _delete_upload(c: Context, p: UploadRef) -> upload_api.UploadOut:
 
 
 def _caption_upload(c: Context, p: CaptionUpload) -> api.JobOut:
-    options = CaptionOptions(**p.model_dump(exclude={"upload_id"}, exclude_unset=True))
+    raw = p.model_dump(mode="json", exclude={"upload_id"}, exclude_unset=True)
+    if raw.get("style") is None:
+        raw.pop("style", None)
+    options = CaptionOptions(**raw)
     body = api.JobCreate(source_upload_id=p.upload_id, captions=options)
     return api.create_job(body, c.tenant_id, c.db, c.idempotency_key)
 
@@ -288,7 +338,8 @@ def _get_captions(c: Context, p: JobRef) -> list[dict]:
 
 def _edit_job(c: Context, p: EditJob) -> api.JobOut:
     edits = [CaptionEdit(**e.model_dump(exclude_unset=True)) for e in p.captions]
-    return api.edit_job(p.job_id, EditRequest(captions=edits), c.tenant_id, c.db)
+    look = CaptionStyle(**p.caption_style.model_dump()) if p.caption_style else None
+    return api.edit_job(p.job_id, EditRequest(captions=edits, caption_style=look), c.tenant_id, c.db)
 
 
 def _export_job(c: Context, p: ExportJob) -> api.JobOut:
@@ -354,6 +405,18 @@ def _delete_caption_font(c: Context, p: FontRef) -> caption_api.CaptionFontOut:
 
 def _list_transitions(c: Context, _p: Nothing) -> list[dict]:
     return api.transitions(c.tenant_id)
+
+
+def _list_visuals(c: Context, _p: Nothing) -> dict:
+    return api.visuals(c.tenant_id)
+
+
+def _get_batch(c: Context, p: BatchRef) -> api.BatchOut:
+    return api.get_batch(p.batch_id, c.tenant_id, c.db)
+
+
+def _get_experiment(c: Context, p: ExperimentRef) -> dict:
+    return api.get_experiment(p.experiment_id, c.tenant_id, c.db)
 
 
 def _get_costs(c: Context, _p: Nothing) -> dict:
@@ -481,7 +544,9 @@ _TOOLS = (
     Tool("get_captions", "A finished video's captions, with the index edit_job needs.", JobRef, _get_captions),
     Tool(
         "edit_job",
-        "Change a finished video's captions. Makes a new video and keeps the old one. Counts against the quota.",
+        "Change a finished video's captions: words, timing, or with caption_style the look of all of them. Name at "
+        "least one caption, with its present words if only the look changes. Makes a new video and keeps the old one. "
+        "Counts against the quota.",
         EditJob,
         _edit_job,
         True,
@@ -502,6 +567,14 @@ _TOOLS = (
     Tool("list_caption_styles", "The caption styles this server offers.", Nothing, _list_caption_styles),
     Tool("list_caption_fonts", "The caption fonts this account uploaded.", Nothing, _list_caption_fonts),
     Tool("list_transitions", "The scene transitions this server offers.", Nothing, _list_transitions),
+    Tool("list_visuals", "The visuals choices for a video, the default, and what each costs.", Nothing, _list_visuals),
+    Tool("get_batch", "One batch of videos the user started: each job and the totals.", BatchRef, _get_batch),
+    Tool(
+        "get_experiment",
+        "One template experiment the user started: its videos and the numbers recorded for them.",
+        ExperimentRef,
+        _get_experiment,
+    ),
     Tool("get_analytics", "Job counts, render times and failures over a number of days.", Analytics, _get_analytics),
     Tool("get_costs", "This month's Claude and video provider spending on this account.", Nothing, _get_costs),
     Tool("get_account", "This account's plan, limits and usage this period.", Nothing, _get_account),
@@ -534,6 +607,9 @@ _TOOLS = (
         needs_grant=True,
     ),
     Tool("delete_upload", "Delete an uploaded file for good.", UploadRef, _delete_upload, needs_grant=True),
+    Tool(
+        "delete_draft", "Delete a draft for good. Its video, if any, stays.", DraftRef, _delete_draft, needs_grant=True
+    ),
     Tool("delete_caption_font", "Delete an uploaded caption font.", FontRef, _delete_caption_font, needs_grant=True),
     Tool(
         "set_outcome",
@@ -601,7 +677,20 @@ def _problem(exc: ValidationError) -> str:
 
 # Option values safe to keep in the audit log. Anything else that is text is reduced to its length, because the model
 # chooses these strings and a user can paste anything into a chat. Everything else is denied by default.
-_AUDIT_WORDS = {"template", "visuals", "transition", "caption_style", "preset", "style", "language"}
+_AUDIT_WORDS = {
+    "template",
+    "visuals",
+    "transition",
+    "caption_style",
+    "preset",
+    "style",
+    "language",
+    "silence_pace",
+    "zoom_style",
+    "hook_template",
+    "broll_layout",
+    "layout",
+}
 _AUDIT_WORD = re.compile(r"[a-z0-9_-]{1,40}")
 
 

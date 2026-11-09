@@ -1356,7 +1356,7 @@ Request body (`application/json`, required) — `EditRequest`:
 | Field | Type | Required | Constraints / default |
 |---|---|---|---|
 | `captions` | array of `CaptionEdit` | yes | 1–500 items, applied atomically |
-| `caption_style` | `CaptionStyle` or null | no | Whole-track caption-style replacement |
+| `caption_style` | `CaptionStyle` or null | no | Whole-track caption-style replacement. Colours are `#RRGGBB` or `#RRGGBBAA`; anything else is `422` |
 
 `CaptionEdit` — `index` selects the caption and each optional field overrides one aspect
 of it; at least one optional field must be set. `text` is whitespace-collapsed before use.
