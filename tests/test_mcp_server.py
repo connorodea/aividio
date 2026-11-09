@@ -20,6 +20,9 @@ TOOLS = {
     "job_files",
     "list_templates",
     "list_voices",
+    "list_presets",
+    "create_preset",
+    "delete_preset",
     "suggest_clips",
     "list_assets",
     "upload_asset",
@@ -89,6 +92,21 @@ def test_templates_and_voices(isolated_client, make_tenant):
     result = _call(server, "list_templates")
     assert not result.isError and "bold" in " ".join(c.text for c in result.content)
     assert not _call(server, "list_voices").isError
+
+
+def test_presets_through_the_api(isolated_client, make_tenant, monkeypatch):
+    monkeypatch.setattr("video_studio.worker.enqueue", mock.Mock())
+    monkeypatch.setattr("video_studio.voices.check_choice", lambda settings, voice: None)
+    _, headers = make_tenant("mcp-presets")
+    server = _server(isolated_client, headers)
+    made = _json(_call(server, "create_preset", kind="preset", name="Daily", config={"template": "minimal"}))
+    assert made["kind"] == "preset"
+    # A list result arrives as one content block per item.
+    assert [json.loads(c.text)["id"] for c in _call(server, "list_presets", kind="preset").content] == [made["id"]]
+    assert _call(server, "list_presets", kind="brand_kit").content == []
+    job = _json(_call(server, "create_job", topic="How tides work", preset_id=made["id"]))
+    assert job["template"] == "minimal" and job["options"]["preset"]["id"] == made["id"]
+    assert _json(_call(server, "delete_preset", preset_id=made["id"]))["id"] == made["id"]
 
 
 def test_other_tenants_job_is_a_tool_error(isolated_client, make_tenant, monkeypatch):

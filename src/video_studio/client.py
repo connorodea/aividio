@@ -121,8 +121,11 @@ class Client:
         caption_emoji: bool | None = None,
         visuals: str | None = None,
         webhook_url: str | None = None,
+        preset_id: str | None = None,
+        brand_kit_id: str | None = None,
     ) -> dict:
-        """Only options that are set are sent, so the server's defaults apply otherwise."""
+        """Only options that are set are sent, so the server's defaults apply otherwise. With a preset or brand kit
+        the default template "bold" is not sent, so the saved template can apply; name another template to override."""
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
         options = {
             "visuals": visuals,
@@ -136,9 +139,22 @@ class Client:
             "caption_font": caption_font,
             "caption_emoji": caption_emoji,
             "webhook_url": webhook_url,
+            "preset_id": preset_id,
+            "brand_kit_id": brand_kit_id,
         }
-        body = {"topic": topic, "template": template, **{k: v for k, v in options.items() if v is not None}}
+        body = {"topic": topic, **{k: v for k, v in options.items() if v is not None}}
+        if not ((preset_id or brand_kit_id) and template == "bold"):
+            body["template"] = template
         return self._check(self.http.post("/v1/jobs", json=body, headers=headers))
+
+    def presets(self, kind: str | None = None) -> list:
+        return self._check(self._get("/v1/presets", params={"kind": kind} if kind else None))
+
+    def create_preset(self, kind: str, name: str, config: dict) -> dict:
+        return self._check(self.http.post("/v1/presets", json={"kind": kind, "name": name, "config": config}))
+
+    def delete_preset(self, preset_id: str) -> dict:
+        return self._check(self.http.delete(f"/v1/presets/{preset_id}"))
 
     def caption_styles(self) -> list:
         return self._check(self._get("/v1/caption-styles"))

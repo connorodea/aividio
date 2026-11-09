@@ -28,12 +28,15 @@ def build_server(client_factory: Callable[[], Client] | None = None):
         transition: str | None = None,
         effects: bool | None = None,
         webhook_url: str | None = None,
+        preset_id: str | None = None,
+        brand_kit_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict:
         """Queue one 9:16 narrated video about `topic`. Returns the job; poll job_status with its id.
 
         Counts against the account's quota. `script` narrates that text instead of writing one. See list_templates and
-        list_voices for valid names. `webhook_url` needs a signing secret (POST /v1/webhooks/secret). Reuse an
+        list_voices for valid names. `preset_id` / `brand_kit_id` (see list_presets) fill in the options you leave out.
+        `webhook_url` needs a signing secret (POST /v1/webhooks/secret). Reuse an
         `idempotency_key` to retry without making a second video."""
         return make_client().create_job(
             topic,
@@ -46,6 +49,8 @@ def build_server(client_factory: Callable[[], Client] | None = None):
             transition=transition,
             effects=effects,
             webhook_url=webhook_url,
+            preset_id=preset_id,
+            brand_kit_id=brand_kit_id,
         )
 
     @server.tool()
@@ -57,6 +62,24 @@ def build_server(client_factory: Callable[[], Client] | None = None):
     def job_files(job_id: str) -> dict:
         """Download links (file name to URL) of a succeeded job. Links expire."""
         return make_client().files(job_id)
+
+    @server.tool()
+    def list_presets(kind: str | None = None) -> list:
+        """Saved presets (production settings) and brand kits (a client's caption look). `kind` is "preset" or
+        "brand_kit". Pass an id to create_job as preset_id or brand_kit_id."""
+        return make_client().presets(kind)
+
+    @server.tool()
+    def create_preset(kind: str, name: str, config: dict) -> dict:
+        """Save a preset (config keys: template, voice, speed, visuals, transition, effects, caption_style,
+        caption_font, caption_emoji) or a brand_kit (caption_style, caption_font, caption_emoji, colors
+        {primary, accent}, logo_url). Names are unique per kind."""
+        return make_client().create_preset(kind, name, config)
+
+    @server.tool()
+    def delete_preset(preset_id: str) -> dict:
+        """Delete a preset or brand kit. Jobs already made from it keep their values."""
+        return make_client().delete_preset(preset_id)
 
     @server.tool()
     def list_templates() -> list:

@@ -268,6 +268,20 @@ class ChannelProfileVersion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Preset(Base):
+    """A saved set of job settings (kind "preset") or a client's look (kind "brand_kit"); see video_studio.presets."""
+
+    __tablename__ = "presets"
+    __table_args__ = (UniqueConstraint("tenant_id", "kind", "name", name="uq_presets_tenant_kind_name"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(100))
+    config: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class WebhookSecret(Base):
     """The tenant's webhook signing secret, sealed by tenant_secrets. The worker needs the plaintext to sign."""
 
