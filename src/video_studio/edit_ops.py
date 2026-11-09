@@ -360,6 +360,18 @@ class Zoom:
     scale: float
     ease_ms: int = 0
     from_scale: float = 1.0
+    style: str = "smooth"
+
+
+# Punch-in styles: how long the ramp takes (None = the whole punch) and the ffmpeg curve over progress `{p}` in 0..1.
+ZOOM_STYLES: dict[str, tuple[int | None, str]] = {
+    "smooth": (140, "({p}*{p}*(3-2*{p}))"),
+    "linear": (140, "{p}"),
+    "expo": (220, "((1-pow(2,-10*{p}))/(1-pow(2,-10)))"),
+    "crash": (40, "{p}"),
+    "pulse": (None, "sin(PI*{p})"),  # rises and falls back inside the punch
+    "drift": (None, "{p}"),  # creeps in slowly over the whole punch
+}
 
 
 def _emphasis(word: Word) -> float:
@@ -386,14 +398,20 @@ def plan_zooms(
     punch_scale: float = 1.16,
     punch_ms: int = 1300,
     min_spacing_ms: int = 3500,
-    ease_ms: int = 140,
+    ease_ms: int | None = None,
+    style: str = "smooth",
 ) -> list[Zoom]:
     """Deterministic zoom track for the output timeline.
 
     Every jump cut alternates the framing between 1.0 and `jump_scale`, which hides the cut the way an editor would.
     On top of that, the strongest emphasis words (numbers, superlatives, exclamations) get a short eased punch-in to
     `punch_scale`, at most one per `min_spacing_ms`. `words` are output-timed (see remap_words).
+    `style` picks the punch curve from ZOOM_STYLES; `ease_ms` overrides its ramp length.
     """
+    if style not in ZOOM_STYLES:
+        raise ValueError(f"unknown zoom style {style!r}; choose one of {', '.join(ZOOM_STYLES)}")
+    style_ease = ZOOM_STYLES[style][0]
+    ramp = ease_ms if ease_ms is not None else (punch_ms if style_ease is None else style_ease)
     base: list[Zoom] = []
     for i, s in enumerate(edl.segments):
         base.append(Zoom(s.out_start_ms, s.out_start_ms + s.duration_ms, 1.0 if i % 2 == 0 else jump_scale))
@@ -409,7 +427,7 @@ def plan_zooms(
         if any(abs(start - p.start_ms) < min_spacing_ms for p in punches):
             continue
         level = next((z.scale for z in base if z.start_ms <= start < z.end_ms), 1.0)
-        punches.append(Zoom(start, min(total, start + punch_ms), punch_scale, ease_ms, level))
+        punches.append(Zoom(start, min(total, start + punch_ms), punch_scale, ramp, level, style))
     punches.sort(key=lambda z: z.start_ms)
     # Punches override the base track where they overlap it.
     out: list[Zoom] = []
@@ -438,6 +456,7 @@ def zoom_expression(zooms: Sequence[Zoom]) -> str:
         amount = f"{z.scale - 1:.4f}"
         if z.ease_ms > 0:
             ramp = f"min(1,(it-{a:.3f})/{z.ease_ms / 1000:.3f})"
-            amount = f"({z.from_scale - 1:.4f}+{z.scale - z.from_scale:.4f}*{ramp})"
+            curve = ZOOM_STYLES.get(z.style, ZOOM_STYLES["smooth"])[1].format(p=ramp)
+            amount = f"({z.from_scale - 1:.4f}+{z.scale - z.from_scale:.4f}*{curve})"
         terms.append(f"between(it,{a:.3f},{b - 0.0005:.4f})*{amount}")
     return "1" if not terms else "1+" + "+".join(terms)

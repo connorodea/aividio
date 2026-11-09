@@ -1,6 +1,7 @@
 import pytest
 
 from video_studio.edit_ops import (
+    ZOOM_STYLES,
     CutOptions,
     Edl,
     Segment,
@@ -196,6 +197,36 @@ def test_limit_edl_caps_the_output_length():
     assert capped.segments == (Segment(0, 3000, 0), Segment(4000, 6000, 3000))
     assert any(r.reason == "length" and (r.start_ms, r.end_ms) == (6000, 10_000) for r in capped.removals)
     assert limit_edl(edl, 60_000) == edl
+
+
+@pytest.mark.parametrize("style", list(ZOOM_STYLES))
+def test_every_zoom_style_plans_and_renders_an_expression(style):
+    edl = Edl(20_000, (Segment(0, 6000, 0), Segment(7000, 20_000, 6000)), ())
+    zooms = plan_zooms(edl, [w("NEVER", 3000, 3400)], style=style)
+    punch = [z for z in zooms if z.scale > 1.1]
+    assert len(punch) == 1 and punch[0].style == style and punch[0].ease_ms > 0
+    expr = zoom_expression(zooms)
+    assert expr.startswith("1+") and "between(it," in expr and expr.count("(") == expr.count(")")
+
+
+def test_zoom_styles_have_distinct_curves_and_unknown_style_is_refused():
+    edl = Edl(20_000, (Segment(0, 6000, 0), Segment(7000, 20_000, 6000)), ())
+    exprs = {s: zoom_expression(plan_zooms(edl, [w("NEVER", 3000, 3400)], style=s)) for s in ZOOM_STYLES}
+    assert len(set(exprs.values())) == len(ZOOM_STYLES)
+    with pytest.raises(ValueError, match="unknown zoom style"):
+        plan_zooms(edl, [], style="bounce")
+
+
+def test_caption_options_accept_a_zoom_style_and_refuse_others():
+    from pydantic import ValidationError
+
+    from video_studio.caption_pipeline import CaptionOptions
+
+    assert CaptionOptions().zoom_style == "smooth"
+    assert CaptionOptions(zoom_style="crash").zoom_style == "crash"
+    assert set(CaptionOptions.model_fields["zoom_style"].annotation.__args__) == set(ZOOM_STYLES)
+    with pytest.raises(ValidationError):
+        CaptionOptions(zoom_style="bounce")
 
 
 def test_silence_paces_cut_shorter_pauses_as_they_get_faster():

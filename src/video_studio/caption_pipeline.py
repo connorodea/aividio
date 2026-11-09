@@ -75,6 +75,7 @@ class CaptionOptions(BaseModel):
         default=None, description="cut abandoned takes and keep the last; None follows remove_fillers"
     )
     zoom: bool = True
+    zoom_style: Literal["smooth", "linear", "expo", "crash", "pulse", "drift"] = "smooth"
     hook_title: bool = True
     hook_text: str | None = Field(default=None, max_length=80)
     language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$", description="ISO 639-1 code; None detects")
@@ -653,7 +654,7 @@ def run_caption_pipeline(
         hook = None
         if options.hook_title and (options.hook_text or transcript):
             hook = cs.Hook(options.hook_text or hook_text(transcript, settings, hook_provider))
-        zooms = eo.plan_zooms(edl, out_words) if options.zoom else []
+        zooms = eo.plan_zooms(edl, out_words, style=options.zoom_style) if options.zoom else []
         cs.rasterize(
             pages,
             spec,
