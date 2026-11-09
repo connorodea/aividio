@@ -2279,6 +2279,43 @@
       "evidence_required": "scripts/gate.sh green on the PR head; docs/API.md updated for every new route; agent stays off by default"
     },
     {
+      "priority": "P1",
+      "effort": "M",
+      "points": 3,
+      "id": "VS-13-010",
+      "title": "Agent sessions API: event stream, wait=false, interrupt, steer",
+      "status": "In Review",
+      "dependencies": [
+        "VS-13-008"
+      ],
+      "todoist_id": "6hvHG8mWw7whPRvj",
+      "evidence": "tests/test_agent_sessions.py 18 passed: real Postgres, real SDK on a scripted transport. agent-runs/loop-12h/evidence/iter26/. No live Anthropic call: no key, agent off in production.",
+      "acceptance": [
+        "Events follow a run in commit order with no gaps and hold no tool input or result",
+        "wait=false answers 202 and is bounded",
+        "Interrupt stops the next tool or model call and leaves history valid",
+        "Steer reaches the next model call and changes no limit",
+        "A dead run closes for a follower and the conversation goes on"
+      ]
+    },
+    {
+      "priority": "P1",
+      "effort": "M",
+      "points": 3,
+      "id": "VS-13-011",
+      "title": "Agent dashboard: follow a run, Stop button, steer from the composer",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-13-010"
+      ],
+      "todoist_id": "6hvHG8prH7Q4Jx5C",
+      "evidence": "",
+      "acceptance": [
+        "The screen follows a running run through events, also after a reload",
+        "Stop and steer work in Chrome through the real API with a scripted model"
+      ]
+    },
+    {
       "id": "VS-13-005",
       "title": "Agent continuous mode",
       "status": "Done",

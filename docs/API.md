@@ -737,6 +737,25 @@ tool calls. Waits for the run to go on, and returns the same `{run, reply}` as s
 409 if the run is not waiting or another request answered it. 404 for another tenant's run. 503 while the agent is off.
 While a run waits, `POST .../messages` answers 409.
 
+### `GET /v1/agent/conversations/{conversation_id}/events`
+
+Query `after` (default 0), `limit` (default 200, up to 500). `[{seq, run_id, kind, data, created_at}]`, oldest first; `seq`
+counts up with no gaps within a conversation. `kind`: `run_started`, `model_call_started`, `model_call_finished`,
+`tool_started`, `tool_finished`, `assistant_text`, `waiting`, `answered`, `steer_received`, `steer_read`,
+`interrupt_requested`, `run_finished` (`data`: `{status, stop_reason, reply}`). Works while the agent is off. 404 for another
+tenant's conversation. `POST .../messages` and `POST .../answer` take `?wait=false`: 202 with `{run, reply: null}`, or 503
+with `Retry-After` when too many run this way.
+
+### `POST /v1/agent/conversations/{conversation_id}/runs/{run_id}/interrupt`
+
+No body. Returns the run. Asking twice is the same as once. Works while the agent is off. 409 if the run has ended, 404 for
+another tenant's run. The run ends with `status` `stopped`, `stop_reason` `interrupted`.
+
+### `POST /v1/agent/conversations/{conversation_id}/runs/{run_id}/steer`
+
+Body: `{"text": string}`, up to 8000 characters. Returns the run. 409 if it is waiting, has ended or is stopping; 429 with 5
+unread; 404 for another tenant's run; 503 while the agent is off.
+
 ### `GET /v1/agent/costs`
 
 This tenant's money for one calendar month (UTC). Works while the agent is off. Query `month` (`YYYY-MM`, default this

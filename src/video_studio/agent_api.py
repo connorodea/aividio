@@ -4,10 +4,13 @@
   POST /v1/agent/conversations                     start a conversation
   GET  /v1/agent/conversations                     this tenant's conversations
   GET  /v1/agent/conversations/{id}                one, with its messages
-  POST /v1/agent/conversations/{id}/messages       send a message and wait for the answer
+  POST /v1/agent/conversations/{id}/messages       send a message; wait for the answer, or ?wait=false and follow it
+  GET  /v1/agent/conversations/{id}/events         what happened, in order, after a given seq
   GET  /v1/agent/conversations/{id}/runs           what each message cost and how it ended
   GET  /v1/agent/conversations/{id}/actions        every tool call the model asked for, and what became of it
   POST /v1/agent/conversations/{id}/runs/{run}/answer  say yes or no to what a waiting run asked
+  POST /v1/agent/conversations/{id}/runs/{run}/interrupt  stop a run at its next step
+  POST /v1/agent/conversations/{id}/runs/{run}/steer   give a running run more words
   PUT  /v1/agent/conversations/{id}/grants         which destructive tools the agent may use here
   PUT  /v1/agent/conversations/{id}/tool-modes     which tools stop to ask the user first
   GET  /v1/agent/tools                             what it can do, and what needs a grant
@@ -15,11 +18,14 @@
 Off by default: while the server has no VS_AGENT_ENABLED or key, the POST routes answer 503 and make no model call.
 """
 
+import contextvars
+import threading
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -27,10 +33,56 @@ from sqlalchemy.orm import Session
 from video_studio.agent import budget, runner, tools
 from video_studio.api import DbSession, TenantId
 from video_studio.config import get_settings
-from video_studio.db import AgentAction, AgentConversation, AgentLedgerEntry, AgentMessage, AgentRun, utcnow
+from video_studio.db import (
+    AgentAction,
+    AgentConversation,
+    AgentEvent,
+    AgentLedgerEntry,
+    AgentMessage,
+    AgentRun,
+    utcnow,
+)
 from video_studio.observability import audit
 
 router = APIRouter()
+
+_background_lock = threading.Lock()
+_background_runs = 0
+
+
+def _take_background_slot(limit: int) -> None:
+    global _background_runs
+    with _background_lock:
+        if _background_runs >= limit:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "the agent is busy with other requests; try again in a minute",
+                headers={"Retry-After": "60"},
+            )
+        _background_runs += 1
+
+
+def _release_background_slot() -> None:
+    global _background_runs
+    with _background_lock:
+        _background_runs -= 1
+
+
+def _in_background(work: Callable[[], Any]) -> None:
+    """Runs on a daemon thread, so a restart does not wait for it. The run's row then expires (see runner._reap)."""
+
+    def body() -> None:
+        try:
+            work()
+        finally:
+            _release_background_slot()
+
+    context = contextvars.copy_context()
+    try:
+        threading.Thread(target=context.run, args=(body,), name="agent-run", daemon=True).start()
+    except BaseException:
+        _release_background_slot()
+        raise
 
 
 class ConversationCreate(BaseModel):
@@ -51,6 +103,11 @@ class GrantsUpdate(BaseModel):
 class AnswerCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approve: bool
+
+
+class SteerCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=8000)
 
 
 class ToolModesUpdate(BaseModel):
@@ -76,6 +133,14 @@ class ActionOut(BaseModel):
     arguments: dict | None
     created_at: datetime
     finished_at: datetime | None
+
+
+class EventOut(BaseModel):
+    seq: int
+    run_id: uuid.UUID
+    kind: str
+    data: dict
+    created_at: datetime
 
 
 class ConversationOut(BaseModel):
@@ -114,6 +179,9 @@ class RunOut(BaseModel):
     model: str
     # While status is waiting: the tool calls that run, exactly as shown here, if the user says yes.
     asks: list[AskOut] | None = None
+    # Set once the user has asked this run to stop. Corrections it has not read yet.
+    interrupted_at: datetime | None = None
+    steers_waiting: int = 0
     tool_calls: int
     model_calls: int
     input_tokens: int
@@ -171,6 +239,8 @@ def _run_out(db: Session, run: AgentRun) -> RunOut:
         error=run.error,
         model=run.model,
         asks=run.pending["asks"] if run.pending else None,
+        interrupted_at=run.interrupted_at,
+        steers_waiting=len(run.steers or []),
         tool_calls=run.tool_calls,
         model_calls=len(entries),
         input_tokens=sum(e.input_tokens or 0 for e in settled),
@@ -238,46 +308,150 @@ def get_conversation(conversation_id: uuid.UUID, tenant_id: TenantId, db: DbSess
 
 
 @router.post("/v1/agent/conversations/{conversation_id}/messages", response_model=TurnOut)
-def send_message(conversation_id: uuid.UUID, body: MessageCreate, tenant_id: TenantId, db: DbSession) -> TurnOut:
-    """Waits for the answer. A failure or an exhausted budget is a 200 whose run says so, with a plain reply."""
+def send_message(
+    conversation_id: uuid.UUID,
+    body: MessageCreate,
+    tenant_id: TenantId,
+    db: DbSession,
+    response: Response,
+    wait: bool = True,
+) -> TurnOut:
+    """Waits for the answer: a failure or an exhausted budget is a 200 whose run says so, with a plain reply. With
+    wait=false answers 202 at once, and GET .../events follows the run."""
     _require_available()
     settings = get_settings()
     # The model call runs for up to a couple of minutes, so this request must not sit on an open transaction.
     db.commit()
+    if not wait:
+        _take_background_slot(settings.agent_max_background_runs)
     try:
         run_id = runner.start_run(settings, tenant_id, conversation_id, body.text)
-    except runner.ConversationGone as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from exc
-    except runner.RunWaiting as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, "the agent is waiting for your answer to its question") from exc
     except runner.RunConflict as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, "this conversation is still answering a message") from exc
+        if not wait:
+            _release_background_slot()
+        words = (
+            "the agent is waiting for your answer to its question"
+            if isinstance(exc, runner.RunWaiting)
+            else "this conversation is still answering a message"
+        )
+        raise HTTPException(status.HTTP_409_CONFLICT, words) from exc
+    except runner.ConversationGone as exc:
+        if not wait:
+            _release_background_slot()
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from exc
+    except Exception:
+        if not wait:
+            _release_background_slot()
+        raise
+    if not wait:
+        _in_background(lambda: runner.run_turn(settings, tenant_id, conversation_id, run_id))
+        response.status_code = status.HTTP_202_ACCEPTED
+        return TurnOut(run=_run_out(db, db.get(AgentRun, run_id)), reply=None)
     turn = runner.run_turn(settings, tenant_id, conversation_id, run_id)
     db.commit()
     return TurnOut(run=_run_out(db, db.get(AgentRun, run_id)), reply=turn.reply)
 
 
+@router.get("/v1/agent/conversations/{conversation_id}/events", response_model=list[EventOut])
+def list_events(
+    conversation_id: uuid.UUID,
+    tenant_id: TenantId,
+    db: DbSession,
+    after: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+) -> list[EventOut]:
+    """Everything after seq `after`, oldest first. Poll with the last seq you saw. Works while the agent is off. A poll
+    rather than a held connection: each open stream would take one of the API's few threads on an 8 GB server."""
+    row = _owned(db, tenant_id, conversation_id)
+    runner.reap_if_dead(get_settings(), tenant_id, row.id)
+    events = db.execute(
+        select(AgentEvent)
+        .where(AgentEvent.conversation_id == row.id, AgentEvent.seq > after)
+        .order_by(AgentEvent.seq)
+        .limit(limit)
+    ).scalars()
+    return [EventOut.model_validate(e, from_attributes=True) for e in events]
+
+
+@router.post("/v1/agent/conversations/{conversation_id}/runs/{run_id}/interrupt", response_model=RunOut)
+def interrupt_run(conversation_id: uuid.UUID, run_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> RunOut:
+    """Works while the agent is off, so a run can always be stopped. Asking twice is the same as asking once."""
+    db.commit()
+    try:
+        runner.request_interrupt(get_settings(), tenant_id, conversation_id, run_id)
+    except runner.ConversationGone as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "run not found") from exc
+    except runner.RunEnded as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this run has already ended") from exc
+    audit("agent.interrupt", run_id=str(run_id))
+    return _run_out(db, db.get(AgentRun, run_id))
+
+
+@router.post("/v1/agent/conversations/{conversation_id}/runs/{run_id}/steer", response_model=RunOut)
+def steer_run(
+    conversation_id: uuid.UUID, run_id: uuid.UUID, body: SteerCreate, tenant_id: TenantId, db: DbSession
+) -> RunOut:
+    """The caller's words, never the model's: no tool reaches this route. They wait for the run's next step."""
+    _require_available()
+    db.commit()
+    try:
+        runner.add_steer(tenant_id, conversation_id, run_id, body.text)
+    except runner.ConversationGone as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "run not found") from exc
+    except runner.RunWaiting as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the agent is waiting for your answer to its question") from exc
+    except runner.RunEnded as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this run has already ended or is stopping") from exc
+    except runner.TooManySteers as exc:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "the agent has not read your last messages yet; wait a moment"
+        ) from exc
+    audit("agent.steer", run_id=str(run_id))
+    return _run_out(db, db.get(AgentRun, run_id))
+
+
 @router.post("/v1/agent/conversations/{conversation_id}/runs/{run_id}/answer", response_model=TurnOut)
 def answer_run(
-    conversation_id: uuid.UUID, run_id: uuid.UUID, body: AnswerCreate, tenant_id: TenantId, db: DbSession
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID,
+    body: AnswerCreate,
+    tenant_id: TenantId,
+    db: DbSession,
+    response: Response,
+    wait: bool = True,
 ) -> TurnOut:
     """Yes runs the tool calls the run showed; no tells the model they did not run. Either way the run then carries on
-    and waits for the answer, as send_message does. The model has no tool that reaches this route."""
+    and waits for the answer, or with wait=false answers 202, as send_message does. The model has no tool that reaches
+    this route."""
     _require_available()
     settings = get_settings()
     db.commit()
+    if not wait:
+        _take_background_slot(settings.agent_max_background_runs)
     try:
         pending = runner.claim_answer(tenant_id, conversation_id, run_id, body.approve)
     except runner.ConversationGone as exc:
+        if not wait:
+            _release_background_slot()
         raise HTTPException(status.HTTP_404_NOT_FOUND, "run not found") from exc
     except runner.NotWaiting as exc:
+        if not wait:
+            _release_background_slot()
         raise HTTPException(status.HTTP_409_CONFLICT, "this run is not waiting for an answer") from exc
+    except Exception:
+        if not wait:
+            _release_background_slot()
+        raise
     audit(
         "agent.answer",
         run_id=str(run_id),
         approve=body.approve,
         tools=[ask["name"] for ask in pending["asks"]],
     )
+    if not wait:
+        _in_background(lambda: runner.run_turn(settings, tenant_id, conversation_id, run_id, answered=pending))
+        response.status_code = status.HTTP_202_ACCEPTED
+        return TurnOut(run=_run_out(db, db.get(AgentRun, run_id)), reply=None)
     turn = runner.run_turn(settings, tenant_id, conversation_id, run_id, answered=pending)
     db.commit()
     return TurnOut(run=_run_out(db, db.get(AgentRun, run_id)), reply=turn.reply)

@@ -83,6 +83,26 @@ docker exec video-studio-api-1 video-studio agent-reconcile <id> --usd 0.0012 --
 
 Each entry can be reconciled once; a call that may still be running is refused. The note is kept on the entry.
 
+## Sessions
+
+A conversation is a session: its messages, questions and events are rows in Postgres, so it survives a restart. Send
+another message to go on after a stop. A run the server lost closes as `abandoned` after twice `VS_AGENT_MAX_RUN_SECONDS`,
+either on the next message or when someone reads its events.
+
+- **Follow it.** `POST .../messages?wait=false` answers 202 at once. Poll `GET .../events?after=<last seq>` for what
+  happens next. It is a poll, not a held connection: each open stream would take one of the API's few threads. Events name
+  tools but hold no tool input or result. Past `VS_AGENT_MAX_BACKGROUND_RUNS` (4) such runs, the API answers 503 and stores
+  nothing. These runs live on a thread in the API process, so a deploy ends them.
+- **Stop it.** `POST .../runs/{run}/interrupt` ends a waiting run now, and a running one before its next tool or model call.
+  A model call already in flight cannot be recalled: it finishes and is charged. Tool calls that did not run are told so to
+  the model. This works while the agent is off. On a schedule's run it does not count as a failure.
+- **Steer it.** `POST .../runs/{run}/steer` gives a running run more words, read before its next model call, with the
+  authority of a user message. They change no limit: the budget, step counts and deadline stay. Up to 5 can wait. Words a
+  run ended before reading join the history for the next message; a run the server lost drops them.
+
+The dashboard does not use these routes yet (VS-13-010 covers the API only). No tool reaches them, so the model cannot stop
+or steer a run.
+
 ## Memory
 
 Notes the agent keeps for one account, such as brand and style preferences. Every conversation and schedule on the

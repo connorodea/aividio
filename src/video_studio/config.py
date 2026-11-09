@@ -115,6 +115,8 @@ class Settings(BaseSettings):
     # Older turns are left out of the prompt to stay under this estimate. Below the long-prompt threshold on purpose.
     agent_max_prompt_tokens: int = Field(default=30_000, ge=1000, le=100_000)
     agent_max_tool_result_chars: int = Field(default=8000, ge=500, le=100_000)
+    # Messages sent with wait=false run on a thread in the API process; past this many the API answers 503.
+    agent_max_background_runs: int = Field(default=4, ge=1, le=32)
     # Notes go into every model call of this tenant, so this count is also a limit on what each call costs.
     agent_memory_max_notes: int = Field(default=20, ge=1, le=100)
     # Schedules (docs/AGENT.md#schedules). A worker checks for due schedules this often, only while the agent is on.

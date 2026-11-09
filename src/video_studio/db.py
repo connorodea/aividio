@@ -438,9 +438,30 @@ class AgentRun(Base):
     # While status is waiting: the model turn that wants an answer. It joins the history only once it is answered, so
     # stored history never has a tool_use without its result.
     pending: Mapped[dict | None] = mapped_column(JSON)
+    # Set when the user asks this run to stop; it stops at its next step.
+    interrupted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What the user said to this run while it works, until it reads the words before its next model call.
+    steers: Mapped[list | None] = mapped_column(JSON)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     resumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentEvent(Base):
+    """What happened in a conversation, in order, for anyone following it (docs/AGENT.md#sessions). seq is given under
+    the conversation's row lock, so it is commit order. It holds no tool input or result: those stay in agent_actions
+    and agent_messages, which have their own rules."""
+
+    __tablename__ = "agent_events"
+    __table_args__ = (UniqueConstraint("conversation_id", "seq", name="uq_agent_events_seq"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_conversations.id", ondelete="CASCADE"))
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"))
+    seq: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(32))
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class AgentSchedule(Base):

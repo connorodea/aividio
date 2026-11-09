@@ -246,6 +246,7 @@ def recover(settings: Settings, send: Callable[[uuid.UUID], None], now: datetime
     """Close or resend occurrences whose lease ran out. Returns how many were closed as lost."""
     now = now or utcnow()
     resend: list[uuid.UUID] = []
+    closed: list[uuid.UUID] = []
     lost = 0
     with session_scope() as db:
         expired = db.execute(
@@ -272,8 +273,11 @@ def recover(settings: Settings, send: Callable[[uuid.UUID], None], now: datetime
                     .where(AgentRun.id == occurrence.run_id, AgentRun.status == "running")
                     .values(status="failed", stop_reason="abandoned", finished_at=now)
                 )
+                closed.append(occurrence.run_id)
             _note_outcome(db, settings, occurrence.schedule_id, False, None)
             lost += 1
+    for run_id in closed:
+        runner.note_closed(run_id, "abandoned")
     if resend:
         _mark_sent(resend, settings, now)
     for occurrence_id in resend:
@@ -346,7 +350,8 @@ def _finish(
             return
         occurrence.status, occurrence.finished_at = status, utcnow()
         occurrence.detail = stop_reason[:200] if stop_reason else None
-        _note_outcome(db, settings, schedule_id, status == "succeeded", stop_reason)
+        # A person stopping a run is not a failure, so it does not count toward pausing the schedule.
+        _note_outcome(db, settings, schedule_id, status == "succeeded" or stop_reason == "interrupted", stop_reason)
 
 
 def run_occurrence(settings: Settings, occurrence_id: uuid.UUID, client: Any | None = None) -> str:

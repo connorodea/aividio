@@ -635,7 +635,9 @@ def _run_tool(
 
 def refuse(name: str, raw: Any, tenant_id: uuid.UUID, run_id: uuid.UUID, tool_use_id: str, answered: bool) -> str:
     """Record a call the user said no to, or could not be asked about because nobody is there. Nothing runs."""
-    tool = _BY_NAME[name]
+    tool = _BY_NAME.get(name)
+    if tool is None:  # the model made up a name, so nothing could have run
+        return f"error: there is no tool named {name[:64]}."
     outcome = "declined" if answered else "denied"
     try:
         arguments = _audit_value("", tool.params.model_validate(raw).model_dump(exclude_unset=True))

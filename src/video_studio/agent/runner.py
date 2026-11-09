@@ -8,11 +8,19 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 
 from video_studio.agent import budget, tools
 from video_studio.config import Settings
-from video_studio.db import AgentConversation, AgentMessage, AgentNote, AgentRun, session_scope, utcnow
+from video_studio.db import (
+    AgentConversation,
+    AgentEvent,
+    AgentMessage,
+    AgentNote,
+    AgentRun,
+    session_scope,
+    utcnow,
+)
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +48,11 @@ STOP_NOTES = {
     "failed": "I could not reach the AI service, so this request stopped. Try again in a minute.",
     "unexpected_model": "This request stopped: the AI service answered with a different model than the one configured.",
     "unknown_usage": "This request stopped: the AI service did not report what the call cost.",
+    "interrupted": "I stopped, as you asked. Send another message to continue.",
 }
+
+# A person can send this many corrections to one run before it next reads them.
+MAX_WAITING_STEERS = 5
 
 
 class RunConflict(Exception):
@@ -53,6 +65,14 @@ class RunWaiting(RunConflict):
 
 class NotWaiting(Exception):
     """This run is not waiting for an answer, or another request already answered it."""
+
+
+class RunEnded(Exception):
+    """This run has already ended, so it cannot be stopped or given more words."""
+
+
+class TooManySteers(Exception):
+    """This run has not yet read the corrections it already has."""
 
 
 class ConversationGone(Exception):
@@ -95,6 +115,81 @@ def build_client(settings: Settings) -> Any:
     )
 
 
+def _emit(db: Any, run: AgentRun, kind: str, **data: Any) -> None:
+    """Add to the conversation's event stream. The caller holds the conversation's row lock until it commits, so seq
+    order is commit order and a reader that asks for everything after a seq can never miss a row."""
+    seq = db.scalar(
+        select(func.coalesce(func.max(AgentEvent.seq), 0)).where(AgentEvent.conversation_id == run.conversation_id)
+    )
+    db.add(
+        AgentEvent(
+            conversation_id=run.conversation_id,
+            tenant_id=run.tenant_id,
+            run_id=run.id,
+            seq=seq + 1,
+            kind=kind,
+            data=data,
+        )
+    )
+
+
+def _locked(db: Any, run_id: uuid.UUID) -> tuple[AgentConversation, AgentRun]:
+    """The run and its conversation, with the row lock that orders every write to either."""
+    conversation_id = db.scalar(select(AgentRun.conversation_id).where(AgentRun.id == run_id))
+    conversation = db.execute(
+        select(AgentConversation).where(AgentConversation.id == conversation_id).with_for_update()
+    ).scalar_one()
+    return conversation, db.execute(
+        select(AgentRun).where(AgentRun.id == run_id).execution_options(populate_existing=True)
+    ).scalar_one()
+
+
+def _emit_for(run_id: uuid.UUID, kind: str, **data: Any) -> None:
+    with session_scope() as db:
+        _conversation, run = _locked(db, run_id)
+        _emit(db, run, kind, **data)
+
+
+def note_closed(run_id: uuid.UUID, stop_reason: str) -> None:
+    """Another part of the server closed this run; put that in its stream."""
+    _emit_for(run_id, "run_finished", status="failed", stop_reason=stop_reason, reply=None)
+
+
+def _reap(db: Any, settings: Settings, conversation_id: uuid.UUID) -> None:
+    """A server that died leaves its run open; twice the time limit is long past any live run. Holds the row lock."""
+    cutoff = utcnow() - timedelta(seconds=2 * settings.agent_max_run_seconds)
+    dead = db.execute(
+        select(AgentRun).where(
+            AgentRun.conversation_id == conversation_id,
+            AgentRun.status == "running",
+            func.coalesce(AgentRun.resumed_at, AgentRun.started_at) < cutoff,
+        )
+    ).scalars()
+    for run in dead:
+        run.status, run.stop_reason, run.finished_at, run.steers = "failed", "abandoned", utcnow(), None
+        _emit(db, run, "run_finished", status="failed", stop_reason="abandoned", reply=None)
+
+
+def reap_if_dead(settings: Settings, tenant_id: uuid.UUID, conversation_id: uuid.UUID) -> None:
+    """Lets someone following a conversation see that its run died, without sending another message first."""
+    cutoff = utcnow() - timedelta(seconds=2 * settings.agent_max_run_seconds)
+    with session_scope() as db:
+        dead = db.scalar(
+            select(AgentRun.id)
+            .where(
+                AgentRun.conversation_id == conversation_id,
+                AgentRun.tenant_id == tenant_id,
+                AgentRun.status == "running",
+                func.coalesce(AgentRun.resumed_at, AgentRun.started_at) < cutoff,
+            )
+            .limit(1)
+        )
+        if dead is None:  # the usual case, and a poll must not take the conversation's lock for it
+            return
+        db.execute(select(AgentConversation.id).where(AgentConversation.id == conversation_id).with_for_update())
+        _reap(db, settings, conversation_id)
+
+
 def start_run(settings: Settings, tenant_id: uuid.UUID, conversation_id: uuid.UUID, text: str) -> uuid.UUID:
     """Store the user's message and open its run. The conversation's row lock admits one run at a time."""
     with session_scope() as db:
@@ -105,17 +200,8 @@ def start_run(settings: Settings, tenant_id: uuid.UUID, conversation_id: uuid.UU
         ).scalar_one_or_none()
         if conversation is None:
             raise ConversationGone
-        # A worker that died leaves its run open; twice the time limit is long past any live run.
-        cutoff = utcnow() - timedelta(seconds=2 * settings.agent_max_run_seconds)
-        db.execute(
-            update(AgentRun)
-            .where(
-                AgentRun.conversation_id == conversation_id,
-                AgentRun.status == "running",
-                func.coalesce(AgentRun.resumed_at, AgentRun.started_at) < cutoff,
-            )
-            .values(status="failed", stop_reason="abandoned", finished_at=utcnow())
-        )
+        _reap(db, settings, conversation_id)
+        db.flush()
         busy = set(
             db.scalars(
                 select(AgentRun.status).where(
@@ -131,6 +217,7 @@ def start_run(settings: Settings, tenant_id: uuid.UUID, conversation_id: uuid.UU
         db.add(run)
         db.flush()
         _append(db, conversation, "user", [{"type": "text", "text": text}])
+        _emit(db, run, "run_started", text=text)
         return run.id
 
 
@@ -170,30 +257,107 @@ def _permissions(conversation_id: uuid.UUID) -> tuple[dict, list]:
     return row.tool_modes, row.approved_tools
 
 
-def _pause(run_id: uuid.UUID, tool_count: int, pending: dict) -> None:
-    """Stop here until the user answers. A row, not a thread, so the wait uses no memory and survives a restart."""
+def _pause(run_id: uuid.UUID, tool_count: int, pending: dict) -> bool:
+    """Stop here until the user answers. A row, not a thread, so the wait uses no memory and survives a restart. False
+    if the user stopped the run first: then nothing waits, and the model turn never joins the history."""
     with session_scope() as db:
-        run = db.get(AgentRun, run_id)
+        _conversation, run = _locked(db, run_id)
         if run.status != "running":
             raise RunAbandoned
+        if run.interrupted_at is not None:
+            return False
         run.status, run.pending, run.tool_calls = "waiting", pending, tool_count
+        _emit(db, run, "waiting", asks=[{"id": a["id"], "name": a["name"]} for a in pending["asks"]])
+        return True
+
+
+def _claim(db: Any, tenant_id: uuid.UUID, conversation_id: uuid.UUID, run_id: uuid.UUID) -> tuple[Any, AgentRun]:
+    conversation = db.execute(
+        select(AgentConversation)
+        .where(AgentConversation.id == conversation_id, AgentConversation.tenant_id == tenant_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if conversation is None:
+        raise ConversationGone
+    run = db.execute(
+        select(AgentRun).where(AgentRun.id == run_id, AgentRun.conversation_id == conversation_id)
+    ).scalar_one_or_none()
+    if run is None:
+        raise ConversationGone
+    return conversation, run
+
+
+def _keep_steers(db: Any, conversation: AgentConversation, run: AgentRun) -> None:
+    """Words a run ended before reading join the history, so the next message's model call still sees them."""
+    for words in run.steers or []:
+        _append(db, conversation, "user", [{"type": "text", "text": words}])
+    run.steers = None
+
+
+def request_interrupt(settings: Settings, tenant_id: uuid.UUID, conversation_id: uuid.UUID, run_id: uuid.UUID) -> None:
+    """A waiting run ends now. A running one ends at its next step: no further tool or model call starts. A model call
+    already in flight cannot be recalled, so it finishes and is charged."""
+    with session_scope() as db:
+        conversation, run = _claim(db, tenant_id, conversation_id, run_id)
+        _reap(db, settings, conversation_id)
+        db.flush()
+        db.refresh(run)
+        if run.status == "waiting":
+            run.status, run.stop_reason, run.finished_at, run.pending = "stopped", "interrupted", utcnow(), None
+            run.interrupted_at = utcnow()
+            _keep_steers(db, conversation, run)
+            _emit(db, run, "run_finished", status="stopped", stop_reason="interrupted", reply=STOP_NOTES["interrupted"])
+            return
+        if run.status != "running":
+            ended = True
+        else:
+            ended = False
+            if run.interrupted_at is None:
+                run.interrupted_at = utcnow()
+                _emit(db, run, "interrupt_requested")
+    if ended:  # outside the block, so that closing a dead run above is committed
+        raise RunEnded
+
+
+def add_steer(tenant_id: uuid.UUID, conversation_id: uuid.UUID, run_id: uuid.UUID, text: str) -> None:
+    """Words for a running run, read before its next model call. They are the user's, with a user message's authority,
+    and they change no limit: the run keeps its budget, its step counts and its deadline."""
+    with session_scope() as db:
+        _conversation, run = _claim(db, tenant_id, conversation_id, run_id)
+        if run.status == "waiting":
+            raise RunWaiting
+        if run.status != "running" or run.interrupted_at is not None:
+            raise RunEnded
+        if len(run.steers or []) >= MAX_WAITING_STEERS:
+            raise TooManySteers
+        run.steers = [*(run.steers or []), text]
+        _emit(db, run, "steer_received", text=text)
+
+
+def _checkpoint(run_id: uuid.UUID) -> tuple[bool, list[str]]:
+    """Between steps: whether the user stopped this run, and the words it has not read yet, now moved to the history."""
+    with session_scope() as db:
+        conversation, run = _locked(db, run_id)
+        if run.status != "running":
+            raise RunAbandoned
+        if run.interrupted_at is not None:
+            return True, []
+        steers = run.steers or []
+        _keep_steers(db, conversation, run)
+        if steers:
+            _emit(db, run, "steer_read", count=len(steers))
+        return False, steers
+
+
+def _interrupted(run_id: uuid.UUID) -> bool:
+    with session_scope() as db:
+        return db.scalar(select(AgentRun.interrupted_at).where(AgentRun.id == run_id)) is not None
 
 
 def claim_answer(tenant_id: uuid.UUID, conversation_id: uuid.UUID, run_id: uuid.UUID, approve: bool) -> dict:
     """Take the waiting turn, once. The conversation's row lock means two answers cannot both run its tools."""
     with session_scope() as db:
-        conversation = db.execute(
-            select(AgentConversation)
-            .where(AgentConversation.id == conversation_id, AgentConversation.tenant_id == tenant_id)
-            .with_for_update()
-        ).scalar_one_or_none()
-        if conversation is None:
-            raise ConversationGone
-        run = db.execute(
-            select(AgentRun).where(AgentRun.id == run_id, AgentRun.conversation_id == conversation_id)
-        ).scalar_one_or_none()
-        if run is None:
-            raise ConversationGone
+        conversation, run = _claim(db, tenant_id, conversation_id, run_id)
         if run.status != "waiting" or run.pending is None:
             raise NotWaiting
         pending = {**run.pending, "approve": approve}
@@ -201,6 +365,7 @@ def claim_answer(tenant_id: uuid.UUID, conversation_id: uuid.UUID, run_id: uuid.
         if approve:
             first = [a["name"] for a in pending["asks"] if conversation.tool_modes.get(a["name"]) == "check_first"]
             conversation.approved_tools = sorted({*conversation.approved_tools, *first})
+        _emit(db, run, "answered", approve=approve)
         return pending
 
 
@@ -305,11 +470,32 @@ def _call(
     return response
 
 
-def _finish(run_id: uuid.UUID, status: str, stop_reason: str, error: str | None = None) -> None:
+def _finish(
+    run_id: uuid.UUID, status: str, stop_reason: str, error: str | None = None, reply: str | None = None
+) -> None:
     with session_scope() as db:
-        run = db.get(AgentRun, run_id)
+        conversation, run = _locked(db, run_id)
         if run.status == "running":
             run.status, run.stop_reason, run.error, run.finished_at = status, stop_reason, error, utcnow()
+            _keep_steers(db, conversation, run)
+            _emit(db, run, "run_finished", status=status, stop_reason=stop_reason, reply=reply)
+
+
+def _finish_answer(run_id: uuid.UUID, stop_reason: str, reply: str | None) -> bool:
+    """End on the model's answer, unless words came in while it was writing: then False, and the run reads them. Under
+    the lock add_steer takes, so words accepted before this point are always read."""
+    with session_scope() as db:
+        conversation, run = _locked(db, run_id)
+        if run.status != "running":
+            raise RunAbandoned
+        if run.steers and run.interrupted_at is None:
+            return False
+        stopped = run.interrupted_at is not None
+        status, reason = ("stopped", "interrupted") if stopped else ("succeeded", stop_reason)
+        run.status, run.stop_reason, run.finished_at = status, reason, utcnow()
+        _keep_steers(db, conversation, run)
+        _emit(db, run, "run_finished", status=status, stop_reason=reason, reply=reply)
+        return True
 
 
 def _loop(
@@ -330,18 +516,23 @@ def _loop(
         calls, tool_count, paid = answered["calls"], answered["tool_count"], answered["paid"]
 
     def stopped(reason: str, status: str = "stopped") -> Turn:
-        _finish(run_id, status, reason)
+        _finish(run_id, status, reason, reply=STOP_NOTES[reason])
         return Turn(run_id, STOP_NOTES[reason])
 
     def run_tools(assistant: list, asked: set[str], approve: bool, modes: dict, approved: list) -> Turn | None:
         """Run a model turn's tool calls and store it with their results. A Turn means the run has stopped."""
         nonlocal tool_count, paid
-        results, over_limit = [], False
+        results, over_limit, halted = [], False, False
         for block in assistant:
             if block["type"] != "tool_use":
                 continue
             name = block["name"]
-            if tool_count >= settings.agent_max_tool_calls_per_run:
+            halted = halted or _interrupted(run_id)
+            if halted:
+                # Every tool_use still needs its result, or the stored history could not be sent to the model again.
+                tools.refuse(name, block["input"], tenant_id, run_id, block["id"], True)
+                text, is_error = "error: the user stopped this request, so this call did not run.", True
+            elif tool_count >= settings.agent_max_tool_calls_per_run:
                 over_limit = True
                 text, is_error = "error: this request reached its action limit", True
             elif block["id"] in asked and not approve:
@@ -356,12 +547,16 @@ def _loop(
                 paid += tools.is_paid(name)
                 tool_count += 1
                 yes = block["id"] in asked or modes.get(name) == "check_first" and name in approved
+                _emit_for(run_id, "tool_started", tool=name, tool_use_id=block["id"])
                 text, is_error = tools.execute(
                     settings, name, block["input"], tenant_id, run_id, block["id"], approved=yes
                 )
+                _emit_for(run_id, "tool_finished", tool=name, tool_use_id=block["id"], ok=not is_error)
             results.append({"type": "tool_result", "tool_use_id": block["id"], "content": text, "is_error": is_error})
         _save(conversation_id, run_id, tool_count, assistant, results)
         messages.extend([{"role": "assistant", "content": assistant}, {"role": "user", "content": results}])
+        if halted:
+            return stopped("interrupted")
         return stopped("tool_limit") if over_limit else None
 
     if answered:
@@ -372,7 +567,12 @@ def _loop(
             return ended
 
     while True:
+        # Read the clock before the checkpoint query, so its database time does not count against the first call.
         remaining = deadline - time.monotonic()
+        halted, steers = _checkpoint(run_id)
+        if halted:
+            return stopped("interrupted")
+        messages.extend({"role": "user", "content": [{"type": "text", "text": words}]} for words in steers)
         if remaining <= 0:
             return stopped("time_limit")
         if calls >= settings.agent_max_calls_per_run:
@@ -384,10 +584,12 @@ def _loop(
         try:
             entry_id = budget.reserve(settings, tenant_id, run_id, budget.reservation_micros(settings, tokens))
         except budget.BudgetRefused as exc:
-            _finish(run_id, "stopped", "budget")
-            return Turn(run_id, f"I stopped before calling the AI service: {exc}.")
+            words = f"I stopped before calling the AI service: {exc}."
+            _finish(run_id, "stopped", "budget", reply=words)
+            return Turn(run_id, words)
         calls += 1
         limit = min(remaining, settings.agent_call_timeout_s)
+        _emit_for(run_id, "model_call_started", call=calls)
         response = _call(settings, client, entry_id, notes, tool_defs, prompt, limit)
         if response is None:
             return stopped("failed", "failed")
@@ -399,15 +601,26 @@ def _loop(
             budget.mark_uncertain(entry_id, f"model {response.model}", response.id)
             return stopped("unexpected_model", "failed")
         budget.settle(settings, entry_id, usage, response.id)
+        _emit_for(
+            run_id,
+            "model_call_finished",
+            call=calls,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+        )
 
         wants_tools = response.stop_reason == "tool_use"
         assistant = _blocks(response, with_tools=wants_tools)
         reply = "\n\n".join(b["text"] for b in assistant if b["type"] == "text") or None
+        if reply:
+            _emit_for(run_id, "assistant_text", text=reply)
         if not wants_tools:
             if assistant:
                 _save(conversation_id, run_id, tool_count, assistant, None)
-            _finish(run_id, "succeeded", str(response.stop_reason))
-            return Turn(run_id, reply)
+                messages.append({"role": "assistant", "content": assistant})
+            if _finish_answer(run_id, str(response.stop_reason), reply):
+                return Turn(run_id, reply)
+            continue
 
         modes, approved = _permissions(conversation_id)
         asks = [
@@ -418,7 +631,8 @@ def _loop(
         if asks and can_ask:
             # Nothing in this turn runs yet, so the answer decides before any of its tools have acted.
             pending = {"assistant": assistant, "asks": asks, "calls": calls, "tool_count": tool_count, "paid": paid}
-            _pause(run_id, tool_count, pending)
+            if not _pause(run_id, tool_count, pending):
+                return stopped("interrupted")
             return Turn(run_id, reply or "I need your answer before I go on.")
         ended = run_tools(assistant, set(), False, modes, approved)
         if ended:
@@ -444,5 +658,5 @@ def run_turn(
         return Turn(run_id, STOP_NOTES["time_limit"])
     except Exception:
         log.exception("agent run %s failed", run_id)
-        _finish(run_id, "failed", "error", "the run failed on the server")
+        _finish(run_id, "failed", "error", "the run failed on the server", "This request failed on the server.")
         return Turn(run_id, "This request failed on the server.")
