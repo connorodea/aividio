@@ -6,8 +6,12 @@ captions inside a line are spread by character count. Captions are phrase-aware:
 never end on a function word ("the", "of", "an", ...).
 """
 
+import hashlib
 import json
+import os
 import re
+import tempfile
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from video_studio.director.context import Ctx, checked
@@ -25,6 +29,148 @@ SPLIT_MS = 5000
 SNAP_MS = 400
 # Whisper's word timestamps are themselves off by 100-300 ms; the one-shot pipeline drifted 700-3000 ms.
 MAX_DRIFT_MS = 400
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _aligner_identity(aligner: object | None, ctx: Ctx) -> dict | None:
+    """Return a stable identity only for the built-in aligner with its normal model factory."""
+    if aligner is None:
+        return {"engine": "none", "mode": ctx.settings.director_align, "model_setting": ctx.settings.whisper_model}
+    from video_studio.align import WhisperAligner, _default_model_factory
+
+    if type(aligner) is not WhisperAligner or aligner._model_factory is not _default_model_factory:
+        return None  # An arbitrary adapter has no declared stable cache identity.
+    try:
+        package_version = version("faster-whisper")
+    except PackageNotFoundError:
+        return None
+    return {
+        "engine": "faster-whisper",
+        "version": package_version,
+        "model": aligner.model_size,
+        "device": aligner.device,
+        "compute_type": aligner.compute_type,
+        "mode": ctx.settings.director_align,
+        "model_setting": ctx.settings.whisper_model,
+        "language": "en",
+    }
+
+
+def _atomic_write(path: Path, content: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as stream:
+            tmp = Path(stream.name)
+            stream.write(content)
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def _read_words(cache: Path, metadata: Path, audio_sha: str, identity: dict) -> list | None:
+    from video_studio.align import Word
+
+    try:
+        raw = cache.read_bytes()
+        meta = json.loads(metadata.read_text())
+        if meta != {
+            "version": 1,
+            "audio_sha256": audio_sha,
+            "aligner": identity,
+            "words_sha256": hashlib.sha256(raw).hexdigest(),
+        }:
+            return None
+        rows = json.loads(raw)
+        if not isinstance(rows, list):
+            return None
+        words = []
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or set(row) != {"text", "start_ms", "end_ms"}
+                or not isinstance(row["text"], str)
+                or type(row["start_ms"]) is not int
+                or type(row["end_ms"]) is not int
+                or row["start_ms"] < 0
+                or row["end_ms"] <= row["start_ms"]
+                or (words and row["start_ms"] < words[-1].end_ms)
+            ):
+                return None
+            words.append(Word(**row))
+        return words
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def _aligned_words(ctx: Ctx, voice: Voice) -> tuple[list, str]:
+    aligner = ctx.deps.aligner()
+    if aligner is None:
+        return [], "estimate"
+    audio = ctx.job_dir / voice.file
+    audio_sha = _sha256(audio)
+    identity = _aligner_identity(aligner, ctx)
+    cache, meta = words_path(ctx), ctx.dir / "timing-words-cache.json"
+    if identity is not None:
+        cached = _read_words(cache, meta, audio_sha, identity)
+        if cached is not None:
+            return cached, "whisper"
+    ctx.note("timing", 0.2, "aligning words")
+    words = aligner.words(audio)
+    if _sha256(audio) != audio_sha:
+        raise ProviderError("Narration changed during word alignment; retry the job.", retryable=True)
+    raw = json.dumps([w.__dict__ for w in words]).encode()
+    _atomic_write(cache, raw)
+    if identity is not None:
+        binding = {
+            "version": 1,
+            "audio_sha256": audio_sha,
+            "aligner": identity,
+            "words_sha256": hashlib.sha256(raw).hexdigest(),
+        }
+        _atomic_write(meta, json.dumps(binding, sort_keys=True).encode())
+    return words, "whisper"
+
+
+def timing_binding(ctx: Ctx, artifact: Path) -> dict | None:
+    """Bind a saved timing artifact to every input used by this stage.
+
+    Unknown aligner implementations are not safe to resume without a stable identity.
+    This detects changed inputs; it is not a worker lock or a substitute for isolation.
+    """
+    from video_studio.director.shots import final_script
+
+    voice: Voice = ctx.artifacts["voice"]  # type: ignore[assignment]
+    try:
+        audio_sha = _sha256(ctx.job_dir / voice.file)
+        artifact_sha = _sha256(artifact)
+    except OSError as exc:
+        raise ProviderError("Timing inputs are missing; create a new job.", retryable=False) from exc
+    if audio_sha != voice.sha256:
+        raise ProviderError("Narration differs from its saved voice artifact; create a new job.", retryable=False)
+    identity = _aligner_identity(ctx.deps.aligner(), ctx)
+    if identity is None:
+        return None
+    inputs = {
+        "voice": voice.model_dump(mode="json"),
+        "audio_sha256": audio_sha,
+        "shots": ctx.artifacts["shots"].model_dump(mode="json"),
+        "vision": ctx.artifacts["vision"].model_dump(mode="json"),
+        "script": final_script(ctx).model_dump(mode="json"),
+        "words_per_caption": ctx.template.words_per_caption,
+        "tail_ms": ctx.template.tail_ms,
+        "aligner": identity,
+    }
+    raw = json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()
+    return {"version": 1, "inputs_sha256": hashlib.sha256(raw).hexdigest(), "timing_sha256": artifact_sha}
 
 
 def _bare(word: str) -> str:
@@ -99,25 +245,13 @@ def _snap(t: int, starts: list[int], lo: int, hi: int) -> int:
 
 
 def run_timing(ctx: Ctx, feedback: str) -> Timing:
-    from video_studio.align import Word
     from video_studio.director.shots import final_script
 
     voice: Voice = ctx.artifacts["voice"]  # type: ignore[assignment]
     shots: ShotList = ctx.artifacts["shots"]  # type: ignore[assignment]
     assets: AssetSet = ctx.artifacts["vision"]  # type: ignore[assignment]
     script = final_script(ctx)
-    words: list = []
-    method = "estimate"
-    cache = ctx.job_dir / "words.json"
-    if cache.exists():
-        words, method = [Word(**w) for w in json.loads(cache.read_text())], "whisper"
-    else:
-        aligner = ctx.deps.aligner()
-        if aligner is not None:
-            ctx.note("timing", 0.2, "aligning words")
-            words = aligner.words(ctx.job_dir / voice.file)
-            cache.write_text(json.dumps([w.__dict__ for w in words]))
-            method = "whisper"
+    words, method = _aligned_words(ctx, voice)
     max_words = ctx.template.words_per_caption
     captions: list[CaptionCue] = []
     for line, vl in zip(script.lines, voice.lines, strict=True):

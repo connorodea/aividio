@@ -211,6 +211,7 @@ def run_director(
     (a plan-only run: brief to shot list without paying for media or rendering)."""
     (job_dir / "director").mkdir(parents=True, exist_ok=True)
     state = State(job_dir)
+    existing_output = (job_dir / "output.mp4").exists()
     state.failed = None  # a rerun starts clean; it is set again if this run fails
     config = config or config_from(settings)
     budget = Budget(config.max_usd, config.max_seconds)
@@ -242,9 +243,34 @@ def run_director(
             ctx.sheet = FactSheet.model_validate_json((job_dir / "research.json").read_text())
 
     def passed(stage: str) -> bool:
-        return state.records[stage].status == "passed" and artifact_path(job_dir, stage).exists()
+        saved = state.records[stage].status == "passed" and artifact_path(job_dir, stage).exists()
+        if stage != "timing":
+            return saved
+        if not saved:
+            if state.records[stage].status == "passed":
+                raise ProviderError("Saved timing artifact is missing; create a new job.", retryable=False)
+            if any(state.records[s].status == "passed" for s in ("assembly", "final_qa", "publish")):
+                raise ProviderError(
+                    "Timing state is inconsistent with saved output; create a new job.", retryable=False
+                )
+            return False
+        try:
+            previous = json.loads((ctx.dir / "timing-inputs.json").read_text())
+            current = timing.timing_binding(ctx, artifact_path(job_dir, stage))
+        except (OSError, ValueError, TypeError, KeyError):
+            current, previous = None, None
+        if current is None or previous != current:
+            raise ProviderError(
+                "Saved timing inputs changed or cannot be verified; create a new job to preserve existing output.",
+                retryable=False,
+            )
+        return True
 
     def attempt(stage: str, feedback: str) -> GateResult:
+        if stage in {"timing", "assembly"} and existing_output:
+            raise ProviderError(
+                "Existing video output prevents rerunning timing or assembly; create a new job.", retryable=False
+            )
         if is_cancelled():
             raise Cancelled(stage)
         on_stage(stage)
@@ -259,6 +285,10 @@ def run_director(
             ctx.artifacts[stage] = art  # type: ignore[assignment]
             _write(artifact_path(job_dir, stage), None if art is None else art.model_dump(mode="json"))
             gate = gate_fn(ctx, art)
+            if stage == "timing" and gate.passed:
+                binding = timing.timing_binding(ctx, artifact_path(job_dir, stage))
+                if binding is not None:
+                    _write(ctx.dir / "timing-inputs.json", binding)
         finally:
             spent = budget.usage[mark:]
             rec.cost_usd = round(rec.cost_usd + sum(u.cost_usd for u in spent), 6)
@@ -287,6 +317,13 @@ def run_director(
     try:
         for group in GROUPS:
             start = 0
+            # Failed groups bypass passed(); do not rerun timing while an old
+            # downstream artifact remains marked passed and could be reused.
+            if "timing" in group and state.records["timing"].status != "passed":
+                if any(state.records[s].status == "passed" for s in ("assembly", "final_qa", "publish")):
+                    raise ProviderError(
+                        "Timing state is inconsistent with saved output; create a new job.", retryable=False
+                    )
             # A group whose gate failed reruns from its first stage (the cause may sit upstream in the group);
             # one cut off mid-stage (crash, transient error) continues at that stage.
             if not any(state.records[s].status == "failed" for s in group):
