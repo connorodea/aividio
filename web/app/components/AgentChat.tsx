@@ -14,17 +14,20 @@ import {
   withToolMode,
   type AgentAction,
   type AgentEvent,
+  type AgentOutcome,
   type AgentRun,
   type AgentTool,
   type ChatItem,
   type ConversationDetail,
   type ToolMode,
 } from "@/lib/agent";
+import { AgentOutcomes } from "./AgentOutcomes";
 import { Notice, button, card, input } from "./ui";
 
 const MAX_TEXT = 8000;
 const POLL_MS = 2000;
 const EVENT_PAGE = 200;
+const OUTCOME_POLL_MS = 5000;
 // These change the transcript, so a poll that sees one also reads the messages again.
 const TRANSCRIPT_KINDS = new Set(["assistant_text", "tool_finished", "steer_read"]);
 
@@ -41,6 +44,14 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 // Model and tool text is shown as plain text only: it can quote a document or a web page, so it is never markup or links.
 function Item({ item }: { item: ChatItem }) {
   if (item.kind === "text") {
+    if (item.role === "server") {
+      return (
+        <details className="text-sm text-muted" data-testid="agent-server">
+          <summary className="cursor-pointer select-none">The server asked for a new video</summary>
+          <p className="mt-1 whitespace-pre-wrap break-words rounded-lg bg-sunken p-3 font-mono text-xs">{item.text}</p>
+        </details>
+      );
+    }
     const mine = item.role === "user";
     return (
       <div className={mine ? "flex justify-end" : "flex"} data-testid={`agent-${item.role}`}>
@@ -127,6 +138,7 @@ export function AgentChat({
   initial,
   initialRuns,
   initialActions,
+  initialOutcomes,
 }: {
   available: boolean;
   grantable: AgentTool[];
@@ -134,11 +146,13 @@ export function AgentChat({
   initial: ConversationDetail | null;
   initialRuns: AgentRun[];
   initialActions: AgentAction[];
+  initialOutcomes: AgentOutcome[];
 }) {
   const router = useRouter();
   const [detail, setDetail] = useState(initial);
   const [runs, setRuns] = useState(initialRuns);
   const [actions, setActions] = useState(initialActions);
+  const [outcomes, setOutcomes] = useState(initialOutcomes);
   const [text, setText] = useState("");
   const [sending, setSending] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -158,6 +172,7 @@ export function AgentChat({
   const runEvents = events.filter((event) => event.run_id === followedRunId);
   const steps = progressSteps(runEvents);
   const unread = unreadSteers(runEvents);
+  const checking = outcomes.some((outcome) => outcome.finished_at === null);
   const stopping = (running !== null && running.id === stopAsked) || runEvents.some((e) => e.kind === "interrupt_requested");
 
   useEffect(() => {
@@ -166,14 +181,16 @@ export function AgentChat({
   }, [items.length, sending, unread.length]);
 
   const reload = useCallback(async (id: string) => {
-    const [nextDetail, nextRuns, nextActions] = await Promise.all([
+    const [nextDetail, nextRuns, nextActions, nextOutcomes] = await Promise.all([
       call<ConversationDetail>(`conversations/${id}`),
       call<AgentRun[]>(`conversations/${id}/runs`),
       call<AgentAction[]>(`conversations/${id}/actions`),
+      call<AgentOutcome[]>(`conversations/${id}/outcomes`),
     ]);
     setDetail(nextDetail);
     setRuns(nextRuns);
     setActions(nextActions);
+    setOutcomes(nextOutcomes);
   }, []);
 
   // Follow the running run, also after a reload or from a second tab. One request at a time; the next waits for the last.
@@ -228,6 +245,23 @@ export function AgentChat({
       clearTimeout(timer);
     };
   }, [conversationId, followedRunId, reload, router]);
+
+  // A video check can go on long after its run: the job renders, then the server may start a revision run nobody asked
+  // for here. While no run is followed, read again until the check closes; a revision run then starts the follow above.
+  useEffect(() => {
+    if (conversationId === null || !checking || followedRunId !== null || sending !== null) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function poll(id: string) {
+      await reload(id).catch(() => undefined); // the check goes on without this page; the next read tries again
+      if (!stopped) timer = setTimeout(() => void poll(id), OUTCOME_POLL_MS);
+    }
+    timer = setTimeout(() => void poll(conversationId), OUTCOME_POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [conversationId, checking, followedRunId, sending, reload]);
 
   async function send(event?: FormEvent) {
     event?.preventDefault();
@@ -538,6 +572,14 @@ export function AgentChat({
             </ul>
           </details>
         </section>
+      ) : null}
+
+      {detail ? (
+        <AgentOutcomes
+          conversationId={detail.id}
+          outcomes={outcomes}
+          onChange={(row) => setOutcomes((rows) => rows.map((old) => (old.id === row.id ? row : old)))}
+        />
       ) : null}
 
       {detail ? <RunHistory runs={runs} actions={actions} /> : null}

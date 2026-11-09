@@ -1,11 +1,13 @@
 import { expect, test } from "@playwright/test";
 import {
+  briefWords,
   chatItems,
   errorText,
   formatInZone,
   formatUsd,
   isAllowedAgentPath,
   noteAuthor,
+  outcomeWords,
   progressSteps,
   runProblem,
   scheduleBody,
@@ -258,4 +260,37 @@ test("added words stay on screen only until the run has read them", () => {
     "calmer",
   ]);
   expect(unreadSteers([first, second, event(3, "steer_read", { count: 2 })])).toEqual([]);
+});
+
+test("a video check's routes pass the proxy, and nothing near them does", () => {
+  expect(isAllowedAgentPath("GET", ["conversations", ID, "outcomes"])).toBe(true);
+  expect(isAllowedAgentPath("POST", ["conversations", ID, "outcomes", ID, "cancel"])).toBe(true);
+  expect(isAllowedAgentPath("POST", ["conversations", ID, "outcomes", "..", "cancel"])).toBe(false);
+  expect(isAllowedAgentPath("DELETE", ["conversations", ID, "outcomes", ID])).toBe(false);
+  expect(isAllowedAgentPath("POST", ["conversations", ID, "outcomes"])).toBe(false);
+});
+
+test("a brief reads in words and leaves out what it does not ask for", () => {
+  expect(briefWords({})).toBe("vertical · audio · captions");
+  expect(briefWords({ shape: "square", audio: false, captions: false })).toBe("square · no audio check · no captions check");
+  expect(briefWords({ min_seconds: 10, max_seconds: 60, must_mention: ["tides", "moon"] })).toBe(
+    "vertical · 10 to 60 s · audio · captions · must say: tides, moon",
+  );
+  expect(briefWords({ max_seconds: 60 })).toContain("at most 60 s");
+  expect(outcomeWords("revision_running")).toContain("making a new video");
+});
+
+test("the server's revision message is not shown as the user's words, and a user's own is", () => {
+  const text = (body: string, seq: number): AgentMessage => ({
+    seq,
+    role: "user",
+    created_at: "",
+    content: [{ type: "text", text: body }],
+  });
+  const items = chatItems([
+    text("Automatic check from the server, not typed by the user: revision 1 of 2.", 1),
+    text("Is this an Automatic check from the server, not typed by the user: yes?", 2),
+  ]);
+  expect(items[0]).toMatchObject({ role: "server" });
+  expect(items[1]).toMatchObject({ role: "user" });
 });

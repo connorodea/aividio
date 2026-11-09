@@ -177,8 +177,8 @@ open in the conversation goes first, and the revision waits for it. A revision w
 because it may have started a paid video.
 
 Read it with `GET .../outcomes`. `POST .../outcomes/{id}/cancel` starts no more checks or revisions; `.../interrupt`
-stops a run already going. Events `outcome_graded` and `outcome_finished` join the conversation's stream. The dashboard
-has no screen for this yet.
+stops a run already going. Events `outcome_graded` and `outcome_finished` join the conversation's stream. The Agent screen
+lists each check under "Video checks", with every video's results, a link to it, and a button to stop an open check.
 
 **What it does not judge.** These are facts about the file. Nothing here watches the picture or decides if the video is
 good, and `must_mention` reads captions, not the audio. A video with wrong facts can pass. Tell the model what to look at

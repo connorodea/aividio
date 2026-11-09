@@ -1,9 +1,12 @@
 """The API with its real agent code and a scripted model, for agent.spec.ts. No call leaves this machine.
 
 Run: VS_AGENT_ENABLED=true VS_ANTHROPIC_API_KEY=not-a-real-key uv run python web/e2e/agent_fake_model.py <port>
+Or a real Celery worker with this same model: uv run python web/e2e/agent_fake_model.py worker <name>
 Words in the user's message pick what the model does: "make" creates a job, "cancel <id>" cancels one, "remember" keeps
 a note, "slowly" keeps calling list_jobs with a pause before each answer until stopped or until later words say
-"enough".
+"enough". "check" makes a job and sets an outcome on it; "check impossible" asks for words the video never says, so it
+fails.
+A server revision message makes one new job.
 """
 
 import json
@@ -45,24 +48,41 @@ def _tool(name: str, tool_input: dict) -> httpx.Response:
     )
 
 
-def _in_slow_turn(messages: list[dict]) -> bool:
-    """True when the newest words from the user asked for a slow run."""
+def _newest_words(messages: list[dict]) -> str:
     for message in reversed(messages):
         content = message["content"]
         blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
         words = " ".join(block.get("text", "") for block in blocks if block["type"] == "text")
         if message["role"] == "user" and words:
-            return "slowly" in words
-    return False
+            return words
+    return ""
+
+
+def _check_step(words: str, blocks: list[dict]) -> httpx.Response:
+    """create_job, then set_outcome on the job it made, then done."""
+    if blocks[0]["type"] != "tool_result":
+        return _tool("create_job", {"topic": "How tides work"})
+    found = re.search(r'"id": ?"([0-9a-f-]{36})"', blocks[0]["content"])
+    if found and '"outcome_id"' not in blocks[0]["content"]:
+        brief = {"must_mention": ["xyzzy plugh"]} if "impossible" in words else {}
+        return _tool("set_outcome", {"job_id": found[1], **brief})
+    return _reply([{"type": "text", "text": "I will have it checked when it finishes."}], "end_turn")
 
 
 def _model(request: httpx.Request) -> httpx.Response:
     messages = json.loads(request.content)["messages"]
     last = messages[-1]["content"]
     blocks = [{"type": "text", "text": last}] if isinstance(last, str) else last
+    newest = _newest_words(messages)
+    if newest.startswith("Automatic check from the server"):
+        if blocks[0]["type"] == "tool_result":
+            return _reply([{"type": "text", "text": "I made a new video."}], "end_turn")
+        return _tool("create_job", {"topic": "How tides work, again"})
+    if "check" in newest:
+        return _check_step(newest, blocks)
     if "enough" in " ".join(block.get("text", "") for block in blocks):
         return _reply([{"type": "text", "text": "Understood, I read what you added."}], "end_turn")
-    if _in_slow_turn(messages):
+    if "slowly" in newest:
         time.sleep(SLOW_SECONDS)
         return _tool("list_jobs", {})
     if blocks[0]["type"] == "tool_result":
@@ -86,5 +106,9 @@ _sdk = anthropic.Anthropic(
 )
 runner.build_client = lambda _settings: _sdk
 
-if __name__ == "__main__":
+if __name__ == "__main__" and sys.argv[1] == "worker":
+    from video_studio.worker import celery_app
+
+    celery_app.worker_main(["worker", "--loglevel=INFO", "--pool=solo", "--without-mingle", "-n", sys.argv[2]])
+elif __name__ == "__main__":
     uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]))

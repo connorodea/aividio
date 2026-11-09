@@ -2580,6 +2580,26 @@
         "Revisions stop at the limit and every model call is charged to the budget",
         "Off by default: the worker pass makes no query"
       ]
+    },
+    {
+      "priority": "P1",
+      "effort": "S",
+      "points": 3,
+      "id": "VS-13-013",
+      "title": "Agent dashboard: video checks (outcomes) screen",
+      "status": "In Review",
+      "dependencies": [
+        "VS-13-012"
+      ],
+      "todoist_id": "6hvHrh3X37CcFPrC",
+      "evidence": [
+        "/Volumes/ToshibaODEA/agent-runs/loop-12h/evidence/iter29: browser-pass.txt, browser-fail.txt, browser-stop.txt each 1 passed in Chrome on real API, real worker and real renders with a scripted model; ffprobe.txt h264 1080x1920 aac with captions.srt; outcomes.png. No live Anthropic call."
+      ],
+      "acceptance": [
+        "Each check shows status, brief, revisions and every video's results, updating with no reload",
+        "Stop checking closes an open check",
+        "The server's revision message is not shown as the user's words"
+      ]
     }
   ],
   "integration": {

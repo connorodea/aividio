@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { AgentAction, AgentAlert, AgentNote, AgentRun, AgentStatus, AgentTool, Conversation, ConversationDetail } from "@/lib/agent";
+import type { AgentAction, AgentAlert, AgentNote, AgentOutcome, AgentRun, AgentStatus, AgentTool, Conversation, ConversationDetail } from "@/lib/agent";
 import { api, isJobId } from "@/lib/api";
 import { formatUsd } from "@/lib/agent";
 import { AgentAlerts } from "../../components/AgentAlerts";
@@ -37,13 +37,14 @@ export default async function AgentPage({ searchParams }: { searchParams: Promis
       </div>
     );
   }
-  const [detail, runs, actions] = asked
+  const [detail, runs, actions, outcomes] = asked
     ? await Promise.all([
         read<ConversationDetail>(`/v1/agent/conversations/${asked}`),
         read<AgentRun[]>(`/v1/agent/conversations/${asked}/runs`),
         read<AgentAction[]>(`/v1/agent/conversations/${asked}/actions`),
+        read<AgentOutcome[]>(`/v1/agent/conversations/${asked}/outcomes`),
       ])
-    : [null, null, null];
+    : [null, null, null, null];
 
   return (
     <div className="space-y-6">
@@ -111,6 +112,7 @@ export default async function AgentPage({ searchParams }: { searchParams: Promis
           initial={detail}
           initialRuns={runs ?? []}
           initialActions={actions ?? []}
+          initialOutcomes={outcomes ?? []}
         />
       </div>
       {notes ? <AgentMemory initial={notes} /> : <Notice title="Could not load the notes">Try again in a moment.</Notice>}
