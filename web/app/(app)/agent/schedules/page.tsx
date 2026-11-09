@@ -6,7 +6,7 @@ import { AgentSchedules } from "../../../components/AgentSchedules";
 import { Notice, PageHeader, button } from "../../../components/ui";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Agent schedules" };
+export const metadata = { title: "Automations" };
 
 async function read<T>(path: string): Promise<T | null> {
   try {
@@ -31,7 +31,7 @@ export default async function AgentSchedulesPage() {
   if (!status || !schedules || !tools) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Agent schedules" actions={back} />
+        <PageHeader title="Automations" actions={back} />
         <Notice title="Could not load the schedules">The server did not answer. Try again in a moment.</Notice>
       </div>
     );
@@ -39,8 +39,8 @@ export default async function AgentSchedulesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Agent schedules"
-        description="The agent runs a prompt at set times with nobody watching. Each run spends from the same budget."
+        title="Automations"
+        description="Run an agent on a schedule. Each run uses your agent budget."
         actions={back}
       />
       {status.available ? null : (

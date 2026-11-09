@@ -249,7 +249,7 @@ function NewSchedule({
       </h2>
       <label className="block space-y-1 text-sm">
         <span className="text-ink">Name</span>
-        <input className={input} maxLength={200} value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        <input id="schedule-name" className={input} maxLength={200} value={form.name} onChange={(e) => set({ name: e.target.value })} />
       </label>
       <label className="block space-y-1 text-sm">
         <span className="text-ink">What the agent should do each time</span>
@@ -354,7 +354,16 @@ export function AgentSchedules({
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <section aria-label="Schedules">
         {rows.length === 0 ? (
-          <p className={`${card} p-5 text-sm text-muted`}>No schedules yet.</p>
+          <div className={`${card} flex min-h-64 flex-col items-center justify-center gap-4 p-6 text-center`}>
+            <h2 className="font-display text-xl font-semibold text-ink">No schedules yet.</h2>
+            <a
+              href="#schedule-name"
+              className={button.primary}
+              onClick={() => document.getElementById("schedule-name")?.focus()}
+            >
+              Create schedule
+            </a>
+          </div>
         ) : (
           <ul className="space-y-4">
             {rows.map((row) => (
