@@ -273,3 +273,55 @@ def test_pack_has_twenty_plus_styles_with_creator_looks():
         for s in cs.STYLES.values()
     }
     assert len(looks) == len(cs.STYLES)
+
+
+@pytest.mark.parametrize("template", cs.HOOK_TEMPLATES)
+def test_every_hook_template_draws_in_the_top_third_and_vanishes(template):
+    spec = cs.get_style("pop")
+    hook = cs.Hook("Three things nobody tells you", 2000, template)
+    shown = Image.new("RGBA", (540, 960))
+    cs.draw_hook(shown, hook, spec, 900, 540, 960)
+    box = _alpha_box(shown)
+    assert box is not None and box[3] < 960 * 0.4
+    gone = Image.new("RGBA", (540, 960))
+    cs.draw_hook(gone, hook, spec, 2100, 540, 960)
+    assert _alpha_box(gone) is None
+
+
+def test_hook_templates_look_different():
+    spec = cs.get_style("pop")
+    frames = []
+    for template in cs.HOOK_TEMPLATES:
+        img = Image.new("RGBA", (540, 960))
+        cs.draw_hook(img, cs.Hook("Three things nobody tells you", 2000, template), spec, 900, 540, 960)
+        frames.append(img.tobytes())
+    assert len(set(frames)) == len(frames)
+
+
+def test_banner_hook_spans_the_full_width():
+    img = Image.new("RGBA", (540, 960))
+    cs.draw_hook(img, cs.Hook("Stop scrolling", 2000, "banner"), cs.get_style("pop"), 900, 540, 960)
+    box = _alpha_box(img)
+    assert box[0] == 0 and box[2] == 540
+
+
+def test_slide_hook_enters_from_the_left():
+    spec = cs.get_style("pop")
+    early, late = Image.new("RGBA", (540, 960)), Image.new("RGBA", (540, 960))
+    cs.draw_hook(early, cs.Hook("Stop scrolling", 2000, "slide"), spec, 50, 540, 960)
+    cs.draw_hook(late, cs.Hook("Stop scrolling", 2000, "slide"), spec, 900, 540, 960)
+    assert _alpha_box(early)[2] < _alpha_box(late)[2]
+
+
+def test_unknown_hook_template_is_rejected():
+    with pytest.raises(ValueError, match="hook template"):
+        cs.Hook("x", 2000, "sparkle")
+
+
+def test_caption_options_validate_hook_template():
+    from video_studio.caption_pipeline import CaptionOptions
+
+    assert CaptionOptions(hook_template="banner").hook_template == "banner"
+    assert CaptionOptions().hook_template == "card"
+    with pytest.raises(ValueError, match="hook template"):
+        CaptionOptions(hook_template="sparkle")

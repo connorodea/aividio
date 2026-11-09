@@ -86,6 +86,7 @@ class CaptionOptions(BaseModel):
     zoom_style: Literal["smooth", "linear", "expo", "crash", "pulse", "drift"] = "smooth"
     hook_title: bool = True
     hook_text: str | None = Field(default=None, max_length=80)
+    hook_template: str = Field(default="card", description="card, banner, bold or slide")
     language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$", description="ISO 639-1 code; None detects")
     broll_frequency: int = Field(
         default=0, ge=0, le=100, description="percent of the video covered by transcript-matched stock B-roll; 0 is off"
@@ -115,6 +116,13 @@ class CaptionOptions(BaseModel):
     def _known_style(cls, v: str) -> str:
         if v not in cs.STYLES:
             raise ValueError(f"unknown caption style; choose one of {', '.join(cs.STYLES)}")
+        return v
+
+    @field_validator("hook_template")
+    @classmethod
+    def _known_hook_template(cls, v: str) -> str:
+        if v not in cs.HOOK_TEMPLATES:
+            raise ValueError(f"unknown hook template; choose one of {', '.join(cs.HOOK_TEMPLATES)}")
         return v
 
     @field_validator("hook_text")
@@ -688,7 +696,9 @@ def run_caption_pipeline(
         transcript = " ".join(w.text for w in out_words)
         hook = None
         if options.hook_title and (options.hook_text or transcript):
-            hook = cs.Hook(options.hook_text or hook_text(transcript, settings, hook_provider))
+            hook = cs.Hook(
+                options.hook_text or hook_text(transcript, settings, hook_provider), template=options.hook_template
+            )
         zooms = eo.plan_zooms(edl, out_words, style=options.zoom_style) if options.zoom else []
         cs.rasterize(
             pages,
@@ -704,6 +714,7 @@ def run_caption_pipeline(
             {
                 "style": spec.id,
                 "hook": hook.text if hook else None,
+                "hook_template": hook.template if hook else None,
                 "pages": [
                     {"words": [asdict(w) for w in p.words], "start_ms": p.start_ms, "end_ms": p.end_ms} for p in pages
                 ],

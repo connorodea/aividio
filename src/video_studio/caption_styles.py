@@ -726,45 +726,114 @@ def draw_page(
     return img
 
 
+HOOK_TEMPLATES = ("card", "banner", "bold", "slide")
+
+
 @dataclass(frozen=True)
 class Hook:
     text: str
     duration_ms: int = 2000
+    template: str = "card"
+
+    def __post_init__(self) -> None:
+        if self.template not in HOOK_TEMPLATES:
+            raise ValueError(f"unknown hook template; choose one of {', '.join(HOOK_TEMPLATES)}")
+
+
+def _hook_lines(d: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, max_w: float) -> list[str]:
+    lines = [""]
+    for word in text.split():
+        trial = f"{lines[-1]} {word}".strip()
+        if lines[-1] and d.textlength(trial, font=font) > max_w:
+            lines.append(word)
+        else:
+            lines[-1] = trial
+    return lines[:3]
+
+
+def _paste_hook(img: Image.Image, card: Image.Image, cx: float, cy: float, fade: float) -> None:
+    if fade < 1:
+        card.putalpha(card.getchannel("A").point(lambda a: round(a * fade)))
+    img.alpha_composite(card, (round(cx - card.width / 2), round(cy - card.height / 2)))
 
 
 def draw_hook(img: Image.Image, hook: Hook, spec: CaptionStyleSpec, t_ms: float, width: int, height: int) -> None:
-    """Opening title card near the top: scales in, holds, fades out over its last 300 ms."""
+    """Opening title near the top in one of HOOK_TEMPLATES; it fades out over its last 300 ms."""
     if not 0 <= t_ms < hook.duration_ms:
         return
-    scale = _curve((0.6, 0.9, 1.06, 1.0), t_ms)
     fade = min(1.0, (hook.duration_ms - t_ms) / 300)
     size = round(60 * min(width, height) / 1080)
     font = _font(size)
     d = ImageDraw.Draw(img)
-    words, lines = hook.text.split(), [""]
-    for word in words:
-        trial = f"{lines[-1]} {word}".strip()
-        if lines[-1] and d.textlength(trial, font=font) > width * 0.86:
-            lines.append(word)
-        else:
-            lines[-1] = trial
-    lines = lines[:3]
     line_h = size * 1.25
-    text_w = max(d.textlength(line, font=font) for line in lines)
-    pad = size * 0.55
-    box_w, box_h = text_w + 2 * pad, line_h * len(lines) + 2 * pad * 0.7
-    card = Image.new("RGBA", (math.ceil(box_w), math.ceil(box_h)), (0, 0, 0, 0))
-    cd = ImageDraw.Draw(card)
-    cd.rounded_rectangle([0, 0, box_w - 1, box_h - 1], radius=size * 0.45, fill=(255, 255, 255, 245))
-    accent_bar = [0, box_h - size * 0.18, box_w - 1, box_h - 1]
-    cd.rounded_rectangle(accent_bar, radius=size * 0.09, fill=_rgba(spec.accent_color))
-    for i, line in enumerate(lines):
-        cd.text((box_w / 2, pad * 0.7 + line_h * (i + 0.5)), line, font=font, fill=(16, 16, 22, 255), anchor="mm")
-    w, h = max(1, round(box_w * scale)), max(1, round(box_h * scale))
-    card = card.resize((w, h), Image.Resampling.BILINEAR)
-    if fade < 1:
-        card.putalpha(card.getchannel("A").point(lambda a: round(a * fade)))
-    img.alpha_composite(card, (round(width / 2 - w / 2), round(height * 0.09 - h / 2)))
+    cy = height * 0.09
+    lines = _hook_lines(d, hook.text, font, width * 0.86)
+    if hook.template == "card":
+        scale = _curve((0.6, 0.9, 1.06, 1.0), t_ms)
+        text_w = max(d.textlength(line, font=font) for line in lines)
+        pad = size * 0.55
+        box_w, box_h = text_w + 2 * pad, line_h * len(lines) + 2 * pad * 0.7
+        card = Image.new("RGBA", (math.ceil(box_w), math.ceil(box_h)), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(card)
+        cd.rounded_rectangle([0, 0, box_w - 1, box_h - 1], radius=size * 0.45, fill=(255, 255, 255, 245))
+        accent_bar = [0, box_h - size * 0.18, box_w - 1, box_h - 1]
+        cd.rounded_rectangle(accent_bar, radius=size * 0.09, fill=_rgba(spec.accent_color))
+        for i, line in enumerate(lines):
+            cd.text((box_w / 2, pad * 0.7 + line_h * (i + 0.5)), line, font=font, fill=(16, 16, 22, 255), anchor="mm")
+        w, h = max(1, round(box_w * scale)), max(1, round(box_h * scale))
+        cy = max(cy, h / 2 + height * 0.02)
+        _paste_hook(img, card.resize((w, h), Image.Resampling.BILINEAR), width / 2, cy, fade)
+        return
+    box_h = math.ceil(line_h * len(lines) + size * 0.8)
+    cy = max(cy, box_h / 2 + height * 0.02)
+    if hook.template == "banner":
+        # Full-width accent band that drops in from above the frame.
+        drop = 1 - _curve((0.0, 0.8, 1.05, 1.0), t_ms)
+        card = Image.new("RGBA", (width, box_h), _rgba(spec.accent_color))
+        cd = ImageDraw.Draw(card)
+        for i, line in enumerate(lines):
+            cd.text((width / 2, size * 0.4 + line_h * (i + 0.5)), line, font=font, fill=(16, 16, 22, 255), anchor="mm")
+        _paste_hook(img, card, width / 2, cy - drop * box_h, fade)
+    elif hook.template == "bold":
+        # No card: large stroked text in the accent colour, popping in.
+        big = _font(round(size * 1.45))
+        lines = _hook_lines(d, hook.text.upper(), big, width * 0.88)
+        row_h = size * 1.45 * 1.2
+        bold_h = math.ceil(row_h * len(lines) + size * 0.6)
+        card = Image.new("RGBA", (width, bold_h), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(card)
+        for i, line in enumerate(lines):
+            cd.text(
+                (width / 2, size * 0.3 + row_h * (i + 0.5)),
+                line,
+                font=big,
+                fill=_rgba(spec.accent_color),
+                anchor="mm",
+                stroke_width=max(2, size // 9),
+                stroke_fill=(0, 0, 0, 255),
+            )
+        scale = _curve((0.5, 1.12, 1.0), t_ms)
+        w, h = max(1, round(width * scale)), max(1, round(bold_h * scale))
+        cy = max(cy, h / 2 + height * 0.02)
+        _paste_hook(img, card.resize((w, h), Image.Resampling.BILINEAR), width / 2, cy, fade)
+    else:  # slide: dark pill sliding in from the left edge with an accent stripe
+        text_w = max(d.textlength(line, font=font) for line in lines)
+        box_w = math.ceil(text_w + size + size * 0.25)
+        card = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(card)
+        cd.rounded_rectangle([0, 0, box_w - 1, box_h - 1], radius=size * 0.3, fill=(16, 16, 22, 235))
+        cd.rectangle([0, 0, size * 0.25, box_h - 1], fill=_rgba(spec.accent_color))
+        for i, line in enumerate(lines):
+            cd.text(
+                (size * 0.25 + (box_w - size * 0.25) / 2, size * 0.4 + line_h * (i + 0.5)),
+                line,
+                font=font,
+                fill=(255, 255, 255, 255),
+                anchor="mm",
+            )
+        eased = 1 - (1 - min(1.0, t_ms / 400)) ** 3
+        left = -box_w + (width / 2 - box_w / 2 + box_w) * eased
+        _paste_hook(img, card, left + box_w / 2, cy, fade)
 
 
 # ---------- rasterize a whole caption track ----------

@@ -52,6 +52,7 @@ def test_caption_options_from_flags():
         zoom_style="expo",
         no_hook=False,
         hook="Big news",
+        hook_template="card",
         language="es",
         silence_pace="fast",
     )
@@ -65,6 +66,7 @@ def test_caption_options_from_flags():
         "zoom_style": "expo",
         "hook_title": True,
         "hook_text": "Big news",
+        "hook_template": "card",
         "language": "es",
     }
 

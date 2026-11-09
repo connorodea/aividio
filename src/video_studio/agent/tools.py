@@ -119,6 +119,7 @@ class CaptionUpload(_Params):
     zoom: bool = True
     hook_title: bool = True
     hook_text: str | None = Field(default=None, max_length=80)
+    hook_template: str = Field(default="card", description="card, banner, bold or slide")
     language: str | None = Field(default=None, description="ISO 639-1 code; left out, it is detected")
 
 
