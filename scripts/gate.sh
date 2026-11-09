@@ -3,6 +3,7 @@
 # Usage: scripts/gate.sh          lint + full test suite (needs Postgres on :55432)
 #        scripts/gate.sh --docker  also builds the stack and renders one job end to end
 #        scripts/gate.sh --web     also lints, type-checks and builds the Next.js dashboard
+#        scripts/gate.sh --remote  runs migrations + tests on Modal (scripts/modal_gate.py); automatic under load
 #        scripts/gate.sh --post-status  on success, marks HEAD green on GitHub (status "local-gate"),
 #                                       which the main branch ruleset requires before a PR can merge
 set -euo pipefail
@@ -19,9 +20,32 @@ if [[ " $* " == *" --post-status "* ]]; then
   [[ -n "$(git branch -r --contains HEAD)" ]] || { echo "--post-status needs HEAD pushed first" >&2; exit 1; }
 fi
 
+# Migrations and tests run on Modal (scripts/modal_gate.py) with --remote, or by themselves when this machine is
+# overloaded (1-minute load above twice the CPU count). VS_GATE_REMOTE=0 forces local, VS_GATE_REMOTE=1 remote.
+# The Modal profile is connorodea unless MODAL_PROFILE says otherwise.
+MODAL_VERSION=1.4.3
+remote="${VS_GATE_REMOTE:-}"
+[[ " $* " == *" --remote "* ]] && remote=1
+if [[ -z "$remote" ]]; then
+  load=$(sysctl -n vm.loadavg 2>/dev/null | awk '{print int($2)}' || true)
+  [[ -n "$load" ]] || load=$(awk '{print int($1)}' /proc/loadavg 2>/dev/null || echo 0)
+  cpus=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
+  if (( ${load:-0} > 2 * ${cpus:-8} )); then remote=1; echo "== load $load on $cpus CPUs: migrations + tests go to Modal"; fi
+fi
+[[ "$remote" == 1 ]] || remote=0
+
 echo "== lint"; uv run ruff check src tests migrations scripts
 echo "== format"; uv run ruff format --check src tests migrations scripts >/dev/null
 echo "== licenses"; uv run python scripts/license_check.py | tail -1
+if [[ "$remote" == 1 ]]; then
+  echo "== migrations + tests (modal)"
+  modal_args=()
+  [[ " $* " == *" --post-status "* ]] && modal_args+=(--require-clean)
+  # uvx gets its own small cache: under load the shared uv cache lock is held for hours by other syncs, and the
+  # remote path exists precisely for that situation.
+  UV_CACHE_DIR="${VS_GATE_UVX_CACHE:-${TMPDIR:-/tmp}/vs-gate-uvx}" MODAL_PROFILE="${MODAL_PROFILE:-connorodea}" \
+    uvx -q --from "modal==$MODAL_VERSION" modal run scripts/modal_gate.py ${modal_args[@]+"${modal_args[@]}"}
+else
 # A Postgres already answering on :55432 (another worktree's stack, or a host server) is reused: each
 # checkout gets its own test database (tests/conftest.py), so parallel gates no longer collide on the port.
 if nc -z 127.0.0.1 55432 2>/dev/null; then echo "== postgres (reusing :55432)"; docker compose up -d --wait redis >/dev/null
@@ -36,6 +60,7 @@ uv run alembic upgrade head >/dev/null
 uv run alembic check
 unset VS_DATABASE_URL
 echo "== tests"; uv run pytest -q
+fi
 
 if [[ " $* " == *" --web "* ]]; then
   echo "== web"; (cd web && pnpm install --frozen-lockfile --silent && pnpm -s lint && pnpm -s typecheck && pnpm -s build >/dev/null)
@@ -59,6 +84,7 @@ if [[ " $* " == *" --docker "* ]]; then
 fi
 if [[ " $* " == *" --post-status "* ]]; then
   ran="lint format licenses migrations tests"
+  [[ "$remote" == 1 ]] && ran+=" (modal)"
   [[ " $* " == *" --web "* ]] && ran+=" web"
   [[ " $* " == *" --docker "* ]] && ran+=" docker-e2e"
   sha="$(git rev-parse HEAD)"
