@@ -262,6 +262,7 @@ curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type
 | `style` | string | `"pop"` | A caption style id from `GET /v1/caption-styles` |
 | `remove_silences` | boolean | `true` | Cut pauses, dead air before the first word and after the last |
 | `silence_threshold_ms` | integer | `400` | 200–3000: pauses at least this long are cut (120 ms of breathing room stays on each side) |
+| `silence_pace` | string | none | `natural` (pauses ≥ 0.6 s), `fast` (≥ 0.2 s) or `extra_fast` (≥ 0.1 s); overrides `silence_threshold_ms` |
 | `remove_fillers` | boolean | `true` | Cut "um"/"uh"-type fillers and abandoned takes (a phrase restarted within 12 words) |
 | `zoom` | boolean | `true` | Alternate framing on every jump cut and punch in on emphasis words (numbers, superlatives, "!") |
 | `hook_title` | boolean | `true` | Show a title card for the first 2 s |

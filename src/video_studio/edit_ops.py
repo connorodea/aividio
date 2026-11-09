@@ -46,6 +46,22 @@ class CutOptions:
     min_segment_ms: int = 200  # kept ranges shorter than this (with no speech in them) are dropped
 
 
+# Pause paces: (shortest pause cut in ms, breathing room kept at each cut in ms, silencedetect minimum in s).
+# The pad shrinks with the pace so a short pause still has something left to cut.
+PACES = {"natural": (600, 120, 0.2), "fast": (200, 80, 0.2), "extra_fast": (100, 30, 0.1)}
+
+
+def pace_options(pace: str, **overrides) -> CutOptions:
+    if pace not in PACES:
+        raise ValueError(f"unknown silence pace; choose one of {', '.join(PACES)}")
+    min_ms, pad_ms, _ = PACES[pace]
+    return CutOptions(min_silence_ms=min_ms, keep_pad_ms=pad_ms, **overrides)
+
+
+def detect_min_s(pace: str | None) -> float:
+    return PACES[pace][2] if pace else 0.2
+
+
 @dataclass(frozen=True)
 class Removal:
     start_ms: int

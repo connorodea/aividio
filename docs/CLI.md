@@ -277,6 +277,7 @@ Caption your own talking-head video (no full-screen app needed):
 ```bash
 video-studio caption talk.mp4 --style highlight --open          # upload, live stages, download, storyboard
 video-studio caption talk.mov --hook "3 things nobody tells you" --silence-ms 600
+video-studio caption talk.mov --silence-pace extra_fast   # natural | fast | extra_fast
 video-studio caption talk.webm --local --no-zoom                 # in-process, no API (needs ffmpeg + the asr extra)
 ```
 

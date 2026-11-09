@@ -411,6 +411,13 @@ def test_jobs_that_arrive_during_a_load_share_one_load():
     assert len(calls) == 1
 
 
+def test_silence_pace_option_is_validated_and_overrides_the_threshold():
+    assert cp.CaptionOptions().silence_pace is None
+    assert cp.CaptionOptions(silence_pace="fast").silence_pace == "fast"
+    with pytest.raises(ValidationError):
+        cp.CaptionOptions(silence_pace="warp")
+
+
 def test_broll_options_default_off_and_reject_unknown_layouts():
     assert cp.CaptionOptions().broll_frequency == 0
     assert cp.CaptionOptions(broll_frequency=40, broll_layout="pip-tr").broll_layout == "pip-tr"

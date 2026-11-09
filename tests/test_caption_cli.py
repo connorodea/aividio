@@ -52,11 +52,13 @@ def test_caption_options_from_flags():
         no_hook=False,
         hook="Big news",
         language="es",
+        silence_pace="fast",
     )
     assert cli._caption_options(args) == {
         "style": "sweep",
         "remove_silences": False,
         "silence_threshold_ms": 800,
+        "silence_pace": "fast",
         "remove_fillers": True,
         "zoom": False,
         "hook_title": True,

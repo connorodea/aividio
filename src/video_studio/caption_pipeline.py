@@ -20,6 +20,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -66,6 +67,9 @@ class CaptionOptions(BaseModel):
     style: str = cs.DEFAULT_STYLE
     remove_silences: bool = True
     silence_threshold_ms: int = Field(default=400, ge=200, le=3000, description="pauses at least this long are cut")
+    silence_pace: Literal["natural", "fast", "extra_fast"] | None = Field(
+        default=None, description="pause pace preset; overrides silence_threshold_ms"
+    )
     remove_fillers: bool = True
     zoom: bool = True
     hook_title: bool = True
@@ -579,7 +583,7 @@ def run_caption_pipeline(
         report("upload", 0.3, "reading the video")
         extract_audio(source, container, wav, timeout, media.duration_ms)
         report("upload", 0.7, "finding pauses")
-        silences = detect_silences(wav, media.duration_ms, timeout)
+        silences = detect_silences(wav, media.duration_ms, timeout, min_s=eo.detect_min_s(options.silence_pace))
         center = subject_center(source, container, media.duration_ms, timeout)
         _write_json(silences_path, silences)
         _write_json(media_path, {**media.to_json(), "subject_center_x": center})
@@ -616,12 +620,15 @@ def run_caption_pipeline(
     checkpoint("cut")
     edl_path = job_dir / "edl.json"
     if not edl_path.exists():
-        cut = eo.CutOptions(
-            remove_silences=options.remove_silences,
-            min_silence_ms=options.silence_threshold_ms,
-            remove_fillers=options.remove_fillers,
-            remove_retakes=options.remove_fillers,
-        )
+        flags = {
+            "remove_silences": options.remove_silences,
+            "remove_fillers": options.remove_fillers,
+            "remove_retakes": options.remove_fillers,
+        }
+        if options.silence_pace:
+            cut = eo.pace_options(options.silence_pace, **flags)
+        else:
+            cut = eo.CutOptions(min_silence_ms=options.silence_threshold_ms, **flags)
         edl = eo.build_edl(words, silences, media["duration_ms"], cut)
         if max_output_ms:
             edl = eo.limit_edl(edl, max_output_ms)

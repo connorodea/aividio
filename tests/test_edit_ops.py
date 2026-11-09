@@ -6,8 +6,10 @@ from video_studio.edit_ops import (
     Segment,
     Word,
     build_edl,
+    detect_min_s,
     find_retakes,
     is_filler,
+    pace_options,
     parse_silencedetect,
     plan_zooms,
     remap_words,
@@ -173,3 +175,25 @@ def test_limit_edl_caps_the_output_length():
     assert capped.segments == (Segment(0, 3000, 0), Segment(4000, 6000, 3000))
     assert any(r.reason == "length" and (r.start_ms, r.end_ms) == (6000, 10_000) for r in capped.removals)
     assert limit_edl(edl, 60_000) == edl
+
+
+def test_silence_paces_cut_shorter_pauses_as_they_get_faster():
+    words = [w("so", 0, 400), w("here", 1000, 1400), w("we", 1700, 2000), w("go", 2150, 2500)]
+    silences = [(400, 1000), (1400, 1700), (2000, 2150)]  # 600 ms, 300 ms, 150 ms pauses
+
+    def cuts(pace):
+        opts = pace_options(pace)
+        edl = build_edl(words, silences, 2500, opts)
+        return 2500 - sum(s.src_end_ms - s.src_start_ms for s in edl.segments)
+
+    natural, fast, extra = cuts("natural"), cuts("fast"), cuts("extra_fast")
+    assert 0 < natural < fast < extra
+
+
+def test_pace_options_reject_an_unknown_pace_and_widen_detection():
+    assert pace_options("natural").min_silence_ms == 600
+    assert pace_options("fast").min_silence_ms == 200
+    assert pace_options("extra_fast").min_silence_ms == 100
+    assert detect_min_s("extra_fast") == 0.1 and detect_min_s("natural") == 0.2
+    with pytest.raises(ValueError):
+        pace_options("warp")

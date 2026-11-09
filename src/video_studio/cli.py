@@ -450,6 +450,7 @@ def _caption_options(args: argparse.Namespace) -> dict:
         "style": args.style,
         "remove_silences": not args.keep_silences,
         "silence_threshold_ms": args.silence_ms,
+        "silence_pace": args.silence_pace,
         "remove_fillers": not args.keep_fillers,
         "zoom": not args.no_zoom,
         "hook_title": not args.no_hook,
@@ -1279,6 +1280,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-zoom", action="store_true", help="no punch-in zooms")
     p.add_argument("--keep-silences", action="store_true", help="do not cut pauses")
     p.add_argument("--silence-ms", type=int, default=400, help="cut pauses at least this long (200-3000)")
+    p.add_argument(
+        "--silence-pace",
+        choices=("natural", "fast", "extra_fast"),
+        help="pause pace preset: natural >=0.6 s, fast >=0.2 s, extra_fast >=0.1 s (overrides --silence-ms)",
+    )
     p.add_argument("--keep-fillers", action="store_true", help="do not cut um/uh and restarted phrases")
     p.add_argument("--language", help="ISO 639-1 code of the speech (default: detect)")
     p.add_argument("--local", action="store_true", help="run on this machine instead of the API (needs ffmpeg + asr)")
