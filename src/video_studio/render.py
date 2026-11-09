@@ -299,7 +299,7 @@ def _xfade_base_cmd(
     for i, seg in enumerate(segments):
         inputs += ["-threads", "1", "-i", str(seg)]
         pad = f"tpad=start={heads[i]}:start_mode=clone," if heads[i] else ""
-        filters.append(f"[{i}:v]{pad}settb=1/{fps},setpts=N,format=yuv420p[s{i}]")
+        filters.append(f"[{i}:v]{pad}settb=1/{fps},setpts=N,fps=fps={fps}:eof_action=pass,format=yuv420p[s{i}]")
     cur, length = "s0", lengths[0]
     for i in range(1, len(segments)):
         nxt = f"x{i}"
@@ -308,11 +308,14 @@ def _xfade_base_cmd(
         if n and cut is not None:
             filters.append(
                 f"[{cur}][s{i}]xfade=transition={cut.name}:duration={n / fps:.6f}:"
-                f"offset={(length - n) / fps:.6f}[{nxt}]"
+                f"offset={(length - n) / fps:.6f},settb=1/{fps},setpts=N,fps=fps={fps}:eof_action=pass[{nxt}]"
             )
             length += lengths[i] - n
         else:
-            filters.append(f"[{cur}][s{i}]concat=n=2:v=1:a=0[{nxt}]")
+            # concat changes the time base; restore the timeline clock before the next transition.
+            filters.append(
+                f"[{cur}][s{i}]concat=n=2:v=1:a=0,settb=1/{fps},setpts=N,fps=fps={fps}:eof_action=pass[{nxt}]"
+            )
             length += lengths[i]
         cur = nxt
     filters.append(f"[{cur}]{BT709}[base]")

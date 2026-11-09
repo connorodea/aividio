@@ -4,9 +4,10 @@ import { api, apiUrl } from "@/lib/api";
 import { getVoiceboxConnection } from "@/lib/server";
 import { ApiKeyField } from "../../components/ApiKeyField";
 import { Icon } from "../../components/Icon";
+import { SettingsCard } from "../../components/SettingsCard";
 import { ThemePicker } from "../../components/ThemePicker";
 import { VoiceboxModes } from "../../components/VoiceboxModes";
-import { PageHeader, button, card } from "../../components/ui";
+import { PageHeader, button } from "../../components/ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
@@ -41,15 +42,17 @@ function Dot({ ok }: { ok: boolean | null }) {
   );
 }
 
-function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: React.ReactNode }) {
   return (
-    <section className={`${card} grid gap-5 p-5 sm:p-6 md:grid-cols-[240px_1fr] md:gap-8`}>
-      <div>
-        <h2 className="font-semibold">{title}</h2>
-        <p className="mt-1 text-sm text-muted">{description}</p>
+    <SettingsCard id={id} aria-labelledby={`${id}-title`} className="scroll-mt-24">
+      <div className="grid gap-5 px-5 sm:px-6 md:grid-cols-[240px_1fr] md:gap-8">
+        <div>
+          <h2 id={`${id}-title`} className="font-semibold">{title}</h2>
+          {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
+        </div>
+        <div className="min-w-0">{children}</div>
       </div>
-      <div className="min-w-0">{children}</div>
-    </section>
+    </SettingsCard>
   );
 }
 
@@ -71,13 +74,32 @@ export default async function SettingsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        title="Settings"
-        description="Your API key, connected services, the server you are connected to, and how the app looks."
-      />
+      <PageHeader title="Settings" />
+
+      <nav aria-label="Settings sections">
+        <ul className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap">
+          {[
+            ["api-key", "API key"],
+            ["usage", "Usage"],
+            ["integrations", "Integrations"],
+            ["server", "Server"],
+            ["appearance", "Appearance"],
+            ["session", "Session"],
+          ].map(([id, label]) => (
+            <li key={id}>
+              <a
+                href={`#${id}`}
+                className="inline-flex min-h-10 w-full items-center justify-center whitespace-nowrap rounded-md px-2 text-sm font-medium text-muted transition-colors hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:w-auto sm:px-3"
+              >
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
 
       <div className="space-y-4">
-        <Section title="API key" description="This key signs you in here and works with the API and CLI. Keep it private.">
+        <Section id="api-key" title="API key" description="This key signs you in here and works with the API and CLI. Keep it private.">
           <ApiKeyField apiKey={key} />
           <p className="mt-3 text-sm text-muted">
             To use it from a terminal, run <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[13px]">video-studio login</code>{" "}
@@ -88,7 +110,7 @@ export default async function SettingsPage() {
           </p>
         </Section>
 
-        <Section title="Usage" description="Videos you started in the last 30 days.">
+        <Section id="usage" title="Usage" description="Videos you started in the last 30 days.">
           {use ? (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-8">
@@ -102,8 +124,7 @@ export default async function SettingsPage() {
                 </div>
               </div>
               <p className="text-sm text-muted">
-                Your plan&apos;s monthly limit is not shared with the dashboard yet. When you reach it, new videos are refused
-                with a clear message until the next billing month.
+                The monthly limit is not shown here. New jobs stop when the limit is reached until the next billing month.
               </p>
               <Link href="/stats" className={button.secondary}>
                 <Icon name="stats" className="size-4" />
@@ -117,10 +138,7 @@ export default async function SettingsPage() {
 
         <div id="integrations" className="scroll-mt-24 space-y-4">
           <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-muted">Integrations</h2>
-          <Section
-            title="Voicebox"
-            description="Narrate videos with the voices on your own Voicebox: presets, clones and designed voices. Run it on this computer or on a server. We never host it; your voice samples stay with you."
-          >
+          <Section id="voicebox" title="Voicebox">
             <VoiceboxModes initial={voicebox} />
             <p className="mt-4 text-sm text-muted">
               <a
@@ -130,13 +148,12 @@ export default async function SettingsPage() {
                 className="font-medium text-ink underline underline-offset-4"
               >
                 Get Voicebox
-              </a>{" "}
-              (free, open source). Setup guide: docs/VOICEBOX.md in the Video Studio repository.
+              </a>
             </p>
           </Section>
         </div>
 
-        <Section title="Server" description="The Video Studio API this dashboard talks to.">
+        <Section id="server" title="Server">
           <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
             <div>
               <dt className="text-sm text-muted">Status</dt>
@@ -163,11 +180,11 @@ export default async function SettingsPage() {
           </dl>
         </Section>
 
-        <Section title="Appearance" description="Follow your system, or pick light or dark.">
+        <Section id="appearance" title="Appearance">
           <ThemePicker />
         </Section>
 
-        <Section title="Session" description="Log out removes the key from this browser only. The key itself stays valid.">
+        <Section id="session" title="Session" description="Log out removes the key from this browser only. The key itself stays valid.">
           <form action="/logout" method="post">
             <button type="submit" className={button.secondary}>
               <Icon name="logout" className="size-4" />

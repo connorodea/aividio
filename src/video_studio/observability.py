@@ -84,7 +84,7 @@ class JsonFormatter(logging.Formatter):
             if (value := var.get()) is not None:
                 entry[name] = value
         for key, value in record.__dict__.items():
-            if key not in _RESERVED and key not in entry:
+            if key not in _RESERVED and (key not in entry or key in _CONTEXT_VARS):
                 entry[key] = value
         if record.exc_info:
             entry["exc"] = self.formatException(record.exc_info)
