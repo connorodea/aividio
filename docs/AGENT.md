@@ -33,7 +33,8 @@ The request waits for the answer, for up to `VS_AGENT_MAX_RUN_SECONDS`. See [API
 
 **Agent** in the dashboard menu is the same API. Type a message and press Enter (Shift+Enter starts a new line); the first
 message starts a conversation named after it. Each message is sent once and never retried by the screen, because a repeat
-could start a second paid video. If the answer does not come back, read the run history before you send it again.
+could start a second paid video. If the answer does not come back, read the run history before you send it again. The screen
+follows the run as it works; see [Sessions](#sessions).
 
 Under the chat are the destructive tools you can allow for this conversation, all unchecked at the start, and the run
 history: for each message its status, tokens, Claude cost, and every action from the audit log. Model and tool text shows
@@ -100,8 +101,10 @@ either on the next message or when someone reads its events.
   authority of a user message. They change no limit: the budget, step counts and deadline stay. Up to 5 can wait. Words a
   run ended before reading join the history for the next message; a run the server lost drops them.
 
-The dashboard does not use these routes yet (VS-13-010 covers the API only). No tool reaches them, so the model cannot stop
-or steer a run.
+The dashboard uses these routes. A message or answer sent there returns at once, and the page polls for events every 2 s
+while a run is running, also after a reload or in a second tab. It shows the last steps, a **Stop** button, and a message box
+that adds to the running request. Added words show as unread until the run reads them. No tool reaches these routes, so the
+model cannot stop or steer a run.
 
 ## Memory
 

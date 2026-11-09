@@ -6,12 +6,15 @@ import {
   formatUsd,
   isAllowedAgentPath,
   noteAuthor,
+  progressSteps,
   runProblem,
   scheduleBody,
   scheduleTiming,
   shiftMonth,
   titleFrom,
+  unreadSteers,
   withToolMode,
+  type AgentEvent,
   type AgentMessage,
   type ScheduleForm,
 } from "../lib/agent";
@@ -202,4 +205,57 @@ test("a waiting run is not a problem, and auto is not stored", () => {
   expect(runProblem({ status: "waiting", stop_reason: null }, "I need your answer.")).toBeNull();
   expect(withToolMode({ create_job: "ask" }, "list_jobs", "check_first")).toEqual({ create_job: "ask", list_jobs: "check_first" });
   expect(withToolMode({ create_job: "ask" }, "create_job", "auto")).toEqual({});
+});
+
+const event = (seq: number, kind: string, data: Record<string, unknown> = {}): AgentEvent => ({
+  seq,
+  run_id: ID,
+  kind,
+  data,
+  created_at: "2026-11-01T00:00:00Z",
+});
+
+test("the chat can follow, stop and steer a run, and nothing nearby", () => {
+  expect(isAllowedAgentPath("GET", ["conversations", ID, "events"])).toBe(true);
+  expect(isAllowedAgentPath("POST", ["conversations", ID, "events"])).toBe(false);
+  expect(isAllowedAgentPath("POST", ["conversations", ID, "runs", ID, "interrupt"])).toBe(true);
+  expect(isAllowedAgentPath("POST", ["conversations", ID, "runs", ID, "steer"])).toBe(true);
+  expect(isAllowedAgentPath("GET", ["conversations", ID, "runs", ID, "steer"])).toBe(false);
+  expect(isAllowedAgentPath("POST", ["conversations", ID, "runs", "..", "steer"])).toBe(false);
+});
+
+test("a run's progress reads in plain words and skips what the transcript shows", () => {
+  expect(
+    progressSteps([
+      event(1, "run_started", { text: "hello" }),
+      event(2, "model_call_started", { call: 1 }),
+      event(3, "model_call_finished"),
+      event(4, "tool_started", { tool: "list_jobs" }),
+      event(5, "tool_finished", { tool: "list_jobs", ok: true }),
+      event(6, "tool_started", { tool: "create_job" }),
+      event(7, "tool_finished", { tool: "create_job", ok: false }),
+      event(8, "assistant_text", { text: "done" }),
+      event(9, "steer_read", { count: 1 }),
+      event(10, "interrupt_requested"),
+    ]),
+  ).toEqual([
+    "Thinking",
+    "Running list_jobs",
+    "list_jobs finished",
+    "Running create_job",
+    "create_job did not work",
+    "Read what you added",
+    "Stopping before the next step",
+  ]);
+});
+
+test("added words stay on screen only until the run has read them", () => {
+  const first = event(1, "steer_received", { text: "shorter" });
+  const second = event(2, "steer_received", { text: "calmer" });
+  expect(unreadSteers([])).toEqual([]);
+  expect(unreadSteers([first, second])).toEqual(["shorter", "calmer"]);
+  expect(unreadSteers([first, event(2, "steer_read", { count: 1 }), event(3, "steer_received", { text: "calmer" })])).toEqual([
+    "calmer",
+  ]);
+  expect(unreadSteers([first, second, event(3, "steer_read", { count: 2 })])).toEqual([]);
 });

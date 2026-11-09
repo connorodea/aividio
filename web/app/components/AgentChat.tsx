@@ -1,16 +1,19 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   chatItems,
   errorText,
   formatUsd,
+  progressSteps,
   runProblem,
   titleFrom,
   TOOL_MODES,
+  unreadSteers,
   withToolMode,
   type AgentAction,
+  type AgentEvent,
   type AgentRun,
   type AgentTool,
   type ChatItem,
@@ -20,6 +23,10 @@ import {
 import { Notice, button, card, input } from "./ui";
 
 const MAX_TEXT = 8000;
+const POLL_MS = 2000;
+const EVENT_PAGE = 200;
+// These change the transcript, so a poll that sees one also reads the messages again.
+const TRANSCRIPT_KINDS = new Set(["assistant_text", "tool_finished", "steer_read"]);
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api/agent/${path}`, {
@@ -136,18 +143,29 @@ export function AgentChat({
   const [sending, setSending] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [savingGrants, setSavingGrants] = useState(false);
+  const [events, setEvents] = useState<AgentEvent[]>([]);
+  const [outOfTouch, setOutOfTouch] = useState(false);
+  const [stopAsked, setStopAsked] = useState<string | null>(null);
+  const [steering, setSteering] = useState(false);
+  const lastSeq = useRef(0);
   const logRef = useRef<HTMLDivElement>(null);
 
   const items = chatItems(detail?.messages ?? []);
-  const running = sending === null && runs[0]?.status === "running";
+  const running = sending === null && runs[0]?.status === "running" ? runs[0] : null;
   const waiting = sending === null && runs[0]?.status === "waiting" ? runs[0] : null;
+  const conversationId = detail?.id ?? null;
+  const followedRunId = running?.id ?? null;
+  const runEvents = events.filter((event) => event.run_id === followedRunId);
+  const steps = progressSteps(runEvents);
+  const unread = unreadSteers(runEvents);
+  const stopping = (running !== null && running.id === stopAsked) || runEvents.some((e) => e.kind === "interrupt_requested");
 
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [items.length, sending]);
+  }, [items.length, sending, unread.length]);
 
-  async function reload(id: string) {
+  const reload = useCallback(async (id: string) => {
     const [nextDetail, nextRuns, nextActions] = await Promise.all([
       call<ConversationDetail>(`conversations/${id}`),
       call<AgentRun[]>(`conversations/${id}/runs`),
@@ -156,12 +174,69 @@ export function AgentChat({
     setDetail(nextDetail);
     setRuns(nextRuns);
     setActions(nextActions);
-  }
+  }, []);
+
+  // Follow the running run, also after a reload or from a second tab. One request at a time; the next waits for the last.
+  useEffect(() => {
+    if (conversationId === null || followedRunId === null) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    let behind = false;
+    async function poll(id: string, runId: string) {
+      try {
+        const fresh: AgentEvent[] = [];
+        for (;;) {
+          const page = await call<AgentEvent[]>(
+            `conversations/${id}/events?after=${lastSeq.current}&limit=${EVENT_PAGE}`,
+          );
+          if (stopped) return;
+          fresh.push(...page);
+          if (page.length > 0) lastSeq.current = page[page.length - 1].seq;
+          if (page.length < EVENT_PAGE) break;
+        }
+        failures = 0;
+        setOutOfTouch(false);
+        const mine = fresh.filter((event) => event.run_id === runId);
+        if (mine.length > 0) setEvents((known) => [...known, ...mine]);
+        const finished = mine.find((event) => event.kind === "run_finished");
+        if (finished) {
+          const { status, stop_reason, reply } = finished.data as {
+            status: string;
+            stop_reason: string | null;
+            reply: string | null;
+          };
+          setProblem(runProblem({ status, stop_reason }, reply));
+        }
+        // The cursor has moved past these events, so a read that fails is tried again on the next poll.
+        behind ||= mine.some((event) => event.kind === "waiting" || event.kind === "run_finished" || TRANSCRIPT_KINDS.has(event.kind));
+        if (behind) {
+          await reload(id);
+          behind = false;
+        }
+        if (finished) router.refresh();
+      } catch {
+        // The run goes on without this page, so a lost poll changes nothing. Say so only when it keeps happening.
+        failures += 1;
+        if (!stopped && failures >= 3) setOutOfTouch(true);
+      }
+      if (!stopped) timer = setTimeout(() => void poll(id, runId), POLL_MS);
+    }
+    void poll(conversationId, followedRunId);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [conversationId, followedRunId, reload, router]);
 
   async function send(event?: FormEvent) {
     event?.preventDefault();
     const words = text.trim();
-    if (!words || sending !== null || running || waiting) return;
+    if (!words || sending !== null || steering || waiting || stopping) return;
+    if (running) {
+      await steer(running.id, words);
+      return;
+    }
     setSending(words);
     setProblem(null);
     setText("");
@@ -174,14 +249,14 @@ export function AgentChat({
         })).id;
       }
       // Sent once, never retried: a repeat could start a second paid video.
-      const turn = await call<{ run: AgentRun; reply: string | null }>(`conversations/${id}/messages`, {
+      await call<{ run: AgentRun; reply: null }>(`conversations/${id}/messages?wait=false`, {
         method: "POST",
         body: JSON.stringify({ text: words }),
       });
-      setProblem(runProblem(turn.run, turn.reply));
       await reload(id);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "The message did not go through.");
+      setText((now) => now || words);
       if (id !== null) await reload(id).catch(() => undefined);
     } finally {
       setSending(null);
@@ -190,24 +265,56 @@ export function AgentChat({
     else router.refresh();
   }
 
+  async function steer(runId: string, words: string) {
+    if (!detail) return;
+    setProblem(null);
+    setText("");
+    setSteering(true);
+    try {
+      // Sent once, never retried: the same words twice would reach the model twice. The poll shows them from the event.
+      await call<AgentRun>(`conversations/${detail.id}/runs/${runId}/steer`, {
+        method: "POST",
+        body: JSON.stringify({ text: words }),
+      });
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "That did not reach the agent.");
+      setText((now) => now || words);
+    } finally {
+      setSteering(false);
+    }
+  }
+
+  async function stop(runId: string) {
+    if (!detail) return;
+    setStopAsked(runId);
+    setProblem(null);
+    try {
+      await call<AgentRun>(`conversations/${detail.id}/runs/${runId}/interrupt`, { method: "POST" });
+      // A waiting run ends at once and no poll is following it.
+      await reload(detail.id);
+    } catch (error) {
+      setStopAsked(null);
+      setProblem(error instanceof Error ? error.message : "The stop did not go through.");
+      await reload(detail.id).catch(() => undefined);
+    }
+  }
+
   async function answer(approve: boolean) {
     if (!detail || !waiting) return;
     setSending(approve ? "Yes, go ahead." : "No, do not do that.");
     setProblem(null);
     try {
       // Sent once, never retried: a repeat could run the tool twice, and the server refuses a second answer.
-      const turn = await call<{ run: AgentRun; reply: string | null }>(
-        `conversations/${detail.id}/runs/${waiting.id}/answer`,
+      await call<{ run: AgentRun; reply: null }>(
+        `conversations/${detail.id}/runs/${waiting.id}/answer?wait=false`,
         { method: "POST", body: JSON.stringify({ approve }) },
       );
-      setProblem(runProblem(turn.run, turn.reply));
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "The answer did not go through.");
     } finally {
       await reload(detail.id).catch(() => undefined);
       setSending(null);
     }
-    router.refresh();
   }
 
   async function changeMode(name: string, mode: ToolMode) {
@@ -268,17 +375,46 @@ export function AgentChat({
             <>
               <Item item={{ kind: "text", key: "sending", role: "user", text: sending }} />
               <p className="text-sm text-muted" data-testid="agent-waiting">
-                Working on it. This can take a minute or two.
+                Sending.
               </p>
             </>
           ) : null}
+          {unread.map((words, index) => (
+            <div key={`${index}-${words}`} className="flex flex-col items-end gap-1" data-testid="agent-unread">
+              <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-accent px-4 py-2.5 text-[15px] text-on-accent">
+                {words}
+              </p>
+              <span className="text-xs text-muted">The agent reads this before its next step.</span>
+            </div>
+          ))}
         </div>
         {running ? (
-          <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3 text-sm text-muted">
-            <span>Still answering the last message.</span>
-            <button type="button" className={button.secondary} onClick={() => detail && void reload(detail.id).catch(() => undefined)}>
-              Check again
-            </button>
+          <div className="space-y-2 border-t border-line px-5 py-3 text-sm text-muted" data-testid="agent-running">
+            <div className="flex items-center justify-between gap-3">
+              <span>
+                {stopping
+                  ? "Stopping. A model call already started finishes first and is still charged."
+                  : "Working on it. You can leave this page and come back, or add to the request below."}
+              </span>
+              <button
+                type="button"
+                disabled={stopping}
+                className={`${button.secondary} disabled:opacity-50`}
+                onClick={() => void stop(running.id)}
+              >
+                Stop
+              </button>
+            </div>
+            {steps.length > 0 ? (
+              <ol className="space-y-0.5 font-mono text-xs">
+                {steps.slice(-6).map((step, index) => (
+                  <li key={`${index}-${step}`} data-testid="agent-step">
+                    {step}
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+            {outOfTouch ? <p className="text-warn">Cannot reach the server. Still trying; the run goes on without this page.</p> : null}
           </div>
         ) : null}
         {waiting ? (
@@ -301,6 +437,9 @@ export function AgentChat({
               <button type="button" disabled={!available} className={`${button.secondary} disabled:opacity-50`} onClick={() => void answer(false)}>
                 No
               </button>
+              <button type="button" className={`${button.secondary} disabled:opacity-50`} onClick={() => void stop(waiting.id)}>
+                Stop
+              </button>
             </div>
           </div>
         ) : null}
@@ -318,18 +457,18 @@ export function AgentChat({
             rows={2}
             maxLength={MAX_TEXT}
             value={text}
-            disabled={!available || sending !== null}
+            disabled={!available || sending !== null || stopping}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={available ? "Ask the agent" : "The agent is off"}
+            placeholder={!available ? "The agent is off" : running ? "Add to what the agent is doing" : "Ask the agent"}
             className={`${input} resize-y`}
           />
           <button
             type="submit"
-            disabled={!available || sending !== null || running || waiting !== null || !text.trim()}
+            disabled={!available || sending !== null || steering || stopping || waiting !== null || !text.trim()}
             className={`${button.primary} disabled:opacity-50`}
           >
-            Send
+            {running ? "Add to run" : "Send"}
           </button>
         </form>
       </section>

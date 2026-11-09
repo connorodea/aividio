@@ -71,7 +71,8 @@ E2E_CHANNEL=chrome E2E_API_KEY=vs_... pnpm e2e
 model, to produce a past run.
 
 `e2e/agent.spec.ts` needs `E2E_AGENT=on` with the API started from `e2e/agent_fake_model.py` (real agent code, scripted
-model, no call leaves the machine), or `E2E_AGENT=off` with a new tenant on an API whose agent is off.
+model, no call leaves the machine), or `E2E_AGENT=off` with a new tenant on an API whose agent is off. `e2e/agent_follow.spec.ts`
+uses the same server: its scripted slow run shows the steps, Stop and adding words during a run.
 
 An unknown job link answers 404 through a rewrite in `proxy.ts`. `next dev -H 127.0.0.1` cannot serve that rewrite and
 answers 500, because Next rewrites to `localhost` and proxies it. Use the production server on `0.0.0.0` (as in the

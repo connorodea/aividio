@@ -2304,12 +2304,14 @@
       "points": 3,
       "id": "VS-13-011",
       "title": "Agent dashboard: follow a run, Stop button, steer from the composer",
-      "status": "Backlog",
+      "status": "In Review",
       "dependencies": [
         "VS-13-010"
       ],
       "todoist_id": "6hvHG8prH7Q4Jx5C",
-      "evidence": "",
+      "evidence": [
+        "Follow, Stop, steer on the agent screen. /Volumes/ToshibaODEA/agent-runs/loop-12h/evidence/iter27/browser.txt: agent_follow 2 passed in Chrome with the real API and a scripted model; agent, agent_permissions, agent_memory passed on fresh tenants; no live Anthropic call."
+      ],
       "acceptance": [
         "The screen follows a running run through events, also after a reload",
         "Stop and steer work in Chrome through the real API with a scripted model"

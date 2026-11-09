@@ -53,8 +53,17 @@ export type AgentRun = {
   cache_read_tokens: number;
   claude_usd: number;
   claude_unsettled_usd: number;
+  steers_waiting?: number;
   started_at: string;
   finished_at: string | null;
+};
+
+export type AgentEvent = {
+  seq: number;
+  run_id: string;
+  kind: string;
+  data: Record<string, unknown>;
+  created_at: string;
 };
 
 export type AgentAction = {
@@ -310,6 +319,26 @@ export function runProblem(run: Pick<AgentRun, "status" | "stop_reason">, reply:
   return reply ?? `This message stopped early: ${run.stop_reason ?? run.status}.`;
 }
 
+/** What a running run has done so far, in plain words, oldest first. Names and words only: events hold no tool input. */
+export function progressSteps(events: AgentEvent[]): string[] {
+  const steps: string[] = [];
+  for (const { kind, data } of events) {
+    if (kind === "model_call_started") steps.push("Thinking");
+    else if (kind === "tool_started") steps.push(`Running ${String(data.tool)}`);
+    else if (kind === "tool_finished") steps.push(`${String(data.tool)} ${data.ok ? "finished" : "did not work"}`);
+    else if (kind === "steer_read") steps.push("Read what you added");
+    else if (kind === "interrupt_requested") steps.push("Stopping before the next step");
+  }
+  return steps;
+}
+
+/** Words the user added that the run has not read yet. A run reads them all at once, in the order they came. */
+export function unreadSteers(events: AgentEvent[]): string[] {
+  const added = events.filter((event) => event.kind === "steer_received").map((event) => String(event.data.text));
+  const read = events.reduce((sum, event) => sum + (event.kind === "steer_read" ? Number(event.data.count) : 0), 0);
+  return added.slice(read);
+}
+
 /** The API says `detail` (a string, or a list for a validation error); this dashboard's own routes say `error`. */
 export function errorText(body: unknown, fallback: string): string {
   if (typeof body === "object" && body !== null) {
@@ -330,13 +359,13 @@ const ALLOWED: Record<string, RegExp[]> = {
     /^conversations$/,
     new RegExp(`^schedules/${UUID}/occurrences$`, "i"),
     new RegExp(`^conversations/${UUID}$`, "i"),
-    new RegExp(`^conversations/${UUID}/(runs|actions)$`, "i"),
+    new RegExp(`^conversations/${UUID}/(runs|actions|events)$`, "i"),
   ],
   POST: [
     /^memory$/,
     /^conversations$/,
     new RegExp(`^conversations/${UUID}/messages$`, "i"),
-    new RegExp(`^conversations/${UUID}/runs/${UUID}/answer$`, "i"),
+    new RegExp(`^conversations/${UUID}/runs/${UUID}/(answer|interrupt|steer)$`, "i"),
     new RegExp(`^alerts/${UUID}/read$`, "i"),
     /^schedules$/,
     new RegExp(`^schedules/${UUID}/(pause|resume|cancel)$`, "i"),

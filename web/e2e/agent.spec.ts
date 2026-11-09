@@ -84,5 +84,5 @@ test("on: chat makes a job, destructive tools wait for a grant, history shows it
 
   // The proxy refuses anything but the agent's own routes.
   expect((await page.request.get("/api/agent/conversations/..%2F..%2Faccount")).status()).toBe(404);
-  expect((await page.request.delete(`/api/agent/conversations/${id}`)).status()).toBe(405);
+  expect((await page.request.delete(`/api/agent/conversations/${id}`)).status()).toBe(404);
 });
