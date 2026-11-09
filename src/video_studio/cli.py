@@ -8,6 +8,8 @@ import time
 import uuid
 from pathlib import Path
 
+from video_studio import __version__
+
 TERMINAL = {"succeeded", "failed", "cancelled"}
 
 
@@ -1230,6 +1232,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="video-studio", description="Video Studio CLI. Run with no command for the interactive app."
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--no-color", action="store_true", help="no colors (same as NO_COLOR=1)")
     sub = parser.add_subparsers(dest="cmd")
 
