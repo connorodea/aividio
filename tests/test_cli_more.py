@@ -515,7 +515,8 @@ def test_clips_json_mode(console, tmp_path, capsys):
     printed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert 1 <= len(printed) <= 2
     first = printed[0]
-    assert set(first) == {"start_ms", "end_ms", "score", "text", "reasons"}
+    assert set(first) == {"start_ms", "end_ms", "score", "text", "reasons", "title", "virality"}
+    assert set(first["virality"]) == {"total", "shareability", "hook_strength", "story_quality", "emotional_impact"}
     assert 10_000 <= first["end_ms"] - first["start_ms"] <= 40_000 and isinstance(first["reasons"], list)
     assert "clips" not in _out(console), "--json must not also print the table"
 

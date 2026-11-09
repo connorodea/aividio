@@ -84,3 +84,71 @@ def test_determinism():
     assert first == second
     starts = [c.start_ms for c in first]
     assert starts == sorted(starts)
+
+
+# --- S11: virality breakdown and a title per clip ---------------------------------------------------------------
+
+VIRAL_KEYS = {"total", "shareability", "hook_strength", "story_quality", "emotional_impact"}
+
+
+def _pair(first_text, rest_text):
+    return [seg(first_text, 0, 8), seg(rest_text, 8, 30)]
+
+
+def test_clip_has_virality_breakdown_between_0_and_100():
+    clip = find_clips(
+        _pair("Why do 90% of creators fail?", "They never plan. It is a secret nobody shares."), 15, 60, 1
+    )[0]
+    scores = clip.virality.as_dict()
+    assert set(scores) == VIRAL_KEYS
+    assert all(isinstance(v, int) and 0 <= v <= 100 for v in scores.values())
+
+
+def test_strong_hook_scores_higher_hook_strength_than_flat_opening():
+    strong = find_clips(_pair("Why do 90% of creators fail?", "They never plan ahead at all."), 15, 60, 1)[0]
+    flat = find_clips(_pair("so then we went to the shop", "and we bought some bread there."), 15, 60, 1)[0]
+    assert strong.virality.hook_strength > flat.virality.hook_strength
+
+
+def test_emotional_words_raise_emotional_impact():
+    calm = find_clips(_pair("We moved the files today.", "Then we renamed the folder again."), 15, 60, 1)[0]
+    moved = find_clips(
+        _pair("I was terrified and heartbroken.", "It was the worst, most painful day, and I love them!"), 15, 60, 1
+    )[0]
+    assert moved.virality.emotional_impact > calm.virality.emotional_impact
+
+
+def test_complete_story_beats_cut_off_story_quality():
+    done = find_clips(_pair("Here is the plan.", "We tested it. It worked. Done."), 15, 60, 1)[0]
+    cut = find_clips(_pair("here is the plan", "we tested it and then it kind of"), 15, 60, 1)[0]
+    assert done.virality.story_quality > cut.virality.story_quality
+
+
+def test_total_is_a_weighted_blend_of_the_four_parts():
+    v = find_clips(_pair("Why does this work?", "Because 3 simple steps change everything. Try it!"), 15, 60, 1)[
+        0
+    ].virality
+    parts = [v.shareability, v.hook_strength, v.story_quality, v.emotional_impact]
+    assert min(parts) <= v.total <= max(parts)
+
+
+def test_title_is_first_sentence_trimmed_to_60_chars():
+    short = find_clips(_pair("Why do creators fail? They never plan.", "More words follow here."), 15, 60, 1)[0]
+    assert short.title == "Why do creators fail?"
+    long_first = "word " * 30 + "end."
+    t = find_clips(_pair(long_first, "Next."), 15, 60, 1)[0].title
+    assert len(t) <= 60 and not t.endswith(" ")
+
+
+def test_scores_are_deterministic():
+    segs = _pair("Why do 90% of creators fail?", "They never plan. It is a secret.")
+    assert find_clips(segs, 15, 60, 1) == find_clips(segs, 15, 60, 1)
+
+
+def test_check_bounds_accepts_15_to_300_and_rejects_the_rest():
+    from video_studio.clips import check_bounds
+
+    check_bounds(15, 300)
+    for lo, hi in [(14, 60), (15, 301), (60, 30)]:
+        with pytest.raises(ValueError):
+            check_bounds(lo, hi)

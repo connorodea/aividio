@@ -172,3 +172,40 @@ def test_purge_requires_confirmation_then_deletes_files(client, make_tenant, no_
     assert client.get(f"/v1/jobs/{job['id']}/files", headers=h).status_code == 410
     assert client.post(f"/v1/jobs/{job['id']}/exports", json={"preset": "square"}, headers=h).status_code == 410
     assert client.get(f"/v1/jobs/{job['id']}", headers=h).json()["purged_at"]
+
+
+# --- S11: POST /v1/clips/suggest --------------------------------------------------------------------------------
+
+_SUGGEST_SRT = (
+    "1\n00:00:00,000 --> 00:00:08,000\nWhy do 90% of creators fail?\n\n"
+    "2\n00:00:08,000 --> 00:00:40,000\nThey never plan. It is a secret nobody shares with you.\n"
+)
+
+
+def test_suggest_clips_needs_a_key(client):
+    assert client.post("/v1/clips/suggest", json={"srt": _SUGGEST_SRT}).status_code in (401, 403)
+
+
+def test_suggest_clips_returns_scored_titled_clips(client, make_tenant):
+    _, headers = make_tenant("clips")
+    r = client.post(
+        "/v1/clips/suggest",
+        json={"srt": _SUGGEST_SRT, "min_seconds": 15, "max_seconds": 60, "count": 3},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    clips = r.json()["clips"]
+    assert clips and clips[0]["title"] == "Why do 90% of creators fail?"
+    assert set(clips[0]["virality"]) == {"total", "shareability", "hook_strength", "story_quality", "emotional_impact"}
+    assert 15 <= (clips[0]["end_ms"] - clips[0]["start_ms"]) / 1000 <= 60
+
+
+def test_suggest_clips_accepts_segments_and_rejects_bad_bounds(client, make_tenant):
+    _, headers = make_tenant("clips2")
+    seg = [{"start_ms": 0, "end_ms": 20000, "text": "Stop making this mistake."}]
+    assert client.post("/v1/clips/suggest", json={"segments": seg}, headers=headers).status_code == 200
+    for bad in ({"min_seconds": 10}, {"max_seconds": 301}, {"min_seconds": 90, "max_seconds": 30}):
+        r = client.post("/v1/clips/suggest", json={"segments": seg, **bad}, headers=headers)
+        assert r.status_code == 422, bad
+    assert client.post("/v1/clips/suggest", json={}, headers=headers).status_code == 422
+    assert client.post("/v1/clips/suggest", json={"srt": "garbage"}, headers=headers).status_code == 422

@@ -484,6 +484,23 @@ Responses: `200` — `{"tenant_id", "name", "plan", "limits": {"monthly_render_s
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/account"
 ```
 
+### `POST /v1/clips/suggest`
+
+Pick the best clip windows from a long video's transcript. Each clip carries a `title`, a `score`, the
+`reasons` it was picked and a `virality` breakdown: `total`, `shareability`, `hook_strength`,
+`story_quality` and `emotional_impact`, each 0-100 and computed from the transcript text alone.
+The call is synchronous and spends no provider money.
+
+Body: exactly one of `srt` (SubRip text) or `segments` (`start_ms`, `end_ms`, `text`); `min_seconds` and
+`max_seconds` (15-300, default 20 and 60); `count` (1-20, default 5).
+
+Responses: `200` — `{"clips": [...]}`; `422` — both or neither source, `min_seconds` above `max_seconds`, or out of range.
+
+```bash
+curl -s -X POST "$BASE/v1/clips/suggest" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"srt": "1\n00:00:00,000 --> 00:00:30,000\nHello there", "count": 3}'
+```
+
 ### `GET /v1/templates`
 
 List the templates usable by job and batch creation. Each entry's identifier is what

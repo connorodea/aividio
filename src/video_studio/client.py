@@ -278,6 +278,22 @@ class Client:
     def transitions(self) -> list:
         return self._check(self._get("/v1/transitions"))
 
+    def suggest_clips(
+        self,
+        *,
+        srt: str | None = None,
+        segments: list[dict] | None = None,
+        min_seconds: int = 20,
+        max_seconds: int = 60,
+        count: int = 5,
+    ) -> dict:
+        body = {"min_seconds": min_seconds, "max_seconds": max_seconds, "count": count}
+        if srt is not None:
+            body["srt"] = srt
+        if segments is not None:
+            body["segments"] = segments
+        return self._check(self.http.post("/v1/clips/suggest", json=body))
+
     def create_batch(
         self,
         name: str,

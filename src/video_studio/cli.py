@@ -609,7 +609,7 @@ def _clips(args: argparse.Namespace) -> int:
         )
     if args.json:
         # stdout carries only the JSON so it can be piped (e.g. into jq).
-        print(json.dumps([c.__dict__ for c in clips], default=list))
+        print(json.dumps([c.as_dict() for c in clips]))
     else:
         _console().print(t)
     return 0

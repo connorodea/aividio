@@ -7,11 +7,28 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 
 _SENTENCE_FINAL = (".", "?", "!")
 _TIMESTAMP_RE = re.compile(r"^(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})$")
 _HOOK_WORDS = frozenset({"why", "how", "secret", "mistake", "never", "stop"})
+_EMOTION_WORDS = frozenset(
+    "love hate fear scared terrified afraid angry furious sad heartbroken painful worst best amazing incredible "
+    "shocking shocked insane crazy unbelievable hurt cry cried proud happy joy excited disaster nightmare "
+    "heartbreaking brilliant awful terrible beautiful regret panic".split()
+)
+_ADDRESS_WORDS = frozenset({"you", "your", "you're", "yours"})
+_CONTRAST_WORDS = frozenset({"but", "however", "actually", "instead", "until", "except", "yet"})
+MIN_CLIP_S, MAX_CLIP_S = 15, 300
+_TITLE_MAX = 60
+
+
+def check_bounds(min_s: int, max_s: int) -> None:
+    """Clip lengths a caller may ask for: 15 to 300 seconds, minimum not above maximum."""
+    if not MIN_CLIP_S <= min_s <= MAX_CLIP_S or not MIN_CLIP_S <= max_s <= MAX_CLIP_S:
+        raise ValueError(f"clip length must be {MIN_CLIP_S} to {MAX_CLIP_S} seconds")
+    if min_s > max_s:
+        raise ValueError("the minimum clip length is above the maximum")
 
 
 @dataclass(frozen=True)
@@ -24,6 +41,20 @@ class Segment:
 
 
 @dataclass(frozen=True)
+class Virality:
+    """0-100 estimate of how well a clip will travel, computed from its transcript alone."""
+
+    total: int
+    shareability: int
+    hook_strength: int
+    story_quality: int
+    emotional_impact: int
+
+    def as_dict(self) -> dict[str, int]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
 class Clip:
     """A scored candidate clip of the source video."""
 
@@ -32,6 +63,11 @@ class Clip:
     score: float
     text: str
     reasons: tuple[str, ...]
+    title: str = ""
+    virality: Virality = field(default_factory=lambda: Virality(0, 0, 0, 0, 0))
+
+    def as_dict(self) -> dict:
+        return {**asdict(self), "reasons": list(self.reasons)}
 
 
 def _srt_ms(h: str, m: str, s: str, ms: str) -> int:
@@ -101,6 +137,49 @@ def _speech_density_score(words_per_sec: float) -> float:
     return max(0.0, 2.0 - 0.8 * abs(words_per_sec - 2.5))
 
 
+def _pct(x: float) -> int:
+    return max(0, min(100, round(x * 100)))
+
+
+def _sentences(text: str) -> list[str]:
+    return [p.strip() for p in re.split(r"(?<=[.!?])\s+", text) if p.strip()]
+
+
+def make_title(text: str) -> str:
+    """The clip's first sentence, cut at a word boundary to 60 characters, without trailing filler punctuation."""
+    first = _first_sentence(" ".join(text.split())).strip()
+    if len(first) > _TITLE_MAX:
+        first = first[:_TITLE_MAX].rsplit(" ", 1)[0]
+    first = first.rstrip(" ,;:-")
+    if first.endswith("."):
+        first = first[:-1]
+    return first[:1].upper() + first[1:]
+
+
+def score_virality(window_text: str, wps: float, *, starts_clean: bool) -> Virality:
+    """Four 0-100 parts and a weighted total. Pure text heuristics: no model call, same input gives same output."""
+    words = re.findall(r"[A-Za-z']+", window_text.lower())
+    n = max(len(words), 1)
+    sentences = _sentences(window_text)
+    hook, _ = _hook_strength(_first_sentence(window_text))
+    hook_strength = _pct(hook / 2.5)
+    done = window_text.rstrip().endswith(_SENTENCE_FINAL)
+    story = 0.45 * done + 0.25 * starts_clean + 0.30 * min(_speech_density_score(wps) / 2.0, 1.0)
+    emotion_hits = sum(w in _EMOTION_WORDS for w in words) + window_text.count("!")
+    emotional_impact = _pct(emotion_hits / (n / 25))
+    avg_len = n / max(len(sentences), 1)
+    numbers = len(re.findall(r"\b\d+(?:\.\d+)?\b", window_text))
+    shareable = (
+        0.3 * min(sum(w in _ADDRESS_WORDS for w in words) / (n / 25), 1.0)
+        + 0.25 * min(numbers, 2) / 2
+        + 0.2 * min(sum(w in _CONTRAST_WORDS for w in words), 2) / 2
+        + 0.25 * (1.0 if avg_len <= 14 else max(0.0, 1 - (avg_len - 14) / 20))
+    )
+    parts = (_pct(shareable), hook_strength, _pct(story), emotional_impact)
+    total = round(0.25 * parts[0] + 0.35 * parts[1] + 0.25 * parts[2] + 0.15 * parts[3])
+    return Virality(total, *parts)
+
+
 def find_clips(
     segments: Iterable[Segment],
     min_s: int = 20,
@@ -161,4 +240,25 @@ def find_clips(
             continue
         chosen.append(cand)
     chosen.sort(key=lambda t: t[1])
-    return [Clip(start_ms=s, end_ms=e, score=sc, text=tx, reasons=r) for sc, s, e, r, tx in chosen]
+    starts = {seg.start_ms: i for i, seg in enumerate(segments)}
+    out: list[Clip] = []
+    for sc, s, e, r, tx in chosen:
+        i = starts[s]
+        clean = (
+            i == 0
+            and not segments[0].text.lstrip()[:1].islower()
+            or (i > 0 and segments[i - 1].text.rstrip().endswith(_SENTENCE_FINAL))
+        )
+        wps = len(re.findall(r"[A-Za-z']+", tx)) / ((e - s) / 1000.0)
+        out.append(
+            Clip(
+                start_ms=s,
+                end_ms=e,
+                score=sc,
+                text=tx,
+                reasons=r,
+                title=make_title(tx),
+                virality=score_virality(tx, wps, starts_clean=clean),
+            )
+        )
+    return out

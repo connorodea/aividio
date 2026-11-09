@@ -69,6 +69,23 @@ def build_server(client_factory: Callable[[], Client] | None = None):
         return make_client().voices()
 
     @server.tool()
+    def suggest_clips(
+        srt: str | None = None,
+        segments: list[dict] | None = None,
+        min_seconds: int = 20,
+        max_seconds: int = 60,
+        count: int = 5,
+    ) -> dict:
+        """Best short-clip windows of a long video's transcript (Magic Clips).
+
+        Send the transcript as `srt` text or as `segments` ([{start_ms, end_ms, text}]), not both. Lengths are 15-300
+        seconds. Each clip has start_ms, end_ms, a `title` and a `virality` score (0-100: total, shareability,
+        hook_strength, story_quality, emotional_impact). Costs nothing; no video is made."""
+        return make_client().suggest_clips(
+            srt=srt, segments=segments, min_seconds=min_seconds, max_seconds=max_seconds, count=count
+        )
+
+    @server.tool()
     def list_assets() -> list:
         """The B-roll clips in this account's library (name, size, tags, license, author). Captioned videos match a
         clip's tags to the narration and use it before any stock footage."""

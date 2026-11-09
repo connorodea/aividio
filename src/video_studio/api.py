@@ -1755,6 +1755,7 @@ from video_studio.agent_schedule_api import router as _agent_schedule_router  # 
 from video_studio.asset_api import router as _asset_router  # noqa: E402
 from video_studio.caption_api import router as _caption_router  # noqa: E402
 from video_studio.channel_api import router as _channel_router  # noqa: E402
+from video_studio.clips_api import router as _clips_router  # noqa: E402
 from video_studio.draft_api import router as _draft_router  # noqa: E402
 from video_studio.fish_agent_api import router as _fish_agent_router  # noqa: E402
 from video_studio.publication_api import router as _publication_router  # noqa: E402
@@ -1764,6 +1765,7 @@ from video_studio.webhook_api import router as _webhook_router  # noqa: E402
 app.include_router(_upload_router)
 app.include_router(_agent_memory_router)
 app.include_router(_caption_router)
+app.include_router(_clips_router)
 app.include_router(_asset_router)
 app.include_router(_channel_router)
 app.include_router(_publication_router)
