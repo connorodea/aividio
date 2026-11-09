@@ -1,5 +1,6 @@
 from alembic import context
 
+import video_studio.resolve_journal  # noqa: F401 - register ResolveAttempt with Base.metadata
 from video_studio.config import get_settings
 from video_studio.db import Base, get_engine
 
