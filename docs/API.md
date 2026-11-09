@@ -1470,6 +1470,41 @@ Responses: `200` — the requested artifact (the schema declares no specific sha
 curl -fL -o video.mp4 "$VIDEO_URL"
 ```
 
+### `POST /v1/research`
+
+Research a video topic or medical/peptide subject (PubMed, ClinicalTrials.gov, OpenFDA, DailyMed, plus script
+synthesis) and return a concise spoken summary, key points, suggested angles, script preview and cited sources.
+Body: `{"topic": str (3-500), "mode": "auto" | "general" | "medical"}`. Authenticated with `Authorization: Bearer`.
+
+### `GET /v1/fish-agent/status`
+
+Return the Fish Audio WhatsApp & LiveKit Voice Agent configuration (`configured`, `agent_id`, `voice_id`, `tts_model`,
+webhook URLs) and the catalog of Studio voice actions (`research_topic` plus all `agent_tools.TOOLS` entries). See
+`docs/FISH_WHATSAPP_AGENT.md`.
+
+### `POST /v1/fish-agent/session`
+
+Mint a short-lived Fish Audio LiveKit WebRTC `SessionToken` for the authenticated tenant without exposing
+`VS_FISH_API_KEY` to the browser. Body: `{"client_timezone": str | null, "agent_id": str | null}`. Answers `503` when
+`VS_FISH_API_KEY` or the provisioned agent is missing.
+
+### `POST /v1/fish-agent/action`
+
+Unified Studio voice tool gateway (`{"action": str, "arguments": object | string | null, "confirm": bool}`). Dispatches
+`research_topic` or any registered Studio agent tool for the authenticated tenant; actions with `needs_grant` require
+`confirm: true` (`409` otherwise).
+
+### `POST /v1/fish-agent/webhooks/inbound`
+
+Fish Audio `call.inbound` conversation-init webhook for WhatsApp and telephony calls (verified via
+`X-Fish-Webhook-Signature` HMAC-SHA256 when `VS_FISH_WEBHOOK_SECRET` is configured; no bearer token). Returns
+`dynamic_variables` (`caller_number`, `called_number`, `channel`, `studio_name`).
+
+### `POST /v1/fish-agent/webhooks/events`
+
+Fish Audio post-call (`call.ended`, `call.analyzed`) webhook receiver with `X-Fish-Webhook-Signature` verification and
+`event_id` deduplication. Returns `{"received": true, "duplicate": bool, "event_type": str, "session_id": str}`.
+
 ## End-to-end walkthrough
 
 Create a job, poll it to completion, fetch the signed links, download. Needs `curl`

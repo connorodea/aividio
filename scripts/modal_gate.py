@@ -13,6 +13,7 @@ No secrets are sent: the suite runs on the deterministic script and procedural m
 
 import io
 import pathlib
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -47,6 +48,7 @@ app = modal.App("video-studio-gate", image=image)
 def _prepare(tree: bytes) -> None:
     """Unpack the commit, install the project, and start a private Postgres and Redis."""
     app_dir = pathlib.Path("/app")
+    shutil.rmtree(app_dir, ignore_errors=True)
     app_dir.mkdir(exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(tree)) as tar:
         tar.extractall(app_dir, filter="data")
@@ -57,19 +59,23 @@ def _prepare(tree: bytes) -> None:
     def as_pg(cmd: str) -> None:
         subprocess.run(["su", "postgres", "-c", cmd], check=True, capture_output=True)
 
-    subprocess.run(["install", "-d", "-o", "postgres", data, "/var/run/postgresql"], check=True)
-    as_pg(f"{pg_bin}/initdb -D {data} -A trust -U postgres")
-    as_pg(f"{pg_bin}/pg_ctl -D {data} -l {data}/log -o '-p {PG_PORT} -c fsync=off -c timezone=UTC' -w start")
-    as_pg(f"psql -p {PG_PORT} -c \"CREATE ROLE video LOGIN SUPERUSER PASSWORD 'video'\"")
-    as_pg(f"psql -p {PG_PORT} -c 'CREATE DATABASE video_studio_migcheck OWNER video'")
-    subprocess.run(["redis-server", "--daemonize", "yes", "--save", ""], check=True, capture_output=True)
+    if not pathlib.Path(f"{data}/PG_VERSION").exists():
+        subprocess.run(["install", "-d", "-o", "postgres", data, "/var/run/postgresql"], check=True)
+        as_pg(f"{pg_bin}/initdb -D {data} -A trust -U postgres")
+        as_pg(f"{pg_bin}/pg_ctl -D {data} -l {data}/log -o '-p {PG_PORT} -c fsync=off -c timezone=UTC' -w start")
+        as_pg(f"psql -p {PG_PORT} -c \"CREATE ROLE video LOGIN SUPERUSER PASSWORD 'video'\"")
+        as_pg(f"psql -p {PG_PORT} -c 'CREATE DATABASE video_studio_migcheck OWNER video'")
+        subprocess.run(["redis-server", "--daemonize", "yes", "--save", ""], check=True, capture_output=True)
+    else:
+        as_pg(f"psql -p {PG_PORT} -c 'DROP DATABASE IF EXISTS video_studio_migcheck'")
+        as_pg(f"psql -p {PG_PORT} -c 'CREATE DATABASE video_studio_migcheck OWNER video'")
 
 
 def _env(**extra: str) -> dict[str, str]:
     return {"PATH": PATH, "TZ": "UTC", "HOME": "/root", "UV_PROJECT_ENVIRONMENT": "/opt/venv", **extra}
 
 
-@app.function(cpu=2, memory=4096, timeout=1800)
+@app.function(cpu=2, memory=4096, timeout=1800, single_use_containers=True)
 def check_migrations(tree: bytes) -> tuple[int, str]:
     _prepare(tree)
     log = ""
@@ -81,7 +87,7 @@ def check_migrations(tree: bytes) -> tuple[int, str]:
     return 0, log[-1000:]
 
 
-@app.function(cpu=2, memory=4096, timeout=3600)
+@app.function(cpu=2, memory=4096, timeout=3600, single_use_containers=True)
 def run_shard(index: int, files: list[str], tree: bytes, tail: int = 6000) -> tuple[int, int, str, str, float]:
     """Run one group of test files; returns (index, exit code, JUnit XML, output tail, seconds)."""
     start = time.monotonic()

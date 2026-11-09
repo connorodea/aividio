@@ -276,22 +276,28 @@ def test_transcribe_timeout_scales_with_duration():
 @needs_ffmpeg
 @pytest.mark.render
 def test_transcription_that_overruns_its_timeout_fails_the_job(tmp_path, monkeypatch):
+    import threading
     import time
 
     monkeypatch.setattr(cp, "TRANSCRIBE_TIMEOUT_BASE_S", 0)
     monkeypatch.setattr(cp, "TRANSCRIBE_TIMEOUT_PER_S", 0.1)
     source = make_video(tmp_path / "talk.mp4", 4.0, "320x240")
+    release = threading.Event()
 
     def slow(_wav, _lang, _keep):
-        time.sleep(3)
+        release.wait(30)
         return list(SPEECH_WORDS), "en"
 
     started = time.monotonic()
-    with pytest.raises(RenderError, match="speech recognition took longer than"):
-        cp.run_caption_pipeline(
-            source, "mov", "g" * 64, tmp_path / "job", get_settings(), cp.CaptionOptions(), transcriber=slow
-        )
-    assert time.monotonic() - started < 3
+    try:
+        with pytest.raises(RenderError, match="speech recognition took longer than"):
+            cp.run_caption_pipeline(
+                source, "mov", "g" * 64, tmp_path / "job", get_settings(), cp.CaptionOptions(), transcriber=slow
+            )
+        # The transcriber would block for 30 s; a wide bound keeps a loaded host from failing this.
+        assert time.monotonic() - started < 20
+    finally:
+        release.set()
 
 
 class _FakeWhisper:
