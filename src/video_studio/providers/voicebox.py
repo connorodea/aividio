@@ -289,17 +289,34 @@ def _detail(body: bytes) -> str:
 def to_wav(
     data: bytes, out_path: Path, *, speed: float | None = None, host: str = "Voicebox", timeout_s: int = 120
 ) -> Path:
-    """Convert any audio ffmpeg reads to the narration format: mono 16-bit PCM WAV at audio.SAMPLE_RATE."""
+    """Convert the audio a Voicebox server returned to the narration format: mono 16-bit PCM WAV at audio.SAMPLE_RATE.
+
+    The server is the tenant's, so its bytes are untrusted: only WAV, MP3 or M4A (by magic bytes, as voiceover uploads
+    are checked) reaches ffmpeg, read with that demuxer forced, local files only, under the renderer's CPU limit. A
+    playlist or concat script (which would make ffmpeg open other files) is refused before ffmpeg runs.
+    """
+    from video_studio import ingest
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=out_path.parent, prefix=".vb-", suffix=".bin", delete=False) as f:
         f.write(data)
         src = Path(f.name)
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-ac", "1", "-ar", str(SAMPLE_RATE)]
+    try:
+        demuxer = ingest.AUDIO_FAMILY_DEMUXERS[ingest.sniff_audio(src)]
+    except ingest.UploadRejected:
+        src.unlink(missing_ok=True)
+        raise ProviderError(
+            f"Voicebox at {host} returned audio that cannot be decoded: it is not WAV, MP3 or M4A", retryable=False
+        ) from None
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file", "-f", demuxer, "-i", str(src)]
+    cmd += ["-ac", "1", "-ar", str(SAMPLE_RATE)]
     if speed is not None and speed != 1.0:
         cmd += ["-filter:a", f"atempo={speed:.3f}"]
     cmd += ["-c:a", "pcm_s16le", "-f", "wav", str(out_path)]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout_s, preexec_fn=ingest._limits(timeout_s)
+        )
     except subprocess.TimeoutExpired as exc:
         raise ProviderError(f"converting audio from {host} timed out", retryable=True) from exc
     finally:

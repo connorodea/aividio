@@ -490,3 +490,51 @@ def test_full_render_with_a_voicebox_narrator(tmp_path, monkeypatch):
     narr = json.loads((tmp_path / "narration.json").read_text())
     assert (narr["engine"], narr["voice"]) == ("voicebox", "voicebox:p-clone")
     assert summary["duration_ms"] > 0 and (tmp_path / "output.mp4").stat().st_size > 0
+
+
+# --- SEC-1: the tenant's server picks the bytes, so ffmpeg must only ever see audio it was told to expect -------------
+
+HOSTILE_BODIES = {
+    "hls": b"#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:10.0,\nfile:///etc/passwd\n#EXT-X-ENDLIST\n",
+    "ffconcat": b"ffconcat version 1.0\nfile '/etc/passwd'\n",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(HOSTILE_BODIES))
+def test_to_wav_refuses_non_audio_before_ffmpeg_runs(tmp_path, monkeypatch, kind):
+    calls = []
+    monkeypatch.setattr(vb.subprocess, "run", lambda *a, **kw: calls.append((a, kw)))
+    with pytest.raises(ProviderError, match="not WAV, MP3 or M4A") as err:
+        vb.to_wav(HOSTILE_BODIES[kind], tmp_path / "out.wav", host="vb.example.com")
+    assert err.value.retryable is False
+    assert calls == []  # ffmpeg never saw the playlist
+    assert not list(tmp_path.glob(".vb-*")) and not (tmp_path / "out.wav").exists()
+
+
+def test_hostile_server_body_fails_the_narration_without_running_ffmpeg(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(vb.subprocess, "run", lambda *a, **kw: calls.append(a))
+    fake = FakeVoicebox()
+    fake.audio = HOSTILE_BODIES["hls"]
+    with pytest.raises(ProviderError, match="not WAV, MP3 or M4A"):
+        _tts(fake).synthesize("Hello.", tmp_path / "x.wav")
+    assert calls == []
+
+
+def test_to_wav_forces_the_sniffed_demuxer_local_files_only_and_cpu_limits(tmp_path, monkeypatch):
+    seen = {}
+    real_run = vb.subprocess.run
+
+    def spy(cmd, *a, **kw):
+        seen["cmd"], seen["kw"] = list(cmd), kw
+        return real_run(cmd, *a, **kw)
+
+    monkeypatch.setattr(vb.subprocess, "run", spy)
+    out = vb.to_wav(wav_bytes(), tmp_path / "ok.wav")
+    assert _fmt(out)[:3] == (1, 2, 22050)
+    cmd = seen["cmd"]
+    i = cmd.index("-i")
+    pre = cmd[:i]
+    assert pre[pre.index("-protocol_whitelist") + 1] == "file"
+    assert pre[pre.index("-f") + 1] == "wav"
+    assert "preexec_fn" in seen["kw"]

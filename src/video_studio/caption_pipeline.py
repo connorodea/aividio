@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from video_studio import broll
 from video_studio import caption_styles as cs
 from video_studio import edit_ops as eo
-from video_studio.asset_library import chain_fetch, library_fetch
+from video_studio.asset_library import AssetRejected, chain_fetch, clip_container, library_fetch
 from video_studio.captions import Cue, to_srt, to_vtt
 from video_studio.config import Settings
 from video_studio.ingest import durations_agree
@@ -376,6 +376,24 @@ def build_filtergraph(
     return ";\n".join(parts)
 
 
+def broll_inputs(slots: Sequence[broll.BrollSlot]) -> tuple[list[broll.BrollSlot], list[str]]:
+    """ffmpeg input options for the B-roll clips: each one local-file-only with its demuxer forced (sniffed from its
+    magic bytes; a library clip's stored container must agree). A clip that is not MP4/MOV or Matroska/WebM is
+    dropped, like a clip that could not be found, so ffmpeg never reads it. Returns the kept slots and their
+    arguments, in input order."""
+    kept: list[broll.BrollSlot] = []
+    args: list[str] = []
+    for slot in slots:
+        try:
+            container = clip_container(Path(str(slot.path)))
+        except AssetRejected:
+            log.warning("dropping b-roll clip %s: not a video ffmpeg may read", slot.path)
+            continue
+        kept.append(slot)
+        args += ["-protocol_whitelist", "file", "-f", container, "-i", str(slot.path)]
+    return kept, args
+
+
 def render_upload(
     source: Path,
     container: str,
@@ -391,6 +409,7 @@ def render_upload(
     broll_slots: Sequence[broll.BrollSlot] = (),
 ) -> Path:
     work_dir.mkdir(parents=True, exist_ok=True)
+    broll_slots, broll_args = broll_inputs(broll_slots)
     graph = work_dir / "upload_filters.txt"
     graph.write_text(build_filtergraph(edl, crop, zoom_expr, broll_slots=broll_slots))
     total_s = edl.duration_ms / 1000
@@ -399,7 +418,7 @@ def render_upload(
         _ffmpeg(), "-hide_banner", "-y",
         *_source_input(source, container, source_duration_ms / 1000),
         "-protocol_whitelist", "file", "-f", "concat", "-i", str(captions_concat),
-        *[arg for slot in broll_slots for arg in ("-i", str(slot.path))],
+        *broll_args,
         "-/filter_complex", str(graph),
         "-map", "[vout]", "-map", "[aout]",
         *_threads(),

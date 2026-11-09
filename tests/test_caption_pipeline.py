@@ -602,3 +602,82 @@ def test_broll_without_a_stock_key_is_skipped(tmp_path, monkeypatch):
         source, "mov", "f" * 64, tmp_path / "job", get_settings(), opts, transcriber=fake_transcriber()
     )
     assert summary["broll"] == 0
+
+
+# --- SEC-2: every B-roll input is read as a local file with a forced demuxer -----------------------------------------
+
+
+@needs_ffmpeg
+def test_broll_inputs_whitelist_file_and_force_the_demuxer(tmp_path):
+    mp4 = make_video(tmp_path / "a.mp4", 1.0, "160x120")
+    webm = make_video(tmp_path / "b.webm", 1.0, "160x120", "webm")
+    slots = [
+        cp.broll.BrollSlot(0, 1000, "sea", "full", str(mp4)),
+        cp.broll.BrollSlot(1000, 2000, "forest", "full", str(webm)),
+    ]
+    kept, args = cp.broll_inputs(slots)
+    assert kept == slots
+    assert args == [
+        "-protocol_whitelist", "file", "-f", "mov", "-i", str(mp4),
+        "-protocol_whitelist", "file", "-f", "matroska", "-i", str(webm),
+    ]  # fmt: skip
+
+
+def test_broll_inputs_use_the_library_sidecar_container(tmp_path):
+    clip = tmp_path / "c.mp4"
+    clip.write_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 32)
+    (tmp_path / "c.json").write_text(json.dumps({"container": "matroska"}))
+    _, args = cp.broll_inputs([cp.broll.BrollSlot(0, 1000, "q", "full", str(clip))])
+    assert args == ["-protocol_whitelist", "file", "-f", "matroska", "-i", str(clip)]
+
+
+def test_broll_inputs_drop_a_clip_that_is_not_video(tmp_path):
+    good = tmp_path / "good.mp4"
+    good.write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 32)
+    evil = tmp_path / "evil.mp4"
+    evil.write_bytes(b"#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n")
+    slots = [
+        cp.broll.BrollSlot(0, 1000, "q", "full", str(evil)),
+        cp.broll.BrollSlot(1000, 2000, "q", "full", str(good)),
+        cp.broll.BrollSlot(2000, 3000, "q", "full", str(tmp_path / "gone.mp4")),
+    ]
+    kept, args = cp.broll_inputs(slots)
+    assert kept == [slots[1]]
+    assert args == ["-protocol_whitelist", "file", "-f", "mov", "-i", str(good)]
+    assert str(evil) not in args
+
+
+def test_render_upload_passes_broll_through_the_guarded_inputs(tmp_path, monkeypatch):
+    clip = tmp_path / "c.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 32)
+    evil = tmp_path / "evil.mp4"
+    evil.write_bytes(b"ffconcat version 1.0\nfile '/etc/passwd'\n")
+    seen = {}
+
+    def fake_run(cmd, timeout_s, total_s, progress):
+        seen["cmd"] = cmd
+        (tmp_path / "out.partial.mp4").write_bytes(b"x")
+
+    monkeypatch.setattr(cp, "_run_with_progress", fake_run)
+    edl = eo.Edl(3000, (eo.Segment(0, 3000, 0),), ())
+    slots = [
+        cp.broll.BrollSlot(500, 1500, "sea", "full", str(evil)),
+        cp.broll.BrollSlot(1500, 2500, "sea", "full", str(clip)),
+    ]
+    cp.render_upload(
+        tmp_path / "src.mp4", "mov", edl, (202, 360, 220, 0), None, tmp_path / "cap.txt",
+        tmp_path / "work", tmp_path / "out.mp4", 60, 3000, broll_slots=slots,
+    )  # fmt: skip
+    cmd = seen["cmd"]
+    assert str(evil) not in cmd
+    i = cmd.index(str(clip))
+    assert cmd[i - 5 : i] == ["-protocol_whitelist", "file", "-f", "mov", "-i"]
+    graph = (tmp_path / "work" / "upload_filters.txt").read_text()
+    assert "[2:v]" in graph and "[3:v]" not in graph  # the graph was built for the one clip that was kept
+
+
+def test_broll_inputs_drop_a_clip_whose_bytes_changed_after_the_check(tmp_path):
+    clip = tmp_path / "c.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 32)
+    (tmp_path / "c.json").write_text(json.dumps({"container": "matroska"}))
+    assert cp.broll_inputs([cp.broll.BrollSlot(0, 1000, "q", "full", str(clip))]) == ([], [])
