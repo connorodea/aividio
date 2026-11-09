@@ -58,6 +58,27 @@ def test_find_retakes_ignores_distant_repeats_and_short_runs():
     assert find_retakes([w("go", 0, 1), w("go", 2, 3), w("go", 4, 5)]) == []
 
 
+def test_find_retakes_matches_near_identical_words_and_keeps_the_last_of_three():
+    # Whisper spells a repeated word differently ("recieve"/"receive", "gonna"/"gona"); the last attempt survives.
+    text = "okay we gona recieve it okay we gonna receive it okay we gonna receive it today".split()
+    words = [w(t, i * 100, i * 100 + 90) for i, t in enumerate(text)]
+    assert find_retakes(words) == [(0, 5), (5, 10)]
+
+
+def test_find_retakes_does_not_merge_different_phrases():
+    text = "we sell red shoes and we sell blue shoes too".split()
+    words = [w(t, i * 100, i * 100 + 90) for i, t in enumerate(text)]
+    assert find_retakes(words) == []
+
+
+def test_bad_takes_can_be_removed_without_removing_fillers():
+    text = "so um the thing is the thing is that it works".split()
+    words = [w(t, i * 100, i * 100 + 90) for i, t in enumerate(text)]
+    only_takes = CutOptions(remove_silences=False, remove_fillers=False, remove_retakes=True)
+    reasons = {r.reason for r in build_edl(words, [], 2000, only_takes).removals}
+    assert "retake" in reasons and "filler" not in reasons
+
+
 SPEECH = [w("Hello", 1000, 1400), w("world.", 1500, 2000), w("Next", 4000, 4300), w("part", 4400, 4800)]
 
 

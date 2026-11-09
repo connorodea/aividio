@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
+from difflib import SequenceMatcher
 
 # Disfluencies Whisper writes out when prompted to keep them. Ambiguous words ("like", "so", "well") are not here:
 # cutting them by word alone would remove meaning as often as it removes filler.
@@ -133,12 +134,18 @@ def is_filler(word: Word) -> bool:
     return _norm(word.text) in FILLERS
 
 
+def _same_word(a: str, b: str) -> bool:
+    """Equal, or spelled so alike (ASR drift: "gona"/"gonna") that it is the same spoken word. Short words must match
+    exactly: "we"/"he" are different words."""
+    return a == b or (min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.8)
+
+
 def find_retakes(words: Sequence[Word], min_run: int = 3, max_lookahead: int = 12) -> list[tuple[int, int]]:
     """Index ranges [i, j) of abandoned takes: the speaker starts a phrase, stops, and says it again.
 
-    A retake is detected when the `min_run` normalised words starting at i reappear starting at j, with
-    i < j <= i + max_lookahead. Words i..j-1 (the first, abandoned attempt) are removed; the second attempt
-    stays. Scans left to right and never overlaps two retakes.
+    A retake is detected when the `min_run` normalised words starting at i reappear starting at j (word for
+    word, allowing ASR spelling drift), with i < j <= i + max_lookahead. Words i..j-1 (the first, abandoned
+    attempt) are removed; the second attempt stays. Scans left to right and never overlaps two retakes.
     """
     norm = [_norm(w.text) for w in words]
     found: list[tuple[int, int]] = []
@@ -150,7 +157,7 @@ def find_retakes(words: Sequence[Word], min_run: int = 3, max_lookahead: int = 1
                 (
                     j
                     for j in range(i + 1, min(i + max_lookahead, len(words) - min_run) + 1)
-                    if norm[j : j + min_run] == run
+                    if all(_same_word(x, y) for x, y in zip(norm[j : j + min_run], run, strict=True))
                 ),
                 None,
             )

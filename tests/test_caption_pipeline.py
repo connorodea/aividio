@@ -411,6 +411,12 @@ def test_jobs_that_arrive_during_a_load_share_one_load():
     assert len(calls) == 1
 
 
+def test_bad_takes_option_is_independent_of_fillers():
+    assert cp.CaptionOptions().remove_bad_takes is None
+    opts = cp.CaptionOptions(remove_fillers=False, remove_bad_takes=True)
+    assert opts.remove_bad_takes is True and opts.remove_fillers is False
+
+
 def test_silence_pace_option_is_validated_and_overrides_the_threshold():
     assert cp.CaptionOptions().silence_pace is None
     assert cp.CaptionOptions(silence_pace="fast").silence_pace == "fast"
