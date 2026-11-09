@@ -207,6 +207,79 @@ def _agent_reconcile(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fish_agent(args: argparse.Namespace) -> int:
+    """Provision, inspect, or bind a WhatsApp Business number to the Fish Audio Voice Agent."""
+    import os
+
+    from video_studio.config import get_settings
+    from video_studio.fish_agent import DEFAULT_AGENT_NAME, FishAgentClient
+
+    settings = get_settings()
+    fish_key = getattr(args, "fish_api_key", None) or settings.fish_api_key or os.environ.get("VS_FISH_API_KEY", "")
+    with FishAgentClient(fish_key) as client:
+        if args.fagent_cmd == "status":
+            agents = client.list_agents()
+            tools = client.list_tools()
+            phones = client.list_phone_numbers()
+            print(
+                json.dumps(
+                    {
+                        "agents": [
+                            {
+                                "id": a.get("agent_id") or a.get("id"),
+                                "name": a.get("name"),
+                                "status": a.get("status"),
+                                "publication_state": a.get("publication_state"),
+                                "published_version_number": a.get("published_version_number"),
+                            }
+                            for a in agents
+                        ],
+                        "tools": [
+                            {
+                                "id": t.get("tool_id") or t.get("id"),
+                                "name": t.get("name"),
+                                "method": t.get("method"),
+                                "url": t.get("url"),
+                                "used_by": t.get("used_by"),
+                            }
+                            for t in tools
+                        ],
+                        "phone_numbers": phones,
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+        if args.fagent_cmd == "bind-whatsapp":
+            target_agent = args.agent_id or settings.fish_agent_id
+            if not target_agent:
+                for item in client.list_agents():
+                    if item.get("name") == DEFAULT_AGENT_NAME:
+                        target_agent = str(item.get("agent_id") or item.get("id"))
+                        break
+            if not target_agent:
+                print("error: no agent_id given and no FilmFusion Studio Agent found", file=sys.stderr)
+                return 1
+            bound = client.bind_phone_number(args.phone_number_id, target_agent)
+            print(json.dumps(bound, indent=2))
+            return 0
+        studio_key = getattr(args, "studio_api_key", None) or os.environ.get("VS_API_KEY")
+        result = client.provision_studio_agent(
+            studio_base_url=args.studio_url,
+            studio_api_key=studio_key,
+            agent_id=args.agent_id,
+            agent_name=args.name,
+            voice_id=args.voice_id,
+            tts_model=args.tts_model,
+            webhook_secret=args.webhook_secret,
+            phone_number_id=args.phone_number_id,
+            publish=not args.no_publish,
+            settings=settings,
+        )
+        print(json.dumps(result, indent=2))
+        return 0
+
+
 # ---------- client commands (talk to the HTTP API) ----------
 
 _CONSOLE = None
@@ -1455,6 +1528,36 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--note", required=True, help="where the figure came from")
     p.set_defaults(func=_agent_reconcile)
 
+    p = sub.add_parser(
+        "fish-agent",
+        help="Fish Audio WhatsApp Voice Agent (docs/FISH_WHATSAPP_AGENT.md): setup, status, bind-whatsapp",
+    )
+    fasub = p.add_subparsers(dest="fagent_cmd", required=True)
+    fa_setup = fasub.add_parser("setup", help="Provision or update the FilmFusion Voice Agent and webhook tools")
+    fa_setup.add_argument(
+        "--studio-url", help="Public HTTPS base URL of FilmFusion (default: https://studio.medicalrxlab.com)"
+    )
+    fa_setup.add_argument("--studio-api-key", help="Tenant API key for FilmFusion webhook tools (or set VS_API_KEY)")
+    fa_setup.add_argument("--fish-api-key", help="Fish Audio API key (default: VS_FISH_API_KEY)")
+    fa_setup.add_argument("--agent-id", help="Existing Fish Audio agent ID to update")
+    fa_setup.add_argument("--name", default="FilmFusion Studio Agent", help="Agent display name")
+    fa_setup.add_argument("--voice-id", help="Fish Audio voice ID (default: VS_FISH_AUDIO_VOICE)")
+    fa_setup.add_argument("--tts-model", help="Fish Audio agent TTS model: drama-3 or s2.1-pro")
+    fa_setup.add_argument("--webhook-secret", help="HMAC signing secret for inbound/post-call webhooks")
+    fa_setup.add_argument("--phone-number-id", help="Optional WhatsApp phone_number_id to bind immediately")
+    fa_setup.add_argument("--no-publish", action="store_true", help="Update draft without publishing a live version")
+    fa_setup.set_defaults(func=_fish_agent)
+    fa_status = fasub.add_parser(
+        "status", help="Show provisioned Fish Audio agents, webhook tools, and WhatsApp numbers"
+    )
+    fa_status.add_argument("--fish-api-key", help="Fish Audio API key (default: VS_FISH_API_KEY)")
+    fa_status.set_defaults(func=_fish_agent)
+    fa_bind = fasub.add_parser("bind-whatsapp", help="Bind an imported WhatsApp phone_number_id to the agent")
+    fa_bind.add_argument("phone_number_id", help="Phone number ID from `video-studio fish-agent status`")
+    fa_bind.add_argument("--agent-id", help="Agent ID to bind (default: FilmFusion Studio Agent)")
+    fa_bind.add_argument("--fish-api-key", help="Fish Audio API key (default: VS_FISH_API_KEY)")
+    fa_bind.set_defaults(func=_fish_agent)
+
     args = parser.parse_args(argv)
     if args.no_color:
         import os
@@ -1468,9 +1571,10 @@ def main(argv: list[str] | None = None) -> int:
         return 130
     except Exception as exc:
         from video_studio.client import ClientError
+        from video_studio.fish_agent import FishAgentError
         from video_studio.youtube import PublishError
 
-        if isinstance(exc, ClientError | PublishError):
+        if isinstance(exc, ClientError | PublishError | FishAgentError):
             print(f"error: {exc}", file=sys.stderr)
             return 1
         raise
