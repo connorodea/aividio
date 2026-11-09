@@ -1,0 +1,804 @@
+"""The studio's jobs. Each runs inside the same job machinery as a video (claim, heartbeat, retry, cancel, quota),
+picked by `Job.kind`; `Job.options` says which project and what to do, and `run` returns the summary stored as the
+job result.
+
+  studio_transcribe  words with timings                       -> transcript.txt/.srt/.vtt/.json
+  studio_render      the project's current cut                -> output.mp4 (or .m4a), captions, edit.otio/.fcpxml/.edl
+  studio_clips       the best short vertical clips            -> clip-1.mp4 ..., clips.json
+  studio_cleanup     denoised, equalised, levelled sound      -> output.mp4 (or .m4a), as a new project
+  studio_revoice     one phrase spoken again in a TTS voice   -> output.mp4 (or .m4a), as a new project
+  studio_animate     a topic made into an animated video      -> output.mp4, production.json, as a new project
+
+`duration_ms` in a result is the length of a video the job made: the plan's render quota is charged for it. A job that
+only reads media (transcribe) reports `media_ms` instead.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import subprocess
+import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+
+from sqlalchemy import select
+
+from video_studio import edit_ops as eo
+from video_studio.config import Settings
+from video_studio.db import Job, StudioEdit, StudioProject, session_scope, utcnow
+from video_studio.pipeline import Cancelled
+from video_studio.providers.base import ProviderError
+from video_studio.render import RenderError, _ffmpeg, _limits
+from video_studio.studio import audio_fx, textedit, timeline_export
+from video_studio.studio import transcript as tr
+from video_studio.studio import usage as meter
+from video_studio.studio.render import RenderOptions, render_cut
+from video_studio.studio.sources import Source, locate
+
+log = logging.getLogger(__name__)
+KINDS = (
+    "studio_import",
+    "studio_transcribe",
+    "studio_render",
+    "studio_clips",
+    "studio_cleanup",
+    "studio_revoice",
+    "studio_animate",
+)
+WHISPER_MODELS = ("tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en")
+ProgressFn = Callable[[float, str], None]
+
+
+class Context:
+    """What a runner needs: the job, settings, its directory, and the three ways it talks to the job machinery."""
+
+    def __init__(
+        self,
+        job: Job,
+        settings: Settings,
+        directory: Path,
+        on_stage: Callable[[str], None],
+        is_cancelled: Callable[[], bool],
+        on_progress: ProgressFn,
+        max_output_ms: int,
+    ) -> None:
+        self.job, self.settings, self.dir = job, settings, directory
+        self.on_stage, self.is_cancelled, self.on_progress = on_stage, is_cancelled, on_progress
+        self.max_output_ms = max_output_ms
+        self.options = job.options or {}
+        self.timeout = settings.render_timeout_s
+
+    def stage(self, name: str, fraction: float = 0.0, detail: str = "") -> None:
+        if self.is_cancelled():
+            raise Cancelled(name)
+        self.on_stage(name)
+        self.on_progress(fraction, detail or name)
+
+
+# ---------- project access ----------
+
+
+def load_project(job: Job) -> StudioProject:
+    with session_scope() as db:
+        pid = (job.options or {}).get("project_id")
+        project = db.get(StudioProject, uuid.UUID(pid)) if pid else None
+        if project is None or project.tenant_id != job.tenant_id or project.deleted_at is not None:
+            raise RenderError("the project was deleted")
+        db.expunge(project)
+        return project
+
+
+def project_transcript(project: StudioProject) -> tr.Transcript:
+    if not project.transcript:
+        raise RenderError("the project has no transcript yet; transcribe it first")
+    return tr.Transcript.from_json(project.transcript)
+
+
+def project_edl(project: StudioProject, duration_ms: int) -> eo.Edl:
+    return eo.Edl.from_json(project.edl) if project.edl else textedit.whole(duration_ms)
+
+
+def derive_project(
+    job: Job, parent: StudioProject, name: str, transcript: tr.Transcript | None, edl: eo.Edl | None, duration_ms: int
+) -> uuid.UUID:
+    """A new project whose media is this job's output, in the parent's folder."""
+    with session_scope() as db:
+        taken = set(db.scalars(select(StudioProject.name).where(StudioProject.tenant_id == job.tenant_id)))
+        from video_studio.studio.sources import new_name
+
+        child = StudioProject(
+            tenant_id=job.tenant_id,
+            name=new_name(name[:200], taken),
+            folder=parent.folder,
+            kind=parent.kind,
+            source_job_id=job.id,
+            duration_ms=duration_ms,
+            transcript=transcript.to_json() if transcript else None,
+            edl=edl.to_json() if edl else None,
+            spec=parent.spec,
+            tts_voice=parent.tts_voice,
+        )
+        db.add(child)
+        db.flush()
+        return child.id
+
+
+# ---------- transcription ----------
+
+
+def make_transcriber(settings: Settings, deadline: float, model: str):
+    """Module-level so tests can replace speech recognition."""
+    from video_studio.caption_pipeline import whisper_transcriber
+
+    return whisper_transcriber(settings.model_copy(update={"upload_whisper_model": model}), deadline=deadline)
+
+
+def transcribe_source(ctx: Context, source: Source, work: Path, fraction: tuple[float, float]) -> tr.Transcript:
+    from video_studio.caption_pipeline import _transcribe_with_timeout, extract_audio, transcribe_timeout_s
+
+    model = ctx.options.get("model") or ctx.settings.studio_whisper_model or ctx.settings.upload_whisper_model
+    if model not in WHISPER_MODELS:
+        raise RenderError(f"unknown speech model {model!r}; choose one of {', '.join(WHISPER_MODELS)}")
+    lo, hi = fraction
+    wav = work / "audio.wav"
+    ctx.stage("transcribe", lo, "reading the audio")
+    extract_audio(source.path, source.container, wav, ctx.timeout, source.duration_ms)
+    ctx.on_progress(lo + (hi - lo) * 0.2, "listening")
+    limit = transcribe_timeout_s(source.duration_ms)
+    fn = make_transcriber(ctx.settings, time.monotonic() + limit, model)
+    language = ctx.options.get("language")
+    words, detected = _transcribe_with_timeout(fn, wav, language, True, limit)
+    ctx.on_progress(hi, "transcribed")
+    return tr.Transcript(tuple(words), detected or language, model)
+
+
+def write_transcript_files(directory: Path, transcript: tr.Transcript, edl: eo.Edl | None = None) -> None:
+    for fmt in tr.FORMATS:
+        text, _ = tr.render(transcript, fmt, edl)
+        (directory / f"transcript.{fmt}").write_text(text, encoding="utf-8")
+
+
+def run_transcribe(ctx: Context) -> dict:
+    project = load_project(ctx.job)
+    ctx.stage("read", 0.02, "finding the media")
+    source = locate(ctx.settings, project)
+    transcript = transcribe_source(ctx, source, ctx.dir / "work", (0.05, 0.9))
+    ctx.dir.mkdir(parents=True, exist_ok=True)
+    write_transcript_files(ctx.dir, transcript)
+    with session_scope() as db:
+        row = db.get(StudioProject, project.id)
+        if row is None or row.deleted_at is not None:
+            raise RenderError("the project was deleted")
+        row.transcript, row.duration_ms = transcript.to_json(), source.duration_ms
+        # A new transcript renumbers the words, so a cut made from the old numbering no longer means anything.
+        if project.transcript:
+            row.edl = None
+    return {
+        "kind": "studio_transcribe",
+        "project_id": str(project.id),
+        "words": len(transcript.words),
+        "language": transcript.language,
+        "model": transcript.model,
+        "media_ms": source.duration_ms,
+        "usage": [meter.charge("media_minutes", meter.minutes(source.duration_ms))],
+    }
+
+
+# ---------- render ----------
+
+
+def _caption_file(directory: Path, words: list[eo.Word]) -> None:
+    (directory / "captions.srt").write_text(tr.to_srt(words), encoding="utf-8")
+
+
+def _timeline_files(
+    directory: Path, edl: eo.Edl, source: Source, words: list[eo.Word], name: str, path_hint: str
+) -> None:
+    src = timeline_export.ExportSource(
+        name, path_hint, source.duration_ms, source.width or 1920, source.height or 1080, source.fps, source.has_audio
+    )
+    caps = [timeline_export.ExportCaption(text, a, b) for a, b, text in tr.cues(words)]
+    (directory / "edit.otio").write_text(timeline_export.to_otio(edl, src, caps, name), encoding="utf-8")
+    (directory / "edit.fcpxml").write_text(timeline_export.to_fcpxml(edl, src, caps, name), encoding="utf-8")
+    (directory / "edit.edl").write_text(timeline_export.to_cmx3600(edl, src, name), encoding="utf-8")
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _edited(project: StudioProject, source: Source, max_ms: int) -> tuple[tr.Transcript | None, eo.Edl, list[eo.Word]]:
+    edl = project_edl(project, source.duration_ms)
+    if max_ms and edl.duration_ms > max_ms:
+        edl = eo.limit_edl(edl, max_ms)
+    transcript = tr.Transcript.from_json(project.transcript) if project.transcript else None
+    words = [w for _, w in tr.edited_words(edl, transcript.words)] if transcript else []
+    return transcript, edl, words
+
+
+def _options(ctx: Context, source: Source) -> RenderOptions:
+    o = ctx.options
+    return RenderOptions(
+        aspect=o.get("aspect", "source"),
+        caption_style=o.get("caption_style"),
+        normalize=o.get("normalize", True),
+        center_x=0.5,
+    )
+
+
+def run_render(ctx: Context) -> dict:
+    project = load_project(ctx.job)
+    ctx.stage("read", 0.02, "finding the media")
+    source = locate(ctx.settings, project)
+    transcript, edl, words = _edited(project, source, ctx.max_output_ms)
+    options = _options(ctx, source)
+    if options.caption_style and transcript is None:
+        raise RenderError("captions need a transcript; transcribe the project first")
+    if options.aspect == "9:16" and not source.has_video:
+        raise RenderError("an audio file has no picture to make vertical")
+    if source.has_video and options.aspect == "9:16":
+        from video_studio.caption_pipeline import subject_center
+
+        options = RenderOptions(
+            **{
+                **options.__dict__,
+                "center_x": subject_center(source.path, source.container, source.duration_ms, ctx.timeout),
+            }
+        )
+    ctx.stage("render", 0.05, "rendering")
+    name = "output.mp4" if source.has_video else "output.m4a"
+    ctx.dir.mkdir(parents=True, exist_ok=True)
+    summary = render_cut(
+        source,
+        edl,
+        words,
+        ctx.dir / name,
+        ctx.dir / "work",
+        options,
+        ctx.timeout,
+        lambda f: ctx.on_progress(0.05 + 0.85 * f, f"rendering {f:.0%}"),
+    )
+    ctx.on_progress(0.95, "writing the edit files")
+    if transcript is not None:
+        write_transcript_files(ctx.dir, transcript, edl)
+        _caption_file(ctx.dir, words)
+    _timeline_files(ctx.dir, edl, source, words, project.name, f"{project.name}")
+    (ctx.dir / "cut.json").write_text(json.dumps(edl.to_json(), indent=2), encoding="utf-8")
+    summary.update(
+        {
+            "kind": "studio_render",
+            "project_id": str(project.id),
+            "sha256": _sha256(ctx.dir / name),
+            "file": name,
+            "words": len(words),
+            "cuts": max(0, len(edl.segments) - 1),
+            "removed_ms": edl.removed_ms,
+            "aspect": options.aspect,
+            "captions": options.caption_style,
+            "usage": [meter.charge("media_minutes", meter.minutes(edl.duration_ms)), meter.charge("renders", 1)],
+        }
+    )
+    return summary
+
+
+# ---------- clips ----------
+
+
+def run_clips(ctx: Context) -> dict:
+    from video_studio.clips import find_clips
+    from video_studio.longvideo import segments_from_words
+
+    project = load_project(ctx.job)
+    ctx.stage("read", 0.02, "finding the media")
+    source = locate(ctx.settings, project)
+    if not source.has_video:
+        raise RenderError("clips are vertical videos; this project is audio only")
+    transcript, edl, words = _edited(project, source, 0)
+    if transcript is None or not words:
+        raise RenderError("finding clips needs a transcript; transcribe the project first")
+    o = ctx.options
+    count = min(int(o.get("count", 3)), ctx.settings.studio_max_clips)
+    found = find_clips(
+        segments_from_words([(w.text, w.start_ms, w.end_ms) for w in words]),
+        min_s=int(o.get("min_seconds", 20)),
+        max_s=int(o.get("max_seconds", 60)),
+        count=count,
+    )
+    if not found:
+        raise RenderError("no part of this media is long enough and complete enough to make a clip")
+    from video_studio.caption_pipeline import subject_center
+
+    center = subject_center(source.path, source.container, source.duration_ms, ctx.timeout)
+    style = o.get("caption_style")
+    out: list[dict] = []
+    total_ms = 0
+    for n, clip in enumerate(found, 1):
+        ctx.stage("clip", 0.05 + 0.9 * (n - 1) / len(found), f"clip {n} of {len(found)}")
+        piece = textedit.slice_edl(edl, clip.start_ms, clip.end_ms)
+        clip_words = [w for _, w in tr.edited_words(piece, transcript.words)]
+        name = f"clip-{n}.mp4"
+        made = render_cut(
+            source,
+            piece,
+            clip_words,
+            ctx.dir / name,
+            ctx.dir / "work" / f"clip{n}",
+            RenderOptions(aspect="9:16", caption_style=style, normalize=True, center_x=center),
+            ctx.timeout,
+            lambda f, n=n: ctx.on_progress(0.05 + 0.9 * (n - 1 + f) / len(found), f"clip {n} of {len(found)}"),
+        )
+        total_ms += made["duration_ms"]
+        out.append(
+            {
+                "file": name,
+                "start_ms": clip.start_ms,
+                "end_ms": clip.end_ms,
+                "duration_ms": made["duration_ms"],
+                "score": round(clip.score, 3),
+                "reasons": list(clip.reasons),
+                "text": clip.text[:300],
+            }
+        )
+    (ctx.dir / "clips.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    return {
+        "kind": "studio_clips",
+        "project_id": str(project.id),
+        "clips": out,
+        "duration_ms": total_ms,
+        "usage": [meter.charge("media_minutes", meter.minutes(total_ms)), meter.charge("renders", len(out))],
+    }
+
+
+# ---------- audio ----------
+
+
+def _decode_audio(source: Source, wav: Path, timeout: int) -> Path:
+    """The source's sound as a 48 kHz stereo WAV, read with the demuxer forced and no network access."""
+    wav.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        _ffmpeg(), "-hide_banner", "-y", "-protocol_whitelist", "file", "-f", source.container,
+        "-t", f"{source.duration_ms / 1000:.3f}", "-i", str(source.path), "-vn", "-ac", "2", "-ar", "48000",
+        "-c:a", "pcm_s16le", str(wav),
+    ]  # fmt: skip
+    try:
+        done = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=_limits(timeout))
+    except subprocess.TimeoutExpired as exc:
+        raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
+    if done.returncode != 0:
+        raise RenderError(done.stderr.decode(errors="replace")[-2000:])
+    return wav
+
+
+def _mux(source: Source, audio: Path, out: Path, timeout: int, hold: tuple[int, int, int] | None = None) -> Path:
+    """New sound under the source's picture. With `hold` = (start_ms, end_ms, new_length_ms) the picture of that stretch
+    is held on its last frame, or cut short, to last as long as the new sound."""
+    if not source.has_video:
+        cmd = [_ffmpeg(), "-hide_banner", "-y", "-i", str(audio), "-c:a", "aac", "-b:a", "160k", "-f", "ipod", str(out)]
+    else:
+        graph = None
+        cmd = [
+            _ffmpeg(),
+            "-hide_banner",
+            "-y",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            source.container,
+            "-i",
+            str(source.path),
+            "-i",
+            str(audio),
+        ]
+        if hold is None:
+            codec = (
+                ["-c:v", "copy"]
+                if source.video_codec == "h264"
+                else ["-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p"]
+            )
+            cmd += ["-map", "0:v:0", "-map", "1:a:0", *codec, "-shortest"]
+        else:
+            a, b, new = (x / 1000 for x in hold)
+            if new >= b - a:
+                pad = f"tpad=stop_mode=clone:stop_duration={new - (b - a):.3f}"
+                middle = f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS,{pad}[m]"
+            else:
+                middle = f"[0:v]trim=start={a:.3f}:end={a + new:.3f},setpts=PTS-STARTPTS[m]"
+            graph = ";".join(
+                [
+                    f"[0:v]trim=end={a:.3f},setpts=PTS-STARTPTS[h]",
+                    middle,
+                    f"[0:v]trim=start={b:.3f},setpts=PTS-STARTPTS[t]",
+                    "[h][m][t]concat=n=3:v=1:a=0,format=yuv420p[vout]",
+                ]
+            )
+            cmd += [
+                "-filter_complex",
+                graph,
+                "-map",
+                "[vout]",
+                "-map",
+                "1:a:0",
+                "-c:v",
+                "libx264",
+                "-crf",
+                "18",
+                "-shortest",
+            ]
+        cmd += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
+    try:
+        done = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=_limits(timeout))
+    except subprocess.TimeoutExpired as exc:
+        raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
+    if done.returncode != 0:
+        raise RenderError(done.stderr.decode(errors="replace")[-2000:])
+    return out
+
+
+def run_cleanup(ctx: Context) -> dict:
+    project = load_project(ctx.job)
+    ctx.stage("read", 0.03, "finding the media")
+    source = locate(ctx.settings, project)
+    work = ctx.dir / "work"
+    wav = _decode_audio(source, work / "audio.wav", ctx.timeout)
+    ctx.stage("cleanup", 0.2, "cleaning the sound")
+    o = ctx.options
+    report = audio_fx.cleanup_audio(
+        wav,
+        work / "clean.wav",
+        denoise=o.get("denoise", True),
+        eq=o.get("eq", True),
+        target_lufs=float(o.get("target_lufs", -16.0)),
+        timeout=ctx.timeout,
+    )
+    ctx.stage("mux", 0.8, "putting it back under the picture")
+    name = "output.mp4" if source.has_video else "output.m4a"
+    out = _mux(source, work / "clean.wav", ctx.dir / name, ctx.timeout)
+    transcript = tr.Transcript.from_json(project.transcript) if project.transcript else None
+    edl = eo.Edl.from_json(project.edl) if project.edl else None
+    child = derive_project(ctx.job, project, f"{project.name} (clean sound)", transcript, edl, source.duration_ms)
+    return {
+        "kind": "studio_cleanup",
+        "project_id": str(child),
+        "parent_project_id": str(project.id),
+        "file": name,
+        "duration_ms": audio_fx.duration_ms(out),
+        "size_bytes": out.stat().st_size,
+        "loudness_before": report.before.__dict__,
+        "loudness_after": report.after.__dict__,
+        "filters": report.filters,
+        "usage": [meter.charge("media_minutes", meter.minutes(source.duration_ms)), meter.charge("renders", 1)],
+    }
+
+
+def synthesize(ctx: Context, text: str, voice: str | None, speed: float | None, out: Path) -> Path:
+    from video_studio.pipeline import build_providers
+    from video_studio.voicebox import PREFIX, tts_for_job
+
+    if voice and voice.startswith(PREFIX):
+        tts = tts_for_job(ctx.settings, ctx.job.tenant_id, voice, speed)
+    else:
+        tts = build_providers(ctx.settings, None, voice=voice, speed=speed).tts
+    return tts.synthesize(text, out)
+
+
+def run_revoice(ctx: Context) -> dict:
+    project = load_project(ctx.job)
+    o = ctx.options
+    ctx.stage("read", 0.03, "finding the media")
+    source = locate(ctx.settings, project)
+    transcript = project_transcript(project)
+    first, last, text = int(o["from_word"]), int(o["to_word"]), " ".join(str(o["text"]).split())
+    if last >= len(transcript.words) or first > last:
+        raise RenderError(
+            f"the project has words 0 to {len(transcript.words) - 1}; {first} to {last} is not among them"
+        )
+    voice = o.get("voice") or project.tts_voice
+    if not voice:
+        raise RenderError("name a voice: this media has no text-to-speech voice of its own (a recording of a person)")
+    work = ctx.dir / "work"
+    wav = _decode_audio(source, work / "audio.wav", ctx.timeout)
+    start, end = transcript.words[first].start_ms, transcript.words[last].end_ms
+    ctx.stage("speak", 0.3, "speaking the new phrase")
+    spoken = synthesize(ctx, text, voice, o.get("speed"), work / "spoken.wav")
+    ctx.stage("splice", 0.6, "joining it in")
+    report = audio_fx.splice_phrase(wav, work / "spliced.wav", start_ms=start, end_ms=end, replacement=spoken)
+    ctx.stage("mux", 0.8, "putting it under the picture")
+    name = "output.mp4" if source.has_video else "output.m4a"
+    out = _mux(
+        source,
+        work / "spliced.wav",
+        ctx.dir / name,
+        ctx.timeout,
+        (start, end, report.replacement_ms) if source.has_video else None,
+    )
+    new_len = report.replacement_ms
+    old = [(w.text, w.start_ms, w.end_ms) for w in transcript.words]
+    kept = audio_fx.shift_after(old, start, end, report.delta_ms)
+    tokens = text.split()
+    weights = [max(1, len(t)) for t in tokens]
+    cursor, spoken_words = start, []
+    for token, weight in zip(tokens, weights, strict=True):
+        span = round(new_len * weight / sum(weights))
+        spoken_words.append((token, cursor, cursor + max(1, span)))
+        cursor += span
+    merged = sorted([*kept, *spoken_words], key=lambda w: w[1])
+    new_transcript = tr.Transcript(tuple(eo.Word(*w) for w in merged), transcript.language, transcript.model)
+    old_edl = project_edl(project, source.duration_ms)
+    new_duration = audio_fx.duration_ms(out)
+    new_edl = textedit.remap_after_splice(old_edl, start, end, new_len, new_duration) if project.edl else None
+    child = derive_project(ctx.job, project, f"{project.name} (re-voiced)", new_transcript, new_edl, new_duration)
+    return {
+        "kind": "studio_revoice",
+        "project_id": str(child),
+        "parent_project_id": str(project.id),
+        "file": name,
+        "duration_ms": new_duration,
+        "size_bytes": out.stat().st_size,
+        "delta_ms": report.delta_ms,
+        "voice": voice,
+        "video_held": bool(source.has_video and report.delta_ms != 0),
+        "usage": [
+            meter.charge("tts_chars", len(text)),
+            meter.charge("media_minutes", meter.minutes(source.duration_ms)),
+            meter.charge("renders", 1),
+        ],
+    }
+
+
+# ---------- animated video ----------
+
+
+def run_animate(ctx: Context) -> dict:
+    from video_studio.studio.animation import AnimationError, AnimationRequest, get_backend
+
+    o = ctx.options
+    if ctx.settings.studio_animation == "off":
+        raise RenderError("animated videos are not switched on for this server")
+    backend = get_backend(ctx.settings.studio_animation)
+    ok, reason = backend.available()
+    if not ok:
+        raise RenderError(f"the animation generator is not ready: {reason}")
+    request = AnimationRequest(
+        topic=o["topic"],
+        format=o.get("format", "short_reflection"),
+        aspect=o.get("aspect", "16:9"),
+        backend=ctx.settings.studio_animation_render_backend,
+    )
+    ctx.stage("animate", 0.02, "starting the generator")
+    try:
+        result = backend.generate(
+            request,
+            ctx.dir / "animation",
+            on_progress=lambda f, m: ctx.on_progress(0.02 + 0.8 * f, m),
+            is_cancelled=ctx.is_cancelled,
+            timeout_s=ctx.settings.studio_animation_timeout_s,
+        )
+    except AnimationError as exc:
+        if ctx.is_cancelled():
+            raise Cancelled("animate") from exc
+        raise ProviderError(str(exc), retryable=bool(getattr(exc, "retryable", False))) from exc
+    import shutil
+
+    shutil.copyfile(result.video, ctx.dir / "output.mp4")
+    spec = None
+    if result.spec_path and result.spec_path.is_file():
+        shutil.copyfile(result.spec_path, ctx.dir / "production.json")
+        spec = json.loads((ctx.dir / "production.json").read_text())
+    if result.captions_path and result.captions_path.is_file():
+        shutil.copyfile(result.captions_path, ctx.dir / "captions.srt")
+    shutil.rmtree(ctx.dir / "animation", ignore_errors=True)
+    source = Source(ctx.dir / "output.mp4", "mov", True, True, result.duration_ms, 0, 0, 24.0)
+    voice = ((spec or {}).get("voice") or {}).get("voice") if isinstance(spec, dict) else None
+    with session_scope() as db:
+        taken = set(db.scalars(select(StudioProject.name).where(StudioProject.tenant_id == ctx.job.tenant_id)))
+        from video_studio.studio.sources import new_name
+
+        project = StudioProject(
+            tenant_id=ctx.job.tenant_id,
+            name=new_name(str(o.get("name") or o["topic"])[:200], taken),
+            folder=o.get("folder", "/"),
+            kind="animated",
+            source_job_id=ctx.job.id,
+            duration_ms=result.duration_ms,
+            spec=spec,
+            tts_voice=str(voice)[:80] if voice else None,
+        )
+        db.add(project)
+        db.flush()
+        project_id = project.id
+    ctx.stage("transcribe", 0.85, "writing the transcript")
+    transcript = transcribe_source(ctx, source, ctx.dir / "work", (0.85, 0.98))
+    write_transcript_files(ctx.dir, transcript)
+    with session_scope() as db:
+        row = db.get(StudioProject, project_id)
+        row.transcript = transcript.to_json()
+    minutes = meter.minutes(result.duration_ms)
+    return {
+        "kind": "studio_animate",
+        "project_id": str(project_id),
+        "duration_ms": result.duration_ms,
+        "images": result.images_generated,
+        "size_bytes": (ctx.dir / "output.mp4").stat().st_size,
+        "words": len(transcript.words),
+        "backend": backend.name,
+        "usage": [
+            meter.charge("animated_minutes", minutes),
+            meter.charge("images", result.images_generated),
+            meter.charge("renders", 1),
+            meter.charge("media_minutes", minutes),
+        ],
+    }
+
+
+# ---------- import from a link ----------
+
+MAX_REDIRECTS = 3
+# Tests replace this with an httpx.MockTransport; production leaves it None.
+fetch_transport = None
+
+
+def _get(url: str, dest: Path, max_bytes: int, redirects: int = 0) -> str:
+    """Download `url` to `dest` over the address netguard checked (the name is looked up once, so a second answer cannot
+    point it inward), following at most MAX_REDIRECTS and checking each hop. Returns the final URL."""
+    from urllib.parse import urljoin, urlsplit, urlunsplit
+
+    import httpx
+
+    from video_studio.providers import netguard
+
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname:
+        raise RenderError("only https links can be imported")
+    port = parts.port or 443
+    try:
+        ip = netguard.public_addresses(parts.hostname, port)[0]
+    except ProviderError as exc:
+        raise RenderError(f"cannot import that link: {exc}") from exc
+    netloc = f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
+    target = urlunsplit(("https", netloc, parts.path or "/", parts.query, ""))
+    with httpx.Client(timeout=30, follow_redirects=False, trust_env=False, transport=fetch_transport) as http:
+        with http.stream(
+            "GET", target, headers={"Host": parts.netloc}, extensions={"sni_hostname": parts.hostname}
+        ) as resp:
+            if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("location"):
+                if redirects >= MAX_REDIRECTS:
+                    raise RenderError("the link redirects too many times")
+                return _get(urljoin(url, resp.headers["location"]), dest, max_bytes, redirects + 1)
+            if resp.status_code != 200:
+                raise RenderError(f"the link answered {resp.status_code}")
+            size = int(resp.headers.get("content-length") or 0)
+            if size > max_bytes:
+                raise RenderError(f"the file is {size} bytes; this plan accepts {max_bytes}")
+            written = 0
+            with dest.open("wb") as out:
+                for block in resp.iter_bytes(1 << 20):
+                    written += len(block)
+                    if written > max_bytes:
+                        raise RenderError(f"the file is over {max_bytes} bytes, the most this plan accepts")
+                    out.write(block)
+    return url
+
+
+def run_import(ctx: Context) -> dict:
+    from video_studio import upload_api
+    from video_studio.db import Upload, UploadStatus
+    from video_studio.ingest import UploadRejected, check_extension, clean_filename, part_path
+    from video_studio.studio_api import ProjectCreate, make_project
+
+    o = ctx.options
+    name = clean_filename(o.get("filename") or o["url"].split("?")[0].rstrip("/").rsplit("/", 1)[-1] or "media")
+    try:
+        check_extension(name)
+    except UploadRejected as exc:
+        raise RenderError(f"{exc} (give `filename` with the right extension if the link has none)") from exc
+    with session_scope() as db:
+        plan = upload_api._plan(db, ctx.job.tenant_id)
+    limit = upload_api.max_bytes(plan, name)
+    ctx.stage("download", 0.05, "downloading")
+    work = ctx.dir / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    got = work / "download"
+    _get(o["url"], got, limit)
+    size = got.stat().st_size
+    if size == 0:
+        raise RenderError("the link gave an empty file")
+    ctx.stage("check", 0.6, "checking the file")
+    with session_scope() as db:
+        upload = Upload(
+            tenant_id=ctx.job.tenant_id,
+            filename=name,
+            size_bytes=size,
+            received_bytes=size,
+            status=UploadStatus.PENDING,
+        )
+        db.add(upload)
+        db.flush()
+        upload_id = upload.id
+    part = part_path(ctx.settings.data_dir, ctx.job.tenant_id, upload_id)
+    part.parent.mkdir(parents=True, exist_ok=True)
+    got.replace(part)
+    with session_scope() as db:
+        try:
+            upload_api.complete_upload(upload_id, ctx.job.tenant_id, db)
+        except Exception as exc:
+            detail = getattr(exc, "detail", None) or str(exc)
+            raise RenderError(f"the file was refused: {detail}") from exc
+        project = make_project(
+            db, ctx.job.tenant_id, ProjectCreate(upload_id=upload_id, name=o.get("name"), folder=o.get("folder", "/"))
+        )
+        project_id, media_ms = project.id, project.duration_ms or 0
+    return {
+        "kind": "studio_import",
+        "project_id": str(project_id),
+        "upload_id": str(upload_id),
+        "size_bytes": size,
+        "media_ms": media_ms,
+        "usage": [meter.charge("media_minutes", meter.minutes(media_ms))],
+    }
+
+
+RUNNERS = {
+    "studio_import": run_import,
+    "studio_transcribe": run_transcribe,
+    "studio_render": run_render,
+    "studio_clips": run_clips,
+    "studio_cleanup": run_cleanup,
+    "studio_revoice": run_revoice,
+    "studio_animate": run_animate,
+}
+
+
+def run(ctx: Context) -> dict:
+    """Run the job's kind and write its usage. Raises RenderError or ProviderError when it fails."""
+    runner = RUNNERS.get(ctx.job.kind)
+    if runner is None:
+        raise RenderError(f"unknown job kind {ctx.job.kind!r}")
+    summary = runner(ctx)
+    charges = summary.pop("usage", [])
+    project_id = summary.get("project_id")
+    with session_scope() as db:
+        pid = uuid.UUID(project_id) if project_id else None
+        if pid is not None and db.get(StudioProject, pid) is None:
+            pid = None
+        meter.record(db, ctx.job.tenant_id, charges, ctx.job.id, pid)
+    summary["charged"] = charges
+    ctx.on_progress(1.0, "done")
+    return summary
+
+
+def record_edit(
+    db,
+    project: StudioProject,
+    label: str,
+    actor: str,
+    ops: list[dict],
+    before: eo.Edl | None,
+    after: eo.Edl,
+    diff: dict,
+) -> StudioEdit:
+    """Save a change to a project's cut with the cut before and after, so it can be undone."""
+    from sqlalchemy import func
+
+    seq = (db.scalar(select(func.max(StudioEdit.seq)).where(StudioEdit.project_id == project.id)) or 0) + 1
+    row = StudioEdit(
+        project_id=project.id,
+        tenant_id=project.tenant_id,
+        seq=seq,
+        label=label[:200],
+        actor=actor,
+        ops=ops,
+        edl_before=before.to_json() if before else None,
+        edl_after=after.to_json(),
+        diff=diff,
+        created_at=utcnow(),
+    )
+    db.add(row)
+    project.edl = after.to_json()
+    return row

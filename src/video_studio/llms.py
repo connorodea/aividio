@@ -20,6 +20,12 @@ Options: GET /v1/templates, GET /v1/voices, GET /v1/visuals, GET /v1/transitions
 Review a script first: POST /v1/drafts, PATCH /v1/drafts/{{id}}, POST /v1/drafts/{{id}}/render.
 Caption your own video: POST /v1/uploads, then POST /v1/jobs with source_upload_id.
 
+## Edit your own media
+
+POST /v1/studio/media (multipart) or POST /v1/studio/media/import (a public https url) makes a project. POST /v1/studio/projects/<id>/transcribe, then GET /v1/studio/projects/<id>/transcript gives numbered words.
+POST /v1/studio/projects/<id>/edits with a list of ops (delete_words, keep_words, move_words, remove_fillers, remove_silences ...) edits by word number and returns a diff; POST .../edits/undo takes it back. Nothing is rendered until POST .../render (or .../clips, .../cleanup, .../revoice).
+Long work is a job: GET /v1/jobs/<id> with wait_s=25 waits up to 25 s. POST .../instructions with plain words ("tighten the intro") lets the server's agent do the edit. POST /v1/studio/animations makes a whole animated video from a topic when the operator enabled it. Details: docs/AGENT_API.md.
+
 ## Webhooks
 
 POST /v1/webhooks/secret once and store the secret; it is shown one time. A job with webhook_url gets one signed POST when it finishes.
@@ -28,7 +34,7 @@ Delivery state: GET /v1/jobs/{{id}}/webhook.
 
 ## MCP
 
-The stdio MCP server has the tools create_job, job_status, job_files, list_templates, list_voices.
+The stdio MCP server has the video tools (create_job, job_status, job_files, list_templates, list_voices) and the studio tools (upload_media, transcribe, edit_transcript, render, make_clips, wait_for_job ...).
 Install the `mcp` extra of the video-studio package, set VS_API_URL and VS_API_KEY, and run `video-studio-mcp`.
 
 ## Docs

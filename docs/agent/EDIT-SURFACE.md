@@ -18,6 +18,7 @@ reads the route table below: it fails if a route is missing or a tool does not e
 | Exports | vertical, square, landscape; 9:16, 4:5, 1:1, 16:9 or original at upload caption start | 4:5 on generated jobs, 60 fps, GIF, VTT (VS-08-009) |
 | Trim | cut pauses, filler words and bad takes of an upload at start | trim or split any finished video (VS-08-002, VS-08-005) |
 | Upload-made videos | caption and cut once | edit or export them afterward: the API answers 409 |
+| Studio projects | transcribe; edit by words (delete, keep, move, fillers, silences); undo; render, clip, clean the sound, say a phrase again, make an animated video from a topic | upload or import media, and export a timeline file: the user does these |
 
 To restyle only, `edit_job` still needs one caption named, because `POST /v1/jobs/{id}/edits` requires one. The tool tells
 the model to send that caption's present words.
@@ -111,3 +112,25 @@ the model to send that caption's present words.
 | `POST /v1/fish-agent/action` | none | called by the Fish voice session bridge |
 | `POST /v1/fish-agent/webhooks/inbound` | none | called by Fish Audio |
 | `POST /v1/fish-agent/webhooks/events` | none | called by Fish Audio |
+| `POST /v1/studio/media` | none | only the user sends a file |
+| `POST /v1/studio/media/import` | none | a link makes the server fetch from the network; only the user names one |
+| `POST /v1/studio/projects` | none | a project is made from an upload the user sent, or from a finished video: the user picks which |
+| `GET /v1/studio/projects` | `list_projects` | |
+| `GET /v1/studio/folders` | none | a folder is where the user files a project; every project in the list shows its folder |
+| `GET /v1/studio/projects/{project_id}` | `get_project` | |
+| `PATCH /v1/studio/projects/{project_id}` | none | renaming and moving are the user's filing |
+| `DELETE /v1/studio/projects/{project_id}` | `delete_project` | |
+| `POST /v1/studio/projects/{project_id}/transcribe` | `transcribe_project` | |
+| `GET /v1/studio/projects/{project_id}/transcript` | `get_transcript` | |
+| `POST /v1/studio/projects/{project_id}/edits` | `edit_transcript` | |
+| `GET /v1/studio/projects/{project_id}/edits` | `list_edits` | |
+| `POST /v1/studio/projects/{project_id}/edits/undo` | `undo_edit` | |
+| `POST /v1/studio/projects/{project_id}/instructions` | none | it starts another agent conversation; the agent is already in one and has the edit tools |
+| `POST /v1/studio/projects/{project_id}/render` | `render_project` | |
+| `POST /v1/studio/projects/{project_id}/clips` | `make_clips` | |
+| `POST /v1/studio/projects/{project_id}/cleanup` | `clean_audio` | |
+| `POST /v1/studio/projects/{project_id}/revoice` | `revoice_phrase` | |
+| `GET /v1/studio/projects/{project_id}/timeline` | none | a timeline file is for a desktop editor; the user downloads it, and a render job also writes it |
+| `POST /v1/studio/animations` | `make_animated_video` | |
+| `GET /v1/studio/usage` | `get_studio_usage` | |
+| `GET /v1/studio/capabilities` | `get_studio_capabilities` | |

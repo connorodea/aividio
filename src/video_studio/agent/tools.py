@@ -26,7 +26,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 
-from video_studio import api, caption_api, draft_api, upload_api
+from video_studio import api, caption_api, draft_api, studio_api, upload_api
 from video_studio.agent import costs
 from video_studio.agent.grader import Brief
 from video_studio.caption_pipeline import CaptionOptions, ManualBroll
@@ -35,6 +35,10 @@ from video_studio.db import AgentAction, AgentConversation, AgentOutcome, AgentR
 from video_studio.draft_api import ScriptStyle
 from video_studio.edits import CaptionEdit, EditRequest
 from video_studio.observability import audit
+from video_studio.studio import textedit
+from video_studio.studio import transcript as studio_transcript
+from video_studio.studio import usage as studio_usage
+from video_studio.studio.jobs import WHISPER_MODELS
 from video_studio.timeline import CaptionStyle
 
 log = logging.getLogger(__name__)
@@ -225,6 +229,77 @@ class NoteRef(_Params):
 
 class SetOutcome(Brief):
     job_id: uuid.UUID = Field(description="the job to check when it finishes; it can still be running")
+
+
+class ProjectRef(_Params):
+    project_id: uuid.UUID
+
+
+class ListProjects(_Params):
+    folder: str | None = Field(default=None, max_length=200, description="only this folder, like /interviews")
+    query: str | None = Field(default=None, max_length=200, description="words in a project's name or transcript")
+    limit: int = Field(default=10, ge=1, le=20)
+
+
+class GetTranscript(_Params):
+    project_id: uuid.UUID
+    edited: bool = Field(default=False, description="the words of the current cut, in the order they play")
+    from_word: int = Field(default=0, ge=0, description="where to start: a word number, or with edited a position")
+    max_words: int = Field(default=300, ge=1, le=1000)
+
+
+class EditTranscript(_Params):
+    project_id: uuid.UUID
+    ops: list[textedit.EditOp] = Field(
+        min_length=1, max_length=50, description="word numbers are those of get_transcript"
+    )
+    label: str | None = Field(default=None, max_length=200, description="a few words saying what this edit is for")
+
+
+class TranscribeProject(_Params):
+    project_id: uuid.UUID
+    model: Literal[*WHISPER_MODELS] | None = None
+    language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")
+
+
+class RenderProject(_Params):
+    project_id: uuid.UUID
+    aspect: Literal["source", "9:16"] = "source"
+    caption_style: str | None = Field(
+        default=None, description="an id from list_caption_styles; none draws no captions"
+    )
+    normalize: bool = True
+
+
+class MakeClips(_Params):
+    project_id: uuid.UUID
+    count: int = Field(default=3, ge=1, le=10)
+    caption_style: str | None = "pop"
+
+
+class CleanAudio(_Params):
+    project_id: uuid.UUID
+    denoise: bool = True
+    eq: bool = True
+
+
+class Revoice(_Params):
+    project_id: uuid.UUID
+    from_word: int = Field(ge=0)
+    to_word: int = Field(ge=0)
+    text: str = Field(min_length=1, max_length=500, description="what to say instead")
+    voice: str | None = Field(default=None, description="an id from list_voices; the project's own voice if left out")
+
+
+class MakeAnimatedVideo(_Params):
+    topic: str = Field(min_length=3, max_length=500)
+    format: Literal["short_reflection", "short_reflection_vertical", "long_listicle"] = "short_reflection"
+    aspect: Literal["16:9", "9:16"] = "16:9"
+    name: str | None = Field(default=None, max_length=200)
+
+
+class UsageDays(_Params):
+    days: int = Field(default=30, ge=1, le=366)
 
 
 @dataclass(frozen=True)
@@ -478,6 +553,107 @@ def _forget_note(c: Context, p: NoteRef) -> Any:
     return memory_api.delete_note(p.note_id, c.tenant_id, c.db)
 
 
+def _list_projects(c: Context, p: ListProjects) -> list[dict]:
+    rows = studio_api.list_projects(c.tenant_id, c.db, p.folder, False, p.query, p.limit, None)
+    return [
+        r.model_dump(
+            mode="json",
+            include={"id", "name", "folder", "kind", "status", "duration_ms", "edited_duration_ms", "words"},
+        )
+        for r in rows
+    ]
+
+
+def _get_project(c: Context, p: ProjectRef) -> Any:
+    return studio_api.get_project(p.project_id, c.tenant_id, c.db)
+
+
+def _get_transcript(c: Context, p: GetTranscript) -> dict:
+    project = studio_api.owned_project(c.db, c.tenant_id, p.project_id)
+    if not project.transcript:
+        raise HTTPException(409, "the project has no transcript yet; use transcribe_project")
+    from video_studio import edit_ops as eo
+
+    transcript = studio_transcript.Transcript.from_json(project.transcript)
+    if p.edited and project.edl:
+        numbered = studio_transcript.edited_words(eo.Edl.from_json(project.edl), transcript.words)
+    else:
+        numbered = list(enumerate(transcript.words))
+    page = numbered[p.from_word : p.from_word + p.max_words]
+    end = p.from_word + len(page)
+    return {
+        "project_id": str(project.id),
+        "words_total": len(numbered),
+        "from": p.from_word,
+        "next_from": end if end < len(numbered) else None,
+        "text": " ".join(f"[{i}]{w.text}" for i, w in page),
+        "start_ms": page[0][1].start_ms if page else None,
+        "end_ms": page[-1][1].end_ms if page else None,
+    }
+
+
+def _edit_transcript(c: Context, p: EditTranscript) -> Any:
+    return studio_api.apply_edit(
+        c.db, c.tenant_id, p.project_id, textedit.TextEditRequest(ops=p.ops, label=p.label), "agent"
+    )
+
+
+def _undo_edit(c: Context, p: ProjectRef) -> Any:
+    return studio_api.undo_edit(p.project_id, c.tenant_id, c.db)
+
+
+def _list_edits(c: Context, p: ProjectRef) -> Any:
+    return studio_api.list_edits(p.project_id, c.tenant_id, c.db)
+
+
+def _transcribe_project(c: Context, p: TranscribeProject) -> api.JobOut:
+    body = studio_api.TranscribeBody(model=p.model, language=p.language)
+    return studio_api.transcribe(p.project_id, body, c.tenant_id, c.db, c.idempotency_key)
+
+
+def _render_project(c: Context, p: RenderProject) -> api.JobOut:
+    body = studio_api.RenderBody(aspect=p.aspect, caption_style=p.caption_style, normalize=p.normalize)
+    return studio_api.render(p.project_id, body, c.tenant_id, c.db, c.idempotency_key)
+
+
+def _make_clips(c: Context, p: MakeClips) -> api.JobOut:
+    return studio_api.make_clips(
+        p.project_id,
+        studio_api.ClipsBody(count=p.count, caption_style=p.caption_style),
+        c.tenant_id,
+        c.db,
+        c.idempotency_key,
+    )
+
+
+def _clean_audio(c: Context, p: CleanAudio) -> api.JobOut:
+    return studio_api.cleanup(
+        p.project_id, studio_api.CleanupBody(denoise=p.denoise, eq=p.eq), c.tenant_id, c.db, c.idempotency_key
+    )
+
+
+def _revoice(c: Context, p: Revoice) -> api.JobOut:
+    body = studio_api.RevoiceBody(from_word=p.from_word, to_word=p.to_word, text=p.text, voice=p.voice)
+    return studio_api.revoice(p.project_id, body, c.tenant_id, c.db, c.idempotency_key)
+
+
+def _make_animated_video(c: Context, p: MakeAnimatedVideo) -> api.JobOut:
+    body = studio_api.AnimateBody(topic=p.topic, format=p.format, aspect=p.aspect, name=p.name)
+    return studio_api.animate(body, c.tenant_id, c.db, c.idempotency_key)
+
+
+def _delete_project(c: Context, p: ProjectRef) -> Any:
+    return studio_api.delete_project(p.project_id, c.tenant_id, c.db)
+
+
+def _get_studio_usage(c: Context, p: UsageDays) -> dict:
+    return studio_usage.summary(c.db, c.tenant_id, p.days)
+
+
+def _get_studio_capabilities(c: Context, _p: Nothing) -> dict:
+    return studio_api.capabilities(c.tenant_id, c.db)
+
+
 @dataclass(frozen=True)
 class Tool:
     name: str
@@ -632,6 +808,94 @@ _TOOLS = (
         _forget_note,
         needs_grant=True,
         needs_user=True,
+    ),
+    Tool(
+        "list_projects",
+        "This account's studio projects (media with a transcript and a cut), newest first.",
+        ListProjects,
+        _list_projects,
+    ),
+    Tool(
+        "get_project", "One studio project: length, edited length, words and edits in force.", ProjectRef, _get_project
+    ),
+    Tool(
+        "get_transcript",
+        "A project's words, each with its number like [12]word. Edits name words by these numbers. Long media comes in "
+        "pages: use next_from.",
+        GetTranscript,
+        _get_transcript,
+    ),
+    Tool(
+        "edit_transcript",
+        "Edit a project's media by editing its words: delete_words, keep_words, move_words, delete_range, keep_range, "
+        "remove_fillers, remove_silences, reset. Word numbers are those of get_transcript and never shift between "
+        "operations. Returns what was cut or moved. Renders nothing; the user can undo it.",
+        EditTranscript,
+        _edit_transcript,
+    ),
+    Tool("undo_edit", "Take back the latest edit still in force.", ProjectRef, _undo_edit),
+    Tool("list_edits", "A project's edits, with what each changed and whether it was undone.", ProjectRef, _list_edits),
+    Tool(
+        "transcribe_project",
+        "Transcribe a project with word timings so it can be edited. Counts against the quota.",
+        TranscribeProject,
+        _transcribe_project,
+        True,
+    ),
+    Tool(
+        "render_project",
+        "Render a project's current cut as a video or audio file, with optional captions. Counts against the quota.",
+        RenderProject,
+        _render_project,
+        True,
+    ),
+    Tool(
+        "make_clips",
+        "Pick the best short vertical clips of a video's current cut and render them. Counts against the quota.",
+        MakeClips,
+        _make_clips,
+        True,
+    ),
+    Tool(
+        "clean_audio",
+        "Denoise, equalise and level a project's sound as a new project. Counts against the quota.",
+        CleanAudio,
+        _clean_audio,
+        True,
+    ),
+    Tool(
+        "revoice_phrase",
+        "Replace words from_word to to_word with new text spoken in a text-to-speech voice, as a new project. Counts "
+        "against the quota.",
+        Revoice,
+        _revoice,
+        True,
+    ),
+    Tool(
+        "make_animated_video",
+        "Make a whole animated video from a topic, as a new project. Slow and costly: check with the user first.",
+        MakeAnimatedVideo,
+        _make_animated_video,
+        True,
+    ),
+    Tool(
+        "get_studio_usage",
+        "Studio minutes processed, files rendered, images and spoken characters.",
+        UsageDays,
+        _get_studio_usage,
+    ),
+    Tool(
+        "get_studio_capabilities",
+        "What the studio can do on this server: models, caption styles, animation.",
+        Nothing,
+        _get_studio_capabilities,
+    ),
+    Tool(
+        "delete_project",
+        "Delete a studio project, its transcript and its edit history. The media stays.",
+        ProjectRef,
+        _delete_project,
+        needs_grant=True,
     ),
 )
 TOOLS = tuple(sorted(_TOOLS, key=lambda t: t.name))

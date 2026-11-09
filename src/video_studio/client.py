@@ -369,3 +369,39 @@ class Client:
                     f.write(chunk)
         tmp.replace(dest)
         return dest
+
+    # ---------- studio (docs/AGENT_API.md) ----------
+
+    def studio(
+        self, method: str, path: str, *, json: dict | None = None, params: dict | None = None, **kw
+    ) -> dict | list:
+        """One studio call, answered as parsed JSON. Writes send `json`; GETs retry transport errors."""
+        if method == "GET":
+            return self._check(self._get(path, params=params, **kw))
+        return self._check(self.http.request(method, path, json=json, params=params, **kw))
+
+    def studio_text(self, path: str, params: dict | None = None) -> str:
+        """A studio GET whose answer is a file, not JSON: a transcript as text or srt, a timeline."""
+        r = self._get(path, params=params)
+        if r.is_error:
+            self._check(r)
+        return r.text
+
+    def upload_media(self, path: Path, name: str | None = None, folder: str = "/") -> dict:
+        """Send a whole file in one multipart request and get its project."""
+        data = {"folder": folder, **({"name": name} if name else {})}
+        with path.open("rb") as f:
+            return self._check(
+                self.http.post("/v1/studio/media", files={"file": (path.name, f)}, data=data, timeout=600)
+            )
+
+    def wait_for_job(self, job_id: str, timeout_s: float = 120.0) -> dict:
+        """Hold on the job until it ends or `timeout_s` passes; the server holds each request up to 25 s."""
+        deadline = time.monotonic() + timeout_s
+        while True:
+            left = deadline - time.monotonic()
+            job = self._check(
+                self._get(f"/v1/jobs/{job_id}", params={"wait_s": max(0, min(25, int(left)))}, timeout=40)
+            )
+            if job["status"] in ("succeeded", "failed", "cancelled") or left <= 0:
+                return job

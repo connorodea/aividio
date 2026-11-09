@@ -201,6 +201,13 @@ class Settings(BaseSettings):
     # credential and polls processing status (docs/PUBLICATIONS.md). Lease expiry runs either way.
     publishing_enabled: bool = False
     publish_batch: int = Field(default=3, ge=1, le=20)
+    # Agent video-editing API (docs/AGENT_API.md). Animated videos cost provider money, so they are off until the
+    # operator picks a generator: "animationunlimited" (the private generator, needs its provider keys) or "fake".
+    studio_animation: Literal["off", "fake", "animationunlimited"] = "off"
+    studio_animation_render_backend: str = "preview"
+    studio_animation_timeout_s: int = Field(default=3600, ge=60, le=14400)
+    studio_whisper_model: str = ""  # empty = upload_whisper_model; a request may choose another size
+    studio_max_clips: int = Field(default=10, ge=1, le=10)
     render_timeout_s: int = 900
     render_threads: int = 2
     max_retries: int = 3

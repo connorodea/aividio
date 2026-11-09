@@ -203,6 +203,8 @@ class Job(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(128))
     topic: Mapped[str] = mapped_column(String(500))
     template: Mapped[str] = mapped_column(String(32), default="bold", server_default="bold")
+    # "video" is a topic or caption job; the other kinds are studio jobs (video_studio.studio.jobs), named there.
+    kind: Mapped[str] = mapped_column(String(24), default="video", server_default="video")
     batch_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("batches.id", ondelete="SET NULL"), index=True)
     source_job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("jobs.id", ondelete="SET NULL", name="fk_jobs_source_job_id")
@@ -638,6 +640,67 @@ class AgentLedgerEntry(Base):
     note: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StudioProject(Base):
+    """One editable piece of media: a ready upload (or a finished animated video) with its transcript and edit list.
+
+    `edl` is the current cut (video_studio.edit_ops.Edl as JSON, source ranges in play order); null means the whole
+    source, untouched. Every change is a StudioEdit row, so `undo` can put the previous cut back. `spec` keeps the
+    production spec of an animated video, for reference."""
+
+    __tablename__ = "studio_projects"
+    __table_args__ = (Index("ix_studio_projects_tenant", "tenant_id", "folder", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(200))
+    folder: Mapped[str] = mapped_column(String(200), default="/", server_default="/")
+    kind: Mapped[str] = mapped_column(String(16), default="media", server_default="media")
+    upload_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("uploads.id", ondelete="SET NULL"))
+    source_job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    transcript: Mapped[dict | None] = mapped_column(JSON)
+    edl: Mapped[dict | None] = mapped_column(JSON)
+    spec: Mapped[dict | None] = mapped_column(JSON)
+    tts_voice: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StudioEdit(Base):
+    """One change to a project's cut. `actor` is who made it: api, agent or auto (filler and silence removal)."""
+
+    __tablename__ = "studio_edits"
+    __table_args__ = (UniqueConstraint("project_id", "seq", name="uq_studio_edits_project_seq"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studio_projects.id", ondelete="CASCADE"))
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    seq: Mapped[int] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(String(200))
+    actor: Mapped[str] = mapped_column(String(16), default="api", server_default="api")
+    ops: Mapped[list] = mapped_column(JSON)
+    edl_before: Mapped[dict | None] = mapped_column(JSON)
+    edl_after: Mapped[dict] = mapped_column(JSON)
+    diff: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StudioUsage(Base):
+    """What a tenant used, one row per charge, for future billing: minutes of media processed, images generated,
+    renders made. `quantity` is in `unit`. Rows are never edited."""
+
+    __tablename__ = "studio_usage"
+    __table_args__ = (Index("ix_studio_usage_tenant", "tenant_id", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(24))
+    quantity: Mapped[float] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(16))
+    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("studio_projects.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 @lru_cache

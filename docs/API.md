@@ -855,6 +855,127 @@ Schedules the server stopped, newest first: `id`, `schedule_id`, `schedule_name`
 Newest first: `[{id, scheduled_for, status, detail, conversation_id, run_id, started_at, finished_at}]`. `limit`: 1 to 200,
 default 50.
 
+## Studio: edit media by editing its words
+
+The agent video-editing API. Full guide, job model and examples: [AGENT_API.md](AGENT_API.md). A *project* is a video or
+audio file with a transcript and a cut. Everything that takes time is a job: queue it, then `GET /v1/jobs/{id}?wait_s=25`
+until `status` is `succeeded`, `failed` or `cancelled`, then `GET /v1/jobs/{id}/files` for signed download links. Calls
+that queue a job are rate-limited per API key (ten at once, then one every five seconds) and take an `Idempotency-Key`
+header. All answers are tenant-scoped: another tenant's project is 404.
+
+### `POST /v1/studio/media`
+
+`multipart/form-data` with `file` (mp4, mov, mkv, webm, wav, mp3 or m4a; at most 512 MB, and the plan's upload limits
+apply), and optional `name` and `folder`. Checks the file like an upload and answers `201` with the project. Larger files:
+`POST /v1/uploads` in chunks, then `POST /v1/studio/projects`.
+
+### `POST /v1/studio/media/import`
+
+Body `{url, filename?, name?, folder?}`. Queues a job (`202`) that fetches a public https link, checks the file like an
+upload and makes the project; the job's result has `project_id`. Links that resolve to private addresses are refused
+with `422`; redirects are followed up to three times and each one is checked again.
+
+### `POST /v1/studio/projects`
+
+Body `{upload_id | job_id, name?, folder?}`: a project from a ready upload, or from a finished video job (a generated
+video can then be edited like any other). `201` with the project.
+
+### `GET /v1/studio/projects`
+
+Newest first. Query: `folder`, `recursive`, `q` (words in the name or the transcript), `limit` (1 to 100), `before`.
+
+### `GET /v1/studio/folders`
+
+`[{folder, projects}]`. A folder is a path like `/interviews/2026`; it exists while a project is in it.
+
+### `GET /v1/studio/projects/{project_id}`
+
+`{id, name, folder, kind, status, duration_ms, edited_duration_ms, words, active_edits, upload_id, source_job_id,
+tts_voice, created_at, updated_at}`. `status` is `needs_transcript` or `ready`; `kind` is `media` or `animated`.
+
+### `PATCH /v1/studio/projects/{project_id}`
+
+Body `{name?, folder?}`.
+
+### `DELETE /v1/studio/projects/{project_id}`
+
+Removes the project, its transcript and its edit history. The upload or job video stays.
+
+### `POST /v1/studio/projects/{project_id}/transcribe`
+
+Body `{model?, language?}`. Queues a job (`202`) that listens with word timings (free local speech recognition).
+`model`: `tiny`, `base`, `small`, `medium` (with `.en` for English only). Run it again to redo the transcript: word numbers
+change, so the cut is cleared.
+
+### `GET /v1/studio/projects/{project_id}/transcript`
+
+Query `format` = `json` (default: numbered words with times, and subtitle cues), `txt`, `srt` or `vtt`; `edited=true` for
+the words of the current cut, retimed to its output. `409` before the first transcription.
+
+### `POST /v1/studio/projects/{project_id}/edits`
+
+Body `{ops: [...], label?}`. Operations name words by their number in the source transcript, so none shifts another:
+`delete_words` / `keep_words` / `move_words` (`from_word`, `to_word`, `before_word`), `delete_range` / `keep_range`
+(`start_ms`, `end_ms`), `remove_fillers` (`words?`), `remove_silences` (`min_silence_ms`, `keep_ms`), `reset`. Cuts land
+in the middle of the silence on each side of a word. Answers `{edit, project}`; `edit.diff` lists the words removed,
+restored or moved, with text and times, and the new length. Nothing is rendered. A bad operation is `422` naming the
+operation and the reason, and changes nothing.
+
+### `GET /v1/studio/projects/{project_id}/edits`
+
+The history, oldest first: `[{id, seq, label, actor, ops, diff, undone, created_at}]`. `actor` is `api` or `agent`.
+
+### `POST /v1/studio/projects/{project_id}/edits/undo`
+
+Takes back the latest edit still in force and puts back the cut it replaced. `409` when there is none.
+
+### `POST /v1/studio/projects/{project_id}/instructions`
+
+Body `{instruction, render?}`. Runs one turn of the editing agent (`/v1/agent/...`, same budget, permissions and history)
+on the project. `{conversation_id, run_id, status, reply, edits, diff, jobs}`: the edits it made and their combined diff.
+`503` while the agent is off.
+
+### `POST /v1/studio/projects/{project_id}/render`
+
+Body `{aspect: source|9:16, caption_style?, normalize}`. Queues a job that renders the current cut. Files: `output.mp4`
+(or `output.m4a` for audio), `captions.srt`, `transcript.{txt,srt,vtt,json}`, `edit.otio`, `edit.fcpxml`, `edit.edl`,
+`cut.json`. The result has `duration_ms`, `width`, `height`, `cuts`, `removed_ms`.
+
+### `POST /v1/studio/projects/{project_id}/clips`
+
+Body `{count: 1-10, min_seconds, max_seconds, caption_style}`. Queues a job that picks the strongest 9:16 highlights of
+the current cut and renders each with captions: `clip-1.mp4` ... and `clips.json` (times, scores, reasons).
+
+### `POST /v1/studio/projects/{project_id}/cleanup`
+
+Body `{denoise, eq, target_lufs}`. Queues a job: denoise, equalise, level to the target. The result's `project_id` is a
+new project with the same words and cut; `loudness_before` and `loudness_after` are measured.
+
+### `POST /v1/studio/projects/{project_id}/revoice`
+
+Body `{from_word, to_word, text, voice?, speed?}`. Queues a job that says the phrase again in a text-to-speech voice and
+splices it in. The voice is `voice`, else the project's own (a video made by this server). New project; the result has
+`delta_ms`. A picture that has to last longer or shorter is held on its last frame or cut short: lips will not match.
+
+### `GET /v1/studio/projects/{project_id}/timeline`
+
+Query `format` = `otio`, `fcpxml` or `edl`. The current cut as a timeline for a desktop editor, with captions as markers.
+
+### `POST /v1/studio/animations`
+
+Body `{topic, format, aspect, name?, folder?}`. Queues a job that makes a whole animated video; the result's `project_id`
+is a new project, already transcribed. `503` unless the operator set `VS_STUDIO_ANIMATION`.
+
+### `GET /v1/studio/usage`
+
+Query `days` (1 to 366). `{totals: {kind: {unit, quantity}}, daily}`; kinds `media_minutes`, `renders`, `images`,
+`animated_minutes`, `tts_chars`. Kept for billing.
+
+### `GET /v1/studio/capabilities`
+
+What the server offers: speech models, edit operations, caption styles, timeline and transcript formats, clip limit, and
+whether animation is ready.
+
 ## For agents: llms.txt and MCP
 
 ### `GET /llms.txt`
@@ -864,7 +985,8 @@ domain serves the same text at `/llms.txt`.
 
 **MCP server.** `video-studio-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. It
 runs on your machine and calls this API with your API key, so quotas and tenant isolation are the same as for any API
-call. Tools: `create_job`, `job_status`, `job_files`, `list_templates`, `list_voices`.
+call. Tools: `create_job`, `job_status`, `job_files`, `list_templates`, `list_voices`, and the studio tools listed in
+[AGENT_API.md](AGENT_API.md#mcp-server).
 
 ```bash
 uv tool install 'video-studio[mcp] @ <path to this repository>'

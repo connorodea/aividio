@@ -1,0 +1,883 @@
+"""The agent video-editing API (docs/AGENT_API.md): projects made of media, transcripts, text-based edits, and the jobs
+that render them. Everything is tenant-scoped through the API key, long work is a job (GET /v1/jobs/{id}, with
+`wait_s` to hold the request, and POST /v1/jobs/{id}/cancel), and the agent's tools call the functions below.
+
+  media     POST /v1/studio/media (multipart)  POST /v1/studio/media/import (from a URL)   + /v1/uploads (resumable)
+  projects  GET/POST /v1/studio/projects  GET/PATCH/DELETE /v1/studio/projects/{id}  GET /v1/studio/folders
+  words     POST .../transcribe  GET .../transcript?format=json|txt|srt|vtt&edited=
+  edits     POST .../edits  GET .../edits  POST .../edits/undo  POST .../instructions (the agent edits for you)
+  output    POST .../render  POST .../clips  POST .../cleanup  POST .../revoice  GET .../timeline?format=otio|fcpxml|edl
+  video     POST /v1/studio/animations (a topic made into an animated video)
+  account   GET /v1/studio/usage  GET /v1/studio/capabilities
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Response, UploadFile, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy.orm import Session
+
+from video_studio import edit_ops as eo
+from video_studio.api import DbSession, JobOut, TenantId, _out
+from video_studio.config import get_settings
+from video_studio.db import Job, StudioEdit, StudioProject, Upload, UploadStatus, utcnow
+from video_studio.observability import audit
+from video_studio.studio import textedit
+from video_studio.studio import transcript as tr
+from video_studio.studio import usage as meter
+from video_studio.studio.jobs import WHISPER_MODELS
+
+router = APIRouter()
+FOLDER_RE = re.compile(r"^/([A-Za-z0-9 _.\-]{1,60}(/[A-Za-z0-9 _.\-]{1,60}){0,5})?$")
+MULTIPART_MAX_BYTES = 512 * 1024 * 1024
+EXPORT_TYPES = {"otio": "application/json", "fcpxml": "application/xml", "edl": "text/plain; charset=utf-8"}
+
+
+def clean_folder(value: str) -> str:
+    folder = "/" + "/".join(p for p in value.strip().split("/") if p)
+    if not FOLDER_RE.fullmatch(folder) or ".." in folder.split("/"):
+        raise ValueError("a folder looks like /interviews/2026: up to 6 levels of letters, digits, spaces, _ . -")
+    return folder
+
+
+Folder = Annotated[str, Field(max_length=200)]
+
+
+class ProjectOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    folder: str
+    kind: Literal["media", "animated"]
+    status: Literal["needs_transcript", "ready"]
+    duration_ms: int | None
+    edited_duration_ms: int | None
+    words: int
+    active_edits: int
+    upload_id: uuid.UUID | None
+    source_job_id: uuid.UUID | None
+    tts_voice: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    upload_id: uuid.UUID | None = Field(default=None, description="a ready upload (POST /v1/uploads)")
+    job_id: uuid.UUID | None = Field(default=None, description="a succeeded video job to edit further")
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    folder: Folder = "/"
+
+    @field_validator("folder")
+    @classmethod
+    def _folder(cls, v: str) -> str:
+        return clean_folder(v)
+
+
+class ProjectUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    folder: Folder | None = None
+
+    @field_validator("folder")
+    @classmethod
+    def _folder(cls, v: str | None) -> str | None:
+        return clean_folder(v) if v is not None else None
+
+
+def _out_project(db: Session, p: StudioProject) -> ProjectOut:
+    words = len((p.transcript or {}).get("words", []))
+    active = db.scalar(
+        select(func.count())
+        .select_from(StudioEdit)
+        .where(StudioEdit.project_id == p.id, StudioEdit.undone_at.is_(None))
+    )
+    return ProjectOut(
+        id=p.id,
+        name=p.name,
+        folder=p.folder,
+        kind=p.kind,
+        status="ready" if p.transcript else "needs_transcript",
+        duration_ms=p.duration_ms,
+        edited_duration_ms=(p.edl or {}).get("duration_ms", p.duration_ms),
+        words=words,
+        active_edits=active or 0,
+        upload_id=p.upload_id,
+        source_job_id=p.source_job_id,
+        tts_voice=p.tts_voice,
+        created_at=p.created_at,
+        updated_at=p.updated_at,
+    )
+
+
+def owned_project(db: Session, tenant_id: uuid.UUID, project_id: uuid.UUID, lock: bool = False) -> StudioProject:
+    q = select(StudioProject).where(
+        StudioProject.id == project_id, StudioProject.tenant_id == tenant_id, StudioProject.deleted_at.is_(None)
+    )
+    project = db.execute(q.with_for_update() if lock else q).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
+    return project
+
+
+def _unique_name(db: Session, tenant_id: uuid.UUID, base: str) -> str:
+    from video_studio.studio.sources import new_name
+
+    taken = set(
+        db.scalars(
+            select(StudioProject.name).where(StudioProject.tenant_id == tenant_id, StudioProject.deleted_at.is_(None))
+        )
+    )
+    return new_name(base[:200], taken)
+
+
+def make_project(db: Session, tenant_id: uuid.UUID, body: ProjectCreate) -> StudioProject:
+    if (body.upload_id is None) == (body.job_id is None):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "give an upload_id or a job_id, not both and not neither"
+        )
+    if body.upload_id is not None:
+        upload = db.get(Upload, body.upload_id)
+        if upload is None or upload.tenant_id != tenant_id or upload.status != UploadStatus.READY:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "upload not found, or not ready")
+        project = StudioProject(
+            tenant_id=tenant_id,
+            name=_unique_name(db, tenant_id, body.name or upload.filename.rsplit(".", 1)[0] or "Untitled"),
+            folder=body.folder,
+            upload_id=upload.id,
+            duration_ms=upload.duration_ms,
+        )
+    else:
+        job = db.get(Job, body.job_id)
+        if job is None or job.tenant_id != tenant_id or job.status.value != "succeeded" or job.purged_at is not None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found, not finished, or its files were deleted")
+        if job.kind not in ("video", "studio_render", "studio_animate", "studio_cleanup", "studio_revoice"):
+            raise HTTPException(status.HTTP_409_CONFLICT, "this job did not make a video")
+        project = StudioProject(
+            tenant_id=tenant_id,
+            name=_unique_name(db, tenant_id, body.name or job.topic),
+            folder=body.folder,
+            kind="media",
+            source_job_id=job.id,
+            duration_ms=(job.result or {}).get("duration_ms"),
+            tts_voice=(job.options or {}).get("voice"),
+        )
+    db.add(project)
+    db.flush()
+    return project
+
+
+# ---------- jobs ----------
+
+
+def queue(
+    db: Session,
+    tenant_id: uuid.UUID,
+    kind: str,
+    topic: str,
+    options: dict,
+    idempotency_key: str | None = None,
+) -> JobOut:
+    """Queue a studio job after the plan's quota says yes. A repeated idempotency key answers with the first job."""
+    from video_studio.usage import admit
+    from video_studio.worker import enqueue
+
+    if idempotency_key:
+        existing = db.execute(
+            select(Job).where(Job.tenant_id == tenant_id, Job.idempotency_key == idempotency_key)
+        ).scalar_one_or_none()
+        if existing is not None:
+            if existing.kind != kind or (existing.options or {}) != options:
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different request")
+            return _out(existing)
+    decision = admit(db, tenant_id, utcnow())
+    if not decision.allowed:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            decision.reason,
+            headers={"Retry-After": str(decision.retry_after_s or 60)},
+        )
+    job = Job(
+        tenant_id=tenant_id, topic=topic[:500] or kind, kind=kind, options=options, idempotency_key=idempotency_key
+    )
+    db.add(job)
+    db.commit()
+    audit("studio.job_queued", job_id=str(job.id), kind=kind)
+    enqueue(job.id)
+    db.refresh(job)
+    return _out(job)
+
+
+IdempotencyKey = Annotated[str | None, Header(max_length=128)]
+
+
+def _style(value: str | None) -> str | None:
+    from video_studio.caption_styles import STYLES
+
+    if value is not None and value not in STYLES:
+        raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
+    return value
+
+
+# ---------- media ----------
+
+
+@router.post("/v1/studio/media", status_code=status.HTTP_201_CREATED, response_model=ProjectOut)
+def upload_media(
+    tenant_id: TenantId,
+    db: DbSession,
+    file: Annotated[UploadFile, File(description="a video (mp4, mov, mkv, webm) or audio (wav, mp3, m4a) file")],
+    name: Annotated[str | None, Form(max_length=200)] = None,
+    folder: Annotated[str, Form(max_length=200)] = "/",
+) -> ProjectOut:
+    """Upload a whole file in one request and get its project. Files over 512 MB, or on a bad connection, use the
+    resumable POST /v1/uploads protocol, then POST /v1/studio/projects."""
+    from video_studio import upload_api
+
+    try:
+        folder = clean_folder(folder)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    file.file.seek(0, 2)
+    size = file.file.tell()
+    file.file.seek(0)
+    if size == 0:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "the file is empty")
+    if size > MULTIPART_MAX_BYTES:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, "too big for one request; use POST /v1/uploads in chunks"
+        )
+    created = upload_api.create_upload(
+        upload_api.UploadCreate(filename=file.filename or "media", size_bytes=size, content_type=file.content_type),
+        tenant_id,
+        db,
+    )
+    offset = 0
+    try:
+        while chunk := file.file.read(upload_api.CHUNK_SIZE):
+            upload_api._apply_chunk(tenant_id, created.id, offset, chunk)
+            offset += len(chunk)
+        upload_api.complete_upload(created.id, tenant_id, db)
+    except HTTPException:
+        db.rollback()
+        upload_api.delete_upload(created.id, tenant_id, db)
+        raise
+    project = make_project(db, tenant_id, ProjectCreate(upload_id=created.id, name=name, folder=folder))
+    db.commit()
+    audit("studio.project_created", project_id=str(project.id), via="multipart")
+    return _out_project(db, project)
+
+
+class ImportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=12, max_length=2048, description="an https link to a media file")
+    filename: str | None = Field(default=None, max_length=200, description="needed when the link has no file extension")
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    folder: Folder = "/"
+
+    @field_validator("url")
+    @classmethod
+    def _https(cls, v: str) -> str:
+        if not v.startswith("https://"):
+            raise ValueError("only https links can be imported")
+        return v
+
+    @field_validator("folder")
+    @classmethod
+    def _folder(cls, v: str) -> str:
+        return clean_folder(v)
+
+
+@router.post("/v1/studio/media/import", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
+def import_media(
+    body: ImportBody, tenant_id: TenantId, db: DbSession, idempotency_key: IdempotencyKey = None
+) -> JobOut:
+    """Fetch a media file from a public https link, check it like an upload, and make its project (the job's result
+    has project_id). Links to private networks are refused."""
+    from video_studio.providers import netguard
+    from video_studio.providers.base import ProviderError
+
+    try:
+        netguard.require_public_https(body.url)
+    except ProviderError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"cannot import that link: {exc}") from exc
+    return queue(db, tenant_id, "studio_import", body.url.split("?")[0][-120:], body.model_dump(), idempotency_key)
+
+
+# ---------- projects ----------
+
+
+@router.post("/v1/studio/projects", status_code=status.HTTP_201_CREATED, response_model=ProjectOut)
+def create_project(body: ProjectCreate, tenant_id: TenantId, db: DbSession) -> ProjectOut:
+    project = make_project(db, tenant_id, body)
+    db.commit()
+    audit("studio.project_created", project_id=str(project.id), via="api")
+    return _out_project(db, project)
+
+
+@router.get("/v1/studio/projects", response_model=list[ProjectOut])
+def list_projects(
+    tenant_id: TenantId,
+    db: DbSession,
+    folder: Annotated[str | None, Query(max_length=200)] = None,
+    recursive: bool = False,
+    q: Annotated[str | None, Query(max_length=200, description="words in the name or the transcript")] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    before: datetime | None = None,
+) -> list[ProjectOut]:
+    query = select(StudioProject).where(StudioProject.tenant_id == tenant_id, StudioProject.deleted_at.is_(None))
+    if folder is not None:
+        try:
+            folder = clean_folder(folder)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        prefix = folder.rstrip("/") + "/"
+        query = query.where(
+            or_(StudioProject.folder == folder, StudioProject.folder.startswith(prefix))
+            if recursive
+            else StudioProject.folder == folder
+        )
+    if q:
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        query = query.where(
+            or_(
+                StudioProject.name.ilike(like, escape="\\"),
+                cast(StudioProject.transcript, String).ilike(like, escape="\\"),
+            )
+        )
+    if before:
+        query = query.where(StudioProject.created_at < before)
+    rows = db.execute(query.order_by(StudioProject.created_at.desc()).limit(limit)).scalars()
+    return [_out_project(db, p) for p in rows]
+
+
+class FolderOut(BaseModel):
+    folder: str
+    projects: int
+
+
+@router.get("/v1/studio/folders", response_model=list[FolderOut])
+def list_folders(tenant_id: TenantId, db: DbSession) -> list[FolderOut]:
+    rows = db.execute(
+        select(StudioProject.folder, func.count())
+        .where(StudioProject.tenant_id == tenant_id, StudioProject.deleted_at.is_(None))
+        .group_by(StudioProject.folder)
+        .order_by(StudioProject.folder)
+    ).all()
+    return [FolderOut(folder=f, projects=n) for f, n in rows]
+
+
+@router.get("/v1/studio/projects/{project_id}", response_model=ProjectOut)
+def get_project(project_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> ProjectOut:
+    return _out_project(db, owned_project(db, tenant_id, project_id))
+
+
+@router.patch("/v1/studio/projects/{project_id}", response_model=ProjectOut)
+def update_project(project_id: uuid.UUID, body: ProjectUpdate, tenant_id: TenantId, db: DbSession) -> ProjectOut:
+    project = owned_project(db, tenant_id, project_id, lock=True)
+    if body.name is not None and body.name != project.name:
+        project.name = _unique_name(db, tenant_id, body.name)
+    if body.folder is not None:
+        project.folder = body.folder
+    db.commit()
+    return _out_project(db, project)
+
+
+@router.delete("/v1/studio/projects/{project_id}", response_model=ProjectOut)
+def delete_project(project_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> ProjectOut:
+    """Remove the project, its transcript and its edit history. The media (an upload or a job's video) stays."""
+    project = owned_project(db, tenant_id, project_id, lock=True)
+    out = _out_project(db, project)
+    project.deleted_at = utcnow()
+    project.transcript = project.edl = None
+    db.commit()
+    audit("studio.project_deleted", project_id=str(project_id))
+    return out
+
+
+# ---------- words ----------
+
+
+class TranscribeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: Literal[*WHISPER_MODELS] | None = Field(
+        default=None, description="speech model size; the server default if left out"
+    )
+    language: str | None = Field(
+        default=None, pattern=r"^[a-z]{2,3}$", description="ISO 639-1 code; detected if left out"
+    )
+
+
+@router.post("/v1/studio/projects/{project_id}/transcribe", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
+def transcribe(
+    project_id: uuid.UUID,
+    body: TranscribeBody,
+    tenant_id: TenantId,
+    db: DbSession,
+    idempotency_key: IdempotencyKey = None,
+) -> JobOut:
+    """Transcribe with word timings. Run again to redo it (the cut is cleared, as word numbers change)."""
+    project = owned_project(db, tenant_id, project_id)
+    opts = {"project_id": str(project.id), **body.model_dump(exclude_none=True)}
+    return queue(db, tenant_id, "studio_transcribe", project.name, opts, idempotency_key)
+
+
+@router.get("/v1/studio/projects/{project_id}/transcript")
+def get_transcript(
+    project_id: uuid.UUID,
+    tenant_id: TenantId,
+    db: DbSession,
+    format: Annotated[Literal["json", "txt", "srt", "vtt"], Query()] = "json",
+    edited: Annotated[bool, Query(description="the transcript of the current cut, retimed")] = False,
+) -> Response:
+    project = owned_project(db, tenant_id, project_id)
+    if not project.transcript:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the project has no transcript yet; POST .../transcribe")
+    transcript = tr.Transcript.from_json(project.transcript)
+    edl = eo.Edl.from_json(project.edl) if (edited and project.edl) else None
+    body, content_type = tr.render(transcript, format, edl)
+    return Response(body, media_type=content_type)
+
+
+# ---------- edits ----------
+
+
+class EditOut(BaseModel):
+    id: uuid.UUID
+    seq: int
+    label: str
+    actor: str
+    ops: list[dict]
+    diff: dict
+    undone: bool
+    created_at: datetime
+
+
+class EditApplied(BaseModel):
+    edit: EditOut
+    project: ProjectOut
+
+
+def _edit_out(e: StudioEdit) -> EditOut:
+    return EditOut(
+        id=e.id,
+        seq=e.seq,
+        label=e.label,
+        actor=e.actor,
+        ops=e.ops,
+        diff=e.diff,
+        undone=e.undone_at is not None,
+        created_at=e.created_at,
+    )
+
+
+def apply_edit(
+    db: Session, tenant_id: uuid.UUID, project_id: uuid.UUID, body: textedit.TextEditRequest, actor: str
+) -> EditApplied:
+    from video_studio.studio.jobs import record_edit
+
+    project = owned_project(db, tenant_id, project_id, lock=True)
+    if not project.transcript or not project.duration_ms:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the project has no transcript yet; POST .../transcribe")
+    words = tr.Transcript.from_json(project.transcript).words
+    before = eo.Edl.from_json(project.edl) if project.edl else textedit.whole(project.duration_ms)
+    try:
+        after = textedit.apply_ops(body.ops, words, before, project.duration_ms)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    diff = textedit.describe(words, before, after)
+    label = body.label or ", ".join(op.op for op in body.ops)[:200]
+    row = record_edit(
+        db,
+        project,
+        label,
+        actor,
+        [op.model_dump(mode="json") for op in body.ops],
+        before if project.edl else None,
+        after,
+        diff,
+    )
+    db.commit()
+    audit("studio.edit", project_id=str(project_id), actor=actor, ops=len(body.ops))
+    return EditApplied(edit=_edit_out(row), project=_out_project(db, project))
+
+
+@router.post("/v1/studio/projects/{project_id}/edits", response_model=EditApplied)
+def post_edit(project_id: uuid.UUID, body: textedit.TextEditRequest, tenant_id: TenantId, db: DbSession) -> EditApplied:
+    """Edit the media by editing its words. Operations name words by their number in the source transcript, so
+    several can be sent together and none shifts another. Returns what changed. Nothing is rendered: POST .../render."""
+    return apply_edit(db, tenant_id, project_id, body, "api")
+
+
+@router.get("/v1/studio/projects/{project_id}/edits", response_model=list[EditOut])
+def list_edits(project_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> list[EditOut]:
+    owned_project(db, tenant_id, project_id)
+    rows = db.execute(select(StudioEdit).where(StudioEdit.project_id == project_id).order_by(StudioEdit.seq)).scalars()
+    return [_edit_out(e) for e in rows]
+
+
+@router.post("/v1/studio/projects/{project_id}/edits/undo", response_model=EditApplied)
+def undo_edit(project_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> EditApplied:
+    """Take back the latest edit that is still in force, and put the cut it replaced back."""
+    project = owned_project(db, tenant_id, project_id, lock=True)
+    row = db.execute(
+        select(StudioEdit)
+        .where(StudioEdit.project_id == project_id, StudioEdit.undone_at.is_(None))
+        .order_by(StudioEdit.seq.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "there is no edit to undo")
+    row.undone_at = utcnow()
+    project.edl = row.edl_before
+    db.commit()
+    audit("studio.edit_undone", project_id=str(project_id), seq=row.seq)
+    return EditApplied(edit=_edit_out(row), project=_out_project(db, project))
+
+
+# ---------- output ----------
+
+
+class RenderBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    aspect: Literal["source", "9:16"] = "source"
+    caption_style: str | None = Field(
+        default=None, description="burn captions from the edited words (GET /v1/caption-styles)"
+    )
+    normalize: bool = True
+
+    @field_validator("caption_style")
+    @classmethod
+    def _known_style(cls, v: str | None) -> str | None:
+        return _style(v)
+
+
+@router.post("/v1/studio/projects/{project_id}/render", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
+def render(
+    project_id: uuid.UUID, body: RenderBody, tenant_id: TenantId, db: DbSession, idempotency_key: IdempotencyKey = None
+) -> JobOut:
+    """Render the current cut. The finished job's files (GET /v1/jobs/{id}/files, signed links) are the video, the
+    edited transcript and captions, and the cut as edit.otio, edit.fcpxml and edit.edl for a desktop editor."""
+    project = owned_project(db, tenant_id, project_id)
+    return queue(
+        db,
+        tenant_id,
+        "studio_render",
+        project.name,
+        {"project_id": str(project.id), **body.model_dump()},
+        idempotency_key,
+    )
+
+
+class ClipsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    count: int = Field(default=3, ge=1, le=10)
+    min_seconds: int = Field(default=20, ge=5, le=120)
+    max_seconds: int = Field(default=60, ge=10, le=180)
+    caption_style: str | None = "pop"
+
+    @field_validator("caption_style")
+    @classmethod
+    def _known_style(cls, v: str | None) -> str | None:
+        return _style(v)
+
+
+@router.post("/v1/studio/projects/{project_id}/clips", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
+def make_clips(
+    project_id: uuid.UUID, body: ClipsBody, tenant_id: TenantId, db: DbSession, idempotency_key: IdempotencyKey = None
+) -> JobOut:
+    """Pick the strongest 9:16 highlights of a video's current cut and render each with captions (clip-1.mp4 ...)."""
+    if body.max_seconds <= body.min_seconds:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "max_seconds must be more than min_seconds")
+    project = owned_project(db, tenant_id, project_id)
+    return queue(
+        db,
+        tenant_id,
+        "studio_clips",
+        project.name,
+        {"project_id": str(project.id), **body.model_dump()},
+        idempotency_key,
+    )
+
+
+class CleanupBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    denoise: bool = True
+    eq: bool = True
+    target_lufs: float = Field(default=-16.0, ge=-30, le=-10, allow_inf_nan=False)
+
+
+@router.post("/v1/studio/projects/{project_id}/cleanup", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
+def cleanup(
+    project_id: uuid.UUID, body: CleanupBody, tenant_id: TenantId, db: DbSession, idempotency_key: IdempotencyKey = None
+) -> JobOut:
+    """Denoise, equalise and level the sound. Makes a new project with the same words and cut; the original stays."""
+    project = owned_project(db, tenant_id, project_id)
+    return queue(
+        db,
+        tenant_id,
+        "studio_cleanup",
+        project.name,
+        {"project_id": str(project.id), **body.model_dump()},
+        idempotency_key,
+    )
+
+
+class RevoiceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    from_word: int = Field(ge=0)
+    to_word: int = Field(ge=0)
+    text: str = Field(min_length=1, max_length=500, description="what to say instead")
+    voice: str | None = Field(
+        default=None,
+        min_length=4,
+        max_length=80,
+        pattern=r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63})$",
+    )
+    speed: float | None = Field(default=None, ge=0.7, le=1.3, allow_inf_nan=False)
+
+    @field_validator("text")
+    @classmethod
+    def _tidy(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("text is empty")
+        return v
+
+
+@router.post("/v1/studio/projects/{project_id}/revoice", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
+def revoice(
+    project_id: uuid.UUID, body: RevoiceBody, tenant_id: TenantId, db: DbSession, idempotency_key: IdempotencyKey = None
+) -> JobOut:
+    """Say a phrase again: words from_word to to_word are replaced by `text`, spoken in a text-to-speech voice and
+    spliced in. Needs a voice: the project's own when it was made from a generated video, else `voice`. Makes a new
+    project; the original stays."""
+    if body.to_word < body.from_word:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "to_word must not be before from_word")
+    project = owned_project(db, tenant_id, project_id)
+    if not project.transcript:
+        raise HTTPException(status.HTTP_409_CONFLICT, "the project has no transcript yet; POST .../transcribe")
+    n = len(project.transcript["words"])
+    if body.to_word >= n:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"the project has words 0 to {n - 1}")
+    if not (body.voice or project.tts_voice):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "give a voice: this project has no voice of its own")
+    from video_studio.api import _check_voice
+
+    _check_voice(db, tenant_id, body.voice)
+    return queue(
+        db,
+        tenant_id,
+        "studio_revoice",
+        project.name,
+        {"project_id": str(project.id), **body.model_dump(exclude_none=True)},
+        idempotency_key,
+    )
+
+
+@router.get("/v1/studio/projects/{project_id}/timeline")
+def export_timeline(
+    project_id: uuid.UUID,
+    tenant_id: TenantId,
+    db: DbSession,
+    format: Annotated[Literal["otio", "fcpxml", "edl"], Query()] = "otio",
+) -> Response:
+    """The current cut as a timeline for a desktop editor: OpenTimelineIO, FCPXML 1.10 or a CMX3600 EDL."""
+    from video_studio.render import RenderError
+    from video_studio.studio import timeline_export as te
+    from video_studio.studio.jobs import project_edl
+    from video_studio.studio.sources import locate
+
+    project = owned_project(db, tenant_id, project_id)
+    db.commit()  # probing the media can take a while
+    try:
+        source = locate(get_settings(), project)
+    except RenderError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    edl = project_edl(project, source.duration_ms)
+    words = []
+    if project.transcript:
+        words = [w for _, w in tr.edited_words(edl, tr.Transcript.from_json(project.transcript).words)]
+    src = te.ExportSource(
+        project.name,
+        project.name,
+        source.duration_ms,
+        source.width or 1920,
+        source.height or 1080,
+        source.fps,
+        source.has_audio,
+    )
+    fn, content_type, ext = te.EXPORTERS[format]
+    if format == "edl":
+        text = fn(edl, src, project.name)
+    else:
+        text = fn(edl, src, [te.ExportCaption(t, a, b) for a, b, t in tr.cues(words)], project.name)
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", project.name)[:80] or "edit"
+    return Response(
+        text, media_type=content_type, headers={"Content-Disposition": f'attachment; filename="{safe}{ext}"'}
+    )
+
+
+# ---------- natural-language editing (the agent) ----------
+
+
+class InstructionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    instruction: str = Field(
+        min_length=3, max_length=2000, description='e.g. "tighten the intro" or "cut the first minute"'
+    )
+    render: bool = Field(default=False, description="also render the result (counts against the quota)")
+
+
+class InstructionOut(BaseModel):
+    conversation_id: uuid.UUID
+    run_id: uuid.UUID
+    status: str
+    reply: str | None
+    edits: list[EditOut]
+    diff: dict | None
+    jobs: list[uuid.UUID]
+
+
+@router.post("/v1/studio/projects/{project_id}/instructions", response_model=InstructionOut)
+def instruct(project_id: uuid.UUID, body: InstructionBody, tenant_id: TenantId, db: DbSession) -> InstructionOut:
+    """Tell the editing agent what you want in plain words. It reads the transcript and edits the cut with the same
+    tools as POST .../edits, inside the agent's usual budget, permissions and history (see GET /v1/agent/conversations).
+    The answer lists the edits it made and their combined diff; undo them with POST .../edits/undo."""
+    from video_studio import agent_api
+    from video_studio.db import AgentConversation, AgentRun
+
+    owned_project(db, tenant_id, project_id)
+    started = utcnow()
+    conversation = agent_api.create_conversation(
+        agent_api.ConversationCreate(title=f"Edit: {body.instruction[:80]}"), tenant_id, db
+    )
+    text = (
+        f"Edit the studio project {project_id}. Read its transcript, then make the edit with edit_transcript. "
+        f"Do not render unless asked. Instruction: {body.instruction}"
+    )
+    if body.render:
+        text += " Then render the project with render_project."
+    turn = agent_api.send_message(conversation.id, agent_api.MessageCreate(text=text), tenant_id, db, Response(), True)
+    run = db.get(AgentRun, turn.run.id)
+    edits = (
+        db.execute(
+            select(StudioEdit)
+            .where(StudioEdit.project_id == project_id, StudioEdit.actor == "agent", StudioEdit.created_at >= started)
+            .order_by(StudioEdit.seq)
+        )
+        .scalars()
+        .all()
+    )
+    diff = None
+    project = owned_project(db, tenant_id, project_id)
+    if edits and project.transcript and project.duration_ms:
+        words = tr.Transcript.from_json(project.transcript).words
+        first_before = (
+            eo.Edl.from_json(edits[0].edl_before) if edits[0].edl_before else textedit.whole(project.duration_ms)
+        )
+        diff = textedit.describe(words, first_before, eo.Edl.from_json(edits[-1].edl_after))
+    jobs = (
+        db.execute(
+            select(Job.id).where(Job.tenant_id == tenant_id, Job.kind.like("studio_%"), Job.created_at >= started)
+        )
+        .scalars()
+        .all()
+    )
+    audit("studio.instruction", project_id=str(project_id), edits=len(edits))
+    assert run is not None and isinstance(db.get(AgentConversation, conversation.id), AgentConversation)
+    return InstructionOut(
+        conversation_id=conversation.id,
+        run_id=run.id,
+        status=run.status,
+        reply=turn.reply,
+        edits=[_edit_out(e) for e in edits],
+        diff=diff,
+        jobs=list(jobs),
+    )
+
+
+# ---------- animated video ----------
+
+
+class AnimateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    topic: str = Field(min_length=3, max_length=500)
+    format: Literal["short_reflection", "short_reflection_vertical", "long_listicle"] = "short_reflection"
+    aspect: Literal["16:9", "9:16"] = "16:9"
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    folder: Folder = "/"
+
+    @field_validator("topic")
+    @classmethod
+    def _topic(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if len(v) < 3:
+            raise ValueError("topic must have at least 3 visible characters")
+        return v
+
+    @field_validator("folder")
+    @classmethod
+    def _folder(cls, v: str) -> str:
+        return clean_folder(v)
+
+
+@router.post("/v1/studio/animations", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
+def animate(body: AnimateBody, tenant_id: TenantId, db: DbSession, idempotency_key: IdempotencyKey = None) -> JobOut:
+    """Make a whole animated video from a topic: script, voice, pictures and animation. The result's project_id is the
+    new project, already transcribed, so it can be edited like any other. Costs the operator provider fees."""
+    if get_settings().studio_animation == "off":
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "animated videos are not switched on for this server")
+    return queue(db, tenant_id, "studio_animate", body.topic, body.model_dump(), idempotency_key)
+
+
+# ---------- account ----------
+
+
+class UsageOut(BaseModel):
+    days: int
+    since: datetime
+    totals: dict[str, dict]
+    daily: dict[str, dict[str, float]]
+
+
+@router.get("/v1/studio/usage", response_model=UsageOut)
+def usage(tenant_id: TenantId, db: DbSession, days: Annotated[int, Query(ge=1, le=366)] = 30) -> UsageOut:
+    """What this account used of the studio: minutes processed, files rendered, images, animated minutes and spoken
+    characters, in total and by day."""
+    return UsageOut(**meter.summary(db, tenant_id, days))
+
+
+@router.get("/v1/studio/capabilities")
+def capabilities(tenant_id: TenantId, db: DbSession) -> dict:
+    from video_studio.caption_styles import STYLES
+    from video_studio.studio import animation
+    from video_studio.voiceover import asr_available
+
+    s = get_settings()
+    ok, reason = (True, "") if s.studio_animation == "off" else animation.get_backend(s.studio_animation).available()
+    return {
+        "transcription": {
+            "available": asr_available(),
+            "models": list(WHISPER_MODELS),
+            "default": s.studio_whisper_model or s.upload_whisper_model,
+        },
+        "edit_operations": list(textedit.OPS),
+        "caption_styles": list(STYLES),
+        "timeline_formats": list(EXPORT_TYPES),
+        "transcript_formats": list(tr.FORMATS),
+        "clips": {"max_count": s.studio_max_clips},
+        "animation": {
+            "enabled": s.studio_animation != "off",
+            "backend": s.studio_animation,
+            "ready": ok,
+            "note": reason,
+        },
+        "limits": {"multipart_max_bytes": MULTIPART_MAX_BYTES, "wait_s_max": 30},
+    }

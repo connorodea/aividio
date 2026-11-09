@@ -14,7 +14,7 @@ from mcp.shared.memory import create_connected_server_and_client_session  # noqa
 from video_studio.client import Client, ClientConfig  # noqa: E402
 from video_studio.mcp_server import build_server  # noqa: E402
 
-TOOLS = {
+VIDEO_TOOLS = {
     "create_job",
     "job_status",
     "job_files",
@@ -28,6 +28,14 @@ TOOLS = {
     "upload_asset",
     "delete_asset",
 }
+STUDIO_TOOLS = {
+    "upload_media", "import_media_from_url", "create_project", "list_projects", "list_folders", "get_project",
+    "update_project", "delete_project", "transcribe", "get_transcript", "edit_transcript", "list_edits", "undo_edit",
+    "edit_with_instruction", "render", "make_clips", "clean_audio", "revoice_phrase", "export_timeline",
+    "make_animated_video", "list_jobs", "wait_for_job", "cancel_job", "download_job_files", "get_studio_usage",
+    "get_studio_capabilities",
+}  # fmt: skip
+TOOLS = VIDEO_TOOLS | STUDIO_TOOLS
 
 
 def _server(client, headers):
@@ -60,7 +68,7 @@ def isolated_client(client):
     client.headers.pop("Authorization", None)
 
 
-def test_lists_the_tools_with_schemas():
+def test_lists_every_tool_with_a_schema():
     async def go():
         async with create_connected_server_and_client_session(build_server(mock.Mock)._mcp_server) as session:
             return (await session.list_tools()).tools
@@ -162,3 +170,164 @@ def test_asset_tools_call_the_client(tmp_path):
     api.upload_asset.assert_called_once_with(clip, "ocean", "CC0", "")
     assert _json(_call(server, "delete_asset", name="sea.mp4")) == {"deleted": "sea.mp4"}
     api.delete_asset.assert_called_once_with("sea.mp4")
+
+
+# ---------- the video-editing tools: a real MCP session, the real API, real ffmpeg ----------
+
+WORDS = [
+    ("Hello", 200, 600),
+    ("um", 650, 900),
+    ("world.", 950, 1300),
+    ("This", 2700, 2950),
+    ("is", 3000, 3150),
+    ("fast!", 3200, 3800),
+]
+
+
+@pytest.fixture
+def studio(isolated_client, make_tenant, monkeypatch, tmp_path):
+    import shutil
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    from tests.upload_fixtures import make_video
+    from video_studio.edit_ops import Word
+
+    monkeypatch.setattr(
+        "video_studio.studio.jobs.make_transcriber",
+        lambda settings, deadline, model: lambda wav, language, keep: ([Word(*w) for w in WORDS], "en"),
+    )
+
+    def download(self, url, dest):  # the signed link points at the test server, which only the test client reaches
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(isolated_client.get(url.replace("http://testserver", "")).content)
+        return dest
+
+    monkeypatch.setattr(Client, "download", download)
+    _, headers = make_tenant("mcp-studio")
+    return _server(isolated_client, headers), make_video(tmp_path / "talk.mp4", 4.0, "640x360"), tmp_path
+
+
+def test_edit_a_video_from_upload_to_download(studio):
+    server, video, tmp_path = studio
+    project = _json(_call(server, "upload_media", file_path=str(video), name="Demo", folder="/mcp"))
+    assert project["status"] == "needs_transcript" and project["folder"] == "/mcp"
+    job = _json(_call(server, "transcribe", project_id=project["id"]))
+    done = _json(_call(server, "wait_for_job", job_id=job["id"], timeout_seconds=30))
+    assert done["status"] == "succeeded" and done["result"]["words"] == len(WORDS)
+    words = json.loads(_call(server, "get_transcript", project_id=project["id"]).content[0].text)
+    assert [w["text"] for w in words["words"]][:3] == ["Hello", "um", "world."]
+    edit = _json(
+        _call(server, "edit_transcript", project_id=project["id"], ops=[{"op": "remove_fillers"}], label="fillers")
+    )
+    assert [r["text"] for r in edit["edit"]["diff"]["removed"]] == ["um"]
+    srt = _call(server, "get_transcript", project_id=project["id"], format="srt", edited=True).content[0].text
+    assert srt.startswith("1\n00:00:00,200") and "um" not in srt.split()
+    render = _json(_call(server, "render", project_id=project["id"], caption_style="pop"))
+    finished = _json(_call(server, "wait_for_job", job_id=render["id"], timeout_seconds=120))
+    assert finished["status"] == "succeeded", finished["error"]
+    saved = _json(
+        _call(
+            server,
+            "download_job_files",
+            job_id=finished["id"],
+            dest_dir=str(tmp_path / "out"),
+            names=["output.mp4", "edit.edl"],
+        )
+    )
+    assert (tmp_path / "out" / "output.mp4").stat().st_size > 1000 and set(saved["saved"]) == {"output.mp4", "edit.edl"}
+    saved_to = tmp_path / "cut.otio"
+    _call(server, "export_timeline", project_id=project["id"], format="otio", save_to=str(saved_to))
+    assert json.loads(saved_to.read_text())["OTIO_SCHEMA"].startswith("Timeline.")
+    assert _json(_call(server, "undo_edit", project_id=project["id"]))["edit"]["undone"] is True
+    listed = _call(server, "list_projects", query="demo")  # a list comes back as one content block per item
+    assert [json.loads(c.text)["name"] for c in listed.content] == ["Demo"]
+    assert _json(_call(server, "get_studio_usage", days=1))["totals"]["renders"]["quantity"] == 1
+    assert "move_words" in _json(_call(server, "get_studio_capabilities"))["edit_operations"]
+
+
+def test_studio_tool_errors_carry_the_api_reason(studio):
+    server, _, _ = studio
+    missing = _call(server, "upload_media", file_path="/nonexistent/file.mp4")
+    assert missing.isError and "no file" in missing.content[0].text
+    bad = _call(server, "get_project", project_id="00000000-0000-0000-0000-000000000000")
+    assert bad.isError and "404" in bad.content[0].text
+    refused = _call(server, "import_media_from_url", url="http://example.com/a.mp4")
+    assert refused.isError and "422" in refused.content[0].text
+    cancelled = _call(server, "make_animated_video", topic="Why we dream")
+    assert cancelled.isError and "503" in cancelled.content[0].text
+
+
+def test_every_other_tool_answers_through_the_api(studio, isolated_client, monkeypatch):
+    server, video, tmp_path = studio
+    # create_project from a ready upload made with the resumable protocol, as a client with a big file would.
+    _call(server, "get_studio_capabilities")  # signs the shared test client in as this tenant
+    raw = Client(ClientConfig("http://testserver", "unused"), http=isolated_client).upload(video)
+    made = _json(_call(server, "create_project", upload_id=raw["id"], name="Chunked", folder="/big"))
+    assert made["upload_id"] == raw["id"] and made["folder"] == "/big"
+    pid = made["id"]
+    assert [json.loads(c.text)["folder"] for c in _call(server, "list_folders").content] == ["/big"]
+    moved = _json(_call(server, "update_project", project_id=pid, name="Chunked 2", folder="/archive"))
+    assert moved["name"] == "Chunked 2" and moved["folder"] == "/archive"
+    done = _json(
+        _call(
+            server, "wait_for_job", job_id=_json(_call(server, "transcribe", project_id=pid))["id"], timeout_seconds=30
+        )
+    )
+    assert done["status"] == "succeeded"
+    _json(_call(server, "edit_transcript", project_id=pid, ops=[{"op": "delete_words", "from_word": 3, "to_word": 5}]))
+    assert [json.loads(c.text)["actor"] for c in _call(server, "list_edits", project_id=pid).content] == ["api"]
+
+    clips = _json(_call(server, "make_clips", project_id=pid, count=1))
+    ended = _json(_call(server, "wait_for_job", job_id=clips["id"], timeout_seconds=60))
+    assert ended["status"] == "failed" and "long enough" in ended["error"]  # a 4 s video has no 20 s clip
+
+    clean = _json(_call(server, "clean_audio", project_id=pid))
+    cleaned = _json(_call(server, "wait_for_job", job_id=clean["id"], timeout_seconds=120))
+    assert cleaned["status"] == "succeeded" and cleaned["result"]["parent_project_id"] == pid
+
+    monkeypatch.setattr("video_studio.api._check_voice", lambda db, tenant_id, voice: None)
+
+    def speak(ctx, text, voice, speed, out):
+        import subprocess
+
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", str(out)], check=True
+        )
+        return out
+
+    monkeypatch.setattr("video_studio.studio.jobs.synthesize", speak)
+    voice = _json(
+        _call(server, "revoice_phrase", project_id=pid, from_word=3, to_word=3, text="Right now", voice="af_heart")
+    )
+    voiced = _json(_call(server, "wait_for_job", job_id=voice["id"], timeout_seconds=120))
+    assert voiced["status"] == "succeeded" and voiced["result"]["voice"] == "af_heart"
+
+    kinds = [json.loads(c.text)["kind"] for c in _call(server, "list_jobs", limit=10).content]
+    assert {"studio_transcribe", "studio_clips", "studio_cleanup", "studio_revoice"} <= set(kinds)
+    cancel = _call(server, "cancel_job", job_id=voiced["id"])
+    assert cancel.isError and "409" in cancel.content[0].text  # it already ended
+    asked = _call(server, "edit_with_instruction", project_id=pid, instruction="tighten the intro")
+    assert asked.isError and "503" in asked.content[0].text  # the agent is off on this server
+    assert _json(_call(server, "delete_project", project_id=pid))["id"] == pid
+    assert _call(server, "get_project", project_id=pid).isError
+
+
+@pytest.mark.parametrize("bad_name", ["../escape.mp4", "nested/escape.mp4", "..", "."])
+def test_download_job_files_refuses_path_traversal_and_symlinks(tmp_path, bad_name):
+    api = mock.Mock()
+    api.files.return_value = {bad_name: "https://example.com/file"}
+    server = build_server(lambda: api)
+    dest = tmp_path / "downloads"
+    res = _call(server, "download_job_files", job_id="j1", dest_dir=str(dest))
+    assert res.isError and "unsafe download file name" in res.content[0].text
+    api.download.assert_not_called()
+
+    dest.mkdir(exist_ok=True)
+    outside = tmp_path / "outside.mp4"
+    outside.write_bytes(b"keep")
+    (dest / "output.mp4").symlink_to(outside)
+    api.files.return_value = {"output.mp4": "https://example.com/file"}
+    sym_res = _call(server, "download_job_files", job_id="j1", dest_dir=str(dest))
+    assert sym_res.isError and "outside destination" in sym_res.content[0].text
+    api.download.assert_not_called()

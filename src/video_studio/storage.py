@@ -27,23 +27,26 @@ DOWNLOADABLE = {
     # Upload metadata (title, description, hashtags) and a cover image; every job finished since VS-07-008 has them.
     "metadata.json": "application/json",
     "cover.jpg": "image/jpeg",
+    # Studio jobs (video_studio.studio.jobs): audio output, transcripts, the cut in editor formats, clips.
+    "output.m4a": "audio/mp4",
+    "transcript.txt": "text/plain; charset=utf-8",
+    "transcript.srt": "application/x-subrip",
+    "transcript.vtt": "text/vtt; charset=utf-8",
+    "edit.otio": "application/json",
+    "edit.fcpxml": "application/xml",
+    "edit.edl": "text/plain; charset=utf-8",
+    "cut.json": "application/json",
+    "production.json": "application/json",
+    "clips.json": "application/json",
+    **{f"clip-{n}.mp4": "video/mp4" for n in range(1, 11)},
 }
-OPTIONAL_DOWNLOADS = frozenset(
-    {
-        "captions.vtt",
-        "transcript.json",
-        "research.json",
-        "verification.json",
-        "description.txt",
-        "metadata.json",
-        "cover.jpg",
-    }
-)
+OPTIONAL_DOWNLOADS = frozenset(DOWNLOADABLE) - {"output.mp4", "captions.srt", "timeline.json"}
 
 
-def available_downloads(directory: Path) -> list[str]:
-    """Downloadable names for one job: the required files plus whichever optional ones it produced."""
-    return [n for n in DOWNLOADABLE if n not in OPTIONAL_DOWNLOADS or (directory / n).is_file()]
+def available_downloads(directory: Path, only_existing: bool = False) -> list[str]:
+    """Downloadable names for one job: the required files plus whichever optional ones it produced. A studio job
+    (`only_existing`) has no required files: it lists what it made."""
+    return [n for n in DOWNLOADABLE if (n not in OPTIONAL_DOWNLOADS and not only_existing) or (directory / n).is_file()]
 
 
 def check_writable(data_dir: Path) -> None:

@@ -682,6 +682,7 @@ def test_every_destructive_tool_needs_a_grant_and_no_paid_one_does():
         "create_schedule",
         "delete_caption_font",
         "delete_draft",
+        "delete_project",
         "delete_upload",
         "forget_note",
         "purge_job",

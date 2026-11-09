@@ -84,7 +84,7 @@ Needs `ffmpeg` and `espeak-ng` on PATH for local renders.
 ## For agents
 
 `POST /v1/jobs` takes a signed `webhook_url`, `GET /llms.txt` describes the API, and `video-studio-mcp` (extra `mcp`) is
-an MCP server with the tools `create_job`, `job_status`, `job_files`, `list_templates`, `list_voices`. See
+an MCP server (video tools plus the studio tools for editing media by its words; see [docs/AGENT_API.md](docs/AGENT_API.md)). See
 [docs/API.md](docs/API.md#webhooks).
 
 ## Docs

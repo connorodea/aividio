@@ -205,6 +205,22 @@ def _run_upload_job(job: Job, settings: Settings, directory, on_progress) -> dic
     )
 
 
+def _run_studio_job(job: Job, settings: Settings, directory, on_progress) -> dict:
+    """A job of the agent video-editing API (video_studio.studio.jobs): transcribe, render, clips and so on."""
+    from video_studio.studio.jobs import Context, run
+
+    ctx = Context(
+        job,
+        settings,
+        directory,
+        lambda s: _set(job.id, stage=s),
+        lambda: _cancel_requested(job.id),
+        on_progress,
+        _max_duration_ms(job.tenant_id),
+    )
+    return run(ctx)
+
+
 def _voiceover(job: Job, settings: Settings):
     """The job's voiceover upload, read from local storage or fetched from S3 when missing; None without one."""
     from video_studio.db import Upload, UploadStatus
@@ -354,23 +370,26 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
         with _Heartbeat(job_id):
             directory = job_dir(settings.data_dir, job.tenant_id, job.id)
             uploaded = job.source_upload_id is not None
+            studio = job.kind != "video"
             voiceover = None
-            if not uploaded:
+            if not uploaded and not studio:
                 template = get_template(job.template)
                 opts = job.options or {}
                 look = Look(transition=opts.get("transition", "auto"), effects=opts.get("effects", True))
                 providers = providers or _job_providers(settings, template, job.tenant_id, opts)
                 if opts.get("script"):
                     providers = _with_custom_script(providers, job.options["script"])
-            captions = None if uploaded else _caption_choice(job, settings)
+            captions = None if uploaded or studio else _caption_choice(job, settings)
             if captions is not None and providers is not None and providers.director is not None:
                 # The director renders its own captions; a job that picks its caption look runs the one-shot pipeline.
                 from dataclasses import replace
 
                 providers = replace(providers, director=None)
-            if not uploaded:
+            if not uploaded and not studio:
                 voiceover = _voiceover(job, settings)
-            if uploaded:
+            if studio:
+                summary = _run_studio_job(job, settings, directory, on_progress)
+            elif uploaded:
                 summary = _run_upload_job(job, settings, directory, on_progress)
             else:
                 summary = run_pipeline(
@@ -387,16 +406,17 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                     voiceover=voiceover,
                     **({"captions": captions} if captions is not None else {}),
                 )
-            if not uploaded:
+            if not uploaded and not studio:
                 _record_visuals(summary, job, settings)
             if (job.options or {}).get("caption_language"):
                 summary["caption_language"] = job.options["caption_language"]
-            from video_studio.metadata import write_bundle
+            if not studio:
+                from video_studio.metadata import write_bundle
 
-            try:
-                summary["metadata"] = write_bundle(directory, settings)
-            except Exception:  # the video is done; a missing title/cover must not fail the job
-                log.warning("job %s metadata bundle failed", job_id, exc_info=True)
+                try:
+                    summary["metadata"] = write_bundle(directory, settings)
+                except Exception:  # the video is done; a missing title/cover must not fail the job
+                    log.warning("job %s metadata bundle failed", job_id, exc_info=True)
     except Cancelled:
         _set(job_id, status=JobStatus.CANCELLED, finished_at=utcnow())
         return JobStatus.CANCELLED
@@ -418,7 +438,7 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
 
         try:
             store = from_settings(settings)
-            for name in available_downloads(directory):
+            for name in available_downloads(directory, only_existing=studio):
                 store.put_file(object_key(job.tenant_id, job.id, name), directory / name, DOWNLOADABLE[name])
         except Exception as exc:
             log.warning("job %s upload failed: %s", job_id, exc)
@@ -438,5 +458,7 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
         detail="done",
         finished_at=utcnow(),
     )
-    log.info("job succeeded", extra={"duration_ms": summary["duration_ms"], "size_bytes": summary["size_bytes"]})
+    log.info(
+        "job succeeded", extra={"duration_ms": summary.get("duration_ms"), "size_bytes": summary.get("size_bytes")}
+    )
     return JobStatus.SUCCEEDED
