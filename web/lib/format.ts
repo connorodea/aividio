@@ -44,3 +44,67 @@ export function maskKey(key: string): string {
   if (key.length <= 10) return "•".repeat(key.length);
   return `${key.slice(0, 3)}${"•".repeat(12)}${key.slice(-4)}`;
 }
+
+export interface LinkNavigationCheck {
+  rawHref: string | null;
+  targetAttr?: string | null;
+  hasDownload?: boolean;
+  defaultPrevented?: boolean;
+  button?: number;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  origin: string;
+  currentHref: string;
+  committedPathname: string;
+  currentSearch: string;
+  inFlightPaths: ReadonlySet<string>;
+}
+
+/**
+ * Classifies an internal `<Link>` click inside `AppShell` so duplicate
+ * clicks to an already-in-flight or already-committed route are suppressed
+ * before Next.js can dispatch overlapping unknown-route + same-page
+ * `DeferredRsc` transitions on the same mounting `InnerLayoutRouter` fiber.
+ */
+export function resolveGuardedLinkNavigation(
+  check: LinkNavigationCheck,
+): { action: "ignore" } | { action: "suppress" } | { action: "track"; targetKey: string } {
+  if (
+    check.defaultPrevented ||
+    (check.button ?? 0) !== 0 ||
+    check.metaKey ||
+    check.ctrlKey ||
+    check.shiftKey ||
+    check.altKey
+  ) {
+    return { action: "ignore" };
+  }
+  const rawHref = check.rawHref;
+  if (!rawHref || rawHref.startsWith("#")) return { action: "ignore" };
+  if ((check.targetAttr && check.targetAttr !== "_self") || check.hasDownload) {
+    return { action: "ignore" };
+  }
+
+  let url: URL;
+  try {
+    url = new URL(rawHref, check.currentHref);
+  } catch {
+    return { action: "ignore" };
+  }
+  if (url.origin !== check.origin) return { action: "ignore" };
+
+  const targetKey = `${url.pathname}${url.search}`;
+  const currentKey = `${check.committedPathname}${check.currentSearch}`;
+  if (url.hash && targetKey === currentKey) return { action: "ignore" };
+
+  if (
+    check.inFlightPaths.has(targetKey) ||
+    (targetKey === currentKey && check.inFlightPaths.size === 0)
+  ) {
+    return { action: "suppress" };
+  }
+
+  return { action: "track", targetKey };
+}

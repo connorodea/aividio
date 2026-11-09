@@ -95,21 +95,44 @@ function sampleLine(mode: Mode, topic: string, script: string): string {
   return words || "Tides follow the moon";
 }
 
-function Step({ n, title, hint, children, id }: { n: number; title: string; hint?: ReactNode; children: ReactNode; id: string }) {
+function Step({
+  n,
+  title,
+  hint,
+  badge,
+  children,
+  id,
+}: {
+  n: number;
+  title: string;
+  hint?: ReactNode;
+  badge?: string;
+  children: ReactNode;
+  id: string;
+}) {
   return (
-    <section aria-labelledby={`${id}-title`} className="relative sm:pl-12">
-      <span
-        aria-hidden
-        className="tabular mb-3 grid size-8 place-items-center rounded-full bg-ink text-sm font-semibold text-canvas sm:absolute sm:left-0 sm:top-0 sm:mb-0"
-      >
-        {n}
-      </span>
-      <h2 id={`${id}-title`} className="font-display text-xl font-semibold tracking-[-0.01em]">
-        <span className="sr-only">Step {n}: </span>
-        {title}
-      </h2>
+    <section aria-labelledby={`${id}-title`} className="group relative rounded-2xl border border-line/60 bg-surface/70 p-5 shadow-sm backdrop-blur-sm sm:p-7">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden
+            className="tabular flex size-7 items-center justify-center rounded-lg border border-line-strong/60 bg-sunken/80 font-mono text-xs font-semibold text-ink shadow-inner"
+          >
+            0{n}
+          </span>
+          <h2 id={`${id}-title`} className="font-display text-lg font-semibold tracking-[-0.01em] text-ink sm:text-xl">
+            <span className="sr-only">Step {n}: </span>
+            {title}
+          </h2>
+          {badge ? (
+            <span className="hidden rounded-full border border-line-strong/40 bg-sunken px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted sm:inline-block">
+              {badge}
+            </span>
+          ) : null}
+        </div>
+      </div>
       {hint ? <p className="mt-1 text-sm text-muted">{hint}</p> : null}
-      <div className="mt-4">{children}</div>
+      <div className="mt-5">{children}</div>
     </section>
   );
 }
@@ -487,7 +510,11 @@ export function CreateForm({
   ];
 
   const generate = (
-    <button type="submit" disabled={busy} className={`${button.primary} w-full`}>
+    <button
+      type="submit"
+      disabled={busy}
+      className={`${button.primary} relative w-full overflow-hidden shadow-lg shadow-accent/20 transition-all hover:shadow-accent/30 active:scale-[0.99]`}
+    >
       {busy ? (
         <>
           <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -496,18 +523,24 @@ export function CreateForm({
       ) : (
         <>
           <Icon name="spark" className="size-[18px]" />
-          Generate video
+          <span>Generate video</span>
         </>
       )}
     </button>
   );
 
   return (
-    <form onSubmit={submit} noValidate className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
-      <div className="min-w-0 space-y-12">
-        <Step n={1} id="step-content" title="What's it about?" hint="Give a topic and we write the script, or narrate your own words.">
-          <div className="rounded-3xl bg-surface p-5 ring-1 ring-line sm:p-6">
-            <div role="radiogroup" aria-label="Script source" className="mb-4 inline-flex rounded-xl bg-sunken p-1">
+    <form onSubmit={submit} noValidate className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start xl:gap-10">
+      <div className="min-w-0 space-y-8">
+        <Step
+          n={1}
+          id="step-content"
+          title="Content & Script"
+          hint="Provide a topic for automated script generation, or compose your own screenplay."
+          badge="Story"
+        >
+          <div className="rounded-xl border border-line/60 bg-sunken/40 p-4 sm:p-5">
+            <div role="radiogroup" aria-label="Script source" className="mb-4 inline-flex rounded-lg border border-line/70 bg-sunken/90 p-1 shadow-inner">
               {(
                 [
                   ["topic", "From a topic"],
@@ -516,8 +549,8 @@ export function CreateForm({
               ).map(([id, label]) => (
                 <label
                   key={id}
-                  className={`cursor-pointer rounded-lg px-4 py-2 text-sm font-medium transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
-                    mode === id ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink"
+                  className={`cursor-pointer rounded-md px-3.5 py-1.5 text-xs font-medium transition-all has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
+                    mode === id ? "bg-surface text-ink shadow-sm ring-1 ring-line/80 font-semibold" : "text-muted hover:text-ink"
                   }`}
                 >
                   <input
@@ -537,33 +570,35 @@ export function CreateForm({
               ))}
             </div>
 
-            <label htmlFor="topic" className="block text-sm font-medium">
-              {mode === "script" ? "Title" : "What's your video about?"}
-            </label>
-            <textarea
-              ref={topicRef}
-              id="topic"
-              required
-              minLength={MIN}
-              maxLength={MAX}
-              rows={mode === "script" ? 1 : 3}
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
-              }}
-              aria-describedby="topic-hint topic-count"
-              aria-invalid={error && topic.trim().length < MIN ? true : undefined}
-              placeholder={mode === "script" ? "e.g. How tides work" : "e.g. Why the ocean is salty"}
-              className="mt-2 block w-full resize-none rounded-2xl bg-sunken px-4 py-3.5 text-lg leading-relaxed text-ink placeholder:text-faint focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
+            <div className="space-y-1.5">
+              <label htmlFor="topic" className="block text-xs font-semibold uppercase tracking-wider text-muted">
+                {mode === "script" ? "Title" : "What's your video about?"}
+              </label>
+              <textarea
+                ref={topicRef}
+                id="topic"
+                required
+                minLength={MIN}
+                maxLength={MAX}
+                rows={mode === "script" ? 1 : 3}
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+                }}
+                aria-describedby="topic-hint topic-count"
+                aria-invalid={error && topic.trim().length < MIN ? true : undefined}
+                placeholder={mode === "script" ? "e.g. How tides work" : "e.g. Why the ocean is salty"}
+                className="block w-full resize-none rounded-xl border border-line/80 bg-sunken px-4 py-3 text-base leading-relaxed text-ink placeholder:text-faint/70 shadow-inner focus:border-line-strong focus:bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+              />
+            </div>
             <div className="mt-2 flex items-start justify-between gap-3">
-              <p id="topic-hint" className="text-[13px] text-muted">
+              <p id="topic-hint" className="text-xs text-muted">
                 {mode === "script"
                   ? "Shown as the title and used to search footage when a scene has no [note]."
                   : "One sentence is enough. We write the script, find visuals, add a voice and captions."}
               </p>
-              <span id="topic-count" className={`tabular shrink-0 text-xs ${topic.length > MAX - 50 ? "text-warn" : "text-muted"}`}>
+              <span id="topic-count" className={`tabular font-mono shrink-0 text-xs ${topic.length > MAX - 50 ? "text-warn" : "text-faint"}`}>
                 {topic.length}/{MAX}
               </span>
             </div>
@@ -571,26 +606,26 @@ export function CreateForm({
             {mode === "topic" ? (
               <>
               <div className="mt-4 flex flex-wrap items-center gap-2">
-                <span className="mr-1 text-sm text-muted">Try</span>
+                <span className="mr-1 font-mono text-xs uppercase tracking-wider text-muted">Inspirations</span>
                 {EXAMPLES.map((ex) => (
                   <button
                     key={ex}
                     type="button"
                     onClick={() => applyExample(ex)}
-                    className="min-h-8 rounded-full bg-sunken px-3 py-1.5 text-left text-sm text-ink/80 transition-colors hover:bg-accent hover:text-on-accent"
+                    className="inline-flex min-h-7 items-center rounded-lg border border-line/70 bg-surface/70 px-2.5 py-1 text-left text-xs text-ink/80 transition-colors hover:border-line-strong hover:bg-raised hover:text-ink shadow-sm"
                   >
                     {ex}
                   </button>
                 ))}
               </div>
-              <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-                <label className="flex items-center gap-2 text-sm">
-                  <span className="font-medium">Script style</span>
+              <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line/60 pt-4">
+                <label className="flex items-center gap-2 text-xs font-medium">
+                  <span className="text-muted uppercase tracking-wider font-mono">Script style</span>
                   <select
                     data-testid="script-style"
                     value={scriptStyle}
                     onChange={(e) => setScriptStyle(e.target.value)}
-                    className="rounded-xl bg-sunken px-3 py-2 text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="h-9 rounded-lg border border-line/80 bg-sunken px-3 text-xs text-ink focus:border-line-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {SCRIPT_STYLES.map(([id, name]) => (
                       <option key={id} value={id}>
@@ -599,45 +634,53 @@ export function CreateForm({
                     ))}
                   </select>
                 </label>
-                <button type="button" data-testid="write-draft" onClick={writeDraft} disabled={drafting || busy} className={button.secondary}>
+                <button
+                  type="button"
+                  data-testid="write-draft"
+                  onClick={writeDraft}
+                  disabled={drafting || busy}
+                  className={`${button.secondary} h-9 text-xs`}
+                >
                   {drafting ? "Writing…" : "Write the script first"}
                 </button>
-                <p className="w-full text-[13px] text-muted">Read and edit the script before you render. Nothing is charged until you render.</p>
+                <p className="w-full text-xs text-muted">Read and edit the script before you render. Nothing is charged until you render.</p>
               </div>
               </>
             ) : (
               <div className="mt-5">
                 {draftId ? (
-                  <p data-testid="draft-notice" className="mb-3 rounded-xl bg-sunken px-3 py-2 text-sm">
+                  <p data-testid="draft-notice" className="mb-3 rounded-lg border border-line/80 bg-raised/80 px-3.5 py-2.5 text-xs text-ink shadow-sm">
                     Your draft is ready. Edit it, then generate the video. Nothing is charged until then.
                   </p>
                 ) : null}
-                <label htmlFor="script" className="block text-sm font-medium">
-                  Script
-                </label>
-                <textarea
-                  ref={scriptRef}
-                  id="script"
-                  data-testid="script-input"
-                  rows={8}
-                  maxLength={SCRIPT_MAX}
-                  value={script}
-                  onChange={(e) => setScript(e.target.value)}
-                  aria-describedby="script-help script-count"
-                  aria-invalid={error && script.trim().length < SCRIPT_MIN ? true : undefined}
-                  placeholder={SCRIPT_EXAMPLE}
-                  className="mt-2 block w-full resize-y rounded-2xl bg-sunken px-4 py-3.5 font-mono text-[15px] leading-relaxed text-ink placeholder:text-faint focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
+                <div className="space-y-1.5">
+                  <label htmlFor="script" className="block text-xs font-semibold uppercase tracking-wider text-muted">
+                    Script
+                  </label>
+                  <textarea
+                    ref={scriptRef}
+                    id="script"
+                    data-testid="script-input"
+                    rows={8}
+                    maxLength={SCRIPT_MAX}
+                    value={script}
+                    onChange={(e) => setScript(e.target.value)}
+                    aria-describedby="script-help script-count"
+                    aria-invalid={error && script.trim().length < SCRIPT_MIN ? true : undefined}
+                    placeholder={SCRIPT_EXAMPLE}
+                    className="block w-full resize-y rounded-xl border border-line/80 bg-sunken px-4 py-3 font-mono text-[13px] leading-relaxed text-ink placeholder:text-faint/60 shadow-inner focus:border-line-strong focus:bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+                  />
+                </div>
                 <div className="mt-2 flex items-start justify-between gap-3">
-                  <ul id="script-help" className="space-y-0.5 text-[13px] text-muted">
+                  <ul id="script-help" className="space-y-1 text-xs text-muted">
                     <li>The voice reads every word. A blank line starts a new scene.</li>
                     <li>
-                      <code className="rounded bg-sunken px-1 text-ink">[ocean at dusk]</code> picks that scene&apos;s footage;{" "}
-                      <code className="rounded bg-sunken px-1 text-ink">&lt;break 1s&gt;</code> adds a pause.
+                      <code className="rounded border border-line/80 bg-sunken/90 px-1 py-0.5 font-mono text-[11px] text-ink">[ocean at dusk]</code> picks that scene&apos;s footage;{" "}
+                      <code className="rounded border border-line/80 bg-sunken/90 px-1 py-0.5 font-mono text-[11px] text-ink">&lt;break 1s&gt;</code> adds a pause.
                     </li>
                     <li>Medical scripts are refused because they are not fact-checked. Use a topic for those.</li>
                   </ul>
-                  <span id="script-count" className={`tabular shrink-0 text-xs ${script.length > SCRIPT_MAX - 200 ? "text-warn" : "text-muted"}`}>
+                  <span id="script-count" className={`tabular font-mono shrink-0 text-xs ${script.length > SCRIPT_MAX - 200 ? "text-warn" : "text-faint"}`}>
                     {script.length}/{SCRIPT_MAX}
                   </span>
                 </div>
@@ -649,7 +692,7 @@ export function CreateForm({
         <Step
           n={2}
           id="step-look"
-          title="Choose a look"
+          title="Visual Theme & Directing"
           hint={
             recommended ? (
               <>Recommended from your A/B tests (confidence: {recommended.confidence}).</>
@@ -657,10 +700,11 @@ export function CreateForm({
               "Each look sets the caption style, effects and pacing. You can export other sizes later."
             )
           }
+          badge="Aesthetic"
         >
           <fieldset>
             <legend className="sr-only">Choose a look</legend>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
               {templates.map((t) => {
                 const checked = t.id === template;
                 const isRec = recommended?.template === t.id;
@@ -668,8 +712,10 @@ export function CreateForm({
                   <label
                     key={t.id}
                     data-testid={`template-${t.id}`}
-                    className={`group relative cursor-pointer rounded-[18px] p-1.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
-                      checked ? "bg-surface ring-2 ring-ink" : "ring-1 ring-transparent hover:bg-surface hover:ring-line"
+                    className={`group relative flex flex-col justify-between cursor-pointer rounded-2xl border p-2 transition-all has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
+                      checked
+                        ? "border-accent bg-raised/90 shadow-md ring-1 ring-accent/60"
+                        : "border-line/70 bg-sunken/40 hover:border-line-strong hover:bg-raised/50"
                     }`}
                   >
                     <input
@@ -682,22 +728,26 @@ export function CreateForm({
                       aria-describedby={t.description ? `tpl-${t.id}-desc` : undefined}
                       className="sr-only"
                     />
-                    <TemplateFrame templateId={t.id} style={t.caption_style} text="Tides follow the moon">
-                      {isRec ? (
-                        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-on-accent">
-                          <Icon name="spark" className="size-3" />
-                          Recommended
-                        </span>
-                      ) : null}
-                      {checked ? (
-                        <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-white text-[#12141a] shadow">
-                          <Icon name="check" className="size-4" />
-                        </span>
-                      ) : null}
-                    </TemplateFrame>
-                    <span className="mt-2 block px-1 text-[15px] font-semibold">{t.name}</span>
+                    <div>
+                      <div className="relative overflow-hidden rounded-xl">
+                        <TemplateFrame templateId={t.id} style={t.caption_style} text="Tides follow the moon">
+                          {isRec ? (
+                            <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/90 px-2 py-0.5 text-[10px] font-semibold text-on-accent shadow-sm">
+                              <Icon name="spark" className="size-3" />
+                              Recommended
+                            </span>
+                          ) : null}
+                          {checked ? (
+                            <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-accent text-on-accent shadow-md">
+                              <Icon name="check" className="size-3.5 stroke-[2.5]" />
+                            </span>
+                          ) : null}
+                        </TemplateFrame>
+                      </div>
+                      <span className="mt-2.5 block px-1 text-sm font-semibold tracking-tight text-ink">{t.name}</span>
+                    </div>
                     {t.description ? (
-                      <span id={`tpl-${t.id}-desc`} className="mt-0.5 line-clamp-2 px-1 pb-1 text-[13px] leading-snug text-muted">
+                      <span id={`tpl-${t.id}-desc`} className="mt-1 line-clamp-2 px-1 pb-1 text-xs leading-snug text-muted">
                         {t.description}
                       </span>
                     ) : null}
@@ -706,18 +756,18 @@ export function CreateForm({
               })}
             </div>
             {selected?.description ? (
-              <p className="mt-3 text-sm text-muted" aria-live="polite">
-                <span className="font-medium text-ink">{selected.name}:</span> {selected.description}
+              <p className="mt-3 text-xs text-muted" aria-live="polite">
+                <span className="font-semibold text-ink">{selected.name}:</span> {selected.description}
               </p>
             ) : null}
           </fieldset>
 
-          <fieldset className="mt-6">
-            <legend className="text-sm font-medium">Transitions and effects</legend>
-            <p className="mt-1 text-sm text-muted">Every look adds scene transitions, a colour grade and film texture. Change them here.</p>
-            <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
-              <label className="flex items-center gap-3 text-sm">
-                <span className="font-medium">Transition</span>
+          <fieldset className="mt-6 rounded-xl border border-line/60 bg-sunken/40 p-4 sm:p-5">
+            <legend className="text-xs font-semibold uppercase tracking-wider text-muted">Motion & Camera Effects</legend>
+            <p className="mt-1 text-xs text-muted">Every look adds scene transitions, a colour grade and film texture. Change them here.</p>
+            <div className="mt-3.5 flex flex-col gap-4 sm:flex-row sm:items-center">
+              <label className="flex items-center gap-2.5 text-xs">
+                <span className="font-medium text-ink">Transition</span>
                 <select
                   data-testid="transition"
                   value={transition}
@@ -725,7 +775,7 @@ export function CreateForm({
                     setTransition(e.target.value);
                     if (transitions.find((t) => t.id === e.target.value)?.kind === "pack") setEffects(true);
                   }}
-                  className="rounded-xl bg-sunken px-3 py-2 text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-9 rounded-lg border border-line/80 bg-sunken px-3 text-xs text-ink focus:border-line-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {transitions.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -734,26 +784,31 @@ export function CreateForm({
                   ))}
                 </select>
               </label>
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
                 <input
                   type="checkbox"
                   data-testid="effects"
                   checked={effects}
                   disabled={packOnly}
                   onChange={(e) => setEffects(e.target.checked)}
-                  className="size-4 accent-current"
+                  className="size-4 rounded accent-[var(--color-accent)]"
                 />
                 <span>Film effects (grade, texture, music, sound)</span>
               </label>
             </div>
           </fieldset>
+
           {captionStyles.length > 0 ? (
-            <fieldset className="mt-6 rounded-3xl bg-surface p-5 ring-1 ring-line sm:p-7">
+            <fieldset className="mt-6 rounded-xl border border-line/60 bg-sunken/40 p-4 sm:p-5">
               <legend className="sr-only">Caption style</legend>
-              <p className="font-display text-xl font-semibold tracking-[-0.01em]" aria-hidden>
-                Caption style
-              </p>
-              <p className="mt-1 text-sm text-muted">Captions are always burned in. Pick a look, or keep the template&apos;s.</p>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted" aria-hidden>
+                    Subtitle Typography & Style
+                  </p>
+                  <p className="mt-1 text-xs text-muted">Captions are burned into the final export. Pick a style, or keep the template&apos;s.</p>
+                </div>
+              </div>
               <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-7" role="radiogroup" aria-label="Caption style">
                 {[{ id: "", name: "Template", description: "The template's own captions." } as CaptionStyleOption, ...captionStyles].map((s) => {
                   const checked = captionStyle === s.id;
@@ -762,8 +817,8 @@ export function CreateForm({
                       key={s.id || "template"}
                       data-testid={`caption-style-${s.id || "template"}`}
                       title={s.description}
-                      className={`relative cursor-pointer rounded-2xl p-1.5 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
-                        checked ? "bg-sunken ring-2 ring-ink" : "ring-1 ring-transparent hover:bg-sunken hover:ring-line"
+                      className={`relative cursor-pointer rounded-xl border p-1.5 transition-all has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
+                        checked ? "border-accent bg-raised shadow-md ring-1 ring-accent/60" : "border-line/70 bg-sunken/60 hover:border-line-strong hover:bg-raised"
                       }`}
                     >
                       <input
@@ -775,21 +830,21 @@ export function CreateForm({
                         aria-label={s.name}
                         className="sr-only"
                       />
-                      <span className="relative block aspect-[9/16] overflow-hidden rounded-xl bg-[radial-gradient(120%_80%_at_30%_20%,#3b4a6b_0%,#161b2b_55%,#07090f_100%)]">
+                      <span className="relative block aspect-[9/16] overflow-hidden rounded-lg bg-[radial-gradient(120%_80%_at_30%_20%,#3b4a6b_0%,#161b2b_55%,#07090f_100%)] shadow-inner">
                         {s.id ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={previewUrl(s.id)} alt="" loading="lazy" className="absolute inset-0 size-full" />
+                          <img src={previewUrl(s.id)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
                         ) : (
-                          <span className="absolute inset-0 grid place-items-center text-[12px] text-white/80">Aa</span>
+                          <span className="absolute inset-0 grid place-items-center font-mono text-xs font-bold text-white/80">Aa</span>
                         )}
                       </span>
-                      <span className="mt-1.5 block truncate px-0.5 text-[13px] font-semibold">{s.name}</span>
+                      <span className="mt-1.5 block truncate px-0.5 text-center text-xs font-medium text-ink">{s.name}</span>
                     </label>
                   );
                 })}
               </div>
-              <div className="mt-4 max-w-[420px]">
-                <label htmlFor="caption-font" className="block text-sm font-medium">
+              <div className="mt-4 max-w-sm">
+                <label htmlFor="caption-font" className="block text-xs font-semibold uppercase tracking-wider text-muted">
                   Caption font
                 </label>
                 <select
@@ -798,7 +853,7 @@ export function CreateForm({
                   value={captionFont}
                   onChange={(e) => setCaptionFont(e.target.value)}
                   disabled={fonts.length === 0 || !captionStyle}
-                  className="mt-2 block w-full rounded-xl bg-sunken px-3 py-2.5 text-[15px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  className="mt-1.5 block w-full rounded-lg border border-line/80 bg-sunken px-3 py-2 text-xs text-ink focus:border-line-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 >
                   <option value="">Default font</option>
                   {fonts.map((f) => (
@@ -807,7 +862,7 @@ export function CreateForm({
                     </option>
                   ))}
                 </select>
-                <p className="mt-1.5 text-[13px] text-muted">
+                <p className="mt-1.5 text-xs text-muted">
                   {fonts.length === 0
                     ? "Upload your own TTF/OTF font with `video-studio fonts upload` or POST /v1/caption-fonts."
                     : captionStyle
@@ -819,21 +874,20 @@ export function CreateForm({
           ) : null}
 
           {visualsOptions.length > 0 ? (
-            <fieldset className="mt-6 rounded-3xl bg-surface p-5 ring-1 ring-line sm:p-7">
-              <legend className="sr-only">Visuals</legend>
-              <p className="font-display text-xl font-semibold tracking-[-0.01em]" aria-hidden>
+            <fieldset className="mt-6 rounded-xl border border-line/60 bg-sunken/40 p-4 sm:p-5">
+              <legend className="text-xs font-semibold uppercase tracking-wider text-muted">
                 Visuals
-              </p>
-              <p className="mt-1 text-sm text-muted">AI images cost money per video; free stock costs nothing.</p>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Visuals">
+              </legend>
+              <p className="mt-1 text-xs text-muted">AI images cost money per video; free stock costs nothing.</p>
+              <div className="mt-3.5 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Visuals">
                 {visualsOptions.map((o) => {
                   const checked = (visualsChoice ?? visuals.default) === o.id;
                   return (
                     <label
                       key={o.id}
                       data-testid={`visuals-${o.id}`}
-                      className={`block cursor-pointer rounded-2xl p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
-                        checked ? "bg-sunken ring-2 ring-ink" : "ring-1 ring-line hover:bg-sunken"
+                      className={`block cursor-pointer rounded-xl border p-3.5 transition-all has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${
+                        checked ? "border-accent bg-raised shadow-md ring-1 ring-accent/60" : "border-line/70 bg-sunken/60 hover:border-line-strong hover:bg-raised"
                       }`}
                     >
                       <input
@@ -845,11 +899,17 @@ export function CreateForm({
                         aria-label={o.name}
                         className="sr-only"
                       />
-                      <span className="block text-[15px] font-semibold">
-                        {o.name}
-                        {o.id === visuals.default ? <span className="ml-2 text-[13px] font-normal text-muted">default</span> : null}
-                      </span>
-                      <span className="mt-1 block text-[13px] text-muted" data-testid={`visuals-${o.id}-cost`}>
+                      <div className="flex items-center justify-between">
+                        <span className="block text-xs font-bold text-ink">
+                          {o.name}
+                        </span>
+                        {o.id === visuals.default ? (
+                          <span className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted border border-line/60">
+                            default
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="mt-1 block text-xs text-muted" data-testid={`visuals-${o.id}-cost`}>
                         {o.cost_note}
                       </span>
                     </label>
@@ -860,10 +920,16 @@ export function CreateForm({
           ) : null}
         </Step>
 
-        <Step n={3} id="step-voice" title="Pick a voice">
-          <div className="grid gap-6 rounded-3xl bg-surface p-5 ring-1 ring-line sm:grid-cols-2 sm:p-6">
+        <Step
+          n={3}
+          id="step-voice"
+          title="Audio & Narration"
+          hint="Select a voice performer and calibrate dialogue cadence."
+          badge="Audio"
+        >
+          <div className="grid gap-6 rounded-xl border border-line/60 bg-sunken/40 p-4 sm:grid-cols-2 sm:p-5">
             <div>
-              <label htmlFor="voice" className="block text-sm font-medium">
+              <label htmlFor="voice" className="block text-xs font-semibold uppercase tracking-wider text-muted">
                 Narrator
               </label>
               <div className="mt-2 flex items-center gap-2">
@@ -876,7 +942,7 @@ export function CreateForm({
                     setPreviewError(null);
                   }}
                   disabled={voices.length === 0 && localProfiles.length === 0}
-                  className="block h-11 w-full min-w-0 rounded-xl bg-sunken px-3 text-[15px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  className="block h-10 w-full min-w-0 rounded-lg border border-line/80 bg-sunken px-3 text-xs text-ink focus:border-line-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 >
                   <option value="">Server default voice</option>
                   {kokoroVoices.length > 0 ? (
@@ -914,14 +980,14 @@ export function CreateForm({
                   disabled={!voice || previewing}
                   aria-label="Play a short preview of this voice"
                   title={voice ? undefined : "Pick a voice to preview it"}
-                  className={`${button.secondary} h-11 shrink-0`}
+                  className={`${button.secondary} h-10 shrink-0 text-xs`}
                 >
-                  <Icon name="play" className="size-4" />
-                  {previewing ? (isVoiceboxVoice(voice) || isLocalVoice(voice) ? "Generating…" : "Loading…") : "Preview"}
+                  <Icon name="play" className="size-3.5" />
+                  <span>{previewing ? (isVoiceboxVoice(voice) || isLocalVoice(voice) ? "Generating…" : "Loading…") : "Preview"}</span>
                 </button>
               </div>
               <audio ref={audioRef} preload="none" className="hidden" onError={() => voice && setPreviewError("No preview for this voice.")} />
-              <p className="mt-2 text-[13px] text-muted" data-testid="voice-help" aria-live="polite">
+              <p className="mt-2 text-xs text-muted" data-testid="voice-help" aria-live="polite">
                 {previewError ??
                   (voices.length === 0 && localProfiles.length === 0
                     ? "This server narrates with its default voice."
@@ -934,7 +1000,7 @@ export function CreateForm({
                         .join(" · ") + ".")}
               </p>
               {localError ? (
-                <p className="mt-1 text-[13px] text-warn" data-testid="local-voicebox-unreachable">
+                <p className="mt-1 text-xs text-warn" data-testid="local-voicebox-unreachable">
                   Voicebox on this computer: {localError}{" "}
                   <Link href="/settings#integrations" className="font-medium underline underline-offset-4">
                     Test it in Settings
@@ -942,32 +1008,33 @@ export function CreateForm({
                 </p>
               ) : null}
               {localProfile ? (
-                <p className="mt-1 text-[13px] text-muted" data-testid="local-voice-help">
+                <p className="mt-1 text-xs text-muted" data-testid="local-voice-help">
                   Your browser sends the script to Voicebox at {localUrl?.replace(/^https?:\/\//, "")}, then uploads the
                   speech. Keep this page open until the video starts.
                 </p>
               ) : null}
               {voiceboxError ? (
-                <p className="mt-1 text-[13px] text-warn" data-testid="voicebox-unreachable">
+                <p className="mt-1 text-xs text-warn" data-testid="voicebox-unreachable">
                   Your Voicebox could not be reached, so its voices are hidden.{" "}
                   <Link href="/settings#integrations" className="font-medium underline underline-offset-4">
                     Check the connection
                   </Link>
                 </p>
               ) : voiceboxVoices.length === 0 ? (
-                <p className="mt-1 text-[13px] text-muted">
+                <p className="mt-1 text-xs text-muted">
                   <Link href="/settings#integrations" className="font-medium text-ink underline underline-offset-4">
                     Use your own voices with Voicebox
                   </Link>
                 </p>
               ) : null}
             </div>
+
             <div>
               <div className="flex items-baseline justify-between gap-3">
-                <label htmlFor="speed" className="block text-sm font-medium">
+                <label htmlFor="speed" className="block text-xs font-semibold uppercase tracking-wider text-muted">
                   Speed
                 </label>
-                <span className="tabular text-sm text-muted" aria-hidden>
+                <span className="tabular font-mono text-xs font-semibold text-ink" aria-hidden>
                   {speed === null ? "Template pace" : `${speed.toFixed(2)}×`}
                 </span>
               </div>
@@ -981,92 +1048,121 @@ export function CreateForm({
                 aria-valuetext={speed === null ? "Template pace" : `${speed.toFixed(2)} times`}
                 onChange={(e) => setSpeed(Number(e.target.value))}
                 disabled={!!localProfile}
-                className="mt-2 block h-11 w-full cursor-pointer accent-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-50"
+                className="mt-3 block h-8 w-full cursor-pointer accent-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-50"
               />
-              <div className="flex justify-between text-xs text-muted" aria-hidden>
-                <span>Slower</span>
-                <span>Faster</span>
+              <div className="flex justify-between font-mono text-[11px] text-faint" aria-hidden>
+                <span>Slower (0.70×)</span>
+                <span>Faster (1.30×)</span>
               </div>
-              {localProfile ? <p className="mt-1 text-[13px] text-muted">Your Voicebox sets the pace of its voiceover.</p> : null}
+              {localProfile ? <p className="mt-1 text-xs text-muted">Your Voicebox sets the pace of its voiceover.</p> : null}
               <button
                 type="button"
                 onClick={() => setSpeed(null)}
                 disabled={speed === null || !!localProfile}
-                className={`${button.ghost} -ml-3 mt-1 h-9`}
+                className={`${button.ghost} -ml-2 mt-1.5 h-8 text-xs`}
               >
-                Use the template&apos;s pace
+                Reset to template pace
               </button>
             </div>
           </div>
         </Step>
       </div>
 
-      {/* Render rail: the chosen look with the first words as its caption, a summary, one action. */}
-      <aside aria-labelledby="render-title" className="lg:sticky lg:top-24">
-        <div className="rounded-3xl bg-surface p-5 ring-1 ring-line">
-          <h2 id="render-title" className="font-display text-xl font-semibold tracking-[-0.01em]">
-            <span className="tabular mr-2 inline-grid size-8 place-items-center rounded-full bg-accent align-middle text-sm text-on-accent" aria-hidden>
-              4
-            </span>
-            Render
-          </h2>
-          <TemplateFrame
-            templateId={template}
-            style={selected?.caption_style ?? null}
-            text={sampleLine(mode, topic, script)}
-            className="mx-auto mt-4 hidden max-w-[200px] shadow-lg shadow-black/15 lg:block"
-          />
-          <dl className="mt-4 divide-y divide-line text-sm" data-testid="render-summary">
-            {summary.map(([k, v]) => (
-              <div key={k} className="flex items-baseline justify-between gap-3 py-2">
-                <dt className="text-muted">{k}</dt>
-                <dd className="min-w-0 truncate text-right font-medium" title={v}>
-                  {v}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {relay ? (
-            <ol className="mt-4 space-y-2 text-sm" data-testid="relay-progress" aria-live="polite" aria-label="Progress">
-              {RELAY_STEPS.map(([id, label]) => {
-                const st = relay[id];
-                return (
-                  <li key={id} data-testid={`relay-step-${id}`} data-state={st} className="flex items-start gap-2">
-                    <span aria-hidden className="mt-0.5 grid size-4 shrink-0 place-items-center">
-                      {st === "done" ? (
-                        <Icon name="check" className="size-4 text-success" />
-                      ) : st === "active" ? (
-                        <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                      ) : st === "failed" ? (
-                        <Icon name="alert" className="size-4 text-danger" />
-                      ) : (
-                        <span className="size-2 rounded-full bg-faint" />
-                      )}
-                    </span>
-                    <span className={st === "pending" ? "text-muted" : ""}>
-                      {label}
-                      {relayDetail[id] ? <span className="block text-xs text-muted">{relayDetail[id]}</span> : null}
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-          ) : null}
-          {busy && relay ? (
-            <button type="button" onClick={() => relayAbort.current?.abort()} className={`${button.ghost} mt-2 w-full`}>
-              Cancel
-            </button>
-          ) : null}
-          {error ? (
-            <div className="mt-4">
-              <Notice title="Video not created">{error}</Notice>
+      {/* Render rail: Dark editor-inspired studio sidebar */}
+      <aside aria-labelledby="render-title" className="lg:sticky lg:top-20">
+        <div className="overflow-hidden rounded-2xl border border-line/80 bg-surface/90 shadow-xl backdrop-blur-md">
+          {/* Header bar */}
+          <div className="flex items-center justify-between border-b border-line/70 bg-sunken/60 px-5 py-3.5">
+            <div className="flex items-center gap-2">
+              <span className={`size-2 rounded-full ${busy ? "bg-accent animate-pulse" : "bg-muted/60"}`} aria-hidden />
+              <h2 id="render-title" className="font-display text-sm font-semibold uppercase tracking-wider text-ink">
+                Render
+              </h2>
             </div>
-          ) : null}
-          <div className="mt-4 hidden lg:block">{generate}</div>
-          <p className="mt-2 hidden text-center text-xs text-muted lg:block">⌘/Ctrl + Enter also starts it</p>
+            <span className="font-mono text-[11px] text-muted">9:16 HD</span>
+          </div>
+
+          <div className="p-5">
+            {/* Monitor / Viewport Preview: shown on desktop rail, hidden on mobile */}
+            <div className="relative mx-auto hidden max-w-[200px] overflow-hidden rounded-xl border border-line-strong/40 bg-sunken/80 p-2 shadow-2xl lg:block">
+              {busy ? (
+                <div className="absolute left-3 top-3 z-10 flex items-center gap-1.5 rounded-md bg-canvas/80 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-faint backdrop-blur-sm">
+                  <span className="size-1.5 rounded-full bg-accent animate-pulse" />
+                  Rendering
+                </div>
+              ) : null}
+              <TemplateFrame
+                templateId={template}
+                style={selected?.caption_style ?? null}
+                text={sampleLine(mode, topic, script)}
+                className="w-full shadow-inner"
+              />
+            </div>
+
+            {/* Spec breakdown */}
+            <div className="mt-5 rounded-xl border border-line/60 bg-sunken/50 p-3">
+              <div className="mb-2 flex items-center justify-between border-b border-line/60 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted font-mono">
+                <span>Configuration</span>
+                <span>Value</span>
+              </div>
+              <dl className="divide-y divide-line/40 font-mono text-xs" data-testid="render-summary">
+                {summary.map(([k, v]) => (
+                  <div key={k} className="flex items-baseline justify-between gap-3 py-1.5">
+                    <dt className="text-muted">{k}</dt>
+                    <dd className="min-w-0 truncate text-right font-medium text-ink" title={v}>
+                      {v}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            {relay ? (
+              <ol className="mt-4 space-y-2 rounded-xl border border-line/60 bg-sunken/40 p-3 text-xs" data-testid="relay-progress" aria-live="polite" aria-label="Progress">
+                {RELAY_STEPS.map(([id, label]) => {
+                  const st = relay[id];
+                  return (
+                    <li key={id} data-testid={`relay-step-${id}`} data-state={st} className="flex items-start gap-2">
+                      <span aria-hidden className="mt-0.5 grid size-4 shrink-0 place-items-center">
+                        {st === "done" ? (
+                          <Icon name="check" className="size-3.5 text-success" />
+                        ) : st === "active" ? (
+                          <span className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                        ) : st === "failed" ? (
+                          <Icon name="alert" className="size-3.5 text-danger" />
+                        ) : (
+                          <span className="size-1.5 rounded-full bg-faint" />
+                        )}
+                      </span>
+                      <span className={st === "pending" ? "text-muted" : "text-ink font-medium"}>
+                        {label}
+                        {relayDetail[id] ? <span className="block text-[11px] text-muted">{relayDetail[id]}</span> : null}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : null}
+
+            {busy && relay ? (
+              <button type="button" onClick={() => relayAbort.current?.abort()} className={`${button.ghost} mt-3 w-full text-xs`}>
+                Cancel
+              </button>
+            ) : null}
+
+            {error ? (
+              <div className="mt-4">
+                <Notice title="Video not created">{error}</Notice>
+              </div>
+            ) : null}
+
+            <div className="mt-5 hidden lg:block">{generate}</div>
+            <p className="mt-2.5 hidden text-center font-mono text-[11px] text-muted lg:block">⌘/Ctrl + Enter to render</p>
+          </div>
         </div>
+
         {/* Phones: the action stays in reach while scrolling the steps. */}
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-canvas/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line/80 bg-canvas/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-lg shadow-2xl lg:hidden">
           {generate}
         </div>
       </aside>

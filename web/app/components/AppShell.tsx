@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { resolveGuardedLinkNavigation } from "@/lib/format";
 import { Icon, type IconName } from "./Icon";
 import { LogoMark } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
@@ -20,12 +21,31 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/**
+ * Human-readable label for the breadcrumb. Prefers the matching NAV label;
+ * otherwise derives one from the first path segment only when it reads like
+ * a word, so nested resource IDs are never shown.
+ */
+function breadcrumbLabel(current: string): string | null {
+  const match = NAV.find((item) => isActive(current, item.href));
+  if (match) return match.label;
+  const segment = current.split("/").filter(Boolean)[0] ?? "";
+  if (!/^[a-z]+(?:[-_][a-z]+)*$/i.test(segment)) return null;
+  const words = segment.replace(/[-_]+/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function AppShell({ keyHint, children }: { keyHint: string; children: ReactNode }) {
   const pathname = usePathname();
   // The menu belongs to the page it was opened on, so navigating closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === pathname;
   const setOpen = (value: boolean) => setOpenOn(value ? pathname : null);
+  const inFlightPathsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    inFlightPathsRef.current.clear();
+  }, [pathname]);
 
   useEffect(() => {
     if (!open) return;
@@ -34,131 +54,236 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const handleClickCapture = (e: MouseEvent<HTMLDivElement>) => {
+    if (typeof window === "undefined") return;
+    const target = e.target as Element | null;
+    const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
+    if (!anchor) return;
+
+    const decision = resolveGuardedLinkNavigation({
+      rawHref: anchor.getAttribute("href"),
+      targetAttr: anchor.target,
+      hasDownload: anchor.hasAttribute("download"),
+      defaultPrevented: e.defaultPrevented,
+      button: e.button,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      origin: window.location.origin,
+      currentHref: window.location.href,
+      committedPathname: pathname,
+      currentSearch: window.location.search,
+      inFlightPaths: inFlightPathsRef.current,
+    });
+
+    if (decision.action === "suppress") {
+      e.preventDefault();
+      setOpenOn(null);
+      return;
+    }
+    if (decision.action === "track") {
+      const { targetKey } = decision;
+      inFlightPathsRef.current.add(targetKey);
+      window.setTimeout(() => {
+        inFlightPathsRef.current.delete(targetKey);
+      }, 2000);
+    }
+  };
+
   // Job pages belong to the library.
   const current = pathname.startsWith("/jobs/") ? "/library" : pathname;
+  const currentLabel = breadcrumbLabel(current);
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div
+      className="relative min-h-dvh bg-canvas lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]"
+      onClickCapture={handleClickCapture}
+    >
       <a
         href="#main"
-        className="sr-only z-50 rounded-lg bg-accent px-4 py-2 font-medium text-on-accent focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+        className="sr-only z-[60] rounded-md bg-accent px-4 py-2 text-xs font-semibold uppercase tracking-wider text-on-accent shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:ring-2 focus:ring-ring"
       >
         Skip to content
       </a>
 
       {open ? (
-        <div aria-hidden className="fixed inset-0 z-30 bg-scrim lg:hidden" onClick={() => setOpen(false)} />
+        <div
+          aria-hidden
+          className="fixed inset-0 z-40 bg-scrim/80 backdrop-blur-xs transition-opacity lg:hidden"
+          onClick={() => setOpen(false)}
+        />
       ) : null}
 
+      {/* Studio Vertical Tool Sidebar */}
       <aside
         id="sidebar"
         aria-label="Main"
-        className={`fixed inset-y-0 left-0 z-40 w-64 border-r border-line bg-surface transition-transform duration-200 lg:relative lg:inset-auto lg:w-auto lg:translate-x-0 ${
-          open ? "translate-x-0" : "max-lg:invisible max-lg:-translate-x-full"
+        className={`fixed inset-y-0 left-0 z-50 flex w-68 flex-col border-r border-line bg-surface/95 backdrop-blur-md transition-transform duration-200 ease-out lg:relative lg:inset-auto lg:w-auto lg:translate-x-0 ${
+          open ? "translate-x-0 shadow-2xl" : "max-lg:invisible max-lg:-translate-x-full"
         }`}
       >
         <div className="flex h-full flex-col lg:sticky lg:top-0 lg:h-dvh">
-        <div className="flex h-16 items-center justify-between px-5">
-          <Link href="/" className="flex items-center gap-2.5 rounded-lg">
-            <LogoMark />
-            <span className="font-display text-[17px] font-semibold tracking-[-0.01em]">Video Studio</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            aria-label="Close menu"
-            className="inline-flex size-9 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink lg:hidden"
-          >
-            <Icon name="close" />
-          </button>
-        </div>
+          {/* Header branding */}
+          <div className="flex h-15 items-center justify-between border-b border-line/60 px-4">
+            <Link
+              href="/"
+              className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-sunken/60 focus-visible:ring-1 focus-visible:ring-accent"
+            >
+              <LogoMark className="size-6 transition-transform group-hover:scale-105" />
+              <div className="flex flex-col">
+                <span className="font-display text-[15px] font-bold tracking-tight text-ink">
+                  Video Studio
+                </span>
+                <span className="font-mono text-[10px] tracking-wider text-faint uppercase">
+                  Studio Workspace
+                </span>
+              </div>
+            </Link>
 
-        <nav className="flex-1 px-3 py-2">
-          <ul className="space-y-0.5">
-            {NAV.map((item) => {
-              const active = isActive(current, item.href);
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    aria-current={active ? "page" : undefined}
-                    className={`group flex h-10 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors ${
-                      active ? "bg-sunken font-semibold text-ink" : "text-muted hover:bg-sunken hover:text-ink"
-                    }`}
-                  >
-                    <span
-                      aria-hidden
-                      className={`h-5 w-1 -ml-3 mr-0 rounded-r-full ${active ? "bg-accent" : "bg-transparent"}`}
-                    />
-                    <Icon name={item.icon} className="size-[18px]" />
-                    {item.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-
-        <div className="border-t border-line p-3">
-          <div className="flex items-center gap-3 rounded-lg px-2 py-2">
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-sunken text-muted">
-              <Icon name="key" className="size-4" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">Workspace</p>
-              <p className="truncate font-mono text-xs text-muted" title="API key in use">
-                {keyHint}
-              </p>
-            </div>
-            <form action="/logout" method="post">
-              <button
-                type="submit"
-                aria-label="Log out"
-                title="Log out"
-                className="inline-flex size-9 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink"
-              >
-                <Icon name="logout" className="size-[18px]" />
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Close menu"
+              className="inline-flex size-8 items-center justify-center rounded-md border border-line text-muted transition hover:bg-sunken hover:text-ink lg:hidden"
+            >
+              <Icon name="close" className="size-4" />
+            </button>
           </div>
-        </div>
+
+          {/* Navigation Tools */}
+          <nav className="flex-1 overflow-y-auto px-3 py-3">
+            <div className="px-2 pb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-faint">
+              Tools
+            </div>
+            <ul className="space-y-1">
+              {NAV.map((item) => {
+                const active = isActive(current, item.href);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      aria-current={active ? "page" : undefined}
+                      className={`group relative flex h-9.5 items-center justify-between rounded-lg px-2.5 text-[13px] font-medium transition-all ${
+                        active
+                          ? "bg-sunken text-ink shadow-xs ring-1 ring-line-strong/60"
+                          : "text-muted hover:bg-sunken/60 hover:text-ink"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          aria-hidden
+                          className={`flex size-7 items-center justify-center rounded-md transition-colors ${
+                            active
+                              ? "bg-accent text-on-accent shadow-xs"
+                              : "bg-surface/80 text-muted border border-line group-hover:border-line-strong group-hover:text-ink"
+                          }`}
+                        >
+                          <Icon name={item.icon} className="size-3.5" />
+                        </span>
+                        <span className="tracking-tight">{item.label}</span>
+                      </div>
+
+                      {active ? (
+                        <span
+                          aria-hidden
+                          className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-accent shadow-[0_0_8px_var(--vs-accent)]"
+                        />
+                      ) : null}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          {/* Footer: Workspace Key & Session Actions */}
+          <div className="border-t border-line/80 bg-surface/40 p-2.5">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-line/50 bg-sunken/40 p-2">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted">
+                  <Icon name="key" className="size-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-ink leading-tight">Workspace</p>
+                  <p className="truncate font-mono text-[10px] text-muted" title="API key in use">
+                    {keyHint}
+                  </p>
+                </div>
+              </div>
+              <form action="/logout" method="post">
+                <button
+                  type="submit"
+                  aria-label="Log out"
+                  title="Log out"
+                  className="inline-flex size-7 items-center justify-center rounded-md border border-line/80 bg-surface text-muted transition hover:border-line-strong hover:bg-sunken hover:text-ink focus-visible:ring-1 focus-visible:ring-accent"
+                >
+                  <Icon name="logout" className="size-3.5" />
+                </button>
+              </form>
+            </div>
+          </div>
         </div>
       </aside>
 
-      <div className="min-w-0">
-      <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-line bg-canvas/85 px-4 backdrop-blur sm:px-6 lg:px-10">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Open menu"
-          aria-expanded={open}
-          aria-controls="sidebar"
-          className="inline-flex size-10 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink lg:hidden"
-        >
-          <Icon name="menu" />
-        </button>
-        <Link href="/" className="flex items-center gap-2 lg:hidden">
-          <LogoMark className="size-7" />
-          <span className="font-display font-semibold">Video Studio</span>
-        </Link>
-        <div className="ml-auto flex items-center gap-1">
-          <ThemeToggle />
-          <Link
-            href="/settings"
-            aria-label="Account settings"
-            className="ml-1 inline-flex h-10 items-center gap-2 rounded-full py-1 pl-1 pr-3 ring-1 ring-line hover:bg-sunken"
-          >
-            <span className="grid size-8 place-items-center rounded-full bg-ink text-xs font-semibold text-canvas">
-              VS
-            </span>
-            <span className="hidden font-mono text-xs text-muted sm:inline">{keyHint}</span>
-          </Link>
-        </div>
-      </header>
+      {/* Main Studio Viewport Area */}
+      <div className="flex min-w-0 flex-col">
+        {/* Studio Top Control Bar */}
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-canvas/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-label="Open menu"
+              aria-expanded={open}
+              aria-controls="sidebar"
+              className="inline-flex size-8.5 items-center justify-center rounded-lg border border-line text-muted transition hover:bg-sunken hover:text-ink lg:hidden"
+            >
+              <Icon name="menu" className="size-4" />
+            </button>
+            <Link href="/" className="flex items-center gap-2 lg:hidden">
+              <LogoMark className="size-5.5" />
+              <span className="font-display text-sm font-bold text-ink">Video Studio</span>
+            </Link>
 
-      <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-8 sm:px-6 lg:px-10 lg:py-10">
-        {children}
-      </main>
+            {/* Desktop breadcrumb */}
+            <div className="hidden items-center gap-2 lg:flex">
+              <span className="font-mono text-[11px] font-semibold text-faint uppercase tracking-wider">
+                Video Studio
+              </span>
+              {currentLabel ? (
+                <>
+                  <span aria-hidden className="text-faint text-xs">
+                    /
+                  </span>
+                  <span className="text-xs font-semibold tracking-tight text-ink capitalize">
+                    {currentLabel}
+                  </span>
+                </>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+
+            <Link
+              href="/settings"
+              aria-label="Account settings"
+              className="group ml-1 inline-flex h-8.5 items-center gap-2 rounded-lg border border-line bg-surface/70 px-2 py-1 transition hover:border-line-strong hover:bg-sunken"
+            >
+              <span className="flex size-6 items-center justify-center rounded bg-ink font-mono text-[10px] font-bold text-canvas transition-transform group-hover:scale-105">
+                VS
+              </span>
+              <span className="hidden font-mono text-xs text-muted sm:inline">{keyHint}</span>
+            </Link>
+          </div>
+        </header>
+
+        {/* Studio Content Viewport */}
+        <main id="main" className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {children}
+        </main>
       </div>
     </div>
   );

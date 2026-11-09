@@ -9,27 +9,41 @@ import { Icon } from "./Icon";
 import { TemplateFrame } from "./TemplateFrame";
 import { StatusChip } from "./ui";
 
-// Signed links last 15 minutes; one fetch per card per page view is enough for a poster frame.
-const posterCache = new Map<string, string | null>();
+// Signed links last 15 minutes; cache poster URLs for 10 minutes and evict on playback error.
+const POSTER_CACHE_TTL_MS = 10 * 60 * 1000;
+const posterCache = new Map<string, { url: string | null; expiresAt: number }>();
+
+function getCachedPoster(jobId: string): { hit: boolean; url: string | null } {
+  const entry = posterCache.get(jobId);
+  if (!entry) return { hit: false, url: null };
+  if (Date.now() >= entry.expiresAt) {
+    posterCache.delete(jobId);
+    return { hit: false, url: null };
+  }
+  return { hit: true, url: entry.url };
+}
 
 function usePoster(job: Job, enabled: boolean): string | null {
   const [, setFetched] = useState(0);
+  const cached = getCachedPoster(job.id);
   useEffect(() => {
-    if (!enabled || job.status !== "succeeded" || job.purged_at || posterCache.has(job.id)) return;
+    if (!enabled || job.status !== "succeeded" || job.purged_at || getCachedPoster(job.id).hit) return;
     let cancelled = false;
     fetch(`/api/jobs/${job.id}/files`)
       .then((r) => (r.ok ? r.json() : null))
       .then((body: { files?: Record<string, string> } | null) => {
         const url = body?.files?.["output.mp4"] ?? null;
-        posterCache.set(job.id, url);
+        posterCache.set(job.id, { url, expiresAt: Date.now() + POSTER_CACHE_TTL_MS });
         if (!cancelled) setFetched((n) => n + 1);
       })
-      .catch(() => posterCache.set(job.id, null));
+      .catch(() =>
+        posterCache.set(job.id, { url: null, expiresAt: Date.now() + POSTER_CACHE_TTL_MS }),
+      );
     return () => {
       cancelled = true;
     };
   }, [enabled, job.id, job.status, job.purged_at]);
-  return posterCache.get(job.id) ?? null;
+  return cached.url;
 }
 
 export function JobCard({ job, template }: { job: Job; template: Template | undefined }) {
@@ -83,7 +97,10 @@ export function JobCard({ job, template }: { job: Job; template: Template | unde
             aria-hidden
             tabIndex={-1}
             onLoadedData={() => setVideoReady(true)}
-            onError={() => setVideoFailed(true)}
+            onError={() => {
+              posterCache.delete(job.id);
+              setVideoFailed(true);
+            }}
             className={`absolute inset-0 size-full bg-black object-contain transition-opacity duration-300 ${videoReady ? "opacity-100" : "opacity-0"}`}
           />
         ) : null}
