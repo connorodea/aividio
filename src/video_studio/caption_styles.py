@@ -531,7 +531,7 @@ def _layout(
 
     The block is centred on the style's y_ratio, then moved (never resized) to stay inside the safe zone."""
     style = spec.caption_style
-    size = round(style.font_size * width / 1080)
+    size = round(style.font_size * min(width, height) / 1080)
     max_w = width * style.max_width_ratio
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     while True:
@@ -738,7 +738,7 @@ def draw_hook(img: Image.Image, hook: Hook, spec: CaptionStyleSpec, t_ms: float,
         return
     scale = _curve((0.6, 0.9, 1.06, 1.0), t_ms)
     fade = min(1.0, (hook.duration_ms - t_ms) / 300)
-    size = round(60 * width / 1080)
+    size = round(60 * min(width, height) / 1080)
     font = _font(size)
     d = ImageDraw.Draw(img)
     words, lines = hook.text.split(), [""]

@@ -40,6 +40,14 @@ log = logging.getLogger(__name__)
 STAGES = ("upload", "transcribe", "cut", "captions", "render")
 STAGE_WEIGHTS = {"upload": 0.05, "transcribe": 0.35, "cut": 0.02, "captions": 0.13, "render": 0.45}
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
+# Output frame per aspect preset; "original" keeps the source frame (rounded down to even sizes).
+ASPECTS: dict[str, tuple[int, int] | None] = {
+    "9:16": (1080, 1920),
+    "4:5": (1080, 1350),
+    "1:1": (1080, 1080),
+    "16:9": (1920, 1080),
+    "original": None,
+}
 # Whisper drops "um"/"uh" unless its prompt contains them; this prompt keeps them so they can be cut.
 FILLER_PROMPT = "Umm, let me think like, hmm... Okay, here's what I'm, like, thinking. Uh, so, er, yeah."
 # Speech recognition gets BASE + PER_S x source seconds before the job fails (CPU Whisper runs near real time).
@@ -82,10 +90,18 @@ class CaptionOptions(BaseModel):
     broll_frequency: int = Field(
         default=0, ge=0, le=100, description="percent of the video covered by transcript-matched stock B-roll; 0 is off"
     )
+    aspect: str = Field(default="9:16", description="output frame: 9:16, 4:5, 1:1, 16:9 or original")
     broll_layout: str = Field(default="full", description="full, rounded, split-50, split-35, pip-tr or pip-br")
     broll_manual: list[ManualBroll] = Field(
         default_factory=list, max_length=50, description="cutaways placed by hand; they win over automatic ones"
     )
+
+    @field_validator("aspect")
+    @classmethod
+    def _known_aspect(cls, v: str) -> str:
+        if v not in ASPECTS:
+            raise ValueError(f"unknown aspect; choose one of {', '.join(ASPECTS)}")
+        return v
 
     @field_validator("broll_layout")
     @classmethod
@@ -293,17 +309,29 @@ def subject_center(source: Path, container: str, duration_ms: int, timeout: int,
     return statistics.median(found) if len(found) * 2 >= samples else 0.5
 
 
-def crop_rect(width: int, height: int, center_x: float = 0.5) -> tuple[int, int, int, int]:
-    """The largest 9:16 window in a width x height frame: (w, h, x, y), even sizes, x centred on `center_x`."""
-    if width * 16 >= height * 9:
+def output_size(aspect: str, width: int, height: int) -> tuple[int, int]:
+    """Output frame (w, h) for an aspect preset; "original" is the source size rounded down to even."""
+    fixed = ASPECTS[aspect]
+    return fixed if fixed else (width - width % 2, height - height % 2)
+
+
+def crop_rect(width: int, height: int, center_x: float = 0.5, aspect: str = "9:16") -> tuple[int, int, int, int]:
+    """The largest window of the aspect's shape in a width x height frame: (w, h, x, y), even sizes.
+
+    Wide sources slide the window sideways to `center_x`; tall sources slide it down to 40% of the spare height.
+    """
+    if aspect == "original":
+        return width - width % 2, height - height % 2, 0, 0
+    out_w, out_h = ASPECTS[aspect]
+    if width * out_h >= height * out_w:
         h = height - height % 2
-        w = min(width, round(h * 9 / 16))
+        w = min(width, round(h * out_w / out_h))
         w -= w % 2
         x = round(center_x * width - w / 2)
         x = max(0, min(width - w, x))
         return w, h, x, 0
     w = width - width % 2
-    h = min(height, round(w * 16 / 9))
+    h = min(height, round(w * out_h / out_w))
     h -= h % 2
     y = max(0, min(height - h, round((height - h) * 0.4)))
     return w, h, 0, y
@@ -415,11 +443,12 @@ def render_upload(
     source_duration_ms: int,
     progress: Callable[[float], None] = lambda _f: None,
     broll_slots: Sequence[broll.BrollSlot] = (),
+    size: tuple[int, int] = (WIDTH, HEIGHT),
 ) -> Path:
     work_dir.mkdir(parents=True, exist_ok=True)
     broll_slots, broll_args = broll_inputs(broll_slots)
     graph = work_dir / "upload_filters.txt"
-    graph.write_text(build_filtergraph(edl, crop, zoom_expr, broll_slots=broll_slots))
+    graph.write_text(build_filtergraph(edl, crop, zoom_expr, *size, broll_slots=broll_slots))
     total_s = edl.duration_ms / 1000
     tmp = out_path.with_suffix(".partial.mp4")
     cmd = [
@@ -440,7 +469,12 @@ def render_upload(
 
 
 def output_timeline(
-    edl: eo.Edl, pages: list[cs.Page], spec: cs.CaptionStyleSpec, source_sha: str, out_name: str = "output.mp4"
+    edl: eo.Edl,
+    pages: list[cs.Page],
+    spec: cs.CaptionStyleSpec,
+    source_sha: str,
+    out_name: str = "output.mp4",
+    size: tuple[int, int] = (WIDTH, HEIGHT),
 ) -> Timeline:
     """A canonical timeline describing the finished video (one visual track, the caption pages), for clients."""
     total = edl.duration_ms
@@ -452,8 +486,8 @@ def output_timeline(
         if text:
             items.append(Caption(text=text, start_ms=start, duration_ms=end - start))
     return Timeline(
-        width=WIDTH,
-        height=HEIGHT,
+        width=size[0],
+        height=size[1],
         fps=FPS,
         duration_ms=total,
         assets=[
@@ -592,6 +626,7 @@ def run_caption_pipeline(
         _write_json(silences_path, silences)
         _write_json(media_path, {**media.to_json(), "subject_center_x": center})
     media = json.loads(media_path.read_text())
+    out_size = output_size(options.aspect, media["width"], media["height"])
     silences = [tuple(s) for s in json.loads(silences_path.read_text())]
 
     checkpoint("transcribe")
@@ -660,8 +695,7 @@ def run_caption_pipeline(
             spec,
             edl.duration_ms,
             work / "captions",
-            WIDTH,
-            HEIGHT,
+            *out_size,
             hook,
             progress=lambda f: report("captions", f, f"drawing captions {f:.0%}"),
         )
@@ -711,9 +745,9 @@ def run_caption_pipeline(
 
     checkpoint("render")
     out = job_dir / "output.mp4"
-    tl = output_timeline(edl, pages, spec, source_sha)
+    tl = output_timeline(edl, pages, spec, source_sha, size=out_size)
     if not out.exists():
-        crop = crop_rect(media["width"], media["height"], media.get("subject_center_x", 0.5))
+        crop = crop_rect(media["width"], media["height"], media.get("subject_center_x", 0.5), options.aspect)
         render_upload(
             source,
             container,
@@ -727,6 +761,7 @@ def run_caption_pipeline(
             media["duration_ms"],
             progress=lambda f: report("render", f, f"encoding {f:.0%}"),
             broll_slots=broll_slots,
+            size=out_size,
         )
     _write_json(job_dir / "timeline.json", tl.model_dump(mode="json"))
     summary = verify_output(out, tl)

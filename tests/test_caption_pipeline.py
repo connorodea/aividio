@@ -617,6 +617,45 @@ def test_broll_without_a_stock_key_is_skipped(tmp_path, monkeypatch):
     assert summary["broll"] == 0
 
 
+@pytest.mark.parametrize(
+    ("aspect", "size", "expected"),
+    [
+        ("9:16", (1920, 1080), (1080, 1920)),
+        ("4:5", (1920, 1080), (1080, 1350)),
+        ("1:1", (1920, 1080), (1080, 1080)),
+        ("16:9", (1920, 1080), (1920, 1080)),
+        ("original", (1280, 720), (1280, 720)),
+        ("original", (641, 361), (640, 360)),
+    ],
+)
+def test_output_size_per_aspect(aspect, size, expected):
+    assert cp.output_size(aspect, *size) == expected
+
+
+@pytest.mark.parametrize(
+    ("aspect", "frame", "center", "expected"),
+    [
+        ("1:1", (1920, 1080), 0.5, (1080, 1080, 420, 0)),
+        ("1:1", (1920, 1080), 0.0, (1080, 1080, 0, 0)),
+        ("4:5", (1920, 1080), 1.0, (864, 1080, 1056, 0)),
+        ("16:9", (1080, 1920), 0.5, (1080, 608, 0, 525)),
+        ("16:9", (1920, 1080), 0.5, (1920, 1080, 0, 0)),
+        ("original", (641, 361), 0.5, (640, 360, 0, 0)),
+    ],
+)
+def test_crop_rect_for_other_aspects(aspect, frame, center, expected):
+    w, h, x, y = cp.crop_rect(*frame, center, aspect=aspect)
+    assert (w, h, x, y) == expected
+    assert w % 2 == 0 and h % 2 == 0 and x + w <= frame[0] and y + h <= frame[1]
+
+
+def test_aspect_option_is_validated_and_defaults_to_vertical():
+    assert cp.CaptionOptions().aspect == "9:16"
+    assert cp.CaptionOptions(aspect="1:1").aspect == "1:1"
+    with pytest.raises(ValueError, match="aspect"):
+        cp.CaptionOptions(aspect="2:1")
+
+
 # --- SEC-2: every B-roll input is read as a local file with a forced demuxer -----------------------------------------
 
 
