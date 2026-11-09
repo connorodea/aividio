@@ -17,6 +17,7 @@ from collections.abc import Iterable
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -69,6 +70,87 @@ _RESERVED = frozenset(
     }
 )
 
+_HTTP_URL = re.compile(r"https?://[^\s<>\"'\\]+", re.IGNORECASE)
+_MEDIA_TOKEN = re.compile(
+    r"(?P<prefix>/v1/media/)[^/\s?#<>\"'\\]+(?P<query>\?[^#\s<>\"'\\]*)?(?P<fragment>#[^\s<>\"'\\]*)?",
+    re.IGNORECASE,
+)
+_SECRET_FIELDS = frozenset(
+    {
+        "authorization",
+        "proxyauthorization",
+        "cookie",
+        "setcookie",
+        "password",
+        "passwd",
+        "apikey",
+        "xapikey",
+        "xgoogapikey",
+        "apitoken",
+        "xapitoken",
+        "authtoken",
+        "xauthtoken",
+        "accesstoken",
+        "xaccesstoken",
+        "refreshtoken",
+        "xrefreshtoken",
+        "token",
+        "clientsecret",
+        "secret",
+        "secretaccesskey",
+        "signature",
+        "xamzsignature",
+        "xamzcredential",
+        "xamzsecuritytoken",
+    }
+)
+
+
+def _redact_url(match: re.Match[str]) -> str:
+    """Drop credentials, query parameters and fragments from logged HTTP URLs."""
+    url = match.group()
+    try:
+        parsed = urlsplit(url)
+        host = parsed.netloc.rsplit("@", 1)[-1]
+        result = urlunsplit((parsed.scheme, host, parsed.path, "", ""))
+        if parsed.query or "?" in url:
+            result += "?[redacted]"
+        if parsed.fragment or "#" in url:
+            result += "#[redacted]"
+        return result
+    except ValueError:
+        # Malformed URLs may contain credentials too; do not echo them.
+        return "[redacted URL]"
+
+
+def _redact_media_token(match: re.Match[str]) -> str:
+    result = match.group("prefix") + "[redacted]"
+    if match.group("query") is not None:
+        result += "?[redacted]"
+    if match.group("fragment") is not None:
+        result += "#[redacted]"
+    return result
+
+
+def _redact_log_value(value: Any, depth: int = 0) -> Any:
+    """Sanitize structured values, including unknown objects stringified for JSON."""
+    if depth > 12:
+        return "[redacted: nesting limit]"
+    if isinstance(value, str):
+        return _MEDIA_TOKEN.sub(_redact_media_token, _HTTP_URL.sub(_redact_url, value))
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            safe_key = _redact_log_value(key if isinstance(key, str) else str(key), depth + 1)
+            normalized = re.sub(r"[^a-z0-9]", "", str(key).lower())
+            result[safe_key] = "[redacted]" if normalized in _SECRET_FIELDS else _redact_log_value(item, depth + 1)
+        return result
+    if isinstance(value, (list, tuple)):
+        return [_redact_log_value(item, depth + 1) for item in value]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return _redact_log_value(str(value), depth + 1)
+
 
 class JsonFormatter(logging.Formatter):
     """One JSON object per line: ts, level, logger, msg, context vars, extra fields and exc."""
@@ -88,7 +170,7 @@ class JsonFormatter(logging.Formatter):
                 entry[key] = value
         if record.exc_info:
             entry["exc"] = self.formatException(record.exc_info)
-        return json.dumps(entry, default=str)
+        return json.dumps(_redact_log_value(entry))
 
 
 class _Stderr:
@@ -101,6 +183,24 @@ class _Stderr:
         sys.stderr.flush()
 
 
+class _AccessLogFilter(logging.Filter):
+    """Redact Uvicorn access records before its separate formatter sees them."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = _redact_log_value(record.msg)
+        if isinstance(record.args, tuple):
+            args = [_redact_log_value(value) for value in record.args]
+            # Uvicorn access records place the request target at index 2.
+            if len(args) == 5 and isinstance(args[2], str):
+                target, fragment_sep, _ = args[2].partition("#")
+                target, query_sep, _ = target.partition("?")
+                args[2] = target + ("?[redacted]" if query_sep else "") + ("#[redacted]" if fragment_sep else "")
+            record.args = tuple(args)
+        elif isinstance(record.args, dict):
+            record.args = _redact_log_value(record.args)
+        return True
+
+
 def configure_logging(level: str = "INFO") -> None:
     """Make the root logger emit exactly one JSON object per line to stderr."""
     handler = logging.StreamHandler(_Stderr())
@@ -109,6 +209,9 @@ def configure_logging(level: str = "INFO") -> None:
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(level.upper())
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, _AccessLogFilter) for f in access.filters):
+        access.addFilter(_AccessLogFilter())
 
 
 BUCKETS: tuple[float, ...] = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0)

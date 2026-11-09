@@ -56,6 +56,23 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/video_studio"]
 
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src/video_studio", "migrations", "alembic.ini", "docs", "scripts", "services", "web", "tests",
+    "pyproject.toml", "uv.lock", "README.md", "THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md",
+    "Dockerfile", "compose.yaml", "compose.effects.yaml", ".dockerignore",
+]
+exclude = [
+    "**/.env*", "**/__pycache__", "**/__pycache__/**", "**/*.pyc", "**/*.zip", "**/*.tar", "**/*.tar.gz",
+    "**/.venv", "**/.venv/**", "**/node_modules", "**/node_modules/**", "**/.next", "**/.next/**",
+    "**/.pytest_cache", "**/.pytest_cache/**", "**/.ruff_cache", "**/.ruff_cache/**", "**/.cache", "**/.cache/**",
+    "**/build", "**/build/**", "**/dist", "**/dist/**", "**/test-results", "**/test-results/**",
+    "**/playwright-report", "**/playwright-report/**",
+]
+
+[tool.hatch.build.targets.sdist.force-include]
+".env.example" = ".env.example"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # Live tests call paid/remote APIs; run them explicitly with `pytest -m live`.

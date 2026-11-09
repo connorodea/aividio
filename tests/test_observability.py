@@ -41,6 +41,120 @@ def test_json_log_line_with_context_and_exception(json_log):
     assert entry["ts"].endswith("+00:00")
 
 
+def test_signed_urls_are_redacted_in_messages_exceptions_and_nested_data(json_log):
+    logger, stream = json_log
+    signed = "https://alice:fake-password@example.test/media.mp4?X-Amz-Credential=fake-credential&X-Amz-Signature=fake-signature#fake-fragment"
+    try:
+        raise ValueError(f"could not fetch {signed}")
+    except ValueError:
+        logger.exception(
+            "HTTP Request: GET %s",
+            signed,
+            extra={"data": {"nested": [signed, {"Authorization": "Bearer fake-bearer", "count": 2}]}},
+        )
+    (entry,) = _lines(stream)
+    serialized = json.dumps(entry)
+    for secret in ("alice", "fake-password", "fake-credential", "fake-signature", "fake-fragment", "fake-bearer"):
+        assert secret not in serialized
+    assert "https://example.test/media.mp4?[redacted]#[redacted]" in entry["msg"]
+    assert "https://example.test/media.mp4?[redacted]#[redacted]" in entry["exc"]
+    assert entry["data"]["nested"][1] == {"Authorization": "[redacted]", "count": 2}
+
+
+def test_log_redaction_preserves_safe_urls_and_nonsecret_fields(json_log):
+    logger, stream = json_log
+    logger.info("Fetched %s", "https://example.test/path", extra={"data": {"token_count": 3, "ok": True}})
+    (entry,) = _lines(stream)
+    assert entry["msg"] == "Fetched https://example.test/path"
+    assert entry["data"] == {"token_count": 3, "ok": True}
+
+
+def test_malformed_credential_url_is_not_echoed(json_log):
+    logger, stream = json_log
+    logger.warning("Bad URL: %s", "https://fake-user:fake-pass@[broken?sig=fake-signature")
+    (entry,) = _lines(stream)
+    assert entry["msg"] == "Bad URL: [redacted URL]"
+
+
+def test_media_path_tokens_are_redacted_in_messages_exceptions_and_nested_values(json_log):
+    logger, stream = json_log
+    token = "fake-media-token.signature"
+    path = f"/v1/media/{token}"
+    try:
+        raise ValueError(f"failed to read {path}")
+    except ValueError:
+        logger.exception(
+            "GET https://example.test%s?fake-query=value",
+            path,
+            extra={
+                "data": {"urls": [f"https://example.test{path}", path, f"{path}?key=fake-query-secret#fake-fragment"]}
+            },
+        )
+    (entry,) = _lines(stream)
+    assert token not in json.dumps(entry)
+    assert "fake-query-secret" not in json.dumps(entry)
+    assert "fake-fragment" not in json.dumps(entry)
+    assert "/v1/media/[redacted]?" in entry["msg"]
+    assert "/v1/media/[redacted]" in entry["exc"]
+    assert entry["data"]["urls"] == [
+        "https://example.test/v1/media/[redacted]",
+        "/v1/media/[redacted]",
+        "/v1/media/[redacted]?[redacted]#[redacted]",
+    ]
+
+
+def test_media_redaction_does_not_remove_other_paths(json_log):
+    logger, stream = json_log
+    logger.info("GET /v1/mediator/keep /v1/jobs/keep https://example.test/v1/assets/keep")
+    (entry,) = _lines(stream)
+    assert entry["msg"] == "GET /v1/mediator/keep /v1/jobs/keep https://example.test/v1/assets/keep"
+
+
+def test_api_key_header_variants_are_redacted_in_nested_fields(json_log):
+    logger, stream = json_log
+    names = ["X-API-Key", "X-Auth-Token", "X-Goog-Api-Key", "X-Amz-Security-Token", "access_token"]
+    logger.info("headers", extra={"data": {"headers": {name: "fake-secret" for name in names}}})
+    (entry,) = _lines(stream)
+    assert "fake-secret" not in json.dumps(entry)
+    assert all(entry["data"]["headers"][name] == "[redacted]" for name in names)
+
+
+def test_uvicorn_access_formatter_redacts_media_token():
+    from uvicorn.logging import AccessFormatter
+
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:1234", "GET", "/v1/media/fake-path-token?sig=fake-query-token", "1.1", 200),
+        None,
+    )
+    assert obs._AccessLogFilter().filter(record)
+    line = AccessFormatter("%(message)s", use_colors=False).format(record)
+    assert "fake-path-token" not in line and "fake-query-token" not in line
+    assert "/v1/media/[redacted]?[redacted]" in line
+
+
+def test_uvicorn_access_formatter_redacts_query_on_other_routes():
+    from uvicorn.logging import AccessFormatter
+
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:1234", "GET", "/v1/jobs?token=fake-query-token", "1.1", 200),
+        None,
+    )
+    assert obs._AccessLogFilter().filter(record)
+    line = AccessFormatter("%(message)s", use_colors=False).format(record)
+    assert "fake-query-token" not in line
+    assert "/v1/jobs?[redacted]" in line
+
+
 def test_audit_drops_secret_fields(json_log):
     _, stream = json_log
     obs.audit("job.created", job_id="j1", api_key="vs_secret", password="x")
