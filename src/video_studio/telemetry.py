@@ -89,6 +89,22 @@ def init_telemetry(component: str, settings: Any = None) -> bool:
     return True
 
 
+@contextlib.contextmanager
+def job_isolation_scope():
+    """Run within an isolated Sentry scope if sentry_sdk is available, else a no-op context.
+
+    Setup failures fall back cleanly, but errors raised inside the body are never caught here.
+    """
+    with contextlib.ExitStack() as stack:
+        with contextlib.suppress(Exception):
+            import sentry_sdk
+
+            scope_factory = getattr(sentry_sdk, "isolation_scope", None)
+            if callable(scope_factory):
+                stack.enter_context(scope_factory())
+        yield
+
+
 def set_job_context(job_id: str, tenant_id: str | None) -> None:
     """Tag events with the job id and a one-way hash of the tenant id (never the raw id)."""
     with contextlib.suppress(Exception):
