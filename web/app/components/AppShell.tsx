@@ -37,8 +37,16 @@ function breadcrumbLabel(current: string): string | null {
 
 export function AppShell({ keyHint, children }: { keyHint: string; children: ReactNode }) {
   const pathname = usePathname();
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
   // The menu belongs to the page it was opened on, so navigating closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
+  const [previousPathname, setPreviousPathname] = useState(pathname);
+  if (pathname !== previousPathname) {
+    setPreviousPathname(pathname);
+    setOpenOn(null);
+  }
   const open = openOn === pathname;
   const setOpen = (value: boolean) => setOpenOn(value ? pathname : null);
   const inFlightPathsRef = useRef<Set<string>>(new Set());
@@ -49,9 +57,40 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpenOn(null);
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    if (desktop.matches) return;
+    closeButton.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpenOn(null);
+        requestAnimationFrame(() => menuButton.current?.focus());
+      }
+      if (event.key !== "Tab") return;
+      const items = sidebar.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled])");
+      if (!items?.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    const onResize = () => {
+      if (desktop.matches) {
+        setOpenOn(null);
+        sidebar.current?.querySelector<HTMLAnchorElement>('a[aria-current="page"]')?.focus();
+      }
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    desktop.addEventListener("change", onResize);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      desktop.removeEventListener("change", onResize);
+    };
   }, [open]);
 
   const handleClickCapture = (e: MouseEvent<HTMLDivElement>) => {
@@ -79,6 +118,9 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
 
     if (decision.action === "suppress") {
       e.preventDefault();
+      if (open && sidebar.current?.contains(anchor)) {
+        requestAnimationFrame(() => menuButton.current?.focus());
+      }
       setOpenOn(null);
       return;
     }
@@ -101,6 +143,7 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
       onClickCapture={handleClickCapture}
     >
       <a
+        inert={open ? true : undefined}
         href="#main"
         className="sr-only z-[60] rounded-md bg-accent px-4 py-2 text-xs font-semibold uppercase tracking-wider text-on-accent shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:ring-2 focus:ring-ring"
       >
@@ -111,23 +154,35 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
         <div
           aria-hidden
           className="fixed inset-0 z-40 bg-scrim/80 backdrop-blur-xs transition-opacity lg:hidden"
-          onClick={() => setOpen(false)}
+          onClick={() => {
+            setOpen(false);
+            requestAnimationFrame(() => menuButton.current?.focus());
+          }}
         />
       ) : null}
 
       {/* Studio Vertical Tool Sidebar */}
       <aside
+        ref={sidebar}
         id="sidebar"
+        role={open ? "dialog" : undefined}
+        aria-modal={open ? true : undefined}
         aria-label="Main"
         className={`fixed inset-y-0 left-0 z-50 flex w-68 flex-col border-r border-line bg-surface/95 backdrop-blur-md transition-transform duration-200 ease-out lg:relative lg:inset-auto lg:w-auto lg:translate-x-0 ${
           open ? "translate-x-0 shadow-2xl" : "max-lg:invisible max-lg:-translate-x-full"
         }`}
       >
-        <div className="flex h-full flex-col lg:sticky lg:top-0 lg:h-dvh">
+        <div className="flex h-full flex-col overflow-y-auto lg:sticky lg:top-0 lg:h-dvh">
           {/* Header branding */}
-          <div className="flex h-15 items-center justify-between border-b border-line/60 px-4">
+          <div className="flex h-15 shrink-0 items-center justify-between border-b border-line/60 px-4">
             <Link
               href="/"
+              onClick={() => {
+                if (open) {
+                  setOpen(false);
+                  if (pathname === "/") requestAnimationFrame(() => menuButton.current?.focus());
+                }
+              }}
               className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-sunken/60 focus-visible:ring-1 focus-visible:ring-accent"
             >
               <LogoMark className="size-6 transition-transform group-hover:scale-105" />
@@ -135,7 +190,7 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
                 <span className="font-display text-[15px] font-bold tracking-tight text-ink">
                   Video Studio
                 </span>
-                <span className="font-mono text-[10px] tracking-wider text-faint uppercase">
+                <span aria-hidden className="font-mono text-[10px] tracking-wider text-faint uppercase">
                   Studio Workspace
                 </span>
               </div>
@@ -143,7 +198,11 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
 
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              ref={closeButton}
+              onClick={() => {
+                setOpen(false);
+                requestAnimationFrame(() => menuButton.current?.focus());
+              }}
               aria-label="Close menu"
               className="inline-flex size-8 items-center justify-center rounded-md border border-line text-muted transition hover:bg-sunken hover:text-ink lg:hidden"
             >
@@ -152,7 +211,7 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
           </div>
 
           {/* Navigation Tools */}
-          <nav className="flex-1 overflow-y-auto px-3 py-3">
+          <nav className="flex-1 px-3 py-3">
             <div className="px-2 pb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-faint">
               Tools
             </div>
@@ -163,6 +222,12 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
                   <li key={item.href}>
                     <Link
                       href={item.href}
+                      onClick={() => {
+                        if (open) {
+                          setOpen(false);
+                          if (item.href === pathname) requestAnimationFrame(() => menuButton.current?.focus());
+                        }
+                      }}
                       aria-current={active ? "page" : undefined}
                       className={`group relative flex h-9.5 items-center justify-between rounded-lg px-2.5 text-[13px] font-medium transition-all ${
                         active
@@ -198,7 +263,7 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
           </nav>
 
           {/* Footer: Workspace Key & Session Actions */}
-          <div className="border-t border-line/80 bg-surface/40 p-2.5">
+          <div className="shrink-0 border-t border-line/80 bg-surface/40 p-2.5">
             <div className="flex items-center justify-between gap-2 rounded-lg border border-line/50 bg-sunken/40 p-2">
               <div className="flex min-w-0 items-center gap-2.5">
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted">
@@ -227,12 +292,13 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
       </aside>
 
       {/* Main Studio Viewport Area */}
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-col" inert={open ? true : undefined}>
         {/* Studio Top Control Bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-canvas/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <button
               type="button"
+              ref={menuButton}
               onClick={() => setOpen(true)}
               aria-label="Open menu"
               aria-expanded={open}

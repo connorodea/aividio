@@ -266,8 +266,9 @@ test("mobile menu opens the sidebar as a drawer", async ({ page }) => {
   const nav = page.getByRole("complementary", { name: "Main" });
   await expect(nav).toBeHidden();
   await page.getByRole("button", { name: "Open menu" }).click();
-  await expect(nav).toBeVisible();
-  await nav.getByRole("link", { name: "Stats", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "Main" });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("link", { name: "Stats", exact: true }).click();
   await expect(page).toHaveURL(/\/stats/);
   await expect(nav).toBeHidden();
 });
