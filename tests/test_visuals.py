@@ -199,9 +199,10 @@ def test_default_job_on_an_ai_server_still_buys_ai(make_tenant, ai_server, paid_
     from video_studio import jobs
 
     job_id = _job(make_tenant, None)
-    with pytest.raises(PaidCall):
-        jobs.execute(job_id, ai_server, None, True)
+    assert jobs.execute(job_id, ai_server, None, True) == jobs.JobStatus.FAILED
     assert paid_guard == ["ReplicateClient"]  # the guard fired: the default is unchanged (paid AI)
+    status, _, error = _finished(job_id)
+    assert status == "failed" and error == "internal error: PaidCall"
 
 
 @pytest.mark.db

@@ -339,22 +339,7 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
     log.info("job started", extra={"attempt": job.attempts})
     from video_studio.templates import Look, get_template
 
-    uploaded = job.source_upload_id is not None
-    voiceover = None
-    if not uploaded:
-        template = get_template(job.template)
-        opts = job.options or {}
-        look = Look(transition=opts.get("transition", "auto"), effects=opts.get("effects", True))
-        providers = providers or _job_providers(settings, template, job.tenant_id, opts)
-        if opts.get("script"):
-            providers = _with_custom_script(providers, job.options["script"])
-    captions = None if uploaded else _caption_choice(job, settings)
-    if captions is not None and providers is not None and providers.director is not None:
-        # The director renders its own captions; a job that picks its caption look runs the one-shot pipeline.
-        from dataclasses import replace
-
-        providers = replace(providers, director=None)
-    directory = job_dir(settings.data_dir, job.tenant_id, job.id)
+    directory = None
     last = {"t": 0.0, "p": -1.0}
 
     def on_progress(fraction: float, detail: str) -> None:
@@ -367,6 +352,22 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
 
     try:
         with _Heartbeat(job_id):
+            directory = job_dir(settings.data_dir, job.tenant_id, job.id)
+            uploaded = job.source_upload_id is not None
+            voiceover = None
+            if not uploaded:
+                template = get_template(job.template)
+                opts = job.options or {}
+                look = Look(transition=opts.get("transition", "auto"), effects=opts.get("effects", True))
+                providers = providers or _job_providers(settings, template, job.tenant_id, opts)
+                if opts.get("script"):
+                    providers = _with_custom_script(providers, job.options["script"])
+            captions = None if uploaded else _caption_choice(job, settings)
+            if captions is not None and providers is not None and providers.director is not None:
+                # The director renders its own captions; a job that picks its caption look runs the one-shot pipeline.
+                from dataclasses import replace
+
+                providers = replace(providers, director=None)
             if not uploaded:
                 voiceover = _voiceover(job, settings)
             if uploaded:
@@ -405,7 +406,8 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
         if retryable and not final_attempt:
             _set(job_id, status=JobStatus.QUEUED, error=str(exc)[:2000])
             raise RetryableJobError(str(exc)) from exc
-        _set(job_id, status=JobStatus.FAILED, error=str(exc)[:2000], finished_at=utcnow(), result=_partial(directory))
+        partial = _partial(directory) if directory is not None and directory.is_dir() else None
+        _set(job_id, status=JobStatus.FAILED, error=str(exc)[:2000], finished_at=utcnow(), result=partial)
         return JobStatus.FAILED
     except Exception as exc:
         log.exception("job %s crashed", job_id)
