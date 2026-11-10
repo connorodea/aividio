@@ -11,6 +11,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Added
 
+- metadata: transcript-grounded tags and chapters (UPS-684) (#204)
 - graphql: GraphQL over the REST API (jobs, agent runs, assets, channels, usage) (UPS-668) (#203)
 - config: refuse to start in production with unsafe settings (UPS-694) (#207)
 - api: list, create, revoke and rotate API keys (UPS-665) (#199)

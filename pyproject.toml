@@ -82,6 +82,7 @@ addopts = "-m 'not live'"
 markers = [
     "db: needs PostgreSQL (DATABASE_URL)",
     "render: runs real ffmpeg + espeak-ng renders",
+    "resolve: drives a local DaVinci Resolve Studio; also needs VS_RESOLVE_LIVE=1",
     "live: calls real external APIs (PubMed, ClinicalTrials.gov, openFDA, OpenRouter, Replicate); opt-in",
 ]
 
