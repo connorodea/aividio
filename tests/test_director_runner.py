@@ -289,3 +289,25 @@ def test_a_medical_script_on_an_unresearched_topic_fails_visibly(tmp_path, fast_
     assert not exc.value.retryable
     summary = json.loads((tmp_path / "job" / "director" / "summary.json").read_text())
     assert summary["failed"]["stage"] == "script" and "critic" not in chat.calls
+
+
+HAIKU = "anthropic/claude-haiku-5.5"
+
+
+def test_only_the_brief_runs_on_the_orchestrator_model(tmp_path, fast_render):
+    # UPS-686: the brief is the producer call that plans the whole video, so it is the one coordinator. Every other
+    # text step is a worker on Haiku 5.5; the vision steps keep their own model.
+    from video_studio.director.runner import config_from
+
+    config = config_from(fx.settings(tmp_path))
+    _run(tmp_path, fx.scripted(), config=config)
+    usage = json.loads((tmp_path / "job" / "director" / "state.json").read_text())["usage"]
+    by_step: dict[str, set[str]] = {}
+    for u in usage:
+        by_step.setdefault(u["step"], set()).add(u["model"])
+    assert by_step["brief"] == {"z-ai/glm-5.3"}
+    for step, models in by_step.items():
+        if step == "brief":
+            continue
+        expected = config.models["vision"] if step.startswith("vision") or step == "final_qa" else HAIKU
+        assert models == {expected}, f"{step} ran on {models}"

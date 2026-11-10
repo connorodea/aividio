@@ -242,7 +242,12 @@ def test_from_settings_modes(tmp_path):
     with pytest.raises(ProviderError):
         from_settings(Settings(data_dir=tmp_path, openrouter_api_key="", research="auto", script_provider="openrouter"))
     r = from_settings(Settings(**base, research="auto", script_provider="openrouter", research_verify_model="v"))
-    assert r.config.models == {"research": "z-ai/glm-5.3", "script": "z-ai/glm-5.3", "verify": "v"}
+    # The unset research roles follow openrouter_model, which defaults to Haiku 5.5 (UPS-686).
+    assert r.config.models == {
+        "research": "anthropic/claude-haiku-5.5",
+        "script": "anthropic/claude-haiku-5.5",
+        "verify": "v",
+    }
     assert r.http._cache_dir == tmp_path / "research-cache"
 
 

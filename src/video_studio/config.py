@@ -65,7 +65,8 @@ class Settings(BaseSettings):
     assets_per_tenant: int = Field(default=200, ge=1, le=5000)
 
     openrouter_api_key: str = Field(default="", repr=False)
-    openrouter_model: str = "z-ai/glm-5.3"
+    # Every worker text role runs on Haiku 5.5 (UPS-686). The orchestrator role below is the one exception.
+    openrouter_model: str = "anthropic/claude-haiku-5.5"
     # Research guardrails (docs/research/README.md): auto = on for medical topics when scripts come from OpenRouter.
     research: Literal["auto", "on", "off"] = "auto"
     research_model: str = ""  # entity + synthesis agents; empty = openrouter_model
@@ -80,10 +81,15 @@ class Settings(BaseSettings):
     # $0.04 or less for the one-shot pipeline, so it is opt-in: only VS_PIPELINE=director turns it on. "auto" is
     # kept as a valid value (an older .env may set it) and means legacy.
     pipeline: Literal["auto", "director", "legacy"] = "legacy"
-    director_writer_model: str = "anthropic/claude-sonnet-5"
-    director_judge_model: str = "anthropic/claude-sonnet-5"
+    director_writer_model: str = "anthropic/claude-haiku-5.5"
+    director_judge_model: str = "anthropic/claude-haiku-5.5"
+    # Keeps the vision model: nothing in the repo shows that Haiku 5.5 accepts images through OpenRouter.
     director_vision_model: str = "google/gemini-3.8-flash"
+    # No stage calls this since UPS-686 moved the brief to orchestrator_model; kept as a setting.
     director_cheap_model: str = "anthropic/claude-haiku-5.5"
+    # The one top-level coordinator: the director's producer (brief) call, which sets the plan every later stage
+    # follows. Workers stay on Haiku 5.5. Any stronger OpenRouter model can replace it (VS_ORCHESTRATOR_MODEL).
+    orchestrator_model: str = "z-ai/glm-5.3"
     # AI images when Replicate and fal.ai are unavailable (OpenRouter, ~$0.035 each); empty = stock only in that case.
     director_image_model: str = "google/gemini-3.1-flash-lite-image"
     director_max_ai_shots: int = Field(default=8, ge=0, le=20)
@@ -93,12 +99,18 @@ class Settings(BaseSettings):
     director_music: Literal["auto", "off"] = "auto"  # auto: a ducked music bed when the template has none
     director_align: Literal["auto", "off"] = "auto"  # auto: Whisper word timing when the asr extra is installed
     # Conversational agent (docs/AGENT.md). Off unless VS_AGENT_ENABLED=true and a key is set; both are the operator's
-    # step. Prices are per million tokens for `agent_priced_model` (platform.claude.com/docs/en/about-claude/pricing,
-    # checked 2026-10-31). Changing agent_model alone turns the agent off: its prices must be set and named too.
+    # step. Prices are per million tokens for the route's priced model
+    # (platform.claude.com/docs/en/about-claude/pricing, checked 2026-10-31). Changing the route's model alone turns
+    # the agent off: its prices must be set and named too.
     agent_enabled: bool = False
     anthropic_api_key: str = Field(default="", repr=False)
+    # Provider: "openrouter" (Haiku 5.5 through OpenRouter's Anthropic-compatible endpoint) when only
+    # VS_OPENROUTER_API_KEY is set, else "anthropic". VS_AGENT_PROVIDER overrides. Each route has its own model id.
+    agent_provider: Literal["anthropic", "openrouter"] = "anthropic"
     agent_model: str = "claude-haiku-5-5"
     agent_priced_model: str = "claude-haiku-5-5"
+    agent_openrouter_model: str = "anthropic/claude-haiku-5.5"
+    agent_openrouter_priced_model: str = "anthropic/claude-haiku-5.5"
     agent_price_version: str = "anthropic-2026-10-31"
     agent_input_usd_per_mtok: float = Field(default=0.10, gt=0)
     agent_output_usd_per_mtok: float = Field(default=0.50, gt=0)
@@ -245,6 +257,27 @@ class Settings(BaseSettings):
                 "VS_DATABASE_URL is not a usable database URL; expected postgresql+psycopg://user:pass@host:5432/name"
             ) from None
         return v
+
+    @model_validator(mode="after")
+    def _agent_provider_follows_the_key(self) -> "Settings":
+        """Only an OpenRouter key is set: the agent uses OpenRouter. An explicit VS_AGENT_PROVIDER always wins."""
+        if "agent_provider" not in self.model_fields_set and self.openrouter_api_key and not self.anthropic_api_key:
+            self.agent_provider = "openrouter"
+        return self
+
+    @property
+    def agent_model_id(self) -> str:
+        """The model the agent asks for on its route."""
+        return self.agent_openrouter_model if self.agent_provider == "openrouter" else self.agent_model
+
+    @property
+    def agent_priced_id(self) -> str:
+        """The model whose prices are set; a reply from any other model stops the run."""
+        return self.agent_openrouter_priced_model if self.agent_provider == "openrouter" else self.agent_priced_model
+
+    @property
+    def agent_api_key(self) -> str:
+        return self.openrouter_api_key if self.agent_provider == "openrouter" else self.anthropic_api_key
 
     @model_validator(mode="after")
     def _inflight_fits_the_pool(self) -> "Settings":

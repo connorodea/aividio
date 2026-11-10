@@ -264,7 +264,7 @@ def agent_status(tenant_id: TenantId, db: DbSession) -> AgentStatus:
     return AgentStatus(
         available=runner.unavailable_reason(settings) is None,
         reason=runner.unavailable_reason(settings),
-        model=settings.agent_model,
+        model=settings.agent_model_id,
         tenant_month_usd=_usd(budget.spent_micros(db, utcnow(), tenant_id)),
     )
 

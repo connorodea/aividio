@@ -16,7 +16,7 @@ from video_studio.director.models import Candidate
 from video_studio.providers.base import ProviderError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "director"
-MODELS = {"writer": "w/m", "judge": "j/m", "vision": "v/m", "cheap": "c/m", "verify": "f/m"}
+MODELS = {"writer": "w/m", "judge": "j/m", "vision": "v/m", "cheap": "c/m", "verify": "f/m", "orchestrator": "o/m"}
 
 
 class ToneTTS:

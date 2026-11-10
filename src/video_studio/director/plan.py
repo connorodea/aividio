@@ -53,7 +53,8 @@ def run_brief(ctx: Ctx, feedback: str) -> Brief:
     )
     if feedback:
         user += f"\n\nYour previous brief was rejected:\n{feedback}"
-    return ctx.director.ask("brief", "cheap", prompts.BRIEF, user, Brief, temperature=0.3)
+    # The brief is the producer's plan for the whole video, so it is the director's one coordinator call.
+    return ctx.director.ask("brief", "orchestrator", prompts.BRIEF, user, Brief, temperature=0.3)
 
 
 def gate_brief(ctx: Ctx, brief: Brief) -> GateResult:

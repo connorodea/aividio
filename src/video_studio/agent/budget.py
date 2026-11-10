@@ -124,7 +124,7 @@ def reserve(settings: Settings, tenant_id: uuid.UUID, run_id: uuid.UUID, amount:
         entry = AgentLedgerEntry(
             tenant_id=tenant_id,
             run_id=run_id,
-            model=settings.agent_model,
+            model=settings.agent_model_id,
             price_version=settings.agent_price_version,
             reserved_micros=amount,
         )

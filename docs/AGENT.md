@@ -19,6 +19,12 @@ VS_AGENT_ENABLED=true
 
 `GET /v1/agent/status` then reports `available: true`.
 
+Or run the agent on Haiku 5.5 through OpenRouter by setting `VS_OPENROUTER_API_KEY` instead of
+`VS_ANTHROPIC_API_KEY`. `VS_AGENT_PROVIDER` picks the route: `anthropic` or `openrouter`. Left unset, it is `openrouter`
+when only an OpenRouter key is set, and `anthropic` otherwise (including when both keys are set). The OpenRouter route
+sends the same Messages API calls to `https://openrouter.ai/api` with model `anthropic/claude-haiku-5.5`
+(`VS_AGENT_OPENROUTER_MODEL`); its prices are the same settings, and the ledger keeps the model name for each call.
+
 ## Use it
 
 ```
@@ -393,12 +399,14 @@ stays in that chat's history and is sent to the model provider.
 
 ## Cost
 
-The default model is `claude-haiku-5-5`, at the prices listed on
-<https://platform.claude.com/docs/en/about-claude/pricing>, checked 2026-10-31 and recorded in `video_studio/config.py`.
+The default model is `claude-haiku-5-5` on the Anthropic route and `anthropic/claude-haiku-5.5` on the OpenRouter
+route, both at $0.10 per million input tokens and $0.50 per million output tokens (the Anthropic prices are listed on
+<https://platform.claude.com/docs/en/about-claude/pricing>, checked 2026-10-31 and recorded in `video_studio/config.py`).
 Every ledger row keeps the model and `VS_AGENT_PRICE_VERSION`.
 
-Changing `VS_AGENT_MODEL` alone turns the agent off. To change models, also set the new prices,
-`VS_AGENT_PRICED_MODEL` and `VS_AGENT_PRICE_VERSION`. A response from any other model stops the run. There is no
+Changing `VS_AGENT_MODEL` (or `VS_AGENT_OPENROUTER_MODEL` on the OpenRouter route) alone turns the agent off. To change
+models, also set the new prices, `VS_AGENT_PRICED_MODEL` (or `VS_AGENT_OPENROUTER_PRICED_MODEL`) and
+`VS_AGENT_PRICE_VERSION`. A response from any other model stops the run. There is no
 fallback to a costlier model.
 
 | Setting | Default | Limit |

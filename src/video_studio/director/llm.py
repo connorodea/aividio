@@ -18,10 +18,21 @@ from video_studio.research.llm import Budget, Usage
 log = logging.getLogger(__name__)
 M = TypeVar("M", bound=BaseModel)
 
-# Roles a stage can ask for. Settings map each to an OpenRouter model id.
-ROLES = ("writer", "judge", "vision", "cheap", "verify")
-# Typical cost of one call per role (USD, measured on the 2026-10-25 runs); the cap check starts from these.
-ROLE_COST = {"writer": 0.05, "judge": 0.03, "vision": 0.008, "cheap": 0.002, "verify": 0.02, "image": 0.04}
+# Roles a stage can ask for. Settings map each to an OpenRouter model id. "orchestrator" is the one top-level
+# coordinator (the brief); every other role is a worker on Haiku 5.5 (UPS-686).
+ROLES = ("writer", "judge", "vision", "cheap", "verify", "orchestrator")
+# Typical cost of one call per role (USD); the cap check starts from these. The text roles keep the 2026-10-25
+# values, measured with Sonnet writer and judges, so the cap check stays conservative for Haiku 5.5. The orchestrator
+# keeps the brief's old cheap-role value until its real cost is measured; the largest call seen raises it.
+ROLE_COST = {
+    "writer": 0.05,
+    "judge": 0.03,
+    "vision": 0.008,
+    "cheap": 0.002,
+    "verify": 0.02,
+    "orchestrator": 0.002,
+    "image": 0.04,
+}
 
 
 class Chat(Protocol):

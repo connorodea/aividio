@@ -103,7 +103,7 @@ def agent_costs(
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "month must look like 2026-10") from exc
     return CostsOut(
-        model=settings.agent_model,
+        model=settings.agent_model_id,
         price_version=settings.agent_price_version,
         tenant_cap_usd=settings.agent_tenant_monthly_budget_usd,
         **summary,

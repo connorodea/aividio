@@ -79,6 +79,10 @@ class ConversationGone(Exception):
     """No such conversation for this tenant."""
 
 
+ANTHROPIC_BASE_URL = "https://api.anthropic.com"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api"
+
+
 class RunAbandoned(Exception):
     """This run outlived its limit and was closed by a later message, so it must not write any more."""
 
@@ -93,9 +97,9 @@ def unavailable_reason(settings: Settings) -> str | None:
     """Why the agent cannot make a model call on this server, or None. Checked before anything is stored."""
     if not settings.agent_enabled:
         return "The agent is turned off on this server."
-    if not settings.anthropic_api_key:
+    if not settings.agent_api_key:
         return "The agent is not configured on this server: it has no API key."
-    if settings.agent_model != settings.agent_priced_model:
+    if settings.agent_model_id != settings.agent_priced_id:
         return "The agent is not configured on this server: its model has no prices set."
     if settings.agent_monthly_budget_usd <= 0:
         return "The agent is not configured on this server: it has no budget."
@@ -105,11 +109,13 @@ def unavailable_reason(settings: Settings) -> str | None:
 def build_client(settings: Settings) -> Any:
     import anthropic
 
-    # One call is one reservation, so the SDK must not retry on its own. The base URL is fixed so that a stray
-    # ANTHROPIC_BASE_URL in the environment cannot send the key elsewhere.
+    # One call is one reservation, so the SDK must not retry on its own. The base URL is fixed per route so that a
+    # stray ANTHROPIC_BASE_URL in the environment cannot send the key elsewhere. OpenRouter serves the Anthropic
+    # Messages API under /api (the SDK adds /v1/messages), with the same Bearer key header.
+    base_url = OPENROUTER_BASE_URL if settings.agent_provider == "openrouter" else ANTHROPIC_BASE_URL
     return anthropic.Anthropic(
-        api_key=settings.anthropic_api_key,
-        base_url="https://api.anthropic.com",
+        api_key=settings.agent_api_key,
+        base_url=base_url,
         max_retries=0,
         timeout=settings.agent_call_timeout_s,
     )
@@ -219,7 +225,7 @@ def start_run(settings: Settings, tenant_id: uuid.UUID, conversation_id: uuid.UU
             raise RunWaiting
         if busy:
             raise RunConflict
-        run = AgentRun(conversation_id=conversation_id, tenant_id=tenant_id, model=settings.agent_model)
+        run = AgentRun(conversation_id=conversation_id, tenant_id=tenant_id, model=settings.agent_model_id)
         db.add(run)
         db.flush()
         _append(db, conversation, "user", [{"type": "text", "text": text}])
@@ -454,7 +460,7 @@ def _call(
 
     try:
         response = client.messages.create(
-            model=settings.agent_model,
+            model=settings.agent_model_id,
             max_tokens=settings.agent_max_output_tokens,
             system=_system(notes),
             tools=tool_defs,
@@ -603,7 +609,7 @@ def _loop(
         if usage is None:
             budget.mark_uncertain(entry_id, "no usage reported", response.id)
             return stopped("unknown_usage", "failed")
-        if not str(response.model).startswith(settings.agent_priced_model):
+        if not str(response.model).startswith(settings.agent_priced_id):
             budget.mark_uncertain(entry_id, f"model {response.model}", response.id)
             return stopped("unexpected_model", "failed")
         budget.settle(settings, entry_id, usage, response.id)

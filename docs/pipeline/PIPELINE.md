@@ -36,7 +36,7 @@ topic
 
 | # | Stage | Artifact (`<job>/director/`) | What it decides | Gate | Model role |
 |---|---|---|---|---|---|
-| 1 | brief | `01_brief.json` | audience, goal, tone, `length_s`, key message | `length_s` within 25 s .. plan limit (max 75 s; a researched video keeps 4 s for its sources card) | cheap |
+| 1 | brief | `01_brief.json` | audience, goal, tone, `length_s`, key message | `length_s` within 25 s .. plan limit (max 75 s; a researched video keeps 4 s for its sources card) | orchestrator |
 | 2 | research | `02_research.json` + `research.json` | PR #70: medical or not; PubMed / ClinicalTrials.gov / openFDA fact sheet | PR #70's own (fails on fewer than 3 claims); research spend counts against the job cap | research models |
 | 3 | angle | `03_angle.json` | the take, 3 hooks with different devices, the judge's pick | chosen hook judge total ≥ 7; hook ≤ 14 words, on-screen text ≤ 6 words, 3 different hooks, no clickbait phrases, PR #70 sentence rules on health hooks | writer + judge |
 | 4 | outline | `04_outline.json` | beats b1..bn (hook, setup, point, turn, payoff, close) with durations | first beat is the hook and ≤ 3.5 s, last is the close, beats sum to the brief's length ±10 %, each 1.5-15 s; judge ≥ 7 | writer + judge |
@@ -113,14 +113,16 @@ and vision QA is skipped.
 
 | Setting | Default | Used for |
 |---|---|---|
-| `VS_PIPELINE` | `legacy` | opt-in: `director` runs this pipeline (about $0.63-0.85 a video); `legacy` (and `auto`, kept for older `.env` files) runs the one-shot pipeline (<= $0.04 a video) |
-| `VS_DIRECTOR_WRITER_MODEL` | `anthropic/claude-sonnet-5` | angle, outline, script, shot list |
-| `VS_DIRECTOR_JUDGE_MODEL` | `anthropic/claude-sonnet-5` | hook, outline, critic, general fact-check, shot-list judges |
-| `VS_DIRECTOR_VISION_MODEL` | `google/gemini-3.8-flash` | vision QA, final QA |
-| `VS_DIRECTOR_CHEAP_MODEL` | `anthropic/claude-haiku-5.5` | brief |
+| `VS_PIPELINE` | `legacy` | opt-in: `director` runs this pipeline (about $0.33-0.51 a video on Haiku 5.5, estimated, see below); `legacy` (and `auto`, kept for older `.env` files) runs the one-shot pipeline (<= $0.04 a video) |
+| `VS_ORCHESTRATOR_MODEL` | `z-ai/glm-5.3` | the one top-level coordinator: the brief (the producer's plan for the whole video). Any stronger OpenRouter model can replace it; the price of GLM 5.3 is not in the repo |
+| `VS_DIRECTOR_WRITER_MODEL` | `anthropic/claude-haiku-5.5` | angle, outline, script, shot list (workers) |
+| `VS_DIRECTOR_JUDGE_MODEL` | `anthropic/claude-haiku-5.5` | hook, outline, critic, general fact-check, shot-list judges (workers) |
+| `VS_DIRECTOR_VISION_MODEL` | `google/gemini-3.8-flash` | vision QA, final QA (kept: no evidence in the repo that Haiku 5.5 accepts images via OpenRouter) |
+| `VS_DIRECTOR_CHEAP_MODEL` | `anthropic/claude-haiku-5.5` | no stage calls it since the brief moved to `VS_ORCHESTRATOR_MODEL`; kept as a setting |
 | `VS_DIRECTOR_IMAGE_MODEL` | `google/gemini-3.1-flash-lite-image` | AI images when fal.ai is unavailable (OpenRouter, ~$0.035 each); empty = stock only |
 | `VS_DIRECTOR_MAX_AI_SHOTS` | `8` | AI images per video, planned plus rescued |
 | `VS_RESEARCH_VERIFY_MODEL` | `VS_DIRECTOR_JUDGE_MODEL` in director jobs | health-topic verifier (PR #70); the one-shot pipeline keeps `VS_OPENROUTER_MODEL` |
+| `VS_OPENROUTER_MODEL` | `anthropic/claude-haiku-5.5` | one-shot scripts, research agents (unless `VS_RESEARCH_MODEL` is set), metadata |
 | `VS_DIRECTOR_MAX_USD_PER_JOB` | `1.00` | hard cap on OpenRouter + fal spend per job |
 | `VS_DIRECTOR_CANDIDATES` | `3` | candidates per shot |
 | `VS_DIRECTOR_MAX_RETRIES` | `2` | retries per gate group |
@@ -131,13 +133,25 @@ Every LLM call logs `research llm call` (step, model, tokens, cost, seconds) and
 stage` (attempt, passed, score, cost, tokens, seconds, total spent). Costs come from OpenRouter's `usage.cost`.
 
 **Cap and graceful degrade.** A call starts only if its expected cost fits under the cap: the role's typical cost
-(writer $0.05, judge $0.03, verify $0.02, image $0.04, vision $0.008, cheap $0.002) or the largest call of that
+(writer $0.05, judge $0.03, verify $0.02, image $0.04, vision $0.008, cheap and orchestrator $0.002; the text
+values were set for Sonnet and stay as a conservative cap, the orchestrator value is the brief's old one) or the largest call of that
 role seen in the job, whichever is higher. Past 70 % of the cap the job switches to saver mode: judges are skipped
 (their gates pass on deterministic checks and are marked `degraded`), one candidate per shot, no AI images; the
 cent-sized vision checks keep running until a call no longer fits, and a cap hit there falls back to unjudged
 rather than failing. If even a writer call does not fit before the script exists, the job fails with "the
 per-job cost cap ($1.00) was reached before <stage>". The health-topic fact-check is never skipped: without
-budget for it the job fails. Measured costs per stage: [RESULTS.md](RESULTS.md#cost-per-video-per-stage).
+budget for it the job fails. Measured costs per stage: [RESULTS.md](RESULTS.md#cost-per-video-per-stage). Those figures were measured on the
+Sonnet writer and judges (2026-10-25) and are history; they are not the current estimate.
+
+**Estimated cost on Haiku 5.5 (UPS-686).** Haiku 5.5 is $0.10 per Mtok in and $0.50 per Mtok out. A typical writer
+call (6,000 in, 2,000 out) costs 6,000 x $0.10/M + 2,000 x $0.50/M = $0.0016; a judge call (4,000 in, 600 out) costs
+$0.0007. The token counts are assumptions, not measurements. Applied to the call counts of the five measured videos
+(7 writer and 7 judge calls on BPC-157, and similar on the others), all text calls come to about $0.01-0.02 a video.
+The measured text stages were $0.20-0.49 a video on Sonnet. Images, vision QA and research are not changed by this
+switch, so the estimate is the measured non-text spend plus the Haiku text spend: $0.33-0.51 a video. Two caveats
+make it a floor until re-measured: Haiku 5.5 uses a tokenizer that yields about 30 % more tokens than Haiku 4.5, and
+without a reasoning setting it thinks at `medium` effort, which bills thinking tokens as output (the calls here do
+not set one). The GLM 5.3 orchestrator price is not in the repo; its one brief call is not included.
 
 ## Resume
 
