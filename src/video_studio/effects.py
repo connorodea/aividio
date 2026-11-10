@@ -21,6 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from video_studio.beats import BeatError, beat_times, snap_cuts
 from video_studio.timeline import (
     Blend,
     EffectAsset,
@@ -35,6 +36,9 @@ from video_studio.timeline import (
 )
 
 log = logging.getLogger(__name__)
+
+# How far a scene cut may move to reach a beat (seconds). Cuts with no beat in reach stay where they are.
+BEAT_SNAP_S = 0.25
 
 MANIFEST_NAME = "effects-manifest.json"
 SOURCE = "filmfusion-2024"
@@ -465,6 +469,53 @@ def audio_graph(tl: Timeline, fx: Effects, root: Path, speech: str, first_input:
             labels.append("[mus]")
     f.append(f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0,alimiter=limit=0.95:level=0[fxa]")
     return "fxa"
+
+
+def beat_snapped_timeline(tl: Timeline, fx: Effects | None, root: Path | None) -> Timeline:
+    """Opt-in (Effects.beat_sync): move each scene cut onto a beat of the music bed, within BEAT_SNAP_S.
+
+    A scene boundary and the transition mark on it move together. `fx` is the usable effects (see usable_effects).
+    Returns `tl` unchanged when the job did not ask for it, there is no music, the scenes are not back to back, or
+    the track cannot be read: the video is still made, with the cuts where the job put them."""
+    if fx is None or root is None or not fx.beat_sync or fx.music is None:
+        return tl
+    visuals = tl.visuals()
+    if len(visuals) < 2 or any(
+        a.start_ms + a.duration_ms != b.start_ms for a, b in zip(visuals, visuals[1:], strict=False)
+    ):
+        return tl
+    try:
+        beats = beat_times(root / fx.asset(fx.music.asset_id).path)
+    except BeatError as exc:
+        log.warning("beat sync: %s; cuts stay where they are", exc)
+        return tl
+    offset = fx.music.offset_ms / 1000
+    beats = [b - offset for b in beats if b >= offset]  # the bed starts `offset` into its track, at time 0
+    old_ms = [v.start_ms for v in visuals[1:]]
+    new_ms = [round(s * 1000) for s in snap_cuts([c / 1000 for c in old_ms], beats, max_shift=BEAT_SNAP_S)]
+    if new_ms == old_ms:
+        return tl
+    if not all(0 < m < tl.duration_ms for m in new_ms) or any(b <= a for a, b in zip(new_ms, new_ms[1:], strict=False)):
+        return tl
+    starts = [visuals[0].start_ms, *new_ms]
+    ends = [*new_ms, visuals[-1].start_ms + visuals[-1].duration_ms]
+    moved = {id(v): (s, e - s) for v, s, e in zip(visuals, starts, ends, strict=True)}
+    items = []
+    for item in tl.items:
+        if id(item) in moved:
+            start, duration = moved[id(item)]
+            item = item.model_copy(update={"start_ms": start, "duration_ms": duration})
+        items.append(item)
+    remap = dict(zip(old_ms, new_ms, strict=True))
+    cuts = [c.model_copy(update={"at_ms": remap.get(c.at_ms, c.at_ms)}) for c in tl.cuts]
+    data = tl.model_dump(mode="json")
+    data["items"] = [i.model_dump(mode="json") for i in items]
+    data["cuts"] = [c.model_dump(mode="json") for c in cuts]
+    try:
+        return Timeline.model_validate(data)
+    except ValidationError as exc:
+        log.warning("beat sync: the snapped timeline was refused (%s); cuts stay where they are", str(exc)[:200])
+        return tl
 
 
 def font_path(fx: Effects | None, root: Path | None) -> Path | None:

@@ -75,6 +75,27 @@ file shipped). Feature map: `docs/integrations/MONEYPRINTERTURBO.md`.
 | fal.ai: FLUX.1 [schnell] images, LTX-Video clips | Apache-2.0 / OpenRAIL-M | Optional backup to Replicate. |
 | FilmFusion 2024 effects library | Owner attestation (`attested-by-owner-2026-10-24`) | Connor attests commercial licenses; recorded in `docs/licenses/FILMFUSION_2024_ASSETS.md`, per-asset provenance in `src/video_studio/assets/effects-manifest.json`. Purchase records are not in the repo. |
 
+## Beat detection candidate: librosa (UPS-680, checked 2026-11-10, BLOCKED)
+
+Checked from PyPI metadata (`librosa` 1.0.0, `soundfile` 0.14.0, `soxr` 1.1.0, `numba` 0.68.1, `llvmlite` 0.50.0)
+and the GitHub license API (`dofuuz/python-soxr`, `libsndfile/libsndfile`). Not added to `pyproject.toml` or `uv.lock`.
+
+| Package (via librosa) | License | Status |
+|---|---|---|
+| librosa 1.0.0 | ISC | Permissive |
+| audioread 3.1.0 | MIT | Permissive |
+| numba 0.68.1 | BSD-2-Clause | Permissive |
+| llvmlite 0.50.0 | BSD-2-Clause (upstream; PyPI field empty, not re-verified) | Permissive |
+| soundfile 0.14.0 | BSD-3-Clause for the Python code, but the wheels bundle libsndfile | **Blocked:** libsndfile is LGPL-2.1 |
+| soxr 1.1.0 (hard dep of librosa) | LGPL-2.1 | **Blocked:** not permissive |
+| scipy (via librosa / scikit-learn) | BSD-3 for scipy; macOS wheels bundle libgfortran (GPL-3.0 with GCC runtime exception) and libquadmath (LGPL-2.1) | **Blocked:** bundled copyleft runtime libraries |
+| scikit-learn, joblib, pooch, decorator (BSD-2), lazy_loader, msgpack (Apache-2.0), platformdirs (MIT) | BSD / MIT / Apache-2.0 (upstream, not individually re-checked) | Permissive |
+
+Decision needed before adoption (**Counsel** or a product call): accept LGPL runtime libraries as dynamically linked
+(same stance as psycopg, see above), or implement beat detection without librosa (numpy onset-strength plus
+autocorrelation tempo, which needs no new dependency). Until then, the beat snapping in `src/video_studio/beats.py`
+is not built.
+
 ## Open items
 
 - **Counsel:** distribution model for self-hosted customers (GPL source-offer duties for FFmpeg/x264/eSpeak NG).

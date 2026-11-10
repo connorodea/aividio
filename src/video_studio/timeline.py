@@ -196,6 +196,8 @@ class Effects(BaseModel):
     music: MusicFx | None = None
     lut: LutFx | None = None
     caption_font: str | None = None
+    # Opt-in (UPS-680): move scene cuts onto the beats of the music bed. Off by default; needs a music bed.
+    beat_sync: bool = False
 
     @model_validator(mode="after")
     def _check_refs(self) -> "Effects":

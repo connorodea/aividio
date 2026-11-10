@@ -465,8 +465,9 @@ def render(
     from video_studio import effects as fxmod
 
     work_dir.mkdir(parents=True, exist_ok=True)
-    visuals = _check_visual_coverage(tl)
     fx = fxmod.usable_effects(tl.effects, effects_root)
+    tl = fxmod.beat_snapped_timeline(tl, fx, effects_root)
+    visuals = _check_visual_coverage(tl)
     fps = tl.fps
 
     # xfade at scene cuts: frames per boundary; a segment is rendered longer by the second half of the next one.
