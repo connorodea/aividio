@@ -773,6 +773,28 @@ def _scenes(args: argparse.Namespace) -> int:
     return 0
 
 
+def _scout(args: argparse.Namespace) -> int:
+    """Print ranked faceless niche ideas as plain lines, each with the evidence it came from (UPS-692)."""
+    from video_studio.config import get_settings
+    from video_studio.scout import ScoutError, format_report_lines, load_evidence, run_scout
+
+    settings = get_settings()
+    try:
+        evidence = load_evidence(Path(args.evidence)) if args.evidence else []
+        report = run_scout(
+            args.topic,
+            api_key=settings.openrouter_api_key,
+            model=settings.openrouter_model,
+            evidence=evidence,
+        )
+    except ScoutError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    for line in format_report_lines(report, limit=max(1, args.limit)):
+        print(line)
+    return 0
+
+
 def _clips(args: argparse.Namespace) -> int:
     from rich.table import Table
 
@@ -1731,6 +1753,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("scenes", help="List the scenes (shots) of a video file")
     p.add_argument("video")
     p.set_defaults(func=_scenes)
+
+    p = sub.add_parser("scout", help="Rank faceless-channel niche ideas for a topic, each with its evidence")
+    p.add_argument("topic")
+    p.add_argument("--evidence", metavar="FILE", help="JSON list of sources {id, title, url, text} to back the ideas")
+    p.add_argument("--limit", type=int, default=5, help="how many ideas to print (default 5)")
+    p.set_defaults(func=_scout)
 
     p = sub.add_parser("youtube", help="YouTube account commands")
     ysub = p.add_subparsers(dest="ycmd", required=True)
