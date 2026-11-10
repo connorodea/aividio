@@ -23,23 +23,20 @@ def _config() -> ChannelConfig:
     return load_json_model(ChannelConfig, FIXTURES / "operator-daily.json")
 
 
-def _package(directory: Path, config: ChannelConfig, *, ok: bool = True) -> Path:
+def _package(directory: Path, config: ChannelConfig, *, ok: bool = True, metadata: dict | None = None) -> Path:
     """A package as build_package leaves it, without rendering: a unique stand-in video and the files register reads."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "output.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + uuid.uuid4().bytes * 64)
     (directory / "timeline.json").write_text(json.dumps({"width": 1080, "height": 1920}))
     (directory / "verification.json").write_text(json.dumps({"ok": ok, "duration_s": 33.812, "checks": []}))
     notice = config.disclosures.description_notice
-    (directory / "metadata.json").write_text(
-        json.dumps(
-            {
-                "title": "Stop renaming invoices by hand",
-                "description": f"Rename invoices from their contents.\n\n{notice}".strip(),
-                "hashtags": ["#automation", "#invoices"],
-                "source": "fallback",
-            }
-        )
-    )
+    default_meta = {
+        "title": "Stop renaming invoices by hand",
+        "description": f"Rename invoices from their contents.\n\n{notice}".strip(),
+        "hashtags": ["#automation", "#invoices"],
+        "source": "fallback",
+    }
+    (directory / "metadata.json").write_text(json.dumps(metadata if metadata is not None else default_meta))
     (directory / "work").mkdir(exist_ok=True)
     (directory / "work" / "scratch.bin").write_bytes(b"render intermediate")
     names = ("output.mp4", "timeline.json", "verification.json", "metadata.json")
@@ -167,3 +164,48 @@ def test_cli_prints_ids_and_refuses_a_naive_time(setup, monkeypatch, capsys):
         cli.main([*args, "--publish-at", "2030-01-01T09:00:00"])
     with pytest.raises(SystemExit, match="no channel profile"):
         cli.main(["pilot-register", "--tenant", str(tenant), "--channel", "missing", "--package", str(package)])
+
+
+def test_registers_chapters_transcript_tags_and_near_limit_description(setup, tmp_path):
+    tenant, slug, settings, _ = setup
+    config = _config()
+    notice = config.disclosures.description_notice
+    pkg = _package(
+        tmp_path / "pkg-chapters",
+        config,
+        metadata={
+            "title": "Stop renaming invoices by hand",
+            "description": ("word " * 996).strip(),
+            "hashtags": ["#shorts", "#video", "#clip"],
+            "tags": ["invoices", "renaming"],
+            "chapters": [
+                {"start_ms": 0, "title": "Invoice Files"},
+                {"start_ms": 11_000, "title": "Read Totals"},
+                {"start_ms": 22_000, "title": "Save Cleanly"},
+            ],
+            "source": "fallback",
+        },
+    )
+    _, pub_id = _register((tenant, slug, settings, pkg))
+    with session_scope() as db:
+        pub = db.get(Publication, pub_id)
+        assert pub.meta["tags"] == ["invoices", "renaming"]
+        assert len(pub.meta["description"]) <= 5000
+        assert "00:00 Invoice Files\n00:11 Read Totals\n00:22 Save Cleanly" in pub.meta["description"]
+        assert pub.meta["description"].count(notice) == 1
+
+    silent_pkg = _package(
+        tmp_path / "pkg-silent",
+        config,
+        metadata={
+            "title": "Silent demo",
+            "description": "Screen recording.",
+            "hashtags": ["#shorts", "#video", "#clip"],
+            "tags": [],
+            "chapters": [],
+            "source": "fallback",
+        },
+    )
+    _, silent_pub_id = _register((tenant, slug, settings, silent_pkg))
+    with session_scope() as db:
+        assert db.get(Publication, silent_pub_id).meta["tags"] == []

@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 from video_studio.captions import srt_timestamp
 from video_studio.channels import ChannelConfig
 from video_studio.config import Settings
+from video_studio.metadata import publish_description, publish_tags
 
 PACKAGE_VERSION = 1
 # YouTube accepts Shorts up to 3 minutes.
@@ -429,7 +430,10 @@ def build_package(
     meta = json.loads(meta_path.read_text())
     notice = channel.disclosures.description_notice.strip()
     if notice and notice not in meta["description"]:
-        meta["description"] = f"{meta['description']}\n\n{notice}"
+        from video_studio.metadata import DESCRIPTION_MAX, _trim_body
+
+        trimmed = _trim_body(meta["description"], DESCRIPTION_MAX - len(notice) - 2)
+        meta["description"] = f"{trimmed}\n\n{notice}".strip()
     meta["contains_synthetic_media"] = channel.disclosures.synthetic_media
     meta["made_for_kids"] = channel.disclosures.made_for_kids
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
@@ -604,8 +608,8 @@ def register_package(
         return job, existing
     meta = json.loads((target / "metadata.json").read_text())
     config = ChannelConfig.model_validate(version.config)
-    tags = [str(t).lstrip("#") for t in meta.get("hashtags", []) if str(t).lstrip("#")][:60]
-    metadata = publications.default_metadata(config, str(meta["title"])[:100], str(meta.get("description", "")), tags)
+    tags = publish_tags(meta)[:60]
+    metadata = publications.default_metadata(config, str(meta["title"])[:100], publish_description(meta), tags)
     try:
         pub = publications.create(db, profile, target / "output.mp4", metadata, job_id=job.id, publish_at=publish_at)
     except publications.DuplicateIntent as exc:

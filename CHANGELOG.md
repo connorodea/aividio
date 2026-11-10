@@ -11,6 +11,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Added
 
+- graphql: GraphQL over the REST API (jobs, agent runs, assets, channels, usage) (UPS-668) (#203)
 - config: refuse to start in production with unsafe settings (UPS-694) (#207)
 - api: list, create, revoke and rotate API keys (UPS-665) (#199)
 - llm: Haiku 5.5 for every agent, GLM 5.3 orchestrator, via OpenRouter (UPS-686) (#197)

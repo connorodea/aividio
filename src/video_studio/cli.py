@@ -794,16 +794,20 @@ def _job_metadata(c, files: dict, tmp: Path) -> dict:
 
 def publish_fields(job: dict, meta: dict, args: argparse.Namespace) -> tuple[str, str, list[str]]:
     """Title, description and tags for an upload: the flags win, then metadata.json, then the job itself.
-    The hashtags become tags and also end the description (YouTube shows them above the title)."""
+    The chapter lines (from the transcript) follow the description; the hashtags end it, since YouTube shows them
+    above the title. Tags are the transcript's ranked words, falling back to hashtags only on older bundles."""
+    from video_studio.metadata import DESCRIPTION_MAX, publish_description, publish_tags
+
     hashtags = [h for h in meta.get("hashtags") or [] if isinstance(h, str)]
     title = args.title or meta.get("title") or (job.get("result") or {}).get("title") or job.get("topic") or ""
+    suffix = "\n\n" + " ".join(hashtags) if hashtags else ""
     if args.description:
         description = args.description
-    elif meta.get("description"):
-        description = meta["description"] + ("\n\n" + " ".join(hashtags) if hashtags else "")
+    elif rendered := publish_description(meta, limit=DESCRIPTION_MAX - len(suffix)):
+        description = rendered + suffix
     else:
         description = job.get("topic") or ""
-    tags = args.tag or [h.lstrip("#") for h in hashtags]
+    tags = args.tag or publish_tags(meta)
     return title, description, tags
 
 

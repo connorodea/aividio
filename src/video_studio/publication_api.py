@@ -27,6 +27,7 @@ from video_studio.api import DbSession, TenantId, _owned_job
 from video_studio.channels import ChannelConfig
 from video_studio.config import get_settings
 from video_studio.db import JobStatus, Publication, PublicationState
+from video_studio.metadata import publish_description, publish_tags
 from video_studio.observability import audit
 from video_studio.storage import job_dir
 from video_studio.validation_errors import public_errors
@@ -158,10 +159,8 @@ def _job_metadata(directory) -> dict:
 
 
 def _hashtags(found: dict) -> list[str]:
-    tags = found.get("hashtags")
-    if not isinstance(tags, list):
-        return []
-    return [str(t).lstrip("#") for t in tags if str(t).lstrip("#")][:60]
+    """Transcript tags (or the hashtags for a job made before them), as YouTube tags."""
+    return publish_tags(found)[:60]
 
 
 @router.post("/v1/publications", status_code=status.HTTP_201_CREATED, response_model=PublicationOut)
@@ -197,7 +196,7 @@ def create_publication(body: PublicationCreate, tenant_id: TenantId, db: DbSessi
         meta = publications.default_metadata(
             config,
             body.title or str(found.get("title") or job.topic)[:100],
-            body.description if body.description is not None else str(found.get("description") or ""),
+            body.description if body.description is not None else publish_description(found),
             body.tags if body.tags is not None else _hashtags(found),
         )
         meta = publications.Metadata.model_validate({**meta.model_dump(), "privacy": body.privacy})

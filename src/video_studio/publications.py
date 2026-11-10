@@ -145,9 +145,27 @@ def default_metadata(
     config: ChannelConfig, title: str, description: str = "", tags: list[str] | None = None
 ) -> Metadata:
     """Metadata with the channel's disclosure settings applied. The notice text is the channel's own, never inferred."""
+    from video_studio.metadata import DESCRIPTION_MAX, _trim_body, _utf8_len
+
     d = config.disclosures
     if d.description_notice and d.description_notice not in description:
-        description = f"{description}\n\n{d.description_notice}".strip()
+        combined = f"{description}\n\n{d.description_notice}".strip()
+        if len(description) <= DESCRIPTION_MAX < _utf8_len(combined):
+            notice_cost = _utf8_len(d.description_notice)
+            if "\n\n00:00 " in description:
+                head, _, tail = description.rpartition("\n\n00:00 ")
+                chapters = f"00:00 {tail}"
+                budget = DESCRIPTION_MAX - _utf8_len(chapters) - notice_cost - 4
+                trimmed = _trim_body(head, budget)
+                combined = (
+                    f"{trimmed}\n\n{chapters}\n\n{d.description_notice}"
+                    if trimmed
+                    else _trim_body(f"{chapters}\n\n{d.description_notice}", DESCRIPTION_MAX)
+                )
+            else:
+                trimmed = _trim_body(description, DESCRIPTION_MAX - notice_cost - 2)
+                combined = f"{trimmed}\n\n{d.description_notice}".strip()
+        description = combined
     return Metadata(
         title=title,
         description=description,

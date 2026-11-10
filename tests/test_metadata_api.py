@@ -117,13 +117,20 @@ def test_edit_keeps_metadata_and_redraws_cover(client, make_tenant, data_dir):
     parent = client.post("/v1/jobs", json={"topic": "Why cats purr"}, headers=h).json()
     parent = client.get(f"/v1/jobs/{parent['id']}", headers=h).json()
     assert parent["status"] == "succeeded", parent["error"]
-    r = client.post(f"/v1/jobs/{parent['id']}/edits", json={"captions": [{"index": 0, "text": "Cats purr"}]}, headers=h)
+    r = client.post(
+        f"/v1/jobs/{parent['id']}/edits", json={"captions": [{"index": 0, "text": "Kittens vibrate"}]}, headers=h
+    )
     assert r.status_code == 202, r.text
     child = client.get(f"/v1/jobs/{r.json()['id']}", headers=h).json()
     assert child["status"] == "succeeded", child["error"]
+    parent_dir = job_dir(data_dir, uuid.UUID(tenant_id), uuid.UUID(parent["id"]))
     d = job_dir(data_dir, uuid.UUID(tenant_id), uuid.UUID(child["id"]))
     assert (d / "cover.jpg").is_file()
-    assert json.loads((d / "metadata.json").read_text())["title"] == parent["result"]["metadata"]["title"]
+    child_meta = json.loads((d / "metadata.json").read_text())
+    parent_meta = json.loads((parent_dir / "metadata.json").read_text())
+    assert child_meta["title"] == parent["result"]["metadata"]["title"]
+    assert {"kittens", "vibrate"} <= set(child_meta["tags"])
+    assert "kittens" not in parent_meta["tags"]
 
 
 @needs_ffmpeg
