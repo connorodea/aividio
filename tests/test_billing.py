@@ -61,6 +61,21 @@ def test_verify_webhook_malformed_header():
         verify_webhook(b"{}", "not a header", SECRET)
 
 
+def test_verify_webhook_non_ascii_signature_raises_400_billing_error():
+    payload = b'{"type": "ping"}'
+    ts = int(time.time())
+    with pytest.raises(BillingError) as exc:
+        verify_webhook(payload, f"t={ts},v1=\u00ff" + "a" * 63, SECRET)
+    assert exc.value.status == 400
+
+
+def test_verify_webhook_huge_timestamp_raises_400_billing_error():
+    payload = b'{"type": "ping"}'
+    with pytest.raises(BillingError) as exc:
+        verify_webhook(payload, f"t={'9' * 400},v1={'a' * 64}", SECRET)
+    assert exc.value.status == 400
+
+
 def _sub_event(event_type: str, status: str, lookup_key: str = "vs_pro_monthly", **extra):
     return {
         "type": event_type,

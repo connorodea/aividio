@@ -1701,11 +1701,136 @@ def billing_portal(tenant_id: TenantId, db: DbSession) -> dict:
         raise HTTPException(exc.status, BILLING_REFUSED) from exc
 
 
+def _apply_stripe_event(event: dict) -> dict:
+    """Apply one verified Stripe event once, and never let an older, foreign, or cancelled subscription win.
+
+    Ordering rules, per tenant (the row is locked for the whole decision):
+    - the event must come from the tenant's own Stripe customer (`metadata.tenant_id` alone is not proof);
+    - both top-level `event.created` and `data.object.created` must be integers;
+    - per subscription (`stripe_subscriptions`): once terminally cancelled (`deleted`, `canceled`, or
+      `incomplete_expired`), no later event for that subscription may apply (`unpaid` is non-terminal and
+      can reactivate when paid); `customer.subscription.created` is initial state and never overwrites an
+      already-recorded subscription; events older than `last_event_created` are ignored;
+    - across subscriptions: a `"free"` event for a subscription that does not own `stripe_subscription_id`
+      records its per-subscription state without claiming `stripe_subscription_id`; a paid subscription
+      takes over from another when `sub_created > stripe_subscription_created` (or `>=` when the tenant is
+      currently on `"free"`).
+
+    Runs in a worker thread: it is sync DB work. The event id insert and the plan change share one
+    transaction, so a crash leaves neither and Stripe's retry applies it cleanly.
+    """
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from video_studio.billing import (
+        is_terminal_subscription_event,
+        plan_change_from_event,
+        subscription_created,
+        subscription_customer,
+        subscription_ref,
+    )
+    from video_studio.db import StripeEvent, StripeSubscription, session_scope
+
+    skipped = {"received": True, "applied": False}
+    event_id = event.get("id")
+    if not isinstance(event_id, str) or not event_id:
+        return skipped
+    event_type = event.get("type")
+    change = plan_change_from_event(event)
+    terminal = is_terminal_subscription_event(event)
+    sub_id, created = subscription_ref(event)
+    sub_created = subscription_created(event)
+    customer = subscription_customer(event)
+    plan_changed = False
+    with session_scope() as db:
+        first = db.execute(
+            pg_insert(StripeEvent)
+            .values(id=event_id, received_at=utcnow())
+            .on_conflict_do_nothing(index_elements=["id"])
+            .returning(StripeEvent.id)
+        ).scalar_one_or_none()
+        if first is None:
+            return skipped
+        if (
+            not (change and isinstance(change[0], str) and change[0] and change[1])
+            or sub_id is None
+            or sub_created is None
+            or created is None
+        ):
+            return skipped
+        try:
+            tenant_uuid = uuid.UUID(change[0])
+        except ValueError:
+            return skipped
+        tenant = db.execute(select(Tenant).where(Tenant.id == tenant_uuid).with_for_update()).scalar_one_or_none()
+        if tenant is None:
+            return skipped
+        if customer is None or tenant.stripe_customer_id != customer:
+            return skipped
+        plan = change[1]
+        current = tenant.stripe_subscription_id
+        sub_row = db.get(StripeSubscription, (tenant.id, sub_id))
+        if sub_row is not None and sub_row.terminal:
+            return skipped
+        if (sub_row is not None or current == sub_id) and event_type == "customer.subscription.created":
+            return skipped
+        if sub_row is not None and created < sub_row.last_event_created:
+            return skipped
+        if current == sub_id and tenant.plan_event_created is not None and created < tenant.plan_event_created:
+            return skipped
+
+        def _record_sub() -> None:
+            if sub_row is None:
+                db.add(
+                    StripeSubscription(
+                        tenant_id=tenant.id,
+                        id=sub_id,
+                        last_event_created=created,
+                        terminal=terminal,
+                    )
+                )
+            else:
+                sub_row.last_event_created = max(sub_row.last_event_created, created)
+                sub_row.terminal = sub_row.terminal or terminal
+
+        if current is not None and current != sub_id:
+            if plan == "free":
+                # Record cancellation/unpaid state on that foreign subscription so its late `created` cannot
+                # resurrect later, without disturbing the subscription that actually owns the tenant.
+                _record_sub()
+                return skipped
+            if tenant.stripe_subscription_created is None:
+                return skipped
+            newer = (
+                sub_created >= tenant.stripe_subscription_created
+                if tenant.plan == "free"
+                else sub_created > tenant.stripe_subscription_created
+            )
+            if not newer:
+                return skipped
+
+        _record_sub()
+        previous_plan = tenant.plan
+        if current is None and plan == "free":
+            # A subscription that never activated must not claim stripe_subscription_id or block an earlier
+            # 3DS/async checkout that is still completing.
+            tenant.plan = "free"
+        else:
+            tenant.stripe_subscription_id = sub_id
+            tenant.stripe_subscription_created = sub_created
+            tenant.plan = plan
+            tenant.plan_event_created = created
+        plan_changed = previous_plan != tenant.plan
+    if plan_changed:
+        audit("billing.plan_changed", tenant=str(tenant_uuid), plan=plan, stripe_event=event_type)
+    return {"received": True, "applied": True, "plan": plan}
+
+
 @app.post("/v1/billing/webhook")
 async def billing_webhook(request: Request) -> dict:
     """Stripe webhook: signature-verified; switches the tenant's plan on subscription changes."""
-    from video_studio.billing import BillingError, plan_change_from_event, verify_webhook
-    from video_studio.db import session_scope
+    from fastapi.concurrency import run_in_threadpool
+
+    from video_studio.billing import BillingError, verify_webhook
 
     secret = get_settings().stripe_webhook_secret
     if not secret:
@@ -1715,20 +1840,9 @@ async def billing_webhook(request: Request) -> dict:
         event = verify_webhook(payload, request.headers.get("stripe-signature", ""), secret)
     except BillingError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
-    change = plan_change_from_event(event)
-    if change and change[0] and change[1]:
-        try:
-            tenant_uuid = uuid.UUID(change[0])
-        except ValueError:
-            return {"received": True, "applied": False}
-        with session_scope() as db:
-            tenant = db.get(Tenant, tenant_uuid)
-            if tenant is None:
-                return {"received": True, "applied": False}
-            tenant.plan = change[1]
-        audit("billing.plan_changed", tenant=change[0], plan=change[1], stripe_event=event.get("type"))
-        return {"received": True, "applied": True, "plan": change[1]}
-    return {"received": True, "applied": False}
+    if not isinstance(event, dict):
+        return {"received": True, "applied": False}
+    return await run_in_threadpool(_apply_stripe_event, event)
 
 
 class ExperimentCreate(BaseModel):

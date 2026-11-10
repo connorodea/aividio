@@ -1,6 +1,7 @@
 import hashlib
 import os
 import tempfile
+import uuid
 from pathlib import Path
 
 _DATA = Path(tempfile.mkdtemp(prefix="vs-test-"))
@@ -53,6 +54,40 @@ def database() -> str:
     cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "migrations"))
     command.upgrade(cfg, "head")
     return _BASE_DB
+
+
+@pytest.fixture
+def billing_env(monkeypatch):
+    """Stripe mocked and the webhook secret set; yields the recorded Stripe calls."""
+    import httpx
+
+    from tests._billing import SECRET
+    from video_studio.billing import StripeClient
+    from video_studio.config import get_settings
+
+    monkeypatch.setenv("VS_STRIPE_SECRET_KEY", "sk_test_dummy")
+    monkeypatch.setenv("VS_STRIPE_WEBHOOK_SECRET", SECRET)
+    get_settings.cache_clear()
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path, request.url.query.decode(), request.content.decode()))
+        if request.url.path == "/v1/customers":
+            return httpx.Response(200, json={"id": f"cus_{uuid.uuid4().hex[:12]}"})
+        if request.url.path == "/v1/prices":
+            return httpx.Response(200, json={"data": [{"id": "price_pro"}]})
+        if request.url.path == "/v1/checkout/sessions":
+            return httpx.Response(200, json={"url": "https://checkout.stripe.test/s1"})
+        if request.url.path == "/v1/billing_portal/sessions":
+            return httpx.Response(200, json={"url": "https://portal.stripe.test/p1"})
+        return httpx.Response(404, json={"error": {"message": "unexpected"}})
+
+    monkeypatch.setattr(
+        "video_studio.api._stripe",
+        lambda: StripeClient("sk_test_dummy", httpx.Client(transport=httpx.MockTransport(handler))),
+    )
+    yield calls
+    get_settings.cache_clear()
 
 
 @pytest.fixture
