@@ -1506,16 +1506,51 @@ _COMMAND_ALIASES: dict[str, str] = {
 }
 
 
-def _route_free_text(argv: list[str], commands: set[str]) -> tuple[list[str], str | None]:
-    """Free text is a request to the agent: when the first word is not a command and more than one word follows (or it
-    is quoted), the words run as `ask`. A single bare word or a command typo (`mkae`, `download`, `lsit`) is never a
-    prompt: it stays a command error, with a did-you-mean hint when close to a command name. Returns (argv, hint)."""
+def _has_extra_words(parser: argparse.ArgumentParser, argv: list[str]) -> bool:
+    """True when argv fails to parse only because of extra plain words (`show me my videos`). Missing required
+    arguments (`fonts upload FILE` without --license) and unknown flags are not extra words. The parser's own error
+    text is swallowed, so nothing is printed; `--help` and `--version` exit 0 and are not errors."""
+    import contextlib
+    import io
+
+    sink = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            parser.parse_args(argv)
+    except SystemExit as exc:
+        if exc.code in (0, None):
+            return False
+    else:
+        return False
+    marker = "unrecognized arguments:"
+    text = sink.getvalue()
+    if marker not in text:
+        return False
+    extras = text.split(marker, 1)[1].strip().splitlines()[0].split()
+    return bool(extras) and not any(token.startswith("-") for token in extras)
+
+
+def _route_free_text(
+    argv: list[str], commands: set[str], parser: argparse.ArgumentParser | None = None
+) -> tuple[list[str], str | None]:
+    """Free text is a request to the agent. A sentence starts with the agent when its first word is not a command and
+    more than one word follows (or it is quoted), and when its first word is a command or alias that does not parse
+    with the words after it (`show me my videos`, `download the last video`): the whole sentence runs as `ask`. A
+    single bare word or a command typo (`mkae`, `download`, `lsit`) is never a prompt: it stays a command error, with a
+    did-you-mean hint when close to a command name. Returns (argv, hint)."""
     first = next((i for i, token in enumerate(argv) if not token.startswith("-")), None)
-    if first is None or argv[first] in commands:
+    if first is None:
         return argv, None
     word = argv[first]
+    words_after = sum(1 for token in argv[first + 1 :] if not token.startswith("-"))
+    if word in commands:
+        if parser is None or words_after < 2 or not _has_extra_words(parser, argv):
+            return argv, None
+        return [*argv[:first], "ask", *argv[first:]], None
     if " " not in word:
         if word in _COMMAND_ALIASES:
+            if words_after >= 2:
+                return [*argv[:first], "ask", *argv[first:]], None
             return argv, f"invalid choice: '{word}'. Did you mean '{_COMMAND_ALIASES[word]}'?"
         near = difflib.get_close_matches(word, sorted(commands | set(_COMMAND_ALIASES)), n=1, cutoff=0.6)
         if near:
@@ -1910,7 +1945,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _register_groups(sub)
 
-    argv, hint = _route_free_text(list(sys.argv[1:] if argv is None else argv), set(sub.choices))
+    argv, hint = _route_free_text(list(sys.argv[1:] if argv is None else argv), set(sub.choices), parser)
     if hint:
         parser.error(hint)
     args = parser.parse_args(argv)

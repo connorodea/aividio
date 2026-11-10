@@ -597,9 +597,9 @@ def test_every_printed_command_in_cli_agent_is_a_real_subcommand(monkeypatch):
     captured: set[str] = set()
     real_route = cli._route_free_text
 
-    def spy_route(argv, commands):
+    def spy_route(argv, commands, *args, **kwargs):
         captured.update(commands)
-        return real_route(argv, commands)
+        return real_route(argv, commands, *args, **kwargs)
 
     monkeypatch.setattr(cli, "_route_free_text", spy_route)
     with pytest.raises(SystemExit):
@@ -677,3 +677,37 @@ def test_finished_video_without_a_file_entry_says_try_again(use_client, console,
     out = _out(console)
     assert "Your video is ready" not in out
     assert "couldn't get the download link" in out
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["show", "me", "my", "videos"],
+        ["make", "me", "a", "video", "about", "tides"],
+        ["list", "my", "videos", "about", "tides"],
+        ["download", "the", "last", "video"],
+        ["make", "How", "tides", "work"],
+    ],
+)
+def test_unquoted_sentence_that_starts_with_a_command_word_goes_to_the_agent(use_client, console, read_lines, words):  # noqa: F811
+    c = use_client(FakeAgent())
+    read_lines()
+    assert cli.main(words) == 0
+    assert c.sent == [(CONV, " ".join(words))]
+
+
+def test_real_command_with_its_argument_still_runs_not_the_agent(use_client, console, read_lines):  # noqa: F811
+    c = use_client(FakeAgent())
+    read_lines()
+    with pytest.raises(SystemExit):
+        cli.main(["show", "abc", "--bogus", "x"])
+    assert c.sent == []
+
+
+def test_one_word_after_an_alias_is_still_a_did_you_mean_error(use_client, capsys):  # noqa: F811
+    c = use_client(FakeAgent())
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["download", "abc"])
+    assert exc.value.code == 2
+    assert "Did you mean 'show'?" in capsys.readouterr().err
+    assert c.sent == []
