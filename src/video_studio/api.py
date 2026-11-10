@@ -2144,6 +2144,7 @@ from video_studio.caption_api import router as _caption_router  # noqa: E402
 from video_studio.catalog_api import router as _catalog_router  # noqa: E402
 from video_studio.channel_api import router as _channel_router  # noqa: E402
 from video_studio.clips_api import router as _clips_router  # noqa: E402
+from video_studio.commissioning_api import router as _commissioning_router  # noqa: E402
 from video_studio.draft_api import router as _draft_router  # noqa: E402
 from video_studio.fish_agent_api import router as _fish_agent_router  # noqa: E402
 from video_studio.graphql_api import router as _graphql_router  # noqa: E402
@@ -2159,6 +2160,7 @@ app.include_router(_caption_router)
 app.include_router(_clips_router)
 app.include_router(_asset_router)
 app.include_router(_channel_router)
+app.include_router(_commissioning_router)
 app.include_router(_preset_router)
 app.include_router(_publication_router)
 app.include_router(_draft_router)

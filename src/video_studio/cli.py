@@ -29,6 +29,7 @@ GROUP_MODULES: tuple[str, ...] = (
     "webhooks",
     "account",
     "channels",
+    "commissioning",
     "styles",
 )
 # fmt: on

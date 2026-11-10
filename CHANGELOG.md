@@ -11,6 +11,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Added
 
+- catalog: models and video types catalog with make-like prompts (UPS-696) (#213)
 - quotas: per-plan LLM budget for scripts and research (UPS-694) (#211)
 - resolve: finish an exported timeline in Resolve Studio and render MP4 (UPS-680) (#205)
 - metadata: transcript-grounded tags and chapters (UPS-684) (#204)

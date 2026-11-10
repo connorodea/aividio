@@ -102,6 +102,14 @@ the model to send that caption's present words.
 | `GET /v1/channels/{profile_id}/versions/{version}` | none | not yet: channel history stays on the dashboard |
 | `PUT /v1/channels/{profile_id}/credential` | none | a credential must not pass through the model |
 | `DELETE /v1/channels/{profile_id}/credential` | none | credential set-up stays with the user |
+| `POST /v1/commissioning/runs` | none | not yet: commissioning starts from the dashboard or CLI until its approval gate has agent controls |
+| `GET /v1/commissioning/commissions` | none | not yet: commission review stays with the user |
+| `GET /v1/commissioning/commissions/{commission_id}` | none | not yet: commission review stays with the user |
+| `POST /v1/commissioning/commissions/{commission_id}/decisions` | none | approving a concept is a human decision and must not run from the model |
+| `POST /v1/commissioning/commissions/{commission_id}/revisions/{revision}/submit` | none | sends a reviewed revision for a human decision, so it stays with the user |
+| `GET /v1/commissioning/commissions/{commission_id}/brief` | none | not yet: briefs are read on the dashboard |
+| `POST /v1/commissioning/commissions/{commission_id}/dispatch` | none | starts paid production from an approved brief, so it stays with the user |
+| `GET /v1/commissioning/receipts/{receipt_id}` | none | not yet: receipts are read on the dashboard |
 | `POST /v1/publications` | none | publishing to outside platforms stays with the user |
 | `GET /v1/publications` | none | not yet: publication queue stays on the dashboard |
 | `GET /v1/publications/{pub_id}` | none | not yet: publication queue stays on the dashboard |

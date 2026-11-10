@@ -291,6 +291,37 @@ class Client:
         if r.is_error:
             self._check(r)
 
+    def commission_run(self, body: dict) -> dict:
+        return self._check(self.http.post("/v1/commissioning/runs", json=body))
+
+    def commissions(self, run_id: str | None = None, status: str | None = None) -> list:
+        params = {k: v for k, v in (("run_id", run_id), ("status", status)) if v}
+        return self._check(self._get("/v1/commissioning/commissions", params=params))
+
+    def commission(self, commission_id: str) -> dict:
+        return self._check(self._get(f"/v1/commissioning/commissions/{commission_id}"))
+
+    def commission_decide(self, commission_id: str, body: dict) -> dict:
+        return self._check(self.http.post(f"/v1/commissioning/commissions/{commission_id}/decisions", json=body))
+
+    def commission_submit(self, commission_id: str, revision: int) -> dict:
+        return self._check(self.http.post(f"/v1/commissioning/commissions/{commission_id}/revisions/{revision}/submit"))
+
+    def commission_brief(self, commission_id: str) -> dict:
+        return self._check(self._get(f"/v1/commissioning/commissions/{commission_id}/brief"))
+
+    def commission_dispatch(self, commission_id: str, body: dict, idempotency_key: str) -> dict:
+        return self._check(
+            self.http.post(
+                f"/v1/commissioning/commissions/{commission_id}/dispatch",
+                json=body,
+                headers={"Idempotency-Key": idempotency_key},
+            )
+        )
+
+    def commission_receipt(self, receipt_id: str) -> dict:
+        return self._check(self._get(f"/v1/commissioning/receipts/{receipt_id}"))
+
     def publications(self, channel_id: str | None = None, state: str | None = None, limit: int = 100) -> list:
         params: dict = {"limit": limit}
         if channel_id:

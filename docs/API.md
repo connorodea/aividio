@@ -1330,6 +1330,113 @@ YouTube refused the lookup (a fixed message; the reason goes to the server log o
 
 Forget the credential. Responses: `204`; `404`.
 
+## Commissioning
+
+Commissioning turns channel evidence into concept commissions that a person reviews before any production starts.
+A run takes a channel profile and an evidence source and proposes up to five concepts, each backed by at least two
+evidence items. Each review decision is bound to one revision and its `content_hash`, so a stale or edited revision
+cannot be approved. Approval materializes a production brief with `publication_authorized: false`. Commissioning
+never publishes. Publication stays with `/v1/publications`, which approves a rendered artifact separately.
+
+Slice 1 accepts two synthetic fixtures only. Every evidence item has `classification: "synthetic"` and a `source`
+that starts with `SYNTHETIC FIXTURE (not real channel data)`, so the output cannot be read as channel analytics.
+Dispatch reaches a dry-run producer only. It validates the brief and writes a receipt, and it creates no Job, Draft
+or Publication.
+
+Run object: `run_id`, `channel_profile_id`, `profile_version`, `profile_content_hash`, `snapshot_id`,
+`source_kind` (`synthetic_fixture`), `fixture_id`, `synthetic` (true), `planner_mode` (`deterministic`),
+`requested_count`, `produced_count`, `shortfall` (null, or `shortfall_count`, `minimum_support_per_concept`,
+`reason`, and `unsupported_candidates`, each `{topic_key, supporting_items, reason}`), and `commissions`.
+
+Commission object: `commission_id`, `run_id`, `channel_profile_id`, `profile_version` (the pinned profile version),
+`topic_key`, `status` (`draft`, `ready_for_review`, `approved`, `rejected`, `deferred` or `dispatched`),
+`current_revision`, `revision` (the current revision: `revision`, `status`, `content_hash`, `payload`,
+`created_at`), `created_at`, `updated_at`. The single-commission route adds `revisions`, `decisions` and `brief`.
+Revision status: `draft`, `ready_for_review`, `approved`, `rejected`, `deferred` or `superseded`.
+
+Errors: `404` for an unknown id or another tenant's commission, run channel, or receipt; `409` for a stale revision,
+a hash mismatch, a wrong status, an Idempotency-Key used for a different request, or no approved brief; `422` for an
+invalid body, an unavailable producer, or a brief the producer rejects.
+
+### `POST /v1/commissioning/runs`
+
+Body: `channel_profile_id` (required), `fixture_id` (`synthetic-sufficient` or `synthetic-insufficient`), and
+`requested_count` (1 to 5, default 5). Responses: `201` run object; `404` no such channel for this tenant; `422`.
+
+```bash
+curl -s -X POST "$BASE/v1/commissioning/runs" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"channel_profile_id":"<profile id>","fixture_id":"synthetic-sufficient","requested_count":5}'
+```
+
+With `synthetic-insufficient` and `requested_count` 5, the run produces 2 concepts and reports a `shortfall` of 3.
+It never fills the gap with unsupported topics.
+
+### `GET /v1/commissioning/commissions`
+
+This tenant's commissions, oldest first. Query: `run_id` and `status` (both optional). Responses: `200` list of
+commission objects.
+
+### `GET /v1/commissioning/commissions/{commission_id}`
+
+Responses: `200` commission with `revisions` (in order), `decisions`, and the current `brief` (or null); `404`.
+
+### `POST /v1/commissioning/commissions/{commission_id}/decisions`
+
+Body: `decision` (`approve`, `revise`, `reject` or `defer`), `revision` (the revision you reviewed), `content_hash`
+(that revision's 64-character hash), `notes` (optional, at most 2000 characters), and `changes` (required and
+non-empty only for `revise`). `changes` may set `title`, `hook`, `angle`, `outline` (list), `visual_plan` (list),
+`production_mode` (`filmfusion` or `animation`) and `target_length_seconds` (60 to 3600). Any other key is `422`.
+
+The revision must be the commission's current one, the hash must match it, and it must be `ready_for_review` or
+`deferred`. Repeating the identical decision returns `200` with `idempotent: true` and the same `decision_id`. A
+different decision on a decided revision is `409`.
+
+- `approve` materializes the brief and sets the commission to `approved`.
+- `revise` supersedes the revision and creates revision N+1 as a `draft`. The response includes `new_revision`.
+  Evidence citations carry over unchanged.
+- `reject` is final: the commission becomes `rejected`, and no later decision or brief is accepted.
+- `defer` parks the commission as `deferred`. A deferred revision is not final: it can later be `approve`d,
+  `reject`ed, or `revise`d (which opens revision N+1 as a `draft`).
+
+Responses: `201` recorded; `200` identical replay; `404`; `409`; `422`.
+
+```bash
+curl -s -X POST "$BASE/v1/commissioning/commissions/$CID/decisions" -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d "{\"decision\":\"approve\",\"revision\":1,\"content_hash\":\"$HASH\"}"
+```
+
+### `POST /v1/commissioning/commissions/{commission_id}/revisions/{revision}/submit`
+
+Moves the current `draft` revision to `ready_for_review`. Responses: `200` the revision; `409` it is not the current
+revision or not a draft; `404`.
+
+### `GET /v1/commissioning/commissions/{commission_id}/brief`
+
+The brief of the current revision: `brief_id`, `commission_id`, `revision`, `revision_hash`, `decision_id`,
+`brief_hash`, `payload`, `created_at`. The payload carries `publication_authorized: false`, `approved_revision`,
+`approved_revision_hash`, `approval_decision_id`, the approved content, `evidence_ids` and `evidence_citations`.
+Responses: `200`; `409` when the commission is neither `approved` nor `dispatched`; `404`.
+
+### `POST /v1/commissioning/commissions/{commission_id}/dispatch`
+
+Header: `Idempotency-Key` (required, 1 to 128 characters). Body: `producer` (`dry_run` is the only producer this
+release runs; `filmfusion_draft`, `filmfusion_job` and `animation_studio` are reserved and answer `422`) and
+`brief_hash` (must equal the current brief's hash).
+
+Only an `approved` commission can be dispatched. A replay with the same key, commission, producer and brief returns
+`200` with `replayed: true` and the same `receipt_id`. Reusing a key for any other request is `409`. A brief the
+producer rejects is `422` and records a failed attempt, so that key cannot succeed later; retry with a new key.
+Dispatch moves the commission to `dispatched`, and a second dispatch of it is `409`.
+
+Receipt: `receipt_id`, `commission_id`, `brief_id`, `brief_hash`, `approved_revision`, `approved_revision_hash`,
+`approval_decision_id`, `producer`, `status` (`dry_run_validated`), `dry_run` (true), `downstream_job_id` (null),
+`publication_invoked` (false), `created_at`, and `replayed` on the dispatch response. Responses: `201` created; `200`
+replay; `404`; `409`; `422`.
+
+### `GET /v1/commissioning/receipts/{receipt_id}`
+
+Responses: `200` the receipt; `404`.
+
 ## Presets and brand kits
 
 A **preset** saves production settings (template, voice, speed, visuals, transition, effects, caption look). A
