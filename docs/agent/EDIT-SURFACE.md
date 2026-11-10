@@ -138,3 +138,5 @@ the model to send that caption's present words.
 | `POST /v1/studio/animations` | `make_animated_video` | |
 | `GET /v1/studio/usage` | `get_studio_usage` | |
 | `GET /v1/studio/capabilities` | `get_studio_capabilities` | |
+| `GET /v1/graphql` | none | GraphQL wraps the same handlers; the agent calls the named tools directly |
+| `POST /v1/graphql` | none | GraphQL wraps the same handlers and `/v1/agent/*`; the agent calls the named tools directly |

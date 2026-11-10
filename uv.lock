@@ -331,6 +331,18 @@ wheels = [
 ]
 
 [[package]]
+name = "cross-web"
+version = "0.7.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/47/ba/8a36b60ef65ba7645d1328af7da6717174b1cb3df7fc6e2785bc7f023876/cross_web-0.7.1.tar.gz", hash = "sha256:67f871856086da02230785d3d0c26c06c720f947c532ba95aed446a2f0a2ff82", size = 333336, upload-time = "2026-11-06T12:40:49.532Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b8/1d/b4026176658af1f95f6823b1722136a4a9e6faa90b40bdf2307e0fab5e7c/cross_web-0.7.1-py3-none-any.whl", hash = "sha256:5371ba320978f715bc73fa1bf520439ee55e85d5df5a663a8999378c15f05616", size = 25494, upload-time = "2026-11-06T12:40:48.38Z" },
+]
+
+[[package]]
 name = "cryptography"
 version = "50.0.2"
 source = { registry = "https://pypi.org/simple" }
@@ -546,6 +558,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/8d/2b/6ce81972d5c8cab9705fddce3153be63222d9e12fd96f8baba5038a744dd/googleapis_common_protos-1.75.5.tar.gz", hash = "sha256:c7a866fc34ed29a3b10af627a4b9b1dc2433313ca6e959f0ae4feb132047ed72", size = 156513, upload-time = "2026-09-29T19:26:14.863Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/65/b9/6b29500a1c581ff4d77fd83c6568d068bee06f1b139fb6eb0a4f2d4bce8a/googleapis_common_protos-1.75.5-py3-none-any.whl", hash = "sha256:d7285525c23039db98f2463e6d5a4f9b958b94d497f03a844ece3259c4e72d5d", size = 307737, upload-time = "2026-09-29T19:25:48.735Z" },
+]
+
+[[package]]
+name = "graphql-core"
+version = "3.3.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0d/11/511b9487dd338a9cd98a8040a1f20feaa99b2f2e4921c049cb9cbbff2870/graphql_core-3.3.2.tar.gz", hash = "sha256:15d6eee7d4364fbc202833bc6bd0d504004d8ae7c0aaf620fa884d8e437622f2", size = 794346, upload-time = "2026-11-06T21:41:54.017Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9b/c0/dec5c3a96d9e47c7aaaa6a062e065e6c738d67d11a9cda15705592f45409/graphql_core-3.3.2-py3-none-any.whl", hash = "sha256:d83f49ee18d2db89fb575dab6ffefa8aa1bf5f60dff8a6781db6f63420041348", size = 366135, upload-time = "2026-11-06T21:41:52.327Z" },
 ]
 
 [[package]]
@@ -1565,6 +1586,28 @@ wheels = [
 ]
 
 [[package]]
+name = "strawberry-graphql"
+version = "0.340.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cross-web" },
+    { name = "graphql-core" },
+    { name = "packaging" },
+    { name = "python-dateutil" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7e/4a/47626267811564180cdbce65637fdcf23f706042b33feb19ed40f7d24d0e/strawberry_graphql-0.340.0.tar.gz", hash = "sha256:efc4c0cbd3972d2b6598fdda18175788f35d62206183e30e9978ef22b6c7083d", size = 295897, upload-time = "2026-11-05T17:20:55.447Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3f/fc/6002201fa6ad2b59007b125b86c0e4e7d2a11fe83fdbff40ac1b4da062be/strawberry_graphql-0.340.0-py3-none-any.whl", hash = "sha256:e818cff04e94be34bad0b11e7cb94f485592ebb33ad30074c8980c79ef910f82", size = 391777, upload-time = "2026-11-05T17:20:53.747Z" },
+]
+
+[package.optional-dependencies]
+fastapi = [
+    { name = "fastapi" },
+    { name = "python-multipart" },
+]
+
+[[package]]
 name = "textual"
 version = "8.2.8"
 source = { registry = "https://pypi.org/simple" }
@@ -1746,6 +1789,7 @@ dependencies = [
     { name = "rich" },
     { name = "sentry-sdk", extra = ["celery", "fastapi"] },
     { name = "sqlalchemy" },
+    { name = "strawberry-graphql", extra = ["fastapi"] },
     { name = "textual" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -1795,6 +1839,7 @@ requires-dist = [
     { name = "rich", specifier = ">=15.0.0" },
     { name = "sentry-sdk", extras = ["celery", "fastapi"], specifier = ">=2.40,<3" },
     { name = "sqlalchemy", specifier = ">=2.0.36" },
+    { name = "strawberry-graphql", extras = ["fastapi"], specifier = ">=0.250" },
     { name = "textual", specifier = ">=8.2.8" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]

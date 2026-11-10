@@ -1,0 +1,283 @@
+type Account {
+  tenantId: UUID!
+  name: String!
+  plan: String!
+  limits: AccountLimits!
+  usage: AccountUsage!
+}
+
+type AccountLimits {
+  monthlyRenderSeconds: Int!
+  maxConcurrentJobs: Int!
+  maxVideoSeconds: Int!
+  maxUploadBytes: Float!
+  maxUploadSeconds: Int!
+  maxUploadStorageBytes: Float!
+}
+
+type AccountUsage {
+  periodStart: Date!
+  periodEnd: Date!
+  renderSecondsUsed: Int!
+  jobsRunning: Int!
+}
+
+type AgentAction {
+  id: UUID!
+  runId: UUID!
+  tool: String!
+  outcome: String!
+  statusCode: Int
+  arguments: JSON
+  createdAt: DateTime!
+  finishedAt: DateTime
+}
+
+type AgentAsk {
+  id: String!
+  name: String!
+  input: JSON!
+}
+
+type AgentConversation {
+  id: UUID!
+  title: String
+  grantedTools: [String!]!
+  toolModes: JSON!
+  approvedTools: [String!]!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  messages: [AgentMessage!]
+}
+
+type AgentCosts {
+  month: String!
+  model: String!
+  priceVersion: String!
+  tenantCapUsd: Float
+  claude: ClaudeCosts!
+  provider: ProviderCosts!
+}
+
+type AgentMessage {
+  seq: Int!
+  role: String!
+  content: JSON!
+  createdAt: DateTime!
+}
+
+type AgentNote {
+  id: UUID!
+  text: String!
+  source: String!
+  runId: UUID
+  createdAt: DateTime!
+}
+
+type AgentRun {
+  id: UUID!
+  conversationId: UUID!
+  status: String!
+  stopReason: String
+  error: String
+  model: String!
+  asks: [AgentAsk!]
+  interruptedAt: DateTime
+  steersWaiting: Int!
+  toolCalls: Int!
+  modelCalls: Int!
+  inputTokens: Int!
+  outputTokens: Int!
+  cacheWriteTokens: Int!
+  cacheReadTokens: Int!
+  claudeUsd: Float!
+  claudeUnsettledUsd: Float!
+  startedAt: DateTime!
+  finishedAt: DateTime
+}
+
+type AgentSchedule {
+  id: UUID!
+  name: String!
+  prompt: String!
+  cron: String!
+  timeZone: String!
+  missedPolicy: String!
+  mode: String!
+  delaySeconds: Int
+  maxRuns: Int
+  runsDone: Int!
+  status: String!
+  pauseReason: String
+  grantedTools: [String!]!
+  maxUsdPerRun: Float
+  maxPaidActions: Int
+  nextRunAt: DateTime
+  consecutiveFailures: Int!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type AgentStatus {
+  available: Boolean!
+  reason: String
+  model: String!
+  tenantMonthUsd: Float!
+}
+
+type AgentTool {
+  name: String!
+  description: String!
+  paid: Boolean!
+  needsGrant: Boolean!
+}
+
+type AgentTurn {
+  run: AgentRun!
+  reply: String
+}
+
+type Asset {
+  name: String!
+  sizeBytes: Int!
+  tags: [String!]!
+  license: String
+  author: String
+}
+
+type Channel {
+  id: UUID!
+  slug: String!
+  name: String!
+  version: Int!
+  youtubeChannelId: String
+  credential: JSON!
+  config: JSON!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type ChannelVersion {
+  version: Int!
+  config: JSON!
+  createdAt: DateTime!
+}
+
+type ClaudeCosts {
+  reconciledUsd: Float!
+  estimatedUsd: Float!
+  chargedUsd: Float!
+  reservedForReconciledUsd: Float!
+  modelCalls: Int!
+  reconciledCalls: Int!
+  estimatedCalls: Int!
+  uncertainCalls: Int!
+  refusedCalls: Int!
+  inputTokens: Int!
+  outputTokens: Int!
+  cacheWriteTokens: Int!
+  cacheReadTokens: Int!
+}
+
+"""Date (isoformat)"""
+scalar Date
+
+"""Date with time (isoformat)"""
+scalar DateTime
+
+"""
+The `JSON` scalar type represents JSON values as specified by [ECMA-404](https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf).
+"""
+scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
+
+type Job {
+  id: UUID!
+  topic: String!
+  template: String!
+  kind: String!
+  sourceJobId: UUID
+  sourceUploadId: UUID
+  status: String!
+  stage: String
+  progress: Float!
+  detail: String
+  attempts: Int!
+  error: String
+  createdAt: DateTime!
+  startedAt: DateTime
+  finishedAt: DateTime
+  purgedAt: DateTime
+}
+
+type Mutation {
+  cancelJob(id: UUID!): Job!
+  createAgentConversation(title: String = null): AgentConversation!
+  sendAgentMessage(conversationId: UUID!, text: String!): AgentTurn!
+  answerAgentRun(conversationId: UUID!, runId: UUID!, approve: Boolean!): AgentTurn!
+
+  """Delete a clip by name; returns the deleted name."""
+  deleteAsset(name: String!): String!
+  createChannel(slug: String!, name: String!, youtubeChannelId: String, config: JSON): Channel!
+  updateChannel(id: UUID!, name: String, youtubeChannelId: String, config: JSON): Channel!
+  submitPublication(id: UUID!): Publication!
+  approvePublication(id: UUID!, metadataVersion: Int!, artifactSha256: String!): Publication!
+  schedulePublication(id: UUID!, publishAt: DateTime): Publication!
+  addAgentNote(text: String!): AgentNote!
+  deleteAgentNote(id: UUID!): AgentNote!
+}
+
+type ProviderCosts {
+  recordedUsd: Float!
+  jobs: Int!
+  jobsWithARecord: Int!
+  agentRecordedUsd: Float!
+  agentJobs: Int!
+  notRecorded: [String!]!
+}
+
+type Publication {
+  id: UUID!
+  channelId: UUID!
+  jobId: UUID
+  state: String!
+  metadata: JSON!
+  metadataVersion: Int!
+  artifactSha256: String!
+  approvedMetadataVersion: Int
+  approvedAt: DateTime
+  publishAt: DateTime
+  publishAtLocal: String
+  displayTimezone: String!
+  externalVideoId: String
+  hasUploadSession: Boolean!
+  attempts: Int!
+  nextAttemptAt: DateTime
+  lastError: String
+  lastErrorKind: String
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type Query {
+  job(id: UUID!): Job!
+  jobs(limit: Int! = 20, before: DateTime = null): [Job!]!
+  agentStatus: AgentStatus!
+  agentTools: [AgentTool!]!
+  agentConversations(limit: Int! = 50): [AgentConversation!]!
+  agentConversation(id: UUID!): AgentConversation!
+  agentRuns(conversationId: UUID!, limit: Int! = 50): [AgentRun!]!
+  agentActions(conversationId: UUID!, runId: UUID = null, limit: Int! = 100): [AgentAction!]!
+  agentSchedules(limit: Int! = 50): [AgentSchedule!]!
+  agentSchedule(id: UUID!): AgentSchedule!
+  assets: [Asset!]!
+  channels: [Channel!]!
+  channel(id: UUID!): Channel!
+  channelVersion(id: UUID!, version: Int!): ChannelVersion!
+  publications(channelId: UUID = null, state: String = null, limit: Int! = 100): [Publication!]!
+  publication(id: UUID!): Publication!
+  account: Account!
+  agentCosts(month: String = null): AgentCosts!
+  agentNotes: [AgentNote!]!
+}
+
+scalar UUID

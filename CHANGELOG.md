@@ -122,6 +122,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Docs
 
+- running CHANGELOG and a README for every component (UPS-688) (#198)
 - config: .env.example lists every setting, enforced by a test (UPS-694) (#209)
 - api: document the concurrency-limit 429 and fix the walkthrough download key (#92)
 
