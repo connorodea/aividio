@@ -350,6 +350,16 @@ The resumable session lives only in the uploading process. If that process is ki
 a new session and a new video. Persisting the session URI (`upload(on_session=...)` reports it; store it as a
 secret) and reconciling it after a restart is the job of the server-side publication records.
 
+Make a bar chart video from your own numbers (UPS-682, slice 1). Put the numbers in a CSV file with a header row and
+one label,number row per bar. The chart agent words the labels with Haiku 5.5 through OpenRouter
+(`VS_OPENROUTER_API_KEY`); the numbers in the video are always the numbers in your file. It makes a 9:16 MP4 of
+3 seconds. Only bar charts and whole, zero or positive numbers are supported for now, and the video needs the chart
+browser (run `pnpm install` in `web/` once).
+
+```bash
+video-studio chart "bar chart of monthly sales" --data sales.csv --out chart.mp4
+```
+
 ## Testing
 
 - `tests/test_menu_app.py` drives every screen with Textual's Pilot against an in-memory fake client

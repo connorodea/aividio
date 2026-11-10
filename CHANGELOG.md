@@ -11,6 +11,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Added
 
+- cli: route unquoted sentences to the agent (UPS-695) (#217)
 - graphics: deterministic headless WebGL/D3 scene renderer to MP4 (UPS-681) (#208)
 - cli: one sentence starts the agent; it reports your video plainly (UPS-695) (#216)
 - commissioning: Spectanda commissioning state machine, store, API and CLI (UPS-691) (#215)

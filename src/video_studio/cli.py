@@ -99,6 +99,32 @@ def _pilot(args: argparse.Namespace) -> int:
     return 0 if manifest["verification"]["ok"] else 1
 
 
+def _chart(args: argparse.Namespace) -> int:
+    from video_studio import config
+    from video_studio.graphics import chart_agent
+
+    settings = config.get_settings()
+    if not settings.openrouter_api_key:
+        print("error: Charts need a model key; set VS_OPENROUTER_API_KEY, then try again.", file=sys.stderr)
+        return 1
+    try:
+        data = Path(args.data).read_bytes().decode("utf-8-sig")
+    except OSError:
+        print(f"error: Could not read {args.data}; check the file name and try again.", file=sys.stderr)
+        return 1
+    except UnicodeDecodeError:
+        print("error: The data file must be plain text; save it as CSV (UTF-8) and try again.", file=sys.stderr)
+        return 1
+    chat = chart_agent.OpenRouterChat(settings.openrouter_api_key)
+    try:
+        result = chart_agent.make_chart_video(args.request, data, args.out, chat=chat, model=settings.openrouter_model)
+    except chart_agent.ChartError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Saved {result.path} ({result.width}x{result.height}, {result.frames / result.fps:g} seconds).")
+    return 0
+
+
 def _pilot_register(args: argparse.Namespace) -> int:
     import uuid
     from datetime import datetime
@@ -1887,6 +1913,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--package", required=True, help="pilot job directory with package.json")
     p.add_argument("--publish-at", help="ISO time with offset; the video stays private until then")
     p.set_defaults(func=_pilot_register)
+
+    p = sub.add_parser(
+        "chart",
+        help="Make a bar chart video from a CSV file (a header row, then label,number rows)",
+    )
+    p.add_argument("request", help='What to show, in plain words, e.g. "bar chart of monthly sales"')
+    p.add_argument("--data", required=True, type=Path, help="CSV file with a label column and a number column")
+    p.add_argument("--out", type=Path, default=Path("chart.mp4"), help="Where to save the video (default chart.mp4)")
+    p.set_defaults(func=_chart)
 
     p = sub.add_parser("create-tenant", help="[server] Create a tenant and print its API key once")
     p.add_argument("name")
