@@ -133,6 +133,11 @@ class Settings(BaseSettings):
     # One cap for the whole deployment, per calendar month (UTC); the tenant cap is optional and can only lower it.
     agent_monthly_budget_usd: float = Field(default=50.0, ge=0)
     agent_tenant_monthly_budget_usd: float | None = Field(default=None, ge=0)
+    # Paid LLM calls per tenant per billing period for POST /v1/scripts and POST /v1/research (UPS-694). Every
+    # attempted call counts, failed ones included; 0 turns that plan's calls off.
+    llm_calls_free_monthly: int = Field(default=20, ge=0)
+    llm_calls_pro_monthly: int = Field(default=300, ge=0)
+    llm_calls_business_monthly: int = Field(default=3000, ge=0)
     agent_max_usd_per_run: float = Field(default=0.25, gt=0)
     agent_max_calls_per_run: int = Field(default=8, ge=1, le=50)
     agent_max_tool_calls_per_run: int = Field(default=20, ge=0, le=200)

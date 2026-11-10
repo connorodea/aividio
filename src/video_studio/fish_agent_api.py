@@ -36,6 +36,7 @@ from video_studio.fish_agent import (
     run_voice_research,
     verify_fish_webhook,
 )
+from video_studio.llm_budget import spend_llm_call
 from video_studio.observability import audit
 from video_studio.validation_errors import public_errors
 
@@ -341,6 +342,7 @@ def fish_agent_action(body: StudioActionRequest, tenant_id: TenantId, db: DbSess
         db.rollback()
         try:
             req = ResearchRequest.model_validate(raw_args)
+            spend_llm_call(db, tenant_id, "research")  # the same paid research as POST /v1/research
             res = run_voice_research(req.topic, mode=req.mode, settings=get_settings())
         except ValidationError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, public_errors(exc.errors())) from exc
@@ -378,9 +380,12 @@ def fish_agent_action(body: StudioActionRequest, tenant_id: TenantId, db: DbSess
 
 
 @router.post("/v1/research", response_model=ResearchOut)
-def research_topic(body: ResearchRequest, _tenant_id: TenantId, db: DbSession) -> ResearchOut:
-    """Research a video topic or medical/peptide subject and return a concise summary, key facts, and video angles."""
+def research_topic(body: ResearchRequest, tenant_id: TenantId, db: DbSession) -> ResearchOut:
+    """Research a video topic or medical/peptide subject and return a concise summary, key facts, and video angles.
+
+    Each call counts against the plan's monthly LLM budget (429 with Retry-After when used up), failed calls too."""
     db.rollback()  # release any open transaction before external research / LLM calls
+    spend_llm_call(db, tenant_id, "research")
     settings = get_settings()
     try:
         result = run_voice_research(body.topic, mode=body.mode, settings=settings)

@@ -171,6 +171,8 @@ LIMITS = {
     "upload": Limit(300, 10.0),
     "export": Limit(10, 0.1),
     "studio": Limit(10, 0.2),
+    # Paid LLM calls (POST /v1/scripts, POST /v1/research): stricter than writes, since each one costs real money.
+    "llm": Limit(10, 0.1),
 }
 
 _EXPORT_PATHS = (
@@ -178,13 +180,14 @@ _EXPORT_PATHS = (
     re.compile(r"^/v1/drafts/[^/]+/render$"),
     re.compile(r"^/v1/batches$"),
 )
+_LLM_PATHS = frozenset({"/v1/scripts", "/v1/research"})
 _STUDIO_JOB_ACTIONS = frozenset(
     {"transcribe", "render", "clips", "cleanup", "revoice", "animations", "animate", "instructions", "import"}
 )
 
 
 def tier_for(method: str, path: str) -> str:
-    """Which LIMITS bucket a request is charged to: read, write, upload, export or studio."""
+    """Which LIMITS bucket a request is charged to: read, write, upload, export, studio or llm."""
     if method in ("GET", "HEAD"):
         return "read"
     if method == "PATCH" and path.startswith("/v1/uploads/"):
@@ -197,4 +200,6 @@ def tier_for(method: str, path: str) -> str:
         and path.rstrip("/").rsplit("/", 1)[-1] in _STUDIO_JOB_ACTIONS
     ):
         return "studio"
+    if method == "POST" and path.rstrip("/") in _LLM_PATHS:
+        return "llm"
     return "write"

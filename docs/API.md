@@ -351,7 +351,9 @@ curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type
 The narration a topic job would speak, without starting a job. Nothing is stored. The dashboard's **Voicebox on
 this computer** mode uses it: the browser sends `text` to the user's own Voicebox, uploads the speech
 (`POST /v1/uploads`, an audio file), then starts the job with `voiceover_upload_id` (see docs/VOICEBOX.md).
-Rate-limited as a write.
+Writing a topic calls the paid script model, so it counts against the plan's monthly script and research budget
+(see "Monthly LLM budget" below). Your own `script` makes no model call and is not counted. Rate-limited in the
+`llm` tier, stricter than writes.
 
 Request body (`application/json`, required):
 
@@ -371,8 +373,9 @@ Response `200`:
 
 Errors: `401` without a valid key; `422` for a bad `topic`/`script`, or a medical topic or script (a voiceover
 is not fact-checked, so it is refused here as the job would be; operators can turn this off with
-`VS_RESEARCH=off`); `429` over the write rate limit; `503` when the script writer fails (the reason is logged,
-not returned).
+`VS_RESEARCH=off`); `429` over the rate limit or the plan's monthly script and research budget (`Retry-After` is set
+to the seconds until the next billing period); `503` when the script writer fails (the reason is logged, not
+returned). A failed call still counts against the budget.
 
 ```bash
 curl -s -X POST "$BASE/v1/scripts" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
@@ -1794,6 +1797,19 @@ curl -s -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/js
 Research a video topic or medical/peptide subject (PubMed, ClinicalTrials.gov, OpenFDA, DailyMed, plus script
 synthesis) and return a concise spoken summary, key points, suggested angles, script preview and cited sources.
 Body: `{"topic": str (3-500), "mode": "auto" | "general" | "medical"}`. Authenticated with `Authorization: Bearer`.
+
+Every call counts against the plan's monthly script and research budget, failed calls included. Errors: `401`
+without a valid key; `422` for a bad body; `429` over the rate limit (`llm` tier) or when the monthly budget is used up
+(`Retry-After` set, the research is not run).
+
+### Monthly LLM budget (`POST /v1/scripts`, `POST /v1/research`)
+
+Each plan has a monthly number of paid LLM calls for these two routes. Counts are per tenant, per billing period
+(the period starts on the day the tenant was created, as the render quota does). The budget is set in config:
+`VS_LLM_CALLS_FREE_MONTHLY` (default 20), `VS_LLM_CALLS_PRO_MONTHLY` (300) and `VS_LLM_CALLS_BUSINESS_MONTHLY` (3000).
+When it is used up the route answers `429` with `{"detail": "this plan's monthly budget of N script and research calls
+is used up"}` and `Retry-After`, and the provider is not called. A call that fails (for example a `503`) still counts.
+Both routes share a `llm` rate tier: a burst of 10, then one call every 10 s per API key.
 
 ### `GET /v1/fish-agent/status`
 

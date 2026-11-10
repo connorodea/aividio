@@ -892,12 +892,15 @@ class ScriptOut(BaseModel):
 
 
 @app.post("/v1/scripts", response_model=ScriptOut)
-def write_script(body: ScriptCreate, _tenant_id: TenantId) -> ScriptOut:
+def write_script(body: ScriptCreate, tenant_id: TenantId, db: DbSession) -> ScriptOut:
     """The narration a topic job would speak, without starting a job. The dashboard's "Voicebox on this computer"
     mode sends it to the user's own Voicebox from the browser, then uploads the speech as a voiceover
     (POST /v1/uploads, then POST /v1/jobs `voiceover_upload_id`). Nothing is stored.
 
-    A voiceover is not fact-checked, so a medical topic or script is refused here (422) as the job would be."""
+    A voiceover is not fact-checked, so a medical topic or script is refused here (422) as the job would be.
+    Writing a topic calls the paid script model, so it counts against the plan's monthly LLM budget (429 when used
+    up); your own script makes no model call and is not counted."""
+    from video_studio.llm_budget import spend_llm_call
     from video_studio.pipeline import build_script_provider
     from video_studio.providers.base import ProviderError
     from video_studio.research import unresearched_medical
@@ -916,6 +919,8 @@ def write_script(body: ScriptCreate, _tenant_id: TenantId) -> ScriptOut:
             )
 
     refuse_medical([body.topic])
+    if body.script is None:
+        spend_llm_call(db, tenant_id, "script")
     try:
         provider = CustomScriptProvider(body.script) if body.script is not None else build_script_provider(settings)
         result = provider.generate(body.topic)

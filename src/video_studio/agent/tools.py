@@ -349,7 +349,7 @@ def _list_voices(c: Context, _p: Nothing) -> list[dict]:
 
 
 def _write_script(c: Context, p: WriteScript) -> api.ScriptOut:
-    return api.write_script(api.ScriptCreate(topic=p.topic), c.tenant_id)
+    return api.write_script(api.ScriptCreate(topic=p.topic), c.tenant_id, c.db)
 
 
 def _create_draft(c: Context, p: CreateDraft) -> draft_api.DraftOut:

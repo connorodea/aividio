@@ -104,6 +104,19 @@ class ApiKey(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class LlmCall(Base):
+    """One paid LLM call made for a tenant by POST /v1/scripts or POST /v1/research (UPS-694).
+
+    Written before the call and never removed, so a call that fails still counts against the plan's monthly budget."""
+
+    __tablename__ = "llm_calls"
+    __table_args__ = (Index("ix_llm_calls_tenant_created", "tenant_id", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(16))  # "script" or "research"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Batch(Base):
     __tablename__ = "batches"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

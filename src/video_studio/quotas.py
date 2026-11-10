@@ -148,3 +148,23 @@ def check_upload_storage(plan: Plan, held_bytes: int, size_bytes: int) -> Decisi
 def clamp_target_duration(plan: Plan, requested_s: int) -> int:
     """Clamp a requested video duration to [1, plan.max_video_seconds] seconds."""
     return max(1, min(requested_s, plan.max_video_seconds))
+
+
+def check_llm_calls(
+    limit: int, used: int, period_start: date, now: datetime, anchor_day: int | None = None
+) -> Decision:
+    """Whether one more paid LLM call (POST /v1/scripts, POST /v1/research) fits the plan's monthly call budget.
+
+    `used` counts every call attempted in the billing period that starts at `period_start`, failed ones included.
+    A denial carries the seconds until the next billing period starts.
+    """
+    _require_aware(now)
+    if used < limit:
+        return Decision(allowed=True)
+    reset = datetime.combine(next_period_start(period_start, anchor_day), time.min, tzinfo=now.tzinfo)
+    wait = ceil((reset - now).total_seconds())
+    return Decision(
+        allowed=False,
+        reason=f"this plan's monthly budget of {limit} script and research calls is used up",
+        retry_after_s=max(wait, 1),
+    )

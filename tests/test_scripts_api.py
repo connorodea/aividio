@@ -124,11 +124,11 @@ def test_writer_failures_hide_server_settings(client, make_tenant, retryable):
     assert "OPENROUTER" not in r.text and "try again" in r.json()["detail"]
 
 
-def test_rate_limited_as_a_write(client, make_tenant, monkeypatch):
+def test_rate_limited_as_a_paid_llm_call(client, make_tenant, monkeypatch):
     from video_studio import api, ratelimit
 
     monkeypatch.setattr(api, "_LIMITER", ratelimit.MemoryRateLimiter())
-    monkeypatch.setitem(ratelimit.LIMITS, "write", ratelimit.Limit(2, 0.001))
+    monkeypatch.setitem(ratelimit.LIMITS, "llm", ratelimit.Limit(2, 0.001))
     _, h = make_tenant()
     codes = [client.post("/v1/scripts", json={"topic": "How tides work"}, headers=h).status_code for _ in range(3)]
     assert codes == [200, 200, 429]

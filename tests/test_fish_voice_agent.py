@@ -37,11 +37,14 @@ class _DummySession:
 
 
 @pytest.fixture
-def api_client():
-    """FastAPI TestClient with tenant & session overrides so route tests run without needing external Postgres."""
+def api_client(monkeypatch):
+    """FastAPI TestClient with tenant & session overrides so route tests run without needing external Postgres.
+
+    The LLM budget is a database ledger (tests/test_llm_budget.py covers it against Postgres), so it is a no-op here."""
     tenant_id = uuid.uuid4()
     app.dependency_overrides[current_tenant] = lambda: tenant_id
     app.dependency_overrides[get_session] = lambda: _DummySession()
+    monkeypatch.setattr("video_studio.fish_agent_api.spend_llm_call", lambda *args, **kwargs: None)
     clear_seen_events()
     try:
         with TestClient(app) as c:
