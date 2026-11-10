@@ -31,6 +31,10 @@ def production(**overrides) -> dict:
 def clean_env(monkeypatch):
     for name in ("VS_ENV", "VS_SENTRY_ENVIRONMENT", "VS_PUBLIC_BASE_URL", "VS_SIGNING_SECRET"):
         monkeypatch.delenv(name, raising=False)
+    # get_settings() is cached: settings built here without VS_SIGNING_SECRET must not reach later test files.
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 def test_default_environment_is_development():
