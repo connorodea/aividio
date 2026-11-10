@@ -33,7 +33,7 @@ image = (
     modal.Image.from_registry("python:3.13-slim")
     # The Dockerfile's runtime deps (ffmpeg, espeak-ng) plus what the gate needs around them: Postgres and
     # Redis to test against, and fontconfig + DejaVu so libass resolves a fallback font like the dev machines.
-    .apt_install("ffmpeg", "espeak-ng", "postgresql", "redis-server", "fontconfig", "fonts-dejavu-core")
+    .apt_install("ffmpeg", "espeak-ng", "postgresql", "redis-server", "fontconfig", "fonts-dejavu-core", "git")
     .pip_install("uv==0.11.7")
     .env({"UV_PROJECT_ENVIRONMENT": "/opt/venv", "UV_LINK_MODE": "copy", "PATH": PATH, "TZ": "UTC"})
     # Third-party dependencies are a cached layer keyed on the lock file. Each run still syncs against the
