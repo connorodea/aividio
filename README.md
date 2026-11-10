@@ -1,105 +1,255 @@
-# Video Studio
+# AIVIDIO (video-studio)
 
-Self-hosted short-form video generation: topic → script → visuals → narration → synced captions →
-1080×1920 MP4, through a tenant-scoped API.
+AIVIDIO, the `video-studio` package, is a self-hosted short-form video generator for [aividio.com](https://aividio.com):
+topic → script → visuals → narration → synced captions → 1080×1920 MP4, through a tenant-scoped API. It also
+captions uploaded talking-head videos, edits finished videos, and drives the same pipeline from a terminal app, an
+MCP server, a web dashboard, and an optional conversational agent.
 
 Product: **https://aividio.com**. A self-hosted deployment serves its own origin instead; set `VS_PUBLIC_BASE_URL`
-to that origin and the Stripe return URLs follow it (see `.env.example`).
+to that origin and the Stripe return URLs (`VS_BILLING_SUCCESS_URL`, `VS_BILLING_CANCEL_URL`) follow it (see [`.env.example`](.env.example)).
 
-## Run it (Docker)
+Architecture map: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Changes: [CHANGELOG.md](CHANGELOG.md).
+
+## Run it
+
+Every component below assumes you are in the repository root with a `.env` file (see Configuration).
+
+### Docker stack
+
+Postgres, Redis, a one-shot migration, the API (`:8080`) and the Celery worker run in Docker. This is the full backend.
 
 ```bash
 cp .env.example .env
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # paste into VS_REDIS_PASSWORD
 python3 -c "import secrets; print(secrets.token_urlsafe(48))"   # paste into VS_SIGNING_SECRET
-python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # paste into VS_REDIS_PASSWORD (compose requires it)
 docker compose up -d --build --wait
-docker compose exec api video-studio create-tenant "My team"     # prints the API key once
+docker compose exec api video-studio create-tenant "My team"    # prints the API key once
+```
 
-KEY=vs_...
+`compose.yaml` services: `postgres` (127.0.0.1:55432), `redis` (127.0.0.1:56379, password from `VS_REDIS_PASSWORD`),
+`migrate` (runs `alembic upgrade head` and exits), `api` (127.0.0.1:8080) and `worker`. Postgres and Redis are bound
+to localhost for debugging; only the API is meant to be used. Stop with `docker compose down` (volumes are kept).
+
+Optional FilmFusion effects pack (film and VHS looks, transitions, LUTs, music):
+
+```bash
+VS_EFFECTS_HOST_DIR=/path/to/pack docker compose -f compose.yaml -f compose.effects.yaml up -d --build
+```
+
+The pack is built by `scripts/effects_pack.py`; see [docs/EFFECTS.md](docs/EFFECTS.md).
+
+### Configuration
+
+`.env` is read by Docker Compose and by local commands (`VS_*` settings, `src/video_studio/config.py`).
+Never commit it.
+
+- **Required for the Docker stack:** `VS_REDIS_PASSWORD` (Compose refuses to start without it) and
+  `VS_SIGNING_SECRET` (signs download links and seals stored tenant secrets such as Voicebox, YouTube channel and
+  TikTok `platform_connections` credentials; downloads fail without it).
+- **Public origin and billing URLs:** `VS_PUBLIC_BASE_URL` defaults to `http://localhost:8080` (`https://aividio.com`
+  in production); when `VS_BILLING_SUCCESS_URL` and `VS_BILLING_CANCEL_URL` are unset or blank they derive from it.
+- **Defaults, free and offline:** `VS_SCRIPT_PROVIDER=deterministic`, `VS_MEDIA_PROVIDER=procedural`,
+  `VS_TTS_PROVIDER=espeak`.
+- **Optional providers:** `VS_OPENROUTER_API_KEY` with `VS_SCRIPT_PROVIDER=openrouter`; `VS_PEXELS_API_KEY` or
+  `VS_PIXABAY_API_KEY` with `VS_MEDIA_PROVIDER=pexels` or `pixabay`; `VS_REPLICATE_API_TOKEN` with
+  `VS_MEDIA_PROVIDER=replicate` (`fal` uses `VS_FAL_API_KEY`); `VS_FISH_API_KEY` with `VS_TTS_PROVIDER=fish_audio`;
+  `VS_LLM_BASE_URL`, `VS_LLM_API_KEY`, `VS_LLM_MODEL` with `VS_SCRIPT_PROVIDER=openai_compatible`.
+  Every key and its cost cap is commented in [`.env.example`](.env.example).
+
+Model routing:
+
+| Role | Model | Where it runs |
+|---|---|---|
+| Script (default) | `anthropic/claude-haiku-5.5` (`VS_OPENROUTER_MODEL`) | OpenRouter |
+| Director writer and judge | `anthropic/claude-haiku-5.5` (`VS_DIRECTOR_WRITER_MODEL`, `VS_DIRECTOR_JUDGE_MODEL`) | OpenRouter |
+| Orchestrator (brief, planning) | `z-ai/glm-5.3` (`VS_ORCHESTRATOR_MODEL`) | OpenRouter |
+| Conversational agent | Claude Haiku 5.5 (`agent_model` in `src/video_studio/config.py`) | Anthropic API with `VS_ANTHROPIC_API_KEY`; OpenRouter when only `VS_OPENROUTER_API_KEY` is set |
+
+Outside Docker, `.env.example` ships `VS_REDIS_URL` with a `<VS_REDIS_PASSWORD>` placeholder: replace it with your
+password. `VS_DATABASE_URL` in `.env.example` points at the Compose Postgres on `localhost:55432`.
+
+### API
+
+REST under `/v1`. Full reference: [docs/API.md](docs/API.md). With the stack running, the OpenAPI UI is at
+`http://localhost:8080/docs`, and `GET /llms.txt` describes the API for agents. `GET /health` is liveness and
+`GET /ready` is readiness.
+
+```bash
+KEY=vs_...                                                              # from create-tenant
 curl -X POST localhost:8080/v1/jobs -H "Authorization: Bearer $KEY" \
      -H 'Content-Type: application/json' -d '{"topic":"How tides work"}'
-curl localhost:8080/v1/jobs/<id> -H "Authorization: Bearer $KEY"          # poll until succeeded
-curl localhost:8080/v1/jobs/<id>/files -H "Authorization: Bearer $KEY"    # signed download links
+curl localhost:8080/v1/jobs/<id> -H "Authorization: Bearer $KEY"       # poll until succeeded
+curl localhost:8080/v1/jobs/<id>/files -H "Authorization: Bearer $KEY" # signed download links
 ```
 
-Default mode is fully offline and free: template script, generated backgrounds, eSpeak NG voice.
-Set `VS_SCRIPT_PROVIDER=openrouter` + `VS_OPENROUTER_API_KEY` for LLM scripts, and
-`VS_MEDIA_PROVIDER=pexels` + `VS_PEXELS_API_KEY` for stock video.
-Set `VS_EFFECTS_DIR` (or, with Docker, `VS_EFFECTS_HOST_DIR` plus `-f compose.effects.yaml`) to a FilmFusion effects pack to enable the
-`vintage-film`, `vhs` and `cinematic` looks: see [docs/EFFECTS.md](docs/EFFECTS.md).
-
-## Caption your own video
-
-Upload a talking-head clip and get back a 1080×1920 short with animated, word-timed captions, pauses and
-filler words cut, punch-in zooms and an opening hook title. Dashboard: **Create → Upload video**. CLI:
+Without Docker for the API (Postgres and Redis still from Compose):
 
 ```bash
-video-studio caption talk.mp4 --style highlight --open     # styles: pop, highlight, sweep, emoji, boxed
-```
-
-API: `POST /v1/uploads` (resumable chunks) then `POST /v1/jobs {"source_upload_id": ...}` — see
-[`docs/API.md`](docs/API.md). Needs the `asr` extra (faster-whisper) on the worker.
-
-## CLI
-
-`video-studio` with no command opens the interactive full-screen app: dashboard, create, live job view, library,
-batches, A/B experiments, analytics, templates, account and doctor — see [`docs/CLI.md`](docs/CLI.md).
-
-```bash
-video-studio login --url http://localhost:8080      # prompts for the API key; saved with mode 600
-video-studio make "How tides work" --open           # live progress, then downloads + storyboard
-video-studio jobs                                   # recent jobs table
-video-studio watch <id> | show <id> | cancel <id>
-video-studio demo                                   # full end-to-end product check, PASS/FAIL table
-```
-
-`make`/`show` print the output summary, a scene + caption timeline strip, an audio waveform, and
-terminal thumbnails of each scene, and save `contact_sheet.png` next to the MP4.
-Set `VS_CLI_RECORD=run.svg` to save the terminal output as an SVG.
-
-## Develop
-
-Workflow rules (worktrees, Conventional Commits, gate, squash merges, releases): [`CONTRIBUTING.md`](CONTRIBUTING.md).
-
-```bash
-scripts/setup-dev.sh       # once per clone: git hooks + dependencies
-uv sync
+uv sync --all-extras
 docker compose up -d --wait postgres redis
 uv run alembic upgrade head
-uv run video-studio render "Why sleep matters" --out var/demo     # one job, no API
-scripts/gate.sh            # merge gate: ruff + tests (--web, --docker; --post-status marks the PR green)
+uv run uvicorn video_studio.api:app --host 127.0.0.1 --port 8080
 ```
 
-Needs `ffmpeg` and `espeak-ng` on PATH for local renders.
+### Worker
 
-## API (v1)
+Runs queued jobs, scheduled agent work and publications (`VS_PUBLISHING_ENABLED=true`, `VS_PUBLISH_BATCH` for YouTube;
+`src/video_studio/publisher.py` and `src/video_studio/tiktok.py` provide the common `Publisher` interface and TikTok
+Content Posting API adapter). Compose runs it as the `worker` service, memory-capped by `VS_WORKER_MEM_LIMIT`
+(default `4g`). Outside Docker, with Postgres and Redis up and migrations applied:
 
-| Method | Path | Notes |
-|---|---|---|
-| POST | `/v1/jobs` | `{"topic"}`; optional `Idempotency-Key` header. 202. |
-| POST | `/v1/drafts` | Write a script to review first; optional `style`. Then `PATCH` it and `POST /v1/drafts/{id}/render`. |
-| GET | `/v1/jobs` | Newest first; `limit`, `before`. |
-| GET | `/v1/jobs/{id}` | Status, stage, result summary, error. |
-| POST | `/v1/jobs/{id}/cancel` | Queued: cancels now. Running: stops before the next stage. |
-| GET | `/v1/jobs/{id}/files` | Signed links (15 min) for `output.mp4`, `captions.srt`, `timeline.json`. |
-| GET | `/health` | Liveness. |
+```bash
+uv run celery -A video_studio.worker worker --loglevel=INFO --concurrency=2
+```
 
-## For agents
+Upload transcription (captions of your own video, `video-studio caption`) needs the `asr` extra:
+`uv sync --extra asr` (the Docker image includes it).
 
-`POST /v1/jobs` takes a signed `webhook_url`, `GET /llms.txt` describes the API, and `video-studio-mcp` (extra `mcp`) is
-an MCP server (video tools plus the studio tools for editing media by its words; see [docs/AGENT_API.md](docs/AGENT_API.md)). See
-[docs/API.md](docs/API.md#webhooks).
+### Web app
+
+The Next.js 16 dashboard in `web/` talks to the API server-side. It needs Node.js and pnpm 10 (`web/package.json`
+pins `pnpm@10.33.1`).
+
+```bash
+cd web
+pnpm install --frozen-lockfile
+VS_API_URL=http://localhost:8080 pnpm dev        # http://localhost:3000
+```
+
+`VS_API_URL` defaults to `http://localhost:8080`, so it is only needed for another API address. Log in at
+`/login` with an API key. Production: `pnpm build && pnpm start`. The `/agent` page needs the agent enabled (below).
+
+### CLI
+
+`video-studio` with no command opens the interactive full-screen app (dashboard, create, live job view, library,
+batches, A/B experiments, analytics, templates, account, doctor). Screens and keys: [docs/CLI.md](docs/CLI.md).
+
+```bash
+uv run video-studio                                       # interactive app (the default)
+uv run video-studio login --url http://localhost:8080     # prompts for the key; saved with mode 600
+uv run video-studio account                               # plan, limits and usage (--json for raw JSON)
+uv run video-studio doctor                                # check API, clock, /ready, key, latency, ffmpeg/ffprobe
+uv run video-studio make "How tides work" --open          # live progress, then downloads and preview
+uv run video-studio drafts create "How tides work"        # script drafts: create | list | show | edit | render | delete
+uv run video-studio jobs                                  # recent jobs
+uv run video-studio watch <id> | show <id> | cancel <id>
+uv run video-studio caption talk.mp4 --style pop --open   # captions for your own video (styles: video-studio caption-styles)
+uv run video-studio uploads list                          # source/voiceover files: list | add | delete
+uv run video-studio assets list                           # B-roll clip library: list | upload | delete
+uv run video-studio fonts list                            # tenant caption fonts: list | upload | show | delete
+uv run video-studio webhooks secret show                  # webhook signing secret (create | show) and status <job_id>
+uv run video-studio channels list                         # channel profiles: list | show | create | edit | version | credential
+uv run video-studio publications list                     # YouTube publications: list | show | create | edit | submit | approve | cancel
+uv run video-studio demo                                  # end-to-end product check, PASS/FAIL table
+uv run video-studio render "Why sleep matters" --out var/demo   # one job locally, no API (needs ffmpeg, espeak-ng)
+```
+
+`VS_API_URL` and `VS_API_KEY` in the environment replace `login`. `VS_CLI_RECORD=run.svg` also saves the terminal
+output as an SVG.
+
+### MCP server
+
+`video-studio-mcp` is an MCP server over stdio: it has the video tools and the studio tools for editing media. It
+listens on no port. An MCP client starts it, so the command goes in the client's configuration:
+
+```bash
+uv sync --extra mcp
+VS_API_URL=http://localhost:8080 VS_API_KEY=vs_... uv run --extra mcp video-studio-mcp
+```
+
+Tool list and limits: [docs/AGENT_API.md](docs/AGENT_API.md) and [docs/VIDEO_EDITING_API.md](docs/VIDEO_EDITING_API.md).
+
+### GraphQL
+
+Not implemented. The HTTP API is REST (see API above). The only GraphQL mentioned in this repository is Linear's API,
+in the planned sync described in [INTEGRATIONS.md](INTEGRATIONS.md).
+
+### Conversational agent
+
+Off by default. Turn it on in `.env`, then restart `api` and `worker`:
+
+```bash
+VS_AGENT_ENABLED=true
+VS_ANTHROPIC_API_KEY=sk-ant-...
+VS_AGENT_MONTHLY_BUDGET_USD=50        # one cap for the whole deployment per calendar month (UTC)
+```
+
+The agent is then available in the dashboard at `/agent` and through the agent routes. Tools, limits and schedules:
+[docs/AGENT.md](docs/AGENT.md). Continuous and scheduled runs also need the worker.
+
+### Director pipeline
+
+The staged, gated pipeline (research, writing, judging, visuals) is opt-in. The one-shot pipeline is the default.
+
+```bash
+VS_PIPELINE=director
+VS_OPENROUTER_API_KEY=sk-or-...
+VS_DIRECTOR_MAX_USD_PER_JOB=1.00      # per-job cap; about $0.63-0.85 a video at the default models
+```
+
+Stages, models and gates: [docs/pipeline/PIPELINE.md](docs/pipeline/PIPELINE.md). Medical topics also get the research
+guardrails when the script provider is OpenRouter (`VS_RESEARCH=auto`, see [docs/research/README.md](docs/research/README.md)).
+
+### DaVinci Resolve
+
+Mac only, and it needs DaVinci Resolve Studio running with external scripting enabled. These commands are read-only
+probes: they report the installed scripting version and API inventory and change no project. No Resolve editing is
+exposed to tenants.
+
+```bash
+uv run python -m video_studio.resolve_bridge          # JSON; exits nonzero if Resolve is unavailable
+uv run python -m video_studio.resolve_api_catalog     # public scripting API inventory of the installed version
+```
+
+Details and the production-licensing caveats: [docs/RESOLVE.md](docs/RESOLVE.md).
+
+### Tests
+
+```bash
+uv sync --all-extras
+docker compose up -d --wait postgres redis            # database tests use Postgres on :55432
+uv run pytest -q                                      # VS_TEST_DATABASE_URL overrides the per-checkout test database
+uv run pytest -q -m live                              # opt-in: calls paid or external APIs
+scripts/gate.sh                                       # the merge bar: lint, licenses, migrations, tests
+scripts/gate.sh --web --docker                        # add the dashboard and a Docker render
+scripts/gate.sh --post-status                         # on a clean, pushed commit: mark HEAD green on GitHub
+scripts/gate.sh --remote                              # migrations and tests on Modal instead of this machine
+```
+
+No GitHub Actions run here: the gate runs locally. `--remote` (and automatic remote runs under heavy load) uses
+`scripts/modal_gate.py` with `MODAL_PROFILE`, which defaults to `connorodea`. One file on Modal:
+`MODAL_PROFILE=connorodea uvx --from modal==1.4.3 modal run scripts/modal_gate.py --only tests/test_update_changelog.py`.
+
+### Deploy
+
+Production runs on one Hetzner CAX21 server (arm64), from `deploy/server/compose.prod.yaml`, behind nginx. Bootstrap, operations,
+backups and monitoring: [deploy/server/README.md](deploy/server/README.md) and [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+A release is cut from a clean, up-to-date `main`: bump the version, merge, then:
+
+```bash
+scripts/release.sh X.Y.Z                 # gate, server images (linux/arm64), health-checked deploy, Mac app, tag
+scripts/release.sh X.Y.Z --server-only   # or --app-only; --skip-gate only when the gate just ran
+```
+
+Steps in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 ## Docs
 
-- `docs/CLI.md` — the interactive terminal app: every screen, key and example.
-- `docs/API.md` — full API reference (a test fails if a route is undocumented).
-- `docs/AGENT.md` — the conversational agent (off by default): tools, limits and the Claude budget.
-- `docs/ARCHITECTURE.md` — how it works and which rules the code enforces.
-- `docs/OPERATIONS.md` — monitoring, alerts, backup/restore, load testing.
-- `docs/EFFECTS.md` — the FilmFusion effects pack: build, templates, render, sync.
-- `docs/THREAT_MODEL.md`, `docs/MEDIA_RIGHTS.md` — security and content policy.
-- `docs/P0_LICENSE_AUDIT.md` — licenses, pinned upstream commits, obligations.
-- `tracker/status.json` — task status keyed by `plan.json` IDs.
-
-No GitHub Actions: the merge bar is `scripts/gate.sh`, run locally.
+- [CHANGELOG.md](CHANGELOG.md): release notes; `[Unreleased]` is regenerated by `scripts/update_changelog.py`.
+- [CONTRIBUTING.md](CONTRIBUTING.md): workflow, Conventional Commits, gate, releases.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works and which rules the code enforces.
+- [docs/API.md](docs/API.md): public API reference (a test fails if a route is undocumented).
+- [docs/CLI.md](docs/CLI.md): the interactive terminal app.
+- [docs/AGENT.md](docs/AGENT.md), [docs/AGENT_API.md](docs/AGENT_API.md): the conversational agent and its API.
+- [docs/VIDEO_EDITING_API.md](docs/VIDEO_EDITING_API.md): editing finished videos through the API.
+- [docs/pipeline/PIPELINE.md](docs/pipeline/PIPELINE.md): the director pipeline.
+- [docs/EFFECTS.md](docs/EFFECTS.md): the FilmFusion effects pack.
+- [docs/CHANNELS.md](docs/CHANNELS.md), [docs/PUBLICATIONS.md](docs/PUBLICATIONS.md): channel profiles and publishing.
+- [docs/VOICEBOX.md](docs/VOICEBOX.md): bring-your-own Voicebox voices.
+- [docs/RESOLVE.md](docs/RESOLVE.md): the DaVinci Resolve integration.
+- [docs/OPERATIONS.md](docs/OPERATIONS.md): monitoring, alerts, backup and restore, load testing.
+- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), [docs/MEDIA_RIGHTS.md](docs/MEDIA_RIGHTS.md): security and content policy.
+- [docs/P0_LICENSE_AUDIT.md](docs/P0_LICENSE_AUDIT.md): licenses, pinned upstream commits, obligations.
+- [deploy/server/README.md](deploy/server/README.md): the production server.
+- [tracker/status.json](tracker/status.json): task status keyed by `plan.json` IDs.

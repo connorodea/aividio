@@ -37,6 +37,11 @@ wt remove feat/short-name
 ```
 
 A new commit on the branch needs a new gate run: the status belongs to one commit.
+
+The merger runs `python scripts/update_changelog.py` after each merge. It rewrites only the `[Unreleased]` section of
+`CHANGELOG.md` from the commits on `origin/main` since the latest tag; `--check` exits 1 when that section is stale.
+Released sections are never rewritten: add a release's `## [X.Y.Z] - date` heading and its entries from
+`git log <previous tag>..<tag>` when you cut the release.
 Keep mechanical changes (reformats, renames) in their own PR so the squash commit can go in `.git-blame-ignore-revs`.
 
 ## Releasing
