@@ -20,7 +20,7 @@ from video_studio.align import Word
 from video_studio.audio import SAMPLE_RATE, wav_duration_ms
 from video_studio.config import Settings
 from video_studio.providers.base import ProviderError, Script
-from video_studio.render import RenderError, _ffmpeg, _limits
+from video_studio.render import RenderError, _ffmpeg, cpu_limits
 
 TARGET_LUFS = -16
 # The decoded audio may differ this much from the probed length before the file counts as mislabelled.
@@ -68,7 +68,7 @@ def prepare(voiceover: Voiceover, out_wav: Path, timeout: int = DECODE_TIMEOUT_S
         "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", str(out_wav),
     ]  # fmt: skip
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=_limits(timeout))
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=cpu_limits(timeout))
     except subprocess.TimeoutExpired as exc:
         raise RenderError(f"the voiceover could not be decoded within {timeout}s") from exc
     if proc.returncode != 0:

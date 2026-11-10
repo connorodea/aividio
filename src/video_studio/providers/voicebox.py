@@ -25,9 +25,11 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
+from video_studio import ingest
 from video_studio.audio import SAMPLE_RATE
 from video_studio.providers import netguard
 from video_studio.providers.base import ProviderError
+from video_studio.render import cpu_limits
 
 MAX_REDIRECTS = 3
 JSON_CAP_BYTES = 2_000_000
@@ -295,8 +297,6 @@ def to_wav(
     are checked) reaches ffmpeg, read with that demuxer forced, local files only, under the renderer's CPU limit. A
     playlist or concat script (which would make ffmpeg open other files) is refused before ffmpeg runs.
     """
-    from video_studio import ingest
-
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=out_path.parent, prefix=".vb-", suffix=".bin", delete=False) as f:
         f.write(data)
@@ -314,9 +314,7 @@ def to_wav(
         cmd += ["-filter:a", f"atempo={speed:.3f}"]
     cmd += ["-c:a", "pcm_s16le", "-f", "wav", str(out_path)]
     try:
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout_s, preexec_fn=ingest._limits(timeout_s)
-        )
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, preexec_fn=cpu_limits(timeout_s))
     except subprocess.TimeoutExpired as exc:
         raise ProviderError(f"converting audio from {host} timed out", retryable=True) from exc
     finally:

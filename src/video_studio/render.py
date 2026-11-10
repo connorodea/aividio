@@ -12,6 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from video_studio.providers.base import ProviderError
 from video_studio.timeline import Caption, CaptionStyle, Card, CutFx, Timeline, VisualClip
 
 FONT_PATH = Path(__file__).resolve().parent / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
@@ -28,7 +29,7 @@ def cpu_seconds(timeout: int) -> int:
     return timeout * max(1, os.cpu_count() or 1)
 
 
-def _limits(timeout: int):
+def cpu_limits(timeout: int):
     """preexec_fn capping CPU seconds for one ffmpeg process (Linux only). Wall time is capped by the caller.
 
     Memory is capped by the worker container's cgroup (compose mem_limit), not RLIMIT_AS: ffmpeg with many
@@ -61,7 +62,7 @@ class RenderError(RuntimeError):
 
 def _run(cmd: list[str], timeout: int) -> None:
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=_limits(timeout))
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=cpu_limits(timeout))
     except subprocess.TimeoutExpired as exc:
         raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
     if proc.returncode != 0:
@@ -76,7 +77,7 @@ def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction
             stdout=subprocess.PIPE,
             stderr=err,
             text=True,
-            preexec_fn=_limits(timeout),
+            preexec_fn=cpu_limits(timeout),
         )
         deadline = time.monotonic() + timeout
         assert proc.stdout is not None
@@ -123,8 +124,31 @@ BT709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=
 BT709_OUT = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"]
 
 
-def _segment_cmd(tl: Timeline, clip: VisualClip, src: Path, kind: str, frames: int, out: Path) -> list[str]:
+def visual_demuxer(src: Path, kind: str, scene: int) -> str:
+    """The demuxer to force for one scene visual, from its magic bytes (never its name or ffmpeg's own probing).
+
+    Stock and AI media (Pexels, Pixabay, fal, Replicate) is third-party controlled: a "video" that is an HLS playlist
+    or a concat script would make ffmpeg open other files. Stills must be PNG, JPEG or WebP; videos MP4/MOV or
+    Matroska/WebM. Anything else is refused before ffmpeg runs; retrying would fetch the same bytes.
+    """
+    from video_studio import ingest
+
+    try:
+        if kind == "image":
+            return ingest.IMAGE_DEMUXERS[ingest.sniff_image(src)]
+        return ingest.FAMILY_DEMUXERS[ingest.sniff(src)]
+    except (ingest.UploadRejected, OSError) as exc:
+        want = "a PNG, JPEG or WebP image" if kind == "image" else "an MP4, MOV, WebM or MKV video"
+        raise ProviderError(
+            f"scene {scene + 1}: the {kind} file {src.name} is not {want}, so it was not rendered", retryable=False
+        ) from exc
+
+
+def _segment_cmd(
+    tl: Timeline, clip: VisualClip, src: Path, kind: str, frames: int, out: Path, demuxer: str
+) -> list[str]:
     w, h, fps = tl.width, tl.height, tl.fps
+    local = ["-protocol_whitelist", "file", "-f", demuxer]
     common_out = [
         *BT709_OUT,
         "-frames:v",
@@ -155,9 +179,9 @@ def _segment_cmd(tl: Timeline, clip: VisualClip, src: Path, kind: str, frames: i
             f"zoompan=z='{zoom}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps},"
             f"setsar=1,{BT709}"
         )
-        return [_ffmpeg(), "-hide_banner", "-y", "-i", str(src), "-vf", vf, *common_out]
+        return [_ffmpeg(), "-hide_banner", "-y", *local, "-i", str(src), "-vf", vf, *common_out]
     vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps},setsar=1,{BT709}"
-    return [_ffmpeg(), "-hide_banner", "-y", "-stream_loop", "-1", "-i", str(src), "-vf", vf, *common_out]
+    return [_ffmpeg(), "-hide_banner", "-y", "-stream_loop", "-1", *local, "-i", str(src), "-vf", vf, *common_out]
 
 
 def _hex_rgba(value: str) -> tuple[int, int, int, int]:
@@ -418,6 +442,9 @@ def render(
     d = xfade_frames(tl, visuals)
     tails = [n - n // 2 for n in d] + [0]
     heads = [0] + [n // 2 for n in d]
+    sources = [asset_root / tl.asset(c.asset_id).path for c in visuals]
+    kinds = [tl.asset(c.asset_id).kind for c in visuals]
+    demuxers = [visual_demuxer(src, kind, i) for i, (src, kind) in enumerate(zip(sources, kinds, strict=True))]
     segments: list[Path] = []
     lengths: list[int] = []
     for i, clip in enumerate(visuals):
@@ -427,7 +454,7 @@ def render(
         asset = tl.asset(clip.asset_id)
         seg = work_dir / f"seg_{i:03d}.mp4"
         progress(SEGMENT_SHARE * i / len(visuals), f"scene {i + 1}/{len(visuals)}")
-        _run(_segment_cmd(tl, clip, asset_root / asset.path, asset.kind, frames + tails[i], seg), timeout_s)
+        _run(_segment_cmd(tl, clip, sources[i], asset.kind, frames + tails[i], seg, demuxers[i]), timeout_s)
         segments.append(seg)
         lengths.append(heads[i] + frames + tails[i])
     progress(SEGMENT_SHARE, "compositing captions and audio")
@@ -465,7 +492,7 @@ def render(
     # Single-threaded decoders for audio and caption stills: each input otherwise spawns one decoder thread
     # per CPU, and ~20 inputs x 2 concurrent jobs exhausts the worker's pids limit (EAGAIN).
     for a in audio:
-        inputs += ["-threads", "1", "-i", str(asset_root / tl.asset(a.asset_id).path)]
+        inputs += ["-threads", "1", "-protocol_whitelist", "file", "-i", str(asset_root / tl.asset(a.asset_id).path)]
     caption_font = fxmod.font_path(fx, effects_root)
     if tl.caption_font is not None:
         custom = asset_root / tl.caption_font.path

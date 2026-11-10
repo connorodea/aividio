@@ -23,11 +23,25 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 from pathlib import Path
 
+from video_studio.render import cpu_limits
+
 # Demuxers we accept, as ffprobe names them, mapped to the format forced when ffmpeg reads the file later.
 CONTAINERS = {"mov,mp4,m4a,3gp,3g2,mj2": "mov", "matroska,webm": "matroska"}
 # Demuxer ffprobe is forced to use for each family sniff() recognises, so it never guesses from the content.
 FAMILY_DEMUXERS = {"isobmff": "mov", "matroska": "matroska"}
-VIDEO_CODECS = frozenset({"h264", "hevc", "vp8", "vp9", "av1", "mpeg4", "prores"})
+# Video codecs we accept (ffprobe name -> name shown to the user). VIDEO_CODECS is derived so the two never drift.
+VIDEO_CODEC_LABELS = {
+    "h264": "H.264",
+    "hevc": "HEVC",
+    "vp8": "VP8",
+    "vp9": "VP9",
+    "av1": "AV1",
+    "mpeg4": "MPEG-4",
+    "prores": "ProRes",
+}
+VIDEO_CODECS = frozenset(VIDEO_CODEC_LABELS)
+*_first, _last = VIDEO_CODEC_LABELS.values()
+VIDEO_CODEC_HINT = f"{', '.join(_first)} or {_last}"  # "H.264, HEVC, ... or ProRes"
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v", ".webm", ".mkv"})
 AUDIO_EXTENSIONS = frozenset({".wav", ".mp3", ".m4a"})
 EXTENSIONS = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS
@@ -36,6 +50,8 @@ AUDIO_CONTAINERS = {"wav": "wav", "mp3": "mp3", "mov,mp4,m4a,3gp,3g2,mj2": "mov"
 AUDIO_FAMILY_DEMUXERS = {"wav": "wav", "mp3": "mp3", "isobmff": "mov"}
 AUDIO_CODECS = frozenset({"pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_u8", "mp3", "aac", "alac"})
 # A voiceover file is at most this big whatever the plan allows for videos (a 10-minute 48 kHz stereo WAV is 110 MB).
+# Stills (stock and AI images): family sniff_image() recognises -> the single-image demuxer forced when ffmpeg reads it.
+IMAGE_DEMUXERS = {"png": "png_pipe", "jpeg": "jpeg_pipe", "webp": "webp_pipe"}
 MAX_AUDIO_BYTES = 150 * 1024 * 1024
 MAX_DIMENSION = 4096
 CHUNK_SIZE = 4 * 1024 * 1024  # below the dashboard proxy's 10 MB request-body limit
@@ -119,10 +135,17 @@ def sniff_audio(path: Path) -> str:
     raise UploadRejected("this file is not a WAV, MP3 or M4A audio file")
 
 
-def _limits(timeout: int):
-    from video_studio.render import _limits as render_limits
-
-    return render_limits(timeout)
+def sniff_image(path: Path) -> str:
+    """Still-image family from magic bytes: 'png', 'jpeg' or 'webp'. Raises UploadRejected otherwise."""
+    with path.open("rb") as f:
+        head = f.read(16)
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if head[:3] == b"\xff\xd8\xff":
+        return "jpeg"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    raise UploadRejected("this file is not a PNG, JPEG or WebP image")
 
 
 def ffprobe(path: Path, timeout: int = PROBE_TIMEOUT_S, demuxer: str | None = None) -> dict:
@@ -149,7 +172,7 @@ def ffprobe(path: Path, timeout: int = PROBE_TIMEOUT_S, demuxer: str | None = No
         str(path),
     ]
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=_limits(timeout))
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=cpu_limits(timeout))
     except subprocess.TimeoutExpired as exc:
         raise UploadRejected("the video could not be read in time") from exc
     if proc.returncode != 0:
@@ -230,7 +253,7 @@ def validate_probe(info: dict, max_duration_s: int, family: str) -> MediaInfo:
         raise UploadRejected("the video has no audio track, so there is nothing to caption")
     v = video[0]
     if v.get("codec_name") not in VIDEO_CODECS:
-        raise UploadRejected(f"unsupported video codec {v.get('codec_name')}; use H.264, HEVC, VP9 or AV1")
+        raise UploadRejected(f"unsupported video codec {v.get('codec_name')}; use {VIDEO_CODEC_HINT}")
     width, height = int(v.get("width") or 0), int(v.get("height") or 0)
     if not (16 <= width <= MAX_DIMENSION and 16 <= height <= MAX_DIMENSION):
         raise UploadRejected(f"video size {width}x{height} is outside 16-{MAX_DIMENSION} pixels")

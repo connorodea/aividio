@@ -198,7 +198,7 @@ def validate_clip(path: Path) -> str:
         raise AssetRejected("the clip has no video track")
     v = video[0]
     if v.get("codec_name") not in ingest.VIDEO_CODECS:
-        raise AssetRejected(f"unsupported video codec {v.get('codec_name')}; use H.264, HEVC, VP9 or AV1")
+        raise AssetRejected(f"unsupported video codec {v.get('codec_name')}; use {ingest.VIDEO_CODEC_HINT}")
     width, height = int(v.get("width") or 0), int(v.get("height") or 0)
     if not (16 <= width <= ingest.MAX_DIMENSION and 16 <= height <= ingest.MAX_DIMENSION):
         raise AssetRejected(f"clip size {width}x{height} is outside 16-{ingest.MAX_DIMENSION} pixels")
