@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 // VS_AGENT_CONTINUOUS_MIN_DELAY_SECONDS=60 and a scripted model (the past-runs step waits for one occurrence).
 const apiKey = process.env.E2E_API_KEY ?? "";
 const agent = process.env.E2E_AGENT;
+test.skip(!apiKey || !agent, "set E2E_API_KEY and E2E_AGENT=on|off to run");
 
 async function logIn(page: Page) {
   await page.goto("/login");

@@ -97,6 +97,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Fixed
 
+- resolve: real jobs reach Resolve; ffmpeg stays the fallback (UPS-680) (#225)
 - graphics: chart agent refuses comma-only CSV, checks each number, rejects duplicate labels (UPS-682) (#221)
 - worker: kill a silent ffmpeg at the deadline and keep scheduler loops alive (UPS-694) (#212)
 - deploy: nginx body limit matches the API upload limits (UPS-694) (#206)

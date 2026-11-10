@@ -151,6 +151,17 @@ def test_render_preview_writes_png(tmp_path):
         assert Image.open(out).size == (270, 480) and _alpha_box(Image.open(out)) is not None
 
 
+def test_every_style_has_a_dashboard_preview_still():
+    from pathlib import Path
+
+    previews = Path(__file__).resolve().parents[1] / "web" / "public" / "caption-styles"
+    missing = [style_id for style_id in cs.STYLES if not (previews / f"{style_id}.png").is_file()]
+    assert missing == []
+    for style_id in cs.STYLES:
+        img = Image.open(previews / f"{style_id}.png")
+        assert img.size == (540, 960) and _alpha_box(img) is not None
+
+
 # ---------- style pack (VS-07-005) ----------
 
 

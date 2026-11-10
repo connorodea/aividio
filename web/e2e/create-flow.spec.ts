@@ -90,7 +90,8 @@ test("a refused script says why and offers the fix", async ({ page }) => {
   await page.waitForURL((url) => url.pathname.startsWith("/jobs/"));
   const failure = page.getByTestId("job-failure");
   await expect(failure).toContainText("Your script was refused", { timeout: RENDER_TIMEOUT_MS });
-  await expect(failure).toContainText("insulin");
+  await expect(failure).toContainText("it names a regulated substance");
+  await expect(failure).not.toContainText("insulin");
   await expect(failure).not.toContainText("often temporary");
   await expect(page.getByRole("button", { name: "Make it from the topic" })).toBeVisible();
 });

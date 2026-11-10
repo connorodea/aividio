@@ -102,6 +102,7 @@ class WhisperAligner:
             word_timestamps=True,
             vad_filter=False,
             beam_size=1,
+            temperature=0.0,
             **options,
         )
         self.language = getattr(info, "language", None) or language

@@ -30,7 +30,9 @@ class FakeWhisperModel:
         self.segment_groups = segment_groups
         self.transcribe_calls = []
 
-    def transcribe(self, path, language=None, word_timestamps=None, vad_filter=None, beam_size=None, **_extra):
+    def transcribe(
+        self, path, language=None, word_timestamps=None, vad_filter=None, beam_size=None, temperature=None, **_extra
+    ):
         self.transcribe_calls.append(
             {
                 "path": path,
@@ -38,6 +40,7 @@ class FakeWhisperModel:
                 "word_timestamps": word_timestamps,
                 "vad_filter": vad_filter,
                 "beam_size": beam_size,
+                "temperature": temperature,
             }
         )
         segments = iter([FakeSegment(list(group)) for group in self.segment_groups])
@@ -88,6 +91,7 @@ def test_words_flattens_segments_strips_and_converts_to_ms(tmp_path):
             "word_timestamps": True,
             "vad_filter": False,
             "beam_size": 1,
+            "temperature": 0.0,
         }
     ]
 
