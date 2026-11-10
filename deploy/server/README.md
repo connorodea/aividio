@@ -5,6 +5,7 @@
 | Host | `ssh HetznerVS` (alias `HetznerFF`), 167.233.172.188 |
 | Plan | Hetzner CAX21 (4 ARM vCPU, 8 GB, 80 GB), nbg1, HetznerLR hcloud account |
 | URL | https://studio.medicalrxlab.com (Cloudflare DNS, not proxied) |
+| Product domain (examples, templates) | https://aividio.com, www.aividio.com. The URL above is still the live host; the cut-over is separate. |
 | App dir | `/opt/video-studio`: `compose.prod.yaml`, `vs-deploy.sh`, `.env` (mode 600), `CURRENT_TAG` |
 
 ## How updates reach the server
@@ -27,7 +28,8 @@ keeps the newer schema, so every migration must stay backward compatible with th
    login off.
 3. `/opt/video-studio/.env` from `.env.example` plus `POSTGRES_PASSWORD`, `VS_PUBLIC_BASE_URL`; never in git.
 4. `deploy/server/nginx-video-studio.conf` → `/etc/nginx/sites-available/video-studio` (domain filled in), then
-   `certbot --nginx -d studio.medicalrxlab.com`.
+   `certbot --nginx -d studio.medicalrxlab.com`. For the product domain the filled-in `__DOMAIN__` is
+   `aividio.com www.aividio.com` and certbot gets `-d aividio.com -d www.aividio.com`.
 
 ## Operations
 

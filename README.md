@@ -3,6 +3,9 @@
 Self-hosted short-form video generation: topic → script → visuals → narration → synced captions →
 1080×1920 MP4, through a tenant-scoped API.
 
+Product: **https://aividio.com**. A self-hosted deployment serves its own origin instead; set `VS_PUBLIC_BASE_URL`
+to that origin and the Stripe return URLs follow it (see `.env.example`).
+
 ## Run it (Docker)
 
 ```bash

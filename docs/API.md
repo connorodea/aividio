@@ -5,7 +5,7 @@ OpenAPI 3.1 schema (API version 0.5.1). Requests and responses are JSON except `
 (Prometheus text format) and media downloads. Examples use two shell variables:
 
 ```bash
-BASE=http://localhost:8000   # your deployment's origin
+BASE=https://aividio.com     # the hosted product; a self-hosted deployment uses its own origin
 KEY=your-api-key             # an API key issued to you
 ```
 
@@ -1722,7 +1722,7 @@ Create a job, poll it to completion, fetch the signed links, download. Needs `cu
 and `jq`:
 
 ```bash
-BASE=http://localhost:8000
+BASE=https://aividio.com
 KEY=your-api-key
 
 # 1) Create the job. Re-running this script with the same Idempotency-Key
