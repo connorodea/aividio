@@ -589,7 +589,7 @@ def finish_with_resolve(
     job_dir: Path | str,
     timeline_file: Path | str,
     out_path: Path | str,
-    preset: str = DEFAULT_PRESET,
+    preset: str | Preset = DEFAULT_PRESET,
     *,
     timeout_s: float = 900.0,
     startup_timeout_s: float = 180.0,
@@ -601,9 +601,15 @@ def finish_with_resolve(
     """Finish the FCPXML ``timeline_file`` in Resolve Studio and write an MP4 to ``out_path``."""
     from video_studio.resolve_worker_lock import resolve_worker_lock
 
-    if preset not in PRESETS:
-        raise ValueError(f"unknown preset {preset!r}; choose one of {sorted(PRESETS)}")
-    settings = PRESETS[preset]
+    if isinstance(preset, Preset):
+        # The caller gives the size of the ffmpeg video, so Resolve renders the same frame size.
+        if preset.width <= 0 or preset.height <= 0 or preset.width % 2 or preset.height % 2:
+            raise ValueError(f"preset size must be positive and even: {preset.width}x{preset.height}")
+        settings = preset
+    else:
+        if preset not in PRESETS:
+            raise ValueError(f"unknown preset {preset!r}; choose one of {sorted(PRESETS)}")
+        settings = PRESETS[preset]
     out = Path(out_path)
     if out.suffix.lower() != ".mp4":
         raise ValueError("out_path must end in .mp4")

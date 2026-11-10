@@ -18,6 +18,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import shutil
 import subprocess
 import time
 import uuid
@@ -32,10 +34,11 @@ from video_studio.db import Job, StudioEdit, StudioProject, session_scope, utcno
 from video_studio.pipeline import Cancelled
 from video_studio.providers.base import ProviderError
 from video_studio.render import RenderError, _ffmpeg, cpu_limits
+from video_studio.resolve_finish import Preset
 from video_studio.studio import audio_fx, textedit, timeline_export
 from video_studio.studio import transcript as tr
 from video_studio.studio import usage as meter
-from video_studio.studio.render import RenderOptions, render_cut
+from video_studio.studio.render import RenderOptions, render_cut, verify
 from video_studio.studio.sources import Source, locate
 
 log = logging.getLogger(__name__)
@@ -194,11 +197,26 @@ def _caption_file(directory: Path, words: list[eo.Word]) -> None:
     (directory / "captions.srt").write_text(tr.to_srt(words), encoding="utf-8")
 
 
-def _timeline_files(
-    directory: Path, edl: eo.Edl, source: Source, words: list[eo.Word], name: str, path_hint: str
-) -> None:
+def _stage_source(directory: Path, source: Source) -> Path:
+    """Put the uploaded media in the job folder and return its path there.
+
+    DaVinci Resolve only opens media inside the job folder, and the timeline must name a path that exists there.
+    A hard link costs no disk space; a copy is made only when the link cannot be made.
+    """
+    target = directory / f"source{source.path.suffix.lower()}"
+    target.unlink(missing_ok=True)
+    original = source.path.resolve()
+    try:
+        os.link(original, target)
+    except OSError:
+        shutil.copyfile(original, target)
+    return target
+
+
+def _timeline_files(directory: Path, edl: eo.Edl, source: Source, words: list[eo.Word], name: str, media: Path) -> None:
+    """Write the cut as OTIO, FCPXML and EDL. ``media`` is the absolute path of the media the timeline points at."""
     src = timeline_export.ExportSource(
-        name, path_hint, source.duration_ms, source.width or 1920, source.height or 1080, source.fps, source.has_audio
+        name, str(media), source.duration_ms, source.width or 1920, source.height or 1080, source.fps, source.has_audio
     )
     caps = [timeline_export.ExportCaption(text, a, b) for a, b, text in tr.cues(words)]
     (directory / "edit.otio").write_text(timeline_export.to_otio(edl, src, caps, name), encoding="utf-8")
@@ -231,6 +249,26 @@ def _options(ctx: Context, source: Source) -> RenderOptions:
         normalize=o.get("normalize", True),
         center_x=0.5,
     )
+
+
+def _finish(ctx: Context, source: Source, summary: dict, name: str) -> dict:
+    """Finish the cut in DaVinci Resolve when VS_RESOLVE is on and Resolve works. Otherwise the ffmpeg video stays.
+
+    The result names the finisher that ran (``finisher``) and why ffmpeg ran instead (``finisher_reason``).
+    A Resolve video that does not match the ffmpeg render's length and size is not used.
+    """
+    from video_studio.finisher import finish_render
+
+    if not source.has_video:
+        return {"finisher": "ffmpeg", "finisher_reason": "audio only, so there is no picture for DaVinci Resolve"}
+    size = (summary["width"], summary["height"])
+    preset = Preset(width=size[0], height=size[1], format="mp4", codec="H264")
+
+    def check(path: Path) -> dict:
+        facts = verify(path, summary["duration_ms"], True, source.has_audio, size)
+        return {"duration_ms": facts["duration_ms"], "size_bytes": facts["size_bytes"]}
+
+    return finish_render(ctx.settings, ctx.dir, ctx.dir / "edit.fcpxml", ctx.dir / name, check=check, preset=preset)
 
 
 def run_render(ctx: Context) -> dict:
@@ -269,10 +307,13 @@ def run_render(ctx: Context) -> dict:
     if transcript is not None:
         write_transcript_files(ctx.dir, transcript, edl)
         _caption_file(ctx.dir, words)
-    _timeline_files(ctx.dir, edl, source, words, project.name, f"{project.name}")
+    media = _stage_source(ctx.dir, source)
+    _timeline_files(ctx.dir, edl, source, words, project.name, media)
+    finish = _finish(ctx, source, summary, name)
     (ctx.dir / "cut.json").write_text(json.dumps(edl.to_json(), indent=2), encoding="utf-8")
     summary.update(
         {
+            **finish,
             "kind": "studio_render",
             "project_id": str(project.id),
             "sha256": _sha256(ctx.dir / name),

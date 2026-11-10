@@ -25,6 +25,14 @@ On 2026-11-05, this comparison found 530 method names in the installed 21.2 stub
 
 `video_studio.resolve_capabilities.capability_report()` compares the installed inventory with the current integration surface. Its statuses distinguish probe-only methods from methods that are not implemented. It advertises no methods as agent-callable until a tenant-safe endpoint and its tests exist.
 
+## Finishing studio renders
+
+A studio render always writes `output.mp4` with ffmpeg first. With `VS_RESOLVE=true`, the job then asks DaVinci Resolve to finish the same cut (`edit.fcpxml`) in a throwaway project. Resolve's MP4 replaces `output.mp4` only if it passes the same length and size check as the ffmpeg render. If Resolve is not installed, not running, refuses scripting, fails, or times out, the job keeps the ffmpeg video and succeeds.
+
+The job result records which finisher ran: `finisher` is `"resolve"` or `"ffmpeg"`, and `finisher_reason` says why ffmpeg ran. Resolve is off by default (`VS_RESOLVE` unset or false), so a deployment without Resolve needs no setup.
+
+Each job copies its uploaded media into the job folder (a hard link when possible), and the FCPXML points at that copy with an absolute path. `finish_with_resolve` only imports media inside the job directory, so real jobs reach Resolve. The finish step is covered by a fake Resolve driver in the tests, not by a live render. The render size is passed to Resolve, so the MP4 matches the ffmpeg video.
+
 ## Upstream MCP evaluation
 
 The user-provided [DaVinci Resolve MCP server](https://github.com/samuelgursky/davinci-resolve-mcp) is a promising integration candidate. Reviewed commit `cb4950bb29f4b694b8b22c529c17ba9b47235e45` on 2026-11-05. Its root license is MIT; its Python server uses the MCP SDK, and other components have separate dependencies. Review transitive licenses and preserve required notices before distributing any copied code.

@@ -157,6 +157,34 @@ def download(client, h, job_id, name, tmp_path) -> Path:
 
 @needs_ffmpeg
 @pytest.mark.render
+def test_render_still_finishes_when_resolve_is_turned_on_but_not_available(
+    client, make_tenant, media_bytes, tmp_path, monkeypatch
+):
+    from video_studio import finisher
+    from video_studio.config import get_settings
+    from video_studio.resolve_finish import ResolveUnavailableError
+
+    def unavailable(*args, **kwargs):
+        raise ResolveUnavailableError("DaVinci Resolve Studio executable was not found")
+
+    _, h = make_tenant("studio")
+    p = transcribed(client, h, media_bytes)
+    url = f"/v1/studio/projects/{p['id']}"
+    monkeypatch.setenv("VS_RESOLVE", "true")
+    monkeypatch.setattr(finisher, "finish_with_resolve", unavailable)
+    get_settings.cache_clear()
+    try:
+        job = run(client, h, client.post(f"{url}/render", json={}, headers=h))
+    finally:
+        get_settings.cache_clear()
+    assert job["status"] == "succeeded", job["error"]
+    assert job["result"]["finisher"] == "ffmpeg"
+    assert "not available" in job["result"]["finisher_reason"]
+    assert download(client, h, job["id"], "output.mp4", tmp_path).stat().st_size > 0
+
+
+@needs_ffmpeg
+@pytest.mark.render
 def test_render_makes_a_playable_video_of_the_cut_with_captions_and_edit_files(
     client, make_tenant, media_bytes, tmp_path
 ):
@@ -170,6 +198,7 @@ def test_render_makes_a_playable_video_of_the_cut_with_captions_and_edit_files(
     job = run(client, h, client.post(f"{url}/render", json={"caption_style": "pop"}, headers=h))
     assert job["status"] == "succeeded", job["error"]
     assert abs(job["result"]["duration_ms"] - edited) < 250 and job["result"]["captions"] == "pop"
+    assert job["result"]["finisher"] == "ffmpeg"  # DaVinci Resolve is off by default
     video = download(client, h, job["id"], "output.mp4", tmp_path)
     streams = {s["codec_type"]: s for s in probe(video)["streams"]}
     assert streams["video"]["codec_name"] == "h264" and streams["audio"]["codec_name"] == "aac"
@@ -544,3 +573,80 @@ def test_audio_only_media_is_edited_and_rendered_as_audio(client, make_tenant, t
     assert no_picture["status"] == "failed" and "no picture" in no_picture["error"]
     clips = run(client, h, client.post(f"{url}/clips", json={}, headers=h))
     assert clips["status"] == "failed" and "audio only" in clips["error"]
+
+
+def test_real_job_timeline_points_at_media_inside_the_job_so_resolve_accepts_it(tmp_path):
+    from video_studio.edit_ops import Edl, Segment
+    from video_studio.resolve_finish import media_paths_from_fcpxml
+    from video_studio.studio import jobs
+    from video_studio.studio.sources import Source
+
+    upload = tmp_path / "uploads" / "source.mp4"
+    upload.parent.mkdir(parents=True)
+    upload.write_bytes(b"media")
+    job_dir = tmp_path / "jobs" / "job1"
+    job_dir.mkdir(parents=True)
+    source = Source(upload, "mov", True, True, 4000, 640, 360, 30.0)
+    staged = jobs._stage_source(job_dir, source)
+    assert staged.parent == job_dir and staged.read_bytes() == b"media"
+    jobs._timeline_files(job_dir, Edl(4000, (Segment(0, 4000, 0),), ()), source, [], "My talk", str(staged))
+    assert media_paths_from_fcpxml((job_dir / "edit.fcpxml").read_text(encoding="utf-8"), job_dir) == [str(staged)]
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_render_reaches_resolve_when_it_is_available(client, make_tenant, media_bytes, tmp_path, monkeypatch):
+    from video_studio import finisher
+    from video_studio.config import get_settings
+    from video_studio.resolve_finish import finish_with_resolve
+
+    seen = {}
+    fake_python = tmp_path / "ResolvePython"
+    fake_python.write_text("", encoding="utf-8")
+    fake_exe = tmp_path / "Resolve"
+    fake_exe.write_text("", encoding="utf-8")
+    real_run = subprocess.run
+
+    def fake_driver(command, **kwargs):
+        if command[0] != str(fake_python):
+            return real_run(command, **kwargs)
+        flag = {name: command[command.index(name) + 1] for name in ("--plan", "--result")}
+        plan = json.loads(Path(flag["--plan"]).read_text(encoding="utf-8"))
+        seen["plan"] = plan
+        stage = Path(plan["stage_dir"])
+        rendered = stage / "render-fake.mp4"
+        rendered.write_bytes((Path(plan["timeline_path"]).parent / "output.mp4").read_bytes())
+        Path(flag["--result"]).write_text(
+            json.dumps({"ok": True, "output": str(rendered), "remaining_project_names": []}), encoding="utf-8"
+        )
+        return subprocess.CompletedProcess(command, 0)
+
+    def resolve_here(job_dir, timeline_file, out_path, **kwargs):
+        return finish_with_resolve(
+            job_dir,
+            timeline_file,
+            out_path,
+            python=fake_python,
+            executable=fake_exe,
+            lock_path=tmp_path / "resolve.lock",
+            **kwargs,
+        )
+
+    _, h = make_tenant("studio")
+    p = transcribed(client, h, media_bytes)
+    url = f"/v1/studio/projects/{p['id']}"
+    monkeypatch.setenv("VS_RESOLVE", "true")
+    monkeypatch.setattr(finisher, "finish_with_resolve", resolve_here)
+    monkeypatch.setattr(subprocess, "run", fake_driver)
+    get_settings.cache_clear()
+    try:
+        job = run(client, h, client.post(f"{url}/render", json={}, headers=h))
+    finally:
+        get_settings.cache_clear()
+    assert job["status"] == "succeeded", job["error"]
+    assert job["result"]["finisher"] == "resolve", job["result"]
+    plan = seen["plan"]
+    assert (plan["width"], plan["height"]) == (640, 360)
+    [media] = plan["media_paths"]
+    assert Path(media).resolve().parent == Path(plan["timeline_path"]).resolve().parent and Path(media).is_file()
+    assert download(client, h, job["id"], "output.mp4", tmp_path).stat().st_size > 0

@@ -118,6 +118,18 @@ def make_tenant(database):
 
 
 @pytest.fixture(autouse=True)
+def _default_settings_per_test(monkeypatch):
+    """Every test starts and ends with the default settings. A cached Settings from a test that turned DaVinci
+    Resolve on must never reach the next test, or that test would launch Resolve for real."""
+    from video_studio.config import get_settings
+
+    monkeypatch.delenv("VS_RESOLVE", raising=False)
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
 def _offline_dns(monkeypatch):
     """Provider download URLs are resolved by netguard; tests are offline, so resolve every host to a public
     documentation address unless a test overrides socket.getaddrinfo itself."""
