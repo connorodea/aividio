@@ -322,6 +322,18 @@ class VoiceboxConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class PlatformConnection(Base):
+    """A tenant's sealed credential for one publishing platform other than YouTube (UPS-683). tenant_secrets uses the
+    tenant id as associated data, so a row copied to another tenant does not open."""
+
+    __tablename__ = "platform_connections"
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(32), primary_key=True)
+    token_sealed: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class PublicationState(enum.StrEnum):
     """Lifecycle of one publication (docs/PUBLICATIONS.md)."""
 
