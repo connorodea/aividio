@@ -162,6 +162,38 @@ def test_client_endpoints_payload_and_params():
             return httpx.Response(200, json={"files": [{"name": "f.mp4"}]})
         if path == "/v1/jobs":
             return httpx.Response(200, json=[{"id": "job1"}])
+        if path == "/v1/caption-fonts/f1":
+            return httpx.Response(200, json={"id": "f1", "family": "Brand Sans"})
+        if path == "/v1/drafts" and request.method == "POST":
+            return httpx.Response(201, json={"id": "d1"})
+        if path == "/v1/drafts":
+            return httpx.Response(200, json=[{"id": "d1"}])
+        if path == "/v1/drafts/d1/render":
+            return httpx.Response(202, json={"id": "job9"})
+        if path == "/v1/drafts/d1" and request.method == "DELETE":
+            return httpx.Response(204)
+        if path == "/v1/drafts/d1":
+            return httpx.Response(200, json={"id": "d1", "title": "t"})
+        if path == "/v1/account":
+            return httpx.Response(200, json={"plan": "pro"})
+        if path == "/ready":
+            return httpx.Response(503, json={"status": "degraded", "redis": "down"})
+        if path == "/v1/uploads":
+            return httpx.Response(200, json=[{"id": "u1"}])
+        if path == "/v1/uploads/u1":
+            return httpx.Response(200, json={"id": "u1", "status": "deleted"})
+        if path == "/v1/webhooks/secret" and request.method == "POST":
+            return httpx.Response(201, json={"secret": "whsec_x", "created_at": "2026-11-06T12:00:00"})
+        if path == "/v1/webhooks/secret":
+            return httpx.Response(200, json={"configured": True, "created_at": "2026-11-01T10:00:00"})
+        if path == "/v1/jobs/job1/webhook":
+            return httpx.Response(200, json={"status": "delivered", "attempts": 1})
+        if path == "/v1/channels/ch1/versions/2":
+            return httpx.Response(200, json={"version": 2, "config": {"niche": "tides"}})
+        if path == "/v1/channels/ch1/credential" and request.method == "PUT":
+            return httpx.Response(200, json={"id": "ch1", "credential": {"connected": True}})
+        if path == "/v1/channels/ch1/credential" and request.method == "DELETE":
+            return httpx.Response(204)
         raise AssertionError(path)
 
     c = Client(ClientConfig("http://api", "sek"), http=_mock(handler))
@@ -194,6 +226,42 @@ def test_client_endpoints_payload_and_params():
     assert c.purge("job1")["purged_at"] == "2026-01-01T00:00:00"
     assert seen[-1][:4] == ("POST", "/v1/jobs/job1/purge", {}, {"confirm_downloaded": True})
     assert c.files("job1") == [{"name": "f.mp4"}]  # unwraps the "files" envelope
+    assert c.get_font("f1") == {"id": "f1", "family": "Brand Sans"}
+    assert seen[-1][:2] == ("GET", "/v1/caption-fonts/f1")
+    assert c.account() == {"plan": "pro"}
+    assert seen[-1][:2] == ("GET", "/v1/account")
+    assert c.ready() == {"status": "degraded", "redis": "down"}  # a 503 still returns the per-dependency body
+    assert seen[-1][:2] == ("GET", "/ready")
+    assert c.create_draft("cats", style="story") == {"id": "d1"}
+    assert seen[-1][:2] == ("POST", "/v1/drafts") and seen[-1][3] == {"topic": "cats", "style": "story"}
+    assert c.create_draft("cats", script="Hi.")["id"] == "d1" and seen[-1][3] == {"topic": "cats", "script": "Hi."}
+    assert c.drafts(limit=5) == [{"id": "d1"}]
+    assert seen[-1][:3] == ("GET", "/v1/drafts", {"limit": "5"})
+    assert c.draft("d1")["title"] == "t"
+    assert seen[-1][:2] == ("GET", "/v1/drafts/d1")
+    assert c.update_draft("d1", title="New") == {"id": "d1", "title": "t"}
+    assert seen[-1][:2] == ("PATCH", "/v1/drafts/d1") and seen[-1][3] == {"title": "New"}
+    assert c.delete_draft("d1") is None  # 204 has no body
+    assert seen[-1][:2] == ("DELETE", "/v1/drafts/d1")
+    assert c.render_draft("d1", template="calm", effects=False, voice=None) == {"id": "job9"}
+    assert seen[-1][:2] == ("POST", "/v1/drafts/d1/render") and seen[-1][3] == {"template": "calm", "effects": False}
+    assert c.uploads(limit=5) == [{"id": "u1"}]
+    assert seen[-1][:3] == ("GET", "/v1/uploads", {"limit": "5"})
+    assert c.delete_upload("u1")["status"] == "deleted"
+    assert seen[-1][:2] == ("DELETE", "/v1/uploads/u1")
+    assert c.create_webhook_secret()["secret"] == "whsec_x"
+    assert seen[-1][:2] == ("POST", "/v1/webhooks/secret")
+    assert c.webhook_secret() == {"configured": True, "created_at": "2026-11-01T10:00:00"}
+    assert seen[-1][:2] == ("GET", "/v1/webhooks/secret")
+    assert c.job_webhook("job1")["status"] == "delivered"
+    assert seen[-1][:2] == ("GET", "/v1/jobs/job1/webhook")
+    assert c.channel_version("ch1", 2) == {"version": 2, "config": {"niche": "tides"}}
+    assert seen[-1][:2] == ("GET", "/v1/channels/ch1/versions/2")
+    cred = {"client_id": "c", "client_secret": "s", "refresh_token": "r"}
+    assert c.put_channel_credential("ch1", cred)["credential"] == {"connected": True}
+    assert seen[-1][:2] == ("PUT", "/v1/channels/ch1/credential") and seen[-1][3] == cred
+    assert c.delete_channel_credential("ch1") is None  # 204 has no body
+    assert seen[-1][:2] == ("DELETE", "/v1/channels/ch1/credential")
 
 
 def test_client_default_http_uses_base_url_and_auth():

@@ -167,8 +167,60 @@ class Client:
         dest.write_bytes(r.content)
         return dest
 
+    def create_draft(self, topic: str, script: str | None = None, style: str | None = None) -> dict:
+        body = {"topic": topic, "script": script, "style": style}
+        return self._check(self.http.post("/v1/drafts", json={k: v for k, v in body.items() if v is not None}))
+
+    def drafts(self, limit: int = 50) -> list:
+        return self._check(self._get("/v1/drafts", params={"limit": limit}))
+
+    def draft(self, draft_id: str) -> dict:
+        return self._check(self._get(f"/v1/drafts/{draft_id}"))
+
+    def update_draft(self, draft_id: str, title: str | None = None, script: str | None = None) -> dict:
+        body = {"title": title, "script": script}
+        return self._check(
+            self.http.patch(f"/v1/drafts/{draft_id}", json={k: v for k, v in body.items() if v is not None})
+        )
+
+    def delete_draft(self, draft_id: str) -> None:
+        r = self.http.delete(f"/v1/drafts/{draft_id}")
+        if r.is_error:
+            self._check(r)
+
+    def render_draft(
+        self,
+        draft_id: str,
+        template: str | None = None,
+        transition: str | None = None,
+        effects: bool | None = None,
+        voice: str | None = None,
+        speed: float | None = None,
+        visuals: str | None = None,
+        caption_style: str | None = None,
+        caption_font: str | None = None,
+        caption_emoji: bool | None = None,
+    ) -> dict:
+        """Only options that are set are sent, so the server's defaults apply otherwise."""
+        options = {
+            "template": template,
+            "transition": transition,
+            "effects": effects,
+            "voice": voice,
+            "speed": speed,
+            "visuals": visuals,
+            "caption_style": caption_style,
+            "caption_font": caption_font,
+            "caption_emoji": caption_emoji,
+        }
+        body = {k: v for k, v in options.items() if v is not None}
+        return self._check(self.http.post(f"/v1/drafts/{draft_id}/render", json=body))
+
     def caption_fonts(self) -> list:
         return self._check(self._get("/v1/caption-fonts"))
+
+    def get_font(self, font_id: str) -> dict:
+        return self._check(self._get(f"/v1/caption-fonts/{font_id}"))
 
     def upload_caption_font(self, path: Path, license_attestation: str, name: str = "") -> dict:
         params = {"filename": path.name, "license_attestation": license_attestation, "name": name}
@@ -188,6 +240,15 @@ class Client:
     def delete_asset(self, name: str) -> dict:
         return self._check(self.http.delete(f"/v1/assets/{name}"))
 
+    def create_webhook_secret(self) -> dict:
+        return self._check(self.http.post("/v1/webhooks/secret"))
+
+    def webhook_secret(self) -> dict:
+        return self._check(self._get("/v1/webhooks/secret"))
+
+    def job_webhook(self, job_id: str) -> dict:
+        return self._check(self._get(f"/v1/jobs/{job_id}/webhook"))
+
     def channels(self) -> list:
         return self._check(self._get("/v1/channels"))
 
@@ -199,6 +260,17 @@ class Client:
 
     def update_channel(self, profile_id: str, body: dict) -> dict:
         return self._check(self.http.patch(f"/v1/channels/{profile_id}", json=body))
+
+    def channel_version(self, profile_id: str, version: int) -> dict:
+        return self._check(self._get(f"/v1/channels/{profile_id}/versions/{version}"))
+
+    def put_channel_credential(self, profile_id: str, credential: dict) -> dict:
+        return self._check(self.http.put(f"/v1/channels/{profile_id}/credential", json=credential))
+
+    def delete_channel_credential(self, profile_id: str) -> None:
+        r = self.http.delete(f"/v1/channels/{profile_id}/credential")
+        if r.is_error:
+            self._check(r)
 
     def publications(self, channel_id: str | None = None, state: str | None = None, limit: int = 100) -> list:
         params: dict = {"limit": limit}
@@ -260,6 +332,12 @@ class Client:
                 offset = self._check(r)["received_bytes"]
                 on_progress(offset, total)
         return self._check(self.http.post(f"/v1/uploads/{up['id']}/complete", timeout=300))
+
+    def uploads(self, limit: int = 20) -> list:
+        return self._check(self._get("/v1/uploads", params={"limit": limit}))
+
+    def delete_upload(self, upload_id: str) -> dict:
+        return self._check(self.http.delete(f"/v1/uploads/{upload_id}"))
 
     def create_caption_job(self, upload_id: str, options: dict | None = None) -> dict:
         body: dict = {"source_upload_id": upload_id}

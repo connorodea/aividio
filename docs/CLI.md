@@ -259,6 +259,9 @@ video-studio pilot-register --tenant <id> --channel operator-daily --package pil
 video-studio channels list                                    # id, slug, version, channel, credential
 video-studio channels show <profile id>                       # current config as JSON
 video-studio channels edit <profile id> --config operator-daily.json --youtube-channel-id UC...   # new version
+video-studio channels version <profile id> 2                  # an older config version, as jobs made from it saw it
+video-studio channels credential set <profile id> --from-youtube-login   # or --file token.json (never a flag value)
+video-studio channels credential remove <profile id>         # asks you to type 'delete'; --yes skips the question
 ```
 
 Publications ([PUBLICATIONS.md](PUBLICATIONS.md)) take a finished job to YouTube only after you approve the exact

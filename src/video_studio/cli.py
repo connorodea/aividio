@@ -1,5 +1,6 @@
 import argparse
 import getpass
+import importlib
 import json
 import re
 import subprocess
@@ -11,6 +12,25 @@ from pathlib import Path
 from video_studio import __version__
 
 TERMINAL = {"succeeded", "failed", "cancelled"}
+
+# Command groups that live in their own module, video_studio/cli_<name>.py. Each module has register(sub), which adds
+# its parsers to the top-level sub-command action and sets func=<handler> on each; main() dispatches them like the
+# built-in commands. A group can add to a built-in command (e.g. `fonts show`) through subcommands().
+# - One module per line, with a trailing comma, so parallel branches each add one line and merge cleanly.
+# - A group that extends a built-in command must also update that command's help text in main().
+# - Every module is imported on every run: one that fails to import breaks the whole CLI, so keep heavy or optional
+#   imports inside the handlers.
+# fmt: off
+GROUP_MODULES: tuple[str, ...] = (
+    "assets",
+    "fonts",
+    "drafts",
+    "uploads",
+    "webhooks",
+    "account",
+    "channels",
+)
+# fmt: on
 
 
 # ---------- server-side admin commands (run where the database is reachable) ----------
@@ -385,21 +405,68 @@ def _report(client, job: dict, out_root: Path, console, open_after: bool) -> dic
     return files
 
 
+def limit_1_100(value: str) -> int:
+    """argparse type for every --limit: the API accepts 1..100."""
+    try:
+        n = int(value)
+    except ValueError:
+        n = 0
+    if not 1 <= n <= 100:
+        raise argparse.ArgumentTypeError("must be a whole number between 1 and 100")
+    return n
+
+
+def confirm_delete(console, question: str, yes: bool) -> bool:
+    """True on --yes or a typed 'delete'; otherwise says so and returns False. `question` is the whole question."""
+    if yes:
+        return True
+    answer = input(f"{question} Type 'delete' to confirm: ")
+    if answer.strip().lower() != "delete":
+        console.print("not deleted")
+        return False
+    return True
+
+
+def read_script_file(path: str) -> str:
+    """A UTF-8 script file, with malformed markup refused here with the message the API would give (422)."""
+    try:
+        script = Path(path).expanduser().read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SystemExit(f"cannot read script file: {exc}") from exc
+    # lazy on purpose: script_text pulls in pydantic and the timeline models, which every other command avoids
+    from video_studio.script_text import parse_script
+
+    try:
+        parse_script(script)
+    except ValueError as exc:
+        raise SystemExit(f"script file: {exc}") from exc
+    return script
+
+
+def upload_with_progress(c, src: Path, console) -> dict:
+    """Resumable upload of `src` with a progress bar; returns the server's upload record."""
+    from rich.progress import BarColumn, DownloadColumn, Progress, TransferSpeedColumn
+
+    with Progress("uploading", BarColumn(), DownloadColumn(), TransferSpeedColumn(), console=console) as bar:
+        task = bar.add_task("upload", total=src.stat().st_size)
+        return c.upload(src, lambda sent, _total: bar.update(task, completed=sent))
+
+
+def finish_job(c, job_id: str, console, out: Path, open_after: bool = False) -> int:
+    """Watch a job, then print the visuals note and download and preview the files. 1 if it did not succeed."""
+    job = _watch(c, job_id, console)
+    if job["status"] != "succeeded":
+        console.print(f"[red]job {job['status']}:[/] {job.get('error') or ''}")
+        return 1
+    _print_visuals(job, console)
+    _report(c, job, out, console, open_after)
+    return 0
+
+
 def _make(args: argparse.Namespace) -> int:
     console = _console()
     c = _client()
-    script = None
-    if getattr(args, "script_file", None):
-        try:
-            script = Path(args.script_file).expanduser().read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            raise SystemExit(f"cannot read script file: {exc}") from exc
-        from video_studio.script_text import parse_script
-
-        try:  # malformed markup is refused here with the same message the API would give (422)
-            parse_script(script)
-        except ValueError as exc:
-            raise SystemExit(f"script file: {exc}") from exc
+    script = read_script_file(args.script_file) if getattr(args, "script_file", None) else None
     extra: dict = {"script": script} if script is not None else {}
     if getattr(args, "transition", None):
         extra["transition"] = args.transition
@@ -413,13 +480,7 @@ def _make(args: argparse.Namespace) -> int:
         args.topic, args.idempotency_key, args.template, **extra, **_voice_kwargs(args), **_caption_kwargs(args)
     )
     console.print(f"created job [magenta]{job['id']}[/] with template [bold]{job['template']}[/]")
-    job = _watch(c, job["id"], console)
-    if job["status"] != "succeeded":
-        console.print(f"[red]job {job['status']}:[/] {job.get('error') or ''}")
-        return 1
-    _print_visuals(job, console)
-    _report(c, job, Path(args.out), console, args.open)
-    return 0
+    return finish_job(c, job["id"], console, Path(args.out), args.open)
 
 
 def _print_visuals(job: dict, console) -> None:
@@ -471,12 +532,8 @@ def _caption(args: argparse.Namespace) -> int:
     options = _caption_options(args)
     if args.local:
         return _caption_local(src, options, Path(args.out), console, args.open)
-    from rich.progress import BarColumn, DownloadColumn, Progress, TransferSpeedColumn
-
     c = _client()
-    with Progress("uploading", BarColumn(), DownloadColumn(), TransferSpeedColumn(), console=console) as bar:
-        task = bar.add_task("upload", total=src.stat().st_size)
-        up = c.upload(src, lambda sent, _total: bar.update(task, completed=sent))
+    up = upload_with_progress(c, src, console)
     size = f"{up['width']}x{up['height']}, {up['duration_ms'] / 1000:.1f} s"
     console.print(f"upload [magenta]{up['id']}[/] ready: {size}")
     job = c.create_caption_job(up["id"], options)
@@ -653,13 +710,14 @@ def _repurpose(args: argparse.Namespace) -> int:
 
 
 YT_DIR = Path.home() / ".config" / "video-studio"
+YT_TOKEN = "youtube_token.json"  # noqa: S105  (a file name: the token file `youtube login` saves in YT_DIR)
 
 
 def _youtube_login(args: argparse.Namespace) -> int:
     from video_studio.youtube import login
 
-    login(Path(args.client_secrets).expanduser(), YT_DIR / "youtube_token.json", open_browser=not args.no_browser)
-    _console().print(f"[green]YouTube connected[/] — token saved to {YT_DIR / 'youtube_token.json'} (mode 600)")
+    login(Path(args.client_secrets).expanduser(), YT_DIR / YT_TOKEN, open_browser=not args.no_browser)
+    _console().print(f"[green]YouTube connected[/] — token saved to {YT_DIR / YT_TOKEN} (mode 600)")
     return 0
 
 
@@ -702,7 +760,7 @@ def _publish(args: argparse.Namespace) -> int:
     if job["status"] != "succeeded":
         console.print(f"[red]job is {job['status']}; only succeeded jobs can be published[/]")
         return 1
-    creds = load_credentials(YT_DIR / "youtube_token.json")
+    creds = load_credentials(YT_DIR / YT_TOKEN)
     with tempfile.TemporaryDirectory() as tmp:
         files = c.files(job["id"])
         video = c.download(files["output.mp4"], Path(tmp) / "output.mp4")
@@ -1146,14 +1204,12 @@ def _cancel(args: argparse.Namespace) -> int:
 
 def _purge(args: argparse.Namespace) -> int:
     console = _console()
-    if not args.yes:
-        answer = input(
-            f"Have you downloaded and saved job {args.job_id[:8]}? Its video will be deleted from the "
-            "server and cannot be recovered. Type 'delete' to confirm: "
-        )
-        if answer.strip().lower() != "delete":
-            console.print("not deleted")
-            return 1
+    question = (
+        f"Have you downloaded and saved job {args.job_id[:8]}? Its video will be deleted from the "
+        "server and cannot be recovered."
+    )
+    if not confirm_delete(console, question, args.yes):
+        return 1
     job = _client().purge(args.job_id)
     console.print(f"job {job['id'][:8]}: files deleted from the server at {job['purged_at']}")
     return 0
@@ -1223,6 +1279,27 @@ def _demo(args: argparse.Namespace) -> int:
     passed = all(ok for _, ok, _ in checks)
     console.print(f"[bold {'green' if passed else 'red'}]{sum(ok for _, ok, _ in checks)}/{len(checks)} passed[/]")
     return 0 if passed else 1
+
+
+def subcommands(
+    sub: argparse._SubParsersAction, name: str, metavar: str = "COMMAND", **kw
+) -> argparse._SubParsersAction:
+    """The sub-command action of top-level command `name`, so a group module can add to a built-in command.
+    If `name` is not a command yet, it is created with `kw` (e.g. help=...) and an empty, required sub-command action
+    whose dest is `<name>_cmd` (hyphens become underscores)."""
+    parser = sub.choices.get(name)
+    if parser is None:
+        parser = sub.add_parser(name, **kw)
+        return parser.add_subparsers(dest=f"{name.replace('-', '_')}_cmd", required=True, metavar=metavar)
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return action
+    raise ValueError(f"command {name!r} has no sub-commands to add to")
+
+
+def _register_groups(sub: argparse._SubParsersAction) -> None:
+    for name in GROUP_MODULES:
+        importlib.import_module(f"video_studio.cli_{name}").register(sub)
 
 
 def _menu(args: argparse.Namespace) -> int:
@@ -1395,7 +1472,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="videos")
     p.set_defaults(func=_caption_styles)
 
-    p = sub.add_parser("fonts", help="Your caption fonts: list, upload (TTF/OTF) or delete")
+    p = sub.add_parser("fonts", help="Your caption fonts: list, upload (TTF/OTF), show or delete")
     fsub = p.add_subparsers(dest="fcmd", required=True)
     f = fsub.add_parser("list")
     f.set_defaults(func=_fonts)
@@ -1408,7 +1485,9 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("font_id")
     f.set_defaults(func=_fonts)
 
-    p = sub.add_parser("channels", help="Your channel profiles (docs/CHANNELS.md): list, show, create, edit")
+    p = sub.add_parser(
+        "channels", help="Your channel profiles (docs/CHANNELS.md): list, show, create, edit, version, credential"
+    )
     csub = p.add_subparsers(dest="ccmd", required=True)
     f = csub.add_parser("list")
     f.set_defaults(func=_channels)
@@ -1434,7 +1513,7 @@ def main(argv: list[str] | None = None) -> int:
     f = psub.add_parser("list")
     f.add_argument("--channel", help="channel profile id")
     f.add_argument("--state", choices=PUBLICATION_STATES)
-    f.add_argument("--limit", type=int, default=100)
+    f.add_argument("--limit", type=limit_1_100, default=100)
     f.set_defaults(func=_publications)
     for name in ("create", "edit"):
         f = psub.add_parser(name)
@@ -1484,7 +1563,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=_show)
 
     p = sub.add_parser("jobs", help="List recent jobs")
-    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--limit", type=limit_1_100, default=20)
     p.set_defaults(func=_jobs)
 
     p = sub.add_parser("purge", help="Delete a downloaded job's video from the server")
@@ -1577,6 +1656,8 @@ def main(argv: list[str] | None = None) -> int:
     fa_bind.add_argument("--agent-id", help="Agent ID to bind (default: FilmFusion Studio Agent)")
     fa_bind.add_argument("--fish-api-key", help="Fish Audio API key (default: VS_FISH_API_KEY)")
     fa_bind.set_defaults(func=_fish_agent)
+
+    _register_groups(sub)
 
     args = parser.parse_args(argv)
     if args.no_color:
