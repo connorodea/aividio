@@ -90,6 +90,7 @@ def current_tenant(request: Request, db: DbSession, authorization: Annotated[str
     if key is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid API key", headers={"WWW-Authenticate": "Bearer"})
     bind(tenant_id=str(key.tenant_id))
+    request.state.api_key_id = key.id  # GET /v1/keys marks it "current"; revoking it needs confirm_self
     limiter = _limiter()
     if limiter:
         from video_studio.ratelimit import LIMITS, tier_for
@@ -107,6 +108,137 @@ def current_tenant(request: Request, db: DbSession, authorization: Annotated[str
 
 
 TenantId = Annotated[uuid.UUID, Depends(current_tenant)]
+
+
+# ---------- API keys (PR-02): list, create and revoke this tenant's keys; rotation is create then revoke ----------
+
+# A leaked key can mint more keys, so cap how many can be live at once; revoking frees a slot.
+MAX_ACTIVE_KEYS = 20
+
+
+class ApiKeyOut(BaseModel):
+    """Never carries the raw key or its hash: the id is how a key is named."""
+
+    id: uuid.UUID
+    created_at: datetime
+    revoked_at: datetime | None
+    active: bool
+    current: bool = Field(description="true for the key that authenticated this request")
+
+
+class ApiKeyCreated(ApiKeyOut):
+    api_key: str = Field(description="the raw key; shown only in this response")
+
+
+def _key_out(key: ApiKey, request: Request) -> ApiKeyOut:
+    return ApiKeyOut(
+        id=key.id,
+        created_at=key.created_at,
+        revoked_at=key.revoked_at,
+        active=key.revoked_at is None,
+        current=key.id == getattr(request.state, "api_key_id", None),
+    )
+
+
+def _active_keys(db: Session, tenant_id: uuid.UUID) -> int:
+    return len(db.execute(select(ApiKey.id).where(ApiKey.tenant_id == tenant_id, ApiKey.revoked_at.is_(None))).all())
+
+
+def _lock_tenant(db: Session, tenant_id: uuid.UUID, request: Request | None = None) -> None:
+    """Serialize key changes per tenant, refresh ORM state, and verify the caller's key was not just revoked."""
+    db.execute(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update())
+    db.expire_all()
+    caller_id = getattr(request.state, "api_key_id", None) if request is not None else None
+    if caller_id is not None:
+        still_active = db.execute(
+            select(ApiKey.id).where(ApiKey.id == caller_id, ApiKey.tenant_id == tenant_id, ApiKey.revoked_at.is_(None))
+        ).scalar_one_or_none()
+        if still_active is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid API key", headers={"WWW-Authenticate": "Bearer"})
+
+
+@app.get("/v1/keys", response_model=list[ApiKeyOut])
+def list_keys(tenant_id: TenantId, request: Request, db: DbSession) -> list[ApiKeyOut]:
+    keys = db.execute(
+        select(ApiKey).where(ApiKey.tenant_id == tenant_id).order_by(ApiKey.created_at, ApiKey.id)
+    ).scalars()
+    return [_key_out(k, request) for k in keys]
+
+
+@app.post("/v1/keys", status_code=status.HTTP_201_CREATED, response_model=ApiKeyCreated)
+def create_key(tenant_id: TenantId, request: Request, db: DbSession) -> ApiKeyCreated:
+    from video_studio.db import create_api_key
+
+    _lock_tenant(db, tenant_id, request)
+    if _active_keys(db, tenant_id) >= MAX_ACTIVE_KEYS:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"{MAX_ACTIVE_KEYS} active keys already; revoke one before creating another"
+        )
+    key, raw = create_api_key(db, tenant_id)
+    db.commit()
+    audit("api_key.created", credential_id=str(key.id))
+    return ApiKeyCreated(**_key_out(key, request).model_dump(), api_key=raw)
+
+
+@app.post("/v1/keys/{key_id}/revoke", response_model=ApiKeyOut)
+def revoke_key(
+    tenant_id: TenantId,
+    key_id: uuid.UUID,
+    request: Request,
+    db: DbSession,
+    confirm_self: Annotated[bool, Query(description="required to revoke the key this request uses")] = False,
+) -> ApiKeyOut:
+    _lock_tenant(db, tenant_id, request)
+    key = db.execute(
+        select(ApiKey)
+        .where(ApiKey.id == key_id, ApiKey.tenant_id == tenant_id)
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if key is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "API key not found")
+    if key.revoked_at is not None:
+        return _key_out(key, request)
+    is_self = key.id == getattr(request.state, "api_key_id", None)
+    if is_self and not confirm_self:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "this is the key this request uses; pass ?confirm_self=true to revoke it",
+        )
+    if _active_keys(db, tenant_id) <= 1:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "cannot revoke the tenant's last active key; create another key first"
+        )
+    key.revoked_at = utcnow()
+    db.commit()
+    audit("api_key.revoked", credential_id=str(key.id), self_revoke=is_self)
+    return _key_out(key, request)
+
+
+@app.post("/v1/keys/{key_id}/rotate", status_code=status.HTTP_201_CREATED, response_model=ApiKeyCreated)
+def rotate_key(tenant_id: TenantId, key_id: uuid.UUID, request: Request, db: DbSession) -> ApiKeyCreated:
+    from video_studio.db import create_api_key
+
+    _lock_tenant(db, tenant_id, request)
+    key = db.execute(
+        select(ApiKey)
+        .where(ApiKey.id == key_id, ApiKey.tenant_id == tenant_id)
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if key is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "API key not found")
+    if key.revoked_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "API key is already revoked")
+    if _active_keys(db, tenant_id) > MAX_ACTIVE_KEYS:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"more than {MAX_ACTIVE_KEYS} active keys already; revoke extras before rotating"
+        )
+    is_self = key.id == getattr(request.state, "api_key_id", None)
+    key.revoked_at = utcnow()
+    new_key, raw = create_api_key(db, tenant_id)
+    db.commit()
+    audit("api_key.created", credential_id=str(new_key.id), rotated_from=str(key.id))
+    audit("api_key.revoked", credential_id=str(key.id), self_revoke=is_self, replaced_by=str(new_key.id))
+    return ApiKeyCreated(**_key_out(new_key, request).model_dump(), api_key=raw)
 
 
 # Resolved at creation time to the tenant's recommended template (GET /v1/recommendations).

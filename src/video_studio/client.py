@@ -41,8 +41,11 @@ class ClientConfig:
     def save(self) -> Path:
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         tmp = CONFIG_PATH.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"url": self.url, "api_key": self.api_key}))
-        tmp.chmod(stat.S_IRUSR | stat.S_IWUSR)
+        # Created 0600 (the umask can only narrow it), so the key is never readable by others, even briefly.
+        fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
+        with os.fdopen(fd, "w") as fh:
+            os.fchmod(fh.fileno(), stat.S_IRUSR | stat.S_IWUSR)  # an older .tmp left behind keeps its own mode
+            fh.write(json.dumps({"url": self.url, "api_key": self.api_key}))
         tmp.replace(CONFIG_PATH)
         return CONFIG_PATH
 
@@ -239,6 +242,21 @@ class Client:
 
     def delete_asset(self, name: str) -> dict:
         return self._check(self.http.delete(f"/v1/assets/{name}"))
+
+    def keys(self) -> list:
+        return self._check(self._get("/v1/keys"))
+
+    def create_key(self) -> dict:
+        """A new API key for this tenant; `api_key` in the answer is the raw key, shown only this once."""
+        return self._check(self.http.post("/v1/keys"))
+
+    def revoke_key(self, key_id: str, confirm_self: bool = False) -> dict:
+        params = {"confirm_self": "true"} if confirm_self else None
+        return self._check(self.http.post(f"/v1/keys/{key_id}/revoke", params=params))
+
+    def rotate_key(self, key_id: str) -> dict:
+        """Replace `key_id` with a new API key in one step; `api_key` in the answer is shown only this once."""
+        return self._check(self.http.post(f"/v1/keys/{key_id}/rotate"))
 
     def create_webhook_secret(self) -> dict:
         return self._check(self.http.post("/v1/webhooks/secret"))

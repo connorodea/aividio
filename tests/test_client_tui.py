@@ -1,7 +1,9 @@
 import array
 import json
+import os
 import stat
 import time as time_mod
+from pathlib import Path
 
 import httpx
 import pytest
@@ -56,6 +58,29 @@ def test_config_save_atomic_and_private(monkeypatch, tmp_path):
     assert not path.with_suffix(".tmp").exists()
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert json.loads(path.read_text()) == {"url": "http://x", "api_key": "k"}
+
+
+def test_config_save_never_creates_a_readable_file(monkeypatch, tmp_path):
+    """The key file is 0600 from the moment it exists, even under a permissive umask (PR-02 review)."""
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(client_mod, "CONFIG_PATH", path)
+    created = []
+    real_open = os.open
+
+    def spy_open(name, flags, mode=0o777, *a, **k):
+        fd = real_open(name, flags, mode, *a, **k)
+        if flags & os.O_CREAT:
+            created.append((Path(name).name, stat.S_IMODE(os.fstat(fd).st_mode)))
+        return fd
+
+    monkeypatch.setattr(client_mod.os, "open", spy_open)
+    old_umask = os.umask(0)
+    try:
+        ClientConfig("http://x", "k").save()
+    finally:
+        os.umask(old_umask)
+    assert created == [("config.tmp", 0o600)]
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 # ---------------------------------------------------------------- client GETs
@@ -162,6 +187,14 @@ def test_client_endpoints_payload_and_params():
             return httpx.Response(200, json={"files": [{"name": "f.mp4"}]})
         if path == "/v1/jobs":
             return httpx.Response(200, json=[{"id": "job1"}])
+        if path == "/v1/keys" and request.method == "GET":
+            return httpx.Response(200, json=[{"id": "k1", "current": True}])
+        if path == "/v1/keys":
+            return httpx.Response(201, json={"id": "k2", "api_key": "vs_new"})
+        if path == "/v1/keys/k1/revoke":
+            return httpx.Response(200, json={"id": "k1", "active": False})
+        if path == "/v1/keys/k1/rotate":
+            return httpx.Response(201, json={"id": "k3", "api_key": "vs_rotated", "active": True})
         if path == "/v1/caption-fonts/f1":
             return httpx.Response(200, json={"id": "f1", "family": "Brand Sans"})
         if path == "/v1/drafts" and request.method == "POST":
@@ -226,6 +259,16 @@ def test_client_endpoints_payload_and_params():
     assert c.purge("job1")["purged_at"] == "2026-01-01T00:00:00"
     assert seen[-1][:4] == ("POST", "/v1/jobs/job1/purge", {}, {"confirm_downloaded": True})
     assert c.files("job1") == [{"name": "f.mp4"}]  # unwraps the "files" envelope
+    assert c.keys() == [{"id": "k1", "current": True}]
+    assert seen[-1][:2] == ("GET", "/v1/keys")
+    assert c.create_key() == {"id": "k2", "api_key": "vs_new"}
+    assert seen[-1][:2] == ("POST", "/v1/keys")
+    assert c.revoke_key("k1")["active"] is False
+    assert seen[-1][:3] == ("POST", "/v1/keys/k1/revoke", {})
+    c.revoke_key("k1", confirm_self=True)
+    assert seen[-1][:3] == ("POST", "/v1/keys/k1/revoke", {"confirm_self": "true"})
+    assert c.rotate_key("k1") == {"id": "k3", "api_key": "vs_rotated", "active": True}
+    assert seen[-1][:3] == ("POST", "/v1/keys/k1/rotate", {})
     assert c.get_font("f1") == {"id": "f1", "family": "Brand Sans"}
     assert seen[-1][:2] == ("GET", "/v1/caption-fonts/f1")
     assert c.account() == {"plan": "pro"}

@@ -615,6 +615,58 @@ its host); `503` — the preview could not be rendered.
 curl -s -H "Authorization: Bearer $KEY" -o heart.wav "$BASE/v1/voices/af_heart/preview"
 ```
 
+## API keys
+
+A tenant can hold several keys, so a key can be replaced without downtime: **rotate = create a new key, move your
+clients to it, then revoke the old one.** Keys are named by their `id`; the server stores only a SHA-256 of each key,
+so no route ever returns a stored key, its hash or part of it. A revoked key is refused with `401` on its next call.
+Every key change writes an audit event (`api_key.created`, `api_key.revoked`) with the key id, never the key.
+
+From the CLI: `video-studio keys list | create | revoke ID [--yes] [--confirm-self] | rotate [--yes]`. `rotate` creates
+a key, checks it works, saves it to the CLI config the way `login` does, then revokes the old key with the new one.
+It refuses when `VS_API_KEY` is set, since that variable overrides the config; then use `keys create` and `keys revoke`.
+Operators on the server: `video-studio revoke-key KEY_ID` (no last-key check) and `video-studio create-key TENANT_ID`
+(for a tenant that lost every key).
+
+### `GET /v1/keys`
+
+Every key of the caller's tenant, oldest first: `[{"id", "created_at", "revoked_at", "active", "current"}]`. `current`
+is `true` for the key that made this request.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/keys"
+```
+
+### `POST /v1/keys`
+
+Creates a key for the caller's tenant. Answers `201` with the same fields plus `api_key`, the raw key. It is shown only
+in this response, so store it. `409` when the tenant already has 20 active keys; revoke one first.
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $KEY" "$BASE/v1/keys"
+```
+
+### `POST /v1/keys/{key_id}/revoke`
+
+Revokes one key at once and answers `200` with the key (`active: false`, `revoked_at` set). Revoking a key that is
+already revoked changes nothing and answers the same. `404` for another tenant's key or an unknown id. `409` when
+`key_id` is the key this request uses, unless `?confirm_self=true` (so a client cannot lock itself out by mistake), and
+`409` when it is the tenant's last active key (create another first, or rotate it with `POST /v1/keys/{key_id}/rotate`).
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEW_KEY" "$BASE/v1/keys/$OLD_KEY_ID/revoke"
+```
+
+### `POST /v1/keys/{key_id}/rotate`
+
+Replaces `key_id` atomically: revokes `key_id` at once and answers `201` with a newly created key (`api_key` is the raw
+key, shown only in this response). Works even on the tenant's only active key or when the tenant is at the 20-active-key
+cap. `404` for another tenant's key or an unknown id. `409` when `key_id` is already revoked.
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $KEY" "$BASE/v1/keys/$OLD_KEY_ID/rotate"
+```
+
 ## Webhooks
 
 Pass `webhook_url` to `POST /v1/jobs` to be called when that job reaches `succeeded`, `failed` or `cancelled`, instead

@@ -772,7 +772,14 @@ def create_tenant(db: Session, name: str, plan: str = "free") -> tuple[Tenant, s
     tenant = Tenant(name=name, plan=plan)
     db.add(tenant)
     db.flush()
-    raw = API_KEY_PREFIX + secrets.token_urlsafe(32)
-    db.add(ApiKey(tenant_id=tenant.id, key_hash=hash_key(raw)))
-    db.flush()
+    _, raw = create_api_key(db, tenant.id)
     return tenant, raw
+
+
+def create_api_key(db: Session, tenant_id: uuid.UUID) -> tuple[ApiKey, str]:
+    """Add one API key to a tenant. The raw key is returned once; only its SHA-256 is stored."""
+    raw = API_KEY_PREFIX + secrets.token_urlsafe(32)
+    key = ApiKey(tenant_id=tenant_id, key_hash=hash_key(raw))
+    db.add(key)
+    db.flush()
+    return key, raw

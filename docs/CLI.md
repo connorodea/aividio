@@ -172,6 +172,15 @@ Switch to production: press `8`, click **Production**, paste your production key
 
 Check a broken setup: press `9`; every FAIL row says what is wrong.
 
+Replace a leaked or old API key (docs/API.md, "API keys"): `rotate` makes a new key, saves it to the CLI config, then
+revokes the old one. `revoke` asks you to type `revoke` unless you pass `--yes`.
+
+```bash
+video-studio keys list
+video-studio keys rotate
+video-studio keys revoke 3f2c0a5e-0000-0000-0000-000000000000
+```
+
 Choose the scene transition, or turn the film effects off (`video-studio transitions` lists the names):
 
 ```bash
