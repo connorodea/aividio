@@ -35,6 +35,9 @@ curl -X POST $API/v1/agent/conversations/$ID/messages -H "Authorization: Bearer 
 
 The request waits for the answer, for up to `VS_AGENT_MAX_RUN_SECONDS`. See [API.md](API.md#the-agent).
 
+From a terminal, `video-studio "make a 60 second video about tides"` (or `video-studio ask ...`) runs the same session
+and streams its replies; see [CLI.md](CLI.md#talk-to-the-agent).
+
 ## The dashboard screen
 
 **Agent** in the dashboard menu is the same API. Type a message and press Enter (Shift+Enter starts a new line); the first

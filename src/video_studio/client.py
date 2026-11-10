@@ -15,12 +15,19 @@ CONFIG_PATH = Path(os.environ.get("VS_CLI_CONFIG", Path.home() / ".config" / "vi
 
 class ClientError(RuntimeError):
     """An API or transport failure. `status` is the HTTP status (None for network errors); `retry_after` is the
-    server's Retry-After hint in seconds, when it sent one."""
+    server's Retry-After hint in seconds, when it sent one; `code` is the structured error code when present."""
 
-    def __init__(self, message: str, status: int | None = None, retry_after: float | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        status: int | None = None,
+        retry_after: float | None = None,
+        code: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.retry_after = retry_after
+        self.code = code
 
 
 @dataclass
@@ -71,8 +78,15 @@ class Client:
 
     def _check(self, r: httpx.Response) -> dict | list:
         if r.is_error:
+            code = None
             try:
-                detail = r.json().get("detail")
+                body = r.json()
+                detail = body.get("detail") if isinstance(body, dict) else body
+                if isinstance(detail, dict):
+                    code = detail.get("code")
+                    detail = detail.get("message") or detail.get("detail") or detail
+                elif isinstance(body, dict):
+                    code = body.get("code")
             except ValueError:
                 detail = r.text[:200]
             retry = r.headers.get("Retry-After")
@@ -80,6 +94,7 @@ class Client:
                 f"HTTP {r.status_code}: {detail}",
                 status=r.status_code,
                 retry_after=float(retry) if retry and retry.replace(".", "", 1).isdigit() else None,
+                code=code if isinstance(code, str) else None,
             )
         return r.json()
 
@@ -536,6 +551,46 @@ class Client:
             return self._check(
                 self.http.post("/v1/studio/media", files={"file": (path.name, f)}, data=data, timeout=600)
             )
+
+    # ---------- the agent: the same session API the dashboard uses (docs/AGENT.md) ----------
+
+    def agent_status(self) -> dict:
+        """`available` is false while the agent is off on the server; `reason` says why."""
+        return self._check(self._get("/v1/agent/status"))
+
+    def agent_start(self, title: str | None = None) -> dict:
+        body = {"title": title} if title else {}
+        return self._check(self.http.post("/v1/agent/conversations", json=body))
+
+    def agent_send(self, conversation_id: str, text: str) -> dict:
+        """Starts a run and returns at once (202). Follow it with agent_events."""
+        return self._check(
+            self.http.post(
+                f"/v1/agent/conversations/{conversation_id}/messages", params={"wait": "false"}, json={"text": text}
+            )
+        )
+
+    def agent_events(self, conversation_id: str, after: int = 0) -> list:
+        """Every event after seq `after`, oldest first. Poll with the last seq you saw."""
+        return self._check(self._get(f"/v1/agent/conversations/{conversation_id}/events", params={"after": after}))
+
+    def agent_answer(self, conversation_id: str, run_id: str, approve: bool) -> dict:
+        """Answers a waiting run and returns at once (202). Follow the rest of the run with agent_events."""
+        return self._check(
+            self.http.post(
+                f"/v1/agent/conversations/{conversation_id}/runs/{run_id}/answer",
+                params={"wait": "false"},
+                json={"approve": approve},
+            )
+        )
+
+    def agent_trace(self, conversation_id: str) -> list:
+        """Each run in this conversation with its model and tool calls (including any job_id a tool started)."""
+        return self._check(self._get(f"/v1/agent/conversations/{conversation_id}/trace"))
+
+    def agent_outcomes(self, conversation_id: str) -> list:
+        """Each video check (set_outcome) in this conversation, with its job id and revisions."""
+        return self._check(self._get(f"/v1/agent/conversations/{conversation_id}/outcomes"))
 
     def wait_for_job(self, job_id: str, timeout_s: float = 120.0) -> dict:
         """Hold on the job until it ends or `timeout_s` passes; the server holds each request up to 25 s."""

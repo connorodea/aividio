@@ -1,4 +1,5 @@
 import argparse
+import difflib
 import getpass
 import importlib
 import json
@@ -29,10 +30,16 @@ GROUP_MODULES: tuple[str, ...] = (
     "webhooks",
     "account",
     "channels",
+    "agent",
     "commissioning",
     "styles",
 )
 # fmt: on
+
+MAIN_EPILOG = """talk to the agent (docs/CLI.md, "Talk to the agent"):
+  video-studio "make a 60 second video about ocean tides"
+  video-studio ask "write a script about coffee, then make it into a video"
+"""
 
 
 # ---------- server-side admin commands (run where the database is reachable) ----------
@@ -1487,6 +1494,38 @@ def _register_groups(sub: argparse._SubParsersAction) -> None:
         importlib.import_module(f"video_studio.cli_{name}").register(sub)
 
 
+_COMMAND_ALIASES: dict[str, str] = {
+    "download": "show",
+    "get": "show",
+    "list": "jobs",
+    "ls": "jobs",
+    "delete": "purge",
+    "rm": "purge",
+    "remove": "purge",
+    "status": "watch",
+}
+
+
+def _route_free_text(argv: list[str], commands: set[str]) -> tuple[list[str], str | None]:
+    """Free text is a request to the agent: when the first word is not a command and more than one word follows (or it
+    is quoted), the words run as `ask`. A single bare word or a command typo (`mkae`, `download`, `lsit`) is never a
+    prompt: it stays a command error, with a did-you-mean hint when close to a command name. Returns (argv, hint)."""
+    first = next((i for i, token in enumerate(argv) if not token.startswith("-")), None)
+    if first is None or argv[first] in commands:
+        return argv, None
+    word = argv[first]
+    if " " not in word:
+        if word in _COMMAND_ALIASES:
+            return argv, f"invalid choice: '{word}'. Did you mean '{_COMMAND_ALIASES[word]}'?"
+        near = difflib.get_close_matches(word, sorted(commands | set(_COMMAND_ALIASES)), n=1, cutoff=0.6)
+        if near:
+            target = _COMMAND_ALIASES.get(near[0], near[0])
+            return argv, f"invalid choice: '{word}'. Did you mean '{target}'?"
+        if not any(not token.startswith("-") for token in argv[first + 1 :]):
+            return argv, None
+    return [*argv[:first], "ask", *argv[first:]], None
+
+
 def _menu(args: argparse.Namespace) -> int:
     from video_studio.menu.app import run
 
@@ -1495,7 +1534,10 @@ def _menu(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="video-studio", description="Video Studio CLI. Run with no command for the interactive app."
+        prog="video-studio",
+        description="Video Studio CLI. Run with no command for the interactive app.",
+        epilog=MAIN_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--no-color", action="store_true", help="no colors (same as NO_COLOR=1)")
@@ -1868,6 +1910,9 @@ def main(argv: list[str] | None = None) -> int:
 
     _register_groups(sub)
 
+    argv, hint = _route_free_text(list(sys.argv[1:] if argv is None else argv), set(sub.choices))
+    if hint:
+        parser.error(hint)
     args = parser.parse_args(argv)
     if args.no_color:
         import os

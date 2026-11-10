@@ -130,6 +130,8 @@ uv run video-studio login --url http://localhost:8080     # prompts for the key;
 uv run video-studio account                               # plan, limits and usage (--json for raw JSON)
 uv run video-studio doctor                                # check API, clock, /ready, key, latency, ffmpeg/ffprobe
 uv run video-studio make "How tides work" --open          # live progress, then downloads and preview
+uv run video-studio ask "How tides work"                  # talk to the agent (or pass quoted free text)
+uv run video-studio agent "How tides work"                # same (`agent` is an alias for `ask`)
 uv run video-studio drafts create "How tides work"        # script drafts: create | list | show | edit | render | delete
 uv run video-studio jobs                                  # recent jobs
 uv run video-studio commissioning list                   # video concepts to review and approve (Spectanda)
