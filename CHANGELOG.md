@@ -94,6 +94,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Fixed
 
+- graphics: chart agent refuses comma-only CSV, checks each number, rejects duplicate labels (UPS-682) (#221)
 - worker: kill a silent ffmpeg at the deadline and keep scheduler loops alive (UPS-694) (#212)
 - deploy: nginx body limit matches the API upload limits (UPS-694) (#206)
 - billing: apply Stripe events once and in order (UPS-663) (#202)

@@ -139,6 +139,7 @@ uv run video-studio styles                                # video types and AI m
 uv run video-studio watch <id> | show <id> | cancel <id>
 uv run video-studio caption talk.mp4 --style pop --open   # captions for your own video (styles: video-studio caption-styles)
 uv run video-studio uploads list                          # source/voiceover files: list | add | delete
+uv run video-studio record                                  # record yourself with Cap and send it to FilmFusion (import: record import <file>)
 uv run video-studio assets list                           # B-roll clip library: list | upload | delete
 uv run video-studio fonts list                            # tenant caption fonts: list | upload | show | delete
 uv run video-studio webhooks secret show                  # webhook signing secret (create | show) and status <job_id>

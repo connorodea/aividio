@@ -30,6 +30,7 @@ commercial launch.
 | jamiepine/voicebox (fork connorodea/voicebox) | MIT (GitHub license API, both repos, 2026-10-27) | `8af7efe62fab` | Bring-your-own TTS over its REST API only (docs/VOICEBOX.md). **No code vendored**; each tenant runs their own server. |
 | remotion-dev/remotion | Remotion License (company license required above a size) | `1ca84d5657ac` | **Not adopted.** |
 | IgorShadurin/app.yumcut.com | PolyForm Noncommercial 1.0.0 | `7423bb9f09b6` | **Do not reuse.** UX reference only. |
+| CapSoftware/Cap (`cap` CLI, used by `video-studio record`) | AGPL-3.0 (the MIT-licensed `cap-camera*`/`scap-*` crates are not used) | — (not vendored) | **External program only:** the user's own `cap` install runs as a subprocess with an argument list (`src/video_studio/cli_record.py`). No Cap source is copied, vendored, linked or imported. See `docs/RECORD.md`. |
 
 ### Adapted code
 
