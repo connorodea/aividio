@@ -745,12 +745,48 @@ def _batch(args: argparse.Namespace) -> int:
     return 0 if ok == len(batch["jobs"]) else 1
 
 
+def _scene_cuts_or_error(video: str | None) -> list[int] | None:
+    """Scene boundaries for --video / --snap-scenes; prints one plain line and returns None on failure."""
+    if not video:
+        return None
+    from video_studio.scenes import SceneError, detect_scenes, scene_cuts_ms
+
+    try:
+        return scene_cuts_ms(detect_scenes(video))
+    except SceneError as exc:
+        print(str(exc), file=sys.stderr)
+        return None
+
+
+def _scenes(args: argparse.Namespace) -> int:
+    """Print each scene of a video as a plain line: 'Scene 1: 0:00 to 0:07'."""
+    from video_studio.scenes import SceneError, detect_scenes, format_scene_lines
+
+    try:
+        scenes = detect_scenes(args.video)
+    except SceneError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    for line in format_scene_lines(scenes):
+        print(line)
+    return 0
+
+
 def _clips(args: argparse.Namespace) -> int:
     from rich.table import Table
 
     from video_studio.clips import find_clips, parse_srt
 
-    clips = find_clips(parse_srt(Path(args.srt).read_text(encoding="utf-8-sig")), args.min, args.max, args.count)
+    cuts = _scene_cuts_or_error(args.video)
+    if args.video and cuts is None:
+        return 1
+    clips = find_clips(
+        parse_srt(Path(args.srt).read_text(encoding="utf-8-sig")),
+        args.min,
+        args.max,
+        args.count,
+        scene_cuts_ms=cuts,
+    )
     t = Table(title=f"Top {len(clips)} clips")
     for col in ("start", "end", "len", "score", "text", "why"):
         t.add_column(col, overflow="fold")
@@ -793,7 +829,11 @@ def _repurpose(args: argparse.Namespace) -> int:
         words = WhisperAligner(model_size=args.whisper_model).words(wav)
     segments = segments_from_words([(w.text, w.start_ms, w.end_ms) for w in words])
     console.print(f"{len(words)} words, {len(segments)} segments")
-    clips = find_clips(segments, args.min, args.max, args.count)
+    cuts = _scene_cuts_or_error(str(src)) if args.snap_scenes else None
+    if args.snap_scenes and cuts is None:
+        return 1
+    snap_kwargs = {"scene_cuts_ms": cuts} if cuts is not None else {}
+    clips = find_clips(segments, args.min, args.max, args.count, **snap_kwargs)
     cues = [Cue(s.text, s.start_ms, s.end_ms - s.start_ms) for s in segments]
     t = Table(title=f"{len(clips)} clips")
     for col in ("#", "range", "score", "file"):
@@ -1684,7 +1724,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max", type=int, default=60)
     p.add_argument("--count", type=int, default=5)
     p.add_argument("--json", action="store_true")
+    p.add_argument("--video", help="the video itself: clip edges snap to its scene cuts")
     p.set_defaults(func=_clips)
+
+    p = sub.add_parser("scenes", help="List the scenes (shots) of a video file")
+    p.add_argument("video")
+    p.set_defaults(func=_scenes)
 
     p = sub.add_parser("youtube", help="YouTube account commands")
     ysub = p.add_subparsers(dest="ycmd", required=True)
@@ -1709,6 +1754,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--min", type=int, default=20)
     p.add_argument("--max", type=int, default=60)
     p.add_argument("--whisper-model", default="base.en")
+    p.add_argument("--snap-scenes", action="store_true", help="start and end each clip on a scene cut when one is near")
     p.set_defaults(func=_repurpose)
 
     p = sub.add_parser("export", help="Re-render a finished video as vertical, square or landscape")

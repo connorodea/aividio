@@ -6,7 +6,8 @@ Pure, deterministic module operating on transcript segments (SRT or ASR output).
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from bisect import bisect_left
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 
 _SENTENCE_FINAL = (".", "?", "!")
@@ -180,16 +181,39 @@ def score_virality(window_text: str, wps: float, *, starts_clean: bool) -> Viral
     return Virality(total, *parts)
 
 
+SCENE_SNAP_MS = 1000  # an edge within this distance of a scene cut moves onto the cut
+
+
+def _nearest_cut(ms: int, cuts: Sequence[int]) -> int | None:
+    """The scene cut closest to `ms` if it is within SCENE_SNAP_MS, else None. `cuts` must be sorted."""
+    k = bisect_left(cuts, ms)
+    best: int | None = None
+    for idx in (k - 1, k):
+        if 0 <= idx < len(cuts) and (best is None or abs(cuts[idx] - ms) < abs(best - ms)):
+            best = cuts[idx]
+    if best is None or abs(best - ms) > SCENE_SNAP_MS:
+        return None
+    return best
+
+
 def find_clips(
     segments: Iterable[Segment],
     min_s: int = 20,
     max_s: int = 60,
     count: int = 5,
+    *,
+    scene_cuts_ms: Sequence[int] | None = None,
 ) -> list[Clip]:
-    """Return the top `count` non-overlapping clips by score, then by start."""
+    """Return the top `count` non-overlapping clips by score, then by start.
+
+    With `scene_cuts_ms` (sorted boundaries from video_studio.scenes), a clip edge within SCENE_SNAP_MS of a cut
+    moves onto that cut, so the clip starts and ends on a visual cut. A snap is kept only if the clip still
+    fits min_s..max_s; otherwise that candidate keeps its speech boundaries.
+    """
     segments = sorted(segments, key=lambda s: s.start_ms)
     min_ms, max_ms = min_s * 1000, max_s * 1000
-    scored: list[tuple[float, int, int, tuple[str, ...], str]] = []
+    cuts = sorted(set(scene_cuts_ms)) if scene_cuts_ms else []
+    scored: list[tuple[float, int, int, tuple[str, ...], str, int, float]] = []
     for i, first in enumerate(segments):
         for j in range(i, len(segments)):
             last = segments[j]
@@ -230,9 +254,23 @@ def find_clips(
                 else:
                     score -= 0.75
                     reasons.append("start:mid-sentence(-0.75)")
-            scored.append((score, first.start_ms, last.end_ms, tuple(reasons), window_text))
+            start_ms, end_ms = first.start_ms, last.end_ms
+            if cuts:
+                snap_s = _nearest_cut(start_ms, cuts)
+                snap_e = _nearest_cut(end_ms, cuts)
+                new_s = snap_s if snap_s is not None else start_ms
+                new_e = snap_e if snap_e is not None else end_ms
+                if (new_s, new_e) != (start_ms, end_ms) and min_ms <= new_e - new_s <= max_ms:
+                    if snap_s is not None and new_s != start_ms:
+                        score += 0.5
+                        reasons.append("scene:start-snapped(+0.5)")
+                    if snap_e is not None and new_e != end_ms:
+                        score += 0.5
+                        reasons.append("scene:end-snapped(+0.5)")
+                    start_ms, end_ms = new_s, new_e
+            scored.append((score, start_ms, end_ms, tuple(reasons), window_text, i, wps))
     scored.sort(key=lambda t: (-t[0], t[1]))
-    chosen: list[tuple[float, int, int, tuple[str, ...], str]] = []
+    chosen: list[tuple[float, int, int, tuple[str, ...], str, int, float]] = []
     for cand in scored:
         if len(chosen) == count:
             break
@@ -240,16 +278,13 @@ def find_clips(
             continue
         chosen.append(cand)
     chosen.sort(key=lambda t: t[1])
-    starts = {seg.start_ms: i for i, seg in enumerate(segments)}
     out: list[Clip] = []
-    for sc, s, e, r, tx in chosen:
-        i = starts[s]
+    for sc, s, e, r, tx, i, wps in chosen:
         clean = (
             i == 0
             and not segments[0].text.lstrip()[:1].islower()
             or (i > 0 and segments[i - 1].text.rstrip().endswith(_SENTENCE_FINAL))
         )
-        wps = len(re.findall(r"[A-Za-z']+", tx)) / ((e - s) / 1000.0)
         out.append(
             Clip(
                 start_ms=s,

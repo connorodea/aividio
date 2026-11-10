@@ -11,6 +11,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Added
 
+- beats: snap cuts to the music beat with numpy and ffmpeg (UPS-680) (#219)
 - graphics: chart agent writes validated scenes for the renderer (UPS-682) (#218)
 - cli: route unquoted sentences to the agent (UPS-695) (#217)
 - graphics: deterministic headless WebGL/D3 scene renderer to MP4 (UPS-681) (#208)
