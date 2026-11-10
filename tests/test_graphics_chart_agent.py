@@ -197,6 +197,35 @@ def test_label_with_a_number_that_is_in_the_data_is_accepted():
     assert scene.params["labels"] == ["Q1", "Q2"]
 
 
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Feb 1200",  # a number that is in the file, but in another row
+        "Feb -950",  # a sign that changes the number
+        "Feb .950",  # a leading dot that changes the number
+        "Feb 1,2,0,0",  # commas that split one number into digits
+        "Feb 9,50",  # the same, with a different split
+    ],
+)
+def test_each_number_in_a_label_must_come_from_that_labels_own_row(label):
+    labels = ["Jan", label, "Mar", "Apr", "May"]
+    chat = FakeChat(_good_reply(labels=labels), _good_reply(labels=labels))
+    with pytest.raises(ChartError) as info:
+        _chart(chat)
+    _assert_one_plain_sentence(str(info.value))
+    assert len(chat.calls) == 2
+
+
+def test_duplicate_labels_are_refused_because_bars_would_sit_on_one_spot():
+    labels = ["Jan", "Feb", "Jan", "Apr", "May"]
+    chat = FakeChat(_good_reply(labels=labels), _good_reply(labels=labels))
+    with pytest.raises(ChartError) as info:
+        _chart(chat)
+    _assert_one_plain_sentence(str(info.value))
+    assert "same label" in str(info.value)
+    assert len(chat.calls) == 2
+
+
 def test_decimal_values_are_refused_because_the_chart_shows_whole_numbers():
     text = "month,sales\nJan,1.5\nFeb,2\n"
     with pytest.raises(ChartError) as info:
@@ -247,6 +276,13 @@ def test_csv_accepts_thousands_separators_and_dollar_signs():
     points = parse_chart_csv('month,sales\nJan,"$1,200"\nFeb,950\n')
     assert [p.value for p in points] == [1200.0, 950.0]
     assert [p.label for p in points] == ["Jan", "Feb"]
+
+
+def test_csv_of_only_commas_is_refused_in_plain_words_not_a_crash():
+    with pytest.raises(ChartError) as info:
+        parse_chart_csv(",\n,\n")
+    _assert_one_plain_sentence(str(info.value))
+    assert "empty" in str(info.value).lower()
 
 
 def test_csv_skips_blank_lines():

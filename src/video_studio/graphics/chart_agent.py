@@ -1,9 +1,9 @@
 """Chart agent (UPS-682 slice 1): a plain request and a CSV file become a validated bar chart scene, then an MP4.
 
 The language model only words the chart: it picks the labels and echoes the numbers. Every number that reaches the
-renderer is checked against the CSV. The values must be the file's values, in the file's order, and every number inside
-a label must also be in the file. Anything else is refused. Layout and timing (size, frame rate, length) are fixed
-here, so they are never model output.
+renderer is checked against the CSV. The values must be the file's values, in the file's order, every number inside
+a label must come from that bar's own row (same sign and digits), and no two labels may be the same. Anything else is
+refused. Layout and timing (size, frame rate, length) are fixed here, so they are never model output.
 
 Only bar charts are supported in this slice. Errors that reach a user are one plain sentence with no model text in it.
 """
@@ -52,7 +52,7 @@ MAX_USD = 0.10
 MAX_SECONDS = 90.0
 ATTEMPTS = 2  # the first answer, then one retry
 
-_NUMBER_TOKEN = re.compile(r"\d+(?:\.\d+)?")
+_NUMBER_TOKEN = re.compile(r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[-+]?\.\d+")
 _SYSTEM = (
     "You write the labels for a bar chart. The user sends JSON with a request and rows in untrusted_data. "
     'Reply with strict JSON only, exactly: {"chart": "bar", "labels": [string], "values": [number]}. '
@@ -120,7 +120,8 @@ def _number(cell: str) -> float | None:
 
 
 def _tokens(text: str) -> set[float]:
-    return {float(t) for t in _NUMBER_TOKEN.findall(text.replace(",", ""))}
+    """Every number written in `text`, with its sign and decimal part, and thousands commas read as one number."""
+    return {float(t.replace(",", "")) for t in _NUMBER_TOKEN.findall(text)}
 
 
 def parse_chart_csv(text: str) -> list[DataPoint]:
@@ -131,6 +132,8 @@ def parse_chart_csv(text: str) -> list[DataPoint]:
         rows = [row for row in csv.reader(io.StringIO(text)) if any(cell.strip() for cell in row)]
     except csv.Error as exc:
         raise ChartError("The data file is not valid CSV; save it again as plain comma-separated text.") from exc
+    if not rows:
+        raise ChartError("The data file is empty; add a header row and one row per bar, like month,sales.")
     header, body = rows[0], rows[1:]
     if len(header) != 2:
         raise ChartError("The data file needs exactly two columns, a label and a number, like month,sales.")
@@ -166,11 +169,9 @@ def parse_chart_csv(text: str) -> list[DataPoint]:
     return points
 
 
-def _input_tokens(points: list[DataPoint]) -> set[float]:
-    tokens: set[float] = set()
-    for point in points:
-        tokens |= _tokens(point.label) | _tokens(str(int(point.value)))
-    return tokens
+def _row_numbers(point: DataPoint) -> set[float]:
+    """The only numbers a label for this row may use: the row's own value and the numbers in its own label."""
+    return _tokens(point.label) | {point.value}
 
 
 def _check_reply(raw: dict, points: list[DataPoint]) -> SceneSpec:
@@ -198,19 +199,23 @@ def _check_reply(raw: dict, points: list[DataPoint]) -> SceneSpec:
         raise _Refusal("its bars were not in the same order as your rows", "keep the rows in their original order")
     if len(reply.labels) != len(points):
         raise _Refusal("its labels did not match your rows", f"return exactly {len(points)} labels, one per row")
-    allowed_tokens = _input_tokens(points)
-    for label in reply.labels:
+    for point, label in zip(points, reply.labels, strict=True):
         text = label.strip()
         if not text or len(text) > MAX_LABEL_CHARS:
             raise _Refusal(
                 "a label was empty or too long",
                 f"each label must be 1 to {MAX_LABEL_CHARS} characters",
             )
-        if not _tokens(text) <= allowed_tokens:
+        if not _tokens(text) <= _row_numbers(point):
             raise _Refusal(
                 "its labels used numbers that are not in your data file",
-                "a label may use only numbers that appear in the rows",
+                "a label may use only numbers from its own row, with the same sign and digits",
             )
+    if len({label.strip() for label in reply.labels}) != len(reply.labels):
+        raise _Refusal(
+            "two bars have the same label",
+            "every label must be different; give each bar its own label",
+        )
     try:
         return SceneSpec(
             template=TEMPLATE,
