@@ -1,7 +1,7 @@
 # Video Studio API
 
 Public reference for a self-hosted Video Studio deployment, derived from the server's
-OpenAPI 3.1 schema (API version 0.5.1). Requests and responses are JSON except `/metrics`
+OpenAPI 3.1 schema (API version 0.6.0). Requests and responses are JSON except `/metrics`
 (Prometheus text format) and media downloads. Examples use two shell variables:
 
 ```bash

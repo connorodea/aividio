@@ -132,6 +132,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Security
 
+- web: Chrome e2e suite passes: caption preview stills, aligner, SEC-9 expectation (UPS-697) (#226)
 - security: never echo submitted values in 422 and 502 errors (UPS-662) (#201)
 - render: studio jobs use render.cpu_limits after the SEC-10 rename (UPS-673) (#194)
 - security: guard stock and AI media before ffmpeg renders it (SEC-10) (#191)
