@@ -276,4 +276,6 @@ def test_unresearched_medical_ignores_ordinary_scripts():
     from video_studio.research import unresearched_medical
 
     assert unresearched_medical(["How tides are created by the moon", "Add 5 g of salt.", "ocean waves"]) is None
-    assert unresearched_medical(["Take 5 mg before bed"]) == "it mentions '5 mg'"
+    assert unresearched_medical(["Take 5 mg before bed"]) == "it states a medical dose"
+    assert unresearched_medical(["SEC9MARKER7f3amab overview"]) == "it names a regulated substance"
+    assert unresearched_medical(["Use clean syringes only"]) == "it gives an injection instruction"

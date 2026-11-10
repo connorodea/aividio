@@ -98,13 +98,14 @@ Every non-2xx response is a JSON object with a single top-level `detail` field.
   limit, concurrency limit or quota): `{"detail": "<message>"}`. Read `detail` to tell
   the `429` cases apart (see [Concurrency limit](#concurrency-limit) and
   [Quotas](#quotas)).
-- **List form**, for `422` validation failures. Each item carries `loc` (array
-  locating the offending input), `msg` and `type` (strings), optionally `input`
-  and `ctx`:
+- **List form**, for `422` validation failures. Each item carries exactly `loc`
+  (array locating the offending input), `msg` and `type` (strings). The value you
+  sent is never repeated back (no `input` or `ctx`), so a secret that fails
+  validation does not appear in the response:
 
 ```json
 {"detail": [{"loc": ["body", "topic"], "msg": "String should have at least 3 characters",
-             "type": "string_too_short", "input": "x"}]}
+             "type": "string_too_short"}]}
 ```
 
 Any authenticated endpoint may also return `401` or `429`; the sections below list the
@@ -1252,7 +1253,7 @@ Connect a YouTube OAuth credential (the authorized-user JSON that `video-studio 
 channel the credential acts for (`channels.list mine=true`, needs the `youtube.readonly` scope) and stores it,
 sealed with the tenant's key, only when that is the profile's `youtube_channel_id`. Responses: `200`
 `ChannelOut`; `422` no `youtube_channel_id` yet, missing fields, or a credential for another channel; `502`
-YouTube refused the lookup; `503` the server cannot seal secrets (`VS_SIGNING_SECRET` unset).
+YouTube refused the lookup (a fixed message; the reason goes to the server log only); `503` the server cannot seal secrets (`VS_SIGNING_SECRET` unset).
 
 ### `DELETE /v1/channels/{profile_id}/credential`
 

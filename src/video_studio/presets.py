@@ -69,7 +69,7 @@ class PresetConfig(BaseModel):
         from video_studio.templates import PACK_TRANSITIONS
 
         if self.transition in PACK_TRANSITIONS and self.effects is False:
-            raise ValueError(f"transition {self.transition!r} comes from the effects pack; it needs effects on")
+            raise ValueError("this transition comes from the effects pack; it needs effects on")
         return self
 
 

@@ -338,7 +338,7 @@ class Look(BaseModel, frozen=True):
     @model_validator(mode="after")
     def _pack_needs_effects(self) -> "Look":
         if self.transition in PACK_TRANSITIONS and not self.effects:
-            raise ValueError(f"transition {self.transition!r} comes from the effects pack; it needs effects on")
+            raise ValueError("this transition comes from the effects pack; it needs effects on")
         return self
 
     def is_default(self) -> bool:

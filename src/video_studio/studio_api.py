@@ -17,6 +17,7 @@ import re
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -286,6 +287,15 @@ class ImportBody(BaseModel):
     def _https(cls, v: str) -> str:
         if not v.startswith("https://"):
             raise ValueError("only https links can be imported")
+        try:
+            parts = urlsplit(v)
+            parts.port  # noqa: B018  (raises ValueError on a bad port)
+        except ValueError as exc:
+            raise ValueError("link is not a valid https URL") from exc
+        if parts.scheme != "https" or not parts.hostname:
+            raise ValueError("link is not a valid https URL")
+        if parts.username or parts.password:
+            raise ValueError("link must not contain a username or password")
         return v
 
     @field_validator("folder")

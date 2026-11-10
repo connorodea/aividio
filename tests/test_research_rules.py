@@ -163,8 +163,9 @@ def test_edited_captions_on_a_fact_checked_video():
 
     original = ["In rats, BPC-157 improved tendon healing by 40%.", "BPC-157 is not an FDA-approved drug."]
     assert edited_caption_violations(original, ["In rats, healing improved by 40%."]) == []
-    assert edited_caption_violations(original, ["Inject 250mcg daily"])
-    assert edited_caption_violations(original, ["Healing improved by 70%."]) == ["unsupported_number (70)"]
+    problems = edited_caption_violations(original, ["Inject 250mcg daily"])
+    assert problems and "250" not in str(problems) and "Inject" not in str(problems)  # the caller's words stay out
+    assert edited_caption_violations(original, ["Healing improved by 70%."]) == ["unsupported_number (caption 1)"]
 
 
 @pytest.mark.parametrize("text", ["Melanotan injections explained", "Weekly jabs of AOD-9604"])

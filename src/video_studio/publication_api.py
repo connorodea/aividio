@@ -12,12 +12,14 @@ POST   /v1/publications/{id}/resolve     operator answer: the video id found on 
 """
 
 import json
+import logging
 import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
 
 from video_studio import channels, publications
@@ -27,7 +29,9 @@ from video_studio.config import get_settings
 from video_studio.db import JobStatus, Publication, PublicationState
 from video_studio.observability import audit
 from video_studio.storage import job_dir
+from video_studio.validation_errors import public_errors
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 VIDEO_FILE = "output.mp4"
 
@@ -131,6 +135,16 @@ def _owned(db, tenant_id: uuid.UUID, pub_id: uuid.UUID, *, lock: bool = True) ->
     return pub
 
 
+def _refused(exc: Exception) -> HTTPException:
+    """A 422 for metadata that fails validation. Pydantic's text form repeats the submitted value (input_value),
+    so a model error is sent as loc/msg/type items; a plain ValueError or PublicationError is already a fixed text."""
+    if isinstance(exc, PydanticValidationError):
+        return HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, public_errors(exc.errors(include_url=False, include_context=False))
+        )
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
+
+
 def _conflict(exc: publications.PublicationError) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, str(exc))
 
@@ -196,7 +210,7 @@ def create_publication(body: PublicationCreate, tenant_id: TenantId, db: DbSessi
         ) from exc
     except (publications.PublicationError, ValueError) as exc:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        raise _refused(exc) from exc
     audit("publication.created", publication_id=str(pub.id), channel_id=str(profile.id))
     return _out(pub)
 
@@ -233,7 +247,7 @@ def patch_publication(pub_id: uuid.UUID, body: PublicationPatch, tenant_id: Tena
         try:
             metadata = publications.Metadata.model_validate({**current, **body.model_dump(include=fields)})
         except ValueError as exc:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+            raise _refused(exc) from exc
     try:
         material = publications.edit(
             pub, metadata=metadata, publish_at=body.publish_at, set_publish_at="publish_at" in body.model_fields_set
@@ -304,7 +318,8 @@ def reconcile_publication(pub_id: uuid.UUID, tenant_id: TenantId, db: DbSession)
         raise _conflict(exc) from exc
     except PublishError as exc:
         db.rollback()
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"could not ask YouTube about the upload: {exc}") from exc
+        log.warning("could not ask YouTube about publication %s: %s", pub_id, exc)  # YouTube's text stays here
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "could not ask YouTube about the upload; retry later") from exc
     db.commit()
     audit("publication.reconciled", publication_id=str(pub.id), state=pub.state.value)
     return _out(pub)

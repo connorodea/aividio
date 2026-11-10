@@ -56,9 +56,10 @@ class Cadence(BaseModel):
     @field_validator("times")
     @classmethod
     def _hhmm(cls, v: list[str]) -> list[str]:
-        for t in v:
+        for position, t in enumerate(v, 1):
             if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
-                raise ValueError(f"time {t!r} must be HH:MM (24 h)")
+                # The message names the position, never the value: a mistyped entry may be a secret.
+                raise ValueError(f"time {position} must be HH:MM (24 h)")
         return sorted(set(v))
 
     @field_validator("days")

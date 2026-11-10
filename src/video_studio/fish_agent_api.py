@@ -37,9 +37,33 @@ from video_studio.fish_agent import (
     verify_fish_webhook,
 )
 from video_studio.observability import audit
+from video_studio.validation_errors import public_errors
 
 log = logging.getLogger(__name__)
 router = APIRouter()
+
+# What a caller sees when the voice agent service refuses or fails. The upstream text (Fish Audio's error body) can
+# repeat the agent id, timezone or topic the caller sent, so it is logged on the server and never returned.
+_REFUSED_DETAIL = {
+    402: "the voice agent service needs a payment change before this request can run",
+    409: "the voice agent service reports a conflict with this request",
+    422: "the voice agent service refused this request",
+    429: "the voice agent service is rate limiting; retry later",
+    502: "the voice agent service failed; retry later",
+    503: "the voice agent service is unavailable; retry later",
+}
+
+
+def _refused(exc: FishAgentError, fallback: int = status.HTTP_502_BAD_GATEWAY) -> HTTPException:
+    """`fallback` is for an error with no upstream status (a local check or a network failure); any other upstream
+    status the table does not list is an upstream failure, so it is a 502."""
+    if exc.status_code is None:
+        code = fallback
+    else:
+        code = exc.status_code if exc.status_code in _REFUSED_DETAIL else status.HTTP_502_BAD_GATEWAY
+    log.warning("voice agent call refused (HTTP %s): %s", code, exc)
+    return HTTPException(code, _REFUSED_DETAIL.get(code, _REFUSED_DETAIL[502]))
+
 
 _PREVIEW_COOKIE_NAME = "vs_preview_session"
 _PREVIEW_COOKIE_SECRET = secrets.token_bytes(32)
@@ -64,7 +88,10 @@ def _is_direct_loopback(request: Request) -> bool:
         if request.headers.get(hdr):
             return False
     host_header = request.headers.get("host", "")
-    hostname = (urlsplit(f"//{host_header}").hostname or "").lower()
+    try:
+        hostname = (urlsplit(f"//{host_header}").hostname or "").lower()
+    except ValueError:
+        return False
     if hostname not in _LOOPBACK_HOSTS:
         return False
     client_host = (request.client.host if request.client else "").lower()
@@ -83,7 +110,10 @@ def _require_same_origin(request: Request) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "cross-origin preview request refused")
     origin = (request.headers.get("origin") or "").strip()
     if origin:
-        origin_host = (urlsplit(origin).hostname or "").lower()
+        try:
+            origin_host = (urlsplit(origin).hostname or "").lower()
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "cross-origin preview request refused") from exc
         if origin_host not in _LOOPBACK_HOSTS:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "cross-origin preview request refused")
 
@@ -286,8 +316,7 @@ def create_fish_voice_session(
                 },
             )
     except FishAgentError as exc:
-        code = exc.status_code if exc.status_code in {402, 409, 422, 429} else status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(code, str(exc)) from exc
+        raise _refused(exc) from exc
     audit("fish_agent.session_created", session_id=str(token_payload.get("session_id") or ""))
     return token_payload
 
@@ -314,15 +343,15 @@ def fish_agent_action(body: StudioActionRequest, tenant_id: TenantId, db: DbSess
             req = ResearchRequest.model_validate(raw_args)
             res = run_voice_research(req.topic, mode=req.mode, settings=get_settings())
         except ValidationError as exc:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, exc.errors()) from exc
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, public_errors(exc.errors())) from exc
         except FishAgentError as exc:
-            raise HTTPException(exc.status_code or status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+            raise _refused(exc, status.HTTP_422_UNPROCESSABLE_CONTENT) from exc
         audit("fish_agent.action", action=action_name, ok=True)
         return StudioActionOut(ok=True, action=action_name, result=res)
 
     tool = next((t for t in agent_tools.TOOLS if t.name == action_name), None)
     if tool is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"unknown studio action: {action_name}")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "not a studio action; see GET /v1/agent/tools")
     if tool.needs_grant and not body.confirm:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -331,7 +360,7 @@ def fish_agent_action(body: StudioActionRequest, tenant_id: TenantId, db: DbSess
     try:
         params = tool.params.model_validate(raw_args)
     except ValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, exc.errors()) from exc
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, public_errors(exc.errors())) from exc
 
     ctx = agent_tools.Context(
         tenant_id=tenant_id,
@@ -339,7 +368,11 @@ def fish_agent_action(body: StudioActionRequest, tenant_id: TenantId, db: DbSess
         tool_use_id=f"fish:{action_name}:{uuid.uuid4().hex[:12]}",
         db=db,
     )
-    out = tool.handler(ctx, params)
+    try:
+        out = tool.handler(ctx, params)
+    except ValidationError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, public_errors(exc.errors())) from exc
     audit("fish_agent.action", action=action_name, ok=True)
     return StudioActionOut(ok=True, action=action_name, result=jsonable_encoder(out))
 
@@ -352,8 +385,7 @@ def research_topic(body: ResearchRequest, _tenant_id: TenantId, db: DbSession) -
     try:
         result = run_voice_research(body.topic, mode=body.mode, settings=settings)
     except FishAgentError as exc:
-        code = exc.status_code or status.HTTP_422_UNPROCESSABLE_CONTENT
-        raise HTTPException(code, str(exc)) from exc
+        raise _refused(exc, status.HTTP_422_UNPROCESSABLE_CONTENT) from exc
     audit("research.completed", mode=result["mode_used"], medical=result["medical"], sources=len(result["sources"]))
     return ResearchOut.model_validate(result)
 

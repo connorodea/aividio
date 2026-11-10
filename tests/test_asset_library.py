@@ -86,3 +86,11 @@ def test_chain_of_nothing_is_none_and_all_failing_raises(tmp_path):
 
     with pytest.raises(RuntimeError):
         al.chain_fetch(boom)("x", 0, tmp_path)
+
+
+def test_clip_container_refusal_does_not_echo_the_filename(tmp_path):
+    clip = tmp_path / "SEC9-MARKER-do-not-echo-7f3a.mp4"
+    clip.write_bytes(b"this is not a video")
+    with pytest.raises(al.AssetRejected) as exc:
+        al.clip_container(clip)
+    assert "SEC9-MARKER" not in str(exc.value)

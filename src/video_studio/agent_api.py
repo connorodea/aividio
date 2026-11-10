@@ -23,12 +23,12 @@ Off by default: while the server has no VS_AGENT_ENABLED or key, the POST routes
 import contextvars
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -118,6 +118,15 @@ class ToolModesUpdate(BaseModel):
     modes: dict[str, Literal["auto", "ask", "check_first"]] = Field(
         max_length=100, description="the whole setting: a tool left out goes back to auto"
     )
+
+    @field_validator("modes", mode="before")
+    @classmethod
+    def _known_tools(cls, v: object) -> object:
+        if isinstance(v, Mapping):
+            known = {t.name for t in tools.TOOLS}
+            if any(not isinstance(k, str) or k not in known for k in v):
+                raise ValueError("not a tool name; see GET /v1/agent/tools")
+        return v
 
 
 class ToolOut(BaseModel):

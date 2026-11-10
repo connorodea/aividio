@@ -37,6 +37,7 @@ from video_studio.config import get_settings
 from video_studio.db import Draft, Job, JobStatus
 from video_studio.observability import audit
 from video_studio.providers.base import ProviderError, Script
+from video_studio.validation_errors import public_errors
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -269,7 +270,7 @@ def render_draft(draft_id: uuid.UUID, body: DraftRender, tenant_id: TenantId, db
     except ValidationError as exc:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            exc.errors(include_url=False, include_context=False, include_input=False),
+            public_errors(exc.errors(include_url=False, include_context=False, include_input=False)),
         ) from exc
     out = create_job(request, tenant_id, db, _job_key(draft))
     draft.job_id = out.id

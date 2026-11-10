@@ -46,9 +46,10 @@ def plan_variants(templates: list[str], valid: Iterable[str]) -> list[Variant]:
     """
     valid_ids = set(valid)
     seen: dict[str, str] = {}
-    for template in templates:
+    for position, template in enumerate(templates, 1):
         if template not in valid_ids:
-            raise ValueError(f"unknown template id {template!r}; valid ids: {', '.join(sorted(valid_ids))}")
+            # Names the position, never the id: the submitted string is not repeated back.
+            raise ValueError(f"unknown template id at position {position}; valid ids: {', '.join(sorted(valid_ids))}")
         if template not in seen:
             seen[template] = ""
     distinct = list(seen)

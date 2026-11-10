@@ -32,8 +32,9 @@ class TestPlanVariants:
             plan_variants(VALID[:4] + ["extra"], VALID)
 
     def test_unknown_template_named(self):
-        with pytest.raises(ValueError, match="unknown template id 'nope'"):
+        with pytest.raises(ValueError, match="unknown template id at position 2") as exc:
             plan_variants(["bold", "nope"], VALID)
+        assert "nope" not in str(exc.value)
 
     def test_frozen_variant(self):
         variant = Variant(key="A", template="bold")

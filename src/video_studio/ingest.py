@@ -95,8 +95,9 @@ def upload_kind(name: str) -> str:
 def check_extension(name: str) -> None:
     suffix = Path(clean_filename(name)).suffix.lower()
     if suffix not in EXTENSIONS:
+        # The suffix is the caller's text, so the message lists what is accepted and does not repeat it.
         raise UploadRejected(
-            f"unsupported file type {suffix or '(none)'}; upload a video ({', '.join(sorted(VIDEO_EXTENSIONS))}) "
+            f"unsupported file type; upload a video ({', '.join(sorted(VIDEO_EXTENSIONS))}) "
             f"or a voiceover ({', '.join(sorted(AUDIO_EXTENSIONS))})"
         )
 

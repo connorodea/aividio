@@ -209,3 +209,9 @@ def test_finalize_forces_the_sniffed_demuxer_on_ffprobe(tmp_path, monkeypatch, m
     ingest.finalize(part, tmp_path / "source", 60)
     (cmd,) = cmds
     assert cmd[cmd.index("-f") + 1] == demuxer and cmd.index("-f") < cmd.index(str(part))
+
+
+def test_unsupported_extension_is_not_echoed():
+    with pytest.raises(UploadRejected) as exc:
+        ingest.check_extension("clip.SEC9-MARKER-do-not-echo-7f3a")
+    assert "sec9-marker" not in str(exc.value).lower()  # the suffix is lower-cased before it is echoed

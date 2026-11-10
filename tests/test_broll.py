@@ -200,3 +200,11 @@ def test_merge_manual_keeps_manual_and_drops_auto_slots_that_collide():
     ]
     merged = merge_manual(auto, manual)
     assert [s.query for s in merged] == ["sea", "dog", "hill"]
+
+
+def test_manual_slot_layout_error_does_not_echo_the_layout():
+    from video_studio.broll import manual_slots
+
+    with pytest.raises(ValueError) as exc:
+        manual_slots([{"start_ms": 0, "end_ms": 3000, "query": "cats", "layout": "SEC9-MARKER-do-not-echo"}], 3000)
+    assert "SEC9-MARKER" not in str(exc.value)

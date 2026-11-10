@@ -19,9 +19,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from video_studio import presets
-from video_studio.api import DbSession, TenantId, _unprocessable
+from video_studio.api import DbSession, TenantId
 from video_studio.db import Preset, utcnow
 from video_studio.observability import audit
+from video_studio.validation_errors import public_errors
 
 router = APIRouter()
 
@@ -55,8 +56,11 @@ def _checked(kind: str, config: dict) -> dict:
     try:
         return presets.check_config(kind, config)
     except ValidationError as exc:
-        err = exc.errors()[0]
-        raise _unprocessable("config." + ".".join(str(p) for p in err["loc"]), err["msg"]) from exc
+        errors = [
+            {**e, "loc": ("body", "config", *e.get("loc", ()))}
+            for e in exc.errors(include_url=False, include_context=False, include_input=False)
+        ]
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, public_errors(errors)) from exc
 
 
 def _get(db: Session, tenant_id: uuid.UUID, preset_id: uuid.UUID) -> Preset:

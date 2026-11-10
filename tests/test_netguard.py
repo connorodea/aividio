@@ -62,3 +62,32 @@ def test_ipv6_forms_of_an_internal_ipv4_are_refused(monkeypatch, ip):
 def test_nat64_of_a_public_ipv4_is_allowed(monkeypatch):
     monkeypatch.setattr(netguard, "_resolve", lambda *a, **k: [(10, 1, 6, "", ("64:ff9b::5db8:d70e", 443))])
     assert netguard.public_addresses("nat64.example", 443) == ["64:ff9b::5db8:d70e"]
+
+
+def test_refusal_names_neither_the_host_nor_the_address(monkeypatch, caplog):
+    monkeypatch.setattr(
+        netguard,
+        "_resolve",
+        lambda host, port, **_k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.99.88.77", port))],
+    )
+    with pytest.raises(ProviderError, match="non-public") as err:
+        netguard.public_addresses("sec9-priv-host.example.com", 443)
+    assert "10.99.88.77" not in str(err.value) and "sec9-priv" not in str(err.value)
+    assert err.value.retryable is False
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://cdn.example:SEC9badport/v.mp4",
+        "https://cdn.example:99999/v.mp4",
+        "https://[SEC9badipv6]/v.mp4",
+        "https://user:SEC9secret@cdn.example/v.mp4",
+        "sec9scheme://cdn.example/v.mp4",
+    ],
+)
+def test_malformed_url_port_ipv6_and_credentials_are_refused_without_echo(url):
+    with pytest.raises(ProviderError) as err:
+        netguard.require_public_https(url)
+    assert err.value.retryable is False
+    assert "SEC9" not in str(err.value) and "sec9" not in str(err.value)

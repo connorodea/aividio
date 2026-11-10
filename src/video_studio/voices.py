@@ -133,7 +133,7 @@ def check_choice(settings: Settings, voice_id: str | None) -> str | None:
         # Mapping Kokoro voices onto espeak would silently give the user a voice they did not pick.
         return f"voice needs the kokoro TTS provider; this server narrates with {settings.tts_provider}"
     if find(settings, voice_id) is None:
-        return f"unknown voice {voice_id!r}; GET /v1/voices lists the installed voices"
+        return "unknown voice; GET /v1/voices lists the installed voices"  # the id is the caller's, not repeated
     return None
 
 

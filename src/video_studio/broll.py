@@ -87,7 +87,7 @@ def plan_broll(
     if not 0 <= frequency <= 100:
         raise ValueError("frequency must be 0-100")
     if layout not in LAYOUTS:
-        raise ValueError(f"unknown layout {layout!r}; one of {', '.join(LAYOUTS)}")
+        raise ValueError(f"unknown layout; one of {', '.join(LAYOUTS)}")  # never the value: it is caller text
     budget = total_ms * frequency // 100
     if budget < MIN_SLOT_MS:
         return []
@@ -116,9 +116,9 @@ def manual_slots(items: Sequence[dict], total_ms: int, default_layout: str = "fu
         if not query:
             raise ValueError("a manual B-roll slot needs a search query")
         if layout not in LAYOUTS:
-            raise ValueError(f"unknown layout {layout!r}; one of {', '.join(LAYOUTS)}")
+            raise ValueError(f"unknown layout; one of {', '.join(LAYOUTS)}")  # never the value: it is caller text
         if start < 0 or end > total_ms:
-            raise ValueError(f"B-roll {start}-{end} ms falls outside the {total_ms} ms video")
+            raise ValueError("a B-roll slot falls outside the video")  # the window is the caller's own numbers
         if end - start < MANUAL_MIN_MS:
             raise ValueError(f"B-roll must last at least {MANUAL_MIN_MS} ms")
         out.append(BrollSlot(start, end, query, layout))

@@ -46,8 +46,10 @@ from video_studio.storage import (
     verify,
 )
 from video_studio.telemetry import init_telemetry
+from video_studio.validation_errors import public_errors
 
 log = logging.getLogger(__name__)
+BILLING_REFUSED = "the billing provider could not complete this request; retry later"
 configure_logging(get_settings().log_level)
 app = FastAPI(title="Video Studio API", version=__version__)
 openapi_doc.install(app)
@@ -333,7 +335,7 @@ class JobCreate(BaseModel):
         from video_studio.templates import PACK_TRANSITIONS
 
         if self.transition in PACK_TRANSITIONS and not self.effects:
-            raise ValueError(f"transition {self.transition!r} comes from the effects pack; it needs effects on")
+            raise ValueError("this transition comes from the effects pack; it needs effects on")
         if self.source_upload_id is not None and self.visuals is not None:
             raise ValueError("visuals apply only to a job made from a topic")
         if self.source_upload_id is not None and self.caption_options():
@@ -470,9 +472,11 @@ def _finite(value: Any) -> Any:
     return value
 
 
+# FastAPI's default handler would send `input` (the submitted value); this one replaces it for every route on the
+# app, including the included routers. See validation_errors.py for the shape.
 @app.exception_handler(RequestValidationError)
 def _invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
-    return JSONResponse({"detail": _finite(jsonable_encoder(exc.errors()))}, status_code=422)
+    return JSONResponse({"detail": _finite(jsonable_encoder(public_errors(exc.errors())))}, status_code=422)
 
 
 @app.exception_handler(DataError)
@@ -718,9 +722,7 @@ def _fill_preset_defaults(body: JobCreate, defaults_by_kind: dict[str, dict]) ->
             elif getattr(body, key) is None:
                 setattr(body, key, value)
     if body.transition in PACK_TRANSITIONS and not body.effects:
-        raise _unprocessable(
-            "transition", f"transition {body.transition!r} comes from the effects pack; it needs effects on"
-        )
+        raise _unprocessable("transition", "this transition comes from the effects pack; it needs effects on")
     if body.caption_emoji is not None and body.caption_style is None and body.channel_id is None:
         raise _unprocessable("caption_emoji", "caption_emoji needs a caption_style (none set here or on the preset)")
 
@@ -1000,11 +1002,9 @@ def transitions(_tenant_id: TenantId) -> list[dict]:
 
 
 def _voice_problem(problem: str, voice: str | None) -> HTTPException:
-    # Same shape as a body validation error, so clients handle every bad field the same way.
-    return HTTPException(
-        status.HTTP_422_UNPROCESSABLE_CONTENT,
-        [{"type": "value_error", "loc": ["body", "voice"], "msg": problem, "input": voice}],
-    )
+    # Same shape as a body validation error, so clients handle every bad field the same way. The voice itself is
+    # never repeated back: `problem` describes the rule, not the value.
+    return _unprocessable("voice", problem)
 
 
 def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None) -> None:
@@ -1069,8 +1069,9 @@ def voice_preview(
         except LookupError as exc:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "voice not found") from exc
         except ProviderError as exc:
-            log.info("voicebox preview %s failed: %s", voice_id, exc)
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+            log.info("voicebox preview %s failed: %s", voice_id, exc)  # the detail (host, upstream body) stays here
+            detail = "the Voicebox could not make this preview; retry later"
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail) from exc
         return FileResponse(
             path, media_type="audio/wav", filename=f"{pid}.wav", headers={"Cache-Control": "private, max-age=3600"}
         )
@@ -1128,20 +1129,16 @@ def put_voicebox(body: VoiceboxSettings, tenant_id: TenantId, db: DbSession) -> 
     from video_studio.providers.voicebox import check_public, normalize_base_url
     from video_studio.tenant_secrets import SecretError, seal
 
-    def bad(msg: str) -> HTTPException:
-        return HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            [{"type": "value_error", "loc": ["body", "base_url"], "msg": msg, "input": body.base_url}],
-        )
-
     try:
         url = normalize_base_url(body.base_url)
     except ValueError as exc:
-        raise bad(str(exc)) from exc
+        raise _unprocessable("base_url", str(exc)) from exc
     try:
         check_public(url)
     except ProviderError as exc:
-        raise bad(f"{exc}; Video Studio only connects to public https addresses") from exc
+        # The host and the address it resolved to stay in the server log; the caller gets the rule only.
+        what = "base_url host cannot be resolved" if exc.retryable else "base_url resolves to a non-public address"
+        raise _unprocessable("base_url", f"{what}; Video Studio only connects to public https addresses") from exc
     conn = voicebox.get_connection(db, tenant_id)
     if conn is None:
         conn = VoiceboxConnection(tenant_id=tenant_id, base_url=url)
@@ -1585,7 +1582,7 @@ def translate_job(job_id: uuid.UUID, body: TranslationCreate, tenant_id: TenantI
         raise HTTPException(status.HTTP_409_CONFLICT, "only succeeded jobs can be translated")
     result = parent.result or {}
     if body.language == (result.get("caption_language") or result.get("language")):
-        raise _unprocessable("language", f"the captions are already in {body.language}")
+        raise _unprocessable("language", "the captions are already in that language")
     src = job_dir(get_settings().data_dir, tenant_id, parent.id)
     if (src / "research.json").exists():
         # The fact-check covers the English words. A new translation has not been checked, so it must not carry
@@ -1683,7 +1680,8 @@ def billing_checkout(body: CheckoutRequest, tenant_id: TenantId, db: DbSession) 
             f"checkout-{tenant_id}-{body.plan}-{uuid.uuid4().hex[:8]}",
         )
     except BillingError as exc:
-        raise HTTPException(exc.status, str(exc)) from exc
+        log.warning("billing checkout refused (HTTP %s): %s", exc.status, exc)  # Stripe's text can repeat the name sent
+        raise HTTPException(exc.status, BILLING_REFUSED) from exc
     audit("billing.checkout_started", plan=body.plan)
     return {"url": url}
 
@@ -1699,7 +1697,8 @@ def billing_portal(tenant_id: TenantId, db: DbSession) -> dict:
     try:
         return {"url": stripe.create_portal_session(tenant.stripe_customer_id, get_settings().billing_success_url)}
     except BillingError as exc:
-        raise HTTPException(exc.status, str(exc)) from exc
+        log.warning("billing portal refused (HTTP %s): %s", exc.status, exc)
+        raise HTTPException(exc.status, BILLING_REFUSED) from exc
 
 
 @app.post("/v1/billing/webhook")
@@ -1794,7 +1793,7 @@ def create_experiment(body: ExperimentCreate, tenant_id: TenantId, db: DbSession
     try:
         variants = plan_variants(body.templates, TEMPLATES)
     except ValueError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        raise _unprocessable("templates", str(exc)) from exc
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
     usage = current_usage(db, tenant, utcnow())
     if reason := bulk_rejection(plan_for(tenant), usage, len(variants)):
@@ -1825,7 +1824,7 @@ def record_observation(experiment_id: uuid.UUID, body: ObservationIn, tenant_id:
     exp = _owned_experiment(db, tenant_id, experiment_id)
     known = set(db.scalars(select(ExperimentVariant.key).where(ExperimentVariant.experiment_id == exp.id)))
     if body.variant not in known:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"unknown variant {body.variant}")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "unknown variant for this experiment")
     if body.views > body.impressions:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "views cannot exceed impressions")
     db.add(ExperimentObservation(experiment_id=exp.id, **body.model_dump()))

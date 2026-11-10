@@ -427,8 +427,10 @@ def test_unresearched_backstop_checks_script_hook_and_shot_text(tmp_path):
             script.unresearched_backstop(c, script.script_texts(c, bad))
         assert not exc.value.retryable
     c.artifacts["angle"] = _plan(["Octopus arms think.", "Brains in arms?", "Eight minds."], on_screen="Like BPC-157?")
-    with pytest.raises(ProviderError, match="BPC-157"):
+    # The refusal names the reason, not the substance (SEC-9: no echo of text the caller can steer).
+    with pytest.raises(ProviderError, match="it names a regulated substance") as exc:
         script.unresearched_backstop(c, script.script_texts(c, clean))
+    assert "BPC-157" not in str(exc.value)
     c.sheet = object()  # researched: the fact-check covers it
     script.unresearched_backstop(c, script.script_texts(c, clean))
 

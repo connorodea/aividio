@@ -131,11 +131,11 @@ def edited_caption_violations(original: list[str], edits: list[str]) -> list[str
     may not add a number the checked captions did not already show."""
     allowed = set().union(*(claim_numbers(t) for t in original)) if original else set()
     out = []
-    for text in edits:
-        out += [f"{rule} ({match!r})" for rule, match in sentence_violations(text)]
-        extra = sorted(numbers_in(text) - allowed)
-        if extra:
-            out.append(f"unsupported_number ({', '.join(extra)})")
+    # The matched words and the digits are the caller's own text, so each problem names the caption and the rule only.
+    for pos, text in enumerate(edits, 1):
+        out += [f"{rule} (caption {pos})" for rule, _match in sentence_violations(text)]
+        if numbers_in(text) - allowed:
+            out.append(f"unsupported_number (caption {pos})")
     return out
 
 

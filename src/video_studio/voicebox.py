@@ -99,14 +99,15 @@ def check_choice(settings: Settings, db: Session, tenant_id: uuid.UUID, voice_id
     """Why this tenant cannot narrate with this Voicebox voice, or None. ProviderError when Voicebox is unreachable."""
     pid = profile_id_of(voice_id)
     if pid is None:
-        return f"invalid Voicebox voice id {voice_id!r}"
+        return "invalid Voicebox voice id; GET /v1/voices lists the voices"
     conn = get_connection(db, tenant_id)
     if conn is None:
         return (
             "this voice needs a Voicebox connection; add one in Settings → Integrations (PUT /v1/integrations/voicebox)"
         )
     if not any(p.id == pid for p in profiles_for(settings, conn)):
-        return f"your Voicebox at {client_host(conn)} has no voice profile {pid}; GET /v1/voices lists the ones it has"
+        # Neither the profile id nor the Voicebox host is repeated: both came from the caller.
+        return "your Voicebox has no voice profile with that id; GET /v1/voices lists the ones it has"
     return None
 
 

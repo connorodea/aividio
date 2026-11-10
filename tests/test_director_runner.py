@@ -276,7 +276,7 @@ def test_a_medical_script_on_an_unresearched_topic_fails_visibly(tmp_path, fast_
     script["reply"]["lines"][1]["text"] = "BPC-157 rebuilt the torn tendons of every octopus arm."
     deps, chat = fx.deps(replies)
     deps.researcher = _NonMedicalResearcher()
-    with pytest.raises(ProviderError, match=r"about a medical subject \(it names 'BPC-157'\)") as exc:
+    with pytest.raises(ProviderError, match=r"about a medical subject \(it names a regulated substance\)") as exc:
         run_director(
             "Why octopuses are so intelligent",
             tmp_path / "job",
@@ -286,7 +286,7 @@ def test_a_medical_script_on_an_unresearched_topic_fails_visibly(tmp_path, fast_
             max_duration_ms=15_000,
             config=fx.config(),
         )
-    assert not exc.value.retryable
+    assert not exc.value.retryable and "BPC-157" not in str(exc.value)
     summary = json.loads((tmp_path / "job" / "director" / "summary.json").read_text())
     assert summary["failed"]["stage"] == "script" and "critic" not in chat.calls
 

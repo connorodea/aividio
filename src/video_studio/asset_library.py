@@ -218,10 +218,10 @@ def clip_container(clip: Path) -> str:
     try:
         container = ingest.FAMILY_DEMUXERS[ingest.sniff(clip)]
     except (ingest.UploadRejected, OSError) as exc:
-        raise AssetRejected(f"{clip.name} is not an MP4, MOV, WebM or MKV video") from exc
+        raise AssetRejected("this clip is not an MP4, MOV, WebM or MKV video") from exc  # the name is the caller's
     stored = _sidecar(clip).get("container")
     if stored in ingest.FAMILY_DEMUXERS.values() and stored != container:
-        raise AssetRejected(f"{clip.name} no longer matches the container it was checked as")
+        raise AssetRejected("this clip no longer matches the container it was checked as")
     return container
 
 

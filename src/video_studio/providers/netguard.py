@@ -5,10 +5,13 @@ never be followed: only https URLs whose host resolves exclusively to public add
 """
 
 import ipaddress
+import logging
 import socket
 from urllib.parse import urlsplit
 
 from video_studio.providers.base import ProviderError
+
+log = logging.getLogger(__name__)
 
 # Indirection so tests can fake DNS for provider hosts without patching socket.getaddrinfo process-wide.
 _resolve = socket.getaddrinfo
@@ -32,23 +35,31 @@ def public_addresses(host: str, port: int) -> list[str]:
     try:
         infos = _resolve(host, port, proto=socket.IPPROTO_TCP)
     except socket.gaierror as exc:
-        raise ProviderError(f"cannot resolve host {host}", retryable=True) from exc
+        log.info("cannot resolve host %s: %s", host, exc)
+        raise ProviderError("cannot resolve host", retryable=True) from exc
     addresses: list[str] = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if not ip.is_global or not _embedded_ipv4_is_global(ip):
-            raise ProviderError(f"refusing non-public address {ip} ({host})", retryable=False)
+            # The message reaches API callers too (a host they typed), so the host and address stay in the log.
+            log.info("refusing non-public address %s for host %s", ip, host)
+            raise ProviderError("refusing non-public address", retryable=False)
         if str(ip) not in addresses:
             addresses.append(str(ip))
     if not addresses:
-        raise ProviderError(f"cannot resolve host {host}", retryable=True)
+        log.info("cannot resolve host %s: no addresses", host)
+        raise ProviderError("cannot resolve host", retryable=True)
     return addresses
 
 
 def require_public_https(url: str) -> None:
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError as exc:
+        raise ProviderError("invalid URL", retryable=False) from exc
     if parts.scheme != "https" or not parts.hostname:
-        raise ProviderError(
-            f"refusing non-https download URL from provider: {parts.scheme or '?'}://...", retryable=False
-        )
-    public_addresses(parts.hostname, parts.port or 443)
+        raise ProviderError("refusing non-https download URL", retryable=False)
+    if parts.username or parts.password:
+        raise ProviderError("refusing URL with embedded credentials", retryable=False)
+    public_addresses(parts.hostname, port or 443)

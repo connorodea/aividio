@@ -10,6 +10,7 @@
 Pass a profile id as `channel_id` in POST /v1/jobs.
 """
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Literal
@@ -25,7 +26,15 @@ from video_studio.config import get_settings
 from video_studio.db import ChannelProfile, ChannelProfileVersion, utcnow
 from video_studio.observability import audit
 
+log = logging.getLogger(__name__)
+
 router = APIRouter()
+
+# A fixed text: the lookup error stays in the server log, so nothing from the credential or Google reaches a client.
+YOUTUBE_CHECK_FAILED = (
+    "could not check the credential with YouTube; make a new one with `video-studio youtube login` (it needs the "
+    "youtube.readonly scope) and try again"
+)
 
 
 class ChannelCreate(BaseModel):
@@ -167,7 +176,8 @@ def put_credential(profile_id: uuid.UUID, body: CredentialIn, tenant_id: TenantI
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     except PublishError as exc:
         db.rollback()
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"could not check the credential with YouTube: {exc}") from exc
+        log.warning("channel %s: YouTube credential check failed: %s", profile.id, exc)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, YOUTUBE_CHECK_FAILED) from exc
     except SecretError as exc:
         db.rollback()
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc

@@ -109,7 +109,8 @@ class ParsedScript:
 def _break_ms(body: str, scene: int) -> int:
     m = _BREAK_VALUE.match(body)
     if not m:
-        raise ValueError(f"scene {scene}: bad break <break{body}>; write <break 1s>, <break 0.5s> or <break 500ms>")
+        # Names the scene, not the tag: the text inside a break tag is whatever the author typed.
+        raise ValueError(f"scene {scene}: bad break; write <break 1s>, <break 0.5s> or <break 500ms>")
     value, unit = float(m.group(1)), m.group(2).lower()
     ms = round(value * 1000) if unit == "s" else round(value)
     if ms <= 0:

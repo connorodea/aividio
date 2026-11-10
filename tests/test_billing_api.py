@@ -146,3 +146,16 @@ def test_webhook_switches_plan_and_rejects_bad_signatures(client, make_tenant, b
 def test_billing_unconfigured_returns_503(client, make_tenant):
     _, h = make_tenant("nobill")
     assert client.post("/v1/billing/checkout", json={"plan": "pro"}, headers=h).status_code == 503
+
+
+def test_checkout_stripe_error_text_is_not_echoed(client, make_tenant, billing_env, monkeypatch):
+    from video_studio.billing import BillingError
+
+    def refuse(self, tenant_id, name, idempotency_key):
+        raise BillingError("stripe error: Invalid name: SEC9-MARKER-do-not-echo-7f3a", status=502)
+
+    monkeypatch.setattr(StripeClient, "create_customer", refuse)
+    _, h = make_tenant()
+    r = client.post("/v1/billing/checkout", json={"plan": "pro"}, headers=h)
+    assert r.status_code == 502
+    assert "SEC9-MARKER" not in r.text

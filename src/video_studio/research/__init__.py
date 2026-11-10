@@ -76,12 +76,15 @@ _MEDICAL_DOSE = re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|μg|iu|milligrams
 
 def unresearched_medical(texts: list[str]) -> str | None:
     """Why a script written without research must not ship, or None. Auto mode turns research off when the
-    topic looks non-medical; this catches a script that is medical anyway (a mislabelled or injected topic)."""
+    topic looks non-medical; this catches a script that is medical anyway (a mislabelled or injected topic).
+    Returns a fixed category reason so caller-submitted text or digits are never repeated in error responses."""
     for text in texts:
-        if m := SUBSTANCE.search(text):
-            return f"it names {m.group(0)!r}"
-        if m := SENTENCE_RULES["injection_instruction"].search(text) or _MEDICAL_DOSE.search(text):
-            return f"it mentions {m.group(0)!r}"
+        if SUBSTANCE.search(text):
+            return "it names a regulated substance"
+        if SENTENCE_RULES["injection_instruction"].search(text):
+            return "it gives an injection instruction"
+        if _MEDICAL_DOSE.search(text):
+            return "it states a medical dose"
     return None
 
 

@@ -48,7 +48,10 @@ def normalize_base_url(raw: str) -> str:
     raw = (raw or "").strip()
     if len(raw) > 2048:
         raise ValueError("Voicebox URL is too long")
-    parts = urlsplit(raw)
+    try:
+        parts = urlsplit(raw)
+    except ValueError as exc:
+        raise ValueError("Voicebox URL is not a valid URL") from exc
     if parts.scheme.lower() != "https":
         raise ValueError(
             "Voicebox URL must start with https:// — expose a local Voicebox through an https tunnel "

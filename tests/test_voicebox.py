@@ -397,7 +397,8 @@ def test_api_jobs_accept_a_voicebox_voice(client, make_tenant, fake_vb, no_enque
     assert r.status_code == 422 and "Voicebox connection" in r.json()["detail"][0]["msg"]
     _connect(client, h)
     r = client.post("/v1/jobs", json={**body, "voice": "voicebox:gone"}, headers=h)
-    assert r.status_code == 422 and "no voice profile gone" in r.json()["detail"][0]["msg"]
+    assert r.status_code == 422 and "no voice profile" in r.json()["detail"][0]["msg"]
+    assert "gone" not in r.text  # the profile id the caller sent is not repeated back
     r = client.post("/v1/jobs", json=body, headers=h)
     assert r.status_code == 202 and len(no_enqueue) == 1
     from video_studio.db import Job, session_scope
@@ -538,3 +539,20 @@ def test_to_wav_forces_the_sniffed_demuxer_local_files_only_and_cpu_limits(tmp_p
     assert pre[pre.index("-protocol_whitelist") + 1] == "file"
     assert pre[pre.index("-f") + 1] == "wav"
     assert "preexec_fn" in seen["kw"]
+
+
+@pytest.mark.db
+def test_voice_preview_upstream_failure_is_not_echoed(client, make_tenant, fake_vb, monkeypatch):
+    from video_studio import voicebox
+    from video_studio.providers.base import ProviderError
+
+    _, h = make_tenant()
+    assert _connect(client, h).status_code == 200
+
+    def fail(*_a, **_k):
+        raise ProviderError("Voicebox at vb.example.com failed: SEC9-MARKER-do-not-echo-7f3a", retryable=True)
+
+    monkeypatch.setattr(voicebox, "preview", fail)
+    r = client.get("/v1/voices/voicebox:p-heart/preview", headers=h)
+    assert r.status_code == 502
+    assert "SEC9-MARKER" not in r.text
