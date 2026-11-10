@@ -325,3 +325,23 @@ def test_llms_txt_is_public_and_names_every_tool_and_route(client):
         assert path in live
     for name in ("create_job", "job_status", "job_files", "list_templates", "list_voices", "webhook_url"):
         assert name in r.text
+
+
+def test_a_job_that_keeps_killing_its_worker_sends_job_failed(client, tenant, receiver):
+    """A crash-looping job (F1) ends FAILED like any other failure, so its webhook fires once with job.failed."""
+    from video_studio.jobs import WORKER_LOST_ERROR, claim, reap_stale
+
+    job = _job(client, tenant.headers)
+    job_id = uuid.UUID(job["id"])
+    for _ in range(get_settings().max_retries + 2):
+        if claim(job_id) is None:
+            break
+        with session_scope() as db:
+            db.execute(update(Job).where(Job.id == job_id).values(heartbeat_at=utcnow() - timedelta(minutes=10)))
+        reap_stale()
+
+    assert webhooks.deliver_due(get_settings()) == 1
+    body = json.loads(receiver.calls[0].content)
+    assert body["event"] == "job.failed"
+    assert body["job"]["error"] == WORKER_LOST_ERROR
+    assert body["job"]["finished_at"] is not None

@@ -8,7 +8,7 @@ from contextvars import copy_context
 
 from sqlalchemy import and_, func, or_, select, update
 
-from video_studio.config import Settings
+from video_studio.config import Settings, get_settings
 from video_studio.db import TERMINAL, Job, JobStatus, session_scope, utcnow
 from video_studio.pipeline import Cancelled, Providers, run_pipeline
 from video_studio.providers.base import ProviderError
@@ -26,6 +26,23 @@ HEARTBEAT_S = 15
 STALE_AFTER_S = 90
 # Longer than the largest retry countdown in worker.generate (300 s), so a job waiting on its own retry is left alone.
 LOST_QUEUED_AFTER_S = 600
+# A worker killed mid-job (OOM, host restart) never reaches execute()'s except blocks, and the reaper's fresh Celery
+# message starts at retries=0, so Celery's max_retries never applies. Capping claims at max_retries + 1 (the budget a
+# ProviderError gets) stops one crashing job from killing a worker every pass and re-running paid stages forever.
+WORKER_LOST_ERROR = "the worker stopped while running this job several times; it was not retried again"
+
+
+def max_attempts() -> int:
+    return get_settings().max_retries + 1
+
+
+def _report_worker_lost(job_ids: list[uuid.UUID], attempts: int | None = None) -> None:
+    """Log and audit jobs failed by the attempt cap. Their webhooks fire through the normal terminal-job sweep."""
+    from video_studio.observability import audit
+
+    for job_id in job_ids:
+        log.error("job %s failed: worker lost on every attempt; not re-queued", job_id)
+        audit("job.failed_worker_lost", job_id=str(job_id), attempts=attempts or max_attempts())
 
 
 class JobDeferred(Exception):
@@ -55,47 +72,73 @@ def _claim(job_id: uuid.UUID) -> Job | None:
             and (utcnow() - job.heartbeat_at).total_seconds() < STALE_AFTER_S
         ):
             return None  # another worker is alive and working on it (e.g. a late broker redelivery)
-        if job.status == JobStatus.QUEUED:
-            from video_studio.db import Tenant
-            from video_studio.usage import plan_for
+        capped = job.attempts >= max_attempts()
+        if capped:
+            # Every allowed run already started and none finished: a redelivered message or a reaper re-queue.
+            job.status, job.finished_at = JobStatus.FAILED, utcnow()
+            job.error = job.error or WORKER_LOST_ERROR
+            job.detail = "attempt limit reached"
+            attempts = job.attempts
+        else:
+            if job.status == JobStatus.QUEUED:
+                from video_studio.db import Tenant
+                from video_studio.usage import plan_for
 
-            tenant = db.execute(select(Tenant).where(Tenant.id == job.tenant_id).with_for_update()).scalar_one()
-            running = (
-                db.scalar(
-                    select(func.count())
-                    .select_from(Job)
-                    .where(Job.tenant_id == job.tenant_id, Job.status == JobStatus.RUNNING)
+                tenant = db.execute(select(Tenant).where(Tenant.id == job.tenant_id).with_for_update()).scalar_one()
+                running = (
+                    db.scalar(
+                        select(func.count())
+                        .select_from(Job)
+                        .where(Job.tenant_id == job.tenant_id, Job.status == JobStatus.RUNNING)
+                    )
+                    or 0
                 )
-                or 0
-            )
-            if running >= plan_for(tenant).max_concurrent_jobs:
-                raise JobDeferred(str(job_id))
-        job.status = JobStatus.RUNNING
-        job.heartbeat_at = utcnow()
-        job.attempts += 1
-        job.started_at = job.started_at or utcnow()
-        job.error = None
-        db.flush()
-        db.expunge(job)
-        return job
+                if running >= plan_for(tenant).max_concurrent_jobs:
+                    raise JobDeferred(str(job_id))
+            job.status = JobStatus.RUNNING
+            job.heartbeat_at = utcnow()
+            job.attempts += 1
+            job.started_at = job.started_at or utcnow()
+            job.error = None
+            db.flush()
+            db.expunge(job)
+    if capped:
+        _report_worker_lost([job_id], attempts)
+        return None
+    return job
 
 
 def reap_stale(stale_after_s: int = STALE_AFTER_S) -> list[uuid.UUID]:
     """Re-queue RUNNING jobs whose worker stopped heart-beating (crash, OOM kill, host restart).
+
+    A job that already used every attempt is marked FAILED instead and is not returned, so no new message is sent.
 
     The UPDATE is atomic, so several workers reaping at once never re-queue the same job twice.
     """
     from datetime import timedelta
 
     cutoff = utcnow() - timedelta(seconds=stale_after_s)
+    limit = max_attempts()
     with session_scope() as db:
         stale = or_(Job.heartbeat_at < cutoff, and_(Job.heartbeat_at.is_(None), Job.started_at < cutoff))
+        failed = db.execute(
+            update(Job)
+            .where(Job.status == JobStatus.RUNNING, stale, Job.attempts >= limit)
+            .values(
+                status=JobStatus.FAILED,
+                error=WORKER_LOST_ERROR,
+                detail="attempt limit reached",
+                finished_at=utcnow(),
+            )
+            .returning(Job.id)
+        ).all()
         rows = db.execute(
             update(Job)
             .where(Job.status == JobStatus.RUNNING, stale)
             .values(status=JobStatus.QUEUED, detail="worker lost; re-queued", heartbeat_at=utcnow())
             .returning(Job.id)
         ).all()
+    _report_worker_lost([r[0] for r in failed])
     ids = [r[0] for r in rows]
     if ids:
         log.warning("re-queued %d stale running job(s): %s", len(ids), ", ".join(str(i)[:8] for i in ids))
