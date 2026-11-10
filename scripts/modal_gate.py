@@ -27,15 +27,37 @@ TEST_DB = f"postgresql+psycopg://video:video@localhost:{PG_PORT}/video_studio_te
 MIG_DB = f"postgresql+psycopg://video:video@localhost:{PG_PORT}/video_studio_migcheck"
 PATH = "/opt/venv/bin:/usr/local/bin:/usr/bin:/bin"
 
+PLAYWRIGHT_DIR = "/opt/playwright"
+PLAYWRIGHT_BROWSERS = f"{PLAYWRIGHT_DIR}/browsers"
+PLAYWRIGHT_MODULE = f"{PLAYWRIGHT_DIR}/node_modules/@playwright/test/index.mjs"
+
 image = (
     # Same base as the Dockerfile, so ffmpeg is the same major version as production (Debian trixie ships 7.x;
     # the renderer uses 7.x syntax such as `-/filter_complex`, which bookworm's 5.1 rejects).
     modal.Image.from_registry("python:3.13-slim")
-    # The Dockerfile's runtime deps (ffmpeg, espeak-ng) plus what the gate needs around them: Postgres and
+    # The Dockerfile's runtime deps (ffmpeg, espeak-ng, nodejs) plus what the gate needs around them: Postgres and
     # Redis to test against, and fontconfig + DejaVu so libass resolves a fallback font like the dev machines.
-    .apt_install("ffmpeg", "espeak-ng", "postgresql", "redis-server", "fontconfig", "fonts-dejavu-core", "git")
+    .apt_install(
+        "ffmpeg", "espeak-ng", "postgresql", "redis-server", "fontconfig", "fonts-dejavu-core", "git", "nodejs", "npm"
+    )
     .pip_install("uv==0.11.7")
-    .env({"UV_PROJECT_ENVIRONMENT": "/opt/venv", "UV_LINK_MODE": "copy", "PATH": PATH, "TZ": "UTC"})
+    .env(
+        {
+            "UV_PROJECT_ENVIRONMENT": "/opt/venv",
+            "UV_LINK_MODE": "copy",
+            "PATH": PATH,
+            "TZ": "UTC",
+            "PLAYWRIGHT_BROWSERS_PATH": PLAYWRIGHT_BROWSERS,
+            "VS_PLAYWRIGHT_MODULE": PLAYWRIGHT_MODULE,
+        }
+    )
+    .run_commands(
+        f"mkdir -p {PLAYWRIGHT_DIR} && cd {PLAYWRIGHT_DIR} "
+        "&& npm install --no-audit --no-fund @playwright/test@1.64.1 "
+        "&& ./node_modules/.bin/playwright install --with-deps --only-shell chromium "
+        f"&& chmod -R a+rX {PLAYWRIGHT_DIR} "
+        "&& rm -rf /var/lib/apt/lists/* /root/.npm"
+    )
     # Third-party dependencies are a cached layer keyed on the lock file. Each run still syncs against the
     # lock inside the shipped archive, so a lock change in the commit under test is what actually installs.
     .add_local_file(ROOT / "pyproject.toml", "/deps/pyproject.toml", copy=True)
@@ -72,7 +94,15 @@ def _prepare(tree: bytes) -> None:
 
 
 def _env(**extra: str) -> dict[str, str]:
-    return {"PATH": PATH, "TZ": "UTC", "HOME": "/root", "UV_PROJECT_ENVIRONMENT": "/opt/venv", **extra}
+    return {
+        "PATH": PATH,
+        "TZ": "UTC",
+        "HOME": "/root",
+        "UV_PROJECT_ENVIRONMENT": "/opt/venv",
+        "PLAYWRIGHT_BROWSERS_PATH": PLAYWRIGHT_BROWSERS,
+        "VS_PLAYWRIGHT_MODULE": PLAYWRIGHT_MODULE,
+        **extra,
+    }
 
 
 @app.function(cpu=2, memory=4096, timeout=1800, single_use_containers=True)

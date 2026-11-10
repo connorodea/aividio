@@ -87,3 +87,23 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ```
+
+## d3 (vendored, graphics renderer)
+
+- Source: https://github.com/d3/d3 release v7.9.0, `dist/d3.min.js`, ISC License. Copyright 2010-2023 Mike Bostock.
+- Vendored at `src/video_studio/graphics/vendor/d3.min.js` with its licence in `vendor/d3.LICENSE`. Inlined into the
+  `bar_chart_d3` scene template by `video_studio.graphics.render`. Licence checked before vendoring (ISC is permissive).
+
+## three.js (vendored, graphics renderer)
+
+- Source: https://github.com/mrdoob/three.js release r158, `build/three.min.js`, MIT License. Copyright 2010-2023
+  three.js authors.
+- Vendored at `src/video_studio/graphics/vendor/three.min.js` with its licence in `vendor/three.LICENSE`. Inlined into
+  the `three_title` scene template by `video_studio.graphics.render`. Licence checked before vendoring (MIT).
+
+## Playwright & Chromium Headless Shell (subprocess driver, no code included)
+
+- Source: https://github.com/microsoft/playwright at `@playwright/test@1.64.1`, Apache License 2.0, Copyright Microsoft
+  Corporation; Chromium Headless Shell, BSD-3-Clause License, Copyright The Chromium Authors.
+- Installed in `/opt/playwright` inside the container image and driven as an isolated Node subprocess by
+  `video_studio.graphics.render` (`capture.mjs`); no Playwright or Chromium code is copied or imported into Python.

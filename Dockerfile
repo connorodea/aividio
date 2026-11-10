@@ -1,11 +1,18 @@
 FROM python:3.13-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg espeak-ng \
+ && apt-get install -y --no-install-recommends ffmpeg espeak-ng nodejs npm \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /usr/local/bin/uv
 
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv PATH=/opt/venv/bin:$PATH
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv PATH=/opt/venv/bin:$PATH \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/playwright/browsers \
+    VS_PLAYWRIGHT_MODULE=/opt/playwright/node_modules/@playwright/test/index.mjs
+RUN mkdir -p /opt/playwright && cd /opt/playwright \
+ && npm install --no-audit --no-fund @playwright/test@1.64.1 \
+ && ./node_modules/.bin/playwright install --with-deps --only-shell chromium \
+ && chmod -R a+rX /opt/playwright \
+ && rm -rf /var/lib/apt/lists/* /root/.npm
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 # The asr extra (faster-whisper) powers upload transcription and word alignment; without it upload jobs fail.

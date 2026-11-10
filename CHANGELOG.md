@@ -11,6 +11,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Added
 
+- cli: one sentence starts the agent; it reports your video plainly (UPS-695) (#216)
 - commissioning: Spectanda commissioning state machine, store, API and CLI (UPS-691) (#215)
 - catalog: models and video types catalog with make-like prompts (UPS-696) (#213)
 - quotas: per-plan LLM budget for scripts and research (UPS-694) (#211)
