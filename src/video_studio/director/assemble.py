@@ -109,7 +109,7 @@ def build_timeline(ctx: Ctx, gain_db: float, caption_box: bool, dropped: list[st
             provenance=Provenance(
                 source="tts",
                 license="generated",
-                engine=ctx.settings.tts_provider,
+                engine=voice.engine or ctx.settings.tts_provider,
                 voice=voice.voice if ctx.settings.tts_provider == "kokoro" else None,
                 speed=voice.speed,
             ),

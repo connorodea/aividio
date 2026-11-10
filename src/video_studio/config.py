@@ -47,10 +47,14 @@ class Settings(BaseSettings):
     # replicate and fal both mean "AI visuals": Replicate first when its token is set, then fal when its key is set,
     # then free stock (Pexels, else procedural).
     media_provider: Literal["procedural", "pexels", "pixabay", "replicate", "fal"] = "procedural"
-    tts_provider: Literal["espeak", "kokoro", "fish_audio"] = "espeak"
+    # fish_audio narrates with Deepgram as the backup when its key is set (pipeline._fish_audio). deepgram alone is
+    # also a choice. espeak and kokoro are never used as a fallback.
+    tts_provider: Literal["espeak", "kokoro", "fish_audio", "deepgram"] = "espeak"
     fish_api_key: str = Field(default="", repr=False)
     fish_audio_tts_model: str = "s2.1-pro-free"
     fish_audio_voice: str = ""
+    deepgram_api_key: str = Field(default="", repr=False)
+    deepgram_tts_model: str = "aura-2-thalia-en"
     fish_agent_id: str = ""
     fish_webhook_secret: str = Field(default="", repr=False)
     kokoro_command: str = "uv run -q --project services/kokoro_tts python services/kokoro_tts/synth.py"

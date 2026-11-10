@@ -117,6 +117,8 @@ def template_voice(settings: Settings, template) -> str | None:
     else the server voice (VS_KOKORO_VOICE)."""
     if settings.tts_provider == "fish_audio":
         return settings.fish_audio_voice or None
+    if settings.tts_provider == "deepgram":  # Deepgram voices are models, chosen by VS_DEEPGRAM_TTS_MODEL
+        return None
     wanted = getattr(template, "voice", None)
     if wanted and wanted != settings.kokoro_voice:
         if find(settings, wanted) is not None:

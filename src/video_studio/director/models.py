@@ -206,6 +206,7 @@ class VoiceLine(BaseModel):
 class Voice(BaseModel):
     voice: str | None
     speed: float
+    engine: str | None = None  # the service that narrated (fish_audio, deepgram, ...); None on older artifacts
     wpm: float
     loudness_lufs: float
     file: str

@@ -169,6 +169,8 @@ def _tts_factory(settings: Settings):
             return _kokoro(settings, voice, speed)
         if settings.tts_provider == "fish_audio":
             return _fish_audio(settings, voice or settings.fish_audio_voice or None, speed)
+        if settings.tts_provider == "deepgram":
+            return _deepgram(settings, speed)
         return EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed))
 
     return make
@@ -185,7 +187,19 @@ def _fish_audio(settings: Settings, voice: str | None, speed: float) -> TTSProvi
         raise ProviderError("VS_FISH_API_KEY is not set", retryable=False)
     if settings.fish_audio_tts_model not in MODELS:
         raise ProviderError("fish audio: unsupported model", retryable=False)
-    return FishAudioTTS(settings.fish_api_key, voice=voice, model=settings.fish_audio_tts_model, speed=speed)
+    # Deepgram is the backup voice when its key is set. Without the key, a Fish failure ends the job plainly.
+    backup = _deepgram(settings, speed) if settings.deepgram_api_key else None
+    return FishAudioTTS(
+        settings.fish_api_key, voice=voice, model=settings.fish_audio_tts_model, speed=speed, backup=backup
+    )
+
+
+def _deepgram(settings: Settings, speed: float) -> TTSProvider:
+    from video_studio.providers.deepgram_tts import DeepgramTTS
+
+    if not settings.deepgram_api_key:
+        raise ProviderError("VS_DEEPGRAM_API_KEY is not set", retryable=False)
+    return DeepgramTTS(settings.deepgram_api_key, model=settings.deepgram_tts_model, speed=speed)
 
 
 def _kokoro(settings: Settings, voice: str, speed: float) -> TTSProvider:
@@ -206,6 +220,8 @@ def _kokoro(settings: Settings, voice: str, speed: float) -> TTSProvider:
 
 def tts_provenance(tts: TTSProvider) -> dict:
     """What narrated a job: engine, voice and speed, recorded in narration.json and the timeline's narration asset."""
+    # A Fish job that fell back to Deepgram records Deepgram: the voice that actually narrated.
+    tts = getattr(tts, "active", tts)
     info: dict = {"engine": tts.name}
     voice = getattr(tts, "voice", None)
     if isinstance(voice, str):
@@ -331,6 +347,10 @@ def build_providers(
             voice or settings.fish_audio_voice or None,
             speed if speed is not None else round(wpm / 165, 3),
         )
+    elif settings.tts_provider == "deepgram":
+        if voice is not None:  # Deepgram voices are Aura model names, not the caller's voice ids
+            log.warning("voice %s ignored: the server narrates with deepgram", voice)
+        tts = _deepgram(settings, speed if speed is not None else round(wpm / 165, 3))
     else:
         if voice is not None:  # the API refuses this; a server switched to espeak after the job was queued gets here
             log.warning("voice %s ignored: the server narrates with %s", voice, settings.tts_provider)
@@ -941,7 +961,7 @@ def run_pipeline(
         spans = concat_wavs(parts, narration, pauses_ms=pauses[: len(parts)], lead_ms=script.lead_ms)
         narrator = tts_provenance(providers.tts)
         _write_json(
-            narr_meta, {"spans": spans, "sha256": _sha256(narration), "provider": providers.tts.name, **narrator}
+            narr_meta, {"spans": spans, "sha256": _sha256(narration), "provider": narrator["engine"], **narrator}
         )
     narr = json.loads(narr_meta.read_text())
 

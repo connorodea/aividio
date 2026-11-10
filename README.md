@@ -52,7 +52,8 @@ Never commit it.
   `VS_TTS_PROVIDER=espeak`.
 - **Optional providers:** `VS_OPENROUTER_API_KEY` with `VS_SCRIPT_PROVIDER=openrouter`; `VS_PEXELS_API_KEY` or
   `VS_PIXABAY_API_KEY` with `VS_MEDIA_PROVIDER=pexels` or `pixabay`; `VS_REPLICATE_API_TOKEN` with
-  `VS_MEDIA_PROVIDER=replicate` (`fal` uses `VS_FAL_API_KEY`); `VS_FISH_API_KEY` with `VS_TTS_PROVIDER=fish_audio`;
+  `VS_MEDIA_PROVIDER=replicate` (`fal` uses `VS_FAL_API_KEY`); `VS_FISH_API_KEY` with `VS_TTS_PROVIDER=fish_audio`
+  (Deepgram narrates when Fish fails if `VS_DEEPGRAM_API_KEY` is set; see [docs/NARRATION.md](docs/NARRATION.md));
   `VS_LLM_BASE_URL`, `VS_LLM_API_KEY`, `VS_LLM_MODEL` with `VS_SCRIPT_PROVIDER=openai_compatible`.
   Every key and its cost cap is commented in [`.env.example`](.env.example).
 
@@ -252,6 +253,7 @@ Steps in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - [docs/EFFECTS.md](docs/EFFECTS.md): the FilmFusion effects pack.
 - [docs/CHANNELS.md](docs/CHANNELS.md), [docs/PUBLICATIONS.md](docs/PUBLICATIONS.md): channel profiles and publishing.
 - [docs/VOICEBOX.md](docs/VOICEBOX.md): bring-your-own Voicebox voices.
+- [docs/NARRATION.md](docs/NARRATION.md): text-to-speech engines, the Fish Audio to Deepgram backup, and their settings.
 - [docs/design/site-to-video.md](docs/design/site-to-video.md): design spec for Site-to-Video, a continuous video idea pipeline from a website (UPS-693).
 - [docs/RESOLVE.md](docs/RESOLVE.md): the DaVinci Resolve integration.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): monitoring, alerts, backup and restore, load testing.

@@ -11,6 +11,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Added
 
+- scout: faceless niche scout, slice 1 (UPS-692) (#223)
 - record: record yourself with Cap and send it to FilmFusion (no Cap code copied) (#222)
 - scenes: detect scene cuts in uploaded footage with ffmpeg (UPS-680) (#220)
 - beats: snap cuts to the music beat with numpy and ffmpeg (UPS-680) (#219)

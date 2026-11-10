@@ -158,6 +158,7 @@ def run_voice(ctx: Ctx, feedback: str) -> Voice:
     return Voice(
         voice=voice,
         speed=speed,
+        engine=getattr(tts, "active", tts).name,
         wpm=round(words / speech_ms * 60000, 1),
         loudness_lufs=round(integrated_loudness(out), 2),
         file=str(out.relative_to(ctx.job_dir)),
