@@ -132,6 +132,7 @@ uv run video-studio doctor                                # check API, clock, /r
 uv run video-studio make "How tides work" --open          # live progress, then downloads and preview
 uv run video-studio drafts create "How tides work"        # script drafts: create | list | show | edit | render | delete
 uv run video-studio jobs                                  # recent jobs
+uv run video-studio styles                                # video types and AI models; styles show | make-like
 uv run video-studio watch <id> | show <id> | cancel <id>
 uv run video-studio caption talk.mp4 --style pop --open   # captions for your own video (styles: video-studio caption-styles)
 uv run video-studio uploads list                          # source/voiceover files: list | add | delete

@@ -86,6 +86,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Fixed
 
+- worker: kill a silent ffmpeg at the deadline and keep scheduler loops alive (UPS-694) (#212)
 - deploy: nginx body limit matches the API upload limits (UPS-694) (#206)
 - billing: apply Stripe events once and in order (UPS-663) (#202)
 - jobs: cap re-queues for a job that keeps killing its worker (UPS-664) (#192)

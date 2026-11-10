@@ -6,6 +6,7 @@ import stat
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 
@@ -389,6 +390,20 @@ class Client:
 
     def transitions(self) -> list:
         return self._check(self._get("/v1/transitions"))
+
+    def catalog_models(self) -> list:
+        return self._check(self._get("/v1/catalog/models"))
+
+    def catalog_types(self) -> list:
+        return self._check(self._get("/v1/catalog/types"))
+
+    def catalog_type(self, type_id: str) -> dict:
+        return self._check(self._get(f"/v1/catalog/types/{quote(type_id, safe='')}"))
+
+    def make_like(self, type_id: str, topic: str | None = None) -> dict:
+        """A ready-to-send prompt for a new video of this type (POST /v1/catalog/types/{id}/make-like)."""
+        body = {"topic": topic} if topic else {}
+        return self._check(self.http.post(f"/v1/catalog/types/{quote(type_id, safe='')}/make-like", json=body))
 
     def suggest_clips(
         self,

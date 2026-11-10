@@ -140,3 +140,7 @@ the model to send that caption's present words.
 | `GET /v1/studio/capabilities` | `get_studio_capabilities` | |
 | `GET /v1/graphql` | none | GraphQL wraps the same handlers; the agent calls the named tools directly |
 | `POST /v1/graphql` | none | GraphQL wraps the same handlers and `/v1/agent/*`; the agent calls the named tools directly |
+| `GET /v1/catalog/models` | none | not yet: the style gallery is browsed by people; the agent picks models itself |
+| `GET /v1/catalog/types` | none | not yet: the style gallery is browsed by people; the agent picks video types itself |
+| `GET /v1/catalog/types/{id}` | none | not yet: the style gallery is browsed by people; the agent picks video types itself |
+| `POST /v1/catalog/types/{id}/make-like` | none | not yet: make-like writes a prompt for a person to send to the agent |

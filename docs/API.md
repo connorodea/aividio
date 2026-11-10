@@ -545,6 +545,72 @@ curl -s -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/js
   -d '{"topic": "How tides work", "transition": "circleopen", "effects": false}'
 ```
 
+### `GET /v1/catalog/models`
+
+The AI video models and engines, in plain words, for the gallery and the agent. Each entry: `id`, `name`, `vendor`,
+`kind` (`ai-video` or `engine`), `wired` and `strengths`. `wired: true` means this server's code can call the model
+today (the AI-video providers, or the FilmFusion effects pack); `wired: false` means it cannot make a video here yet.
+Keys and server settings still decide whether a wired model runs on a given server.
+
+The catalog is the same for every key and holds no tenant data.
+
+Parameters: `Authorization` header.
+
+Responses: `200` — array of model objects; `401` — missing or unknown key.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/catalog/models"
+```
+
+### `GET /v1/catalog/types`
+
+The video types, each made from real built-in templates (see `GET /v1/templates`). Each entry: `id`, `name`,
+`description`, `templates` (template ids) and `default_template` (the first of them).
+
+Parameters: `Authorization` header.
+
+Responses: `200` — array of type objects; `401` — missing or unknown key.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/catalog/types"
+```
+
+### `GET /v1/catalog/types/{id}`
+
+One video type: the same fields as `GET /v1/catalog/types`, with `templates` as `{id, name}` objects, plus:
+
+- `references`: example clips of this type, newest first. Each: `id`, `model`, `type`, `prompt`, `cost_usd`,
+  `created_at`, and `file` or `url`. The list is empty until real clips are added to the catalog; no sample is faked.
+- `more_like_this`: clips of other types made with the same models as this type's clips, newest first (clips already
+  in `references` are not repeated).
+
+Parameters: `Authorization` header; `id` — a type id from `GET /v1/catalog/types`.
+
+Responses: `200` — type object; `401` — missing or unknown key; `404` — no type with that id.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/catalog/types/shorts"
+```
+
+### `POST /v1/catalog/types/{id}/make-like`
+
+A ready-to-send prompt for a new video of this type, in plain words, with the type's default look. Send the prompt
+to the agent, or make the video with `POST /v1/jobs` using the returned `template`.
+
+Body (optional): `{"topic": string (max 500)}`. Without a topic the prompt says "your subject". Unknown fields are
+`422`.
+
+Responses: `200` — `{"type": id, "template": id, "prompt": string}`; `401` — missing or unknown key; `404` — no
+type with that id; `422` — invalid body.
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  "$BASE/v1/catalog/types/shorts/make-like" -d '{"topic": "how bees make honey"}'
+```
+
+The CLI shows the same catalog: `video-studio styles`, `video-studio styles show ID`, and
+`video-studio styles make-like ID --topic "..."`.
+
 ### `GET /v1/visuals`
 
 The per-job visuals choices, the one a job gets when it does not choose, and what each costs on this server. The
