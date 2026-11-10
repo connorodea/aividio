@@ -147,8 +147,10 @@ curl -s "$BASE/health"
 
 ### `GET /ready`
 
-Readiness probe (no auth): `200 {"status":"ok","database":"ok","redis":"ok","storage":"ok"}` when both dependencies
-answer and `VS_DATA_DIR` takes a new file, `503 {"status":"degraded", ...}` naming which one is down. `/health` is
+Readiness probe (no auth): `200 {"status":"ok","database":"ok","redis":"ok","storage":"ok","config":"ok"}` when both
+dependencies answer, `VS_DATA_DIR` takes a new file and the production config is valid. `503
+{"status":"degraded", ...}` names which one is down; `"config":"bad"` comes with `"config_problems"` listing the
+settings to fix (`VS_ENV=production` only, see `docs/OPERATIONS.md`). `/health` is
 liveness only.
 
 When the data directory is not writable, routes that create jobs (`POST /v1/jobs`, `/v1/batches`, `/v1/experiments`,

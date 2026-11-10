@@ -515,7 +515,7 @@ def llms_txt() -> PlainTextResponse:
 
 @app.get("/ready")
 def ready() -> JSONResponse:
-    """Readiness: database and Redis reachable, data directory writable. 503 when any of them fails."""
+    """Readiness: database and Redis reachable, data directory writable, production config valid. 503 when any fails."""
     from sqlalchemy import text
 
     from video_studio.db import get_engine
@@ -542,8 +542,21 @@ def ready() -> JSONResponse:
     except OSError as exc:
         log.warning("readiness: storage down (%s)", type(exc).__name__)
         checks["storage"] = "down"
+    # The same rules that refuse to start a production process; a running process whose settings changed since
+    # startup shows up here instead of answering 200.
+    from video_studio.config import production_problems
+
+    problems = production_problems(get_settings())
+    if problems:
+        log.warning("readiness: production config invalid (%s)", ", ".join(name for name, _ in problems))
+        checks["config"] = "bad"
+    else:
+        checks["config"] = "ok"
     ok = all(v == "ok" for v in checks.values())
-    return JSONResponse({"status": "ok" if ok else "degraded", **checks}, status_code=200 if ok else 503)
+    body: dict[str, object] = {"status": "ok" if ok else "degraded", **checks}
+    if problems:
+        body["config_problems"] = [name for name, _ in problems]
+    return JSONResponse(body, status_code=200 if ok else 503)
 
 
 @app.get("/metrics", response_class=PlainTextResponse)

@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -15,10 +15,18 @@ DEV_BILLING_CANCEL_URL = "http://localhost:3100/?billing=cancelled"
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
+MIN_SIGNING_SECRET_LENGTH = 32
+
+
 class Settings(BaseSettings):
     # hide_input_in_errors: a refused VS_DATABASE_URL holds a password, and startup errors go to the logs.
     model_config = SettingsConfigDict(env_prefix="VS_", env_file=".env", extra="ignore", hide_input_in_errors=True)
 
+    # The deployment mode. Production refuses to start with unsafe settings (production_problems, UPS-694). The alias
+    # keeps the env name VS_ENV: a prefixed field would read VS_VS_ENV.
+    vs_env: Literal["development", "staging", "production"] = Field(
+        default="development", validation_alias=AliasChoices("VS_ENV", "vs_env")
+    )
     database_url: str = "postgresql+psycopg://video:video@localhost:5432/video_studio"
     # One request holds at most one connection, so api_max_inflight must stay at or below the pool's total
     # (backpressure.py says why). 0 turns the limit off. Each process has its own pool; Postgres allows 100 by default.
@@ -194,7 +202,8 @@ class Settings(BaseSettings):
 
     # Sentry error tracking; off unless a DSN is set. See video_studio.telemetry for what is scrubbed.
     sentry_dsn: str = Field(default="", repr=False)
-    sentry_environment: str = "production"
+    # Blank or unset: follows vs_env (see _derive_sentry_environment).
+    sentry_environment: str = ""
     sentry_traces_sample_rate: float = Field(default=0.05, ge=0, le=1)
 
     storage_backend: Literal["local", "s3"] = "local"
@@ -280,6 +289,22 @@ class Settings(BaseSettings):
         return self.openrouter_api_key if self.agent_provider == "openrouter" else self.anthropic_api_key
 
     @model_validator(mode="after")
+    def _refuse_unsafe_production(self) -> "Settings":
+        """Refuse to start in production with any unsafe setting. Every problem is named in one error."""
+        problems = production_problems(self)
+        if problems:
+            detail = "; ".join(f"{name} {reason}" for name, reason in problems)
+            raise ValueError(f"VS_ENV=production refuses to start: {detail}")
+        return self
+
+    @model_validator(mode="after")
+    def _derive_sentry_environment(self) -> "Settings":
+        """An unset or blank VS_SENTRY_ENVIRONMENT follows VS_ENV, so staging and production errors stay apart."""
+        if not self.sentry_environment.strip():
+            self.sentry_environment = self.vs_env
+        return self
+
+    @model_validator(mode="after")
     def _inflight_fits_the_pool(self) -> "Settings":
         total = self.db_pool_size + self.db_max_overflow
         if self.api_max_inflight > total:
@@ -299,6 +324,24 @@ class Settings(BaseSettings):
             if name not in self.model_fields_set or not getattr(self, name).strip():
                 setattr(self, name, derived)
         return self
+
+
+def production_problems(settings: Settings) -> list[tuple[str, str]]:
+    """The settings that make a production deployment unsafe, as (setting name, what it needs). Empty when the
+    environment is not production or every check passes. Holds no values, so it is safe to log and to return."""
+    if settings.vs_env != "production":
+        return []
+    problems: list[tuple[str, str]] = []
+    if len(settings.signing_secret.strip()) < MIN_SIGNING_SECRET_LENGTH:
+        problems.append(("VS_SIGNING_SECRET", f"must be at least {MIN_SIGNING_SECRET_LENGTH} characters"))
+    parts = urlsplit(settings.public_base_url)
+    if parts.scheme != "https" or not parts.hostname or parts.hostname in LOOPBACK_HOSTS:
+        problems.append(("VS_PUBLIC_BASE_URL", "must be an https URL that is not localhost or a loopback address"))
+    if not settings.metrics_token.strip():
+        problems.append(("VS_METRICS_TOKEN", "must be set, or /metrics cannot be scraped securely"))
+    if settings.stripe_secret_key.strip() and not settings.stripe_webhook_secret.strip():
+        problems.append(("VS_STRIPE_WEBHOOK_SECRET", "must be set when VS_STRIPE_SECRET_KEY is set"))
+    return problems
 
 
 @lru_cache

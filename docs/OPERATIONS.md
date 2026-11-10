@@ -1,5 +1,19 @@
 # Operations Runbook
 
+## Production mode (VS_ENV)
+
+`VS_ENV` is `development` (default), `staging` or `production`. With `VS_ENV=production` the API refuses to start,
+naming every bad setting in one error:
+
+- `VS_SIGNING_SECRET` must be at least 32 characters.
+- `VS_PUBLIC_BASE_URL` must be https and must not be localhost or a loopback address.
+- `VS_METRICS_TOKEN` must be set.
+- `VS_STRIPE_WEBHOOK_SECRET` must be set when `VS_STRIPE_SECRET_KEY` is set.
+
+The error quotes no values. `GET /ready` runs the same checks on the running settings: it answers 503 with
+`"config": "bad"` and `"config_problems"` naming the settings. `VS_SENTRY_ENVIRONMENT` follows `VS_ENV` unless it is
+set explicitly.
+
 ## Prometheus
 
 Add this service to `compose.yaml` to run Prometheus alongside the stack:
@@ -116,7 +130,8 @@ Reliability rules the suite enforces:
   the message was dropped). Log line: `re-sent N queued job(s)`. A job only waiting behind a long backlog can get one
   extra message per 10 minutes; `claim()` lets one win and the other does nothing. A job deferred at its tenant's
   concurrency limit is stamped on each retry, so it is not picked.
-- `/health` is liveness; `/ready` checks Postgres and Redis and returns 503 when either is down.
+- `/health` is liveness; `/ready` checks Postgres, Redis, storage and the production config (see Production mode) and
+  returns 503 when any of them is down or invalid.
 
 ## Billing setup (Stripe test mode)
 
