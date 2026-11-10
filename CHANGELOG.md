@@ -11,6 +11,7 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Added
 
+- quotas: per-plan LLM budget for scripts and research (UPS-694) (#211)
 - resolve: finish an exported timeline in Resolve Studio and render MP4 (UPS-680) (#205)
 - metadata: transcript-grounded tags and chapters (UPS-684) (#204)
 - graphql: GraphQL over the REST API (jobs, agent runs, assets, channels, usage) (UPS-668) (#203)

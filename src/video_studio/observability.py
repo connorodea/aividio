@@ -308,6 +308,23 @@ class Counter(_Metric):
         return lines
 
 
+class Gauge(_Metric):
+    family = "gauge"
+
+    def set(self, value: float, *label_values: Any, **named: Any) -> None:
+        key = self._resolve(label_values, named)
+        with self._lock:
+            self._series[key] = float(value)
+
+    def render(self) -> list[str]:
+        with self._lock:
+            series = sorted(self._series.items())
+        lines = self._preamble()
+        for key, value in series:
+            lines.append(f"{self.name}{_render_labels(self.label_names, key)} {_fmt(value)}")
+        return lines
+
+
 class Histogram(_Metric):
     family = "histogram"
 
@@ -358,6 +375,9 @@ class Registry:
     def histogram(self, name: str, documentation: str, label_names: Iterable[str] = ()) -> Histogram:
         return self._register(Histogram(name, documentation, tuple(label_names)))
 
+    def gauge(self, name: str, documentation: str, label_names: Iterable[str] = ()) -> Gauge:
+        return self._register(Gauge(name, documentation, tuple(label_names)))
+
     def _register(self, metric: _Metric) -> _Metric:
         with self._lock:
             if metric.name in self._metrics:
@@ -382,6 +402,11 @@ http_request_duration_seconds = REGISTRY.histogram(
 )
 jobs_finished_total = REGISTRY.counter("jobs_finished_total", "Finished jobs by terminal status.", ("status",))
 render_duration_seconds = REGISTRY.histogram("render_duration_seconds", "Time spent rendering a video.")
+worker_loop_last_run_timestamp_seconds = REGISTRY.gauge(
+    "worker_loop_last_run_timestamp_seconds",
+    "Unix time a worker scheduler loop last finished a pass, failed or not.",
+    ("loop",),
+)
 
 
 def render_prometheus() -> str:

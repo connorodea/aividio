@@ -2,10 +2,12 @@
 
 import json
 import logging
+import os
 import shutil
+import signal
 import subprocess
 import tempfile
-import time
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -69,8 +71,22 @@ def _run(cmd: list[str], timeout: int) -> None:
         raise RenderError(proc.stderr.decode(errors="replace")[-2000:])
 
 
+def _kill_group(proc: subprocess.Popen) -> None:
+    """SIGKILL the ffmpeg process group (it was started in its own session), so no child keeps stdout open."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        proc.kill()
+
+
 def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction: Callable[[float], None]) -> None:
-    """Run ffmpeg with `-progress pipe:1` and report out_time / total_s as it encodes."""
+    """Run ffmpeg with `-progress pipe:1` and report out_time / total_s as it encodes.
+
+    The deadline is enforced by a watchdog timer, not by the progress loop: that loop only wakes when ffmpeg writes a
+    line, so a silent ffmpeg (a stalled filter or a hung input) would block the worker slot on the pipe forever while
+    the heartbeat kept the reaper away. The timer kills the process group at the deadline, which closes stdout and
+    ends the loop.
+    """
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(
             [cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]],
@@ -78,18 +94,33 @@ def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction
             stderr=err,
             text=True,
             preexec_fn=cpu_limits(timeout),
+            start_new_session=True,
         )
-        deadline = time.monotonic() + timeout
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            if time.monotonic() > deadline:
-                proc.kill()
+        timed_out = threading.Event()
+
+        def kill_at_deadline() -> None:
+            if proc.poll() is None:
+                timed_out.set()
+                _kill_group(proc)
+
+        watchdog = threading.Timer(timeout, kill_at_deadline)
+        watchdog.daemon = True
+        watchdog.start()
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.isdigit() and total_s > 0:
+                    on_fraction(min(int(value) / 1e6 / total_s, 1.0))
+            returncode = proc.wait()
+        finally:
+            watchdog.cancel()
+            if proc.poll() is None:  # an exception in the loop above: never leave ffmpeg running
+                _kill_group(proc)
                 proc.wait()
-                raise RenderError(f"ffmpeg timed out after {timeout}s")
-            key, _, value = line.strip().partition("=")
-            if key == "out_time_us" and value.isdigit() and total_s > 0:
-                on_fraction(min(int(value) / 1e6 / total_s, 1.0))
-        if proc.wait() != 0:
+        if timed_out.is_set():
+            raise RenderError(f"ffmpeg timed out after {timeout}s")
+        if returncode != 0:
             err.seek(0)
             raise RenderError(err.read().decode(errors="replace")[-2000:])
 

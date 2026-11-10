@@ -1,9 +1,13 @@
+import math
+import threading
+import time
 import uuid
+from collections.abc import Callable
 
 from celery import Celery
 from celery.signals import setup_logging, worker_ready
 
-from video_studio.config import get_settings
+from video_studio.config import Settings, get_settings
 from video_studio.jobs import JobDeferred, RetryableJobError, execute
 from video_studio.telemetry import init_telemetry
 
@@ -21,6 +25,51 @@ celery_app.conf.update(
 )
 app = celery_app
 init_telemetry("worker", _settings)
+
+
+def task_time_limits(settings: Settings) -> tuple[int, int]:
+    """Celery (soft, hard) time limits in seconds for a render job.
+
+    The budget is render_timeout_s per ffmpeg call. A job runs a few calls per scene plus the final encode, so the
+    allowance is two fixed calls plus one per started minute of the longest video any plan allows. The hard limit is
+    5 minutes past the soft one, so the soft handler can fail the job first. The per-process ffmpeg watchdog in
+    render.py fires long before either limit for a single stuck ffmpeg.
+    """
+    from video_studio.quotas import PLANS
+
+    longest = max(plan.max_video_seconds for plan in PLANS.values())
+    stages = 2 + math.ceil(longest / 60)
+    soft = settings.render_timeout_s * stages
+    return soft, soft + 300
+
+
+_RENDER_SOFT_LIMIT, _RENDER_HARD_LIMIT = task_time_limits(_settings)
+
+
+def supervise(
+    name: str,
+    step: Callable[[], object],
+    interval: Callable[[], float] | float,
+    *,
+    passes: int | None = None,
+) -> None:
+    """Run `step` every `interval` seconds (forever unless `passes` is set). A failing pass is logged with its
+    traceback and the loop goes on. The last-run gauge moves after every pass, failed or not, so a loop that stops
+    looping shows as a stale timestamp rather than a silent gap."""
+    import logging
+
+    from video_studio.observability import worker_loop_last_run_timestamp_seconds
+
+    log = logging.getLogger(__name__)
+    done = 0
+    while passes is None or done < passes:
+        try:
+            step()
+        except Exception:
+            log.warning("%s pass failed", name, exc_info=True)
+        worker_loop_last_run_timestamp_seconds.set(time.time(), name)
+        done += 1
+        threading.Event().wait(interval() if callable(interval) else interval)
 
 
 def periodic_pass() -> None:
@@ -80,12 +129,9 @@ def publication_pass() -> dict:
 @worker_ready.connect
 def _start_reaper(**_kwargs) -> None:
     """Every 60 s run periodic_pass, so a crash never leaves a job stuck and abandoned uploads never hold disk."""
-    import threading
 
     def loop() -> None:
-        while True:
-            periodic_pass()
-            threading.Event().wait(60)
+        supervise("reaper", periodic_pass, 60)
 
     threading.Thread(target=loop, name="stale-job-reaper", daemon=True).start()
 
@@ -93,18 +139,10 @@ def _start_reaper(**_kwargs) -> None:
 @worker_ready.connect
 def _start_webhooks(**_kwargs) -> None:
     """Send due job webhooks every 10 s on their own thread, so a slow receiver never delays the reaper."""
-    import logging
-    import threading
-
     from video_studio.webhooks import deliver_due
 
     def loop() -> None:
-        while True:
-            try:
-                deliver_due(get_settings())
-            except Exception:
-                logging.getLogger(__name__).warning("webhook pass failed", exc_info=True)
-            threading.Event().wait(10)
+        supervise("webhook", lambda: deliver_due(get_settings()), 10)
 
     threading.Thread(target=loop, name="webhook-delivery", daemon=True).start()
 
@@ -114,15 +152,14 @@ def _start_agent_schedules(**_kwargs) -> None:
     """Dispatch due agent schedules on their own thread: a beat message would wait behind long renders for a worker
     slot and arrive past its time. Does nothing, not even a query, while the agent is off. Row locks make this safe with
     several workers."""
-    import threading
-
     from video_studio.agent import outcomes, schedules
 
+    def tick() -> None:
+        schedules.tick(get_settings(), enqueue_agent_occurrence)
+        outcomes.tick(get_settings(), enqueue_agent_outcome)
+
     def loop() -> None:
-        while True:
-            schedules.tick(get_settings(), enqueue_agent_occurrence)
-            outcomes.tick(get_settings(), enqueue_agent_outcome)
-            threading.Event().wait(get_settings().agent_schedule_poll_seconds)
+        supervise("agent-schedules", tick, lambda: get_settings().agent_schedule_poll_seconds)
 
     threading.Thread(target=loop, name="agent-schedules", daemon=True).start()
 
@@ -134,7 +171,13 @@ def _json_logging(**_kwargs) -> None:
     configure_logging(get_settings().log_level)
 
 
-@celery_app.task(name="video_studio.generate", bind=True, max_retries=_settings.max_retries)
+@celery_app.task(
+    name="video_studio.generate",
+    bind=True,
+    max_retries=_settings.max_retries,
+    soft_time_limit=_RENDER_SOFT_LIMIT,
+    time_limit=_RENDER_HARD_LIMIT,
+)
 def generate(self, job_id: str) -> str:
     settings = get_settings()
     final = self.request.retries >= self.max_retries
