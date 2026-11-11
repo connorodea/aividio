@@ -1,7 +1,7 @@
 {
   "channel_id": "six_insider",
   "channel_name": "6ixInsider",
-  "profile_version": "2.0.0",
+  "profile_version": "2.1.0",
   "editorial_mode": "gaming_evidence_analysis",
   "require_competing_arguments": false,
   "require_epistemic_badges": true,
@@ -14,8 +14,12 @@
   "footage_provenance_classes": [
     "CONFIRMED_GAMEPLAY",
     "OFFICIAL_SCREENSHOT",
+    "OFFICIAL_TRAILER",
+    "CAPTURED_GAMEPLAY",
+    "MODDED_OR_RECONSTRUCTED",
     "CONCEPT_RECONSTRUCTION",
-    "SPECULATIVE_DIAGRAM"
+    "SPECULATIVE_DIAGRAM",
+    "ILLUSTRATIVE_BROLL"
   ],
   "video": {
     "width": 1920,
@@ -27,8 +31,9 @@
     "proxy_width": 960,
     "proxy_height": 540,
     "min_clip_duration_sec": 2.0,
-    "max_still_hold_ratio": 0.30,
-    "min_video_duration_ratio": 0.70,
+    "min_real_video_duration_ratio": 0.72,
+    "max_still_hold_shot_ratio": 0.25,
+    "master_encoder": "auto",
     "color_policy": "preserve_hud_and_screenshot_fidelity"
   },
   "audio": {
@@ -36,6 +41,8 @@
     "channels": 2,
     "fish_voice_id": "6ixinsider_default_approved_voice",
     "tts_latency": "normal",
+    "whisper_model": "base.en",
+    "curated_stems_dir": "/Volumes/G-DRIVE/Studio_Assets/Audio_Stems",
     "target_integrated_lufs": -14.0,
     "max_true_peak_dbtp": -1.0,
     "music_base_gain_db": -16.0,

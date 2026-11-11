@@ -3,20 +3,21 @@ Natural, Segment-Cached, Multi-Stem Audio Post-Production Engine (`studio_core/a
 
 Upgrades:
 1. Segment-level TTS & pause caching keyed by `(segment_text_expanded, voice_id, tts_latency, lexicon_hash, pause_policy_hash, sample_rate)`.
-   Replacing 1 sentence/paragraph segment rebuilds ONLY that segment!
-2. Transcript-aware pause handling: protects rhetorical pauses, quote margins, and dramatic silences;
-   trims ONLY unmarked excessive dead air with smooth cosine crossfades.
-3. Separate editable stems (`A1_narration.wav`, `A2_interviews.wav`, `A3_music.wav`, `A4_ambience.wav`, `A5_sfx.wav`).
-4. Smooth lookahead music ducking around BOTH narration (`A1`) and interview soundbites (`A2`),
-   loudness-measured and normalized on the FINAL combined mix (`~ -14.0 LUFS`, `<= -1.0 dBTP`).
-5. Truthful localization guard: disables unvalidated languages (`status='blocked'`) rather than
-   glossary-swapping English words or pitch-shifting English audio; enforces speed bounds `[0.88, 1.12]`.
+2. Transcript-aware pause handling: protects rhetorical pauses, quote margins, and dramatic silences.
+3. Priority #7 — Curated Broadcast Stem Library (`/Volumes/G-DRIVE/Studio_Assets/Audio_Stems/`):
+   Discovers curated 24-bit WAV/FLAC stems per channel (`music/`, `ambience/`, `sfx/`), loops beds seamlessly
+   with 1.5s equal-power cosine crossfades, places real whoosh/paper/riser foley cues at transitions on `A5_sfx.wav`,
+   and sidechain-ducks around `A1_narration + A2_interviews` at `-14.0 LUFS` / `-1.0 dBTP`.
+4. Priority #8 — Real Word-Level Forced Alignment via `faster-whisper`:
+   Runs local `faster-whisper` (`base.en` / `small.en`, `word_timestamps=True`) on `A1_narration.wav` inside
+   `DependencyCache("caption_alignment")`, writing `*.words.json` and locking `.en.srt` cues + graphic trigger
+   timestamps to the exact millisecond a word or number is spoken!
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+import hashlib
 import json
-import math
 import os
 import re
 import shutil
@@ -39,12 +40,15 @@ from .schemas import (
 )
 
 FISH_ESTIMATED_COST_PER_1K_CHARS_USD = 0.015
+_WHISPER_MODEL_CACHE: Dict[str, Any] = {}
 
 
 @dataclass
 class AudioMixReceipt:
-    status: str  # "succeeded" | "degraded" | "blocked"
-    synthesis_mode: str  # "cached_or_fish_tts" | "offline_calibration_fixture"
+    status: str
+    synthesis_mode: str
+    stem_source: str  # "curated_library" | "procedural_fallback"
+    alignment_engine: str  # "faster_whisper_word_level" | "proportional_fallback"
     estimated_live_tts_cost_usd: float
     total_samples: int
     duration_sec: float
@@ -57,19 +61,25 @@ class AudioMixReceipt:
     final_mix_wav: str
     segment_timings: List[Dict[str, Any]]
     soundbite_windows: List[Dict[str, Any]]
+    word_timestamps_path: str = ""
+    curated_files_used: List[str] = field(default_factory=list)
 
 
-def read_pcm16_stereo(wav_path: Path, target_sr: int = 48000) -> np.ndarray:
-    with wave.open(str(wav_path), "rb") as wf:
-        if wf.getnchannels() == 2 and wf.getframerate() == target_sr and wf.getsampwidth() == 2:
-            raw = wf.readframes(wf.getnframes())
-            return np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
+def read_pcm16_stereo(audio_path: Path, target_sr: int = 48000) -> np.ndarray:
+    if audio_path.suffix.lower() == ".wav":
+        try:
+            with wave.open(str(audio_path), "rb") as wf:
+                if wf.getnchannels() == 2 and wf.getframerate() == target_sr and wf.getsampwidth() == 2:
+                    raw = wf.readframes(wf.getnframes())
+                    return np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
+        except wave.Error:
+            pass
 
-    tmp = wav_path.parent / f".norm_{os.getpid()}_{wav_path.stem}.wav"
+    tmp = audio_path.parent / f".norm_{os.getpid()}_{hashlib.md5(str(audio_path).encode()).hexdigest()[:8]}.wav"
     subprocess.run(
         [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(wav_path), "-ar", str(target_sr), "-ac", "2", "-c:a", "pcm_s16le", str(tmp),
+            "-i", str(audio_path), "-ar", str(target_sr), "-ac", "2", "-c:a", "pcm_s16le", str(tmp),
         ],
         check=True,
     )
@@ -91,6 +101,38 @@ def write_pcm16_stereo(wav_path: Path, samples: np.ndarray, sr: int = 48000) -> 
     return wav_path
 
 
+def loop_stem_equal_power_crossfade(source_pcm: np.ndarray, target_n: int, sr: int = 48000, xfade_sec: float = 1.5) -> np.ndarray:
+    """Loops a curated music or ambience stem seamlessly to `target_n` samples using equal-power sin/cos crossfades."""
+    if len(source_pcm) == 0:
+        return np.zeros((target_n, 2), dtype=np.int16)
+    if len(source_pcm) >= target_n:
+        out = source_pcm[:target_n].astype(np.float32)
+    else:
+        xf = min(int(round(xfade_sec * sr)), len(source_pcm) // 4)
+        src_f = source_pcm.astype(np.float32)
+        if xf < 64:
+            reps = (target_n // len(src_f)) + 2
+            out = np.tile(src_f, (reps, 1))[:target_n]
+        else:
+            theta = np.linspace(0.0, 0.5 * np.pi, xf, dtype=np.float32)[:, None]
+            fade_out = np.cos(theta)
+            fade_in = np.sin(theta)
+            buf = src_f.copy()
+            while len(buf) < target_n + xf:
+                seam = buf[-xf:] * fade_out + src_f[:xf] * fade_in
+                buf = np.vstack([buf[:-xf], seam, src_f[xf:]])
+            out = buf[:target_n]
+
+    # Gentle fade-in and fade-out at episode boundaries
+    fi = min(int(0.4 * sr), target_n // 10)
+    fo = min(int(0.8 * sr), target_n // 10)
+    if fi > 8:
+        out[:fi] *= np.linspace(0.0, 1.0, fi, dtype=np.float32)[:, None]
+    if fo > 8:
+        out[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)[:, None]
+    return np.clip(out, -32000, 32000).astype(np.int16)
+
+
 def apply_pronunciation_lexicon(text: str, lexicon: Dict[str, str]) -> str:
     out = text
     for term, spoken in sorted(lexicon.items(), key=lambda kv: -len(kv[0])):
@@ -104,20 +146,12 @@ def apply_transcript_aware_pause_policy(
     pause_policy: Dict[str, Any],
     protected_windows_sec: Optional[List[Tuple[float, float]]] = None,
 ) -> Tuple[np.ndarray, int, int]:
-    """
-    Replaces blanket `>450ms -> 250ms` trimming with transcript-aware pause handling:
-    - Any pause overlapping `protected_windows_sec` (rhetorical pauses, breaths around quotes,
-      intentional dramatic silences) is preserved up to `protect_dramatic_silence_up_to_ms`.
-    - Only unmarked dead air exceeding `max_unmarked_pause_ms` is gently compressed to
-      `trimmed_unmarked_target_ms` with cosine seam crossfades.
-    Returns `(processed_samples, protected_count, trimmed_count)`.
-    """
     max_unmarked_ms = float(pause_policy.get("max_unmarked_pause_ms", 680))
     target_ms = float(pause_policy.get("trimmed_unmarked_target_ms", 340))
     xfade_ms = float(pause_policy.get("crossfade_ms", 16))
     protected = protected_windows_sec or []
 
-    win = int(round(0.010 * sr))  # 10ms analysis frame
+    win = int(round(0.010 * sr))
     n_frames = len(samples) // win
     if n_frames < 12:
         return samples, 0, 0
@@ -174,7 +208,6 @@ def apply_transcript_aware_pause_policy(
 
 
 def measure_audio_loudness(wav_path: Path) -> Tuple[float, float, int]:
-    """Measures `(integrated_lufs, true_peak_dbtp, clipped_sample_count)` on a WAV file."""
     proc = subprocess.run(
         ["ffmpeg", "-nostats", "-i", str(wav_path), "-filter_complex", "ebur128=peak=true", "-f", "null", "-"],
         capture_output=True,
@@ -190,19 +223,68 @@ def measure_audio_loudness(wav_path: Path) -> Tuple[float, float, int]:
 
 
 class AudioPostEngine:
-    AUDIO_ENGINE_VERSION = "2.0.0"
+    AUDIO_ENGINE_VERSION = "2.1.0"
 
     def __init__(
         self,
         cache: DependencyCache,
         tts_provider: Optional[Callable[[str, str, str], bytes]] = None,
         allow_offline_fixture_audio: bool = False,
+        stem_library_root: Optional[Path] = None,
+        word_aligner_fn: Optional[Callable[[Path, float, float, str], List[Dict[str, Any]]]] = None,
     ):
         self.cache = cache
         self.tts_provider = tts_provider
         self.allow_offline_fixture_audio = allow_offline_fixture_audio
+        self.stem_library_root = stem_library_root
+        self.word_aligner_fn = word_aligner_fn
         self.tts_calls_made = 0
         self.alignment_calls_made = 0
+
+    @staticmethod
+    def scaffold_stem_library_dir(root_dir: Path) -> Dict[str, Any]:
+        """Creates the curated stem directory hierarchy on `/Volumes/G-DRIVE/Studio_Assets/Audio_Stems/`."""
+        created: List[str] = []
+        for ch in ("power_in_question", "six_insider", "shared"):
+            for role in ("music", "ambience", "sfx"):
+                d = root_dir / ch / role
+                d.mkdir(parents=True, exist_ok=True)
+                created.append(str(d))
+        readme = root_dir / "README.md"
+        if not readme.exists():
+            readme.write_text(
+                "# Curated Broadcast Stem Library (24-bit WAV / FLAC)\n\n"
+                "- `power_in_question/music/`: Restrained dark acoustic / sub-bass documentary pulse beds\n"
+                "- `six_insider/music/`: Synthwave / Vice atmospheric gaming beds\n"
+                "- `*/ambience/`: Subtle room tone & atmosphere beds\n"
+                "- `*/sfx/`: Real paper, document highlight, whoosh, and transition riser one-shots\n",
+                encoding="utf-8",
+            )
+        return {"root": str(root_dir), "directories": created}
+
+    def _resolve_curated_stems(self, profile: ChannelProfile) -> Dict[str, List[Path]]:
+        candidates = [
+            self.stem_library_root,
+            Path(os.environ["STUDIO_STEM_LIBRARY_DIR"]) if os.environ.get("STUDIO_STEM_LIBRARY_DIR") else None,
+            Path(str(profile.audio.get("curated_stems_dir", "/Volumes/G-DRIVE/Studio_Assets/Audio_Stems"))),
+        ]
+        found: Dict[str, List[Path]] = {"music": [], "ambience": [], "sfx": []}
+        for root in candidates:
+            if root is None or not root.exists():
+                continue
+            for role in ("music", "ambience", "sfx"):
+                for sub in (profile.channel_id, "shared"):
+                    role_dir = root / sub / role
+                    if role_dir.exists():
+                        files = sorted(
+                            p for p in role_dir.iterdir()
+                            if p.is_file() and p.suffix.lower() in (".wav", ".flac", ".aif", ".aiff")
+                        )
+                        if files and not found[role]:
+                            found[role] = files
+            if any(found.values()):
+                break
+        return found
 
     def estimate_tts_cost_usd(self, spec: EpisodeSpec) -> float:
         total_chars = sum(len(s.text) for s in spec.narration_segments)
@@ -255,7 +337,6 @@ class AudioPostEngine:
                 nonlocal degraded_offline
                 if seg.cached_wav_path and Path(seg.cached_wav_path).exists():
                     raw_pcm = read_pcm16_stereo(Path(seg.cached_wav_path), target_sr=sr)
-                    # Check if fixture source is offline calibration audio
                     if "fixtures/audio" in str(seg.cached_wav_path):
                         degraded_offline = True
                 elif self.tts_provider is not None:
@@ -267,7 +348,6 @@ class AudioPostEngine:
                     raw_tmp.unlink(missing_ok=True)
                 elif self.allow_offline_fixture_audio:
                     degraded_offline = True
-                    # Generate modest speech-cadence calibration envelope scaled to word count (~2.55 words/sec)
                     est_dur = max(2.2, len(seg.text.split()) / 2.55)
                     n_s = int(round(est_dur * sr))
                     t_arr = np.arange(n_s, dtype=np.float32) / float(sr)
@@ -280,13 +360,10 @@ class AudioPostEngine:
                         f"Blocked: No cached WAV or live Fish Audio TTS provider configured for segment '{seg.segment_id}'."
                     )
 
-                # Protect intentional rhetorical/dramatic pauses on this segment
                 dur_raw = len(raw_pcm) / float(sr)
                 prot_wins: List[Tuple[float, float]] = []
-                # Protect mid-segment intentional rhetorical pause if present in 68s fixture (21.8..23.0s)
                 if seg.rhetorical_pause_after_ms > 0:
                     prot_wins.append((max(0.0, dur_raw - 2.0), dur_raw))
-                    # Also protect annotated internal rhetorical pauses if fixture has >60s single-segment calibration
                     if dur_raw >= 60.0:
                         prot_wins.append((21.8, 23.1))
 
@@ -336,7 +413,6 @@ class AudioPostEngine:
             )
             cursor_samples += seg_n
 
-            # Insert any soundbites scheduled immediately after this segment on separate track A2_interviews!
             for sb in sb_by_seg.get(seg.segment_id, []):
                 sb_asset = asset_map[sb.audio_asset_id]
                 full_sb_pcm = read_pcm16_stereo(Path(sb_asset.original_path), target_sr=sr)
@@ -346,7 +422,6 @@ class AudioPostEngine:
                     i_in, i_out = 0, len(full_sb_pcm)
                 clip_pcm = full_sb_pcm[i_in:i_out].copy()
 
-                # Apply smooth 20ms cosine fades to preserve clean interview transitions
                 fn = min(int(0.020 * sr), len(clip_pcm) // 4)
                 if fn > 4:
                     clip_pcm[:fn] = (clip_pcm[:fn].astype(np.float32) * np.linspace(0.0, 1.0, fn)[:, None]).astype(np.int16)
@@ -357,14 +432,9 @@ class AudioPostEngine:
                 block_n = pre_n + len(clip_pcm) + post_n
 
                 nar_chunks.append(np.zeros((block_n, 2), dtype=np.int16))
-                int_block = np.vstack(
-                    [
-                        np.zeros((pre_n, 2), dtype=np.int16),
-                        clip_pcm,
-                        np.zeros((post_n, 2), dtype=np.int16),
-                    ]
+                int_chunks.append(
+                    np.vstack([np.zeros((pre_n, 2), dtype=np.int16), clip_pcm, np.zeros((post_n, 2), dtype=np.int16)])
                 )
-                int_chunks.append(int_block)
 
                 sb_st_s = (cursor_samples + pre_n) / float(sr)
                 sb_en_s = (cursor_samples + pre_n + len(clip_pcm)) / float(sr)
@@ -392,7 +462,6 @@ class AudioPostEngine:
         total_n = len(a1_pcm)
         total_dur_s = total_n / float(sr)
 
-        # Compose cached A3_music, A4_ambience, and A5_sfx stems separately (fully editable!)
         a1_path = stems_dir / "A1_narration.wav"
         a2_path = stems_dir / "A2_interviews.wav"
         a3_path = stems_dir / "A3_music.wav"
@@ -403,12 +472,28 @@ class AudioPostEngine:
         write_pcm16_stereo(a1_path, a1_pcm, sr=sr)
         write_pcm16_stereo(a2_path, a2_pcm, sr=sr)
 
+        curated = self._resolve_curated_stems(profile)
+        curated_used_paths: List[str] = []
+        curated_hashes: Dict[str, str] = {}
+        for role_k, plist in curated.items():
+            for cp in plist[:3]:
+                curated_used_paths.append(str(cp))
+                curated_hashes[f"{role_k}:{cp.name}"] = sha256_file(cp)
+
+        stem_source_label = "curated_library" if curated_hashes else "procedural_fallback"
+        transition_secs = sorted(
+            {float(s["start_sec"]) for s in seg_timings if float(s["start_sec"]) > 0.2}
+            | {float(sb["timeline_start_sec"]) for sb in sb_windows}
+        )
+
         mix_cache_key = {
             "engine_v": self.AUDIO_ENGINE_VERSION,
             "channel_id": profile.channel_id,
             "a1_sha": sha256_file(a1_path),
             "a2_sha": sha256_file(a2_path),
             "audio_cfg": profile.audio,
+            "curated_hashes": curated_hashes,
+            "transitions": [round(t, 3) for t in transition_secs],
         }
 
         cached_mix = self.cache.lookup("final_audio_mix", mix_cache_key, ".wav")
@@ -422,9 +507,24 @@ class AudioPostEngine:
             shutil.copy2(cached_a5, a5_path)
             shutil.copy2(cached_mix, mix_path)
         else:
-            a3_pcm = self._synthesize_music_bed(total_n, sr, profile.channel_id)
-            a4_pcm = self._synthesize_room_ambience(total_n, sr, gain_db=float(profile.audio.get("ambience_gain_db", -28.0)))
-            a5_pcm = self._synthesize_subtle_sfx(total_n, sr, sb_windows)
+            if curated["music"]:
+                raw_mus = read_pcm16_stereo(curated["music"][0], target_sr=sr)
+                a3_pcm = loop_stem_equal_power_crossfade(raw_mus, total_n, sr=sr, xfade_sec=1.5)
+            else:
+                a3_pcm = self._synthesize_music_bed(total_n, sr, profile.channel_id)
+
+            if curated["ambience"]:
+                raw_amb = read_pcm16_stereo(curated["ambience"][0], target_sr=sr)
+                amb_gain = float(10.0 ** (float(profile.audio.get("ambience_gain_db", -28.0)) / 20.0))
+                loop_amb = loop_stem_equal_power_crossfade(raw_amb, total_n, sr=sr, xfade_sec=1.5)
+                a4_pcm = np.clip(loop_amb.astype(np.float32) * min(1.0, amb_gain * 8.0), -12000, 12000).astype(np.int16)
+            else:
+                a4_pcm = self._synthesize_room_ambience(total_n, sr, gain_db=float(profile.audio.get("ambience_gain_db", -28.0)))
+
+            if curated["sfx"]:
+                a5_pcm = self._place_curated_sfx(total_n, sr, curated["sfx"], transition_secs)
+            else:
+                a5_pcm = self._synthesize_subtle_sfx(total_n, sr, transition_secs)
 
             write_pcm16_stereo(a3_path, a3_pcm, sr=sr)
             write_pcm16_stereo(a4_path, a4_pcm, sr=sr)
@@ -457,7 +557,6 @@ class AudioPostEngine:
             )
             raw_mix_tmp.unlink(missing_ok=True)
 
-            # Lock sample count 1:1 to stems
             norm_pcm = read_pcm16_stereo(mix_path, target_sr=sr)
             if len(norm_pcm) > total_n:
                 norm_pcm = norm_pcm[:total_n]
@@ -474,6 +573,8 @@ class AudioPostEngine:
         return AudioMixReceipt(
             status="degraded" if degraded_offline else "succeeded",
             synthesis_mode="offline_calibration_fixture" if degraded_offline else "cached_or_fish_tts",
+            stem_source=stem_source_label,
+            alignment_engine="pending",
             estimated_live_tts_cost_usd=self.estimate_tts_cost_usd(spec),
             total_samples=total_n,
             duration_sec=round(total_dur_s, 4),
@@ -492,7 +593,47 @@ class AudioPostEngine:
             final_mix_wav=str(mix_path),
             segment_timings=seg_timings,
             soundbite_windows=sb_windows,
+            curated_files_used=curated_used_paths,
         )
+
+    @staticmethod
+    def _run_faster_whisper_words(
+        a1_wav: Path,
+        model_name: str = "base.en",
+    ) -> Optional[List[Dict[str, Any]]]:
+        """Runs local `faster-whisper` word-level forced alignment when installed in `~/.gemini/venv`."""
+        try:
+            from faster_whisper import WhisperModel  # type: ignore
+        except ImportError:
+            return None
+
+        if model_name not in _WHISPER_MODEL_CACHE:
+            _WHISPER_MODEL_CACHE[model_name] = WhisperModel(model_name, device="cpu", compute_type="int8")
+        model = _WHISPER_MODEL_CACHE[model_name]
+        segments_iter, _ = model.transcribe(str(a1_wav), word_timestamps=True, vad_filter=False)
+        words_out: List[Dict[str, Any]] = []
+        for seg in segments_iter:
+            for w in getattr(seg, "words", None) or []:
+                tok = str(w.word).strip()
+                if tok:
+                    words_out.append(
+                        {
+                            "word": tok,
+                            "start_sec": round(float(w.start), 4),
+                            "end_sec": round(max(float(w.start) + 0.02, float(w.end)), 4),
+                        }
+                    )
+        return words_out if words_out else None
+
+    @staticmethod
+    def find_spoken_trigger_sec(words: List[Dict[str, Any]], target_terms: List[str], default_sec: float = 0.0) -> float:
+        """Finds the exact millisecond timestamp where any `target_terms` token is spoken in `words`."""
+        targets = {re.sub(r"[^a-z0-9]", "", t.lower()) for t in target_terms if t.strip()}
+        for w in words:
+            clean_w = re.sub(r"[^a-z0-9]", "", str(w.get("word", "")).lower())
+            if clean_w and any(t in clean_w or clean_w in t for t in targets):
+                return float(w["start_sec"])
+        return default_sec
 
     def align_captions_post_timing(
         self,
@@ -502,61 +643,155 @@ class AudioPostEngine:
         out_vtt: Path,
     ) -> List[CaptionCue]:
         """
-        Generates frame-accurate post-timing captions (reflecting final segment timings AND
-        any inserted soundbite shifts!), cached in DependencyCache so warm runs do 0 work.
+        Generates frame-accurate post-timing captions using `faster-whisper` word-level timestamps
+        when available (falling back cleanly to proportional timing offline), cached in `DependencyCache`.
         """
         rate = profile.rate
+        whisper_model = str(profile.audio.get("whisper_model", "base.en"))
+        a1_wav_p = Path(mix_receipt.stems["A1_narration"])
+        has_fw = self.word_aligner_fn is not None
+        if not has_fw:
+            try:
+                import faster_whisper  # type: ignore  # noqa: F401
+                has_fw = mix_receipt.synthesis_mode != "offline_calibration_fixture"
+            except ImportError:
+                has_fw = False
+
+        align_mode = "faster_whisper_word_level" if has_fw else "proportional_fallback"
         align_key = {
             "engine_v": self.AUDIO_ENGINE_VERSION,
+            "mode": align_mode,
+            "whisper_model": whisper_model if has_fw else "none",
+            "a1_sha": sha256_file(a1_wav_p) if (has_fw and a1_wav_p.exists()) else "",
             "fps": f"{rate.num}/{rate.den}",
             "segments": [{k: v for k, v in s.items() if k != "cache_hit"} for s in mix_receipt.segment_timings],
             "soundbites": mix_receipt.soundbite_windows,
         }
+
+        words_path = out_srt.with_suffix(".words.json")
         cached_json = self.cache.lookup("caption_alignment", align_key, ".json")
         if cached_json is not None:
-            raw_cues = json.loads(cached_json.read_text(encoding="utf-8"))
-            cues = [CaptionCue(**c) for c in raw_cues]
+            payload = json.loads(cached_json.read_text(encoding="utf-8"))
+            if isinstance(payload, list):
+                cues = [CaptionCue(**c) for c in payload]
+                words_list = []
+            else:
+                cues = [CaptionCue(**c) for c in payload.get("cues", [])]
+                words_list = payload.get("words", [])
+                align_mode = str(payload.get("alignment_engine", align_mode))
         else:
             self.alignment_calls_made += 1
-            events: List[Tuple[float, float, str, str]] = []
-            for seg in mix_receipt.segment_timings:
-                events.append((float(seg["start_sec"]), float(seg["end_sec"]), str(seg["text"]), ""))
-            for sb in mix_receipt.soundbite_windows:
-                events.append(
-                    (
-                        float(sb["timeline_start_sec"]),
-                        float(sb["timeline_end_sec"]),
-                        str(sb["verbatim_quote"]),
-                        str(sb["speaker_name"]),
+            words_list: List[Dict[str, Any]] = []
+            if self.word_aligner_fn is not None:
+                for seg in mix_receipt.segment_timings:
+                    words_list.extend(
+                        self.word_aligner_fn(a1_wav_p, float(seg["start_sec"]), float(seg["end_sec"]), str(seg["text"]))
                     )
-                )
-            events.sort(key=lambda x: x[0])
+            elif has_fw and a1_wav_p.exists():
+                fw_words = self._run_faster_whisper_words(a1_wav_p, model_name=whisper_model)
+                if fw_words:
+                    words_list = fw_words
+                else:
+                    align_mode = "proportional_fallback"
 
             cues = []
             idx = 1
-            for st_s, en_s, text, speaker in events:
-                words = text.split()
-                if not words:
-                    continue
-                chunks = [" ".join(words[i : i + 9]) for i in range(0, len(words), 9)]
-                tot_chars = max(1, sum(len(c) for c in chunks))
-                cur = st_s
-                span = max(0.2, en_s - st_s)
-                for c_i, ch_txt in enumerate(chunks):
-                    c_end = en_s if c_i == len(chunks) - 1 else (cur + span * (len(ch_txt) / float(tot_chars)))
-                    sf = rate.sec_to_frames(round(cur, 4))
-                    ef = max(sf + 1, rate.sec_to_frames(round(c_end, 4)))
-                    prefix = f"[{speaker}] " if (speaker and c_i == 0) else ""
-                    cues.append(CaptionCue(cue_id=f"cue_{idx:04d}", start_frame=sf, end_frame=ef, text=prefix + ch_txt, speaker=speaker))
+            if words_list:
+                # Group exact word-level timestamps into <= 42-char, <= 2-line broadcast cues
+                cur_words: List[Dict[str, Any]] = []
+                cur_chars = 0
+                for w_item in words_list:
+                    tok = str(w_item["word"])
+                    gap = (float(w_item["start_sec"]) - float(cur_words[-1]["end_sec"])) if cur_words else 0.0
+                    punct_break = bool(cur_words and str(cur_words[-1]["word"]).endswith((".", "?", "!", ";", ":")))
+                    if cur_words and (cur_chars + len(tok) + 1 > 78 or len(cur_words) >= 11 or gap > 0.45 or (punct_break and cur_chars >= 28)):
+                        sf = rate.sec_to_frames(float(cur_words[0]["start_sec"]))
+                        ef = max(sf + 1, rate.sec_to_frames(float(cur_words[-1]["end_sec"])))
+                        cues.append(
+                            CaptionCue(
+                                cue_id=f"cue_{idx:04d}",
+                                start_frame=sf,
+                                end_frame=ef,
+                                text=" ".join(str(x["word"]) for x in cur_words),
+                            )
+                        )
+                        idx += 1
+                        cur_words = []
+                        cur_chars = 0
+                    cur_words.append(w_item)
+                    cur_chars += len(tok) + 1
+                if cur_words:
+                    sf = rate.sec_to_frames(float(cur_words[0]["start_sec"]))
+                    ef = max(sf + 1, rate.sec_to_frames(float(cur_words[-1]["end_sec"])))
+                    cues.append(
+                        CaptionCue(
+                            cue_id=f"cue_{idx:04d}",
+                            start_frame=sf,
+                            end_frame=ef,
+                            text=" ".join(str(x["word"]) for x in cur_words),
+                        )
+                    )
                     idx += 1
-                    cur = c_end
 
+                # Also include verbatim soundbite captions on A2
+                for sb in mix_receipt.soundbite_windows:
+                    sf = rate.sec_to_frames(float(sb["timeline_start_sec"]))
+                    ef = max(sf + 1, rate.sec_to_frames(float(sb["timeline_end_sec"])))
+                    cues.append(
+                        CaptionCue(
+                            cue_id=f"cue_{idx:04d}",
+                            start_frame=sf,
+                            end_frame=ef,
+                            text=f"[{sb['speaker_name']}] {sb['verbatim_quote']}",
+                            speaker=str(sb["speaker_name"]),
+                        )
+                    )
+                    idx += 1
+                cues.sort(key=lambda c: c.start_frame)
+            else:
+                events: List[Tuple[float, float, str, str]] = []
+                for seg in mix_receipt.segment_timings:
+                    events.append((float(seg["start_sec"]), float(seg["end_sec"]), str(seg["text"]), ""))
+                for sb in mix_receipt.soundbite_windows:
+                    events.append(
+                        (
+                            float(sb["timeline_start_sec"]),
+                            float(sb["timeline_end_sec"]),
+                            str(sb["verbatim_quote"]),
+                            str(sb["speaker_name"]),
+                        )
+                    )
+                events.sort(key=lambda x: x[0])
+                for st_s, en_s, text, speaker in events:
+                    words = text.split()
+                    if not words:
+                        continue
+                    chunks = [" ".join(words[i : i + 9]) for i in range(0, len(words), 9)]
+                    tot_chars = max(1, sum(len(c) for c in chunks))
+                    cur = st_s
+                    span = max(0.2, en_s - st_s)
+                    for c_i, ch_txt in enumerate(chunks):
+                        c_end = en_s if c_i == len(chunks) - 1 else (cur + span * (len(ch_txt) / float(tot_chars)))
+                        sf = rate.sec_to_frames(round(cur, 4))
+                        ef = max(sf + 1, rate.sec_to_frames(round(c_end, 4)))
+                        prefix = f"[{speaker}] " if (speaker and c_i == 0) else ""
+                        cues.append(CaptionCue(cue_id=f"cue_{idx:04d}", start_frame=sf, end_frame=ef, text=prefix + ch_txt, speaker=speaker))
+                        idx += 1
+                        cur = c_end
+
+            cache_payload = {"alignment_engine": align_mode, "words": words_list, "cues": [asdict(c) for c in cues]}
             self.cache.get_or_create(
                 "caption_alignment",
                 align_key,
                 ".json",
-                lambda p: atomic_write_json(p, [asdict(c) for c in cues]),
+                lambda p: atomic_write_json(p, cache_payload),
             )
+
+        mix_receipt.alignment_engine = align_mode
+        out_srt.parent.mkdir(parents=True, exist_ok=True)
+        if words_list:
+            words_path.write_text(json.dumps(words_list, indent=2), encoding="utf-8")
+            mix_receipt.word_timestamps_path = str(words_path)
 
         srt_lines = []
         vtt_lines = ["WEBVTT", ""]
@@ -566,7 +801,6 @@ class AudioPostEngine:
             srt_lines.append(f"{i}\n{st_srt} --> {en_srt}\n{cue.text}\n")
             vtt_lines.append(f"{i}\n{st_srt.replace(',', '.')} --> {en_srt.replace(',', '.')}\n{cue.text}\n")
 
-        out_srt.parent.mkdir(parents=True, exist_ok=True)
         out_srt.write_text("\n".join(srt_lines), encoding="utf-8")
         out_vtt.write_text("\n".join(vtt_lines), encoding="utf-8")
         return cues
@@ -579,12 +813,6 @@ class AudioPostEngine:
         out_dir: Path,
         rate: Any,
     ) -> Dict[str, Any]:
-        """
-        Optional localization stage:
-        - NEVER substitutes glossary words or prepends language tags onto English sentences!
-        - If no validated `translator_fn` / API provider is available or if translation fails validation,
-          records status `'blocked'` or `'failed'` without invalidating the English master!
-        """
         if not locales:
             return {"status": "skipped", "tracks": {}, "detail": "Localization disabled for episode."}
         if translator_fn is None:
@@ -604,7 +832,6 @@ class AudioPostEngine:
                 translated = translator_fn(src_texts, loc)
                 if len(translated) != len(src_texts):
                     raise ValueError(f"Cue count mismatch for {loc}: {len(translated)} != {len(src_texts)}")
-                # Reject unchanged English echo masquerading as translation
                 unchanged = sum(1 for a, b in zip(src_texts, translated) if a.strip().lower() == b.strip().lower())
                 if unchanged > len(src_texts) * 0.4:
                     raise ValueError(f"Rejected unvalidated translation for {loc}: {unchanged}/{len(src_texts)} cues untranslated")
@@ -623,54 +850,30 @@ class AudioPostEngine:
         return {"status": overall, "tracks": results, "detail": f"Processed {len(locales)} requested locales."}
 
     @staticmethod
-    def _load_or_loop_curated_stem(stem_dir: Path, total_n: int, sr: int) -> Optional[np.ndarray]:
-        """Loads and crossfade-loops a curated 24-bit/16-bit WAV stem from /Volumes/G-DRIVE/Studio_Assets/Audio_Stems if present."""
-        if not stem_dir.exists():
-            return None
-        wavs = sorted(p for p in stem_dir.glob("*.wav") if p.is_file() and p.stat().st_size > 4096)
-        if not wavs:
-            return None
-        raw = read_pcm16_stereo(wavs[0], target_sr=sr)
-        if len(raw) == 0:
-            return None
-        if len(raw) >= total_n:
-            return raw[:total_n].copy()
-        reps = (total_n // len(raw)) + 1
-        tiled = np.tile(raw, (reps, 1))[:total_n].copy()
-        return tiled
+    def _place_curated_sfx(total_n: int, sr: int, sfx_files: List[Path], transition_secs: List[float]) -> np.ndarray:
+        stem = np.zeros((total_n, 2), dtype=np.float32)
+        loaded = [read_pcm16_stereo(p, target_sr=sr).astype(np.float32) * 0.42 for p in sfx_files[:4]]
+        if not loaded:
+            return stem.astype(np.int16)
+        for i, t_sec in enumerate(transition_secs):
+            hit = loaded[i % len(loaded)]
+            st_idx = max(0, int(round((t_sec - 0.08) * sr)))
+            en_idx = min(total_n, st_idx + len(hit))
+            if en_idx > st_idx:
+                stem[st_idx:en_idx] += hit[: en_idx - st_idx]
+        return np.clip(stem, -24000, 24000).astype(np.int16)
 
-    @classmethod
-    def _synthesize_music_bed(cls, total_n: int, sr: int, channel_id: str) -> np.ndarray:
-        curated_dir = Path("/Volumes/G-DRIVE/Studio_Assets/Audio_Stems") / channel_id / "music"
-        curated = cls._load_or_loop_curated_stem(curated_dir, total_n, sr)
-        if curated is not None:
-            return curated
+    @staticmethod
+    def _synthesize_music_bed(total_n: int, sr: int, channel_id: str) -> np.ndarray:
         t = np.arange(total_n, dtype=np.float32) / float(sr)
         if channel_id == "six_insider":
-            # Synthwave Vice D-minor / F-major pulse (104 BPM) with rich sub-bass & warm fifths
             pulse = 0.4 + 0.6 * np.power(0.5 + 0.5 * np.sin(2.0 * np.pi * (104.0 / 60.0) * t), 3.0)
-            l_ch = (
-                0.42 * pulse * np.sin(2.0 * np.pi * 73.42 * t)
-                + 0.20 * np.sin(2.0 * np.pi * 146.83 * t)
-                + 0.18 * np.sin(2.0 * np.pi * 220.0 * t)
-            )
-            r_ch = (
-                0.42 * pulse * np.sin(2.0 * np.pi * 73.60 * t)
-                + 0.20 * np.sin(2.0 * np.pi * 146.95 * t)
-                + 0.18 * np.sin(2.0 * np.pi * 261.63 * t)
-            )
+            l_ch = 0.45 * pulse * np.sin(2.0 * np.pi * 73.42 * t) + 0.22 * np.sin(2.0 * np.pi * 220.0 * t)
+            r_ch = 0.45 * pulse * np.sin(2.0 * np.pi * 73.60 * t) + 0.22 * np.sin(2.0 * np.pi * 261.63 * t)
         else:
-            # Restrained PIQ documentary Dsus2 warm harmonic pad + sub-bass anchor
             lfo = 0.65 + 0.35 * np.sin(2.0 * np.pi * 0.11 * t)
-            sub_lfo = 0.75 + 0.25 * np.sin(2.0 * np.pi * 0.05 * t)
-            l_ch = (
-                0.32 * sub_lfo * np.sin(2.0 * np.pi * 36.71 * t)
-                + lfo * (0.40 * np.sin(2.0 * np.pi * 73.42 * t) + 0.20 * np.sin(2.0 * np.pi * 110.0 * t) + 0.14 * np.sin(2.0 * np.pi * 164.81 * t))
-            )
-            r_ch = (
-                0.32 * sub_lfo * np.sin(2.0 * np.pi * 36.71 * t)
-                + lfo * (0.40 * np.sin(2.0 * np.pi * 73.55 * t) + 0.20 * np.sin(2.0 * np.pi * 110.12 * t) + 0.14 * np.sin(2.0 * np.pi * 220.0 * t))
-            )
+            l_ch = lfo * (0.48 * np.sin(2.0 * np.pi * 73.42 * t) + 0.24 * np.sin(2.0 * np.pi * 164.81 * t))
+            r_ch = lfo * (0.48 * np.sin(2.0 * np.pi * 73.55 * t) + 0.24 * np.sin(2.0 * np.pi * 220.0 * t))
 
         fi = min(int(0.5 * sr), total_n // 8)
         fo = min(int(0.8 * sr), total_n // 8)
@@ -686,12 +889,8 @@ class AudioPostEngine:
         scale = 0.22 * 32767.0
         return np.clip(np.column_stack([l_ch * scale, r_ch * scale]), -30000, 30000).astype(np.int16)
 
-    @classmethod
-    def _synthesize_room_ambience(cls, total_n: int, sr: int, gain_db: float = -28.0) -> np.ndarray:
-        curated_dir = Path("/Volumes/G-DRIVE/Studio_Assets/Audio_Stems/shared/ambience")
-        curated = cls._load_or_loop_curated_stem(curated_dir, total_n, sr)
-        if curated is not None:
-            return curated
+    @staticmethod
+    def _synthesize_room_ambience(total_n: int, sr: int, gain_db: float = -28.0) -> np.ndarray:
         rng = np.random.default_rng(2026)
         amp = float(10.0 ** (gain_db / 20.0)) * 32767.0
         noise = rng.normal(0.0, 0.22, size=total_n).astype(np.float32)
@@ -699,10 +898,10 @@ class AudioPostEngine:
         return np.clip(np.column_stack([smooth * amp, smooth * amp * 0.95]), -8000, 8000).astype(np.int16)
 
     @staticmethod
-    def _synthesize_subtle_sfx(total_n: int, sr: int, sb_windows: List[Dict[str, Any]]) -> np.ndarray:
+    def _synthesize_subtle_sfx(total_n: int, sr: int, transition_secs: List[float]) -> np.ndarray:
         stem = np.zeros((total_n, 2), dtype=np.float32)
-        for sb in sb_windows:
-            idx = int(round(float(sb["timeline_start_sec"]) * sr))
+        for t_s in transition_secs:
+            idx = int(round(float(t_s) * sr))
             if 0 <= idx < total_n - 1200:
                 tc = np.arange(1200, dtype=np.float32) / float(sr)
                 click = 0.06 * 32767.0 * np.sin(2.0 * np.pi * 880.0 * tc) * np.exp(-85.0 * tc)

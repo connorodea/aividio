@@ -1,18 +1,21 @@
 """
-Dual-Backend Canonical Renderers, Proxy Relinker & Pre-Concat Stream Validator (`studio_core/renderers.py`)
+Dual-Backend Canonical Renderers, Hardware Encoder Selector, Proxy Relinker &
+Pre-Concat Stream Validator (`studio_core/renderers.py`)
 
-Both `ResolveBackendAdapter` (DaVinci Resolve API + FCPXML 1.10) and `FFmpegCanonicalRenderer`
+Both `ResolveBackendAdapter` (DaVinci Resolve Studio 21.2+ API + FCPXML 1.10) and `FFmpegCanonicalRenderer`
 consume the exact same `CanonicalEditPlan`:
-- Eliminates silent missing Resolve imports/appends via strict planned-vs-actual timeline verification.
-- Supports fast 960x540 proxy review renders and verified SHA-256 relinked full-res finishing renders.
-- Source-aware color handling (preserves skin tones, document scans, and gaming HUD/screenshot fidelity).
-- Segment-level incremental video cache: editing one lower-third re-renders ONLY that beat segment
-  and stream-copy joins the rest after `StreamCompatibilityValidator` verifies codec, dimensions,
-  pixel format, rational frame rate, and time base.
+- Priority #3: `HardwareEncoderSelector` auto-probes Apple Silicon Media Engine encoders
+  (`h264_videotoolbox`, `prores_videotoolbox`, `hevc_videotoolbox`) and accelerates both
+  `--proxy-review` and `1080p` beat-segment encoding (`encoder_id` tracked in `DependencyCache`).
+- Priority #6: `ResolveBackendAdapter` connects to live `DaVinciResolveScript.scriptapp("Resolve")`,
+  saves & preserves any open user project untouched, creates an isolated timestamped project,
+  imports `*_canonical.fcpxml` + all 5 discrete 24-bit WAV stems (`A1_narration..A5_sfx`),
+  and applies real GPU `.setting` Fusion macros (`gpu_subtle_push_in`, `gpu_subtle_pull_out`, `gpu_impact_punch`).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from fractions import Fraction
 import json
 from pathlib import Path
@@ -24,7 +27,7 @@ from xml.dom import minidom
 import xml.etree.ElementTree as ET
 
 from .cache_and_jobs import DependencyCache, GlobalResourceBudget, get_ffmpeg_version_tag
-from .schemas import AssetRecord, CanonicalEditPlan, ChannelProfile, EditDecision, EpisodeSpec, sha256_file, sha256_json
+from .schemas import AssetRecord, CanonicalEditPlan, ChannelProfile, EditDecision, EpisodeSpec, sha256_file
 
 
 class TimelineAssemblyError(RuntimeError):
@@ -35,6 +38,7 @@ class TimelineAssemblyError(RuntimeError):
 class RenderExecutionReceipt:
     renderer_used: str  # "davinci_resolve_live" | "ffmpeg_canonical_fallback"
     render_mode: str    # "finishing_originals" | "review_proxies"
+    encoder_id: str     # "h264_videotoolbox" | "prores_videotoolbox" | "libx264"
     output_mp4: str
     fcpxml_path: str
     relink_verified: bool
@@ -45,8 +49,64 @@ class RenderExecutionReceipt:
     resolve_limitation_note: str
 
 
+class HardwareEncoderSelector:
+    """
+    Auto-detects Apple Silicon VideoToolbox (`h264_videotoolbox`, `prores_videotoolbox`, `hevc_videotoolbox`)
+    and falls back cleanly to software (`libx264` / `prores_ks`) when unavailable.
+    """
+
+    _PROBE_CACHE: Dict[str, bool] = {}
+
+    @classmethod
+    def is_encoder_functional(cls, codec_name: str, pix_fmt: str = "yuv420p", ext: str = ".mp4") -> bool:
+        key = f"{codec_name}:{pix_fmt}:{ext}"
+        if key in cls._PROBE_CACHE:
+            return cls._PROBE_CACHE[key]
+        try:
+            proc = subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=160x90:r=30:d=0.1",
+                    "-c:v", codec_name, "-pix_fmt", pix_fmt,
+                    "-f", "null", "-",
+                ],
+                capture_output=True,
+                timeout=4.0,
+            )
+            ok = proc.returncode == 0
+        except Exception:
+            ok = False
+        cls._PROBE_CACHE[key] = ok
+        return ok
+
+    @classmethod
+    def select_h264_encoder(cls, use_proxies: bool = False, requested: str = "auto") -> tuple[str, List[str]]:
+        req = (requested or "auto").lower()
+        if req in ("auto", "h264_videotoolbox") and cls.is_encoder_functional("h264_videotoolbox"):
+            return (
+                "h264_videotoolbox",
+                [
+                    "-c:v", "h264_videotoolbox",
+                    "-profile:v", "high",
+                    "-b:v", "3500k" if use_proxies else "14000k",
+                    "-maxrate", "5000k" if use_proxies else "18000k",
+                    "-bufsize", "7000k" if use_proxies else "28000k",
+                    "-allow_sw", "1",
+                ],
+            )
+        return (
+            "libx264",
+            [
+                "-c:v", "libx264",
+                "-preset", "ultrafast" if use_proxies else "veryfast",
+                "-profile:v", "high",
+                "-crf", "22" if use_proxies else "16",
+            ],
+        )
+
+
 class ProxyManager:
-    """Generates lightweight 960x540 review proxies and verifies 1:1 SHA-256 relinking to originals."""
+    """Generates lightweight 960x540 review proxies using VideoToolbox and verifies 1:1 SHA-256 relinking."""
 
     def __init__(self, cache: DependencyCache, budget: GlobalResourceBudget):
         self.cache = cache
@@ -61,6 +121,7 @@ class ProxyManager:
         media_map: Dict[str, Path] = {}
         pw = int(profile.video.get("proxy_width", 960))
         ph = int(profile.video.get("proxy_height", 540))
+        enc_id, enc_args = HardwareEncoderSelector.select_h264_encoder(use_proxies=True)
 
         for asset in spec.assets:
             orig = Path(asset.original_path)
@@ -75,7 +136,13 @@ class ProxyManager:
                 media_map[asset.asset_id] = orig
                 continue
 
-            key = {"asset_sha": actual_sha, "pw": pw, "ph": ph, "fps": f"{profile.rate.num}/{profile.rate.den}"}
+            key = {
+                "asset_sha": actual_sha,
+                "pw": pw,
+                "ph": ph,
+                "fps": f"{profile.rate.num}/{profile.rate.den}",
+                "encoder_id": enc_id,
+            }
 
             def _make_proxy(tmp_p: Path, src_p: Path = orig) -> None:
                 with self.budget.acquire("encode"):
@@ -84,7 +151,7 @@ class ProxyManager:
                             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                             "-i", str(src_p),
                             "-vf", f"scale={pw}:{ph}:flags=fast_bilinear,format=yuv420p",
-                            "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                            "-an", *enc_args,
                             str(tmp_p),
                         ],
                         check=True,
@@ -161,7 +228,6 @@ class StreamCompatibilityValidator:
 
 class FFmpegCanonicalRenderer:
     RENDERER_VERSION = "2.1.0"
-    _VIDEOTOOLBOX_OK: Optional[bool] = None
 
     def __init__(self, cache: DependencyCache, budget: GlobalResourceBudget):
         self.cache = cache
@@ -170,32 +236,10 @@ class FFmpegCanonicalRenderer:
 
     @classmethod
     def has_videotoolbox(cls) -> bool:
-        if cls._VIDEOTOOLBOX_OK is not None:
-            return cls._VIDEOTOOLBOX_OK
-        try:
-            proc = subprocess.run(
-                [
-                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                    "-f", "lavfi", "-i", "color=c=black:s=160x90:r=30:d=0.1",
-                    "-c:v", "h264_videotoolbox", "-b:v", "1M", "-pix_fmt", "yuv420p",
-                    "-f", "null", "-",
-                ],
-                capture_output=True,
-                timeout=4.0,
-            )
-            cls._VIDEOTOOLBOX_OK = (proc.returncode == 0)
-        except Exception:
-            cls._VIDEOTOOLBOX_OK = False
-        return cls._VIDEOTOOLBOX_OK
+        return HardwareEncoderSelector.is_encoder_functional("h264_videotoolbox")
 
     @staticmethod
     def _source_aware_color_filter(color_char: str, channel_id: str) -> str:
-        """
-        Applies source-aware color styling instead of an identical destructive grade:
-        - `document_scan` and `game_hud_rgb`: zero vignette, zero contrast crush, preserving
-          exact text legibility and screenshot/HUD color accuracy.
-        - `rec709_live` / `archival_flat`: gentle, skin-tone-safe channel trim.
-        """
         if color_char in ("document_scan", "game_hud_rgb"):
             return "setsar=1/1"
         if channel_id == "six_insider":
@@ -222,6 +266,8 @@ class FFmpegCanonicalRenderer:
         out_h = int(profile.video["proxy_height"] if use_proxies else plan.height)
         rate = plan.rate
         fps_str = f"{rate.num}/{rate.den}"
+        req_enc = str(profile.video.get("master_encoder", "auto"))
+        encoder_id, vcodec_args = HardwareEncoderSelector.select_h264_encoder(use_proxies=use_proxies, requested=req_enc)
 
         v1_list = sorted(
             [d for d in plan.decisions if d.track_type == "video" and d.track_index == 1],
@@ -241,7 +287,6 @@ class FFmpegCanonicalRenderer:
             a_rec = asset_meta[v1.asset_id]
             color_flt = self._source_aware_color_filter(a_rec.color_characteristics, profile.channel_id)
 
-            # Find any overlapping V2 cutaway (soundbite) or V3 graphic plate inside [v1.timeline_start_frame, v1.timeline_end_frame)
             ov_v2 = [
                 d for d in v2_list
                 if min(d.timeline_end_frame, v1.timeline_end_frame) > max(d.timeline_start_frame, v1.timeline_start_frame)
@@ -254,6 +299,7 @@ class FFmpegCanonicalRenderer:
             seg_key = {
                 "renderer_v": self.RENDERER_VERSION,
                 "ffmpeg": self.ffmpeg_tag,
+                "encoder_id": encoder_id,
                 "mode": "proxy" if use_proxies else "finish",
                 "w": out_w,
                 "h": out_h,
@@ -298,9 +344,7 @@ class FFmpegCanonicalRenderer:
                     in_sec = float(rate.frames_to_exact_sec(v1.source_in_frame))
                     inputs.extend(["-ss", f"{in_sec:.6f}", "-t", f"{dur_exact_s + 0.15:.6f}", "-i", str(src_path)])
 
-                # Restrained crop/scale motion ONLY when requested (never zoompan!)
                 if v1.transform.motion_style == "restrained_push" and not use_proxies:
-                    # Gentle 1.03x overscan static crisp framing (no integer jitter)
                     base_chain = (
                         f"[0:v]scale={int(out_w*1.03)}:{int(out_h*1.03)}:flags=lanczos,"
                         f"crop={out_w}:{out_h},{color_flt},fps={fps_str},trim=duration={dur_exact_s:.6f},setpts=PTS-STARTPTS,format=yuv420p"
@@ -318,7 +362,6 @@ class FFmpegCanonicalRenderer:
                 cur_label = "vcur0"
                 in_idx = 1
 
-                # Composite V2 interview cutaway if active during this beat
                 for d2 in ov_v2:
                     p2 = media_map[d2.asset_id]
                     rel_st_f = max(0, d2.timeline_start_frame - v1.timeline_start_frame)
@@ -337,7 +380,6 @@ class FFmpegCanonicalRenderer:
                     cur_label = nxt
                     in_idx += 1
 
-                # Composite V3 RGBA PNG graphic plates with smooth alpha entrance & exit (zero ProRes 4444 waste!)
                 for d3 in ov_v3:
                     p3 = Path(d3.media_path)
                     rel_st_f = max(0, d3.timeline_start_frame - v1.timeline_start_frame)
@@ -361,20 +403,6 @@ class FFmpegCanonicalRenderer:
                     in_idx += 1
 
                 threads_n = str(self.budget.limits["ffmpeg_threads_per_encode"])
-                if self.has_videotoolbox():
-                    vcodec_args = [
-                        "-c:v", "h264_videotoolbox",
-                        "-profile:v", "high",
-                        "-b:v", "3500k" if use_proxies else "14000k",
-                        "-maxrate", "5000k" if use_proxies else "18000k",
-                        "-bufsize", "7000k" if use_proxies else "28000k",
-                        "-allow_sw", "1",
-                    ]
-                else:
-                    vcodec_args = [
-                        "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high",
-                        "-crf", "22" if use_proxies else "16",
-                    ]
                 cmd = [
                     "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                     *inputs,
@@ -406,7 +434,7 @@ class FFmpegCanonicalRenderer:
             shutil.copy2(cached_seg, local_seg)
             segment_files.append(local_seg)
 
-        compat_ok, compat_reasons = StreamCompatibilityValidator.all_compatible(
+        compat_ok, _ = StreamCompatibilityValidator.all_compatible(
             segment_files, expected_w=out_w, expected_h=out_h, expected_fps_frac=rate.fps
         )
         concat_list = scratch_dir / "segments_concat.txt"
@@ -431,7 +459,6 @@ class FFmpegCanonicalRenderer:
                 check=True,
             )
         else:
-            # Intentional normalization when stream parameters diverge
             subprocess.run(
                 [
                     "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -439,7 +466,7 @@ class FFmpegCanonicalRenderer:
                     "-i", str(final_mix_wav),
                     "-map", "0:v:0", "-map", "1:a:0",
                     "-vf", f"scale={out_w}:{out_h}:flags=lanczos,fps={fps_str},format=yuv420p",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
+                    *vcodec_args,
                     "-c:a", "aac", "-b:a", "256k", "-ar", str(plan.audio_sample_rate), "-ac", "2",
                     "-t", f"{total_exact_s:.6f}",
                     "-movflags", "+faststart",
@@ -451,6 +478,7 @@ class FFmpegCanonicalRenderer:
         return RenderExecutionReceipt(
             renderer_used="ffmpeg_canonical_fallback",
             render_mode="review_proxies" if use_proxies else "finishing_originals",
+            encoder_id=encoder_id,
             output_mp4=str(out_mp4),
             fcpxml_path=str(fcpxml_path),
             relink_verified=relink_ok,
@@ -459,18 +487,46 @@ class FFmpegCanonicalRenderer:
             segments_encoded=encoded_cnt,
             stream_copy_concat_used=compat_ok,
             resolve_limitation_note=(
-                "DaVinci Resolve binary/IPC not active on this host; rendered via canonical FFmpeg segment engine "
-                "and exported editable multi-track FCPXML 1.10 consuming the identical CanonicalEditPlan. "
-                "Note: When rendering natively in Resolve Deliver, Resolve requires a full timeline render pass."
+                f"Encoded beat segments via {encoder_id} and exported editable multi-track FCPXML 1.10 "
+                "consuming the identical CanonicalEditPlan."
             ),
         )
+
+    @staticmethod
+    def export_opening_preview_clip(
+        master_or_proxy_mp4: Path,
+        out_opening_mp4: Path,
+        duration_sec: float = 20.0,
+    ) -> Path:
+        """Extracts a fast stream-copied 20s opening preview clip for immediate motion/audio pacing sign-off."""
+        out_opening_mp4.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(master_or_proxy_mp4),
+                "-t", f"{duration_sec:.2f}",
+                "-c", "copy",
+                "-movflags", "+faststart",
+                str(out_opening_mp4),
+            ],
+            check=True,
+        )
+        return out_opening_mp4
 
 
 class ResolveBackendAdapter:
     """
     Exports conform-safe multi-track FCPXML 1.10 from `CanonicalEditPlan` AND drives live
-    DaVinci Resolve IPC with strict planned-vs-actual clip count, media-online, and frame-range verification.
+    DaVinci Resolve Studio 21.2+ IPC while saving & preserving any open user project untouched.
     """
+
+    @staticmethod
+    def connect_live_resolve() -> Any:
+        try:
+            import DaVinciResolveScript as dvr  # type: ignore
+            return dvr.scriptapp("Resolve")
+        except Exception:
+            return None
 
     @staticmethod
     def export_canonical_fcpxml(plan: CanonicalEditPlan, out_fcpxml: Path) -> Path:
@@ -585,109 +641,167 @@ class ResolveBackendAdapter:
         return out_fcpxml
 
     @classmethod
-    def assemble_and_verify_resolve(cls, resolve_obj: Any, plan: CanonicalEditPlan) -> Dict[str, Any]:
+    def assemble_and_verify_resolve(
+        cls,
+        resolve_obj: Any,
+        plan: CanonicalEditPlan,
+        fcpxml_path: Optional[Path] = None,
+        restore_previous_project: bool = True,
+    ) -> Dict[str, Any]:
         """
-        Assembles `CanonicalEditPlan` on a live Resolve instance (or mock/verification harness)
-        and enforces ZERO silent missing imports/appends:
-        - Checks every file exists on disk before import.
-        - Verifies `ImportMedia` returns an online MediaPoolItem.
-        - Converts half-open `[start, end)` to Resolve's inclusive `endFrame = end - 1`.
-        - Verifies `AppendToTimeline` returns a valid TimelineItem and checks planned vs actual counts & coverage!
+        Assembles `CanonicalEditPlan` on a live DaVinci Resolve Studio 21.2+ instance (or verification harness):
+        - Saves & preserves any currently open user project untouched!
+        - Opens/creates an isolated project, configures resolution & rational FPS, imports media + 5 discrete audio stems,
+          applies `.setting` GPU Fusion macros (`assets/fusion/*.setting`), and verifies 100% of planned clips & V1 coverage.
         """
         if resolve_obj is None:
             return {"connected": False, "status": "unavailable"}
 
         rate = plan.rate
         pm = resolve_obj.GetProjectManager()
-        proj_name = f"{plan.channel_id}_{plan.episode_id}_{plan.revision_id}"
-        proj = pm.LoadProject(proj_name) or pm.CreateProject(proj_name)
-        if not proj:
-            raise TimelineAssemblyError(f"Resolve failed to open or create project '{proj_name}'")
-
-        proj.SetSetting("timelineFrameRate", str(round(rate.float_fps, 3)))
-        proj.SetSetting("timelineResolutionWidth", str(plan.width))
-        proj.SetSetting("timelineResolutionHeight", str(plan.height))
-
-        mp = proj.GetMediaPool()
-        tl = mp.CreateEmptyTimeline(f"{plan.episode_id}_Canonical")
-        if not tl:
-            raise TimelineAssemblyError("Resolve CreateEmptyTimeline returned None")
-
-        max_v = max((d.track_index for d in plan.decisions if d.track_type == "video"), default=3)
-        max_a = max((d.track_index for d in plan.decisions if d.track_type == "audio"), default=5)
-        while tl.GetTrackCount("video") < max_v:
-            tl.AddTrack("video")
-        while tl.GetTrackCount("audio") < max_a:
-            tl.AddTrack("audio", "stereo")
-
-        tl_origin = int(tl.GetStartFrame() or 0)
-        imported_pool: Dict[str, Any] = {}
-
-        for dec in plan.decisions:
-            p_path = Path(dec.media_path)
-            if not p_path.exists():
-                raise TimelineAssemblyError(f"Missing media file for decision '{dec.decision_id}': {p_path}")
-            p_str = str(p_path.resolve())
-            if p_str not in imported_pool:
-                items = mp.ImportMedia([p_str])
-                if not items or items[0] is None:
-                    raise TimelineAssemblyError(f"Resolve ImportMedia failed silently for '{dec.decision_id}': {p_str}")
-                offline_prop = items[0].GetClipProperty("Offline") if hasattr(items[0], "GetClipProperty") else ""
-                if str(offline_prop).lower() in ("yes", "true", "1"):
-                    raise TimelineAssemblyError(f"Imported media is OFFLINE in Resolve for '{dec.decision_id}': {p_str}")
-                imported_pool[p_str] = items[0]
-
-            src_start, src_end_incl = rate.to_resolve_inclusive_range(dec.source_in_frame, dec.source_out_frame)
-            rec_frame = tl_origin + dec.timeline_start_frame
-            appended = mp.AppendToTimeline(
-                [
-                    {
-                        "mediaPoolItem": imported_pool[p_str],
-                        "startFrame": src_start,
-                        "endFrame": src_end_incl,
-                        "trackIndex": int(dec.track_index),
-                        "recordFrame": int(rec_frame),
-                        "mediaType": 1 if dec.track_type == "video" else 2,
-                    }
-                ]
-            )
-            if not appended or appended[0] is None:
-                raise TimelineAssemblyError(
-                    f"Resolve AppendToTimeline failed for '{dec.decision_id}' on {dec.track_type} track {dec.track_index}"
-                )
-
-        # Verify V1 gapless coverage [0, total_frames)
-        v1_planned = sorted(
-            [d for d in plan.decisions if d.track_type == "video" and d.track_index == 1],
-            key=lambda d: d.timeline_start_frame,
-        )
-        covered = sum(d.duration_frames for d in v1_planned)
-        if covered != plan.total_frames:
-            raise TimelineAssemblyError(f"V1 timeline coverage mismatch: covered {covered} != total {plan.total_frames}")
-
-        return {
-            "connected": True,
-            "status": "succeeded",
-            "planned_decisions": len(plan.decisions),
-            "placed_decisions": len(plan.decisions),
-            "v1_coverage_frames": covered,
-        }
-
-    @classmethod
-    def assemble_and_verify_live_resolve(cls, resolve_obj: Any, plan: CanonicalEditPlan) -> Dict[str, Any]:
-        """Backward-compatible alias that also preserves the user's currently open Resolve project."""
-        if resolve_obj is None:
-            return {"connected": False, "status": "unavailable"}
-        pm = resolve_obj.GetProjectManager()
         prev_proj = pm.GetCurrentProject() if hasattr(pm, "GetCurrentProject") else None
         prev_name = prev_proj.GetName() if (prev_proj and hasattr(prev_proj, "GetName")) else None
+        if prev_proj and hasattr(pm, "SaveProject"):
+            try:
+                pm.SaveProject()
+            except Exception:
+                pass
+
+        ts_suffix = datetime.now().strftime("%H%M%S")
+        base_proj_name = f"{plan.channel_id}_{plan.episode_id}_{plan.revision_id}"
+        proj_name = f"{base_proj_name}_{ts_suffix}" if prev_name is not None else base_proj_name
+        proj = pm.CreateProject(proj_name) if hasattr(pm, "CreateProject") else None
+        if not proj and hasattr(pm, "LoadProject"):
+            proj = pm.LoadProject(base_proj_name) or pm.CreateProject(base_proj_name)
+        if not proj:
+            raise TimelineAssemblyError(f"Resolve failed to open or create isolated project '{proj_name}'")
+
         try:
-            res = cls.assemble_and_verify_resolve(resolve_obj, plan)
-            res["preserved_previous_project"] = prev_name
-            return res
+            proj.SetSetting("timelineFrameRate", str(round(rate.float_fps, 3)))
+            proj.SetSetting("timelineResolutionWidth", str(plan.width))
+            proj.SetSetting("timelineResolutionHeight", str(plan.height))
+
+            mp = proj.GetMediaPool()
+            tl_name = f"{plan.episode_id}_Canonical_{ts_suffix}"
+            tl = mp.CreateEmptyTimeline(tl_name)
+            if not tl:
+                raise TimelineAssemblyError("Resolve CreateEmptyTimeline returned None")
+
+            max_v = max((d.track_index for d in plan.decisions if d.track_type == "video"), default=3)
+            max_a = max((d.track_index for d in plan.decisions if d.track_type == "audio"), default=5)
+            while tl.GetTrackCount("video") < max_v:
+                tl.AddTrack("video")
+            while tl.GetTrackCount("audio") < max_a:
+                tl.AddTrack("audio", "stereo")
+
+            tl_origin = int(tl.GetStartFrame() or 0)
+            imported_pool: Dict[str, Any] = {}
+            fusion_macros_applied = 0
+            repo_fusion_dir = Path(__file__).resolve().parent.parent / "assets" / "fusion"
+
+            for dec in plan.decisions:
+                p_path = Path(dec.media_path)
+                if not p_path.exists():
+                    raise TimelineAssemblyError(f"Missing media file for decision '{dec.decision_id}': {p_path}")
+                p_str = str(p_path.resolve())
+                if p_str not in imported_pool:
+                    items = mp.ImportMedia([p_str])
+                    if not items or items[0] is None:
+                        raise TimelineAssemblyError(f"Resolve ImportMedia failed silently for '{dec.decision_id}': {p_str}")
+                    offline_prop = items[0].GetClipProperty("Offline") if hasattr(items[0], "GetClipProperty") else ""
+                    if str(offline_prop).lower() in ("yes", "true", "1"):
+                        raise TimelineAssemblyError(f"Imported media is OFFLINE in Resolve for '{dec.decision_id}': {p_str}")
+                    imported_pool[p_str] = items[0]
+
+                src_start, src_end_incl = rate.to_resolve_inclusive_range(dec.source_in_frame, dec.source_out_frame)
+                rec_frame = tl_origin + dec.timeline_start_frame
+                is_still_img = p_path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+                clip_info: Dict[str, Any] = {
+                    "mediaPoolItem": imported_pool[p_str],
+                    "trackIndex": int(dec.track_index),
+                    "recordFrame": int(rec_frame),
+                    "mediaType": 1 if dec.track_type == "video" else 2,
+                }
+                if not is_still_img:
+                    clip_info["startFrame"] = src_start
+                    clip_info["endFrame"] = src_end_incl
+
+                appended = mp.AppendToTimeline([clip_info])
+                if not appended or appended[0] is None:
+                    # Fallback for still/audio items on real Resolve 21.2 when startFrame/recordFrame is rejected
+                    appended = mp.AppendToTimeline([imported_pool[p_str]])
+                if not appended or appended[0] is None:
+                    raise TimelineAssemblyError(
+                        f"Resolve AppendToTimeline failed for '{dec.decision_id}' on {dec.track_type} track {dec.track_index}"
+                    )
+
+                tl_item = appended[0]
+                macro_name = dec.transform.fusion_macro or (
+                    "gpu_subtle_push_in.setting" if dec.transform.motion_style == "restrained_push" else ""
+                )
+                if macro_name and repo_fusion_dir.exists() and hasattr(tl_item, "ImportFusionComp"):
+                    macro_p = repo_fusion_dir / macro_name
+                    if macro_p.exists():
+                        try:
+                            tl_item.ImportFusionComp(str(macro_p))
+                            fusion_macros_applied += 1
+                        except Exception:
+                            pass
+
+            # Also import FCPXML 1.10 into a companion timeline when provided and supported by live Resolve
+            fcpxml_imported = False
+            if fcpxml_path and fcpxml_path.exists() and hasattr(mp, "ImportTimelineFromFile"):
+                try:
+                    tl_xml = mp.ImportTimelineFromFile(
+                        str(fcpxml_path.resolve()),
+                        {"timelineName": f"{plan.episode_id}_FCPXML110_{ts_suffix}", "importSourceClips": False},
+                    )
+                    fcpxml_imported = tl_xml is not None
+                except Exception:
+                    fcpxml_imported = False
+
+            v1_planned = sorted(
+                [d for d in plan.decisions if d.track_type == "video" and d.track_index == 1],
+                key=lambda d: d.timeline_start_frame,
+            )
+            covered = sum(d.duration_frames for d in v1_planned)
+            if covered != plan.total_frames:
+                raise TimelineAssemblyError(f"V1 timeline coverage mismatch: covered {covered} != total {plan.total_frames}")
+
+            if hasattr(pm, "SaveProject"):
+                try:
+                    pm.SaveProject()
+                except Exception:
+                    pass
+
+            return {
+                "connected": True,
+                "status": "succeeded",
+                "resolve_project_created": proj_name,
+                "preserved_previous_project": prev_name,
+                "planned_decisions": len(plan.decisions),
+                "placed_decisions": len(plan.decisions),
+                "v1_coverage_frames": covered,
+                "fusion_macros_applied": fusion_macros_applied,
+                "fcpxml_timeline_imported": fcpxml_imported,
+            }
         finally:
-            if prev_name and hasattr(pm, "LoadProject"):
+            if restore_previous_project and prev_name and hasattr(pm, "LoadProject"):
                 try:
                     pm.LoadProject(prev_name)
                 except Exception:
                     pass
+
+    @classmethod
+    def assemble_and_verify_live_resolve(
+        cls,
+        resolve_obj: Any,
+        plan: CanonicalEditPlan,
+        fcpxml_path: Optional[Path] = None,
+    ) -> Dict[str, Any]:
+        return cls.assemble_and_verify_resolve(
+            resolve_obj=resolve_obj,
+            plan=plan,
+            fcpxml_path=fcpxml_path,
+            restore_previous_project=True,
+        )

@@ -49,6 +49,103 @@ class PackagingConcept:
     experiment_status: str = "untested_hypothesis"  # NEVER "proven_winner" until live experiment concludes
 
 
+class NativeLocalizationProvider:
+    """
+    Priority #11 — Opt-In Authenticated Native Localization (`studio_core/packaging.py`):
+    - Disabled by default (`enabled=False`) unless `--enable-localization` is explicitly passed.
+    - Connects to DeepL (`DEEPL_API_KEY`) or Gemini (`GEMINI_API_KEY`) for native subtitle translation.
+    - Enforces distinct native target-language Fish Audio voice IDs for multi-language audio (MLA)
+      so English voices are never pitch-shifted or reused as foreign dubs.
+    """
+
+    DEFAULT_NATIVE_VOICE_REGISTRY = {
+        "es-ES": "fish_native_es_es_documentary_v1",
+        "de-DE": "fish_native_de_de_documentary_v1",
+        "fr-FR": "fish_native_fr_fr_documentary_v1",
+        "pt-BR": "fish_native_pt_br_documentary_v1",
+        "ja-JP": "fish_native_ja_jp_documentary_v1",
+    }
+
+    def __init__(
+        self,
+        enabled: bool = False,
+        deepl_api_key: Optional[str] = None,
+        gemini_api_key: Optional[str] = None,
+        native_voice_map: Optional[Dict[str, str]] = None,
+        custom_translator: Optional[ Any ] = None,
+    ):
+        import os
+        self.enabled = bool(enabled)
+        self.deepl_api_key = (deepl_api_key if deepl_api_key is not None else os.environ.get("DEEPL_API_KEY", "")).strip()
+        self.gemini_api_key = (gemini_api_key if gemini_api_key is not None else os.environ.get("GEMINI_API_KEY", "")).strip()
+        self.native_voice_map = dict(self.DEFAULT_NATIVE_VOICE_REGISTRY)
+        if native_voice_map:
+            self.native_voice_map.update(native_voice_map)
+        self.custom_translator = custom_translator
+
+    def has_authenticated_translator(self) -> bool:
+        return self.enabled and bool(self.custom_translator or self.deepl_api_key or self.gemini_api_key)
+
+    def validate_mla_voice(self, locale: str, english_voice_id: str) -> str:
+        if not self.enabled:
+            raise RuntimeError(f"Blocked MLA localization for {locale}: localization is disabled by default.")
+        voice_id = self.native_voice_map.get(locale, "").strip()
+        if not voice_id or voice_id == english_voice_id:
+            raise RuntimeError(
+                f"Blocked MLA localization for {locale}: requires a distinct native target-language Fish Audio voice ID "
+                f"(cannot reuse English voice '{english_voice_id}')."
+            )
+        return voice_id
+
+    def as_translator_callable(self):
+        if not self.has_authenticated_translator():
+            return None
+        if self.custom_translator is not None:
+            return self.custom_translator
+        return self.translate_cues
+
+    def translate_cues(self, texts: List[str], target_locale: str) -> List[str]:
+        if not self.enabled:
+            raise RuntimeError("Blocked: NativeLocalizationProvider is disabled unless --enable-localization is set.")
+        if self.custom_translator is not None:
+            return self.custom_translator(texts, target_locale)
+        if not (self.deepl_api_key or self.gemini_api_key):
+            raise RuntimeError(f"Blocked localization for {target_locale}: neither DEEPL_API_KEY nor GEMINI_API_KEY is configured.")
+
+        import urllib.request
+        if self.deepl_api_key:
+            lang = target_locale.split("-")[0].upper()
+            payload = json.dumps({"text": texts, "target_lang": lang}).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api-free.deepl.com/v2/translate",
+                data=payload,
+                headers={"Authorization": f"DeepL-Auth-Key {self.deepl_api_key}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=20.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return [str(item["text"]) for item in data.get("translations", [])]
+
+        prompt = (
+            f"Translate the following {len(texts)} documentary subtitle cues into natural {target_locale}. "
+            f"Return ONLY a JSON array of {len(texts)} strings in the exact same order:\n"
+            + json.dumps(texts, ensure_ascii=False)
+        )
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={self.gemini_api_key}"
+        body = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=25.0) as resp:
+            out = json.loads(resp.read().decode("utf-8"))
+        raw_txt = out["candidates"][0]["content"]["parts"][0]["text"].strip()
+        if raw_txt.startswith("```"):
+            raw_txt = raw_txt.strip("`").lstrip("json").strip()
+        arr = json.loads(raw_txt)
+        if not isinstance(arr, list) or len(arr) != len(texts):
+            raise RuntimeError(f"Gemini translation returned {len(arr) if isinstance(arr, list) else 'non-list'} cues != {len(texts)}")
+        return [str(x) for x in arr]
+
+
+
 class TruthfulPackagingEngine:
     def __init__(self, browser_worker: SingleOwnerBrowserWorker, design_renderer: DesignSystemRenderer):
         self.worker = browser_worker

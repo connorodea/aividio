@@ -3,6 +3,7 @@ Versioned Episode Specification, Unified Script Parser & Canonical Edit Plan (`s
 
 Separates creative/editorial decisions (`EpisodeSpec`) from deterministic timeline execution
 (`CanonicalEditPlan`) so DaVinci Resolve (API / FCPXML 1.10) and FFmpeg consume the exact same plan.
+Includes the hard Pre-TTS Minimum Real-Footage Ratio Gate preventing static/rostrum card floods.
 """
 from __future__ import annotations
 
@@ -17,8 +18,8 @@ from docx import Document
 
 from .timecode import RationalFrameRate
 
-SPEC_SCHEMA_VERSION = "2.0.0"
-PLAN_SCHEMA_VERSION = "2.0.0"
+SPEC_SCHEMA_VERSION = "2.1.0"
+PLAN_SCHEMA_VERSION = "2.1.0"
 
 VALID_BEAT_PURPOSES = frozenset(
     [
@@ -56,6 +57,19 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def is_synthetic_rostrum_or_card_asset(asset: "AssetRecord") -> bool:
+    """Detects generated document/rostrum exhibit videos so they cannot masquerade as real motion footage."""
+    p_low = asset.original_path.lower()
+    c_low = asset.color_characteristics.lower()
+    return (
+        asset.kind != "video"
+        or "rostrum_exhibit" in p_low
+        or "rostrum" in c_low
+        or "exhibit_card" in p_low
+        or p_low.endswith((".png", ".jpg", ".jpeg", ".webp"))
+    )
+
+
 @dataclass
 class ChannelProfile:
     channel_id: str
@@ -89,14 +103,14 @@ class ChannelProfile:
 class SourceReference:
     source_id: str
     title: str
-    provenance: str  # e.g. "City Auditor Official Filing", "Rockstar Games Official Trailer 1"
+    provenance: str
     date: str
     url_or_locator: str
-    rights_basis: str  # "public_domain_gov", "licensed_editorial", "fair_use_commentary_reviewed", "owned_capture"
+    rights_basis: str
     public_access_only_not_sufficient_checked: bool = True
     timecode_in_sec: float = 0.0
     timecode_out_sec: float = 0.0
-    footage_class: str = "AUTHENTIC_ARCHIVE"  # or CONFIRMED_GAMEPLAY, OFFICIAL_SCREENSHOT, CONCEPT_RECONSTRUCTION, ILLUSTRATIVE
+    footage_class: str = "AUTHENTIC_ARCHIVE"
     is_illustrative_or_reconstructed: bool = False
     verbatim_excerpt: str = ""
     download_meta: Dict[str, Any] = field(default_factory=dict)
@@ -107,7 +121,7 @@ class ClaimRecord:
     claim_id: str
     chapter_index: int
     statement: str
-    epistemic_status: str  # CONFIRMED, RUMOR, INFERENCE, ATTRIBUTED_ARGUMENT, DOCUMENTED_FACT
+    epistemic_status: str
     source_ids: List[str]
     asset_ids: List[str]
     attribution_speaker: str = ""
@@ -127,7 +141,7 @@ class AssetRecord:
     height: int = 1080
     duration_sec: float = 0.0
     fps_str: str = "30/1"
-    color_characteristics: str = "rec709_live"  # "rec709_live", "document_scan", "game_hud_rgb", "archival_flat"
+    color_characteristics: str = "rec709_live"
     rights_note: str = ""
     source_id: str = ""
     online: bool = True
@@ -171,8 +185,8 @@ class GraphicOverlaySpec:
     graphic_id: str
     component_type: str
     payload: Dict[str, Any]
-    aspect_ratio: str = "16:9"  # "16:9" or "9:16"
-    region: str = "lower_left"  # "lower_left", "top_badge", "center_card", "split_frame", "full_card", "hud_callout"
+    aspect_ratio: str = "16:9"
+    region: str = "lower_left"
     is_static_plate: bool = False
 
 
@@ -213,7 +227,6 @@ class OutputRequests:
     essential_metadata: bool = True
     thumbnails: bool = True
     companion_short: bool = True
-    # Optional derivatives — disabled by default so core release stays fast & truthful
     localized_subtitles: List[str] = field(default_factory=list)
     localized_audio_mla: List[str] = field(default_factory=list)
     newsletter_dispatch: bool = False
@@ -226,7 +239,7 @@ class ApprovalRecord:
     episode_id: str = ""
     revision_id: str = ""
     spec_sha256: str = ""
-    approved_scene_locks: Dict[str, str] = field(default_factory=dict)  # scene_id -> exact dependency sha256
+    approved_scene_locks: Dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -253,6 +266,7 @@ class EpisodeSpec:
     caption_settings: CaptionSettings = field(default_factory=CaptionSettings)
     output_requests: OutputRequests = field(default_factory=OutputRequests)
     approval_state: ApprovalRecord = field(default_factory=ApprovalRecord)
+    enforce_real_footage_gate: bool = True
 
     def compute_spec_hash(self) -> str:
         d = asdict(self)
@@ -297,6 +311,7 @@ class EpisodeSpec:
             caption_settings=CaptionSettings(**raw.get("caption_settings", {})),
             output_requests=OutputRequests(**raw.get("output_requests", {})),
             approval_state=ApprovalRecord(**raw.get("approval_state", {})),
+            enforce_real_footage_gate=bool(raw.get("enforce_real_footage_gate", True)),
         )
 
 
@@ -310,7 +325,8 @@ class TransformSpec:
     crop_right: float = 0.0
     crop_top: float = 0.0
     crop_bottom: float = 0.0
-    motion_style: str = "none"  # "none" (true still/natural camera!), "restrained_push", "restrained_pan"
+    motion_style: str = "none"
+    fusion_macro: str = ""
 
 
 @dataclass
@@ -320,9 +336,9 @@ class EditDecision:
     timeline_end_frame: int    # EXCLUSIVE
     source_in_frame: int       # INCLUSIVE
     source_out_frame: int      # EXCLUSIVE
-    track_type: str            # "video" | "audio" | "subtitle"
+    track_type: str
     track_index: int
-    role: str                  # "primary_footage", "interview_video", "graphic_overlay", "narration", "interview_audio", "music", "ambience", "sfx"
+    role: str
     chapter_index: int
     asset_id: str
     media_path: str
@@ -428,11 +444,56 @@ class CanonicalEditPlan:
         )
 
 
+def compute_real_footage_metrics(spec: EpisodeSpec) -> Dict[str, float]:
+    """Computes real motion video duration ratio vs static/document/rostrum hold shot ratio."""
+    asset_map = {a.asset_id: a for a in spec.assets}
+    total_shots = len(spec.shot_decisions)
+    if total_shots == 0:
+        return {"total_shots": 0, "real_video_duration_ratio": 0.0, "still_hold_shot_ratio": 1.0, "real_video_sec": 0.0, "total_sec": 0.0}
+
+    total_dur = 0.0
+    real_vid_dur = 0.0
+    still_shots = 0
+
+    for sh in spec.shot_decisions:
+        dur = max(0.0, float(sh.duration_sec))
+        total_dur += dur
+        asset = asset_map.get(sh.asset_id)
+        is_still_or_rostrum = (
+            asset is None
+            or sh.intentional_still_hold
+            or is_synthetic_rostrum_or_card_asset(asset)
+        )
+        if is_still_or_rostrum:
+            still_shots += 1
+        else:
+            real_vid_dur += dur
+
+    # Soundbite video cutaways on V2 also contribute verified real motion footage
+    for sb in spec.soundbites:
+        sb_vid = asset_map.get(sb.video_asset_id)
+        if sb_vid and not is_synthetic_rostrum_or_card_asset(sb_vid):
+            sb_dur = max(0.0, float(sb.source_out_sec - sb.source_in_sec))
+            real_vid_dur += sb_dur
+            total_dur += sb_dur
+
+    return {
+        "total_shots": float(total_shots),
+        "still_shots": float(still_shots),
+        "real_video_sec": round(real_vid_dur, 2),
+        "total_sec": round(total_dur, 2),
+        "real_video_duration_ratio": round(real_vid_dur / max(0.001, total_dur), 4),
+        "still_hold_shot_ratio": round(still_shots / float(total_shots), 4),
+    }
+
+
 def validate_episode_spec(spec: EpisodeSpec, profile: ChannelProfile) -> List[str]:
     """
     Validates EpisodeSpec BEFORE synthesis or rendering:
-    - Marks and reports evidence gaps, missing sources, missing rights basis,
-      altered verbatim quotes, or missing epistemic badges for 6ixInsider.
+    1. Enforces Minimum Real-Footage Ratio Gate (>= 72% real motion video duration, <= 25% still/rostrum shots)
+       so static/rostrum-heavy builds fail BEFORE spending Fish Audio TTS credits!
+    2. Flags evidence gaps, missing sources, missing rights basis, altered verbatim quotes,
+       short source clips, repeat-use moment collisions, and missing epistemic badges.
     """
     errors: List[str] = []
     source_map = {s.source_id: s for s in spec.sources}
@@ -471,11 +532,15 @@ def validate_episode_spec(spec: EpisodeSpec, profile: ChannelProfile) -> List[st
         if sb.audio_asset_id not in asset_map:
             errors.append(f"Soundbite '{sb.soundbite_id}' references missing audio asset '{sb.audio_asset_id}'.")
 
-    # Track repeat-use of identical source moments across shots
+    min_clip_sec = float(profile.video.get("min_clip_duration_sec", 2.0))
     used_moments: List[Tuple[str, float, float, str]] = []
     for sh in spec.shot_decisions:
         if sh.beat_purpose not in VALID_BEAT_PURPOSES:
             errors.append(f"Shot '{sh.shot_id}' has invalid beat_purpose '{sh.beat_purpose}'.")
+        if sh.duration_sec + 1e-3 < min_clip_sec:
+            errors.append(
+                f"Shot '{sh.shot_id}' duration ({sh.duration_sec:.2f}s) is shorter than profile minimum ({min_clip_sec:.2f}s)."
+            )
         if sh.asset_id not in asset_map:
             errors.append(f"Shot '{sh.shot_id}' references unknown asset '{sh.asset_id}'.")
             continue
@@ -502,7 +567,6 @@ def validate_episode_spec(spec: EpisodeSpec, profile: ChannelProfile) -> List[st
                         )
             used_moments.append((sh.asset_id, sh.source_in_sec, sh.source_out_sec, sh.shot_id))
 
-        # Illustrative / reconstructed material must be explicitly labeled on-screen
         src_ref = source_map.get(sh.source_id)
         if src_ref and src_ref.is_illustrative_or_reconstructed:
             lbl_text = json.dumps(sh.graphic.payload if sh.graphic else {}).upper()
@@ -512,40 +576,28 @@ def validate_episode_spec(spec: EpisodeSpec, profile: ChannelProfile) -> List[st
                     "without an explicit on-screen label."
                 )
 
-    # Enforce real motion video ratio & ban repetitive still/document card spam (Anti-Reference Guard)
-    if len(spec.shot_decisions) >= 4:
-        total_shot_dur = sum(max(0.0, sh.duration_sec) for sh in spec.shot_decisions)
-        vid_dur = sum(
-            max(0.0, sh.duration_sec)
-            for sh in spec.shot_decisions
-            if sh.asset_id in asset_map and asset_map[sh.asset_id].kind == "video"
-        )
-        still_cnt = sum(
-            1
-            for sh in spec.shot_decisions
-            if (sh.asset_id in asset_map and asset_map[sh.asset_id].kind == "image")
-        )
-        min_vid_ratio = float(profile.video.get("min_video_duration_ratio", 0.70))
-        max_still_ratio = float(profile.video.get("max_still_hold_ratio", 0.25))
-        if total_shot_dur > 0 and (vid_dur / total_shot_dur) + 1e-4 < min_vid_ratio:
+    # EXTREME PRIORITY GATE #1: Hard Pre-TTS Real-Footage Ratio & Static/Rostrum Cap
+    if spec.enforce_real_footage_gate and spec.shot_decisions:
+        min_vid_ratio = float(profile.video.get("min_real_video_duration_ratio", 0.72))
+        max_still_ratio = float(profile.video.get("max_still_hold_shot_ratio", 0.25))
+        rf = compute_real_footage_metrics(spec)
+        if rf["real_video_duration_ratio"] + 1e-6 < min_vid_ratio:
             errors.append(
-                f"Real motion video duration ratio ({vid_dur / total_shot_dur:.1%}) is below channel minimum "
-                f"({min_vid_ratio:.0%}). Harvest additional real B-roll video clips before TTS/rendering."
+                f"RealFootageRatioGate blocked pre-TTS: real motion video covers {rf['real_video_duration_ratio']*100:.1f}% "
+                f"({rf['real_video_sec']:.1f}s / {rf['total_sec']:.1f}s), below {min_vid_ratio*100:.1f}% minimum. "
+                "Harvest more real motion B-roll clips before synthesizing audio or rendering."
             )
-        if (still_cnt / float(len(spec.shot_decisions))) - 1e-4 > max_still_ratio:
+        if rf["still_hold_shot_ratio"] - 1e-6 > max_still_ratio:
             errors.append(
-                f"Static image/document card ratio ({still_cnt}/{len(spec.shot_decisions)} = "
-                f"{still_cnt / len(spec.shot_decisions):.1%}) exceeds channel maximum ({max_still_ratio:.0%})."
+                f"RealFootageRatioGate blocked pre-TTS: static/document/rostrum holds = {int(rf['still_shots'])}/{int(rf['total_shots'])} shots "
+                f"({rf['still_hold_shot_ratio']*100:.1f}%), exceeding {max_still_ratio*100:.1f}% maximum cap."
             )
 
     return errors
 
 
 def parse_docx_unified(docx_path: Path) -> List[Dict[str, Any]]:
-    """
-    Single canonical .docx screenplay parser shared across all packages
-    (replaces the 3 divergent parsers in audio_gate, director_docx_compiler, and semantic_slot_matcher).
-    """
+    """Single canonical .docx screenplay parser shared across all packages."""
     doc = Document(str(docx_path))
     chapters: List[Dict[str, Any]] = []
     cur: Optional[Dict[str, Any]] = None

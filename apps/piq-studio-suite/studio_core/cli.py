@@ -1,7 +1,12 @@
 """
-Unified Dual-Channel Production CLI (`python3 -m studio_core.cli`)
-Supports `power_in_question` and `six_insider` with `.docx` intake, `EpisodeSpec` builds,
-hardware capability probing, live Resolve conform verification, and meaningful exit codes.
+Unified Dual-Channel Production CLI (`python3 -m studio_core.cli`, v2.1.0)
+Supports `power_in_question` and `six_insider` with:
+- Pre-TTS `>= 72%` real-footage & semantic B-roll slice verification (`compile-docx`, `verify-broll`)
+- Mandatory 2-stage proxy sign-off workflow (`build`, `approve`)
+- Clean allowlisted Git repo & `/Volumes/G-DRIVE/PIQ_Studio_Suite.git` mirror (`init-git`)
+- Curated 24-bit broadcast stem library scaffolding (`init-stem-library`)
+- LRU cache & scratch pruning protecting paid Fish Audio TTS WAVs (`clean-cache`)
+- Live DaVinci Resolve Studio 21.2+ native conform (`--resolve-live`)
 """
 from __future__ import annotations
 
@@ -15,7 +20,11 @@ from typing import Any, Dict, List
 
 import cv2
 
+from .audio_post import AudioPostEngine
+from .broll_verifier import SemanticBRollVerifier
 from .cache_and_jobs import (
+    DependencyCache,
+    EXIT_AWAITING_PROXY_SIGNOFF,
     EXIT_BLOCKED_DEPENDENCY,
     EXIT_OK,
     EXIT_STORAGE_OR_LOCK_ERROR,
@@ -37,6 +46,7 @@ from .schemas import (
     OutputRequests,
     ShotDecision,
     SourceReference,
+    compute_real_footage_metrics,
     parse_docx_unified,
     sha256_file,
     validate_episode_spec,
@@ -121,8 +131,8 @@ def compile_docx_to_episode_spec(
     sources_json: Path | None = None,
 ) -> tuple[EpisodeSpec, List[str]]:
     """
-    Compiles a `.docx` script + local media folder into a canonical `EpisodeSpec` (`v2.0.0`),
-    connecting claims to sources early and flagging any evidence gaps BEFORE voice synthesis.
+    Compiles a `.docx` script + local media folder into a canonical `EpisodeSpec` (`v2.1.0`),
+    enforcing the Pre-TTS `>= 72%` real motion video gate and flagging evidence gaps BEFORE voice synthesis.
     """
     parsed = parse_docx_unified(docx_path)
     if not parsed:
@@ -136,7 +146,7 @@ def compile_docx_to_episode_spec(
             sources.append(SourceReference(**s))
     else:
         for ch in parsed:
-            broll_notes = ch.get("broll_notes") or []
+            broll_notes = ch.get("broll_lines") or []
             src_id = f"src_ch{ch['chapter_index']:02d}"
             note_summary = "; ".join(broll_notes)[:180] if broll_notes else ""
             if not note_summary:
@@ -195,7 +205,6 @@ def compile_docx_to_episode_spec(
                     est_dur = round(aud_rec.duration_sec, 2)
                 break
 
-        # Choose an asset that can cover the duration cleanly (prefer video within bounds, else still exhibit)
         if vis_asset.kind == "video" and (vis_asset.duration_sec - 2.5) < est_dur and still_assets:
             primary_vid = vis_asset
             lead_dur = max(min_clip_dur, min(est_dur * 0.5, round(primary_vid.duration_sec - 2.6, 2)))
@@ -218,7 +227,7 @@ def compile_docx_to_episode_spec(
                 asset_ids=used_asset_ids,
                 attribution_speaker="Public Record" if profile.channel_id == "power_in_question" else "Official Capture",
                 competing_argument="Competing perspective noted in chapter transcript" if profile.require_competing_arguments else "",
-                evidence_gap=bool(not (ch.get("broll_notes") or [])),
+                evidence_gap=bool(not (ch.get("broll_lines") or [])),
             )
         )
 
@@ -314,11 +323,20 @@ def compile_docx_to_episode_spec(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Shared Dual-Channel Production Engine CLI (PIQ + 6ixInsider)")
+    parser = argparse.ArgumentParser(description="Shared Dual-Channel Production Engine CLI (PIQ + 6ixInsider, v2.1.0)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_probe = sub.add_parser("probe", help="Detect host hardware, disk speeds, working FFmpeg encoders, Resolve & browsers")
     p_probe.add_argument("--out", default="capability_report.json", help="Output JSON path")
+
+    p_git = sub.add_parser("init-git", help="Initialize clean allowlisted Git repository & bare mirror on /Volumes/G-DRIVE")
+    p_git.add_argument("--repo-root", default=".", help="Workspace repository root")
+    p_git.add_argument("--bare-remote", "--gdrive-remote", dest="bare_remote", default="/Volumes/G-DRIVE/PIQ_Studio_Suite.git", help="Bare remote path")
+    p_git.add_argument("--branch", default="feat/shared-dual-channel-engine", help="Target branch name")
+    p_git.add_argument("--no-push", action="store_true", help="Do not push to bare remote")
+
+    p_stems = sub.add_parser("init-stem-library", help="Scaffold curated 24-bit broadcast stem directories on /Volumes/G-DRIVE")
+    p_stems.add_argument("--root", default="/Volumes/G-DRIVE/Studio_Assets/Audio_Stems", help="Stem library root directory")
 
     p_comp = sub.add_parser("compile-docx", help="Compile a .docx script + media folder into a validated EpisodeSpec JSON")
     p_comp.add_argument("--docx", required=True, help="Path to .docx script")
@@ -327,7 +345,18 @@ def main() -> int:
     p_comp.add_argument("--sources-json", default="", help="Optional JSON list of SourceReference records")
     p_comp.add_argument("--out-spec", required=True, help="Output EpisodeSpec JSON path")
 
-    p_run = sub.add_parser("build", help="Build episode from EpisodeSpec JSON or directly from a .docx script")
+    p_vbroll = sub.add_parser("verify-broll", help="Run pre-TTS SemanticBRollVerifier midpoint OCR & scene audit")
+    p_vbroll.add_argument("--spec", required=True, help="Path to EpisodeSpec JSON")
+    p_vbroll.add_argument("--out-dir", default="./qa_broll", help="Output directory for semantic contact sheet & JSON report")
+
+    p_app = sub.add_parser("approve", help="Record Stage 1 proxy review & contact sheet sign-off for an EpisodeSpec")
+    p_app.add_argument("--spec", required=True, help="Path to EpisodeSpec JSON")
+    p_app.add_argument("--workspace", default=".", help="Workspace root directory")
+    p_app.add_argument("--external-drive", default="", help="Optional durable external mount path")
+    p_app.add_argument("--reviewer", default="operator", help="Reviewer identifier")
+    p_app.add_argument("--notes", default="Proxy preview, 20s opening clip, and contact sheets approved.", help="Approval notes")
+
+    p_run = sub.add_parser("build", help="Build episode (defaults to 2-stage proxy review gate until approved)")
     src_grp = p_run.add_mutually_exclusive_group(required=True)
     src_grp.add_argument("--spec", help="Path to EpisodeSpec JSON")
     src_grp.add_argument("--docx", help="Path to .docx script (requires --media-dir)")
@@ -336,22 +365,50 @@ def main() -> int:
     p_run.add_argument("--workspace", default=".", help="Workspace root directory")
     p_run.add_argument("--external-drive", default="", help="Optional durable external mount path")
     p_run.add_argument("--require-external", action="store_true", help="Fail if external drive is unmounted")
-    p_run.add_argument("--proxy-review", action="store_true", help="Render fast 960x540 proxy preview")
+    p_run.add_argument("--proxy-review", action="store_true", help="Render fast 960x540 proxy preview explicitly")
+    p_run.add_argument("--approve-master", action="store_true", help="Sign off Stage 1 and proceed directly to 1080p master")
+    p_run.add_argument("--no-stage-gate", action="store_true", help="Bypass 2-stage proxy sign-off gate")
     p_run.add_argument("--resume", action="store_true", help="Resume interrupted build from job_ledger.json")
     p_run.add_argument("--offline-fixture", action="store_true", help="Allow offline calibration fixture audio when live TTS is absent")
-    p_run.add_argument("--resolve-live", action="store_true", help="Also assemble & verify live DaVinci Resolve timeline via IPC if running")
+    p_run.add_argument("--resolve-live", action="store_true", help="Also assemble & verify live DaVinci Resolve Studio 21.2 timeline via IPC")
+    p_run.add_argument("--enable-localization", action="store_true", help="Enable authenticated DeepL/Gemini localization & native MLA voices")
 
     p_clean = sub.add_parser("clean-cache", help="Prune expired intermediate cache segments while preserving paid TTS & alignment caches")
     p_clean.add_argument("--workspace", default=".", help="Workspace root directory")
     p_clean.add_argument("--max-age-days", type=float, default=14.0, help="Max age in days for non-TTS intermediate segments")
+    p_clean.add_argument("--max-gb", type=float, default=0.0, help="Optional maximum size cap in GiB for non-protected intermediates")
+    p_clean.add_argument("--dry-run", action="store_true", help="Report reclaimable space without deleting files")
 
     args = parser.parse_args()
     repo_root = Path(__file__).resolve().parent.parent
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+
+    if args.command == "init-git":
+        import importlib.util
+        spec_git = importlib.util.spec_from_file_location("init_studio_git", repo_root / "tools" / "init_studio_git.py")
+        assert spec_git and spec_git.loader
+        mod_git = importlib.util.module_from_spec(spec_git)
+        spec_git.loader.exec_module(mod_git)
+        res = mod_git.init_allowlisted_studio_git(
+            repo_root=Path(args.repo_root),
+            bare_remote_path=Path(args.bare_remote) if args.bare_remote else None,
+            branch=args.branch,
+            commit=True,
+            push=not args.no_push,
+        )
+        print(json.dumps(res, indent=2))
+        return EXIT_OK
+
+    if args.command == "init-stem-library":
+        res = AudioPostEngine.scaffold_stem_library_dir(Path(args.root))
+        print(json.dumps({"status": "scaffolded", **res}, indent=2))
+        return EXIT_OK
 
     if args.command == "clean-cache":
-        from .cache_and_jobs import DependencyCache
         cache = DependencyCache(Path(args.workspace).resolve() / ".studio_cache")
-        res = cache.prune_stale_intermediates(max_age_days=args.max_age_days)
+        max_bytes = int(args.max_gb * (1024**3)) if args.max_gb > 0 else None
+        res = cache.prune_lru(max_age_days=args.max_age_days, max_bytes=max_bytes, dry_run=args.dry_run)
         print(json.dumps({"status": "cleaned", **res}, indent=2))
         return EXIT_OK
 
@@ -362,6 +419,35 @@ def main() -> int:
         if out_p.resolve() != (repo_root / "capability_report.json").resolve():
             out_p.write_text((repo_root / "capability_report.json").read_text(encoding="utf-8"), encoding="utf-8")
         print(proc.stdout)
+        return EXIT_OK
+
+    if args.command == "verify-broll":
+        spec = EpisodeSpec.load(Path(args.spec))
+        prof = load_profile(repo_root, spec.channel_id)
+        rep = SemanticBRollVerifier.audit_episode_broll(spec, prof, Path(args.out_dir))
+        print(json.dumps(rep, indent=2))
+        return EXIT_OK if rep["passed"] else EXIT_VALIDATION_OR_QA_FAILED
+
+    if args.command == "approve":
+        spec_p = Path(args.spec)
+        spec = EpisodeSpec.load(spec_p)
+        pipe = StudioPipeline(
+            workspace_root=Path(args.workspace),
+            configured_external_root=Path(args.external_drive) if args.external_drive else None,
+        )
+        rec_p = pipe.record_proxy_signoff(spec, reviewer=args.reviewer, notes=args.notes)
+        spec.save(spec_p)
+        print(
+            json.dumps(
+                {
+                    "status": "approved",
+                    "episode_id": spec.episode_id,
+                    "spec_sha256": spec.approval_state.spec_sha256,
+                    "signoff_receipt": str(rec_p),
+                },
+                indent=2,
+            )
+        )
         return EXIT_OK
 
     if args.command == "compile-docx":
@@ -383,6 +469,7 @@ def main() -> int:
                         "channel_id": spec.channel_id,
                         "spec_path": str(out_spec),
                         "chapters": len(spec.narration_segments),
+                        "real_footage_metrics": compute_real_footage_metrics(spec),
                         "evidence_gaps_flagged_before_tts": gaps,
                     },
                     indent=2,
@@ -412,20 +499,36 @@ def main() -> int:
                 configured_external_root=Path(args.external_drive) if args.external_drive else None,
                 require_external_drive=args.require_external,
                 allow_offline_fixture_audio=args.offline_fixture,
+                enable_localization=args.enable_localization,
             )
-            manifest = pipe.run_episode(spec, profile, use_proxies=args.proxy_review, resume=args.resume)
+            enforce_gate = not (args.proxy_review or args.no_stage_gate or args.approve_master)
+            manifest = pipe.run_episode(
+                spec,
+                profile,
+                use_proxies=args.proxy_review,
+                resume=args.resume,
+                enforce_two_stage_gate=enforce_gate,
+                approve_master=args.approve_master,
+            )
 
             resolve_live_receipt = None
-            if args.resolve_live:
-                from piq_resolve_subagent import ResolveTimelineDirector
-                director = ResolveTimelineDirector()
-                resolve_obj = director.connect(launch_headless_if_closed=False)
+            if args.resolve_live and manifest["status"] != "awaiting_proxy_signoff":
+                resolve_obj = ResolveBackendAdapter.connect_live_resolve()
+                if resolve_obj is None:
+                    try:
+                        from piq_resolve_subagent import ResolveTimelineDirector
+                        resolve_obj = ResolveTimelineDirector().connect(launch_headless_if_closed=False)
+                    except Exception:
+                        resolve_obj = None
                 if resolve_obj is None:
                     resolve_live_receipt = {"status": "skipped", "reason": "DaVinci Resolve is not currently open via IPC."}
                 else:
                     plan_p = Path(manifest["deliverables"]["canonical_edit_plan"])
+                    fcpxml_p = Path(manifest["deliverables"]["canonical_fcpxml"])
                     plan = CanonicalEditPlan.load(plan_p)
-                    resolve_live_receipt = ResolveBackendAdapter.assemble_and_verify_live_resolve(resolve_obj, plan)
+                    resolve_live_receipt = ResolveBackendAdapter.assemble_and_verify_live_resolve(
+                        resolve_obj, plan, fcpxml_path=fcpxml_p
+                    )
 
             print(
                 json.dumps(
@@ -433,8 +536,13 @@ def main() -> int:
                         "status": manifest["status"],
                         "episode_id": spec.episode_id,
                         "channel_id": profile.channel_id,
+                        "encoder_id": manifest.get("encoder_id"),
                         "master_mp4": manifest["deliverables"]["master_mp4"],
-                        "fcpxml": manifest["deliverables"].get("fcpxml"),
+                        "opening_20s_preview_mp4": manifest["deliverables"].get("opening_20s_preview_mp4"),
+                        "qa_contact_sheet": manifest["deliverables"].get("qa_contact_sheet"),
+                        "broll_semantic_contact_sheet": manifest["deliverables"].get("broll_semantic_contact_sheet"),
+                        "mobile_preview_sheet": manifest["deliverables"].get("mobile_preview_sheet"),
+                        "fcpxml": manifest["deliverables"].get("canonical_fcpxml"),
                         "elapsed_sec": manifest["elapsed_total_sec"],
                         "evidence_gaps": gaps,
                         "resolve_live": resolve_live_receipt,
@@ -442,6 +550,8 @@ def main() -> int:
                     indent=2,
                 )
             )
+            if manifest["status"] == "awaiting_proxy_signoff":
+                return EXIT_AWAITING_PROXY_SIGNOFF
             return EXIT_OK
         except (StorageError, JobLockError) as exc:
             print(json.dumps({"status": "failed", "error_class": "storage_or_lock", "detail": str(exc)}), file=sys.stderr)

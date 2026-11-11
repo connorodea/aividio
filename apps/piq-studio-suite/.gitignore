@@ -1,37 +1,51 @@
-# Ignore everything in home directory by default
+# Ignore everything in /Users/nate by default (protects Desktop, Library, .env, media, caches)
 /*
 
-# Explicitly track only the Studio Core & Dual-Channel Engine files
-!/.gitignore
+# Explicitly allowlist ONLY the Dual-Channel Studio Suite code & profiles
 !/GEMINI.md
-!/capability_report.json
-!/profiles/
-!/profiles/**
-!/assets/
-!/assets/**
+!/.gitignore
 !/studio_core/
-!/studio_core/**
+!/profiles/
+!/assets/
 !/tools/
-!/tools/**
 !/tests/
-!/tests/**
 !/piq_engine/
-!/piq_engine/**
-!/piq_story_engine/
-!/piq_story_engine/**
 !/piq_audio_engine/
-!/piq_audio_engine/**
 !/piq_broll_engine/
-!/piq_broll_engine/**
-!/piq_resolve_subagent/
-!/piq_resolve_subagent/**
 !/piq_packaging_engine/
-!/piq_packaging_engine/**
+!/piq_research_engine/
+!/piq_resolve_subagent/
 !/piq_shorts_engine/
-!/piq_shorts_engine/**
+!/piq_story_engine/
 
-# Exclude all Python bytecode and temporary caches inside tracked folders
-**/__pycache__/
-**/*.pyc
-**/*.pyo
-**/.DS_Store
+# Always ignore Python caches, virtualenvs, secrets, build outputs, and media inside allowlisted dirs
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.studio_cache/
+.mount_locks/
+.rollback_backup_*/
+build_assets/
+deliverables/
+workspace/
+*.env
+.env*
+*secret*
+*credentials*
+*token*.json
+*.pem
+*.key
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.drp
+*.db
+*.sqlite*
+capability_report.json

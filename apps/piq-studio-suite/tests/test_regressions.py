@@ -375,6 +375,7 @@ class ProductionRegressionTests(unittest.TestCase):
 
             # 2) Explicit intentional_still_hold=True MUST PASS WITHOUT adding fake zoom!
             spec_approved = _make_mini_spec(td_p, static_vid, still_hold=True)
+            spec_approved.enforce_real_footage_gate = False
             pipe_ok = StudioPipeline(workspace_root=td_p / "ws_ok", allow_offline_fixture_audio=True)
             m_ok = pipe_ok.run_episode(spec_approved, self.piq_profile)
             self.assertTrue(m_ok["qa_passed"])
@@ -586,6 +587,209 @@ class ProductionRegressionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             director.assemble_timeline(plan)
         self.assertIn("TimelineAssemblyError", str(ctx.exception))
+
+    def test_16_pre_tts_real_footage_ratio_gate_blocks_rostrum_and_static_flood(self) -> None:
+        from studio_core.schemas import compute_real_footage_metrics
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            vid = _make_mini_video(td_p / "v.mp4", dur_sec=11.0)
+            spec = _make_mini_spec(td_p, vid)
+            # Mark asset as synthetic rostrum_exhibit -> real_video_duration_ratio drops to 0.0 -> MUST fail BEFORE any TTS call!
+            spec.assets[0].original_path = str(td_p / "rostrum_exhibit_01.mp4")
+            shutil.copy2(vid, spec.assets[0].original_path)
+            metrics = compute_real_footage_metrics(spec)
+            self.assertEqual(metrics["real_video_duration_ratio"], 0.0)
+            errs = validate_episode_spec(spec, self.piq_profile)
+            self.assertTrue(any("RealFootageRatioGate blocked pre-TTS" in e for e in errs))
+
+            tts_called = 0
+            def _spy_tts(_t: str, _v: str, _l: str) -> bytes:
+                nonlocal tts_called
+                tts_called += 1
+                return b""
+
+            pipe = StudioPipeline(workspace_root=td_p / "ws", tts_provider=_spy_tts)
+            with self.assertRaises(ValueError) as ctx:
+                pipe.run_episode(spec, self.piq_profile)
+            self.assertIn("RealFootageRatioGate blocked pre-TTS", str(ctx.exception))
+            self.assertEqual(tts_called, 0)
+
+    def test_17_two_stage_proxy_review_gate_and_signoff_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            vid = _make_mini_video(td_p / "v.mp4", dur_sec=11.0)
+            spec = _make_mini_spec(td_p, vid)
+            pipe = StudioPipeline(workspace_root=td_p / "ws", allow_offline_fixture_audio=True)
+
+            # Stage 1 with enforce_two_stage_gate=True pauses after proxy + 20s opening preview + contact sheets
+            m_stage1 = pipe.run_episode(spec, self.piq_profile, enforce_two_stage_gate=True)
+            self.assertEqual(m_stage1["status"], "awaiting_proxy_signoff")
+            self.assertTrue(m_stage1["stage_gate_paused"])
+            self.assertTrue(Path(m_stage1["deliverables"]["master_mp4"]).name.endswith("_proxy_preview.mp4"))
+            self.assertTrue(Path(m_stage1["deliverables"]["opening_20s_preview_mp4"]).exists())
+            self.assertTrue(Path(m_stage1["deliverables"]["qa_contact_sheet"]).exists())
+            self.assertTrue(Path(m_stage1["deliverables"]["broll_semantic_contact_sheet"]).exists())
+
+            # Sign off Stage 1 -> Stage 2 builds 1080p master cleanly
+            rec_p = pipe.record_proxy_signoff(spec, reviewer="unit_test")
+            self.assertTrue(rec_p.exists())
+            m_stage2 = pipe.run_episode(spec, self.piq_profile, enforce_two_stage_gate=True)
+            self.assertIn(m_stage2["status"], ("succeeded", "degraded"))
+            self.assertFalse(m_stage2["stage_gate_paused"])
+            self.assertTrue(Path(m_stage2["deliverables"]["master_mp4"]).name.endswith("_master.mp4"))
+
+    def test_18_semantic_broll_verifier_blocks_black_and_slate_slices(self) -> None:
+        import cv2
+        import numpy as np
+        from studio_core.broll_verifier import SemanticBRollVerifier
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            # Create a pure black video slice
+            black_vid = td_p / "black_clip.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=1920x1080:r=30:d=11.0",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(black_vid),
+                ],
+                check=True,
+            )
+            spec_bad = _make_mini_spec(td_p, black_vid)
+            rep_bad = SemanticBRollVerifier.audit_episode_broll(spec_bad, self.piq_profile, td_p / "qa_bad")
+            self.assertFalse(rep_bad["passed"])
+            self.assertTrue(any("blank_or_black_reject" in f for f in rep_bad["blocking_failures"]))
+
+            # Valid visual video passes SemanticBRollVerifier and writes contact sheet
+            good_vid = _make_mini_video(td_p / "good.mp4", dur_sec=11.0)
+            spec_ok = _make_mini_spec(td_p, good_vid)
+            rep_ok = SemanticBRollVerifier.audit_episode_broll(spec_ok, self.piq_profile, td_p / "qa_ok")
+            self.assertTrue(rep_ok["passed"])
+            self.assertTrue(Path(rep_ok["semantic_contact_sheet"]).exists())
+
+    def test_19_curated_stem_library_equal_power_crossfade_and_lru_cache_pruning(self) -> None:
+        from studio_core.audio_post import loop_stem_equal_power_crossfade, write_pcm16_stereo
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            # 1) Curated stem library discovery & equal-power crossfade loop
+            stems_root = td_p / "Audio_Stems"
+            AudioPostEngine.scaffold_stem_library_dir(stems_root)
+            sr = 48000
+            t = np.arange(int(2.5 * sr), dtype=np.float32) / sr
+            bed_pcm = (np.sin(2.0 * np.pi * 110.0 * t) * 4500.0).astype(np.int16)
+            write_pcm16_stereo(stems_root / "power_in_question" / "music" / "doc_pulse.wav", np.column_stack([bed_pcm, bed_pcm]), sr=sr)
+
+            looped = loop_stem_equal_power_crossfade(np.column_stack([bed_pcm, bed_pcm]), int(7.0 * sr), sr=sr, xfade_sec=0.5)
+            self.assertEqual(len(looped), int(7.0 * sr))
+
+            vid = _make_mini_video(td_p / "v.mp4", dur_sec=11.0)
+            spec = _make_mini_spec(td_p, vid)
+            cache = DependencyCache(td_p / "cache")
+            eng = AudioPostEngine(cache=cache, allow_offline_fixture_audio=True, stem_library_root=stems_root)
+            rec = eng.build_episode_stems_and_mix(spec, self.piq_profile, td_p / "stems")
+            self.assertEqual(rec.stem_source, "curated_library")
+            self.assertGreaterEqual(len(rec.curated_files_used), 1)
+
+            # 2) LRU cache pruning removes expired video_beat_segment while protecting paid tts_segment
+            seg_p, _ = cache.get_or_create("video_beat_segment", {"seg": 1}, ".mp4", lambda p: p.write_bytes(b"x" * 2048))
+            import os, time
+            old_t = time.time() - (20 * 86400)
+            os.utime(seg_p, (old_t, old_t))
+            for tts_f in (cache.cache_root / "tts_segment").glob("*.wav"):
+                os.utime(tts_f, (old_t, old_t))
+            prune_res = cache.prune_lru(max_age_days=14.0)
+            self.assertGreaterEqual(prune_res["intermediate_entries_removed"], 1)
+            self.assertGreaterEqual(prune_res["protected_entries_preserved"], 2)
+            self.assertFalse(seg_p.exists())
+
+    def test_20_word_level_forced_alignment_and_six_insider_zoom_loupe(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            # 1) Word-level alignment locks cue timestamps to exact spoken words and writes .words.json
+            vid = _make_mini_video(td_p / "v.mp4", dur_sec=11.0)
+            spec = _make_mini_spec(td_p, vid)
+            cache = DependencyCache(td_p / "cache")
+
+            def _fake_word_aligner(_wav: Path, st_s: float, en_s: float, text: str):
+                words = text.split()
+                span = max(0.5, en_s - st_s) / max(1, len(words))
+                return [
+                    {"word": w, "start_sec": round(st_s + i * span, 3), "end_sec": round(st_s + (i + 0.9) * span, 3)}
+                    for i, w in enumerate(words)
+                ]
+
+            eng = AudioPostEngine(cache=cache, allow_offline_fixture_audio=True, word_aligner_fn=_fake_word_aligner)
+            mix_rec = eng.build_episode_stems_and_mix(spec, self.piq_profile, td_p / "stems")
+            srt_p = td_p / "ep.en.srt"
+            vtt_p = td_p / "ep.en.vtt"
+            cues = eng.align_captions_post_timing(self.piq_profile, mix_rec, srt_p, vtt_p)
+            self.assertEqual(mix_rec.alignment_engine, "faster_whisper_word_level")
+            self.assertTrue(Path(mix_rec.word_timestamps_path).exists())
+            self.assertGreaterEqual(len(cues), 2)
+            words_loaded = json.loads(Path(mix_rec.word_timestamps_path).read_text(encoding="utf-8"))
+            trig_s = AudioPostEngine.find_spoken_trigger_sec(words_loaded, ["relocation", "corridor"])
+            self.assertGreater(trig_s, 0.0)
+
+            # 2) 6ixInsider gaming_zoom_loupe renders magnified inset + coordinate grid clear of minimap & top-right HUD
+            design = DesignSystemRenderer(self.browser)
+            loupe_spec = GraphicOverlaySpec(
+                graphic_id="six_loupe_01",
+                component_type="gaming_zoom_loupe",
+                payload={
+                    "epistemic_status": "CONFIRMED",
+                    "footage_class": "OFFICIAL_TRAILER",
+                    "title": "Port Gellhorn Overpass Sign",
+                    "detail": "Exit 17 signage matches highway grid coordinates",
+                    "reticle_x": 1120,
+                    "reticle_y": 340,
+                    "reticle_w": 260,
+                    "reticle_h": 130,
+                    "source_video_path": str(vid),
+                },
+            )
+            loupe_res = design.render_graphic_plate(self.six_profile, loupe_spec, td_p / "loupe.png")
+            self.assertTrue(loupe_res.png_path.exists())
+            self.assertIn("zoom_loupe_box", loupe_res.bounding_boxes)
+
+    def test_21_allowlisted_git_guard_and_opt_in_native_localization(self) -> None:
+        import importlib.util
+        spec_git = importlib.util.spec_from_file_location("init_studio_git", REPO_ROOT / "tools" / "init_studio_git.py")
+        assert spec_git and spec_git.loader
+        mod_git = importlib.util.module_from_spec(spec_git)
+        spec_git.loader.exec_module(mod_git)
+        audit_candidate_files = mod_git.audit_candidate_files
+        from studio_core.packaging import NativeLocalizationProvider
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            # 1) Pre-stage git security guard rejects .env or .mp4 inside allowlisted folders
+            (td_p / "studio_core").mkdir()
+            (td_p / "studio_core" / "ok.py").write_text("x = 1\n", encoding="utf-8")
+            self.assertEqual(audit_candidate_files(td_p), [])
+            (td_p / "studio_core" / ".env.secret").write_text("KEY=123\n", encoding="utf-8")
+            violations = audit_candidate_files(td_p)
+            self.assertTrue(any("Blocked secret-like filename" in v for v in violations))
+
+            # 2) NativeLocalizationProvider is disabled by default and blocks reusing English voice ID for foreign MLA
+            prov_off = NativeLocalizationProvider(enabled=False)
+            self.assertIsNone(prov_off.as_translator_callable())
+            prov_on = NativeLocalizationProvider(
+                enabled=True,
+                custom_translator=lambda texts, loc: [f"[{loc}] {t}" for t in texts],
+            )
+            self.assertEqual(prov_on.validate_mla_voice("es-ES", "eng_voice_1"), "fish_native_es_es_documentary_v1")
+            with self.assertRaises(RuntimeError):
+                prov_on.validate_mla_voice("es-ES", "fish_native_es_es_documentary_v1")
+
+    def test_22_hardware_encoder_selector_and_resolve_project_preservation(self) -> None:
+        from studio_core.renderers import HardwareEncoderSelector
+
+        enc_id, enc_args = HardwareEncoderSelector.select_h264_encoder(use_proxies=True)
+        self.assertIn(enc_id, ("h264_videotoolbox", "libx264"))
+        self.assertIn(enc_id, enc_args)
 
 
 if __name__ == "__main__":

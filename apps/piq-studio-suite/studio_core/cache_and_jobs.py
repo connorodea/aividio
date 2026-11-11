@@ -1,11 +1,11 @@
 """
-Dependency-Addressed Cache, Atomic Writes, Job Locks, Explicit Mount Router &
-Global Resource Budget (`studio_core/cache_and_jobs.py`)
+Dependency-Addressed Cache, LRU Cache Pruner, Atomic Writes, Job Locks,
+Explicit Mount Router & Global Resource Budget (`studio_core/cache_and_jobs.py`)
 """
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 import fcntl
 import hashlib
 import json
@@ -17,15 +17,15 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
 
 from .schemas import sha256_file, sha256_json
 
-# Meaningful process exit codes
 EXIT_OK = 0
 EXIT_VALIDATION_OR_QA_FAILED = 2
 EXIT_BLOCKED_DEPENDENCY = 3
 EXIT_STORAGE_OR_LOCK_ERROR = 4
+EXIT_AWAITING_PROXY_SIGNOFF = 5
 
 TASK_STATUSES = frozenset(["succeeded", "failed", "skipped", "blocked", "degraded"])
 
@@ -39,7 +39,6 @@ class JobLockError(RuntimeError):
 
 
 def atomic_write_bytes(target: Path, data: bytes) -> str:
-    """Writes bytes via unique sibling temp file + fsync + atomic os.replace; returns SHA-256."""
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.parent / f".{target.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:10]}"
     digest = hashlib.sha256(data).hexdigest()
@@ -65,10 +64,6 @@ def atomic_produce_file(
     producer_fn: Callable[[Path], None],
     validator_fn: Optional[Callable[[Path], bool]] = None,
 ) -> str:
-    """
-    Runs `producer_fn(unique_tmp_path)`, validates output is non-empty and passes `validator_fn`,
-    fsyncs, and atomically promotes to `target`. Interrupted or invalid outputs never reach `target`.
-    """
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.parent / f".{target.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:10]}{target.suffix}"
     try:
@@ -89,7 +84,6 @@ def atomic_produce_file(
 
 @contextmanager
 def per_job_lock(lock_path: Path, timeout_sec: float = 10.0) -> Iterator[Path]:
-    """Exclusive per-job flock preventing concurrent clobbering of an episode workspace."""
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     fh = open(lock_path, "a+", encoding="utf-8")
     deadline = time.monotonic() + timeout_sec
@@ -131,13 +125,6 @@ class StorageMountPlan:
 
 
 class StorageRouter:
-    """
-    Resolves fast scratch storage vs durable asset/export storage ONCE per episode run,
-    pins the choice in `episode_mount_lock.json` so roots never switch mid-episode,
-    handles disconnected external drives or low disk space with explicit recoverable errors,
-    and verifies SHA-256 checksums before updating references or cleaning intermediates.
-    """
-
     def __init__(
         self,
         episode_id: str,
@@ -161,7 +148,6 @@ class StorageRouter:
         lock_dir.mkdir(parents=True, exist_ok=True)
         lock_file = lock_dir / f"{self.episode_id}_mount_lock.json"
 
-        # If a mount lock already exists for this active episode, verify it is still accessible (never switch mid-episode!)
         if lock_file.exists():
             saved = StorageMountPlan(**json.loads(lock_file.read_text(encoding="utf-8")))
             dur_p = Path(saved.durable_root)
@@ -204,7 +190,6 @@ class StorageRouter:
 
         durable_base.mkdir(parents=True, exist_ok=True)
 
-        # Prefer /tmp fast tmpfs scratch when writable and sufficient free space exists
         ws_tag = hashlib.sha256(str(self.workspace_root).encode()).hexdigest()[:10]
         tmp_root = Path(tempfile.gettempdir()) / "studio_scratch" / f"{ws_tag}_{self.episode_id}"
         try:
@@ -240,7 +225,6 @@ class StorageRouter:
 
     @staticmethod
     def verified_promote(src_file: Path, dst_file: Path, remove_src: bool = False) -> str:
-        """Copies scratch file to durable destination, verifies SHA-256 match, then optionally cleans intermediate."""
         src_sha = sha256_file(src_file)
 
         def _copy(tmp_dst: Path) -> None:
@@ -256,10 +240,11 @@ class StorageRouter:
 
 class DependencyCache:
     """
-    Content- and dependency-addressed artifact cache.
-    Every entry stores both the artifact and a JSON receipt containing its exact
-    input key payload and output file SHA-256. Corrupt or truncated artifacts are evicted automatically.
+    Content- and dependency-addressed cache with LRU touch tracking and safe pruning
+    that permanently protects paid `tts_segment` WAVs and `deliverables/`.
     """
+
+    PROTECTED_STAGES_DEFAULT = ("tts_segment", "caption_alignment")
 
     def __init__(self, cache_root: Path):
         self.cache_root = cache_root
@@ -306,6 +291,11 @@ class DependencyCache:
                 with self._lock:
                     self.misses += 1
                 return None
+            # Update mtime on hit for accurate LRU pruning
+            try:
+                os.utime(art_p, None)
+            except OSError:
+                pass
             with self._lock:
                 self.hits += 1
             return art_p
@@ -324,7 +314,6 @@ class DependencyCache:
         producer_fn: Callable[[Path], None],
         integrity_fn: Optional[Callable[[Path], bool]] = None,
     ) -> tuple[Path, bool]:
-        """Returns `(cached_artifact_path, was_cache_hit)`."""
         hit = self.lookup(stage, key_material, ext, integrity_fn=integrity_fn)
         if hit is not None:
             return hit, True
@@ -345,49 +334,89 @@ class DependencyCache:
         )
         return art_p, False
 
-    def prune_stale_intermediates(
+    def prune_lru(
         self,
         max_age_days: float = 14.0,
-        preserve_stages: Tuple[str, ...] = ("tts_segment", "caption_alignment"),
+        max_bytes: Optional[int] = None,
+        protected_stages: Sequence[str] = PROTECTED_STAGES_DEFAULT,
+        clean_scratch: bool = True,
+        dry_run: bool = False,
     ) -> Dict[str, Any]:
         """
-        Prunes expired intermediate cache entries (such as old draft `video_beat_segment` or `review_proxy` files)
-        while permanently preserving paid/expensive stages (`tts_segment`, `caption_alignment`).
+        Prunes unreferenced intermediate cache artifacts (`video_beat_segment`, `review_proxy`, etc.)
+        older than `max_age_days` or exceeding `max_bytes`, while PERMANENTLY preserving `tts_segment`
+        WAVs (which cost Fish Audio API credits) and never touching `deliverables/`.
         """
         cutoff = time.time() - (max_age_days * 86400.0)
-        removed_files = 0
+        protected_set = set(protected_stages)
         reclaimed_bytes = 0
-        if not self.cache_root.exists():
-            return {"removed_files": 0, "reclaimed_mb": 0.0, "preserved_stages": list(preserve_stages)}
+        removed_files = 0
+        preserved_protected = 0
 
-        for stage_dir in sorted(p for p in self.cache_root.iterdir() if p.is_dir()):
-            if stage_dir.name in preserve_stages:
-                continue
-            for rec_p in list(stage_dir.glob("*.receipt.json")):
-                try:
-                    rec = json.loads(rec_p.read_text(encoding="utf-8"))
-                    created = float(rec.get("created_epoch", rec_p.stat().st_mtime))
-                    art_p = Path(rec.get("artifact_path", ""))
-                except Exception:
-                    created = 0.0
-                    art_p = rec_p.with_suffix("")
-                if created < cutoff:
-                    for fp in (art_p, rec_p):
-                        if fp.exists() and fp.is_file():
-                            reclaimed_bytes += fp.stat().st_size
-                            fp.unlink(missing_ok=True)
-                            removed_files += 1
+        candidates: List[tuple[float, Path, List[Path], int]] = []
+        if self.cache_root.exists():
+            for stage_dir in sorted(self.cache_root.iterdir()):
+                if not stage_dir.is_dir():
+                    continue
+                if stage_dir.name in protected_set:
+                    preserved_protected += sum(1 for f in stage_dir.iterdir() if f.is_file() and not f.name.endswith(".receipt.json"))
+                    continue
+                for f in stage_dir.iterdir():
+                    if not f.is_file() or f.name.endswith((".receipt.json", ".boxes.json", ".stats.json")):
+                        continue
+                    st = f.stat()
+                    companions = [
+                        stage_dir / f"{f.stem}.receipt.json",
+                        stage_dir / f"{f.stem}.boxes.json",
+                    ]
+                    tot_sz = st.st_size + sum(c.stat().st_size for c in companions if c.exists())
+                    candidates.append((st.st_mtime, f, companions, tot_sz))
+
+        # Sort oldest-accessed first
+        candidates.sort(key=lambda x: x[0])
+        remaining_bytes = sum(x[3] for x in candidates)
+
+        for mtime, art_f, comps, sz in candidates:
+            over_age = mtime < cutoff
+            over_cap = (max_bytes is not None) and (remaining_bytes > max_bytes)
+            if over_age or over_cap:
+                if not dry_run:
+                    art_f.unlink(missing_ok=True)
+                    for c in comps:
+                        c.unlink(missing_ok=True)
+                reclaimed_bytes += sz
+                remaining_bytes -= sz
+                removed_files += 1
+
+        scratch_cleaned = 0
+        scratch_parent = Path(tempfile.gettempdir()) / "studio_scratch"
+        if clean_scratch and scratch_parent.exists():
+            for child in scratch_parent.iterdir():
+                if child.is_dir():
+                    try:
+                        if child.stat().st_mtime < cutoff:
+                            if not dry_run:
+                                shutil.rmtree(child, ignore_errors=True)
+                            scratch_cleaned += 1
+                    except OSError:
+                        pass
+
         return {
-            "removed_files": removed_files,
-            "reclaimed_mb": round(reclaimed_bytes / (1024.0 * 1024.0), 3),
-            "preserved_stages": list(preserve_stages),
+            "cache_root": str(self.cache_root),
+            "dry_run": dry_run,
+            "max_age_days": max_age_days,
+            "protected_stages": sorted(protected_set),
+            "protected_entries_preserved": preserved_protected,
+            "intermediate_entries_removed": removed_files,
+            "reclaimed_mb": round(reclaimed_bytes / (1024 * 1024), 2),
+            "scratch_dirs_cleaned": scratch_cleaned,
         }
 
 
 @dataclass
 class TaskStepRecord:
     task_id: str
-    status: str  # succeeded | failed | skipped | blocked | degraded
+    status: str
     required: bool
     elapsed_sec: float
     cache_hit: bool = False
@@ -398,8 +427,6 @@ class TaskStepRecord:
 
 
 class JobLedger:
-    """Resumable per-episode task ledger with bounded retries and required-vs-optional failure isolation."""
-
     def __init__(self, ledger_path: Path):
         self.ledger_path = ledger_path
         self.records: Dict[str, TaskStepRecord] = {}
@@ -437,14 +464,9 @@ class JobLedger:
         max_retries: int = 2,
         backoff_sec: float = 0.15,
     ) -> TaskStepRecord:
-        """
-        Executes `fn() -> (status, output_path, cache_hit, detail)` with bounded retries.
-        Propagates exceptions on `required=True`; records `failed` or `blocked` cleanly on optional derivatives
-        without invalidating core deliverables!
-        """
         if self.can_resume_skip(task_id):
             prev = self.records[task_id]
-            skipped_rec = TaskStepRecord(
+            return TaskStepRecord(
                 task_id=task_id,
                 status="skipped",
                 required=required,
@@ -455,7 +477,6 @@ class JobLedger:
                 output_sha256=prev.output_sha256,
                 detail="Resumed from verified prior job ledger state.",
             )
-            return skipped_rec
 
         t0 = time.perf_counter()
         last_exc: Optional[Exception] = None
@@ -501,23 +522,18 @@ class JobLedger:
 
 
 class GlobalResourceBudget:
-    """
-    Single global resource coordinator across network, synthesis, ASR, CPU processing,
-    video encoding, and disk-heavy operations—preserving interactive headroom when Resolve is active.
-    """
-
     def __init__(self, cpu_count: Optional[int] = None, resolve_interactive_headroom: bool = True):
         cpus = max(1, cpu_count or (os.cpu_count() or 2))
-        reserved = 1 if (resolve_interactive_headroom and cpus >= 4) else 0
+        reserved = 2 if (resolve_interactive_headroom and cpus >= 8) else (1 if (resolve_interactive_headroom and cpus >= 4) else 0)
         usable_cpus = max(1, cpus - reserved)
 
         self.limits = {
             "network": min(4, max(2, usable_cpus)),
             "tts_synthesis": 2,
-            "asr_alignment": max(1, usable_cpus // 2),
+            "asr_alignment": max(1, min(3, usable_cpus // 2)),
             "cpu_processing": usable_cpus,
-            "encode": max(1, usable_cpus // 2),
-            "ffmpeg_threads_per_encode": max(1, cpus // max(1, usable_cpus // 2)),
+            "encode": max(1, min(4, usable_cpus // 2)),
+            "ffmpeg_threads_per_encode": max(1, cpus // max(1, min(4, usable_cpus // 2))),
             "disk_io": 2,
         }
         self._semaphores = {k: threading.BoundedSemaphore(v) for k, v in self.limits.items()}

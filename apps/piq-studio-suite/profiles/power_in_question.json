@@ -1,7 +1,7 @@
 {
   "channel_id": "power_in_question",
   "channel_name": "Power In Question",
-  "profile_version": "2.0.0",
+  "profile_version": "2.1.0",
   "editorial_mode": "investigative_documentary",
   "require_competing_arguments": true,
   "require_epistemic_badges": false,
@@ -16,8 +16,9 @@
     "proxy_width": 960,
     "proxy_height": 540,
     "min_clip_duration_sec": 3.2,
-    "max_still_hold_ratio": 0.25,
-    "min_video_duration_ratio": 0.70,
+    "min_real_video_duration_ratio": 0.72,
+    "max_still_hold_shot_ratio": 0.25,
+    "master_encoder": "auto",
     "color_policy": "preserve_evidence_and_skin_tones"
   },
   "audio": {
@@ -25,6 +26,8 @@
     "channels": 2,
     "fish_voice_id": "e686ae649ee44f219a108aacba206c1a",
     "tts_latency": "normal",
+    "whisper_model": "base.en",
+    "curated_stems_dir": "/Volumes/G-DRIVE/Studio_Assets/Audio_Stems",
     "target_integrated_lufs": -14.0,
     "max_true_peak_dbtp": -1.0,
     "music_base_gain_db": -15.5,

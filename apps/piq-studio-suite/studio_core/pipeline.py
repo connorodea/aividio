@@ -1,15 +1,16 @@
 """
-End-to-End Shared Multi-Channel Production Pipeline Orchestrator (`studio_core/pipeline.py`)
+End-to-End Shared Multi-Channel Production Pipeline Orchestrator (`studio_core/pipeline.py`, v2.1.0)
 
 Coordinates:
 - Per-job exclusive flock (`per_job_lock`) & explicit mount binding (`StorageRouter`)
-- Versioned `EpisodeSpec` validation (catching evidence gaps before synthesis!)
-- Dependency-cached audio stems, transcript-aware pause handling, and caption alignment (`AudioPostEngine`)
-- Single-owner browser rendering of profile-driven design components (`DesignSystemRenderer`)
-- Unified `CanonicalEditPlan` generation (`CanonicalTimelinePlanner`)
-- Dual-backend execution (`ResolveBackendAdapter` + `FFmpegCanonicalRenderer`) with no-op warm skip
-- `EvidenceQAGate` technical/timeline/editorial/visual inspection
-- Core release vs optional resumable derivatives (localization, Shorts, packaging)
+- Priority #1: Hard Pre-TTS `RealFootageRatioGate` (`>= 72%` real motion video, `<= 25%` still/rostrum shots)
+  executed BEFORE any Fish Audio TTS spend
+- Priority #5: Pre-TTS `SemanticBRollVerifier` midpoint frame OCR & visual scene classification
+  (`*_broll_semantic_contact_sheet.png`) blocking slates and black frames before synthesis
+- Priority #7 & #8: Curated `/Volumes/G-DRIVE/Studio_Assets/Audio_Stems/` beds & `faster-whisper` word alignment (`AudioPostEngine`)
+- Priority #9: Single-owner browser rendering of 10 profile-driven components incl. `gaming_zoom_loupe` (`DesignSystemRenderer`)
+- Priority #3 & #6: Hardware-accelerated `h264_videotoolbox` encoding (`FFmpegCanonicalRenderer`) & isolated DaVinci Resolve Studio 21.2 conform (`ResolveBackendAdapter`)
+- Priority #4: Mandatory 2-Stage Proxy Review + 20s Opening Preview + Contact Sheet Sign-Off (`record_proxy_signoff`)
 """
 from __future__ import annotations
 
@@ -22,9 +23,11 @@ import time
 from typing import Any, Callable, Dict, Optional
 
 import cv2
+import numpy as np
 
 from .audio_post import AudioPostEngine
-from .browser_worker import SingleOwnerBrowserWorker, get_shared_browser_worker
+from .broll_verifier import SemanticBRollVerifier
+from .browser_worker import get_shared_browser_worker
 from .cache_and_jobs import (
     DependencyCache,
     GlobalResourceBudget,
@@ -36,13 +39,20 @@ from .cache_and_jobs import (
 from .canonical_planner import CanonicalTimelinePlanner
 from .design_system import DesignSystemRenderer
 from .evidence_qa import EvidenceQAGate
-from .packaging import TruthfulPackagingEngine
+from .packaging import NativeLocalizationProvider, TruthfulPackagingEngine
 from .renderers import FFmpegCanonicalRenderer, ResolveBackendAdapter
-from .schemas import ChannelProfile, EpisodeSpec, sha256_file, sha256_json
+from .schemas import (
+    ChannelProfile,
+    EpisodeSpec,
+    compute_real_footage_metrics,
+    sha256_file,
+    sha256_json,
+    validate_episode_spec,
+)
 
 
 class StudioPipeline:
-    PIPELINE_VERSION = "2.0.0"
+    PIPELINE_VERSION = "2.1.0"
 
     def __init__(
         self,
@@ -54,6 +64,9 @@ class StudioPipeline:
         tts_provider: Optional[Callable[[str, str, str], bytes]] = None,
         translator_fn: Optional[Callable[[list[str], str], list[str]]] = None,
         resolve_obj: Any = None,
+        stem_library_root: Optional[Path] = None,
+        word_aligner_fn: Optional[Callable[[Path, float, float, str], list[dict[str, Any]]]] = None,
+        enable_localization: bool = False,
     ):
         self.workspace_root = workspace_root.resolve()
         self.cache = DependencyCache(cache_root or (self.workspace_root / ".studio_cache"))
@@ -64,6 +77,62 @@ class StudioPipeline:
         self.tts_provider = tts_provider
         self.translator_fn = translator_fn
         self.resolve_obj = resolve_obj
+        self.stem_library_root = stem_library_root
+        self.word_aligner_fn = word_aligner_fn
+        self.enable_localization = enable_localization
+
+    def _durable_episode_dir(self, spec: EpisodeSpec) -> Path:
+        router = StorageRouter(
+            episode_id=spec.episode_id,
+            workspace_root=self.workspace_root,
+            configured_external_root=self.configured_external_root,
+            require_external_drive=self.require_external_drive,
+        )
+        return Path(router.bind_episode_mounts().durable_root)
+
+    def has_valid_proxy_signoff(self, spec: EpisodeSpec) -> bool:
+        durable_dir = self._durable_episode_dir(spec)
+        receipt_p = durable_dir / "qa" / "proxy_signoff_receipt.json"
+        if not receipt_p.exists():
+            return False
+        try:
+            rec = json.loads(receipt_p.read_text(encoding="utf-8"))
+            return bool(
+                rec.get("approved") is True
+                and rec.get("episode_id") == spec.episode_id
+                and rec.get("spec_sha256") == spec.compute_spec_hash()
+            )
+        except Exception:
+            return False
+
+    def record_proxy_signoff(
+        self,
+        spec: EpisodeSpec,
+        reviewer: str = "operator",
+        notes: str = "Proxy preview, 20s opening clip, semantic B-roll sheet, and QA contact sheet verified.",
+    ) -> Path:
+        durable_dir = self._durable_episode_dir(spec)
+        qa_dir = durable_dir / "qa"
+        qa_dir.mkdir(parents=True, exist_ok=True)
+        receipt_p = qa_dir / "proxy_signoff_receipt.json"
+        spec_sha = spec.compute_spec_hash()
+        spec.approval_state.approved = True
+        spec.approval_state.episode_id = spec.episode_id
+        spec.approval_state.revision_id = spec.revision_id
+        spec.approval_state.spec_sha256 = spec_sha
+        payload = {
+            "approved": True,
+            "episode_id": spec.episode_id,
+            "revision_id": spec.revision_id,
+            "spec_sha256": spec_sha,
+            "reviewer": reviewer,
+            "notes": notes,
+            "approved_epoch": round(time.time(), 3),
+        }
+        atomic_write_json(receipt_p, payload)
+        if (durable_dir / "episode_spec.json").exists():
+            spec.save(durable_dir / "episode_spec.json")
+        return receipt_p
 
     def run_episode(
         self,
@@ -71,6 +140,8 @@ class StudioPipeline:
         profile: ChannelProfile,
         use_proxies: bool = False,
         resume: bool = False,
+        enforce_two_stage_gate: bool = False,
+        approve_master: bool = False,
     ) -> Dict[str, Any]:
         t_start = time.perf_counter()
         router = StorageRouter(
@@ -83,21 +154,54 @@ class StudioPipeline:
         durable_dir = Path(mounts.durable_root)
         scratch_dir = Path(mounts.scratch_root)
 
+        if approve_master:
+            self.record_proxy_signoff(spec, reviewer="cli_approve_master")
+
+        has_signoff = bool(
+            approve_master
+            or (
+                spec.approval_state.approved
+                and spec.approval_state.spec_sha256 in ("", spec.compute_spec_hash())
+            )
+            or self.has_valid_proxy_signoff(spec)
+        )
+        stage_gate_paused = bool(enforce_two_stage_gate and not use_proxies and not has_signoff)
+        effective_use_proxies = True if stage_gate_paused else use_proxies
+
         lock_file = durable_dir / ".episode_job.lock"
         ledger_file = durable_dir / "job_ledger.json"
         if not resume and ledger_file.exists():
             ledger_file.unlink(missing_ok=True)
 
         with per_job_lock(lock_file, timeout_sec=15.0):
+            # Step 0 (PRE-TTS EXTREME PRIORITY #1 & #5):
+            # Validate RealFootageRatioGate (>= 72% real motion video, <= 25% still/rostrum shots)
+            # AND SemanticBRollVerifier (midpoint OCR + scene classification) BEFORE any TTS call!
+            for a in spec.assets:
+                if not Path(a.original_path).exists():
+                    from .renderers import TimelineAssemblyError
+                    raise TimelineAssemblyError(f"Offline/missing source asset '{a.asset_id}': {a.original_path}")
+
+            val_errors = validate_episode_spec(spec, profile)
+            if val_errors:
+                raise ValueError("Pre-TTS EpisodeSpec validation failed:\n- " + "\n- ".join(val_errors))
+
+            qa_dir = durable_dir / "qa"
+            broll_sem_report = SemanticBRollVerifier.audit_episode_broll(spec, profile, qa_dir, strict_slates=True)
+            if not broll_sem_report["passed"]:
+                raise ValueError(
+                    "Pre-TTS SemanticBRollVerifier blocked slice(s): "
+                    + "; ".join(broll_sem_report["blocking_failures"])
+                )
+
             ledger = JobLedger(ledger_file)
             hits_before = self.cache.hits
             misses_before = self.cache.misses
 
-            # Fast No-Op Integrity Gate: if identical spec + profile + assets + intact master & QA receipt exist,
-            # skip TTS, ASR/alignment, browser rendering, and FFmpeg encoding completely!
-            master_name = f"{spec.episode_id}_{'proxy_preview' if use_proxies else 'master'}.mp4"
+            master_name = f"{spec.episode_id}_{'proxy_preview' if effective_use_proxies else 'master'}.mp4"
             durable_master = durable_dir / "deliverables" / master_name
-            noop_state_file = durable_dir / "deliverables" / f".noop_signature_{'proxy' if use_proxies else 'master'}.json"
+            opening_20s_mp4 = durable_dir / "deliverables" / f"{spec.episode_id}_opening_20s_preview.mp4"
+            noop_state_file = durable_dir / "deliverables" / f".noop_signature_{'proxy' if effective_use_proxies else 'master'}.json"
             asset_hashes = {
                 a.asset_id: sha256_file(Path(a.original_path))
                 for a in spec.assets
@@ -109,7 +213,8 @@ class StudioPipeline:
                     "spec_hash": spec.compute_spec_hash(),
                     "profile_hash": profile.profile_hash,
                     "asset_hashes": asset_hashes,
-                    "mode": "proxy" if use_proxies else "master",
+                    "mode": "proxy" if effective_use_proxies else "master",
+                    "stage_gate_paused": stage_gate_paused,
                 }
             )
 
@@ -140,6 +245,8 @@ class StudioPipeline:
                 cache=self.cache,
                 tts_provider=self.tts_provider,
                 allow_offline_fixture_audio=self.allow_offline_fixture_audio,
+                stem_library_root=self.stem_library_root,
+                word_aligner_fn=self.word_aligner_fn,
             )
             browser = get_shared_browser_worker()
             browser.cache = self.cache
@@ -147,7 +254,7 @@ class StudioPipeline:
             ffmpeg_renderer = FFmpegCanonicalRenderer(self.cache, self.budget)
 
             try:
-                # Step 1: Validate Spec & Build Multi-Stem Audio + Captions
+                # Step 1: Build Multi-Stem Audio + Word-Aligned Captions
                 stems_dir = durable_dir / "stems"
                 captions_srt = durable_dir / "deliverables" / f"{spec.episode_id}.en.srt"
                 captions_vtt = durable_dir / "deliverables" / f"{spec.episode_id}.en.vtt"
@@ -183,7 +290,7 @@ class StudioPipeline:
 
                 ledger.run_step("core_graphics", required=True, fn=_step_graphics)
 
-                # Step 3: Build CanonicalEditPlan + Export FCPXML 1.10 + Render Master Video
+                # Step 3: Build CanonicalEditPlan + Export FCPXML 1.10 + Render Video
                 plan = CanonicalTimelinePlanner.build_canonical_plan(spec, profile, mix_rec, cues, graphic_pngs)
                 plan_path = durable_dir / "canonical_edit_plan.json"
                 plan.save(plan_path)
@@ -191,7 +298,9 @@ class StudioPipeline:
 
                 fcpxml_path = durable_dir / "deliverables" / f"{spec.episode_id}_canonical.fcpxml"
                 ResolveBackendAdapter.export_canonical_fcpxml(plan, fcpxml_path)
-                resolve_status = ResolveBackendAdapter.assemble_and_verify_resolve(self.resolve_obj, plan)
+                resolve_status = ResolveBackendAdapter.assemble_and_verify_resolve(
+                    self.resolve_obj, plan, fcpxml_path=fcpxml_path
+                )
 
                 scratch_mp4 = scratch_dir / master_name
                 render_box: Dict[str, Any] = {}
@@ -205,12 +314,13 @@ class StudioPipeline:
                         out_mp4=scratch_mp4,
                         scratch_dir=scratch_dir / "segments",
                         fcpxml_path=fcpxml_path,
-                        use_proxies=use_proxies,
+                        use_proxies=effective_use_proxies,
                     )
                     StorageRouter.verified_promote(scratch_mp4, durable_master, remove_src=True)
                     rec.output_mp4 = str(durable_master)
+                    FFmpegCanonicalRenderer.export_opening_preview_clip(durable_master, opening_20s_mp4, duration_sec=20.0)
                     render_box["receipt"] = rec
-                    return "succeeded", durable_master, (rec.segments_encoded == 0), f"Encoded {rec.segments_encoded}/{rec.segments_total} segments"
+                    return "succeeded", durable_master, (rec.segments_encoded == 0), f"Encoded {rec.segments_encoded}/{rec.segments_total} segments ({rec.encoder_id})"
 
                 t_enc0 = time.perf_counter()
                 ledger.run_step("core_video_render", required=True, fn=_step_render)
@@ -218,9 +328,8 @@ class StudioPipeline:
                 render_rec = render_box["receipt"]
 
                 # Step 4: Blocking Evidence-Based QA Gate
-                qa_dir = durable_dir / "qa"
                 qa_receipt = EvidenceQAGate.audit_master(
-                    durable_master, spec, plan, profile, qa_dir, is_proxy_render=use_proxies
+                    durable_master, spec, plan, profile, qa_dir, is_proxy_render=effective_use_proxies
                 )
                 if not qa_receipt.passed:
                     raise RuntimeError("EvidenceQAGate failed: " + "; ".join(qa_receipt.failures))
@@ -228,7 +337,6 @@ class StudioPipeline:
                 # Step 5: Core Packaging (3 Truthful Concepts + Mobile Sheet)
                 pkg_engine = TruthfulPackagingEngine(browser, design)
                 pkg_dir = durable_dir / "deliverables" / "packaging"
-                # Extract clean un-composited hero frame from primary source video asset (never from overlay-composited master!)
                 clean_vid_asset = next((a for a in spec.assets if a.kind == "video"), None)
                 ok_b, hero_bgr = False, None
                 if clean_vid_asset and Path(clean_vid_asset.original_path).exists():
@@ -237,13 +345,12 @@ class StudioPipeline:
                     ok_b, hero_bgr = cap_b.read()
                     cap_b.release()
                 if not ok_b or hero_bgr is None:
-                    import numpy as np
                     hero_bgr = np.full((1080, 1920, 3), 24, dtype=np.uint8)
                 pkg_manifest = pkg_engine.generate_packaging_concepts(spec, profile, hero_bgr, pkg_dir)
 
-                # Step 6: Optional Resumable Post-Core Jobs (Companion Short & Validated Localization)
+                # Step 6: Optional Resumable Post-Core Jobs (Companion Short & Opt-In Validated Localization)
                 short_meta = None
-                if spec.output_requests.companion_short and not use_proxies:
+                if spec.output_requests.companion_short and not effective_use_proxies:
                     def _step_short():
                         nonlocal short_meta
                         short_meta = pkg_engine.build_companion_short(
@@ -255,12 +362,17 @@ class StudioPipeline:
 
                 loc_result = {"status": "skipped", "tracks": {}}
                 if spec.output_requests.localized_subtitles:
+                    active_translator = self.translator_fn
+                    if active_translator is None and self.enable_localization:
+                        loc_prov = NativeLocalizationProvider(enabled=True)
+                        active_translator = loc_prov.as_translator_callable()
+
                     def _step_loc():
                         nonlocal loc_result
                         loc_result = audio_engine.export_validated_localization(
                             locales=spec.output_requests.localized_subtitles,
                             cues=cues,
-                            translator_fn=self.translator_fn,
+                            translator_fn=active_translator,
                             out_dir=durable_dir / "deliverables" / "subtitles_localized",
                             rate=plan.rate,
                         )
@@ -272,16 +384,24 @@ class StudioPipeline:
                 browser.cache = None
                 shutil.rmtree(scratch_dir / "segments", ignore_errors=True)
 
-            overall_status = "degraded" if mix_rec.status == "degraded" else "succeeded"
+            if stage_gate_paused:
+                overall_status = "awaiting_proxy_signoff"
+            else:
+                overall_status = "degraded" if mix_rec.status == "degraded" else "succeeded"
+
             deliverables = {
                 "master_mp4": str(durable_master),
+                "opening_20s_preview_mp4": str(opening_20s_mp4),
                 "english_srt": str(captions_srt),
                 "english_vtt": str(captions_vtt),
+                "word_timestamps_json": mix_rec.word_timestamps_path,
                 "canonical_fcpxml": str(fcpxml_path),
                 "canonical_edit_plan": str(plan_path),
                 "stems": mix_rec.stems,
                 "qa_receipt": str(qa_dir / f"{spec.episode_id}_qa_receipt.json"),
                 "qa_contact_sheet": qa_receipt.inspection_artifacts["qa_contact_sheet"],
+                "broll_semantic_contact_sheet": broll_sem_report["semantic_contact_sheet"],
+                "broll_semantic_report": str(qa_dir / f"{spec.episode_id}_broll_semantic_report.json"),
                 "packaging_manifest": str(pkg_dir / "packaging_manifest.json"),
                 "mobile_preview_sheet": pkg_manifest["mobile_preview_sheet"],
                 "companion_short": short_meta,
@@ -289,15 +409,16 @@ class StudioPipeline:
                 "resolve_assembly": resolve_status,
             }
 
-            atomic_write_json(
-                noop_state_file,
-                {
-                    "episode_input_sig": episode_input_sig,
-                    "master_sha256": sha256_file(durable_master),
-                    "overall_status": overall_status,
-                    "deliverables": deliverables,
-                },
-            )
+            if not stage_gate_paused:
+                atomic_write_json(
+                    noop_state_file,
+                    {
+                        "episode_input_sig": episode_input_sig,
+                        "master_sha256": sha256_file(durable_master),
+                        "overall_status": overall_status,
+                        "deliverables": deliverables,
+                    },
+                )
 
             peak_rss_mb = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0, 1)
             inter_mb = round(
@@ -308,9 +429,11 @@ class StudioPipeline:
             manifest_out = {
                 "status": overall_status,
                 "noop_fast_skip": False,
+                "stage_gate_paused": stage_gate_paused,
                 "episode_id": spec.episode_id,
                 "revision_id": spec.revision_id,
                 "channel_id": profile.channel_id,
+                "real_footage_metrics": compute_real_footage_metrics(spec),
                 "elapsed_total_sec": round(time.perf_counter() - t_start, 4),
                 "encode_stage_sec": encode_elapsed,
                 "tts_calls": audio_engine.tts_calls_made,
@@ -319,6 +442,7 @@ class StudioPipeline:
                 "segments_total": render_rec.segments_total,
                 "segments_reused_from_cache": render_rec.segments_reused_from_cache,
                 "segments_encoded": render_rec.segments_encoded,
+                "encoder_id": render_rec.encoder_id,
                 "cache_hits_delta": self.cache.hits - hits_before,
                 "cache_misses_delta": self.cache.misses - misses_before,
                 "peak_rss_mb": peak_rss_mb,

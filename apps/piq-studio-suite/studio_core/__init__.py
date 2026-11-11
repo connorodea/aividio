@@ -1,11 +1,18 @@
 """
-`studio_core` — Shared Dual-Channel Documentary & Gaming Production Engine
+`studio_core` — Shared Dual-Channel Documentary & Gaming Production Engine (`v2.1.0`)
 Supports `power_in_question` and `six_insider` via profile-driven specifications and one canonical edit plan.
 """
-from .audio_post import AudioMixReceipt, AudioPostEngine, apply_transcript_aware_pause_policy
+from .audio_post import (
+    AudioMixReceipt,
+    AudioPostEngine,
+    apply_transcript_aware_pause_policy,
+    loop_stem_equal_power_crossfade,
+)
+from .broll_verifier import SemanticBRollVerifier, SliceSemanticAudit
 from .browser_worker import BrowserRenderResult, LayoutReadabilityError, SingleOwnerBrowserWorker
 from .cache_and_jobs import (
     DependencyCache,
+    EXIT_AWAITING_PROXY_SIGNOFF,
     EXIT_BLOCKED_DEPENDENCY,
     EXIT_OK,
     EXIT_STORAGE_OR_LOCK_ERROR,
@@ -23,10 +30,15 @@ from .cache_and_jobs import (
 from .canonical_planner import CanonicalTimelinePlanner
 from .design_system import CORE_COMPONENTS, DesignSystemRenderer
 from .evidence_qa import EvidenceQAGate, QAReceipt
-from .packaging import TruthfulPackagingEngine, correlate_retention_with_editorial_markers
+from .packaging import (
+    NativeLocalizationProvider,
+    TruthfulPackagingEngine,
+    correlate_retention_with_editorial_markers,
+)
 from .pipeline import StudioPipeline
 from .renderers import (
     FFmpegCanonicalRenderer,
+    HardwareEncoderSelector,
     ProxyManager,
     ResolveBackendAdapter,
     StreamCompatibilityValidator,
@@ -50,6 +62,8 @@ from .schemas import (
     SoundbiteRecord,
     SourceReference,
     TransformSpec,
+    compute_real_footage_metrics,
+    is_synthetic_rostrum_or_card_asset,
     parse_docx_unified,
     validate_episode_spec,
 )
@@ -74,6 +88,8 @@ __all__ = [
     "ApprovalRecord",
     "ChapterMarker",
     "TransformSpec",
+    "compute_real_footage_metrics",
+    "is_synthetic_rostrum_or_card_asset",
     "parse_docx_unified",
     "validate_episode_spec",
     "DependencyCache",
@@ -90,6 +106,7 @@ __all__ = [
     "EXIT_VALIDATION_OR_QA_FAILED",
     "EXIT_BLOCKED_DEPENDENCY",
     "EXIT_STORAGE_OR_LOCK_ERROR",
+    "EXIT_AWAITING_PROXY_SIGNOFF",
     "SingleOwnerBrowserWorker",
     "LayoutReadabilityError",
     "BrowserRenderResult",
@@ -98,14 +115,19 @@ __all__ = [
     "AudioPostEngine",
     "AudioMixReceipt",
     "apply_transcript_aware_pause_policy",
+    "loop_stem_equal_power_crossfade",
+    "SemanticBRollVerifier",
+    "SliceSemanticAudit",
     "CanonicalTimelinePlanner",
     "FFmpegCanonicalRenderer",
-    "ResolveBackendAdapter",
+    "HardwareEncoderSelector",
     "ProxyManager",
+    "ResolveBackendAdapter",
     "StreamCompatibilityValidator",
     "TimelineAssemblyError",
     "EvidenceQAGate",
     "QAReceipt",
+    "NativeLocalizationProvider",
     "TruthfulPackagingEngine",
     "correlate_retention_with_editorial_markers",
     "StudioPipeline",

@@ -1,7 +1,7 @@
 """
 Profile-Driven Compact Professional Design System (`studio_core/design_system.py`)
 
-Implements 8 core versatile components + specialized gaming screenshot annotation:
+Implements 8 core versatile components + specialized 6ixInsider HUD-safe callout & Zoom-Loupe preset:
   1. lower_third_source_badge
   2. quotation_card
   3. document_highlight
@@ -10,17 +10,12 @@ Implements 8 core versatile components + specialized gaming screenshot annotatio
   6. map_location_callout
   7. numerical_chart
   8. chapter_end_card
-  9. gaming_screenshot_annotation (specialized 6ixInsider HUD-safe callout)
-
-Guarantees:
-- Driven 100% by `ChannelProfile.design_tokens` (zero channel colors or wording hardcoded here).
-- Dedicated `16:9` (1920x1080) and redesigned `9:16` (1080x1920) layouts (never blind center-crop).
-- Short and long text variants with strict readability floors (`LayoutReadabilityError` instead of shrinking indefinitely).
-- Zero invented redactions, fake evidentiary markings, or altered quotes.
-- Layout/platform-specific safe-zone & region collision checks (protecting captions, faces, game HUDs, and YouTube UI).
+  9. gaming_screenshot_annotation (HUD-safe reticle + epistemic badge + optional magnified zoom-loupe)
+ 10. gaming_zoom_loupe (Priority #9: magnified inset crop + coordinate grid + vector leader line, HUD-clear)
 """
 from __future__ import annotations
 
+import base64
 import html
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -41,6 +36,7 @@ CORE_COMPONENTS = (
     "numerical_chart",
     "chapter_end_card",
     "gaming_screenshot_annotation",
+    "gaming_zoom_loupe",
 )
 
 
@@ -50,8 +46,49 @@ def boxes_overlap(a: Tuple[int, int, int, int], b: Tuple[int, int, int, int], pa
     return not (ax1 + pad <= bx0 or bx1 + pad <= ax0 or ay1 + pad <= by0 or by1 + pad <= ay0)
 
 
+def _extract_magnified_loupe_data_uri(
+    payload: Dict[str, Any],
+    rx: int,
+    ry: int,
+    rw: int,
+    rh: int,
+    out_w: int = 460,
+    out_h: int = 236,
+) -> str:
+    """Extracts a sharp magnified inset from `source_image_path` or `source_video_path` if provided."""
+    img_bgr: Optional[np.ndarray] = None
+    src_img = str(payload.get("source_image_path", "")).strip()
+    src_vid = str(payload.get("source_video_path", "")).strip()
+    if src_img and Path(src_img).exists():
+        img_bgr = cv2.imread(src_img, cv2.IMREAD_COLOR)
+    elif src_vid and Path(src_vid).exists():
+        cap = cv2.VideoCapture(src_vid)
+        cap.set(cv2.CAP_PROP_POS_MSEC, float(payload.get("source_time_sec", 2.5)) * 1000.0)
+        ok, fr = cap.read()
+        cap.release()
+        if ok:
+            img_bgr = fr
+
+    if img_bgr is None:
+        return ""
+
+    ih, iw = img_bgr.shape[:2]
+    scale_x = iw / 1920.0
+    scale_y = ih / 1080.0
+    x0 = max(0, int(round((rx - rw // 2) * scale_x)))
+    y0 = max(0, int(round((ry - rh // 2) * scale_y)))
+    x1 = min(iw, max(x0 + 16, int(round((rx + rw // 2) * scale_x))))
+    y1 = min(ih, max(y0 + 16, int(round((ry + rh // 2) * scale_y))))
+    crop = img_bgr[y0:y1, x0:x1]
+    if crop.size == 0:
+        return ""
+    zoomed = cv2.resize(crop, (out_w, out_h), interpolation=cv2.INTER_CUBIC)
+    ok_enc, buf = cv2.imencode(".png", zoomed)
+    return ("data:image/png;base64," + base64.b64encode(buf.tobytes()).decode("ascii")) if ok_enc else ""
+
+
 class DesignSystemRenderer:
-    TEMPLATE_VERSION = "2.0.0"
+    TEMPLATE_VERSION = "2.1.0"
 
     def __init__(self, browser_worker: SingleOwnerBrowserWorker):
         self.worker = browser_worker
@@ -82,7 +119,10 @@ class DesignSystemRenderer:
         p = spec.payload
 
         max_words = int(tokens.get("max_words_per_card", 42))
-        text_blobs = " ".join(str(v) for k, v in p.items() if isinstance(v, str) and k not in ("source_url",))
+        text_blobs = " ".join(
+            str(v) for k, v in p.items()
+            if isinstance(v, str) and k not in ("source_url", "source_image_path", "source_video_path")
+        )
         if len(text_blobs.split()) > max_words * 2:
             raise LayoutReadabilityError(
                 f"Text density limit exceeded on {spec.graphic_id} ({len(text_blobs.split())} words > {max_words * 2})"
@@ -368,7 +408,6 @@ class DesignSystemRenderer:
             title = html.escape(str(p.get("title", "")))
             subtitle = html.escape(str(p.get("subtitle", "")))
             if mode == "end_card" and not is_vert:
-                # End-screen artwork leaving explicit empty coordinates for Studio clickable elements
                 body_inner = f"""
                 <div data-region-id="end_card_header" class="surface"
                      style="position:absolute; left:140px; top:72px; width:1640px; max-height:200px; padding:24px 34px; overflow:hidden;">
@@ -401,33 +440,70 @@ class DesignSystemRenderer:
                 </div>
                 """
 
-        elif comp == "gaming_screenshot_annotation":
+        elif comp in ("gaming_screenshot_annotation", "gaming_zoom_loupe"):
             prov_class = html.escape(str(p.get("footage_class", "OFFICIAL_SCREENSHOT")))
             callout_title = html.escape(str(p.get("title", "")))
             detail = html.escape(str(p.get("detail", "")))
-            coords_tag = html.escape(str(p.get("coordinates", p.get("grid_sector", "VICE-GRID // SEC-04"))))
-            zoom_factor = html.escape(str(p.get("zoom_factor", "2.4x")))
-            rx = int(p.get("reticle_x", 500 if is_vert else 960))
+            rx = int(p.get("reticle_x", 500 if is_vert else 1080))
             ry = int(p.get("reticle_y", 620 if is_vert else 300))
             rw = int(p.get("reticle_w", 320))
-            rh = int(p.get("reticle_h", 160))
+            rh = int(p.get("reticle_h", 150))
+            use_loupe = (comp == "gaming_zoom_loupe") or bool(p.get("zoom_loupe", False))
+            zoom_factor = float(p.get("zoom_factor", 3.0))
+            grid_coords = html.escape(str(p.get("grid_coords", f"SECTOR X:{rx} Y:{ry} // {zoom_factor:.1f}X")))
+
+            loupe_html = ""
+            if use_loupe and not is_vert:
+                # Place magnified loupe box at (84, 68, 460x290) — 100% clear of minimap [36,810,360,1044] & top-right HUD [1580,36,1884,136]!
+                lx, ly, lw, lh = 84, 68, 460, 290
+                crop_uri = _extract_magnified_loupe_data_uri(p, rx, ry, rw, rh, out_w=lw - 8, out_h=lh - 52)
+                bg_style = (
+                    f"background-image:url('{crop_uri}'); background-size:cover; background-position:center;"
+                    if crop_uri
+                    else f"background:radial-gradient(circle at 50% 50%, {tokens['surface_elevated']} 0%, {tokens['surface_primary']} 100%);"
+                )
+                line_x1 = lx + lw
+                line_y1 = ly + lh // 2
+                line_x2 = max(line_x1 + 12, rx - rw // 2)
+                line_y2 = ry
+                loupe_html = f"""
+                <svg data-region-id="loupe_leader" style="position:absolute; left:0; top:0; width:{w}px; height:{h}px; pointer-events:none;">
+                  <line x1="{line_x1}" y1="{line_y1}" x2="{line_x2}" y2="{line_y2}"
+                        stroke="{badge_col}" stroke-width="3" stroke-dasharray="8 6" opacity="0.88" />
+                </svg>
+                <div data-region-id="zoom_loupe_box" class="surface"
+                     style="position:absolute; left:{lx}px; top:{ly}px; width:{lw}px; height:{lh}px;
+                            border:3px solid {badge_col}; border-radius:12px; overflow:hidden;">
+                  <div data-check-overflow="1" data-type-role="body"
+                       style="height:46px; padding:10px 16px; background:{tokens['surface_primary']};
+                              font-family:{tokens['font_mono']}; font-size:22px; font-weight:700; color:{badge_col};
+                              border-bottom:2px solid {tokens['border_subtle']};">
+                    {grid_coords}
+                  </div>
+                  <div style="position:relative; width:100%; height:{lh - 46}px; {bg_style}">
+                    <div style="position:absolute; inset:0;
+                                background-image:linear-gradient(to right, rgba(0,240,255,0.16) 1px, transparent 1px),
+                                                 linear-gradient(to bottom, rgba(0,240,255,0.16) 1px, transparent 1px);
+                                background-size:46px 46px;"></div>
+                    <div style="position:absolute; left:50%; top:0; bottom:0; width:1px; background:{tokens['accent_secondary']}; opacity:0.65;"></div>
+                    <div style="position:absolute; top:50%; left:0; right:0; height:1px; background:{tokens['accent_secondary']}; opacity:0.65;"></div>
+                  </div>
+                </div>
+                """
+
             card_left = 72 if is_vert else 420
             card_top = 980 if is_vert else 676
             card_w = 816 if is_vert else 1080
             body_inner = f"""
+            {loupe_html}
             <div data-region-id="reticle"
                  style="position:absolute; left:{rx - rw // 2}px; top:{ry - rh // 2}px; width:{rw}px; height:{rh}px;
-                        border:3px solid {badge_col}; border-radius:8px; box-shadow:0 0 20px rgba(0,240,255,0.35);">
-              <div style="position:absolute; top:-26px; left:0; font-family:{tokens['font_mono']}; font-size:16px;
-                          font-weight:700; background:{badge_col}; color:{tokens['surface_primary']}; padding:2px 8px; border-radius:4px;">
-                {coords_tag} [{zoom_factor}]
-              </div>
-            </div>
+                        border:3px solid {badge_col}; border-radius:8px; box-shadow:0 0 20px rgba(0,240,255,0.35);"></div>
             <div data-region-id="hud_annotation_card" class="surface"
                  style="position:absolute; left:{card_left}px; top:{card_top}px; width:{card_w}px; max-height:205px;
                         padding:18px 26px; border-left:6px solid {badge_col}; overflow:hidden;">
               <div class="kicker" data-check-overflow="1" data-type-role="body">
-                {ep_pill_html}<span>{prov_class} // {coords_tag}</span>
+                {ep_pill_html}<span>{prov_class}</span>
               </div>
               <div data-check-overflow="1" data-type-role="heading"
                    style="font-family:{tokens['font_heading']}; font-size:31px; font-weight:700; margin-top:6px;">
@@ -464,7 +540,6 @@ class DesignSystemRenderer:
             extra_cache_meta={"profile_hash": profile.profile_hash, "template_v": self.TEMPLATE_VERSION},
         )
 
-        # Verify platform/layout safe zones (caption band, HUD minimap/top-right, Shorts right-rail/bottom chrome)
         is_vert = spec.aspect_ratio == "9:16"
         avoid_zones: List[Tuple[str, Tuple[int, int, int, int]]] = []
         if is_vert:
@@ -485,7 +560,7 @@ class DesignSystemRenderer:
             avoid_zones.append((f"protected_subject_{idx_p}", pbox))
 
         for reg_name, rbox in res.bounding_boxes.items():
-            if reg_name in ("reticle", "studio_video_element_guide", "studio_subscribe_element_guide"):
+            if reg_name in ("reticle", "loupe_leader", "studio_video_element_guide", "studio_subscribe_element_guide"):
                 continue
             for zone_name, zbox in avoid_zones:
                 if boxes_overlap(rbox, zbox, pad=2):
@@ -502,7 +577,6 @@ class DesignSystemRenderer:
         out_sheet_png: Path,
         cols: int = 3,
     ) -> Path:
-        """Composites rendered RGBA component overlays onto a backdrop + mobile-scale squint strip."""
         out_sheet_png.parent.mkdir(parents=True, exist_ok=True)
         cell_w, cell_h = 560, 315
         hdr_h = 44
@@ -531,7 +605,6 @@ class DesignSystemRenderer:
             else:
                 comp = rgba[:, :, :3]
 
-            # Fit preserving aspect ratio inside cell
             scale = min(cell_w / float(ow), cell_h / float(oh))
             tw, th = int(round(ow * scale)), int(round(oh * scale))
             thumb = cv2.resize(comp, (tw, th), interpolation=cv2.INTER_AREA)
