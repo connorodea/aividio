@@ -2648,12 +2648,14 @@
       "points": 5,
       "id": "VS-14-002",
       "title": "Rig spike: three original SVG character rigs with pose sheets, judged by a person",
-      "status": "Backlog",
+      "status": "In Review",
       "dependencies": [
         "VS-14-001"
       ],
       "todoist_id": "6hxfHQqpw6M2gmF9",
-      "evidence": [],
+      "evidence": [
+        "PR #233 merged at 45961cd; local gate 3388 passed, 0 failed on head e490736. src/video_studio/anim/rig.py, three rigs with pose sheets. Open: Connor's verdict (publishable or not) on the pose sheets, asked by email 2026-11-11."
+      ],
       "acceptance": [
         "Three rigs pass rig_manifest in contracts.schema.json and every part, mouth and eye id exists in the SVG",
         "A pose sheet PNG per character is rendered by graphics/render.py",
@@ -2668,12 +2670,14 @@
       "points": 8,
       "id": "VS-14-003",
       "title": "Rig runtime: pose SVG rigs per frame in the graphics renderer (six primitives + mouth shapes)",
-      "status": "Backlog",
+      "status": "In Review",
       "dependencies": [
         "VS-14-002"
       ],
       "todoist_id": "6hxfHQw6CHvqV559",
-      "evidence": [],
+      "evidence": [
+        "PR #234 merged at 92b779b; local gate 3455 passed, 0 failed on head aa77e6f. src/video_studio/anim/shot.py, shot_scene.js; 6-second 1920x1080 24 fps demo shot verified with ffprobe (144 frames); same input gives identical bytes. Open: a person must watch the demo clip; builder verdict is 'acceptable, not yet good' (small framing, front-facing walk)."
+      ],
       "acceptance": [
         "A scene template loads rigs and a background and poses them from episode JSON actions and visemes",
         "hold, idle, blink, talk, walk and point each have a frame-compare test",
@@ -2688,12 +2692,14 @@
       "points": 8,
       "id": "VS-14-004",
       "title": "anim plan stages: brief, research, cast, script and shotplan commands with schema-valid output",
-      "status": "Backlog",
+      "status": "Done",
       "dependencies": [
         "VS-14-001"
       ],
       "todoist_id": "6hxfHR2H39jCPG5h",
-      "evidence": [],
+      "evidence": [
+        "PR #235 merged at fe2b227; local gate 3641 passed, 0 failed on head 5c914cc. video-studio anim brief|research|cast|script|shotplan; tests use recorded model replies, no live call. Not built here: tenant asset-library lookup for cast reuse (VS-14-007)."
+      ],
       "acceptance": [
         "video-studio anim brief|research|cast|script|shotplan each write the file named in the pipeline JSON and it passes its schema",
         "Script checks enforced in code: word budget, speakers in cast, every fact cites a checked claim",
