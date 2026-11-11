@@ -1,0 +1,135 @@
+{
+  "character_id": "tuff",
+  "version": 1,
+  "svg": {
+    "path": "character.svg",
+    "sha256": "f48b0a9d5292a35cf2f0951272b106426d3c6cd7e77fbd44b03230933aefc99f"
+  },
+  "view_box": [
+    40,
+    20,
+    440,
+    560
+  ],
+  "parts": [
+    {
+      "id": "body",
+      "parent": null,
+      "pivot": [
+        260,
+        440
+      ],
+      "rotate_deg": [
+        -12,
+        12
+      ]
+    },
+    {
+      "id": "head",
+      "parent": "body",
+      "pivot": [
+        260,
+        208
+      ],
+      "rotate_deg": [
+        -20,
+        20
+      ]
+    },
+    {
+      "id": "arm_l",
+      "parent": "body",
+      "pivot": [
+        142,
+        234
+      ],
+      "rotate_deg": [
+        -40,
+        170
+      ]
+    },
+    {
+      "id": "forearm_l",
+      "parent": "arm_l",
+      "pivot": [
+        92,
+        318
+      ],
+      "rotate_deg": [
+        -20,
+        140
+      ]
+    },
+    {
+      "id": "arm_r",
+      "parent": "body",
+      "pivot": [
+        378,
+        234
+      ],
+      "rotate_deg": [
+        -170,
+        40
+      ]
+    },
+    {
+      "id": "forearm_r",
+      "parent": "arm_r",
+      "pivot": [
+        428,
+        318
+      ],
+      "rotate_deg": [
+        -140,
+        20
+      ]
+    },
+    {
+      "id": "leg_l",
+      "parent": null,
+      "pivot": [
+        220,
+        436
+      ],
+      "rotate_deg": [
+        -20,
+        35
+      ]
+    },
+    {
+      "id": "leg_r",
+      "parent": null,
+      "pivot": [
+        300,
+        436
+      ],
+      "rotate_deg": [
+        -35,
+        20
+      ]
+    }
+  ],
+  "mouths": {
+    "A": "mouth_A",
+    "B": "mouth_B",
+    "C": "mouth_C",
+    "D": "mouth_D",
+    "E": "mouth_E",
+    "F": "mouth_F",
+    "X": "mouth_X"
+  },
+  "eyes": {
+    "open": "eyes_open",
+    "closed": "eyes_closed",
+    "pupils": "pupils"
+  },
+  "pose_sheet": {
+    "path": "pose_sheet.png",
+    "sha256": "8ae36ee257f95fb8a73a09e99383ca89f5a2fbbe355221fe8516831384bb43e0"
+  },
+  "rights": {
+    "basis": "original",
+    "record_id": "rig-spike-vs-14-002-tuff",
+    "human_checked": false
+  }
+}

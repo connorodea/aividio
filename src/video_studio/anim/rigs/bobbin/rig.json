@@ -1,0 +1,135 @@
+{
+  "character_id": "bobbin",
+  "version": 1,
+  "svg": {
+    "path": "character.svg",
+    "sha256": "9b92f8c4e147af34991b50950ac6488e1b0e7695cabec5e1390615cf5e773d67"
+  },
+  "view_box": [
+    60,
+    20,
+    300,
+    530
+  ],
+  "parts": [
+    {
+      "id": "body",
+      "parent": null,
+      "pivot": [
+        210,
+        440
+      ],
+      "rotate_deg": [
+        -12,
+        12
+      ]
+    },
+    {
+      "id": "head",
+      "parent": "body",
+      "pivot": [
+        210,
+        322
+      ],
+      "rotate_deg": [
+        -20,
+        20
+      ]
+    },
+    {
+      "id": "arm_l",
+      "parent": "body",
+      "pivot": [
+        144,
+        362
+      ],
+      "rotate_deg": [
+        -40,
+        170
+      ]
+    },
+    {
+      "id": "forearm_l",
+      "parent": "arm_l",
+      "pivot": [
+        108,
+        408
+      ],
+      "rotate_deg": [
+        -20,
+        140
+      ]
+    },
+    {
+      "id": "arm_r",
+      "parent": "body",
+      "pivot": [
+        276,
+        362
+      ],
+      "rotate_deg": [
+        -170,
+        40
+      ]
+    },
+    {
+      "id": "forearm_r",
+      "parent": "arm_r",
+      "pivot": [
+        312,
+        408
+      ],
+      "rotate_deg": [
+        -140,
+        20
+      ]
+    },
+    {
+      "id": "leg_l",
+      "parent": null,
+      "pivot": [
+        182,
+        432
+      ],
+      "rotate_deg": [
+        -20,
+        35
+      ]
+    },
+    {
+      "id": "leg_r",
+      "parent": null,
+      "pivot": [
+        238,
+        432
+      ],
+      "rotate_deg": [
+        -35,
+        20
+      ]
+    }
+  ],
+  "mouths": {
+    "A": "mouth_A",
+    "B": "mouth_B",
+    "C": "mouth_C",
+    "D": "mouth_D",
+    "E": "mouth_E",
+    "F": "mouth_F",
+    "X": "mouth_X"
+  },
+  "eyes": {
+    "open": "eyes_open",
+    "closed": "eyes_closed",
+    "pupils": "pupils"
+  },
+  "pose_sheet": {
+    "path": "pose_sheet.png",
+    "sha256": "6b964806b182348d78cba0e4ab2c2a2e0bf57a27794a5e8fa918f582a836302b"
+  },
+  "rights": {
+    "basis": "original",
+    "record_id": "rig-spike-vs-14-002-bobbin",
+    "human_checked": false
+  }
+}

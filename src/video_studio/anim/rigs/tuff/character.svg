@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 20 440 560">
+  <!-- tuff: original character for the VS-14-002 rig spike. Wide, top-heavy silhouette. Drawn as code, no reference art. -->
+  <ellipse id="ground_shadow" cx="260" cy="546" rx="150" ry="14" fill="#dcd5c5"/>
+  <g id="leg_l" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M220 436 L216 510" fill="none" stroke="#221c35" stroke-width="48"/>
+    <path d="M220 436 L216 510" fill="none" stroke="#5b4a8a" stroke-width="34"/>
+    <ellipse cx="204" cy="526" rx="42" ry="18" fill="#3b2f5c" stroke="#221c35" stroke-width="7"/>
+  </g>
+  <g id="leg_r" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M300 436 L304 510" fill="none" stroke="#221c35" stroke-width="48"/>
+    <path d="M300 436 L304 510" fill="none" stroke="#5b4a8a" stroke-width="34"/>
+    <ellipse cx="316" cy="526" rx="42" ry="18" fill="#3b2f5c" stroke="#221c35" stroke-width="7"/>
+  </g>
+  <g id="body">
+    <g id="arm_l" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M142 234 L92 318" fill="none" stroke="#221c35" stroke-width="56"/>
+      <g id="forearm_l">
+        <path d="M92 318 L84 398" fill="none" stroke="#221c35" stroke-width="56"/>
+        <path d="M92 318 L84 398" fill="none" stroke="#3cc0b4" stroke-width="42"/>
+        <circle cx="83" cy="404" r="31" fill="#3cc0b4" stroke="#221c35" stroke-width="7"/>
+      </g>
+      <path d="M142 234 L92 318" fill="none" stroke="#3cc0b4" stroke-width="42"/>
+    </g>
+    <g id="arm_r" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M378 234 L428 318" fill="none" stroke="#221c35" stroke-width="56"/>
+      <g id="forearm_r">
+        <path d="M428 318 L436 398" fill="none" stroke="#221c35" stroke-width="56"/>
+        <path d="M428 318 L436 398" fill="none" stroke="#3cc0b4" stroke-width="42"/>
+        <circle cx="437" cy="404" r="31" fill="#3cc0b4" stroke="#221c35" stroke-width="7"/>
+      </g>
+      <path d="M378 234 L428 318" fill="none" stroke="#3cc0b4" stroke-width="42"/>
+    </g>
+    <path d="M120 215 Q120 190 150 190 L370 190 Q400 190 400 215 L350 420 Q345 445 320 445 L200 445 Q175 445 170 420 Z" fill="#2a4d7a"/>
+    <path d="M165 398 L355 398 L349 423 L171 423 Z" fill="#f2b63c"/>
+    <path d="M120 215 Q120 190 150 190 L370 190 Q400 190 400 215 L350 420 Q345 445 320 445 L200 445 Q175 445 170 420 Z" fill="none" stroke="#221c35" stroke-width="7" stroke-linejoin="round"/>
+    <g id="head">
+      <g transform="translate(260 208) scale(1.2) translate(-260 -208)">
+      <circle cx="187" cy="136" r="15" fill="#3cc0b4" stroke="#221c35" stroke-width="7"/>
+      <circle cx="333" cy="136" r="15" fill="#3cc0b4" stroke="#221c35" stroke-width="7"/>
+      <rect x="198" y="36" width="124" height="44" rx="10" fill="#221c35"/>
+      <rect x="185" y="56" width="150" height="162" rx="46" fill="#3cc0b4" stroke="#221c35" stroke-width="7"/>
+      <path d="M202 86 L318 86" fill="none" stroke="#221c35" stroke-width="13" stroke-linecap="round"/>
+      <g id="eyes_open">
+        <circle cx="228" cy="130" r="30" fill="#ffffff" stroke="#221c35" stroke-width="7"/>
+        <circle cx="292" cy="130" r="30" fill="#ffffff" stroke="#221c35" stroke-width="7"/>
+        <g id="pupils">
+          <g><circle cx="233" cy="134" r="14" fill="#221c35"/><circle cx="228" cy="128" r="5" fill="#ffffff"/></g>
+          <g><circle cx="287" cy="134" r="14" fill="#221c35"/><circle cx="282" cy="128" r="5" fill="#ffffff"/></g>
+        </g>
+      </g>
+      <g id="eyes_closed" fill="none" stroke="#221c35" stroke-width="8" stroke-linecap="round">
+        <path d="M206 132 Q228 150 250 132"/>
+        <path d="M270 132 Q292 150 314 132"/>
+      </g>
+      <g id="mouth_X" transform="translate(260 184) scale(0.85)">
+        <path d="M-22 -2 Q0 14 22 -2" fill="none" stroke="#221c35" stroke-width="7" stroke-linecap="round"/>
+      </g>
+      <g id="mouth_A" transform="translate(260 184) scale(0.85)">
+        <path d="M-16 2 Q0 5 16 2" fill="none" stroke="#221c35" stroke-width="7" stroke-linecap="round"/>
+      </g>
+      <g id="mouth_B" transform="translate(260 184) scale(0.85)">
+        <rect x="-21" y="-7" width="42" height="17" rx="8" fill="#ffffff" stroke="#221c35" stroke-width="6"/>
+        <path d="M-18 1.5 L18 1.5" fill="none" stroke="#221c35" stroke-width="2.5"/>
+      </g>
+      <g id="mouth_C" transform="translate(260 184) scale(0.85)">
+        <path d="M-22 -8 Q0 -14 22 -8 Q20 18 0 18 Q-20 18 -22 -8 Z" fill="#5b1f33"/>
+        <ellipse cx="0" cy="12" rx="10" ry="5" fill="#ff7f93"/>
+        <path d="M-22 -8 Q0 -14 22 -8 Q20 18 0 18 Q-20 18 -22 -8 Z" fill="none" stroke="#221c35" stroke-width="6" stroke-linejoin="round"/>
+      </g>
+      <g id="mouth_D" transform="translate(260 184) scale(0.85)">
+        <path d="M-28 -12 Q0 -20 28 -12 Q26 30 0 30 Q-26 30 -28 -12 Z" fill="#5b1f33"/>
+        <path d="M-24 -13 Q0 -19 24 -13 L22 -4 Q0 -9 -22 -4 Z" fill="#ffffff"/>
+        <ellipse cx="0" cy="21" rx="13" ry="7" fill="#ff7f93"/>
+        <path d="M-28 -12 Q0 -20 28 -12 Q26 30 0 30 Q-26 30 -28 -12 Z" fill="none" stroke="#221c35" stroke-width="6" stroke-linejoin="round"/>
+      </g>
+      <g id="mouth_E" transform="translate(260 184) scale(0.85)">
+        <ellipse cx="0" cy="4" rx="13" ry="17" fill="#5b1f33" stroke="#221c35" stroke-width="6"/>
+      </g>
+      <g id="mouth_F" transform="translate(260 184) scale(0.85)">
+        <ellipse cx="0" cy="3" rx="8" ry="9" fill="#5b1f33" stroke="#221c35" stroke-width="6"/>
+      </g>
+      </g>
+    </g>
+  </g>
+</svg>
