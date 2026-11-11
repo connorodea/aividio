@@ -16,7 +16,8 @@ from __future__ import annotations
 from fractions import Fraction
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+import re
+from typing import Any, Dict, List, Optional, Tuple
 
 from .audio_post import AudioMixReceipt, AudioPostEngine
 from .cpm_engine import HighCPMMonetizationEngine
@@ -29,12 +30,221 @@ from .schemas import (
     EditDecision,
     EpisodeSpec,
     PLAN_SCHEMA_VERSION,
+    ShotDecision,
     TransformSpec,
     validate_episode_spec,
 )
+from .timecode import RationalFrameRate
+
+
+VALID_GPU_CAMERA_PRESETS = frozenset(
+    {
+        "gpu_subtle_push_in",
+        "gpu_subtle_pull_out",
+        "gpu_impact_punch",
+        "gpu_document_rostrum_drift",
+        "gpu_parallax_pan_right",
+        "gpu_six_insider_hud_focus",
+    }
+)
+
+_PRESET_TAG_RE = re.compile(r"\[(gpu_[a-z0-9_]+)\]")
+
+
+def select_gpu_camera_preset(
+    *,
+    shot_index: int,
+    chapter_index: int,
+    channel_id: str,
+    asset_kind: str,
+    color_characteristics: str,
+    intentional_still_hold: bool = False,
+    component_type: str = "",
+    beat_purpose: str = "explain_claim",
+    is_soundbite: bool = False,
+    prev_preset: str = "",
+    push_toggle: bool = True,
+    explicit_hint: str = "",
+) -> Tuple[str, bool]:
+    """
+    Deterministically selects a non-repeating GPU Fusion camera preset so consecutive cuts
+    never share static framing while honoring channel & exhibit semantics.
+    Returns `(preset_name, next_push_toggle)`.
+    """
+    if explicit_hint in VALID_GPU_CAMERA_PRESETS and explicit_hint != prev_preset:
+        next_toggle = (not push_toggle) if explicit_hint in ("gpu_subtle_push_in", "gpu_subtle_pull_out") else push_toggle
+        return explicit_hint, next_toggle
+
+    if is_soundbite or (shot_index == 1 and chapter_index == 1 and not intentional_still_hold and asset_kind == "video"):
+        cand = "gpu_impact_punch" if prev_preset != "gpu_impact_punch" else "gpu_subtle_push_in"
+        return cand, False
+
+    if intentional_still_hold or asset_kind == "image" or color_characteristics == "document_scan":
+        if prev_preset != "gpu_document_rostrum_drift":
+            return "gpu_document_rostrum_drift", push_toggle
+        fallback = "gpu_six_insider_hud_focus" if channel_id == "six_insider" else "gpu_subtle_pull_out"
+        return fallback, push_toggle
+
+    if channel_id == "six_insider" or color_characteristics == "game_hud_rgb":
+        hud_comp = component_type in ("gaming_zoom_loupe", "gaming_screenshot_annotation")
+        wants_hud = hud_comp or (beat_purpose == "show_evidence" and prev_preset != "gpu_six_insider_hud_focus")
+        if wants_hud and prev_preset != "gpu_six_insider_hud_focus":
+            return "gpu_six_insider_hud_focus", push_toggle
+        if prev_preset not in ("gpu_six_insider_hud_focus", "gpu_impact_punch") and (shot_index % 3 == 2):
+            return "gpu_six_insider_hud_focus", push_toggle
+
+    cand = "gpu_subtle_push_in" if push_toggle else "gpu_subtle_pull_out"
+    if cand == prev_preset:
+        cand = "gpu_subtle_pull_out" if cand == "gpu_subtle_push_in" else "gpu_subtle_push_in"
+    next_toggle = cand != "gpu_subtle_push_in"
+    return cand, next_toggle
 
 
 class CanonicalTimelinePlanner:
+    @staticmethod
+    def _snap_v1_intervals_to_clause_boundaries(
+        v1_intervals: List[Tuple[int, int]],
+        shots: List[ShotDecision],
+        asset_map: Dict[str, AssetRecord],
+        words_list: List[Dict[str, Any]],
+        rate: RationalFrameRate,
+        min_clip_hold_sec: float,
+        max_window_sec: Fraction = Fraction(9, 20),
+        min_breath_gap_sec: Fraction = Fraction(3, 25),
+    ) -> List[Tuple[int, int]]:
+        """
+        Snaps internal chapter V1 cut boundaries (`v1_intervals`) to the nearest spoken
+        clause/breath pause (`.,;—?!` or inter-word gap `>= 120ms` within `+/- 0.45s`) using
+        exact `Fraction` rational frame math while preserving `min_clip_hold_sec`, exact
+        per-segment frame totals, asset duration bounds, and zero mid-syllable cuts.
+        """
+        if not words_list or len(v1_intervals) < 2 or len(v1_intervals) != len(shots):
+            return v1_intervals
+
+        parsed_words: List[Tuple[Fraction, Fraction, str]] = []
+        for w in words_list:
+            try:
+                st_s = Fraction(str(round(float(w.get("start_sec", -1.0)), 6)))
+                en_s = Fraction(str(round(float(w.get("end_sec", -1.0)), 6)))
+                tok = str(w.get("word", "")).strip()
+                if st_s >= 0 and en_s >= st_s and tok:
+                    parsed_words.append((st_s, en_s, tok))
+            except Exception:
+                continue
+
+        if not parsed_words:
+            return v1_intervals
+
+        parsed_words.sort(key=lambda item: (item[0], item[1]))
+
+        # Precompute inter-word boundary anchors: (w_end, next_start, anchor_sec, tier, gap_sec)
+        anchors: List[Tuple[Fraction, Fraction, Fraction, int, Fraction]] = []
+        for i, (_, w_en, tok) in enumerate(parsed_words):
+            nxt_st = parsed_words[i + 1][0] if (i + 1) < len(parsed_words) else w_en
+            gap = max(Fraction(0, 1), nxt_st - w_en)
+            anchor_sec = w_en + (gap / 2)
+            cleaned = tok.rstrip("\"'’”)]}")
+            strong_p = cleaned.endswith((".", "?", "!", "—", "–", ";", ":"))
+            comma_p = cleaned.endswith(",")
+            breath_p = gap >= min_breath_gap_sec
+            if strong_p and breath_p:
+                tier = 3
+            elif strong_p or (comma_p and breath_p):
+                tier = 2
+            elif comma_p or breath_p:
+                tier = 1
+            else:
+                tier = 0
+            anchors.append((w_en, nxt_st, anchor_sec, tier, gap))
+
+        margin_syllable = Fraction(1, 120)
+
+        def _chops_mid_word(sec_val: Fraction) -> bool:
+            for w_st, w_en, _ in parsed_words:
+                if w_st > sec_val:
+                    break
+                if (w_st + margin_syllable) < sec_val < (w_en - margin_syllable):
+                    return True
+            return False
+
+        snapped = list(v1_intervals)
+        min_hold_f = max(1, rate.sec_to_frames(Fraction(str(min_clip_hold_sec))))
+
+        for b in range(1, len(snapped)):
+            sh_l = shots[b - 1]
+            sh_r = shots[b]
+            # Strictly preserve outer chapter/segment boundaries & exact per-segment frame totals
+            if sh_l.chapter_index != sh_r.chapter_index or sh_l.segment_id != sh_r.segment_id:
+                continue
+
+            st_l, cut_f = snapped[b - 1]
+            _, en_r = snapped[b]
+            req_min_l = min(min_hold_f, cut_f - st_l)
+            req_min_r = min(min_hold_f, en_r - cut_f)
+            low_f = st_l + max(1, req_min_l)
+            high_f = en_r - max(1, req_min_r)
+
+            # Respect source video asset frame caps so slower-speech tail clamping never overflows
+            asset_l = asset_map.get(sh_l.asset_id)
+            if asset_l and asset_l.kind == "video" and asset_l.duration_sec > 0:
+                max_l_f = max(cut_f - st_l, rate.sec_to_frames(Fraction(str(asset_l.duration_sec))))
+                high_f = min(high_f, st_l + max_l_f)
+            asset_r = asset_map.get(sh_r.asset_id)
+            if asset_r and asset_r.kind == "video" and asset_r.duration_sec > 0:
+                max_r_f = max(en_r - cut_f, rate.sec_to_frames(Fraction(str(asset_r.duration_sec))))
+                low_f = max(low_f, en_r - max_r_f)
+
+            if low_f > high_f:
+                continue
+
+            cut_sec = rate.frames_to_exact_sec(cut_f)
+            win_low_sec = max(Fraction(0, 1), cut_sec - max_window_sec)
+            win_high_sec = cut_sec + max_window_sec
+
+            clause_candidates: List[Tuple[Fraction, int, Fraction, int]] = []
+            word_gap_candidates: List[Tuple[int, int]] = []
+
+            for w_en, nxt_st, anchor_sec, tier, gap in anchors:
+                if anchor_sec < win_low_sec:
+                    continue
+                if anchor_sec > win_high_sec:
+                    break
+
+                raw_f = rate.sec_to_frames(anchor_sec)
+                chosen_f: Optional[int] = None
+                for cand_f in (raw_f, raw_f + 1, raw_f - 1):
+                    if not (low_f <= cand_f <= high_f):
+                        continue
+                    f_sec = rate.frames_to_exact_sec(cand_f)
+                    if abs(f_sec - cut_sec) > max_window_sec:
+                        continue
+                    if not _chops_mid_word(f_sec):
+                        chosen_f = cand_f
+                        break
+                if chosen_f is None:
+                    continue
+
+                dist_f = abs(chosen_f - cut_f)
+                if tier >= 1:
+                    # Rank by punctuation/breath quality minus modest distance penalty so nearby strong pauses win
+                    score = Fraction(tier * 100, 1) - Fraction(dist_f * 3, 1) + min(Fraction(25, 1), gap * 40)
+                    clause_candidates.append((score, tier, -Fraction(dist_f, 1), chosen_f))
+                else:
+                    word_gap_candidates.append((-dist_f, chosen_f))
+
+            best_f = cut_f
+            if clause_candidates:
+                clause_candidates.sort(reverse=True)
+                best_f = clause_candidates[0][3]
+            elif _chops_mid_word(cut_sec) and word_gap_candidates:
+                word_gap_candidates.sort(reverse=True)
+                best_f = word_gap_candidates[0][1]
+
+            if best_f != cut_f and low_f <= best_f <= high_f:
+                snapped[b - 1] = (st_l, best_f)
+                snapped[b] = (best_f, en_r)
+
+        return snapped
     @classmethod
     def build_canonical_plan(
         cls,
@@ -82,7 +292,20 @@ class CanonicalTimelinePlanner:
                 v1_intervals[k] = (new_st, cur_end)
                 cur_end = new_st
 
+            if words_list:
+                min_hold_sec = float(profile.video.get("min_clip_duration_sec", 2.0))
+                v1_intervals = cls._snap_v1_intervals_to_clause_boundaries(
+                    v1_intervals=v1_intervals,
+                    shots=spec.shot_decisions,
+                    asset_map=asset_map,
+                    words_list=words_list,
+                    rate=rate,
+                    min_clip_hold_sec=min_hold_sec,
+                )
+
         decisions: List[EditDecision] = []
+        prev_v1_preset = ""
+        push_toggle = True
 
         # 1. Track V1: Semantic Primary Shots + Track V3: Profile-Driven Graphic Plates
         for idx, (shot, (st_f, en_f)) in enumerate(zip(spec.shot_decisions, v1_intervals), start=1):
@@ -108,10 +331,30 @@ class CanonicalTimelinePlanner:
             else:
                 src_in_f, src_out_f = 0, dur_f
 
-            if shot.intentional_still_hold or asset.color_characteristics in ("document_scan", "game_hud_rgb"):
+            hint_m = _PRESET_TAG_RE.search(shot.duration_rationale or "")
+            explicit_hint = hint_m.group(1) if hint_m else ""
+            comp_type = shot.graphic.component_type if shot.graphic is not None else ""
+            is_sb_shot = abs(shot.j_l_audio_bridge_sec) > 1e-6 or ("soundbite" in (shot.duration_rationale or "").lower())
+            gpu_preset, push_toggle = select_gpu_camera_preset(
+                shot_index=idx,
+                chapter_index=shot.chapter_index,
+                channel_id=profile.channel_id,
+                asset_kind=asset.kind,
+                color_characteristics=asset.color_characteristics,
+                intentional_still_hold=shot.intentional_still_hold,
+                component_type=comp_type,
+                beat_purpose=shot.beat_purpose,
+                is_soundbite=is_sb_shot,
+                prev_preset=prev_v1_preset,
+                push_toggle=push_toggle,
+                explicit_hint=explicit_hint,
+            )
+            prev_v1_preset = gpu_preset
+
+            if shot.intentional_still_hold or asset.kind == "image" or asset.color_characteristics in ("document_scan", "game_hud_rgb"):
                 motion_style = "none"
             else:
-                motion_style = "restrained_push" if (idx % 3 == 1) else "none"
+                motion_style = "restrained_push" if gpu_preset in ("gpu_subtle_push_in", "gpu_impact_punch") else "restrained_pull"
 
             decisions.append(
                 EditDecision(
@@ -130,7 +373,7 @@ class CanonicalTimelinePlanner:
                     source_id=shot.source_id,
                     beat_purpose=shot.beat_purpose,
                     duration_rationale=shot.duration_rationale,
-                    transform=TransformSpec(motion_style=motion_style),
+                    transform=TransformSpec(motion_style=motion_style, fusion_macro=gpu_preset),
                     fade_in_frames=6 if shot.transition_in == "dissolve" else 0,
                     j_l_offset_frames=rate.sec_to_frames(shot.j_l_audio_bridge_sec),
                     intentional_still_hold=shot.intentional_still_hold,
@@ -246,7 +489,11 @@ class CanonicalTimelinePlanner:
                     media_path=v_asset.original_path,
                     source_id=str(sb_w["source_id"]),
                     beat_purpose="show_evidence",
-                    duration_rationale=f"Verbatim soundbite ({sb_w['speaker_name']}) with J/L dialogue bridge",
+                    duration_rationale=f"Verbatim soundbite ({sb_w['speaker_name']}) with J/L dialogue bridge [gpu_impact_punch]",
+                    transform=TransformSpec(
+                        motion_style="none" if v_asset.color_characteristics in ("document_scan", "game_hud_rgb") else "restrained_push",
+                        fusion_macro="gpu_impact_punch",
+                    ),
                     j_l_offset_frames=-rate.sec_to_frames(j_lead_s),
                 )
             )

@@ -51,11 +51,26 @@ def sanitize_green_icon_copy(text: str) -> str:
         "bloodbath": "financial rout",
         "massacre": "market wipeout",
         "execution": "enforcement",
+        "murder": "wrongdoing",
+        "terror": "systemic shock",
+        "suicide": "insolvency",
+        "cartel": "syndicate",
+        "porn": "illicit media",
+        "bombing": "disruption",
+        "shootout": "standoff",
     }
     out = text
     for bad, good in replacements.items():
         out = re.sub(rf"\b{re.escape(bad)}\b", good, out, flags=re.IGNORECASE)
     return out
+
+
+def _clamp_title_cleanly(text: str, max_chars: int = 95) -> str:
+    cleaned = re.sub(r"\s+", " ", text).strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    cut = cleaned[:max_chars].rsplit(" ", 1)[0].rstrip(" |—:-,")
+    return cut or cleaned[:max_chars]
 
 
 def format_youtube_timestamp(sec: float) -> str:
@@ -116,19 +131,28 @@ class HighCPMMetadataEngineer:
 
         # ROI 9 Strict Psychological Information-Gap Title Formulas + ROI 6 B2B/HNW Keywords:
         # Title A (The System Failure): "The $<X> Secret <Entity> Buried in Plain Sight (SEC Investigation)"
-        title_a = sanitize_green_icon_copy(
-            f"The {short_dollar} Secret {primary_entity[:28]} Buried in Plain Sight | SEC Investigation"
-        )[:95]
+        title_a = _clamp_title_cleanly(
+            sanitize_green_icon_copy(
+                f"The {short_dollar} Secret {primary_entity[:28].strip()} Buried in Plain Sight | SEC Investigation"
+            ),
+            95,
+        )
 
         # Title B (The Forensic Timeline): "How One Forensic Accounting Filing Exposed a 14-Year Private Equity Coverup"
-        title_b = sanitize_green_icon_copy(
-            f"How One Forensic Accounting Filing Exposed the {primary_entity[:24]} Balance-Sheet Coverup"
-        )[:95]
+        title_b = _clamp_title_cleanly(
+            sanitize_green_icon_copy(
+                f"How One Forensic Accounting Filing Exposed the {primary_entity[:24].strip()} Balance-Sheet Coverup"
+            ),
+            95,
+        )
 
         # Title C (The Question of Power): "Why Nobody Went to Prison for the <Year> Institutional Liquidity Crisis"
-        title_c = sanitize_green_icon_copy(
-            f"Why Nobody Went to Prison for the {crisis_year} {primary_entity[:22]} Liquidity Crisis"
-        )[:95]
+        title_c = _clamp_title_cleanly(
+            sanitize_green_icon_copy(
+                f"Why Nobody Went to Prison for the {crisis_year} {primary_entity[:22].strip()} Liquidity Crisis"
+            ),
+            95,
+        )
 
         titles = [title_a, title_b, title_c]
 
@@ -310,6 +334,172 @@ class HighCPMMetadataEngineer:
             "institution's balance sheet should we audit next?"
         )
         return description, tags, pinned_comment
+
+    MIN_MIDROLL_ELIGIBLE_SEC = 480.0
+    FIRST_MIDROLL_MIN_SEC = 90.0
+    MIN_MIDROLL_SPACING_SEC = 125.0
+    OPTIMAL_MIDROLL_MAX_SPACING_SEC = 195.0
+    END_TAIL_EXCLUSION_SEC = 45.0
+    SPONSOR_EXCLUSION_BUFFER_SEC = 45.0
+
+    @classmethod
+    def plan_midroll_studio_slots(
+        cls,
+        audio_manifest: List[Dict],
+        blueprint: Optional[Dict] = None,
+        sponsor_slot: Optional[Dict] = None,
+        episode_slug: str = "",
+    ) -> Dict:
+        """
+        Plans natural `8:00+` (`>= 480s`) YouTube Studio mid-roll ad breaks formatted as `MM:SS`
+        with `>= 90s` opening protection, `>= 125s` spacing, and `+/- 45s` sponsor exclusion.
+        """
+        bp = blueprint or {}
+        bp_chapters = {
+            int(c["chapter_index"]): c
+            for c in (bp.get("chapters") or [])
+            if "chapter_index" in c
+        }
+        ordered = sorted(audio_manifest, key=lambda x: int(x["chapter_index"]))
+        if not ordered and bp.get("chapters"):
+            ordered = [
+                {
+                    "chapter_index": int(c.get("chapter_index", idx + 1)),
+                    "duration": float(c.get("target_duration_sec") or c.get("duration_sec") or 150.0),
+                    "title": str(c.get("chapter_title") or f"Chapter {idx + 1:02d}"),
+                    "is_sponsor_slot": bool(c.get("is_sponsor_slot", False)),
+                }
+                for idx, c in enumerate(bp.get("chapters") or [])
+            ]
+
+        sponsor_windows: List[Tuple[float, float]] = []
+        if isinstance(sponsor_slot, dict):
+            s_start = sponsor_slot.get("start_sec")
+            s_end = sponsor_slot.get("end_sec")
+            if s_start is not None and s_end is not None and float(s_end) > float(s_start):
+                sponsor_windows.append((float(s_start), float(s_end)))
+
+        candidates: List[Tuple[float, float, int, str, str]] = []
+        cursor_sec = 0.0
+        for idx, item in enumerate(ordered):
+            ch_idx = int(item["chapter_index"])
+            dur = max(12.0, float(item.get("duration", 45.0)))
+            bp_ch = bp_chapters.get(ch_idx, {})
+            raw_title = str(bp_ch.get("chapter_title") or item.get("title") or f"Chapter {ch_idx:02d}")
+            is_sponsor = bool(
+                item.get("is_sponsor_slot")
+                or bp_ch.get("is_sponsor_slot")
+                or "sponsor" in raw_title.lower()
+                or "partner briefing" in raw_title.lower()
+            )
+            ch_start = cursor_sec
+            ch_end = cursor_sec + dur
+            if is_sponsor:
+                sponsor_windows.append((ch_start, ch_end))
+            else:
+                if dur >= 240.0:
+                    n_splits = max(2, int(dur // 155.0))
+                    for s_i in range(1, n_splits):
+                        mid_t = ch_start + (dur * s_i / float(n_splits))
+                        candidates.append(
+                            (mid_t, 1.25, ch_idx, "clause_escalation_hinge", sanitize_green_icon_copy(raw_title)[:60])
+                        )
+                if idx + 1 < len(ordered):
+                    candidates.append(
+                        (ch_end, 2.10, ch_idx, "open_loop_chapter_hinge", sanitize_green_icon_copy(raw_title)[:60])
+                    )
+            cursor_sec = ch_end
+
+        total_sec = round(cursor_sec, 3)
+        eligible = total_sec >= cls.MIN_MIDROLL_ELIGIBLE_SEC
+        if not eligible:
+            return {
+                "episode_id": episode_slug or "episode",
+                "total_duration_sec": total_sec,
+                "midroll_eligible": False,
+                "slot_count": 0,
+                "open_loop_slot_count": 0,
+                "open_loop_slot_ratio": 0.0,
+                "optimal_cadence_window_sec": [cls.MIN_MIDROLL_SPACING_SEC, cls.OPTIMAL_MIDROLL_MAX_SPACING_SEC],
+                "sponsor_exclusion_buffer_sec": cls.SPONSOR_EXCLUSION_BUFFER_SEC,
+                "studio_timecodes": [],
+                "slots": [],
+            }
+
+        def _in_sponsor_exclusion(t_sec: float) -> bool:
+            for sw0, sw1 in sponsor_windows:
+                if (sw0 - cls.SPONSOR_EXCLUSION_BUFFER_SEC) <= t_sec <= (sw1 + cls.SPONSOR_EXCLUSION_BUFFER_SEC):
+                    return True
+            return False
+
+        valid_cands = [
+            c
+            for c in sorted(candidates, key=lambda x: x[0])
+            if cls.FIRST_MIDROLL_MIN_SEC <= c[0] <= (total_sec - cls.END_TAIL_EXCLUSION_SEC)
+            and not _in_sponsor_exclusion(c[0])
+        ]
+
+        slots: List[Dict] = []
+        last_sec = -999.0
+        for i, (cand_sec, score, ch_idx, b_type, excerpt) in enumerate(valid_cands):
+            if cand_sec - last_sec < cls.MIN_MIDROLL_SPACING_SEC:
+                continue
+            lookahead_cap = cand_sec + 35.0
+            if any(o[0] <= lookahead_cap and o[1] > score for o in valid_cands[i + 1 :]):
+                continue
+            slot_num = len(slots) + 1
+            tc_str = format_youtube_timestamp(cand_sec)
+            slots.append(
+                {
+                    "slot_id": f"midroll_{slot_num:02d}",
+                    "timestamp_sec": round(cand_sec, 3),
+                    "youtube_studio_tc": tc_str,
+                    "chapter_index": ch_idx,
+                    "bridge_type": b_type,
+                    "lead_in_excerpt": excerpt,
+                }
+            )
+            last_sec = cand_sec
+
+        open_loop_cnt = sum(1 for s in slots if s["bridge_type"].startswith("open_loop"))
+        return {
+            "episode_id": episode_slug or "episode",
+            "total_duration_sec": total_sec,
+            "midroll_eligible": True,
+            "slot_count": len(slots),
+            "open_loop_slot_count": open_loop_cnt,
+            "open_loop_slot_ratio": round(open_loop_cnt / max(1, len(slots)), 3),
+            "optimal_cadence_window_sec": [cls.MIN_MIDROLL_SPACING_SEC, cls.OPTIMAL_MIDROLL_MAX_SPACING_SEC],
+            "sponsor_exclusion_buffer_sec": cls.SPONSOR_EXCLUSION_BUFFER_SEC,
+            "studio_timecodes": [s["youtube_studio_tc"] for s in slots],
+            "slots": slots,
+        }
+
+    @classmethod
+    def render_midroll_studio_paste_txt(cls, midroll_plan: Dict, episode_slug: str = "") -> str:
+        """Formats `MIDROLL_STUDIO_PASTE.txt` (`MM:SS` YouTube Studio copy-paste sheet)."""
+        ep_id = episode_slug or str(midroll_plan.get("episode_id") or "episode")
+        total_sec = float(midroll_plan.get("total_duration_sec") or 0.0)
+        total_tc = format_youtube_timestamp(total_sec)
+        slots = midroll_plan.get("slots") or []
+        if not midroll_plan.get("midroll_eligible") or not slots:
+            return (
+                f"# YouTube Studio Manual Mid-Roll Paste Sheet — {ep_id}\n"
+                f"# Total Runtime: {total_tc} ({total_sec:.1f}s) — Under 08:00 Mid-Roll Eligibility Gate\n"
+            )
+        header = [
+            f"# YouTube Studio Manual Mid-Roll Paste Sheet — {ep_id}",
+            f"# Total Runtime: {total_tc} ({total_sec:.1f}s) | >= 08:00 Eligible | Slots: {len(slots)}",
+            "# Copy-Paste MM:SS Timecodes (YouTube Studio -> Monetization -> Manage Mid-Rolls):",
+            ", ".join(str(s["youtube_studio_tc"]) for s in slots),
+            "",
+        ]
+        body = [
+            f"{s['youtube_studio_tc']}  # {s.get('slot_id', f'midroll_{idx + 1:02d}')} "
+            f"(Ch {int(s.get('chapter_index', idx + 1)):02d} — {s.get('bridge_type', 'open_loop_hinge')})"
+            for idx, s in enumerate(slots)
+        ]
+        return "\n".join(header + body) + "\n"
 
     @classmethod
     def audit_packaging_bundle(

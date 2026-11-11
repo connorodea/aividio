@@ -11,6 +11,8 @@
 !/studio_core/
 !/profiles/
 !/assets/
+!/assets/fusion/
+!/assets/fusion/*.setting
 !/Tools/
 !/tools/
 !/tests/
@@ -57,3 +59,6 @@ workspace/
 *.db
 *.sqlite*
 capability_report.json
+
+# Guarantee DaVinci Fusion 21.2 GPU macro presets in assets/fusion/ remain tracked
+!/assets/fusion/*.setting

@@ -57,7 +57,7 @@ class PostAuditGate:
         still_ok = intentional_still_ranges_sec or []
         sil_ok = intentional_silence_ranges_sec or []
 
-        silence_cmd = ["ffmpeg", "-i", str(mp4_path), "-af", "silencedetect=noise=-38dB:d=1.8", "-f", "null", "-"]
+        silence_cmd = ["ffmpeg", "-nostats", "-vn", "-i", str(mp4_path), "-af", "silencedetect=noise=-38dB:d=1.8", "-f", "null", "-"]
         silence_proc = subprocess.Popen(silence_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         cap = cv2.VideoCapture(str(mp4_path))

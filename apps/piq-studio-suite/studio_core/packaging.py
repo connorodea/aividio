@@ -139,9 +139,62 @@ class NativeLocalizationProvider:
 
 
 class TruthfulPackagingEngine:
+    LONGFORM_CAPTION_POLICY: Dict[str, Any] = {
+        "aspect_ratio": "16:9",
+        "delivery_mode": "soft_sidecar_srt_vtt",
+        "burn_in_longform": False,
+        "max_chars_per_line": 42,
+        "max_lines": 2,
+        "target_cps_range": [14, 19],
+        "min_cue_hold_sec": 1.1,
+        "visual_reset_gap_frames": 2,
+        "rationale": "Keep 16:9 long-form primary documents, charts, and archival exhibits unobstructed via soft .srt/.vtt tracks.",
+    }
+    SHORT_SAFE_ZONE_9X16: Dict[str, Any] = {
+        "x_min": 68,
+        "x_max": 888,
+        "y_min": 280,
+        "y_max": 1460,
+        "right_rail_avoid": [912, 760, 1080, 1780],
+        "bottom_chrome_avoid": [0, 1460, 1080, 1920],
+        "top_chrome_avoid": [0, 0, 1080, 280],
+    }
+
     def __init__(self, browser_worker: SingleOwnerBrowserWorker, design_renderer: DesignSystemRenderer):
         self.worker = browser_worker
         self.design = design_renderer
+
+    @classmethod
+    def enforce_short_vertical_safe_zone(
+        cls,
+        stage_y0: int,
+        stage_y1: int,
+        overlay_boxes: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Verifies 9:16 video stage & vertical plates sit strictly inside `y: 280..1460`, clear of right-rail & bottom chrome."""
+        y_min = int(cls.SHORT_SAFE_ZONE_9X16["y_min"])
+        y_max = int(cls.SHORT_SAFE_ZONE_9X16["y_max"])
+        rr_x0 = int(cls.SHORT_SAFE_ZONE_9X16["right_rail_avoid"][0])
+        if stage_y0 < y_min or stage_y1 > y_max:
+            raise ValueError(
+                f"9:16 Short stage y={stage_y0}..{stage_y1} violates vertical safe-zone y: {y_min}..{y_max}"
+            )
+        for reg_name, box in (overlay_boxes or {}).items():
+            bx0, by0, bx1, by1 = int(box[0]), int(box[1]), int(box[2]), int(box[3])
+            if by0 < y_min or by1 > y_max:
+                raise ValueError(
+                    f"9:16 Short overlay '{reg_name}' y={by0}..{by1} violates vertical safe-zone y: {y_min}..{y_max}"
+                )
+            if bx1 > rr_x0 and by1 > int(cls.SHORT_SAFE_ZONE_9X16["right_rail_avoid"][1]):
+                raise ValueError(
+                    f"9:16 Short overlay '{reg_name}' x={bx0}..{bx1} intrudes into YouTube Shorts right-rail icons (x >= {rr_x0})"
+                )
+        return {
+            "y_range": [y_min, y_max],
+            "stage_y_bounds": [stage_y0, stage_y1],
+            "right_rail_clear_x_max": rr_x0,
+            "verified": True,
+        }
 
     def generate_packaging_concepts(
         self,
@@ -286,6 +339,7 @@ class TruthfulPackagingEngine:
             cur_s += max(4.0, seg.duration_sec)
 
         source_lines = [f"- {sr.title} ({sr.provenance}, {sr.date}): {sr.url_or_locator}" for sr in spec.sources]
+        spec.caption_settings.burn_in_longform = False
         metadata_payload = {
             "channel_id": profile.channel_id,
             "episode_id": spec.episode_id,
@@ -294,6 +348,7 @@ class TruthfulPackagingEngine:
             "mobile_preview_sheet": str(mob_sheet),
             "chapters": chapters_lines,
             "attributed_sources": source_lines,
+            "caption_policy": dict(self.LONGFORM_CAPTION_POLICY),
             "publishing_operations_status": self.verify_publishing_operations_status(live_api_enabled=False),
         }
         atomic_write_json(out_dir / "packaging_manifest.json", metadata_payload)
@@ -402,7 +457,24 @@ class TruthfulPackagingEngine:
             },
         )
         vert_png = out_dir / "short_overlay_9x16.png"
-        self.design.render_graphic_plate(profile, vert_graphic, vert_png, captions_active=False)
+        sz9 = self.SHORT_SAFE_ZONE_9X16
+        vert_res = self.design.render_graphic_plate(
+            profile,
+            vert_graphic,
+            vert_png,
+            captions_active=False,
+            protected_boxes=[
+                tuple(sz9["top_chrome_avoid"]),
+                tuple(sz9["bottom_chrome_avoid"]),
+                tuple(sz9["right_rail_avoid"]),
+            ],
+        )
+        stage_y0, stage_h = 340, 608
+        safe_zone_report = self.enforce_short_vertical_safe_zone(
+            stage_y0=stage_y0,
+            stage_y1=stage_y0 + stage_h,
+            overlay_boxes=vert_res.bounding_boxes,
+        )
 
         non_sp_segs = [s for s in spec.narration_segments if not s.is_sponsor_segment] or spec.narration_segments
         short_dur = min(28.0, max(12.0, sum(max(4.0, s.duration_sec) for s in non_sp_segs[:2])))
@@ -427,6 +499,11 @@ class TruthfulPackagingEngine:
             assets=vid_assets[:3],
             shot_decisions=[],
         )
+        short_spec.caption_settings.burn_in_longform = False
+        short_spec.caption_settings.standalone_srt = True
+        short_spec.caption_settings.standalone_vtt = True
+        short_spec.caption_settings.max_chars_per_line = 42
+        short_spec.caption_settings.max_lines = 2
         mix_rec = audio_engine.build_episode_stems_and_mix(short_spec, profile, stems_dir)
         use_dur = min(short_dur, mix_rec.duration_sec)
         short_mp4 = out_dir / f"{spec.episode_id}_short_1080x1920.mp4"
@@ -443,16 +520,19 @@ class TruthfulPackagingEngine:
             b_len = (use_dur - beat_dur * (num_beats - 1)) if b_idx == num_beats - 1 else beat_dur
             max_start = max(0.2, (va.duration_sec or 8.0) - b_len - 0.3)
             ss_val = min(max_start, 0.4 + b_idx * 2.6)
-            inputs.extend(["-ss", f"{ss_val:.4f}", "-stream_loop", "-1", "-t", f"{b_len:.4f}", "-i", va.original_path])
+            if (va.duration_sec or 0.0) < ss_val + b_len + 0.05:
+                inputs.extend(["-stream_loop", "-1", "-ss", f"{ss_val:.4f}", "-t", f"{b_len:.4f}", "-i", va.original_path])
+            else:
+                inputs.extend(["-ss", f"{ss_val:.4f}", "-t", f"{b_len:.4f}", "-i", va.original_path])
             v_Parts.append(
-                f"[{b_idx}:v]scale=1080:608:flags=lanczos,setsar=1/1,fps={fps_str},"
+                f"[{b_idx}:v]scale=1080:{stage_h}:flags=lanczos,setsar=1/1,fps={fps_str},"
                 f"trim=duration={b_len:.4f},setpts=PTS-STARTPTS[vb{b_idx}]"
             )
 
         concat_in = "".join(f"[vb{i}]" for i in range(num_beats))
         png_idx = num_beats
         aud_idx = num_beats + 1
-        inputs.extend(["-loop", "1", "-framerate", fps_str, "-t", f"{use_dur:.4f}", "-i", str(vert_png)])
+        inputs.extend(["-framerate", fps_str, "-i", str(vert_png)])
         inputs.extend(["-i", mix_rec.final_mix_wav])
 
         surf_hex = profile.design_tokens["surface_primary"].lstrip("#")
@@ -460,8 +540,8 @@ class TruthfulPackagingEngine:
             ";".join(v_Parts)
             + f";{concat_in}concat=n={num_beats}:v=1:a=0[vid];"
             + f"color=c=0x{surf_hex}:s=1080x1920:r={fps_str}:d={use_dur:.4f}[bg];"
-            + "[bg][vid]overlay=0:340[stage];"
-            + f"[{png_idx}:v]format=rgba,fade=t=in:st=0.2:d=0.3:alpha=1[ov];"
+            + f"[bg][vid]overlay=0:{stage_y0}[stage];"
+            + f"[{png_idx}:v]format=rgba,loop=loop=-1:size=1:start=0,fps={fps_str},trim=duration={use_dur:.4f},setpts=PTS-STARTPTS,fade=t=in:st=0.2:d=0.3:alpha=1[ov];"
             + "[stage][ov]overlay=0:0:format=auto,format=yuv420p[vout]"
         )
 
@@ -484,11 +564,15 @@ class TruthfulPackagingEngine:
 
         short_srt = out_dir / f"{spec.episode_id}_short.srt"
         short_vtt = out_dir / f"{spec.episode_id}_short.vtt"
-        audio_engine.align_captions_post_timing(profile, mix_rec, short_srt, short_vtt)
+        short_cues = audio_engine.align_captions_post_timing(profile, mix_rec, short_srt, short_vtt)
 
         meta = {
             "short_mp4": str(short_mp4),
             "short_srt": str(short_srt),
+            "short_vtt": str(short_vtt),
+            "caption_cues": len(short_cues),
+            "caption_delivery_policy": "soft_sidecar_srt_vtt_zero_burn_in",
+            "safe_zone_9x16": safe_zone_report,
             "resolution": "1080x1920",
             "encoder_id": enc_id,
             "visual_beats": num_beats,

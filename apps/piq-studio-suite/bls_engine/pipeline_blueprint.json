@@ -211,6 +211,34 @@
       "fish_voice_id": "fbc14faf0ae34ab5a87832ca467ef8b9"
     }
   },
+  "canonical_casts": {
+    "registry_module": "bls_engine.cast_registry",
+    "registry_json": "bls_engine/cast_registry.json",
+    "cast_1": {
+      "title": "CAST 1 - OUTBACK CRYPTIDS",
+      "rig_module": "bls_engine.lineup_seg1",
+      "setting": "Dusty Red-Earth Billabong Clearing at dusk",
+      "characters": ["MACKA", "SKINK", "WOMBO", "BINNY"]
+    },
+    "cast_2": {
+      "title": "CAST 2 - ROADHOUSE CREW",
+      "rig_module": "bls_engine.lineup_seg2",
+      "setting": "Sun-Baked Highway Servo Diner Counter & Pie Warmer",
+      "characters": ["STEVO", "SHAZZA", "GRUB", "FERGO"]
+    },
+    "cast_3": {
+      "title": "CAST 3 - SHED INVENTORS",
+      "rig_module": "bls_engine.lineup_seg3",
+      "setting": "Corrugated-Tin Backyard Shed with pegboard tools & glowing lawnmower core",
+      "characters": ["BRUCEY", "ZAPPA", "CHOOK", "TAZZA"]
+    },
+    "cast_4": {
+      "title": "CAST 4 - SHIRE RIVALS",
+      "rig_module": "bls_engine.lineup_seg4",
+      "setting": "Suburban Cul-De-Sac Fibro Fence, Wheelie Bin & Gumtree",
+      "characters": ["NEVILLE", "DOUGIE", "KAZZA", "SWOOP"]
+    }
+  },
   "pipeline_stages": [
     {
       "stage": 1,

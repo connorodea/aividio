@@ -1,7 +1,7 @@
 {
   "channel_id": "six_insider",
   "channel_name": "6ixInsider",
-  "profile_version": "2.1.0",
+  "profile_version": "2.2.0",
   "editorial_mode": "gaming_evidence_analysis",
   "require_competing_arguments": false,
   "require_epistemic_badges": true,
@@ -74,6 +74,28 @@
     "accent_secondary": "#FF2A85",
     "accent_warning": "#FFB800",
     "border_subtle": "rgba(0, 240, 255, 0.52)",
+    "border_hairline": "rgba(255,255,255,0.14)",
+    "surface_glass": "rgba(11, 14, 23, 0.86)",
+    "surface_elevated_glass": "rgba(20, 26, 43, 0.88)",
+    "backdrop_blur": "blur(14px)",
+    "specular_top_highlight": "rgba(255,255,255,0.18)",
+    "tracking_heading": "-0.02em",
+    "tracking_body": "-0.004em",
+    "tracking_kicker": "1.6px",
+    "tracking_numeric": "-0.01em",
+    "numeric_font_variant": "tabular-nums",
+    "wcag_contrast_level": "AAA",
+    "min_evidence_hold_sec": 3.2,
+    "component_min_hold_sec": {
+      "quotation_card": 3.2,
+      "document_highlight": 3.2,
+      "comparison_matrix": 3.2,
+      "numerical_chart": 3.2,
+      "timeline_sequence": 3.0,
+      "gaming_screenshot_annotation": 2.4,
+      "gaming_zoom_loupe": 2.6,
+      "sponsor_disclosure_card": 3.2
+    },
     "font_heading": "'Inter Display', 'Inter', 'Liberation Sans', sans-serif",
     "font_body": "'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif",
     "font_mono": "'Liberation Mono', 'DejaVu Sans Mono', monospace",
@@ -121,6 +143,18 @@
         920,
         1920,
         1080
+      ],
+      "yt_scrub_bar_avoid": [
+        0,
+        1032,
+        1920,
+        1080
+      ],
+      "yt_watermark_avoid": [
+        1748,
+        892,
+        1908,
+        1032
       ]
     },
     "safe_zones_9x16": {

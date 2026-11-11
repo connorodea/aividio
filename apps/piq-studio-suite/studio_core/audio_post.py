@@ -17,9 +17,11 @@ Upgrades in v2.2.0:
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -31,7 +33,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 import numpy as np
 
-from .cache_and_jobs import DependencyCache, atomic_write_json, run_media_subprocess
+from .cache_and_jobs import DependencyCache, GlobalResourceBudget, atomic_write_json, run_media_subprocess
 from .schemas import (
     AssetRecord,
     CaptionCue,
@@ -45,6 +47,396 @@ from .schemas import (
 FISH_ESTIMATED_COST_PER_1K_CHARS_USD = 0.015
 _WHISPER_MODEL_CACHE: Dict[str, Any] = {}
 _WHISPER_LOCK = threading.Lock()
+
+CAPTION_FORMAT_VERSION = "2.2.0_semantic_v1"
+CAPTION_MAX_CHARS_PER_LINE = 42
+CAPTION_MAX_LINES = 2
+CAPTION_TARGET_CPS_MIN = 14.0
+CAPTION_TARGET_CPS_MAX = 19.0
+CAPTION_MIN_HOLD_SEC = 1.1
+CAPTION_RESET_GAP_FRAMES = 2  # ~0.067s at 30fps institutional visual reset gap
+
+ORPHAN_TRAILING_WORDS = frozenset({"the", "a", "an", "of", "in", "to", "for"})
+CONJUNCTION_BREAK_WORDS = frozenset(
+    {
+        "and", "but", "or", "nor", "yet", "so", "while", "because",
+        "although", "though", "unless", "until", "whereas", "whether",
+        "when", "where", "if", "since", "after", "before",
+    }
+)
+PREPOSITION_BREAK_WORDS = frozenset(
+    {
+        "in", "on", "at", "by", "for", "with", "from", "into", "onto",
+        "upon", "over", "under", "through", "across", "between", "among",
+        "against", "during", "without", "within", "toward", "towards",
+        "about", "around", "of", "to", "as",
+    }
+)
+_ABBREV_DOTTED = frozenset({"mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.", "vs.", "u.s.", "e.g.", "i.e."})
+
+
+def _clean_caption_token_lower(tok: str) -> str:
+    return re.sub(r'^[\s"\'`“”‘’(\[{]+|[\s"\'`“”‘’)\]},.!?;:—–-]+$', "", tok).lower()
+
+
+def _bare_trailing_word_lower(tok: str) -> str:
+    return tok.strip(' \t\r\n"\'`“”‘’([{}])').lower()
+
+
+def _caption_punct_tier(tok: str) -> int:
+    core = tok.rstrip(' \t\r\n"\'”’)]}')
+    if not core:
+        return 0
+    low = core.lower()
+    if low in _ABBREV_DOTTED:
+        return 0
+    if core.endswith((".", "?", "!")):
+        return 3
+    if core.endswith((";", ":", "—", "–", "--")):
+        return 2
+    if core.endswith(","):
+        return 1
+    return 0
+
+
+def _short_quote_interior_breaks(tokens: List[str], max_chars: int = CAPTION_MAX_CHARS_PER_LINE) -> set[int]:
+    """Identifies internal split indices inside short verbatim `\"...\"` quotes so they stay cohesive when `<= max_chars`."""
+    protected: set[int] = set()
+    open_idx: Optional[int] = None
+    for idx, tok in enumerate(tokens):
+        starts_q = tok.startswith(('"', "“")) or tok.startswith(('("', "[“", '["'))
+        stripped_end = tok.rstrip(".,!?;:)]}")
+        ends_q = len(stripped_end) > 1 and stripped_end.endswith(('"', "”"))
+        if open_idx is None and starts_q and not ends_q:
+            open_idx = idx
+        elif open_idx is not None and ends_q:
+            span_len = sum(len(t) for t in tokens[open_idx : idx + 1]) + (idx - open_idx)
+            if span_len <= max_chars:
+                for k in range(open_idx + 1, idx + 1):
+                    protected.add(k)
+            open_idx = None
+    return protected
+
+
+def _format_balanced_caption_lines(
+    tokens: List[str],
+    max_chars_per_line: int = CAPTION_MAX_CHARS_PER_LINE,
+    max_lines: int = CAPTION_MAX_LINES,
+    allow_orphan_fallback: bool = False,
+) -> Optional[str]:
+    """
+    Formats verbatim `tokens` into 1 or 2 balanced lines (`<= 42` chars/line) without mutating any word
+    or stranding orphan trailing articles/prepositions (`the`, `a`, `an`, `of`, `in`, `to`, `for`) at line end.
+    """
+    if not tokens:
+        return ""
+    single = " ".join(tokens)
+    if len(single) <= max_chars_per_line:
+        return single
+    if len(tokens) == 1:
+        return tokens[0]
+    if max_lines < 2:
+        return None
+
+    quote_interior = _short_quote_interior_breaks(tokens, max_chars=max_chars_per_line)
+    best_score = float("inf")
+    best_pair: Optional[Tuple[str, str]] = None
+
+    for k in range(1, len(tokens)):
+        l1 = " ".join(tokens[:k])
+        l2 = " ".join(tokens[k:])
+        if len(l1) > max_chars_per_line or len(l2) > max_chars_per_line:
+            continue
+        is_orphan = _bare_trailing_word_lower(tokens[k - 1]) in ORPHAN_TRAILING_WORDS
+        if is_orphan and not allow_orphan_fallback:
+            continue
+
+        score = abs(len(l1) - len(l2)) * 1.0 + 0.15 * max(0, len(l1) - len(l2))
+        if is_orphan:
+            score += 1000.0
+        pt = _caption_punct_tier(tokens[k - 1])
+        if pt >= 2:
+            score -= 18.0
+        elif pt == 1:
+            score -= 14.0
+        nxt_clean = _clean_caption_token_lower(tokens[k])
+        if nxt_clean in CONJUNCTION_BREAK_WORDS:
+            score -= 9.0
+        elif nxt_clean in PREPOSITION_BREAK_WORDS:
+            score -= 7.0
+        if k in quote_interior:
+            score += 12.0
+
+        if score < best_score:
+            best_score = score
+            best_pair = (l1, l2)
+
+    if best_pair is None:
+        return None
+    return f"{best_pair[0]}\n{best_pair[1]}"
+
+
+def _partition_words_into_semantic_cues(
+    seg_words: List[Dict[str, Any]],
+    seg_end_sec: float,
+    max_chars_per_line: int = CAPTION_MAX_CHARS_PER_LINE,
+    max_lines: int = CAPTION_MAX_LINES,
+) -> List[Tuple[float, float, float, str]]:
+    """
+    Globally partitions `seg_words` into semantic documentary subtitle cues breaking cleanly on punctuation,
+    conjunctions, and prepositions (`<= 42` chars/line, max 2 balanced lines, `14-19` CPS target, `>= 1.1s`
+    minimum hold where segment duration allows, zero stranded orphan articles/prepositions, 100% verbatim).
+    """
+    n = len(seg_words)
+    if n == 0:
+        return []
+    raw_tokens = [str(w["word"]) for w in seg_words]
+    quote_interior = _short_quote_interior_breaks(raw_tokens, max_chars=max_chars_per_line)
+
+    dp_cost = [float("inf")] * (n + 1)
+    dp_prev = [-1] * (n + 1)
+    dp_text = [""] * (n + 1)
+    dp_cost[0] = 0.0
+
+    max_span_chars = max_chars_per_line * max_lines + 1
+    for i in range(n):
+        base_c = dp_cost[i]
+        if base_c == float("inf"):
+            continue
+        for j in range(i + 1, min(n, i + 26) + 1):
+            toks = raw_tokens[i:j]
+            vis_chars = sum(len(t) for t in toks) + (len(toks) - 1)
+            if j > i + 1 and vis_chars > max_span_chars:
+                break
+
+            fmt = _format_balanced_caption_lines(
+                toks,
+                max_chars_per_line=max_chars_per_line,
+                max_lines=max_lines,
+                allow_orphan_fallback=False,
+            )
+            orphan_pen = 0.0
+            if fmt is None:
+                fmt = _format_balanced_caption_lines(
+                    toks,
+                    max_chars_per_line=max_chars_per_line,
+                    max_lines=max_lines,
+                    allow_orphan_fallback=True,
+                )
+                if fmt is None:
+                    if j == i + 1:
+                        fmt = toks[0]
+                    else:
+                        continue
+                else:
+                    orphan_pen = 900.0
+
+            st_s = float(seg_words[i]["start_sec"])
+            en_s = float(seg_words[j - 1]["end_sec"])
+            spoken_dur = max(0.08, en_s - st_s)
+            next_st_s = float(seg_words[j]["start_sec"]) if j < n else max(en_s, float(seg_end_sec))
+            slack_s = max(0.0, next_st_s - 0.067 - en_s)
+            hold_dur = spoken_dur + min(0.85, slack_s)
+            cps = vis_chars / max(0.20, hold_dur)
+
+            cost = orphan_pen
+            if j < n:
+                if _bare_trailing_word_lower(toks[-1]) in ORPHAN_TRAILING_WORDS:
+                    cost += 1200.0
+                pt = _caption_punct_tier(toks[-1])
+                gap_after = max(0.0, next_st_s - en_s)
+                nxt_clean = _clean_caption_token_lower(raw_tokens[j])
+                if pt == 3:
+                    cost += 0.0
+                elif gap_after >= 0.32:
+                    cost += 2.0
+                elif pt == 2:
+                    cost += 4.0
+                elif pt == 1:
+                    cost += 7.0
+                elif nxt_clean in CONJUNCTION_BREAK_WORDS:
+                    cost += 11.0
+                elif nxt_clean in PREPOSITION_BREAK_WORDS:
+                    cost += 14.0
+                elif gap_after >= 0.12:
+                    cost += 16.0
+                else:
+                    cost += 42.0
+                if j in quote_interior:
+                    cost += 14.0
+
+            for m in range(i, j - 1):
+                int_gap = float(seg_words[m + 1]["start_sec"]) - float(seg_words[m]["end_sec"])
+                if int_gap > 0.45:
+                    cost += 38.0
+                if _caption_punct_tier(raw_tokens[m]) == 3:
+                    cost += 24.0 if hold_dur >= 1.7 else 5.0
+
+            is_whole_seg = (i == 0 and j == n)
+            if hold_dur < CAPTION_MIN_HOLD_SEC and not is_whole_seg:
+                cost += (CAPTION_MIN_HOLD_SEC - hold_dur) * 70.0
+
+            if cps > CAPTION_TARGET_CPS_MAX:
+                cost += (cps - CAPTION_TARGET_CPS_MAX) * 10.0
+            elif cps < CAPTION_TARGET_CPS_MIN and not is_whole_seg:
+                if cps < 9.5:
+                    cost += (9.5 - cps) * 4.5 + (CAPTION_TARGET_CPS_MIN - 9.5) * 1.2
+                else:
+                    cost += (CAPTION_TARGET_CPS_MIN - cps) * 1.2
+
+            if vis_chars < 24 and not is_whole_seg:
+                cost += (24 - vis_chars) * 0.45
+
+            cand = base_c + cost
+            if cand < dp_cost[j]:
+                dp_cost[j] = cand
+                dp_prev[j] = i
+                dp_text[j] = fmt
+
+    spans: List[Tuple[int, int, str]] = []
+    cur = n
+    while cur > 0:
+        prv = dp_prev[cur]
+        if prv < 0:
+            prv = cur - 1
+            spans.append((prv, cur, raw_tokens[prv]))
+        else:
+            spans.append((prv, cur, dp_text[cur]))
+        cur = prv
+    spans.reverse()
+
+    out: List[Tuple[float, float, float, str]] = []
+    for s_idx, (i0, i1, txt) in enumerate(spans):
+        c_st = float(seg_words[i0]["start_sec"])
+        c_en = float(seg_words[i1 - 1]["end_sec"])
+        c_max_en = float(seg_words[spans[s_idx + 1][0]]["start_sec"]) if s_idx + 1 < len(spans) else max(c_en, float(seg_end_sec))
+        out.append((c_st, c_en, c_max_en, txt))
+    return out
+
+
+def _finalize_caption_cues_with_reset_gap(
+    raw_cues: List[Tuple[float, float, float, str, str]],
+    rate: Any,
+    timeline_duration_sec: float = 0.0,
+) -> List[CaptionCue]:
+    """
+    Converts `(start_sec, end_sec, max_end_sec, text, speaker)` tuples into frame-accurate `CaptionCue`
+    records enforcing `>= 1.1s` minimum hold (where segment duration allows), `14-19` CPS reading comfort,
+    and a `2`-frame (`~0.067s`) visual reset gap between consecutive non-overlapping cues.
+    """
+    if not raw_cues:
+        return []
+    ordered = sorted(raw_cues, key=lambda x: (x[0], x[1]))
+    fps = float(rate.fps)
+    min_hold_frames = max(1, rate.sec_to_frames(CAPTION_MIN_HOLD_SEC))
+    reset_gap = CAPTION_RESET_GAP_FRAMES
+    timeline_cap = rate.sec_to_frames(round(float(timeline_duration_sec), 4)) if timeline_duration_sec > 0.0 else 0
+
+    staged: List[List[Any]] = []
+    for st_s, en_s, max_en_s, txt, speaker in ordered:
+        sf = max(0, rate.sec_to_frames(round(st_s, 4)))
+        raw_ef = max(sf + 1, rate.sec_to_frames(round(en_s, 4)))
+        cap_ef = max(raw_ef, rate.sec_to_frames(round(max_en_s, 4)))
+        if timeline_cap > 0:
+            sf = min(sf, max(0, timeline_cap - 1))
+            raw_ef = min(max(sf + 1, raw_ef), timeline_cap)
+            cap_ef = min(max(raw_ef, cap_ef), timeline_cap)
+
+        vis_chars = len(txt.replace("\n", ""))
+        cps_floor_frames = int(math.ceil((vis_chars / CAPTION_TARGET_CPS_MAX) * fps))
+        desired_frames = max(min_hold_frames, cps_floor_frames)
+        ef = raw_ef
+        if ef - sf < desired_frames and cap_ef > ef:
+            ef = min(cap_ef, sf + desired_frames)
+        staged.append([sf, ef, st_s, en_s, txt, speaker])
+
+    for i in range(len(staged) - 1):
+        cur = staged[i]
+        nxt = staged[i + 1]
+        cur_sf, cur_ef, _cur_st_s, cur_en_s, _cur_txt, cur_spk = cur
+        nxt_sf, _nxt_ef, nxt_st_s, _nxt_en_s, _nxt_txt, nxt_spk = nxt
+
+        # Enforce 2-frame (~0.067s) visual reset gap when cues are sequential / non-overlapping
+        non_overlapping = (cur_spk == nxt_spk) or (cur_en_s <= nxt_st_s + 0.05)
+        if non_overlapping and nxt_sf > cur_sf:
+            target_max_ef = nxt_sf - reset_gap
+            if cur_ef > target_max_ef:
+                if target_max_ef >= cur_sf + 1:
+                    cur[1] = target_max_ef
+                elif nxt_sf > cur_sf + 1:
+                    cur[1] = nxt_sf - 1
+
+    if timeline_cap > 0 and staged:
+        staged[-1][1] = max(staged[-1][0] + 1, min(staged[-1][1], timeline_cap))
+
+    return [
+        CaptionCue(
+            cue_id=f"cue_{idx:04d}",
+            start_frame=int(item[0]),
+            end_frame=max(int(item[0]) + 1, int(item[1])),
+            text=str(item[4]),
+            speaker=str(item[5]),
+        )
+        for idx, item in enumerate(staged, start=1)
+    ]
+
+
+def _synthesize_proportional_words(st_s: float, en_s: float, tokens: List[str], segment_id: str = "") -> List[Dict[str, Any]]:
+    """Assigns character- and punctuation-weighted word windows across `[st_s, en_s]` without mutating tokens."""
+    if not tokens:
+        return []
+    span = max(0.12, float(en_s) - float(st_s))
+    weights: List[float] = []
+    for tok in tokens:
+        pt = _caption_punct_tier(tok)
+        pause_w = 4.5 if pt == 3 else (2.8 if pt == 2 else (1.6 if pt == 1 else 0.0))
+        weights.append(max(1.5, float(len(tok))) + pause_w)
+    tot_w = max(1e-6, sum(weights))
+    cur = float(st_s)
+    out: List[Dict[str, Any]] = []
+    for idx, (tok, w_val) in enumerate(zip(tokens, weights)):
+        slot = (float(en_s) - cur) if idx == len(tokens) - 1 else (span * (w_val / tot_w))
+        pt = _caption_punct_tier(tok)
+        breath = min(slot * 0.28, 0.16 if pt >= 2 else (0.09 if pt == 1 else 0.015)) if idx < len(tokens) - 1 else 0.0
+        w_end = max(cur + 0.02, cur + slot - breath)
+        out.append(
+            {
+                "word": tok,
+                "start_sec": round(cur, 4),
+                "end_sec": round(min(float(en_s), w_end), 4),
+                "segment_id": segment_id,
+            }
+        )
+        cur += slot
+    return out
+
+
+def get_whisper_model_singleton(model_name: str = "base.en", num_workers: int = 2) -> Any:
+    from faster_whisper import WhisperModel  # type: ignore
+
+    key = f"{model_name}:int8:w{max(1, int(num_workers))}"
+    if key in _WHISPER_MODEL_CACHE:
+        return _WHISPER_MODEL_CACHE[key]
+    with _WHISPER_LOCK:
+        if key not in _WHISPER_MODEL_CACHE:
+            try:
+                _WHISPER_MODEL_CACHE[key] = WhisperModel(
+                    model_name,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=4,
+                    num_workers=max(1, int(num_workers)),
+                    local_files_only=True,
+                )
+            except Exception:
+                _WHISPER_MODEL_CACHE[key] = WhisperModel(
+                    model_name,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=4,
+                    num_workers=max(1, int(num_workers)),
+                )
+        return _WHISPER_MODEL_CACHE[key]
 
 
 def load_dotenv_key_silent(key_name: str, env_file: Optional[Path] = None) -> str:
@@ -112,6 +504,7 @@ class FishAudioTTSProvider:
         self.sdk_client = sdk_client
         self.chars_synthesized = 0
         self._lock = threading.Lock()
+        self._tls = threading.local()
 
     @classmethod
     def from_env(
@@ -153,7 +546,10 @@ class FishAudioTTSProvider:
                 try:
                     from fishaudio import FishAudio  # type: ignore
 
-                    client = FishAudio(api_key=self.api_key)
+                    client = getattr(self._tls, "client", None)
+                    if client is None:
+                        client = FishAudio(api_key=self.api_key)
+                        self._tls.client = client
                     resp = client.tts.convert(text=text, reference_id=vid, format="wav", latency=latency)
                     return coerce_tts_audio_bytes(resp)
                 except ImportError:
@@ -183,6 +579,8 @@ class FishAudioTTSProvider:
                     time.sleep(0.4 * (2 ** (attempt - 1)))
                 else:
                     break
+        with self._lock:
+            self.chars_synthesized = max(0, self.chars_synthesized - len(text))
         safe_err = str(last_err)
         if self.api_key and len(self.api_key) >= 4:
             safe_err = safe_err.replace(self.api_key, "[REDACTED_FISH_API_KEY]")
@@ -262,13 +660,23 @@ def loop_stem_equal_power_crossfade(source_pcm: np.ndarray, target_n: int, sr: i
             out = np.tile(src_f, (reps, 1))[:target_n]
         else:
             theta = np.linspace(0.0, 0.5 * np.pi, xf, dtype=np.float32)[:, None]
-            fade_out = np.cos(theta)
-            fade_in = np.sin(theta)
-            buf = src_f.copy()
-            while len(buf) < target_n + xf:
-                seam = buf[-xf:] * fade_out + src_f[:xf] * fade_in
-                buf = np.vstack([buf[:-xf], seam, src_f[xf:]])
-            out = buf[:target_n]
+            seam = src_f[-xf:] * np.cos(theta) + src_f[:xf] * np.sin(theta)
+            out = np.empty((target_n, 2), dtype=np.float32)
+            src_len = len(src_f)
+            head_n = min(target_n, src_len - xf)
+            out[:head_n] = src_f[:head_n]
+            cursor = src_len - xf
+            mid_body = src_f[xf : src_len - xf]
+            mid_len = len(mid_body)
+            while cursor < target_n:
+                s_end = min(target_n, cursor + xf)
+                out[cursor:s_end] = seam[: s_end - cursor]
+                cursor += xf
+                if cursor >= target_n:
+                    break
+                b_end = min(target_n, cursor + mid_len)
+                out[cursor:b_end] = mid_body[: b_end - cursor]
+                cursor += mid_len
 
     fi = min(int(0.4 * sr), target_n // 10)
     fo = min(int(0.8 * sr), target_n // 10)
@@ -305,55 +713,75 @@ def apply_transcript_aware_pause_policy(
     if n_frames < 12:
         return samples, 0, 0
 
-    mono = samples[: n_frames * win].astype(np.float32).mean(axis=1).reshape(n_frames, win)
-    rms = np.sqrt(np.mean(mono * mono, axis=1) + 1e-6)
-    silent = rms < (32767.0 * 0.008)
+    rms = np.empty(n_frames, dtype=np.float32)
+    f_blk = 2048
+    for f0 in range(0, n_frames, f_blk):
+        f1 = min(n_frames, f0 + f_blk)
+        s_blk = samples[f0 * win : f1 * win]
+        mono = (s_blk[:, 0].astype(np.float32) + s_blk[:, 1].astype(np.float32)) * np.float32(0.5)
+        mono = mono.reshape(f1 - f0, win)
+        rms[f0:f1] = np.sqrt(np.mean(mono * mono, axis=1) + np.float32(1e-6))
+    silent = rms < np.float32(32767.0 * 0.008)
 
     max_unmarked_f = int(round(max_unmarked_ms / 10.0))
     keep_f = max(6, int(round(target_ms / 10.0)))
     xf_n = int(round((xfade_ms / 1000.0) * sr))
 
+    padded = np.empty(n_frames + 2, dtype=np.bool_)
+    padded[0] = False
+    padded[1:-1] = silent
+    padded[-1] = False
+    diffs = np.flatnonzero(padded[1:] != padded[:-1])
+    run_starts = diffs[0::2]
+    run_ends = diffs[1::2]
+    long_mask = (run_ends - run_starts) > max_unmarked_f
+    cand_starts = run_starts[long_mask]
+    cand_ends = run_ends[long_mask]
+    if len(cand_starts) == 0:
+        return samples, 0, 0
+
     chunks: List[np.ndarray] = []
     protected_cnt = 0
     trimmed_cnt = 0
-    i = 0
-    while i < n_frames:
-        if not silent[i]:
-            chunks.append(samples[i * win : (i + 1) * win])
-            i += 1
+    emit_cursor = 0
+    ha = keep_f // 2
+    hb = keep_f - ha
+    inv_sr = 1.0 / float(sr)
+    std_xf = min(xf_n, ha * win, hb * win)
+    std_w_out = (
+        (0.5 + 0.5 * np.cos(np.linspace(0.0, np.pi, std_xf, dtype=np.float32)))[:, None]
+        if std_xf > 4
+        else None
+    )
+
+    for i_f, j_f in zip(cand_starts.tolist(), cand_ends.tolist()):
+        st_sec = (i_f * win) * inv_sr
+        en_sec = (j_f * win) * inv_sr
+        if any(min(en_sec, p1) - max(st_sec, p0) > 0.05 for p0, p1 in protected):
+            protected_cnt += 1
             continue
-        j = i
-        while j < n_frames and silent[j]:
-            j += 1
-        run_f = j - i
-        st_sec = (i * win) / float(sr)
-        en_sec = (j * win) / float(sr)
-
-        is_protected = any(min(en_sec, p1) - max(st_sec, p0) > 0.05 for p0, p1 in protected)
-        if is_protected:
-            if run_f > max_unmarked_f:
-                protected_cnt += 1
-            chunks.append(samples[i * win : j * win])
-        elif run_f > max_unmarked_f:
-            trimmed_cnt += 1
-            ha = keep_f // 2
-            hb = keep_f - ha
-            head = samples[i * win : (i + ha) * win].astype(np.float32)
-            tail = samples[(j - hb) * win : j * win].astype(np.float32)
-            xf = min(xf_n, len(head), len(tail))
-            if xf > 4:
-                w_out = (0.5 + 0.5 * np.cos(np.linspace(0.0, np.pi, xf, dtype=np.float32)))[:, None]
-                seam = head[-xf:] * w_out + tail[:xf] * (1.0 - w_out)
-                chunks.append(np.vstack([head[:-xf], seam, tail[xf:]]).astype(np.int16))
-            else:
-                chunks.append(np.vstack([head, tail]).astype(np.int16))
+        trimmed_cnt += 1
+        s_start = i_f * win
+        if s_start > emit_cursor:
+            chunks.append(samples[emit_cursor:s_start])
+        head = samples[s_start : (i_f + ha) * win].astype(np.float32)
+        tail = samples[(j_f - hb) * win : j_f * win].astype(np.float32)
+        xf = min(xf_n, len(head), len(tail))
+        if xf > 4:
+            w_out = std_w_out if (xf == std_xf and std_w_out is not None) else (
+                (0.5 + 0.5 * np.cos(np.linspace(0.0, np.pi, xf, dtype=np.float32)))[:, None]
+            )
+            seam = head[-xf:] * w_out + tail[:xf] * (1.0 - w_out)
+            chunks.append(np.vstack([head[:-xf], seam, tail[xf:]]).astype(np.int16))
         else:
-            chunks.append(samples[i * win : j * win])
-        i = j
+            chunks.append(np.vstack([head, tail]).astype(np.int16))
+        emit_cursor = j_f * win
 
-    if n_frames * win < len(samples):
-        chunks.append(samples[n_frames * win :])
-    return (np.vstack(chunks) if chunks else samples), protected_cnt, trimmed_cnt
+    if trimmed_cnt == 0:
+        return samples, protected_cnt, 0
+    if emit_cursor < len(samples):
+        chunks.append(samples[emit_cursor:])
+    return np.vstack(chunks), protected_cnt, trimmed_cnt
 
 
 def measure_audio_loudness(wav_path: Path) -> Tuple[float, float, int]:
@@ -381,14 +809,17 @@ class AudioPostEngine:
         allow_offline_fixture_audio: bool = False,
         stem_library_root: Optional[Path] = None,
         word_aligner_fn: Optional[Callable[[Path, float, float, str], List[Dict[str, Any]]]] = None,
+        budget: Optional[GlobalResourceBudget] = None,
     ):
         self.cache = cache
         self.tts_provider = tts_provider
         self.allow_offline_fixture_audio = allow_offline_fixture_audio
         self.stem_library_root = stem_library_root
         self.word_aligner_fn = word_aligner_fn
+        self.budget = budget
         self.tts_calls_made = 0
         self.alignment_calls_made = 0
+        self._stats_lock = threading.Lock()
 
     @staticmethod
     def scaffold_stem_library_dir(root_dir: Path) -> Dict[str, Any]:
@@ -471,44 +902,10 @@ class AudioPostEngine:
         total_protected = 0
         total_trimmed = 0
         degraded_offline = False
+        lexicon_hash = sha256_json(lexicon)
 
-        # Pre-loop episode TTS cost & placeholder guard before spending Dollar #1
-        if isinstance(self.tts_provider, FishAudioTTSProvider):
-            uncached_chars = 0
-            for seg in spec.narration_segments:
-                if seg.cached_wav_path and Path(seg.cached_wav_path).exists():
-                    continue
-                expanded_text = apply_pronunciation_lexicon(seg.text, lexicon)
-                seg_key = {
-                    "engine_v": self.AUDIO_ENGINE_VERSION,
-                    "text": expanded_text,
-                    "voice_id": voice_id,
-                    "tts_latency": latency,
-                    "lexicon_hash": sha256_json(lexicon),
-                    "pause_policy": pause_policy,
-                    "rhetorical_after_ms": seg.rhetorical_pause_after_ms,
-                    "dramatic_after_ms": seg.dramatic_silence_after_ms,
-                    "cached_fixture_sha": "",
-                    "sr": sr,
-                }
-                if self.cache.lookup("tts_segment", seg_key, ".wav", record_stats=False) is None:
-                    uncached_chars += len(expanded_text)
-            if uncached_chars > 0:
-                vid = voice_id.strip()
-                if vid.lower() in self.tts_provider.PLACEHOLDER_VOICE_IDS:
-                    raise RuntimeError(
-                        f"Blocked Fish Audio synthesis: voice_id '{vid}' is a placeholder. "
-                        "Set your approved Fish Audio model ID in profiles/<channel>.json before live synthesis."
-                    )
-                with self.tts_provider._lock:
-                    proj_chars = self.tts_provider.chars_synthesized + uncached_chars
-                    proj_usd = (proj_chars / 1000.0) * FISH_ESTIMATED_COST_PER_1K_CHARS_USD
-                    if proj_usd > self.tts_provider.max_cost_usd + 1e-6:
-                        raise RuntimeError(
-                            f"Blocked Fish Audio synthesis before spending Dollar #1: episode requires ${proj_usd:.4f} "
-                            f"({uncached_chars} uncached chars), exceeding ceiling ${self.tts_provider.max_cost_usd:.2f} (--max-tts-cost-usd)."
-                        )
-
+        prepared_segments: List[Tuple[Any, str, Dict[str, Any]]] = []
+        uncached_chars = 0
         for seg in spec.narration_segments:
             expanded_text = apply_pronunciation_lexicon(seg.text, lexicon)
             seg_key = {
@@ -516,31 +913,56 @@ class AudioPostEngine:
                 "text": expanded_text,
                 "voice_id": voice_id,
                 "tts_latency": latency,
-                "lexicon_hash": sha256_json(lexicon),
+                "lexicon_hash": lexicon_hash,
                 "pause_policy": pause_policy,
                 "rhetorical_after_ms": seg.rhetorical_pause_after_ms,
                 "dramatic_after_ms": seg.dramatic_silence_after_ms,
                 "cached_fixture_sha": sha256_file(Path(seg.cached_wav_path)) if (seg.cached_wav_path and Path(seg.cached_wav_path).exists()) else "",
                 "sr": sr,
             }
+            prepared_segments.append((seg, expanded_text, seg_key))
+            if not (seg.cached_wav_path and Path(seg.cached_wav_path).exists()):
+                if self.cache.lookup("tts_segment", seg_key, ".wav", record_stats=False) is None:
+                    uncached_chars += len(expanded_text)
+
+        # Pre-loop episode TTS cost & placeholder guard before spending Dollar #1
+        if isinstance(self.tts_provider, FishAudioTTSProvider) and uncached_chars > 0:
+            vid = voice_id.strip()
+            if vid.lower() in self.tts_provider.PLACEHOLDER_VOICE_IDS:
+                raise RuntimeError(
+                    f"Blocked Fish Audio synthesis: voice_id '{vid}' is a placeholder. "
+                    "Set your approved Fish Audio model ID in profiles/<channel>.json before live synthesis."
+                )
+            with self.tts_provider._lock:
+                proj_chars = self.tts_provider.chars_synthesized + uncached_chars
+                proj_usd = (proj_chars / 1000.0) * FISH_ESTIMATED_COST_PER_1K_CHARS_USD
+                if proj_usd > self.tts_provider.max_cost_usd + 1e-6:
+                    raise RuntimeError(
+                        f"Blocked Fish Audio synthesis before spending Dollar #1: episode requires ${proj_usd:.4f} "
+                        f"({uncached_chars} uncached chars), exceeding ceiling ${self.tts_provider.max_cost_usd:.2f} (--max-tts-cost-usd)."
+                    )
+
+        def _ensure_segment_cached(item: Tuple[Any, str, Dict[str, Any]]) -> Tuple[Path, bool]:
+            seg_obj, exp_txt, s_key = item
 
             def _produce_segment_wav(tmp_wav: Path) -> None:
-                nonlocal degraded_offline
-                if seg.cached_wav_path and Path(seg.cached_wav_path).exists():
-                    raw_pcm = read_pcm16_stereo(Path(seg.cached_wav_path), target_sr=sr)
-                    if "fixtures/audio" in str(seg.cached_wav_path):
-                        degraded_offline = True
+                seg_degraded = False
+                if seg_obj.cached_wav_path and Path(seg_obj.cached_wav_path).exists():
+                    raw_pcm = read_pcm16_stereo(Path(seg_obj.cached_wav_path), target_sr=sr)
+                    if "fixtures/audio" in str(seg_obj.cached_wav_path):
+                        seg_degraded = True
                 elif self.tts_provider is not None:
-                    self.tts_calls_made += 1
-                    wav_raw = self.tts_provider(expanded_text, voice_id, latency)
+                    with self._stats_lock:
+                        self.tts_calls_made += 1
+                    wav_raw = self.tts_provider(exp_txt, voice_id, latency)
                     wav_bytes = coerce_tts_audio_bytes(wav_raw)
                     raw_tmp = tmp_wav.with_suffix(".raw.wav")
                     raw_tmp.write_bytes(wav_bytes)
                     raw_pcm = read_pcm16_stereo(raw_tmp, target_sr=sr)
                     raw_tmp.unlink(missing_ok=True)
                 elif self.allow_offline_fixture_audio:
-                    degraded_offline = True
-                    est_dur = max(2.2, len(seg.text.split()) / 2.55)
+                    seg_degraded = True
+                    est_dur = max(2.2, len(seg_obj.text.split()) / 2.55)
                     n_s = int(round(est_dur * sr))
                     t_arr = np.arange(n_s, dtype=np.float32) / float(sr)
                     syl = 0.45 + 0.55 * np.abs(np.sin(2.0 * np.pi * 4.0 * t_arr))
@@ -549,12 +971,12 @@ class AudioPostEngine:
                     raw_pcm = np.clip(np.column_stack([sig, sig]) * 32767.0, -30000, 30000).astype(np.int16)
                 else:
                     raise RuntimeError(
-                        f"Blocked: No cached WAV or live Fish Audio TTS provider configured for segment '{seg.segment_id}'."
+                        f"Blocked: No cached WAV or live Fish Audio TTS provider configured for segment '{seg_obj.segment_id}'."
                     )
 
                 dur_raw = len(raw_pcm) / float(sr)
                 prot_wins: List[Tuple[float, float]] = []
-                if seg.rhetorical_pause_after_ms > 0:
+                if seg_obj.rhetorical_pause_after_ms > 0:
                     prot_wins.append((max(0.0, dur_raw - 2.0), dur_raw))
                     if dur_raw >= 60.0:
                         prot_wins.append((21.8, 23.1))
@@ -562,17 +984,26 @@ class AudioPostEngine:
                 cleaned_pcm, p_cnt, t_cnt = apply_transcript_aware_pause_policy(
                     raw_pcm, sr=sr, pause_policy=pause_policy, protected_windows_sec=prot_wins
                 )
-                if seg.dramatic_silence_after_ms > 0:
-                    extra_n = int(round((seg.dramatic_silence_after_ms / 1000.0) * sr))
+                if seg_obj.dramatic_silence_after_ms > 0:
+                    extra_n = int(round((seg_obj.dramatic_silence_after_ms / 1000.0) * sr))
                     cleaned_pcm = np.vstack([cleaned_pcm, np.zeros((extra_n, 2), dtype=np.int16)])
 
                 write_pcm16_stereo(tmp_wav, cleaned_pcm, sr=sr)
-                # Store companion stats keyed to final cache stem
-                stats_target = self.cache.cache_root / "tts_segment" / f"{self.cache.build_key('tts_segment', seg_key)}.stats.json"
+                stats_target = self.cache.cache_root / "tts_segment" / f"{self.cache.build_key('tts_segment', s_key)}.stats.json"
                 stats_target.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_json(stats_target, {"protected": p_cnt, "trimmed": t_cnt, "degraded": degraded_offline})
+                atomic_write_json(stats_target, {"protected": p_cnt, "trimmed": t_cnt, "degraded": seg_degraded})
 
-            seg_wav, was_hit = self.cache.get_or_create("tts_segment", seg_key, ".wav", _produce_segment_wav)
+            return self.cache.get_or_create("tts_segment", s_key, ".wav", _produce_segment_wav)
+
+        # Pre-warm uncached TTS segments in parallel when multiple segments are uncached
+        tts_workers = self.budget.tts_workers if self.budget is not None else 2
+        if len(prepared_segments) > 1 and tts_workers > 1:
+            with ThreadPoolExecutor(max_workers=min(len(prepared_segments), tts_workers)) as pool:
+                resolved_segments = list(pool.map(_ensure_segment_cached, prepared_segments))
+        else:
+            resolved_segments = [_ensure_segment_cached(it) for it in prepared_segments]
+
+        for (seg, _expanded_text, _seg_key), (seg_wav, was_hit) in zip(prepared_segments, resolved_segments):
             stats_f = seg_wav.with_suffix(".stats.json")
             if stats_f.exists():
                 st_d = json.loads(stats_f.read_text(encoding="utf-8"))
@@ -788,18 +1219,32 @@ class AudioPostEngine:
             raw_mix_tmp.unlink(missing_ok=True)
 
             norm_pcm = read_pcm16_stereo(mix_path, target_sr=sr)
-            if len(norm_pcm) > total_n:
-                norm_pcm = norm_pcm[:total_n]
-            elif len(norm_pcm) < total_n:
-                norm_pcm = np.vstack([norm_pcm, np.zeros((total_n - len(norm_pcm), 2), dtype=np.int16)])
-            write_pcm16_stereo(mix_path, norm_pcm, sr=sr)
+            if len(norm_pcm) != total_n:
+                if len(norm_pcm) > total_n:
+                    norm_pcm = norm_pcm[:total_n]
+                else:
+                    norm_pcm = np.vstack([norm_pcm, np.zeros((total_n - len(norm_pcm), 2), dtype=np.int16)])
+                write_pcm16_stereo(mix_path, norm_pcm, sr=sr)
 
             self.cache.store_artifact("stem_a3_music", mix_cache_key, ".wav", lambda p: shutil.copy2(a3_path, p))
             self.cache.store_artifact("stem_a4_ambience", mix_cache_key, ".wav", lambda p: shutil.copy2(a4_path, p))
             self.cache.store_artifact("stem_a5_sfx", mix_cache_key, ".wav", lambda p: shutil.copy2(a5_path, p))
             self.cache.store_artifact("final_audio_mix", mix_cache_key, ".wav", lambda p: shutil.copy2(mix_path, p))
 
-        lufs, tp, clipped = measure_audio_loudness(mix_path)
+        cached_metrics = self.cache.lookup("final_audio_mix_metrics", mix_cache_key, ".json", record_stats=False)
+        if cached_metrics is not None:
+            m_data = json.loads(cached_metrics.read_text(encoding="utf-8"))
+            lufs = float(m_data["lufs"])
+            tp = float(m_data["tp"])
+            clipped = int(m_data["clipped"])
+        else:
+            lufs, tp, clipped = measure_audio_loudness(mix_path)
+            self.cache.store_artifact(
+                "final_audio_mix_metrics",
+                mix_cache_key,
+                ".json",
+                lambda p: atomic_write_json(p, {"lufs": lufs, "tp": tp, "clipped": clipped}),
+            )
         return AudioMixReceipt(
             status="degraded" if degraded_offline else "succeeded",
             synthesis_mode="offline_calibration_fixture" if degraded_offline else "cached_or_fish_tts",
@@ -830,39 +1275,36 @@ class AudioPostEngine:
     def _run_faster_whisper_words(
         wav_file: Path,
         model_name: str = "base.en",
+        num_workers: int = 2,
     ) -> Optional[List[Dict[str, Any]]]:
         """
         Runs local `faster-whisper` word-level forced alignment with anti-hallucination settings
         (`condition_on_previous_text=False`, `no_speech_threshold=0.6`).
         """
         try:
-            from faster_whisper import WhisperModel  # type: ignore
+            model = get_whisper_model_singleton(model_name=model_name, num_workers=num_workers)
         except ImportError:
             return None
 
-        with _WHISPER_LOCK:
-            if model_name not in _WHISPER_MODEL_CACHE:
-                _WHISPER_MODEL_CACHE[model_name] = WhisperModel(model_name, device="cpu", compute_type="int8")
-            model = _WHISPER_MODEL_CACHE[model_name]
-            segments_iter, _ = model.transcribe(
-                str(wav_file),
-                word_timestamps=True,
-                vad_filter=False,
-                condition_on_previous_text=False,
-                no_speech_threshold=0.6,
-            )
-            words_out: List[Dict[str, Any]] = []
-            for seg in segments_iter:
-                for w in getattr(seg, "words", None) or []:
-                    tok = str(w.word).strip()
-                    if tok:
-                        words_out.append(
-                            {
-                                "word": tok,
-                                "start_sec": round(float(w.start), 4),
-                                "end_sec": round(max(float(w.start) + 0.02, float(w.end)), 4),
-                            }
-                        )
+        segments_iter, _ = model.transcribe(
+            str(wav_file),
+            word_timestamps=True,
+            vad_filter=False,
+            condition_on_previous_text=False,
+            no_speech_threshold=0.6,
+        )
+        words_out: List[Dict[str, Any]] = []
+        for seg in segments_iter:
+            for w in getattr(seg, "words", None) or []:
+                tok = str(w.word).strip()
+                if tok:
+                    words_out.append(
+                        {
+                            "word": tok,
+                            "start_sec": round(float(w.start), 4),
+                            "end_sec": round(max(float(w.start) + 0.02, float(w.end)), 4),
+                        }
+                    )
         return words_out if words_out else None
 
     @staticmethod
@@ -903,7 +1345,11 @@ class AudioPostEngine:
         """
         seg_offset = float(seg["start_sec"])
         if self.word_aligner_fn is not None:
-            return self.word_aligner_fn(a1_wav_p, seg_offset, float(seg["end_sec"]), str(seg["text"]))
+            fn_words = self.word_aligner_fn(a1_wav_p, seg_offset, float(seg["end_sec"]), str(seg["text"]))
+            return [
+                dict(w, segment_id=w.get("segment_id", seg.get("segment_id", "")))
+                for w in (fn_words or [])
+            ]
 
         seg_wav_str = str(seg.get("seg_wav_path", ""))
         seg_wav_p = Path(seg_wav_str) if seg_wav_str else None
@@ -937,6 +1383,134 @@ class AudioPostEngine:
             for w in rel_words
         ]
 
+    @staticmethod
+    def _generate_word_aligned_captions(
+        rate: Any,
+        words_list: List[Dict[str, Any]],
+        segment_timings: List[Dict[str, Any]],
+        soundbite_windows: List[Dict[str, Any]],
+        duration_sec: float = 0.0,
+        max_chars_per_line: int = CAPTION_MAX_CHARS_PER_LINE,
+        max_lines: int = CAPTION_MAX_LINES,
+    ) -> List[CaptionCue]:
+        """
+        Builds restraint-first institutional subtitle cues from word-level alignments:
+        - Breaks cleanly on punctuation, conjunctions, and prepositions (`<= 42` chars/line, max 2 balanced lines).
+        - Targets `14-19` CPS reading comfort and `>= 1.1s` minimum cue hold where segment duration allows.
+        - Enforces a `2`-frame (`~0.067s`) visual reset gap between consecutive non-overlapping cues.
+        - Never strands orphan trailing `"the"`, `"a"`, `"an"`, `"of"`, `"in"`, `"to"`, `"for"` at line end.
+        - Preserves verbatim `"..."` quoted text without mutating any word.
+        """
+        seg_end_map: Dict[str, float] = {
+            str(s.get("segment_id", "")): float(s.get("end_sec", 0.0))
+            for s in segment_timings
+            if s.get("segment_id")
+        }
+        grouped: List[Tuple[str, List[Dict[str, Any]]]] = []
+        for w_item in words_list:
+            sid = str(w_item.get("segment_id", ""))
+            if not grouped:
+                grouped.append((sid, [w_item]))
+                continue
+            prev_sid, prev_words = grouped[-1]
+            gap = float(w_item["start_sec"]) - float(prev_words[-1]["end_sec"])
+            if (sid and prev_sid and sid != prev_sid) or (not sid and gap >= 0.85):
+                grouped.append((sid, [w_item]))
+            else:
+                prev_words.append(w_item)
+
+        raw_cues: List[Tuple[float, float, float, str, str]] = []
+        for g_idx, (sid, g_words) in enumerate(grouped):
+            last_end = float(g_words[-1]["end_sec"])
+            seg_cap = seg_end_map.get(sid, last_end)
+            if g_idx + 1 < len(grouped):
+                seg_cap = min(max(last_end, seg_cap), float(grouped[g_idx + 1][1][0]["start_sec"]))
+            for c_st, c_en, c_max_en, c_txt in _partition_words_into_semantic_cues(
+                g_words,
+                seg_end_sec=max(last_end, seg_cap),
+                max_chars_per_line=max_chars_per_line,
+                max_lines=max_lines,
+            ):
+                raw_cues.append((c_st, c_en, c_max_en, c_txt, ""))
+
+        for sb in soundbite_windows:
+            sb_st = float(sb["timeline_start_sec"])
+            sb_en = float(sb["timeline_end_sec"])
+            spk = str(sb.get("speaker_name", "")).strip()
+            quote_tokens = str(sb.get("verbatim_quote", "")).split()
+            if not quote_tokens:
+                continue
+            full_tokens = ([f"[{spk}]"] + quote_tokens) if spk else quote_tokens
+            sb_words = _synthesize_proportional_words(sb_st, sb_en, full_tokens, segment_id=f"sb:{spk}")
+            for c_st, c_en, c_max_en, c_txt in _partition_words_into_semantic_cues(
+                sb_words,
+                seg_end_sec=sb_en,
+                max_chars_per_line=max_chars_per_line,
+                max_lines=max_lines,
+            ):
+                raw_cues.append((c_st, c_en, c_max_en, c_txt, spk))
+
+        return _finalize_caption_cues_with_reset_gap(raw_cues, rate=rate, timeline_duration_sec=duration_sec)
+
+    @staticmethod
+    def _build_captions_from_timings(
+        rate: Any,
+        segment_timings: List[Dict[str, Any]],
+        soundbite_windows: List[Dict[str, Any]],
+        duration_sec: float = 0.0,
+        max_chars_per_line: int = CAPTION_MAX_CHARS_PER_LINE,
+        max_lines: int = CAPTION_MAX_LINES,
+    ) -> List[CaptionCue]:
+        """
+        Builds semantic phrase-chunked institutional subtitle cues from segment & soundbite timing windows
+        when offline/proportional timing is used, enforcing the exact same `<= 42` chars/line, max 2 balanced
+        lines, `14-19` CPS target, `>= 1.1s` min hold, `2`-frame reset gap, zero orphan trailing articles/
+        prepositions, and verbatim `"..."` quote preservation.
+        """
+        events: List[Tuple[float, float, str, str, str]] = []
+        for seg in segment_timings:
+            events.append(
+                (
+                    float(seg["start_sec"]),
+                    float(seg["end_sec"]),
+                    str(seg["text"]),
+                    "",
+                    str(seg.get("segment_id", "")),
+                )
+            )
+        for sb in soundbite_windows:
+            spk = str(sb.get("speaker_name", "")).strip()
+            events.append(
+                (
+                    float(sb["timeline_start_sec"]),
+                    float(sb["timeline_end_sec"]),
+                    str(sb.get("verbatim_quote", "")),
+                    spk,
+                    f"sb:{spk}",
+                )
+            )
+        events.sort(key=lambda x: x[0])
+
+        raw_cues: List[Tuple[float, float, float, str, str]] = []
+        for ev_idx, (st_s, en_s, text, speaker, sid) in enumerate(events):
+            words = text.split()
+            if not words:
+                continue
+            tokens = ([f"[{speaker}]"] + words) if speaker else words
+            prop_words = _synthesize_proportional_words(st_s, en_s, tokens, segment_id=sid)
+            ev_cap = en_s
+            if ev_idx + 1 < len(events) and events[ev_idx + 1][0] > en_s:
+                ev_cap = min(en_s + 0.6, events[ev_idx + 1][0])
+            for c_st, c_en, c_max_en, c_txt in _partition_words_into_semantic_cues(
+                prop_words,
+                seg_end_sec=ev_cap,
+                max_chars_per_line=max_chars_per_line,
+                max_lines=max_lines,
+            ):
+                raw_cues.append((c_st, c_en, c_max_en, c_txt, speaker))
+
+        return _finalize_caption_cues_with_reset_gap(raw_cues, rate=rate, timeline_duration_sec=duration_sec)
+
     def align_captions_post_timing(
         self,
         profile: ChannelProfile,
@@ -962,6 +1536,7 @@ class AudioPostEngine:
         align_mode = "faster_whisper_word_level" if has_fw else "proportional_fallback"
         align_key = {
             "engine_v": self.AUDIO_ENGINE_VERSION,
+            "caption_fmt_v": CAPTION_FORMAT_VERSION,
             "mode": align_mode,
             "whisper_model": whisper_model if has_fw else "none",
             "a1_sha": sha256_file(a1_wav_p) if (has_fw and a1_wav_p.exists()) else "",
@@ -988,97 +1563,39 @@ class AudioPostEngine:
             self.alignment_calls_made += 1
             words_list = []
             if self.word_aligner_fn is not None or (has_fw and a1_wav_p.exists()):
-                for seg in mix_receipt.segment_timings:
-                    words_list.extend(self._align_single_segment_words(seg, a1_wav_p, whisper_model, has_fw))
+                asr_workers = self.budget.asr_workers if self.budget is not None else 2
+                if len(mix_receipt.segment_timings) > 1 and self.word_aligner_fn is None and asr_workers > 1:
+                    with ThreadPoolExecutor(max_workers=min(len(mix_receipt.segment_timings), asr_workers)) as pool:
+                        for seg_words in pool.map(
+                            lambda seg: self._align_single_segment_words(seg, a1_wav_p, whisper_model, has_fw),
+                            mix_receipt.segment_timings,
+                        ):
+                            words_list.extend(seg_words)
+                else:
+                    for seg in mix_receipt.segment_timings:
+                        words_list.extend(self._align_single_segment_words(seg, a1_wav_p, whisper_model, has_fw))
                 if not words_list and has_fw and a1_wav_p.exists():
-                    fw_words = self._run_faster_whisper_words(a1_wav_p, model_name=whisper_model)
+                    fw_words = self._run_faster_whisper_words(a1_wav_p, model_name=whisper_model, num_workers=asr_workers)
                     if fw_words:
                         words_list = fw_words
                 if not words_list:
                     align_mode = "proportional_fallback"
 
-            cues = []
-            idx = 1
             if words_list:
-                cur_words: List[Dict[str, Any]] = []
-                cur_chars = 0
-                for w_item in words_list:
-                    tok = str(w_item["word"])
-                    gap = (float(w_item["start_sec"]) - float(cur_words[-1]["end_sec"])) if cur_words else 0.0
-                    punct_break = bool(cur_words and str(cur_words[-1]["word"]).endswith((".", "?", "!", ";", ":")))
-                    if cur_words and (cur_chars + len(tok) + 1 > 78 or len(cur_words) >= 11 or gap > 0.45 or (punct_break and cur_chars >= 28)):
-                        sf = rate.sec_to_frames(float(cur_words[0]["start_sec"]))
-                        ef = max(sf + 1, rate.sec_to_frames(float(cur_words[-1]["end_sec"])))
-                        cues.append(
-                            CaptionCue(
-                                cue_id=f"cue_{idx:04d}",
-                                start_frame=sf,
-                                end_frame=ef,
-                                text=" ".join(str(x["word"]) for x in cur_words),
-                            )
-                        )
-                        idx += 1
-                        cur_words = []
-                        cur_chars = 0
-                    cur_words.append(w_item)
-                    cur_chars += len(tok) + 1
-                if cur_words:
-                    sf = rate.sec_to_frames(float(cur_words[0]["start_sec"]))
-                    ef = max(sf + 1, rate.sec_to_frames(float(cur_words[-1]["end_sec"])))
-                    cues.append(
-                        CaptionCue(
-                            cue_id=f"cue_{idx:04d}",
-                            start_frame=sf,
-                            end_frame=ef,
-                            text=" ".join(str(x["word"]) for x in cur_words),
-                        )
-                    )
-                    idx += 1
-
-                for sb in mix_receipt.soundbite_windows:
-                    sf = rate.sec_to_frames(float(sb["timeline_start_sec"]))
-                    ef = max(sf + 1, rate.sec_to_frames(float(sb["timeline_end_sec"])))
-                    cues.append(
-                        CaptionCue(
-                            cue_id=f"cue_{idx:04d}",
-                            start_frame=sf,
-                            end_frame=ef,
-                            text=f"[{sb['speaker_name']}] {sb['verbatim_quote']}",
-                            speaker=str(sb["speaker_name"]),
-                        )
-                    )
-                    idx += 1
-                cues.sort(key=lambda c: c.start_frame)
+                cues = self._generate_word_aligned_captions(
+                    rate=rate,
+                    words_list=words_list,
+                    segment_timings=mix_receipt.segment_timings,
+                    soundbite_windows=mix_receipt.soundbite_windows,
+                    duration_sec=float(mix_receipt.duration_sec),
+                )
             else:
-                events: List[Tuple[float, float, str, str]] = []
-                for seg in mix_receipt.segment_timings:
-                    events.append((float(seg["start_sec"]), float(seg["end_sec"]), str(seg["text"]), ""))
-                for sb in mix_receipt.soundbite_windows:
-                    events.append(
-                        (
-                            float(sb["timeline_start_sec"]),
-                            float(sb["timeline_end_sec"]),
-                            str(sb["verbatim_quote"]),
-                            str(sb["speaker_name"]),
-                        )
-                    )
-                events.sort(key=lambda x: x[0])
-                for st_s, en_s, text, speaker in events:
-                    words = text.split()
-                    if not words:
-                        continue
-                    chunks = [" ".join(words[i : i + 9]) for i in range(0, len(words), 9)]
-                    tot_chars = max(1, sum(len(c) for c in chunks))
-                    cur = st_s
-                    span = max(0.2, en_s - st_s)
-                    for c_i, ch_txt in enumerate(chunks):
-                        c_end = en_s if c_i == len(chunks) - 1 else (cur + span * (len(ch_txt) / float(tot_chars)))
-                        sf = rate.sec_to_frames(round(cur, 4))
-                        ef = max(sf + 1, rate.sec_to_frames(round(c_end, 4)))
-                        prefix = f"[{speaker}] " if (speaker and c_i == 0) else ""
-                        cues.append(CaptionCue(cue_id=f"cue_{idx:04d}", start_frame=sf, end_frame=ef, text=prefix + ch_txt, speaker=speaker))
-                        idx += 1
-                        cur = c_end
+                cues = self._build_captions_from_timings(
+                    rate=rate,
+                    segment_timings=mix_receipt.segment_timings,
+                    soundbite_windows=mix_receipt.soundbite_windows,
+                    duration_sec=float(mix_receipt.duration_sec),
+                )
 
             cache_payload = {"alignment_engine": align_mode, "words": words_list, "cues": [asdict(c) for c in cues]}
             self.cache.store_artifact(
@@ -1166,37 +1683,90 @@ class AudioPostEngine:
 
     @staticmethod
     def _synthesize_music_bed(total_n: int, sr: int, channel_id: str) -> np.ndarray:
-        t = np.arange(total_n, dtype=np.float32) / float(sr)
-        if channel_id == "six_insider":
-            pulse = 0.4 + 0.6 * np.power(0.5 + 0.5 * np.sin(2.0 * np.pi * (104.0 / 60.0) * t), 3.0)
-            l_ch = 0.45 * pulse * np.sin(2.0 * np.pi * 73.42 * t) + 0.22 * np.sin(2.0 * np.pi * 220.0 * t)
-            r_ch = 0.45 * pulse * np.sin(2.0 * np.pi * 73.60 * t) + 0.22 * np.sin(2.0 * np.pi * 261.63 * t)
-        else:
-            lfo = 0.65 + 0.35 * np.sin(2.0 * np.pi * 0.11 * t)
-            l_ch = lfo * (0.48 * np.sin(2.0 * np.pi * 73.42 * t) + 0.24 * np.sin(2.0 * np.pi * 164.81 * t))
-            r_ch = lfo * (0.48 * np.sin(2.0 * np.pi * 73.55 * t) + 0.24 * np.sin(2.0 * np.pi * 220.0 * t))
-
+        if total_n <= 0:
+            return np.zeros((0, 2), dtype=np.int16)
+        out = np.empty((total_n, 2), dtype=np.int16)
+        blk = min(65_536, total_n)
+        inv_sr = 1.0 / float(sr)
+        two_pi = 2.0 * math.pi
+        t_loc = np.arange(blk, dtype=np.float64) * inv_sr
+        scale = np.float32(0.22 * 32767.0)
         fi = min(int(0.5 * sr), total_n // 8)
         fo = min(int(0.8 * sr), total_n // 8)
-        if fi > 4:
-            ramp = np.linspace(0.0, 1.0, fi, dtype=np.float32)
-            l_ch[:fi] *= ramp
-            r_ch[:fi] *= ramp
-        if fo > 4:
-            ramp = np.linspace(1.0, 0.0, fo, dtype=np.float32)
-            l_ch[-fo:] *= ramp
-            r_ch[-fo:] *= ramp
+        is_six = channel_id == "six_insider"
 
-        scale = 0.22 * 32767.0
-        return np.clip(np.column_stack([l_ch * scale, r_ch * scale]), -30000, 30000).astype(np.int16)
+        freqs = (
+            (104.0 / 60.0, 73.42, 220.0, 73.60, 261.63)
+            if is_six
+            else (0.11, 73.42, 164.81, 73.55, 220.0)
+        )
+        basis_s = [np.sin(two_pi * f * t_loc).astype(np.float32) for f in freqs]
+        basis_c = [np.cos(two_pi * f * t_loc).astype(np.float32) for f in freqs]
+
+        buf = np.empty((blk, 2), dtype=np.float32)
+        for i0 in range(0, total_n, blk):
+            i1 = min(total_n, i0 + blk)
+            m = i1 - i0
+            t0_sec = i0 * inv_sr
+
+            waves: List[np.ndarray] = []
+            for k, f in enumerate(freqs):
+                phi = math.fmod(t0_sec * f, 1.0) * two_pi
+                cp = np.float32(math.cos(phi))
+                sp = np.float32(math.sin(phi))
+                waves.append(cp * basis_s[k][:m] + sp * basis_c[k][:m])
+
+            if is_six:
+                p_base = np.float32(0.5) + np.float32(0.5) * waves[0]
+                pulse = np.float32(0.4) + np.float32(0.6) * (p_base * p_base * p_base)
+                l_ch = np.float32(0.45) * pulse * waves[1] + np.float32(0.22) * waves[2]
+                r_ch = np.float32(0.45) * pulse * waves[3] + np.float32(0.22) * waves[4]
+            else:
+                lfo = np.float32(0.65) + np.float32(0.35) * waves[0]
+                l_ch = lfo * (np.float32(0.48) * waves[1] + np.float32(0.24) * waves[2])
+                r_ch = lfo * (np.float32(0.48) * waves[3] + np.float32(0.24) * waves[4])
+
+            if fi > 4 and i0 < fi:
+                end_fi = min(i1, fi)
+                n_fi = end_fi - i0
+                ramp = np.arange(i0, end_fi, dtype=np.float32) / np.float32(fi - 1)
+                l_ch[:n_fi] *= ramp
+                r_ch[:n_fi] *= ramp
+            if fo > 4 and i1 > total_n - fo:
+                st_fo = max(i0, total_n - fo)
+                off = st_fo - i0
+                ramp = (total_n - 1 - np.arange(st_fo, i1, dtype=np.float32)) / np.float32(fo - 1)
+                l_ch[off:] *= ramp
+                r_ch[off:] *= ramp
+
+            view = buf[:m]
+            view[:, 0] = l_ch * scale
+            view[:, 1] = r_ch * scale
+            np.clip(view, -30000.0, 30000.0, out=view)
+            out[i0:i1] = view.astype(np.int16)
+        return out
 
     @staticmethod
     def _synthesize_room_ambience(total_n: int, sr: int, gain_db: float = -28.0) -> np.ndarray:
+        if total_n <= 0:
+            return np.zeros((0, 2), dtype=np.int16)
         rng = np.random.default_rng(2026)
-        amp = float(10.0 ** (gain_db / 20.0)) * 32767.0
-        noise = rng.normal(0.0, 0.22, size=total_n).astype(np.float32)
-        smooth = np.convolve(noise, np.ones(24, dtype=np.float32) / 24.0, mode="same")
-        return np.clip(np.column_stack([smooth * amp, smooth * amp * 0.95]), -8000, 8000).astype(np.int16)
+        amp = np.float32((10.0 ** (gain_db / 20.0)) * 32767.0)
+        period_n = min(total_n, max(sr * 4, sr * 30))
+        noise = rng.standard_normal(period_n, dtype=np.float32) * np.float32(0.22)
+        padded = np.pad(noise, (12, 11), mode="wrap" if total_n > period_n else "constant")
+        cs = np.empty(len(padded) + 1, dtype=np.float64)
+        cs[0] = 0.0
+        np.cumsum(padded, dtype=np.float64, out=cs[1:])
+        smooth = ((cs[24:] - cs[:-24]) * (1.0 / 24.0)).astype(np.float32)
+        tile = np.clip(np.column_stack([smooth * amp, smooth * (amp * np.float32(0.95))]), -8000.0, 8000.0).astype(np.int16)
+        if total_n <= period_n:
+            return tile
+        out = np.empty((total_n, 2), dtype=np.int16)
+        for i0 in range(0, total_n, period_n):
+            m = min(period_n, total_n - i0)
+            out[i0 : i0 + m] = tile[:m]
+        return out
 
     @staticmethod
     def _synthesize_subtle_sfx(total_n: int, sr: int, transition_secs: List[float]) -> np.ndarray:
@@ -1222,34 +1792,100 @@ class AudioPostEngine:
         sponsor_sample_windows: Optional[List[Tuple[int, int]]] = None,
     ) -> np.ndarray:
         n = len(a1_pcm)
-        speech = a1_pcm.astype(np.float32) + a2_pcm.astype(np.float32)
+        if n == 0:
+            return np.zeros((0, 2), dtype=np.int16)
+
         hop = int(0.015 * sr)
         n_hops = max(1, n // hop)
-        mono = np.abs(speech[: n_hops * hop].mean(axis=1)).reshape(n_hops, hop)
-        rms = np.sqrt(np.mean(mono * mono, axis=1) + 1e-6)
-        active = (rms > (32767.0 * 0.010)).astype(np.float32)
 
-        env = np.zeros(n_hops, dtype=np.float32)
-        cur = 0.0
-        for idx in range(n_hops):
-            tgt = active[idx]
-            cur = cur + (0.45 if tgt > cur else 0.032) * (tgt - cur)
-            env[idx] = cur
+        rms = np.empty(n_hops, dtype=np.float32)
+        hop_blk = 1024
+        for h0 in range(0, n_hops, hop_blk):
+            h1 = min(n_hops, h0 + hop_blk)
+            s0, s1 = h0 * hop, h1 * hop
+            sp_i32 = (
+                a1_pcm[s0:s1, 0].astype(np.int32)
+                + a1_pcm[s0:s1, 1]
+                + a2_pcm[s0:s1, 0]
+                + a2_pcm[s0:s1, 1]
+            )
+            mono_f = sp_i32.reshape(h1 - h0, hop).astype(np.float32) * np.float32(0.5)
+            rms[h0:h1] = np.sqrt(np.mean(mono_f * mono_f, axis=1) + np.float32(1e-6))
 
-        sample_env = np.interp(np.arange(n, dtype=np.float32), np.arange(n_hops, dtype=np.float32) * hop, env)
-        extra_sponsor_db = np.zeros(n, dtype=np.float32)
+        active = (rms > np.float32(32767.0 * 0.010)).astype(np.float32)
+
+        # Hillis-Steele associative prefix scan for binary-target IIR envelope follower
+        on = active > 0.5
+        m_arr = np.where(on, 1.0 - 0.45, 1.0 - 0.032).astype(np.float64)
+        b_arr = np.where(on, 0.45, 0.0).astype(np.float64)
+        step = 1
+        while step < n_hops:
+            m_hi = m_arr[step:]
+            b_arr[step:] = m_hi * b_arr[:-step] + b_arr[step:]
+            m_arr[step:] = m_hi * m_arr[:-step]
+            step <<= 1
+        env = b_arr.astype(np.float32)
+
+        ln10_over_20 = np.float32(math.log(10.0) / 20.0)
+        hop_lin = np.exp((np.float32(music_base_db) + np.float32(music_duck_db) * env) * ln10_over_20)
+        hop_lin_pad = np.append(hop_lin, hop_lin[-1])
+        ramp_01 = (np.arange(hop, dtype=np.float32) / np.float32(hop))[None, :, None]
+
+        sp_wins: List[Tuple[int, int, np.ndarray]] = []
+        sp_floor = np.float32(10.0 ** (-4.0 / 20.0))
         for st_s, en_s in (sponsor_sample_windows or []):
-            s0 = max(0, min(n, int(st_s)))
-            s1 = max(s0, min(n, int(en_s)))
-            if s1 > s0:
-                extra_sponsor_db[s0:s1] = -4.0
-                ramp_n = min(int(0.08 * sr), (s1 - s0) // 4)
+            ws0 = max(0, min(n, int(st_s)))
+            ws1 = max(ws0, min(n, int(en_s)))
+            if ws1 > ws0:
+                ramp_n = min(int(0.08 * sr), (ws1 - ws0) // 4)
+                sp_mult = np.full(ws1 - ws0, sp_floor, dtype=np.float32)
                 if ramp_n > 4:
                     cos_in = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, ramp_n, dtype=np.float32)))
-                    extra_sponsor_db[s0 : s0 + ramp_n] = -4.0 * cos_in
-                    extra_sponsor_db[s1 - ramp_n : s1] = -4.0 * cos_in[::-1]
+                    r_mult = np.exp((np.float32(-4.0) * cos_in) * ln10_over_20)
+                    sp_mult[:ramp_n] = r_mult
+                    sp_mult[-ramp_n:] = r_mult[::-1]
+                sp_wins.append((ws0, ws1, sp_mult))
 
-        music_lin = np.power(10.0, (music_base_db + music_duck_db * sample_env + extra_sponsor_db) / 20.0)[:, None]
+        out = np.empty((n, 2), dtype=np.int16)
+        usable_hops = max(0, min(n_hops - 1, n // hop))
+        mix_hops_blk = 256
+        for h0 in range(0, usable_hops, mix_hops_blk):
+            h1 = min(usable_hops, h0 + mix_hops_blk)
+            s0, s1 = h0 * hop, h1 * hop
+            g0 = hop_lin_pad[h0:h1, None, None]
+            g1 = hop_lin_pad[h0 + 1 : h1 + 1, None, None]
+            mus_g = (g0 + ramp_01 * (g1 - g0)).reshape(s1 - s0, 1)
 
-        mixed = speech + a3_music.astype(np.float32) * music_lin + a4_ambience.astype(np.float32) + a5_sfx.astype(np.float32)
-        return np.clip(mixed, -32600.0, 32600.0).astype(np.int16)
+            for ws0, ws1, sp_mult in sp_wins:
+                ov0, ov1 = max(s0, ws0), min(s1, ws1)
+                if ov1 > ov0:
+                    mus_g[ov0 - s0 : ov1 - s0, 0] *= sp_mult[ov0 - ws0 : ov1 - ws0]
+
+            int_sum = (
+                a1_pcm[s0:s1].astype(np.int32)
+                + a2_pcm[s0:s1]
+                + a4_ambience[s0:s1]
+                + a5_sfx[s0:s1]
+            )
+            mixed_f = int_sum.astype(np.float32) + a3_music[s0:s1].astype(np.float32) * mus_g
+            np.clip(mixed_f, -32600.0, 32600.0, out=mixed_f)
+            out[s0:s1] = mixed_f.astype(np.int16)
+
+        tail_s0 = usable_hops * hop
+        if tail_s0 < n:
+            mus_g_tail = np.full((n - tail_s0, 1), hop_lin[-1], dtype=np.float32)
+            for ws0, ws1, sp_mult in sp_wins:
+                ov0, ov1 = max(tail_s0, ws0), min(n, ws1)
+                if ov1 > ov0:
+                    mus_g_tail[ov0 - tail_s0 : ov1 - tail_s0, 0] *= sp_mult[ov0 - ws0 : ov1 - ws0]
+            int_sum = (
+                a1_pcm[tail_s0:n].astype(np.int32)
+                + a2_pcm[tail_s0:n]
+                + a4_ambience[tail_s0:n]
+                + a5_sfx[tail_s0:n]
+            )
+            mixed_f = int_sum.astype(np.float32) + a3_music[tail_s0:n].astype(np.float32) * mus_g_tail
+            np.clip(mixed_f, -32600.0, 32600.0, out=mixed_f)
+            out[tail_s0:n] = mixed_f.astype(np.int16)
+
+        return out

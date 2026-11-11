@@ -615,6 +615,18 @@ class GlobalResourceBudget:
         }
         self._semaphores = {k: threading.BoundedSemaphore(v) for k, v in self.limits.items()}
 
+    @property
+    def video_workers(self) -> int:
+        return int(self.limits["encode"])
+
+    @property
+    def tts_workers(self) -> int:
+        return int(self.limits["tts_synthesis"])
+
+    @property
+    def asr_workers(self) -> int:
+        return int(self.limits["asr_alignment"])
+
     @contextmanager
     def acquire(self, pool_name: str) -> Iterator[None]:
         sem = self._semaphores[pool_name]
@@ -625,9 +637,16 @@ class GlobalResourceBudget:
             sem.release()
 
 
+_FFMPEG_VERSION_TAG_CACHE: Optional[str] = None
+
+
 def get_ffmpeg_version_tag() -> str:
+    global _FFMPEG_VERSION_TAG_CACHE
+    if _FFMPEG_VERSION_TAG_CACHE is not None:
+        return _FFMPEG_VERSION_TAG_CACHE
     try:
         out = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True, timeout=4.0).stdout
-        return out.splitlines()[0].strip() if out else "ffmpeg_unknown"
+        _FFMPEG_VERSION_TAG_CACHE = out.splitlines()[0].strip() if out else "ffmpeg_unknown"
     except Exception:
-        return "ffmpeg_unknown"
+        _FFMPEG_VERSION_TAG_CACHE = "ffmpeg_unknown"
+    return _FFMPEG_VERSION_TAG_CACHE

@@ -12,6 +12,8 @@ Upgrades in v2.2.0:
 """
 from __future__ import annotations
 
+import atexit
+from collections import OrderedDict
 from concurrent.futures import Future, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 import base64
@@ -21,7 +23,7 @@ import shutil
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from .cache_and_jobs import DependencyCache, atomic_write_bytes, atomic_write_json
 from .schemas import sha256_text
@@ -101,8 +103,106 @@ return { ready: true, ok: true, minFontPx: minObservedPx === 999 ? minBodyPx : m
 """
 
 
+PW_CHECK_ONLY_JS = """async ({minBody, minHead}) => {
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const imgs = Array.from(document.images || []);
+    if (imgs.some(i => !i.complete)) {
+        await Promise.all(imgs.map(img => img.complete ? Promise.resolve() : new Promise(res => { img.onload = res; img.onerror = res; })));
+    }
+    for (const img of imgs) {
+        if (!img.complete || img.naturalWidth === 0) {
+            return { ok: false, reason: 'Unloaded image: ' + img.src };
+        }
+    }
+    const checked = document.querySelectorAll('[data-check-overflow="1"]');
+    let minPx = 999;
+    for (const el of checked) {
+        const px = parseFloat(window.getComputedStyle(el).fontSize || '24');
+        const floor = (el.getAttribute('data-type-role') === 'heading') ? minHead : minBody;
+        if (px < minPx) minPx = px;
+        if (px < floor - 0.5) return { ok: false, reason: 'Font ' + px + 'px < floor ' + floor + 'px' };
+        if (el.scrollWidth > el.clientWidth + 4 || el.scrollHeight > el.clientHeight + 4) {
+            return { ok: false, reason: 'Overflow in .' + el.className };
+        }
+    }
+    const boxes = {};
+    document.querySelectorAll('[data-region-id]').forEach(el => {
+        const r = el.getBoundingClientRect();
+        boxes[el.getAttribute('data-region-id')] = [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)];
+    });
+    return { ok: true, minFontPx: minPx === 999 ? minBody : minPx, boxes: boxes };
+}"""
+
+PW_INLINE_DOM_SWAP_AND_CHECK_JS = """async ({html, minBody, minHead}) => {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const syncAttrs = (dst, src) => {
+        for (const name of dst.getAttributeNames()) {
+            dst.removeAttribute(name);
+        }
+        if (src) {
+            for (const attr of Array.from(src.attributes)) {
+                dst.setAttribute(attr.name, attr.value);
+            }
+        }
+    };
+    syncAttrs(document.documentElement, doc.documentElement);
+    syncAttrs(document.head, doc.head);
+    document.head.innerHTML = doc.head ? doc.head.innerHTML : '';
+    syncAttrs(document.body, doc.body);
+    document.body.innerHTML = doc.body ? doc.body.innerHTML : '';
+    void document.body.offsetHeight;
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const imgs = Array.from(document.images || []);
+    if (imgs.some(i => !i.complete)) {
+        await Promise.all(imgs.map(img => img.complete ? Promise.resolve() : new Promise(res => { img.onload = res; img.onerror = res; })));
+    }
+    for (const img of imgs) {
+        if (!img.complete || img.naturalWidth === 0) {
+            return { ok: false, reason: 'Unloaded image: ' + img.src };
+        }
+    }
+    const checked = document.querySelectorAll('[data-check-overflow="1"]');
+    let minPx = 999;
+    for (const el of checked) {
+        const px = parseFloat(window.getComputedStyle(el).fontSize || '24');
+        const floor = (el.getAttribute('data-type-role') === 'heading') ? minHead : minBody;
+        if (px < minPx) minPx = px;
+        if (px < floor - 0.5) return { ok: false, reason: 'Font ' + px + 'px < floor ' + floor + 'px' };
+        if (el.scrollWidth > el.clientWidth + 4 || el.scrollHeight > el.clientHeight + 4) {
+            return { ok: false, reason: 'Overflow in .' + el.className };
+        }
+    }
+    const boxes = {};
+    document.querySelectorAll('[data-region-id]').forEach(el => {
+        const r = el.getBoundingClientRect();
+        boxes[el.getAttribute('data-region-id')] = [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)];
+    });
+    return { ok: true, minFontPx: minPx === 999 ? minBody : minPx, boxes: boxes };
+}"""
+
+SEL_INLINE_DOM_SWAP_JS = """
+const html = arguments[0];
+const doc = new DOMParser().parseFromString(html, 'text/html');
+const syncAttrs = (dst, src) => {
+  for (const name of dst.getAttributeNames()) dst.removeAttribute(name);
+  if (src) {
+    for (const attr of Array.from(src.attributes)) dst.setAttribute(attr.name, attr.value);
+  }
+};
+syncAttrs(document.documentElement, doc.documentElement);
+syncAttrs(document.head, doc.head);
+document.head.innerHTML = doc.head ? doc.head.innerHTML : '';
+syncAttrs(document.body, doc.body);
+document.body.innerHTML = doc.body ? doc.body.innerHTML : '';
+void document.body.offsetHeight;
+"""
+
+_WARM_SHELL_HTML = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body></body></html>"
+
+
 class SingleOwnerBrowserWorker:
     RENDERER_VERSION = "2.2.0"
+    MAX_VIEWPORT_POOL = 8
 
     def __init__(self, cache: Optional[DependencyCache] = None, max_queue: int = 64):
         self.cache = cache
@@ -242,8 +342,45 @@ class SingleOwnerBrowserWorker:
         self.owner_thread_ident = threading.get_ident()
         pw_ctx = None
         pw_browser = None
-        pw_page = None
+        pw_pool: "OrderedDict[Tuple[int, int], Tuple[Any, Any]]" = OrderedDict()
         sel_driver = None
+        sel_state: Dict[str, Any] = {"viewport": None, "warm": False}
+
+        def _get_or_create_pw_page(w: int, h: int, reset: bool = False) -> Any:
+            vp_key = (int(w), int(h))
+            existing = pw_pool.get(vp_key)
+            if existing is not None:
+                ctx_obj, page_obj = existing
+                if not reset and not page_obj.is_closed():
+                    pw_pool.move_to_end(vp_key)
+                    return page_obj
+                pw_pool.pop(vp_key, None)
+                try:
+                    page_obj.close()
+                except Exception:
+                    pass
+                try:
+                    ctx_obj.close()
+                except Exception:
+                    pass
+
+            assert pw_browser is not None
+            new_ctx = pw_browser.new_context(viewport={"width": vp_key[0], "height": vp_key[1]}, device_scale_factor=1)
+            new_page = new_ctx.new_page()
+            new_page.set_default_timeout(12000)
+            new_page.set_content(_WARM_SHELL_HTML, wait_until="domcontentloaded")
+            pw_pool[vp_key] = (new_ctx, new_page)
+            while len(pw_pool) > self.MAX_VIEWPORT_POOL:
+                _, (old_ctx, old_page) = pw_pool.popitem(last=False)
+                try:
+                    old_page.close()
+                except Exception:
+                    pass
+                try:
+                    old_ctx.close()
+                except Exception:
+                    pass
+            return new_page
 
         try:
             try:
@@ -251,8 +388,7 @@ class SingleOwnerBrowserWorker:
 
                 pw_ctx = sync_playwright().start()
                 pw_browser = pw_ctx.chromium.launch(headless=True)
-                pw_page = pw_browser.new_page(viewport={"width": 1920, "height": 1080})
-                pw_page.set_default_timeout(12000)
+                _get_or_create_pw_page(1920, 1080)
                 self.backend_name = "playwright_chromium"
             except Exception:
                 from selenium import webdriver
@@ -290,21 +426,30 @@ class SingleOwnerBrowserWorker:
                 if task is None:
                     break
                 try:
-                    if pw_page is not None:
-                        result = self._capture_via_playwright(pw_page, task)
+                    if pw_browser is not None:
+                        has_script = "<script" in task.html_content.lower()
+                        page = _get_or_create_pw_page(task.width, task.height, reset=has_script)
+                        result = self._capture_via_playwright(page, task, use_dom_swap=not has_script)
+                        if has_script:
+                            _get_or_create_pw_page(task.width, task.height, reset=True)
                     else:
-                        result = self._capture_via_selenium(sel_driver, task)
+                        result = self._capture_via_selenium(sel_driver, task, sel_state)
                     task.future.set_result(result)
                 except BaseException as exc:
                     task.future.set_exception(exc)
                 finally:
                     self._queue.task_done()
         finally:
-            if pw_page is not None:
+            for ctx_obj, page_obj in list(pw_pool.values()):
                 try:
-                    pw_page.close()
+                    page_obj.close()
                 except Exception:
                     pass
+                try:
+                    ctx_obj.close()
+                except Exception:
+                    pass
+            pw_pool.clear()
             if pw_browser is not None:
                 try:
                     pw_browser.close()
@@ -321,38 +466,18 @@ class SingleOwnerBrowserWorker:
                 except Exception:
                     pass
 
-    def _capture_via_playwright(self, page: Any, task: _QueuedTask) -> BrowserRenderResult:
-        page.set_viewport_size({"width": task.width, "height": task.height})
-        page.set_content(task.html_content, wait_until="load")
-        check = page.evaluate(
-            """async ({minBody, minHead}) => {
-                if (document.fonts && document.fonts.ready) await document.fonts.ready;
-                const imgs = Array.from(document.images || []);
-                for (const img of imgs) {
-                    if (!img.complete || img.naturalWidth === 0) {
-                        return { ok: false, reason: 'Unloaded image: ' + img.src };
-                    }
-                }
-                const checked = document.querySelectorAll('[data-check-overflow="1"]');
-                let minPx = 999;
-                for (const el of checked) {
-                    const px = parseFloat(window.getComputedStyle(el).fontSize || '24');
-                    const floor = (el.getAttribute('data-type-role') === 'heading') ? minHead : minBody;
-                    if (px < minPx) minPx = px;
-                    if (px < floor - 0.5) return { ok: false, reason: 'Font ' + px + 'px < floor ' + floor + 'px' };
-                    if (el.scrollWidth > el.clientWidth + 4 || el.scrollHeight > el.clientHeight + 4) {
-                        return { ok: false, reason: 'Overflow in .' + el.className };
-                    }
-                }
-                const boxes = {};
-                document.querySelectorAll('[data-region-id]').forEach(el => {
-                    const r = el.getBoundingClientRect();
-                    boxes[el.getAttribute('data-region-id')] = [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)];
-                });
-                return { ok: true, minFontPx: minPx === 999 ? minBody : minPx, boxes: boxes };
-            }""",
-            {"minBody": task.min_body_px, "minHead": task.min_heading_px},
-        )
+    def _capture_via_playwright(self, page: Any, task: _QueuedTask, use_dom_swap: bool = True) -> BrowserRenderResult:
+        if use_dom_swap:
+            check = page.evaluate(
+                PW_INLINE_DOM_SWAP_AND_CHECK_JS,
+                {"html": task.html_content, "minBody": task.min_body_px, "minHead": task.min_heading_px},
+            )
+        else:
+            page.set_content(task.html_content, wait_until="load")
+            check = page.evaluate(
+                PW_CHECK_ONLY_JS,
+                {"minBody": task.min_body_px, "minHead": task.min_heading_px},
+            )
         if not check.get("ok"):
             raise LayoutReadabilityError(str(check.get("reason")))
         png_bytes = page.screenshot(type="png", omit_background=True)
@@ -366,17 +491,37 @@ class SingleOwnerBrowserWorker:
             bounding_boxes={k: tuple(v) for k, v in (check.get("boxes") or {}).items()},
         )
 
-    def _capture_via_selenium(self, driver: Any, task: _QueuedTask) -> BrowserRenderResult:
-        driver.execute_cdp_cmd(
-            "Emulation.setDeviceMetricsOverride",
-            {"width": task.width, "height": task.height, "deviceScaleFactor": 1, "mobile": False},
-        )
-        driver.execute_cdp_cmd(
-            "Emulation.setDefaultBackgroundColorOverride",
-            {"color": {"r": 0, "g": 0, "b": 0, "a": 0}},
-        )
-        b64_html = base64.b64encode(task.html_content.encode("utf-8")).decode("ascii")
-        driver.get(f"data:text/html;charset=utf-8;base64,{b64_html}")
+    def _capture_via_selenium(
+        self,
+        driver: Any,
+        task: _QueuedTask,
+        sel_state: Optional[Dict[str, Any]] = None,
+    ) -> BrowserRenderResult:
+        state = sel_state if sel_state is not None else {"viewport": None, "warm": False}
+        vp = (int(task.width), int(task.height))
+        if state.get("viewport") != vp:
+            driver.execute_cdp_cmd(
+                "Emulation.setDeviceMetricsOverride",
+                {"width": vp[0], "height": vp[1], "deviceScaleFactor": 1, "mobile": False},
+            )
+            driver.execute_cdp_cmd(
+                "Emulation.setDefaultBackgroundColorOverride",
+                {"color": {"r": 0, "g": 0, "b": 0, "a": 0}},
+            )
+            state["viewport"] = vp
+
+        has_script = "<script" in task.html_content.lower()
+        if not has_script:
+            if not state.get("warm"):
+                b64_shell = base64.b64encode(_WARM_SHELL_HTML.encode("utf-8")).decode("ascii")
+                driver.get(f"data:text/html;charset=utf-8;base64,{b64_shell}")
+                state["warm"] = True
+            driver.execute_script(SEL_INLINE_DOM_SWAP_JS, task.html_content)
+        else:
+            b64_html = base64.b64encode(task.html_content.encode("utf-8")).decode("ascii")
+            driver.get(f"data:text/html;charset=utf-8;base64,{b64_html}")
+            state["warm"] = False
+
         check = None
         for _ in range(50):
             check = driver.execute_script(SYNC_READABILITY_AND_BOX_JS, task.min_body_px, task.min_heading_px)
@@ -407,6 +552,21 @@ class SingleOwnerBrowserWorker:
 
 _GLOBAL_WORKER: Optional[SingleOwnerBrowserWorker] = None
 _GLOBAL_LOCK = threading.Lock()
+
+
+def _shutdown_shared_browser_worker() -> None:
+    global _GLOBAL_WORKER
+    with _GLOBAL_LOCK:
+        worker = _GLOBAL_WORKER
+        _GLOBAL_WORKER = None
+    if worker is not None:
+        try:
+            worker.stop()
+        except Exception:
+            pass
+
+
+atexit.register(_shutdown_shared_browser_worker)
 
 
 def get_shared_browser_worker() -> SingleOwnerBrowserWorker:

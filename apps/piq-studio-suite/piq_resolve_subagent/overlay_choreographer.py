@@ -1,19 +1,60 @@
 """
-Split-Layer Top-Production Overlay Choreographer & Tactile Sound Designer (v3)
-Supports all 8 PIQ HTML templates (6 core + ROI 1 `sponsor_lower_third.html` + ROI 4 `end_screen_funnel.html`).
+Split-Layer Top-Production Overlay Choreographer & Tactile Sound Designer (v3.2)
+- Enforces `>= 3.2s` minimum reading hold on `quotation_card` and `document_highlight`.
+- Blocks V3 clutter over V2 soundbites (except `lower_third_source_badge`).
+- Supports all 6 GPU Fusion 21.2 `.setting` presets (`gpu_subtle_push_in`, `gpu_subtle_pull_out`,
+  `gpu_impact_punch`, `gpu_document_rostrum_drift`, `gpu_parallax_pan_right`,
+  `gpu_six_insider_hud_focus`).
+- Supports both the 8 PIQ HTML templates and the 11 `studio_core` broadcast components.
 """
 from __future__ import annotations
 
+from fractions import Fraction
 import html
-import subprocess
-import wave
+import math
 from pathlib import Path
-from typing import Dict, List, Tuple
+import shutil
+import subprocess
+from typing import Dict, List, Optional, Tuple
+import wave
 
 import numpy as np
 
-from .cpm_retention_planner import EditDecisionPlan, TrackClipPlacement
+from .cpm_retention_planner import (
+    EVIDENCE_HOLD_TEMPLATES,
+    MIN_EVIDENCE_HOLD_SEC,
+    EditDecisionPlan,
+    ResolveTransformSpec,
+    TrackClipPlacement,
+    fps_to_fraction,
+    frames_to_sec_rational,
+)
+from .fusion_node_generator import (
+    DEFAULT_FUSION_ASSETS_DIR,
+    FUSION_PRESET_NAMES,
+    FUSION_PRESET_REGISTRY,
+    normalize_channel_id,
+    normalize_preset_id,
+    resolve_fusion_preset,
+)
 from .procedural_score_mixer import ProceduralDocumentaryMixer
+
+ALLOWED_V2_SOUNDBITE_OVERLAYS: Tuple[str, ...] = ("lower_third_source_badge",)
+SUPPORTED_GPU_FUSION_PRESETS: Tuple[str, ...] = FUSION_PRESET_NAMES
+
+STUDIO_CORE_11_COMPONENTS: Tuple[str, ...] = (
+    "lower_third_source_badge",
+    "quotation_card",
+    "document_highlight",
+    "timeline_sequence",
+    "comparison_matrix",
+    "map_location_callout",
+    "numerical_chart",
+    "chapter_end_card",
+    "gaming_screenshot_annotation",
+    "gaming_zoom_loupe",
+    "sponsor_disclosure_card",
+)
 
 
 def _cubic_bezier_out(t: float) -> float:
@@ -21,13 +62,246 @@ def _cubic_bezier_out(t: float) -> float:
     return 1.0 - ((1.0 - t) ** 3.2)
 
 
-class OverlayChoreographer:
-    """Renders V3 ProRes 4444 overlays across all 8 PIQ HTML templates with 30fps entrance/stamp motion."""
+def is_v2_soundbite(pl: TrackClipPlacement) -> bool:
+    """Identifies V2 archival soundbite/interview cutaways (excluding PiP/50-50 layout panes)."""
+    if pl.track_type != "video" or pl.track_index != 2:
+        return False
+    role_l = (pl.role or "").strip().lower()
+    tpl_l = (pl.template_name or "").strip().lower()
+    if role_l in ("pip_subject", "split_right") or tpl_l in ("pip_dossier_stamp", "split_screen_5050"):
+        return False
+    return True
 
-    def __init__(self, template_dir: Path, smooth_30fps_transitions: bool = True):
-        self.template_dir = template_dir
+
+class OverlayChoreographer:
+    """Renders V3 ProRes 4444 overlays, enforces hold/clutter gates, and resolves all 6 GPU Fusion presets."""
+
+    MIN_EVIDENCE_HOLD_SEC: float = MIN_EVIDENCE_HOLD_SEC
+    EVIDENCE_HOLD_TEMPLATES: Tuple[str, ...] = EVIDENCE_HOLD_TEMPLATES
+    ALLOWED_V2_SOUNDBITE_OVERLAYS: Tuple[str, ...] = ALLOWED_V2_SOUNDBITE_OVERLAYS
+    SUPPORTED_GPU_FUSION_PRESETS: Tuple[str, ...] = SUPPORTED_GPU_FUSION_PRESETS
+
+    def __init__(
+        self,
+        template_dir: Optional[Path] = None,
+        smooth_30fps_transitions: bool = True,
+        channel_id: str = "power_in_question",
+        fusion_assets_dir: Optional[Path] = None,
+    ):
+        self.template_dir = template_dir or (Path(__file__).resolve().parent / "templates")
         self.smooth_30fps_transitions = smooth_30fps_transitions
+        self.channel_id = normalize_channel_id(channel_id)
+        self.fusion_assets_dir = fusion_assets_dir or DEFAULT_FUSION_ASSETS_DIR
         self._pw = None
+
+    @classmethod
+    def resolve_clip_fusion_preset(
+        cls,
+        pl: TrackClipPlacement,
+        channel_id: str = "power_in_question",
+        previous_preset: str = "",
+    ) -> str:
+        norm_channel = normalize_channel_id(channel_id)
+        existing = normalize_preset_id(pl.transform.fusion_macro if pl.transform and pl.transform.fusion_macro else "")
+        if existing in FUSION_PRESET_REGISTRY and existing != previous_preset:
+            return existing
+
+        tpl = (pl.template_name or "").strip().lower()
+        is_hook = pl.record_start_frame == 0 or "[0:28 shield]" in (pl.note or "").lower() or is_v2_soundbite(pl)
+        is_doc = tpl in ("quotation_card", "document_highlight", "pip_dossier_stamp") or "rostrum" in (pl.note or "").lower()
+        is_hud = tpl in ("gaming_screenshot_annotation", "gaming_zoom_loupe") or "hud" in (pl.note or "").lower()
+        motion_hint = "parallax_pan_right" if tpl in ("progressive_cards", "timeline_sequence", "map_location_callout") else ""
+
+        return resolve_fusion_preset(
+            channel_id=norm_channel,
+            beat_index=max(0, int(pl.beat_index) - 1),
+            preset=existing if existing != previous_preset else "",
+            motion_style=motion_hint,
+            is_document=is_doc,
+            is_hook=is_hook,
+            is_hud=is_hud,
+            previous_preset=previous_preset,
+        )
+
+    @classmethod
+    def enforce_choreography_rules(
+        cls,
+        plan: EditDecisionPlan,
+        channel_id: str = "power_in_question",
+    ) -> Dict[str, int]:
+        """
+        Enforces V3 editorial gates and GPU Fusion preset validity in-place on `plan`:
+        1. `>= 3.2s` minimum hold on `quotation_card` and `document_highlight`.
+        2. Blocks V3 clutter overlapping V2 soundbites (permitting ONLY `lower_third_source_badge`).
+        3. Resolves V3-to-V3 collisions caused by extended evidence holds.
+        4. Ensures all 6 GPU Fusion presets are valid on V1/V2 transforms.
+        """
+        fps_frac = fps_to_fraction(plan.fps)
+        min_ev_frames = math.ceil(float(Fraction(str(cls.MIN_EVIDENCE_HOLD_SEC)) * fps_frac))
+        min_generic_frames = math.ceil(float(Fraction("1.5") * fps_frac))
+        norm_channel = normalize_channel_id(channel_id)
+
+        holds_extended = 0
+        clutter_blocked = 0
+        v3_collisions_resolved = 0
+        presets_assigned = 0
+
+        soundbite_windows = [
+            (int(p.record_start_frame), int(p.record_end_frame))
+            for p in plan.placements
+            if is_v2_soundbite(p)
+        ]
+
+        kept_placements: List[TrackClipPlacement] = []
+        blocked_beats: set[Tuple[int, int]] = set()
+
+        for pl in plan.placements:
+            if pl.track_type != "video" or pl.track_index != 3:
+                kept_placements.append(pl)
+                continue
+
+            tpl = (pl.template_name or pl.template_payload.get("component") or "").strip()
+            st_f = int(pl.record_start_frame)
+            en_f = int(pl.record_end_frame)
+
+            # Gate 1: Block V3 clutter over V2 soundbites (except lower_third_source_badge)
+            if tpl not in cls.ALLOWED_V2_SOUNDBITE_OVERLAYS and soundbite_windows:
+                drop_v3 = False
+                req_min_f = min_ev_frames if tpl in cls.EVIDENCE_HOLD_TEMPLATES else min_generic_frames
+                for sb_st, sb_en in soundbite_windows:
+                    if st_f < sb_en and en_f > sb_st:
+                        before_len = sb_st - st_f
+                        after_len = en_f - sb_en
+                        if before_len >= req_min_f and before_len >= after_len:
+                            en_f = sb_st
+                            clutter_blocked += 1
+                        elif after_len >= req_min_f:
+                            st_f = sb_en
+                            clutter_blocked += 1
+                        else:
+                            drop_v3 = True
+                            clutter_blocked += 1
+                            break
+                if drop_v3:
+                    blocked_beats.add((pl.chapter_index, pl.beat_index))
+                    continue
+
+            # Gate 2: Enforce >= 3.2s hold on quotation_card and document_highlight
+            if tpl in cls.EVIDENCE_HOLD_TEMPLATES:
+                cur_dur_f = en_f - st_f
+                if cur_dur_f < min_ev_frames:
+                    target_en = st_f + min_ev_frames
+                    if plan.total_frames >= min_ev_frames and target_en > plan.total_frames:
+                        en_f = int(plan.total_frames)
+                        st_f = max(0, en_f - min_ev_frames)
+                    else:
+                        en_f = target_en
+                    # Re-verify we did not expand into a V2 soundbite window
+                    if any(st_f < sb_en and en_f > sb_st for sb_st, sb_en in soundbite_windows):
+                        blocked_beats.add((pl.chapter_index, pl.beat_index))
+                        clutter_blocked += 1
+                        continue
+                    holds_extended += 1
+
+            new_dur_f = max(1, en_f - st_f)
+            pl.record_start_frame = st_f
+            pl.record_end_frame = en_f
+            pl.source_end_frame = int(pl.source_start_frame) + new_dur_f
+            if isinstance(pl.template_payload, dict):
+                dur_s = round(float(frames_to_sec_rational(new_dur_f, fps_frac)), 3)
+                if tpl in cls.EVIDENCE_HOLD_TEMPLATES:
+                    dur_s = max(cls.MIN_EVIDENCE_HOLD_SEC, dur_s)
+                pl.template_payload["duration_sec"] = dur_s
+            kept_placements.append(pl)
+
+        # Drop orphaned tactile SFX hits belonging to blocked V3 clutter cards
+        if blocked_beats:
+            kept_placements = [
+                p
+                for p in kept_placements
+                if not (
+                    p.track_type == "audio"
+                    and p.role == "sfx_hit"
+                    and (p.chapter_index, p.beat_index) in blocked_beats
+                    and p.beat_index > 0
+                )
+            ]
+
+        # Gate 3: Resolve V3-to-V3 frame overlaps cleanly while preserving >= 3.2s evidence holds
+        v3_sorted = sorted(
+            [p for p in kept_placements if p.track_type == "video" and p.track_index == 3],
+            key=lambda x: (x.record_start_frame, x.record_end_frame),
+        )
+        v3_to_remove: set[int] = set()
+        prev_v3: Optional[TrackClipPlacement] = None
+        for cur_v3 in v3_sorted:
+            if prev_v3 is None:
+                prev_v3 = cur_v3
+                continue
+            if cur_v3.record_start_frame < prev_v3.record_end_frame:
+                prev_tpl = (prev_v3.template_name or "").strip()
+                cur_tpl = (cur_v3.template_name or "").strip()
+                prev_min = min_ev_frames if prev_tpl in cls.EVIDENCE_HOLD_TEMPLATES else min_generic_frames
+                cur_min = min_ev_frames if cur_tpl in cls.EVIDENCE_HOLD_TEMPLATES else min_generic_frames
+
+                # Try trimming prev_v3 end first if it keeps prev_min, else shift/trim cur_v3
+                if (cur_v3.record_start_frame - prev_v3.record_start_frame) >= prev_min:
+                    prev_v3.record_end_frame = cur_v3.record_start_frame
+                    prev_dur = prev_v3.record_end_frame - prev_v3.record_start_frame
+                    prev_v3.source_end_frame = prev_v3.source_start_frame + prev_dur
+                    prev_v3.template_payload["duration_sec"] = round(float(frames_to_sec_rational(prev_dur, fps_frac)), 3)
+                    v3_collisions_resolved += 1
+                    prev_v3 = cur_v3
+                elif (cur_v3.record_end_frame - prev_v3.record_end_frame) >= cur_min:
+                    cur_v3.record_start_frame = prev_v3.record_end_frame
+                    cur_dur = cur_v3.record_end_frame - cur_v3.record_start_frame
+                    cur_v3.source_end_frame = cur_v3.source_start_frame + cur_dur
+                    cur_v3.template_payload["duration_sec"] = round(float(frames_to_sec_rational(cur_dur, fps_frac)), 3)
+                    v3_collisions_resolved += 1
+                    prev_v3 = cur_v3
+                else:
+                    v3_to_remove.add(id(cur_v3))
+                    v3_collisions_resolved += 1
+            else:
+                prev_v3 = cur_v3
+
+        if v3_to_remove:
+            kept_placements = [p for p in kept_placements if id(p) not in v3_to_remove]
+
+        # Gate 4: Validate / assign the 6 GPU Fusion presets across V1 placements
+        prev_macro = ""
+        for pl in sorted(
+            [p for p in kept_placements if p.track_type == "video" and p.track_index == 1],
+            key=lambda x: x.record_start_frame,
+        ):
+            if pl.transform is None:
+                pl.transform = ResolveTransformSpec()
+            if pl.template_name == "split_screen_5050" and pl.transform.fusion_macro is None:
+                continue
+            cur_macro = normalize_preset_id(pl.transform.fusion_macro or "")
+            if cur_macro not in FUSION_PRESET_REGISTRY:
+                resolved = cls.resolve_clip_fusion_preset(pl, channel_id=norm_channel, previous_preset=prev_macro)
+                pl.transform.fusion_macro = resolved
+                cur_macro = resolved
+                presets_assigned += 1
+            prev_macro = cur_macro
+
+        plan.placements = kept_placements
+        if plan.total_frames > 0:
+            max_end = max((p.record_end_frame for p in plan.placements), default=plan.total_frames)
+            if max_end > plan.total_frames:
+                plan.total_frames = max_end
+                plan.total_duration_sec = round(float(frames_to_sec_rational(plan.total_frames, fps_frac)), 3)
+
+        return {
+            "holds_extended": holds_extended,
+            "clutter_blocked": clutter_blocked,
+            "v3_collisions_resolved": v3_collisions_resolved,
+            "presets_assigned": presets_assigned,
+        }
+
+    def choreograph_plan(self, plan: EditDecisionPlan, channel_id: Optional[str] = None) -> Dict[str, int]:
+        return self.enforce_choreography_rules(plan, channel_id=channel_id or self.channel_id)
 
     def _get_renderer(self):
         if self._pw is None:
@@ -35,7 +309,8 @@ class OverlayChoreographer:
 
             class MotionPlaywrightAdapter:
                 def __init__(self, tpl_dir: Path):
-                    self.jinja_env = Environment(loader=FileSystemLoader(str(tpl_dir)))
+                    self.tpl_dir = tpl_dir
+                    self.jinja_env = Environment(loader=FileSystemLoader(str(tpl_dir))) if tpl_dir.exists() else None
                     self.playwright = None
                     self.browser = None
                     self.page = None
@@ -43,6 +318,7 @@ class OverlayChoreographer:
                 def start(self):
                     if self.browser is None:
                         from playwright.sync_api import sync_playwright
+
                         self.playwright = sync_playwright().start()
                         self.browser = self.playwright.chromium.launch(headless=True)
                     if self.page is None or self.page.is_closed():
@@ -56,16 +332,21 @@ class OverlayChoreographer:
                             pass
                         self.page = None
                     if self.browser:
-                        self.browser.close()
+                        try:
+                            self.browser.close()
+                        except Exception:
+                            pass
                         self.browser = None
                     if self.playwright:
-                        self.playwright.stop()
+                        try:
+                            self.playwright.stop()
+                        except Exception:
+                            pass
                         self.playwright = None
 
-                def render_html_with_motion(
+                def render_raw_html_with_motion(
                     self,
-                    tpl_name: str,
-                    ctx: dict,
+                    html_str: str,
                     out_mov: Path,
                     dur_sec: float,
                     smooth_in_out: bool = True,
@@ -74,8 +355,6 @@ class OverlayChoreographer:
                 ):
                     self.start()
                     out_mov.parent.mkdir(parents=True, exist_ok=True)
-                    html_str = self.jinja_env.get_template(tpl_name).render(**ctx)
-
                     page = self.page
                     page.set_content(html_str, wait_until="domcontentloaded")
 
@@ -166,6 +445,37 @@ class OverlayChoreographer:
                             "-c", "copy", str(out_mov),
                         ],
                         check=True,
+                        timeout=120.0,
+                    )
+
+                def render_html_with_motion(
+                    self,
+                    tpl_name: str,
+                    ctx: dict,
+                    out_mov: Path,
+                    dur_sec: float,
+                    smooth_in_out: bool = True,
+                    align_right: bool = False,
+                    stamp_slam: bool = False,
+                ):
+                    if self.jinja_env is not None and (self.tpl_dir / tpl_name).exists():
+                        html_str = self.jinja_env.get_template(tpl_name).render(**ctx)
+                    else:
+                        label = html.escape(str(ctx.get("source_label") or ctx.get("title") or "PRIMARY RECORD"))
+                        html_str = (
+                            "<!doctype html><html><body style='margin:0;background:transparent;'>"
+                            f"<div style='position:absolute;left:72px;bottom:92px;padding:14px 22px;"
+                            "background:rgba(16,24,32,0.88);border-left:4px solid #5AC8D8;color:#F4F6F8;"
+                            f"font-family:sans-serif;font-size:24px;font-variant-numeric:tabular-nums;'>{label}</div>"
+                            "</body></html>"
+                        )
+                    self.render_raw_html_with_motion(
+                        html_str,
+                        out_mov,
+                        dur_sec,
+                        smooth_in_out=smooth_in_out,
+                        align_right=align_right,
+                        stamp_slam=stamp_slam,
                     )
 
                 @staticmethod
@@ -178,6 +488,7 @@ class OverlayChoreographer:
                             "-r", "30", "-s", "1920x1080", str(out_mov),
                         ],
                         check=True,
+                        timeout=120.0,
                     )
 
                 @staticmethod
@@ -190,6 +501,7 @@ class OverlayChoreographer:
                             "-r", "30", "-s", "1920x1080", str(out_mov),
                         ],
                         check=True,
+                        timeout=120.0,
                     )
 
                 def render_state_sequence_to_prores4444(
@@ -201,36 +513,40 @@ class OverlayChoreographer:
                     out_mov.parent.mkdir(parents=True, exist_ok=True)
                     segs = []
                     concat_txt = out_mov.parent / f"{out_mov.stem}_concat.txt"
-                    for idx, (t_name, c_dict, d_sec, ease_seg, slam_seg) in enumerate(states):
-                        seg = out_mov.parent / f"{out_mov.stem}_seg{idx}.mov"
-                        self.render_html_with_motion(
-                            t_name,
-                            c_dict,
-                            seg,
-                            d_sec,
-                            smooth_in_out=ease_seg,
-                            align_right=align_right,
-                            stamp_slam=slam_seg,
+                    try:
+                        for idx, (t_name, c_dict, d_sec, ease_seg, slam_seg) in enumerate(states):
+                            seg = out_mov.parent / f"{out_mov.stem}_seg{idx}.mov"
+                            self.render_html_with_motion(
+                                t_name,
+                                c_dict,
+                                seg,
+                                d_sec,
+                                smooth_in_out=ease_seg,
+                                align_right=align_right,
+                                stamp_slam=slam_seg,
+                            )
+                            segs.append(seg)
+                        concat_txt.write_text("".join(f"file '{s.resolve()}'\n" for s in segs), encoding="utf-8")
+                        subprocess.run(
+                            [
+                                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                                "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+                                "-c", "copy", str(out_mov),
+                            ],
+                            check=True,
+                            timeout=120.0,
                         )
-                        segs.append(seg)
-                    concat_txt.write_text("".join(f"file '{s.resolve()}'\n" for s in segs), encoding="utf-8")
-                    subprocess.run(
-                        [
-                            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                            "-f", "concat", "-safe", "0", "-i", str(concat_txt),
-                            "-c", "copy", str(out_mov),
-                        ],
-                        check=True,
-                    )
-                    concat_txt.unlink(missing_ok=True)
-                    for seg in segs:
-                        seg.unlink(missing_ok=True)
-                        seg.with_suffix(".png").unlink(missing_ok=True)
+                    finally:
+                        concat_txt.unlink(missing_ok=True)
+                        for seg in segs:
+                            seg.unlink(missing_ok=True)
+                            seg.with_suffix(".png").unlink(missing_ok=True)
 
             self._pw = MotionPlaywrightAdapter(self.template_dir)
         return self._pw
 
     def render_all_overlays(self, plan: EditDecisionPlan, force: bool = False) -> List[Path]:
+        self.enforce_choreography_rules(plan, channel_id=self.channel_id)
         rendered: List[Path] = []
         v3_items = [p for p in plan.placements if p.track_type == "video" and p.track_index == 3]
         if not v3_items:
@@ -244,17 +560,50 @@ class OverlayChoreographer:
                 if out_mov.exists() and out_mov.stat().st_size > 1000 and not force:
                     rendered.append(out_mov)
                     continue
-                self._render_single_placement(pw, item, out_mov)
+                self._render_single_placement(pw, item, out_mov, fps=plan.fps)
                 rendered.append(out_mov)
         finally:
             pw.close()
         return rendered
 
-    def _render_single_placement(self, pw, item: TrackClipPlacement, out_mov: Path) -> None:
-        tpl = item.template_name
-        p = item.template_payload
-        dur = max(0.5, float(p.get("duration_sec", (item.record_end_frame - item.record_start_frame) / 30.0)))
+    def _build_studio_core_component_html(self, component_type: str, payload: dict) -> Optional[str]:
+        try:
+            from studio_core.design_system import DesignSystemRenderer
+            from studio_core.schemas import ChannelProfile, OverlaySpec
+
+            profile_path = Path(__file__).resolve().parent.parent / "profiles" / f"{self.channel_id}.json"
+            if not profile_path.exists():
+                return None
+            profile = ChannelProfile.load(profile_path)
+            renderer = DesignSystemRenderer(browser_worker=None)  # type: ignore[arg-type]
+            spec = OverlaySpec(
+                component_type=component_type,
+                payload=dict(payload),
+                start_offset_sec=0.0,
+                duration_sec=max(
+                    self.MIN_EVIDENCE_HOLD_SEC if component_type in self.EVIDENCE_HOLD_TEMPLATES else 2.0,
+                    float(payload.get("duration_sec", 3.2)),
+                ),
+            )
+            return renderer.build_component_html(profile, spec, width=1920, height=1080)
+        except Exception:
+            return None
+
+    def _render_single_placement(self, pw, item: TrackClipPlacement, out_mov: Path, fps: int = 30) -> None:
+        tpl = item.template_name or ""
+        p = item.template_payload or {}
+        fps_frac = fps_to_fraction(fps)
+        clip_dur = float(frames_to_sec_rational(max(1, item.record_end_frame - item.record_start_frame), fps_frac))
+        dur = max(0.5, float(p.get("duration_sec", clip_dur)))
+        if tpl in self.EVIDENCE_HOLD_TEMPLATES:
+            dur = max(self.MIN_EVIDENCE_HOLD_SEC, dur)
         smooth = self.smooth_30fps_transitions
+
+        if tpl in STUDIO_CORE_11_COMPONENTS:
+            comp_html = self._build_studio_core_component_html(tpl, p)
+            if comp_html:
+                pw.render_raw_html_with_motion(comp_html, out_mov, dur, smooth_in_out=smooth)
+                return
 
         if tpl == "chapter_banner":
             pw.render_html_with_motion(
@@ -367,7 +716,7 @@ class OverlayChoreographer:
         else:
             pw.render_html_with_motion(
                 "source_badge.html",
-                {"source_label": p.get("source_label", "ARCHIVAL SOURCE")},
+                {"source_label": p.get("source_label", p.get("source_citation", "ARCHIVAL SOURCE"))},
                 out_mov,
                 dur,
                 smooth_in_out=smooth,
@@ -437,7 +786,7 @@ class TactileSoundDesigner:
             )
             outputs.update(mix_res)
         else:
-            subprocess.run(["cp", str(raw_score_wav), str(ducked_score_wav)], check=True)
+            shutil.copy2(raw_score_wav, ducked_score_wav)
             outputs["ducked_score_wav"] = ducked_score_wav
 
         return outputs

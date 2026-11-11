@@ -153,14 +153,17 @@ class ArchivalSoundbiteSplicer:
 
         # Standardize via ffmpeg if sample rate or channel count differs
         tmp_norm = wav_path.with_name(f"_{wav_path.stem}_norm48k.wav")
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(wav_path), "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(tmp_norm),
-            ],
-            check=True,
-        )
-        with wave.open(str(tmp_norm), "rb") as wf:
-            raw = wf.readframes(wf.getnframes())
-        tmp_norm.unlink(missing_ok=True)
-        return np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(wav_path), "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(tmp_norm),
+                ],
+                check=True,
+                timeout=60.0,
+            )
+            with wave.open(str(tmp_norm), "rb") as wf:
+                raw = wf.readframes(wf.getnframes())
+            return np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
+        finally:
+            tmp_norm.unlink(missing_ok=True)

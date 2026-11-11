@@ -187,7 +187,7 @@ def cmd_trigger_preflight(args: argparse.Namespace) -> int:
         return 0
 
     print(f"🚀 Triggering piq_engine Stage 1 + Stage 2 preflight on {docx_p.name}...")
-    proc = subprocess.run([py_exe, "-m", "piq_engine.cli", "preflight", str(docx_p)])
+    proc = subprocess.run([py_exe, "-m", "piq_engine.cli", "preflight", str(docx_p)], timeout=600.0)
     if proc.returncode == 0 and args.slug:
         ep_dir = _resolve_root(args.build_root) / args.slug
         bp_path = ep_dir / "director_blueprint.json"

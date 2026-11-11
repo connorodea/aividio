@@ -102,6 +102,10 @@ def _legacy_parse_docx_chapters_unused(docx_path: Path) -> list[dict]:
     return result
 
 
+_AUDIO_GATE_WHISPER_CACHE: Dict[str, Any] = {}
+_AUDIO_GATE_WHISPER_LOCK = __import__("threading").Lock()
+
+
 class AudioGate:
     def __init__(
         self,
@@ -115,12 +119,19 @@ class AudioGate:
         if whisper_model is not None:
             self.model = whisper_model
         else:
-            from faster_whisper import WhisperModel
+            with _AUDIO_GATE_WHISPER_LOCK:
+                if whisper_size not in _AUDIO_GATE_WHISPER_CACHE:
+                    from faster_whisper import WhisperModel
 
-            print(f"Loading faster-whisper ({whisper_size})...")
-            self.model = WhisperModel(
-                whisper_size, device="cpu", compute_type="int8", cpu_threads=4, num_workers=2
-            )
+                    try:
+                        _AUDIO_GATE_WHISPER_CACHE[whisper_size] = WhisperModel(
+                            whisper_size, device="cpu", compute_type="int8", cpu_threads=4, num_workers=2, local_files_only=True
+                        )
+                    except Exception:
+                        _AUDIO_GATE_WHISPER_CACHE[whisper_size] = WhisperModel(
+                            whisper_size, device="cpu", compute_type="int8", cpu_threads=4, num_workers=2
+                        )
+                self.model = _AUDIO_GATE_WHISPER_CACHE[whisper_size]
 
     @staticmethod
     def _load_fish_api_key() -> str:

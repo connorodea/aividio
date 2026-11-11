@@ -374,7 +374,7 @@ class StudioPipeline:
                 elif render_receipt_file.exists():
                     render_rec = RenderExecutionReceipt(**json.loads(render_receipt_file.read_text(encoding="utf-8")))
                     render_rec.segments_encoded = 0
-                    render_rec.segments_cached = render_rec.segments_total
+                    render_rec.segments_reused_from_cache = render_rec.segments_total
                     if not opening_20s_mp4.exists() and durable_master.exists():
                         FFmpegCanonicalRenderer.export_opening_preview_clip(durable_master, opening_20s_mp4, duration_sec=20.0)
                 else:

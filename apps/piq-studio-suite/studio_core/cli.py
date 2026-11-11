@@ -16,19 +16,23 @@ Supports `power_in_question` and `six_insider` with:
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import argparse
 import hashlib
 import json
 import math
 from pathlib import Path
+import re
+import struct
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import cv2
 
 from .audio_post import AudioPostEngine
 from .broll_verifier import SemanticBRollVerifier
+from .canonical_planner import select_gpu_camera_preset
 from .cache_and_jobs import (
     DependencyCache,
     EXIT_AWAITING_PROXY_SIGNOFF,
@@ -38,10 +42,10 @@ from .cache_and_jobs import (
     EXIT_VALIDATION_OR_QA_FAILED,
     JobLockError,
     StorageError,
-    run_media_subprocess,
 )
+from .design_system import CORE_COMPONENTS
 from .pipeline import StudioPipeline
-from .renderers import ResolveBackendAdapter, TimelineAssemblyError
+from .renderers import ResolveBackendAdapter, TimelineAssemblyError, probe_media_cached
 from .schemas import (
     SPEC_SCHEMA_VERSION,
     AssetRecord,
@@ -69,11 +73,28 @@ def load_profile(repo_root: Path, channel_id: str) -> ChannelProfile:
     return ChannelProfile.load(p_file)
 
 
+def _fast_image_dims(path: Path) -> Tuple[int, int]:
+    """Reads `(width, height)` from PNG/JPEG header without decompressing full pixel bitmap."""
+    try:
+        with path.open("rb") as f:
+            head = f.read(24)
+            if len(head) >= 24 and head.startswith(b"\x89PNG\r\n\x1a\n") and head[12:16] == b"IHDR":
+                w, h = struct.unpack(">II", head[16:24])
+                return int(w), int(h)
+        from PIL import Image
+        with Image.open(path) as im:
+            return int(im.width), int(im.height)
+    except Exception:
+        img = cv2.imread(str(path))
+        if img is not None:
+            return int(img.shape[1]), int(img.shape[0])
+        return 1920, 1080
+
+
 def _probe_media_asset(path: Path, asset_id: str, channel_id: str, source_id: str) -> AssetRecord:
     ext = path.suffix.lower()
     if ext in (".png", ".jpg", ".jpeg", ".webp"):
-        img = cv2.imread(str(path))
-        h, w = img.shape[:2] if img is not None else (1080, 1920)
+        w, h = _fast_image_dims(path)
         return AssetRecord(
             asset_id=asset_id,
             kind="image",
@@ -87,12 +108,8 @@ def _probe_media_asset(path: Path, asset_id: str, channel_id: str, source_id: st
             source_id=source_id,
         )
     if ext in (".wav", ".mp3", ".flac", ".m4a"):
-        proc = run_media_subprocess(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
-            timeout_sec=30.0,
-            check=True,
-        )
-        dur = float((json.loads(proc.stdout).get("format") or {}).get("duration", 0.0))
+        info = probe_media_cached(path, timeout_sec=30.0, check=True)
+        dur = float((info.get("format") or {}).get("duration", 0.0))
         return AssetRecord(
             asset_id=asset_id,
             kind="audio",
@@ -102,19 +119,10 @@ def _probe_media_asset(path: Path, asset_id: str, channel_id: str, source_id: st
             rights_note="owned_original",
             source_id=source_id,
         )
-    proc = run_media_subprocess(
-        [
-            "ffprobe", "-v", "error",
-            "-select_streams", "v:0",
-            "-show_entries", "stream=width,height,r_frame_rate:format=duration",
-            "-of", "json", str(path),
-        ],
-        timeout_sec=30.0,
-        check=True,
-    )
-    info = json.loads(proc.stdout)
-    st = (info.get("streams") or [{}])[0]
-    dur = float((info.get("format") or {}).get("duration", 0.0))
+    info = probe_media_cached(path, timeout_sec=30.0, check=True)
+    v_streams = [s for s in (info.get("streams") or []) if s.get("codec_type") in (None, "video")]
+    st = v_streams[0] if v_streams else {}
+    dur = float((info.get("format") or {}).get("duration", 0.0) or st.get("duration", 0.0))
     return AssetRecord(
         asset_id=asset_id,
         kind="video",
@@ -130,39 +138,236 @@ def _probe_media_asset(path: Path, asset_id: str, channel_id: str, source_id: st
     )
 
 
+_TOKEN_SPLIT_RE = re.compile(r"[^a-z0-9]+")
+_STOPWORDS: Set[str] = {
+    "the", "and", "for", "with", "from", "into", "that", "this", "were", "was", "are",
+    "have", "has", "had", "been", "their", "there", "which", "when", "where", "what",
+    "while", "under", "over", "across", "after", "before", "about", "through", "during",
+    "clip", "asset", "vis", "vid", "video", "img", "image", "still", "shot", "beat",
+    "mp4", "mov", "mkv", "png", "jpg", "jpeg", "webp", "broll", "pool", "media", "raw",
+}
+_EVIDENCE_KEYWORDS = (
+    "10-k", "8-k", "form ", "sec ", "filing", "footnote", "exhibit", "table", "schedule",
+    "ledger", "audit", "transcript", "deposition", "statute", "document", "report",
+    "court", "record", "contract", "invoice", "screenshot", "coordinates",
+)
+_ESCALATION_KEYWORDS = (
+    "until", "however", "suddenly", "collapsed", "crisis", "warning", "hidden", "buried",
+    "vanished", "exposed", "secret", "internal", "urgent", "escalat", "turning point",
+)
+
+
+def _extract_semantic_tokens(text: str) -> Set[str]:
+    tokens: Set[str] = set()
+    for tok in _TOKEN_SPLIT_RE.split((text or "").lower()):
+        if not tok or tok in _STOPWORDS:
+            continue
+        if len(tok) >= 3 or (len(tok) >= 2 and any(ch.isdigit() for ch in tok) and any(ch.isalpha() for ch in tok)):
+            tokens.add(tok)
+    return tokens
+
+
+def _load_media_semantic_tags(media_dir: Path, assets: Sequence[AssetRecord]) -> Dict[str, List[str]]:
+    """Loads optional `semantic_tags` / beat descriptions from `broll_manifest.json` or `broll_hunter_plan.json`."""
+    tags_by_path: Dict[str, List[str]] = {}
+    for mf_name in ("broll_manifest.json", "broll_hunter_plan.json", "asset_tags.json"):
+        mf_p = media_dir / mf_name
+        if not mf_p.exists():
+            continue
+        try:
+            raw = json.loads(mf_p.read_text(encoding="utf-8"))
+            items = raw if isinstance(raw, list) else (raw.get("assignments") or raw.get("items") or [])
+            if isinstance(raw, dict) and not items:
+                for k, v in raw.items():
+                    if isinstance(v, list):
+                        tags_by_path[str(k)] = [str(x) for x in v]
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                p_str = str(entry.get("path") or entry.get("original_path") or "")
+                bag: List[str] = []
+                for fld in ("semantic_tags", "tags", "keywords"):
+                    val = entry.get(fld)
+                    if isinstance(val, list):
+                        bag.extend(str(x) for x in val)
+                    elif isinstance(val, str):
+                        bag.append(val)
+                for fld in ("clip_id", "query", "description", "source_kind", "provider"):
+                    if entry.get(fld):
+                        bag.append(str(entry[fld]))
+                if p_str and bag:
+                    tags_by_path[str(Path(p_str).resolve())] = bag
+                    tags_by_path[Path(p_str).name] = bag
+        except Exception:
+            continue
+
+    out: Dict[str, List[str]] = {}
+    for a in assets:
+        resolved = str(Path(a.original_path).resolve())
+        extra = list(tags_by_path.get(resolved) or tags_by_path.get(Path(a.original_path).name) or [])
+        dyn_tags = getattr(a, "semantic_tags", None)
+        if isinstance(dyn_tags, (list, tuple, set)):
+            extra.extend(str(x) for x in dyn_tags)
+        if extra:
+            out[a.asset_id] = extra
+    return out
+
+
+def _slice_narration_for_beats(
+    narration: str,
+    beat_durs: Sequence[float],
+    broll_cues: Sequence[str] = (),
+) -> List[str]:
+    """Maps each beat inside a chapter to its proportional spoken narration slice + matching B-roll cue."""
+    if not beat_durs:
+        return []
+    words = (narration or "").split()
+    tot_dur = sum(beat_durs) or 1.0
+    n_words = len(words)
+    slices: List[str] = []
+    cur_w = 0
+    acc_dur = 0.0
+    for idx, b_dur in enumerate(beat_durs):
+        acc_dur += b_dur
+        end_w = n_words if idx == len(beat_durs) - 1 else min(n_words, max(cur_w + 1, int(round((acc_dur / tot_dur) * n_words))))
+        seg_txt = " ".join(words[cur_w:end_w])
+        cur_w = end_w
+        if idx < len(broll_cues) and broll_cues[idx]:
+            seg_txt = f"{seg_txt} {broll_cues[idx]}".strip()
+        slices.append(seg_txt or narration)
+    return slices
+
+
+def _classify_chapter_pacing(
+    *,
+    chapter_index: int,
+    is_cold_open: bool,
+    narration: str,
+    broll_cues: Sequence[str] = (),
+    cum_dur_sec: float = 0.0,
+    explicit_midroll_hinge: bool = False,
+) -> Tuple[str, bool, bool]:
+    """
+    Determines `(pacing_mode, has_primary_evidence, is_pre_midroll_or_escalation)` for
+    dynamic editorial beat slicing.
+    """
+    if is_cold_open or chapter_index == 1:
+        return "cold_open", False, False
+
+    combined_low = f"{narration} {' '.join(broll_cues)}".lower()
+    has_evidence = ('"' in narration) or any(kw in combined_low for kw in _EVIDENCE_KEYWORDS)
+    near_midroll_window = (cum_dur_sec >= 75.0) and ((cum_dur_sec % 145.0) >= 95.0 or explicit_midroll_hinge)
+    has_open_loop = narration.strip().endswith("?") or any(kw in combined_low for kw in _ESCALATION_KEYWORDS)
+    is_escalation = bool(explicit_midroll_hinge or (has_open_loop and (near_midroll_window or not has_evidence)))
+
+    if is_escalation and not (has_evidence and not explicit_midroll_hinge and not narration.strip().endswith("?")):
+        return "pre_midroll_escalation", has_evidence, True
+    if has_evidence:
+        return "evidence_reveal", True, is_escalation
+    if has_open_loop:
+        return "pre_midroll_escalation", False, True
+    return "standard", False, False
+
+
 def _slice_chapter_beat_durations(
     total_sec: float,
     min_clip_sec: float = 3.2,
     max_clip_sec: float = 6.5,
     is_cold_open: bool = False,
+    pacing_mode: str = "standard",
+    has_primary_evidence: bool = False,
+    is_pre_midroll_or_escalation: bool = False,
 ) -> List[float]:
     """
-    Slices a chapter's estimated duration into bound-safe semantic beats (`math.ceil`)
-    so no single beat exceeds `max_clip_sec` (or `4.2s` during Cold Opens) and every beat
-    stays `>= min_clip_sec`.
+    Slices a chapter's estimated duration along a Dynamic Editorial Pacing Curve:
+    - Cold Open (`is_cold_open=True` / `ch_i == 1`): kinetic hook velocity (`3.4s–4.0s`)
+      preserving `math.floor` Cold-Open cent rounding.
+    - Primary-Document / Evidence Reveal (`4.8s–6.2s`): comfortable reading holds.
+    - Pre-Midroll / Escalation (`3.8s–4.5s`): tightening cliffhanger cadence.
+    Strictly respects `min_clip_sec`, `max_clip_sec`, and exact duration sum.
     """
     tot = max(min_clip_sec, round(float(total_sec), 2))
-    target_max = min(max_clip_sec, 4.2 if is_cold_open else 5.8)
+    mode = "cold_open" if is_cold_open else (pacing_mode or "standard")
+    if mode == "standard":
+        if is_pre_midroll_or_escalation and not has_primary_evidence:
+            mode = "pre_midroll_escalation"
+        elif has_primary_evidence:
+            mode = "evidence_reveal"
+
+    if mode == "cold_open":
+        band_min = max(min_clip_sec, min(3.4, max_clip_sec))
+        target_max = max(min_clip_sec, min(max_clip_sec, 4.0))
+    elif mode == "pre_midroll_escalation":
+        band_min = max(min_clip_sec, min(3.8, max_clip_sec))
+        target_max = max(min_clip_sec, min(max_clip_sec, 4.5))
+    elif mode == "evidence_reveal":
+        band_min = max(min_clip_sec, min(4.8, max_clip_sec))
+        target_max = max(min_clip_sec, min(max_clip_sec, 6.2))
+    else:
+        band_min = max(min_clip_sec, min(4.2, max_clip_sec))
+        target_max = max(min_clip_sec, min(max_clip_sec, 5.8))
+
     if tot <= target_max:
         return [tot]
+
     n_beats = max(1, math.ceil(tot / target_max))
     while n_beats > 1 and (tot / n_beats) < min_clip_sec:
         n_beats -= 1
+    while n_beats > 1 and (tot / n_beats) < band_min and (tot / (n_beats - 1)) <= target_max + 1e-6:
+        n_beats -= 1
+
+    if n_beats <= 1:
+        return [tot]
+
+    # Preserve math.floor base cent rounding and spread leftover pennies evenly without overflowing target_max
     base = math.floor((tot / n_beats) * 100.0) / 100.0
-    durs = [base] * (n_beats - 1)
-    rem = round(tot - sum(durs), 2)
-    if rem < min_clip_sec and durs:
-        durs[-1] = round(durs[-1] + rem, 2)
-    else:
-        durs.append(max(min_clip_sec, rem))
-    return durs
+    tot_cents = int(round(tot * 100))
+    base_cents = int(round(base * 100))
+    cents = [base_cents] * n_beats
+    rem_cents = tot_cents - sum(cents)
+    if rem_cents > 0:
+        for i in range(rem_cents):
+            cents[n_beats - 1 - (i % n_beats)] += 1
+    elif rem_cents < 0:
+        for i in range(-rem_cents):
+            if cents[i % n_beats] > int(math.ceil(min_clip_sec * 100)):
+                cents[i % n_beats] -= 1
+
+    min_req_c = int(math.ceil(min_clip_sec * 100 - 1e-9))
+    band_min_c = int(round(band_min * 100))
+    floor_c = band_min_c if min(cents) >= band_min_c else min(min_req_c, min(cents))
+    ceil_c = max(int(math.floor(target_max * 100 + 1e-9)), max(cents))
+
+    # Zero-sum editorial cadence shaping within [floor_c, ceil_c] so multi-beat chapters breathe naturally
+    if n_beats >= 2 and ceil_c > floor_c:
+        if mode == "cold_open":
+            delta = min(10, cents[0] - floor_c, ceil_c - cents[-1])
+            if delta > 0:
+                cents[0] -= delta
+                cents[-1] += delta
+        elif mode == "pre_midroll_escalation":
+            delta = min(18, cents[-1] - floor_c, ceil_c - cents[0])
+            if delta > 0:
+                cents[0] += delta
+                cents[-1] -= delta
+        else:
+            ev_idx = 1 if n_beats >= 3 else 0
+            tail_idx = n_beats - 1
+            if ev_idx != tail_idx:
+                delta = min(22, cents[tail_idx] - floor_c, ceil_c - cents[ev_idx])
+                if delta > 0:
+                    cents[ev_idx] += delta
+                    cents[tail_idx] -= delta
+
+    return [round(c / 100.0, 2) for c in cents]
 
 
 class AssetWindowAllocator:
     """
     Allocates non-overlapping `[source_in_sec, source_out_sec]` windows across a pool of
-    real video and still assets, advancing per-asset cursors (`+0.35s` pad) so multi-chapter
-    compiles never trigger `Repeat-use collision` errors while maintaining `>= 72%` real video.
+    real video and still assets, scoring candidate B-roll clips against beat narration keywords
+    (`filename` / `semantic_tags` overlap) before round-robin fallback while advancing per-asset
+    cursors (`+0.35s` pad) so multi-chapter compiles never trigger `Repeat-use collision`.
     """
 
     def __init__(
@@ -171,6 +376,7 @@ class AssetWindowAllocator:
         still_assets: List[AssetRecord],
         start_offset_sec: float = 0.4,
         min_clip_sec: float = 3.2,
+        semantic_tags_by_asset: Optional[Dict[str, Sequence[str]]] = None,
     ):
         self.video_assets = list(video_assets)
         self.still_assets = list(still_assets)
@@ -179,6 +385,39 @@ class AssetWindowAllocator:
         self.cursors: Dict[str, float] = {a.asset_id: self.start_offset_sec for a in self.video_assets}
         self._vid_rr = 0
         self._still_rr = 0
+        self._last_asset_id = ""
+        self._asset_tokens: Dict[str, Set[str]] = {}
+        extra_map = dict(semantic_tags_by_asset or {})
+        for a in self.video_assets + self.still_assets:
+            p = Path(a.original_path)
+            bag = [p.stem]
+            if p.parent.name.lower() not in ("", "media", "broll", "broll_pool", "clips", "videos", "tmp"):
+                bag.append(p.parent.name)
+            if a.asset_id in extra_map:
+                bag.extend(str(t) for t in extra_map[a.asset_id])
+            dyn_tags = getattr(a, "semantic_tags", None)
+            if isinstance(dyn_tags, (list, tuple, set)):
+                bag.extend(str(t) for t in dyn_tags)
+            self._asset_tokens[a.asset_id] = _extract_semantic_tokens(" ".join(bag))
+
+    def _score_candidate(self, asset: AssetRecord, query_tokens: Set[str]) -> float:
+        if not query_tokens:
+            return 0.0
+        cand_tokens = self._asset_tokens.get(asset.asset_id) or set()
+        if not cand_tokens:
+            return 0.0
+        exact_hits = query_tokens & cand_tokens
+        score = float(len(exact_hits)) * 2.0
+        rem_q = query_tokens - exact_hits
+        rem_c = cand_tokens - exact_hits
+        for qt in rem_q:
+            if len(qt) >= 4:
+                stem = qt[:5] if len(qt) >= 5 else qt[:4]
+                if any(ct.startswith(stem) or qt.startswith(ct[:4]) for ct in rem_c if len(ct) >= 4):
+                    score += 0.75
+        if score > 0.0 and asset.asset_id == self._last_asset_id:
+            score = max(0.05, score - 0.35)
+        return score
 
     def total_unique_video_capacity_sec(self, pad_sec: float = 0.35, target_beat_sec: float = 4.8) -> float:
         tot = 0.0
@@ -194,23 +433,54 @@ class AssetWindowAllocator:
         self,
         dur_sec: float,
         allow_still_fallback: bool = True,
+        beat_text: str = "",
+        semantic_hints: Optional[Sequence[str]] = None,
     ) -> Tuple[AssetRecord, float, float, bool]:
         req = round(float(dur_sec), 2)
+        hint_str = " ".join(semantic_hints or ())
+        query_tokens = _extract_semantic_tokens(f"{beat_text} {hint_str}".strip())
+
         n_vids = len(self.video_assets)
+        eligible_vids: List[Tuple[float, int, int, AssetRecord]] = []
         for offset in range(n_vids):
             idx = (self._vid_rr + offset) % n_vids
             cand = self.video_assets[idx]
             cur = self.cursors.get(cand.asset_id, self.start_offset_sec)
             if cur + req <= float(cand.duration_sec) - 0.08:
-                in_s = round(cur, 2)
-                out_s = round(in_s + req, 2)
-                self.cursors[cand.asset_id] = round(out_s + 0.35, 2)
-                self._vid_rr = (idx + 1) % n_vids
-                return cand, in_s, out_s, False
+                sc = self._score_candidate(cand, query_tokens)
+                eligible_vids.append((sc, -offset, idx, cand))
+
+        if eligible_vids:
+            best_sc = max(item[0] for item in eligible_vids)
+            if best_sc > 0.0:
+                eligible_vids.sort(key=lambda item: (item[0], item[1]), reverse=True)
+                _, _, chosen_idx, cand = eligible_vids[0]
+            else:
+                # Round-robin fallback, preferring a distinct clip from immediately preceding beat when available
+                non_repeat = [item for item in eligible_vids if item[3].asset_id != self._last_asset_id]
+                _, _, chosen_idx, cand = non_repeat[0] if non_repeat else eligible_vids[0]
+            cur = self.cursors.get(cand.asset_id, self.start_offset_sec)
+            in_s = round(cur, 2)
+            out_s = round(in_s + req, 2)
+            self.cursors[cand.asset_id] = round(out_s + 0.35, 2)
+            self._vid_rr = (chosen_idx + 1) % n_vids
+            self._last_asset_id = cand.asset_id
+            return cand, in_s, out_s, False
 
         if allow_still_fallback and self.still_assets:
-            st_a = self.still_assets[self._still_rr % len(self.still_assets)]
-            self._still_rr += 1
+            n_stills = len(self.still_assets)
+            best_still_idx = self._still_rr % n_stills
+            best_still_sc = -1.0
+            if query_tokens:
+                for s_off in range(n_stills):
+                    s_idx = (self._still_rr + s_off) % n_stills
+                    sc = self._score_candidate(self.still_assets[s_idx], query_tokens)
+                    if sc > best_still_sc:
+                        best_still_sc = sc
+                        best_still_idx = s_idx
+            st_a = self.still_assets[best_still_idx]
+            self._still_rr = (best_still_idx + 1) % n_stills
+            self._last_asset_id = st_a.asset_id
             return st_a, 0.0, req, True
 
         # Find video with maximum remaining headroom
@@ -226,6 +496,7 @@ class AssetWindowAllocator:
                 in_s = round(cur, 2)
                 out_s = round(in_s + use_d, 2)
                 self.cursors[best_v.asset_id] = round(out_s + 0.35, 2)
+                self._last_asset_id = best_v.asset_id
                 return best_v, in_s, out_s, False
 
         raise ValueError(
@@ -286,18 +557,29 @@ def compile_docx_to_episode_spec(
         raise FileNotFoundError(f"No video or still visual assets found in {media_dir}")
 
     default_src_id = sources[0].source_id
-    assets: List[AssetRecord] = []
-    for idx, mp in enumerate(videos_and_stills):
-        assets.append(_probe_media_asset(mp, f"asset_vis_{idx+1:02d}", profile.channel_id, default_src_id))
-    for idx, wp in enumerate(wav_files):
-        assets.append(_probe_media_asset(wp, f"asset_aud_{idx+1:02d}", profile.channel_id, default_src_id))
+    probe_jobs: List[Tuple[Path, str]] = [
+        (mp, f"asset_vis_{idx+1:02d}") for idx, mp in enumerate(videos_and_stills)
+    ] + [
+        (wp, f"asset_aud_{idx+1:02d}") for idx, wp in enumerate(wav_files)
+    ]
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(probe_jobs)))) as pool:
+        assets: List[AssetRecord] = list(
+            pool.map(lambda job: _probe_media_asset(job[0], job[1], profile.channel_id, default_src_id), probe_jobs)
+        )
 
     video_assets = [a for a in assets if a.kind == "video"]
     still_assets = [a for a in assets if a.kind == "image"]
     min_clip_dur = float(profile.video.get("min_clip_duration_sec", 2.0))
     max_clip_dur = float(profile.video.get("max_clip_duration_sec", 9.0))
+    sem_tags_map = _load_media_semantic_tags(media_dir, assets)
 
-    allocator = AssetWindowAllocator(video_assets, still_assets, start_offset_sec=0.4, min_clip_sec=min_clip_dur)
+    allocator = AssetWindowAllocator(
+        video_assets,
+        still_assets,
+        start_offset_sec=0.4,
+        min_clip_sec=min_clip_dur,
+        semantic_tags_by_asset=sem_tags_map,
+    )
     avail_vid_cap = allocator.total_unique_video_capacity_sec()
 
     # Estimate chapter durations first so we scale cleanly within available unique video capacity when short test fixtures are used
@@ -325,6 +607,9 @@ def compile_docx_to_episode_spec(
     beat_purposes_cycle = ("explain_claim", "show_evidence", "establish_place_time", "clarify_relationship")
     still_shots_used = 0
     total_shots_planned = 0
+    cum_planned_sec = 0.0
+    prev_cam_preset = ""
+    cam_push_toggle = True
 
     for idx, (ch, (raw_dur, matched_wav)) in enumerate(zip(parsed, raw_ch_durs)):
         ch_num = int(ch["chapter_index"])
@@ -332,14 +617,26 @@ def compile_docx_to_episode_spec(
         claim_id = f"claim_ch{ch_num:02d}"
         is_sponsor = bool(ch.get("is_sponsor_slot", False))
         ep_status = "CONFIRMED" if profile.channel_id == "six_insider" else "ATTRIBUTED_ARGUMENT"
+        broll_cues = list(ch.get("broll_lines") or [])
 
         est_dur = max(min_clip_dur + 0.2, round(raw_dur * scale_f, 2))
+        pacing_mode, has_ev, is_esc = _classify_chapter_pacing(
+            chapter_index=ch_num,
+            is_cold_open=(idx == 0 or ch_num == 1),
+            narration=ch["narration"],
+            broll_cues=broll_cues,
+            cum_dur_sec=cum_planned_sec,
+        )
         beat_durs = _slice_chapter_beat_durations(
             est_dur,
             min_clip_sec=min_clip_dur,
             max_clip_sec=min(max_clip_dur, 6.2),
-            is_cold_open=(idx == 0),
+            is_cold_open=(idx == 0 or ch_num == 1),
+            pacing_mode=pacing_mode,
+            has_primary_evidence=has_ev,
+            is_pre_midroll_or_escalation=is_esc,
         )
+        beat_texts = _slice_narration_for_beats(ch["narration"], beat_durs, broll_cues)
 
         ch_asset_ids: List[str] = []
         ch_shot_durs: List[float] = []
@@ -347,7 +644,12 @@ def compile_docx_to_episode_spec(
 
         for b_idx, b_dur in enumerate(beat_durs, start=1):
             allow_still = bool(still_assets) and ((still_shots_used + 1) / float(max(4, total_shots_planned + len(beat_durs)))) <= 0.22
-            chosen_a, in_s, out_s, is_still = allocator.allocate_beat_window(b_dur, allow_still_fallback=allow_still)
+            chosen_a, in_s, out_s, is_still = allocator.allocate_beat_window(
+                b_dur,
+                allow_still_fallback=allow_still,
+                beat_text=beat_texts[b_idx - 1] if (b_idx - 1) < len(beat_texts) else ch["narration"],
+                semantic_hints=[ch["title"]],
+            )
             if is_still:
                 still_shots_used += 1
             total_shots_planned += 1
@@ -403,14 +705,34 @@ def compile_docx_to_episode_spec(
 
             actual_shot_dur = round(out_s - in_s, 2)
             ch_shot_durs.append(actual_shot_dur)
+            cum_planned_sec += actual_shot_dur
+            beat_purpose_val = "show_evidence" if is_still else beat_purposes_cycle[(b_idx - 1) % len(beat_purposes_cycle)]
+            cam_preset, cam_push_toggle = select_gpu_camera_preset(
+                shot_index=total_shots_planned,
+                chapter_index=ch_num,
+                channel_id=profile.channel_id,
+                asset_kind=chosen_a.kind,
+                color_characteristics=chosen_a.color_characteristics,
+                intentional_still_hold=is_still,
+                component_type=graphic_spec.component_type if graphic_spec is not None else "",
+                beat_purpose=beat_purpose_val,
+                prev_preset=prev_cam_preset,
+                push_toggle=cam_push_toggle,
+            )
+            prev_cam_preset = cam_preset
+            base_rat = (
+                "Cold-open hook beat"
+                if (idx == 0 or ch_num == 1)
+                else ("Primary evidence reveal hold" if pacing_mode == "evidence_reveal" else "Multi-beat semantic progression")
+            )
             shots.append(
                 ShotDecision(
                     shot_id=f"shot_ch{ch_num:02d}_{b_idx:02d}",
                     chapter_index=ch_num,
                     segment_id=seg_id,
-                    beat_purpose="show_evidence" if is_still else beat_purposes_cycle[(b_idx - 1) % len(beat_purposes_cycle)],
+                    beat_purpose=beat_purpose_val,
                     duration_sec=actual_shot_dur,
-                    duration_rationale="Cold-open hook beat" if idx == 0 else "Multi-beat semantic progression",
+                    duration_rationale=f"{base_rat} [{cam_preset}]",
                     asset_id=chosen_a.asset_id,
                     source_in_sec=in_s,
                     source_out_sec=out_s,
@@ -507,14 +829,24 @@ def compile_blueprint_to_episode_spec(
             )
         )
 
-    assets: List[AssetRecord] = [
-        _probe_media_asset(mp, f"asset_vis_{i+1:02d}", profile.channel_id, sources[0].source_id)
-        for i, mp in enumerate(videos_and_stills)
-    ]
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(videos_and_stills)))) as pool:
+        assets: List[AssetRecord] = list(
+            pool.map(
+                lambda i_mp: _probe_media_asset(i_mp[1], f"asset_vis_{i_mp[0]+1:02d}", profile.channel_id, sources[0].source_id),
+                enumerate(videos_and_stills),
+            )
+        )
     video_assets = [a for a in assets if a.kind == "video"]
     still_assets = [a for a in assets if a.kind == "image"]
     min_clip_dur = float(profile.video.get("min_clip_duration_sec", 2.0))
-    allocator = AssetWindowAllocator(video_assets, still_assets, start_offset_sec=0.4, min_clip_sec=min_clip_dur)
+    bp_sem_tags = _load_media_semantic_tags(media_dir, assets)
+    allocator = AssetWindowAllocator(
+        video_assets,
+        still_assets,
+        start_offset_sec=0.4,
+        min_clip_sec=min_clip_dur,
+        semantic_tags_by_asset=bp_sem_tags,
+    )
     avail_vid_cap = allocator.total_unique_video_capacity_sec()
 
     raw_bp_durs: List[float] = []
@@ -533,29 +865,61 @@ def compile_blueprint_to_episode_spec(
     claims: List[ClaimRecord] = []
     segments: List[NarrationSegment] = []
     shots: List[ShotDecision] = []
-    ep_status = "CONFIRMED" if profile.channel_id == "six_insider" else "DOCUMENTED_FACT"
+    default_ep_status = "CONFIRMED" if profile.channel_id == "six_insider" else "DOCUMENTED_FACT"
     still_shots_used = 0
     total_shots_planned = 0
+    cum_bp_sec = 0.0
+    prev_bp_preset = ""
+    bp_push_toggle = True
 
     for idx, ch in enumerate(chapters):
         ch_num = int(ch["chapter_index"])
         src_ref = sources[idx]
+        if ch.get("footage_class"):
+            src_ref.footage_class = str(ch["footage_class"])
+        ch_ep_status = str(ch.get("epistemic_status") or default_ep_status).strip().upper()
         claim_id = f"claim_ch{ch_num:02d}"
         seg_id = f"seg_ch{ch_num:02d}"
         is_sp = bool(ch.get("is_sponsor_slot", False))
         nar_txt = " ".join(ch.get("spoken_narration_paragraphs") or []).strip()
         bp_beats = ch.get("visual_beats") or []
+        bp_cues = [
+            str(b.get("broll_query") or b.get("visual_description") or b.get("narration_slice") or "")
+            for b in bp_beats
+            if isinstance(b, dict)
+        ]
+        pacing_mode, has_ev, is_esc = _classify_chapter_pacing(
+            chapter_index=ch_num,
+            is_cold_open=(idx == 0 or ch_num == 1),
+            narration=nar_txt,
+            broll_cues=bp_cues,
+            cum_dur_sec=cum_bp_sec,
+            explicit_midroll_hinge=bool(ch.get("midroll_hinge_after_chapter", False)),
+        )
         if bp_beats and scale_f >= 0.999:
             beat_durs = [max(min_clip_dur, float(b.get("est_duration_sec", 4.0))) for b in bp_beats]
         else:
             est_d = max(min_clip_dur + 0.2, round(raw_bp_durs[idx] * scale_f, 2))
-            beat_durs = _slice_chapter_beat_durations(est_d, min_clip_sec=min_clip_dur, is_cold_open=(idx == 0))
+            beat_durs = _slice_chapter_beat_durations(
+                est_d,
+                min_clip_sec=min_clip_dur,
+                is_cold_open=(idx == 0 or ch_num == 1),
+                pacing_mode=pacing_mode,
+                has_primary_evidence=has_ev,
+                is_pre_midroll_or_escalation=is_esc,
+            )
+        bp_beat_texts = _slice_narration_for_beats(nar_txt, beat_durs, bp_cues)
 
         used_aids: List[str] = []
         ch_shot_durs: List[float] = []
         for b_i, b_dur in enumerate(beat_durs, start=1):
             allow_still = bool(still_assets) and ((still_shots_used + 1) / float(max(4, total_shots_planned + len(beat_durs)))) <= 0.22
-            chosen_a, in_s, out_s, is_still = allocator.allocate_beat_window(b_dur, allow_still_fallback=allow_still)
+            chosen_a, in_s, out_s, is_still = allocator.allocate_beat_window(
+                b_dur,
+                allow_still_fallback=allow_still,
+                beat_text=bp_beat_texts[b_i - 1] if (b_i - 1) < len(bp_beat_texts) else nar_txt,
+                semantic_hints=[str(ch["chapter_title"])],
+            )
             if is_still:
                 still_shots_used += 1
             total_shots_planned += 1
@@ -563,7 +927,42 @@ def compile_blueprint_to_episode_spec(
                 used_aids.append(chosen_a.asset_id)
             gfx = None
             is_final_beat = (idx == len(chapters) - 1) and (b_i == len(beat_durs)) and (len(chapters) > 1 or len(beat_durs) > 1)
-            if b_i == 1:
+            raw_beat = bp_beats[b_i - 1] if (b_i - 1) < len(bp_beats) and isinstance(bp_beats[b_i - 1], dict) else {}
+            comp_t = str(raw_beat.get("component_type") or raw_beat.get("v3_template") or "").strip()
+
+            if comp_t in CORE_COMPONENTS:
+                b_payload: Dict[str, Any] = dict(raw_beat.get("payload") or raw_beat.get("v3_copy") or {})
+                beat_ep = str(b_payload.get("epistemic_status") or raw_beat.get("epistemic_status") or ch_ep_status).strip().upper()
+                if profile.channel_id == "six_insider":
+                    b_payload.setdefault("epistemic_status", beat_ep)
+                    b_payload.setdefault("footage_class", str(raw_beat.get("footage_class") or src_ref.footage_class))
+                if comp_t in ("gaming_zoom_loupe", "gaming_screenshot_annotation"):
+                    b_payload.setdefault("source_video_path", chosen_a.original_path)
+                    b_payload.setdefault("title", str(ch["chapter_title"])[:64])
+                    b_payload.setdefault("detail", f"Source: {src_ref.title[:48]}")
+                default_reg = (
+                    "center_card"
+                    if comp_t in (
+                        "quotation_card",
+                        "document_highlight",
+                        "timeline_sequence",
+                        "comparison_matrix",
+                        "map_location_callout",
+                        "numerical_chart",
+                        "chapter_end_card",
+                        "gaming_screenshot_annotation",
+                        "gaming_zoom_loupe",
+                    )
+                    else "lower_left"
+                )
+                gfx = GraphicOverlaySpec(
+                    graphic_id=f"g_ch{ch_num:02d}_{b_i:02d}",
+                    component_type=comp_t,
+                    region=str(raw_beat.get("region") or default_reg),
+                    payload=b_payload,
+                    trigger_terms=list(raw_beat.get("trigger_terms") or []),
+                )
+            elif b_i == 1:
                 if is_sp:
                     gfx = GraphicOverlaySpec(
                         graphic_id=f"g_ch{ch_num:02d}_01",
@@ -582,7 +981,7 @@ def compile_blueprint_to_episode_spec(
                         "source": src_ref.title[:72],
                     }
                     if profile.channel_id == "six_insider":
-                        pl["epistemic_status"] = ep_status
+                        pl["epistemic_status"] = ch_ep_status
                         pl["footage_class"] = src_ref.footage_class
                     gfx = GraphicOverlaySpec(
                         graphic_id=f"g_ch{ch_num:02d}_01",
@@ -597,7 +996,7 @@ def compile_blueprint_to_episode_spec(
                     "subtitle": f"Verified Primary Sources: {src_ref.title[:54]}",
                 }
                 if profile.channel_id == "six_insider":
-                    end_pl["epistemic_status"] = ep_status
+                    end_pl["epistemic_status"] = ch_ep_status
                 gfx = GraphicOverlaySpec(
                     graphic_id=f"g_ch{ch_num:02d}_endcard",
                     component_type="chapter_end_card",
@@ -606,14 +1005,29 @@ def compile_blueprint_to_episode_spec(
                 )
             actual_shot_dur = round(out_s - in_s, 2)
             ch_shot_durs.append(actual_shot_dur)
+            cum_bp_sec += actual_shot_dur
+            bp_purpose = "explain_claim" if b_i == 1 else "show_evidence"
+            bp_cam, bp_push_toggle = select_gpu_camera_preset(
+                shot_index=total_shots_planned,
+                chapter_index=ch_num,
+                channel_id=profile.channel_id,
+                asset_kind=chosen_a.kind,
+                color_characteristics=chosen_a.color_characteristics,
+                intentional_still_hold=is_still,
+                component_type=gfx.component_type if gfx is not None else "",
+                beat_purpose=bp_purpose,
+                prev_preset=prev_bp_preset,
+                push_toggle=bp_push_toggle,
+            )
+            prev_bp_preset = bp_cam
             shots.append(
                 ShotDecision(
                     shot_id=f"shot_ch{ch_num:02d}_{b_i:02d}",
                     chapter_index=ch_num,
                     segment_id=seg_id,
-                    beat_purpose="explain_claim" if b_i == 1 else "show_evidence",
+                    beat_purpose=bp_purpose,
                     duration_sec=actual_shot_dur,
-                    duration_rationale="Compiled from DirectorBlueprint",
+                    duration_rationale=f"Compiled from DirectorBlueprint [{bp_cam}]",
                     asset_id=chosen_a.asset_id,
                     source_in_sec=in_s,
                     source_out_sec=out_s,
@@ -629,7 +1043,7 @@ def compile_blueprint_to_episode_spec(
                 claim_id=claim_id,
                 chapter_index=ch_num,
                 statement=str(ch["chapter_title"]),
-                epistemic_status=ep_status,
+                epistemic_status=ch_ep_status,
                 source_ids=[src_ref.source_id],
                 asset_ids=used_aids,
                 competing_argument="Balanced analysis documented in blueprint" if profile.require_competing_arguments else "",
@@ -705,8 +1119,9 @@ def inject_sponsor_slot_into_spec(
     est_dur = max(min_clip_dur * 2, round((len(narration_text.split()) / 150.0) * 60.0, 2))
     avail_cap = allocator.total_unique_video_capacity_sec()
     if est_dur > avail_cap * 0.82 and avail_cap >= min_clip_dur:
-        est_dur = max(min_clip_dur, round(avail_cap * 0.8, 2))
+        est_dur = max(min_clip_dur, round(avail_cap * 0.82, 2))
     beat_durs = _slice_chapter_beat_durations(est_dur, min_clip_sec=min_clip_dur, max_clip_sec=5.5)
+    sp_beat_texts = _slice_narration_for_beats(narration_text, beat_durs)
 
     sp_ch_idx = max(1, max((s.chapter_index for s in spec.narration_segments), default=1) + 1)
     sp_src_id = f"src_sponsor_{sp_ch_idx:02d}"
@@ -728,8 +1143,15 @@ def inject_sponsor_slot_into_spec(
     sp_shots: List[ShotDecision] = []
     sp_aids: List[str] = []
     sp_shot_durs: List[float] = []
+    sp_prev_preset = ""
+    sp_push_toggle = True
     for b_i, b_dur in enumerate(beat_durs, start=1):
-        chosen_a, in_s, out_s, _ = allocator.allocate_beat_window(b_dur, allow_still_fallback=False)
+        chosen_a, in_s, out_s, _ = allocator.allocate_beat_window(
+            b_dur,
+            allow_still_fallback=False,
+            beat_text=sp_beat_texts[b_i - 1] if (b_i - 1) < len(sp_beat_texts) else narration_text,
+            semantic_hints=[sponsor_name, offer_headline],
+        )
         if chosen_a.asset_id not in sp_aids:
             sp_aids.append(chosen_a.asset_id)
         gfx = None
@@ -746,6 +1168,18 @@ def inject_sponsor_slot_into_spec(
             )
         actual_sp_dur = round(out_s - in_s, 2)
         sp_shot_durs.append(actual_sp_dur)
+        sp_cam, sp_push_toggle = select_gpu_camera_preset(
+            shot_index=len(spec.shot_decisions) + b_i,
+            chapter_index=sp_ch_idx,
+            channel_id=profile.channel_id,
+            asset_kind=chosen_a.kind,
+            color_characteristics=chosen_a.color_characteristics,
+            component_type=gfx.component_type if gfx is not None else "",
+            beat_purpose="explain_claim",
+            prev_preset=sp_prev_preset,
+            push_toggle=sp_push_toggle,
+        )
+        sp_prev_preset = sp_cam
         sp_shots.append(
             ShotDecision(
                 shot_id=f"shot_sponsor_{sp_ch_idx:02d}_{b_i:02d}",
@@ -753,7 +1187,7 @@ def inject_sponsor_slot_into_spec(
                 segment_id=sp_seg_id,
                 beat_purpose="explain_claim",
                 duration_sec=actual_sp_dur,
-                duration_rationale=f"Sponsored partner segment ({sponsor_name})",
+                duration_rationale=f"Sponsored partner segment ({sponsor_name}) [{sp_cam}]",
                 asset_id=chosen_a.asset_id,
                 source_in_sec=in_s,
                 source_out_sec=out_s,

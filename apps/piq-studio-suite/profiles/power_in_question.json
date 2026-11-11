@@ -1,7 +1,7 @@
 {
   "channel_id": "power_in_question",
   "channel_name": "Power In Question",
-  "profile_version": "2.1.0",
+  "profile_version": "2.2.0",
   "editorial_mode": "investigative_documentary",
   "require_competing_arguments": true,
   "require_epistemic_badges": false,
@@ -60,6 +60,27 @@
     "accent_secondary": "#EAB25B",
     "accent_warning": "#D96B43",
     "border_subtle": "rgba(90, 200, 216, 0.45)",
+    "border_hairline": "rgba(255,255,255,0.14)",
+    "surface_glass": "rgba(16, 24, 32, 0.86)",
+    "surface_elevated_glass": "rgba(23, 35, 48, 0.88)",
+    "backdrop_blur": "blur(14px)",
+    "specular_top_highlight": "rgba(255,255,255,0.18)",
+    "tracking_heading": "-0.018em",
+    "tracking_body": "-0.004em",
+    "tracking_kicker": "1.6px",
+    "tracking_numeric": "-0.01em",
+    "numeric_font_variant": "tabular-nums",
+    "wcag_contrast_level": "AAA",
+    "min_evidence_hold_sec": 3.2,
+    "component_min_hold_sec": {
+      "quotation_card": 3.2,
+      "document_highlight": 3.2,
+      "comparison_matrix": 3.5,
+      "numerical_chart": 3.5,
+      "timeline_sequence": 3.5,
+      "lower_third_source_badge": 3.2,
+      "sponsor_disclosure_card": 3.5
+    },
     "font_heading": "'Liberation Serif', 'DejaVu Serif', Georgia, serif",
     "font_body": "'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif",
     "font_mono": "'Liberation Mono', 'DejaVu Sans Mono', monospace",
@@ -95,6 +116,18 @@
         920,
         1920,
         1080
+      ],
+      "yt_scrub_bar_avoid": [
+        0,
+        1032,
+        1920,
+        1080
+      ],
+      "yt_watermark_avoid": [
+        1748,
+        888,
+        1908,
+        1032
       ]
     },
     "safe_zones_9x16": {

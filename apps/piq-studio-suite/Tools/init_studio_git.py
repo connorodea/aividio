@@ -33,6 +33,8 @@ STRICT_GITIGNORE = """# Ignore everything in /Users/nate by default (protects De
 !/studio_core/
 !/profiles/
 !/assets/
+!/assets/fusion/
+!/assets/fusion/*.setting
 !/Tools/
 !/tools/
 !/tests/
@@ -79,6 +81,9 @@ workspace/
 *.db
 *.sqlite*
 capability_report.json
+
+# Guarantee DaVinci Fusion 21.2 GPU macro presets in assets/fusion/ remain tracked
+!/assets/fusion/*.setting
 """
 
 FORBIDDEN_NAME_PATTERNS = (
@@ -102,6 +107,7 @@ ALLOWLIST_PATHS = [
     "studio_core",
     "profiles",
     "assets",
+    "assets/fusion",
     "tools",
     "tests",
     "piq_engine",
@@ -130,12 +136,17 @@ def _git(repo_root: Path, args: List[str], check: bool = True) -> subprocess.Com
 def audit_candidate_files(repo_root: Path, max_file_bytes: int = 5 * 1024 * 1024) -> List[str]:
     """Scans allowlisted directories before staging to guarantee zero secrets or large media binaries."""
     violations: List[str] = []
+    seen_files: set[Path] = set()
     for rel in ALLOWLIST_PATHS:
         p = repo_root / rel
         if not p.exists():
             continue
         files = [p] if p.is_file() else [f for f in p.rglob("*") if f.is_file()]
         for f in files:
+            f_res = f.resolve()
+            if f_res in seen_files:
+                continue
+            seen_files.add(f_res)
             if "__pycache__" in f.parts:
                 continue
             low_name = f.name.lower()
@@ -238,6 +249,9 @@ def init_allowlisted_studio_git(
                 remote_skipped_reason = f"external_volume_unreachable: {exc}"
 
     tracked_files = _git(repo_root, ["ls-files"]).stdout.splitlines()
+    fusion_settings_tracked = sorted(
+        f for f in tracked_files if f.startswith("assets/fusion/") and f.endswith(".setting")
+    )
     out_res: Dict[str, Any] = {
         "status": "succeeded",
         "repo_root": str(repo_root),
@@ -245,6 +259,7 @@ def init_allowlisted_studio_git(
         "commit_sha": commit_sha,
         "new_commit_created": committed,
         "tracked_file_count": len(tracked_files),
+        "fusion_settings_tracked": fusion_settings_tracked,
         "bare_remote": str(bare_remote_path) if bare_remote_path else None,
         "remote_configured": remote_configured,
         "pushed_to_remote": pushed,
