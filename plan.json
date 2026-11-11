@@ -2629,17 +2629,18 @@
       "points": 3,
       "id": "VS-14-001",
       "title": "Character explainer pipeline: chained JSON design, contracts and contract test",
-      "status": "In Review",
+      "status": "Done",
       "dependencies": [],
       "todoist_id": "6hxfHQj92qmq7wmh",
       "evidence": [
-        "docs/animation-studio/pipeline/; tests/test_animation_pipeline_contract.py: 11 passed. Design only; no pipeline code."
+        "PR #231 merged at 59200da; local gate 3342 passed, 0 failed on head f3defe4. docs/animation-studio/pipeline/; tests/test_animation_pipeline_contract.py (11 tests). Design only."
       ],
       "acceptance": [
         "docs/animation-studio/pipeline/character_explainer.pipeline.json defines every stage with command, inputs, outputs, gate, retries and idempotency key",
         "tests/test_animation_pipeline_contract.py proves the chain is whole and that implemented flags match the CLI",
         "Open risks are listed, not hidden"
-      ]
+      ],
+      "linear_id": "UPS-707"
     },
     {
       "priority": "P1",
@@ -2658,7 +2659,8 @@
         "A pose sheet PNG per character is rendered by graphics/render.py",
         "Connor's verdict (publishable or not) is recorded; if not, the hand-drawn fallback is costed",
         "Each rig has a rights record: original"
-      ]
+      ],
+      "linear_id": "UPS-708"
     },
     {
       "priority": "P1",
@@ -2677,7 +2679,8 @@
         "hold, idle, blink, talk, walk and point each have a frame-compare test",
         "An unknown primitive is refused with a plain error, never ignored",
         "One shot rendered to a real MP4: Real playable MP4 attached to the PR; ffprobe shows the requested canvas and fps, H.264 + AAC with an audible audio stream."
-      ]
+      ],
+      "linear_id": "UPS-709"
     },
     {
       "priority": "P1",
@@ -2698,7 +2701,8 @@
         "Unit + integration tests, positive and negative, with recorded model replies (no live call in the gate)",
         "implemented flags in the pipeline JSON are set to true and the contract test still passes",
         "The contract test parses each stage argv with the real CLI parser, so one built stage cannot mark the others as built"
-      ]
+      ],
+      "linear_id": "UPS-710"
     },
     {
       "priority": "P1",
@@ -2718,7 +2722,8 @@
         "timing.json and episode.json frames come only from measured audio; a test proves no model-written frame survives",
         "validate refuses an episode with a missing rig, a gap between shots or an unknown action",
         "Rhubarb Lip Sync is added to the licence audit before any use, or word-time mouth shapes are kept"
-      ]
+      ],
+      "linear_id": "UPS-711"
     },
     {
       "priority": "P1",
@@ -2739,7 +2744,8 @@
         "qa.json is measured from the file: size, fps, length, audio, no black or silent stretch, captions cover speech",
         "One full episode of 90 s or more: Real playable MP4 attached to the PR; ffprobe shows the requested canvas and fps, H.264 + AAC with an audible audio stream.",
         "Connor watches the episode before it is called ready"
-      ]
+      ],
+      "linear_id": "UPS-712"
     },
     {
       "priority": "P1",
@@ -2760,7 +2766,8 @@
         "Registered as an AnimationBackend; a studio job can select it; cancel and progress work",
         "Tenant isolation: another tenant's key gets 404 for every job, asset and approval",
         "budget_usd is enforced: the run stops and states the price before a paid call it cannot afford"
-      ]
+      ],
+      "linear_id": "UPS-713"
     }
   ],
   "integration": {
