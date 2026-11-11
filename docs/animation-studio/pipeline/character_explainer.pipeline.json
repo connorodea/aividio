@@ -2,7 +2,7 @@
   "schema_version": 1,
   "pipeline_id": "character_explainer",
   "title": "Character explainer: cartoon characters act out how something works",
-  "summary": "One topic in, one finished 2D cartoon out. Original characters stand for the parts of a real process and act it out in short dialogue scenes. Models write JSON plans only; code measures all timing and renders every frame, so the same episode file always gives the same video. Entry point (not built yet): video-studio anim make \"<topic>\" runs every stage below in order and stops at each human gate.",
+  "summary": "One topic in, one finished 2D cartoon out. Original characters stand for the parts of a real process and act it out in short dialogue scenes. Models write JSON plans only; code measures all timing and renders every frame, so the same episode file always gives the same video. The five plan stages (brief, research, cast, script, shotplan) are built and run on a job directory. Entry point (not built yet): video-studio anim make \"<topic>\" runs every stage below in order and stops at each human gate.",
   "format": {
     "measured_from": "One public 2D character edutainment video, measured 2026-11-10 with yt-dlp metadata and ffmpeg scene detection (threshold 0.30). Only these numbers were kept. No frames, script, characters or audio from it are stored or reused.",
     "canvas": {
@@ -186,10 +186,18 @@
           "video-studio",
           "anim",
           "brief",
-          "--job",
-          "{job_id}"
+          "--job-dir",
+          "{job_dir}",
+          "--topic",
+          "{topic}",
+          "--audience",
+          "{audience}",
+          "--target-duration-s",
+          "{target_duration_s}",
+          "--language",
+          "{language}"
         ],
-        "implemented": false
+        "implemented": true
       },
       "inputs": [
         {
@@ -253,10 +261,10 @@
           "video-studio",
           "anim",
           "research",
-          "--job",
-          "{job_id}"
+          "--job-dir",
+          "{job_dir}"
         ],
-        "implemented": false
+        "implemented": true
       },
       "inputs": [
         {
@@ -294,7 +302,7 @@
         "src/video_studio/research"
       ],
       "risk": "medium",
-      "notes": "A funny cartoon that teaches a wrong fact is the worst outcome of this format. This gate has no skip."
+      "notes": "A funny cartoon that teaches a wrong fact is the worst outcome of this format. This gate has no skip. Built so far (VS-14-004): checked is set by a second model call that judges each claim; no source page is fetched yet."
     },
     {
       "id": "cast",
@@ -306,10 +314,12 @@
           "video-studio",
           "anim",
           "cast",
-          "--job",
-          "{job_id}"
+          "--job-dir",
+          "{job_dir}",
+          "--show-id",
+          "{show_id}"
         ],
-        "implemented": false
+        "implemented": true
       },
       "inputs": [
         {
@@ -365,7 +375,7 @@
         "src/video_studio/voices.py"
       ],
       "risk": "medium",
-      "notes": "Speaking characters must stay inside format.speaking_roles. Lookups read this tenant's library only."
+      "notes": "Speaking characters must stay inside format.speaking_roles. Lookups read this tenant's library only. Built so far (VS-14-004): the command takes a directory and reads no library, so every character and location is written as is_new. The library lookup is VS-14-007."
     },
     {
       "id": "script",
@@ -377,10 +387,10 @@
           "video-studio",
           "anim",
           "script",
-          "--job",
-          "{job_id}"
+          "--job-dir",
+          "{job_dir}"
         ],
-        "implemented": false
+        "implemented": true
       },
       "inputs": [
         {
@@ -445,10 +455,16 @@
           "video-studio",
           "anim",
           "shotplan",
-          "--job",
-          "{job_id}"
+          "--job-dir",
+          "{job_dir}",
+          "--canvas",
+          "{canvas}",
+          "--fps",
+          "{fps}",
+          "--language",
+          "{language}"
         ],
-        "implemented": false
+        "implemented": true
       },
       "inputs": [
         {
@@ -466,6 +482,10 @@
         {
           "name": "fps",
           "from": "param:fps"
+        },
+        {
+          "name": "language",
+          "from": "param:language"
         }
       ],
       "outputs": [
@@ -497,6 +517,7 @@
         "sha256(cast.json)",
         "canvas",
         "fps",
+        "language",
         "prompt_version",
         "model_id"
       ],

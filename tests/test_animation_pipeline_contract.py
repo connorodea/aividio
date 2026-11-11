@@ -1,7 +1,10 @@
 """The character-explainer pipeline definition is a chain that can run: every input has a producer, every schema
-reference resolves, every repo path it names exists, and `implemented` matches the real CLI."""
+reference resolves, every repo path it names exists, and `implemented` is true for a stage only when the real CLI
+parser accepts that stage's own argv."""
 
+import contextlib
 import copy
+import io
 import json
 import re
 from graphlib import CycleError, TopologicalSorter
@@ -13,7 +16,8 @@ from jsonschema import Draft202012Validator
 ROOT = Path(__file__).resolve().parents[1]
 PIPELINE_DIR = ROOT / "docs" / "animation-studio" / "pipeline"
 PIPELINE = PIPELINE_DIR / "character_explainer.pipeline.json"
-_CLI_VERB = re.compile(r'add_parser\(\s*"([a-z][a-z0-9-]*)"')
+_PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
+BUILT = {"brief", "research", "cast", "script", "shotplan", "publish"}
 _STATUS_ORDER = [
     "script_approved",
     "shotplan_approved",
@@ -132,16 +136,80 @@ def test_every_repo_path_named_exists(doc: dict) -> None:
     assert sorted(p for p in named if not (ROOT / p).exists()) == []
 
 
-def test_implemented_flag_matches_the_cli(doc: dict) -> None:
-    verbs: set[str] = set()
-    for source in (ROOT / "src" / "video_studio").glob("cli*.py"):
-        verbs |= set(_CLI_VERB.findall(source.read_text(encoding="utf-8")))
-    assert "publish" in verbs
+def _stand_in(name: str, params: dict) -> str:
+    """What a runner would put in place of {name}: the param's default, or a plain word when it has none."""
+    default = params.get(name, {}).get("default")
+    if isinstance(default, dict) and set(default) == {"width", "height"}:
+        return f"{default['width']}x{default['height']}"
+    return "x" if default is None else str(default)
+
+
+def cli_accepts(argv: list[str], params: dict) -> bool:
+    """True when the real `video-studio` parser accepts this argv with its placeholders filled in. Nothing runs."""
+    from video_studio.cli import build_parser
+
+    words = [_PLACEHOLDER.sub(lambda m: _stand_in(m[1], params), word) for word in argv[1:]]
+    try:
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            build_parser().parse_args(words)
+    except SystemExit:
+        return False
+    return True
+
+
+def implemented_problems(doc: dict) -> list[str]:
+    """Every stage whose `implemented` flag disagrees with the real CLI parser."""
+    out = []
     for stage in doc["stages"]:
-        argv = stage["command"]["argv"]
-        assert argv[0] == "video-studio", stage["id"]
-        # The top-level verb decides: `anim` does not exist yet, so a stage under it cannot claim to be built.
-        assert stage["command"]["implemented"] == (argv[1] in verbs), stage["id"]
+        command = stage["command"]
+        accepted = cli_accepts(command["argv"], doc["params"])
+        if command["implemented"] and not accepted:
+            out.append(f"{stage['id']}: marked implemented, but the CLI does not accept {' '.join(command['argv'])}")
+        if accepted and not command["implemented"]:
+            out.append(f"{stage['id']}: the CLI accepts its command, but it is not marked implemented")
+    return out
+
+
+def test_implemented_flag_matches_the_real_cli_parser_for_each_stage(doc: dict) -> None:
+    assert all(s["command"]["argv"][0] == "video-studio" for s in doc["stages"])
+    assert implemented_problems(doc) == []
+    assert {s["id"] for s in doc["stages"] if s["command"]["implemented"]} == BUILT
+
+
+def test_one_built_stage_cannot_mark_another_as_built(doc: dict) -> None:
+    # `anim` exists and five of its sub-commands are built; the others must still fail to parse.
+    params = doc["params"]
+    assert cli_accepts(["video-studio", "anim", "research", "--job-dir", "{job_dir}"], params)
+    assert not cli_accepts(["video-studio", "anim", "rig", "--job-dir", "{job_dir}"], params)
+    assert not cli_accepts(["video-studio", "anim", "render", "--draft", "--job", "{job_id}"], params)
+    assert not cli_accepts(["video-studio", "anim"], params)
+    broken = copy.deepcopy(doc)
+    by_id = {s["id"]: s for s in broken["stages"]}
+    by_id["rig_build"]["command"]["implemented"] = True
+    by_id["script"]["command"]["implemented"] = False
+    assert implemented_problems(broken) == [
+        "script: the CLI accepts its command, but it is not marked implemented",
+        "rig_build: marked implemented, but the CLI does not accept video-studio anim rig --job {job_id}",
+    ]
+
+
+def test_a_built_stage_whose_argv_lacks_a_required_option_is_not_built(doc: dict) -> None:
+    params = doc["params"]
+    assert not cli_accepts(["video-studio", "anim", "brief", "--job-dir", "{job_dir}"], params)  # no --topic
+    assert not cli_accepts(["video-studio", "anim", "brief", "--job", "{job_id}"], params)  # the old argv
+    assert not cli_accepts(["video-studio", "anim", "shotplan", "--job-dir", "{job_dir}", "--fps", "12"], params)
+    assert not cli_accepts(["video-studio", "anim", "cast", "--job-dir", "{job_dir}", "--tenant", "t"], params)
+
+
+def test_every_placeholder_in_an_argv_is_a_param_or_the_job_dir(doc: dict) -> None:
+    known = set(doc["params"]) | {"job_dir"}
+    for stage in doc["stages"]:
+        named = {m for word in stage["command"]["argv"] for m in _PLACEHOLDER.findall(word)}
+        assert named <= known, stage["id"]
+        if stage["command"]["implemented"] and stage["id"] != "publish":
+            # A built stage is given every run setting it reads.
+            reads = {i["from"].partition(":")[2] for i in stage["inputs"] if i["from"].startswith("param:")}
+            assert reads - {"tenant_id"} <= named, stage["id"]
 
 
 def test_format_fits_the_episode_schema_and_the_renderer(doc: dict) -> None:

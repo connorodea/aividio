@@ -34,6 +34,7 @@ GROUP_MODULES: tuple[str, ...] = (
     "commissioning",
     "styles",
     "record",
+    "anim",
 )
 # fmt: on
 
@@ -1656,7 +1657,8 @@ def _menu(args: argparse.Namespace) -> int:
     return run(no_color=args.no_color)
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The whole CLI parser: built-in commands and every group module. `main` runs it; tests parse with it."""
     parser = argparse.ArgumentParser(
         prog="video-studio",
         description="Video Studio CLI. Run with no command for the interactive app.",
@@ -2054,7 +2056,12 @@ def main(argv: list[str] | None = None) -> int:
     fa_bind.set_defaults(func=_fish_agent)
 
     _register_groups(sub)
+    return parser
 
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
     argv, hint = _route_free_text(list(sys.argv[1:] if argv is None else argv), set(sub.choices), parser)
     if hint:
         parser.error(hint)

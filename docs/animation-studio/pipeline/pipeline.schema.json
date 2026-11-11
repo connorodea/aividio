@@ -91,8 +91,8 @@
           "additionalProperties": false,
           "required": ["argv", "implemented"],
           "properties": {
-            "argv": {"type": "array", "minItems": 2, "items": {"type": "string"}, "description": "argv[0] is always video-studio. {name} is replaced by a param or by the path of an input."},
-            "implemented": {"type": "boolean", "description": "True only when every CLI verb in argv exists in src/video_studio/cli*.py."}
+            "argv": {"type": "array", "minItems": 2, "items": {"type": "string"}, "description": "argv[0] is always video-studio. {name} is replaced by a param, by the path of an input, or by job_dir. The canvas param is written WIDTHxHEIGHT."},
+            "implemented": {"type": "boolean", "description": "True only when the real CLI parser accepts this argv, so one built sub-command cannot mark another as built."}
           }
         },
         "fan_out": {"enum": ["per_character", "per_location", "per_line", "per_shot"]},

@@ -1,7 +1,8 @@
 # Character explainer pipeline
 
-A design, not yet a product. It defines how one topic becomes a 2D cartoon in which original
-characters act out how something works. Only the last command (`video-studio publish`) exists today.
+A design that is being built stage by stage. It defines how one topic becomes a 2D cartoon in which original
+characters act out how something works. Built today: the five plan stages (`brief`, `research`, `cast`, `script`,
+`shotplan`) and the last command (`video-studio publish`). `command.implemented` in the pipeline file says which.
 
 | File | What it is |
 | --- | --- |
@@ -42,6 +43,39 @@ file an earlier stage wrote. A runner needs nothing else to order the work.
   output, nothing spent. Changing one line of dialogue re-speaks one line and re-renders the shots that
   use it.
 
+## Run the plan stages
+
+Each command runs on your machine with no API server. It reads the files of the earlier stages from one job
+directory and writes its own file there. It needs `VS_OPENROUTER_API_KEY`; models, the cost cap and usage are the
+director's (`VS_DIRECTOR_*`).
+
+```bash
+DIR=./out/flush/anim
+uv run video-studio anim brief    --job-dir $DIR --topic "How a toilet flushes"   # brief.json
+uv run video-studio anim research --job-dir $DIR                                  # claims.json
+uv run video-studio anim cast     --job-dir $DIR                                  # cast.json
+uv run video-studio anim script   --job-dir $DIR                                  # script.json
+uv run video-studio anim shotplan --job-dir $DIR                                  # episode.draft.json
+```
+
+What the code does, not the model (`src/video_studio/anim/plan.py`):
+
+- **Checks.** Brief length inside `format.duration_s`. Script words inside `format.words`, every speaker in the
+  cast, speaking roles inside `format.speaking_roles`, every cited claim on the fact sheet and checked. Shot count
+  inside `format.shots.count`, no shot over `format.shots.max_duration_s`, only action primitives of
+  `episode.schema.json`. A reply that fails goes back to the model with the full list of problems, up to the
+  stage's `retries.max`; then the command stops with the problems in plain words and writes no file.
+- **Numbers.** `word_count`, every id, asset and frame of the draft episode. A line lasts its word count at 150
+  words a minute plus a short gap. These frames are estimates; the `timing` stage replaces them with measurements.
+- **`checked`.** The writer cannot mark its own claims. A second model call judges each claim, and a claim that is
+  not supported fails the attempt. No source page is fetched yet, so `checked` means "a second model judged it
+  accurate". A medical topic is refused.
+- **`is_new`.** Always true. These commands take a directory and read no asset library; the lookup of a show's
+  approved cast in the tenant's library is VS-14-007.
+
+Not built here: the `--job {job_id}` form (the job system), reuse of stored results by idempotency key, the human
+gates, and `video-studio anim make`.
+
 ## What is not solved
 
 Read `open_risks` in the pipeline file before starting work. The first thing to build is the `rig_build`
@@ -57,5 +91,5 @@ no characters, no audio. See `docs/MEDIA_RIGHTS.md`.
 ## Check it
 
 ```bash
-uv run pytest -q tests/test_animation_pipeline_contract.py
+uv run pytest -q tests/test_animation_pipeline_contract.py tests/test_anim_contracts.py tests/test_anim_plan.py
 ```
