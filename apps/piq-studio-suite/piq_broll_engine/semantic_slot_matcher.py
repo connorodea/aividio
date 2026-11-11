@@ -47,19 +47,6 @@ def _parse_docx_for_broll(docx_path: Path) -> List[Dict]:
 
 
 def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:
-    from studio_core.schemas import parse_docx_unified
-    return [
-        {
-            "chapter_index": c["chapter_index"],
-            "title": c["title"],
-            "narration": c["narration_lines"],
-            "broll_lines": c["broll_lines"],
-        }
-        for c in parse_docx_unified(docx_path)
-    ]
-
-
-def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:
     doc = Document(str(docx_path))
     chapters: List[Dict] = []
     cur = None

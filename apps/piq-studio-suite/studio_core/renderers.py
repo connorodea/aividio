@@ -1,16 +1,17 @@
 """
 Dual-Backend Canonical Renderers, Hardware Encoder Selector, Proxy Relinker &
-Pre-Concat Stream Validator (`studio_core/renderers.py`)
+Pre-Concat Stream Validator (`studio_core/renderers.py`, v2.2.0)
 
 Both `ResolveBackendAdapter` (DaVinci Resolve Studio 21.2+ API + FCPXML 1.10) and `FFmpegCanonicalRenderer`
 consume the exact same `CanonicalEditPlan`:
 - Priority #3: `HardwareEncoderSelector` auto-probes Apple Silicon Media Engine encoders
   (`h264_videotoolbox`, `prores_videotoolbox`, `hevc_videotoolbox`) and accelerates both
   `--proxy-review` and `1080p` beat-segment encoding (`encoder_id` tracked in `DependencyCache`).
-- Priority #6: `ResolveBackendAdapter` connects to live `DaVinciResolveScript.scriptapp("Resolve")`,
-  saves & preserves any open user project untouched, creates an isolated timestamped project,
-  imports `*_canonical.fcpxml` + all 5 discrete 24-bit WAV stems (`A1_narration..A5_sfx`),
-  and applies real GPU `.setting` Fusion macros (`gpu_subtle_push_in`, `gpu_subtle_pull_out`, `gpu_impact_punch`).
+- Active-Only Proxy Transcoding: `ProxyManager.prepare_media_map` only transcodes proxies for
+  video assets actively referenced by `spec.shot_decisions` or `spec.soundbites`, skipping unused pool videos.
+- Mandatory Wall-Clock Timeouts: All FFmpeg/FFprobe calls use `run_media_subprocess(...)`.
+- Priority #6 + v2.2.0 Mid-Roll Markers: `ResolveBackendAdapter` exports `<marker value="YT_MIDROLL_SLOT ..."/>`
+  in FCPXML 1.10 AND places live timeline markers in DaVinci Resolve Studio 21.2+ while preserving open user projects.
 """
 from __future__ import annotations
 
@@ -20,13 +21,17 @@ from fractions import Fraction
 import json
 from pathlib import Path
 import shutil
-import subprocess
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 from urllib.parse import quote
 from xml.dom import minidom
 import xml.etree.ElementTree as ET
 
-from .cache_and_jobs import DependencyCache, GlobalResourceBudget, get_ffmpeg_version_tag
+from .cache_and_jobs import (
+    DependencyCache,
+    GlobalResourceBudget,
+    get_ffmpeg_version_tag,
+    run_media_subprocess,
+)
 from .schemas import AssetRecord, CanonicalEditPlan, ChannelProfile, EditDecision, EpisodeSpec, sha256_file
 
 
@@ -67,15 +72,15 @@ class HardwareEncoderSelector:
         try:
             with tempfile.TemporaryDirectory() as td:
                 out_f = Path(td) / f"probe_{codec_name}{ext}"
-                proc = subprocess.run(
+                proc = run_media_subprocess(
                     [
                         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                         "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30:duration=1",
                         "-c:v", codec_name, *extra_args, "-pix_fmt", pix_fmt,
                         str(out_f),
                     ],
-                    capture_output=True,
-                    timeout=6.0,
+                    timeout_sec=6.0,
+                    check=False,
                 )
                 ok = proc.returncode == 0 and out_f.exists() and out_f.stat().st_size > 128
         except Exception:
@@ -110,7 +115,7 @@ class HardwareEncoderSelector:
 
 
 class ProxyManager:
-    """Generates lightweight 960x540 review proxies using VideoToolbox and verifies 1:1 SHA-256 relinking."""
+    """Generates lightweight 960x540 review proxies for active timeline assets using VideoToolbox and verifies 1:1 SHA-256 relinking."""
 
     def __init__(self, cache: DependencyCache, budget: GlobalResourceBudget):
         self.cache = cache
@@ -121,11 +126,17 @@ class ProxyManager:
         spec: EpisodeSpec,
         profile: ChannelProfile,
         use_proxies: bool = False,
+        active_asset_ids: Optional[Set[str]] = None,
     ) -> tuple[Dict[str, Path], bool]:
         media_map: Dict[str, Path] = {}
         pw = int(profile.video.get("proxy_width", 960))
         ph = int(profile.video.get("proxy_height", 540))
         enc_id, enc_args = HardwareEncoderSelector.select_h264_encoder(use_proxies=True)
+
+        if active_asset_ids is None:
+            active_asset_ids = {sh.asset_id for sh in spec.shot_decisions} | {
+                sb.video_asset_id for sb in spec.soundbites if sb.video_asset_id
+            }
 
         for asset in spec.assets:
             orig = Path(asset.original_path)
@@ -136,7 +147,7 @@ class ProxyManager:
                 raise TimelineAssemblyError(
                     f"Source integrity mismatch for '{asset.asset_id}': expected {asset.sha256[:12]}, got {actual_sha[:12]}"
                 )
-            if not use_proxies or asset.kind != "video":
+            if not use_proxies or asset.kind != "video" or (active_asset_ids is not None and asset.asset_id not in active_asset_ids):
                 media_map[asset.asset_id] = orig
                 continue
 
@@ -150,7 +161,7 @@ class ProxyManager:
 
             def _make_proxy(tmp_p: Path, src_p: Path = orig) -> None:
                 with self.budget.acquire("encode"):
-                    subprocess.run(
+                    run_media_subprocess(
                         [
                             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                             "-i", str(src_p),
@@ -158,6 +169,7 @@ class ProxyManager:
                             "-an", *enc_args,
                             str(tmp_p),
                         ],
+                        timeout_sec=180.0,
                         check=True,
                     )
 
@@ -176,15 +188,14 @@ class StreamCompatibilityValidator:
 
     @staticmethod
     def probe_video_signature(mp4_path: Path) -> Dict[str, Any]:
-        proc = subprocess.run(
+        proc = run_media_subprocess(
             [
                 "ffprobe", "-v", "error",
                 "-select_streams", "v:0",
                 "-show_entries", "stream=codec_name,profile,pix_fmt,width,height,r_frame_rate,time_base,nb_frames",
                 "-of", "json", str(mp4_path),
             ],
-            capture_output=True,
-            text=True,
+            timeout_sec=30.0,
             check=True,
         )
         data = json.loads(proc.stdout)
@@ -231,7 +242,7 @@ class StreamCompatibilityValidator:
 
 
 class FFmpegCanonicalRenderer:
-    RENDERER_VERSION = "2.1.0"
+    RENDERER_VERSION = "2.2.0"
 
     def __init__(self, cache: DependencyCache, budget: GlobalResourceBudget):
         self.cache = cache
@@ -263,7 +274,12 @@ class FFmpegCanonicalRenderer:
     ) -> RenderExecutionReceipt:
         scratch_dir.mkdir(parents=True, exist_ok=True)
         proxy_mgr = ProxyManager(self.cache, self.budget)
-        media_map, relink_ok = proxy_mgr.prepare_media_map(spec, profile, use_proxies=use_proxies)
+        active_ids = {
+            d.asset_id for d in plan.decisions if d.track_type == "video" and d.track_index in (1, 2)
+        }
+        media_map, relink_ok = proxy_mgr.prepare_media_map(
+            spec, profile, use_proxies=use_proxies, active_asset_ids=active_ids
+        )
         asset_meta: Dict[str, AssetRecord] = {a.asset_id: a for a in spec.assets}
 
         out_w = int(profile.video["proxy_width"] if use_proxies else plan.width)
@@ -421,7 +437,7 @@ class FFmpegCanonicalRenderer:
                     str(tmp_seg),
                 ]
                 with self.budget.acquire("encode"):
-                    subprocess.run(cmd, check=True)
+                    run_media_subprocess(cmd, timeout_sec=180.0, check=True)
 
             cached_seg, hit = self.cache.get_or_create(
                 "video_beat_segment",
@@ -448,7 +464,7 @@ class FFmpegCanonicalRenderer:
         total_exact_s = float(rate.frames_to_exact_sec(plan.total_frames))
 
         if compat_ok:
-            subprocess.run(
+            run_media_subprocess(
                 [
                     "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                     "-f", "concat", "-safe", "0", "-i", str(concat_list),
@@ -460,10 +476,11 @@ class FFmpegCanonicalRenderer:
                     "-movflags", "+faststart",
                     str(out_mp4),
                 ],
+                timeout_sec=300.0,
                 check=True,
             )
         else:
-            subprocess.run(
+            run_media_subprocess(
                 [
                     "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                     "-f", "concat", "-safe", "0", "-i", str(concat_list),
@@ -476,6 +493,7 @@ class FFmpegCanonicalRenderer:
                     "-movflags", "+faststart",
                     str(out_mp4),
                 ],
+                timeout_sec=300.0,
                 check=True,
             )
 
@@ -504,7 +522,7 @@ class FFmpegCanonicalRenderer:
     ) -> Path:
         """Extracts a fast stream-copied 20s opening preview clip for immediate motion/audio pacing sign-off."""
         out_opening_mp4.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
+        run_media_subprocess(
             [
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                 "-i", str(master_or_proxy_mp4),
@@ -513,6 +531,7 @@ class FFmpegCanonicalRenderer:
                 "-movflags", "+faststart",
                 str(out_opening_mp4),
             ],
+            timeout_sec=60.0,
             check=True,
         )
         return out_opening_mp4
@@ -608,6 +627,7 @@ class ResolveBackendAdapter:
         )
         connected = [d for d in plan.decisions if not (d.track_type == "video" and d.track_index == 1)]
 
+        v1_els: List[ET.Element] = []
         for idx, v1 in enumerate(v1_decs):
             p_abs = str(Path(v1.media_path).resolve())
             v1_el = ET.SubElement(
@@ -620,14 +640,16 @@ class ResolveBackendAdapter:
                 duration=rate.frames_to_fcpxml_time(v1.duration_frames),
                 format=fmt_id,
             )
+            v1_els.append(v1_el)
             if idx == 0:
                 for cd in connected:
                     cp_abs = str(Path(cd.media_path).resolve())
                     lane = cd.track_index if cd.track_type == "video" else -cd.track_index
+                    conn_offset_f = v1.source_in_frame + (cd.timeline_start_frame - v1.timeline_start_frame)
                     c_attrs = {
                         "name": cd.decision_id,
                         "lane": str(lane),
-                        "offset": rate.frames_to_fcpxml_time(cd.timeline_start_frame),
+                        "offset": rate.frames_to_fcpxml_time(conn_offset_f),
                         "ref": asset_ids[cp_abs],
                         "start": rate.frames_to_fcpxml_time(cd.source_in_frame),
                         "duration": rate.frames_to_fcpxml_time(cd.duration_frames),
@@ -640,14 +662,34 @@ class ResolveBackendAdapter:
                     if cd.gain_db != 0.0:
                         ET.SubElement(c_el, "adjust-volume", amount=f"{cd.gain_db:.1f}dB")
 
-                for mk in plan.chapter_markers:
-                    ET.SubElement(
-                        v1_el,
-                        "chapter-marker",
-                        start=rate.frames_to_fcpxml_time(mk.start_frame),
-                        duration=rate.frames_to_fcpxml_time(1),
-                        value=mk.title,
-                    )
+        if v1_decs:
+            def _find_spine_host(tl_frame: int) -> tuple[ET.Element, EditDecision]:
+                for el, dec in zip(v1_els, v1_decs):
+                    if dec.timeline_start_frame <= tl_frame < dec.timeline_end_frame:
+                        return el, dec
+                return v1_els[-1], v1_decs[-1]
+
+            for mk in plan.chapter_markers:
+                host_el, host_v1 = _find_spine_host(mk.start_frame)
+                local_f = host_v1.source_in_frame + max(0, mk.start_frame - host_v1.timeline_start_frame)
+                ET.SubElement(
+                    host_el,
+                    "chapter-marker",
+                    start=rate.frames_to_fcpxml_time(local_f),
+                    duration=rate.frames_to_fcpxml_time(1),
+                    value=mk.title,
+                )
+
+            for mr in plan.midroll_markers:
+                host_el, host_v1 = _find_spine_host(mr.frame)
+                local_f = host_v1.source_in_frame + max(0, mr.frame - host_v1.timeline_start_frame)
+                ET.SubElement(
+                    host_el,
+                    "marker",
+                    start=rate.frames_to_fcpxml_time(local_f),
+                    duration=rate.frames_to_fcpxml_time(1),
+                    value=f"YT_MIDROLL_SLOT: {mr.youtube_studio_tc} ({mr.bridge_type})",
+                )
 
         pretty = minidom.parseString(ET.tostring(fcpxml, encoding="utf-8")).toprettyxml(indent="  ", encoding="utf-8").decode("utf-8")
         lines = pretty.splitlines()
@@ -668,7 +710,7 @@ class ResolveBackendAdapter:
         Assembles `CanonicalEditPlan` on a live DaVinci Resolve Studio 21.2+ instance (or verification harness):
         - Saves & preserves any currently open user project untouched!
         - Opens/creates an isolated project, configures resolution & rational FPS, imports media + 5 discrete audio stems,
-          applies `.setting` GPU Fusion macros (`assets/fusion/*.setting`), and verifies 100% of planned clips & V1 coverage.
+          applies `.setting` GPU Fusion macros (`assets/fusion/*.setting`), places mid-roll markers, and verifies 100% of planned clips & V1 coverage.
         """
         if resolve_obj is None:
             return {"connected": False, "status": "unavailable"}
@@ -684,16 +726,18 @@ class ResolveBackendAdapter:
                 pass
 
         ts_suffix = datetime.now().strftime("%H%M%S")
-        base_proj_name = f"{plan.channel_id}_{plan.episode_id}_{plan.revision_id}"
+        raw_base_name = f"{plan.channel_id}_{plan.episode_id}_{plan.revision_id}"
+        base_proj_name = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in raw_base_name)
         proj_name = f"{base_proj_name}_{ts_suffix}" if prev_name is not None else base_proj_name
         proj = pm.CreateProject(proj_name) if hasattr(pm, "CreateProject") else None
-        if not proj and hasattr(pm, "LoadProject"):
-            proj = pm.LoadProject(base_proj_name) or pm.CreateProject(base_proj_name)
+        if not proj and hasattr(pm, "LoadProject") and prev_name != base_proj_name:
+            proj = pm.LoadProject(base_proj_name) or (pm.CreateProject(base_proj_name) if hasattr(pm, "CreateProject") else None)
         if not proj:
             raise TimelineAssemblyError(f"Resolve failed to open or create isolated project '{proj_name}'")
 
         try:
-            proj.SetSetting("timelineFrameRate", str(round(rate.float_fps, 3)))
+            fps_str = str(rate.num // rate.den) if rate.num % rate.den == 0 else f"{rate.float_fps:.3f}".rstrip("0").rstrip(".")
+            proj.SetSetting("timelineFrameRate", fps_str)
             proj.SetSetting("timelineResolutionWidth", str(plan.width))
             proj.SetSetting("timelineResolutionHeight", str(plan.height))
 
@@ -743,8 +787,10 @@ class ResolveBackendAdapter:
                     clip_info["endFrame"] = src_end_incl
 
                 appended = mp.AppendToTimeline([clip_info])
+                if (not appended or appended[0] is None) and ("startFrame" in clip_info or "endFrame" in clip_info):
+                    fallback_info = {k: v for k, v in clip_info.items() if k not in ("startFrame", "endFrame")}
+                    appended = mp.AppendToTimeline([fallback_info])
                 if not appended or appended[0] is None:
-                    # Fallback for still/audio items on real Resolve 21.2 when startFrame/recordFrame is rejected
                     appended = mp.AppendToTimeline([imported_pool[p_str]])
                 if not appended or appended[0] is None:
                     raise TimelineAssemblyError(
@@ -764,7 +810,23 @@ class ResolveBackendAdapter:
                         except Exception:
                             pass
 
-            # Also import FCPXML 1.10 into a companion timeline when provided and supported by live Resolve
+            midroll_markers_placed = 0
+            if hasattr(tl, "AddMarker"):
+                for mr in plan.midroll_markers:
+                    try:
+                        if bool(
+                            tl.AddMarker(
+                                int(tl_origin + mr.frame),
+                                "Yellow",
+                                mr.slot_id,
+                                f"YT_MIDROLL_SLOT {mr.youtube_studio_tc} ({mr.bridge_type})",
+                                1,
+                            )
+                        ):
+                            midroll_markers_placed += 1
+                    except Exception:
+                        pass
+
             fcpxml_imported = False
             if fcpxml_path and fcpxml_path.exists() and hasattr(mp, "ImportTimelineFromFile"):
                 try:
@@ -799,6 +861,7 @@ class ResolveBackendAdapter:
                 "placed_decisions": len(plan.decisions),
                 "v1_coverage_frames": covered,
                 "fusion_macros_applied": fusion_macros_applied,
+                "midroll_markers_placed": midroll_markers_placed,
                 "fcpxml_timeline_imported": fcpxml_imported,
             }
         finally:

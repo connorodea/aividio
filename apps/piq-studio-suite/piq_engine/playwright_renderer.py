@@ -11,11 +11,10 @@ Delegates all browser rendering to `studio_core.SingleOwnerBrowserWorker` so:
 """
 import ast
 from pathlib import Path
-import subprocess
 from jinja2 import Environment, FileSystemLoader
 
 from studio_core.browser_worker import SingleOwnerBrowserWorker
-from studio_core.cache_and_jobs import DependencyCache
+from studio_core.cache_and_jobs import DependencyCache, run_media_subprocess
 
 
 class ASTValidator(ast.NodeVisitor):
@@ -77,7 +76,7 @@ class PlaywrightRenderer:
             "-r", "30", "-s", "1920x1080",
             str(out_mov),
         ]
-        subprocess.run(cmd, check=True)
+        run_media_subprocess(cmd, timeout_sec=120.0, check=True)
 
     def render_state_sequence_to_prores4444(self, states: list[tuple[str, dict, float]], out_mov: Path):
         segment_movs = []
@@ -91,11 +90,12 @@ class PlaywrightRenderer:
             for s in segment_movs:
                 f.write(f"file '{s.resolve()}'\n")
 
-        subprocess.run(
+        run_media_subprocess(
             [
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                 "-f", "concat", "-safe", "0", "-i", str(concat_txt),
                 "-c", "copy", str(out_mov),
             ],
+            timeout_sec=120.0,
             check=True,
         )

@@ -20,7 +20,6 @@ if str(ROOT) not in sys.path:
 from piq_packaging_engine import (
     AdaptiveThumbnailCompositor,
     DesktopReleaseBundler,
-    HighCPMMetadataEngineer,
     assert_zero_imagedraw_in_packaging,
 )
 from piq_packaging_engine.desktop_release_bundler import sanitize_desktop_folder_name

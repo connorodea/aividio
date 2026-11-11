@@ -20,7 +20,6 @@ from typing import Dict, List
 
 import numpy as np
 
-from .cpm_retention_planner import EditDecisionPlan
 
 
 class ProceduralDocumentaryMixer:

@@ -56,7 +56,9 @@ def run_self_test() -> bool:
     ]
     for t in required_tpls:
         assert (tpl_dir / t).exists(), f"Missing template: {tpl_dir / t}"
-    print(f"OK Gate 1: All {len(required_tpls)} legacy templates + 9 studio_core components verified.")
+    from studio_core.design_system import CORE_COMPONENTS
+    assert len(CORE_COMPONENTS) >= 11, f"Expected >=11 studio_core components, got {len(CORE_COMPONENTS)}"
+    print(f"OK Gate 1: All {len(required_tpls)} legacy templates + {len(CORE_COMPONENTS)} studio_core components verified.")
 
     try:
         CompositorGate.audit_ffmpeg_cmd(["ffmpeg", "-vf", "zoompan=z=1.05", "out.mp4"])

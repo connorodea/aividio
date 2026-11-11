@@ -14,8 +14,10 @@ Implements ROI 3 (Audio Silence Trimmer & Pacing Compressor):
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import threading
 import wave
 from pathlib import Path
 from typing import Tuple
@@ -144,6 +146,7 @@ class VoiceProsodyAndVocalChain:
                 "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
                 str(out_wav),
             ],
+            timeout=90.0,
             check=True,
         )
         return out_wav
@@ -155,18 +158,21 @@ class VoiceProsodyAndVocalChain:
                 raw = wf.readframes(wf.getnframes())
                 return np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
 
-        tmp = wav_path.with_name(f"_{wav_path.stem}_tmp48k.wav")
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(wav_path), "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(tmp),
-            ],
-            check=True,
-        )
-        with wave.open(str(tmp), "rb") as wf:
-            raw = wf.readframes(wf.getnframes())
-        tmp.unlink(missing_ok=True)
-        return np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
+        tmp = wav_path.with_name(f"._{wav_path.stem}_{os.getpid()}_{threading.get_ident()}_tmp48k.wav")
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(wav_path), "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(tmp),
+                ],
+                timeout=90.0,
+                check=True,
+            )
+            with wave.open(str(tmp), "rb") as wf:
+                raw = wf.readframes(wf.getnframes())
+            return np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     @classmethod
     def write_stereo_48k_pcm(cls, wav_path: Path, samples: np.ndarray) -> Path:

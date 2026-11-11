@@ -17,8 +17,9 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import List, Tuple
 
 import numpy as np
 
@@ -84,19 +85,22 @@ class BroadcastStemMixer:
 
     @classmethod
     def master_to_14_lufs_exact_len(cls, raw_mix_wav: Path, out_wav: Path, target_samples: int) -> Tuple[float, float]:
-        tmp_loud = out_wav.with_name(f"_{out_wav.stem}_{os.getpid()}_loud.wav")
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(raw_mix_wav),
-                "-af", "loudnorm=I=-14.0:TP=-1.5:LRA=10.0,aresample=48000",
-                "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
-                str(tmp_loud),
-            ],
-            check=True,
-        )
-        norm_samples = VoiceProsodyAndVocalChain.read_stereo_48k_pcm(tmp_loud)
-        tmp_loud.unlink(missing_ok=True)
+        tmp_loud = out_wav.with_name(f"._{out_wav.stem}_{os.getpid()}_{threading.get_ident()}_loud.wav")
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(raw_mix_wav),
+                    "-af", "loudnorm=I=-14.0:TP=-1.5:LRA=10.0,aresample=48000",
+                    "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
+                    str(tmp_loud),
+                ],
+                timeout=120.0,
+                check=True,
+            )
+            norm_samples = VoiceProsodyAndVocalChain.read_stereo_48k_pcm(tmp_loud)
+        finally:
+            tmp_loud.unlink(missing_ok=True)
         locked = cls._match_len(norm_samples, target_samples)
         VoiceProsodyAndVocalChain.write_stereo_48k_pcm(out_wav, locked)
         return cls.measure_lufs_and_true_peak(out_wav)
@@ -111,6 +115,7 @@ class BroadcastStemMixer:
             ],
             capture_output=True,
             text=True,
+            timeout=120.0,
         )
         i_matches = re.findall(r"I:\s*(-?\d+(?:\.\d+)?)\s*LUFS", proc.stderr)
         tp_matches = re.findall(r"Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS", proc.stderr)
@@ -252,12 +257,14 @@ class BroadcastStemMixer:
                 a2_pcm,
                 a3_pcm,
                 base_score_gain_db=-12.0 if is_sponsor else -10.5,
-                duck_depth_db=-9.5 if is_sponsor else -7.5,
+                duck_depth_db=-11.5 if is_sponsor else -7.5,
             )
-            raw_sum_wav = stems_root / f"_ch{ch_idx:02d}_sum_tmp.wav"
-            VoiceProsodyAndVocalChain.write_stereo_48k_pcm(raw_sum_wav, summed)
-            ch_lufs, ch_tp = cls.master_to_14_lufs_exact_len(raw_sum_wav, ch_master_wav, target_n)
-            raw_sum_wav.unlink(missing_ok=True)
+            raw_sum_wav = stems_root / f"._ch{ch_idx:02d}_{os.getpid()}_{threading.get_ident()}_sum_tmp.wav"
+            try:
+                VoiceProsodyAndVocalChain.write_stereo_48k_pcm(raw_sum_wav, summed)
+                ch_lufs, ch_tp = cls.master_to_14_lufs_exact_len(raw_sum_wav, ch_master_wav, target_n)
+            finally:
+                raw_sum_wav.unlink(missing_ok=True)
 
             verify_n = len(VoiceProsodyAndVocalChain.read_stereo_48k_pcm(ch_master_wav))
             ch_locked = verify_n == target_n
@@ -291,7 +298,7 @@ class BroadcastStemMixer:
             cmd_cat.extend(["-i", str(w)])
         flt = "".join(f"[{i}:a]" for i in range(len(mastered_chapter_wavs))) + f"concat=n={len(mastered_chapter_wavs)}:v=0:a=1[aout]"
         cmd_cat.extend(["-filter_complex", flt, "-map", "[aout]", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(master_ep_wav)])
-        subprocess.run(cmd_cat, check=True)
+        subprocess.run(cmd_cat, timeout=180.0, check=True)
 
         audit = cls.audit_episode_master_wav(master_ep_wav, duration_locked=duration_locked)
         manifest = EpisodeAudioMixManifest(
@@ -319,12 +326,13 @@ class BroadcastStemMixer:
             ["ffmpeg", "-i", str(master_wav), "-af", "silencedetect=noise=-38dB:d=1.8", "-f", "null", "-"],
             capture_output=True,
             text=True,
+            timeout=120.0,
         )
         zero_dropouts = "silence_duration" not in sil.stderr
         if not zero_dropouts:
             raise RuntimeError(f"Broadcast Audio Audit Failed: >1.8s silence dropout detected in {master_wav.name}")
-        if tp > -0.8:
-            raise RuntimeError(f"Broadcast True Peak Ceiling Exceeded: {tp} dBTP > -0.8 dBTP")
+        if tp > -1.0:
+            raise RuntimeError(f"Broadcast True Peak Ceiling Exceeded: {tp} dBTP > -1.0 dBTP")
 
         passed = zero_dropouts and duration_locked and (-16.5 <= lufs <= -11.5)
         return AudioBroadcastAudit(

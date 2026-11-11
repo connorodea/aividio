@@ -49,8 +49,13 @@ def assert_zero_imagedraw_in_packaging(pkg_dir: Path) -> None:
 def _load_env() -> Dict[str, str]:
     merged = dict(os.environ)
     for p in (Path.home() / ".gemini" / ".env", Path.cwd() / ".env"):
-        if p.exists():
-            for raw in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+        try:
+            if not p.exists():
+                continue
+            lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        for raw in lines:
                 s = raw.strip()
                 if not s or s.startswith("#") or "=" not in s:
                     continue

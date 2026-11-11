@@ -6,7 +6,6 @@ Enforces:
 2. 1:1 1920x1080 Apple ProRes 4444 transparent V3 overlays.
 3. No burned-in subtitles.
 """
-import re
 import subprocess
 from pathlib import Path
 

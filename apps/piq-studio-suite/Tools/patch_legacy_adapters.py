@@ -1,29 +1,55 @@
 #!/usr/bin/env python3
-"""Applies surgical compatibility & safety fixes to legacy piq_* modules."""
+"""
+Strictly Idempotent Surgical Compatibility & Safety Patcher for Legacy `piq_*` Modules (`tools/patch_legacy_adapters.py`, v2.2.0)
+
+Checks for sentinel markers before applying replacements so running `patch_legacy_adapters.py`
+multiple times is a 100% no-op and cleans any duplicate `_legacy_parse_docx_for_broll_unused`
+wrappers if present.
+"""
 from __future__ import annotations
 
 from pathlib import Path
-
+import re
 import sys
+
 REPO = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path.cwd().resolve()
 
 
-def patch_file(rel: str, old: str, new: str) -> None:
+def patch_file(rel: str, old: str, new: str, sentinel: str = "") -> None:
     p = REPO / rel
     if not p.exists():
         print("Skipped (not present):", rel)
         return
     txt = p.read_text(encoding="utf-8")
+    check_marker = sentinel or new
+    if check_marker in txt:
+        print("Already patched:", rel)
+        return
     if old not in txt:
-        if new in txt:
-            print("Already patched:", rel)
-            return
         raise RuntimeError(f"Expected target block not found in {rel}")
     p.write_text(txt.replace(old, new, 1), encoding="utf-8")
     print("Patched:", rel)
 
 
+def clean_duplicate_semantic_slot_matcher() -> None:
+    p = REPO / "piq_broll_engine" / "semantic_slot_matcher.py"
+    if not p.exists():
+        return
+    txt = p.read_text(encoding="utf-8")
+    dup_pattern = re.compile(
+        r"(def _legacy_parse_docx_for_broll_unused\(docx_path: Path\) -> List\[Dict\]:\n(?:.*?\n)*?)"
+        r"def _legacy_parse_docx_for_broll_unused\(docx_path: Path\) -> List\[Dict\]:\n",
+        re.MULTILINE,
+    )
+    cleaned, n = dup_pattern.subn(r"def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:\n", txt)
+    if n > 0:
+        p.write_text(cleaned, encoding="utf-8")
+        print(f"Cleaned {n} duplicate _legacy_parse_docx_for_broll_unused wrapper(s) in piq_broll_engine/semantic_slot_matcher.py")
+
+
 def main() -> None:
+    clean_duplicate_semantic_slot_matcher()
+
     # 1. Unify .docx parser in piq_engine/audio_gate.py
     patch_file(
         "piq_engine/audio_gate.py",
@@ -36,6 +62,7 @@ def main() -> None:
 
 
 def _legacy_parse_docx_chapters_unused(docx_path: Path) -> list[dict]:""",
+        sentinel="def _legacy_parse_docx_chapters_unused",
     )
 
     # 2. Unify .docx parser in piq_story_engine/director_docx_compiler.py
@@ -59,6 +86,7 @@ def _legacy_parse_docx_chapters_unused(docx_path: Path) -> list[dict]:""",
 
 
 def _legacy_verify_docx_unused(docx_path: Path) -> List[dict]:""",
+        sentinel="def _legacy_verify_docx_unused",
     )
 
     # 3. Unify .docx parser in piq_broll_engine/semantic_slot_matcher.py
@@ -79,6 +107,7 @@ def _legacy_verify_docx_unused(docx_path: Path) -> List[dict]:""",
 
 
 def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:""",
+        sentinel="def _legacy_parse_docx_for_broll_unused",
     )
 
     # 4. Fix piq_engine/renderer.py: remove cross-episode Ch01 hijack, fix +0.50s drift, add dep-hash check on ch_out
@@ -86,6 +115,7 @@ def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:""",
         "piq_engine/renderer.py",
         """            slice_dur = cut_dur + 0.50""",
         """            slice_dur = cut_dur""",
+        sentinel="            slice_dur = cut_dur\n",
     )
     patch_file(
         "piq_engine/renderer.py",
@@ -109,7 +139,7 @@ def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:""",
                 ch_out = self.render_dir / f"ch{ch_idx:02d}_final.mp4"
                 if ch_out.exists() and ch_out.stat().st_size > 1000:
                     print(f"  ⚡ CH {ch_idx:02d} already rendered, reusing: {ch_out.name}")
-                    return ch_idx, ch_out""",
+                    return ch_idx, ch01_final if ch_idx == 1 else ch_out""",
         """                audio_info = audio_by_chapter[ch_idx]
                 clips = broll_by_chapter.get(ch_idx, [])
                 from studio_core.schemas import sha256_json
@@ -128,6 +158,7 @@ def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:""",
                 if ch_out.exists() and ch_out.stat().st_size > 1000 and dep_file.exists() and dep_file.read_text(encoding="utf-8").strip() == dep_sig:
                     print(f"  ⚡ CH {ch_idx:02d} dependency hash verified, reusing: {ch_out.name}")
                     return ch_idx, ch_out""",
+        sentinel="dependency hash verified, reusing",
     )
     patch_file(
         "piq_engine/renderer.py",
@@ -150,6 +181,7 @@ def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:""",
                 )
                 dep_file.write_text(dep_sig, encoding="utf-8")
                 return ch_idx, ch_out""",
+        sentinel="dep_file.write_text(dep_sig",
     )
 
     # 5. Remove political/documentary topic words from BANNED_STRINGS & stop mutating exhibit quotes
@@ -161,6 +193,7 @@ def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:""",
     "text trump", "88022", "45470", "ponzi", "axon", "pump house",
     "foggy bottom", "watergate", "museum"''',
             '''    "stream will begin", "click to download", "not been verified"''',
+            sentinel='"stream will begin", "click to download", "not been verified"',
         )
     patch_file(
         "piq_broll_engine/visual_exhibit_animator.py",
@@ -172,6 +205,7 @@ def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:""",
 
 
 def _legacy_sanitize_unused(text: str) -> str:""",
+        sentinel="def _legacy_sanitize_unused",
     )
 
     # 6. Block fake glossary subtitle localization & fake pitch-shifted MLA dubbing when unvalidated
@@ -192,6 +226,7 @@ def _legacy_sanitize_unused(text: str) -> str:""",
             f"Blocked unvalidated subtitle localization for {locale}: configure GEMINI_API_KEY or validated translator_fn; "
             "glossary word-substitution is disabled."
         )""",
+        sentinel="Blocked unvalidated subtitle localization",
     )
     patch_file(
         "piq_audio_engine/multilang_dubber.py",
@@ -201,6 +236,7 @@ def _legacy_sanitize_unused(text: str) -> str:""",
             "pitch-shifting English audio as a foreign dub is disabled."
         )
         # Legacy unreachable block retained below for diff clarity""",
+        sentinel="Blocked unvalidated MLA dubbing",
     )
 
     # 7. Separate YouTube upload / single thumbnail / Studio Test & Compare in youtube_uploader.py
@@ -220,11 +256,13 @@ def _legacy_sanitize_unused(text: str) -> str:""",
             media_body=self._make_media_upload(thumb_paths[0], mimetype="image/jpeg", resumable=False),
         ).execute()
         uploaded_thumbs: List[str] = [thumb_paths[0].name]""",
+        sentinel="sequential overwrites do NOT enroll A/B/C experiments",
     )
     patch_file(
         "piq_packaging_engine/youtube_uploader.py",
         """        return "api_uploaded_all_3_with_abc_rotation_manifest\"""",
         """        return "primary_thumbnail_set_only__native_ab_requires_youtube_studio_ui\"""",
+        sentinel="primary_thumbnail_set_only__native_ab_requires_youtube_studio_ui",
     )
 
 

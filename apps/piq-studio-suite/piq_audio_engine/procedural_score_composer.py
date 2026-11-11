@@ -13,7 +13,9 @@ vocal-presence pocket so spoken dialogue cuts through cleanly on all playback de
 from __future__ import annotations
 
 import math
+import os
 import subprocess
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -150,19 +152,21 @@ class ProceduralScoreComposer:
         scale = (0.24 * 32767.0) / peak
         raw_stereo = np.column_stack([left * scale, right * scale]).astype(np.int16)
 
-        raw_tmp = out_wav.with_name(f"_{out_wav.stem}_raw.wav")
+        raw_tmp = out_wav.with_name(f"._{out_wav.stem}_{os.getpid()}_{threading.get_ident()}_raw.wav")
         VoiceProsodyAndVocalChain.write_stereo_48k_pcm(raw_tmp, raw_stereo)
-
-        # Carve -5.5 dB vocal intelligibility pocket centered at 1.2 kHz (300 Hz - 3.4 kHz)
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(raw_tmp),
-                "-af", "equalizer=f=1250:t=q:w=0.65:g=-5.5,lowpass=f=9500",
-                "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
-                str(out_wav),
-            ],
-            check=True,
-        )
-        raw_tmp.unlink(missing_ok=True)
+        try:
+            # Carve -5.5 dB vocal intelligibility pocket centered at 1.2 kHz (300 Hz - 3.4 kHz)
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(raw_tmp),
+                    "-af", "equalizer=f=1250:t=q:w=0.65:g=-5.5,lowpass=f=9500",
+                    "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
+                    str(out_wav),
+                ],
+                timeout=90.0,
+                check=True,
+            )
+        finally:
+            raw_tmp.unlink(missing_ok=True)
         return out_wav

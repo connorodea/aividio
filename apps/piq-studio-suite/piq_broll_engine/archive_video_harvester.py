@@ -22,8 +22,13 @@ from .schemas import ArchivalVideoCandidate
 def _load_user_env() -> Dict[str, str]:
     merged = dict(os.environ)
     for env_p in (Path.home() / ".gemini" / ".env", Path.cwd() / ".env"):
-        if env_p.exists():
-            for raw_line in env_p.read_text(encoding="utf-8", errors="ignore").splitlines():
+        try:
+            if not env_p.exists():
+                continue
+            lines = env_p.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        for raw_line in lines:
                 line = raw_line.strip()
                 if not line or line.startswith("#") or "=" not in line:
                     continue

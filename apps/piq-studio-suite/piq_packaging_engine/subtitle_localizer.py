@@ -137,8 +137,13 @@ def _load_api_key() -> str:
     if os.environ.get("GEMINI_API_KEY"):
         return os.environ["GEMINI_API_KEY"]
     for p in (Path.home() / ".gemini" / ".env", Path.cwd() / ".env"):
-        if p.exists():
-            for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+        try:
+            if not p.exists():
+                continue
+            lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        for line in lines:
                 if line.strip().startswith("GEMINI_API_KEY="):
                     return line.split("=", 1)[1].strip().strip('"').strip("'")
     return ""

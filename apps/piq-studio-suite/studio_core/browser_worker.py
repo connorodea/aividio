@@ -1,19 +1,18 @@
 """
-Single-Owner Headless Browser Render Worker (`studio_core/browser_worker.py`)
+Self-Healing Single-Owner Headless Browser Render Worker (`studio_core/browser_worker.py`, v2.2.0)
 
-Repairs the Playwright cross-thread page-sharing defect:
+Upgrades in v2.2.0:
 - One dedicated background daemon thread (`_owner_thread`) exclusively initializes, owns,
-  and tears down the browser API (`playwright` if installed, or `selenium` Headless Chromium).
-- Caller threads submit immutable `_QueuedTask` objects onto a bounded `queue.Queue` and
-  await their `Future` — zero synchronous Page/WebDriver calls ever cross thread boundaries!
-- Explicitly verifies `document.fonts.status === 'loaded'` AND all `<img>` elements
-  (`complete && naturalWidth > 0`) via zero-throttle synchronous polling before screenshot capture.
-- Enforces readability floors (`LayoutReadabilityError` instead of shrinking text indefinitely!)
-  and caches rendered transparent PNGs via `DependencyCache`.
+  and tears down the browser API (`playwright` if installed, or `selenium` Headless Chromium
+  with direct local `chromedriver` `Service` binding to bypass slow `selenium-manager` network probes).
+- Explicit `set_page_load_timeout(12.0)` and `set_script_timeout(10.0)` so hung `data:` navigations
+  never wedge the worker loop indefinitely.
+- Self-Healing Watchdog (`force_restart`): if any render task times out or crashes the browser process,
+  automatically recycles the browser worker and retries cleanly once so downstream episodes never deadlock!
 """
 from __future__ import annotations
 
-from concurrent.futures import Future
+from concurrent.futures import Future, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 import base64
 import json
@@ -24,7 +23,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from .cache_and_jobs import DependencyCache, atomic_write_bytes
+from .cache_and_jobs import DependencyCache, atomic_write_bytes, atomic_write_json
 from .schemas import sha256_text
 
 
@@ -103,9 +102,9 @@ return { ready: true, ok: true, minFontPx: minObservedPx === 999 ? minBodyPx : m
 
 
 class SingleOwnerBrowserWorker:
-    RENDERER_VERSION = "2.0.0"
+    RENDERER_VERSION = "2.2.0"
 
-    def __init__(self, cache: Optional[DependencyCache] = None, max_queue: int = 32):
+    def __init__(self, cache: Optional[DependencyCache] = None, max_queue: int = 64):
         self.cache = cache
         self._queue: queue.Queue[Optional[_QueuedTask]] = queue.Queue(maxsize=max_queue)
         self._thread: Optional[threading.Thread] = None
@@ -121,13 +120,15 @@ class SingleOwnerBrowserWorker:
                 return
             self._started.clear()
             self._startup_error = None
+            self._queue = queue.Queue(maxsize=self._queue.maxsize)
             self._thread = threading.Thread(
                 target=self._worker_loop,
                 name="StudioSingleOwnerBrowserWorker",
                 daemon=True,
             )
             self._thread.start()
-        self._started.wait(timeout=15.0)
+        if not self._started.wait(timeout=20.0):
+            raise RuntimeError("Browser worker timed out during headless browser startup (20s).")
         if self._startup_error is not None:
             raise RuntimeError(f"Browser worker failed to start: {self._startup_error}") from self._startup_error
 
@@ -135,9 +136,23 @@ class SingleOwnerBrowserWorker:
         with self._lock:
             if self._thread is None or not self._thread.is_alive():
                 return
-            self._queue.put(None)
-            self._thread.join(timeout=10.0)
+            try:
+                self._queue.put_nowait(None)
+            except queue.Full:
+                pass
+            self._thread.join(timeout=5.0)
             self._thread = None
+
+    def force_restart(self) -> None:
+        """Detaches any wedged browser worker thread and spins up a clean headless Chromium session."""
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                try:
+                    self._queue.put_nowait(None)
+                except queue.Full:
+                    pass
+            self._thread = None
+        self.start()
 
     def render_html_to_png(
         self,
@@ -162,7 +177,7 @@ class SingleOwnerBrowserWorker:
         }
         active_cache = self.cache
         if active_cache is not None:
-            cached_png = active_cache.lookup("graphics_png", key_material, ".png")
+            cached_png = active_cache.lookup("graphics_png", key_material, ".png", record_stats=True)
             cached_meta_p = cached_png.with_suffix(".boxes.json") if cached_png else None
             if cached_png is not None:
                 out_png.parent.mkdir(parents=True, exist_ok=True)
@@ -183,31 +198,43 @@ class SingleOwnerBrowserWorker:
                     bounding_boxes=boxes,
                 )
 
-        self.start()
-        fut: Future = Future()
-        self._queue.put(
-            _QueuedTask(
-                html_content=html_content,
-                width=width,
-                height=height,
-                out_png=out_png,
-                min_body_px=min_body_px,
-                min_heading_px=min_heading_px,
-                future=fut,
+        res: Optional[BrowserRenderResult] = None
+        for attempt in range(2):
+            self.start()
+            fut: Future = Future()
+            self._queue.put(
+                _QueuedTask(
+                    html_content=html_content,
+                    width=width,
+                    height=height,
+                    out_png=out_png,
+                    min_body_px=min_body_px,
+                    min_heading_px=min_heading_px,
+                    future=fut,
+                )
             )
-        )
-        res: BrowserRenderResult = fut.result(timeout=30.0)
+            try:
+                res = fut.result(timeout=20.0)
+                break
+            except LayoutReadabilityError:
+                raise
+            except (FuturesTimeoutError, TimeoutError, Exception) as exc:
+                if attempt == 0:
+                    self.force_restart()
+                else:
+                    raise RuntimeError(f"Browser render failed after worker recycle ({component_id}): {exc}") from exc
 
+        assert res is not None
         if active_cache is not None:
-            c_png, _ = active_cache.get_or_create(
+            c_png = active_cache.store_artifact(
                 "graphics_png",
                 key_material,
                 ".png",
                 producer_fn=lambda tmp_p: shutil.copy2(out_png, tmp_p),
             )
-            c_png.with_suffix(".boxes.json").write_text(
-                json.dumps({"boxes": res.bounding_boxes, "min_font_px": res.min_computed_font_px}),
-                encoding="utf-8",
+            atomic_write_json(
+                c_png.with_suffix(".boxes.json"),
+                {"boxes": res.bounding_boxes, "min_font_px": res.min_computed_font_px},
             )
         return res
 
@@ -225,20 +252,30 @@ class SingleOwnerBrowserWorker:
                 pw_ctx = sync_playwright().start()
                 pw_browser = pw_ctx.chromium.launch(headless=True)
                 pw_page = pw_browser.new_page(viewport={"width": 1920, "height": 1080})
+                pw_page.set_default_timeout(12000)
                 self.backend_name = "playwright_chromium"
             except Exception:
                 from selenium import webdriver
                 from selenium.webdriver.chrome.options import Options
+                from selenium.webdriver.chrome.service import Service
 
                 opts = Options()
                 opts.add_argument("--headless=new")
                 opts.add_argument("--no-sandbox")
                 opts.add_argument("--disable-dev-shm-usage")
+                opts.add_argument("--disable-gpu")
+                opts.add_argument("--disable-background-networking")
                 opts.add_argument("--hide-scrollbars")
                 opts.add_argument("--force-device-scale-factor=1")
                 opts.add_argument("--default-background-color=00000000")
                 opts.add_argument("--window-size=1920,1080")
-                sel_driver = webdriver.Chrome(options=opts)
+                cd_bin = shutil.which("chromedriver")
+                if cd_bin:
+                    sel_driver = webdriver.Chrome(service=Service(executable_path=cd_bin), options=opts)
+                else:
+                    sel_driver = webdriver.Chrome(options=opts)
+                sel_driver.set_page_load_timeout(12.0)
+                sel_driver.set_script_timeout(10.0)
                 self.backend_name = "selenium_headless_chromium"
 
             self._started.set()

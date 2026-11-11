@@ -1,0 +1,246 @@
+{
+  "schema_version": "2.0.0",
+  "engine_name": "bls_engine",
+  "cli_binary_name": "ff",
+  "cli_shebang": "#!/Users/nate/.gemini/venv/bin/python",
+  "copyright_guardrail": {
+    "reference_calibration_video_id": "eoAMpX-kZtY",
+    "verbatim_character_or_room_cloning": false,
+    "mandate": "Replicate the exact 8-layer MS Paint physics, 1px pencil spline ratio, flat paint-bucket palette, 6-viseme whole-expression facial redraws, 2.75s multi-camera cut cadence, and -14 LUFS Aussie bush soundscape while generating 100% original series, original characters, and original room plates."
+  },
+  "forensic_style_physics": {
+    "canvas": {
+      "native_resolution": [640, 360],
+      "delivery_resolution": [1920, 1080],
+      "short_resolution": [1080, 1920],
+      "upscale_interpolation": "cv2.INTER_NEAREST",
+      "anti_aliasing": false,
+      "line_type": "cv2.LINE_8",
+      "fps": 30
+    },
+    "brush_and_fill_gates": {
+      "stroke_1px_pencil_pct_min": 75.0,
+      "all_dark_1px_pencil_pct_range": [35.0, 88.0],
+      "black_line_pct_range": [2.5, 10.5],
+      "flat_bucket_pct_min": 68.0,
+      "mouth_swap_changed_pixels_pct_range": [0.02, 0.85],
+      "background_drift_pixels_max": 0,
+      "computer_font_puttext_allowed": false,
+      "sign_lettering_method": "HAND_LETTER_STROKES_1PX_SPLINE"
+    },
+    "animation_mechanics": {
+      "master_room_plate_caching": true,
+      "setup_reuse_factor_target": 3.5,
+      "static_frame_hold_ratio_range": [0.60, 0.95],
+      "lip_sync_step_cadence_frames": [2, 3],
+      "blink_period_frames": 120,
+      "blink_duration_frames": 3,
+      "visemes": [
+        {
+          "id": "closed",
+          "rms_max": 0.08,
+          "redraw_components": ["1px_neutral_mouth_line", "relaxed_cheek_creases", "neutral_chin_crease"]
+        },
+        {
+          "id": "half",
+          "rms_range": [0.08, 0.24],
+          "redraw_components": ["small_dark_oval_cavity", "slightly_shifted_cheek_creases"]
+        },
+        {
+          "id": "consonant_teeth",
+          "zcr_min": 0.16,
+          "redraw_components": ["horizontal_tooth_slot", "1px_vertical_tooth_dividers", "flared_cheek_creases"]
+        },
+        {
+          "id": "ee_wide",
+          "zcr_min": 0.13,
+          "rms_min": 0.22,
+          "redraw_components": ["wide_tooth_bar", "widened_cheek_creases", "lifted_lower_lip_crease"]
+        },
+        {
+          "id": "oh_round",
+          "zcr_max": 0.085,
+          "rms_min": 0.24,
+          "redraw_components": ["vertical_oval_cavity", "pinched_inward_cheek_creases", "dropped_chin_crease"]
+        },
+        {
+          "id": "ah_open",
+          "rms_min": 0.35,
+          "redraw_components": ["deep_rounded_mouth_cavity", "upper_teeth_row", "dropped_jaw_and_chin_crease"]
+        }
+      ]
+    },
+    "editorial_cut_cadence": {
+      "median_shot_duration_sec": 2.75,
+      "shot_slot_frames": 82,
+      "camera_setups_per_location": [
+        "OTS_WIDE",
+        "CHAR_A_CU",
+        "CHAR_B_CU",
+        "SIDE_TWO_SHOT",
+        "INSERT_PROP_CU"
+      ]
+    },
+    "audio_mastering_spec": {
+      "sample_rate_hz": 48000,
+      "channels": 2,
+      "target_lufs": -14.0,
+      "true_peak_dbtp_max": -1.5,
+      "dialogue_silence_pause_ratio_target": 0.23,
+      "ambient_beds": [
+        "bush_cicadas_bandpass_4.2khz_6.8khz",
+        "karplus_strong_acoustic_guitar_fingerpicking",
+        "servo_fluorescent_hum_100hz",
+        "cosmic_pad_chord_drone"
+      ],
+      "foley_cues": [
+        "sniff",
+        "lighter_flick",
+        "stubbie_crack",
+        "magpie_warble",
+        "cosmic_hum",
+        "thud"
+      ]
+    }
+  },
+  "original_series_catalog": [
+    {
+      "series_id": "bush_mechanics",
+      "title": "Outback Shed Mechanics",
+      "logline": "Burly bush mechanic Rusty and his sun-baked apprentice Kev build dodgy V8 contraptions in a corrugated-iron shed that accidentally tear holes in spacetime.",
+      "primary_location": "corrugated_tin_shed",
+      "lead_pair": ["rusty", "kev"],
+      "palette_theme": {
+        "wall": [168, 152, 128],
+        "trim": [112, 92, 68],
+        "workbench": [138, 72, 42],
+        "sky": [132, 198, 244]
+      }
+    },
+    {
+      "series_id": "tucker_box_odyssey",
+      "title": "The Nullarbor Roadhouse",
+      "logline": "Red-ochre outback Bunyip Barnaby and mutated blue-tongue lizard Kipper run a dusty desert roadhouse serving radioactive Chiko rolls to interdimensional truckies.",
+      "primary_location": "outback_roadhouse_diner",
+      "lead_pair": ["barnaby", "kipper"],
+      "palette_theme": {
+        "wall": [218, 178, 124],
+        "trim": [158, 64, 38],
+        "counter": [62, 138, 132],
+        "sky": [242, 154, 88]
+      }
+    },
+    {
+      "series_id": "council_wars",
+      "title": "Shire Council Wars",
+      "logline": "High-vis ranger Damo and crusty pensioner Trev battle cosmic nature-strip violations, floating wheelie bins, and rogue bush turkeys in suburban Cul-De-Sac 9.",
+      "primary_location": "suburban_culdesac_verandah",
+      "lead_pair": ["damo", "trev"],
+      "palette_theme": {
+        "wall": [212, 224, 194],
+        "trim": [72, 108, 84],
+        "counter": [128, 88, 56],
+        "sky": [112, 188, 248]
+      }
+    }
+  ],
+  "original_character_roster": {
+    "barnaby": {
+      "display_name": "Barnaby the Red Bunyip",
+      "silhouette": "tall_horned_red_ochre_bunyip_with_cork_hat",
+      "fur_or_skin_rgb": [168, 74, 42],
+      "secondary_rgb": [238, 192, 44],
+      "eye_rgb": [244, 158, 168],
+      "head_feature": "curved_ram_horns_and_bush_hat_with_dangling_corks",
+      "torso_style": "shaggy_terracotta_fur_with_faded_denim_vest",
+      "voice_pitch_semitones": -1.6,
+      "speaking_rate": 0.87,
+      "gravel_drive": 1.22,
+      "fish_voice_id": "d2e75a3e3fd6419893057c02a375a113"
+    },
+    "kipper": {
+      "display_name": "Kipper the Frill-Neck",
+      "silhouette": "wide_frilled_sand_yellow_outback_lizard_mutant",
+      "fur_or_skin_rgb": [214, 168, 68],
+      "secondary_rgb": [88, 42, 128],
+      "eye_rgb": [242, 212, 92],
+      "head_feature": "scalloped_side_neck_frills_and_ridge_scales",
+      "torso_style": "purple_and_gold_footy_singlet",
+      "voice_pitch_semitones": 2.8,
+      "speaking_rate": 0.93,
+      "gravel_drive": 1.02,
+      "fish_voice_id": "e686ae649ee44f219a108aacba206c1a"
+    },
+    "rusty": {
+      "display_name": "Rusty the Shed Mechanic",
+      "silhouette": "barrel_chested_outback_welder_with_forehead_goggles",
+      "fur_or_skin_rgb": [218, 148, 108],
+      "secondary_rgb": [196, 42, 32],
+      "eye_rgb": [238, 148, 156],
+      "head_feature": "round_brass_welding_goggles_on_forehead_and_handlebar_mo",
+      "torso_style": "grease_stained_red_singlet_and_navy_overalls_straps",
+      "voice_pitch_semitones": -2.8,
+      "speaking_rate": 0.92,
+      "gravel_drive": 1.35,
+      "fish_voice_id": "fbc14faf0ae34ab5a87832ca467ef8b9"
+    },
+    "kev": {
+      "display_name": "Kev",
+      "silhouette": "lanky_mullet_apprentice_in_check_flannel",
+      "fur_or_skin_rgb": [228, 134, 102],
+      "secondary_rgb": [46, 108, 178],
+      "eye_rgb": [244, 164, 172],
+      "head_feature": " backwards_mesh_trucker_cap_and_flowing_ginger_mullet",
+      "torso_style": "blue_black_checkered_flannel_shirt",
+      "voice_pitch_semitones": 1.6,
+      "speaking_rate": 1.06,
+      "gravel_drive": 1.06,
+      "fish_voice_id": "fbc14faf0ae34ab5a87832ca467ef8b9"
+    },
+    "damo": {
+      "display_name": "Damo the Shire Ranger",
+      "silhouette": "square_jawed_council_ranger_in_slouch_hat",
+      "fur_or_skin_rgb": [208, 152, 112],
+      "secondary_rgb": [218, 132, 28],
+      "eye_rgb": [236, 142, 152],
+      "head_feature": "wide_brimmed_outback_slouch_hat_and_aviator_frames",
+      "torso_style": "two_tone_orange_navy_council_polo_with_clipboard_pocket",
+      "voice_pitch_semitones": -3.5,
+      "speaking_rate": 0.94,
+      "gravel_drive": 1.48,
+      "fish_voice_id": "fbc14faf0ae34ab5a87832ca467ef8b9"
+    }
+  },
+  "pipeline_stages": [
+    {
+      "stage": 1,
+      "id": "reverse_engineer_or_audit_style",
+      "module": "bls_engine.mspaint_canvas.MSPaintSceneRenderer.audit_against_reference",
+      "description": "Validates 1px pencil ratio (>=75% of strokes), black line density (2.5%-10.5%), flat paint-bucket ratio (>=68%), whole-expression mouth diff (0.02%-0.85%), and 0px background drift."
+    },
+    {
+      "stage": 2,
+      "id": "script_and_series_generation",
+      "module": "bls_engine.story_writer.BLSScriptGenerator.generate_episode",
+      "description": "Generates structured JSON EpisodeScript for the selected original series (bush_mechanics, tucker_box_odyssey, or council_wars) with original characters, 0.8s-1.5s deadpan pauses, and foley cues."
+    },
+    {
+      "stage": 3,
+      "id": "voice_and_viseme_synthesis",
+      "module": "bls_engine.audio_director.BLSAudioDirector.render_scene_audio_and_timeline",
+      "description": "Synthesizes multi-character Aussie voices (Fish Audio API + local pitch/gravel DSP), extracts 30fps 6-viseme lip-sync + ZCR timeline on 2s/3s, layers cicadas/acoustic guitar/foley, and loudness-normalizes to -14 LUFS."
+    },
+    {
+      "stage": 4,
+      "id": "mspaint_multi_camera_raster_render",
+      "module": "bls_engine.video_assembler.BLSVideoAssembler.render_episode",
+      "description": "Renders cached 640x360 original room plates + original modular character rigs across 5 camera setups (OTS_WIDE, CHAR_A_CU, CHAR_B_CU, SIDE_TWO_SHOT, INSERT_PROP_CU), upscales 3x via Nearest-Neighbor to 1920x1080, streams rawvideo to FFmpeg, and exports DaVinci Resolve FCPXML 1.10."
+    },
+    {
+      "stage": 5,
+      "id": "packaging_and_short_bundle",
+      "module": "bls_engine.packaging_director.BLSPackagingDirector.bundle_release",
+      "description": "Generates 3 hand-lettered 1px MS Paint A/B/C thumbnails, extracts a 9:16 (1080x1920) Nearest-Neighbor YouTube Short, writes .srt + youtube_metadata.json, and delivers to /Volumes/G-DRIVE/Releases/ and ~/Desktop/."
+    }
+  ]
+}

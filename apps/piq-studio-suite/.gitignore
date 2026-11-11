@@ -1,12 +1,17 @@
 # Ignore everything in /Users/nate by default (protects Desktop, Library, .env, media, caches)
 /*
 
-# Explicitly allowlist ONLY the Dual-Channel Studio Suite code & profiles
+# Explicitly allowlist ONLY the Dual-Channel Studio Suite, BLS MS Paint Engine, & Gitamesh code/profiles
 !/GEMINI.md
 !/.gitignore
+!/ruff.toml
+!/ff
+!/bls_engine/
+!/gitamesh_engine/
 !/studio_core/
 !/profiles/
 !/assets/
+!/Tools/
 !/tools/
 !/tests/
 !/piq_engine/
@@ -16,9 +21,12 @@
 !/piq_research_engine/
 !/piq_resolve_subagent/
 !/piq_shorts_engine/
+!/piq_showrunner/
 !/piq_story_engine/
 
-# Always ignore Python caches, virtualenvs, secrets, build outputs, and media inside allowlisted dirs
+# Always ignore Python caches, virtualenvs, secrets, logs, build outputs, and media inside allowlisted dirs
+.DS_Store
+*.log
 __pycache__/
 *.py[cod]
 *$py.class

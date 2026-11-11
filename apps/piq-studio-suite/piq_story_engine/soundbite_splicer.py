@@ -18,11 +18,11 @@ import json
 import subprocess
 import wave
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import numpy as np
 
-from .schemas import DirectorBlueprint, SoundbiteSplice
+from .schemas import DirectorBlueprint
 
 
 class ArchivalSoundbiteSplicer:

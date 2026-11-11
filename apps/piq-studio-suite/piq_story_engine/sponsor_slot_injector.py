@@ -54,7 +54,7 @@ class SponsorSlotAutoSlotter:
         )
         points = spec.key_talking_points or [
             f"{spec.brand_name} equips analysts, executives, and everyday readers with transparent data verification across primary sources before market narratives harden",
-            f"Instead of relying on a single filtered feed, you can compare institutional coverage, audit ownership incentives, and stress-test assumptions in real time",
+            "Instead of relying on a single filtered feed, you can compare institutional coverage, audit ownership incentives, and stress-test assumptions in real time",
             f"Whether you are reviewing quarterly balance-sheet risk, tracking regulatory enforcement, or protecting your own digital research footprint, {spec.brand_name} turns fragmented noise into verifiable clarity",
         ]
         p2 = " ".join(pt.rstrip(".") + "." for pt in points)

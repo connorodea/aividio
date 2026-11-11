@@ -1,16 +1,18 @@
 """
-End-to-End Shared Multi-Channel Production Pipeline Orchestrator (`studio_core/pipeline.py`, v2.1.0)
+End-to-End Shared Multi-Channel Production Pipeline Orchestrator (`studio_core/pipeline.py`, v2.2.0)
 
 Coordinates:
 - Per-job exclusive flock (`per_job_lock`) & explicit mount binding (`StorageRouter`)
 - Priority #1: Hard Pre-TTS `RealFootageRatioGate` (`>= 72%` real motion video, `<= 25%` still/rostrum shots)
   executed BEFORE any Fish Audio TTS spend
+- v2.2.0 Green-Icon Ad-Suitability Shield: `HighCPMMonetizationEngine.audit_green_icon_ad_suitability`
+  executed pre-TTS (protecting verbatim `"..."` quotes while blocking unquoted advertiser exclusions before 1 cent of TTS spend)
 - Priority #5: Pre-TTS `SemanticBRollVerifier` midpoint frame OCR & visual scene classification
   (`*_broll_semantic_contact_sheet.png`) blocking slates and black frames before synthesis
-- Priority #7 & #8: Curated `/Volumes/G-DRIVE/Studio_Assets/Audio_Stems/` beds & `faster-whisper` word alignment (`AudioPostEngine`)
-- Priority #9: Single-owner browser rendering of 10 profile-driven components incl. `gaming_zoom_loupe` (`DesignSystemRenderer`)
-- Priority #3 & #6: Hardware-accelerated `h264_videotoolbox` encoding (`FFmpegCanonicalRenderer`) & isolated DaVinci Resolve Studio 21.2 conform (`ResolveBackendAdapter`)
-- Priority #4: Mandatory 2-Stage Proxy Review + 20s Opening Preview + Contact Sheet Sign-Off (`record_proxy_signoff`)
+- Live `FishAudioTTSProvider` auto-wired from `~/.gemini/.env` (`FISH_API_KEY`) with `--max-tts-cost-usd` cap
+- Crash-Free `--resume`: Persists step receipts (`stems/audio_mix_receipt.json`, `deliverables/<ep>.cues.json`,
+  `deliverables/render_execution_receipt.json`) and reloads them when `ledger.can_resume_skip(...)` is True
+- v2.2.0 `8:00+` Mid-Roll Studio Paste Sheet & `CPMReadinessReport` generation
 """
 from __future__ import annotations
 
@@ -20,12 +22,12 @@ from pathlib import Path
 import resource
 import shutil
 import time
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import cv2
 import numpy as np
 
-from .audio_post import AudioPostEngine
+from .audio_post import AudioMixReceipt, AudioPostEngine, FishAudioTTSProvider
 from .broll_verifier import SemanticBRollVerifier
 from .browser_worker import get_shared_browser_worker
 from .cache_and_jobs import (
@@ -37,11 +39,13 @@ from .cache_and_jobs import (
     per_job_lock,
 )
 from .canonical_planner import CanonicalTimelinePlanner
+from .cpm_engine import HighCPMMonetizationEngine
 from .design_system import DesignSystemRenderer
 from .evidence_qa import EvidenceQAGate
 from .packaging import NativeLocalizationProvider, TruthfulPackagingEngine
-from .renderers import FFmpegCanonicalRenderer, ResolveBackendAdapter
+from .renderers import FFmpegCanonicalRenderer, RenderExecutionReceipt, ResolveBackendAdapter
 from .schemas import (
+    CaptionCue,
     ChannelProfile,
     EpisodeSpec,
     compute_real_footage_metrics,
@@ -52,7 +56,7 @@ from .schemas import (
 
 
 class StudioPipeline:
-    PIPELINE_VERSION = "2.1.0"
+    PIPELINE_VERSION = "2.2.0"
 
     def __init__(
         self,
@@ -67,6 +71,7 @@ class StudioPipeline:
         stem_library_root: Optional[Path] = None,
         word_aligner_fn: Optional[Callable[[Path, float, float, str], list[dict[str, Any]]]] = None,
         enable_localization: bool = False,
+        max_tts_cost_usd: float = 2.50,
     ):
         self.workspace_root = workspace_root.resolve()
         self.cache = DependencyCache(cache_root or (self.workspace_root / ".studio_cache"))
@@ -74,7 +79,11 @@ class StudioPipeline:
         self.configured_external_root = configured_external_root
         self.require_external_drive = require_external_drive
         self.allow_offline_fixture_audio = allow_offline_fixture_audio
-        self.tts_provider = tts_provider
+        self.max_tts_cost_usd = float(max_tts_cost_usd)
+        if tts_provider is None and not allow_offline_fixture_audio:
+            self.tts_provider = FishAudioTTSProvider.from_env(max_cost_usd=self.max_tts_cost_usd)
+        else:
+            self.tts_provider = tts_provider
         self.translator_fn = translator_fn
         self.resolve_obj = resolve_obj
         self.stem_library_root = stem_library_root
@@ -174,9 +183,9 @@ class StudioPipeline:
             ledger_file.unlink(missing_ok=True)
 
         with per_job_lock(lock_file, timeout_sec=15.0):
-            # Step 0 (PRE-TTS EXTREME PRIORITY #1 & #5):
-            # Validate RealFootageRatioGate (>= 72% real motion video, <= 25% still/rostrum shots)
-            # AND SemanticBRollVerifier (midpoint OCR + scene classification) BEFORE any TTS call!
+            # Step 0 (PRE-TTS EXTREME PRIORITY #1, GREEN-ICON AD SHIELD, & #5):
+            # Validate source files, EpisodeSpec, Green-Icon Ad Suitability (quote-safe),
+            # AND SemanticBRollVerifier BEFORE any Fish Audio TTS spend!
             for a in spec.assets:
                 if not Path(a.original_path).exists():
                     from .renderers import TimelineAssemblyError
@@ -185,6 +194,13 @@ class StudioPipeline:
             val_errors = validate_episode_spec(spec, profile)
             if val_errors:
                 raise ValueError("Pre-TTS EpisodeSpec validation failed:\n- " + "\n- ".join(val_errors))
+
+            ad_audit = HighCPMMonetizationEngine.audit_green_icon_ad_suitability(spec, profile)
+            if not ad_audit.green_icon_ready:
+                raise ValueError(
+                    "Pre-TTS GreenIconAdSuitabilityGate blocked before TTS spend:\n- "
+                    + "\n- ".join(ad_audit.hard_blocks)
+                )
 
             qa_dir = durable_dir / "qa"
             broll_sem_report = SemanticBRollVerifier.audit_episode_broll(spec, profile, qa_dir, strict_slates=True)
@@ -254,23 +270,40 @@ class StudioPipeline:
             ffmpeg_renderer = FFmpegCanonicalRenderer(self.cache, self.budget)
 
             try:
-                # Step 1: Build Multi-Stem Audio + Word-Aligned Captions
+                # Step 1: Build Multi-Stem Audio + Word-Aligned Captions (with persisted receipt for crash-free --resume)
                 stems_dir = durable_dir / "stems"
                 captions_srt = durable_dir / "deliverables" / f"{spec.episode_id}.en.srt"
                 captions_vtt = durable_dir / "deliverables" / f"{spec.episode_id}.en.vtt"
+                mix_receipt_file = stems_dir / "audio_mix_receipt.json"
+                cues_receipt_file = durable_dir / "deliverables" / f"{spec.episode_id}.cues.json"
 
                 mix_box: Dict[str, Any] = {}
 
                 def _step_audio():
-                    mix_rec = audio_engine.build_episode_stems_and_mix(spec, profile, stems_dir)
-                    cues = audio_engine.align_captions_post_timing(profile, mix_rec, captions_srt, captions_vtt)
-                    mix_box["mix"] = mix_rec
-                    mix_box["cues"] = cues
-                    return mix_rec.status, Path(mix_rec.final_mix_wav), (audio_engine.tts_calls_made == 0), f"LUFS={mix_rec.final_integrated_lufs}"
+                    mix_rec_local = audio_engine.build_episode_stems_and_mix(spec, profile, stems_dir)
+                    cues_local = audio_engine.align_captions_post_timing(profile, mix_rec_local, captions_srt, captions_vtt)
+                    atomic_write_json(mix_receipt_file, asdict(mix_rec_local))
+                    atomic_write_json(cues_receipt_file, [asdict(c) for c in cues_local])
+                    mix_box["mix"] = mix_rec_local
+                    mix_box["cues"] = cues_local
+                    return (
+                        mix_rec_local.status,
+                        Path(mix_rec_local.final_mix_wav),
+                        (audio_engine.tts_calls_made == 0),
+                        f"LUFS={mix_rec_local.final_integrated_lufs}",
+                    )
 
                 ledger.run_step("core_audio_and_captions", required=True, fn=_step_audio)
-                mix_rec = mix_box["mix"]
-                cues = mix_box["cues"]
+                if "mix" in mix_box and "cues" in mix_box:
+                    mix_rec: AudioMixReceipt = mix_box["mix"]
+                    cues: List[CaptionCue] = mix_box["cues"]
+                elif mix_receipt_file.exists() and cues_receipt_file.exists():
+                    mix_rec = AudioMixReceipt(**json.loads(mix_receipt_file.read_text(encoding="utf-8")))
+                    cues = [CaptionCue(**c) for c in json.loads(cues_receipt_file.read_text(encoding="utf-8"))]
+                else:
+                    _step_audio()
+                    mix_rec = mix_box["mix"]
+                    cues = mix_box["cues"]
 
                 # Step 2: Render Profile-Driven Design System Graphic Plates
                 gfx_dir = durable_dir / "graphics"
@@ -289,6 +322,14 @@ class StudioPipeline:
                     return "succeeded", None, all_hit, f"Rendered {len(graphic_pngs)} graphic plates"
 
                 ledger.run_step("core_graphics", required=True, fn=_step_graphics)
+                for sh in spec.shot_decisions:
+                    if sh.graphic is not None and sh.graphic.graphic_id not in graphic_pngs:
+                        cand_g = gfx_dir / f"{sh.graphic.graphic_id}.png"
+                        if cand_g.exists():
+                            graphic_pngs[sh.graphic.graphic_id] = cand_g
+                        else:
+                            design.render_graphic_plate(profile, sh.graphic, cand_g, captions_active=spec.caption_settings.enabled)
+                            graphic_pngs[sh.graphic.graphic_id] = cand_g
 
                 # Step 3: Build CanonicalEditPlan + Export FCPXML 1.10 + Render Video
                 plan = CanonicalTimelinePlanner.build_canonical_plan(spec, profile, mix_rec, cues, graphic_pngs)
@@ -303,6 +344,7 @@ class StudioPipeline:
                 )
 
                 scratch_mp4 = scratch_dir / master_name
+                render_receipt_file = durable_dir / "deliverables" / f"render_execution_receipt_{'proxy' if effective_use_proxies else 'master'}.json"
                 render_box: Dict[str, Any] = {}
 
                 def _step_render():
@@ -319,13 +361,25 @@ class StudioPipeline:
                     StorageRouter.verified_promote(scratch_mp4, durable_master, remove_src=True)
                     rec.output_mp4 = str(durable_master)
                     FFmpegCanonicalRenderer.export_opening_preview_clip(durable_master, opening_20s_mp4, duration_sec=20.0)
+                    atomic_write_json(render_receipt_file, asdict(rec))
                     render_box["receipt"] = rec
                     return "succeeded", durable_master, (rec.segments_encoded == 0), f"Encoded {rec.segments_encoded}/{rec.segments_total} segments ({rec.encoder_id})"
 
                 t_enc0 = time.perf_counter()
-                ledger.run_step("core_video_render", required=True, fn=_step_render)
+                render_step_id = "core_video_render_proxy" if effective_use_proxies else "core_video_render_master"
+                ledger.run_step(render_step_id, required=True, fn=_step_render)
                 encode_elapsed = round(time.perf_counter() - t_enc0, 4)
-                render_rec = render_box["receipt"]
+                if "receipt" in render_box:
+                    render_rec: RenderExecutionReceipt = render_box["receipt"]
+                elif render_receipt_file.exists():
+                    render_rec = RenderExecutionReceipt(**json.loads(render_receipt_file.read_text(encoding="utf-8")))
+                    render_rec.segments_encoded = 0
+                    render_rec.segments_cached = render_rec.segments_total
+                    if not opening_20s_mp4.exists() and durable_master.exists():
+                        FFmpegCanonicalRenderer.export_opening_preview_clip(durable_master, opening_20s_mp4, duration_sec=20.0)
+                else:
+                    _step_render()
+                    render_rec = render_box["receipt"]
 
                 # Step 4: Blocking Evidence-Based QA Gate
                 qa_receipt = EvidenceQAGate.audit_master(
@@ -334,7 +388,7 @@ class StudioPipeline:
                 if not qa_receipt.passed:
                     raise RuntimeError("EvidenceQAGate failed: " + "; ".join(qa_receipt.failures))
 
-                # Step 5: Core Packaging (3 Truthful Concepts + Mobile Sheet)
+                # Step 5: Core Packaging (3 Truthful Concepts + Mobile Sheet + 8:00+ Mid-Roll Studio Paste Sheet + CPM Readiness Report)
                 pkg_engine = TruthfulPackagingEngine(browser, design)
                 pkg_dir = durable_dir / "deliverables" / "packaging"
                 clean_vid_asset = next((a for a in spec.assets if a.kind == "video"), None)
@@ -347,10 +401,21 @@ class StudioPipeline:
                 if not ok_b or hero_bgr is None:
                     hero_bgr = np.full((1080, 1920, 3), 24, dtype=np.uint8)
                 pkg_manifest = pkg_engine.generate_packaging_concepts(spec, profile, hero_bgr, pkg_dir)
+                midroll_studio_files = HighCPMMonetizationEngine.export_midroll_studio_files(plan, pkg_dir)
+                cpm_report_path = qa_dir / f"{spec.episode_id}_cpm_readiness_report.json"
+                cpm_report = HighCPMMonetizationEngine.evaluate_episode_cpm_readiness(
+                    spec=spec,
+                    plan=plan,
+                    profile=profile,
+                    packaging_concepts=pkg_manifest["concepts"],
+                    out_report_path=cpm_report_path,
+                )
 
                 # Step 6: Optional Resumable Post-Core Jobs (Companion Short & Opt-In Validated Localization)
                 short_meta = None
                 if spec.output_requests.companion_short and not effective_use_proxies:
+                    short_manifest_file = durable_dir / "deliverables" / "short" / "short_manifest.json"
+
                     def _step_short():
                         nonlocal short_meta
                         short_meta = pkg_engine.build_companion_short(
@@ -359,6 +424,8 @@ class StudioPipeline:
                         return "succeeded", Path(short_meta["short_mp4"]), False, "Companion 9:16 Short built"
 
                     ledger.run_step("optional_companion_short", required=False, fn=_step_short)
+                    if short_meta is None and short_manifest_file.exists():
+                        short_meta = json.loads(short_manifest_file.read_text(encoding="utf-8"))
 
                 loc_result = {"status": "skipped", "tracks": {}}
                 if spec.output_requests.localized_subtitles:
@@ -402,6 +469,8 @@ class StudioPipeline:
                 "qa_contact_sheet": qa_receipt.inspection_artifacts["qa_contact_sheet"],
                 "broll_semantic_contact_sheet": broll_sem_report["semantic_contact_sheet"],
                 "broll_semantic_report": str(qa_dir / f"{spec.episode_id}_broll_semantic_report.json"),
+                "cpm_readiness_report": str(cpm_report_path),
+                "midroll_studio_files": midroll_studio_files,
                 "packaging_manifest": str(pkg_dir / "packaging_manifest.json"),
                 "mobile_preview_sheet": pkg_manifest["mobile_preview_sheet"],
                 "companion_short": short_meta,
@@ -434,6 +503,7 @@ class StudioPipeline:
                 "revision_id": spec.revision_id,
                 "channel_id": profile.channel_id,
                 "real_footage_metrics": compute_real_footage_metrics(spec),
+                "cpm_readiness": asdict(cpm_report),
                 "elapsed_total_sec": round(time.perf_counter() - t_start, 4),
                 "encode_stage_sec": encode_elapsed,
                 "tts_calls": audio_engine.tts_calls_made,

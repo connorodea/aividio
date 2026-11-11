@@ -44,7 +44,7 @@
     "whisper_model": "base.en",
     "curated_stems_dir": "/Volumes/G-DRIVE/Studio_Assets/Audio_Stems",
     "target_integrated_lufs": -14.0,
-    "max_true_peak_dbtp": -1.0,
+    "max_true_peak_dbtp": -1.5,
     "music_base_gain_db": -16.0,
     "music_duck_db": -8.0,
     "ambience_gain_db": -29.0,

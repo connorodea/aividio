@@ -1,21 +1,25 @@
 """
-Canonical Semantic Timeline & Edit Plan Builder (`studio_core/canonical_planner.py`)
+Canonical Semantic Timeline & Edit Plan Builder (`studio_core/canonical_planner.py`, v2.2.0)
 
 Generates ONE `CanonicalEditPlan` consumed by both DaVinci Resolve (API / FCPXML 1.10)
 and the FFmpeg canonical renderer:
 - Semantic beats (`explain_claim`, `establish_place_time`, `show_evidence`,
   `clarify_relationship`, `carry_emotion`, `intentional_pause`) — no equal-length slicing,
   no modulo clip cycling, no mandatory zoom, no hardcoded `0:28` gimmick.
+- Word-exact `trigger_terms` V3 graphic frame snapping using per-segment `faster-whisper` word timestamps.
 - Atomic soundbite integration updating canonical video (`V2`), `A2_interviews` (with J/L cuts),
-  narration offsets, caption offsets, chapter markers, graphics, and music ducking keyframes together.
+  narration offsets, caption offsets, chapter markers (`[Sponsor]` prefixed when `is_sponsor=True`),
+  graphics, `-4.0 dB` deeper sponsor ducking keyframes, and `8:00+` (`480s`) mid-roll ad-break markers together.
 """
 from __future__ import annotations
 
 from fractions import Fraction
+import json
 from pathlib import Path
 from typing import Any, Dict, List
 
-from .audio_post import AudioMixReceipt
+from .audio_post import AudioMixReceipt, AudioPostEngine
+from .cpm_engine import HighCPMMonetizationEngine
 from .schemas import (
     AssetRecord,
     CanonicalEditPlan,
@@ -45,24 +49,38 @@ class CanonicalTimelinePlanner:
             raise ValueError("EpisodeSpec validation failed:\n- " + "\n- ".join(validation_errors))
 
         rate = profile.rate
-        total_frames = max(1, rate.sec_to_frames(Fraction(mix_receipt.total_samples, profile.audio["sample_rate"])))
+        total_frames = max(1, len(spec.shot_decisions), rate.sec_to_frames(Fraction(mix_receipt.total_samples, profile.audio["sample_rate"])))
         asset_map: Dict[str, AssetRecord] = {a.asset_id: a for a in spec.assets}
 
-        # Scale shot durations proportionally if total actual audio duration (including inserted soundbites)
-        # differs from initial estimated shot sum, preserving exact rational frame sum == total_frames!
-        planned_shot_durs = [max(0.5, float(sh.duration_sec)) for sh in spec.shot_decisions]
-        sum_planned = sum(planned_shot_durs) or 1.0
-        actual_total_sec = float(rate.frames_to_exact_sec(total_frames))
-        scale_factor = actual_total_sec / sum_planned
-        scaled_durs = [round(d * scale_factor, 6) for d in planned_shot_durs]
-        # Force exact rational sum on final shot so allocate_contiguous_frames lands strictly on total_frames
+        # Load word-level timestamps if available for spoken-trigger graphic snapping
+        words_list: List[Dict[str, Any]] = []
+        if mix_receipt.word_timestamps_path and Path(mix_receipt.word_timestamps_path).exists():
+            try:
+                words_list = json.loads(Path(mix_receipt.word_timestamps_path).read_text(encoding="utf-8"))
+            except Exception:
+                words_list = []
+
+        # Scale shot durations proportionally using exact rational Fraction math if total actual audio duration
+        # (including inserted soundbites) differs from initial estimated shot sum, preserving exact frame sum == total_frames!
+        planned_shot_durs = [max(Fraction(1, 2), Fraction(str(sh.duration_sec))) for sh in spec.shot_decisions]
+        sum_planned = sum(planned_shot_durs, Fraction(0, 1)) or Fraction(1, 1)
+        exact_total_sec = rate.frames_to_exact_sec(total_frames)
+        scaled_durs = [(d * exact_total_sec) / sum_planned for d in planned_shot_durs]
         if scaled_durs:
-            rem_sec = actual_total_sec - sum(scaled_durs[:-1])
-            scaled_durs[-1] = max(0.25, round(rem_sec, 6))
+            rem_sec = exact_total_sec - sum(scaled_durs[:-1], Fraction(0, 1))
+            scaled_durs[-1] = max(Fraction(1, int(rate.float_fps) or 30), rem_sec)
 
         v1_intervals = rate.allocate_contiguous_frames(scaled_durs, origin_frame=0)
         if v1_intervals:
-            v1_intervals[-1] = (v1_intervals[-1][0], total_frames)
+            n_v1 = len(v1_intervals)
+            # Walk backward to guarantee every V1 interval has strictly positive duration (>= 1 frame) and ends at total_frames
+            cur_end = total_frames
+            for k in range(n_v1 - 1, -1, -1):
+                st_k, _ = v1_intervals[k]
+                max_valid_st = max(k, cur_end - 1)
+                new_st = min(st_k, max_valid_st) if k > 0 else 0
+                v1_intervals[k] = (new_st, cur_end)
+                cur_end = new_st
 
         decisions: List[EditDecision] = []
 
@@ -74,10 +92,12 @@ class CanonicalTimelinePlanner:
             if asset.kind == "video":
                 avail_out_f = rate.sec_to_frames(shot.source_out_sec)
                 if avail_out_f - src_in_f < dur_f:
-                    # Clamp cleanly within verified asset duration if soundbite stretched timeline slightly
                     max_asset_f = rate.sec_to_frames(asset.duration_sec) if asset.duration_sec > 0 else (src_in_f + dur_f)
                     if src_in_f + dur_f <= max_asset_f:
                         src_out_f = src_in_f + dur_f
+                    elif dur_f <= max_asset_f:
+                        src_in_f = max(0, max_asset_f - dur_f)
+                        src_out_f = max_asset_f
                     else:
                         raise ValueError(
                             f"Shot '{shot.shot_id}' requires {dur_f} frames from '{asset.asset_id}' "
@@ -88,7 +108,6 @@ class CanonicalTimelinePlanner:
             else:
                 src_in_f, src_out_f = 0, dur_f
 
-            # Restrained motion ONLY when motivated (live/archival b-roll without intentional_still_hold)
             if shot.intentional_still_hold or asset.color_characteristics in ("document_scan", "game_hud_rgb"):
                 motion_style = "none"
             else:
@@ -125,9 +144,26 @@ class CanonicalTimelinePlanner:
                     raise FileNotFoundError(f"Missing rendered graphic plate for '{shot.graphic.graphic_id}'")
                 ent_f = int(profile.design_tokens.get("entrance_frames", 8))
                 ext_f = int(profile.design_tokens.get("exit_frames", 6))
-                # Give graphic clean breathing room inside the shot
                 g_st = st_f + min(4, dur_f // 8)
                 g_en = en_f - min(4, dur_f // 8)
+
+                # Snap V3 graphic start frame to exact spoken trigger word if inside shot window
+                if shot.graphic.trigger_terms and words_list:
+                    shot_st_sec = rate.frames_to_sec(st_f)
+                    shot_en_sec = rate.frames_to_sec(en_f)
+                    shot_words = [
+                        w for w in words_list
+                        if shot_st_sec - 0.15 <= float(w.get("start_sec", -1.0)) <= shot_en_sec
+                    ]
+                    if shot_words:
+                        trig_sec = AudioPostEngine.find_spoken_trigger_sec(
+                            shot_words, shot.graphic.trigger_terms, default_sec=-1.0
+                        )
+                        if trig_sec >= 0.0:
+                            trig_f = rate.sec_to_frames(trig_sec)
+                            if st_f <= trig_f < en_f - (ent_f + ext_f + 6):
+                                g_st = trig_f
+
                 if g_en <= g_st + ent_f + ext_f:
                     g_st, g_en = st_f, en_f
                 decisions.append(
@@ -165,7 +201,6 @@ class CanonicalTimelinePlanner:
             j_lead_s = float(sb_w.get("j_cut_lead_sec", 0.20))
             l_trail_s = float(sb_w.get("l_cut_trail_sec", 0.25))
 
-            # J/L Cut: audio leads slightly before video cut-in, or video lingers slightly on speaker reaction
             vis_st_f = max(0, rate.sec_to_frames(aud_st_s + j_lead_s))
             vis_en_f = min(total_frames, rate.sec_to_frames(aud_en_s + l_trail_s))
             if vis_en_f <= vis_st_f:
@@ -176,8 +211,14 @@ class CanonicalTimelinePlanner:
             sb_in_f = rate.sec_to_frames(float(sb_w["source_in_sec"]))
             sb_out_f = sb_in_f + dur_sb_f
 
-            # Trim any large V3 card so it never covers an active V2 speaker cutaway!
-            full_cards = {"numerical_chart", "comparison_matrix", "quotation_card", "document_highlight", "timeline_sequence", "chapter_end_card"}
+            full_cards = {
+                "numerical_chart",
+                "comparison_matrix",
+                "quotation_card",
+                "document_highlight",
+                "timeline_sequence",
+                "chapter_end_card",
+            }
             for prev_d in list(decisions):
                 if prev_d.track_type == "video" and prev_d.track_index == 3 and prev_d.graphic_spec and prev_d.graphic_spec.component_type in full_cards:
                     if min(prev_d.timeline_end_frame, vis_en_f) > max(prev_d.timeline_start_frame, vis_st_f):
@@ -245,19 +286,24 @@ class CanonicalTimelinePlanner:
         duck_keyframes: List[tuple[int, float]] = []
         base_db = float(profile.audio.get("music_base_gain_db", -15.5))
         duck_db = base_db + float(profile.audio.get("music_duck_db", -8.5))
+        sponsor_duck_db = duck_db - 4.0
 
         for seg_t in mix_receipt.segment_timings:
             ch_i = int(seg_t["chapter_index"])
             sf = rate.sec_to_frames(float(seg_t["start_sec"]))
             ef = rate.sec_to_frames(float(seg_t["end_sec"]))
+            is_sp = bool(seg_t.get("is_sponsor", False))
             if ch_i not in seen_chapters:
+                raw_title = str(seg_t["chapter_title"]).strip()
+                if is_sp and not raw_title.lower().startswith("[sponsor]"):
+                    raw_title = f"[Sponsor] {raw_title}"
                 seen_chapters[ch_i] = ChapterMarker(
                     chapter_index=ch_i,
                     start_frame=sf,
-                    title=str(seg_t["chapter_title"]),
-                    is_sponsor=bool(seg_t.get("is_sponsor", False)),
+                    title=raw_title,
+                    is_sponsor=is_sp,
                 )
-            duck_keyframes.append((sf, duck_db))
+            duck_keyframes.append((sf, sponsor_duck_db if is_sp else duck_db))
             duck_keyframes.append((ef, base_db))
 
         for sb_w in mix_receipt.soundbite_windows:
@@ -266,6 +312,15 @@ class CanonicalTimelinePlanner:
             duck_keyframes.append((sf, duck_db))
             duck_keyframes.append((ef, base_db))
         duck_keyframes.sort(key=lambda x: x[0])
+
+        # 5. Deterministic 8:00+ (480s) Mid-Roll Ad-Break Planning
+        midroll_markers, _ = HighCPMMonetizationEngine.plan_midroll_ad_breaks(
+            spec=spec,
+            rate=rate,
+            segment_timings=mix_receipt.segment_timings,
+            soundbite_windows=mix_receipt.soundbite_windows,
+            total_frames=total_frames,
+        )
 
         return CanonicalEditPlan(
             schema_version=PLAN_SCHEMA_VERSION,
@@ -284,4 +339,5 @@ class CanonicalTimelinePlanner:
             captions=captions,
             chapter_markers=sorted(seen_chapters.values(), key=lambda m: m.chapter_index),
             ducking_envelope_keyframes=duck_keyframes,
+            midroll_markers=midroll_markers,
         )

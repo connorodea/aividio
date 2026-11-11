@@ -1,6 +1,7 @@
 """
-Dependency-Addressed Cache, LRU Cache Pruner, Atomic Writes, Job Locks,
-Explicit Mount Router & Global Resource Budget (`studio_core/cache_and_jobs.py`)
+Dependency-Addressed Cache, Per-Key Stampede Lock, LRU Cache Pruner, Atomic Writes,
+Job Locks, Subprocess Timeout Runner, Explicit Mount Router & Global Resource Budget
+(`studio_core/cache_and_jobs.py`, v2.2.0)
 """
 from __future__ import annotations
 
@@ -38,9 +39,34 @@ class JobLockError(RuntimeError):
     pass
 
 
+def run_media_subprocess(
+    cmd: Sequence[str],
+    timeout_sec: float = 180.0,
+    check: bool = True,
+    capture_output: bool = True,
+    text: bool = True,
+) -> subprocess.CompletedProcess:
+    """
+    Executes FFmpeg / FFprobe media subprocesses with a mandatory wall-clock timeout
+    so stalled USB mounts or corrupt streams fail fast instead of hanging job locks.
+    """
+    try:
+        return subprocess.run(
+            list(cmd),
+            capture_output=capture_output,
+            text=text,
+            check=check,
+            timeout=timeout_sec,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"Media subprocess timed out after {timeout_sec:.1f}s: {' '.join(str(x) for x in cmd[:6])}..."
+        ) from exc
+
+
 def atomic_write_bytes(target: Path, data: bytes) -> str:
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.parent / f".{target.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:10]}"
+    tmp = target.parent / f".{target.name}.tmp.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:10]}"
     digest = hashlib.sha256(data).hexdigest()
     try:
         with open(tmp, "wb") as fh:
@@ -65,7 +91,7 @@ def atomic_produce_file(
     validator_fn: Optional[Callable[[Path], bool]] = None,
 ) -> str:
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.parent / f".{target.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:10]}{target.suffix}"
+    tmp = target.parent / f".{target.name}.tmp.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:10]}{target.suffix}"
     try:
         producer_fn(tmp)
         if not tmp.exists() or tmp.stat().st_size == 0:
@@ -240,11 +266,11 @@ class StorageRouter:
 
 class DependencyCache:
     """
-    Content- and dependency-addressed cache with LRU touch tracking and safe pruning
-    that permanently protects paid `tts_segment` WAVs and `deliverables/`.
+    Thread-safe, stampede-proof content- and dependency-addressed cache with LRU touch tracking
+    and safe pruning that permanently protects paid `tts_segment` WAVs and `deliverables/`.
     """
 
-    PROTECTED_STAGES_DEFAULT = ("tts_segment", "caption_alignment")
+    PROTECTED_STAGES_DEFAULT = ("tts_segment", "caption_alignment", "segment_word_alignment")
 
     def __init__(self, cache_root: Path):
         self.cache_root = cache_root
@@ -252,10 +278,20 @@ class DependencyCache:
         self.hits = 0
         self.misses = 0
         self._lock = threading.Lock()
+        self._key_locks: Dict[str, threading.Lock] = {}
 
     @staticmethod
     def build_key(stage: str, key_material: Dict[str, Any]) -> str:
         return sha256_json({"stage": stage, **key_material})
+
+    def _get_key_lock(self, stage: str, key: str) -> threading.Lock:
+        composite = f"{stage}:{key}"
+        with self._lock:
+            lk = self._key_locks.get(composite)
+            if lk is None:
+                lk = threading.Lock()
+                self._key_locks[composite] = lk
+            return lk
 
     def _paths(self, stage: str, key: str, ext: str) -> tuple[Path, Path]:
         ext_clean = ext if ext.startswith(".") else f".{ext}"
@@ -269,12 +305,14 @@ class DependencyCache:
         key_material: Dict[str, Any],
         ext: str,
         integrity_fn: Optional[Callable[[Path], bool]] = None,
+        record_stats: bool = True,
     ) -> Optional[Path]:
         key = self.build_key(stage, key_material)
         art_p, rec_p = self._paths(stage, key, ext)
         if not (art_p.exists() and rec_p.exists()):
-            with self._lock:
-                self.misses += 1
+            if record_stats:
+                with self._lock:
+                    self.misses += 1
             return None
         try:
             rec = json.loads(rec_p.read_text(encoding="utf-8"))
@@ -282,29 +320,59 @@ class DependencyCache:
             if not expected_sha or sha256_file(art_p) != expected_sha:
                 art_p.unlink(missing_ok=True)
                 rec_p.unlink(missing_ok=True)
-                with self._lock:
-                    self.misses += 1
+                if record_stats:
+                    with self._lock:
+                        self.misses += 1
                 return None
             if integrity_fn is not None and not integrity_fn(art_p):
                 art_p.unlink(missing_ok=True)
                 rec_p.unlink(missing_ok=True)
-                with self._lock:
-                    self.misses += 1
+                if record_stats:
+                    with self._lock:
+                        self.misses += 1
                 return None
-            # Update mtime on hit for accurate LRU pruning
             try:
                 os.utime(art_p, None)
             except OSError:
                 pass
-            with self._lock:
-                self.hits += 1
+            if record_stats:
+                with self._lock:
+                    self.hits += 1
             return art_p
         except Exception:
             art_p.unlink(missing_ok=True)
             rec_p.unlink(missing_ok=True)
-            with self._lock:
-                self.misses += 1
+            if record_stats:
+                with self._lock:
+                    self.misses += 1
             return None
+
+    def store_artifact(
+        self,
+        stage: str,
+        key_material: Dict[str, Any],
+        ext: str,
+        producer_fn: Callable[[Path], None],
+        integrity_fn: Optional[Callable[[Path], bool]] = None,
+    ) -> Path:
+        """Atomically writes an already-computed artifact into cache without mutating hit/miss counters."""
+        key = self.build_key(stage, key_material)
+        key_lock = self._get_key_lock(stage, key)
+        with key_lock:
+            art_p, rec_p = self._paths(stage, key, ext)
+            art_sha = atomic_produce_file(art_p, producer_fn, validator_fn=integrity_fn)
+            atomic_write_json(
+                rec_p,
+                {
+                    "stage": stage,
+                    "cache_key": key,
+                    "artifact_path": str(art_p),
+                    "artifact_sha256": art_sha,
+                    "created_epoch": round(time.time(), 3),
+                    "key_material": key_material,
+                },
+            )
+            return art_p
 
     def get_or_create(
         self,
@@ -314,25 +382,31 @@ class DependencyCache:
         producer_fn: Callable[[Path], None],
         integrity_fn: Optional[Callable[[Path], bool]] = None,
     ) -> tuple[Path, bool]:
-        hit = self.lookup(stage, key_material, ext, integrity_fn=integrity_fn)
-        if hit is not None:
-            return hit, True
-
+        """
+        Stampede-safe `get_or_create`: if N concurrent threads request the identical uncached key,
+        `producer_fn` executes ONCE and the remaining N-1 threads wait and receive the verified cache hit.
+        """
         key = self.build_key(stage, key_material)
-        art_p, rec_p = self._paths(stage, key, ext)
-        art_sha = atomic_produce_file(art_p, producer_fn, validator_fn=integrity_fn)
-        atomic_write_json(
-            rec_p,
-            {
-                "stage": stage,
-                "cache_key": key,
-                "artifact_path": str(art_p),
-                "artifact_sha256": art_sha,
-                "created_epoch": round(time.time(), 3),
-                "key_material": key_material,
-            },
-        )
-        return art_p, False
+        key_lock = self._get_key_lock(stage, key)
+        with key_lock:
+            hit = self.lookup(stage, key_material, ext, integrity_fn=integrity_fn, record_stats=True)
+            if hit is not None:
+                return hit, True
+
+            art_p, rec_p = self._paths(stage, key, ext)
+            art_sha = atomic_produce_file(art_p, producer_fn, validator_fn=integrity_fn)
+            atomic_write_json(
+                rec_p,
+                {
+                    "stage": stage,
+                    "cache_key": key,
+                    "artifact_path": str(art_p),
+                    "artifact_sha256": art_sha,
+                    "created_epoch": round(time.time(), 3),
+                    "key_material": key_material,
+                },
+            )
+            return art_p, False
 
     def prune_lru(
         self,
@@ -345,7 +419,7 @@ class DependencyCache:
         """
         Prunes unreferenced intermediate cache artifacts (`video_beat_segment`, `review_proxy`, etc.)
         older than `max_age_days` or exceeding `max_bytes`, while PERMANENTLY preserving `tts_segment`
-        WAVs (which cost Fish Audio API credits) and never touching `deliverables/`.
+        WAVs and word alignments (which cost API/compute time) and never touching `deliverables/`.
         """
         cutoff = time.time() - (max_age_days * 86400.0)
         protected_set = set(protected_stages)
@@ -359,7 +433,10 @@ class DependencyCache:
                 if not stage_dir.is_dir():
                     continue
                 if stage_dir.name in protected_set:
-                    preserved_protected += sum(1 for f in stage_dir.iterdir() if f.is_file() and not f.name.endswith(".receipt.json"))
+                    preserved_protected += sum(
+                        1 for f in stage_dir.iterdir()
+                        if f.is_file() and not f.name.endswith((".receipt.json", ".stats.json"))
+                    )
                     continue
                 for f in stage_dir.iterdir():
                     if not f.is_file() or f.name.endswith((".receipt.json", ".boxes.json", ".stats.json")):
@@ -368,11 +445,11 @@ class DependencyCache:
                     companions = [
                         stage_dir / f"{f.stem}.receipt.json",
                         stage_dir / f"{f.stem}.boxes.json",
+                        stage_dir / f"{f.stem}.stats.json",
                     ]
                     tot_sz = st.st_size + sum(c.stat().st_size for c in companions if c.exists())
                     candidates.append((st.st_mtime, f, companions, tot_sz))
 
-        # Sort oldest-accessed first
         candidates.sort(key=lambda x: x[0])
         remaining_bytes = sum(x[3] for x in candidates)
 

@@ -20,10 +20,11 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import subprocess
+import threading
 import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -32,6 +33,17 @@ from .voice_prosody_and_vocal_chain import VoiceProsodyAndVocalChain
 
 DEFAULT_VOICE_ID = "e686ae649ee44f219a108aacba206c1a"
 DEFAULT_MLA_LOCALES = ("es-ES", "de-DE")
+FISH_ESTIMATED_COST_PER_1K_CHARS_USD = 0.015
+
+
+def _coerce_tts_bytes(raw_response: Union[bytes, bytearray, Iterable[bytes]]) -> bytes:
+    if isinstance(raw_response, (bytes, bytearray)):
+        data = bytes(raw_response)
+    else:
+        data = b"".join(bytes(c) for c in raw_response if isinstance(c, (bytes, bytearray)))
+    if len(data) < 64:
+        raise RuntimeError(f"Fish Audio MLA returned truncated payload ({len(data)} bytes)")
+    return data
 
 OFFLINE_LEXICON: Dict[str, Dict[str, str]] = {
     "es-ES": {
@@ -95,8 +107,13 @@ class MultiLanguageExportManifest:
 def _load_env_keys() -> Dict[str, str]:
     keys = dict(os.environ)
     for p in (Path.home() / ".gemini" / ".env", Path.cwd() / ".env"):
-        if p.exists():
-            for raw in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+        try:
+            if not p.exists():
+                continue
+            lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        for raw in lines:
                 line = raw.strip()
                 if line and not line.startswith("#") and "=" in line:
                     if line.startswith("export "):
@@ -117,10 +134,14 @@ class MultiLanguageAudioExporter:
         self,
         translator_fn: Optional[Callable[[str, str, float], str]] = None,
         tts_clone_fn: Optional[Callable[[str, str, Optional[Path]], bytes]] = None,
+        max_tts_cost_usd: float = 2.50,
     ):
         self.env = _load_env_keys()
         self._translator_fn = translator_fn
         self._tts_clone_fn = tts_clone_fn
+        self.max_tts_cost_usd = float(max_tts_cost_usd)
+        self._chars_synthesized = 0
+        self._cost_lock = threading.Lock()
 
     def translate_chapter_narration(self, english_text: str, locale: str, target_dur_sec: float) -> str:
         if self._translator_fn is not None:
@@ -173,35 +194,46 @@ class MultiLanguageAudioExporter:
         out_raw_wav: Path,
     ) -> str:
         if self._tts_clone_fn is not None:
-            wav_bytes = self._tts_clone_fn(translated_text, locale, reference_wav)
+            wav_bytes = _coerce_tts_bytes(self._tts_clone_fn(translated_text, locale, reference_wav))
             out_raw_wav.write_bytes(wav_bytes)
             return "fish_zero_shot_clone"
 
-        fish_key = self.env.get("FISH_API_KEY", "")
-        if fish_key:
+        fish_key = self.env.get("FISH_API_KEY", "").strip()
+        is_unvalidated_offline_lexicon = translated_text.startswith(("[ES-ES] ", "[DE-DE] ")) and self._translator_fn is None
+        if fish_key and not is_unvalidated_offline_lexicon:
+            clean_txt = translated_text.replace("[ES-ES] ", "").replace("[DE-DE] ", "")
+            with self._cost_lock:
+                next_chars = self._chars_synthesized + len(clean_txt)
+                est_usd = (next_chars / 1000.0) * FISH_ESTIMATED_COST_PER_1K_CHARS_USD
+                if est_usd > self.max_tts_cost_usd + 1e-6:
+                    raise RuntimeError(
+                        f"Blocked Fish Audio MLA synthesis for {locale}: cumulative cost ${est_usd:.4f} "
+                        f"exceeds ceiling ${self.max_tts_cost_usd:.2f}."
+                    )
+                self._chars_synthesized = next_chars
             try:
                 from fishaudio import FishAudio
                 from fishaudio.types import ReferenceAudio, TTSConfig
 
                 client = FishAudio(api_key=fish_key)
-                clean_txt = translated_text.replace("[ES-ES] ", "").replace("[DE-DE] ", "")
                 if reference_wav and reference_wav.exists():
                     ref_bytes = reference_wav.read_bytes()
-                    audio_bytes = client.tts.convert(
+                    raw_audio = client.tts.convert(
                         text=clean_txt,
                         references=[ReferenceAudio(audio=ref_bytes, text="")],
                         config=TTSConfig(format="wav", latency="normal"),
                     )
                 else:
-                    audio_bytes = client.tts.convert(
+                    raw_audio = client.tts.convert(
                         text=clean_txt,
                         reference_id=DEFAULT_VOICE_ID,
                         config=TTSConfig(format="wav", latency="normal"),
                     )
-                out_raw_wav.write_bytes(audio_bytes)
+                out_raw_wav.write_bytes(_coerce_tts_bytes(raw_audio))
                 return "fish_zero_shot_clone"
-            except Exception:
-                pass
+            except Exception as exc:
+                safe_err = str(exc).replace(fish_key, "[REDACTED]") if fish_key else str(exc)
+                raise RuntimeError(f"Fish Audio MLA synthesis failed for {locale}: {safe_err}") from exc
 
         raise RuntimeError(
             f"Blocked unvalidated MLA dubbing for {locale}: configure FISH_API_KEY + validated translation; "
@@ -237,19 +269,22 @@ class MultiLanguageAudioExporter:
         # Apply smooth FFmpeg `atempo` time-conform when within 0.65x..1.65x spoken speed
         if 0.65 <= ratio <= 1.65 and abs(ratio - 1.0) > 0.015:
             clamped_tempo = max(0.55, min(1.85, ratio))
-            tmp_t = out_wav.with_name(f"_{out_wav.stem}_atempo.wav")
-            subprocess.run(
-                [
-                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                    "-i", str(raw_wav),
-                    "-af", f"atempo={clamped_tempo:.5f},aresample=48000",
-                    "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
-                    str(tmp_t),
-                ],
-                check=True,
-            )
-            conformed = VoiceProsodyAndVocalChain.read_stereo_48k_pcm(tmp_t)
-            tmp_t.unlink(missing_ok=True)
+            tmp_t = out_wav.with_name(f"._{out_wav.stem}_{os.getpid()}_{threading.get_ident()}_atempo.wav")
+            try:
+                subprocess.run(
+                    [
+                        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                        "-i", str(raw_wav),
+                        "-af", f"atempo={clamped_tempo:.5f},aresample=48000",
+                        "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
+                        str(tmp_t),
+                    ],
+                    timeout=120.0,
+                    check=True,
+                )
+                conformed = VoiceProsodyAndVocalChain.read_stereo_48k_pcm(tmp_t)
+            finally:
+                tmp_t.unlink(missing_ok=True)
         else:
             conformed = raw_pcm
 
@@ -365,7 +400,7 @@ class MultiLanguageAudioExporter:
                 cmd_cat.extend(["-i", str(w)])
             flt = "".join(f"[{i}:a]" for i in range(len(ch_master_wavs))) + f"concat=n={len(ch_master_wavs)}:v=0:a=1[aout]"
             cmd_cat.extend(["-filter_complex", flt, "-map", "[aout]", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(ep_loc_wav)])
-            subprocess.run(cmd_cat, check=True)
+            subprocess.run(cmd_cat, timeout=180.0, check=True)
 
             lufs, _tp = BroadcastStemMixer.measure_lufs_and_true_peak(ep_loc_wav)
             receipts.append(
@@ -395,7 +430,7 @@ class MultiLanguageAudioExporter:
                 iso3 = "spa" if r.locale.startswith("es") else ("deu" if r.locale.startswith("de") else "und")
                 cmd_mux.extend([f"-metadata:s:a:{idx_r}", f"language={iso3}", f"-metadata:s:a:{idx_r}", f"title={r.language_label}"])
             cmd_mux.append(str(out_mkv))
-            proc = subprocess.run(cmd_mux, check=False)
+            proc = subprocess.run(cmd_mux, timeout=240.0, check=False)
             if proc.returncode == 0 and out_mkv.exists():
                 mux_mkv = str(out_mkv)
 

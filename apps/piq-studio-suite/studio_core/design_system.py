@@ -1,7 +1,8 @@
 """
-Profile-Driven Compact Professional Design System (`studio_core/design_system.py`)
+Profile-Driven Compact Professional Design System (`studio_core/design_system.py`, v2.2.0)
 
-Implements 8 core versatile components + specialized 6ixInsider HUD-safe callout & Zoom-Loupe preset:
+Implements 11 profile-driven components across `16:9` and `9:16` with live Chromium DOM
+readability, overflow, HUD, and caption safe-zone verification:
   1. lower_third_source_badge
   2. quotation_card
   3. document_highlight
@@ -11,7 +12,8 @@ Implements 8 core versatile components + specialized 6ixInsider HUD-safe callout
   7. numerical_chart
   8. chapter_end_card
   9. gaming_screenshot_annotation (HUD-safe reticle + epistemic badge + optional magnified zoom-loupe)
- 10. gaming_zoom_loupe (Priority #9: magnified inset crop + coordinate grid + vector leader line, HUD-clear)
+ 10. gaming_zoom_loupe (magnified inset crop + coordinate grid + vector leader line, HUD-clear)
+ 11. sponsor_disclosure_card (FTC/YouTube-compliant SPONSORED PARTNER card + offer code + URL, HUD-clear)
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ CORE_COMPONENTS = (
     "chapter_end_card",
     "gaming_screenshot_annotation",
     "gaming_zoom_loupe",
+    "sponsor_disclosure_card",
 )
 
 
@@ -55,7 +58,6 @@ def _extract_magnified_loupe_data_uri(
     out_w: int = 460,
     out_h: int = 236,
 ) -> str:
-    """Extracts a sharp magnified inset from `source_image_path` or `source_video_path` if provided."""
     img_bgr: Optional[np.ndarray] = None
     src_img = str(payload.get("source_image_path", "")).strip()
     src_vid = str(payload.get("source_video_path", "")).strip()
@@ -88,7 +90,7 @@ def _extract_magnified_loupe_data_uri(
 
 
 class DesignSystemRenderer:
-    TEMPLATE_VERSION = "2.1.0"
+    TEMPLATE_VERSION = "2.2.0"
 
     def __init__(self, browser_worker: SingleOwnerBrowserWorker):
         self.worker = browser_worker
@@ -129,7 +131,7 @@ class DesignSystemRenderer:
             )
 
         badge_status = str(p.get("epistemic_status", "")).strip().upper()
-        if profile.require_epistemic_badges and not badge_status:
+        if profile.require_epistemic_badges and spec.component_type != "sponsor_disclosure_card" and not badge_status:
             raise LayoutReadabilityError(
                 f"Channel '{profile.channel_id}' requires explicit epistemic_status (CONFIRMED/RUMOR/INFERENCE) on {spec.graphic_id}"
             )
@@ -206,6 +208,35 @@ class DesignSystemRenderer:
             </div>
             """
 
+        elif comp == "sponsor_disclosure_card":
+            sz = tokens["safe_zones_9x16"]["content_box"] if is_vert else tokens["safe_zones_16x9"]["lower_third_box"]
+            left_px = sz[0]
+            top_px = 1020 if is_vert else sz[1]
+            box_w = (sz[2] - sz[0]) if is_vert else min(1060, sz[2] - sz[0])
+            box_h = 230 if is_vert else (sz[3] - sz[1] + 22)
+            partner = html.escape(str(p.get("sponsor_name", p.get("title", "Partner"))))
+            offer = html.escape(str(p.get("offer_headline", p.get("subtitle", ""))))
+            cta_url = html.escape(str(p.get("cta_url", "")))
+            promo_code = html.escape(str(p.get("promo_code", "")))
+            code_tag = f" // CODE: {promo_code}" if promo_code else ""
+            body_inner = f"""
+            <div data-region-id="sponsor_card" class="surface"
+                 style="position:absolute; left:{left_px}px; top:{top_px}px; width:{box_w}px; max-height:{box_h}px;
+                        padding:18px 28px; border-left:7px solid {tokens['accent_secondary']}; overflow:hidden;">
+              <div data-check-overflow="1" data-type-role="body"
+                   style="font-family:{tokens['font_mono']}; font-size:22px; font-weight:800; color:{tokens['accent_secondary']}; letter-spacing:1.5px;">
+                SPONSORED PARTNER // {partner}
+              </div>
+              <div data-check-overflow="1" data-type-role="heading"
+                   style="font-family:{tokens['font_heading']}; font-size:{31 if is_vert else 34}px; font-weight:700; line-height:1.18; margin-top:6px;">
+                {offer}
+              </div>
+              <div class="source-line" data-check-overflow="1" data-type-role="body">
+                OFFER LINK: {cta_url}{code_tag}
+              </div>
+            </div>
+            """
+
         elif comp == "quotation_card":
             quote = html.escape(str(p.get("quote", "")))
             speaker = html.escape(str(p.get("speaker", "")))
@@ -272,9 +303,9 @@ class DesignSystemRenderer:
             events: List[Dict[str, str]] = list(p.get("events", []))[:4]
             flex_dir = "column" if is_vert else "row"
             left_px = 72 if is_vert else 110
-            top_px = 270 if is_vert else 500
+            top_px = 270 if is_vert else 460
             wrap_w = 816 if is_vert else 1700
-            wrap_h = 980 if is_vert else 360
+            wrap_h = 980 if is_vert else 330
             items_html = "".join(
                 f"""
                 <div style="flex:1; background:{tokens['surface_elevated']}; border:1px solid {tokens['border_subtle']};
@@ -310,9 +341,9 @@ class DesignSystemRenderer:
             source = html.escape(str(p.get("source", "")))
             flex_dir = "column" if is_vert else "row"
             left_px = 72 if is_vert else 120
-            top_px = 260 if is_vert else 160
+            top_px = 260 if is_vert else 150
             wrap_w = 816 if is_vert else 1680
-            wrap_h = 980 if is_vert else 660
+            wrap_h = 980 if is_vert else 640
             body_inner = f"""
             <div data-region-id="comparison" class="surface"
                  style="position:absolute; left:{left_px}px; top:{top_px}px; width:{wrap_w}px; max-height:{wrap_h}px;
@@ -370,7 +401,7 @@ class DesignSystemRenderer:
             left_px = 72 if is_vert else 160
             top_px = 280 if is_vert else 140
             wrap_w = 816 if is_vert else 1600
-            wrap_h = 816 if is_vert else 680
+            wrap_h = 816 if is_vert else 650
             rows_html = ""
             for idx, b in enumerate(bars[:5]):
                 val = float(b["value"])
@@ -408,20 +439,21 @@ class DesignSystemRenderer:
             title = html.escape(str(p.get("title", "")))
             subtitle = html.escape(str(p.get("subtitle", "")))
             if mode == "end_card" and not is_vert:
+                # Top header capped at width 1340px (left:120..1460, top:54..234) so it stays 100% clear of 6ixInsider top-right HUD [1580,36,1884,136] too!
                 body_inner = f"""
                 <div data-region-id="end_card_header" class="surface"
-                     style="position:absolute; left:140px; top:72px; width:1640px; max-height:200px; padding:24px 34px; overflow:hidden;">
-                  <div class="kicker" data-check-overflow="1" data-type-role="body">{kicker}</div>
+                     style="position:absolute; left:120px; top:54px; width:1360px; max-height:190px; padding:22px 32px; overflow:hidden;">
+                  <div class="kicker" data-check-overflow="1" data-type-role="body">{ep_pill_html}{kicker}</div>
                   <div data-check-overflow="1" data-type-role="heading"
-                       style="font-family:{tokens['font_heading']}; font-size:36px; font-weight:700; margin-top:6px;">{title}</div>
+                       style="font-family:{tokens['font_heading']}; font-size:34px; font-weight:700; margin-top:6px;">{title}</div>
                   <div data-check-overflow="1" data-type-role="body"
-                       style="font-size:23px; color:{tokens['ink_muted']}; margin-top:6px;">{subtitle}</div>
+                       style="font-size:22px; color:{tokens['ink_muted']}; margin-top:6px;">{subtitle}</div>
                 </div>
                 <div data-region-id="studio_video_element_guide"
-                     style="position:absolute; left:140px; top:340px; width:832px; height:468px;
+                     style="position:absolute; left:400px; top:320px; width:760px; height:428px;
                             border:3px solid {tokens['accent_primary']}; border-radius:14px;"></div>
                 <div data-region-id="studio_subscribe_element_guide"
-                     style="position:absolute; left:1350px; top:410px; width:260px; height:260px;
+                     style="position:absolute; left:1260px; top:390px; width:250px; height:250px;
                             border:3px dashed {tokens['accent_secondary']}; border-radius:50%;"></div>
                 """
             else:
@@ -454,7 +486,6 @@ class DesignSystemRenderer:
 
             loupe_html = ""
             if use_loupe and not is_vert:
-                # Place magnified loupe box at (84, 68, 460x290) — 100% clear of minimap [36,810,360,1044] & top-right HUD [1580,36,1884,136]!
                 lx, ly, lw, lh = 84, 68, 460, 290
                 crop_uri = _extract_magnified_loupe_data_uri(p, rx, ry, rw, rh, out_w=lw - 8, out_h=lh - 52)
                 bg_style = (

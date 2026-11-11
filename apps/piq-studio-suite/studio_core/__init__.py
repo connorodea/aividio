@@ -1,11 +1,13 @@
 """
-`studio_core` — Shared Dual-Channel Documentary & Gaming Production Engine (`v2.1.0`)
+`studio_core` — Shared Dual-Channel Documentary & Gaming High-CPM Production Engine (`v2.2.0`)
 Supports `power_in_question` and `six_insider` via profile-driven specifications and one canonical edit plan.
 """
 from .audio_post import (
     AudioMixReceipt,
     AudioPostEngine,
+    FishAudioTTSProvider,
     apply_transcript_aware_pause_policy,
+    coerce_tts_audio_bytes,
     loop_stem_equal_power_crossfade,
 )
 from .broll_verifier import SemanticBRollVerifier, SliceSemanticAudit
@@ -26,8 +28,10 @@ from .cache_and_jobs import (
     atomic_write_bytes,
     atomic_write_json,
     per_job_lock,
+    run_media_subprocess,
 )
 from .canonical_planner import CanonicalTimelinePlanner
+from .cpm_engine import AdSuitabilityAudit, CPMReadinessReport, HighCPMMonetizationEngine, strip_verbatim_quotes
 from .design_system import CORE_COMPONENTS, DesignSystemRenderer
 from .evidence_qa import EvidenceQAGate, QAReceipt
 from .packaging import (
@@ -56,6 +60,7 @@ from .schemas import (
     EditDecision,
     EpisodeSpec,
     GraphicOverlaySpec,
+    MidRollBreakMarker,
     NarrationSegment,
     OutputRequests,
     ShotDecision,
@@ -87,6 +92,7 @@ __all__ = [
     "OutputRequests",
     "ApprovalRecord",
     "ChapterMarker",
+    "MidRollBreakMarker",
     "TransformSpec",
     "compute_real_footage_metrics",
     "is_synthetic_rostrum_or_card_asset",
@@ -102,6 +108,7 @@ __all__ = [
     "atomic_write_json",
     "atomic_produce_file",
     "per_job_lock",
+    "run_media_subprocess",
     "EXIT_OK",
     "EXIT_VALIDATION_OR_QA_FAILED",
     "EXIT_BLOCKED_DEPENDENCY",
@@ -114,11 +121,17 @@ __all__ = [
     "DesignSystemRenderer",
     "AudioPostEngine",
     "AudioMixReceipt",
+    "FishAudioTTSProvider",
+    "coerce_tts_audio_bytes",
     "apply_transcript_aware_pause_policy",
     "loop_stem_equal_power_crossfade",
     "SemanticBRollVerifier",
     "SliceSemanticAudit",
     "CanonicalTimelinePlanner",
+    "HighCPMMonetizationEngine",
+    "AdSuitabilityAudit",
+    "CPMReadinessReport",
+    "strip_verbatim_quotes",
     "FFmpegCanonicalRenderer",
     "HardwareEncoderSelector",
     "ProxyManager",

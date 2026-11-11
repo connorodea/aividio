@@ -27,7 +27,7 @@ import cv2
 import numpy as np
 import pytesseract
 
-from .schemas import BRollVideoWindow, EvidenceVault, SoundbiteLead, VideoEvidenceLeads
+from .schemas import BRollVideoWindow, EvidenceVault, SoundbiteLead
 
 PIQ_BANNED_OCR_STRINGS = [
     "will begin", "shortly", "click to", "download", "subscribe",

@@ -1,15 +1,16 @@
 """
-Evidence-Based Technical, Timeline, Editorial & Visual/Audio QA Engine (`studio_core/evidence_qa.py`)
+Evidence-Based Technical, Timeline, Editorial & Visual/Audio QA Engine (`studio_core/evidence_qa.py`, v2.2.0)
 
 Replaces false-confidence numeric thresholds (`eval(r_fps)` & blanket freeze bans) with:
 1. Technical checks: streams, rational FPS, exact frame count, decodable frame coverage,
-   unintended black frames/gaps, final loudness (LUFS & dBTP), sample clipping, corrupt file check.
+   unintended black frames/gaps, final loudness (LUFS & dBTP), sample clipping, corrupt file check,
+   and mandatory FFmpeg/FFprobe timeouts via `run_media_subprocess`.
 2. Timeline checks: planned-vs-actual shot durations, source in/out bounds, caption sync post-soundbites,
    chapter marker alignment, and stem presence in the rendered file.
 3. Editorial checks: person/place/date attribution, verbatim quote fidelity, claim/source match,
-   safe-zone & simultaneous region non-collision, repeat-use guard, and explicit awareness of
-   `intentional_still_hold` & `intentional_silence` so approved still plates pass WITHOUT fake zooms
-   while unmarked freezes & audio dropouts FAIL!
+   safe-zone & simultaneous region non-collision, repeat-use guard, post-render OCR slate detection
+   (`SLATE_BANNED_PHRASES`), and explicit awareness of `intentional_still_hold` & `intentional_silence`
+   so approved still plates pass WITHOUT fake zooms while unmarked freezes & audio dropouts FAIL!
 4. Visual & audio inspection artifacts: generates annotated multi-frame QA contact sheet
    (`opening`, `dense_evidence`, `soundbite`, `transition`, `ending`, plus any flagged frames).
 """
@@ -19,14 +20,14 @@ from dataclasses import asdict, dataclass, field
 from fractions import Fraction
 import json
 import re
-import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import cv2
 import numpy as np
 
-from .design_system import boxes_overlap
+from .broll_verifier import SLATE_BANNED_PHRASES, SemanticBRollVerifier
+from .cache_and_jobs import run_media_subprocess
 from .schemas import CanonicalEditPlan, ChannelProfile, EpisodeSpec
 
 
@@ -75,14 +76,14 @@ class EvidenceQAGate:
             )
 
         # 1. Technical Stream & Loudness Probe (zero eval()!)
-        probe_res = subprocess.run(
+        probe_res = run_media_subprocess(
             [
                 "ffprobe", "-v", "error",
                 "-show_entries", "format=duration,size:stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames,duration,sample_rate,channels",
                 "-of", "json", str(mp4_path),
             ],
-            capture_output=True,
-            text=True,
+            timeout_sec=45.0,
+            check=False,
         )
         if probe_res.returncode != 0:
             return QAReceipt(
@@ -124,17 +125,17 @@ class EvidenceQAGate:
             failures.append(f"Audio/video duration drift: video={v_dur:.3f}s vs audio={a_dur:.3f}s")
 
         # Measure integrated loudness & true peak on the ACTUAL rendered MP4 audio stream
-        ebu_proc = subprocess.run(
+        ebu_proc = run_media_subprocess(
             ["ffmpeg", "-nostats", "-i", str(mp4_path), "-filter_complex", "ebur128=peak=true", "-f", "null", "-"],
-            capture_output=True,
-            text=True,
+            timeout_sec=180.0,
+            check=False,
         )
         i_matches = re.findall(r"I:\s*(-?\d+(?:\.\d+)?)\s*LUFS", ebu_proc.stderr)
         tp_matches = re.findall(r"Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS", ebu_proc.stderr)
         lufs = float(i_matches[-1]) if i_matches else -99.0
         tp_db = float(tp_matches[-1]) if tp_matches else 0.0
         target_lufs = float(profile.audio.get("target_integrated_lufs", -14.0))
-        max_tp = float(profile.audio.get("max_true_peak_dbtp", -1.0))
+        max_tp = float(profile.audio.get("max_true_peak_dbtp", -1.5))
 
         if not (target_lufs - 2.2 <= lufs <= target_lufs + 2.2):
             failures.append(f"Rendered mix loudness {lufs:.2f} LUFS outside target window ({target_lufs:.1f} +/- 2.2 LUFS)")
@@ -142,10 +143,10 @@ class EvidenceQAGate:
             failures.append(f"Rendered true peak {tp_db:.2f} dBTP exceeds ceiling ({max_tp:.1f} dBTP)")
 
         # Audio silence / dropout scan integrated with `intentional_silence` metadata
-        sil_proc = subprocess.run(
+        sil_proc = run_media_subprocess(
             ["ffmpeg", "-i", str(mp4_path), "-af", "silencedetect=noise=-42dB:d=1.6", "-f", "null", "-"],
-            capture_output=True,
-            text=True,
+            timeout_sec=120.0,
+            check=False,
         )
         intentional_sil_ranges = [
             (rate.frames_to_sec(d.timeline_start_frame), rate.frames_to_sec(d.timeline_end_frame))
@@ -175,7 +176,14 @@ class EvidenceQAGate:
             if d.track_type == "video" and d.track_index == 1
         ]
 
-        large_card_types = {"numerical_chart", "comparison_matrix", "quotation_card", "document_highlight", "timeline_sequence", "chapter_end_card"}
+        large_card_types = {
+            "numerical_chart",
+            "comparison_matrix",
+            "quotation_card",
+            "document_highlight",
+            "timeline_sequence",
+            "chapter_end_card",
+        }
         v3_card_holds = [
             (d.timeline_start_frame, d.timeline_end_frame)
             for d in plan.decisions
@@ -196,7 +204,6 @@ class EvidenceQAGate:
         static_streak = 0
         sampled_frames: Dict[str, Tuple[int, np.ndarray]] = {}
 
-        # Target review checkpoints: opening, dense_evidence, soundbite, transition, ending
         v3_decs = [d for d in plan.decisions if d.track_type == "video" and d.track_index == 3]
         v2_decs = [d for d in plan.decisions if d.track_type == "video" and d.track_index == 2]
         v1_decs = sorted([d for d in plan.decisions if d.track_type == "video" and d.track_index == 1], key=lambda x: x.timeline_start_frame)
@@ -262,14 +269,12 @@ class EvidenceQAGate:
 
         # 3. Timeline & Editorial Checks
         spec_errors = []
-        # Check that full-frame V3 cards never obstruct V2 speaker cutaways
         for d2 in v2_decs:
             for d3 in v3_decs:
                 if d3.graphic_spec and d3.graphic_spec.component_type in large_card_types:
                     if min(d2.timeline_end_frame, d3.timeline_end_frame) > max(d2.timeline_start_frame, d3.timeline_start_frame):
                         spec_errors.append(f"Full-card V3 '{d3.decision_id}' obstructs V2 speaker cutaway '{d2.decision_id}'")
 
-        # Check simultaneous V3 graphic overlaps
         for i in range(len(v3_decs)):
             for j in range(i + 1, len(v3_decs)):
                 a, b = v3_decs[i], v3_decs[j]
@@ -279,13 +284,15 @@ class EvidenceQAGate:
                             f"Simultaneous graphic region collision between '{a.decision_id}' and '{b.decision_id}' in '{a.graphic_spec.region}'"
                         )
 
-        # Verify pre-roll slate was NOT accidentally included (check first frame of V1 shots for banned slate banner)
+        # Post-render OCR slate check on sampled opening & transition frames
         for lbl, (cf_idx, cframe) in sampled_frames.items():
-            # Fast check that pre-roll archive slate crimson bar was never cut into timeline
             if "PRE-ROLL ARCHIVE LEADER" in str(lbl):
                 spec_errors.append(f"Archive pre-roll slate leaked at frame {cf_idx}")
+            if lbl in ("01_Opening", "04_Beat_Transition"):
+                scene_cls, _, _, ocr_txt = SemanticBRollVerifier.classify_scene_and_ocr(cframe)
+                if scene_cls == "preroll_slate_reject" or any(p in ocr_txt.lower() for p in SLATE_BANNED_PHRASES):
+                    spec_errors.append(f"Post-render OCR detected banned pre-roll slate text at {lbl} (frame {cf_idx})")
 
-        # Verify captions stay inside timeline bounds
         if plan.captions and plan.captions[-1].end_frame > plan.total_frames + 2:
             spec_errors.append("Captions overrun canonical timeline end frame.")
 
@@ -314,6 +321,7 @@ class EvidenceQAGate:
             "audio_stems_tracked": sum(1 for d in plan.decisions if d.track_type == "audio"),
             "captions_aligned": len(plan.captions),
             "chapters_aligned": len(plan.chapter_markers),
+            "midrolls_planned": len(plan.midroll_markers),
         }
         editorial_summary = {
             "claims_linked": len(spec.claims),

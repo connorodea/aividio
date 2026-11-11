@@ -38,7 +38,6 @@ from studio_core import (
     RationalFrameRate,
     ResolveBackendAdapter,
     ShotDecision,
-    SingleOwnerBrowserWorker,
     SourceReference,
     StorageError,
     StorageRouter,
@@ -640,8 +639,6 @@ class ProductionRegressionTests(unittest.TestCase):
             self.assertTrue(Path(m_stage2["deliverables"]["master_mp4"]).name.endswith("_master.mp4"))
 
     def test_18_semantic_broll_verifier_blocks_black_and_slate_slices(self) -> None:
-        import cv2
-        import numpy as np
         from studio_core.broll_verifier import SemanticBRollVerifier
 
         with tempfile.TemporaryDirectory() as td:
@@ -695,7 +692,8 @@ class ProductionRegressionTests(unittest.TestCase):
 
             # 2) LRU cache pruning removes expired video_beat_segment while protecting paid tts_segment
             seg_p, _ = cache.get_or_create("video_beat_segment", {"seg": 1}, ".mp4", lambda p: p.write_bytes(b"x" * 2048))
-            import os, time
+            import os
+            import time
             old_t = time.time() - (20 * 86400)
             os.utime(seg_p, (old_t, old_t))
             for tts_f in (cache.cache_root / "tts_segment").glob("*.wav"):
@@ -790,6 +788,164 @@ class ProductionRegressionTests(unittest.TestCase):
         enc_id, enc_args = HardwareEncoderSelector.select_h264_encoder(use_proxies=True)
         self.assertIn(enc_id, ("h264_videotoolbox", "libx264"))
         self.assertIn(enc_id, enc_args)
+
+    def test_23_multichapter_docx_compiler_and_sponsor_injection(self) -> None:
+        from docx import Document
+        from studio_core.cli import compile_docx_to_episode_spec, inject_sponsor_slot_into_spec
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            # Create 2 real videos with sufficient duration for 6 chapters + sponsor slot
+            _make_mini_video(td_p / "clip_a.mp4", dur_sec=28.0)
+            _make_mini_video(td_p / "clip_b.mp4", dur_sec=28.0)
+
+            doc = Document()
+            for ch_i in range(1, 7):
+                doc.add_paragraph(f"CHAPTER {ch_i:02d}: Municipal Corridor Phase {ch_i}")
+                doc.add_paragraph(
+                    f"In phase {ch_i}, engineering audits recorded fourteen million dollars in utility relocation across sector {ch_i}."
+                )
+                doc.add_paragraph("PICTURE / B-ROLL:")
+                doc.add_paragraph(f"- Official Phase {ch_i} Municipal Schedule Table")
+            docx_p = td_p / "six_chapter_feature.docx"
+            doc.save(str(docx_p))
+
+            spec, gaps = compile_docx_to_episode_spec(docx_p, td_p, self.piq_profile)
+            self.assertEqual(len(gaps), 0)
+            self.assertEqual(len(spec.narration_segments), 6)
+            self.assertGreaterEqual(len(spec.shot_decisions), 6)
+            self.assertEqual( validate_episode_spec(spec, self.piq_profile), [] )
+
+            # Inject native sponsor slot with sponsor_disclosure_card
+            updated = inject_sponsor_slot_into_spec(
+                spec=spec,
+                profile=self.piq_profile,
+                sponsor_name="Acme Security",
+                offer_headline="Hardware Key Protection for Enterprise Teams",
+                cta_url="https://acme.example/piq",
+                narration_text="This investigation is supported by Acme Security providing hardware authentication.",
+                promo_code="PIQ",
+                after_chapter=2,
+            )
+            self.assertTrue(any(s.is_sponsor_segment for s in updated.narration_segments))
+            self.assertTrue(
+                any(sh.graphic and sh.graphic.component_type == "sponsor_disclosure_card" for sh in updated.shot_decisions)
+            )
+            self.assertEqual(validate_episode_spec(updated, self.piq_profile), [])
+
+            # Render sponsor_disclosure_card via DesignSystemRenderer on both channels
+            design = DesignSystemRenderer(self.browser)
+            sp_shot = next(sh for sh in updated.shot_decisions if sh.graphic and sh.graphic.component_type == "sponsor_disclosure_card")
+            res_piq = design.render_graphic_plate(self.piq_profile, sp_shot.graphic, td_p / "sp_piq.png")
+            res_six = design.render_graphic_plate(self.six_profile, sp_shot.graphic, td_p / "sp_six.png")
+            self.assertTrue(res_piq.png_path.exists())
+            self.assertTrue(res_six.png_path.exists())
+
+    def test_24_high_cpm_midroll_engine_and_quote_safe_green_icon_shield(self) -> None:
+        from studio_core.cpm_engine import HighCPMMonetizationEngine
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            vid = _make_mini_video(td_p / "v.mp4", dur_sec=11.0)
+            spec = _make_mini_spec(td_p, vid)
+
+            # 1) Verbatim quote containing strong language is PROTECTED while unquoted narrator profanity is BLOCKED pre-TTS
+            spec.narration_segments[0].text = (
+                'The committee chair stated on the record: "This budget is complete bullshit," according to the transcript.'
+            )
+            audit_quoted = HighCPMMonetizationEngine.audit_green_icon_ad_suitability(spec, self.piq_profile)
+            self.assertTrue(audit_quoted.green_icon_ready)
+            self.assertGreaterEqual(audit_quoted.verbatim_quotes_protected, 1)
+
+            spec.narration_segments[0].text = "The committee budget is complete bullshit according to critics."
+            audit_unquoted = HighCPMMonetizationEngine.audit_green_icon_ad_suitability(spec, self.piq_profile)
+            self.assertFalse(audit_unquoted.green_icon_ready)
+            self.assertGreaterEqual(len(audit_unquoted.hard_blocks), 1)
+
+            # 2) >= 8:00 (540s) timeline plans natural mid-roll ad breaks & exports MIDROLL_STUDIO_PASTE.txt
+            rate = self.piq_profile.rate
+            seg_timings = [
+                {"segment_id": f"s{i}", "chapter_index": i, "chapter_title": f"Ch {i}", "start_sec": (i - 1) * 95.0, "end_sec": i * 95.0, "text": f"However, what did the audit reveal in section {i}?", "is_sponsor": (i == 3)}
+                for i in range(1, 7)
+            ]
+            total_frames = rate.sec_to_frames(570.0)
+            markers, near_miss = HighCPMMonetizationEngine.plan_midroll_ad_breaks(
+                spec=spec,
+                rate=rate,
+                segment_timings=seg_timings,
+                soundbite_windows=[],
+                total_frames=total_frames,
+            )
+            self.assertEqual(near_miss, "")
+            self.assertGreaterEqual(len(markers), 2)
+            # Verify sponsor exclusion buffer around chapter 3 (190s..285s +/- 45s)
+            for m in markers:
+                self.assertFalse(190.0 - 45.0 <= m.timestamp_sec <= 285.0 + 45.0)
+
+    def test_25_fish_tts_chunk_stream_cost_cap_stampede_lock_and_crash_resume(self) -> None:
+        from studio_core.audio_post import FishAudioTTSProvider, coerce_tts_audio_bytes
+
+        # 1) Chunk iterator stream coercion + placeholder voice guard + max_cost_usd ceiling
+        def _chunk_gen():
+            yield b"RIFF" + b"\x00" * 44
+            yield b"WAVEfmt " + b"\x01" * 40
+
+        joined = coerce_tts_audio_bytes(_chunk_gen())
+        self.assertEqual(len(joined), 96)
+
+        class _DummySDK:
+            class tts:
+                @staticmethod
+                def convert(**_kw):
+                    return _chunk_gen()
+
+        prov = FishAudioTTSProvider(api_key="test_key", max_cost_usd=0.001, sdk_client=_DummySDK())
+        with self.assertRaises(RuntimeError) as ctx_v:
+            prov("Hello world", "6ixinsider_default_approved_voice")
+        self.assertIn("placeholder", str(ctx_v.exception))
+
+        out_b = prov("Short sentence.", "e686ae649ee44f219a108aacba206c1a")
+        self.assertEqual(len(out_b), 96)
+        with self.assertRaises(RuntimeError) as ctx_c:
+            prov("A" * 200, "e686ae649ee44f219a108aacba206c1a")
+        self.assertIn("exceeds configured ceiling", str(ctx_c.exception))
+
+        # 2) Per-key DependencyCache stampede lock ensures 8 concurrent threads run producer_fn ONCE
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            cache = DependencyCache(td_p / "cache")
+            prod_calls = 0
+
+            def _slow_producer(p: Path) -> None:
+                nonlocal prod_calls
+                import time
+                prod_calls += 1
+                time.sleep(0.08)
+                p.write_bytes(b"stampede_safe_payload")
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                futs = [
+                    pool.submit(cache.get_or_create, "stampede_stage", {"k": "same"}, ".bin", _slow_producer)
+                    for _ in range(8)
+                ]
+                results = [f.result() for f in futs]
+            self.assertEqual(prod_calls, 1)
+            self.assertEqual(sum(1 for _, hit in results if not hit), 1)
+            self.assertEqual(sum(1 for _, hit in results if hit), 7)
+
+            # 3) Crash-free --resume after core_audio_and_captions / core_video_render steps already completed in job_ledger.json
+            vid = _make_mini_video(td_p / "v.mp4", dur_sec=11.0)
+            spec = _make_mini_spec(td_p, vid)
+            ws = td_p / "ws_resume"
+            pipe = StudioPipeline(workspace_root=ws, allow_offline_fixture_audio=True)
+            m1 = pipe.run_episode(spec, self.piq_profile)
+            self.assertTrue(m1["qa_passed"])
+            # Delete only .noop_signature_master.json to simulate a crash right after core_video_render before final manifest completion
+            noop_f = Path(m1["deliverables"]["master_mp4"]).parent / ".noop_signature_master.json"
+            noop_f.unlink(missing_ok=True)
+            m_resumed = pipe.run_episode(spec, self.piq_profile, resume=True)
+            self.assertTrue(m_resumed["qa_passed"])
+            self.assertEqual(m_resumed["segments_encoded"], 0)
 
 
 if __name__ == "__main__":

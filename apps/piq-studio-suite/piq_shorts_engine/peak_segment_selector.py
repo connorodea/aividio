@@ -13,12 +13,11 @@ Peak Segment Selector, Procedural Pulse Mixer & Standalone `.srt` Exporter
 from __future__ import annotations
 
 import json
-import math
 import re
 import subprocess
 import wave
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import List
 
 import numpy as np
 

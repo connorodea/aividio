@@ -14,12 +14,9 @@ Deterministic CLI Workflow:
 import argparse
 import json
 import os
-import subprocess
-import sys
 from pathlib import Path
 
 from .audio_gate import AudioGate, parse_docx_chapters
-from .broll_auditor import BRollAuditor
 from .renderer import Renderer
 
 

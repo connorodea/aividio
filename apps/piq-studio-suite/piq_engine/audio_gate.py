@@ -125,8 +125,13 @@ class AudioGate:
     @staticmethod
     def _load_fish_api_key() -> str:
         for ef in [Path.home() / ".gemini" / ".env", Path.home() / ".zshrc", Path.cwd() / ".env"]:
-            if ef.exists():
-                for line in ef.read_text(encoding="utf-8", errors="ignore").splitlines():
+            try:
+                if not ef.exists():
+                    continue
+                lines = ef.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except OSError:
+                continue
+            for line in lines:
                     if "FISH_API_KEY" in line and "=" in line and not line.strip().startswith("#"):
                         return line.split("=", 1)[1].strip().strip('"').strip("'")
         return ""
