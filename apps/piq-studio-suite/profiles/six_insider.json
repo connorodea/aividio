@@ -1,0 +1,140 @@
+{
+  "channel_id": "six_insider",
+  "channel_name": "6ixInsider",
+  "profile_version": "2.0.0",
+  "editorial_mode": "gaming_evidence_analysis",
+  "require_competing_arguments": false,
+  "require_epistemic_badges": true,
+  "forbid_forced_scandal_framing": true,
+  "epistemic_tiers": [
+    "CONFIRMED",
+    "RUMOR",
+    "INFERENCE"
+  ],
+  "footage_provenance_classes": [
+    "CONFIRMED_GAMEPLAY",
+    "OFFICIAL_SCREENSHOT",
+    "CONCEPT_RECONSTRUCTION",
+    "SPECULATIVE_DIAGRAM"
+  ],
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "finishing_width_4k": 3840,
+    "finishing_height_4k": 2160,
+    "fps_num": 30,
+    "fps_den": 1,
+    "proxy_width": 960,
+    "proxy_height": 540,
+    "min_clip_duration_sec": 2.0,
+    "max_still_hold_ratio": 0.30,
+    "min_video_duration_ratio": 0.70,
+    "color_policy": "preserve_hud_and_screenshot_fidelity"
+  },
+  "audio": {
+    "sample_rate": 48000,
+    "channels": 2,
+    "fish_voice_id": "6ixinsider_default_approved_voice",
+    "tts_latency": "normal",
+    "target_integrated_lufs": -14.0,
+    "max_true_peak_dbtp": -1.0,
+    "music_base_gain_db": -16.0,
+    "music_duck_db": -8.0,
+    "ambience_gain_db": -29.0,
+    "pause_policy": {
+      "protect_rhetorical_up_to_ms": 750,
+      "protect_quote_margin_ms": 340,
+      "protect_dramatic_silence_up_to_ms": 1100,
+      "max_unmarked_pause_ms": 520,
+      "trimmed_unmarked_target_ms": 260,
+      "crossfade_ms": 14
+    },
+    "pronunciation_lexicon": {
+      "GTA VI": "G T A six",
+      "6ixInsider": "Six Insider",
+      "NPC": "N P C",
+      "HUD": "H U D"
+    }
+  },
+  "design_tokens": {
+    "surface_primary": "#0B0E17",
+    "surface_elevated": "#141A2B",
+    "surface_document": "#101626",
+    "ink_on_dark": "#F7F9FC",
+    "ink_muted": "#9EB0CF",
+    "ink_on_light": "#0B0E17",
+    "accent_primary": "#00F0FF",
+    "accent_secondary": "#FF2A85",
+    "accent_warning": "#FFB800",
+    "border_subtle": "rgba(0, 240, 255, 0.52)",
+    "font_heading": "'Inter Display', 'Inter', 'Liberation Sans', sans-serif",
+    "font_body": "'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif",
+    "font_mono": "'Liberation Mono', 'DejaVu Sans Mono', monospace",
+    "grid_margin_x_16x9": 84,
+    "grid_margin_y_16x9": 56,
+    "min_body_px_1080p": 22,
+    "min_heading_px_1080p": 30,
+    "max_words_per_card": 38,
+    "motion_curve": "cubic-bezier(0.16, 1.0, 0.30, 1.0)",
+    "entrance_frames": 6,
+    "exit_frames": 5,
+    "safe_zones_16x9": {
+      "hud_minimap_protect": [
+        36,
+        810,
+        360,
+        1044
+      ],
+      "hud_topright_protect": [
+        1580,
+        36,
+        1884,
+        136
+      ],
+      "caption_band": [
+        410,
+        892,
+        1510,
+        1028
+      ],
+      "lower_third_box": [
+        410,
+        700,
+        1510,
+        864
+      ],
+      "top_source_badge": [
+        84,
+        46,
+        820,
+        118
+      ],
+      "yt_duration_avoid": [
+        1580,
+        920,
+        1920,
+        1080
+      ]
+    },
+    "safe_zones_9x16": {
+      "content_box": [
+        68,
+        240,
+        888,
+        1320
+      ],
+      "right_rail_avoid": [
+        912,
+        760,
+        1080,
+        1780
+      ],
+      "bottom_chrome_avoid": [
+        0,
+        1380,
+        1080,
+        1920
+      ]
+    }
+  }
+}

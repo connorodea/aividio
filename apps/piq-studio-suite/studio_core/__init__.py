@@ -1,0 +1,112 @@
+"""
+`studio_core` — Shared Dual-Channel Documentary & Gaming Production Engine
+Supports `power_in_question` and `six_insider` via profile-driven specifications and one canonical edit plan.
+"""
+from .audio_post import AudioMixReceipt, AudioPostEngine, apply_transcript_aware_pause_policy
+from .browser_worker import BrowserRenderResult, LayoutReadabilityError, SingleOwnerBrowserWorker
+from .cache_and_jobs import (
+    DependencyCache,
+    EXIT_BLOCKED_DEPENDENCY,
+    EXIT_OK,
+    EXIT_STORAGE_OR_LOCK_ERROR,
+    EXIT_VALIDATION_OR_QA_FAILED,
+    GlobalResourceBudget,
+    JobLedger,
+    JobLockError,
+    StorageError,
+    StorageRouter,
+    atomic_produce_file,
+    atomic_write_bytes,
+    atomic_write_json,
+    per_job_lock,
+)
+from .canonical_planner import CanonicalTimelinePlanner
+from .design_system import CORE_COMPONENTS, DesignSystemRenderer
+from .evidence_qa import EvidenceQAGate, QAReceipt
+from .packaging import TruthfulPackagingEngine, correlate_retention_with_editorial_markers
+from .pipeline import StudioPipeline
+from .renderers import (
+    FFmpegCanonicalRenderer,
+    ProxyManager,
+    ResolveBackendAdapter,
+    StreamCompatibilityValidator,
+    TimelineAssemblyError,
+)
+from .schemas import (
+    ApprovalRecord,
+    AssetRecord,
+    CanonicalEditPlan,
+    CaptionCue,
+    CaptionSettings,
+    ChannelProfile,
+    ChapterMarker,
+    ClaimRecord,
+    EditDecision,
+    EpisodeSpec,
+    GraphicOverlaySpec,
+    NarrationSegment,
+    OutputRequests,
+    ShotDecision,
+    SoundbiteRecord,
+    SourceReference,
+    TransformSpec,
+    parse_docx_unified,
+    validate_episode_spec,
+)
+from .timecode import RationalFrameRate
+
+__all__ = [
+    "RationalFrameRate",
+    "ChannelProfile",
+    "EpisodeSpec",
+    "CanonicalEditPlan",
+    "EditDecision",
+    "ShotDecision",
+    "GraphicOverlaySpec",
+    "NarrationSegment",
+    "ClaimRecord",
+    "SourceReference",
+    "AssetRecord",
+    "SoundbiteRecord",
+    "CaptionCue",
+    "CaptionSettings",
+    "OutputRequests",
+    "ApprovalRecord",
+    "ChapterMarker",
+    "TransformSpec",
+    "parse_docx_unified",
+    "validate_episode_spec",
+    "DependencyCache",
+    "StorageRouter",
+    "StorageError",
+    "JobLedger",
+    "JobLockError",
+    "GlobalResourceBudget",
+    "atomic_write_bytes",
+    "atomic_write_json",
+    "atomic_produce_file",
+    "per_job_lock",
+    "EXIT_OK",
+    "EXIT_VALIDATION_OR_QA_FAILED",
+    "EXIT_BLOCKED_DEPENDENCY",
+    "EXIT_STORAGE_OR_LOCK_ERROR",
+    "SingleOwnerBrowserWorker",
+    "LayoutReadabilityError",
+    "BrowserRenderResult",
+    "CORE_COMPONENTS",
+    "DesignSystemRenderer",
+    "AudioPostEngine",
+    "AudioMixReceipt",
+    "apply_transcript_aware_pause_policy",
+    "CanonicalTimelinePlanner",
+    "FFmpegCanonicalRenderer",
+    "ResolveBackendAdapter",
+    "ProxyManager",
+    "StreamCompatibilityValidator",
+    "TimelineAssemblyError",
+    "EvidenceQAGate",
+    "QAReceipt",
+    "TruthfulPackagingEngine",
+    "correlate_retention_with_editorial_markers",
+    "StudioPipeline",
+]

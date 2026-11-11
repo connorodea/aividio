@@ -1,0 +1,135 @@
+{
+  "host": {
+    "system": "Darwin",
+    "release": "27.2.0",
+    "machine": "arm64",
+    "processor": "arm",
+    "is_macos_host": true,
+    "cpu_count_logical": 10,
+    "ram_total_gb": null,
+    "ram_available_gb": null,
+    "python_version": "3.9.6"
+  },
+  "storage": {
+    "workspace_disk": {
+      "path": "/Users/nate/.probe_tmp",
+      "total_gb": 460.43,
+      "free_gb": 15.61,
+      "seq_write_mb_s": 4165.9,
+      "seq_read_mb_s": 14326.9
+    },
+    "tmp_scratch_disk": {
+      "path": "/tmp/piq_probe_tmp",
+      "total_gb": 460.43,
+      "free_gb": 15.61,
+      "seq_write_mb_s": 5002.1,
+      "seq_read_mb_s": 15241.7
+    },
+    "external_gdrive_mounts_detected": [
+      "/Volumes/G-DRIVE"
+    ]
+  },
+  "davinci_resolve": {
+    "binary_found": true,
+    "binary_path": "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/MacOS/Resolve",
+    "scripting_module_importable": false,
+    "live_ipc_connected": false,
+    "edition": null,
+    "version": null,
+    "supported_verified_operations": []
+  },
+  "ffmpeg": {
+    "version": "ffmpeg version 8.1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "verified_encoders": {
+      "libx264": {
+        "functional": true,
+        "encode_1s_720p_sec": 0.119,
+        "error_summary": ""
+      },
+      "libx265": {
+        "functional": true,
+        "encode_1s_720p_sec": 0.14,
+        "error_summary": ""
+      },
+      "prores_ks_4444": {
+        "functional": true,
+        "encode_1s_720p_sec": 0.21,
+        "error_summary": ""
+      },
+      "h264_videotoolbox": {
+        "functional": true,
+        "encode_1s_720p_sec": 0.35,
+        "error_summary": ""
+      },
+      "h264_nvenc": {
+        "functional": false,
+        "encode_1s_720p_sec": null,
+        "error_summary": "Error opening output files: Encoder not found"
+      },
+      "h264_vaapi": {
+        "functional": false,
+        "encode_1s_720p_sec": null,
+        "error_summary": "Error opening output files: Encoder not found"
+      }
+    }
+  },
+  "browser_engine": {
+    "playwright_python_installed": true,
+    "selenium_chromium_functional": false,
+    "chromium_version": null,
+    "font_ready_render_ms": null,
+    "error": "No module named 'selenium'"
+  },
+  "fonts_sample": [
+    ".Arial Hebrew Desk Interface",
+    ".Geeza Pro Interface",
+    ".Hiragino Kaku Gothic Interface",
+    ".Hiragino Sans GB Interface",
+    ".Noto Nastaliq Urdu UI",
+    "Charter",
+    "Noto Nastaliq Urdu",
+    "Noto Sans Adlam",
+    "Noto Sans Armenian",
+    "Noto Sans Avestan",
+    "Noto Sans Bamum",
+    "Noto Sans Bassa Vah",
+    "Noto Sans Batak",
+    "Noto Sans Bhaiksuki",
+    "Noto Sans Buginese",
+    "Noto Sans Buhid",
+    "Noto Sans Carian",
+    "Noto Sans Caucasian Albanian",
+    "Noto Sans Chakma",
+    "Noto Sans Cham",
+    "Noto Sans Coptic",
+    "Noto Sans Cuneiform",
+    "Noto Sans Cypriot",
+    "Noto Sans Duployan",
+    "Noto Sans Egyptian Hieroglyphs"
+  ],
+  "python_packages": {
+    "cv2": "4.10.0",
+    "numpy": "2.0.2",
+    "scipy": "1.13.1",
+    "docx": "1.2.0",
+    "jinja2": "3.1.6",
+    "selenium": null,
+    "playwright": "installed",
+    "pytesseract": "0.3.13",
+    "faster_whisper": "1.2.1",
+    "fishaudio": "1.4.0",
+    "PIL": "11.3.0",
+    "moviepy": null,
+    "pydub": null
+  },
+  "service_credentials_configured": {
+    "FISH_API_KEY": true,
+    "GEMINI_API_KEY": false,
+    "YOUTUBE_CLIENT_SECRETS": false,
+    "COURTLISTENER_API_KEY": false,
+    "PEXELS_API_KEY": false,
+    "PIXABAY_API_KEY": false,
+    "TAVILY_API_KEY": false,
+    "EXA_API_KEY": false
+  }
+}

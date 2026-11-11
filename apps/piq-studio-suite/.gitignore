@@ -1,0 +1,37 @@
+# Ignore everything in home directory by default
+/*
+
+# Explicitly track only the Studio Core & Dual-Channel Engine files
+!/.gitignore
+!/GEMINI.md
+!/capability_report.json
+!/profiles/
+!/profiles/**
+!/assets/
+!/assets/**
+!/studio_core/
+!/studio_core/**
+!/tools/
+!/tools/**
+!/tests/
+!/tests/**
+!/piq_engine/
+!/piq_engine/**
+!/piq_story_engine/
+!/piq_story_engine/**
+!/piq_audio_engine/
+!/piq_audio_engine/**
+!/piq_broll_engine/
+!/piq_broll_engine/**
+!/piq_resolve_subagent/
+!/piq_resolve_subagent/**
+!/piq_packaging_engine/
+!/piq_packaging_engine/**
+!/piq_shorts_engine/
+!/piq_shorts_engine/**
+
+# Exclude all Python bytecode and temporary caches inside tracked folders
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/.DS_Store

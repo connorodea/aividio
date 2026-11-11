@@ -1,0 +1,12 @@
+{
+	Tools = ordered() {
+		GPUSubtlePullOut = Transform {
+			CtrlWZoom = false,
+			Inputs = {
+				Center = Input { Value = { 0.5, 0.5 }, },
+				Size = Input { Value = 1.0, },
+			},
+			ViewInfo = OperatorInfo { Pos = { 220, 120 } },
+		}
+	}
+}
