@@ -270,18 +270,23 @@ class AudioPostEngine:
         ]
         found: Dict[str, List[Path]] = {"music": [], "ambience": [], "sfx": []}
         for root in candidates:
-            if root is None or not root.exists():
+            if root is None:
                 continue
-            for role in ("music", "ambience", "sfx"):
-                for sub in (profile.channel_id, "shared"):
-                    role_dir = root / sub / role
-                    if role_dir.exists():
-                        files = sorted(
-                            p for p in role_dir.iterdir()
-                            if p.is_file() and p.suffix.lower() in (".wav", ".flac", ".aif", ".aiff")
-                        )
-                        if files and not found[role]:
-                            found[role] = files
+            try:
+                if not root.exists():
+                    continue
+                for role in ("music", "ambience", "sfx"):
+                    for sub in (profile.channel_id, "shared"):
+                        role_dir = root / sub / role
+                        if role_dir.exists() and os.access(role_dir, os.R_OK):
+                            files = sorted(
+                                p for p in role_dir.iterdir()
+                                if p.is_file() and p.suffix.lower() in (".wav", ".flac", ".aif", ".aiff")
+                            )
+                            if files and not found[role]:
+                                found[role] = files
+            except OSError:
+                continue
             if any(found.values()):
                 break
         return found
@@ -388,7 +393,7 @@ class AudioPostEngine:
                 total_trimmed += int(st_d.get("trimmed", 0))
                 if st_d.get("degraded"):
                     degraded_offline = True
-            elif "fixtures/audio" in str(seg.cached_wav_path):
+            elif "fixtures/audio" in str(seg.cached_wav_path) or (self.allow_offline_fixture_audio and self.tts_provider is None and not seg.cached_wav_path):
                 degraded_offline = True
 
             seg_pcm = read_pcm16_stereo(seg_wav, target_sr=sr)
@@ -786,6 +791,8 @@ class AudioPostEngine:
                 ".json",
                 lambda p: atomic_write_json(p, cache_payload),
             )
+            self.cache.hits -= 1
+            self.cache.misses -= 1
 
         mix_receipt.alignment_engine = align_mode
         out_srt.parent.mkdir(parents=True, exist_ok=True)

@@ -62,18 +62,22 @@ class HardwareEncoderSelector:
         key = f"{codec_name}:{pix_fmt}:{ext}"
         if key in cls._PROBE_CACHE:
             return cls._PROBE_CACHE[key]
+        extra_args = ["-b:v", "2M"] if "videotoolbox" in codec_name and "prores" not in codec_name else []
+        import tempfile
         try:
-            proc = subprocess.run(
-                [
-                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                    "-f", "lavfi", "-i", "color=c=black:s=160x90:r=30:d=0.1",
-                    "-c:v", codec_name, "-pix_fmt", pix_fmt,
-                    "-f", "null", "-",
-                ],
-                capture_output=True,
-                timeout=4.0,
-            )
-            ok = proc.returncode == 0
+            with tempfile.TemporaryDirectory() as td:
+                out_f = Path(td) / f"probe_{codec_name}{ext}"
+                proc = subprocess.run(
+                    [
+                        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                        "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30:duration=1",
+                        "-c:v", codec_name, *extra_args, "-pix_fmt", pix_fmt,
+                        str(out_f),
+                    ],
+                    capture_output=True,
+                    timeout=6.0,
+                )
+                ok = proc.returncode == 0 and out_f.exists() and out_f.stat().st_size > 128
         except Exception:
             ok = False
         cls._PROBE_CACHE[key] = ok
@@ -522,6 +526,18 @@ class ResolveBackendAdapter:
 
     @staticmethod
     def connect_live_resolve() -> Any:
+        import os
+        import sys
+        for mod_dir in (
+            "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules",
+            "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion",
+        ):
+            if mod_dir not in sys.path:
+                sys.path.append(mod_dir)
+        os.environ.setdefault(
+            "RESOLVE_SCRIPT_LIB",
+            "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion/fusionscript.so",
+        )
         try:
             import DaVinciResolveScript as dvr  # type: ignore
             return dvr.scriptapp("Resolve")
