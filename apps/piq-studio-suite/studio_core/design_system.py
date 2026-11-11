@@ -1,7 +1,8 @@
 """
-Profile-Driven Compact Professional Design System (`studio_core/design_system.py`)
+Profile-Driven Compact Professional Design System (`studio_core/design_system.py`, v2.2.0)
 
-Implements 8 core versatile components + specialized 6ixInsider HUD-safe callout & Zoom-Loupe preset:
+Implements 11 profile-driven components across `16:9` and `9:16` with live Chromium DOM
+readability, overflow, HUD, and caption safe-zone verification:
   1. lower_third_source_badge
   2. quotation_card
   3. document_highlight
@@ -11,7 +12,8 @@ Implements 8 core versatile components + specialized 6ixInsider HUD-safe callout
   7. numerical_chart
   8. chapter_end_card
   9. gaming_screenshot_annotation (HUD-safe reticle + epistemic badge + optional magnified zoom-loupe)
- 10. gaming_zoom_loupe (Priority #9: magnified inset crop + coordinate grid + vector leader line, HUD-clear)
+ 10. gaming_zoom_loupe (magnified inset crop + coordinate grid + vector leader line, HUD-clear)
+ 11. sponsor_disclosure_card (FTC/YouTube-compliant SPONSORED PARTNER card + offer code + URL, HUD-clear)
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ CORE_COMPONENTS = (
     "chapter_end_card",
     "gaming_screenshot_annotation",
     "gaming_zoom_loupe",
+    "sponsor_disclosure_card",
 )
 
 
@@ -55,7 +58,6 @@ def _extract_magnified_loupe_data_uri(
     out_w: int = 460,
     out_h: int = 236,
 ) -> str:
-    """Extracts a sharp magnified inset from `source_image_path` or `source_video_path` if provided."""
     img_bgr: Optional[np.ndarray] = None
     src_img = str(payload.get("source_image_path", "")).strip()
     src_vid = str(payload.get("source_video_path", "")).strip()
@@ -88,10 +90,40 @@ def _extract_magnified_loupe_data_uri(
 
 
 class DesignSystemRenderer:
-    TEMPLATE_VERSION = "2.1.0"
+    TEMPLATE_VERSION = "2.2.1"
+    MIN_EVIDENCE_HOLD_SEC = 3.2
+    EVIDENCE_HOLD_COMPONENTS = ("quotation_card", "document_highlight")
 
     def __init__(self, browser_worker: SingleOwnerBrowserWorker):
         self.worker = browser_worker
+
+    @staticmethod
+    def _hex_luminance(hex_color: str) -> float:
+        hc = str(hex_color or "").strip().lstrip("#")
+        if len(hc) == 3:
+            hc = "".join(ch * 2 for ch in hc)
+        if len(hc) < 6:
+            return 0.0
+        rgb = [int(hc[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+        lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    @classmethod
+    def contrast_ratio(cls, hex_a: str, hex_b: str) -> float:
+        la = cls._hex_luminance(hex_a)
+        lb = cls._hex_luminance(hex_b)
+        lighter, darker = (la, lb) if la >= lb else (lb, la)
+        return (lighter + 0.05) / (darker + 0.05)
+
+    @classmethod
+    def get_min_hold_sec(cls, profile: ChannelProfile, component_type: str) -> float:
+        comp_map = profile.design_tokens.get("component_min_hold_sec") or {}
+        base_min = float(profile.video.get("min_clip_duration_sec", 2.0))
+        configured = float(comp_map.get(component_type, base_min))
+        if component_type in cls.EVIDENCE_HOLD_COMPONENTS:
+            floor_sec = float(profile.design_tokens.get("min_evidence_hold_sec", cls.MIN_EVIDENCE_HOLD_SEC))
+            return max(cls.MIN_EVIDENCE_HOLD_SEC, floor_sec, configured)
+        return max(base_min, configured)
 
     @staticmethod
     def _epistemic_color(status: str, tokens: Dict[str, Any]) -> str:
@@ -118,6 +150,15 @@ class DesignSystemRenderer:
         h = int(profile.video.get("short_height", 1920) if is_vert else profile.video.get("height", 1080))
         p = spec.payload
 
+        min_hold = self.get_min_hold_sec(profile, spec.component_type)
+        if spec.component_type in self.EVIDENCE_HOLD_COMPONENTS:
+            for hold_key in ("hold_sec", "duration_sec"):
+                if hold_key in p and p[hold_key] is not None and float(p[hold_key]) + 1e-3 < min_hold:
+                    raise LayoutReadabilityError(
+                        f"Component '{spec.component_type}' on {spec.graphic_id} requires >= {min_hold:.1f}s "
+                        f"comfortable reading hold (got {float(p[hold_key]):.2f}s)."
+                    )
+
         max_words = int(tokens.get("max_words_per_card", 42))
         text_blobs = " ".join(
             str(v) for k, v in p.items()
@@ -129,11 +170,25 @@ class DesignSystemRenderer:
             )
 
         badge_status = str(p.get("epistemic_status", "")).strip().upper()
-        if profile.require_epistemic_badges and not badge_status:
+        if profile.require_epistemic_badges and spec.component_type != "sponsor_disclosure_card" and not badge_status:
             raise LayoutReadabilityError(
                 f"Channel '{profile.channel_id}' requires explicit epistemic_status (CONFIRMED/RUMOR/INFERENCE) on {spec.graphic_id}"
             )
         badge_col = self._epistemic_color(badge_status, tokens)
+        pill_ink = (
+            tokens["surface_primary"]
+            if self.contrast_ratio(badge_col, tokens["surface_primary"]) >= self.contrast_ratio(badge_col, "#FFFFFF")
+            else "#FFFFFF"
+        )
+
+        surface_glass = str(tokens.get("surface_glass", "rgba(16, 24, 32, 0.86)"))
+        surface_elev_glass = str(tokens.get("surface_elevated_glass", "rgba(23, 35, 48, 0.88)"))
+        hairline_border = str(tokens.get("border_hairline", "rgba(255,255,255,0.14)"))
+        specular_top = str(tokens.get("specular_top_highlight", "rgba(255,255,255,0.18)"))
+        tracking_heading = str(tokens.get("tracking_heading", "-0.018em"))
+        tracking_body = str(tokens.get("tracking_body", "-0.004em"))
+        tracking_kicker = str(tokens.get("tracking_kicker", "1.6px"))
+        tracking_numeric = str(tokens.get("tracking_numeric", "-0.01em"))
 
         base_css = f"""
         * {{ box-sizing: border-box; margin: 0; padding: 0; }}
@@ -143,40 +198,78 @@ class DesignSystemRenderer:
           overflow: hidden;
           font-family: {tokens['font_body']};
           color: {tokens['ink_on_dark']};
+          letter-spacing: {tracking_body};
+          font-kerning: normal;
+          text-rendering: optimizeLegibility;
           -webkit-font-smoothing: antialiased;
         }}
         .surface {{
-          background: rgba(16, 24, 32, 0.93);
-          background-color: {tokens['surface_primary']}EE;
-          border: 2px solid {tokens['border_subtle']};
+          background: linear-gradient(165deg, {surface_elev_glass} 0%, {surface_glass} 100%);
+          background-color: {tokens['surface_primary']}EB;
+          -webkit-backdrop-filter: blur(14px);
+          backdrop-filter: blur(14px);
+          border: 1px solid {hairline_border};
           border-radius: 12px;
-          box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+          box-shadow: 0 20px 48px rgba(0, 0, 0, 0.58), inset 0 1px 0 {specular_top};
+        }}
+        .subcard {{
+          background: {surface_elev_glass};
+          -webkit-backdrop-filter: blur(14px);
+          backdrop-filter: blur(14px);
+          border: 1px solid {hairline_border};
+          border-radius: 10px;
+          box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+        }}
+        .heading-editorial {{
+          font-family: {tokens['font_heading']};
+          letter-spacing: {tracking_heading};
+          font-kerning: normal;
+          font-variant-numeric: tabular-nums;
+          font-feature-settings: "tnum" 1;
+        }}
+        .tabular-nums {{
+          font-variant-numeric: tabular-nums;
+          font-feature-settings: "tnum" 1, "zero" 1;
+          letter-spacing: {tracking_numeric};
         }}
         .kicker {{
           font-family: {tokens['font_mono']};
           font-size: 22px;
           font-weight: 700;
-          letter-spacing: 1.6px;
+          letter-spacing: {tracking_kicker};
           text-transform: uppercase;
           color: {tokens['accent_primary']};
+          font-variant-numeric: tabular-nums;
+          font-feature-settings: "tnum" 1;
         }}
         .epistemic-pill {{
           display: inline-block;
           font-family: {tokens['font_mono']};
           font-size: 22px;
-          font-weight: 700;
-          padding: 4px 12px;
-          border-radius: 6px;
+          font-weight: 800;
+          padding: 3px 12px;
+          border-radius: 5px;
           background: {badge_col};
-          color: {tokens['surface_primary']};
+          color: {pill_ink};
+          border: 1px solid {hairline_border};
           margin-right: 10px;
-          letter-spacing: 1px;
+          letter-spacing: 1.1px;
+          font-variant-numeric: tabular-nums;
+          vertical-align: middle;
         }}
         .source-line {{
           font-family: {tokens['font_mono']};
           font-size: 22px;
+          letter-spacing: 0.4px;
+          font-variant-numeric: tabular-nums;
+          font-feature-settings: "tnum" 1;
           color: {tokens['ink_muted']};
           margin-top: 8px;
+        }}
+        .hairline-rule {{
+          height: 1px;
+          background: linear-gradient(90deg, {tokens['border_subtle']} 0%, {hairline_border} 65%, transparent 100%);
+          margin: 10px 0 8px 0;
         }}
         """
 
@@ -189,20 +282,49 @@ class DesignSystemRenderer:
             left_px = sz[0]
             top_px = 1040 if is_vert else sz[1]
             box_w = (sz[2] - sz[0]) if is_vert else min(1080, sz[2] - sz[0])
-            box_h = 220 if is_vert else (sz[3] - sz[1] + 24)
+            box_h = 220 if is_vert else min(182, sz[3] - sz[1] + 18)
             title = html.escape(str(p.get("title", "")))
             role = html.escape(str(p.get("subtitle", "")))
             source = html.escape(str(p.get("source", "")))
             body_inner = f"""
             <div data-region-id="lower_third" class="surface"
                  style="position:absolute; left:{left_px}px; top:{top_px}px; width:{box_w}px; max-height:{box_h}px;
-                        padding:20px 28px; border-left:7px solid {tokens['accent_primary']}; overflow:hidden;">
+                        padding:18px 28px; border-left:6px solid {tokens['accent_primary']}; overflow:hidden;">
               <div class="kicker" data-check-overflow="1" data-type-role="body">{ep_pill_html}{role}</div>
-              <div data-check-overflow="1" data-type-role="heading"
-                   style="font-family:{tokens['font_heading']}; font-size:{32 if is_vert else 36}px; font-weight:700; line-height:1.18; margin-top:6px;">
+              <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                   style="font-size:{32 if is_vert else 36}px; font-weight:700; line-height:1.16; letter-spacing:{tracking_heading}; font-variant-numeric: tabular-nums; margin-top:6px;">
                 {title}
               </div>
               <div class="source-line" data-check-overflow="1" data-type-role="body">SOURCE: {source}</div>
+            </div>
+            """
+
+        elif comp == "sponsor_disclosure_card":
+            sz = tokens["safe_zones_9x16"]["content_box"] if is_vert else tokens["safe_zones_16x9"]["lower_third_box"]
+            left_px = sz[0]
+            top_px = 1020 if is_vert else sz[1]
+            box_w = (sz[2] - sz[0]) if is_vert else min(1060, sz[2] - sz[0])
+            box_h = 230 if is_vert else min(182, sz[3] - sz[1] + 18)
+            partner = html.escape(str(p.get("sponsor_name", p.get("title", "Partner"))))
+            offer = html.escape(str(p.get("offer_headline", p.get("subtitle", ""))))
+            cta_url = html.escape(str(p.get("cta_url", "")))
+            promo_code = html.escape(str(p.get("promo_code", "")))
+            code_tag = f" // CODE: {promo_code}" if promo_code else ""
+            body_inner = f"""
+            <div data-region-id="sponsor_card" class="surface"
+                 style="position:absolute; left:{left_px}px; top:{top_px}px; width:{box_w}px; max-height:{box_h}px;
+                        padding:18px 28px; border-left:6px solid {tokens['accent_secondary']}; overflow:hidden;">
+              <div data-check-overflow="1" data-type-role="body"
+                   style="font-family:{tokens['font_mono']}; font-size:22px; font-weight:800; color:{tokens['accent_secondary']}; letter-spacing:1.5px; font-variant-numeric: tabular-nums;">
+                SPONSORED PARTNER // {partner}
+              </div>
+              <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                   style="font-size:{31 if is_vert else 34}px; font-weight:700; line-height:1.16; letter-spacing:{tracking_heading}; font-variant-numeric: tabular-nums; margin-top:6px;">
+                {offer}
+              </div>
+              <div class="source-line" data-check-overflow="1" data-type-role="body">
+                OFFER LINK: {cta_url}{code_tag}
+              </div>
             </div>
             """
 
@@ -217,14 +339,16 @@ class DesignSystemRenderer:
             body_inner = f"""
             <div data-region-id="quote_card" class="surface"
                  style="position:absolute; left:{left_px}px; top:{top_px}px; width:{card_w}px; max-height:{card_h}px;
-                        padding:36px 44px; border-left:8px solid {tokens['accent_secondary']}; overflow:hidden;">
+                        padding:36px 46px; border-left:7px solid {tokens['accent_secondary']}; overflow:hidden;"
+                 data-min-hold-sec="{min_hold:.1f}">
               <div class="kicker" data-check-overflow="1" data-type-role="body">{ep_pill_html}VERBATIM ATTRIBUTED STATEMENT</div>
-              <div data-check-overflow="1" data-type-role="heading"
-                   style="font-family:{tokens['font_heading']}; font-size:{34 if is_vert else 38}px; line-height:1.32; margin:20px 0;">
+              <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                   style="font-size:{34 if is_vert else 38}px; line-height:1.32; letter-spacing:-0.015em; font-variant-numeric: tabular-nums; margin:20px 0 18px 0;">
                 &ldquo;{quote}&rdquo;
               </div>
+              <div class="hairline-rule"></div>
               <div data-check-overflow="1" data-type-role="body"
-                   style="font-size:24px; font-weight:600; color:{tokens['accent_secondary']};">
+                   style="font-size:24px; font-weight:600; letter-spacing:0.01em; color:{tokens['accent_secondary']}; font-variant-numeric: tabular-nums;">
                 &mdash; {speaker}
               </div>
               <div class="source-line" data-check-overflow="1" data-type-role="body">{citation}</div>
@@ -236,32 +360,42 @@ class DesignSystemRenderer:
             excerpt = html.escape(str(p.get("excerpt", "")))
             citation = html.escape(str(p.get("citation", "")))
             prov_note = html.escape(str(p.get("provenance_label", "PRIMARY RECORD")))
-            left_px = 72 if is_vert else 150
-            top_px = 290 if is_vert else 120
-            card_w = 816 if is_vert else 1620
-            card_h = 816 if is_vert else 690
+            left_px = 72 if is_vert else 160
+            top_px = 290 if is_vert else 144
+            card_w = 816 if is_vert else 1600
+            card_h = 816 if is_vert else 656
+            is_light_doc = str(tokens["surface_document"]).upper().startswith("#F")
+            doc_ink = tokens["ink_on_light"] if is_light_doc else tokens["ink_on_dark"]
+            doc_muted = tokens["ink_on_light"] if is_light_doc else tokens["ink_muted"]
+            doc_kicker_col = tokens["surface_primary"] if is_light_doc else tokens["accent_primary"]
+            doc_border = "rgba(16, 24, 32, 0.18)" if is_light_doc else hairline_border
+            callout_bg = "rgba(234, 178, 91, 0.20)" if is_light_doc else "rgba(255, 255, 255, 0.06)"
             body_inner = f"""
             <div data-region-id="doc_highlight"
                  style="position:absolute; left:{left_px}px; top:{top_px}px; width:{card_w}px; max-height:{card_h}px;
-                        background:{tokens['surface_document']}; color:{tokens['ink_on_light']};
-                        border:3px solid {tokens['accent_primary']}; border-radius:12px; padding:34px 42px;
-                        box-shadow:0 18px 44px rgba(0,0,0,0.55); overflow:hidden;">
+                        background:{tokens['surface_document']}; color:{doc_ink};
+                        -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+                        border:1px solid {doc_border}; border-top:5px solid {tokens['accent_primary']};
+                        border-radius:12px; padding:32px 42px;
+                        box-shadow:0 22px 50px rgba(0,0,0,0.58), inset 0 1px 0 {hairline_border}; overflow:hidden;"
+                 data-min-hold-sec="{min_hold:.1f}">
               <div data-check-overflow="1" data-type-role="body"
-                   style="font-family:{tokens['font_mono']}; font-size:22px; font-weight:700; color:{tokens['surface_primary'] if tokens['surface_document'] != tokens['surface_primary'] else tokens['accent_primary']};">
+                   style="font-family:{tokens['font_mono']}; font-size:22px; font-weight:700; letter-spacing:1.5px; font-variant-numeric: tabular-nums; color:{doc_kicker_col};">
                 {ep_pill_html}{prov_note}
               </div>
-              <div data-check-overflow="1" data-type-role="heading"
-                   style="font-family:{tokens['font_heading']}; font-size:34px; font-weight:700; margin:14px 0; color:{tokens['ink_on_light'] if tokens['surface_document'].startswith('#F') else tokens['ink_on_dark']};">
+              <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                   style="font-size:34px; font-weight:700; letter-spacing:{tracking_heading}; font-variant-numeric: tabular-nums; margin:12px 0 14px 0; color:{doc_ink};">
                 {doc_title}
               </div>
               <div data-check-overflow="1" data-type-role="body"
-                   style="font-size:26px; line-height:1.38; padding:16px 20px; border-left:6px solid {tokens['accent_secondary']};
-                          background:rgba(234, 178, 91, 0.22); color:{tokens['ink_on_light'] if tokens['surface_document'].startswith('#F') else tokens['ink_on_dark']};">
+                   style="font-size:26px; line-height:1.38; letter-spacing:-0.004em; font-variant-numeric: tabular-nums;
+                          padding:16px 22px; border-left:6px solid {tokens['accent_secondary']}; border-radius:4px;
+                          background:{callout_bg}; color:{doc_ink};">
                 {excerpt}
               </div>
               <div data-check-overflow="1" data-type-role="body"
-                   style="font-family:{tokens['font_mono']}; font-size:22px; margin-top:16px; opacity:0.85;
-                          color:{tokens['ink_on_light'] if tokens['surface_document'].startswith('#F') else tokens['ink_muted']};">
+                   style="font-family:{tokens['font_mono']}; font-size:22px; letter-spacing:0.4px; font-variant-numeric: tabular-nums;
+                          margin-top:16px; opacity:0.9; color:{doc_muted};">
                 CITATION: {citation}
               </div>
             </div>
@@ -272,20 +406,19 @@ class DesignSystemRenderer:
             events: List[Dict[str, str]] = list(p.get("events", []))[:4]
             flex_dir = "column" if is_vert else "row"
             left_px = 72 if is_vert else 110
-            top_px = 270 if is_vert else 500
+            top_px = 270 if is_vert else 460
             wrap_w = 816 if is_vert else 1700
-            wrap_h = 980 if is_vert else 360
+            wrap_h = 980 if is_vert else 330
             items_html = "".join(
                 f"""
-                <div style="flex:1; background:{tokens['surface_elevated']}; border:1px solid {tokens['border_subtle']};
-                            border-top:5px solid {tokens['accent_primary'] if idx % 2 == 0 else tokens['accent_secondary']};
-                            border-radius:10px; padding:16px 20px; overflow:hidden;">
-                  <div data-check-overflow="1" data-type-role="body"
-                       style="font-family:{tokens['font_mono']}; font-size:22px; font-weight:700; color:{tokens['accent_secondary']};">
+                <div class="subcard" style="flex:1; border-top:4px solid {tokens['accent_primary'] if idx % 2 == 0 else tokens['accent_secondary']};
+                            padding:16px 20px; overflow:hidden;">
+                  <div class="tabular-nums" data-check-overflow="1" data-type-role="body"
+                       style="font-family:{tokens['font_mono']}; font-size:22px; font-weight:700; letter-spacing:0.8px; font-variant-numeric: tabular-nums; color:{tokens['accent_secondary']};">
                     {html.escape(str(ev.get('date', '')))}
                   </div>
                   <div data-check-overflow="1" data-type-role="body"
-                       style="font-size:23px; line-height:1.28; margin-top:8px; color:{tokens['ink_on_dark']};">
+                       style="font-size:23px; line-height:1.28; letter-spacing:{tracking_body}; font-variant-numeric: tabular-nums; margin-top:8px; color:{tokens['ink_on_dark']};">
                     {html.escape(str(ev.get('label', '')))}
                   </div>
                 </div>
@@ -310,26 +443,24 @@ class DesignSystemRenderer:
             source = html.escape(str(p.get("source", "")))
             flex_dir = "column" if is_vert else "row"
             left_px = 72 if is_vert else 120
-            top_px = 260 if is_vert else 160
+            top_px = 260 if is_vert else 150
             wrap_w = 816 if is_vert else 1680
-            wrap_h = 980 if is_vert else 660
+            wrap_h = 980 if is_vert else 640
             body_inner = f"""
             <div data-region-id="comparison" class="surface"
                  style="position:absolute; left:{left_px}px; top:{top_px}px; width:{wrap_w}px; max-height:{wrap_h}px;
                         padding:28px 34px; overflow:hidden;">
               <div class="kicker" data-check-overflow="1" data-type-role="body" style="margin-bottom:18px;">{ep_pill_html}{heading}</div>
               <div style="display:flex; flex-direction:{flex_dir}; gap:22px;">
-                <div style="flex:1; background:{tokens['surface_elevated']}; border-left:6px solid {tokens['accent_primary']};
-                            border-radius:10px; padding:22px;">
-                  <div data-check-overflow="1" data-type-role="heading"
-                       style="font-size:30px; font-weight:700; color:{tokens['accent_primary']}; margin-bottom:10px;">{left_label}</div>
-                  <div data-check-overflow="1" data-type-role="body" style="font-size:24px; line-height:1.34;">{left_body}</div>
+                <div class="subcard" style="flex:1; border-left:5px solid {tokens['accent_primary']}; padding:22px;">
+                  <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                       style="font-size:30px; font-weight:700; letter-spacing:{tracking_heading}; font-variant-numeric: tabular-nums; color:{tokens['accent_primary']}; margin-bottom:10px;">{left_label}</div>
+                  <div data-check-overflow="1" data-type-role="body" style="font-size:24px; line-height:1.34; font-variant-numeric: tabular-nums;">{left_body}</div>
                 </div>
-                <div style="flex:1; background:{tokens['surface_elevated']}; border-left:6px solid {tokens['accent_secondary']};
-                            border-radius:10px; padding:22px;">
-                  <div data-check-overflow="1" data-type-role="heading"
-                       style="font-size:30px; font-weight:700; color:{tokens['accent_secondary']}; margin-bottom:10px;">{right_label}</div>
-                  <div data-check-overflow="1" data-type-role="body" style="font-size:24px; line-height:1.34;">{right_body}</div>
+                <div class="subcard" style="flex:1; border-left:5px solid {tokens['accent_secondary']}; padding:22px;">
+                  <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                       style="font-size:30px; font-weight:700; letter-spacing:{tracking_heading}; font-variant-numeric: tabular-nums; color:{tokens['accent_secondary']}; margin-bottom:10px;">{right_label}</div>
+                  <div data-check-overflow="1" data-type-role="body" style="font-size:24px; line-height:1.34; font-variant-numeric: tabular-nums;">{right_body}</div>
                 </div>
               </div>
               <div class="source-line" data-check-overflow="1" data-type-role="body" style="margin-top:14px;">SOURCE: {source}</div>
@@ -346,14 +477,14 @@ class DesignSystemRenderer:
             body_inner = f"""
             <div data-region-id="map_callout" class="surface"
                  style="position:absolute; left:{left_px}px; top:{top_px}px; width:{box_w}px; max-height:280px;
-                        padding:22px 28px; border-top:6px solid {tokens['accent_primary']}; overflow:hidden;">
+                        padding:22px 28px; border-top:5px solid {tokens['accent_primary']}; overflow:hidden;">
               <div class="kicker" data-check-overflow="1" data-type-role="body">{ep_pill_html}LOCATION // {coords}</div>
-              <div data-check-overflow="1" data-type-role="heading"
-                   style="font-family:{tokens['font_heading']}; font-size:34px; font-weight:700; margin-top:8px;">
+              <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                   style="font-size:34px; font-weight:700; letter-spacing:{tracking_heading}; font-variant-numeric: tabular-nums; margin-top:8px;">
                 {loc_name}
               </div>
               <div data-check-overflow="1" data-type-role="body"
-                   style="font-size:23px; color:{tokens['ink_muted']}; margin-top:6px;">
+                   style="font-size:23px; color:{tokens['ink_muted']}; font-variant-numeric: tabular-nums; margin-top:6px;">
                 {detail}
               </div>
             </div>
@@ -368,9 +499,9 @@ class DesignSystemRenderer:
             source = html.escape(str(p.get("source", "")))
             max_val = max(float(b["value"]) for b in bars) or 1.0
             left_px = 72 if is_vert else 160
-            top_px = 280 if is_vert else 140
+            top_px = 280 if is_vert else 144
             wrap_w = 816 if is_vert else 1600
-            wrap_h = 816 if is_vert else 680
+            wrap_h = 816 if is_vert else 650
             rows_html = ""
             for idx, b in enumerate(bars[:5]):
                 val = float(b["value"])
@@ -378,13 +509,14 @@ class DesignSystemRenderer:
                 bar_col = tokens["accent_primary"] if idx < len(bars) - 1 else tokens["accent_secondary"]
                 val_txt = html.escape(str(b.get("display", f"{val:g}{unit}")))
                 rows_html += f"""
-                <div style="margin-bottom:18px;">
-                  <div style="display:flex; justify-content:space-between; font-size:24px; margin-bottom:6px;">
-                    <span data-check-overflow="1" data-type-role="body">{html.escape(str(b['label']))}</span>
-                    <span data-check-overflow="1" data-type-role="body" style="font-family:{tokens['font_mono']}; font-weight:700;">{val_txt}</span>
+                <div style="margin-bottom:16px;">
+                  <div style="display:flex; justify-content:space-between; align-items:baseline; font-size:24px; margin-bottom:6px;">
+                    <span data-check-overflow="1" data-type-role="body" style="letter-spacing:{tracking_body}; font-variant-numeric: tabular-nums;">{html.escape(str(b['label']))}</span>
+                    <span class="tabular-nums" data-check-overflow="1" data-type-role="body"
+                          style="font-family:{tokens['font_mono']}; font-weight:700; font-variant-numeric: tabular-nums; letter-spacing:{tracking_numeric};">{val_txt}</span>
                   </div>
-                  <div style="width:100%; height:24px; background:{tokens['surface_elevated']}; border-radius:6px; overflow:hidden;">
-                    <div style="width:{pct:.1f}%; height:100%; background:{bar_col}; border-radius:6px;"></div>
+                  <div style="width:100%; height:24px; background:{tokens['surface_elevated']}; border:1px solid {hairline_border}; border-radius:6px; overflow:hidden;">
+                    <div style="width:{pct:.1f}%; height:100%; background:{bar_col}; border-radius:5px;"></div>
                   </div>
                 </div>
                 """
@@ -393,8 +525,8 @@ class DesignSystemRenderer:
                  style="position:absolute; left:{left_px}px; top:{top_px}px; width:{wrap_w}px; max-height:{wrap_h}px;
                         padding:30px 38px; overflow:hidden;">
               <div class="kicker" data-check-overflow="1" data-type-role="body">{ep_pill_html}VERIFIED DATA COMPARISON</div>
-              <div data-check-overflow="1" data-type-role="heading"
-                   style="font-family:{tokens['font_heading']}; font-size:34px; font-weight:700; margin:10px 0 22px 0;">
+              <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                   style="font-size:34px; font-weight:700; letter-spacing:{tracking_heading}; font-variant-numeric: tabular-nums; margin:10px 0 20px 0;">
                 {chart_title}
               </div>
               {rows_html}
@@ -408,21 +540,22 @@ class DesignSystemRenderer:
             title = html.escape(str(p.get("title", "")))
             subtitle = html.escape(str(p.get("subtitle", "")))
             if mode == "end_card" and not is_vert:
+                # Top header capped at width 1360px (left:120..1480, top:54..244) so it stays 100% clear of 6ixInsider top-right HUD [1580,36,1884,136] too!
                 body_inner = f"""
                 <div data-region-id="end_card_header" class="surface"
-                     style="position:absolute; left:140px; top:72px; width:1640px; max-height:200px; padding:24px 34px; overflow:hidden;">
-                  <div class="kicker" data-check-overflow="1" data-type-role="body">{kicker}</div>
-                  <div data-check-overflow="1" data-type-role="heading"
-                       style="font-family:{tokens['font_heading']}; font-size:36px; font-weight:700; margin-top:6px;">{title}</div>
+                     style="position:absolute; left:120px; top:54px; width:1360px; max-height:190px; padding:22px 32px; overflow:hidden;">
+                  <div class="kicker" data-check-overflow="1" data-type-role="body">{ep_pill_html}{kicker}</div>
+                  <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                       style="font-size:34px; font-weight:700; letter-spacing:{tracking_heading}; font-variant-numeric: tabular-nums; margin-top:6px;">{title}</div>
                   <div data-check-overflow="1" data-type-role="body"
-                       style="font-size:23px; color:{tokens['ink_muted']}; margin-top:6px;">{subtitle}</div>
+                       style="font-size:22px; color:{tokens['ink_muted']}; font-variant-numeric: tabular-nums; margin-top:6px;">{subtitle}</div>
                 </div>
                 <div data-region-id="studio_video_element_guide"
-                     style="position:absolute; left:140px; top:340px; width:832px; height:468px;
-                            border:3px solid {tokens['accent_primary']}; border-radius:14px;"></div>
+                     style="position:absolute; left:400px; top:320px; width:760px; height:428px;
+                            border:2px solid {tokens['accent_primary']}; border-radius:14px;"></div>
                 <div data-region-id="studio_subscribe_element_guide"
-                     style="position:absolute; left:1350px; top:410px; width:260px; height:260px;
-                            border:3px dashed {tokens['accent_secondary']}; border-radius:50%;"></div>
+                     style="position:absolute; left:1260px; top:390px; width:250px; height:250px;
+                            border:2px dashed {tokens['accent_secondary']}; border-radius:50%;"></div>
                 """
             else:
                 left_px = 72 if is_vert else 140
@@ -431,12 +564,12 @@ class DesignSystemRenderer:
                 body_inner = f"""
                 <div data-region-id="chapter_card" class="surface"
                      style="position:absolute; left:{left_px}px; top:{top_px}px; width:{box_w}px; max-height:240px;
-                            padding:24px 34px; border-bottom:5px solid {tokens['accent_secondary']}; overflow:hidden;">
+                            padding:24px 34px; border-bottom:4px solid {tokens['accent_secondary']}; overflow:hidden;">
                   <div class="kicker" data-check-overflow="1" data-type-role="body">{ep_pill_html}{kicker}</div>
-                  <div data-check-overflow="1" data-type-role="heading"
-                       style="font-family:{tokens['font_heading']}; font-size:36px; font-weight:700; margin-top:8px;">{title}</div>
+                  <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                       style="font-size:36px; font-weight:700; letter-spacing:{tracking_heading}; font-variant-numeric: tabular-nums; margin-top:8px;">{title}</div>
                   <div data-check-overflow="1" data-type-role="body"
-                       style="font-size:23px; color:{tokens['ink_muted']}; margin-top:6px;">{subtitle}</div>
+                       style="font-size:23px; color:{tokens['ink_muted']}; font-variant-numeric: tabular-nums; margin-top:6px;">{subtitle}</div>
                 </div>
                 """
 
@@ -454,7 +587,6 @@ class DesignSystemRenderer:
 
             loupe_html = ""
             if use_loupe and not is_vert:
-                # Place magnified loupe box at (84, 68, 460x290) — 100% clear of minimap [36,810,360,1044] & top-right HUD [1580,36,1884,136]!
                 lx, ly, lw, lh = 84, 68, 460, 290
                 crop_uri = _extract_magnified_loupe_data_uri(p, rx, ry, rw, rh, out_w=lw - 8, out_h=lh - 52)
                 bg_style = (
@@ -469,15 +601,16 @@ class DesignSystemRenderer:
                 loupe_html = f"""
                 <svg data-region-id="loupe_leader" style="position:absolute; left:0; top:0; width:{w}px; height:{h}px; pointer-events:none;">
                   <line x1="{line_x1}" y1="{line_y1}" x2="{line_x2}" y2="{line_y2}"
-                        stroke="{badge_col}" stroke-width="3" stroke-dasharray="8 6" opacity="0.88" />
+                        stroke="{badge_col}" stroke-width="2.5" stroke-dasharray="8 6" opacity="0.9" />
                 </svg>
                 <div data-region-id="zoom_loupe_box" class="surface"
                      style="position:absolute; left:{lx}px; top:{ly}px; width:{lw}px; height:{lh}px;
-                            border:3px solid {badge_col}; border-radius:12px; overflow:hidden;">
-                  <div data-check-overflow="1" data-type-role="body"
+                            border:2px solid {badge_col}; border-radius:12px; overflow:hidden;">
+                  <div class="tabular-nums" data-check-overflow="1" data-type-role="body"
                        style="height:46px; padding:10px 16px; background:{tokens['surface_primary']};
-                              font-family:{tokens['font_mono']}; font-size:22px; font-weight:700; color:{badge_col};
-                              border-bottom:2px solid {tokens['border_subtle']};">
+                              font-family:{tokens['font_mono']}; font-size:22px; font-weight:700; letter-spacing:0.6px;
+                              font-variant-numeric: tabular-nums; color:{badge_col};
+                              border-bottom:1px solid {hairline_border};">
                     {grid_coords}
                   </div>
                   <div style="position:relative; width:100%; height:{lh - 46}px; {bg_style}">
@@ -498,19 +631,19 @@ class DesignSystemRenderer:
             {loupe_html}
             <div data-region-id="reticle"
                  style="position:absolute; left:{rx - rw // 2}px; top:{ry - rh // 2}px; width:{rw}px; height:{rh}px;
-                        border:3px solid {badge_col}; border-radius:8px; box-shadow:0 0 20px rgba(0,240,255,0.35);"></div>
+                        border:2px solid {badge_col}; border-radius:8px; box-shadow:0 0 22px rgba(0,240,255,0.32), inset 0 0 0 1px {hairline_border};"></div>
             <div data-region-id="hud_annotation_card" class="surface"
                  style="position:absolute; left:{card_left}px; top:{card_top}px; width:{card_w}px; max-height:205px;
                         padding:18px 26px; border-left:6px solid {badge_col}; overflow:hidden;">
               <div class="kicker" data-check-overflow="1" data-type-role="body">
                 {ep_pill_html}<span>{prov_class}</span>
               </div>
-              <div data-check-overflow="1" data-type-role="heading"
-                   style="font-family:{tokens['font_heading']}; font-size:31px; font-weight:700; margin-top:6px;">
+              <div class="heading-editorial" data-check-overflow="1" data-type-role="heading"
+                   style="font-size:31px; font-weight:700; letter-spacing:{tracking_heading}; font-variant-numeric: tabular-nums; margin-top:6px;">
                 {callout_title}
               </div>
               <div data-check-overflow="1" data-type-role="body"
-                   style="font-size:22px; color:{tokens['ink_muted']}; margin-top:4px;">
+                   style="font-size:22px; color:{tokens['ink_muted']}; font-variant-numeric: tabular-nums; margin-top:4px;">
                 {detail}
               </div>
             </div>
@@ -549,6 +682,10 @@ class DesignSystemRenderer:
         else:
             sz16 = tokens["safe_zones_16x9"]
             avoid_zones.append(("yt_duration_pill", tuple(sz16["yt_duration_avoid"])))
+            if "yt_scrub_bar_avoid" in sz16:
+                avoid_zones.append(("yt_scrub_bar", tuple(sz16["yt_scrub_bar_avoid"])))
+            if "yt_watermark_avoid" in sz16:
+                avoid_zones.append(("yt_watermark", tuple(sz16["yt_watermark_avoid"])))
             if captions_active and spec.component_type != "chapter_end_card":
                 avoid_zones.append(("caption_band", tuple(sz16["caption_band"])))
             if "hud_minimap_protect" in sz16:

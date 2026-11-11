@@ -52,6 +52,9 @@ class ViewportFocalAuditResult:
 
 class SafeZoneHeatmapQA:
     _FACE_CASCADE: Optional[cv2.CascadeClassifier] = None
+    DURATION_BADGE_EXCLUSION_NORM: Tuple[float, float, float, float] = (0.80, 0.83, 1.00, 1.00)
+    SQUINT_WIDTH: int = 160
+    SQUINT_HEIGHT: int = 90
 
     @classmethod
     def _get_face_cascade(cls) -> cv2.CascadeClassifier:
@@ -71,6 +74,56 @@ class SafeZoneHeatmapQA:
         vx1 = int(round(width * (1.0 - margin)))
         vy1 = int(round(height * (1.0 - margin)))
         return vx0, vy0, vx1, vy1
+
+    @classmethod
+    def compute_duration_badge_bounds(cls, width: int, height: int) -> Tuple[int, int, int, int]:
+        nx0, ny0, nx1, ny1 = cls.DURATION_BADGE_EXCLUSION_NORM
+        return (
+            int(round(width * nx0)),
+            int(round(height * ny0)),
+            int(round(width * nx1)),
+            int(round(height * ny1)),
+        )
+
+    @classmethod
+    def score_mobile_squint_legibility(cls, img_bgr: np.ndarray) -> Dict[str, float]:
+        """
+        Evaluates thumbnail legibility at true `160x90` mobile squint scale (`cv2.INTER_AREA`),
+        combining RMS luminance contrast, foreground-to-background dynamic range, and glyph edge acuity.
+        """
+        squint = cv2.resize(
+            img_bgr, (cls.SQUINT_WIDTH, cls.SQUINT_HEIGHT), interpolation=cv2.INTER_AREA
+        )
+        gray = cv2.cvtColor(squint, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        rms_contrast = float(np.std(gray))
+        p99, p10 = np.percentile(gray, [99.0, 10.0])
+        dyn_range = float(max(0.0, p99 - p10))
+        gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+        edge_acuity = float(np.mean(cv2.magnitude(gx, gy)))
+        squint_score = round(0.45 * rms_contrast + 0.16 * dyn_range + 0.30 * edge_acuity, 2)
+        return {
+            "squint_score": squint_score,
+            "rms_contrast_160x90": round(rms_contrast, 2),
+            "dynamic_range_p99_p10": round(dyn_range, 2),
+            "edge_acuity_160x90": round(edge_acuity, 2),
+        }
+
+    @classmethod
+    def verify_duration_badge_zone_clear(cls, img_bgr: np.ndarray) -> bool:
+        """
+        Asserts that the bottom-right YouTube duration-badge exclusion zone (`x >= 80%, y >= 83%`)
+        contains zero high-contrast glyph callouts, bright text strokes, or saliency peaks.
+        """
+        ih, iw = img_bgr.shape[:2]
+        dx0, dy0, dx1, dy1 = cls.compute_duration_badge_bounds(iw, ih)
+        sal = cls.compute_focal_saliency_map(img_bgr)
+        patch_sal = sal[dy0:dy1, dx0:dx1]
+        if patch_sal.size > 0 and float(np.max(patch_sal)) >= 0.50:
+            return False
+        patch_gray = cv2.cvtColor(img_bgr[dy0:dy1, dx0:dx1], cv2.COLOR_BGR2GRAY)
+        bright_ratio = float(np.mean(patch_gray >= 185)) if patch_gray.size > 0 else 0.0
+        return bright_ratio < 0.015
 
     @classmethod
     def compute_focal_saliency_map(cls, img_bgr: np.ndarray) -> np.ndarray:
@@ -104,13 +157,17 @@ class SafeZoneHeatmapQA:
         img_bgr: np.ndarray,
         center_ratio: float = 0.80,
         strict: bool = False,
+        enforce_duration_badge: Optional[bool] = None,
     ) -> ViewportFocalAuditResult:
         """
         Deterministically asserts that all high-contrast focal points (faces, dollar figures,
-        headlines, stamps/logos) stay strictly within the `center_ratio` (default 80%) center viewport.
+        headlines, stamps/logos) stay strictly within the `center_ratio` (default 80%) center viewport
+        and (for 16:9 thumbnails) stay clear of the bottom-right duration-badge exclusion zone.
         """
         ih, iw = img_bgr.shape[:2]
         vx0, vy0, vx1, vy1 = cls.compute_center_viewport_bounds(iw, ih, center_ratio=center_ratio)
+        check_duration_box = (iw > int(ih * 1.4)) if enforce_duration_badge is None else bool(enforce_duration_badge)
+        dx0, dy0, dx1, dy1 = cls.compute_duration_badge_bounds(iw, ih)
 
         hits: List[FocalPointHit] = []
         violations: List[str] = []
@@ -137,6 +194,10 @@ class SafeZoneHeatmapQA:
             if not inside:
                 violations.append(
                     f"Face focal point centroid ({cx:.1f}, {cy:.1f}) outside 80% center viewport {(vx0, vy0, vx1, vy1)}."
+                )
+            elif check_duration_box and (fx + fw > dx0 and fy + fh > dy0):
+                violations.append(
+                    f"Face focal bbox {(int(fx), int(fy), int(fx + fw), int(fy + fh))} intrudes into bottom-right duration-badge exclusion zone {(dx0, dy0, dx1, dy1)}."
                 )
 
         # 2. High-contrast dollar figures, headlines & logo/stamp clusters
@@ -181,6 +242,15 @@ class SafeZoneHeatmapQA:
                     f"High-contrast focal point ({x},{y},{x+w},{y+h}) centroid=({cx:.1f},{cy:.1f}) "
                     f"overlap={overlap_frac:.2f} violates 80% center viewport {(vx0, vy0, vx1, vy1)}."
                 )
+            elif check_duration_box and (x + w > dx0 and y + h > dy0):
+                violations.append(
+                    f"Focal point ({x},{y},{x+w},{y+h}) intrudes into bottom-right duration-badge exclusion zone {(dx0, dy0, dx1, dy1)}."
+                )
+
+        if check_duration_box and not cls.verify_duration_badge_zone_clear(img_bgr):
+            violations.append(
+                f"Bottom-right duration-badge exclusion zone {(dx0, dy0, dx1, dy1)} contains high-contrast clutter."
+            )
 
         passed = len(violations) == 0
         result = ViewportFocalAuditResult(
@@ -238,7 +308,9 @@ class SafeZoneHeatmapQA:
             cv2.LINE_AA,
         )
 
-        # 4. YouTube Mobile UI Chrome Overlays (hover icons, duration badge, red seekbar)
+        # Bottom-right duration badge & exclusion zone boundary
+        ex0, ey0, ex1, ey1 = cls.compute_duration_badge_bounds(iw, ih)
+        cv2.rectangle(canvas, (ex0, ey0), (ex1 - 2, ey1 - 2), (48, 68, 224), 2, cv2.LINE_AA)
         ui_layer = canvas.copy()
         # Top-right hover icons box (Watch Later / Queue)
         rx0, ry0 = int(iw * 0.90), int(ih * 0.035)
@@ -415,33 +487,48 @@ class SafeZoneHeatmapQA:
         ]
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         assert proc.stdin is not None
+        rc = -1
+        try:
+            f_idx = 0
+            cached_heat: Optional[np.ndarray] = None
+            cached_heat_alpha: Optional[np.ndarray] = None
+            while True:
+                ok, frame = cap.read()
+                if not ok or frame is None:
+                    break
+                f_arr = frame.astype(np.float32)
+                if include_heatmap:
+                    # Recompute saliency every 6 frames (200ms) for smooth, ultra-fast QA encoding
+                    if f_idx % 6 == 0 or cached_heat is None:
+                        small = cv2.resize(frame, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
+                        sal_s = cls.compute_focal_saliency_map(small)
+                        sal_full = cv2.resize(sal_s, (w, h), interpolation=cv2.INTER_LINEAR)
+                        cached_heat = cv2.applyColorMap((sal_full * 255.0).astype(np.uint8), cv2.COLORMAP_JET).astype(np.float32)
+                        cached_heat_alpha = np.clip((sal_full - 0.42) * 0.34, 0.0, 0.22)[:, :, None]
+                    assert cached_heat is not None and cached_heat_alpha is not None
+                    f_arr = f_arr * (1.0 - cached_heat_alpha) + cached_heat * cached_heat_alpha
 
-        f_idx = 0
-        cached_heat: Optional[np.ndarray] = None
-        cached_heat_alpha: Optional[np.ndarray] = None
-        while True:
-            ok, frame = cap.read()
-            if not ok or frame is None:
-                break
-            f_arr = frame.astype(np.float32)
-            if include_heatmap:
-                # Recompute saliency every 6 frames (200ms) for smooth, ultra-fast QA encoding
-                if f_idx % 6 == 0 or cached_heat is None:
-                    small = cv2.resize(frame, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
-                    sal_s = cls.compute_focal_saliency_map(small)
-                    sal_full = cv2.resize(sal_s, (w, h), interpolation=cv2.INTER_LINEAR)
-                    cached_heat = cv2.applyColorMap((sal_full * 255.0).astype(np.uint8), cv2.COLORMAP_JET).astype(np.float32)
-                    cached_heat_alpha = np.clip((sal_full - 0.42) * 0.34, 0.0, 0.22)[:, :, None]
-                assert cached_heat is not None and cached_heat_alpha is not None
-                f_arr = f_arr * (1.0 - cached_heat_alpha) + cached_heat * cached_heat_alpha
+                blended = np.clip(f_arr * inv_alpha + overlay_f32 * alpha_f32, 0, 255).astype(np.uint8)
+                proc.stdin.write(blended.tobytes())
+                f_idx += 1
 
-            blended = np.clip(f_arr * inv_alpha + overlay_f32 * alpha_f32, 0, 255).astype(np.uint8)
-            proc.stdin.write(blended.tobytes())
-            f_idx += 1
-
-        cap.release()
-        proc.stdin.close()
-        if proc.wait() != 0:
+            proc.stdin.close()
+            rc = proc.wait(timeout=120.0)
+        except Exception:
+            proc.kill()
+            tmp_out.unlink(missing_ok=True)
+            raise
+        finally:
+            cap.release()
+            if proc.stdin and not proc.stdin.closed:
+                try:
+                    proc.stdin.close()
+                except Exception:
+                    pass
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5.0)
+        if rc != 0:
             tmp_out.unlink(missing_ok=True)
             raise RuntimeError(f"Failed burning Shorts safe-zone mask onto {out_mp4}")
 

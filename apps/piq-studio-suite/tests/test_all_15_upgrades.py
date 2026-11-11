@@ -29,14 +29,12 @@ import piq_engine
 from piq_audio_engine import (
     BroadcastStemMixer,
     MultiLanguageAudioExporter,
-    VoiceProsodyAndVocalChain,
 )
 from piq_broll_engine import ExhibitDocumentSpec, SharedArchivalVault, VisualExhibitAnimator
 from piq_engine.audio_gate import AudioGate
-from piq_engine.cli import get_build_root, resolve_build_root
+from piq_engine.cli import get_build_root
 from piq_packaging_engine import (
     DesktopReleaseBundler,
-    HighCPMMetadataEngineer,
     SafeZoneHeatmapQA,
     YouTubeStudioUploader,
 )

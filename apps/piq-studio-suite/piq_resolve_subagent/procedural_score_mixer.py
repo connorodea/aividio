@@ -20,7 +20,6 @@ from typing import Dict, List
 
 import numpy as np
 
-from .cpm_retention_planner import EditDecisionPlan
 
 
 class ProceduralDocumentaryMixer:
@@ -145,6 +144,7 @@ class ProceduralDocumentaryMixer:
                 str(out_ducked_score_wav),
             ],
             check=True,
+            timeout=180.0,
         )
 
         # Step 2: Final-bus mix + single final-stage -14 LUFS loudness normalization
@@ -165,6 +165,7 @@ class ProceduralDocumentaryMixer:
                 str(out_master_mix_wav),
             ],
             check=True,
+            timeout=180.0,
         )
 
         return {

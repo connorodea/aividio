@@ -303,8 +303,6 @@ class Renderer:
             audio_manifest = json.loads((self.build_dir / "audio" / "audio_manifest.json").read_text(encoding="utf-8"))
             audio_by_chapter = {item["chapter_index"]: item for item in audio_manifest}
 
-            ch01_approved = exports_dir / "PowerInQuestion_Scene_01_Master_1080p.mp4"
-            ch01_final = self.render_dir / "ch01_final.mp4"
             rendered_chapters = []
 
             total_chs = len(chapters)

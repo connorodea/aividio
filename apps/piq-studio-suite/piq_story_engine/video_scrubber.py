@@ -27,7 +27,7 @@ import cv2
 import numpy as np
 import pytesseract
 
-from .schemas import BRollVideoWindow, EvidenceVault, SoundbiteLead, VideoEvidenceLeads
+from .schemas import BRollVideoWindow, EvidenceVault, SoundbiteLead
 
 PIQ_BANNED_OCR_STRINGS = [
     "will begin", "shortly", "click to", "download", "subscribe",
@@ -141,22 +141,26 @@ class ThreeTierVideoScrubber:
         def _sweep_one(idx_and_tgt: Tuple[int, str]) -> None:
             idx, tgt = idx_and_tgt
             spec = tgt if tgt.startswith(("http://", "https://")) else f"ytsearch{max_per_search}:{tgt}"
-            subprocess.run(
-                [
-                    "yt-dlp",
-                    "--skip-download",
-                    "--write-subs",
-                    "--write-auto-subs",
-                    "--write-info-json",
-                    "--sub-langs", "en.*,en",
-                    "--sub-format", "vtt",
-                    "-o", str(vtt_dir / f"t{idx:02d}_%(id)s.%(ext)s"),
-                    spec,
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
+            try:
+                subprocess.run(
+                    [
+                        "yt-dlp",
+                        "--skip-download",
+                        "--write-subs",
+                        "--write-auto-subs",
+                        "--write-info-json",
+                        "--sub-langs", "en.*,en",
+                        "--sub-format", "vtt",
+                        "-o", str(vtt_dir / f"t{idx:02d}_%(id)s.%(ext)s"),
+                        spec,
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=45.0,
+                )
+            except subprocess.TimeoutExpired:
+                pass
 
         if targets:
             with ThreadPoolExecutor(max_workers=min(6, len(targets))) as pool:
@@ -242,8 +246,14 @@ class ThreeTierVideoScrubber:
         if not leads:
             return leads
         try:
-            from faster_whisper import WhisperModel
-            model = WhisperModel(whisper_size, device="cpu", compute_type="int8")
+            cache = getattr(self.__class__, "_WHISPER_CACHE", None)
+            if cache is None:
+                cache = {}
+                setattr(self.__class__, "_WHISPER_CACHE", cache)
+            if whisper_size not in cache:
+                from faster_whisper import WhisperModel
+                cache[whisper_size] = WhisperModel(whisper_size, device="cpu", compute_type="int8")
+            model = cache[whisper_size]
         except Exception:
             return leads
 
@@ -258,17 +268,22 @@ class ThreeTierVideoScrubber:
             raw_wav = aud_dir / f"{lead.bite_id}_raw.wav"
             master_wav = aud_dir / f"{lead.bite_id}_master48k.wav"
 
-            subprocess.run(
-                [
-                    "yt-dlp",
-                    "-x", "--audio-format", "wav",
-                    "--download-sections", f"*{pad_st:.2f}-{pad_en:.2f}",
-                    "-o", str(raw_wav),
-                    lead.source_url,
-                ],
-                check=False,
-                capture_output=True,
-            )
+            try:
+                subprocess.run(
+                    [
+                        "yt-dlp",
+                        "-x", "--audio-format", "wav",
+                        "--download-sections", f"*{pad_st:.2f}-{pad_en:.2f}",
+                        "-o", str(raw_wav),
+                        lead.source_url,
+                    ],
+                    check=False,
+                    capture_output=True,
+                    timeout=60.0,
+                )
+            except subprocess.TimeoutExpired:
+                raw_wav.unlink(missing_ok=True)
+                continue
             if raw_wav.exists() and raw_wav.stat().st_size > 4000:
                 segs, _ = model.transcribe(str(raw_wav), language="en", word_timestamps=True)
                 seg_list = list(segs)
@@ -282,17 +297,21 @@ class ThreeTierVideoScrubber:
                     lead.word_locked_whisper = True
 
                     # Master trimmed archival soundbite to 48kHz stereo -14 LUFS with subtle broadcast presence
-                    subprocess.run(
-                        [
-                            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                            "-ss", f"{rel_st:.3f}", "-t", f"{max(0.5, rel_en - rel_st):.3f}",
-                            "-i", str(raw_wav),
-                            "-af", "highpass=f=95,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000",
-                            "-ac", "2", "-c:a", "pcm_s16le",
-                            str(master_wav),
-                        ],
-                        check=False,
-                    )
+                    try:
+                        subprocess.run(
+                            [
+                                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                                "-ss", f"{rel_st:.3f}", "-t", f"{max(0.5, rel_en - rel_st):.3f}",
+                                "-i", str(raw_wav),
+                                "-af", "highpass=f=95,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000",
+                                "-ac", "2", "-c:a", "pcm_s16le",
+                                str(master_wav),
+                            ],
+                            check=False,
+                            timeout=60.0,
+                        )
+                    except subprocess.TimeoutExpired:
+                        master_wav.unlink(missing_ok=True)
         return leads
 
     @staticmethod
@@ -320,12 +339,13 @@ class ThreeTierVideoScrubber:
         """
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
         cap = cv2.VideoCapture(str(raw_video))
-        if not cap.isOpened():
+        try:
+            if not cap.isOpened():
+                return None
+            cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, st_sec + 1.0) * 1000.0)
+            ok, frame = cap.read()
+        finally:
             cap.release()
-            return None
-        cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, st_sec + 1.0) * 1000.0)
-        ok, frame = cap.read()
-        cap.release()
         if not ok or frame is None:
             return None
 
@@ -351,15 +371,18 @@ class ThreeTierVideoScrubber:
                 str(out_mp4),
             ],
             check=True,
+            timeout=120.0,
         )
 
         # Verify motion > 1.8 and OCR clean on the normalized 1080p clip
         vcap = cv2.VideoCapture(str(out_mp4))
-        vcap.set(cv2.CAP_PROP_POS_FRAMES, 15)
-        ok1, f1 = vcap.read()
-        vcap.set(cv2.CAP_PROP_POS_FRAMES, min(int(dur_sec * 30) - 3, 60))
-        ok2, f2 = vcap.read()
-        vcap.release()
+        try:
+            vcap.set(cv2.CAP_PROP_POS_FRAMES, 15)
+            ok1, f1 = vcap.read()
+            vcap.set(cv2.CAP_PROP_POS_FRAMES, min(int(dur_sec * 30) - 3, 60))
+            ok2, f2 = vcap.read()
+        finally:
+            vcap.release()
 
         if not (ok1 and ok2 and f1 is not None and f2 is not None):
             out_mp4.unlink(missing_ok=True)
@@ -408,17 +431,22 @@ class ThreeTierVideoScrubber:
             dl_st = max(0.0, lead.start_sec - 1.5)
             dl_en = dl_st + 9.0
             raw_mp4 = raw_dir / f"src_{idx:02d}.mp4"
-            subprocess.run(
-                [
-                    "yt-dlp",
-                    "-f", "bestvideo[height<=1080][ext=mp4]/best[height<=1080]",
-                    "--download-sections", f"*{dl_st:.2f}-{dl_en:.2f}",
-                    "-o", str(raw_mp4),
-                    lead.source_url,
-                ],
-                check=False,
-                capture_output=True,
-            )
+            try:
+                subprocess.run(
+                    [
+                        "yt-dlp",
+                        "-f", "bestvideo[height<=1080][ext=mp4]/best[height<=1080]",
+                        "--download-sections", f"*{dl_st:.2f}-{dl_en:.2f}",
+                        "-o", str(raw_mp4),
+                        lead.source_url,
+                    ],
+                    check=False,
+                    capture_output=True,
+                    timeout=60.0,
+                )
+            except subprocess.TimeoutExpired:
+                raw_mp4.unlink(missing_ok=True)
+                continue
             if raw_mp4.exists() and raw_mp4.stat().st_size > 10000:
                 clean_mp4 = broll_out_dir / f"tier3_src{idx:02d}_clean1080.mp4"
                 aud = self.normalize_and_audit_broll_slice(raw_mp4, 0.5, 6.0, clean_mp4)
@@ -442,13 +470,14 @@ class ThreeTierVideoScrubber:
     ) -> List[BRollVideoWindow]:
         windows: List[BRollVideoWindow] = []
         cap = cv2.VideoCapture(str(video_path))
-        if not cap.isOpened():
-            cap.release()
-            return windows
+        try:
+            if not cap.isOpened():
+                return windows
 
-        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-        total_f = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        cap.release()
+            fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+            total_f = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        finally:
+            cap.release()
         step_s = max(2.0, sample_every_sec)
         total_s = total_f / fps
         out_root = broll_out_dir or (self.work_dir / "tier3_verified_broll")

@@ -20,9 +20,7 @@ if str(ROOT) not in sys.path:
 
 from piq_shorts_engine import (
     SHORTS_SAFE_ZONE,
-    PeakSegmentSelector,
     ShortsAssemblerAndAuditor,
-    VerticalPostAuditGate,
     VerticalReframerAndExhibitEngine,
     assert_zero_imagedraw_and_subtitle_bloat,
 )

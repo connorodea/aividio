@@ -1,21 +1,15 @@
 """
-Truthful Packaging, Separated YouTube Operations, Self-Contained 9:16 Shorts &
-Cautious Analytics Correlator (`studio_core/packaging.py`)
+Truthful Packaging, Separated YouTube Operations, Multi-Beat VideoToolbox 9:16 Shorts &
+Cautious Analytics Correlator (`studio_core/packaging.py`, v2.2.0)
 
-Fixes:
+Fixes & Upgrades:
 1. Generates 3 distinct, story-truthful title & thumbnail concepts (never labeled "proven winner",
    zero guaranteed CPM/reach claims, zero irrelevant Wall Street scandal keywords, zero fake redaction bars).
-2. Previews all 3 thumbnail concepts at mobile scale (`360x202` and `160x90`).
-3. Explicitly separates 7 YouTube Studio / Data API operations with independent verification statuses:
-   - `video_upload`
-   - `thumbnail_set`
-   - `native_ab_experiment_enrollment` (NEVER conflated with sequential `thumbnails.set` replacement!)
-   - `comment_post`
-   - `comment_pin` (explicitly marked unsupported by YouTube Data API v3 unless confirmed in Studio UI!)
-   - `end_screen_artwork`
-   - `clickable_end_screen_elements`
-4. Builds `9:16` companion Shorts (`1080x1920`) around a complete, understandable claim with its own
-   hook, evidence, payoff, source attribution, and redesigned vertical layout.
+2. Previews all 3 thumbnail concepts at mobile scale (`360x202` and `168x94`).
+3. Explicitly separates 7 YouTube Studio / Data API operations with independent verification statuses.
+4. Builds `9:16` companion Shorts (`1080x1920`) around a complete, understandable claim with multi-beat
+   visual slicing (Hook -> Evidence -> Payoff windows), redesigned 9:16 vertical layout, and
+   `HardwareEncoderSelector` (`h264_videotoolbox`) acceleration.
 5. Correlates retention/CTR analytics with editorial markers cautiously when sample sizes are sufficient.
 """
 from __future__ import annotations
@@ -25,8 +19,6 @@ import html
 import json
 import textwrap
 from pathlib import Path
-import shutil
-import subprocess
 from typing import Any, Dict, List, Optional
 
 import cv2
@@ -34,8 +26,9 @@ import numpy as np
 
 from .audio_post import AudioPostEngine
 from .browser_worker import SingleOwnerBrowserWorker
-from .cache_and_jobs import DependencyCache, GlobalResourceBudget
+from .cache_and_jobs import GlobalResourceBudget, atomic_write_json, run_media_subprocess
 from .design_system import DesignSystemRenderer
+from .renderers import HardwareEncoderSelector
 from .schemas import ChannelProfile, EpisodeSpec, GraphicOverlaySpec
 
 
@@ -72,7 +65,7 @@ class NativeLocalizationProvider:
         deepl_api_key: Optional[str] = None,
         gemini_api_key: Optional[str] = None,
         native_voice_map: Optional[Dict[str, str]] = None,
-        custom_translator: Optional[ Any ] = None,
+        custom_translator: Optional[Any] = None,
     ):
         import os
         self.enabled = bool(enabled)
@@ -145,11 +138,63 @@ class NativeLocalizationProvider:
         return [str(x) for x in arr]
 
 
-
 class TruthfulPackagingEngine:
+    LONGFORM_CAPTION_POLICY: Dict[str, Any] = {
+        "aspect_ratio": "16:9",
+        "delivery_mode": "soft_sidecar_srt_vtt",
+        "burn_in_longform": False,
+        "max_chars_per_line": 42,
+        "max_lines": 2,
+        "target_cps_range": [14, 19],
+        "min_cue_hold_sec": 1.1,
+        "visual_reset_gap_frames": 2,
+        "rationale": "Keep 16:9 long-form primary documents, charts, and archival exhibits unobstructed via soft .srt/.vtt tracks.",
+    }
+    SHORT_SAFE_ZONE_9X16: Dict[str, Any] = {
+        "x_min": 68,
+        "x_max": 888,
+        "y_min": 280,
+        "y_max": 1460,
+        "right_rail_avoid": [912, 760, 1080, 1780],
+        "bottom_chrome_avoid": [0, 1460, 1080, 1920],
+        "top_chrome_avoid": [0, 0, 1080, 280],
+    }
+
     def __init__(self, browser_worker: SingleOwnerBrowserWorker, design_renderer: DesignSystemRenderer):
         self.worker = browser_worker
         self.design = design_renderer
+
+    @classmethod
+    def enforce_short_vertical_safe_zone(
+        cls,
+        stage_y0: int,
+        stage_y1: int,
+        overlay_boxes: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Verifies 9:16 video stage & vertical plates sit strictly inside `y: 280..1460`, clear of right-rail & bottom chrome."""
+        y_min = int(cls.SHORT_SAFE_ZONE_9X16["y_min"])
+        y_max = int(cls.SHORT_SAFE_ZONE_9X16["y_max"])
+        rr_x0 = int(cls.SHORT_SAFE_ZONE_9X16["right_rail_avoid"][0])
+        if stage_y0 < y_min or stage_y1 > y_max:
+            raise ValueError(
+                f"9:16 Short stage y={stage_y0}..{stage_y1} violates vertical safe-zone y: {y_min}..{y_max}"
+            )
+        for reg_name, box in (overlay_boxes or {}).items():
+            bx0, by0, bx1, by1 = int(box[0]), int(box[1]), int(box[2]), int(box[3])
+            if by0 < y_min or by1 > y_max:
+                raise ValueError(
+                    f"9:16 Short overlay '{reg_name}' y={by0}..{by1} violates vertical safe-zone y: {y_min}..{y_max}"
+                )
+            if bx1 > rr_x0 and by1 > int(cls.SHORT_SAFE_ZONE_9X16["right_rail_avoid"][1]):
+                raise ValueError(
+                    f"9:16 Short overlay '{reg_name}' x={bx0}..{bx1} intrudes into YouTube Shorts right-rail icons (x >= {rr_x0})"
+                )
+        return {
+            "y_range": [y_min, y_max],
+            "stage_y_bounds": [stage_y0, stage_y1],
+            "right_rail_clear_x_max": rr_x0,
+            "verified": True,
+        }
 
     def generate_packaging_concepts(
         self,
@@ -161,13 +206,14 @@ class TruthfulPackagingEngine:
         out_dir.mkdir(parents=True, exist_ok=True)
         tokens = profile.design_tokens
         primary_claim = spec.claims[0].statement if spec.claims else spec.title_working
+        short_topic = spec.title_working[:38].strip()
 
         if profile.channel_id == "six_insider":
             concepts_meta = [
                 (
                     "concept_A_evidence_breakdown",
                     "confirmed_vs_inference",
-                    f"{spec.title_working}: Confirmed Details vs Frame Analysis",
+                    f"{short_topic}: Confirmed Details vs Frame Analysis",
                     "CONFIRMED + INFERENCE",
                     spec.title_working[:34].upper(),
                     "Frame-by-Frame Map & Gameplay Breakdown",
@@ -175,7 +221,7 @@ class TruthfulPackagingEngine:
                 (
                     "concept_B_map_geography",
                     "geography_focus",
-                    f"How Port Gellhorn Connects to Leonida's Highway Grid ({spec.title_working})",
+                    f"How Port Gellhorn Connects to Leonida ({short_topic})",
                     "MAP & ROUTE ANALYSIS",
                     "EXIT 17 // ROUTE 27",
                     "Official Trailer Signage vs Community Speculation",
@@ -183,7 +229,7 @@ class TruthfulPackagingEngine:
                 (
                     "concept_C_open_question",
                     "specific_question",
-                    f"What the Latest Official Footage Actually Confirms About {spec.title_working}",
+                    f"What Official Footage Confirms About {short_topic}",
                     "EVIDENCE AUDIT",
                     "WHAT IS REAL?",
                     "Separating Official Captures from Unverified Rumors",
@@ -194,7 +240,7 @@ class TruthfulPackagingEngine:
                 (
                     "concept_A_documented_record",
                     "evidence_focus",
-                    f"{spec.title_working}: What the Public Record Shows",
+                    f"{short_topic}: What the Public Record Shows",
                     "PUBLIC AUDIT RECORD",
                     spec.title_working[:32].upper(),
                     "Primary Documents & Attributed Testimony",
@@ -202,7 +248,7 @@ class TruthfulPackagingEngine:
                 (
                     "concept_B_competing_arguments",
                     "policy_tradeoff",
-                    f"Inside the Debate Over {spec.title_working}",
+                    f"Inside the Debate Over {short_topic}",
                     "TWO COMPETING CASES",
                     "COST VS. CAPACITY",
                     "Comparing Committee Proposals & Oversight Warnings",
@@ -210,7 +256,7 @@ class TruthfulPackagingEngine:
                 (
                     "concept_C_chronology",
                     "timeline_focus",
-                    f"How {spec.title_working} Shifted From Initial Forecast to Current Reality",
+                    f"How {short_topic} Shifted From Forecast to Reality",
                     "2022 -> 2026 RECORD",
                     "HOW IT CHANGED",
                     "Tracing Every Verified Revision on the Record",
@@ -267,7 +313,7 @@ class TruthfulPackagingEngine:
                 PackagingConcept(
                     concept_id=cid,
                     angle_type=angle,
-                    title=title_txt[:95],
+                    title=title_txt[:70],
                     thumbnail_png=str(thumb_p),
                     mobile_preview_ok=mob_contrast_ok,
                     experiment_status="untested_hypothesis",
@@ -275,11 +321,9 @@ class TruthfulPackagingEngine:
             )
             rendered_thumbs.append((f"{cid} ({title_txt[:46]}...)", bgr))
 
-        # Mobile-scale preview sheet (360x202 feed card + 168x94 compact sidebar scale)
         mob_sheet = out_dir / "mobile_thumbnail_preview_sheet.png"
         self._render_mobile_preview_sheet(concepts, rendered_thumbs, mob_sheet)
 
-        # Essential truthful metadata (chapters + primary source citations, zero CPM hype)
         chapters_lines = []
         seen_ch = set()
         cur_s = 0.0
@@ -288,10 +332,14 @@ class TruthfulPackagingEngine:
                 seen_ch.add(seg.chapter_index)
                 m = int(cur_s) // 60
                 s = int(cur_s) % 60
-                chapters_lines.append(f"{m:02d}:{s:02d} {seg.chapter_title}")
+                ch_lbl = seg.chapter_title
+                if seg.is_sponsor_segment and not ch_lbl.lower().startswith("[sponsor]"):
+                    ch_lbl = f"[Sponsor] {ch_lbl}"
+                chapters_lines.append(f"{m:02d}:{s:02d} {ch_lbl}")
             cur_s += max(4.0, seg.duration_sec)
 
         source_lines = [f"- {sr.title} ({sr.provenance}, {sr.date}): {sr.url_or_locator}" for sr in spec.sources]
+        spec.caption_settings.burn_in_longform = False
         metadata_payload = {
             "channel_id": profile.channel_id,
             "episode_id": spec.episode_id,
@@ -300,17 +348,14 @@ class TruthfulPackagingEngine:
             "mobile_preview_sheet": str(mob_sheet),
             "chapters": chapters_lines,
             "attributed_sources": source_lines,
+            "caption_policy": dict(self.LONGFORM_CAPTION_POLICY),
             "publishing_operations_status": self.verify_publishing_operations_status(live_api_enabled=False),
         }
-        (out_dir / "packaging_manifest.json").write_text(json.dumps(metadata_payload, indent=2), encoding="utf-8")
+        atomic_write_json(out_dir / "packaging_manifest.json", metadata_payload)
         return metadata_payload
 
     @staticmethod
     def verify_publishing_operations_status(live_api_enabled: bool = False) -> Dict[str, Dict[str, str]]:
-        """
-        Explicitly separates all 7 publishing/packaging operations and reports honest capability/verification state.
-        Never conflates file generation, sequential thumbnail overwrite, or comment creation with live Studio actions!
-        """
         gate_state = "not_executed_by_policy" if not live_api_enabled else "pending_verification"
         return {
             "video_upload": {
@@ -367,7 +412,6 @@ class TruthfulPackagingEngine:
             feed = cv2.resize(bgr, (360, 202), interpolation=cv2.INTER_AREA)
             compact = cv2.resize(bgr, (168, 94), interpolation=cv2.INTER_AREA)
             sheet[64 : 64 + 202, x0 : x0 + 360] = feed
-            # Duration badge simulation in bottom-right of 360x202 mobile feed card
             wrapped = textwrap.wrap(concept.title, width=42)
             l1 = wrapped[0] if wrapped else concept.title
             l2 = (wrapped[1] + ("..." if len(wrapped) > 2 else "")) if len(wrapped) > 1 else ""
@@ -391,14 +435,14 @@ class TruthfulPackagingEngine:
     ) -> Dict[str, Any]:
         """
         Builds a companion 9:16 (1080x1920) Short around a complete, self-contained claim
-        (Hook -> Evidence -> Payoff) with redesigned 9:16 vertical graphics (never center-cropping 16:9 graphics!).
+        (Hook -> Evidence -> Payoff) with multi-beat visual slicing, redesigned 9:16 vertical graphics,
+        and Apple Silicon `h264_videotoolbox` acceleration.
         """
         out_dir.mkdir(parents=True, exist_ok=True)
         claim = spec.claims[0]
         src = next((s for s in spec.sources if s.source_id in claim.source_ids), spec.sources[0])
-        vid_asset = next((a for a in spec.assets if a.kind == "video"), spec.assets[0])
+        vid_assets = [a for a in spec.assets if a.kind == "video"] or [spec.assets[0]]
 
-        # Build dedicated 9:16 graphic plate via DesignSystemRenderer (vertical layout, safe of Shorts right-rail & bottom chrome)
         ep_status = claim.epistemic_status if profile.require_epistemic_badges else ""
         vert_graphic = GraphicOverlaySpec(
             graphic_id=f"{spec.episode_id}_short_card_9x16",
@@ -413,10 +457,27 @@ class TruthfulPackagingEngine:
             },
         )
         vert_png = out_dir / "short_overlay_9x16.png"
-        self.design.render_graphic_plate(profile, vert_graphic, vert_png, captions_active=False)
+        sz9 = self.SHORT_SAFE_ZONE_9X16
+        vert_res = self.design.render_graphic_plate(
+            profile,
+            vert_graphic,
+            vert_png,
+            captions_active=False,
+            protected_boxes=[
+                tuple(sz9["top_chrome_avoid"]),
+                tuple(sz9["bottom_chrome_avoid"]),
+                tuple(sz9["right_rail_avoid"]),
+            ],
+        )
+        stage_y0, stage_h = 340, 608
+        safe_zone_report = self.enforce_short_vertical_safe_zone(
+            stage_y0=stage_y0,
+            stage_y1=stage_y0 + stage_h,
+            overlay_boxes=vert_res.bounding_boxes,
+        )
 
-        # Extract ~24s self-contained audio excerpt from Episode's first segment (or full if <35s)
-        short_dur = min(28.0, max(12.0, sum(max(4.0, s.duration_sec) for s in spec.narration_segments[:2])))
+        non_sp_segs = [s for s in spec.narration_segments if not s.is_sponsor_segment] or spec.narration_segments
+        short_dur = min(28.0, max(12.0, sum(max(4.0, s.duration_sec) for s in non_sp_segs[:2])))
         stems_dir = out_dir / "short_stems"
         short_spec = EpisodeSpec(
             schema_version=spec.schema_version,
@@ -432,58 +493,95 @@ class TruthfulPackagingEngine:
             audio_sample_rate=spec.audio_sample_rate,
             script_sha256=spec.script_sha256,
             sources_sha256=spec.sources_sha256,
-            narration_segments=spec.narration_segments[:1],
+            narration_segments=non_sp_segs[:1],
             claims=[claim],
             sources=[src],
-            assets=[vid_asset],
+            assets=vid_assets[:3],
             shot_decisions=[],
         )
+        short_spec.caption_settings.burn_in_longform = False
+        short_spec.caption_settings.standalone_srt = True
+        short_spec.caption_settings.standalone_vtt = True
+        short_spec.caption_settings.max_chars_per_line = 42
+        short_spec.caption_settings.max_lines = 2
         mix_rec = audio_engine.build_episode_stems_and_mix(short_spec, profile, stems_dir)
         use_dur = min(short_dur, mix_rec.duration_sec)
         short_mp4 = out_dir / f"{spec.episode_id}_short_1080x1920.mp4"
         fps_str = f"{profile.rate.num}/{profile.rate.den}"
+        enc_id, vcodec_args = HardwareEncoderSelector.select_h264_encoder(use_proxies=False)
 
-        # Compose 9:16 vertical video: upper 1080x1120 clean letterbox/subject frame over themed vertical stage + native 9:16 graphic
+        # Multi-beat visual slicing (Hook -> Evidence -> Payoff) across available video windows
+        num_beats = 3 if use_dur >= 9.0 else 2
+        beat_dur = round(use_dur / num_beats, 4)
+        inputs: List[str] = []
+        v_Parts: List[str] = []
+        for b_idx in range(num_beats):
+            va = vid_assets[b_idx % len(vid_assets)]
+            b_len = (use_dur - beat_dur * (num_beats - 1)) if b_idx == num_beats - 1 else beat_dur
+            max_start = max(0.2, (va.duration_sec or 8.0) - b_len - 0.3)
+            ss_val = min(max_start, 0.4 + b_idx * 2.6)
+            if (va.duration_sec or 0.0) < ss_val + b_len + 0.05:
+                inputs.extend(["-stream_loop", "-1", "-ss", f"{ss_val:.4f}", "-t", f"{b_len:.4f}", "-i", va.original_path])
+            else:
+                inputs.extend(["-ss", f"{ss_val:.4f}", "-t", f"{b_len:.4f}", "-i", va.original_path])
+            v_Parts.append(
+                f"[{b_idx}:v]scale=1080:{stage_h}:flags=lanczos,setsar=1/1,fps={fps_str},"
+                f"trim=duration={b_len:.4f},setpts=PTS-STARTPTS[vb{b_idx}]"
+            )
+
+        concat_in = "".join(f"[vb{i}]" for i in range(num_beats))
+        png_idx = num_beats
+        aud_idx = num_beats + 1
+        inputs.extend(["-framerate", fps_str, "-i", str(vert_png)])
+        inputs.extend(["-i", mix_rec.final_mix_wav])
+
         surf_hex = profile.design_tokens["surface_primary"].lstrip("#")
+        flt_complex = (
+            ";".join(v_Parts)
+            + f";{concat_in}concat=n={num_beats}:v=1:a=0[vid];"
+            + f"color=c=0x{surf_hex}:s=1080x1920:r={fps_str}:d={use_dur:.4f}[bg];"
+            + f"[bg][vid]overlay=0:{stage_y0}[stage];"
+            + f"[{png_idx}:v]format=rgba,loop=loop=-1:size=1:start=0,fps={fps_str},trim=duration={use_dur:.4f},setpts=PTS-STARTPTS,fade=t=in:st=0.2:d=0.3:alpha=1[ov];"
+            + "[stage][ov]overlay=0:0:format=auto,format=yuv420p[vout]"
+        )
+
         with budget.acquire("encode"):
-            subprocess.run(
+            run_media_subprocess(
                 [
                     "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                    "-ss", "2.4", "-stream_loop", "-1", "-t", f"{use_dur:.4f}", "-i", vid_asset.original_path,
-                    "-loop", "1", "-framerate", fps_str, "-t", f"{use_dur:.4f}", "-i", str(vert_png),
-                    "-i", mix_rec.final_mix_wav,
-                    "-filter_complex",
-                    (
-                        f"color=c=0x{surf_hex}:s=1080x1920:r={fps_str}:d={use_dur:.4f}[bg];"
-                        f"[0:v]scale=1080:608:flags=lanczos,setsar=1/1[vid];"
-                        f"[bg][vid]overlay=0:340[stage];"
-                        f"[1:v]format=rgba,fade=t=in:st=0.2:d=0.3:alpha=1[ov];"
-                        f"[stage][ov]overlay=0:0:format=auto,format=yuv420p[vout]"
-                    ),
-                    "-map", "[vout]", "-map", "2:a:0",
+                    *inputs,
+                    "-filter_complex", flt_complex,
+                    "-map", "[vout]", "-map", f"{aud_idx}:a:0",
                     "-t", f"{use_dur:.4f}",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
+                    *vcodec_args,
                     "-c:a", "aac", "-b:a", "256k", "-ar", "48000",
                     "-movflags", "+faststart",
                     str(short_mp4),
                 ],
+                timeout_sec=180.0,
                 check=True,
             )
 
         short_srt = out_dir / f"{spec.episode_id}_short.srt"
         short_vtt = out_dir / f"{spec.episode_id}_short.vtt"
-        audio_engine.align_captions_post_timing(profile, mix_rec, short_srt, short_vtt)
+        short_cues = audio_engine.align_captions_post_timing(profile, mix_rec, short_srt, short_vtt)
 
         meta = {
             "short_mp4": str(short_mp4),
             "short_srt": str(short_srt),
+            "short_vtt": str(short_vtt),
+            "caption_cues": len(short_cues),
+            "caption_delivery_policy": "soft_sidecar_srt_vtt_zero_burn_in",
+            "safe_zone_9x16": safe_zone_report,
             "resolution": "1080x1920",
+            "encoder_id": enc_id,
+            "visual_beats": num_beats,
             "duration_sec": round(use_dur, 3),
             "self_contained_claim": claim.statement,
             "source_context": f"{src.title} ({src.provenance}, {src.date})",
             "related_longform_episode_id": spec.episode_id,
         }
-        (out_dir / "short_manifest.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        atomic_write_json(out_dir / "short_manifest.json", meta)
         return meta
 
 
@@ -499,36 +597,34 @@ def correlate_retention_with_editorial_markers(
     """
     if sample_views < 250:
         return {
-            "status": "insufficient_sample_size",
+            "confidence": "insufficient_sample_size",
             "sample_views": sample_views,
-            "caution": "Fewer than 250 views; do not draw editorial conclusions or enforce timestamp rules from small-sample noise.",
-            "observations": [],
+            "confounded_by_packaging_change": packaging_changed_mid_window,
+            "correlations": [],
+            "caution": "Sample size (<250 views) is too small to draw statistically reliable retention conclusions.",
         }
 
-    cautions = []
-    if packaging_changed_mid_window:
-        cautions.append("Confounding change: title/thumbnail changed during observation window; CTR and early retention shifts are mixed.")
-
-    observations = []
+    observations: List[Dict[str, Any]] = []
     for mk in editorial_markers:
         t_s = float(mk.get("sec", 0.0))
-        before = [pt["retention_pct"] for pt in retention_curve if t_s - 6.0 <= pt["sec"] <= t_s]
-        after = [pt["retention_pct"] for pt in retention_curve if t_s < pt["sec"] <= t_s + 8.0]
+        before = [p["retention_pct"] for p in retention_curve if t_s - 6.0 <= p["sec"] <= t_s]
+        after = [p["retention_pct"] for p in retention_curve if t_s < p["sec"] <= t_s + 8.0]
         if before and after:
             delta = round((sum(after) / len(after)) - (sum(before) / len(before)), 2)
             observations.append(
                 {
                     "marker_id": mk.get("id", ""),
-                    "beat_purpose": mk.get("beat_purpose", ""),
+                    "marker_type": mk.get("type", ""),
                     "timestamp_sec": t_s,
                     "retention_delta_pct": delta,
-                    "hypothesis_note": "Candidate pacing review point" if delta < -3.5 else "Stable viewer hold",
+                    "interpretation": "associated_hold" if delta >= -1.2 else "associated_dip_investigate_pacing",
                 }
             )
 
     return {
-        "status": "analyzed_as_hypotheses",
+        "confidence": "confounded_moderate" if packaging_changed_mid_window else "observational_correlational",
         "sample_views": sample_views,
-        "cautions": cautions,
-        "observations": observations,
+        "confounded_by_packaging_change": packaging_changed_mid_window,
+        "correlations": observations,
+        "caution": "Observational correlation only; retention changes may reflect topic interest or traffic source mix.",
     }

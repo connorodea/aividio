@@ -465,23 +465,24 @@ class YouTubeStudioUploader:
                         user_data_dir=str(self.studio_browser_profile_dir),
                         headless=True,
                     )
-                    page = ctx.new_page()
-                    page.goto(f"https://studio.youtube.com/video/{video_id}/edit", wait_until="networkidle", timeout=25000)
-                    ab_btn = page.locator("text=/Test & compare|A\\/B Testing/i").first
-                    if ab_btn.count() > 0:
-                        ab_btn.click()
-                        file_input = page.locator('input[type="file"]').first
-                        file_input.set_input_files([str(p.resolve()) for p in thumb_paths])
-                        done_btn = page.locator("ytcp-button#done-button, button:has-text('Done')").first
-                        if done_btn.count() > 0:
-                            done_btn.click()
-                        save_btn = page.locator("ytcp-button#save, button:has-text('Save')").first
-                        if save_btn.count() > 0:
-                            save_btn.click()
-                            page.wait_for_timeout(1500)
+                    try:
+                        page = ctx.new_page()
+                        page.goto(f"https://studio.youtube.com/video/{video_id}/edit", wait_until="networkidle", timeout=25000)
+                        ab_btn = page.locator("text=/Test & compare|A\\/B Testing/i").first
+                        if ab_btn.count() > 0:
+                            ab_btn.click()
+                            file_input = page.locator('input[type="file"]').first
+                            file_input.set_input_files([str(p.resolve()) for p in thumb_paths])
+                            done_btn = page.locator("ytcp-button#done-button, button:has-text('Done')").first
+                            if done_btn.count() > 0:
+                                done_btn.click()
+                            save_btn = page.locator("ytcp-button#save, button:has-text('Save')").first
+                            if save_btn.count() > 0:
+                                save_btn.click()
+                                page.wait_for_timeout(1500)
+                            return "studio_native_test_and_compare_active"
+                    finally:
                         ctx.close()
-                        return "studio_native_test_and_compare_active"
-                    ctx.close()
             except Exception:
                 pass
 

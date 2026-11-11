@@ -1,16 +1,22 @@
 """
-Versioned Episode Specification, Unified Script Parser & Canonical Edit Plan (`studio_core/schemas.py`)
+Versioned Episode Specification, Unified Script Parser & Canonical Edit Plan (`studio_core/schemas.py`, v2.2.0)
 
 Separates creative/editorial decisions (`EpisodeSpec`) from deterministic timeline execution
 (`CanonicalEditPlan`) so DaVinci Resolve (API / FCPXML 1.10) and FFmpeg consume the exact same plan.
-Includes the hard Pre-TTS Minimum Real-Footage Ratio Gate preventing static/rostrum card floods.
+Includes:
+- Hard Pre-TTS Minimum Real-Footage Ratio Gate preventing static/rostrum card floods.
+- Word-level `trigger_terms` on `GraphicOverlaySpec` for spoken-millisecond overlay sync.
+- `MidRollBreakMarker` on `CanonicalEditPlan` for `>= 8:00` (`480s`) natural mid-roll ad-break architecture.
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 import hashlib
 import json
+import os
 import re
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -18,8 +24,8 @@ from docx import Document
 
 from .timecode import RationalFrameRate
 
-SPEC_SCHEMA_VERSION = "2.1.0"
-PLAN_SCHEMA_VERSION = "2.1.0"
+SPEC_SCHEMA_VERSION = "2.2.0"
+PLAN_SCHEMA_VERSION = "2.2.0"
 
 VALID_BEAT_PURPOSES = frozenset(
     [
@@ -46,15 +52,52 @@ def sha256_json(obj: Any) -> str:
     return sha256_text(canonical)
 
 
+_SHA256_CHUNK_BYTES = 1024 * 1024  # 1 MiB zero-copy readinto buffer
+_SHA256_MEMO_MAX = 4096
+_SHA256_FILE_MEMO: "OrderedDict[Tuple[str, int, int, int, int], str]" = OrderedDict()
+_SHA256_FILE_LOCK = threading.Lock()
+_SHA256_TLS = threading.local()
+_HASHLIB_FILE_DIGEST = getattr(hashlib, "file_digest", None)
+
+
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while True:
-            chunk = fh.read(65536)
-            if not chunk:
-                break
-            h.update(chunk)
-    return h.hexdigest()
+    real = os.path.realpath(os.fspath(path))
+    st = os.stat(real)
+    memo_key = (real, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+    with _SHA256_FILE_LOCK:
+        cached = _SHA256_FILE_MEMO.get(memo_key)
+        if cached is not None:
+            _SHA256_FILE_MEMO.move_to_end(memo_key)
+            return cached
+
+    if _HASHLIB_FILE_DIGEST is not None:
+        with open(real, "rb") as fh:
+            st_post = os.fstat(fh.fileno())
+            digest = _HASHLIB_FILE_DIGEST(fh, "sha256").hexdigest()
+    else:
+        h = hashlib.sha256()
+        mv = getattr(_SHA256_TLS, "mv", None)
+        if mv is None:
+            buf = bytearray(_SHA256_CHUNK_BYTES)
+            mv = memoryview(buf)
+            _SHA256_TLS.buf = buf
+            _SHA256_TLS.mv = mv
+        with open(real, "rb", buffering=0) as fh:
+            st_post = os.fstat(fh.fileno())
+            while True:
+                n = fh.readinto(mv)
+                if not n:
+                    break
+                h.update(mv if n == _SHA256_CHUNK_BYTES else mv[:n])
+        digest = h.hexdigest()
+
+    post_key = (real, st_post.st_dev, st_post.st_ino, st_post.st_size, st_post.st_mtime_ns)
+    with _SHA256_FILE_LOCK:
+        _SHA256_FILE_MEMO[post_key] = digest
+        _SHA256_FILE_MEMO.move_to_end(post_key)
+        while len(_SHA256_FILE_MEMO) > _SHA256_MEMO_MAX:
+            _SHA256_FILE_MEMO.popitem(last=False)
+    return digest
 
 
 def is_synthetic_rostrum_or_card_asset(asset: "AssetRecord") -> bool:
@@ -157,6 +200,7 @@ class NarrationSegment:
     rhetorical_pause_after_ms: int = 0
     dramatic_silence_after_ms: int = 0
     is_sponsor_segment: bool = False
+    sponsor_meta: Dict[str, Any] = field(default_factory=dict)
     cached_wav_path: str = ""
     duration_sec: float = 0.0
 
@@ -188,6 +232,7 @@ class GraphicOverlaySpec:
     aspect_ratio: str = "16:9"
     region: str = "lower_left"
     is_static_plate: bool = False
+    trigger_terms: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -379,6 +424,17 @@ class ChapterMarker:
 
 
 @dataclass
+class MidRollBreakMarker:
+    slot_id: str
+    frame: int
+    timestamp_sec: float
+    youtube_studio_tc: str
+    chapter_index: int
+    bridge_type: str  # "open_loop_chapter_hinge" | "natural_clause_valley"
+    lead_in_excerpt: str = ""
+
+
+@dataclass
 class CanonicalEditPlan:
     schema_version: str
     episode_id: str
@@ -396,6 +452,7 @@ class CanonicalEditPlan:
     captions: List[CaptionCue] = field(default_factory=list)
     chapter_markers: List[ChapterMarker] = field(default_factory=list)
     ducking_envelope_keyframes: List[Tuple[int, float]] = field(default_factory=list)
+    midroll_markers: List[MidRollBreakMarker] = field(default_factory=list)
 
     @property
     def rate(self) -> RationalFrameRate:
@@ -441,6 +498,7 @@ class CanonicalEditPlan:
             captions=[CaptionCue(**c) for c in raw.get("captions", [])],
             chapter_markers=[ChapterMarker(**m) for m in raw.get("chapter_markers", [])],
             ducking_envelope_keyframes=[(int(k[0]), float(k[1])) for k in raw.get("ducking_envelope_keyframes", [])],
+            midroll_markers=[MidRollBreakMarker(**mb) for mb in raw.get("midroll_markers", [])],
         )
 
 
@@ -490,7 +548,7 @@ def compute_real_footage_metrics(spec: EpisodeSpec) -> Dict[str, float]:
 def validate_episode_spec(spec: EpisodeSpec, profile: ChannelProfile) -> List[str]:
     """
     Validates EpisodeSpec BEFORE synthesis or rendering:
-    1. Enforces Minimum Real-Footage Ratio Gate (>= 72% real motion video duration, <= 25% still/rostrum shots)
+    1. Enforces Minimum Real-Footage Ratio Gate (>= 72% real motion video, <= 25% still/rostrum shots)
        so static/rostrum-heavy builds fail BEFORE spending Fish Audio TTS credits!
     2. Flags evidence gaps, missing sources, missing rights basis, altered verbatim quotes,
        short source clips, repeat-use moment collisions, and missing epistemic badges.

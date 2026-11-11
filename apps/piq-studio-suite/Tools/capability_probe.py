@@ -66,7 +66,9 @@ def probe_ffmpeg_encoders() -> Dict[str, Any]:
         ("libx264", ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p"], ".mp4"),
         ("libx265", ["-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p"], ".mp4"),
         ("prores_ks_4444", ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"], ".mov"),
-        ("h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", "4M"], ".mp4"),
+        ("h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", "4M", "-pix_fmt", "yuv420p"], ".mp4"),
+        ("prores_videotoolbox", ["-c:v", "prores_videotoolbox", "-pix_fmt", "uyvy422"], ".mov"),
+        ("hevc_videotoolbox", ["-c:v", "hevc_videotoolbox", "-b:v", "4M", "-pix_fmt", "yuv420p"], ".mp4"),
         ("h264_nvenc", ["-c:v", "h264_nvenc"], ".mp4"),
         ("h264_vaapi", ["-c:v", "h264_vaapi"], ".mp4"),
     ]
@@ -94,6 +96,17 @@ def probe_ffmpeg_encoders() -> Dict[str, Any]:
 
 
 def probe_resolve() -> Dict[str, Any]:
+    import sys
+    for mod_dir in (
+        "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules",
+        "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion",
+    ):
+        if mod_dir not in sys.path:
+            sys.path.append(mod_dir)
+    os.environ.setdefault(
+        "RESOLVE_SCRIPT_LIB",
+        "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion/fusionscript.so",
+    )
     mac_bin = Path("/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/MacOS/Resolve")
     linux_bin = Path("/opt/resolve/bin/resolve")
     bin_path = mac_bin if mac_bin.exists() else (linux_bin if linux_bin.exists() else None)
@@ -165,6 +178,7 @@ def probe_services_env() -> Dict[str, bool]:
     key_names = [
         "FISH_API_KEY",
         "GEMINI_API_KEY",
+        "DEEPL_API_KEY",
         "YOUTUBE_CLIENT_SECRETS",
         "COURTLISTENER_API_KEY",
         "PEXELS_API_KEY",
@@ -174,8 +188,13 @@ def probe_services_env() -> Dict[str, bool]:
     ]
     found = {k: bool(os.environ.get(k, "").strip()) for k in key_names}
     for env_file in (Path.home() / ".gemini" / ".env", Path.cwd() / ".env"):
-        if env_file.exists():
-            for raw in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+        try:
+            if not env_file.exists():
+                continue
+            lines = env_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        for raw in lines:
                 line = raw.strip()
                 if not line or line.startswith("#") or "=" not in line:
                     continue

@@ -47,19 +47,6 @@ def _parse_docx_for_broll(docx_path: Path) -> List[Dict]:
 
 
 def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:
-    from studio_core.schemas import parse_docx_unified
-    return [
-        {
-            "chapter_index": c["chapter_index"],
-            "title": c["title"],
-            "narration": c["narration_lines"],
-            "broll_lines": c["broll_lines"],
-        }
-        for c in parse_docx_unified(docx_path)
-    ]
-
-
-def _legacy_parse_docx_for_broll_unused(docx_path: Path) -> List[Dict]:
     doc = Document(str(docx_path))
     chapters: List[Dict] = []
     cur = None
@@ -305,9 +292,11 @@ class SemanticStage2Populator:
                 try:
                     aud = json.loads(audit_json.read_text(encoding="utf-8"))
                     cap = cv2.VideoCapture(str(out_mp4))
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, 45)
-                    ok, mid_fr = cap.read()
-                    cap.release()
+                    try:
+                        cap.set(cv2.CAP_PROP_POS_FRAMES, 45)
+                        ok, mid_fr = cap.read()
+                    finally:
+                        cap.release()
                     if ok and mid_fr is not None:
                         dhash_int = int(str(aud.get("dhash", "0x0")), 16)
                         self.auditor.seen_hashes[slot.clip_id] = (dhash_int, dhash_int, dhash_int)
@@ -522,9 +511,11 @@ class SemanticStage2Populator:
             cp = Path(item["path"])
             if cp.exists():
                 cap = cv2.VideoCapture(str(cp))
-                cap.set(cv2.CAP_PROP_POS_FRAMES, 45)
-                ok, fr = cap.read()
-                cap.release()
+                try:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, 45)
+                    ok, fr = cap.read()
+                finally:
+                    cap.release()
                 if ok and fr is not None:
                     refreshed_items.append(
                         {"label": f"CH {int(item['chapter']):02d} | B{int(item['beat']):02d} | {item['clip_id']}", "frame": fr}

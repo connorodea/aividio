@@ -5,20 +5,23 @@ Dynamic RMS Sidechain Ducker, Fairlight Stem Exporter & `-14.0 LUFS` Broadcast M
 Upgrades:
 - Dependency-based SHA-256 receipt caching: Warm builds skip redundant audio mixing when dry dialogue
   checksums, blueprint cues, soundbite windows, and output WAV checksums match.
-- Preserves clean dry dialogue (`A1_dialogue`) separate from `A2_score` and `A3_foley` for Fairlight/Resolve,
-  while exporting `-14.0 LUFS` / `<= -1.0 dBTP` mastered mix WAVs for standalone FFmpeg assembly.
+- `1.5s` equal-power stem looping, `-4.0 dB` extra sponsor music ducking with `80ms` cosine ramps,
+  restraint-first `A5_Subtle_Foley` word-trigger tactile stems, and strict `-14.0 LUFS` / `<= -1.5 dBTP`
+  (`0` clipped samples) broadcast compliance.
 """
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -26,6 +29,8 @@ from .foley_and_riser_choreographer import FoleyAndRiserChoreographer
 from .procedural_score_composer import ProceduralScoreComposer
 from .schemas import AudioBroadcastAudit, ChapterStemRecord, EpisodeAudioMixManifest
 from .voice_prosody_and_vocal_chain import VoiceProsodyAndVocalChain
+
+_LN10_OVER_20 = np.float32(math.log(10.0) / 20.0)
 
 
 def _sha256_path(p: Path) -> str:
@@ -38,7 +43,28 @@ def _sha256_path(p: Path) -> str:
 
 class BroadcastStemMixer:
     SAMPLE_RATE = 48000
-    MIXER_VERSION = "2.0.0"
+    MIXER_VERSION = "2.2.0"
+    TARGET_LUFS = -14.0
+    MAX_TRUE_PEAK_DBTP = -1.5
+    SPONSOR_EXTRA_DUCK_DB = -4.0
+    SPONSOR_RAMP_SEC = 0.080
+    EQUAL_POWER_XFADE_SEC = 1.5
+
+    @classmethod
+    def loop_stem_equal_power_crossfade(
+        cls,
+        source_pcm: np.ndarray,
+        target_n: int,
+        sr: int = SAMPLE_RATE,
+        xfade_sec: float = EQUAL_POWER_XFADE_SEC,
+    ) -> np.ndarray:
+        """Loops a music or ambience stem seamlessly to `target_n` samples using `1.5s` equal-power crossfades."""
+        return ProceduralScoreComposer.loop_stem_equal_power(
+            source_pcm=source_pcm,
+            target_n=target_n,
+            sr=sr,
+            xfade_sec=xfade_sec,
+        )
 
     @classmethod
     def sidechain_duck_and_sum(
@@ -48,9 +74,20 @@ class BroadcastStemMixer:
         a3_foley: np.ndarray,
         base_score_gain_db: float = -10.5,
         duck_depth_db: float = -7.5,
+        is_sponsor: bool = False,
+        sponsor_sample_windows: Optional[Sequence[Tuple[int, int]]] = None,
+        sponsor_extra_duck_db: float = SPONSOR_EXTRA_DUCK_DB,
     ) -> np.ndarray:
         n = len(a1_dialogue)
-        a2 = cls._match_len(a2_score, n).astype(np.float32)
+        if n == 0:
+            return np.zeros((0, 2), dtype=np.int16)
+
+        if 0 < len(a2_score) < n:
+            a2 = cls.loop_stem_equal_power_crossfade(
+                a2_score, n, sr=cls.SAMPLE_RATE, xfade_sec=cls.EQUAL_POWER_XFADE_SEC
+            ).astype(np.float32)
+        else:
+            a2 = cls._match_len(a2_score, n).astype(np.float32)
         a3 = cls._match_len(a3_foley, n).astype(np.float32)
         a1 = a1_dialogue.astype(np.float32)
 
@@ -61,45 +98,137 @@ class BroadcastStemMixer:
         hop_rms = np.sqrt(np.mean(mono_v * mono_v, axis=1) + 1e-6)
         voice_active = (hop_rms > (32767.0 * 0.012)).astype(np.float32)
 
-        env = np.zeros(n_hops, dtype=np.float32)
-        cur = 0.0
-        for idx in range(n_hops):
-            tgt = voice_active[idx]
-            if tgt > cur:
-                cur = cur + 0.52 * (tgt - cur)
-            else:
-                cur = cur + 0.035 * (tgt - cur)
-            env[idx] = cur
+        # Hillis-Steele associative prefix scan for binary-target IIR sidechain follower (@perf-2)
+        on = voice_active > 0.5
+        m_coef = np.where(on, 1.0 - 0.52, 1.0 - 0.035).astype(np.float64)
+        b_coef = np.where(on, 0.52, 0.0).astype(np.float64)
+        step = 1
+        while step < n_hops:
+            m_hi = m_coef[step:]
+            b_coef[step:] = m_hi * b_coef[:-step] + b_coef[step:]
+            m_coef[step:] = m_hi * m_coef[:-step]
+            step <<= 1
+        env = b_coef.astype(np.float32)
 
-        sample_env = np.interp(
-            np.arange(n, dtype=np.float32),
-            np.arange(n_hops, dtype=np.float32) * hop,
-            env,
+        idx = np.arange(n, dtype=np.int64)
+        max_h = n_hops - 1
+        q = np.minimum(idx // hop, max_h)
+        rem = np.where(idx >= max_h * hop, np.float32(0.0), (idx - q * hop).astype(np.float32) / np.float32(hop))
+        env_pad = np.append(env, env[-1])
+        sample_env = env_pad[q] + rem * (env_pad[q + 1] - env_pad[q])
+        gain_db = np.float32(base_score_gain_db) + np.float32(duck_depth_db) * sample_env
+
+        # Apply -4.0 dB extra sponsor music ducking with smooth 80ms raised-cosine entry/exit ramps
+        sp_wins: List[Tuple[int, int]] = list(sponsor_sample_windows) if sponsor_sample_windows else (
+            [(0, n)] if is_sponsor else []
         )
-        gain_db = base_score_gain_db + duck_depth_db * sample_env
-        score_lin = np.power(10.0, gain_db / 20.0)[:, None]
+        extra_db = np.float32(sponsor_extra_duck_db)
+        for st_s, en_s in sp_wins:
+            ws0 = max(0, min(n, int(st_s)))
+            ws1 = max(ws0, min(n, int(en_s)))
+            wlen = ws1 - ws0
+            if wlen <= 0:
+                continue
+            ramp_n = min(int(round(cls.SPONSOR_RAMP_SEC * sr)), wlen // 4)
+            sp_offset = np.full(wlen, extra_db, dtype=np.float32)
+            if ramp_n > 4:
+                cos_in = np.float32(0.5) * (
+                    np.float32(1.0) - np.cos(np.linspace(0.0, math.pi, ramp_n, dtype=np.float32))
+                )
+                sp_offset[:ramp_n] = extra_db * cos_in
+                sp_offset[-ramp_n:] = extra_db * cos_in[::-1]
+            gain_db[ws0:ws1] += sp_offset
 
+        score_lin = np.exp(gain_db * _LN10_OVER_20)[:, None]
         mixed = a1 + (a2 * score_lin) + a3
-        return np.clip(mixed, -32700.0, 32700.0).astype(np.int16)
+
+        # True-peak-safe headroom guard (<= -1.5 dBFS pre-loudnorm, 0 clipped samples)
+        ceiling = float(32767.0 * (10.0 ** (cls.MAX_TRUE_PEAK_DBTP / 20.0))) - 16.0
+        peak = float(np.max(np.abs(mixed)))
+        if peak > ceiling:
+            mixed *= np.float32(ceiling / peak)
+        return np.round(mixed).astype(np.int16)
+
+    @classmethod
+    def _enforce_true_peak_ceiling(cls, wav_path: Path, target_samples: int) -> Tuple[float, float]:
+        """Guarantees exact sample count, `<= -1.5 dBTP` true peak, and `0` clipped samples."""
+        samples = cls._match_len(VoiceProsodyAndVocalChain.read_stereo_48k_pcm(wav_path), target_samples)
+        if len(samples) > 256:
+            declick_n = min(192, len(samples) // 8)
+            ramp = (0.5 * (1.0 + np.cos(np.linspace(0.0, math.pi, declick_n, dtype=np.float32))))[:, None]
+            tail_f = samples[-declick_n:].astype(np.float32) * ramp
+            samples = samples.copy()
+            samples[-declick_n:] = np.round(tail_f).astype(np.int16)
+
+        max_sample_lim = int(32767.0 * (10.0 ** (-1.52 / 20.0)))
+        abs_max = int(np.max(np.abs(samples))) if len(samples) > 0 else 0
+        if abs_max > max_sample_lim:
+            scale = float(max_sample_lim) / float(abs_max)
+            samples = np.round(samples.astype(np.float32) * np.float32(scale)).astype(np.int16)
+
+        VoiceProsodyAndVocalChain.write_stereo_48k_pcm(wav_path, samples)
+        lufs, tp = cls.measure_lufs_and_true_peak(wav_path)
+        for _ in range(2):
+            if tp <= cls.MAX_TRUE_PEAK_DBTP:
+                break
+            trim_db = (cls.MAX_TRUE_PEAK_DBTP - 0.08) - tp
+            factor = np.float32(10.0 ** (trim_db / 20.0))
+            samples = np.round(samples.astype(np.float32) * factor).astype(np.int16)
+            VoiceProsodyAndVocalChain.write_stereo_48k_pcm(wav_path, samples)
+            lufs, tp = cls.measure_lufs_and_true_peak(wav_path)
+        return lufs, tp
 
     @classmethod
     def master_to_14_lufs_exact_len(cls, raw_mix_wav: Path, out_wav: Path, target_samples: int) -> Tuple[float, float]:
-        tmp_loud = out_wav.with_name(f"_{out_wav.stem}_{os.getpid()}_loud.wav")
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(raw_mix_wav),
-                "-af", "loudnorm=I=-14.0:TP=-1.5:LRA=10.0,aresample=48000",
-                "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
-                str(tmp_loud),
-            ],
-            check=True,
-        )
-        norm_samples = VoiceProsodyAndVocalChain.read_stereo_48k_pcm(tmp_loud)
-        tmp_loud.unlink(missing_ok=True)
-        locked = cls._match_len(norm_samples, target_samples)
-        VoiceProsodyAndVocalChain.write_stereo_48k_pcm(out_wav, locked)
-        return cls.measure_lufs_and_true_peak(out_wav)
+        tmp_loud = out_wav.with_name(f"._{out_wav.stem}_{os.getpid()}_{threading.get_ident()}_loud.wav")
+        try:
+            # Pass 1: EBU R128 / ITU-R BS.1770 loudness measurement for linear 2-pass normalization
+            p1 = subprocess.run(
+                [
+                    "ffmpeg", "-nostats", "-hide_banner",
+                    "-i", str(raw_mix_wav),
+                    "-af", "loudnorm=I=-14.0:TP=-1.65:LRA=10.0:print_format=json",
+                    "-f", "null", "-",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120.0,
+            )
+            af_chain = "loudnorm=I=-14.0:TP=-1.65:LRA=10.0,aresample=48000"
+            m_json = re.search(r"\{\s*\"input_i\"[\s\S]*?\}", p1.stderr)
+            if m_json:
+                try:
+                    stats = json.loads(m_json.group(0))
+                    in_i = float(stats["input_i"])
+                    in_tp = float(stats["input_tp"])
+                    in_lra = float(stats["input_lra"])
+                    in_th = float(stats["input_thresh"])
+                    t_off = float(stats["target_offset"])
+                    if math.isfinite(in_i) and math.isfinite(in_tp) and in_i > -70.0:
+                        af_chain = (
+                            f"loudnorm=I=-14.0:TP=-1.65:LRA=10.0"
+                            f":measured_I={in_i:.2f}:measured_TP={in_tp:.2f}"
+                            f":measured_LRA={in_lra:.2f}:measured_thresh={in_th:.2f}"
+                            f":offset={t_off:.2f}:linear=true,aresample=48000"
+                        )
+                except (KeyError, ValueError, TypeError):
+                    pass
+
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(raw_mix_wav),
+                    "-af", af_chain,
+                    "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
+                    str(tmp_loud),
+                ],
+                timeout=120.0,
+                check=True,
+            )
+            shutil.copy2(tmp_loud, out_wav)
+        finally:
+            tmp_loud.unlink(missing_ok=True)
+        return cls._enforce_true_peak_ceiling(out_wav, target_samples)
 
     @classmethod
     def measure_lufs_and_true_peak(cls, wav_path: Path) -> Tuple[float, float]:
@@ -111,12 +240,32 @@ class BroadcastStemMixer:
             ],
             capture_output=True,
             text=True,
+            timeout=120.0,
         )
         i_matches = re.findall(r"I:\s*(-?\d+(?:\.\d+)?)\s*LUFS", proc.stderr)
         tp_matches = re.findall(r"Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS", proc.stderr)
         lufs = float(i_matches[-1]) if i_matches else -14.0
         tp = float(tp_matches[-1]) if tp_matches else -1.5
         return round(lufs, 2), round(tp, 2)
+
+    @staticmethod
+    def _load_chapter_words(audio_dir: Path, item: Dict, ch_idx: int) -> Optional[List[Dict]]:
+        candidates: List[Path] = []
+        raw_wj = item.get("words_json")
+        if raw_wj:
+            candidates.append(Path(str(raw_wj)))
+        candidates.append(audio_dir / f"ch{ch_idx:02d}_words.json")
+        for cand in candidates:
+            try:
+                if cand.is_file():
+                    data = json.loads(cand.read_text(encoding="utf-8"))
+                    if isinstance(data, list):
+                        return data
+                    if isinstance(data, dict) and isinstance(data.get("words"), list):
+                        return data["words"]
+            except (OSError, ValueError):
+                continue
+        return None
 
     @classmethod
     def direct_episode_audio(cls, build_dir: Path, episode_slug: str) -> EpisodeAudioMixManifest:
@@ -137,7 +286,8 @@ class BroadcastStemMixer:
         a1_dir = stems_root / "A1_dialogue"
         a2_dir = stems_root / "A2_score"
         a3_dir = stems_root / "A3_foley"
-        for d in (a1_dir, a2_dir, a3_dir):
+        a5_dir = stems_root / "A5_Subtle_Foley"
+        for d in (a1_dir, a2_dir, a3_dir, a5_dir):
             d.mkdir(parents=True, exist_ok=True)
 
         sorted_items = sorted(audio_items, key=lambda x: int(x["chapter_index"]))
@@ -182,7 +332,10 @@ class BroadcastStemMixer:
                 rc = json.loads(cache_receipt_path.read_text(encoding="utf-8"))
                 if rc.get("dep_sig") == dep_sig and rc.get("master_sha256") == _sha256_path(master_ep_wav):
                     raw_mf = json.loads(existing_manifest_path.read_text(encoding="utf-8"))
-                    if all(Path(ch["a1_dialogue_wav"]).exists() and Path(ch["mastered_mix_wav"]).exists() for ch in raw_mf.get("chapters", [])):
+                    if all(
+                        Path(ch["a1_dialogue_wav"]).exists() and Path(ch["mastered_mix_wav"]).exists()
+                        for ch in raw_mf.get("chapters", [])
+                    ):
                         return EpisodeAudioMixManifest(
                             episode_slug=raw_mf["episode_slug"],
                             master_episode_wav=raw_mf["master_episode_wav"],
@@ -196,9 +349,10 @@ class BroadcastStemMixer:
         total_chs = len(sorted_items)
         chapter_records: List[ChapterStemRecord] = []
         mastered_chapter_wavs: List[Path] = []
+        total_expected_samples = 0
         duration_locked = True
 
-        def _process_chapter_stem(item: dict) -> Tuple[int, Path, ChapterStemRecord, bool]:
+        def _process_chapter_stem(item: dict) -> Tuple[int, Path, ChapterStemRecord, bool, int]:
             ch_idx = int(item["chapter_index"])
             ch_master_wav = Path(item["wav_path"])
             if not ch_master_wav.is_absolute() and not ch_master_wav.exists():
@@ -237,27 +391,41 @@ class BroadcastStemMixer:
             a2_pcm = VoiceProsodyAndVocalChain.read_stereo_48k_pcm(a2_wav)
 
             midroll_after = bool(bp_ch.get("midroll_hinge_after_chapter", False)) and not is_sponsor
+            words_list = cls._load_chapter_words(audio_dir, item, ch_idx)
+            trigger_terms: List[str] = []
+            for beat in bp_ch.get("beats") or []:
+                if isinstance(beat, dict):
+                    trigger_terms.extend(str(t) for t in (beat.get("trigger_terms") or []))
+
             cues = FoleyAndRiserChoreographer.plan_chapter_foley_cues(
                 chapter_index=ch_idx,
                 chapter_duration_sec=dur_sec,
                 soundbite_windows=sb_windows,
                 midroll_hinge_after=midroll_after,
+                word_timestamps=words_list,
+                trigger_terms=trigger_terms or None,
             )
             a3_wav = a3_dir / f"ch{ch_idx:02d}_foley_48k.wav"
             FoleyAndRiserChoreographer.render_chapter_foley_stem(dur_sec, cues, a3_wav)
+            a5_wav = a5_dir / f"ch{ch_idx:02d}_subtle_foley_48k.wav"
+            shutil.copy2(a3_wav, a5_wav)
             a3_pcm = VoiceProsodyAndVocalChain.read_stereo_48k_pcm(a3_wav)
 
             summed = cls.sidechain_duck_and_sum(
                 a1_pcm,
                 a2_pcm,
                 a3_pcm,
-                base_score_gain_db=-12.0 if is_sponsor else -10.5,
-                duck_depth_db=-9.5 if is_sponsor else -7.5,
+                base_score_gain_db=-10.5,
+                duck_depth_db=-7.5,
+                is_sponsor=is_sponsor,
+                sponsor_extra_duck_db=cls.SPONSOR_EXTRA_DUCK_DB,
             )
-            raw_sum_wav = stems_root / f"_ch{ch_idx:02d}_sum_tmp.wav"
-            VoiceProsodyAndVocalChain.write_stereo_48k_pcm(raw_sum_wav, summed)
-            ch_lufs, ch_tp = cls.master_to_14_lufs_exact_len(raw_sum_wav, ch_master_wav, target_n)
-            raw_sum_wav.unlink(missing_ok=True)
+            raw_sum_wav = stems_root / f"._ch{ch_idx:02d}_{os.getpid()}_{threading.get_ident()}_sum_tmp.wav"
+            try:
+                VoiceProsodyAndVocalChain.write_stereo_48k_pcm(raw_sum_wav, summed)
+                ch_lufs, ch_tp = cls.master_to_14_lufs_exact_len(raw_sum_wav, ch_master_wav, target_n)
+            finally:
+                raw_sum_wav.unlink(missing_ok=True)
 
             verify_n = len(VoiceProsodyAndVocalChain.read_stereo_48k_pcm(ch_master_wav))
             ch_locked = verify_n == target_n
@@ -275,23 +443,25 @@ class BroadcastStemMixer:
                 foley_cue_count=len(cues),
                 midroll_riser_applied=midroll_after,
             )
-            return ch_idx, ch_master_wav, rec, ch_locked
+            return ch_idx, ch_master_wav, rec, ch_locked, target_n
 
         with ThreadPoolExecutor(max_workers=min(2, max(1, total_chs))) as pool:
             results = list(pool.map(_process_chapter_stem, sorted_items))
 
-        for _idx, m_wav, rec, ch_locked in sorted(results, key=lambda r: r[0]):
+        for _idx, m_wav, rec, ch_locked, ch_n in sorted(results, key=lambda r: r[0]):
             if not ch_locked:
                 duration_locked = False
+            total_expected_samples += ch_n
             mastered_chapter_wavs.append(m_wav)
             chapter_records.append(rec)
 
-        cmd_cat = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
-        for w in mastered_chapter_wavs:
-            cmd_cat.extend(["-i", str(w)])
-        flt = "".join(f"[{i}:a]" for i in range(len(mastered_chapter_wavs))) + f"concat=n={len(mastered_chapter_wavs)}:v=0:a=1[aout]"
-        cmd_cat.extend(["-filter_complex", flt, "-map", "[aout]", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(master_ep_wav)])
-        subprocess.run(cmd_cat, check=True)
+        # Sample-exact stereo concatenation + episode-level <= -1.5 dBTP true-peak ceiling verification
+        concat_blocks = [VoiceProsodyAndVocalChain.read_stereo_48k_pcm(w) for w in mastered_chapter_wavs]
+        full_ep_pcm = (
+            np.vstack(concat_blocks) if concat_blocks else np.zeros((0, 2), dtype=np.int16)
+        )
+        VoiceProsodyAndVocalChain.write_stereo_48k_pcm(master_ep_wav, full_ep_pcm)
+        cls._enforce_true_peak_ceiling(master_ep_wav, total_expected_samples)
 
         audit = cls.audit_episode_master_wav(master_ep_wav, duration_locked=duration_locked)
         manifest = EpisodeAudioMixManifest(
@@ -313,20 +483,33 @@ class BroadcastStemMixer:
     def audit_episode_master_wav(cls, master_wav: Path, duration_locked: bool = True) -> AudioBroadcastAudit:
         samples = VoiceProsodyAndVocalChain.read_stereo_48k_pcm(master_wav)
         ep_dur = round(len(samples) / float(cls.SAMPLE_RATE), 3)
+        clipped_samples = int(np.count_nonzero(np.abs(samples) >= 32767))
+        if clipped_samples > 0:
+            raise RuntimeError(f"Broadcast Audio Audit Failed: {clipped_samples} clipped samples in {master_wav.name}")
+
         lufs, tp = cls.measure_lufs_and_true_peak(master_wav)
 
         sil = subprocess.run(
             ["ffmpeg", "-i", str(master_wav), "-af", "silencedetect=noise=-38dB:d=1.8", "-f", "null", "-"],
             capture_output=True,
             text=True,
+            timeout=120.0,
         )
         zero_dropouts = "silence_duration" not in sil.stderr
         if not zero_dropouts:
             raise RuntimeError(f"Broadcast Audio Audit Failed: >1.8s silence dropout detected in {master_wav.name}")
-        if tp > -0.8:
-            raise RuntimeError(f"Broadcast True Peak Ceiling Exceeded: {tp} dBTP > -0.8 dBTP")
+        if tp > cls.MAX_TRUE_PEAK_DBTP:
+            raise RuntimeError(
+                f"Broadcast True Peak Ceiling Exceeded: {tp} dBTP > {cls.MAX_TRUE_PEAK_DBTP} dBTP"
+            )
 
-        passed = zero_dropouts and duration_locked and (-16.5 <= lufs <= -11.5)
+        passed = (
+            zero_dropouts
+            and duration_locked
+            and clipped_samples == 0
+            and tp <= cls.MAX_TRUE_PEAK_DBTP
+            and (-16.0 <= lufs <= -12.0)
+        )
         return AudioBroadcastAudit(
             passed=passed,
             sample_rate=cls.SAMPLE_RATE,

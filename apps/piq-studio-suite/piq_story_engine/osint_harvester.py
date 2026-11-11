@@ -31,8 +31,13 @@ SEC_USER_AGENT = "PowerInQuestionInvestigativeBot/2.0 (editorial-research@poweri
 def load_env_keys() -> Dict[str, str]:
     keys: Dict[str, str] = dict(os.environ)
     for env_path in [Path.cwd() / ".env", Path.home() / ".gemini" / ".env"]:
-        if env_path.exists():
-            for line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        try:
+            if not env_path.exists():
+                continue
+            lines = env_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        for line in lines:
                 s = line.strip()
                 if s and not s.startswith("#") and "=" in s:
                     k, v = s.split("=", 1)

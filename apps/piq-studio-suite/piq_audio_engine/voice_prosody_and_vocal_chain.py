@@ -14,8 +14,10 @@ Implements ROI 3 (Audio Silence Trimmer & Pacing Compressor):
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import threading
 import wave
 from pathlib import Path
 from typing import Tuple
@@ -82,40 +84,47 @@ class VoiceProsodyAndVocalChain:
         keep_breath_frames = int(round(target_breath_sec / frame_ms))  # 25 frames (250ms)
         xfade_samples = int(0.012 * sr)                                # 12ms cosine crossfade
 
+        padded = np.empty(n_frames + 2, dtype=np.bool_)
+        padded[0] = False
+        padded[1:-1] = silent_mask
+        padded[-1] = False
+        diffs = np.flatnonzero(padded[1:] != padded[:-1])
+        run_starts = diffs[0::2]
+        run_ends = diffs[1::2]
+        long_mask = (run_ends - run_starts) > max_silent_frames
+        cand_starts = run_starts[long_mask]
+        cand_ends = run_ends[long_mask]
+
+        if len(cand_starts) == 0 or keep_breath_frames < 4:
+            cls.write_stereo_48k_pcm(out_wav, samples)
+            return round(len(samples) / float(sr), 3), 0
+
         chunks = []
         trims = 0
-        i = 0
-        while i < n_frames:
-            if not silent_mask[i]:
-                chunks.append(samples[i * win : (i + 1) * win])
-                i += 1
+        emit_cursor = 0
+        half_a = keep_breath_frames // 2
+        half_b = keep_breath_frames - half_a
+        for i, j in zip(cand_starts.tolist(), cand_ends.tolist()):
+            trims += 1
+            s_start = i * win
+            if s_start > emit_cursor:
+                chunks.append(samples[emit_cursor:s_start])
+            head_sil = samples[s_start : (i + half_a) * win].astype(np.float32)
+            tail_sil = samples[(j - half_b) * win : j * win].astype(np.float32)
+
+            xf = min(xfade_samples, len(head_sil), len(tail_sil))
+            if xf > 4:
+                w_out = (0.5 + 0.5 * np.cos(np.linspace(0.0, np.pi, xf, dtype=np.float32)))[:, None]
+                w_in = 1.0 - w_out
+                seam = head_sil[-xf:] * w_out + tail_sil[:xf] * w_in
+                bridged = np.vstack([head_sil[:-xf], seam, tail_sil[xf:]]).astype(np.int16)
             else:
-                j = i
-                while j < n_frames and silent_mask[j]:
-                    j += 1
-                run_len = j - i
-                if run_len > max_silent_frames and keep_breath_frames >= 4:
-                    trims += 1
-                    half_a = keep_breath_frames // 2
-                    half_b = keep_breath_frames - half_a
-                    head_sil = samples[i * win : (i + half_a) * win].astype(np.float32)
-                    tail_sil = samples[(j - half_b) * win : j * win].astype(np.float32)
+                bridged = np.vstack([head_sil, tail_sil]).astype(np.int16)
+            chunks.append(bridged)
+            emit_cursor = j * win
 
-                    xf = min(xfade_samples, len(head_sil), len(tail_sil))
-                    if xf > 4:
-                        w_out = (0.5 + 0.5 * np.cos(np.linspace(0.0, np.pi, xf, dtype=np.float32)))[:, None]
-                        w_in = 1.0 - w_out
-                        seam = head_sil[-xf:] * w_out + tail_sil[:xf] * w_in
-                        bridged = np.vstack([head_sil[:-xf], seam, tail_sil[xf:]]).astype(np.int16)
-                    else:
-                        bridged = np.vstack([head_sil, tail_sil]).astype(np.int16)
-                    chunks.append(bridged)
-                else:
-                    chunks.append(samples[i * win : j * win])
-                i = j
-
-        if n_frames * win < len(samples):
-            chunks.append(samples[n_frames * win :])
+        if emit_cursor < len(samples):
+            chunks.append(samples[emit_cursor:])
 
         out_arr = np.vstack(chunks) if chunks else samples
         cls.write_stereo_48k_pcm(out_wav, out_arr)
@@ -144,6 +153,7 @@ class VoiceProsodyAndVocalChain:
                 "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le",
                 str(out_wav),
             ],
+            timeout=90.0,
             check=True,
         )
         return out_wav
@@ -155,18 +165,21 @@ class VoiceProsodyAndVocalChain:
                 raw = wf.readframes(wf.getnframes())
                 return np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
 
-        tmp = wav_path.with_name(f"_{wav_path.stem}_tmp48k.wav")
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(wav_path), "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(tmp),
-            ],
-            check=True,
-        )
-        with wave.open(str(tmp), "rb") as wf:
-            raw = wf.readframes(wf.getnframes())
-        tmp.unlink(missing_ok=True)
-        return np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
+        tmp = wav_path.with_name(f"._{wav_path.stem}_{os.getpid()}_{threading.get_ident()}_tmp48k.wav")
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(wav_path), "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(tmp),
+                ],
+                timeout=90.0,
+                check=True,
+            )
+            with wave.open(str(tmp), "rb") as wf:
+                raw = wf.readframes(wf.getnframes())
+            return np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     @classmethod
     def write_stereo_48k_pcm(cls, wav_path: Path, samples: np.ndarray) -> Path:
