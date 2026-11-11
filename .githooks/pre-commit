@@ -20,6 +20,7 @@ fi
 py=()
 while IFS= read -r f; do py+=("$f"); done < <(git diff --cached --name-only --diff-filter=ACMR -- '*.py')
 if (( ${#py[@]} > 0 )); then
-  uv run --quiet ruff check "${py[@]}"
-  uv run --quiet ruff format --check "${py[@]}" || { echo "pre-commit: run 'uv run ruff format' and re-stage" >&2; exit 1; }
+  # --force-exclude: files are passed by name, and ruff only honours pyproject excludes (legacy/) with it.
+  uv run --quiet ruff check --force-exclude "${py[@]}"
+  uv run --quiet ruff format --check --force-exclude "${py[@]}" || { echo "pre-commit: run 'uv run ruff format' and re-stage" >&2; exit 1; }
 fi

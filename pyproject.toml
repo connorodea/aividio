@@ -89,6 +89,8 @@ markers = [
 [tool.ruff]
 line-length = 120
 target-version = "py313"
+# legacy/ is an archived prototype kept for reference; it is not held to this codebase's lint bar.
+extend-exclude = ["legacy"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S"]
