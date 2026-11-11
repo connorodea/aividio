@@ -1,0 +1,176 @@
+"""The character-explainer pipeline definition is a chain that can run: every input has a producer, every schema
+reference resolves, every repo path it names exists, and `implemented` matches the real CLI."""
+
+import copy
+import json
+import re
+from graphlib import CycleError, TopologicalSorter
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+ROOT = Path(__file__).resolve().parents[1]
+PIPELINE_DIR = ROOT / "docs" / "animation-studio" / "pipeline"
+PIPELINE = PIPELINE_DIR / "character_explainer.pipeline.json"
+_CLI_VERB = re.compile(r'add_parser\(\s*"([a-z][a-z0-9-]*)"')
+_STATUS_ORDER = [
+    "script_approved",
+    "shotplan_approved",
+    "assets_approved",
+    "audio_approved",
+    "rendered",
+    "qa_pass",
+    "human_approved",
+    "published",
+]
+
+
+def _load(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def problems(doc: dict) -> list[str]:
+    """Every way the chain is broken, as plain sentences. An empty list means the chain is whole."""
+    out: list[str] = []
+    stages = doc["stages"]
+    ids = [s["id"] for s in stages]
+    out += [f"stage id {i} is used twice" for i in sorted({i for i in ids if ids.count(i) > 1})]
+    produced = {s["id"]: {o["name"] for o in s["outputs"]} for s in stages}
+    seen: set[str] = set()
+    for stage in stages:
+        sid = stage["id"]
+        needs: set[str] = set()
+        for item in stage["inputs"]:
+            kind, _, ref = item["from"].partition(":")
+            if kind == "param":
+                if ref not in doc["params"]:
+                    out.append(f"{sid}: input {item['name']} reads param {ref}, which is not declared")
+                continue
+            src, _, name = ref.partition(".")
+            needs.add(src)
+            if name not in produced.get(src, set()):
+                out.append(f"{sid}: input {item['name']} reads {ref}, which no stage writes")
+        for dep in stage["depends_on"]:
+            if dep not in produced:
+                out.append(f"{sid}: depends on {dep}, which is not a stage")
+            elif dep not in seen:
+                out.append(f"{sid}: depends on {dep}, which is listed after it")
+        for src in sorted(needs - set(stage["depends_on"])):
+            out.append(f"{sid}: reads from {src} but does not depend on it")
+        seen.add(sid)
+    try:
+        TopologicalSorter({s["id"]: set(s["depends_on"]) for s in stages}).prepare()
+    except CycleError as exc:
+        out.append(f"the stages form a cycle: {exc.args[1]}")
+    return out
+
+
+def _resolve_schema(ref: str) -> object:
+    path, _, pointer = ref.partition("#")
+    node: object = _load(ROOT / path)
+    for part in [p for p in pointer.split("/") if p]:
+        node = node[part]  # type: ignore[index]
+    return node
+
+
+@pytest.fixture(scope="module")
+def doc() -> dict:
+    return _load(PIPELINE)
+
+
+def test_definition_matches_its_schema(doc: dict) -> None:
+    schema = _load(PIPELINE_DIR / "pipeline.schema.json")
+    Draft202012Validator.check_schema(schema)
+    errors = [
+        f"{'/'.join(map(str, e.absolute_path))}: {e.message}" for e in Draft202012Validator(schema).iter_errors(doc)
+    ]
+    assert errors == []
+
+
+def test_chain_is_whole(doc: dict) -> None:
+    assert problems(doc) == []
+
+
+def test_a_missing_producer_is_reported(doc: dict) -> None:
+    broken = copy.deepcopy(doc)
+    broken["stages"] = [s for s in broken["stages"] if s["id"] != "voice"]
+    found = problems(broken)
+    assert "timing: input voice reads voice.voice, which no stage writes" in found
+    assert "timing: depends on voice, which is not a stage" in found
+
+
+def test_an_undeclared_dependency_and_a_cycle_are_reported(doc: dict) -> None:
+    broken = copy.deepcopy(doc)
+    by_id = {s["id"]: s for s in broken["stages"]}
+    by_id["mix"]["depends_on"].remove("voice")
+    by_id["brief"]["depends_on"].append("publish")
+    found = problems(broken)
+    assert "mix: reads from voice but does not depend on it" in found
+    assert any(p.startswith("the stages form a cycle") for p in found)
+
+
+def test_every_schema_reference_resolves_to_a_valid_schema(doc: dict) -> None:
+    Draft202012Validator.check_schema(_load(PIPELINE_DIR / "contracts.schema.json"))
+    refs = {o["schema"] for s in doc["stages"] for o in s["outputs"] if o["schema"]}
+    assert len(refs) > 10
+    for ref in sorted(refs):
+        node = _resolve_schema(ref)
+        assert isinstance(node, dict) and node.get("type") == "object", ref
+
+
+def test_media_outputs_say_what_a_probe_must_show(doc: dict) -> None:
+    for stage in doc["stages"]:
+        for output in stage["outputs"]:
+            assert (output["schema"] is None) == ("media" in output), f"{stage['id']}.{output['name']}"
+
+
+def test_every_repo_path_named_exists(doc: dict) -> None:
+    named = {p for s in doc["stages"] for p in s["reuses"]} | {
+        p for d in doc["decisions"] for p in d.get("evidence", [])
+    }
+    assert sorted(p for p in named if not (ROOT / p).exists()) == []
+
+
+def test_implemented_flag_matches_the_cli(doc: dict) -> None:
+    verbs: set[str] = set()
+    for source in (ROOT / "src" / "video_studio").glob("cli*.py"):
+        verbs |= set(_CLI_VERB.findall(source.read_text(encoding="utf-8")))
+    assert "publish" in verbs
+    for stage in doc["stages"]:
+        argv = stage["command"]["argv"]
+        assert argv[0] == "video-studio", stage["id"]
+        # The top-level verb decides: `anim` does not exist yet, so a stage under it cannot claim to be built.
+        assert stage["command"]["implemented"] == (argv[1] in verbs), stage["id"]
+
+
+def test_format_fits_the_episode_schema_and_the_renderer(doc: dict) -> None:
+    from video_studio.graphics.scene import MAX_DURATION_S, MAX_HEIGHT, MAX_WIDTH
+
+    episode = _load(ROOT / "docs" / "animation-studio" / "episode.schema.json")["properties"]
+    fmt = doc["format"]
+    assert fmt["fps"] in episode["fps"]["enum"]
+    assert doc["params"]["fps"]["default"] == fmt["fps"]
+    assert doc["params"]["canvas"]["default"] == fmt["canvas"]
+    assert fmt["canvas"]["width"] <= MAX_WIDTH and fmt["canvas"]["height"] <= MAX_HEIGHT
+    assert fmt["canvas"]["width"] % 2 == 0 and fmt["canvas"]["height"] % 2 == 0
+    # One renderer call per shot: a shot must fit in one SceneSpec even though the episode does not.
+    assert fmt["shots"]["max_duration_s"] <= MAX_DURATION_S < fmt["duration_s"]["target"]
+    for key in ("duration_s", "words", "speaking_roles"):
+        assert fmt[key]["min"] <= fmt[key]["target"] <= fmt[key]["max"], key
+    assert doc["params"]["target_duration_s"]["default"] == fmt["duration_s"]["target"]
+
+
+def test_statuses_advance_in_episode_order_and_people_hold_the_last_gates(doc: dict) -> None:
+    episode = _load(ROOT / "docs" / "animation-studio" / "episode.schema.json")["properties"]
+    assert [s for s in episode["status"]["enum"] if s != "draft"] == _STATUS_ORDER
+    set_by = [(s["gate"]["sets_status"], s["id"]) for s in doc["stages"] if "sets_status" in s["gate"]]
+    assert [status for status, _ in set_by] == _STATUS_ORDER
+    required = {s["id"] for s in doc["stages"] if s["gate"].get("policy") == "required"}
+    assert required == {"rig_build", "approve", "publish"}
+
+
+def test_every_open_risk_names_a_stage(doc: dict) -> None:
+    ids = {s["id"] for s in doc["stages"]}
+    assert [r["id"] for r in doc["open_risks"] if r["stage"] not in ids] == []
+    assert {s["id"] for s in doc["stages"] if s["risk"] == "high"} <= {r["stage"] for r in doc["open_risks"]}

@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aividio.com/schemas/animation/pipeline.schema.json",
+  "title": "Animation pipeline definition",
+  "description": "A chain of commands. Each stage reads named outputs of earlier stages and writes its own. tests/test_animation_pipeline_contract.py checks the chain.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "pipeline_id", "title", "summary", "format", "params", "job_dir", "decisions", "stages", "open_risks"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "pipeline_id": {"$ref": "#/$defs/id"},
+    "title": {"type": "string", "minLength": 3},
+    "summary": {"type": "string", "minLength": 10},
+    "format": {
+      "description": "Measured shape of the target format. Numbers only; no content from any reference video.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["measured_from", "canvas", "fps", "duration_s", "shots", "words", "speaking_roles", "audio", "on_screen_text"],
+      "properties": {
+        "measured_from": {"type": "string"},
+        "canvas": {"type": "object", "additionalProperties": false, "required": ["width", "height"], "properties": {"width": {"type": "integer"}, "height": {"type": "integer"}}},
+        "fps": {"enum": [24, 25, 30, 60]},
+        "duration_s": {"$ref": "#/$defs/range"},
+        "shots": {"type": "object", "additionalProperties": false, "required": ["count", "max_duration_s"], "properties": {"count": {"$ref": "#/$defs/range"}, "max_duration_s": {"type": "number", "exclusiveMinimum": 0}}},
+        "words": {"$ref": "#/$defs/range"},
+        "speaking_roles": {"$ref": "#/$defs/range"},
+        "audio": {"type": "array", "items": {"enum": ["dialogue", "sfx", "music"]}, "uniqueItems": true},
+        "on_screen_text": {"type": "boolean"}
+      }
+    },
+    "params": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "required", "description"],
+        "properties": {
+          "type": {"enum": ["string", "integer", "number", "boolean", "object"]},
+          "required": {"type": "boolean"},
+          "default": {},
+          "description": {"type": "string"}
+        }
+      }
+    },
+    "job_dir": {"type": "string", "description": "Template for the directory that holds every output path."},
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "decision", "reason"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "decision": {"type": "string"},
+          "reason": {"type": "string"},
+          "evidence": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "stages": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/stage"}},
+    "open_risks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "stage", "risk", "plan"],
+        "properties": {"id": {"$ref": "#/$defs/id"}, "stage": {"$ref": "#/$defs/id"}, "risk": {"type": "string"}, "plan": {"type": "string"}}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,47}$"},
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "target", "max"],
+      "properties": {"min": {"type": "number"}, "target": {"type": "number"}, "max": {"type": "number"}}
+    },
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "does", "executor", "command", "inputs", "outputs", "depends_on", "gate", "retries", "idempotency_key", "reuses", "risk"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string"},
+        "does": {"type": "string", "minLength": 10},
+        "executor": {"enum": ["llm", "provider", "deterministic", "human"], "description": "llm: a model writes JSON. provider: a paid media API. deterministic: same input gives the same bytes. human: a person decides."},
+        "command": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["argv", "implemented"],
+          "properties": {
+            "argv": {"type": "array", "minItems": 2, "items": {"type": "string"}, "description": "argv[0] is always video-studio. {name} is replaced by a param or by the path of an input."},
+            "implemented": {"type": "boolean", "description": "True only when every CLI verb in argv exists in src/video_studio/cli*.py."}
+          }
+        },
+        "fan_out": {"enum": ["per_character", "per_location", "per_line", "per_shot"]},
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "from"],
+            "properties": {
+              "name": {"$ref": "#/$defs/id"},
+              "from": {"type": "string", "pattern": "^(param:[a-z][a-z0-9_]*|stage:[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*)$"}
+            }
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "path", "schema"],
+            "properties": {
+              "name": {"$ref": "#/$defs/id"},
+              "path": {"type": "string", "description": "Relative to job_dir."},
+              "schema": {"type": ["string", "null"], "description": "Repo-relative JSON Schema path, with an optional #/json/pointer. null for media files."},
+              "media": {"type": "string", "description": "For media files: what a probe must show."}
+            }
+          }
+        },
+        "depends_on": {"type": "array", "items": {"$ref": "#/$defs/id"}, "uniqueItems": true},
+        "gate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {"enum": ["auto", "human"]},
+            "policy": {"enum": ["required", "skippable"], "description": "required: no setting can skip it. skippable: a show with an approved cast may run it as auto."},
+            "passes_when": {"type": "string"},
+            "sets_status": {"enum": ["script_approved", "shotplan_approved", "assets_approved", "audio_approved", "rendered", "qa_pass", "human_approved", "published"]}
+          },
+          "if": {"properties": {"type": {"const": "human"}}},
+          "then": {"required": ["policy"]},
+          "else": {"required": ["passes_when"]}
+        },
+        "retries": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max", "on"],
+          "properties": {"max": {"type": "integer", "minimum": 0, "maximum": 5}, "on": {"type": "array", "items": {"enum": ["transient", "invalid_output", "gate_changes_requested"]}}}
+        },
+        "idempotency_key": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "The values hashed (SHA-256) to name this stage's result. Same key: reuse the stored output, spend nothing."},
+        "reuses": {"type": "array", "items": {"type": "string"}, "description": "Repo paths that already do part of this stage."},
+        "risk": {"enum": ["low", "medium", "high"]},
+        "notes": {"type": "string"}
+      }
+    }
+  }
+}

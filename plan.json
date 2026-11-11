@@ -2622,6 +2622,145 @@
         "The trace shows a refused, denied, declined and approved tool call, with results and cost",
         "What the API cannot do is listed, not claimed"
       ]
+    },
+    {
+      "priority": "P1",
+      "effort": "S",
+      "points": 3,
+      "id": "VS-14-001",
+      "title": "Character explainer pipeline: chained JSON design, contracts and contract test",
+      "status": "In Review",
+      "dependencies": [],
+      "todoist_id": "6hxfHQj92qmq7wmh",
+      "evidence": [
+        "docs/animation-studio/pipeline/; tests/test_animation_pipeline_contract.py: 11 passed. Design only; no pipeline code."
+      ],
+      "acceptance": [
+        "docs/animation-studio/pipeline/character_explainer.pipeline.json defines every stage with command, inputs, outputs, gate, retries and idempotency key",
+        "tests/test_animation_pipeline_contract.py proves the chain is whole and that implemented flags match the CLI",
+        "Open risks are listed, not hidden"
+      ]
+    },
+    {
+      "priority": "P1",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-14-002",
+      "title": "Rig spike: three original SVG character rigs with pose sheets, judged by a person",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-14-001"
+      ],
+      "todoist_id": "6hxfHQqpw6M2gmF9",
+      "evidence": [],
+      "acceptance": [
+        "Three rigs pass rig_manifest in contracts.schema.json and every part, mouth and eye id exists in the SVG",
+        "A pose sheet PNG per character is rendered by graphics/render.py",
+        "Connor's verdict (publishable or not) is recorded; if not, the hand-drawn fallback is costed",
+        "Each rig has a rights record: original"
+      ]
+    },
+    {
+      "priority": "P1",
+      "effort": "L",
+      "points": 8,
+      "id": "VS-14-003",
+      "title": "Rig runtime: pose SVG rigs per frame in the graphics renderer (six primitives + mouth shapes)",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-14-002"
+      ],
+      "todoist_id": "6hxfHQw6CHvqV559",
+      "evidence": [],
+      "acceptance": [
+        "A scene template loads rigs and a background and poses them from episode JSON actions and visemes",
+        "hold, idle, blink, talk, walk and point each have a frame-compare test",
+        "An unknown primitive is refused with a plain error, never ignored",
+        "One shot rendered to a real MP4: Real playable MP4 attached to the PR; ffprobe shows the requested canvas and fps, H.264 + AAC with an audible audio stream."
+      ]
+    },
+    {
+      "priority": "P1",
+      "effort": "L",
+      "points": 8,
+      "id": "VS-14-004",
+      "title": "anim plan stages: brief, research, cast, script and shotplan commands with schema-valid output",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-14-001"
+      ],
+      "todoist_id": "6hxfHR2H39jCPG5h",
+      "evidence": [],
+      "acceptance": [
+        "video-studio anim brief|research|cast|script|shotplan each write the file named in the pipeline JSON and it passes its schema",
+        "Script checks enforced in code: word budget, speakers in cast, every fact cites a checked claim",
+        "Tenant isolation: cast lookup reads only the caller's asset library; another tenant's key gets 404",
+        "Unit + integration tests, positive and negative, with recorded model replies (no live call in the gate)",
+        "implemented flags in the pipeline JSON are set to true and the contract test still passes",
+        "The contract test parses each stage argv with the real CLI parser, so one built stage cannot mark the others as built"
+      ]
+    },
+    {
+      "priority": "P1",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-14-005",
+      "title": "anim voice, timing, bind and validate: per-character voices, measured frames and lip sync",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-14-004"
+      ],
+      "todoist_id": "6hxfHR5WXG8RJvGh",
+      "evidence": [],
+      "acceptance": [
+        "The lip-sync code on branch feat/unify-animationunlimited is read first and reused, or the reason it cannot be is written down",
+        "One WAV per line with a distinct voice per character; no shared voice_profile_id in an episode",
+        "timing.json and episode.json frames come only from measured audio; a test proves no model-written frame survives",
+        "validate refuses an episode with a missing rig, a gap between shots or an unknown action",
+        "Rhubarb Lip Sync is added to the licence audit before any use, or word-time mouth shapes are kept"
+      ]
+    },
+    {
+      "priority": "P1",
+      "effort": "L",
+      "points": 8,
+      "id": "VS-14-006",
+      "title": "anim render, mix, assemble and qa: one full character-explainer episode as a real MP4",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-14-003",
+        "VS-14-005"
+      ],
+      "todoist_id": "6hxfHR8WfP6x6x69",
+      "evidence": [],
+      "acceptance": [
+        "Every shot renders in parallel and a changed shot re-renders alone (idempotency key test)",
+        "Mix reaches -14 LUFS within 1 and true peak at or under -1 dBTP; a missing sound fails the stage",
+        "qa.json is measured from the file: size, fps, length, audio, no black or silent stretch, captions cover speech",
+        "One full episode of 90 s or more: Real playable MP4 attached to the PR; ffprobe shows the requested canvas and fps, H.264 + AAC with an audible audio stream.",
+        "Connor watches the episode before it is called ready"
+      ]
+    },
+    {
+      "priority": "P1",
+      "effort": "L",
+      "points": 8,
+      "id": "VS-14-007",
+      "title": "anim make: runner, human gates and AnimationBackend so API, CLI and agent can order the format",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-14-006"
+      ],
+      "todoist_id": "6hxfHR6v264Wx5R9",
+      "evidence": [],
+      "acceptance": [
+        "video-studio anim make \"<topic>\" runs the chain from the pipeline JSON, stops at each human gate and resumes",
+        "A stage with an unchanged idempotency key is reused and spends nothing",
+        "Required gates (rig_build, approve, publish) cannot be skipped by any setting",
+        "Registered as an AnimationBackend; a studio job can select it; cancel and progress work",
+        "Tenant isolation: another tenant's key gets 404 for every job, asset and approval",
+        "budget_usd is enforced: the run stops and states the price before a paid call it cannot afford"
+      ]
     }
   ],
   "integration": {

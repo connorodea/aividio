@@ -1,0 +1,1532 @@
+{
+  "schema_version": 1,
+  "pipeline_id": "character_explainer",
+  "title": "Character explainer: cartoon characters act out how something works",
+  "summary": "One topic in, one finished 2D cartoon out. Original characters stand for the parts of a real process and act it out in short dialogue scenes. Models write JSON plans only; code measures all timing and renders every frame, so the same episode file always gives the same video. Entry point (not built yet): video-studio anim make \"<topic>\" runs every stage below in order and stops at each human gate.",
+  "format": {
+    "measured_from": "One public 2D character edutainment video, measured 2026-11-10 with yt-dlp metadata and ffmpeg scene detection (threshold 0.30). Only these numbers were kept. No frames, script, characters or audio from it are stored or reused.",
+    "canvas": {
+      "width": 1920,
+      "height": 1080
+    },
+    "fps": 24,
+    "duration_s": {
+      "min": 90,
+      "target": 150,
+      "max": 240
+    },
+    "shots": {
+      "count": {
+        "min": 24,
+        "target": 37,
+        "max": 60
+      },
+      "max_duration_s": 20
+    },
+    "words": {
+      "min": 220,
+      "target": 350,
+      "max": 520
+    },
+    "speaking_roles": {
+      "min": 2,
+      "target": 6,
+      "max": 8
+    },
+    "audio": [
+      "dialogue",
+      "sfx",
+      "music"
+    ],
+    "on_screen_text": true
+  },
+  "params": {
+    "topic": {
+      "type": "string",
+      "required": true,
+      "description": "What the video explains, in the user's own words."
+    },
+    "tenant_id": {
+      "type": "string",
+      "required": true,
+      "description": "Owner of the job. Every path and asset lookup is inside this tenant."
+    },
+    "job_id": {
+      "type": "string",
+      "required": true,
+      "description": "Set by the job system when the run starts."
+    },
+    "show_id": {
+      "type": "string",
+      "required": false,
+      "default": "default_show",
+      "description": "The show whose approved cast and look are reused. A new show starts with no cast."
+    },
+    "audience": {
+      "type": "string",
+      "required": false,
+      "default": "curious adults and teens",
+      "description": "Who the video is for."
+    },
+    "target_duration_s": {
+      "type": "integer",
+      "required": false,
+      "default": 150,
+      "description": "Target length. Must be inside format.duration_s."
+    },
+    "canvas": {
+      "type": "object",
+      "required": false,
+      "default": {
+        "width": 1920,
+        "height": 1080
+      },
+      "description": "Output size. 16:9 is the default for this format; 1080x1920 gives the vertical version."
+    },
+    "fps": {
+      "type": "integer",
+      "required": false,
+      "default": 24,
+      "description": "Frames per second. Must be allowed by episode.schema.json."
+    },
+    "language": {
+      "type": "string",
+      "required": false,
+      "default": "en",
+      "description": "Spoken and caption language."
+    },
+    "budget_usd": {
+      "type": "number",
+      "required": false,
+      "default": 0,
+      "description": "Most this run may spend on paid providers. 0 means free providers only; a stage that needs more stops and says so."
+    }
+  },
+  "job_dir": "{storage_root}/tenants/{tenant_id}/jobs/{job_id}/anim",
+  "decisions": [
+    {
+      "id": "renderer",
+      "decision": "Render with the repo's own headless-Chromium frame renderer. Each shot is one HTML scene: SVG rigs over a background image, posed by a small runtime from the episode JSON.",
+      "reason": "It is already deterministic (virtual clock, one frame per index) and sandboxed. Remotion, which the research kit suggests, needs a paid company licence and is marked 'Not adopted' in the licence audit.",
+      "evidence": [
+        "src/video_studio/graphics/render.py",
+        "docs/P0_LICENSE_AUDIT.md",
+        "docs/animation-studio/pipeline_architecture.md"
+      ]
+    },
+    {
+      "id": "one_episode_contract",
+      "decision": "The episode file is docs/animation-studio/episode.schema.json. This pipeline adds contracts around it and does not define a second one.",
+      "reason": "One contract means one validator. New action primitives go in by a schema version bump, and the renderer must refuse any primitive it cannot draw.",
+      "evidence": [
+        "docs/animation-studio/episode.schema.json",
+        "docs/animation-studio/verify_kit.py"
+      ]
+    },
+    {
+      "id": "render_per_shot",
+      "decision": "Render one shot per renderer call, then join the shots with ffmpeg.",
+      "reason": "A SceneSpec is capped at 120 seconds and the target video is 150. Per-shot renders also run in parallel and a changed shot re-renders alone.",
+      "evidence": [
+        "src/video_studio/graphics/scene.py"
+      ]
+    },
+    {
+      "id": "timing_is_measured",
+      "decision": "No model writes a frame number that ships. The timing stage measures each voice file and rewrites every start and duration in the episode.",
+      "reason": "Models guess durations badly, and a wrong guess shows as mouths moving in silence or lines cut off.",
+      "evidence": [
+        "src/video_studio/audio.py",
+        "src/video_studio/align.py"
+      ]
+    },
+    {
+      "id": "backend_seam",
+      "decision": "The finished pipeline is offered as a second AnimationBackend beside AnimationUnlimited.",
+      "reason": "Studio jobs, progress and cancel already work through that Protocol, so the API, CLI and agent get the new format with no new job type.",
+      "evidence": [
+        "src/video_studio/studio/animation.py"
+      ]
+    },
+    {
+      "id": "one_prompt_default",
+      "decision": "For a show whose cast and locations are already approved, every skippable gate runs as auto. The user types a topic and then answers two questions: approve the finished video, and publish it.",
+      "reason": "Product rule: one prompt to start, power behind the agent. Gates marked required stay: new character art, the final video, and publishing."
+    },
+    {
+      "id": "originality",
+      "decision": "Characters, art, script and voices are original. No stage may take a named third-party character, artist style or real voice as input.",
+      "reason": "Media rights policy. The reference video set the format numbers only.",
+      "evidence": [
+        "docs/MEDIA_RIGHTS.md"
+      ]
+    },
+    {
+      "id": "status_lives_in_job_state",
+      "decision": "The run's status and approvals live in the job record (state.json beside the outputs). A gate never edits a stage output. The status, publication and creative_review fields of episode.json are stamped from the job record when validate and package read it, and every idempotency key that hashes episode.json leaves those three fields out.",
+      "reason": "If passing a gate rewrote episode.json, every later hash would change and approved shots would render again for nothing."
+    },
+    {
+      "id": "relation_to_animationunlimited",
+      "decision": "This is a second AnimationBackend, not a replacement. AnimationUnlimited makes narrated videos from generated still images; this pipeline makes dialogue scenes with posed character rigs. Shared needs are taken from the AnimationUnlimited work, not rewritten: its lip-sync cue-to-frame mapping (branch feat/unify-animationunlimited, not merged on 2026-11-10) is the first candidate for the timing stage.",
+      "reason": "Four open tasks already move AnimationUnlimited into this repository. Two lip-sync or render-guard implementations would be new debt. That branch was read by its commit list only; VS-14-005 must read the code before writing any timing code.",
+      "evidence": [
+        "src/video_studio/studio/animation.py"
+      ]
+    }
+  ],
+  "stages": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "does": "Turn the topic into audience, goal, tone, length and the ordered real-world steps the cartoon will act out.",
+      "executor": "llm",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "brief",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "topic",
+          "from": "param:topic"
+        },
+        {
+          "name": "audience",
+          "from": "param:audience"
+        },
+        {
+          "name": "target_duration_s",
+          "from": "param:target_duration_s"
+        },
+        {
+          "name": "language",
+          "from": "param:language"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "brief",
+          "path": "brief.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/brief"
+        }
+      ],
+      "depends_on": [],
+      "gate": {
+        "type": "auto",
+        "passes_when": "brief.json is valid and length_s is inside format.duration_s"
+      },
+      "retries": {
+        "max": 2,
+        "on": [
+          "transient",
+          "invalid_output"
+        ]
+      },
+      "idempotency_key": [
+        "topic",
+        "audience",
+        "target_duration_s",
+        "language",
+        "prompt_version",
+        "model_id"
+      ],
+      "reuses": [
+        "src/video_studio/director/models.py",
+        "src/video_studio/director/llm.py",
+        "src/video_studio/llm_budget.py"
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "research",
+      "title": "Fact sheet",
+      "does": "Collect the facts the script may state, each with an https source. Later stages may only state facts from this sheet.",
+      "executor": "llm",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "research",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "brief",
+          "from": "stage:brief.brief"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "claims",
+          "path": "claims.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/claims"
+        }
+      ],
+      "depends_on": [
+        "brief"
+      ],
+      "gate": {
+        "type": "auto",
+        "passes_when": "every claim has a source_url and checked is true; health topics also pass the existing medical refusal check"
+      },
+      "retries": {
+        "max": 2,
+        "on": [
+          "transient",
+          "invalid_output"
+        ]
+      },
+      "idempotency_key": [
+        "sha256(brief.json)",
+        "prompt_version",
+        "model_id"
+      ],
+      "reuses": [
+        "src/video_studio/research"
+      ],
+      "risk": "medium",
+      "notes": "A funny cartoon that teaches a wrong fact is the worst outcome of this format. This gate has no skip."
+    },
+    {
+      "id": "cast",
+      "title": "Cast and locations",
+      "does": "Give each part of the process an original character (name, personality, design, voice) and list the places the story visits. Reuse the show's approved characters first.",
+      "executor": "llm",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "cast",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "brief",
+          "from": "stage:brief.brief"
+        },
+        {
+          "name": "claims",
+          "from": "stage:research.claims"
+        },
+        {
+          "name": "show_id",
+          "from": "param:show_id"
+        },
+        {
+          "name": "tenant_id",
+          "from": "param:tenant_id"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "cast",
+          "path": "cast.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/cast"
+        }
+      ],
+      "depends_on": [
+        "brief",
+        "research"
+      ],
+      "gate": {
+        "type": "human",
+        "policy": "skippable"
+      },
+      "retries": {
+        "max": 2,
+        "on": [
+          "transient",
+          "invalid_output",
+          "gate_changes_requested"
+        ]
+      },
+      "idempotency_key": [
+        "sha256(brief.json)",
+        "sha256(claims.json)",
+        "show_id",
+        "show_cast_version",
+        "prompt_version",
+        "model_id"
+      ],
+      "reuses": [
+        "src/video_studio/asset_library.py",
+        "src/video_studio/voices.py"
+      ],
+      "risk": "medium",
+      "notes": "Speaking characters must stay inside format.speaking_roles. Lookups read this tenant's library only."
+    },
+    {
+      "id": "script",
+      "title": "Dialogue script",
+      "does": "Write the scenes as short spoken lines per character, with an emotion per line. A line that states a fact cites its claim id.",
+      "executor": "llm",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "script",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "brief",
+          "from": "stage:brief.brief"
+        },
+        {
+          "name": "claims",
+          "from": "stage:research.claims"
+        },
+        {
+          "name": "cast",
+          "from": "stage:cast.cast"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "script",
+          "path": "script.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/dialogue_script"
+        }
+      ],
+      "depends_on": [
+        "brief",
+        "research",
+        "cast"
+      ],
+      "gate": {
+        "type": "human",
+        "policy": "skippable",
+        "sets_status": "script_approved"
+      },
+      "retries": {
+        "max": 3,
+        "on": [
+          "transient",
+          "invalid_output",
+          "gate_changes_requested"
+        ]
+      },
+      "idempotency_key": [
+        "sha256(brief.json)",
+        "sha256(claims.json)",
+        "sha256(cast.json)",
+        "prompt_version",
+        "model_id"
+      ],
+      "reuses": [
+        "src/video_studio/director/script.py",
+        "src/video_studio/director/models.py"
+      ],
+      "risk": "medium",
+      "notes": "Code checks before the gate: word_count inside format.words, every speaker_id is in the cast, every claim id is on the fact sheet. The writer and critic loop of the director is reused."
+    },
+    {
+      "id": "shotplan",
+      "title": "Shot plan",
+      "does": "Break the script into shots: background, characters present, camera, and actions from the fixed action list. Writes a draft episode with estimated frames.",
+      "executor": "llm",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "shotplan",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "script",
+          "from": "stage:script.script"
+        },
+        {
+          "name": "cast",
+          "from": "stage:cast.cast"
+        },
+        {
+          "name": "canvas",
+          "from": "param:canvas"
+        },
+        {
+          "name": "fps",
+          "from": "param:fps"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "episode_draft",
+          "path": "episode.draft.json",
+          "schema": "docs/animation-studio/episode.schema.json"
+        }
+      ],
+      "depends_on": [
+        "script",
+        "cast"
+      ],
+      "gate": {
+        "type": "human",
+        "policy": "skippable",
+        "sets_status": "shotplan_approved"
+      },
+      "retries": {
+        "max": 3,
+        "on": [
+          "transient",
+          "invalid_output",
+          "gate_changes_requested"
+        ]
+      },
+      "idempotency_key": [
+        "sha256(script.json)",
+        "sha256(cast.json)",
+        "canvas",
+        "fps",
+        "prompt_version",
+        "model_id"
+      ],
+      "reuses": [
+        "src/video_studio/director/shots.py",
+        "docs/animation-studio/verify_kit.py"
+      ],
+      "risk": "medium",
+      "notes": "Shot count must be inside format.shots.count and no shot longer than format.shots.max_duration_s. An action outside the schema's list fails validation; it is never dropped silently."
+    },
+    {
+      "id": "rig_build",
+      "title": "Character rigs",
+      "does": "For each new character, produce one layered SVG with named parts, pivots, mouth shapes and eye states, plus a pose sheet image a person can judge.",
+      "executor": "llm",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "rig",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "fan_out": "per_character",
+      "inputs": [
+        {
+          "name": "cast",
+          "from": "stage:cast.cast"
+        },
+        {
+          "name": "show_id",
+          "from": "param:show_id"
+        },
+        {
+          "name": "tenant_id",
+          "from": "param:tenant_id"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "rigs",
+          "path": "rigs/{character_id}/rig.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/rig_manifest"
+        },
+        {
+          "name": "rig_approval",
+          "path": "approvals/rig_{character_id}.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/approval"
+        }
+      ],
+      "depends_on": [
+        "cast"
+      ],
+      "gate": {
+        "type": "human",
+        "policy": "required"
+      },
+      "retries": {
+        "max": 3,
+        "on": [
+          "transient",
+          "invalid_output",
+          "gate_changes_requested"
+        ]
+      },
+      "idempotency_key": [
+        "character_id",
+        "sha256(character design text)",
+        "show_style_version",
+        "prompt_version",
+        "model_id"
+      ],
+      "reuses": [
+        "src/video_studio/asset_library.py",
+        "src/video_studio/graphics/render.py",
+        "docs/MEDIA_RIGHTS.md"
+      ],
+      "risk": "high",
+      "notes": "Skipped for a character with is_new false: the approved rig is read from the tenant's asset library. Code checks that every part, mouth and eye id in rig.json exists in the SVG before a person sees it. See open_risks.rig_quality."
+    },
+    {
+      "id": "background_build",
+      "title": "Backgrounds",
+      "does": "Make one background image per new location in the show's look, with no characters in it, and record where it came from.",
+      "executor": "provider",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "backgrounds",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "fan_out": "per_location",
+      "inputs": [
+        {
+          "name": "cast",
+          "from": "stage:cast.cast"
+        },
+        {
+          "name": "canvas",
+          "from": "param:canvas"
+        },
+        {
+          "name": "budget_usd",
+          "from": "param:budget_usd"
+        },
+        {
+          "name": "tenant_id",
+          "from": "param:tenant_id"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "backgrounds",
+          "path": "backgrounds/{location_id}/background.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/background_manifest"
+        }
+      ],
+      "depends_on": [
+        "cast"
+      ],
+      "gate": {
+        "type": "human",
+        "policy": "skippable",
+        "sets_status": "assets_approved"
+      },
+      "retries": {
+        "max": 2,
+        "on": [
+          "transient",
+          "gate_changes_requested"
+        ]
+      },
+      "idempotency_key": [
+        "location_id",
+        "sha256(location description)",
+        "show_style_version",
+        "canvas",
+        "provider",
+        "provider_model",
+        "seed"
+      ],
+      "reuses": [
+        "src/video_studio/providers/replicate.py",
+        "src/video_studio/providers/fal.py",
+        "src/video_studio/providers/budget.py",
+        "src/video_studio/asset_library.py"
+      ],
+      "risk": "medium",
+      "notes": "Paid. The stage states the price and stops when budget_usd is too low. The gate can be skipped only for locations with is_new false; a new background needs a person once and is then reused from the library. The status moves to assets_approved only when the rig_build gate has passed as well."
+    },
+    {
+      "id": "voice",
+      "title": "Character voices",
+      "does": "Speak every line with its character's own voice. One audio file per line.",
+      "executor": "provider",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "voice",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "fan_out": "per_line",
+      "inputs": [
+        {
+          "name": "script",
+          "from": "stage:script.script"
+        },
+        {
+          "name": "cast",
+          "from": "stage:cast.cast"
+        },
+        {
+          "name": "language",
+          "from": "param:language"
+        },
+        {
+          "name": "budget_usd",
+          "from": "param:budget_usd"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "voice",
+          "path": "voice/voice.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/voice_manifest"
+        }
+      ],
+      "depends_on": [
+        "script",
+        "cast"
+      ],
+      "gate": {
+        "type": "human",
+        "policy": "skippable",
+        "sets_status": "audio_approved"
+      },
+      "retries": {
+        "max": 3,
+        "on": [
+          "transient",
+          "gate_changes_requested"
+        ]
+      },
+      "idempotency_key": [
+        "line_id",
+        "sha256(line text)",
+        "emotion",
+        "voice_profile_id",
+        "provider",
+        "provider_model"
+      ],
+      "reuses": [
+        "src/video_studio/providers/fish_audio_tts.py",
+        "src/video_studio/providers/deepgram_tts.py",
+        "src/video_studio/providers/kokoro_proc.py",
+        "src/video_studio/voices.py"
+      ],
+      "risk": "medium",
+      "notes": "Each character needs a distinct voice; two characters may not share a voice_profile_id in one episode. No voice may copy a real person. Editing one line re-speaks that line only."
+    },
+    {
+      "id": "timing",
+      "title": "Timing and lip sync",
+      "does": "Measure each audio file, find word times and mouth shapes, then rewrite every start and duration in the episode so pictures fit the sound.",
+      "executor": "deterministic",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "timing",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "episode_draft",
+          "from": "stage:shotplan.episode_draft"
+        },
+        {
+          "name": "voice",
+          "from": "stage:voice.voice"
+        },
+        {
+          "name": "fps",
+          "from": "param:fps"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "timing",
+          "path": "timing.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/timing"
+        },
+        {
+          "name": "episode_timed",
+          "path": "episode.timed.json",
+          "schema": "docs/animation-studio/episode.schema.json"
+        }
+      ],
+      "depends_on": [
+        "shotplan",
+        "voice"
+      ],
+      "gate": {
+        "type": "auto",
+        "passes_when": "every dialogue line has measured frames, shots tile the episode with no gap, and total frames are inside format.duration_s"
+      },
+      "retries": {
+        "max": 1,
+        "on": [
+          "transient"
+        ]
+      },
+      "idempotency_key": [
+        "sha256(episode.draft.json)",
+        "sha256(voice.json)",
+        "fps",
+        "timing_code_version"
+      ],
+      "reuses": [
+        "src/video_studio/audio.py",
+        "src/video_studio/align.py"
+      ],
+      "risk": "medium",
+      "notes": "Integer frame maths only. Mouth shapes come from word times first; Rhubarb Lip Sync is the candidate upgrade and needs a licence audit entry before use."
+    },
+    {
+      "id": "bind",
+      "title": "Bind assets into the episode",
+      "does": "Write the final episode file: copy each rig, background and sound hash and rights record into its asset entry, and point every dialogue line at its audio file and mouth-shape data.",
+      "executor": "deterministic",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "bind",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "episode_timed",
+          "from": "stage:timing.episode_timed"
+        },
+        {
+          "name": "timing",
+          "from": "stage:timing.timing"
+        },
+        {
+          "name": "rigs",
+          "from": "stage:rig_build.rigs"
+        },
+        {
+          "name": "backgrounds",
+          "from": "stage:background_build.backgrounds"
+        },
+        {
+          "name": "voice",
+          "from": "stage:voice.voice"
+        },
+        {
+          "name": "tenant_id",
+          "from": "param:tenant_id"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "episode",
+          "path": "episode.json",
+          "schema": "docs/animation-studio/episode.schema.json"
+        }
+      ],
+      "depends_on": [
+        "timing",
+        "rig_build",
+        "background_build",
+        "voice"
+      ],
+      "gate": {
+        "type": "auto",
+        "passes_when": "every asset has content_hash_sha256 and a rights record, and every dialogue line has audio_ref and viseme_ref"
+      },
+      "retries": {
+        "max": 0,
+        "on": []
+      },
+      "idempotency_key": [
+        "sha256(episode.timed.json)",
+        "sha256(timing.json)",
+        "sha256(each rig.json)",
+        "sha256(each background.json)",
+        "sha256(voice.json)",
+        "bind_code_version"
+      ],
+      "reuses": [
+        "src/video_studio/asset_library.py",
+        "docs/animation-studio/verify_kit.py"
+      ],
+      "risk": "low",
+      "notes": "rights.human_checked is copied from the approval record of each asset, never set here. An asset with no approval keeps false, and validate then refuses any status past shotplan_approved."
+    },
+    {
+      "id": "validate",
+      "title": "Validate the episode",
+      "does": "Check the timed episode against the schema, the cross-reference rules and what the renderer can draw, before any render time is spent.",
+      "executor": "deterministic",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "validate",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "episode",
+          "from": "stage:bind.episode"
+        },
+        {
+          "name": "rigs",
+          "from": "stage:rig_build.rigs"
+        },
+        {
+          "name": "backgrounds",
+          "from": "stage:background_build.backgrounds"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "validation",
+          "path": "validation.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/validation_report"
+        }
+      ],
+      "depends_on": [
+        "rig_build",
+        "background_build",
+        "bind"
+      ],
+      "gate": {
+        "type": "auto",
+        "passes_when": "validation.ok is true"
+      },
+      "retries": {
+        "max": 0,
+        "on": []
+      },
+      "idempotency_key": [
+        "sha256(episode.json)",
+        "sha256(each rig.json)",
+        "sha256(each background.json)",
+        "renderer_version"
+      ],
+      "reuses": [
+        "docs/animation-studio/verify_kit.py",
+        "src/video_studio/graphics/scene.py"
+      ],
+      "risk": "low",
+      "notes": "A failure goes back to shotplan with the error list as feedback, at most three times."
+    },
+    {
+      "id": "animatic",
+      "title": "Draft video",
+      "does": "Render a fast quarter-size draft with the real voices so a person can judge pacing before the full render.",
+      "executor": "deterministic",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "render",
+          "--draft",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "episode",
+          "from": "stage:bind.episode"
+        },
+        {
+          "name": "rigs",
+          "from": "stage:rig_build.rigs"
+        },
+        {
+          "name": "backgrounds",
+          "from": "stage:background_build.backgrounds"
+        },
+        {
+          "name": "voice",
+          "from": "stage:voice.voice"
+        },
+        {
+          "name": "validation",
+          "from": "stage:validate.validation"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "draft_manifest",
+          "path": "draft/render.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/render_manifest"
+        },
+        {
+          "name": "draft_video",
+          "path": "draft/animatic.mp4",
+          "schema": null,
+          "media": "H.264 + AAC, quarter canvas, same frame count as episode.json"
+        }
+      ],
+      "depends_on": [
+        "rig_build",
+        "background_build",
+        "voice",
+        "validate",
+        "bind"
+      ],
+      "gate": {
+        "type": "human",
+        "policy": "skippable"
+      },
+      "retries": {
+        "max": 1,
+        "on": [
+          "transient",
+          "gate_changes_requested"
+        ]
+      },
+      "idempotency_key": [
+        "sha256(episode.json)",
+        "asset hashes",
+        "renderer_version",
+        "draft=true"
+      ],
+      "reuses": [
+        "src/video_studio/graphics/render.py"
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "render_shots",
+      "title": "Render every shot",
+      "does": "Turn each shot into one silent video file at full size. Shots render in parallel and a changed shot renders again alone.",
+      "executor": "deterministic",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "render",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "fan_out": "per_shot",
+      "inputs": [
+        {
+          "name": "episode",
+          "from": "stage:bind.episode"
+        },
+        {
+          "name": "timing",
+          "from": "stage:timing.timing"
+        },
+        {
+          "name": "rigs",
+          "from": "stage:rig_build.rigs"
+        },
+        {
+          "name": "backgrounds",
+          "from": "stage:background_build.backgrounds"
+        },
+        {
+          "name": "validation",
+          "from": "stage:validate.validation"
+        },
+        {
+          "name": "draft_manifest",
+          "from": "stage:animatic.draft_manifest"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "render",
+          "path": "render/render.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/render_manifest"
+        }
+      ],
+      "depends_on": [
+        "timing",
+        "rig_build",
+        "background_build",
+        "validate",
+        "animatic",
+        "bind"
+      ],
+      "gate": {
+        "type": "auto",
+        "passes_when": "every shot file exists and its frame count equals the shot's duration_frames"
+      },
+      "retries": {
+        "max": 2,
+        "on": [
+          "transient"
+        ]
+      },
+      "idempotency_key": [
+        "shot_id",
+        "sha256(shot JSON)",
+        "sha256(rigs and background used)",
+        "sha256(visemes used)",
+        "canvas",
+        "fps",
+        "renderer_version"
+      ],
+      "reuses": [
+        "src/video_studio/graphics/render.py",
+        "src/video_studio/graphics/scene.py"
+      ],
+      "risk": "high",
+      "notes": "New code here is the rig runtime: an HTML template that loads SVG rigs and poses them per frame from the action list and mouth shapes. See open_risks.rig_runtime."
+    },
+    {
+      "id": "mix",
+      "title": "Sound mix",
+      "does": "Place every voice line, sound effect and the music bed on one timeline, lower the music under speech, and set the loudness.",
+      "executor": "deterministic",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "mix",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "episode",
+          "from": "stage:bind.episode"
+        },
+        {
+          "name": "timing",
+          "from": "stage:timing.timing"
+        },
+        {
+          "name": "voice",
+          "from": "stage:voice.voice"
+        },
+        {
+          "name": "tenant_id",
+          "from": "param:tenant_id"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "mix",
+          "path": "audio/mix.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/mix_manifest"
+        }
+      ],
+      "depends_on": [
+        "timing",
+        "voice",
+        "bind"
+      ],
+      "gate": {
+        "type": "auto",
+        "passes_when": "integrated loudness is -14 LUFS within 1 and true peak is at or under -1 dBTP"
+      },
+      "retries": {
+        "max": 1,
+        "on": [
+          "transient"
+        ]
+      },
+      "idempotency_key": [
+        "sha256(episode.json)",
+        "sha256(voice.json)",
+        "sha256(each sfx and music file)",
+        "mix_code_version"
+      ],
+      "reuses": [
+        "src/video_studio/audio.py",
+        "src/video_studio/asset_library.py",
+        "docs/MEDIA_RIGHTS.md"
+      ],
+      "risk": "medium",
+      "notes": "Sound effects and music come from the tenant's asset library with a rights record. A missing sound fails the stage; it is not replaced by silence."
+    },
+    {
+      "id": "assemble",
+      "title": "Assemble",
+      "does": "Join the shot files in order, add the mix, and write the captions file from the measured word times.",
+      "executor": "deterministic",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "assemble",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "render",
+          "from": "stage:render_shots.render"
+        },
+        {
+          "name": "mix",
+          "from": "stage:mix.mix"
+        },
+        {
+          "name": "episode",
+          "from": "stage:bind.episode"
+        },
+        {
+          "name": "timing",
+          "from": "stage:timing.timing"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "path": "episode.mp4",
+          "schema": null,
+          "media": "H.264 yuv420p + AAC, canvas and fps as requested"
+        },
+        {
+          "name": "captions",
+          "path": "captions.srt",
+          "schema": null,
+          "media": "SRT, one cue per spoken phrase"
+        }
+      ],
+      "depends_on": [
+        "render_shots",
+        "mix",
+        "timing",
+        "bind"
+      ],
+      "gate": {
+        "type": "auto",
+        "passes_when": "episode.mp4 exists and has one video and one audio stream",
+        "sets_status": "rendered"
+      },
+      "retries": {
+        "max": 1,
+        "on": [
+          "transient"
+        ]
+      },
+      "idempotency_key": [
+        "sha256(render.json)",
+        "sha256(mix.json)",
+        "sha256(timing.json)",
+        "assemble_code_version"
+      ],
+      "reuses": [
+        "src/video_studio/render.py",
+        "src/video_studio/captions.py"
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "qa",
+      "title": "Measured checks",
+      "does": "Measure the finished file: size, frame rate, length, sound present, no black or silent stretch, captions cover the speech, mouths move on every line.",
+      "executor": "deterministic",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "qa",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "video",
+          "from": "stage:assemble.video"
+        },
+        {
+          "name": "captions",
+          "from": "stage:assemble.captions"
+        },
+        {
+          "name": "episode",
+          "from": "stage:bind.episode"
+        },
+        {
+          "name": "mix",
+          "from": "stage:mix.mix"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "qa",
+          "path": "qa.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/qa_report"
+        }
+      ],
+      "depends_on": [
+        "assemble",
+        "mix",
+        "bind"
+      ],
+      "gate": {
+        "type": "auto",
+        "passes_when": "qa.ok is true",
+        "sets_status": "qa_pass"
+      },
+      "retries": {
+        "max": 0,
+        "on": []
+      },
+      "idempotency_key": [
+        "sha256(episode.mp4)",
+        "sha256(captions.srt)",
+        "qa_code_version"
+      ],
+      "reuses": [
+        "src/video_studio/studio/animation.py",
+        "src/video_studio/scenes.py"
+      ],
+      "risk": "low",
+      "notes": "probe_video in studio/animation.py already reads the stream facts. A failed check names the shot to fix."
+    },
+    {
+      "id": "approve",
+      "title": "Final approval",
+      "does": "A person watches the finished video with the check results and approves it, asks for changes, or rejects it.",
+      "executor": "human",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "approve",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "video",
+          "from": "stage:assemble.video"
+        },
+        {
+          "name": "qa",
+          "from": "stage:qa.qa"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "approval",
+          "path": "approvals/final.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/approval"
+        }
+      ],
+      "depends_on": [
+        "assemble",
+        "qa"
+      ],
+      "gate": {
+        "type": "human",
+        "policy": "required",
+        "sets_status": "human_approved"
+      },
+      "retries": {
+        "max": 3,
+        "on": [
+          "gate_changes_requested"
+        ]
+      },
+      "idempotency_key": [
+        "sha256(episode.mp4)",
+        "reviewer_id"
+      ],
+      "reuses": [
+        "src/video_studio/publications.py"
+      ],
+      "risk": "low",
+      "notes": "The approval names the exact file hash. Any later change to the video makes it void."
+    },
+    {
+      "id": "package",
+      "title": "Publication package",
+      "does": "Write the title, description, tags and thumbnail, and gather provenance for every model, voice and asset used.",
+      "executor": "llm",
+      "command": {
+        "argv": [
+          "video-studio",
+          "anim",
+          "package",
+          "--job",
+          "{job_id}"
+        ],
+        "implemented": false
+      },
+      "inputs": [
+        {
+          "name": "script",
+          "from": "stage:script.script"
+        },
+        {
+          "name": "video",
+          "from": "stage:assemble.video"
+        },
+        {
+          "name": "captions",
+          "from": "stage:assemble.captions"
+        },
+        {
+          "name": "approval",
+          "from": "stage:approve.approval"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "package",
+          "path": "package.json",
+          "schema": "docs/animation-studio/pipeline/contracts.schema.json#/$defs/publication_package"
+        }
+      ],
+      "depends_on": [
+        "script",
+        "assemble",
+        "approve"
+      ],
+      "gate": {
+        "type": "auto",
+        "passes_when": "package.json is valid and its video hash equals the approved hash"
+      },
+      "retries": {
+        "max": 2,
+        "on": [
+          "transient",
+          "invalid_output"
+        ]
+      },
+      "idempotency_key": [
+        "sha256(script.json)",
+        "sha256(episode.mp4)",
+        "prompt_version",
+        "model_id"
+      ],
+      "reuses": [
+        "src/video_studio/metadata.py",
+        "src/video_studio/publications.py"
+      ],
+      "risk": "low"
+    },
+    {
+      "id": "publish",
+      "title": "Publish",
+      "does": "Upload the approved video to the connected YouTube channel as private. A person makes it public.",
+      "executor": "provider",
+      "command": {
+        "argv": [
+          "video-studio",
+          "publish",
+          "{job_id}",
+          "--privacy",
+          "private",
+          "--kind",
+          "video"
+        ],
+        "implemented": true
+      },
+      "inputs": [
+        {
+          "name": "package",
+          "from": "stage:package.package"
+        },
+        {
+          "name": "approval",
+          "from": "stage:approve.approval"
+        },
+        {
+          "name": "job_id",
+          "from": "param:job_id"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "publication",
+          "path": "publication.json",
+          "schema": null,
+          "media": "The publication record the existing publish flow writes"
+        }
+      ],
+      "depends_on": [
+        "package",
+        "approve"
+      ],
+      "gate": {
+        "type": "human",
+        "policy": "required",
+        "sets_status": "published"
+      },
+      "retries": {
+        "max": 0,
+        "on": []
+      },
+      "idempotency_key": [
+        "sha256(episode.mp4)",
+        "channel_id"
+      ],
+      "reuses": [
+        "src/video_studio/publisher.py",
+        "src/video_studio/publications.py"
+      ],
+      "risk": "medium",
+      "notes": "The command exists today for normal jobs. Wiring it to read package.json is part of the backend_seam work. Never retried by itself: a repeated upload makes a duplicate video."
+    }
+  ],
+  "open_risks": [
+    {
+      "id": "rig_quality",
+      "stage": "rig_build",
+      "risk": "Nothing in the repo makes layered character art today. A model can write a simple flat SVG character, but whether it looks good enough to publish is not proven.",
+      "plan": "Build this stage first, as a spike: three characters, pose sheets, a person judges them. If the result is poor, the fallback is hand-drawn SVG for a show's main cast (drawn once, reused in every episode) with the same rig.json contract."
+    },
+    {
+      "id": "rig_runtime",
+      "stage": "render_shots",
+      "risk": "The 14 action primitives and mouth switching must be written as a scene template for the existing renderer. Motion quality (ease, squash, walk cycles) decides whether the result reads as animation or as sliding cut-outs.",
+      "plan": "Write the runtime with one test per primitive that renders frames and compares them to stored ones. Start with hold, idle, blink, talk, walk, point; add the rest after a first full episode renders."
+    },
+    {
+      "id": "voice_range",
+      "stage": "voice",
+      "risk": "The format needs up to eight clearly different comic voices. The current voice list was chosen for narration.",
+      "plan": "List the voices each provider offers, pick eight that differ in pitch and pace, and store them as show voice profiles. Measure cost per episode before choosing the default provider."
+    },
+    {
+      "id": "sound_library",
+      "stage": "mix",
+      "risk": "The tenant asset library has no cleared sound effects or music beds yet.",
+      "plan": "Seed a starter pack of public-domain or licensed effects with rights records. Until then the mix stage refuses to run rather than ship silence."
+    },
+    {
+      "id": "comedy_quality",
+      "stage": "script",
+      "risk": "The format works because the dialogue is funny. No automatic check measures that.",
+      "plan": "Keep the script gate on for the first ten episodes and record each requested change, then decide whether it can become skippable for that show."
+    }
+  ]
+}
