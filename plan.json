@@ -2774,6 +2774,30 @@
         "budget_usd is enforced: the run stops and states the price before a paid call it cannot afford"
       ],
       "linear_id": "UPS-713"
+    },
+    {
+      "id": "VS-09-010",
+      "phase": "P8",
+      "title": "Original recorded-video editing and multi-channel publishing pipeline",
+      "status": "In Review",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [],
+      "points": 5,
+      "effort": "M",
+      "linear_id": "",
+      "todoist_id": "6j39QvjRwm4VhGMC",
+      "needs_decision": false,
+      "evidence": "2026-11-17: existing Studio API orchestrator, watched inbox, native edits/renders/clips, protected local receipts, Postiz API adapter, per-platform routing/scheduling/reconciliation, real-media QA and tests in tests/creator/. See docs/CREATOR_PIPELINE.md. Focused tests and synthetic media checks only; full local-gate, main-branch merge, authenticated accounts and real recording/live post evidence remain outstanding.",
+      "acceptance": [
+        "One owned recording produces source-aspect video and captioned vertical clips through existing Studio APIs",
+        "Interrupted uploads/jobs resume; ambiguous post creation never triggers blind duplication",
+        "Exact owned channel and provider routing with separate per-destination receipts and confirmed live URLs",
+        "TikTok creator controls and exact content consent preserved; inbox upload never reported as live",
+        "Full scripts/gate.sh on PR head and integration into remote main",
+        "Real recording and authenticated publication pilot with output and platform URL evidence"
+      ],
+      "evidence_required": "Full repository gate plus real recording through Studio, verified destinations and restart/no-duplicate test; synthetic fixtures are not live publishing evidence."
     }
   ],
   "integration": {

@@ -154,6 +154,22 @@ uv run video-studio render "Why sleep matters" --out var/demo   # one job locall
 `VS_API_URL` and `VS_API_KEY` in the environment replace `login`. `VS_CLI_RECORD=run.svg` also saves the terminal
 output as an SVG.
 
+### Original recordings to social channels
+
+`video-studio-creator` connects the existing Studio editing APIs to a watched recording inbox and a
+Postiz publishing adapter. It prepares full videos, captioned vertical clips, transcripts, real-frame
+thumbnails and metadata; each selected account has its own durable delivery receipt.
+
+```bash
+uv run video-studio-creator --config creator.json init
+uv run video-studio-creator --config creator.json run recording.mp4
+uv run video-studio-creator --config creator.json watch
+```
+
+Connect Studio and the publisher, then add exact destination accounts before enabling delivery.
+Setup, platform requirements, TikTok creator controls, recovery and activation evidence:
+[docs/CREATOR_PIPELINE.md](docs/CREATOR_PIPELINE.md).
+
 ### MCP server
 
 `video-studio-mcp` is an MCP server over stdio: it has the video tools and the studio tools for editing media. It
@@ -262,3 +278,4 @@ Steps in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - [docs/P0_LICENSE_AUDIT.md](docs/P0_LICENSE_AUDIT.md): licenses, pinned upstream commits, obligations.
 - [deploy/server/README.md](deploy/server/README.md): the production server.
 - [tracker/status.json](tracker/status.json): task status keyed by `plan.json` IDs.
+

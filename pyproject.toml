@@ -27,6 +27,7 @@ dependencies = [
 [project.scripts]
 video-studio = "video_studio.cli:main"
 video-studio-mcp = "video_studio.mcp_server:main"
+video-studio-creator = "video_studio.creator.cli:main"
 
 [project.optional-dependencies]
 asr = [
@@ -99,3 +100,4 @@ ignore = ["S101", "S603", "S607"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S105", "S106"]
 "migrations/*" = ["E501"]
+
