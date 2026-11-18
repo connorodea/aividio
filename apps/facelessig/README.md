@@ -8,7 +8,7 @@ CLI for generating Instagram-ready quote/motivational images across multiple AI-
 2. Pick a **style pack** (anime, cinematic, renaissance, minimalist, retro, dark, neon, nature, …).
 3. Pick a **text template** (headline-top, centered, bottom-subtitle, …).
 4. Batch-generate images at IG-native aspect ratios (4:5, 1:1, 9:16).
-5. Get a folder of PNGs + a `manifest.json` with prompts/quotes/seeds for reproducibility.
+5. Get a folder of PNGs + a `manifest.json` with prompts, quotes and dry-run seeds. OpenAI images are not reproducible by seed.
 
 ## Quick start
 
@@ -18,7 +18,7 @@ pip install -e .
 
 # configure
 cp .env.example .env
-# edit .env → REPLICATE_API_TOKEN, ANTHROPIC_API_KEY
+# edit .env → OPENAI_API_KEY (https://platform.openai.com/api-keys), ANTHROPIC_API_KEY
 
 # usage
 faceless styles list
@@ -47,3 +47,7 @@ output/
 ## License
 
 MIT
+
+## Output safety
+
+Each invocation atomically reserves its own unique output directory. A concurrent run never overwrites images or manifests from a prior invocation. Existing output files are opened in exclusive-create mode. Manifest seeds are deterministic **only for local dry-run backgrounds**; OpenAI does not accept or replay these seeds. Do not treat an OpenAI image manifest as byte-reproducible.

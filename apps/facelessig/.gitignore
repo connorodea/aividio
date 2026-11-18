@@ -25,6 +25,12 @@ output/
 runs/
 *.png.tmp
 
+# downloaded fonts (run `faceless setup-fonts` to populate)
+fonts/*.ttf
+fonts/*.otf
+fonts/*.ttc
+!fonts/README.md
+
 # editor / OS
 .vscode/
 .idea/
