@@ -28,6 +28,12 @@ import pytest  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
 
+# Import the pipeline before any fixture can patch the modules it binds names from. pipeline.py does
+# `from video_studio.render import verify_output`, so whichever test imports it first while `render.verify_output`
+# is monkeypatched (tests/test_director_runner.py's fast_render) keeps the fake for the rest of the process.
+# Which file that is depends on how the gate shards the suite, so it must not depend on test order.
+import video_studio.pipeline  # noqa: E402,F401
+
 
 def _db_available() -> bool:
     url = make_url(_BASE_DB)
