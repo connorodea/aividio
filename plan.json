@@ -2805,6 +2805,29 @@
       "evidence_required": "Full repository gate plus real recording through Studio, verified destinations and restart/no-duplicate test; synthetic fixtures are not live publishing evidence."
     },
     {
+      "id": "VS-09-011",
+      "phase": "P8",
+      "title": "Port channel and topic intelligence core package (format_spec, topic_demand, niche_research, cohort)",
+      "status": "in_progress",
+      "priority": "P1",
+      "owner": "intel-core",
+      "dependencies": [],
+      "points": 5,
+      "effort": "M",
+      "linear_id": "",
+      "todoist_id": "",
+      "needs_decision": false,
+      "evidence": "uv run pytest tests/intel -q --cov=src/video_studio/intel --cov-report=term-missing",
+      "acceptance": [
+        "src/video_studio/intel/{__init__,providers,format_spec,topic_demand,niche_research,cohort}.py provide pure, typed functions with no global state or os.environ secret reads",
+        "External reference-video, autocomplete, search-demand, and cohort calls sit behind Protocol interfaces with a deterministic OfflineIntelProvider for tests",
+        "Paid/networked stages are strictly opt-in, unseal per-tenant keys via video_studio.tenant_secrets, and raise ProviderError(retryable=...) on failure",
+        "All persisted specs, caches, topic histories, and benchmark ledgers are isolated per tenant under <data_dir>/tenants/<tenant_id>/intel/",
+        "tests/intel achieves >=90% line coverage with tests per public function plus cross-tenant isolation tests, and docs/INTEL.md documents modules and opt-in paid usage"
+      ],
+      "evidence_required": "uv run pytest tests/intel -q --cov=src/video_studio/intel --cov-report=term-missing (>=90% coverage) and uv run ruff check src/video_studio/intel tests/intel"
+    },
+    {
       "priority": "P1",
       "effort": "M",
       "points": 5,

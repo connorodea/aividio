@@ -32,6 +32,7 @@ commercial launch.
 | IgorShadurin/app.yumcut.com | PolyForm Noncommercial 1.0.0 | `7423bb9f09b6` | **Do not reuse.** UX reference only. |
 | connorodea/faceless-scout (Connor's own repo; no LICENSE file) | none declared | `d4ae2dc` | UPS-692. Repo holds only a README, so no code was ported. Scout (`src/video_studio/scout/`) is written from the README's purpose. |
 | CapSoftware/Cap (`cap` CLI, used by `video-studio record`) | AGPL-3.0 (the MIT-licensed `cap-camera*`/`scap-*` crates are not used) | — (not vendored) | **External program only:** the user's own `cap` install runs as a subprocess with an argument list (`src/video_studio/cli_record.py`). No Cap source is copied, vendored, linked or imported. See `docs/RECORD.md`. |
+| connorodea/YoutubeAutomation (`format_spec.py`, `niche_research.py`, `topic_demand.py`, `cohort_spec.py`, `benchmarks.py`) | own code, no third-party | `dc5941f` | VS-09-011. Ported into `src/video_studio/intel/` as pure, typed, tenant-scoped library modules; own code, no third-party, and no new runtime dependencies added. See `docs/INTEL.md`. |
 
 ### Adapted code
 
