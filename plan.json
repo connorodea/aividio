@@ -135,6 +135,11 @@
       "phase": "P10",
       "name": "YouTube channel operations (24h loop 2026-10-29)",
       "exit_gate": "Repaired uploader, channel profiles, publication records and one verified OPERATOR DAILY production package, each with evidence"
+    },
+    {
+      "phase": "P12",
+      "name": "Reference-grade templates (illustrated and math explainers)",
+      "exit_gate": "One video per template passes its scorecard on a human-reviewed render; then three more, before any scale work"
     }
   ],
   "tasks": [
@@ -2798,6 +2803,165 @@
         "Real recording and authenticated publication pilot with output and platform URL evidence"
       ],
       "evidence_required": "Full repository gate plus real recording through Studio, verified destinations and restart/no-duplicate test; synthetic fixtures are not live publishing evidence."
+    },
+    {
+      "priority": "P1",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-15-001",
+      "title": "Reference profile: derive a template's pace, structure and style profile from any reference video",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-09-011"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "video-studio intel profile <url|file> writes profile.json: duration, words and words-per-minute, chapter count and lengths, hard cuts per minute and shot-length distribution (median, p10, p90), resolution and fps, all MEASURED from the reference (ffprobe, scene detection, captions), never typed",
+        "The profile is the only source of a template's pace targets: no pace constant exists in template code",
+        "Offline provider reads a local fixture video; network fetch is opt-in and rate-limit tolerant (HTTP 429 returns a clear retryable ProviderError)",
+        "Tenant isolation: profiles live under the tenant intel dir; another tenant's key gets 404",
+        "Fixtures: measured profiles of https://www.youtube.com/watch?v=1ps0SOVIX5M (14.6 cuts/min, median shot 3.1 s, 186 wpm, 14 chapters) and https://www.youtube.com/watch?v=Y9DYzx8fCwU (0 hard cuts, 8 chapters) are reproduced by the extractor within the tolerance the tests derive from the detector's own resolution"
+      ]
+    },
+    {
+      "priority": "P1",
+      "effort": "XL",
+      "points": 13,
+      "id": "VS-15-002",
+      "title": "illustrated-explainer template: 16:9 hand-drawn illustrated long-form with a locked character",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-15-001",
+        "VS-14-004"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "Template reproduces the format of https://www.youtube.com/watch?v=1ps0SOVIX5M: 16:9 1920x1080 h264, chapters from the script outline, one illustration per beat, slow push/pull and parallax camera moves, hand-lettered section cards, year stamps and icon-grid emphasis",
+        "Beat planner: chapter list -> beats whose count and lengths follow the reference profile distribution (VS-15-001)",
+        "Character lock: one character sheet per episode (anim cast stage) reused as the image reference in every beat prompt; a vision check scores same-character across beats and fails the job below a threshold calibrated on the reference frames",
+        "Fixed palette/typography come from a style profile, so other topics reuse the template",
+        "Offline mode renders with procedural illustrations for tests; paid image providers stay opt-in",
+        "ffprobe verifies 1920x1080 h264 yuv420p, duration within 150 ms of narration, chapters present in metadata.json"
+      ]
+    },
+    {
+      "priority": "P1",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-15-003",
+      "title": "Long-form 16:9 jobs: orientation and duration limits per template and plan",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-15-002"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": true,
+      "evidence": [],
+      "acceptance": [
+        "Timeline and render accept 16:9 and long durations for templates that declare them; 9:16 shorts are unchanged",
+        "The plan's max_video_seconds and quotas apply to long-form; the numbers are set by a plan decision recorded in docs/DECISIONS.md, not chosen in code",
+        "Resume, cancel, tenant isolation and verify.json hold for a multi-minute render"
+      ],
+      "notes": "Needs Connor: which plans may produce long-form, and the limits (reference video is 13:24 / 15:37; business cap today is 600 s)."
+    },
+    {
+      "priority": "P1",
+      "effort": "L",
+      "points": 8,
+      "id": "VS-15-004",
+      "title": "Researched script mode: cited claims for any non-medical topic",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-15-002"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "Reuse the research agent, claim sheet and verifier for general science/psychology topics: the script may use only claims in the fact sheet, each with study, author and year when the source gives them",
+        "A script that still contains an unsupported claim after one rewrite fails the job with a user-facing reason",
+        "Reference-style structure is produced from the outline: named effect or study in the chapters where the reference uses them (checked by a rubric, not by counting words)",
+        "Tests run on recorded replies; no live model call"
+      ]
+    },
+    {
+      "priority": "P1",
+      "effort": "XL",
+      "points": 13,
+      "id": "VS-15-005",
+      "title": "math-explainer template: continuous programmatic math visualization (computed values, typeset math)",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-15-001"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "Template reproduces the format of https://www.youtube.com/watch?v=Y9DYzx8fCwU on the existing headless renderer (src/video_studio/graphics): black canvas, fixed topic header, semantic colour per variable, typeset matrices and equations that fill in as narration reaches them, live readouts, computed plots",
+        "Math typesetting via a vendored renderer (KaTeX) with a license-audit entry in docs/P0_LICENSE_AUDIT.md",
+        "Model library (forward kinematics, Jacobian, determinant, inverse, singularities) in pure Python and JS; scenes read a per-scene values.json produced by the model, never typed values",
+        "Zero hard cuts: one continuous timeline whose keyframes come from word-aligned narration cues",
+        "Frames depend only on frame index (determinism preserved); ffprobe verifies resolution, fps, duration, no stalled or black gaps"
+      ]
+    },
+    {
+      "priority": "P0",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-15-006",
+      "title": "Numeric verifier: independently recompute every number shown in a math-explainer",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-15-005"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "A second implementation (separate code path, not the renderer's) recomputes every displayed value from the scene parameters; any mismatch beyond the tolerance implied by the displayed precision fails the job and names the scene and value",
+        "Structural enforcement: a render path that displays a number absent from values.json is rejected at build time of the scene, not caught after the fact",
+        "Negative tests: tampered values.json and a mistyped literal in a scene both fail"
+      ],
+      "notes": "Implements Connor's precision guardrail: a precise mathematical mechanism forbids typed numbers; make that impossible, not merely discouraged."
+    },
+    {
+      "priority": "P1",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-15-007",
+      "title": "Quality scorecard and publish gate against the reference profile",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-15-001"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "Every finished video gets scorecard.json: its measured profile vs the template's reference profile (pace, cuts per minute, chapters, wpm, resolution), script rubric scores, claim-verification result, character or numeric check result",
+        "A video below the bar is marked needs_review and cannot be published; the bar is derived from the profile and the director gates, not a constant",
+        "Publication requires explicit human approval (existing approve step); the scorecard is shown in the dashboard job page",
+        "Quality over volume: no batch or schedule path can bypass the gate"
+      ]
     }
   ],
   "integration": {
