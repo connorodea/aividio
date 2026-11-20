@@ -1,22 +1,52 @@
-# clip-machine
+# clip-machine + Grok-style Clip Bot
 
-Turn a YouTube interview clip into a vertical (1080x1920) quote-post video:
-hashtag bar + quote box with one highlighted keyword, burned onto a cropped
-clip. Built for the "faceless clip page" content format (find footage,
-re-cut, add a hook + hashtags, post).
+Turn long recordings (podcasts, interviews, talks, streams) or YouTube links into **vertical 9:16 (1080×1920) short clips** with word-by-word animated captions, smart speaker/split-screen framing, virality scoring, QA guardrails, and a **draft-first review queue**.
+
+Preserves the original manual quote-card clipper (`clipmaker.py`, `POST /clips`, MCP `create_clip`) while adding the full multi-bot **Clip Bot** engine (`clipbot/`, `clipbot_cli.py`, `/v1/clipbot/*`, Web Studio Dashboard, MCP tools, and ACP mode).
+
+## Guardrails (Default Behavior)
+
+- **Verbatim grounding**: Quotes, words, speaker labels, and timestamps come strictly from the ASR word stream—never invented.
+- **Sentence-aligned 20–90s single-idea clips**: Cuts snap cleanly to sentence starts and terminal punctuation.
+- **Draft-only by default**: Clips always land in `status="draft"`; source recordings are never deleted and clips are never auto-published without explicit approval.
 
 ## Setup
 
-```
+```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+# Optional local ASR (zero per-minute cost):
+# .venv/bin/pip install faster-whisper
 ```
 
-Also requires `yt-dlp` and `ffmpeg` on PATH (system-installed, not in the venv).
+Requires `ffmpeg`, `ffprobe`, and `yt-dlp` on `PATH`.
+Set `DEEPGRAM_API_KEY` for Deepgram Nova-3 word-timed transcription + diarization, or use local `faster-whisper`.
 
-## Usage — CLI
+## Usage — Clip Bot CLI
 
+```bash
+# 1. Run full multi-bot pipeline on a YouTube URL or local recording
+.venv/bin/python clipbot_cli.py run "https://youtu.be/VIDEO_ID" \
+  --asr auto --layout auto --caption-style pop --min-seconds 20 --max-seconds 90
+
+# 2. List, trim, approve, and hand off drafts (Notion or signed Webhook)
+.venv/bin/python clipbot_cli.py drafts --status draft
+.venv/bin/python clipbot_cli.py trim <draft_id> --start 12.4 --end 48.9
+.venv/bin/python clipbot_cli.py review <draft_id> approved
+.venv/bin/python clipbot_cli.py handoff <draft_id> --target notion --notion-db <db_id>
+
+# 3. 24/7 Watchlists & Routines
+.venv/bin/python clipbot_cli.py watchlists add --name "Founder Cast" --type podcast_rss --url "https://..."
+.venv/bin/python clipbot_cli.py watchlists poll
+.venv/bin/python clipbot_cli.py watchlists daemon --tick-seconds 60
+
+# 4. Launch Web Studio Dashboard + HTTP API on http://127.0.0.1:8000
+.venv/bin/python clipbot_cli.py serve --port 8000
 ```
+
+## Usage — Legacy Quote-Card CLI
+
+```bash
 .venv/bin/python clipmaker.py \
   --url "https://youtu.be/VIDEO_ID" \
   --start 0:12 --end 0:33 \
@@ -26,47 +56,7 @@ Also requires `yt-dlp` and `ffmpeg` on PATH (system-installed, not in the venv).
   --output out.mp4
 ```
 
-## Usage — HTTP API
+## MCP & ACP
 
-```
-.venv/bin/uvicorn api:app
-```
-
-- `POST /clips` — JSON body `{url, start, end, hashtags, quote, highlight}` → `{job_id}`
-- `GET /clips/{job_id}` — poll status (`queued`/`running`/`done`/`failed`)
-- `GET /clips/{job_id}/download` — fetch the mp4 once `done`
-
-## Usage — MCP
-
-Registered as `clip-machine` in Claude Code's user-scope MCP config
-(`claude mcp list`). Exposes one tool, `create_clip`, same fields as
-above. Any agentic system that speaks MCP can call it directly.
-
-Also available as a Claude Code skill: `~/.claude/skills/clip-machine/`.
-
-## Usage — ACP
-
-`acp_agent.py` speaks the Agent Client Protocol over stdio, for
-ACP-speaking editors/agents (e.g. Zed). Prompt is plain text, one
-`key: value` per line:
-
-```
-url: https://youtu.be/VIDEO_ID
-start: 0:12
-end: 0:33
-hashtags: #Entrepreneurship #Leadership
-quote: Anyone who wants to make more than they take, has my respect
-highlight: respect
-```
-
-`highlight` is optional; the other five fields are required. Run directly
-with `.venv/bin/python acp_agent.py`, or point an ACP client's agent
-command at it. Handshake (`initialize`/`new_session`/`prompt`) verified via
-`scripts/test_acp.py`; the render itself reuses the same `download_clip`/
-`build_video` functions already verified through the CLI and MCP paths.
-
-## Legal note
-
-Fair use for redistributing whole interview segments is a case-by-case
-defense, not a guarantee — platforms can still strike/claim even when the
-legal argument is reasonable. Use at your own risk.
+- **MCP (`mcp_server.py`)**: Exposes `create_clip`, `clipbot_run`, `clipbot_list_drafts`, `clipbot_review_draft`, `clipbot_trim_draft`, `clipbot_handoff_draft`, and `clipbot_manage_watchlist`.
+- **ACP (`acp_agent.py`)**: Supports both legacy manual prompts and `mode: clipbot` (`source: ...`, `asr: auto`, `layout: auto`, `caption_style: pop`).

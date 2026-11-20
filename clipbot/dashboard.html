@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clip Bot Studio — clip-machine</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #131722;
+      --raised: #1a2030;
+      --line: #262f45;
+      --ink: #f3f5fa;
+      --muted: #93a0b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #eab308;
+      --bad: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+    }
+    header {
+      border-bottom: 1px solid var(--line);
+      background: rgba(19, 23, 34, 0.9);
+      padding: 18px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--raised);
+      color: var(--muted);
+    }
+    .badge.ok { color: #86efac; border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.12); }
+    .badge.warn { color: #fde047; border-color: rgba(234, 179, 8, 0.4); background: rgba(234, 179, 8, 0.12); }
+    .container { max-width: 1320px; margin: 0 auto; padding: 24px 28px 64px; display: grid; gap: 24px; }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 20px 22px;
+    }
+    h1 { font-size: 20px; margin: 0; }
+    h2 { font-size: 16px; margin: 0 0 14px; }
+    p.sub { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    .grid-form {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+    input, select {
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 13px;
+    }
+    button {
+      background: var(--raised);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); color: #06131f; border-color: transparent; }
+    button.approve { background: rgba(34, 197, 94, 0.18); color: #86efac; border-color: rgba(34, 197, 94, 0.45); }
+    button.reject { background: rgba(239, 68, 68, 0.14); color: #fca5a5; border-color: rgba(239, 68, 68, 0.4); }
+    .draft-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 18px;
+      margin-top: 16px;
+    }
+    .draft-card {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    video {
+      width: 100%;
+      aspect-ratio: 9 / 16;
+      max-height: 430px;
+      background: #000;
+      border-radius: 10px;
+    }
+    .quote {
+      font-size: 12.5px;
+      color: var(--muted);
+      background: var(--surface);
+      padding: 9px 11px;
+      border-radius: 8px;
+      max-height: 84px;
+      overflow-y: auto;
+    }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .status-msg { font-size: 13px; color: var(--accent); min-height: 18px; margin-top: 8px; }
+    .wl-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--bg);
+      margin-top: 8px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div>
+        <h1>Clip Bot Studio</h1>
+        <p class="sub">Verbatim ASR &rarr; 20–90s Sentence Highlights &rarr; Smart 9:16 Speaker / Split-Screen &rarr; Draft Review Queue</p>
+      </div>
+    </div>
+    <div class="row">
+      <span class="badge ok">Guardrail: Draft-Only (Never Auto-Publishes)</span>
+      <span class="badge">Verbatim Transcript Grounded</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel">
+      <h2>1. Run Multi-Bot Clipping Pipeline</h2>
+      <form id="runForm">
+        <label>
+          Long-form Recording URL (YouTube / Podcast / Stream) or Local Path
+          <input id="source" required placeholder="https://www.youtube.com/watch?v=... or /path/to/interview.mp4" />
+        </label>
+        <div class="grid-form">
+          <label>ASR &amp; Diarization
+            <select id="asr_provider">
+              <option value="auto">Auto (Deepgram Nova-3 &rarr; faster-whisper)</option>
+              <option value="deepgram">Deepgram Nova-3 (API)</option>
+              <option value="faster-whisper">Local faster-whisper</option>
+              <option value="srt">Sidecar .srt</option>
+            </select>
+          </label>
+          <label>9:16 Visual Framing
+            <select id="layout">
+              <option value="auto">Auto (Speaker Crop + 2-Speaker Split-Screen)</option>
+              <option value="speaker_crop">9:16 Speaker / Face Crop</option>
+              <option value="split_screen">2-Speaker Podcast Split-Screen</option>
+              <option value="quote_card">Quote Header Card (clip-machine classic)</option>
+            </select>
+          </label>
+          <label>Word-by-Word Caption Style
+            <select id="caption_style">
+              <option value="pop">Pop (Yellow Word Bounce)</option>
+              <option value="highlight">Highlight (Green Active Word)</option>
+              <option value="boxed">Boxed (Purple Active Pill)</option>
+              <option value="sweep">Karaoke Sweep</option>
+            </select>
+          </label>
+          <label>Min Clip (s)
+            <input id="min_seconds" type="number" value="20" min="5" max="180" />
+          </label>
+          <label>Max Clip (s)
+            <input id="max_seconds" type="number" value="90" min="10" max="300" />
+          </label>
+          <label>Max Highlights
+            <input id="max_clips" type="number" value="4" min="1" max="15" />
+          </label>
+        </div>
+        <div class="row" style="margin-top:14px;">
+          <button type="submit" class="primary">Find Highlights &amp; Render Draft Clips</button>
+          <span id="runStatus" class="status-msg"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="row" style="justify-content:space-between;">
+        <div>
+          <h2>2. Draft Review Queue</h2>
+          <p class="sub">Review, trim along verbatim word boundaries, approve, and hand off to Notion or social schedulers.</p>
+        </div>
+        <div class="row">
+          <select id="statusFilter">
+            <option value="">All Statuses</option>
+            <option value="draft">Drafts</option>
+            <option value="approved">Approved</option>
+            <option value="handed_off">Handed Off</option>
+            <option value="rejected">Rejected</option>
+          </select>
+          <button type="button" onclick="loadDrafts()">Refresh</button>
+        </div>
+      </div>
+      <div id="draftList" class="draft-grid"></div>
+    </section>
+
+    <section class="panel">
+      <h2>3. Recurring 24/7 Watchlists (Scout &rarr; Clipper &rarr; Drafts)</h2>
+      <form id="wlForm" class="grid-form">
+        <label>Routine Name
+          <input id="wl_name" required placeholder="Founder Podcast Watch" />
+        </label>
+        <label>Source Type
+          <select id="wl_type">
+            <option value="podcast_rss">Podcast RSS Feed</option>
+            <option value="youtube_channel">YouTube Channel ID / XML</option>
+            <option value="playlist">YouTube Playlist</option>
+          </select>
+        </label>
+        <label>Feed URL or Channel ID
+          <input id="wl_url" required placeholder="https://feeds.example.com/podcast.xml or UC..." />
+        </label>
+        <label>Poll Interval (min)
+          <input id="wl_interval" type="number" value="60" min="5" max="1440" />
+        </label>
+        <div class="row" style="align-items:flex-end;">
+          <button type="submit" class="primary">Add Watchlist</button>
+        </div>
+      </form>
+      <div id="wlList" style="margin-top:14px;"></div>
+    </section>
+  </main>
+
+  <script>
+    const fmtSec = (ms) => (ms / 1000).toFixed(1) + "s";
+
+    async function loadDrafts() {
+      const status = document.getElementById("statusFilter").value;
+      const q = status ? `?status=${encodeURIComponent(status)}` : "";
+      const res = await fetch(`/v1/clipbot/drafts${q}`);
+      const data = await res.json();
+      const box = document.getElementById("draftList");
+      if (!data.drafts || data.drafts.length === 0) {
+        box.innerHTML = `<p class="sub">No clip drafts yet. Run the pipeline above on a recording or URL.</p>`;
+        return;
+      }
+      box.innerHTML = data.drafts.map((d) => `
+        <article class="draft-card">
+          <div class="row" style="justify-content:space-between;">
+            <strong style="font-size:14px;">${escapeHtml(d.title)}</strong>
+            <span class="badge ${d.status === 'approved' || d.status === 'handed_off' ? 'ok' : 'warn'}">${d.status}</span>
+          </div>
+          <video controls preload="metadata" src="/v1/clipbot/drafts/${d.id}/video?t=${encodeURIComponent(d.updated_at)}"></video>
+          <div class="row">
+            <span class="badge ok">Virality ${d.virality?.total ?? 0}/100</span>
+            <span class="badge">${d.layout_used}</span>
+            <span class="badge">${fmtSec(d.start_ms)} – ${fmtSec(d.end_ms)} (${fmtSec(d.duration_ms)})</span>
+            <span class="badge ${d.qa?.passed ? 'ok' : 'warn'}">${d.qa?.passed ? 'QA Verified' : 'QA Notes'}</span>
+          </div>
+          <div class="quote">"${escapeHtml(d.quote_text)}"</div>
+          <div class="row">
+            <input id="s_${d.id}" type="number" step="0.1" value="${(d.start_ms / 1000).toFixed(1)}" style="width:78px;" title="Start (s)" />
+            <input id="e_${d.id}" type="number" step="0.1" value="${(d.end_ms / 1000).toFixed(1)}" style="width:78px;" title="End (s)" />
+            <button type="button" onclick="trimDraft('${d.id}')">Trim &amp; Re-render</button>
+          </div>
+          <div class="row">
+            <button type="button" class="approve" onclick="reviewDraft('${d.id}', 'approved')">Approve</button>
+            <button type="button" class="reject" onclick="reviewDraft('${d.id}', 'rejected')">Reject</button>
+            <button type="button" onclick="handoffDraft('${d.id}', 'notion')">Notion</button>
+            <button type="button" onclick="handoffDraft('${d.id}', 'webhook')">Webhook</button>
+          </div>
+        </article>
+      `).join("");
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+    }
+
+    async function reviewDraft(id, decision) {
+      await fetch(`/v1/clipbot/drafts/${id}/review`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({decision})
+      });
+      loadDrafts();
+    }
+
+    async function trimDraft(id) {
+      const s = Math.round(parseFloat(document.getElementById(`s_${id}`).value) * 1000);
+      const e = Math.round(parseFloat(document.getElementById(`e_${id}`).value) * 1000);
+      const res = await fetch(`/v1/clipbot/drafts/${id}/trim`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({start_ms: s, end_ms: e})
+      });
+      if (!res.ok) alert((await res.json()).detail || "Trim failed");
+      loadDrafts();
+    }
+
+    async function handoffDraft(id, target) {
+      const res = await fetch(`/v1/clipbot/drafts/${id}/handoff`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({target, publish_mode: "draft"})
+      });
+      const data = await res.json();
+      if (!res.ok) alert(data.detail || "Handoff failed (approve draft first & check env keys)");
+      loadDrafts();
+    }
+
+    document.getElementById("runForm").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const st = document.getElementById("runStatus");
+      st.textContent = "Queued clipping job...";
+      const payload = {
+        source: document.getElementById("source").value,
+        asr_provider: document.getElementById("asr_provider").value,
+        layout: document.getElementById("layout").value,
+        caption_style: document.getElementById("caption_style").value,
+        min_seconds: parseInt(document.getElementById("min_seconds").value, 10),
+        max_seconds: parseInt(document.getElementById("max_seconds").value, 10),
+        max_clips: parseInt(document.getElementById("max_clips").value, 10),
+      };
+      const res = await fetch("/v1/clipbot/runs", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(payload)
+      });
+      const job = await res.json();
+      if (!res.ok) { st.textContent = job.detail || "Failed"; return; }
+      const poll = setInterval(async () => {
+        const r = await fetch(`/v1/clipbot/runs/${job.job_id}`);
+        const j = await r.json();
+        st.textContent = `Job ${j.job_id.slice(0, 8)}: ${j.status}${j.error ? ' — ' + j.error : ''}`;
+        if (j.status === "done" || j.status === "failed") {
+          clearInterval(poll);
+          loadDrafts();
+        }
+      }, 1500);
+    });
+
+    async function loadWatchlists() {
+      const res = await fetch("/v1/clipbot/watchlists");
+      const data = await res.json();
+      const box = document.getElementById("wlList");
+      box.innerHTML = (data.watchlists || []).map((w) => `
+        <div class="wl-row">
+          <div>
+            <strong>${escapeHtml(w.name)}</strong>
+            <span class="badge">${w.source_type}</span>
+            <span class="badge">every ${w.interval_minutes}m</span>
+            <div class="sub">${escapeHtml(w.feed_url)} &middot; seen ${w.seen_ids.length} items</div>
+          </div>
+          <div class="row">
+            <button type="button" onclick="pollWatchlist('${w.id}')">Poll Now</button>
+            <button type="button" class="reject" onclick="deleteWatchlist('${w.id}')">Remove</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function pollWatchlist(id) {
+      const res = await fetch(`/v1/clipbot/watchlists/${id}/poll`, {method: "POST"});
+      const d = await res.json();
+      if (!res.ok) alert(d.detail || "Poll failed");
+      loadWatchlists();
+      loadDrafts();
+    }
+
+    async function deleteWatchlist(id) {
+      await fetch(`/v1/clipbot/watchlists/${id}`, {method: "DELETE"});
+      loadWatchlists();
+    }
+
+    document.getElementById("wlForm").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      await fetch("/v1/clipbot/watchlists", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          name: document.getElementById("wl_name").value,
+          source_type: document.getElementById("wl_type").value,
+          feed_url: document.getElementById("wl_url").value,
+          interval_minutes: parseInt(document.getElementById("wl_interval").value, 10),
+        })
+      });
+      ev.target.reset();
+      loadWatchlists();
+    });
+
+    document.getElementById("statusFilter").addEventListener("change", loadDrafts);
+    loadDrafts();
+    loadWatchlists();
+  </script>
+</body>
+</html>
