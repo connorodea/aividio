@@ -141,3 +141,26 @@ best_topic = pick_best_topic(
 ```
 
 If `allow_paid=False`, the credential belongs to a different `tenant_id`, or the upstream endpoint fails, `HttpIntelProvider` raises `video_studio.providers.base.ProviderError` with `retryable=True` (transient 429/5xx/network timeout) or `retryable=False` (configuration, auth, or validation error).
+
+---
+
+## Reference profile
+
+`video_studio.intel.profile` derives a template's pace, structure, and geometry profile strictly from measured properties of a reference video (`ffprobe` stream inspection + `ffmpeg` `select=gt(scene,T),showinfo` hard-cut detection) and optional captions/chapters, with zero hardcoded pace target constants.
+
+- **Inputs:**
+  - `video_path: str | Path` — local video file path, or an `http(s)://` URL when an explicit `media_provider: ProfileMediaProvider` is supplied (`OfflineProfileMediaProvider` stages a local fixture video offline; `HttpProfileMediaProvider` requires `allow_network=True`, opens optional per-tenant credentials via `open_tenant_api_key`, and maps HTTP `429` / `5xx` / timeouts / transport failures to `ProviderError(retryable=True)`).
+  - Optional `captions_text: str | None` — plain transcript text, WebVTT (including inline cue timestamps and roll-up lines), or SRT captions used to measure `word_count` and `wpm`.
+  - Optional `chapters: Sequence[Mapping | float | int] | None` — chapter spans (`start_time`/`end_time` or `duration_s`) or start timestamps used to measure `chapter_count` and `chapter_lengths_s`.
+  - `tenant_id: UUID`, `data_dir: Path`, optional `scene_threshold: float = 0.30` (`DEFAULT_SCENE_THRESHOLD`, the `ffmpeg` `select=gt(scene,T)` threshold in `(0, 1]`), optional `profile_id: str | None`, and `timeout_s: float = 120.0`.
+- **Key symbols:** `build_profile`, `assemble_profile`, `ReferenceProfile`, `ShotLengthDistribution`, `VideoStreamProbe`, `ProfileMediaError`, `ProfileMediaProvider`, `OfflineProfileMediaProvider`, `HttpProfileMediaProvider`, `probe_video_stream`, `detect_hard_cuts`, `parse_showinfo_cut_times`, `compute_shot_lengths`, `count_caption_words`, `compute_chapter_lengths`, `save_profile`, `load_profile`, `profile_path`.
+- **Outputs (`ReferenceProfile` / `profile.json`):**
+  - `duration_s: float`, `width: int`, `height: int`, `fps: float`
+  - `word_count: int | None`, `wpm: float | None` (`None` when `captions_text` is omitted)
+  - `chapter_count: int | None`, `chapter_lengths_s: tuple[float, ...] | None` (`None` when `chapters` is omitted)
+  - `cut_times_s: tuple[float, ...]`, `cuts_per_min: float`, `scene_threshold: float`
+  - `shot_lengths: ShotLengthDistribution` (`median`, `mean`, `p10`, `p90`, `count`; when 0 hard cuts are detected, `count == 1` and `median == mean == p10 == p90 == duration_s`)
+- **Tenant paths:**
+  - Default: `<data_dir>/tenants/<tenant_id>/intel/profiles/profile.json`
+  - Named (`profile_id`): `<data_dir>/tenants/<tenant_id>/intel/profiles/<slug>/profile.json`
+  - URL staging scratch (cleaned up after extraction): `<data_dir>/tenants/<tenant_id>/intel/scratch/profile_*/`
