@@ -2,30 +2,86 @@
 
 from __future__ import annotations
 
+import json
+import logging
+import os
 import shutil
 import tempfile
+import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .asr import download_source_media, probe_media, transcribe_media
 from .captions import render_clip_mp4
-from .handoff import handoff_to_notion, handoff_to_webhook
+from .handoff import HandoffError, handoff_to_notion, handoff_to_webhook
 from .models import (
     ClipDraftRecord,
     HandoffReceipt,
     MomentCandidate,
     PipelineRunRequest,
     TranscriptResult,
-    WatchlistRecord,
     WordToken,
 )
-from .moments import derive_hashtags, derive_title_and_highlight, find_highlight_moments, score_virality
+from .moments import (
+    derive_hashtags,
+    derive_title_and_highlight,
+    find_highlight_moments,
+    is_sentence_ending,
+    score_virality,
+)
+from .netguard import sanitize_error_message, validate_local_media_path
 from .qa import verify_clip_qa
 from .reframe import plan_framing
 from .scout import scout_feed
 from .store import ClipBotStore
+
+logger = logging.getLogger(__name__)
+
+
+class _KeyedLockPool:
+    """Refcounted per-key threading.Lock pool preventing concurrent mutations on the same draft/watchlist."""
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._locks: dict[str, tuple[int, threading.Lock]] = {}
+
+    @contextmanager
+    def acquire(self, key: str):
+        with self._guard:
+            count, lock = self._locks.get(key, (0, threading.Lock()))
+            self._locks[key] = (count + 1, lock)
+        lock.acquire()
+        try:
+            yield
+        finally:
+            lock.release()
+            with self._guard:
+                cur_count, cur_lock = self._locks[key]
+                if cur_count <= 1:
+                    self._locks.pop(key, None)
+                else:
+                    self._locks[key] = (cur_count - 1, cur_lock)
+
+
+_LOCK_POOL = _KeyedLockPool()
+
+
+def _parse_utc_iso(ts: str) -> datetime | None:
+    cleaned = (ts or "").strip()
+    if not cleaned:
+        return None
+    if cleaned.endswith("Z"):
+        cleaned = cleaned[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(cleaned)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 class ClipBotPipeline:
@@ -42,43 +98,88 @@ class ClipBotPipeline:
         self.store = store or ClipBotStore(self.output_dir / "clipbot.db")
         self._transcriber = transcriber_fn or transcribe_media
 
-    def run(self, req: PipelineRunRequest) -> list[ClipDraftRecord]:
+    def _effective_roots(self, allowed_roots: Sequence[Path] | None) -> list[Path] | None:
+        if allowed_roots is not None:
+            return list(allowed_roots)
+        env_raw = os.environ.get("CLIPBOT_MEDIA_ROOT", "").strip()
+        if env_raw:
+            try:
+                return [Path(p.strip()).expanduser().resolve() for p in env_raw.split(os.pathsep) if p.strip()]
+            except (OSError, RuntimeError) as exc:
+                raise ValueError("invalid allowed media root") from exc
+        return None
+
+    def run(
+        self,
+        req: PipelineRunRequest,
+        *,
+        allowed_roots: Sequence[Path] | None = None,
+    ) -> list[ClipDraftRecord]:
+        if req.min_seconds < 5 or req.max_seconds > 300 or req.min_seconds > req.max_seconds:
+            raise ValueError("clip bounds must satisfy 5 <= min_seconds <= max_seconds <= 300")
+        if req.max_clips < 1 or req.max_clips > 20:
+            raise ValueError("max_clips must be between 1 and 20")
+
+        effective_roots = self._effective_roots(allowed_roots)
+        if req.srt_path:
+            validate_local_media_path(req.srt_path, allowed_roots=effective_roots, kind="srt")
+
+        src_str = req.source.strip()
+        is_http = src_str.startswith(("http://", "https://"))
+        if not is_http:
+            media_path = validate_local_media_path(src_str, allowed_roots=effective_roots, kind="source")
+            source_title = media_path.stem
+            if req.asr_provider == "srt" and not req.srt_path:
+                sidecar = media_path.with_suffix(".srt")
+                try:
+                    has_sidecar = sidecar.exists() or sidecar.is_symlink()
+                except OSError as exc:
+                    raise ValueError("invalid srt path") from exc
+                if has_sidecar:
+                    validate_local_media_path(str(sidecar), allowed_roots=effective_roots, kind="srt")
+        else:
+            media_path = Path()
+            source_title = src_str
+
         run_id = uuid.uuid4().hex[:12]
         run_dir = self.output_dir / "runs" / run_id
         run_dir.mkdir(parents=True, exist_ok=True)
 
         with tempfile.TemporaryDirectory(prefix="clipbot-") as td:
             work_dir = Path(td)
-            src_str = req.source.strip()
-            if src_str.startswith(("http://", "https://")):
+            if is_http:
                 media_path, source_title = download_source_media(src_str, work_dir / "dl")
-                # Keep a local cached copy in run_dir so later draft trims work offline without re-downloading
                 cached_source = run_dir / f"source{media_path.suffix}"
                 shutil.copy2(media_path, cached_source)
                 media_path = cached_source
-            else:
-                media_path = Path(src_str).expanduser().resolve()
-                if not media_path.is_file():
-                    raise FileNotFoundError(f"source recording not found: {media_path}")
-                source_title = media_path.stem
 
             probe = probe_media(media_path)
-            if not probe["has_video"]:
-                raise ValueError("source recording has no video stream to render 9:16 clips")
             if not probe["has_audio"]:
                 raise ValueError("source recording has no audio stream to transcribe or render")
+            has_video = bool(probe.get("has_video"))
 
-            transcript = self._transcriber(
-                media_path,
-                work_dir / "asr",
-                provider=req.asr_provider,
-                language=req.language,
-                srt_path=req.srt_path,
-            )
-            # Persist full verbatim transcript on disk for future trims
+            if self._transcriber is transcribe_media:
+                transcript = self._transcriber(
+                    media_path,
+                    work_dir / "asr",
+                    provider=req.asr_provider,
+                    language=req.language,
+                    srt_path=req.srt_path,
+                    allowed_roots=effective_roots,
+                )
+            else:
+                transcript = self._transcriber(
+                    media_path,
+                    work_dir / "asr",
+                    provider=req.asr_provider,
+                    language=req.language,
+                    srt_path=req.srt_path,
+                )
+
             (run_dir / "transcript.json").write_text(
-                __import__("json").dumps(
-                    {**transcript.as_dict(), "media_path": str(media_path), "probe": probe}, indent=2
+                json.dumps(
+                    {**transcript.as_dict(), "media_path": str(media_path), "probe": probe},
+                    indent=2,
                 ),
                 encoding="utf-8",
             )
@@ -98,14 +199,16 @@ class ClipBotPipeline:
             drafts: list[ClipDraftRecord] = []
             for idx, cand in enumerate(moments, 1):
                 draft_id = uuid.uuid4().hex[:12]
+                effective_layout = req.layout if has_video else "quote_card"
                 framing = plan_framing(
                     media_path,
                     cand.start_ms,
                     cand.end_ms,
                     probe["width"],
                     probe["height"],
-                    requested=req.layout,
+                    requested=effective_layout,
                     speaker_count=len(cand.speakers),
+                    has_video=has_video,
                 )
                 mp4_out = run_dir / f"clip_{idx:02d}_{draft_id}.mp4"
                 quote_hdr = (cand.hashtags, cand.quote_text, cand.highlight_word) if framing.mode == "quote_card" else None
@@ -153,22 +256,16 @@ class ClipBotPipeline:
                     srt_path=str(srt_path),
                     vtt_path=str(vtt_path),
                     words=[w.as_dict() for w in cand.words],
+                    watchlist_id=req.watchlist_id,
                 )
                 self.store.save_draft(record)
                 drafts.append(record)
             return drafts
 
     def review_draft(self, draft_id: str, decision: str, title: str | None = None) -> ClipDraftRecord:
-        """Approve or reject a draft clip (never deletes source media or auto-publishes)."""
-        draft = self.store.get_draft(draft_id)
-        if draft is None:
-            raise KeyError(f"draft {draft_id} not found")
-        if decision not in ("approved", "rejected", "draft"):
-            raise ValueError("decision must be 'approved', 'rejected', or 'draft'")
-        draft.status = decision  # type: ignore[assignment]
-        if title and title.strip():
-            draft.title = title.strip()[:200]
-        return self.store.save_draft(draft)
+        """Approve or reject a draft clip (never deletes source media, never auto-publishes, blocks failed QA approval)."""
+        with _LOCK_POOL.acquire(f"draft:{draft_id}"):
+            return self.store.review_draft_atomic(draft_id, decision, title=title)
 
     def trim_draft(
         self,
@@ -180,105 +277,112 @@ class ClipBotPipeline:
         caption_style: str | None = None,
     ) -> ClipDraftRecord:
         """Re-cut an existing draft to updated `[start_ms, end_ms]` grounded strictly in the cached verbatim transcript."""
-        import json
+        with _LOCK_POOL.acquire(f"draft:{draft_id}"):
+            draft = self.store.get_draft(draft_id)
+            if draft is None:
+                raise KeyError(f"draft {draft_id} not found")
+            if start_ms < 0 or end_ms <= start_ms + 1000:
+                raise ValueError("end_ms must be at least 1 second after start_ms")
 
-        draft = self.store.get_draft(draft_id)
-        if draft is None:
-            raise KeyError(f"draft {draft_id} not found")
-        if end_ms <= start_ms + 1000:
-            raise ValueError("end_ms must be at least 1 second after start_ms")
-
-        run_dir = self.output_dir / "runs" / draft.run_id
-        tr_file = run_dir / "transcript.json"
-        if not tr_file.is_file():
-            raise FileNotFoundError("run transcript metadata missing; cannot re-trim")
-        stored = json.loads(tr_file.read_text(encoding="utf-8"))
-        media_path = Path(stored["media_path"])
-        probe = stored["probe"]
-        all_words = tuple(WordToken(**w) for w in stored["words"])
-        transcript = TranscriptResult(
-            words=all_words,
-            language=stored["language"],
-            provider=stored["provider"],
-            speaker_count=stored["speaker_count"],
-        )
-        slice_words = tuple(w for w in all_words if w.start_ms >= start_ms and w.end_ms <= end_ms)
-        if not slice_words:
-            raise ValueError("no spoken words fall inside the requested trim window")
-
-        actual_start, actual_end = slice_words[0].start_ms, slice_words[-1].end_ms
-        quote_text = " ".join(w.text for w in slice_words).strip()
-        auto_title, highlight = derive_title_and_highlight(quote_text)
-        wps = len(slice_words) / max(0.1, (actual_end - actual_start) / 1000.0)
-        virality = score_virality(
-            quote_text,
-            wps,
-            clean_start=not quote_text[:1].islower(),
-            clean_end=quote_text.endswith((".", "?", "!")),
-        )
-        speakers = tuple(sorted({w.speaker for w in slice_words}))
-        cand = MomentCandidate(
-            start_ms=actual_start,
-            end_ms=actual_end,
-            title=title.strip() if title and title.strip() else auto_title,
-            quote_text=quote_text,
-            words=slice_words,
-            speakers=speakers,
-            score=float(virality.total),
-            reasons=("manual-trim",),
-            virality=virality,
-            hashtags=derive_hashtags(quote_text, draft.hashtags),
-            highlight_word=highlight,
-        )
-        chosen_layout = layout or draft.layout_used
-        chosen_style = caption_style or draft.caption_style
-        with tempfile.TemporaryDirectory(prefix="clipbot-trim-") as td:
-            framing = plan_framing(
-                media_path,
-                actual_start,
-                actual_end,
-                probe["width"],
-                probe["height"],
-                requested=chosen_layout,  # type: ignore[arg-type]
-                speaker_count=len(speakers),
+            run_dir = self.output_dir / "runs" / draft.run_id
+            tr_file = run_dir / "transcript.json"
+            if not tr_file.is_file():
+                raise FileNotFoundError("run transcript metadata missing; cannot re-trim")
+            stored = json.loads(tr_file.read_text(encoding="utf-8"))
+            media_path = Path(stored["media_path"])
+            probe = stored["probe"]
+            has_video = bool(probe.get("has_video", True))
+            all_words = tuple(WordToken(**w) for w in stored["words"])
+            transcript = TranscriptResult(
+                words=all_words,
+                language=stored["language"],
+                provider=stored["provider"],
+                speaker_count=stored["speaker_count"],
             )
-            mp4_out = Path(draft.mp4_path)
-            quote_hdr = (cand.hashtags, cand.quote_text, cand.highlight_word) if framing.mode == "quote_card" else None
-            render_clip_mp4(
-                source_path=media_path,
+            slice_words = tuple(w for w in all_words if w.start_ms >= start_ms and w.end_ms <= end_ms)
+            if not slice_words:
+                raise ValueError("no spoken words fall inside the requested trim window")
+
+            actual_start, actual_end = slice_words[0].start_ms, slice_words[-1].end_ms
+            if actual_end - actual_start < 1000:
+                raise ValueError("trimmed spoken words must span at least 1 second")
+
+            quote_text = " ".join(w.text for w in slice_words).strip()
+            auto_title, highlight = derive_title_and_highlight(quote_text)
+            wps = len(slice_words) / max(0.1, (actual_end - actual_start) / 1000.0)
+            clean_end = is_sentence_ending(slice_words[-1].text, None)
+            virality = score_virality(
+                quote_text,
+                wps,
+                clean_start=not quote_text[:1].islower(),
+                clean_end=clean_end,
+            )
+            speakers = tuple(sorted({w.speaker for w in slice_words}))
+            cand = MomentCandidate(
                 start_ms=actual_start,
                 end_ms=actual_end,
-                src_width=probe["width"],
-                src_height=probe["height"],
+                title=title.strip()[:200] if title and title.strip() else auto_title,
+                quote_text=quote_text,
                 words=slice_words,
-                framing=framing,
-                caption_style=chosen_style,  # type: ignore[arg-type]
-                out_mp4=mp4_out,
-                work_dir=Path(td),
-                quote_header=quote_hdr,
+                speakers=speakers,
+                score=float(virality.total),
+                reasons=("manual-trim",),
+                virality=virality,
+                hashtags=derive_hashtags(quote_text, draft.hashtags),
+                highlight_word=highlight,
             )
-            qa = verify_clip_qa(
-                cand,
-                transcript,
-                mp4_out,
-                min_seconds=max(1, (actual_end - actual_start) // 1000 - 1),
-                max_seconds=(actual_end - actual_start) // 1000 + 2,
-                is_draft=True,
-            )
+            chosen_layout = (layout or draft.layout_used) if has_video else "quote_card"
+            chosen_style = caption_style or draft.caption_style
+            with tempfile.TemporaryDirectory(prefix="clipbot-trim-") as td:
+                framing = plan_framing(
+                    media_path,
+                    actual_start,
+                    actual_end,
+                    probe["width"],
+                    probe["height"],
+                    requested=chosen_layout,  # type: ignore[arg-type]
+                    speaker_count=len(speakers),
+                    has_video=has_video,
+                )
+                mp4_out = Path(draft.mp4_path)
+                quote_hdr = (cand.hashtags, cand.quote_text, cand.highlight_word) if framing.mode == "quote_card" else None
+                render_clip_mp4(
+                    source_path=media_path,
+                    start_ms=actual_start,
+                    end_ms=actual_end,
+                    src_width=probe["width"],
+                    src_height=probe["height"],
+                    words=slice_words,
+                    framing=framing,
+                    caption_style=chosen_style,  # type: ignore[arg-type]
+                    out_mp4=mp4_out,
+                    work_dir=Path(td),
+                    quote_header=quote_hdr,
+                )
+                span_ms = actual_end - actual_start
+                qa = verify_clip_qa(
+                    cand,
+                    transcript,
+                    mp4_out,
+                    min_seconds=max(1, span_ms // 1000),
+                    max_seconds=max(1, (span_ms + 999) // 1000 + 1),
+                    is_draft=True,
+                )
 
-        draft.title = cand.title
-        draft.quote_text = cand.quote_text
-        draft.start_ms = actual_start
-        draft.end_ms = actual_end
-        draft.duration_ms = cand.duration_ms
-        draft.speakers = list(speakers)
-        draft.layout_used = framing.mode
-        draft.caption_style = chosen_style
-        draft.virality = virality.as_dict()
-        draft.qa = qa.as_dict()
-        draft.words = [w.as_dict() for w in slice_words]
-        draft.status = "draft"
-        return self.store.save_draft(draft)
+            draft.title = cand.title
+            draft.quote_text = cand.quote_text
+            draft.hashtags = cand.hashtags
+            draft.start_ms = actual_start
+            draft.end_ms = actual_end
+            draft.duration_ms = cand.duration_ms
+            draft.speakers = list(speakers)
+            draft.layout_used = framing.mode
+            draft.caption_style = chosen_style
+            draft.virality = virality.as_dict()
+            draft.qa = qa.as_dict()
+            draft.words = [w.as_dict() for w in slice_words]
+            draft.status = "draft"
+            return self.store.update_trimmed_draft_atomic(draft)
 
     def handoff_draft(
         self,
@@ -288,59 +392,77 @@ class ClipBotPipeline:
         notion_database_id: str | None = None,
         publish_mode: str = "draft",
     ) -> HandoffReceipt:
-        draft = self.store.get_draft(draft_id)
-        if draft is None:
-            raise KeyError(f"draft {draft_id} not found")
-        if target == "notion":
-            receipt = handoff_to_notion(draft, database_id=notion_database_id, publish_mode=publish_mode)
-        elif target == "webhook":
-            receipt = handoff_to_webhook(draft, webhook_url=webhook_url, publish_mode=publish_mode)
-        else:
-            raise ValueError("target must be 'notion' or 'webhook'")
-        draft.status = "handed_off"
-        draft.handoff = receipt.as_dict()
-        self.store.save_draft(draft)
-        return receipt
+        with _LOCK_POOL.acquire(f"draft:{draft_id}"):
+            if target not in ("notion", "webhook"):
+                raise ValueError("target must be 'notion' or 'webhook'")
+            if publish_mode not in ("draft", "scheduled"):
+                raise HandoffError("publish_mode must be 'draft' or 'scheduled'", status_code=422)
+            draft = self.store.get_draft(draft_id)
+            if draft is None:
+                raise KeyError(f"draft {draft_id} not found")
+            if draft.status not in ("approved", "handed_off"):
+                raise HandoffError(
+                    f"clip {draft.id} is {draft.status!r}; approve the draft before handoff",
+                    status_code=409,
+                )
+            if not bool((draft.qa or {}).get("passed")):
+                raise HandoffError(
+                    f"clip {draft.id} failed QA guardrails; cannot hand off",
+                    status_code=409,
+                )
+            if target == "notion":
+                receipt = handoff_to_notion(draft, database_id=notion_database_id, publish_mode=publish_mode)
+            else:
+                receipt = handoff_to_webhook(draft, webhook_url=webhook_url, publish_mode=publish_mode)
+            self.store.update_handoff_atomic(draft.id, receipt.as_dict())
+            return receipt
 
     def poll_watchlist(
         self,
         watchlist_id: str,
         scout_fn: Callable[..., list] = scout_feed,
     ) -> list[ClipDraftRecord]:
-        """Poll one recurring watchlist, clip unseen episodes into drafts, and update seen_ids."""
-        wl = self.store.get_watchlist(watchlist_id)
-        if wl is None:
-            raise KeyError(f"watchlist {watchlist_id} not found")
-        now_iso = datetime.now(UTC).isoformat()
-        created: list[ClipDraftRecord] = []
-        try:
-            items = scout_fn(wl.feed_url, wl.source_type, limit=3)
-            for item in items:
-                if item.item_id in wl.seen_ids:
-                    continue
-                drafts = self.run(
-                    PipelineRunRequest(
-                        source=item.url,
-                        min_seconds=wl.min_seconds,
-                        max_seconds=wl.max_seconds,
-                        max_clips=wl.max_clips,
-                        asr_provider=wl.asr_provider,
-                        layout=wl.layout,
-                        caption_style=wl.caption_style,
-                        watchlist_id=wl.id,
+        """Poll one recurring watchlist, clip unseen episodes into drafts, and persist seen_ids durably."""
+        with _LOCK_POOL.acquire(f"watchlist:{watchlist_id}"):
+            owner_id = uuid.uuid4().hex[:12]
+            wl = self.store.try_claim_watchlist_poll(watchlist_id, owner_id)
+            if wl is None:
+                return []
+            now_iso = datetime.now(UTC).isoformat()
+            created: list[ClipDraftRecord] = []
+            last_error: str | None = None
+            try:
+                items = scout_fn(wl.feed_url, wl.source_type, limit=3)
+                for item in items:
+                    if self.store.get_watchlist(wl.id) is None:
+                        break
+                    if self.store.is_watchlist_item_seen(wl.id, item.item_id):
+                        continue
+                    drafts = self.run(
+                        PipelineRunRequest(
+                            source=item.url,
+                            min_seconds=wl.min_seconds,
+                            max_seconds=wl.max_seconds,
+                            max_clips=wl.max_clips,
+                            asr_provider=wl.asr_provider,
+                            layout=wl.layout,
+                            caption_style=wl.caption_style,
+                            watchlist_id=wl.id,
+                        )
                     )
+                    created.extend(drafts)
+                    self.store.mark_watchlist_item_seen(wl.id, item.item_id)
+            except Exception as exc:
+                last_error = sanitize_error_message(exc, max_len=300)
+                raise
+            finally:
+                self.store.release_watchlist_poll(
+                    wl.id,
+                    owner_id,
+                    last_checked_at=now_iso,
+                    last_error=last_error,
                 )
-                created.extend(drafts)
-                wl.seen_ids.append(item.item_id)
-            wl.last_checked_at = now_iso
-            wl.last_error = None
-        except Exception as exc:
-            wl.last_checked_at = now_iso
-            wl.last_error = str(exc)[:300]
-            self.store.save_watchlist(wl)
-            raise
-        self.store.save_watchlist(wl)
-        return created
+            return created
 
     def poll_due_watchlists(self, scout_fn: Callable[..., list] = scout_feed) -> dict[str, int]:
         """Run due active watchlists on a recurring schedule."""
@@ -351,12 +473,13 @@ class ClipBotPipeline:
             if wl.status != "active":
                 continue
             if wl.last_checked_at:
-                last = datetime.fromisoformat(wl.last_checked_at)
-                if now - last < timedelta(minutes=wl.interval_minutes):
+                last = _parse_utc_iso(wl.last_checked_at)
+                if last is not None and (now - last) < timedelta(minutes=wl.interval_minutes):
                     continue
             polled += 1
             try:
                 made += len(self.poll_watchlist(wl.id, scout_fn=scout_fn))
-            except Exception:
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("watchlist %s poll failed: %s", wl.id, sanitize_error_message(exc))
                 continue
         return {"polled": polled, "drafts_created": made}

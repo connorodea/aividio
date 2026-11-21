@@ -141,6 +141,7 @@
       </div>
     </div>
     <div class="row">
+      <input id="apiToken" type="password" placeholder="API Token (if configured)" autocomplete="off" style="width:200px;padding:6px 10px;" />
       <span class="badge ok">Guardrail: Draft-Only (Never Auto-Publishes)</span>
       <span class="badge">Verbatim Transcript Grounded</span>
     </div>
@@ -210,7 +211,7 @@
             <option value="handed_off">Handed Off</option>
             <option value="rejected">Rejected</option>
           </select>
-          <button type="button" onclick="loadDrafts()">Refresh</button>
+          <button id="refreshDraftsBtn" type="button">Refresh</button>
         </div>
       </div>
       <div id="draftList" class="draft-grid"></div>
@@ -244,82 +245,169 @@
   </main>
 
   <script>
-    const fmtSec = (ms) => (ms / 1000).toFixed(1) + "s";
+    const TOKEN_STORAGE_KEY = "clipbot_api_token";
+    const STATUS_META = {
+      draft: { label: "draft", cls: "warn" },
+      approved: { label: "approved", cls: "ok" },
+      handed_off: { label: "handed_off", cls: "ok" },
+      rejected: { label: "rejected", cls: "warn" }
+    };
+    const activeBlobUrls = [];
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+    }
+
+    const fmtSec = (ms) => (Number(ms || 0) / 1000).toFixed(1) + "s";
+
+    function getApiToken() {
+      return (document.getElementById("apiToken").value || "").trim();
+    }
+
+    function apiFetch(url, options = {}) {
+      const headers = new Headers(options.headers || {});
+      const tok = getApiToken();
+      if (tok) {
+        headers.set("Authorization", `Bearer ${tok}`);
+      }
+      return fetch(url, { ...options, headers });
+    }
+
+    function clearVideoBlobUrls() {
+      while (activeBlobUrls.length > 0) {
+        URL.revokeObjectURL(activeBlobUrls.pop());
+      }
+    }
+
+    async function hydrateAuthenticatedVideos(box) {
+      if (!getApiToken()) return;
+      const videos = box.querySelectorAll("video[data-video-url]");
+      for (const video of videos) {
+        const videoUrl = video.getAttribute("data-video-url");
+        if (!videoUrl) continue;
+        try {
+          const resp = await apiFetch(videoUrl);
+          if (!resp.ok) continue;
+          const blob = await resp.blob();
+          const objUrl = URL.createObjectURL(blob);
+          activeBlobUrls.push(objUrl);
+          video.src = objUrl;
+        } catch (_) {
+          // ignore preview fetch errors when offline
+        }
+      }
+    }
 
     async function loadDrafts() {
+      clearVideoBlobUrls();
       const status = document.getElementById("statusFilter").value;
       const q = status ? `?status=${encodeURIComponent(status)}` : "";
-      const res = await fetch(`/v1/clipbot/drafts${q}`);
-      const data = await res.json();
+      const res = await apiFetch(`/v1/clipbot/drafts${q}`);
       const box = document.getElementById("draftList");
+      if (res.status === 401) {
+        box.innerHTML = `<p class="sub">Authentication required. Enter your API Token in the header above.</p>`;
+        return;
+      }
+      const data = await res.json();
       if (!data.drafts || data.drafts.length === 0) {
         box.innerHTML = `<p class="sub">No clip drafts yet. Run the pipeline above on a recording or URL.</p>`;
         return;
       }
-      box.innerHTML = data.drafts.map((d) => `
-        <article class="draft-card">
-          <div class="row" style="justify-content:space-between;">
-            <strong style="font-size:14px;">${escapeHtml(d.title)}</strong>
-            <span class="badge ${d.status === 'approved' || d.status === 'handed_off' ? 'ok' : 'warn'}">${d.status}</span>
-          </div>
-          <video controls preload="metadata" src="/v1/clipbot/drafts/${d.id}/video?t=${encodeURIComponent(d.updated_at)}"></video>
-          <div class="row">
-            <span class="badge ok">Virality ${d.virality?.total ?? 0}/100</span>
-            <span class="badge">${d.layout_used}</span>
-            <span class="badge">${fmtSec(d.start_ms)} – ${fmtSec(d.end_ms)} (${fmtSec(d.duration_ms)})</span>
-            <span class="badge ${d.qa?.passed ? 'ok' : 'warn'}">${d.qa?.passed ? 'QA Verified' : 'QA Notes'}</span>
-          </div>
-          <div class="quote">"${escapeHtml(d.quote_text)}"</div>
-          <div class="row">
-            <input id="s_${d.id}" type="number" step="0.1" value="${(d.start_ms / 1000).toFixed(1)}" style="width:78px;" title="Start (s)" />
-            <input id="e_${d.id}" type="number" step="0.1" value="${(d.end_ms / 1000).toFixed(1)}" style="width:78px;" title="End (s)" />
-            <button type="button" onclick="trimDraft('${d.id}')">Trim &amp; Re-render</button>
-          </div>
-          <div class="row">
-            <button type="button" class="approve" onclick="reviewDraft('${d.id}', 'approved')">Approve</button>
-            <button type="button" class="reject" onclick="reviewDraft('${d.id}', 'rejected')">Reject</button>
-            <button type="button" onclick="handoffDraft('${d.id}', 'notion')">Notion</button>
-            <button type="button" onclick="handoffDraft('${d.id}', 'webhook')">Webhook</button>
-          </div>
-        </article>
-      `).join("");
-    }
-
-    function escapeHtml(s) {
-      return String(s || "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+      const hasToken = Boolean(getApiToken());
+      box.innerHTML = data.drafts.map((d) => {
+        const st = Object.hasOwn(STATUS_META, d.status) ? STATUS_META[d.status] : { label: String(d.status || "draft"), cls: "warn" };
+        const safeId = escapeHtml(d.id);
+        const videoUrl = `/v1/clipbot/drafts/${encodeURIComponent(d.id)}/video?t=${encodeURIComponent(d.updated_at)}`;
+        const videoAttrs = hasToken
+          ? `data-video-url="${escapeHtml(videoUrl)}"`
+          : `src="${escapeHtml(videoUrl)}"`;
+        return `
+          <article class="draft-card" data-draft-id="${safeId}">
+            <div class="row" style="justify-content:space-between;">
+              <strong style="font-size:14px;">${escapeHtml(d.title)}</strong>
+              <span class="badge ${st.cls}">${escapeHtml(st.label)}</span>
+            </div>
+            <video controls preload="metadata" ${videoAttrs}></video>
+            <div class="row">
+              <span class="badge ok">Virality ${escapeHtml(d.virality?.total ?? 0)}/100</span>
+              <span class="badge">${escapeHtml(d.layout_used)}</span>
+              <span class="badge">${escapeHtml(fmtSec(d.start_ms))} – ${escapeHtml(fmtSec(d.end_ms))} (${escapeHtml(fmtSec(d.duration_ms))})</span>
+              <span class="badge ${d.qa?.passed ? 'ok' : 'warn'}">${d.qa?.passed ? 'QA Verified' : 'QA Notes'}</span>
+            </div>
+            <div class="quote">"${escapeHtml(d.quote_text)}"</div>
+            <div class="row">
+              <input data-role="start-sec" type="number" step="0.1" value="${escapeHtml((Number(d.start_ms || 0) / 1000).toFixed(1))}" style="width:78px;" title="Start (s)" />
+              <input data-role="end-sec" type="number" step="0.1" value="${escapeHtml((Number(d.end_ms || 0) / 1000).toFixed(1))}" style="width:78px;" title="End (s)" />
+              <button type="button" data-action="trim" data-id="${safeId}">Trim &amp; Re-render</button>
+            </div>
+            <div class="row">
+              <button type="button" class="approve" data-action="review" data-decision="approved" data-id="${safeId}">Approve</button>
+              <button type="button" class="reject" data-action="review" data-decision="rejected" data-id="${safeId}">Reject</button>
+              <button type="button" data-action="handoff" data-target="notion" data-id="${safeId}">Notion</button>
+              <button type="button" data-action="handoff" data-target="webhook" data-id="${safeId}">Webhook</button>
+            </div>
+          </article>
+        `;
+      }).join("");
+      await hydrateAuthenticatedVideos(box);
     }
 
     async function reviewDraft(id, decision) {
-      await fetch(`/v1/clipbot/drafts/${id}/review`, {
+      const res = await apiFetch(`/v1/clipbot/drafts/${encodeURIComponent(id)}/review`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({decision})
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.detail || "Review failed");
+      }
       loadDrafts();
     }
 
-    async function trimDraft(id) {
-      const s = Math.round(parseFloat(document.getElementById(`s_${id}`).value) * 1000);
-      const e = Math.round(parseFloat(document.getElementById(`e_${id}`).value) * 1000);
-      const res = await fetch(`/v1/clipbot/drafts/${id}/trim`, {
+    async function trimDraft(id, card) {
+      const startInput = card.querySelector('[data-role="start-sec"]');
+      const endInput = card.querySelector('[data-role="end-sec"]');
+      const s = Math.round(parseFloat(startInput.value) * 1000);
+      const e = Math.round(parseFloat(endInput.value) * 1000);
+      const res = await apiFetch(`/v1/clipbot/drafts/${encodeURIComponent(id)}/trim`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({start_ms: s, end_ms: e})
       });
-      if (!res.ok) alert((await res.json()).detail || "Trim failed");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.detail || "Trim failed");
+      }
       loadDrafts();
     }
 
     async function handoffDraft(id, target) {
-      const res = await fetch(`/v1/clipbot/drafts/${id}/handoff`, {
+      const res = await apiFetch(`/v1/clipbot/drafts/${encodeURIComponent(id)}/handoff`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({target, publish_mode: "draft"})
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) alert(data.detail || "Handoff failed (approve draft first & check env keys)");
       loadDrafts();
     }
+
+    document.getElementById("draftList").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-action]");
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const id = btn.dataset.id;
+      if (!id) return;
+      if (action === "trim") {
+        const card = btn.closest(".draft-card");
+        if (card) trimDraft(id, card);
+      } else if (action === "review") {
+        reviewDraft(id, btn.dataset.decision);
+      } else if (action === "handoff") {
+        handoffDraft(id, btn.dataset.target);
+      }
+    });
 
     document.getElementById("runForm").addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -334,18 +422,18 @@
         max_seconds: parseInt(document.getElementById("max_seconds").value, 10),
         max_clips: parseInt(document.getElementById("max_clips").value, 10),
       };
-      const res = await fetch("/v1/clipbot/runs", {
+      const res = await apiFetch("/v1/clipbot/runs", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify(payload)
       });
-      const job = await res.json();
-      if (!res.ok) { st.textContent = job.detail || "Failed"; return; }
+      const job = await res.json().catch(() => ({}));
+      if (!res.ok) { st.textContent = job.detail || (res.status === 401 ? "Enter API Token above" : "Failed"); return; }
       const poll = setInterval(async () => {
-        const r = await fetch(`/v1/clipbot/runs/${job.job_id}`);
-        const j = await r.json();
-        st.textContent = `Job ${j.job_id.slice(0, 8)}: ${j.status}${j.error ? ' — ' + j.error : ''}`;
-        if (j.status === "done" || j.status === "failed") {
+        const r = await apiFetch(`/v1/clipbot/runs/${encodeURIComponent(job.job_id)}`);
+        const j = await r.json().catch(() => ({}));
+        st.textContent = `Job ${String(j.job_id || "").slice(0, 8)}: ${j.status || "error"}${j.error ? ' — ' + j.error : ''}`;
+        if (j.status === "done" || j.status === "failed" || !r.ok) {
           clearInterval(poll);
           loadDrafts();
         }
@@ -353,41 +441,60 @@
     });
 
     async function loadWatchlists() {
-      const res = await fetch("/v1/clipbot/watchlists");
-      const data = await res.json();
+      const res = await apiFetch("/v1/clipbot/watchlists");
       const box = document.getElementById("wlList");
-      box.innerHTML = (data.watchlists || []).map((w) => `
-        <div class="wl-row">
-          <div>
-            <strong>${escapeHtml(w.name)}</strong>
-            <span class="badge">${w.source_type}</span>
-            <span class="badge">every ${w.interval_minutes}m</span>
-            <div class="sub">${escapeHtml(w.feed_url)} &middot; seen ${w.seen_ids.length} items</div>
+      if (res.status === 401) {
+        box.innerHTML = "";
+        return;
+      }
+      const data = await res.json();
+      box.innerHTML = (data.watchlists || []).map((w) => {
+        const safeId = escapeHtml(w.id);
+        return `
+          <div class="wl-row">
+            <div>
+              <strong>${escapeHtml(w.name)}</strong>
+              <span class="badge">${escapeHtml(w.source_type)}</span>
+              <span class="badge">every ${escapeHtml(w.interval_minutes)}m</span>
+              <div class="sub">${escapeHtml(w.feed_url)} &middot; seen ${escapeHtml((w.seen_ids || []).length)} items</div>
+            </div>
+            <div class="row">
+              <button type="button" data-action="poll-wl" data-id="${safeId}">Poll Now</button>
+              <button type="button" class="reject" data-action="delete-wl" data-id="${safeId}">Remove</button>
+            </div>
           </div>
-          <div class="row">
-            <button type="button" onclick="pollWatchlist('${w.id}')">Poll Now</button>
-            <button type="button" class="reject" onclick="deleteWatchlist('${w.id}')">Remove</button>
-          </div>
-        </div>
-      `).join("");
+        `;
+      }).join("");
     }
 
     async function pollWatchlist(id) {
-      const res = await fetch(`/v1/clipbot/watchlists/${id}/poll`, {method: "POST"});
-      const d = await res.json();
+      const res = await apiFetch(`/v1/clipbot/watchlists/${encodeURIComponent(id)}/poll`, {method: "POST"});
+      const d = await res.json().catch(() => ({}));
       if (!res.ok) alert(d.detail || "Poll failed");
       loadWatchlists();
       loadDrafts();
     }
 
     async function deleteWatchlist(id) {
-      await fetch(`/v1/clipbot/watchlists/${id}`, {method: "DELETE"});
+      await apiFetch(`/v1/clipbot/watchlists/${encodeURIComponent(id)}`, {method: "DELETE"});
       loadWatchlists();
     }
 
+    document.getElementById("wlList").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-action]");
+      if (!btn) return;
+      const id = btn.dataset.id;
+      if (!id) return;
+      if (btn.dataset.action === "poll-wl") {
+        pollWatchlist(id);
+      } else if (btn.dataset.action === "delete-wl") {
+        deleteWatchlist(id);
+      }
+    });
+
     document.getElementById("wlForm").addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      await fetch("/v1/clipbot/watchlists", {
+      const res = await apiFetch("/v1/clipbot/watchlists", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
@@ -397,10 +504,24 @@
           interval_minutes: parseInt(document.getElementById("wl_interval").value, 10),
         })
       });
-      ev.target.reset();
+      if (res.ok) ev.target.reset();
       loadWatchlists();
     });
 
+    const tokenInput = document.getElementById("apiToken");
+    try {
+      const saved = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+      if (saved) tokenInput.value = saved;
+    } catch (_) {}
+    tokenInput.addEventListener("change", () => {
+      try {
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, tokenInput.value);
+      } catch (_) {}
+      loadDrafts();
+      loadWatchlists();
+    });
+
+    document.getElementById("refreshDraftsBtn").addEventListener("click", loadDrafts);
     document.getElementById("statusFilter").addEventListener("change", loadDrafts);
     loadDrafts();
     loadWatchlists();

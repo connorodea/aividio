@@ -21,19 +21,47 @@ Supports two prompt modes (plain text, one `key: value` per line):
     max_clips: 3
 """
 
+from __future__ import annotations
+
 import asyncio
 import os
 import tempfile
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 
 import acp
 
 from clipbot.models import PipelineRunRequest
+from clipbot.netguard import (
+    resolve_allowed_media_roots,
+    sanitize_error_message,
+    validate_and_pin_url,
+)
 from clipbot.pipeline import ClipBotPipeline
-from clipmaker import build_video, download_clip
+from clipmaker import build_video, download_clip, parse_time
 
-OUTPUT_DIR = Path(os.environ.get("CLIPBOT_OUTPUT_DIR", Path(__file__).parent / "outputs"))
+WORKSPACE_DIR = Path(__file__).resolve().parent
+OUTPUT_DIR = Path(os.environ.get("CLIPBOT_OUTPUT_DIR", WORKSPACE_DIR / "outputs"))
+MAX_SESSIONS = 500
+
+REQUIRED_FIELDS = ("url", "start", "end", "hashtags", "quote")
+CLIPBOT_KEYS = (
+    "mode",
+    "source",
+    "asr",
+    "layout",
+    "caption_style",
+    "language",
+    "hashtags",
+    "min_seconds",
+    "max_seconds",
+    "max_clips",
+    "srt_path",
+)
+_VALID_ASR = frozenset({"auto", "deepgram", "faster-whisper", "srt"})
+_VALID_LAYOUT = frozenset({"auto", "speaker_crop", "split_screen", "quote_card"})
+_VALID_STYLE = frozenset({"pop", "highlight", "boxed", "sweep"})
 
 
 def _output_dir() -> Path:
@@ -41,8 +69,9 @@ def _output_dir() -> Path:
     out.mkdir(parents=True, exist_ok=True)
     return out
 
-REQUIRED_FIELDS = ("url", "start", "end", "hashtags", "quote")
-CLIPBOT_KEYS = ("mode", "source", "asr", "layout", "caption_style", "min_seconds", "max_seconds", "max_clips", "srt_path")
+
+def _allowed_roots() -> list[Path]:
+    return resolve_allowed_media_roots(_output_dir(), WORKSPACE_DIR)
 
 
 def parse_prompt(prompt: list) -> dict:
@@ -58,14 +87,43 @@ def parse_prompt(prompt: list) -> dict:
         value = value.strip()
         if key in REQUIRED_FIELDS + ("highlight",) + CLIPBOT_KEYS:
             fields[key] = value
+
     if fields.get("mode") == "clipbot" or "source" in fields:
         if not fields.get("source"):
             raise ValueError("missing required field(s): source")
         fields["mode"] = "clipbot"
+        asr = fields.get("asr", "auto")
+        if asr not in _VALID_ASR:
+            raise ValueError(f"invalid asr provider: {asr}")
+        layout = fields.get("layout", "auto")
+        if layout not in _VALID_LAYOUT:
+            raise ValueError(f"invalid layout: {layout}")
+        style = fields.get("caption_style", "pop")
+        if style not in _VALID_STYLE:
+            raise ValueError(f"invalid caption_style: {style}")
+        try:
+            min_s = int(fields.get("min_seconds", 20))
+            max_s = int(fields.get("max_seconds", 90))
+            max_c = int(fields.get("max_clips", 3))
+        except ValueError as exc:
+            raise ValueError("min_seconds, max_seconds, and max_clips must be integers") from exc
+        if min_s < 5 or max_s > 300 or min_s > max_s:
+            raise ValueError("clip bounds must satisfy 5 <= min_seconds <= max_seconds <= 300")
+        if max_c < 1 or max_c > 20:
+            raise ValueError("max_clips must be between 1 and 20")
         return fields
+
     missing = [f for f in REQUIRED_FIELDS if f not in fields]
     if missing:
         raise ValueError(f"missing required field(s): {', '.join(missing)}")
+
+    url = fields["url"].strip()
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("url must use http:// or https://")
+    s_sec = parse_time(fields["start"])
+    e_sec = parse_time(fields["end"])
+    if e_sec <= s_sec:
+        raise ValueError("end timestamp must be after start timestamp")
     return fields
 
 
@@ -79,11 +137,14 @@ def render_clip(fields: dict) -> str:
                 asr_provider=fields.get("asr", "auto"),  # type: ignore[arg-type]
                 layout=fields.get("layout", "auto"),  # type: ignore[arg-type]
                 caption_style=fields.get("caption_style", "pop"),  # type: ignore[arg-type]
+                language=fields.get("language") or None,
+                hashtags=fields.get("hashtags") or "#Clips #Podcast #Highlights",
                 min_seconds=int(fields.get("min_seconds", 20)),
                 max_seconds=int(fields.get("max_seconds", 90)),
                 max_clips=int(fields.get("max_clips", 3)),
                 srt_path=fields.get("srt_path"),
-            )
+            ),
+            allowed_roots=_allowed_roots(),
         )
         lines = [f"Created {len(drafts)} draft clip(s) (review required before publishing):"]
         for d in drafts:
@@ -92,6 +153,7 @@ def render_clip(fields: dict) -> str:
             )
         return "\n".join(lines)
 
+    validate_and_pin_url(fields["url"], allow_http=True, allow_loopback=False)
     output = out_dir / f"{uuid.uuid4().hex}.mp4"
     with tempfile.TemporaryDirectory() as td:
         trimmed = Path(td) / "trimmed.mp4"
@@ -108,7 +170,7 @@ def render_clip(fields: dict) -> str:
 
 class ClipMachineAgent(acp.Agent):
     def __init__(self):
-        self.sessions: dict[str, str] = {}
+        self.sessions: OrderedDict[str, str] = OrderedDict()
         self.conn: acp.Client | None = None
 
     def on_connect(self, conn: acp.Client) -> None:
@@ -122,16 +184,18 @@ class ClipMachineAgent(acp.Agent):
 
     async def new_session(self, cwd, additional_directories=None, mcp_servers=None, **kwargs):
         session_id = uuid.uuid4().hex
+        while len(self.sessions) >= MAX_SESSIONS:
+            self.sessions.popitem(last=False)
         self.sessions[session_id] = cwd
         return acp.NewSessionResponse(sessionId=session_id)
 
     async def prompt(self, session_id, prompt, **kwargs):
         try:
             fields = parse_prompt(prompt)
-        except ValueError as e:
+        except (ValueError, OverflowError) as e:
             await self.conn.session_update(
                 session_id=session_id,
-                update=acp.update_agent_message_text(f"error: {e}"),
+                update=acp.update_agent_message_text(f"error: {sanitize_error_message(e)}"),
             )
             return acp.PromptResponse(stopReason="end_turn")
 
@@ -146,10 +210,10 @@ class ClipMachineAgent(acp.Agent):
         )
         try:
             summary = await asyncio.to_thread(render_clip, fields)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             await self.conn.session_update(
                 session_id=session_id,
-                update=acp.update_agent_message_text(f"error: {e}"),
+                update=acp.update_agent_message_text(f"error: {sanitize_error_message(e)}"),
             )
             return acp.PromptResponse(stopReason="end_turn")
 

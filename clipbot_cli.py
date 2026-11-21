@@ -4,17 +4,27 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
+import math
 import os
+import re
+import subprocess
 import sys
 import time
 import uuid
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from clipbot.asr import ASRError
+from clipbot.handoff import HandoffError
 from clipbot.models import PipelineRunRequest, WatchlistRecord
+from clipbot.netguard import SSRFError, sanitize_error_message
 from clipbot.pipeline import ClipBotPipeline
 
 DEFAULT_OUT = Path(os.environ.get("CLIPBOT_OUTPUT_DIR", Path(__file__).parent / "outputs"))
+_YT_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{20,30}$")
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
 def _pipe(args: argparse.Namespace) -> ClipBotPipeline:
@@ -22,6 +32,10 @@ def _pipe(args: argparse.Namespace) -> ClipBotPipeline:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    if args.min_seconds < 5 or args.max_seconds > 300 or args.min_seconds > args.max_seconds:
+        raise ValueError("clip bounds must satisfy 5 <= min_seconds <= max_seconds <= 300")
+    if args.max_clips < 1 or args.max_clips > 20:
+        raise ValueError("max_clips must be between 1 and 20")
     drafts = _pipe(args).run(
         PipelineRunRequest(
             source=args.source,
@@ -41,6 +55,8 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_drafts(args: argparse.Namespace) -> int:
+    if args.limit < 1 or args.limit > 500:
+        raise ValueError("limit must be between 1 and 500")
     drafts = _pipe(args).store.list_drafts(status=args.status, limit=args.limit)
     print(json.dumps({"drafts": [d.as_dict() for d in drafts]}, indent=2))
     return 0
@@ -53,10 +69,16 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 def cmd_trim(args: argparse.Namespace) -> int:
+    start_ms_f = args.start * 1000.0
+    end_ms_f = args.end * 1000.0
+    if not (math.isfinite(start_ms_f) and math.isfinite(end_ms_f)):
+        raise ValueError("start and end must be finite numbers")
+    if args.start < 0 or args.end <= args.start + 1.0:
+        raise ValueError("start must be >= 0 and end must be > start + 1.0")
     updated = _pipe(args).trim_draft(
         args.draft_id,
-        start_ms=int(round(args.start * 1000)),
-        end_ms=int(round(args.end * 1000)),
+        start_ms=round(start_ms_f),
+        end_ms=round(end_ms_f),
         title=args.title,
         layout=args.layout,
         caption_style=args.caption_style,
@@ -66,6 +88,8 @@ def cmd_trim(args: argparse.Namespace) -> int:
 
 
 def cmd_handoff(args: argparse.Namespace) -> int:
+    if args.publish_mode not in ("draft", "scheduled"):
+        raise ValueError("publish_mode must be 'draft' or 'scheduled'")
     receipt = _pipe(args).handoff_draft(
         args.draft_id,
         target=args.target,
@@ -83,11 +107,26 @@ def cmd_watchlists(args: argparse.Namespace) -> int:
         print(json.dumps({"watchlists": [w.as_dict() for w in pipe.store.list_watchlists()]}, indent=2))
         return 0
     if args.wl_cmd == "add":
+        clean_name = (args.name or "").strip()
+        clean_url = (args.url or "").strip()
+        if not clean_name or len(clean_name) > 160:
+            raise ValueError("watchlist name must be 1..160 characters")
+        if args.interval < 5 or args.interval > 1440:
+            raise ValueError("interval must be between 5 and 1440 minutes")
+        if args.min_seconds < 5 or args.max_seconds > 300 or args.min_seconds > args.max_seconds:
+            raise ValueError("clip bounds must satisfy 5 <= min_seconds <= max_seconds <= 300")
+        if args.max_clips < 1 or args.max_clips > 10:
+            raise ValueError("max_clips must be between 1 and 10")
+        if args.type == "youtube_channel" and "://" not in clean_url and "/" not in clean_url:
+            if not _YT_CHANNEL_ID_RE.fullmatch(clean_url):
+                raise ValueError("youtube_channel ID must match UC[A-Za-z0-9_-]{20,30}")
+        elif not clean_url.startswith(("http://", "https://")):
+            raise ValueError("feed URL must use http:// or https://")
         wl = WatchlistRecord(
             id=uuid.uuid4().hex[:12],
-            name=args.name,
+            name=clean_name,
             source_type=args.type,
-            feed_url=args.url,
+            feed_url=clean_url,
             interval_minutes=args.interval,
             min_seconds=args.min_seconds,
             max_seconds=args.max_seconds,
@@ -105,17 +144,35 @@ def cmd_watchlists(args: argparse.Namespace) -> int:
         else:
             print(json.dumps(pipe.poll_due_watchlists(), indent=2))
         return 0
+    if args.wl_cmd == "delete":
+        wl_id = (args.id_flag or args.watchlist_id or "").strip()
+        if not wl_id:
+            raise ValueError("watchlist id is required")
+        if not pipe.store.delete_watchlist(wl_id):
+            raise KeyError(f"watchlist {wl_id} not found")
+        print(json.dumps({"deleted": wl_id}, indent=2))
+        return 0
     if args.wl_cmd == "daemon":
+        if args.tick_seconds < 1:
+            raise ValueError("--tick-seconds must be >= 1")
         print(f"Watching active routines every {args.tick_seconds}s (Ctrl-C to stop)...", file=sys.stderr)
-        while True:
-            summary = pipe.poll_due_watchlists()
-            if summary["polled"]:
-                print(json.dumps(summary), flush=True)
-            time.sleep(args.tick_seconds)
+        try:
+            while True:
+                summary = pipe.poll_due_watchlists()
+                if summary["polled"]:
+                    print(json.dumps(summary), flush=True)
+                time.sleep(args.tick_seconds)
+        except KeyboardInterrupt:
+            return 0
     return 1
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
+    if args.port < 1 or args.port > 65535:
+        raise ValueError("port must be between 1 and 65535")
+    if args.host.strip().lower() not in _LOOPBACK_HOSTS and not os.environ.get("CLIPBOT_API_TOKEN", "").strip():
+        raise ValueError("CLIPBOT_API_TOKEN must be set before binding serve to a non-loopback host")
+    os.environ["CLIPBOT_OUTPUT_DIR"] = str(Path(args.output_dir).expanduser().resolve())
     import uvicorn
 
     uvicorn.run("api:app", host=args.host, port=args.port, reload=False)
@@ -186,6 +243,10 @@ def build_parser() -> argparse.ArgumentParser:
     wl_poll = wl_sub.add_parser("poll")
     wl_poll.add_argument("--id", default=None)
     wl_poll.set_defaults(func=cmd_watchlists)
+    wl_del = wl_sub.add_parser("delete")
+    wl_del.add_argument("watchlist_id", nargs="?", default=None)
+    wl_del.add_argument("--id", dest="id_flag", default=None)
+    wl_del.set_defaults(func=cmd_watchlists)
     wl_daemon = wl_sub.add_parser("daemon")
     wl_daemon.add_argument("--tick-seconds", type=int, default=60)
     wl_daemon.set_defaults(func=cmd_watchlists)
@@ -199,7 +260,26 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (
+        ValueError,
+        KeyError,
+        FileNotFoundError,
+        PermissionError,
+        OSError,
+        TimeoutError,
+        OverflowError,
+        subprocess.SubprocessError,
+        HandoffError,
+        ASRError,
+        SSRFError,
+        RuntimeError,
+        ET.ParseError,
+        http.client.HTTPException,
+    ) as exc:
+        print(f"error: {sanitize_error_message(exc)}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

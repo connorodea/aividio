@@ -6,18 +6,29 @@ Run: python3 mcp_server.py  (stdio transport)
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal
 
 from mcp.server import MCPServer
 
-from clipbot.models import ASRProviderName, CaptionStyleName, LayoutMode, PipelineRunRequest, WatchlistRecord
+from clipbot.models import (
+    ASRProviderName,
+    CaptionStyleName,
+    DraftStatus,
+    LayoutMode,
+    PipelineRunRequest,
+    WatchlistRecord,
+)
+from clipbot.netguard import resolve_allowed_media_roots, validate_and_pin_url
 from clipbot.pipeline import ClipBotPipeline
-from clipmaker import build_video, download_clip
+from clipmaker import build_video, download_clip, parse_time
 
-OUTPUT_DIR = Path(os.environ.get("CLIPBOT_OUTPUT_DIR", Path(__file__).parent / "outputs"))
+WORKSPACE_DIR = Path(__file__).resolve().parent
+OUTPUT_DIR = Path(os.environ.get("CLIPBOT_OUTPUT_DIR", WORKSPACE_DIR / "outputs"))
+_YT_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{20,30}$")
 
 mcp = MCPServer("clip-machine")
 
@@ -26,6 +37,10 @@ def _output_dir() -> Path:
     out_dir = Path(os.environ.get("CLIPBOT_OUTPUT_DIR", OUTPUT_DIR))
     out_dir.mkdir(parents=True, exist_ok=True)
     return out_dir
+
+
+def _allowed_roots() -> list[Path]:
+    return resolve_allowed_media_roots(_output_dir(), WORKSPACE_DIR)
 
 
 def _pipeline() -> ClipBotPipeline:
@@ -39,13 +54,18 @@ def create_clip(
     end: str,
     hashtags: str,
     quote: str,
-    highlight: Optional[str] = None,
+    highlight: str | None = None,
 ) -> str:
     """Download a manual time range from a YouTube URL and render it as a vertical
     (1080x1920) quote-post video: a hashtag bar at top, a quote box with one
     highlighted keyword, and the clip below. Returns the absolute path to
     the finished mp4.
     """
+    validate_and_pin_url(url, allow_http=True, allow_loopback=False)
+    start_s = parse_time(start)
+    end_s = parse_time(end)
+    if end_s <= start_s:
+        raise ValueError("end timestamp must be after start timestamp")
     output = _output_dir() / f"{uuid.uuid4().hex}.mp4"
     with tempfile.TemporaryDirectory() as td:
         trimmed = Path(td) / "trimmed.mp4"
@@ -63,13 +83,19 @@ def clipbot_run(
     asr_provider: ASRProviderName = "auto",
     layout: LayoutMode = "auto",
     caption_style: CaptionStyleName = "pop",
-    srt_path: Optional[str] = None,
+    language: str | None = None,
+    hashtags: str = "#PodcastClips #Shorts",
+    srt_path: str | None = None,
 ) -> dict:
     """Grok-style Clip Bot: ingest a long-form recording (URL or local file), transcribe speech
     (Deepgram Nova-3 or local faster-whisper), cut 20-90s single-idea sentence-aligned vertical 9:16
     clips with smart speaker crop / podcast split-screen and word-by-word captions, verify QA, and
     save strictly as drafts (never auto-publishes or invents quotes/speakers/timestamps).
     """
+    if min_seconds < 5 or max_seconds > 300 or min_seconds > max_seconds:
+        raise ValueError("clip bounds must satisfy 5 <= min_seconds <= max_seconds <= 300")
+    if max_clips < 1 or max_clips > 20:
+        raise ValueError("max_clips must be between 1 and 20")
     drafts = _pipeline().run(
         PipelineRunRequest(
             source=source,
@@ -79,15 +105,22 @@ def clipbot_run(
             asr_provider=asr_provider,
             layout=layout,
             caption_style=caption_style,
+            language=language,
+            hashtags=hashtags,
             srt_path=srt_path,
-        )
+        ),
+        allowed_roots=_allowed_roots(),
     )
     return {"count": len(drafts), "drafts": [d.as_dict() for d in drafts]}
 
 
 @mcp.tool()
-def clipbot_list_drafts(status: Optional[str] = None, limit: int = 25) -> dict:
+def clipbot_list_drafts(status: DraftStatus | None = None, limit: int = 25) -> dict:
     """List Clip Bot draft clips in the review queue (`status`: draft, approved, rejected, handed_off)."""
+    if status is not None and status not in ("draft", "approved", "rejected", "handed_off"):
+        raise ValueError("status must be one of draft, approved, rejected, handed_off")
+    if limit < 1 or limit > 200:
+        raise ValueError("limit must be between 1 and 200")
     return {"drafts": [d.as_dict() for d in _pipeline().store.list_drafts(status=status, limit=limit)]}
 
 
@@ -95,7 +128,7 @@ def clipbot_list_drafts(status: Optional[str] = None, limit: int = 25) -> dict:
 def clipbot_review_draft(
     draft_id: str,
     decision: Literal["approved", "rejected", "draft"],
-    title: Optional[str] = None,
+    title: str | None = None,
 ) -> dict:
     """Approve or reject a Clip Bot draft clip before handoff or scheduling."""
     return _pipeline().review_draft(draft_id, decision=decision, title=title).as_dict()
@@ -106,11 +139,13 @@ def clipbot_trim_draft(
     draft_id: str,
     start_ms: int,
     end_ms: int,
-    title: Optional[str] = None,
-    layout: Optional[LayoutMode] = None,
-    caption_style: Optional[CaptionStyleName] = None,
+    title: str | None = None,
+    layout: LayoutMode | None = None,
+    caption_style: CaptionStyleName | None = None,
 ) -> dict:
     """Re-cut and re-render a Clip Bot draft to `[start_ms, end_ms]` along verbatim ASR words."""
+    if start_ms < 0 or end_ms <= start_ms + 1000:
+        raise ValueError("start_ms must be >= 0 and end_ms must be > start_ms + 1000")
     return _pipeline().trim_draft(
         draft_id,
         start_ms=start_ms,
@@ -125,11 +160,13 @@ def clipbot_trim_draft(
 def clipbot_handoff_draft(
     draft_id: str,
     target: Literal["notion", "webhook"] = "webhook",
-    webhook_url: Optional[str] = None,
-    notion_database_id: Optional[str] = None,
-    publish_mode: str = "draft",
+    webhook_url: str | None = None,
+    notion_database_id: str | None = None,
+    publish_mode: Literal["draft", "scheduled"] = "draft",
 ) -> dict:
-    """Hand off an APPROVED Clip Bot draft to Notion or a signed social-scheduler webhook (draft mode)."""
+    """Hand off an APPROVED Clip Bot draft to Notion or a signed social-scheduler webhook (draft/scheduled)."""
+    if publish_mode not in ("draft", "scheduled"):
+        raise ValueError("publish_mode must be 'draft' or 'scheduled'")
     return _pipeline().handoff_draft(
         draft_id,
         target=target,
@@ -142,25 +179,52 @@ def clipbot_handoff_draft(
 @mcp.tool()
 def clipbot_manage_watchlist(
     action: Literal["list", "add", "poll", "delete"],
-    watchlist_id: Optional[str] = None,
-    name: Optional[str] = None,
+    watchlist_id: str | None = None,
+    name: str | None = None,
     source_type: Literal["youtube_channel", "podcast_rss", "playlist"] = "podcast_rss",
-    feed_url: Optional[str] = None,
+    feed_url: str | None = None,
     interval_minutes: int = 60,
+    min_seconds: int = 20,
+    max_seconds: int = 90,
+    max_clips: int = 3,
+    asr_provider: ASRProviderName = "auto",
+    layout: LayoutMode = "auto",
+    caption_style: CaptionStyleName = "pop",
 ) -> dict:
     """Manage 24/7 recurring Clip Bot watchlists that scout new uploads into the draft review queue."""
     pipe = _pipeline()
     if action == "list":
         return {"watchlists": [w.as_dict() for w in pipe.store.list_watchlists()]}
     if action == "add":
-        if not name or not feed_url:
+        clean_name = (name or "").strip()
+        clean_url = (feed_url or "").strip()
+        if not clean_name or not clean_url:
             raise ValueError("name and feed_url are required for action='add'")
+        if len(clean_name) > 160 or len(clean_url) > 2048:
+            raise ValueError("name or feed_url exceeds maximum length")
+        if interval_minutes < 5 or interval_minutes > 1440:
+            raise ValueError("interval_minutes must be between 5 and 1440")
+        if min_seconds < 5 or max_seconds > 300 or min_seconds > max_seconds:
+            raise ValueError("clip bounds must satisfy 5 <= min_seconds <= max_seconds <= 300")
+        if max_clips < 1 or max_clips > 10:
+            raise ValueError("max_clips must be between 1 and 10")
+        if source_type == "youtube_channel" and "://" not in clean_url and "/" not in clean_url:
+            if not _YT_CHANNEL_ID_RE.fullmatch(clean_url):
+                raise ValueError("youtube_channel ID must match UC[A-Za-z0-9_-]{20,30}")
+        elif not clean_url.startswith(("http://", "https://")):
+            raise ValueError("feed_url must use http:// or https://")
         wl = WatchlistRecord(
             id=uuid.uuid4().hex[:12],
-            name=name,
+            name=clean_name,
             source_type=source_type,
-            feed_url=feed_url,
+            feed_url=clean_url,
             interval_minutes=interval_minutes,
+            min_seconds=min_seconds,
+            max_seconds=max_seconds,
+            max_clips=max_clips,
+            asr_provider=asr_provider,
+            layout=layout,
+            caption_style=caption_style,
         )
         return pipe.store.save_watchlist(wl).as_dict()
     if action == "poll":

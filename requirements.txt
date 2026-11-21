@@ -3,3 +3,5 @@ uvicorn[standard]
 pillow
 mcp
 agent-client-protocol
+httpx
+pytest

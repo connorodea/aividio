@@ -161,6 +161,7 @@ class ClipDraftRecord:
     handoff: dict | None = None
     created_at: str = ""
     updated_at: str = ""
+    watchlist_id: str | None = None
 
     def as_dict(self) -> dict:
         return asdict(self)

@@ -34,7 +34,12 @@ from PIL import Image, ImageDraw
 
 import api
 import mcp_server
-from clipbot.asr import extract_wav_16k, parse_deepgram_response, probe_media, transcribe_from_srt
+from clipbot.asr import (
+    extract_wav_16k,
+    parse_deepgram_response,
+    probe_media,
+    transcribe_from_srt,
+)
 from clipbot.handoff import HandoffError
 from clipbot.models import PipelineRunRequest, WatchlistRecord
 from clipbot.moments import find_highlight_moments
@@ -329,7 +334,7 @@ class ClipBotTests(unittest.TestCase):
             received: dict = {}
 
             class HookHandler(http.server.BaseHTTPRequestHandler):
-                def do_POST(self) -> None:  # noqa: N802
+                def do_POST(self) -> None:
                     ln = int(self.headers.get("Content-Length", "0"))
                     received["body"] = self.rfile.read(ln)
                     received["sig"] = self.headers.get("X-ClipBot-Signature")
@@ -381,7 +386,8 @@ class ClipBotTests(unittest.TestCase):
                 )
             )
             # Poll once -> creates 1 draft; Poll second time -> deduplicates seen item!
-            fake_scout = lambda _u, _t, limit=3: [ScoutItem("ep-local", "Local Ep", str(mp4_src))]
+            def fake_scout(_u, _t, limit=3):
+                return [ScoutItem("ep-local", "Local Ep", str(mp4_src))]
             pipe._transcriber = lambda *_a, **_k: parsed_tr
             first_poll = pipe.poll_watchlist(wl.id, scout_fn=fake_scout)
             second_poll = pipe.poll_watchlist(wl.id, scout_fn=fake_scout)
