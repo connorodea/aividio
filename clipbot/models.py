@@ -135,6 +135,9 @@ class PipelineRunRequest:
     hashtags: str = "#Clips #Podcast #Highlights"
     srt_path: str | None = None
     watchlist_id: str | None = None
+    tenant_id: str = "default"
+    is_admin: bool = True
+    pre_reserved_seconds: int = 0
 
 
 @dataclass
@@ -168,6 +171,7 @@ class ClipDraftRecord:
     updated_at: str = ""
     watchlist_id: str | None = None
     flywheel: dict | None = None
+    tenant_id: str = "default"
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -193,6 +197,7 @@ class WatchlistRecord:
     last_checked_at: str | None = None
     last_error: str | None = None
     created_at: str = ""
+    tenant_id: str = "default"
 
     def as_dict(self) -> dict:
         return asdict(self)

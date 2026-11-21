@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clip Bot Studio — Verbatim 9:16 Podcast Clips &amp; Content Flywheel</title>
+  <meta name="description" content="Turn long-form podcasts, founder interviews, and talks into verbatim 9:16 split-screen clips, 4:5 quote carousels, and show-notes drafts with zero hallucinated quotes." />
+  <style>
+    :root {
+      --bg: #07090e;
+      --surface: #0f131d;
+      --raised: #161c2a;
+      --line: #232c42;
+      --line-bright: #33415f;
+      --ink: #f4f7fc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --ok: #22c55e;
+      --ok-soft: rgba(34, 197, 94, 0.14);
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(960px 440px at 50% -80px, rgba(56, 189, 248, 0.16), transparent 65%),
+        var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    .nav-bar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(14px);
+      background: rgba(7, 9, 14, 0.84);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #38bdf8, #0284c7);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #04111d;
+      font-weight: 900;
+      font-size: 14px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 13.5px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .nav-links a:hover { color: var(--ink); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      border: 1px solid var(--line-bright);
+      background: var(--raised);
+      color: var(--ink);
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .btn:hover { transform: translateY(-1px); border-color: var(--accent); }
+    .btn-primary {
+      background: var(--accent);
+      color: #041320;
+      border-color: transparent;
+      font-weight: 700;
+    }
+    .btn-primary:hover { border-color: transparent; filter: brightness(1.06); }
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+    .hero {
+      padding: 76px 0 56px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 40px;
+      align-items: center;
+    }
+    @media (max-width: 920px) {
+      .hero { grid-template-columns: 1fr; padding: 48px 0 36px; }
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+    }
+    h1 {
+      font-size: clamp(32px, 4.6vw, 52px);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      margin: 18px 0 16px;
+    }
+    .lead {
+      font-size: 17px;
+      color: var(--muted);
+      margin: 0 0 26px;
+      max-width: 600px;
+    }
+    .cta-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .guardrail-strip {
+      margin-top: 24px;
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .pill-ok {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--ok-soft);
+      color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      font-weight: 600;
+    }
+    .preview-stage {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      box-shadow: 0 28px 60px rgba(0, 0, 0, 0.45);
+    }
+    .mock-reel {
+      grid-row: span 2;
+      aspect-ratio: 9 / 16;
+      background: linear-gradient(180deg, #131b2e 0%, #0b101b 49.5%, #23314f 50%, #0d1424 100%);
+      border: 1px solid var(--line-bright);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .mock-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(7, 9, 14, 0.78);
+      border: 1px solid var(--line-bright);
+      align-self: flex-start;
+      color: var(--accent);
+    }
+    .mock-caption {
+      background: rgba(7, 9, 14, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+    }
+    .mock-caption mark {
+      background: var(--accent);
+      color: #041320;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .mock-card {
+      background: var(--raised);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mock-card h4 { margin: 0; font-size: 13px; }
+    .mock-card p { margin: 0; font-size: 11.5px; color: var(--muted); }
+    section { padding: 52px 0; border-top: 1px solid var(--line); }
+    .sec-head { max-width: 680px; margin-bottom: 30px; }
+    .sec-head h2 { font-size: 28px; margin: 0 0 8px; letter-spacing: -0.02em; }
+    .sec-head p { margin: 0; color: var(--muted); font-size: 15px; }
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 22px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 16.5px; }
+    .card p { margin: 0; color: var(--muted); font-size: 13.5px; }
+    .pricing-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 20px;
+    }
+    .tier {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .tier.featured {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, rgba(56, 189, 248, 0.08), var(--surface) 42%);
+    }
+    .tier-head { display: flex; justify-content: space-between; align-items: baseline; }
+    .tier-name { font-size: 18px; font-weight: 700; }
+    .price { font-size: 34px; font-weight: 800; letter-spacing: -0.03em; }
+    .price span { font-size: 14px; font-weight: 500; color: var(--muted); }
+    .quota-badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: var(--raised);
+      border: 1px solid var(--line-bright);
+      color: var(--accent);
+      align-self: flex-start;
+    }
+    .tier ul {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 9px;
+      font-size: 13.5px;
+      color: var(--muted);
+      flex: 1;
+    }
+    .tier li::before {
+      content: "✓ ";
+      color: var(--ok);
+      font-weight: 700;
+    }
+    .code-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+      gap: 18px;
+    }
+    pre {
+      margin: 10px 0 0;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: #05070b;
+      border: 1px solid var(--line);
+      color: #dbeafe;
+      font-family: "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+      font-size: 12px;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
+    footer {
+      border-top: 1px solid var(--line);
+      padding: 32px 0 48px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <nav class="nav-bar" aria-label="Primary">
+    <div class="nav-inner">
+      <a href="/landing" class="brand">
+        <span class="brand-mark">CB</span>
+        <span>Clip Bot Studio <span style="color:var(--muted);font-weight:500;">by clip-machine</span></span>
+      </a>
+      <div class="nav-links">
+        <a href="#pipeline">Pipeline</a>
+        <a href="#flywheel">Content Flywheel</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#quickstart">API / CLI / MCP</a>
+        <a href="/" class="btn btn-primary">Launch Studio Dashboard →</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <div class="hero">
+      <div>
+        <span class="eyebrow">Grok-Style Multi-Bot Video &amp; Content Flywheel</span>
+        <h1>Long-Form Recordings to 9:16 Split-Screen Clips &amp; Verbatim Carousels.</h1>
+        <p class="lead">
+          Drop a podcast episode, founder interview, or YouTube talk. Clip Bot finds sentence-aligned
+          20–90s hooks, reframes 1- or 2-speaker layouts in 9:16, renders 4:5 &amp; 9:16 quote cards plus
+          timestamped show-notes drafts, and parks everything in your human review queue.
+        </p>
+        <div class="cta-row">
+          <a href="/" class="btn btn-primary">Open Studio Dashboard →</a>
+          <a href="#pricing" class="btn">Compare Free / Pro / Studio</a>
+          <a href="#quickstart" class="btn">Get Scoped cb_ API Key</a>
+        </div>
+        <div class="guardrail-strip">
+          <span class="pill-ok">100% Verbatim ASR WordTiming</span>
+          <span class="pill-ok">Draft-Only Review Queue (Never Auto-Posts)</span>
+          <span class="pill-ok">Scoped Multi-Tenant cb_ Keys</span>
+        </div>
+      </div>
+
+      <div class="preview-stage" aria-label="Product output preview">
+        <div class="mock-reel">
+          <span class="mock-tag">9:16 Split-Screen · Speaker 1 &amp; 2</span>
+          <div style="font-size:11px;color:var(--muted);text-align:center;">
+            Top: Host Camera · Bottom: Guest Camera<br />
+             Virality Score: <strong style="color:#86efac;">89 / 100</strong>
+          </div>
+          <div class="mock-caption">
+            “The fastest builders <mark>validate</mark> demand in 48 hours.”
+          </div>
+        </div>
+        <div class="mock-card">
+          <span class="mock-tag">Phase 8 · 4:5 Carousel</span>
+          <h4>1080×1350 &amp; 1080×1920 Quote Cards</h4>
+          <p>3–5 sentence-aligned PNG slides with verified speaker headers, [MM:SS–MM:SS] timestamp pills, and anti-hallucination checks.</p>
+        </div>
+        <div class="mock-card">
+          <span class="mock-tag">Phase 8 · Show Notes</span>
+          <h4>Deterministic Markdown Blog Draft</h4>
+          <p>YAML frontmatter, verbatim pull-quote callout, and speaker-attributed timestamped sections ready for review.</p>
+        </div>
+      </div>
+    </div>
+
+    <section id="pipeline">
+      <div class="sec-head">
+        <h2>Engineered for Zero Hallucinations &amp; Editorial Control</h2>
+        <p>Every video cut, caption word, carousel slide, and blog paragraph is mathematically verified against the source ASR word stream before entering your draft queue.</p>
+      </div>
+      <div class="feature-grid">
+        <div class="card">
+          <h3>Smart 9:16 Speaker &amp; Split-Screen</h3>
+          <p>Automatically detects solo speakers vs. two-person podcast dialogues, framing crisp 1080×1920 vertical video with word-by-word pop, highlight, boxed, or sweep captions.</p>
+        </div>
+        <div class="card" id="flywheel">
+          <h3>Offline Content Flywheel</h3>
+          <p>One click turns any QA-verified clip into 1080×1350 (4:5) social carousels, 1080×1920 (9:16) story slides, and a clean Markdown blog post—all strictly marked <code>status="draft"</code>.</p>
+        </div>
+        <div class="card">
+          <h3>24/7 Channel &amp; Podcast Watchlists</h3>
+          <p>Poll YouTube channels, playlists, and podcast RSS feeds on an automated schedule so fresh draft clips are waiting when your team opens Studio.</p>
+        </div>
+        <div class="card">
+          <h3>Multi-Tenant SaaS &amp; Self-Host Ready</h3>
+          <p>Isolate client workspaces with SHA-256 hashed <code>cb_</code> API keys, Stripe HMAC-SHA256 plan quotas, or self-host via hardened rootless Docker Compose on Hetzner CO.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="pricing">
+      <div class="sec-head">
+        <h2>Transparent Usage-Metered Plans</h2>
+        <p>Metered strictly by rendered draft clip seconds per month. Every tier includes verbatim QA guardrails, Phase 8 Quote Cards &amp; Blog Flywheel, and human review controls.</p>
+      </div>
+      <div class="pricing-grid">
+        <div class="tier">
+          <div class="tier-head">
+            <div class="tier-name">Free</div>
+            <div class="price">$0<span>/mo</span></div>
+          </div>
+          <span class="quota-badge">600 clip seconds / mo (10 min)</span>
+          <ul>
+            <li>9:16 Speaker Crop, Split-Screen &amp; Quote Card layouts</li>
+            <li>Phase 8 4:5 &amp; 9:16 Quote Carousels + Blog Drafts</li>
+            <li>1 Workspace + Scoped <code>cb_</code> API Keys</li>
+            <li>Local <code>faster-whisper</code> or SRT sidecar ingestion</li>
+          </ul>
+          <a href="/" class="btn">Start Free in Studio →</a>
+        </div>
+
+        <div class="tier featured">
+          <div class="tier-head">
+            <div class="tier-name">Pro</div>
+            <div class="price">$29<span>/mo</span></div>
+          </div>
+          <span class="quota-badge">7,200 clip seconds / mo (120 min)</span>
+          <ul>
+            <li>12× monthly clip capacity for weekly podcasts &amp; creators</li>
+            <li>24/7 YouTube &amp; Podcast RSS Watchlist routines</li>
+            <li>Approved Draft Handoff to Notion &amp; Signed Webhooks</li>
+            <li>CLI, MCP Server &amp; ACP Agent automation</li>
+          </ul>
+          <a href="/" class="btn btn-primary">Upgrade Workspace →</a>
+        </div>
+
+        <div class="tier">
+          <div class="tier-head">
+            <div class="tier-name">Studio</div>
+            <div class="price">$99<span>/mo</span></div>
+          </div>
+          <span class="quota-badge">36,000 clip seconds / mo (600 min)</span>
+          <ul>
+            <li>High-volume multi-show agencies &amp; media networks</li>
+            <li>Dedicated tenant workspaces &amp; key rotation API</li>
+            <li>Priority concurrent worker pool &amp; Hetzner CO deploy pack</li>
+            <li>Full auditability with <code>draft_only=true</code> compliance</li>
+          </ul>
+          <a href="/" class="btn">Open Studio Dashboard →</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <div class="sec-head">
+        <h2>Built for Builders: REST API, CLI &amp; MCP</h2>
+        <p>Authenticate with your workspace <code>cb_</code> bearer key across HTTP, terminal scripts, or Claude Code / MCP agents.</p>
+      </div>
+      <div class="code-grid">
+        <div class="card">
+          <h3>1. Scoped REST API (<code>cb_</code> Key)</h3>
+          <pre><code>curl -X POST http://127.0.0.1:8090/v1/clipbot/runs \
+  -H "Authorization: Bearer &lt;CB_KEY&gt;" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"https://youtu.be/VIDEO_ID","min_seconds":20,"max_seconds":60}'
+
+curl http://127.0.0.1:8090/v1/clipbot/account \
+  -H "Authorization: Bearer &lt;CB_KEY&gt;"</code></pre>
+        </div>
+
+        <div class="card">
+          <h3>2. Clip Bot CLI &amp; Content Flywheel</h3>
+          <pre><code># Clip recording &amp; generate 4:5 + 9:16 quote cards + blog draft
+.venv/bin/python clipbot_cli.py run ./episode.mp4 --asr auto
+.venv/bin/python clipbot_cli.py flywheel &lt;draft_id&gt; \
+  --formats 1080x1350,1080x1920</code></pre>
+        </div>
+
+        <div class="card">
+          <h3>3. MCP &amp; Self-Hosted Docker Compose</h3>
+          <pre><code># Hardened non-root Hetzner CO deployment (127.0.0.1:8090)
+cp .env.example .env
+docker compose up -d --build
+curl -fsS http://127.0.0.1:8090/healthz</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <div><strong>Clip Bot Studio</strong> · Verbatim 9:16 Video &amp; Content Flywheel · Draft-First Safety Architecture</div>
+      <div style="display:flex;gap:18px;">
+        <a href="/">Studio Dashboard</a>
+        <a href="/healthz">API Health</a>
+        <a href="#pricing">Pricing</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,28 @@
+services:
+  clipbot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: clip-machine:latest
+    ports:
+      - "127.0.0.1:8090:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      CLIPBOT_OUTPUT_DIR: /data
+      TMPDIR: /tmp
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - clipbot_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  clipbot_data:

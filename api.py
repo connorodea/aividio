@@ -1,20 +1,28 @@
-"""HTTP API & Web Dashboard for clip-machine + Grok-style Clip Bot.
+"""HTTP API, Multi-Tenant SaaS Layer, & Web Dashboard for clip-machine + Grok-style Clip Bot.
 
 Preserves legacy endpoints:
   - POST /clips, GET /clips/{job_id}, GET /clips/{job_id}/download, GET /healthz
 
-Adds Grok-style Clip Bot endpoints & Web UI:
-  - GET  /                                  (Clip Bot Studio dashboard)
-  - POST /v1/clipbot/runs                   (queue multi-bot clipping run; ?sync=true runs inline)
-  - GET  /v1/clipbot/runs/{job_id}          (poll run status + created draft IDs)
-  - GET  /v1/clipbot/drafts                 (list draft clips in review queue)
-  - GET  /v1/clipbot/drafts/{id}            (inspect single draft + QA + virality)
-  - GET  /v1/clipbot/drafts/{id}/video      (stream 9:16 MP4 preview)
-  - GET  /v1/clipbot/drafts/{id}/srt        (download verbatim .srt captions)
-  - POST /v1/clipbot/drafts/{id}/review     (approve / reject draft — never auto-publishes)
-  - POST /v1/clipbot/drafts/{id}/trim       (trim start_ms/end_ms & re-render verbatim clip)
-  - POST /v1/clipbot/drafts/{id}/handoff    (hand off APPROVED clip to Notion or signed Webhook)
-  - GET/POST/DELETE /v1/clipbot/watchlists  (24/7 channel/podcast scouting routines)
+Adds Grok-style Clip Bot, Phase 8 Flywheel, & Phase 7b SaaS endpoints:
+  - GET  /                                        (Clip Bot Studio dashboard)
+  - GET  /landing                                 (Public SaaS marketing & pricing page)
+  - POST /v1/clipbot/tenants                      (Admin workspace + initial `cb_` key creation)
+  - GET  /v1/clipbot/account                      (Tenant plan, monthly clip seconds usage, quota)
+  - POST /v1/clipbot/keys                         (Create scoped `cb_` API key)
+  - DELETE /v1/clipbot/keys/{key_id}              (Revoke scoped `cb_` API key)
+  - POST /v1/clipbot/billing/webhook              (HMAC-SHA256 Stripe billing webhook, idempotent)
+  - POST /v1/clipbot/runs                         (Queue multi-bot clipping run; ?sync=true inline)
+  - GET  /v1/clipbot/runs/{job_id}                (Poll run status + created draft IDs)
+  - GET  /v1/clipbot/drafts                       (List draft clips in tenant review queue)
+  - GET  /v1/clipbot/drafts/{id}                  (Inspect single draft + QA + virality)
+  - GET  /v1/clipbot/drafts/{id}/video            (Stream 9:16 MP4 preview)
+  - GET  /v1/clipbot/drafts/{id}/srt              (Download verbatim .srt captions)
+  - POST /v1/clipbot/drafts/{id}/review           (Approve / reject draft — never auto-publishes)
+  - POST /v1/clipbot/drafts/{id}/trim             (Trim start_ms/end_ms & re-render verbatim clip)
+  - POST /v1/clipbot/drafts/{id}/handoff          (Hand off APPROVED clip to Notion or Webhook)
+  - GET/POST /v1/clipbot/drafts/{id}/flywheel     (Phase 8 quote-card carousels + Markdown blog draft)
+  - GET  /v1/clipbot/drafts/{id}/flywheel/cards/* (Stream quote-card PNG with nosniff)
+  - GET/POST/DELETE /v1/clipbot/watchlists        (24/7 channel/podcast scouting routines)
 """
 
 from __future__ import annotations
@@ -42,6 +50,14 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from clipbot.asr import ASRError
+from clipbot.billing import (
+    MAX_STRIPE_WEBHOOK_BYTES,
+    QuotaExceededError,
+    StripeWebhookError,
+    get_plan_quota_seconds,
+    parse_stripe_plan_mutation,
+    verify_stripe_webhook,
+)
 from clipbot.cards import SAFE_DRAFT_ID, SAFE_FILENAME, FlywheelError
 from clipbot.handoff import HandoffError
 from clipbot.models import (
@@ -61,13 +77,24 @@ from clipbot.netguard import (
     validate_local_media_path,
 )
 from clipbot.pipeline import ClipBotPipeline
+from clipbot.tenants import (
+    API_KEY_PREFIX,
+    DEFAULT_TENANT_ID,
+    AuthPrincipal,
+    PlanTier,
+    generate_tenant_id,
+    validate_key_id,
+    validate_tenant_id,
+)
 from clipmaker import build_video, download_clip, parse_time
 
 WORKSPACE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = Path(os.environ.get("CLIPBOT_OUTPUT_DIR", WORKSPACE_DIR / "outputs"))
 DASHBOARD_HTML = WORKSPACE_DIR / "clipbot" / "dashboard.html"
+LANDING_HTML = WORKSPACE_DIR / "clipbot" / "landing.html"
 _YT_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{20,30}$")
 _LOOPBACK_CLIENTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+_DEFAULT_PRINCIPAL = AuthPrincipal()
 
 
 class _BoundedJobStore:
@@ -187,7 +214,36 @@ def _allowed_origins() -> list[str]:
     return [o.strip().rstrip("/").lower() for o in raw.split(",") if o.strip() and o.strip() != "*"]
 
 
-def _require_auth(request: Request) -> None:
+def _output_dir() -> Path:
+    out_dir = Path(os.environ.get("CLIPBOT_OUTPUT_DIR", OUTPUT_DIR))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    return out_dir
+
+
+def get_pipeline() -> ClipBotPipeline:
+    return ClipBotPipeline(_output_dir())
+
+
+def _allowed_roots() -> list[Path]:
+    return resolve_allowed_media_roots(_output_dir(), WORKSPACE_DIR)
+
+
+def _parse_tenant_header(raw_header: str | None) -> str | None:
+    if raw_header is None:
+        return None
+    cleaned = raw_header.strip()
+    if not cleaned:
+        return None
+    if ".." in cleaned or "/" in cleaned or "\\" in cleaned:
+        raise HTTPException(403, "invalid X-Tenant-ID header")
+    try:
+        return validate_tenant_id(cleaned)
+    except ValueError as exc:
+        raise HTTPException(422, sanitize_error_message(exc)) from exc
+
+
+def _require_auth(request: Request) -> AuthPrincipal:
+    """Resolve admin token, loopback local caller, or scoped `cb_` API key into an `AuthPrincipal`."""
     token = os.environ.get("CLIPBOT_API_TOKEN", "").strip()
     auth_header = request.headers.get("authorization", "")
     presented = ""
@@ -196,6 +252,20 @@ def _require_auth(request: Request) -> None:
     elif request.headers.get("x-api-key"):
         presented = request.headers.get("x-api-key", "").strip()
 
+    override_tid = _parse_tenant_header(request.headers.get("x-tenant-id"))
+
+    if presented.startswith(API_KEY_PREFIX):
+        principal = get_pipeline().store.authenticate_api_key(presented)
+        if principal is None:
+            raise HTTPException(
+                401,
+                "invalid or revoked API key",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if override_tid is not None and override_tid != principal.tenant_id:
+            raise HTTPException(403, "X-Tenant-ID override requires admin token")
+        return principal
+
     if token:
         if not presented or not hmac.compare_digest(presented, token):
             raise HTTPException(
@@ -203,7 +273,11 @@ def _require_auth(request: Request) -> None:
                 "authentication required",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return
+        return AuthPrincipal(
+            tenant_id=override_tid or DEFAULT_TENANT_ID,
+            is_admin=True,
+            key_id=None,
+        )
 
     client_host = (request.client.host if request.client else "") or ""
     has_forwarded = any(
@@ -216,6 +290,11 @@ def _require_auth(request: Request) -> None:
             "CLIPBOT_API_TOKEN required for remote access",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    return AuthPrincipal(
+        tenant_id=override_tid or DEFAULT_TENANT_ID,
+        is_admin=True,
+        key_id=None,
+    )
 
 
 def _origin_matches(origin_url: str, host_header: str, allowlist: list[str]) -> bool:
@@ -290,7 +369,7 @@ class _DynamicCORSMiddleware:
                     allow_origin_regex=origin_regex,
                     allow_credentials=False,
                     allow_methods=["GET", "POST", "DELETE"],
-                    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+                    allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Tenant-ID"],
                 )
                 self._cached_origins = origins
             return self._cors
@@ -302,22 +381,207 @@ class _DynamicCORSMiddleware:
         await self._get_cors()(scope, receive, send)
 
 
-app = FastAPI(title="clip-machine & Clip Bot API", version="0.2.0")
+app = FastAPI(title="clip-machine & Clip Bot API", version="0.3.0")
 app.add_middleware(_DynamicCORSMiddleware)
 
 
-def _output_dir() -> Path:
-    out_dir = Path(os.environ.get("CLIPBOT_OUTPUT_DIR", OUTPUT_DIR))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    return out_dir
+# ---------- Public Web UI & SaaS Landing Page ----------
 
 
-def get_pipeline() -> ClipBotPipeline:
-    return ClipBotPipeline(_output_dir())
+@app.get("/", response_class=HTMLResponse)
+def dashboard() -> HTMLResponse:
+    return HTMLResponse(
+        DASHBOARD_HTML.read_text(encoding="utf-8"),
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
-def _allowed_roots() -> list[Path]:
-    return resolve_allowed_media_roots(_output_dir(), WORKSPACE_DIR)
+@app.get("/landing", response_class=HTMLResponse, dependencies=[Depends(_rate_limit_read)])
+def landing_page() -> HTMLResponse:
+    return HTMLResponse(
+        LANDING_HTML.read_text(encoding="utf-8"),
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+        },
+    )
+
+
+@app.get("/healthz")
+def health() -> dict:
+    return {"ok": True}
+
+
+# ---------- Phase 7b Multi-Tenant Workspaces, Keys & Stripe Billing ----------
+
+
+class TenantCreateIn(BaseModel):
+    tenant_id: str | None = Field(default=None, max_length=63)
+    name: str = Field(min_length=1, max_length=160)
+    plan: PlanTier = "free"
+    key_label: str = Field(default="default", min_length=1, max_length=80)
+
+    @field_validator("name", "key_label")
+    @classmethod
+    def _strip_non_blank(cls, v: str) -> str:
+        clean = v.strip()
+        if not clean:
+            raise ValueError("value must not be blank")
+        return clean
+
+    @field_validator("tenant_id")
+    @classmethod
+    def _validate_optional_tid(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
+        return validate_tenant_id(v)
+
+
+class ApiKeyCreateIn(BaseModel):
+    label: str = Field(default="default", min_length=1, max_length=80)
+
+    @field_validator("label")
+    @classmethod
+    def _strip_label(cls, v: str) -> str:
+        clean = v.strip()
+        if not clean:
+            raise ValueError("label must not be blank")
+        return clean
+
+
+@app.post(
+    "/v1/clipbot/tenants",
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def create_tenant_workspace(
+    body: TenantCreateIn,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)],
+) -> dict:
+    if not principal.is_admin:
+        raise HTTPException(403, "admin privileges required to create tenants")
+    tid = body.tenant_id or generate_tenant_id(body.name)
+    store = get_pipeline().store
+    try:
+        tenant, key_rec, plaintext_key = store.create_tenant(
+            tid,
+            body.name,
+            plan=body.plan,
+            create_initial_key=True,
+            key_label=body.key_label,
+        )
+    except FileExistsError as exc:
+        raise HTTPException(409, sanitize_error_message(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, sanitize_error_message(exc)) from exc
+
+    quota = get_plan_quota_seconds(tenant.plan)
+    return {
+        "tenant": {
+            **tenant.as_dict(),
+            "monthly_clip_seconds_quota": quota,
+            "remaining_clip_seconds": max(0, quota - tenant.monthly_clip_seconds_used),
+        },
+        "api_key": plaintext_key,
+        "key": key_rec.as_dict() if key_rec else None,
+    }
+
+
+@app.get(
+    "/v1/clipbot/account",
+    dependencies=[Depends(_rate_limit_read)],
+)
+def get_tenant_account(
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)],
+) -> dict:
+    store = get_pipeline().store
+    tenant = store.get_tenant(principal.tenant_id)
+    if tenant is None:
+        raise HTTPException(404, "tenant not found")
+    quota = get_plan_quota_seconds(tenant.plan)
+    active_keys = store.list_api_keys(principal.tenant_id, include_revoked=False)
+    return {
+        **tenant.as_dict(),
+        "is_admin": principal.is_admin,
+        "monthly_clip_seconds_quota": quota,
+        "remaining_clip_seconds": max(0, quota - tenant.monthly_clip_seconds_used),
+        "active_api_keys": len(active_keys),
+        "keys": [k.as_dict() for k in active_keys],
+    }
+
+
+@app.post(
+    "/v1/clipbot/keys",
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def create_tenant_key(
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)],
+    body: Annotated[ApiKeyCreateIn | None, Body()] = None,
+) -> dict:
+    label = body.label if body is not None else "default"
+    try:
+        key_rec, plaintext = get_pipeline().store.create_api_key(principal.tenant_id, label=label)
+    except KeyError as exc:
+        raise HTTPException(404, sanitize_error_message(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, sanitize_error_message(exc)) from exc
+    return {
+        "api_key": plaintext,
+        "key": key_rec.as_dict(),
+    }
+
+
+@app.delete(
+    "/v1/clipbot/keys/{key_id:path}",
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def revoke_tenant_key(
+    key_id: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)],
+) -> dict:
+    if ".." in key_id or "/" in key_id or "\\" in key_id or key_id.strip().startswith("."):
+        raise HTTPException(403, "path traversal or hidden key_id is not allowed")
+    try:
+        safe_key_id = validate_key_id(key_id)
+    except ValueError as exc:
+        raise HTTPException(422, sanitize_error_message(exc)) from exc
+
+    revoked = get_pipeline().store.revoke_api_key(principal.tenant_id, safe_key_id)
+    if not revoked:
+        raise HTTPException(404, "API key not found")
+    return {"revoked": safe_key_id, "tenant_id": principal.tenant_id}
+
+
+@app.post(
+    "/v1/clipbot/billing/webhook",
+    dependencies=[Depends(_rate_limit_mutate)],
+)
+async def stripe_billing_webhook(request: Request) -> dict:
+    cl_header = request.headers.get("content-length")
+    if cl_header is not None:
+        try:
+            if int(cl_header.strip()) > MAX_STRIPE_WEBHOOK_BYTES:
+                raise HTTPException(413, "Stripe webhook body exceeds 1 MiB limit")
+        except ValueError as exc:
+            raise HTTPException(400, "invalid Content-Length header") from exc
+
+    buf = bytearray()
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        buf.extend(chunk)
+        if len(buf) > MAX_STRIPE_WEBHOOK_BYTES:
+            raise HTTPException(413, "Stripe webhook body exceeds 1 MiB limit")
+
+    try:
+        event = verify_stripe_webhook(
+            bytes(buf),
+            request.headers.get("stripe-signature"),
+            os.environ.get("CLIPBOT_STRIPE_WEBHOOK_SECRET"),
+        )
+        mutation = parse_stripe_plan_mutation(event)
+        return get_pipeline().store.apply_stripe_event(mutation)
+    except StripeWebhookError as exc:
+        raise HTTPException(exc.status_code, sanitize_error_message(exc)) from exc
 
 
 # ---------- Legacy manual quote-clip endpoints ----------
@@ -348,7 +612,12 @@ class ClipRequest(BaseModel):
         return self
 
 
-def _run_job(job_id: str, req: ClipRequest) -> None:
+def _run_job(
+    job_id: str,
+    req: ClipRequest,
+    tenant_id: str = DEFAULT_TENANT_ID,
+    reserved_secs: int = 0,
+) -> None:
     jobs.update(job_id, status="running")
     try:
         output = _output_dir() / f"{job_id}.mp4"
@@ -356,40 +625,73 @@ def _run_job(job_id: str, req: ClipRequest) -> None:
             trimmed = Path(td) / "trimmed.mp4"
             download_clip(req.url, req.start, req.end, trimmed)
             build_video(trimmed, req.hashtags, req.quote, req.highlight, output)
+        if reserved_secs == 0:
+            dur_s = max(1, math.ceil(parse_time(req.end) - parse_time(req.start)))
+            store = get_pipeline().store
+            if store.get_tenant(tenant_id) is not None:
+                store.record_clip_seconds(tenant_id, dur_s)
         jobs.update(job_id, status="done", output=str(output))
     except Exception as exc:  # noqa: BLE001
+        if reserved_secs > 0:
+            get_pipeline().store.refund_clip_seconds(tenant_id, reserved_secs)
         jobs.update(job_id, status="failed", error=sanitize_error_message(exc))
 
 
-@app.get("/", response_class=HTMLResponse)
-def dashboard() -> HTMLResponse:
-    return HTMLResponse(DASHBOARD_HTML.read_text(encoding="utf-8"))
-
-
-@app.post("/clips", dependencies=[Depends(_require_auth), Depends(_require_same_origin), Depends(_rate_limit_mutate)])
-def create_clip(req: ClipRequest) -> dict:
+@app.post("/clips", dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)])
+def create_clip(
+    req: ClipRequest,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
     try:
         validate_and_pin_url(req.url, allow_http=True, allow_loopback=False)
     except SSRFError as exc:
         raise HTTPException(422, sanitize_error_message(exc)) from exc
+
+    est_secs = max(1, math.ceil(parse_time(req.end) - parse_time(req.start)))
+    store = get_pipeline().store
+    try:
+        store.reserve_clip_seconds(
+            principal.tenant_id,
+            est_secs,
+            is_admin=principal.is_admin,
+        )
+    except KeyError as exc:
+        raise HTTPException(404, sanitize_error_message(exc)) from exc
+    except QuotaExceededError as exc:
+        raise HTTPException(exc.status_code, sanitize_error_message(exc)) from exc
+
     job_id = uuid.uuid4().hex
-    jobs.create(job_id, {"status": "queued"})
-    _get_executor().submit(_run_job, job_id, req)
+    try:
+        jobs.create(job_id, {"status": "queued", "tenant_id": principal.tenant_id})
+        _get_executor().submit(_run_job, job_id, req, principal.tenant_id, est_secs)
+    except Exception:
+        store.refund_clip_seconds(principal.tenant_id, est_secs)
+        raise
     return {"job_id": job_id, "status": "queued"}
 
 
-@app.get("/clips/{job_id}", dependencies=[Depends(_require_auth), Depends(_rate_limit_read)])
-def get_status(job_id: str) -> dict:
+@app.get("/clips/{job_id}", dependencies=[Depends(_rate_limit_read)])
+def get_status(
+    job_id: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
     job = jobs.get(job_id)
-    if not job:
+    if not job or job.get("tenant_id", DEFAULT_TENANT_ID) != principal.tenant_id:
         raise HTTPException(404, "job not found")
-    return {"job_id": job_id, **{k: v for k, v in job.items() if k != "output"}}
+    return {"job_id": job_id, **{k: v for k, v in job.items() if k not in ("output", "tenant_id")}}
 
 
-@app.get("/clips/{job_id}/download", dependencies=[Depends(_require_auth), Depends(_rate_limit_read)])
-def download(job_id: str) -> FileResponse:
+@app.get("/clips/{job_id}/download", dependencies=[Depends(_rate_limit_read)])
+def download(
+    job_id: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> FileResponse:
     job = jobs.get(job_id)
-    if not job or job.get("status") != "done":
+    if (
+        not job
+        or job.get("tenant_id", DEFAULT_TENANT_ID) != principal.tenant_id
+        or job.get("status") != "done"
+    ):
         raise HTTPException(404, "not ready")
     try:
         safe_path = ensure_contained_path(job["output"], _output_dir())
@@ -398,11 +700,6 @@ def download(job_id: str) -> FileResponse:
     if not safe_path.is_file():
         raise HTTPException(404, "not ready")
     return FileResponse(safe_path, media_type="video/mp4", filename=f"{job_id}.mp4")
-
-
-@app.get("/healthz")
-def health() -> dict:
-    return {"ok": True}
 
 
 # ---------- Grok-style Clip Bot endpoints ----------
@@ -513,74 +810,159 @@ def _prevalidate_run_inputs(body: ClipBotRunIn, roots: list[Path]) -> None:
         validate_local_media_path(body.srt_path, allowed_roots=roots, kind="srt")
 
 
-def _execute_clipbot_run(job_id: str, body: ClipBotRunIn, roots: list[Path]) -> None:
+def _execute_clipbot_run(
+    job_id: str,
+    body: ClipBotRunIn,
+    roots: list[Path],
+    principal: AuthPrincipal,
+    pre_reserved_seconds: int = 0,
+) -> None:
     clipbot_jobs.update(job_id, status="running")
+    entered_pipeline = False
     try:
         pipeline = get_pipeline()
-        drafts = pipeline.run(PipelineRunRequest(**body.model_dump()), allowed_roots=roots)
+        entered_pipeline = True
+        drafts = pipeline.run(
+            PipelineRunRequest(
+                **body.model_dump(),
+                tenant_id=principal.tenant_id,
+                is_admin=principal.is_admin,
+                pre_reserved_seconds=pre_reserved_seconds,
+            ),
+            allowed_roots=roots,
+            tenant_id=principal.tenant_id,
+            is_admin=principal.is_admin,
+        )
         clipbot_jobs.update(
             job_id,
             status="done",
             draft_ids=[d.id for d in drafts],
             count=len(drafts),
         )
+    except QuotaExceededError as exc:
+        if not entered_pipeline and pre_reserved_seconds > 0:
+            get_pipeline().store.refund_clip_seconds(principal.tenant_id, pre_reserved_seconds)
+        clipbot_jobs.update(
+            job_id,
+            status="failed",
+            error=sanitize_error_message(exc),
+            error_code=exc.status_code,
+        )
     except Exception as exc:  # noqa: BLE001
+        if not entered_pipeline and pre_reserved_seconds > 0:
+            get_pipeline().store.refund_clip_seconds(principal.tenant_id, pre_reserved_seconds)
         clipbot_jobs.update(job_id, status="failed", error=sanitize_error_message(exc))
 
 
-@app.post("/v1/clipbot/runs", dependencies=[Depends(_require_auth), Depends(_require_same_origin), Depends(_rate_limit_mutate)])
-def start_clipbot_run(body: ClipBotRunIn, sync: Annotated[bool, Query()] = False) -> dict:
+@app.post(
+    "/v1/clipbot/runs",
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def start_clipbot_run(
+    body: ClipBotRunIn,
+    sync: Annotated[bool, Query()] = False,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
     if body.min_seconds > body.max_seconds:
         raise HTTPException(422, "min_seconds must be <= max_seconds")
+
+    pre_reserved = int(body.min_seconds)
+    store = get_pipeline().store
+    try:
+        store.reserve_clip_seconds(
+            principal.tenant_id,
+            pre_reserved,
+            is_admin=principal.is_admin,
+        )
+    except KeyError as exc:
+        raise HTTPException(404, sanitize_error_message(exc)) from exc
+    except QuotaExceededError as exc:
+        raise HTTPException(exc.status_code, sanitize_error_message(exc)) from exc
+
     roots = _allowed_roots()
     try:
         _prevalidate_run_inputs(body, roots)
     except PermissionError as exc:
+        store.refund_clip_seconds(principal.tenant_id, pre_reserved)
         raise HTTPException(403, sanitize_error_message(exc)) from exc
     except (SSRFError, ValueError, FileNotFoundError, OSError) as exc:
+        store.refund_clip_seconds(principal.tenant_id, pre_reserved)
         raise HTTPException(422, sanitize_error_message(exc)) from exc
 
     job_id = uuid.uuid4().hex
-    clipbot_jobs.create(job_id, {"status": "queued", "draft_ids": []})
+    try:
+        clipbot_jobs.create(
+            job_id,
+            {"status": "queued", "draft_ids": [], "tenant_id": principal.tenant_id},
+        )
+    except Exception:
+        store.refund_clip_seconds(principal.tenant_id, pre_reserved)
+        raise
+
     if sync:
-        _execute_clipbot_run(job_id, body, roots)
+        _execute_clipbot_run(job_id, body, roots, principal, pre_reserved)
         state = clipbot_jobs.get(job_id) or {"status": "failed", "error": "clipping run failed"}
         if state["status"] == "failed":
-            raise HTTPException(422, state.get("error", "clipping run failed"))
-        return {"job_id": job_id, **state}
-    _get_executor().submit(_execute_clipbot_run, job_id, body, roots)
+            err_code = int(state.get("error_code") or 422)
+            raise HTTPException(err_code, state.get("error", "clipping run failed"))
+        public_state = {k: v for k, v in state.items() if k not in ("tenant_id", "error_code")}
+        return {"job_id": job_id, **public_state}
+    try:
+        _get_executor().submit(_execute_clipbot_run, job_id, body, roots, principal, pre_reserved)
+    except Exception:
+        store.refund_clip_seconds(principal.tenant_id, pre_reserved)
+        raise
     return {"job_id": job_id, "status": "queued"}
 
 
-@app.get("/v1/clipbot/runs/{job_id}", dependencies=[Depends(_require_auth), Depends(_rate_limit_read)])
-def get_clipbot_run(job_id: str) -> dict:
+@app.get("/v1/clipbot/runs/{job_id}", dependencies=[Depends(_rate_limit_read)])
+def get_clipbot_run(
+    job_id: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
     job = clipbot_jobs.get(job_id)
-    if not job:
+    if not job or job.get("tenant_id", DEFAULT_TENANT_ID) != principal.tenant_id:
         raise HTTPException(404, "clipbot run not found")
-    return {"job_id": job_id, **job}
+    public_job = {k: v for k, v in job.items() if k not in ("tenant_id", "error_code")}
+    return {"job_id": job_id, **public_job}
 
 
-@app.get("/v1/clipbot/drafts", dependencies=[Depends(_require_auth), Depends(_rate_limit_read)])
+@app.get("/v1/clipbot/drafts", dependencies=[Depends(_rate_limit_read)])
 def list_clipbot_drafts(
     status: Annotated[DraftStatus | None, Query()] = None,
     run_id: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
 ) -> dict:
-    drafts = get_pipeline().store.list_drafts(status=status, run_id=run_id, limit=limit)
+    safe_status = status if isinstance(status, str) else None
+    safe_run_id = run_id if isinstance(run_id, str) else None
+    safe_limit = limit if isinstance(limit, int) else 50
+    drafts = get_pipeline().store.list_drafts(
+        status=safe_status,
+        run_id=safe_run_id,
+        limit=safe_limit,
+        tenant_id=principal.tenant_id,
+    )
     return {"drafts": [d.as_dict() for d in drafts]}
 
 
-@app.get("/v1/clipbot/drafts/{draft_id}", dependencies=[Depends(_require_auth), Depends(_rate_limit_read)])
-def get_clipbot_draft(draft_id: str) -> dict:
-    draft = get_pipeline().store.get_draft(draft_id)
+@app.get("/v1/clipbot/drafts/{draft_id}", dependencies=[Depends(_rate_limit_read)])
+def get_clipbot_draft(
+    draft_id: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
+    draft = get_pipeline().store.get_draft(draft_id, tenant_id=principal.tenant_id)
     if not draft:
         raise HTTPException(404, "draft not found")
     return draft.as_dict()
 
 
-@app.get("/v1/clipbot/drafts/{draft_id}/video", dependencies=[Depends(_require_auth), Depends(_rate_limit_read)])
-def stream_draft_video(draft_id: str) -> FileResponse:
-    draft = get_pipeline().store.get_draft(draft_id)
+@app.get("/v1/clipbot/drafts/{draft_id}/video", dependencies=[Depends(_rate_limit_read)])
+def stream_draft_video(
+    draft_id: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> FileResponse:
+    draft = get_pipeline().store.get_draft(draft_id, tenant_id=principal.tenant_id)
     if not draft:
         raise HTTPException(404, "draft video not found")
     try:
@@ -592,9 +974,12 @@ def stream_draft_video(draft_id: str) -> FileResponse:
     return FileResponse(safe_path, media_type="video/mp4", filename=f"clip_{draft.id}.mp4")
 
 
-@app.get("/v1/clipbot/drafts/{draft_id}/srt", dependencies=[Depends(_require_auth), Depends(_rate_limit_read)])
-def download_draft_srt(draft_id: str) -> FileResponse:
-    draft = get_pipeline().store.get_draft(draft_id)
+@app.get("/v1/clipbot/drafts/{draft_id}/srt", dependencies=[Depends(_rate_limit_read)])
+def download_draft_srt(
+    draft_id: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> FileResponse:
+    draft = get_pipeline().store.get_draft(draft_id, tenant_id=principal.tenant_id)
     if not draft:
         raise HTTPException(404, "draft srt not found")
     try:
@@ -606,10 +991,22 @@ def download_draft_srt(draft_id: str) -> FileResponse:
     return FileResponse(safe_path, media_type="application/x-subrip", filename=f"clip_{draft.id}.srt")
 
 
-@app.post("/v1/clipbot/drafts/{draft_id}/review", dependencies=[Depends(_require_auth), Depends(_require_same_origin), Depends(_rate_limit_mutate)])
-def review_draft(draft_id: str, body: ReviewIn) -> dict:
+@app.post(
+    "/v1/clipbot/drafts/{draft_id}/review",
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def review_draft(
+    draft_id: str,
+    body: ReviewIn,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
     try:
-        updated = get_pipeline().review_draft(draft_id, body.decision, title=body.title)
+        updated = get_pipeline().review_draft(
+            draft_id,
+            body.decision,
+            title=body.title,
+            tenant_id=principal.tenant_id,
+        )
     except KeyError as exc:
         raise HTTPException(404, sanitize_error_message(exc)) from exc
     except ValueError as exc:
@@ -617,8 +1014,15 @@ def review_draft(draft_id: str, body: ReviewIn) -> dict:
     return updated.as_dict()
 
 
-@app.post("/v1/clipbot/drafts/{draft_id}/trim", dependencies=[Depends(_require_auth), Depends(_require_same_origin), Depends(_rate_limit_mutate)])
-def trim_draft(draft_id: str, body: TrimIn) -> dict:
+@app.post(
+    "/v1/clipbot/drafts/{draft_id}/trim",
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def trim_draft(
+    draft_id: str,
+    body: TrimIn,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
     try:
         updated = get_pipeline().trim_draft(
             draft_id,
@@ -627,6 +1031,7 @@ def trim_draft(draft_id: str, body: TrimIn) -> dict:
             title=body.title,
             layout=body.layout,
             caption_style=body.caption_style,
+            tenant_id=principal.tenant_id,
         )
     except KeyError as exc:
         raise HTTPException(404, sanitize_error_message(exc)) from exc
@@ -637,8 +1042,15 @@ def trim_draft(draft_id: str, body: TrimIn) -> dict:
     return updated.as_dict()
 
 
-@app.post("/v1/clipbot/drafts/{draft_id}/handoff", dependencies=[Depends(_require_auth), Depends(_require_same_origin), Depends(_rate_limit_mutate)])
-def handoff_draft(draft_id: str, body: HandoffIn) -> dict:
+@app.post(
+    "/v1/clipbot/drafts/{draft_id}/handoff",
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def handoff_draft(
+    draft_id: str,
+    body: HandoffIn,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
     try:
         receipt = get_pipeline().handoff_draft(
             draft_id,
@@ -646,6 +1058,7 @@ def handoff_draft(draft_id: str, body: HandoffIn) -> dict:
             webhook_url=body.webhook_url,
             notion_database_id=body.notion_database_id,
             publish_mode=body.publish_mode,
+            tenant_id=principal.tenant_id,
         )
     except KeyError as exc:
         raise HTTPException(404, sanitize_error_message(exc)) from exc
@@ -658,15 +1071,20 @@ def handoff_draft(draft_id: str, body: HandoffIn) -> dict:
 
 @app.post(
     "/v1/clipbot/drafts/{draft_id}/flywheel",
-    dependencies=[Depends(_require_auth), Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
 )
 def generate_draft_flywheel(
     draft_id: str,
     body: Annotated[FlywheelIn | None, Body()] = None,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
 ) -> dict:
     req_formats = body.formats if body is not None else ["1080x1350", "1080x1920"]
     try:
-        return get_pipeline().generate_flywheel(draft_id, formats=req_formats)
+        return get_pipeline().generate_flywheel(
+            draft_id,
+            formats=req_formats,
+            tenant_id=principal.tenant_id,
+        )
     except PermissionError as exc:
         raise HTTPException(403, sanitize_error_message(exc)) from exc
     except KeyError as exc:
@@ -681,11 +1099,14 @@ def generate_draft_flywheel(
 
 @app.get(
     "/v1/clipbot/drafts/{draft_id}/flywheel",
-    dependencies=[Depends(_require_auth), Depends(_rate_limit_read)],
+    dependencies=[Depends(_rate_limit_read)],
 )
-def get_draft_flywheel(draft_id: str) -> dict:
+def get_draft_flywheel(
+    draft_id: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
     try:
-        return get_pipeline().get_flywheel(draft_id)
+        return get_pipeline().get_flywheel(draft_id, tenant_id=principal.tenant_id)
     except PermissionError as exc:
         raise HTTPException(403, sanitize_error_message(exc)) from exc
     except (KeyError, LookupError) as exc:
@@ -696,16 +1117,20 @@ def get_draft_flywheel(draft_id: str) -> dict:
 
 @app.get(
     "/v1/clipbot/drafts/{draft_id}/flywheel/cards/{filename:path}",
-    dependencies=[Depends(_require_auth), Depends(_rate_limit_read)],
+    dependencies=[Depends(_rate_limit_read)],
 )
-def stream_draft_flywheel_card(draft_id: str, filename: str) -> FileResponse:
+def stream_draft_flywheel_card(
+    draft_id: str,
+    filename: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> FileResponse:
     for seg in (draft_id, filename):
         if ".." in seg or "/" in seg or "\\" in seg or seg.strip().startswith("."):
             raise HTTPException(403, "path traversal or hidden filename is not allowed")
     if not SAFE_DRAFT_ID.fullmatch(draft_id) or not SAFE_FILENAME.fullmatch(filename):
         raise HTTPException(422, "invalid draft_id or card filename")
 
-    draft = get_pipeline().store.get_draft(draft_id)
+    draft = get_pipeline().store.get_draft(draft_id, tenant_id=principal.tenant_id)
     if not draft:
         raise HTTPException(404, "draft not found")
 
@@ -728,23 +1153,55 @@ def stream_draft_flywheel_card(draft_id: str, filename: str) -> FileResponse:
     )
 
 
-@app.get("/v1/clipbot/watchlists", dependencies=[Depends(_require_auth), Depends(_rate_limit_read)])
-def list_watchlists() -> dict:
-    return {"watchlists": [w.as_dict() for w in get_pipeline().store.list_watchlists()]}
+@app.get("/v1/clipbot/watchlists", dependencies=[Depends(_rate_limit_read)])
+def list_watchlists(
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
+    wls = get_pipeline().store.list_watchlists(tenant_id=principal.tenant_id)
+    return {"watchlists": [w.as_dict() for w in wls]}
 
 
-@app.post("/v1/clipbot/watchlists", dependencies=[Depends(_require_auth), Depends(_require_same_origin), Depends(_rate_limit_mutate)])
-def create_watchlist(body: WatchlistIn) -> dict:
-    wl = WatchlistRecord(id=uuid.uuid4().hex[:12], **body.model_dump())
-    return get_pipeline().store.save_watchlist(wl).as_dict()
+@app.post(
+    "/v1/clipbot/watchlists",
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def create_watchlist(
+    body: WatchlistIn,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
+    store = get_pipeline().store
+    if store.get_tenant(principal.tenant_id) is None:
+        raise HTTPException(404, "tenant not found")
+    wl = WatchlistRecord(
+        id=uuid.uuid4().hex[:12],
+        tenant_id=principal.tenant_id,
+        **body.model_dump(),
+    )
+    return store.save_watchlist(wl, tenant_id=principal.tenant_id).as_dict()
 
 
-@app.post("/v1/clipbot/watchlists/{watchlist_id}/poll", dependencies=[Depends(_require_auth), Depends(_require_same_origin), Depends(_rate_limit_mutate)])
-def poll_watchlist(watchlist_id: str) -> dict:
+@app.post(
+    "/v1/clipbot/watchlists/{watchlist_id}/poll",
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def poll_watchlist(
+    watchlist_id: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
     try:
-        drafts = get_pipeline().poll_watchlist(watchlist_id)
+        pipe = get_pipeline()
+        if principal.tenant_id == DEFAULT_TENANT_ID and principal.is_admin:
+            drafts = pipe.poll_watchlist(watchlist_id)
+        else:
+            drafts = pipe.poll_watchlist(
+                watchlist_id,
+                tenant_id=principal.tenant_id,
+                is_admin=principal.is_admin,
+            )
     except KeyError as exc:
         raise HTTPException(404, sanitize_error_message(exc)) from exc
+    except QuotaExceededError as exc:
+        raise HTTPException(exc.status_code, sanitize_error_message(exc)) from exc
     except (ValueError, SSRFError, ET.ParseError) as exc:
         raise HTTPException(422, sanitize_error_message(exc)) from exc
     except (ASRError, RuntimeError, OSError, TimeoutError, subprocess.SubprocessError, http.client.HTTPException) as exc:
@@ -752,8 +1209,14 @@ def poll_watchlist(watchlist_id: str) -> dict:
     return {"created": len(drafts), "draft_ids": [d.id for d in drafts]}
 
 
-@app.delete("/v1/clipbot/watchlists/{watchlist_id}", dependencies=[Depends(_require_auth), Depends(_require_same_origin), Depends(_rate_limit_mutate)])
-def delete_watchlist(watchlist_id: str) -> dict:
-    if not get_pipeline().store.delete_watchlist(watchlist_id):
+@app.delete(
+    "/v1/clipbot/watchlists/{watchlist_id}",
+    dependencies=[Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def delete_watchlist(
+    watchlist_id: str,
+    principal: Annotated[AuthPrincipal, Depends(_require_auth)] = _DEFAULT_PRINCIPAL,
+) -> dict:
+    if not get_pipeline().store.delete_watchlist(watchlist_id, tenant_id=principal.tenant_id):
         raise HTTPException(404, "watchlist not found")
     return {"deleted": watchlist_id}

@@ -382,9 +382,9 @@ def test_blog_draft_yaml_frontmatter_pull_quote_sections_and_zero_postiz(tmp_pat
 
 
 def test_store_migrates_v0_and_v1_to_schema_v2_losslessly(tmp_path: Path) -> None:
-    assert SCHEMA_VERSION == 2
+    assert SCHEMA_VERSION >= 2
 
-    # A) Legacy v0 -> v2
+    # A) Legacy v0 -> current schema
     v0_db = tmp_path / "v0.db"
     with sqlite3.connect(str(v0_db)) as conn:
         conn.executescript(
@@ -423,11 +423,11 @@ def test_store_migrates_v0_and_v1_to_schema_v2_losslessly(tmp_path: Path) -> Non
     assert d0 is not None and d0.title == "V0 Clip" and d0.flywheel is None
     assert store_v0.is_watchlist_item_seen("wl0", "ep-a")
     with store_v0._connect() as c:
-        assert int(c.execute("PRAGMA user_version").fetchone()[0]) == 2
+        assert int(c.execute("PRAGMA user_version").fetchone()[0]) == SCHEMA_VERSION
         cols = {r["name"] for r in c.execute("PRAGMA table_info(clip_drafts)").fetchall()}
         assert "flywheel_json" in cols
 
-    # B) Schema v1 -> v2 (exact v1 tables without flywheel_json)
+    # B) Schema v1 -> current schema (exact v1 tables without flywheel_json)
     v1_db = tmp_path / "v1.db"
     with sqlite3.connect(str(v1_db)) as conn:
         conn.executescript(
@@ -489,7 +489,7 @@ def test_store_migrates_v0_and_v1_to_schema_v2_losslessly(tmp_path: Path) -> Non
     updated = store_v1.update_flywheel_atomic("d1", {"status": "draft", "draft_only": True, "cards": []})
     assert updated.flywheel == {"status": "draft", "draft_only": True, "cards": []}
     with store_v1._connect() as c:
-        assert int(c.execute("PRAGMA user_version").fetchone()[0]) == 2
+        assert int(c.execute("PRAGMA user_version").fetchone()[0]) == SCHEMA_VERSION
         assert c.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
