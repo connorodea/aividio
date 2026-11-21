@@ -10,28 +10,47 @@ Chained bots:
   6. Handoff Bot    (clipbot.handoff)   - Notion database & signed webhook draft handoff after human approval
 """
 
+from .blog import generate_blog_draft, verify_blog_grounding
+from .cards import (
+    FlywheelError,
+    FlywheelGroundingError,
+    generate_quote_cards,
+    verify_cards_grounding,
+)
 from .models import (
+    BlogDraftArtifact,
     ClipDraftRecord,
     HandoffReceipt,
     MomentCandidate,
     PipelineRunRequest,
     QAReport,
+    QuoteCardSlide,
     TranscriptResult,
     ViralityScore,
     WatchlistRecord,
+    WordTiming,
     WordToken,
 )
 from .pipeline import ClipBotPipeline
 
 __all__ = [
+    "BlogDraftArtifact",
     "ClipBotPipeline",
     "ClipDraftRecord",
+    "FlywheelError",
+    "FlywheelGroundingError",
     "HandoffReceipt",
     "MomentCandidate",
     "PipelineRunRequest",
     "QAReport",
+    "QuoteCardSlide",
     "TranscriptResult",
     "ViralityScore",
     "WatchlistRecord",
+    "WordTiming",
     "WordToken",
+    "generate_blog_draft",
+    "generate_quote_cards",
+    "verify_blog_grounding",
+    "verify_cards_grounding",
 ]

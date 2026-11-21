@@ -130,6 +130,49 @@
       gap: 10px;
       flex-wrap: wrap;
     }
+    .flywheel-box {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .flywheel-strip {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+    .flywheel-item {
+      flex: 0 0 auto;
+      width: 96px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .flywheel-thumb {
+      width: 96px;
+      height: 120px;
+      object-fit: cover;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: #06080d;
+    }
+    textarea.flywheel-md {
+      width: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      resize: vertical;
+    }
   </style>
 </head>
 <body>
@@ -296,6 +339,55 @@
           // ignore preview fetch errors when offline
         }
       }
+      const cardImgs = box.querySelectorAll("img[data-card-url]");
+      for (const img of cardImgs) {
+        const cardUrl = img.getAttribute("data-card-url");
+        if (!cardUrl) continue;
+        try {
+          const resp = await apiFetch(cardUrl);
+          if (!resp.ok) continue;
+          const blob = await resp.blob();
+          const objUrl = URL.createObjectURL(blob);
+          activeBlobUrls.push(objUrl);
+          img.src = objUrl;
+        } catch (_) {
+          // ignore preview fetch errors when offline
+        }
+      }
+    }
+
+    function renderFlywheelPanel(d, safeId, hasToken) {
+      const fw = d.flywheel;
+      if (!fw || typeof fw !== "object") return "";
+      const cards = Array.isArray(fw.cards) ? fw.cards : [];
+      const thumbsHtml = cards.map((c) => {
+        const fname = String(c.filename || "");
+        const cardUrl = `/v1/clipbot/drafts/${encodeURIComponent(d.id)}/flywheel/cards/${encodeURIComponent(fname)}?t=${encodeURIComponent(fw.generated_at || d.updated_at)}`;
+        const imgAttrs = hasToken
+          ? `data-card-url="${escapeHtml(cardUrl)}"`
+          : `src="${escapeHtml(cardUrl)}"`;
+        return `
+          <div class="flywheel-item">
+            <img class="flywheel-thumb" alt="${escapeHtml(c.format)} slide ${escapeHtml(c.slide_index)}" ${imgAttrs} />
+            <span>${escapeHtml(c.format)} &middot; ${escapeHtml(c.slide_index)}/${escapeHtml(c.slide_count)}</span>
+          </div>
+        `;
+      }).join("");
+      const mdText = fw.blog_markdown || (fw.blog && fw.blog.markdown) || "";
+      return `
+        <div class="flywheel-box" data-role="flywheel-panel">
+          <div class="row" style="justify-content:space-between;">
+            <div class="row">
+              <strong style="font-size:12.5px;">Flywheel Preview</strong>
+              <span class="badge warn">${escapeHtml(fw.status || "draft")}</span>
+              <span class="badge">${escapeHtml(fw.slide_count ?? cards.length)} slides</span>
+            </div>
+            <button type="button" data-action="copy-flywheel-md" data-id="${safeId}">Copy Markdown</button>
+          </div>
+          <div class="flywheel-strip">${thumbsHtml}</div>
+          <textarea class="flywheel-md" data-role="flywheel-md" rows="5" readonly>${escapeHtml(mdText)}</textarea>
+        </div>
+      `;
     }
 
     async function loadDrafts() {
@@ -343,9 +435,11 @@
             <div class="row">
               <button type="button" class="approve" data-action="review" data-decision="approved" data-id="${safeId}">Approve</button>
               <button type="button" class="reject" data-action="review" data-decision="rejected" data-id="${safeId}">Reject</button>
+              <button type="button" data-action="flywheel" data-id="${safeId}">Generate Flywheel (Draft)</button>
               <button type="button" data-action="handoff" data-target="notion" data-id="${safeId}">Notion</button>
               <button type="button" data-action="handoff" data-target="webhook" data-id="${safeId}">Webhook</button>
             </div>
+            ${renderFlywheelPanel(d, safeId, hasToken)}
           </article>
         `;
       }).join("");
@@ -393,6 +487,44 @@
       loadDrafts();
     }
 
+    async function generateFlywheel(id, btn) {
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Generating...";
+      }
+      try {
+        const res = await apiFetch(`/v1/clipbot/drafts/${encodeURIComponent(id)}/flywheel`, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({formats: ["1080x1350", "1080x1920"]})
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) alert(data.detail || "Flywheel generation failed");
+      } finally {
+        await loadDrafts();
+      }
+    }
+
+    async function copyFlywheelMarkdown(card, btn) {
+      const ta = card ? card.querySelector('[data-role="flywheel-md"]') : null;
+      if (!ta) return;
+      ta.select();
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(ta.value);
+        } else {
+          document.execCommand("copy");
+        }
+        if (btn) {
+          const prev = btn.textContent;
+          btn.textContent = "Copied!";
+          setTimeout(() => { btn.textContent = prev; }, 1200);
+        }
+      } catch (_) {
+        // selection stays highlighted for manual copy
+      }
+    }
+
     document.getElementById("draftList").addEventListener("click", (ev) => {
       const btn = ev.target.closest("button[data-action]");
       if (!btn) return;
@@ -406,6 +538,11 @@
         reviewDraft(id, btn.dataset.decision);
       } else if (action === "handoff") {
         handoffDraft(id, btn.dataset.target);
+      } else if (action === "flywheel") {
+        generateFlywheel(id, btn);
+      } else if (action === "copy-flywheel-md") {
+        const card = btn.closest(".draft-card");
+        copyFlywheelMarkdown(card, btn);
       }
     });
 

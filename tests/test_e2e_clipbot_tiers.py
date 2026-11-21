@@ -2216,6 +2216,7 @@ class TestTier1Feature13Surfaces(_BaseE2ETest):
                 "clipbot_run",
                 "clipbot_trim_draft",
                 "create_clip",
+                "generate_clipbot_flywheel",
             ],
         )
         self.assertEqual(run_payload["count"], 1)

@@ -32,6 +32,7 @@ from pathlib import Path
 
 import acp
 
+from clipbot.cards import normalize_card_formats, validate_safe_draft_id
 from clipbot.models import PipelineRunRequest
 from clipbot.netguard import (
     resolve_allowed_media_roots,
@@ -58,6 +59,8 @@ CLIPBOT_KEYS = (
     "max_seconds",
     "max_clips",
     "srt_path",
+    "draft_id",
+    "formats",
 )
 _VALID_ASR = frozenset({"auto", "deepgram", "faster-whisper", "srt"})
 _VALID_LAYOUT = frozenset({"auto", "speaker_crop", "split_screen", "quote_card"})
@@ -87,6 +90,17 @@ def parse_prompt(prompt: list) -> dict:
         value = value.strip()
         if key in REQUIRED_FIELDS + ("highlight",) + CLIPBOT_KEYS:
             fields[key] = value
+
+    if fields.get("mode") == "flywheel":
+        raw_id = fields.get("draft_id", "")
+        if not raw_id:
+            raise ValueError("missing required field(s): draft_id")
+        fields["draft_id"] = validate_safe_draft_id(raw_id)
+        raw_fmts = fields.get("formats", "").strip()
+        if raw_fmts:
+            parts = [p.strip() for p in raw_fmts.replace(",", " ").split() if p.strip()]
+            normalize_card_formats(parts)
+        return fields
 
     if fields.get("mode") == "clipbot" or "source" in fields:
         if not fields.get("source"):
@@ -129,6 +143,21 @@ def parse_prompt(prompt: list) -> dict:
 
 def render_clip(fields: dict) -> str:
     out_dir = _output_dir()
+    if fields.get("mode") == "flywheel":
+        pipe = ClipBotPipeline(out_dir)
+        raw_fmts = fields.get("formats", "").strip()
+        fmts = (
+            [p.strip() for p in raw_fmts.replace(",", " ").split() if p.strip()]
+            if raw_fmts
+            else None
+        )
+        bundle = pipe.generate_flywheel(fields["draft_id"], formats=fmts)
+        return (
+            f"Generated flywheel draft for [{bundle['draft_id']}] "
+            f"(status={bundle['status']}, cards={len(bundle['cards'])}, "
+            f"formats={','.join(bundle['formats'])}): {bundle['blog_path']}"
+        )
+
     if fields.get("mode") == "clipbot":
         pipe = ClipBotPipeline(out_dir)
         drafts = pipe.run(
@@ -192,18 +221,20 @@ class ClipMachineAgent(acp.Agent):
     async def prompt(self, session_id, prompt, **kwargs):
         try:
             fields = parse_prompt(prompt)
-        except (ValueError, OverflowError) as e:
+        except (ValueError, PermissionError, OverflowError) as e:
             await self.conn.session_update(
                 session_id=session_id,
                 update=acp.update_agent_message_text(f"error: {sanitize_error_message(e)}"),
             )
             return acp.PromptResponse(stopReason="end_turn")
 
-        status_text = (
-            "Running Clip Bot pipeline..."
-            if fields.get("mode") == "clipbot"
-            else "Downloading and rendering quote clip..."
-        )
+        mode = fields.get("mode")
+        if mode == "flywheel":
+            status_text = "Generating Clip Bot flywheel draft assets..."
+        elif mode == "clipbot":
+            status_text = "Running Clip Bot pipeline..."
+        else:
+            status_text = "Downloading and rendering quote clip..."
         await self.conn.session_update(
             session_id=session_id,
             update=acp.update_agent_message_text(status_text),

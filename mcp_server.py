@@ -14,6 +14,7 @@ from typing import Literal
 
 from mcp.server import MCPServer
 
+from clipbot.cards import FlywheelError, normalize_card_formats, validate_safe_draft_id
 from clipbot.models import (
     ASRProviderName,
     CaptionStyleName,
@@ -22,7 +23,11 @@ from clipbot.models import (
     PipelineRunRequest,
     WatchlistRecord,
 )
-from clipbot.netguard import resolve_allowed_media_roots, validate_and_pin_url
+from clipbot.netguard import (
+    resolve_allowed_media_roots,
+    sanitize_error_message,
+    validate_and_pin_url,
+)
 from clipbot.pipeline import ClipBotPipeline
 from clipmaker import build_video, download_clip, parse_time
 
@@ -174,6 +179,24 @@ def clipbot_handoff_draft(
         notion_database_id=notion_database_id,
         publish_mode=publish_mode,
     ).as_dict()
+
+
+@mcp.tool()
+def generate_clipbot_flywheel(
+    draft_id: str,
+    formats: list[Literal["1080x1350", "1080x1920", "4:5", "9:16"]] | None = None,
+) -> dict:
+    """Generate offline Phase 8 Content Flywheel assets (1080x1350 & 1080x1920 verbatim ASR quote-card
+    PNG carousels + timestamped Markdown blog/show-notes draft) strictly in draft mode (never auto-publishes).
+    """
+    safe_id = validate_safe_draft_id(draft_id)
+    chosen_formats = normalize_card_formats(formats)
+    try:
+        return _pipeline().generate_flywheel(safe_id, formats=chosen_formats)
+    except (ValueError, KeyError, PermissionError, FlywheelError) as exc:
+        raise type(exc)(sanitize_error_message(exc)) from exc
+    except Exception as exc:
+        raise RuntimeError(sanitize_error_message(exc)) from exc
 
 
 @mcp.tool()

@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from clipbot.asr import ASRError
+from clipbot.cards import FlywheelError, normalize_card_formats, validate_safe_draft_id
 from clipbot.handoff import HandoffError
 from clipbot.models import PipelineRunRequest, WatchlistRecord
 from clipbot.netguard import SSRFError, sanitize_error_message
@@ -98,6 +99,14 @@ def cmd_handoff(args: argparse.Namespace) -> int:
         publish_mode=args.publish_mode,
     )
     print(json.dumps(receipt.as_dict(), indent=2))
+    return 0
+
+
+def cmd_flywheel(args: argparse.Namespace) -> int:
+    safe_id = validate_safe_draft_id(args.draft_id)
+    chosen_formats = normalize_card_formats(args.formats)
+    bundle = _pipe(args).generate_flywheel(safe_id, formats=chosen_formats)
+    print(json.dumps(bundle, indent=2))
     return 0
 
 
@@ -225,6 +234,19 @@ def build_parser() -> argparse.ArgumentParser:
     ho.add_argument("--publish-mode", choices=["draft", "scheduled"], default="draft")
     ho.set_defaults(func=cmd_handoff)
 
+    fw = sub.add_parser(
+        "flywheel",
+        help="Generate verbatim ASR quote-card PNG carousel + Markdown blog draft (status=draft)",
+    )
+    fw.add_argument("draft_id")
+    fw.add_argument(
+        "--formats",
+        nargs="+",
+        choices=["1080x1350", "1080x1920", "4:5", "9:16"],
+        default=["1080x1350", "1080x1920"],
+    )
+    fw.set_defaults(func=cmd_flywheel)
+
     wl = sub.add_parser("watchlists", help="Manage 24/7 recurring scouting & clipping watchlists")
     wl_sub = wl.add_subparsers(dest="wl_cmd", required=True)
     wl_sub.add_parser("list").set_defaults(func=cmd_watchlists)
@@ -271,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         TimeoutError,
         OverflowError,
         subprocess.SubprocessError,
+        FlywheelError,
         HandoffError,
         ASRError,
         SSRFError,

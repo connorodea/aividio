@@ -36,12 +36,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from clipbot.asr import ASRError
+from clipbot.cards import SAFE_DRAFT_ID, SAFE_FILENAME, FlywheelError
 from clipbot.handoff import HandoffError
 from clipbot.models import (
     ASRProviderName,
@@ -452,6 +453,14 @@ class HandoffIn(BaseModel):
     publish_mode: Literal["draft", "scheduled"] = "draft"
 
 
+class FlywheelIn(BaseModel):
+    formats: list[Literal["1080x1350", "1080x1920", "4:5", "9:16"]] = Field(
+        default_factory=lambda: ["1080x1350", "1080x1920"],
+        min_length=1,
+        max_length=4,
+    )
+
+
 class WatchlistIn(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     source_type: Literal["youtube_channel", "podcast_rss", "playlist"] = "podcast_rss"
@@ -645,6 +654,78 @@ def handoff_draft(draft_id: str, body: HandoffIn) -> dict:
     except HandoffError as exc:
         raise HTTPException(exc.status_code, sanitize_error_message(exc)) from exc
     return receipt.as_dict()
+
+
+@app.post(
+    "/v1/clipbot/drafts/{draft_id}/flywheel",
+    dependencies=[Depends(_require_auth), Depends(_require_same_origin), Depends(_rate_limit_mutate)],
+)
+def generate_draft_flywheel(
+    draft_id: str,
+    body: Annotated[FlywheelIn | None, Body()] = None,
+) -> dict:
+    req_formats = body.formats if body is not None else ["1080x1350", "1080x1920"]
+    try:
+        return get_pipeline().generate_flywheel(draft_id, formats=req_formats)
+    except PermissionError as exc:
+        raise HTTPException(403, sanitize_error_message(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(404, sanitize_error_message(exc)) from exc
+    except FlywheelError as exc:
+        raise HTTPException(exc.status_code, sanitize_error_message(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, sanitize_error_message(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(502, sanitize_error_message(exc)) from exc
+
+
+@app.get(
+    "/v1/clipbot/drafts/{draft_id}/flywheel",
+    dependencies=[Depends(_require_auth), Depends(_rate_limit_read)],
+)
+def get_draft_flywheel(draft_id: str) -> dict:
+    try:
+        return get_pipeline().get_flywheel(draft_id)
+    except PermissionError as exc:
+        raise HTTPException(403, sanitize_error_message(exc)) from exc
+    except (KeyError, LookupError) as exc:
+        raise HTTPException(404, sanitize_error_message(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, sanitize_error_message(exc)) from exc
+
+
+@app.get(
+    "/v1/clipbot/drafts/{draft_id}/flywheel/cards/{filename:path}",
+    dependencies=[Depends(_require_auth), Depends(_rate_limit_read)],
+)
+def stream_draft_flywheel_card(draft_id: str, filename: str) -> FileResponse:
+    for seg in (draft_id, filename):
+        if ".." in seg or "/" in seg or "\\" in seg or seg.strip().startswith("."):
+            raise HTTPException(403, "path traversal or hidden filename is not allowed")
+    if not SAFE_DRAFT_ID.fullmatch(draft_id) or not SAFE_FILENAME.fullmatch(filename):
+        raise HTTPException(422, "invalid draft_id or card filename")
+
+    draft = get_pipeline().store.get_draft(draft_id)
+    if not draft:
+        raise HTTPException(404, "draft not found")
+
+    try:
+        flywheel_dir = ensure_contained_path(_output_dir() / "flywheel" / draft_id, _output_dir())
+        candidate = flywheel_dir / filename
+        if candidate.is_symlink():
+            raise PermissionError("symlink card files are not allowed")
+        safe_path = ensure_contained_path(candidate, flywheel_dir)
+    except PermissionError as exc:
+        raise HTTPException(403, sanitize_error_message(exc)) from exc
+
+    if not safe_path.is_file():
+        raise HTTPException(404, "flywheel card not found")
+    return FileResponse(
+        safe_path,
+        media_type="image/png",
+        filename=filename,
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.get("/v1/clipbot/watchlists", dependencies=[Depends(_require_auth), Depends(_rate_limit_read)])

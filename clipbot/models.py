@@ -9,6 +9,7 @@ ASRProviderName = Literal["auto", "deepgram", "faster-whisper", "srt"]
 LayoutMode = Literal["auto", "speaker_crop", "split_screen", "quote_card"]
 CaptionStyleName = Literal["pop", "highlight", "boxed", "sweep"]
 DraftStatus = Literal["draft", "approved", "rejected", "handed_off"]
+CardFormatName = Literal["1080x1350", "1080x1920"]
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,10 @@ class WordToken:
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+
+# Public alias used by Phase 8 Content Flywheel specs & callers
+WordTiming = WordToken
 
 
 @dataclass(frozen=True)
@@ -162,6 +167,7 @@ class ClipDraftRecord:
     created_at: str = ""
     updated_at: str = ""
     watchlist_id: str | None = None
+    flywheel: dict | None = None
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -206,3 +212,57 @@ class HandoffReceipt:
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class QuoteCardSlide:
+    """One rendered verbatim ASR quote-card slide in a 4:5 (1080x1350) or 9:16 (1080x1920) carousel."""
+
+    slide_index: int
+    slide_count: int
+    format: CardFormatName
+    aspect_ratio: Literal["4:5", "9:16"]
+    width: int
+    height: int
+    quote_text: str
+    word_start_idx: int
+    word_end_idx: int
+    start_ms: int
+    end_ms: int
+    speakers: tuple[int, ...]
+    speaker_label: str
+    timestamp_pill: str
+    filename: str
+    path: str
+    status: Literal["draft"] = "draft"
+    draft_only: bool = True
+    auto_published: bool = False
+
+    def as_dict(self) -> dict:
+        data = asdict(self)
+        data["speakers"] = list(self.speakers)
+        return data
+
+
+@dataclass(frozen=True)
+class BlogDraftArtifact:
+    """Deterministic Markdown show-notes / blog draft built strictly from verbatim ASR word turns."""
+
+    draft_id: str
+    title: str
+    filename: str
+    path: str
+    markdown: str
+    pull_quote: str
+    section_count: int
+    start_ms: int
+    end_ms: int
+    speakers: tuple[int, ...]
+    status: Literal["draft"] = "draft"
+    draft_only: bool = True
+    auto_published: bool = False
+
+    def as_dict(self) -> dict:
+        data = asdict(self)
+        data["speakers"] = list(self.speakers)
+        return data

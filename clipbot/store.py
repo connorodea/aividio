@@ -8,10 +8,11 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from .cards import FlywheelError
 from .handoff import HandoffError
 from .models import ClipDraftRecord, WatchlistRecord
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _WATCHLISTS_DDL = """
 CREATE TABLE {table_name} (
@@ -62,6 +63,7 @@ CREATE TABLE {table_name} (
     vtt_path TEXT NOT NULL,
     words_json TEXT NOT NULL,
     handoff_json TEXT,
+    flywheel_json TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     watchlist_id TEXT REFERENCES watchlists(id) ON DELETE SET NULL,
@@ -140,6 +142,19 @@ class ClipBotStore:
                         conn.execute(_CLIP_DRAFTS_DDL.format(table_name="clip_drafts"))
                         for stmt in _SEEN_ITEMS_STATEMENTS:
                             conn.execute(stmt)
+                    elif version == 1 and "watchlists" in existing and "clip_drafts" in existing:
+                        draft_cols = {
+                            r["name"]
+                            for r in conn.execute("PRAGMA table_info(clip_drafts)").fetchall()
+                        }
+                        if "flywheel_json" not in draft_cols:
+                            conn.execute("ALTER TABLE clip_drafts ADD COLUMN flywheel_json TEXT;")
+                        for stmt in _SEEN_ITEMS_STATEMENTS:
+                            conn.execute(stmt)
+                        conn.execute("PRAGMA foreign_keys=ON;")
+                        fk_issues = conn.execute("PRAGMA foreign_key_check").fetchall()
+                        if fk_issues:
+                            raise RuntimeError("foreign key check failed after v1->v2 schema migration")
                     else:
                         conn.execute("PRAGMA foreign_keys=OFF;")
 
@@ -237,8 +252,8 @@ class ClipBotStore:
                                         id, run_id, source, source_title, clip_index, status, title, quote_text, hashtags,
                                         start_ms, end_ms, duration_ms, speakers_json, asr_provider, layout_used, caption_style,
                                         virality_json, qa_json, mp4_path, srt_path, vtt_path, words_json, handoff_json,
-                                        created_at, updated_at, watchlist_id
-                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        flywheel_json, created_at, updated_at, watchlist_id
+                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                                     """,
                                     (
                                         row_d["id"],
@@ -264,6 +279,7 @@ class ClipBotStore:
                                         row_d["vtt_path"],
                                         row_d["words_json"],
                                         row_d["handoff_json"],
+                                        row_d.get("flywheel_json") if "flywheel_json" in draft_cols else None,
                                         row_d["created_at"],
                                         row_d["updated_at"],
                                         wl_id,
@@ -324,6 +340,7 @@ class ClipBotStore:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             watchlist_id=row["watchlist_id"] if "watchlist_id" in keys else None,
+            flywheel=json.loads(row["flywheel_json"]) if ("flywheel_json" in keys and row["flywheel_json"]) else None,
         )
 
     def save_draft(self, draft: ClipDraftRecord) -> ClipDraftRecord:
@@ -344,8 +361,8 @@ class ClipBotStore:
                     id, run_id, source, source_title, clip_index, status, title, quote_text, hashtags,
                     start_ms, end_ms, duration_ms, speakers_json, asr_provider, layout_used, caption_style,
                     virality_json, qa_json, mp4_path, srt_path, vtt_path, words_json, handoff_json,
-                    created_at, updated_at, watchlist_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    flywheel_json, created_at, updated_at, watchlist_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     run_id = excluded.run_id,
                     source = excluded.source,
@@ -369,6 +386,7 @@ class ClipBotStore:
                     vtt_path = excluded.vtt_path,
                     words_json = excluded.words_json,
                     handoff_json = excluded.handoff_json,
+                    flywheel_json = excluded.flywheel_json,
                     updated_at = excluded.updated_at,
                     watchlist_id = excluded.watchlist_id
                 """,
@@ -396,6 +414,7 @@ class ClipBotStore:
                     draft.vtt_path,
                     json.dumps(draft.words),
                     json.dumps(draft.handoff) if draft.handoff else None,
+                    json.dumps(draft.flywheel) if draft.flywheel else None,
                     draft.created_at,
                     draft.updated_at,
                     draft.watchlist_id,
@@ -434,6 +453,7 @@ class ClipBotStore:
         now = _now_iso()
         draft.status = "draft"
         draft.handoff = None
+        draft.flywheel = None
         draft.updated_at = now
         with self._connect(write=True) as conn:
             cur = conn.execute(
@@ -453,6 +473,7 @@ class ClipBotStore:
                     words_json = ?,
                     status = 'draft',
                     handoff_json = NULL,
+                    flywheel_json = NULL,
                     updated_at = ?
                 WHERE id = ?
                 """,
@@ -478,6 +499,42 @@ class ClipBotStore:
             row = conn.execute("SELECT * FROM clip_drafts WHERE id = ?", (draft.id,)).fetchone()
             assert row is not None
             return self._row_to_draft(row)
+
+    def update_flywheel_atomic(
+        self,
+        draft_id: str,
+        flywheel_dict: dict,
+        *,
+        expected_words_json: str | None = None,
+    ) -> ClipDraftRecord:
+        now = _now_iso()
+        with self._connect(write=True) as conn:
+            row = conn.execute("SELECT * FROM clip_drafts WHERE id = ?", (draft_id,)).fetchone()
+            if row is None:
+                raise KeyError(f"draft {draft_id} not found")
+            if row["status"] == "rejected":
+                raise FlywheelError(
+                    f"clip {draft_id} is rejected; cannot generate flywheel",
+                    status_code=409,
+                )
+            qa = json.loads(row["qa_json"])
+            if not bool(qa.get("passed")):
+                raise FlywheelError(
+                    f"clip {draft_id} failed QA guardrails; cannot generate flywheel",
+                    status_code=409,
+                )
+            if expected_words_json is not None and row["words_json"] != expected_words_json:
+                raise FlywheelError(
+                    f"clip {draft_id} words changed concurrently during flywheel generation; retry",
+                    status_code=409,
+                )
+            conn.execute(
+                "UPDATE clip_drafts SET flywheel_json = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(flywheel_dict), now, draft_id),
+            )
+            updated = conn.execute("SELECT * FROM clip_drafts WHERE id = ?", (draft_id,)).fetchone()
+            assert updated is not None
+            return self._row_to_draft(updated)
 
     def update_handoff_atomic(self, draft_id: str, receipt_dict: dict) -> ClipDraftRecord:
         now = _now_iso()

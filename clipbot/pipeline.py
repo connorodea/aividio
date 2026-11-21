@@ -15,7 +15,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .asr import download_source_media, probe_media, transcribe_media
+from .blog import generate_blog_draft
 from .captions import render_clip_mp4
+from .cards import (
+    FlywheelError,
+    generate_quote_cards,
+    normalize_card_formats,
+    validate_safe_draft_id,
+)
 from .handoff import HandoffError, handoff_to_notion, handoff_to_webhook
 from .models import (
     ClipDraftRecord,
@@ -32,7 +39,11 @@ from .moments import (
     is_sentence_ending,
     score_virality,
 )
-from .netguard import sanitize_error_message, validate_local_media_path
+from .netguard import (
+    ensure_contained_path,
+    sanitize_error_message,
+    validate_local_media_path,
+)
 from .qa import verify_clip_qa
 from .reframe import plan_framing
 from .scout import scout_feed
@@ -382,7 +393,123 @@ class ClipBotPipeline:
             draft.qa = qa.as_dict()
             draft.words = [w.as_dict() for w in slice_words]
             draft.status = "draft"
-            return self.store.update_trimmed_draft_atomic(draft)
+            updated = self.store.update_trimmed_draft_atomic(draft)
+            try:
+                fw_dir = ensure_contained_path(self.output_dir / "flywheel" / draft.id, self.output_dir)
+                if fw_dir.exists() and fw_dir.is_dir() and not fw_dir.is_symlink():
+                    shutil.rmtree(fw_dir, ignore_errors=True)
+            except (PermissionError, OSError):
+                pass
+            return updated
+
+    def generate_flywheel(
+        self,
+        draft_id: str,
+        *,
+        formats: Sequence[str] | None = None,
+    ) -> dict:
+        """Generate offline Phase 8 Content Flywheel quote-card PNGs + Markdown blog draft (strictly status='draft')."""
+        safe_id = validate_safe_draft_id(draft_id)
+        chosen_formats = normalize_card_formats(formats)
+        with _LOCK_POOL.acquire(f"draft:{safe_id}"):
+            draft = self.store.get_draft(safe_id)
+            if draft is None:
+                raise KeyError(f"draft {safe_id} not found")
+            if draft.status == "rejected":
+                raise FlywheelError(
+                    f"clip {safe_id} is rejected; cannot generate flywheel",
+                    status_code=409,
+                )
+            if not bool((draft.qa or {}).get("passed")):
+                raise FlywheelError(
+                    f"clip {safe_id} failed QA guardrails; cannot generate flywheel",
+                    status_code=409,
+                )
+
+            transcript_words: list[dict] | None = None
+            tr_file = self.output_dir / "runs" / draft.run_id / "transcript.json"
+            if tr_file.is_file() and not tr_file.is_symlink():
+                stored_tr = json.loads(tr_file.read_text(encoding="utf-8"))
+                if isinstance(stored_tr.get("words"), list):
+                    transcript_words = stored_tr["words"]
+
+            expected_words_json = json.dumps(draft.words)
+            cards = generate_quote_cards(
+                draft,
+                self.output_dir,
+                formats=chosen_formats,
+                transcript_words=transcript_words,
+            )
+            blog = generate_blog_draft(
+                draft,
+                self.output_dir,
+                transcript_words=transcript_words,
+            )
+
+            slide_count = cards[0].slide_count if cards else 0
+            generated_at = datetime.now(UTC).isoformat()
+            bundle = {
+                "draft_id": safe_id,
+                "status": "draft",
+                "draft_only": True,
+                "auto_published": False,
+                "verbatim_grounded": True,
+                "formats": list(chosen_formats),
+                "slide_count": slide_count,
+                "cards": [
+                    {
+                        **c.as_dict(),
+                        "url": f"/v1/clipbot/drafts/{safe_id}/flywheel/cards/{c.filename}",
+                    }
+                    for c in cards
+                ],
+                "blog": blog.as_dict(),
+                "blog_markdown": blog.markdown,
+                "blog_path": blog.path,
+                "generated_at": generated_at,
+            }
+            self.store.update_flywheel_atomic(
+                safe_id,
+                bundle,
+                expected_words_json=expected_words_json,
+            )
+            return bundle
+
+    def get_flywheel(self, draft_id: str) -> dict:
+        """Return saved flywheel metadata, card URLs, and Markdown draft for `draft_id`."""
+        safe_id = validate_safe_draft_id(draft_id)
+        draft = self.store.get_draft(safe_id)
+        if draft is None:
+            raise KeyError(f"draft {safe_id} not found")
+        if not draft.flywheel:
+            raise LookupError(f"flywheel not yet generated for draft {safe_id}")
+        bundle = dict(draft.flywheel)
+        bundle["status"] = "draft"
+        bundle["draft_only"] = True
+        bundle["auto_published"] = False
+
+        blog_path_raw = bundle.get("blog_path") or (bundle.get("blog") or {}).get("path")
+        if blog_path_raw:
+            safe_blog = ensure_contained_path(blog_path_raw, self.output_dir)
+            if safe_blog.is_file() and not safe_blog.is_symlink():
+                md_text = safe_blog.read_text(encoding="utf-8")
+                bundle["blog_markdown"] = md_text
+                if isinstance(bundle.get("blog"), dict):
+                    bundle["blog"] = {**bundle["blog"], "markdown": md_text}
+
+        cards_out: list[dict] = []
+        for card in bundle.get("cards") or []:
+            if not isinstance(card, dict):
+                continue
+            fname = str(card.get("filename") or "")
+            cards_out.append(
+                {
+                    **card,
+                    "url": f"/v1/clipbot/drafts/{safe_id}/flywheel/cards/{fname}",
+                }
+            )
+        bundle["cards"] = cards_out
+        return bundle
 
     def handoff_draft(
         self,
