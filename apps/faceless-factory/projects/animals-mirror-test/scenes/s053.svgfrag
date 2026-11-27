@@ -1,0 +1,13 @@
+<rect width="1920" height="1080" fill="#f4c19c"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<g transform="translate(700 520) scale(3.2)">
+<path d="M-90 0 C-40 -80 40 -70 90 0 C40 70 -40 80 -90 0Z" fill="#ffd95a" stroke="#1d1d1d" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M-84 0 L-150 -55 L-140 0 L-150 55Z" fill="#ffd95a" stroke="#1d1d1d" stroke-width="2.5" stroke-linejoin="round"/>
+<circle cx="45" cy="-14" r="9" fill="#1d1d1d"/>
+<g transform="translate(20 34)">
+<path d="M-14 -6 L-28 -16 M-14 4 L-30 6 M-12 12 L-24 24 M14 -6 L28 -16 M14 4 L30 6 M12 12 L24 24" stroke="#1d1d1d" stroke-width="2.5" stroke-linecap="round"/>
+<ellipse rx="20" ry="16" fill="#8a6a3c" stroke="#1d1d1d" stroke-width="2.5"/>
+</g>
+</g>
+<g transform="translate(1120 640) scale(1.5)"><use href="#prop-magnifier"/></g>
+</g>

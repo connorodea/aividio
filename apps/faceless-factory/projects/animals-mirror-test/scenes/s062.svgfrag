@@ -1,0 +1,4 @@
+<rect width="1920" height="1080" fill="#a3a3a3"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<g transform="translate(760 600) scale(1.1)"><path d="M-120 0 L-200 -65 Q-180 0 -200 65 Z" fill="#f4c19c" stroke="#1d1d1d" stroke-width="7" stroke-linejoin="round"/><path d="M-10 -78 Q20 -130 60 -78" fill="#f4c19c" stroke="#1d1d1d" stroke-width="7" stroke-linejoin="round"/><ellipse rx="130" ry="80" fill="#f4c19c" stroke="#1d1d1d" stroke-width="7"/><circle cx="70" cy="-18" r="12" fill="#1d1d1d"/></g>
+<path d="M930 600 l22 -16 M940 625 l26 -10 M925 648 l22 -8" stroke="#1d1d1d" stroke-width="6" stroke-linecap="round" fill="none"/><g transform="translate(700 290) scale(1.5)"><use href="#prop-question"/></g><g transform="translate(1350 560) scale(1.5)"><use href="#prop-clock"/></g></g>
