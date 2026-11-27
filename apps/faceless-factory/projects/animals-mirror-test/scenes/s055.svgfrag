@@ -1,0 +1,12 @@
+<rect width="1920" height="1080" fill="#d49a5a"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<path d="M650 880 Q650 835 710 835 Q770 835 770 880Z" fill="#a3a3a3" stroke="#1d1d1d" stroke-width="6"/>
+<path d="M800 880 Q810 846 860 848 Q905 850 912 880Z" fill="#a3a3a3" stroke="#1d1d1d" stroke-width="6"/>
+<g transform="translate(720 765) scale(1.5)">
+<path d="M-90 0 C-40 -80 40 -70 90 0 C40 70 -40 80 -90 0Z" fill="#ffd95a" stroke="#1d1d1d" stroke-width="5" stroke-linejoin="round"/>
+<path d="M-84 0 L-150 -55 L-140 0 L-150 55Z" fill="#ffd95a" stroke="#1d1d1d" stroke-width="5" stroke-linejoin="round"/>
+<circle cx="45" cy="-14" r="9" fill="#1d1d1d"/>
+</g>
+<path d="M740 812 l-14 14 M775 826 l-14 14" stroke="#1d1d1d" stroke-width="5" stroke-linecap="round"/>
+<use href="#prop-mirror" transform="translate(1200 620) scale(1.5)"/>
+</g>

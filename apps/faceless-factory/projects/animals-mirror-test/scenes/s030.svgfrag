@@ -1,0 +1,9 @@
+<rect width="1920" height="1080" fill="#a8dcc4"/><rect y="880" width="1920" height="200" fill="#8f8f8f"/><path d="M0 880 H1920" stroke="#1d1d1d" stroke-width="6"/>
+<g filter="url(#ink)">
+<rect x="1640" y="-60" width="340" height="520" rx="50" fill="#cfe8f3" stroke="#8a6a3c" stroke-width="16"/>
+<path d="M1700 60 l40 -40 M1700 110 l70 -70" stroke="#fff" stroke-width="8" stroke-linecap="round"/>
+<g transform="translate(880 500) scale(2.6)">
+<use href="#head-happy"/>
+<circle cx="0" cy="6" r="8" fill="#e0525e" stroke="#1d1d1d" stroke-width="2"/>
+</g>
+</g>
