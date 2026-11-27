@@ -233,6 +233,36 @@ def test_reordered_cut_renders_in_the_new_order(client, make_tenant, media_bytes
 
 @needs_ffmpeg
 @pytest.mark.render
+def test_repeated_moves_render_the_complete_vertical_video(client, make_tenant, media_bytes, tmp_path):
+    _, h = make_tenant("studio-moves")
+    p = transcribed(client, h, media_bytes)
+    url = f"/v1/studio/projects/{p['id']}"
+    r = client.post(
+        f"{url}/edits",
+        json={
+            "ops": [
+                {"op": "move_words", "from_word": 3, "to_word": 6, "before_word": 0},
+                {"op": "move_words", "from_word": 0, "to_word": 0, "before_word": 2},
+            ]
+        },
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    txt = client.get(f"{url}/transcript?format=txt&edited=true", headers=h).text
+    assert txt.split() == ["This", "is", "uh", "fast!", "um", "Hello", "world."]
+    job = run(client, h, client.post(f"{url}/render", json={"aspect": "9:16", "caption_style": "pop"}, headers=h))
+    assert job["status"] == "succeeded", job["error"]
+    video = download(client, h, job["id"], "output.mp4", tmp_path)
+    info = probe(video)
+    streams = {s["codec_type"]: s for s in info["streams"]}
+    assert (streams["video"]["width"], streams["video"]["height"]) == (1080, 1920)
+    assert "audio" in streams and abs(float(info["format"]["duration"]) * 1000 - p["duration_ms"]) < 250
+    srt = download(client, h, job["id"], "captions.srt", tmp_path).read_text()
+    assert srt.index("This") < srt.index("Hello") < srt.index("world.")
+
+
+@needs_ffmpeg
+@pytest.mark.render
 def test_clips_are_vertical_videos_with_a_score_file(client, make_tenant, tmp_path, monkeypatch):
     _, h = make_tenant("studio")
     media = make_video(tmp_path / "long.mp4", 40.0, "640x360").read_bytes()

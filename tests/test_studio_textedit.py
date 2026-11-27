@@ -5,7 +5,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from video_studio.edit_ops import Word
+from video_studio.edit_ops import Edl, Segment, Word, snap_edl
 from video_studio.studio import textedit as te
 from video_studio.studio import transcript as tr
 
@@ -87,6 +87,32 @@ def test_move_words_reorders_and_keeps_every_word():
 def test_move_words_to_the_end_when_no_target_is_given():
     edl = _apply({"op": "move_words", "from_word": 0, "to_word": 1})
     assert _spoken(edl) == "we start here. then um we finish with this point so um"
+
+
+def test_repeated_moves_insert_before_target_in_playback_order():
+    edl = _apply(
+        {"op": "move_words", "from_word": 3, "to_word": 3, "before_word": 1},
+        {"op": "move_words", "from_word": 0, "to_word": 0, "before_word": 2},
+    )
+    assert tr.edited_indices(edl, _words()) == [3, 1, 0, 2, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert edl.duration_ms == DURATION
+    snapped = snap_edl(edl, 25)
+    assert tr.edited_indices(snapped, _words()) == [3, 1, 0, 2, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert abs(snapped.duration_ms - DURATION) <= 80
+
+
+def test_move_before_cut_word_is_refused():
+    with pytest.raises(ValueError, match="before_word is not in the current cut"):
+        _apply(
+            {"op": "delete_words", "from_word": 2, "to_word": 2},
+            {"op": "move_words", "from_word": 0, "to_word": 0, "before_word": 2},
+        )
+
+
+def test_frame_snapping_keeps_a_single_frame_at_30_fps():
+    edl = Edl(1000, (Segment(0, 33, 0), Segment(100, 200, 33)), ())
+    snapped = snap_edl(edl, 30)
+    assert [(s.src_start_ms, s.src_end_ms) for s in snapped.segments] == [(0, 33), (100, 200)]
 
 
 def test_move_into_itself_is_refused():

@@ -89,6 +89,7 @@ def test_upload_job_bundle(client, make_tenant, tmp_path, monkeypatch):
     from tests.test_upload_api import upload
 
     monkeypatch.setattr("video_studio.caption_pipeline.whisper_transcriber", lambda settings, **_: fake_transcriber())
+    monkeypatch.setattr("video_studio.caption_pipeline.load_speech_model", lambda settings: None)
     _, h = make_tenant("meta-upload")
     _, other = make_tenant("meta-other3")
     up = upload(client, h, make_video(tmp_path / "talk.mp4", 4.0, "640x360").read_bytes())

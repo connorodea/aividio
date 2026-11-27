@@ -1044,6 +1044,7 @@ Body `{ops: [...], label?}`. Operations name words by their number in the source
 in the middle of the silence on each side of a word. Answers `{edit, project}`; `edit.diff` lists the words removed,
 restored or moved, with text and times, and the new length. Nothing is rendered. A bad operation is `422` naming the
 operation and the reason, and changes nothing.
+For `move_words`, `before_word` must still be present in the current cut. If omitted, the moved words play last.
 
 ### `GET /v1/studio/projects/{project_id}/edits`
 

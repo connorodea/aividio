@@ -92,6 +92,7 @@ def test_caption_missing_file(capsys):
 @pytest.mark.render
 def test_caption_local_renders(tmp_path, monkeypatch):
     monkeypatch.setattr("video_studio.caption_pipeline.whisper_transcriber", lambda settings, **_: fake_transcriber())
+    monkeypatch.setattr("video_studio.caption_pipeline.load_speech_model", lambda settings: None)
     src = make_video(tmp_path / "My clip.mp4", 4.0, "640x360")
     rc = cli.main(["caption", str(src), "--local", "--style", "emoji", "--out", str(tmp_path / "out")])
     assert rc == 0

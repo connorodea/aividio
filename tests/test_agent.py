@@ -936,6 +936,7 @@ def test_caption_upload_makes_a_real_short(client, make_tenant, agent_on, tmp_pa
     if not __import__("shutil").which("ffmpeg"):
         pytest.skip("ffmpeg not installed")
     agent_on.setattr("video_studio.caption_pipeline.whisper_transcriber", lambda settings, **_: fake_transcriber())
+    agent_on.setattr("video_studio.caption_pipeline.load_speech_model", lambda settings: None)
     tenant_id, h = make_tenant()
     up = upload(client, h, make_video(tmp_path / "talk.mp4", 4.0, "640x360").read_bytes())
     words, is_error = _call(tenant_id, "caption_upload", {"upload_id": up["id"], "style": "boxed", "zoom": False})

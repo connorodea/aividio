@@ -14,6 +14,7 @@ dependencies = [
     "celery[redis]>=5.4",
     "httpx>=0.28",
     "pillow>=11.0",
+    "numpy>=2.1",
     "rich>=15.0.0",
     "boto3>=1.43.117",
     "sentry-sdk[celery,fastapi]>=2.40,<3",
@@ -44,6 +45,7 @@ publish = [
 
 [dependency-groups]
 dev = [
+    "jsonschema>=4.23",
     "moto[s3]>=5.2.4",
     "packaging>=26.3",
     "pytest>=8.3",

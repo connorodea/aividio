@@ -1781,6 +1781,7 @@ dependencies = [
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "numpy" },
     { name = "pillow" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
@@ -1809,6 +1810,7 @@ publish = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "jsonschema" },
     { name = "moto", extra = ["s3"] },
     { name = "packaging" },
     { name = "pytest" },
@@ -1831,6 +1833,7 @@ requires-dist = [
     { name = "google-auth-oauthlib", marker = "extra == 'publish'", specifier = ">=1.5.0" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.20,<2" },
+    { name = "numpy", specifier = ">=2.1" },
     { name = "pillow", specifier = ">=11.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.9" },
@@ -1847,6 +1850,7 @@ provides-extras = ["asr", "mcp", "publish"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "jsonschema", specifier = ">=4.23" },
     { name = "moto", extras = ["s3"], specifier = ">=5.2.4" },
     { name = "packaging", specifier = ">=26.3" },
     { name = "pytest", specifier = ">=8.3" },

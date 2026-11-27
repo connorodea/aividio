@@ -9,7 +9,18 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from tests.test_agent import _call, _conversation, _data, _finished_job, _probe, _say, agent_on, model, text, tool_use  # noqa: F401
+from tests.test_agent import (  # noqa: F401
+    _call,
+    _conversation,
+    _data,
+    _finished_job,
+    _probe,
+    _say,
+    agent_on,
+    model,
+    text,
+    tool_use,
+)
 from tests.test_agent_permissions import _answer, _modes
 from video_studio import api, draft_api
 from video_studio.agent import tools

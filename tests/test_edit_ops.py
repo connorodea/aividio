@@ -1,11 +1,15 @@
+import random
+
 import pytest
 
 from video_studio.edit_ops import (
     ZOOM_STYLES,
     CutOptions,
     Edl,
+    Removal,
     Segment,
     Word,
+    _complement,
     build_edl,
     detect_min_s,
     find_retakes,
@@ -18,6 +22,66 @@ from video_studio.edit_ops import (
     to_output_ms,
     zoom_expression,
 )
+
+
+def test_snap_recomputes_removals_for_reordered_segments_and_preserves_reasons():
+    edl = Edl(
+        10_000,
+        (Segment(4000, 5000, 0), Segment(1010, 2020, 1000)),
+        (
+            Removal(0, 1010, "lead"),
+            Removal(1010, 2020, "filler"),
+            Removal(2020, 4000, "silence"),
+            Removal(5000, 10_000, "tail"),
+        ),
+    )
+    snapped = snap_edl(edl, 25)
+    assert [(s.src_start_ms, s.src_end_ms) for s in snapped.segments] == [(4000, 5000), (1000, 2000)]
+    assert snapped.removals == (
+        Removal(0, 1000, "lead"),
+        Removal(2000, 2020, "filler"),
+        Removal(2020, 4000, "silence"),
+        Removal(5000, 10_000, "tail"),
+    )
+
+
+def test_snap_preserves_adjacent_removal_reasons():
+    edl = Edl(
+        2000,
+        (Segment(0, 1000, 0), Segment(1200, 2000, 1000)),
+        (Removal(1000, 1100, "filler"), Removal(1100, 1200, "silence")),
+    )
+    assert snap_edl(edl, 25).removals == edl.removals
+
+
+def test_removal_complement_matches_per_millisecond_reference():
+    rng = random.Random(17)  # noqa: S311 -- deterministic test data
+    for _ in range(200):
+        duration = 40
+        kept = [(rng.randrange(-5, 46), rng.randrange(-5, 46)) for _ in range(6)]
+        old = [Removal(rng.randrange(-5, 46), rng.randrange(-5, 46), str(i)) for i in range(6)]
+        actual = _complement(duration, kept, old)
+        for ms in range(duration):
+            expected = (
+                None
+                if any(a <= ms < b for a, b in kept)
+                else next((r.reason for r in old if r.start_ms <= ms < r.end_ms), "snap")
+            )
+            matching = [r.reason for r in actual if r.start_ms <= ms < r.end_ms]
+            assert matching == ([] if expected is None else [expected])
+
+
+def test_snap_labels_newly_uncovered_source_and_preserves_fallback():
+    edl = Edl(10_000, (Segment(1010, 2020, 0),), (Removal(0, 1010, "lead"), Removal(2020, 10_000, "tail")))
+    assert snap_edl(edl, 25).removals == (
+        Removal(0, 1000, "lead"),
+        Removal(2000, 2020, "snap"),
+        Removal(2020, 10_000, "tail"),
+    )
+    tiny = Edl(3000, (Segment(1001, 1010, 0),), ())
+    snapped = snap_edl(tiny, 30)
+    assert snapped.segments == tiny.segments
+    assert snapped.removals == (Removal(0, 1001, "snap"), Removal(1010, 3000, "snap"))
 
 
 def w(text, a, b):

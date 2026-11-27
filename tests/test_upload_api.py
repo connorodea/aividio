@@ -25,6 +25,7 @@ def video(tmp_path):
 @pytest.fixture(autouse=True)
 def _fake_whisper(monkeypatch):
     monkeypatch.setattr("video_studio.caption_pipeline.whisper_transcriber", lambda settings, **_: fake_transcriber())
+    monkeypatch.setattr("video_studio.caption_pipeline.load_speech_model", lambda settings: None)
 
 
 def upload(client, h, data: bytes, name="My_talk.mp4", chunk=None) -> dict:
