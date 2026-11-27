@@ -12,3 +12,15 @@ front end (`app/`, `components/`, `i18n/`, `messages/`) and a small FastAPI back
 It was imported on 2026-11-10 so that all FilmFusion work lives in one repository. The live
 product is the code in `src/` and `web/`; do not import from this folder. Copy a piece out and
 bring it up to the current standards (tests, tenant isolation, license audit) if it is needed.
+
+## aividio/
+
+History of `connorodea/aividio` (`main`), imported 2026-11-26 with `git filter-repo`. The earlier AIVIDIO platform
+(FastAPI + Next.js) that `src/` and `web/` replaced. Reference only: do not import from it.
+
+## ai-faceless-yt/
+
+History of `connorodea/ai-faceless-yt` (`main`), imported 2026-11-26. The first faceless-YouTube CLI prototype.
+Reference only.
+
+See [docs/MONOREPO.md](../docs/MONOREPO.md) for the full monorepo layout.
