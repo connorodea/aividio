@@ -10,6 +10,8 @@ to that origin and the Stripe return URLs (`VS_BILLING_SUCCESS_URL`, `VS_BILLING
 
 Architecture map: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
+This is a monorepo: related video and faceless-content projects live under `apps/` and `legacy/` with their history. See [docs/MONOREPO.md](docs/MONOREPO.md).
+
 ## Run it
 
 Every component below assumes you are in the repository root with a `.env` file (see Configuration).
