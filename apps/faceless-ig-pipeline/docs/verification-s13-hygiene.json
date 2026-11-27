@@ -1,0 +1,60 @@
+{
+  "work_package": "S13",
+  "cycle_id": "2026-10-27T15-S13-hygiene",
+  "verified_at": "2026-10-27T15:55:41.933Z",
+  "base_remote_commit": "01ecfe46245a44a4e9d6bedd344f1e0262b96e47",
+  "scope": "Release regression hygiene only: test-fixture SQLite lifetime; no production code, provider calls, configuration, publication, or deployment changes.",
+  "reproduction": {
+    "command": "TMPDIR=/private/tmp PYTHONTRACEMALLOC=1 .venv/bin/python -W always::ResourceWarning -m unittest discover -s tests -q",
+    "tests_passed": 275,
+    "sqlite_resource_warnings": 13,
+    "allocation_origins": [
+      "tests/test_commissioning.py:51",
+      "tests/test_commissioning.py:103",
+      "tests/test_commissioning.py:108",
+      "tests/test_operations.py:227"
+    ],
+    "explanation": "sqlite3.Connection context manager commits/rolls back a transaction but does not close the connection."
+  },
+  "changes": [
+    "Use contextlib.closing for SQLite fixtures opened only for state inspection and restored backup inspection.",
+    "Preserve commit-on-success semantics for the legacy schema fixture through a nested connection transaction context.",
+    "No runtime source modifications; old test assertions unchanged."
+  ],
+  "verification": {
+    "full_command": "TMPDIR=/private/tmp PYTHONTRACEMALLOC=1 .venv/bin/python -W always::ResourceWarning -m unittest discover -s tests -q",
+    "full_passed": 275,
+    "full_failed": 0,
+    "full_duration_seconds": 8.732,
+    "post_fix_sqlite_resource_warnings": 0,
+    "post_fix_all_resource_warnings": 0,
+    "focused_command": "TMPDIR=/private/tmp .venv/bin/python -m unittest tests.test_commissioning tests.test_operations -q",
+    "focused_passed": 28,
+    "focused_failed": 0,
+    "focused_duration_seconds": 0.381,
+    "smoke_command": "TMPDIR=/private/tmp .venv/bin/python scripts/verify_offline_release.py",
+    "offline_cli_checks_passed": 8,
+    "jpeg_previews": 9,
+    "network_guard_verified": true,
+    "publications": 0,
+    "python_compilation": true,
+    "git_diff_check": true
+  },
+  "source_sha256": {
+    "tests/test_commissioning.py": "2fa424c48e70509353616fa6d273cdc7e47a486012764c5e0282ab128831fdb4",
+    "tests/test_operations.py": "1eb7fc295fca589a75c01d139535880226e5d42cebf52e879478385c9cc3889b"
+  },
+  "environment": {
+    "python": "3.13.13",
+    "platform": "Authorized macOS test host",
+    "tmpdir": "/private/tmp"
+  },
+  "limitations": [
+    "All suite provider responses are mocked and use temporary SQLite; live connectivity and publication not tested.",
+    "SQLite test-fixture cleanup is not evidence of runtime resource lifetime under production traffic.",
+    "No HTTPS public media host, Meta account, provider API, affiliate data, production deployment or observed metrics commissioned."
+  ],
+  "external_api_calls": false,
+  "public_publication": false,
+  "deployment": false
+}

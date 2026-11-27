@@ -1,0 +1,63 @@
+{
+  "work_package": "S13",
+  "cycle_id": "2026-10-27T16-S13-precloseout",
+  "verified_at": "2026-10-27T16:55:18.769Z",
+  "checked_source_commit": "9629d5dc9294f4e615c305bd2cd5dfc036e8e3f6",
+  "lease_commit": "923ececd6ae9aaf0b745ab781295d510071d246d",
+  "scope": "Independent pre-closeout read-only release audit in clean detached Git worktree at fetched origin/main; no application source change, external API call, deployment or Instagram publication.",
+  "environment": {
+    "platform": "Authorized macOS test host",
+    "python": "3.13.13",
+    "tmpdir": "/private/tmp",
+    "fresh_detached_worktree": true,
+    "working_tree_clean": true
+  },
+  "verification": {
+    "full_command": "TMPDIR=/private/tmp PYTHONTRACEMALLOC=1 .venv/bin/python -W always::ResourceWarning -m unittest discover -s tests -q",
+    "full_passed": 275,
+    "full_failed": 0,
+    "full_duration_seconds": 7.293,
+    "resource_warnings_observed": 0,
+    "smoke_command": "TMPDIR=/private/tmp .venv/bin/python scripts/verify_offline_release.py",
+    "offline_cli_checks_passed": 8,
+    "cli_check_names": [
+      "demo-all-templates",
+      "doctor-offline",
+      "disabled-worker-tick",
+      "worker-status",
+      "validated-backup",
+      "inspect-backup",
+      "restore-backup",
+      "empty-account-report"
+    ],
+    "rendered_jpegs": 9,
+    "rendered_layout_counts": {
+      "photo-headline": 3,
+      "split": 3,
+      "framed": 3
+    },
+    "jpeg_dimensions": [
+      1080,
+      1350
+    ],
+    "jpeg_mode": "RGB",
+    "network_guard_verified": true,
+    "python_compileall_passed": true,
+    "git_diff_check_passed": true,
+    "smoke_exit_code": 0,
+    "suite_exit_code": 0,
+    "compile_exit_code": 0
+  },
+  "audit_started_at": "2026-10-27T16:52:21Z",
+  "audit_ended_at": "2026-10-27T16:52:30Z",
+  "limitations": [
+    "275 offline tests use mocks and temporary SQLite; this does not prove live Meta/LLM/Pexels credentials, current feed behavior or HTTPS provider availability.",
+    "Eight CLI checks include publication-disabled worker only; public Instagram publication and remote account binding were not commissioned.",
+    "The socket guard covers spawned Python smoke children; it does not establish connectivity or isolate every possible system process.",
+    "Public HTTPS media reachability from Meta, actual deployment, affiliate approval, campaign exposure, conversions, sales and revenue remain unverified.",
+    "Release remains NO-GO for production publishing; final sprint closeout is reserved for/after the deadline."
+  ],
+  "external_api_calls": false,
+  "public_publication": false,
+  "deployment": false
+}

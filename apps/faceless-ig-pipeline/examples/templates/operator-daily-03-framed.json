@@ -1,0 +1,196 @@
+{
+  "post": {
+    "brand": "OPERATOR DAILY",
+    "headline": "A workflow that sends the same message twice needs a better memory, not a better prompt.",
+    "highlight": "TRACK EVERY ACTION.",
+    "category": "AUTOMATION TIP",
+    "caption": "Give each job a unique ID and store its status before you perform an external action. After an uncertain response, reconcile what happened before retrying.\n\nThis matters for publishing, sending emails, creating invoices, and updating customer records.\n\nBuild the recovery path alongside the happy path.\n\nOriginal editorial advice; no performance claim or affiliate offer.",
+    "tags": [
+      "Automation",
+      "SoftwareEngineering",
+      "AIWorkflows"
+    ],
+    "image_query": "computer dashboard desk",
+    "source_label": "ORIGINAL EDITORIAL • RELIABLE OPERATIONS",
+    "affiliate_offer_id": null
+  },
+  "layout": {
+    "width": 1080,
+    "height": 1350,
+    "format": "JPEG",
+    "mode": "RGB",
+    "bytes": 221119,
+    "background_kind": "editorial_graphic",
+    "template_id": "framed",
+    "headline_font_size": 92,
+    "headline_horizontal_scale": 0.82,
+    "headline_lines": [
+      "A WORKFLOW THAT",
+      "SENDS THE SAME",
+      "MESSAGE TWICE",
+      "NEEDS A BETTER",
+      "MEMORY, NOT A",
+      "BETTER PROMPT."
+    ],
+    "highlight_lines": [
+      "TRACK EVERY",
+      "ACTION."
+    ],
+    "disclosure": null,
+    "disclosure_box": null,
+    "elements": [
+      {
+        "role": "brand",
+        "text": "OPERATOR DAILY",
+        "font_size": 27,
+        "box": [
+          410,
+          60,
+          669,
+          80
+        ]
+      },
+      {
+        "role": "image_label",
+        "text": "EDITORIAL GRAPHIC",
+        "font_size": 18,
+        "box": [
+          449,
+          105,
+          631,
+          118
+        ]
+      },
+      {
+        "role": "category",
+        "text": "AUTOMATION TIP",
+        "font_size": 24,
+        "box": [
+          424,
+          346,
+          656,
+          364
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "A WORKFLOW THAT",
+        "font_size": 92,
+        "box": [
+          120,
+          414,
+          959,
+          483
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "SENDS THE SAME",
+        "font_size": 92,
+        "box": [
+          168,
+          505,
+          912,
+          574
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "MESSAGE TWICE",
+        "font_size": 92,
+        "box": [
+          190,
+          596,
+          890,
+          665
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "NEEDS A BETTER",
+        "font_size": 92,
+        "box": [
+          181,
+          687,
+          899,
+          756
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "MEMORY, NOT A",
+        "font_size": 92,
+        "box": [
+          199,
+          778,
+          880,
+          859
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "BETTER PROMPT.",
+        "font_size": 92,
+        "box": [
+          177,
+          869,
+          903,
+          938
+        ]
+      },
+      {
+        "role": "highlight",
+        "text": "TRACK EVERY",
+        "font_size": 92,
+        "box": [
+          250,
+          988,
+          829,
+          1057
+        ]
+      },
+      {
+        "role": "highlight",
+        "text": "ACTION.",
+        "font_size": 92,
+        "box": [
+          365,
+          1079,
+          715,
+          1148
+        ]
+      },
+      {
+        "role": "source",
+        "text": "ORIGINAL EDITORIAL • RELIABLE OPERATIONS",
+        "font_size": 20,
+        "box": [
+          66,
+          1270,
+          529,
+          1285
+        ]
+      }
+    ],
+    "regions": [
+      {
+        "role": "frame",
+        "box": [
+          40,
+          40,
+          1040,
+          1320
+        ]
+      },
+      {
+        "role": "title_area",
+        "box": [
+          104,
+          414,
+          976,
+          1170
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "work_package": "S12",
+  "cycle_id": "2026-10-27T13-S12",
+  "checked_at": "2026-10-27T13:58:10.674836+00:00",
+  "release": "0.3.1",
+  "scope": "Opt-in source-grounded caption-excerpt takeaway cards, with preserved headline-only defaults",
+  "behavior": [
+    "Explicit page creative.formats list supports headline and takeaway independently of all three visual layouts; default remains headline",
+    "Opted-in source-grounded takeaway must be an exact caption excerpt no longer than 110 characters, covered by the existing independent verifier and numeric evidence",
+    "Deterministic same-page format balancing persists a chosen format in the asset checkpoint; no second model call after a recoverable renderer failure",
+    "Enabling takeaway invalidates prior writer checkpoints; default headline-only policy fingerprint remains unchanged",
+    "Images retain source and illustrative-image labels and the ad disclosure; geometry checks reject clipping",
+    "Per-post and CSV analytics include saved format ID; coverage groups keep unknown historical formats unassigned and make no winner claim",
+    "No schema migration or provider-key changes"
+  ],
+  "verification": {
+    "full_command": "TMPDIR=/private/tmp /private/tmp/faceless-ig-sprint-20261027T11-s10/repo/.venv/bin/python -m unittest discover -s tests -q",
+    "full_passed": 275,
+    "full_failed": 0,
+    "full_duration_seconds": 5.832,
+    "focused_command": "TMPDIR=/private/tmp /private/tmp/faceless-ig-sprint-20261027T11-s10/repo/.venv/bin/python -m unittest tests.test_takeaway_format tests.test_integration tests.test_analytics -q",
+    "focused_passed": 35,
+    "focused_failed": 0,
+    "prior_suite_passed": 261,
+    "new_regression_tests": 14,
+    "syntax_command": "python3 -m py_compile faceless_ig/analytics.py faceless_ig/engine.py faceless_ig/content.py faceless_ig/checkpoints.py faceless_ig/creative.py faceless_ig/creative_plan.py faceless_ig/config.py tests/test_takeaway_format.py tests/test_integration.py tests/test_analytics.py",
+    "syntax_passed": true,
+    "git_diff_check_passed": true,
+    "scope": "Temporary SQLite, Pillow rendering and mocked providers; no external API calls"
+  },
+  "source_sha256": {
+    "faceless_ig/creative_plan.py": "f5c1a118880c7c318f2bff078e3600a5cc2f51f41f0fd7ca93ae0446c78dffb8",
+    "faceless_ig/config.py": "06c840c515fc3569a4f1528bda21d6c028550805b66cf4221efb3c930b4c1da9",
+    "config.example.json": "2cb9afa82cc6b1e6a08e18db5332cf7e4f6cb55d3ce7df96ca546b53f9ed7ad4",
+    "faceless_ig/content.py": "d040381c3454019aa23b6f085ebc17d5eae75004ca218e1194d4557eb31da555",
+    "faceless_ig/checkpoints.py": "3f40610958072ff6c3cd5c786b46b0b921f95e4797e81d2bfe06c55479c1ed97",
+    "faceless_ig/engine.py": "4bd0e2f037148ed157194dae8dca751645bd4435f6aca5138b6de58e1d9abf1d",
+    "faceless_ig/creative.py": "c4e539086c759b309bb8725f2740fa4359bad2b18e6f39aa4102cb3792834e65",
+    "faceless_ig/analytics.py": "4bbbc24843fd2681010a4062a2c10bb2b9f7efd561513f6f203c9582f0032db8",
+    "tests/test_takeaway_format.py": "47b0ec874faa3e69cc6392ce418219be4b3f2da5b27da72f8f3d909621004ca6",
+    "tests/test_integration.py": "08ca9d9806a37297cb10766656d47c02a8025c2c237ab32bf8101234f1aaca59",
+    "tests/test_analytics.py": "f6b3a6f347b765ed6b5e849b997d54a32cfcdfd8dcbd5fb7245d25e62973d4b6",
+    "README.md": "1dd037e1e7542f03e2145a55c3a70331ec3a84c883e5f383ddfb1bc8f381159a",
+    "CHANGELOG.md": "beee1c2e5c310beb112c16d095370bdcfc40e99d4eee5d18c7c3ae32cbc2d1ae"
+  },
+  "environment": {
+    "device": "Authorized macOS device",
+    "python": "3.13.13",
+    "test_tmpdir": "/private/tmp"
+  },
+  "limitations": [
+    "No live Meta/LLM/Pexels calls, no deployed media origin, public Instagram publication or hosting",
+    "Writer and independent verifier behavior with real credentials remains uncommissioned; local tests use mocked model output",
+    "Long or unsupported text may be rejected by geometry and consume an existing bounded asset retry, rather than clipping or bypassing approvals",
+    "Existing SQLite fixture ResourceWarnings were visible; zero test failures",
+    "No audience exposure, affiliate enrollment, conversions or sales measured"
+  ],
+  "change_files": [
+    "faceless_ig/creative_plan.py",
+    "faceless_ig/config.py",
+    "config.example.json",
+    "faceless_ig/content.py",
+    "faceless_ig/checkpoints.py",
+    "faceless_ig/engine.py",
+    "faceless_ig/creative.py",
+    "faceless_ig/analytics.py",
+    "tests/test_takeaway_format.py",
+    "tests/test_integration.py",
+    "tests/test_analytics.py",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "external_api_calls": false,
+  "public_publication": false,
+  "deployment": false
+}

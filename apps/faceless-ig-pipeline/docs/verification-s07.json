@@ -1,0 +1,49 @@
+{
+  "cycle_id": "2026-10-27T08-S07",
+  "verified_at": "2026-10-27T09:07:45.036608+00:00",
+  "application_version": "0.3.1",
+  "base_remote_head": "ec7e73201364fb49addddeda1e9a38a7768f000f",
+  "lease_commit": "080224a5567c09b50b2b433625af91a66a5dd369",
+  "method": "Authenticated Git checkout on the connected macOS device; Python 3.13.13, Pillow 12.3.0; public retrieval and Meta calls mocked offline.",
+  "commands": [
+    {
+      "command": "TMPDIR=$(python3 -c 'import os; print(os.path.realpath(os.environ.get(\"TMPDIR\", \"/tmp\")))') PYTHONPATH=/tmp/faceless-ig-S07-w2WxId/bootstrap /tmp/faceless-ig-S07-w2WxId/venv13/bin/python -m unittest discover -s tests -q",
+      "tests_passed": 237,
+      "tests_failed": 0,
+      "duration_seconds": 7.061,
+      "prior_verified_tests": 227
+    },
+    {
+      "command": "python -m unittest discover -s tests -p test_media_probe.py -q",
+      "tests_passed": 10,
+      "tests_failed": 0
+    },
+    {
+      "command": "python3 -m py_compile faceless_ig/media_probe.py faceless_ig/__main__.py tests/test_media_probe.py",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "regressions": [
+    "One selected existing queued post: remote HTTP 200 HTTPS bytes must exactly match local JPEG SHA-256, format, dimensions and Content-Type",
+    "TLS client preserves certificate hostname validation while its connection is pinned to a vetted public IP; unsafe/mixed DNS and unsafe origins rejected",
+    "HTTP redirects, HTML, length mismatch, corrupt/wrong-dimension JPEGs, symlinked/missing media, disabled pages and unknown IDs rejected",
+    "Total transfer deadline plus maximum response bytes; errors sanitized without exposing request data",
+    "Read-only SQLite URI verified and exact database bytes unchanged; successful CLI path never calls Meta or mutates a queue"
+  ],
+  "source_git_blob_hashes": {
+    "faceless_ig/media_probe.py": "491985da222c3d1c734f418731e742d127beb14d",
+    "faceless_ig/__main__.py": "97de4813a59a780d3f8ce689f9f860e58b54cd77",
+    "tests/test_media_probe.py": "fca590a9e7b59641e48c7bf800477683babe04e1"
+  },
+  "limitations": [
+    "No live HTTPS media host or Meta service called; mock network tests cannot establish external reachability",
+    "The probe runs from its execution machine, not Meta's infrastructure, so Meta retrieval still requires real commissioning",
+    "Existing suite emits ResourceWarning messages about legacy SQLite fixture cleanup; zero failures",
+    "macOS uses a /var to /private/var symlink; TMPDIR was canonicalized to avoid an unrelated path-string fixture mismatch. An initial run without TMPDIR canonicalization failed one existing backup test; the canonical rerun passed all tests.",
+    "No deployment, publications, real Instagram insights, audience, affiliate enrollment or commissions were produced."
+  ]
+}

@@ -1,0 +1,153 @@
+{
+  "post": {
+    "brand": "OPERATOR DAILY",
+    "headline": "Your AI workflow needs a clear definition of done before it needs another agent.",
+    "highlight": "DEFINE THE FINISH LINE.",
+    "category": "BUILD SMARTER",
+    "caption": "Give each workflow a concrete outcome: a reconciled invoice, a reviewed draft, or a complete CRM record. Define the checks that decide whether the result is usable.\n\nFor a content workflow, that could mean a supported claim, an original image, readable text, and a working destination link.\n\nSave this for your next automation build.\n\nOriginal editorial advice; no performance claim or affiliate offer.",
+    "tags": [
+      "AIEngineering",
+      "WorkflowDesign",
+      "BusinessSystems"
+    ],
+    "image_query": "project planning notebook laptop",
+    "source_label": "ORIGINAL EDITORIAL • ACCEPTANCE CRITERIA",
+    "affiliate_offer_id": null
+  },
+  "layout": {
+    "width": 1080,
+    "height": 1350,
+    "format": "JPEG",
+    "mode": "RGB",
+    "bytes": 219967,
+    "template_id": "photo-headline",
+    "background_kind": "editorial_graphic",
+    "headline_font_size": 98,
+    "headline_horizontal_scale": 0.72,
+    "headline_lines": [
+      "YOUR AI WORKFLOW",
+      "NEEDS A CLEAR",
+      "DEFINITION OF DONE",
+      "BEFORE IT NEEDS",
+      "ANOTHER AGENT."
+    ],
+    "highlight_lines": [
+      "DEFINE THE FINISH",
+      "LINE."
+    ],
+    "disclosure": null,
+    "disclosure_box": null,
+    "elements": [
+      {
+        "role": "brand",
+        "text": "OPERATOR DAILY",
+        "box": [
+          90,
+          60,
+          349,
+          80
+        ]
+      },
+      {
+        "role": "image_label",
+        "text": "EDITORIAL GRAPHIC",
+        "box": [
+          872,
+          103,
+          1014,
+          113
+        ]
+      },
+      {
+        "role": "category",
+        "text": "BUILD SMARTER",
+        "box": [
+          78,
+          553,
+          306,
+          571
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "YOUR AI WORKFLOW",
+        "box": [
+          66,
+          611,
+          893,
+          685
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "NEEDS A CLEAR",
+        "box": [
+          66,
+          698,
+          689,
+          772
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "DEFINITION OF DONE",
+        "box": [
+          66,
+          785,
+          910,
+          859
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "BEFORE IT NEEDS",
+        "box": [
+          66,
+          872,
+          768,
+          946
+        ]
+      },
+      {
+        "role": "headline",
+        "text": "ANOTHER AGENT.",
+        "box": [
+          66,
+          959,
+          758,
+          1033
+        ]
+      },
+      {
+        "role": "highlight",
+        "text": "DEFINE THE FINISH",
+        "box": [
+          66,
+          1046,
+          829,
+          1120
+        ]
+      },
+      {
+        "role": "highlight",
+        "text": "LINE.",
+        "box": [
+          66,
+          1133,
+          272,
+          1204
+        ]
+      },
+      {
+        "role": "source",
+        "text": "ORIGINAL EDITORIAL • ACCEPTANCE CRITERIA",
+        "box": [
+          66,
+          1280,
+          531,
+          1295
+        ]
+      }
+    ]
+  }
+}
