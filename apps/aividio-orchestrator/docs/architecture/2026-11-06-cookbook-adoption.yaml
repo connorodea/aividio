@@ -1,0 +1,49 @@
+# Claude Agent SDK cookbook review for AIVIDIO (anthropics/claude-cookbooks, claude_agent_sdk/)
+# schema: aividio.findings/v1
+date: 2026-11-06
+decision:
+  by: Connor
+  scope: orchestrator first; product agent unchanged for now
+  first_use: FilmFusion GraphQL built as a dynamic workflow (feat/graphql-api)
+facts:
+  product_agent: raw anthropic SDK, sync manual tool loop (video-studio src/video_studio/agent/runner.py, while-loop in _loop), Postgres history, own permissions/pause/budget
+  workflow_limits: Claude agents only; max 16 concurrent; 1000 agents per run; script cannot touch disk or shell
+  wide_fanout: Modal DeepSeek V4.1 Flash pool (fanout CLI, profile connorodea) for hundreds of mechanical tasks
+notebooks:
+  - id: "08_Dynamic_workflows"
+    verdict: {orchestrator: ADOPT, product_agent: SKIP}
+    use: lanes become Workflow scripts (agent/parallel/pipeline, schema outputs, adversarial verify); scripts saved under .claude/workflows/
+  - id: "scheduled_repository_reviewer"
+    verdict: {orchestrator: ADOPT, security: ADOPT, product_agent: SKIP}
+    use: nightly read-only PR reviewer via launchd (no GitHub Actions); tools Read/Glob/Grep, permission_mode dontAsk, max_turns, max_budget_usd, setting_sources [], PreToolUse deny outside repo, output_format json_schema, resume per PR
+    priority: 1
+  - id: "01_The_chief_of_staff_agent"
+    verdict: {orchestrator: ADOPT, product_agent: MAYBE}
+    use: commit .claude/agents (builder, verifier, integrator) and PreToolUse hooks that block force-push, push to main, .github/workflows edits, secrets, pkill
+    priority: 2
+  - id: "03_The_site_reliability_agent"
+    verdict: {orchestrator: ADOPT, live_vps: ADOPT, product_agent: MAYBE}
+    use: read-only ops MCP for video-studio VPS (query_metrics, get_service_health, get_logs, recent deploys); investigate then remediate as two runs; writes need human approval
+    priority: 3
+  - id: "06_The_vulnerability_detection_agent"
+    verdict: {security: ADOPT, orchestrator: MAYBE, product_agent: SKIP}
+    use: scripts/sec_review.py find -> triage -> report with a Python/multi-tenant rubric (tenant filter bypass, SSRF, path traversal, ffmpeg injection, MCP authz, Celery payload trust, secrets in logs)
+    priority: 4
+  - id: "07_Hosting_the_agent"
+    verdict: {product_agent: ADOPT_CONTRACT_ONLY, orchestrator: SKIP}
+    use: if the product agent is ever hosted on the SDK, copy the contract (POST /sessions/{id}/messages SSE, tenant from auth, no Read/Bash in hosted tools, per-tenant config dir, egress lock); skip Kubernetes
+  - id: "05_Building_a_session_browser"
+    verdict: {orchestrator: ADOPT_LITE, product_agent: PATTERN_ONLY}
+    use: list_sessions/get_session_messages/fork_session for lane census and post-mortems; product gets title/tag/fork-at-message in Postgres
+  - id: "00_The_one_liner_research_agent"
+    verdict: {orchestrator: SKIP, product_agent: MAYBE}
+    use: setting_sources [] for isolation if any SDK run is added
+  - id: "02_The_observability_agent"
+    verdict: {orchestrator: MAYBE, product_agent: SKIP, live_vps: SKIP}
+    use: optional read-only Git MCP for lanes; gh and gitamesh already cover it
+  - id: "04_migrating_from_openai_agents_sdk"
+    verdict: {orchestrator: MAYBE, product_agent: SKIP}
+    use: none now; ClaudeSDKClient + resume only if lanes move from claude -p to the SDK
+open:
+  - async product agent: deferred by Connor's choice (orchestrator first)
+  - Agent SDK for tenants needs a paid API key, not the subscription
