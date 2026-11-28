@@ -197,6 +197,44 @@ def test_check_first_asks_once_until_the_setting_changes(client, make_tenant, mo
     assert _say(client, h, conversation).json()["run"]["status"] == "waiting"
 
 
+def test_editing_review_always_asks_for_the_exact_artifact(client, make_tenant, model, monkeypatch):  # noqa: F811
+    from types import SimpleNamespace
+
+    tenant, h = make_tenant()
+    conversation = _conversation(client, h)
+    _modes(client, h, conversation, request_editing_review="check_first")
+    project_id = str(uuid.uuid4())
+    first = {"project_id": project_id, "stage": "look", "expected_revision": 3, "artifact_sha256": "a" * 64}
+    second = {**first, "stage": "motion", "expected_revision": 5, "artifact_sha256": "b" * 64}
+    calls = []
+
+    def save_review(project, stage, body, tenant_id, db):
+        calls.append((stage, body.artifact_sha256, tenant_id))
+        return SimpleNamespace(
+            id=uuid.uuid4(),
+            project_id=project,
+            brief="A brief",
+            revision=body.expected_revision + 1,
+            stages=[],
+            next_action="motion",
+        )
+
+    monkeypatch.setattr("video_studio.studio_workflow_api.approve_stage", save_review)
+    model(
+        tool_use("request_editing_review", first),
+        text("Reviewed."),
+        tool_use("request_editing_review", second, id_="toolu_2"),
+        text("Reviewed."),
+    )
+    run = _say(client, h, conversation).json()["run"]
+    assert run["status"] == "waiting" and run["asks"][0]["input"] == first and not calls
+    assert _answer(client, h, conversation, run["id"]).json()["run"]["status"] == "succeeded"
+    assert calls == [("look", "a" * 64, uuid.UUID(tenant))]
+    next_run = _say(client, h, conversation).json()["run"]
+    assert next_run["status"] == "waiting" and next_run["asks"][0]["input"] == second
+    assert len(calls) == 1
+
+
 def test_check_first_no_is_not_remembered(client, make_tenant, model):  # noqa: F811
     _tenant, h = make_tenant()
     conversation = _conversation(client, h)

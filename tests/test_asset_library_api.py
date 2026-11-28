@@ -1,5 +1,6 @@
 """Tenant asset library over the API (D7): upload, list, delete clips that B-roll searches before stock."""
 
+import hashlib
 import json
 import subprocess
 import uuid
@@ -53,7 +54,14 @@ def test_add_clip_cleans_name_and_writes_sidecar(tmp_path, mp4):
     assert entry.name == "my-ocean.mp4"
     assert (tmp_path / "my-ocean.mp4").read_bytes() == mp4
     side = json.loads((tmp_path / "my-ocean.json").read_text())
-    assert side == {"tags": ["sea", "waves"], "license": "CC0", "author": "Ana", "container": "mov"}
+    assert side == {
+        "tags": ["sea", "waves"],
+        "license": "CC0",
+        "author": "Ana",
+        "container": "mov",
+        "asset_name": "my-ocean.mp4",
+        "asset_sha256": hashlib.sha256(mp4).hexdigest(),
+    }
 
 
 @pytest.mark.parametrize("bad", ["clip.exe", "clip", "..", ".mp4", "a/b/.mov"])

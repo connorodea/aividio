@@ -11,11 +11,14 @@ The render forces the demuxer on every clip it reads (`clip_container`).
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
 import json
 import os
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -51,6 +54,18 @@ class ClipEntry:
 
 def library_dir(data_dir: Path, tenant_id: uuid.UUID) -> Path:
     return data_dir / "tenants" / str(tenant_id) / "assets"
+
+
+@contextmanager
+def library_lock(directory: Path) -> Iterator[None]:
+    """Serialize asset/sidecar changes and snapshots across workers for one tenant."""
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    with (directory.parent / f".{directory.name}.lock").open("a+b") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _tokens(text: str) -> set[str]:
@@ -146,6 +161,19 @@ def add_clip(
     author: str | None = None,
     max_clips: int | None = None,
 ) -> ClipEntry:
+    with library_lock(directory):
+        return _add_clip(directory, filename, data, tags, license, author, max_clips)
+
+
+def _add_clip(
+    directory: Path,
+    filename: str,
+    data: bytes,
+    tags: list[str] | None,
+    license: str | None,
+    author: str | None,
+    max_clips: int | None,
+) -> ClipEntry:
     name = _clean_name(filename)
     if not data:
         raise AssetRejected("the clip is empty")
@@ -155,6 +183,8 @@ def add_clip(
     target = directory / name
     if target.exists():
         raise AssetExists(f"{name} is already in the library; delete it first")
+    if any(target.with_suffix(suffix).exists() or target.with_suffix(suffix).is_symlink() for suffix in VIDEO_SUFFIXES):
+        raise AssetExists("another clip with this name already uses the same metadata")
     part = directory / f".{uuid.uuid4().hex}.part"
     try:
         part.write_bytes(data)
@@ -165,7 +195,11 @@ def add_clip(
             raise AssetExists(f"{name} is already in the library; delete it first") from None
     finally:
         part.unlink(missing_ok=True)
-    meta: dict = {"tags": sorted({t.strip().lower() for t in tags or [] if t.strip()})}
+    meta: dict = {
+        "tags": sorted({t.strip().lower() for t in tags or [] if t.strip()}),
+        "asset_name": name,
+        "asset_sha256": hashlib.sha256(data).hexdigest(),
+    }
     if license:
         meta["license"] = license
     if author:
@@ -233,8 +267,9 @@ def list_clips(directory: Path) -> list[ClipEntry]:
 
 
 def remove_clip(directory: Path, name: str) -> None:
-    clip = directory / name
-    if Path(name).name != name or clip.suffix.lower() not in VIDEO_SUFFIXES or not clip.is_file():
-        raise FileNotFoundError(name)
-    clip.unlink()
-    clip.with_suffix(".json").unlink(missing_ok=True)
+    with library_lock(directory):
+        clip = directory / name
+        if Path(name).name != name or clip.suffix.lower() not in VIDEO_SUFFIXES or not clip.is_file():
+            raise FileNotFoundError(name)
+        clip.unlink()
+        clip.with_suffix(".json").unlink(missing_ok=True)

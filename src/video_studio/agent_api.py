@@ -134,6 +134,7 @@ class ToolOut(BaseModel):
     description: str
     paid: bool
     needs_grant: bool
+    always_ask: bool = False
 
 
 class ActionOut(BaseModel):
@@ -587,5 +588,6 @@ def set_tool_modes(
 @router.get("/v1/agent/tools", response_model=list[ToolOut])
 def list_tools(_tenant_id: TenantId) -> list[ToolOut]:
     return [
-        ToolOut(name=t.name, description=t.description, paid=t.paid, needs_grant=t.needs_grant) for t in tools.TOOLS
+        ToolOut(name=t.name, description=t.description, paid=t.paid, needs_grant=t.needs_grant, always_ask=t.always_ask)
+        for t in tools.TOOLS
     ]

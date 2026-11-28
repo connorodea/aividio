@@ -11,9 +11,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from video_studio import broll
 from video_studio import caption_styles as cs
 from video_studio import edit_ops as eo
-from video_studio.caption_pipeline import _source_input, crop_rect
+from video_studio.caption_pipeline import _source_input, broll_inputs, crop_rect
 from video_studio.render import RenderError, _ffmpeg, _run_with_progress, _threads
 from video_studio.render import _run as run_ffmpeg
 from video_studio.studio.sources import Source
@@ -28,8 +29,10 @@ Progress = Callable[[float], None]
 class RenderOptions:
     aspect: str = "source"  # "source" keeps the media's own shape; "9:16" crops to a vertical video
     caption_style: str | None = None  # a caption style id; None draws no captions
+    caption_style_spec: cs.CaptionStyleSpec | None = None  # exact approved settings, when supplied
     normalize: bool = True  # bring the loudness to -16 LUFS
     center_x: float = 0.5  # where the 9:16 crop is centred, 0 to 1 across the frame
+    broll_slots: tuple[broll.BrollSlot, ...] = ()
 
 
 def is_in_order(edl: eo.Edl) -> bool:
@@ -76,11 +79,17 @@ def filtergraph(
             chain += f",crop={cw}:{ch}:{cx}:{cy}"
         chain += f",scale={width}:{height}:flags=lanczos,setsar=1"
         parts.append(chain + "[vz]")
+        base = "vz"
+        if options.broll_slots:
+            visual_graph, base = broll.broll_filter_complex(
+                options.broll_slots, width, height, base, first_input=2 if captions else 1
+            )
+            parts.append(visual_graph)
         if captions:
             parts.append("[1:v]format=rgba[cap]")
-            parts.append("[vz][cap]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]")
+            parts.append(f"[{base}][cap]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]")
         else:
-            parts.append("[vz]format=yuv420p[vout]")
+            parts.append(f"[{base}]format=yuv420p[vout]")
     if source.has_audio:
         norm = "loudnorm=I=-16:TP=-1.5:LRA=11," if options.normalize else ""
         parts.append(f"[ac]{norm}aresample=44100[aout]")
@@ -166,15 +175,19 @@ def render_cut(
         base, edl = _assemble(base, edl, work / "assemble", timeout, lambda f: progress(0.4 * f))
     concat = None
     if captions:
-        spec = cs.get_style(options.caption_style)
+        spec = options.caption_style_spec or cs.get_style(options.caption_style)
         pages = cs.group_pages(list(words), spec.words_per_page)
         concat = cs.rasterize(pages, spec, total_ms, work / "captions", size[0], size[1]).concat_file
+    kept_broll, broll_args = broll_inputs(options.broll_slots)
+    if len(kept_broll) != len(options.broll_slots):
+        raise RenderError("a selected B-roll file is no longer valid")
     graph = work / "filters.txt"
     graph.write_text(filtergraph(edl, base, options, captions, size, fps))
     tmp = out_path.with_suffix(".partial" + out_path.suffix)
     cmd = [_ffmpeg(), "-hide_banner", "-y", *_source_input(base.path, base.container, base.duration_ms / 1000)]
     if captions:
         cmd += ["-protocol_whitelist", "file", "-f", "concat", "-i", str(concat)]
+    cmd += broll_args
     cmd += ["-/filter_complex", str(graph)]
     if base.has_video:
         cmd += [

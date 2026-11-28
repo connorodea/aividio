@@ -20,19 +20,21 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Response, UploadFile, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from video_studio import edit_ops as eo
 from video_studio.api import DbSession, JobOut, TenantId, _out
 from video_studio.config import get_settings
-from video_studio.db import Job, StudioEdit, StudioProject, Upload, UploadStatus, utcnow
+from video_studio.db import Job, StudioEdit, StudioEditingWorkflow, StudioProject, Upload, UploadStatus, utcnow
 from video_studio.observability import audit
 from video_studio.studio import textedit
 from video_studio.studio import transcript as tr
 from video_studio.studio import usage as meter
 from video_studio.studio.jobs import WHISPER_MODELS
+from video_studio.studio.soundtrack import Soundtrack
+from video_studio.studio.visuals import BrollPlacement
 
 router = APIRouter()
 FOLDER_RE = re.compile(r"^/([A-Za-z0-9 _.\-]{1,60}(/[A-Za-z0-9 _.\-]{1,60}){0,5})?$")
@@ -406,6 +408,9 @@ def delete_project(project_id: uuid.UUID, tenant_id: TenantId, db: DbSession) ->
     out = _out_project(db, project)
     project.deleted_at = utcnow()
     project.transcript = project.edl = None
+    workflow = db.scalar(select(StudioEditingWorkflow).where(StudioEditingWorkflow.project_id == project_id))
+    if workflow is not None:
+        db.delete(workflow)
     db.commit()
     audit("studio.project_deleted", project_id=str(project_id))
     return out
@@ -561,11 +566,21 @@ class RenderBody(BaseModel):
         default=None, description="burn captions from the edited words (GET /v1/caption-styles)"
     )
     normalize: bool = True
+    soundtrack: Soundtrack | None = None
+    broll: list[BrollPlacement] = Field(default_factory=list, max_length=8)
+    editing_look_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    editing_workflow_project_id: uuid.UUID | None = None
 
     @field_validator("caption_style")
     @classmethod
     def _known_style(cls, v: str | None) -> str | None:
         return _style(v)
+
+    @model_validator(mode="after")
+    def _workflow_look(self):
+        if self.editing_workflow_project_id is not None and self.editing_look_sha256 is None:
+            raise ValueError("editing_workflow_project_id requires editing_look_sha256")
+        return self
 
 
 @router.post("/v1/studio/projects/{project_id}/render", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
@@ -574,15 +589,70 @@ def render(
 ) -> JobOut:
     """Render the current cut. The finished job's files (GET /v1/jobs/{id}/files, signed links) are the video, the
     edited transcript and captions, and the cut as edit.otio, edit.fcpxml and edit.edl for a desktop editor."""
-    project = owned_project(db, tenant_id, project_id)
+    workflow_project_id = body.editing_workflow_project_id or project_id
+    if body.editing_look_sha256:
+        parent = owned_project(db, tenant_id, workflow_project_id, lock=True)
+        project = parent if workflow_project_id == project_id else owned_project(db, tenant_id, project_id)
+    else:
+        project = owned_project(db, tenant_id, project_id)
+    options = {
+        "project_id": str(project.id),
+        **body.model_dump(exclude={"editing_look_sha256", "editing_workflow_project_id", "soundtrack", "broll"}),
+    }
+    if body.soundtrack:
+        options["soundtrack"] = body.soundtrack.model_dump(mode="json")
+    if body.broll:
+        options["broll"] = [item.model_dump(mode="json") for item in body.broll]
+    if body.editing_look_sha256:
+        from video_studio import studio_workflow_api
+
+        # Serialize retries with look changes before deciding whether to enqueue a new render.
+        public_request = {"project_id": str(project.id), **body.model_dump(mode="json", exclude={"broll"})}
+        if body.broll:
+            public_request["broll"] = [item.model_dump(mode="json") for item in body.broll]
+        if idempotency_key:
+            existing = db.scalar(select(Job).where(Job.tenant_id == tenant_id, Job.idempotency_key == idempotency_key))
+            if existing is not None:
+                if (
+                    existing.kind != "studio_render"
+                    or (existing.options or {}).get("editing_render_request") != public_request
+                ):
+                    raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different request")
+                return _out(existing)
+        approved = studio_workflow_api.approved_caption_spec(
+            db, tenant_id, project, workflow_project_id, body.editing_look_sha256
+        )
+        studio_workflow_api.validate_broll_plan(
+            [item.model_dump(mode="json") for item in body.broll], approved["beats"]
+        )
+        spec = approved["spec"]
+        if body.caption_style and body.caption_style != spec["id"]:
+            raise HTTPException(status.HTTP_409_CONFLICT, "caption style does not match the approved look")
+        options["caption_style"] = spec["id"]
+        options["editing_look_sha256"] = body.editing_look_sha256
+        options["editing_workflow_project_id"] = str(workflow_project_id)
+        options["editing_render_request"] = public_request
+        options["caption_style_spec"] = spec
     return queue(
         db,
         tenant_id,
         "studio_render",
         project.name,
-        {"project_id": str(project.id), **body.model_dump()},
+        options,
         idempotency_key,
     )
+
+
+@router.get("/v1/studio/audio-effects")
+def audio_effects(
+    _tenant_id: TenantId,
+    kind: Literal["music", "sfx"] | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+) -> list[dict]:
+    """List configured music and sound-effect IDs without exposing local file paths."""
+    from video_studio.studio.soundtrack import catalog
+
+    return catalog(get_settings(), kind, limit)
 
 
 class ClipsBody(BaseModel):

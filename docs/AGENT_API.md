@@ -20,6 +20,7 @@ Route reference: [API.md](API.md#studio-edit-media-by-editing-its-words). What t
 | Text-based editing | `POST .../edits`: delete, keep and move words or ranges; fillers; long pauses; each edit has a diff and can be undone | done |
 | Captions from the edited words | `render` with `caption_style`; the burned-in captions come from the edited transcript | done |
 | Plain-words editing | `POST .../instructions` runs one turn of the existing agent with the edit tools; answers with the edits and their diff | done (needs the agent on) |
+| Six-stage recorded editing | `.../editing-workflow` tracks cut, beat plan, look, motion, media/sound and QA with artifact-specific reviews | supported for Studio cuts and caption motion; see limits below |
 | Short clips from long media | `POST .../clips`: the clip finder picks 9:16 highlights from the current cut, each rendered with captions | done |
 | Timeline export | `GET .../timeline?format=otio\|fcpxml\|edl`; a render also writes all three | done, not opened in a real editor |
 | Render and signed links | `POST .../render`, then `GET /v1/jobs/{id}/files` | done |
@@ -81,6 +82,43 @@ cut before and after, not from the operations:
 
 `edits/undo` puts back the cut an edit replaced. Re-transcribing a project clears its cut, because word numbers change.
 A reorder (`move_words`) is rendered segment by segment so memory stays flat on long media.
+
+## Six-stage recorded editing
+
+Create a workflow for a Studio project with `PUT .../editing-workflow`, then use the existing agent or API to submit
+each stage in order. Stage submission queues a `studio_editing_stage` job; use the existing job status and retry
+mechanisms. The agent can call `start_editing_workflow`, `get_editing_workflow`, `record_editing_stage`, and
+`request_editing_review`. The last tool always asks the user about the exact artifact; it cannot approve one by itself.
+The tools catalog exposes `always_ask` for actions that require a fresh answer and cannot use a standing grant.
+Look, motion and QA pause for review. A changed brief, transcript, cut or earlier artifact makes dependent stages stale.
+
+The cut uses a real Studio render. A beat plan records source word IDs, playback times and a reason for any text;
+displayed digits must occur in its selected words. The look keeps the director's `StyleBible`, a supported caption
+style, optional color, size and position settings, and three server-generated samples on frames of the actual cut.
+The approved caption profile is frozen with the look. Render the motion sample with `editing_look_sha256` set to that
+look's artifact hash; the same profile is applied by the renderer. The media/sound render uses that look too.
+Media/sound records the final render and normalization setting. To use `clean_audio`, wait for its
+job, render the returned child project, then pass both `cleanup_job_id` and the child render job ID to media/sound.
+Set `editing_workflow_project_id` to the original project when rendering the child. The workflow checks the cleaned
+source hash and invalidates later stages if that child changes. QA measures the current output and
+supplies fresh frames. Render, approval and publication authority remain separate.
+
+`list_audio_effects` lists music and sound effects in the configured local effects pack. An optional `soundtrack` on
+`render_project` selects a music ID, gain and ducking plus up to eight sound cues with times and gains. The worker
+checks each file against its manifest, mixes it into the render and records its hash and license. Missing or changed
+files fail the job. Audio listening remains a separate check.
+
+`list_broll_assets` lists clips uploaded to the account. `render_project` can place them with output times and a layout;
+the existing B-roll compositor places them beneath captions and keeps the original audio. In a workflow, each placement
+must fit a beat with a graphic reason. Results retain the asset hashes and user-supplied license and author. The desktop
+timeline exports do not yet contain these cutaways.
+New uploads bind their sidecar to the clip name and hash; older unbound license and author fields remain unverified.
+
+Current scope is caption-style motion and registered B-roll on an existing Studio render. The structured caption profile is applied; the
+broader style description is a plan, not a general-purpose graphics system. Reference uploads are checked for tenant ownership, not visually interpreted by this
+stage. Generated graphics, visual/audio listening, perceptual lip sync and full
+decode are not established by recording the stages. The `unverified` field lists these limits. Use existing Studio
+tools for edits and jobs; this workflow does not add a new model provider or authorize paid media.
 
 In plain words: `POST /v1/studio/projects/$P/instructions` with `{"instruction": "tighten the intro"}` starts a conversation of
 the existing agent, which reads the transcript and edits with `edit_transcript`. The answer lists its edits and their

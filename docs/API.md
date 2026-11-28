@@ -981,6 +981,47 @@ default 50.
 
 ## Studio: edit media by editing its words
 
+### `PUT /v1/studio/projects/{project_id}/editing-workflow`
+
+Create the recorded-video workflow with `{"brief":"...","expected_revision":0}`. Repeating the same brief
+returns the existing workflow. To change it, provide the current `expected_revision`; old stages become stale.
+
+### `GET /v1/studio/projects/{project_id}/editing-workflow`
+
+Returns the brief, revision, the six stages and their states, hashes, checks, unverified items and preview links.
+The stage order is `cut`, `beat_plan`, `look`, `motion`, `media_sound`, `qa`. A changed project transcript, cut,
+brief or prior artifact invalidates dependent stages. Publication is never authorized by this workflow.
+
+### `POST /v1/studio/projects/{project_id}/editing-workflow/stages`
+
+Queue a typed stage using the current `expected_revision`; the response is a `studio_editing_stage` job (202).
+Wait for it to finish, then read the workflow. An `Idempotency-Key` makes a retry return the same job. The cut and
+motion stages name succeeded `studio_render` jobs of this project. Media/sound may instead name a render of a child
+project produced by this project's `studio_cleanup` job, using `cleanup_job_id`; the cleaned source and render must
+have matching SHA-256 evidence. QA uses that final render. Changed or deleted cleanup projects make both stages stale.
+Current cut, transcript and output SHA-256 are checked. Beat plans name time ranges and source word IDs. Look creates
+three caption-profile samples on fresh frames. After approval, render the motion sample and final output with
+`editing_look_sha256` set to the look artifact hash. For a cleanup child, also set `editing_workflow_project_id` to the
+original project. The renderer uses the frozen approved caption settings. QA measures loudness, black and frozen intervals and supplies three fresh frames. The
+measurements do not establish visual review, listening, lip sync, full decode or audio/video stream alignment.
+
+### `GET /v1/studio/audio-effects`
+
+List music and sound-effect IDs from the configured effects pack, with duration, license and file-presence data.
+Use `kind=music` or `kind=sfx` to filter. A listed file is hash-checked again when it is rendered.
+
+### `POST /v1/studio/projects/{project_id}/editing-workflow/stages/{stage}/approve`
+
+Review `look`, `motion`, or `qa` with `expected_revision` and the exact `artifact_sha256`. A changed artifact or
+input is rejected with 409. QA approval also requires `visual_reviewed` and `audio_listened`, and refuses measured
+problems. `lip_sync_reviewed` is a separate optional human attestation. The conversational agent must obtain a fresh
+user answer for each artifact; a blanket tool grant does not approve one. Approval does not authorize publication.
+
+### `GET /v1/studio/projects/{project_id}/editing-workflow/previews/{stage_hash}/{name}`
+
+Returns an authenticated, tenant-scoped PNG generated for a look or QA artifact. The response is not publicly cached.
+Each preview is content-hashed; an absent or changed preview returns 404.
+
 The agent video-editing API. Full guide, job model and examples: [AGENT_API.md](AGENT_API.md). A *project* is a video or
 audio file with a transcript and a cut. Everything that takes time is a job: queue it, then `GET /v1/jobs/{id}?wait_s=25`
 until `status` is `succeeded`, `failed` or `cancelled`, then `GET /v1/jobs/{id}/files` for signed download links. Calls
@@ -1062,7 +1103,14 @@ on the project. `{conversation_id, run_id, status, reply, edits, diff, jobs}`: t
 
 ### `POST /v1/studio/projects/{project_id}/render`
 
-Body `{aspect: source|9:16, caption_style?, normalize}`. Queues a job that renders the current cut. Files: `output.mp4`
+Body `{aspect: source|9:16, caption_style?, normalize, soundtrack?, broll?}`. B-roll placements name an uploaded
+`asset_name`, `start_ms`, `end_ms` and `layout`. A workflow render requires each placement to fit a beat with a
+graphic reason. The worker validates and hashes each tenant-owned clip, composes it below captions, and records the
+clip and its supplied license. The exported desktop timelines do not include these placements.
+
+A soundtrack can name a configured `music_id`,
+`music_gain_db`, `duck`, and up to eight `cues` with `asset_id`, `start_ms`, and `gain_db`. It requires video with audio.
+The job fails if an asset is missing or changed; its result records the asset hashes and licenses. Queues a job that renders the current cut. Files: `output.mp4`
 (or `output.m4a` for audio), `captions.srt`, `transcript.{txt,srt,vtt,json}`, `edit.otio`, `edit.fcpxml`, `edit.edl`,
 `cut.json`. The result has `duration_ms`, `width`, `height`, `cuts`, `removed_ms`.
 

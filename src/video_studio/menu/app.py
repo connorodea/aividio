@@ -142,7 +142,7 @@ class StudioApp(App):
             message = describe_error(exc)
             if not quiet:
                 self.notify(message, title="Request failed", severity="error", timeout=8)
-            if isinstance(exc, ClientError) and exc.status == 401:
+            if isinstance(exc, ClientError) and exc.status == 401 and getattr(fn, "__self__", None) is self.client:
                 self.api_status = "unauthorized"
                 self.update_header()
             raise ApiFailed(message) from exc
@@ -165,26 +165,39 @@ class StudioApp(App):
         url = self.client.cfg.url if self.client else None
         plan = (self.account_info or {}).get("plan")
         self.query_one(StatusHeader).show(url, plan, self.api_status if self.client else "logged out", self.latency_ms)
+        if self.query_one("#views", ContentSwitcher).current == "account":
+            self.query_one("#account").show_current()
 
     @work(exclusive=True, group="status")
     async def refresh_status(self) -> None:
-        if self.client is None:
+        client = self.client
+        if client is None:
             self.update_header()
             return
         try:
-            _, elapsed, _ = await self.call(self.client.probe, quiet=True)
+            _, elapsed, _ = await self.call(client.probe, quiet=True)
+            ready = await self.call(client.ready, quiet=True)
+            if self.client is not client:
+                return
             self.latency_ms = elapsed * 1000
-            ready = await self.call(self.client.ready, quiet=True)
             self.api_status = "ok" if ready.get("status") == "ok" else "degraded"
         except ApiFailed:
+            if self.client is not client:
+                return
             self.api_status = "down"
         else:
             try:
-                self.account_info = await self.call(self.client.account, quiet=True)
+                account_info = await self.call(client.account, quiet=True)
             except ApiFailed as exc:
+                if self.client is not client:
+                    return
                 # A server older than /v1/account answers 404: the API is fine, only the plan is unknown.
                 if "(401)" in str(exc):
                     self.api_status = "unauthorized"
+            else:
+                if self.client is not client:
+                    return
+                self.account_info = account_info
         self.update_header()
 
     # ------------------------------------------------------------ navigation

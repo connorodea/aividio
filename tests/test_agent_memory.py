@@ -171,7 +171,7 @@ def test_a_schedule_cannot_be_granted_forget_note():
     from video_studio.agent_schedule_api import SCHEDULE_TOOLS
 
     assert "forget_note" in SCHEDULE_TOOLS
-    assert {t.name for t in tools.TOOLS if t.needs_user} == {"remember", "forget_note"}
+    assert {t.name for t in tools.TOOLS if t.needs_user} == {"remember", "forget_note", "request_editing_review"}
 
 
 def test_bad_notes_are_refused_without_echoing_them(client, make_tenant):

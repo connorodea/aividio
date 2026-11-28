@@ -252,6 +252,8 @@ def _catalog_actions() -> list[dict[str, Any]]:
         }
     ]
     for t in agent_tools.TOOLS:
+        if t.always_ask:
+            continue
         items.append(
             {
                 "name": t.name,
@@ -354,6 +356,11 @@ def fish_agent_action(body: StudioActionRequest, tenant_id: TenantId, db: DbSess
     tool = next((t for t in agent_tools.TOOLS if t.name == action_name), None)
     if tool is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "not a studio action; see GET /v1/agent/tools")
+    if tool.always_ask:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "this action requires an artifact-specific user review outside the voice action gateway",
+        )
     if tool.needs_grant and not body.confirm:
         raise HTTPException(
             status.HTTP_409_CONFLICT,

@@ -101,7 +101,11 @@ class DashboardView(View):
             health = await app.call(client.health)
             ready = await app.call(client.ready)
         except ApiFailed as exc:
+            if app.client is not client:
+                return
             self.query_one("#dash-health", Static).update(Text(f"API unreachable\n{exc}", style="red"))
+            return
+        if app.client is not client:
             return
         t = Table.grid(padding=(0, 2))
         t.add_column(style="bold")
@@ -115,10 +119,14 @@ class DashboardView(View):
         try:
             acct = await app.call(client.account, quiet=True)
         except ApiFailed as exc:
+            if app.client is not client:
+                return
             self.query_one("#dash-quota", Static).update(
                 Group(Text("Quota", style="bold underline"), Text(f"unavailable: {exc}", style="yellow"))
             )
         else:
+            if app.client is not client:
+                return
             app.account_info = acct
             app.update_header()
             limits, usage = acct["limits"], acct["usage"]
@@ -140,6 +148,8 @@ class DashboardView(View):
             jobs = await app.call(client.jobs, limit=8)
             stats = await app.call(client.analytics, 14)
         except ApiFailed:
+            return
+        if app.client is not client:
             return
         counts = [d["created"] for d in stats["daily"]]
         self.query_one("#dash-spark", Sparkline).data = counts
@@ -925,6 +935,9 @@ class TemplatesView(View):
 
 
 class AccountView(View):
+    reload_on_show = True
+    _url_initialized = False
+
     def compose(self) -> ComposeResult:
         yield Label("Account & settings", classes="title")
         yield Static("", id="acct-current", classes="card")
@@ -943,6 +956,15 @@ class AccountView(View):
         self.show()
 
     def show(self) -> None:
+        self.show_current()
+        url = self.query_one("#acct-url", Input)
+        if not self._url_initialized:
+            self._url_initialized = True
+            if not url.value:
+                cfg = self.app.client.cfg if self.app.client else None
+                url.value = cfg.url if cfg else LOCAL_URL
+
+    def show_current(self) -> None:
         from video_studio.client import CONFIG_PATH
 
         app = self.app
@@ -957,9 +979,6 @@ class AccountView(View):
         t.add_row("plan", Text(acct.get("plan", "-"), style="bold cyan"))
         t.add_row("config file", str(CONFIG_PATH))
         self.query_one("#acct-current", Static).update(t)
-        url = self.query_one("#acct-url", Input)
-        if not url.value:
-            url.value = cfg.url if cfg else LOCAL_URL
 
     @on(Button.Pressed, "#acct-local")
     def _local(self) -> None:

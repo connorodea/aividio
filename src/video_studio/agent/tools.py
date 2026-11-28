@@ -26,7 +26,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 
-from video_studio import api, caption_api, draft_api, studio_api, upload_api
+from video_studio import api, asset_api, caption_api, draft_api, studio_api, upload_api
 from video_studio.agent import costs
 from video_studio.agent.grader import Brief
 from video_studio.caption_pipeline import CaptionOptions, ManualBroll
@@ -35,10 +35,13 @@ from video_studio.db import AgentAction, AgentConversation, AgentOutcome, AgentR
 from video_studio.draft_api import ScriptStyle
 from video_studio.edits import CaptionEdit, EditRequest
 from video_studio.observability import audit
+from video_studio.studio import editing_workflow as editing
 from video_studio.studio import textedit
 from video_studio.studio import transcript as studio_transcript
 from video_studio.studio import usage as studio_usage
 from video_studio.studio.jobs import WHISPER_MODELS
+from video_studio.studio.soundtrack import Soundtrack
+from video_studio.studio.visuals import BrollPlacement
 from video_studio.timeline import CaptionStyle
 
 log = logging.getLogger(__name__)
@@ -235,6 +238,32 @@ class ProjectRef(_Params):
     project_id: uuid.UUID
 
 
+class StartEditingWorkflow(_Params):
+    project_id: uuid.UUID
+    brief: str = Field(min_length=3, max_length=4000)
+    expected_revision: int = Field(default=0, ge=0)
+
+
+class GetEditingWorkflow(_Params):
+    project_id: uuid.UUID
+    stage: Literal["cut", "beat_plan", "look", "motion", "media_sound", "qa"] | None = None
+
+
+class RecordEditingStage(_Params):
+    project_id: uuid.UUID
+    stage: editing.StageInput
+
+
+class ApproveEditingStage(_Params):
+    project_id: uuid.UUID
+    stage: Literal["look", "motion", "qa"]
+    expected_revision: int = Field(ge=1)
+    artifact_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    visual_reviewed: bool = False
+    audio_listened: bool = False
+    lip_sync_reviewed: bool = False
+
+
 class ListProjects(_Params):
     folder: str | None = Field(default=None, max_length=200, description="only this folder, like /interviews")
     query: str | None = Field(default=None, max_length=200, description="words in a project's name or transcript")
@@ -269,6 +298,15 @@ class RenderProject(_Params):
         default=None, description="an id from list_caption_styles; none draws no captions"
     )
     normalize: bool = True
+    soundtrack: Soundtrack | None = None
+    broll: list[BrollPlacement] = Field(default_factory=list, max_length=8)
+    editing_look_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    editing_workflow_project_id: uuid.UUID | None = None
+
+
+class AudioEffectsQuery(_Params):
+    kind: Literal["music", "sfx"] | None = None
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 class MakeClips(_Params):
@@ -568,6 +606,65 @@ def _get_project(c: Context, p: ProjectRef) -> Any:
     return studio_api.get_project(p.project_id, c.tenant_id, c.db)
 
 
+def _start_editing_workflow(c: Context, p: StartEditingWorkflow) -> Any:
+    from video_studio import studio_workflow_api
+
+    body = editing.StartWorkflow(brief=p.brief, expected_revision=p.expected_revision)
+    return _editing_summary(studio_workflow_api.start_workflow(p.project_id, body, c.tenant_id, c.db))
+
+
+def _editing_summary(out, selected: str | None = None) -> dict:
+    stages = []
+    for item in out.stages:
+        record = item.record
+        artifact = record["artifact"] if record else {}
+        summary = {
+            "stage": item.stage,
+            "state": item.state,
+            "sha256": record["sha256"] if record else None,
+            "checks": artifact.get("checks", []),
+            "unverified": artifact.get("unverified", []),
+            "previews": item.previews,
+        }
+        if selected == item.stage and record:
+            summary["artifact"] = artifact
+        stages.append(summary)
+    return {
+        "id": str(out.id),
+        "project_id": str(out.project_id),
+        "brief": out.brief,
+        "revision": out.revision,
+        "stages": stages,
+        "next_action": out.next_action,
+        "publication_authorized": False,
+    }
+
+
+def _get_editing_workflow(c: Context, p: GetEditingWorkflow) -> Any:
+    from video_studio import studio_workflow_api
+
+    return _editing_summary(studio_workflow_api.get_workflow(p.project_id, c.tenant_id, c.db), p.stage)
+
+
+def _record_editing_stage(c: Context, p: RecordEditingStage) -> Any:
+    from video_studio import studio_workflow_api
+
+    return studio_workflow_api.queue_stage(p.project_id, p.stage, c.tenant_id, c.db, c.idempotency_key)
+
+
+def _approve_editing_stage(c: Context, p: ApproveEditingStage) -> Any:
+    from video_studio import studio_workflow_api
+
+    body = editing.Approval(
+        expected_revision=p.expected_revision,
+        artifact_sha256=p.artifact_sha256,
+        visual_reviewed=p.visual_reviewed,
+        audio_listened=p.audio_listened,
+        lip_sync_reviewed=p.lip_sync_reviewed,
+    )
+    return _editing_summary(studio_workflow_api.approve_stage(p.project_id, p.stage, body, c.tenant_id, c.db))
+
+
 def _get_transcript(c: Context, p: GetTranscript) -> dict:
     project = studio_api.owned_project(c.db, c.tenant_id, p.project_id)
     if not project.transcript:
@@ -612,8 +709,24 @@ def _transcribe_project(c: Context, p: TranscribeProject) -> api.JobOut:
 
 
 def _render_project(c: Context, p: RenderProject) -> api.JobOut:
-    body = studio_api.RenderBody(aspect=p.aspect, caption_style=p.caption_style, normalize=p.normalize)
+    body = studio_api.RenderBody(
+        aspect=p.aspect,
+        caption_style=p.caption_style,
+        normalize=p.normalize,
+        soundtrack=p.soundtrack,
+        broll=p.broll,
+        editing_look_sha256=p.editing_look_sha256,
+        editing_workflow_project_id=p.editing_workflow_project_id,
+    )
     return studio_api.render(p.project_id, body, c.tenant_id, c.db, c.idempotency_key)
+
+
+def _list_audio_effects(c: Context, p: AudioEffectsQuery) -> list[dict]:
+    return studio_api.audio_effects(c.tenant_id, p.kind, p.limit)
+
+
+def _list_broll_assets(c: Context, _p: Nothing) -> list:
+    return asset_api.list_assets(c.tenant_id)
 
 
 def _make_clips(c: Context, p: MakeClips) -> api.JobOut:
@@ -663,6 +776,7 @@ class Tool:
     paid: bool = False  # starts a video or a paid script call
     needs_grant: bool = False  # destroys, stops or publishes something
     needs_user: bool = False  # refused on a run nobody is watching, such as a schedule's
+    always_ask: bool = False  # artifact-specific decisions cannot be covered by a blanket grant
 
 
 # Sorted and fixed, so the prompt's prefix stays byte-identical between calls and can be cached.
@@ -741,6 +855,13 @@ _TOOLS = (
         _list_job_files,
     ),
     Tool("list_caption_styles", "The caption styles this server offers.", Nothing, _list_caption_styles),
+    Tool(
+        "list_audio_effects",
+        "Music and sound effects in the configured local effects pack.",
+        AudioEffectsQuery,
+        _list_audio_effects,
+    ),
+    Tool("list_broll_assets", "Video clips uploaded to this account's B-roll library.", Nothing, _list_broll_assets),
     Tool("list_caption_fonts", "The caption fonts this account uploaded.", Nothing, _list_caption_fonts),
     Tool("list_transitions", "The scene transitions this server offers.", Nothing, _list_transitions),
     Tool("list_visuals", "The visuals choices for a video, the default, and what each costs.", Nothing, _list_visuals),
@@ -819,6 +940,35 @@ _TOOLS = (
         "get_project", "One studio project: length, edited length, words and edits in force.", ProjectRef, _get_project
     ),
     Tool(
+        "start_editing_workflow",
+        "Start the six-stage recorded-video workflow for a project, or update its brief with the current revision.",
+        StartEditingWorkflow,
+        _start_editing_workflow,
+    ),
+    Tool(
+        "get_editing_workflow",
+        "Get stage status and the next action; optionally read one stage artifact.",
+        GetEditingWorkflow,
+        _get_editing_workflow,
+    ),
+    Tool(
+        "record_editing_stage",
+        "Queue the next typed cut, beat_plan, look, motion, media_sound or qa stage. Wait for its job, then read the "
+        "workflow. The worker checks inputs and makes fresh previews. This does not approve a stage.",
+        RecordEditingStage,
+        _record_editing_stage,
+        True,
+    ),
+    Tool(
+        "request_editing_review",
+        "Ask the user to approve the exact look, motion or QA artifact they reviewed. This always requires a fresh "
+        "user answer and cannot be granted by a model. For QA, mark only checks the user actually performed.",
+        ApproveEditingStage,
+        _approve_editing_stage,
+        needs_user=True,
+        always_ask=True,
+    ),
+    Tool(
         "get_transcript",
         "A project's words, each with its number like [12]word. Edits name words by these numbers. Long media comes in "
         "pages: use next_from.",
@@ -844,7 +994,7 @@ _TOOLS = (
     ),
     Tool(
         "render_project",
-        "Render a project's current cut as a video or audio file, with optional captions. Counts against the quota.",
+        "Render a project's cut with optional captions, music or sound cues. Counts against the quota.",
         RenderProject,
         _render_project,
         True,
@@ -922,6 +1072,9 @@ def needs_user_present(name: str) -> bool:
 
 
 def needs_answer(name: str, modes: dict, approved: list) -> bool:
+    tool = _BY_NAME.get(name)
+    if tool is not None and tool.always_ask:
+        return True
     mode = modes.get(name, "auto")
     return mode == "ask" or (mode == "check_first" and name not in approved)
 
@@ -1077,7 +1230,11 @@ def execute(
             _begin_action(tenant_id, run_id, label, outcome, None, tool_use_id)
             return f"error: invalid arguments: {_problem(exc)}", True
         arguments = _audit_value("", params.model_dump(exclude_unset=True))
-        if tool.needs_grant and not approved and tool.name not in _granted(tenant_id, run_id):
+        if (
+            tool.always_ask
+            and not approved
+            or (tool.needs_grant and not approved and tool.name not in _granted(tenant_id, run_id))
+        ):
             outcome = "denied"
             _begin_action(tenant_id, run_id, label, outcome, arguments, tool_use_id)
             return (

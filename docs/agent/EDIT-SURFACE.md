@@ -88,7 +88,7 @@ the model to send that caption's present words.
 | `POST /v1/clips/suggest` | none | not yet: clip scoring has no agent tool yet |
 | `POST /v1/research` | none | not yet: standalone web research is not exposed to the chat model |
 | `POST /v1/assets` | none | only the user sends a file |
-| `GET /v1/assets` | none | not yet: asset library browsing stays on the dashboard |
+| `GET /v1/assets` | `list_broll_assets` | |
 | `DELETE /v1/assets/{name}` | none | not yet: asset library deletion stays on the dashboard |
 | `POST /v1/presets` | none | not yet: presets and brand kits are managed on the dashboard; `create_job` accepts their ids |
 | `GET /v1/presets` | none | not yet: presets and brand kits are managed on the dashboard |
@@ -132,6 +132,12 @@ the model to send that caption's present words.
 | `GET /v1/studio/projects/{project_id}` | `get_project` | |
 | `PATCH /v1/studio/projects/{project_id}` | none | renaming and moving are the user's filing |
 | `DELETE /v1/studio/projects/{project_id}` | `delete_project` | |
+| `PUT /v1/studio/projects/{project_id}/editing-workflow` | `start_editing_workflow` | |
+| `GET /v1/studio/projects/{project_id}/editing-workflow` | `get_editing_workflow` | |
+| `POST /v1/studio/projects/{project_id}/editing-workflow/stages` | `record_editing_stage` | |
+| `POST /v1/studio/projects/{project_id}/editing-workflow/stages/{stage}/approve` | `request_editing_review` | |
+| `GET /v1/studio/projects/{project_id}/editing-workflow/previews/{stage_hash}/{name}` | none | the user views the authenticated preview; the workflow tool returns its path |
+| `GET /v1/studio/audio-effects` | `list_audio_effects` | |
 | `POST /v1/studio/projects/{project_id}/transcribe` | `transcribe_project` | |
 | `GET /v1/studio/projects/{project_id}/transcript` | `get_transcript` | |
 | `POST /v1/studio/projects/{project_id}/edits` | `edit_transcript` | |

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 
 import httpx
 import pytest
@@ -804,6 +805,100 @@ async def test_templates_gallery(tmp_path):
 
 
 # ---------------------------------------------------------------- account
+
+
+async def test_account_updates_after_delayed_status_response(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+
+    class SlowAccount(FakeClient):
+        def account(self):
+            entered.set()
+            if not release.wait(timeout=10):
+                raise TimeoutError("account response was not released")
+            return super().account()
+
+    app = make_app(tmp_path, SlowAccount())
+    async with app.run_test(size=SIZE) as pilot:
+        try:
+            app.action_section("account")
+            await until(pilot, entered.is_set)
+            assert "pro" not in rendered(app, "#acct-current")
+            app.query_one("#acct-url", Input).value = ""
+        finally:
+            release.set()
+        await settle(pilot)
+        assert "pro" in rendered(app, "#acct-current")
+        assert app.query_one("#acct-url", Input).value == ""
+        app.action_section("templates")
+        app.account_info = {**app.account_info, "plan": "premium"}
+        app.update_header()
+        app.action_section("account")
+        assert "premium" in rendered(app, "#acct-current")
+        assert app.query_one("#acct-url", Input).value == ""
+
+
+@pytest.mark.parametrize("unauthorized", [False, True])
+async def test_account_ignores_old_response_after_logout(tmp_path, unauthorized):
+    entered = threading.Event()
+    release = threading.Event()
+
+    class SlowAccount(FakeClient):
+        def account(self):
+            entered.set()
+            if not release.wait(timeout=10):
+                raise TimeoutError("account response was not released")
+            if unauthorized:
+                raise ClientError("HTTP 401: invalid API key", status=401)
+            return super().account()
+
+    app = make_app(tmp_path, SlowAccount())
+    async with app.run_test(size=SIZE) as pilot:
+        try:
+            app.action_section("account")
+            await until(pilot, entered.is_set)
+            app.set_client(None)
+        finally:
+            release.set()
+        await settle(pilot)
+        assert app.account_info is None and app.api_status == "logged out"
+        assert "pro" not in rendered(app, "#acct-current")
+
+
+async def test_account_ignores_old_dashboard_response_after_switch(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+    lock = threading.Lock()
+    calls = 0
+
+    class OldAccount(FakeClient):
+        def account(self):
+            nonlocal calls
+            with lock:
+                calls += 1
+                if calls == 2:
+                    entered.set()
+            if not release.wait(timeout=10):
+                raise TimeoutError("account response was not released")
+            return {**super().account(), "name": "Old account", "plan": "old-plan"}
+
+    class NewAccount(FakeClient):
+        def account(self):
+            return {**super().account(), "name": "New account", "plan": "new-plan"}
+
+    app = make_app(tmp_path, OldAccount())
+    async with app.run_test(size=SIZE) as pilot:
+        try:
+            app.action_section("account")
+            await until(pilot, entered.is_set)
+            app.set_client(NewAccount())
+            await until(pilot, lambda: (app.account_info or {}).get("name") == "New account")
+        finally:
+            release.set()
+        await settle(pilot)
+        current = rendered(app, "#acct-current")
+        assert "New account" in current and "new-plan" in current
+        assert "Old account" not in current and "old-plan" not in current
 
 
 async def test_account_shows_masked_key_and_switches_server(tmp_path):
