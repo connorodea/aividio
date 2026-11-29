@@ -55,7 +55,10 @@ def cpu_limits(timeout: int):
 def _threads() -> list[str]:
     from video_studio.config import get_settings
 
-    return ["-threads", str(max(1, get_settings().render_threads))]
+    # FFmpeg chooses filter workers separately from codec threads. On a many-caption
+    # graph its automatic choice can exhaust the worker's process limit.
+    limit = str(max(1, get_settings().render_threads))
+    return ["-threads", limit, "-filter_threads", limit, "-filter_complex_threads", limit]
 
 
 class RenderError(RuntimeError):

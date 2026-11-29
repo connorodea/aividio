@@ -367,6 +367,29 @@ export const chromium = {{
     return path
 
 
+def test_browser_status_recovers_at_the_same_module_path(tmp_path, monkeypatch):
+    if shutil.which("node") is None:
+        pytest.skip("node not on PATH")
+    _write_fake_playwright(tmp_path / "broken.mjs", crash_in_new_page=True)
+    _write_fake_playwright(tmp_path / "healthy.mjs", crash_in_new_page=False)
+    entry = tmp_path / "playwright.mjs"
+    entry.write_text(
+        'import { existsSync } from "node:fs";\n'
+        'const ready = existsSync(new URL("./ready", import.meta.url));\n'
+        'export const { chromium } = await import(ready ? "./healthy.mjs" : "./broken.mjs");\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VS_PLAYWRIGHT_MODULE", str(entry))
+    ready = tmp_path / "ready"
+    ok, reason = browser_status()
+    assert not ok and "disconnect" in reason.lower()
+    ready.touch()
+    assert browser_status() == (True, "")
+    # The same healthy runtime keeps its cached success.
+    ready.unlink()
+    assert browser_status() == (True, "")
+
+
 def test_browser_status_detects_newpage_crash_and_respects_env_override(tmp_path, monkeypatch):
     if shutil.which("node") is None:
         pytest.skip("node not on PATH")

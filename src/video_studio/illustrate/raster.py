@@ -9,8 +9,6 @@ import tempfile
 import time
 from pathlib import Path
 
-from PIL import Image
-
 from video_studio.graphics import render as graphics
 from video_studio.illustrate.build import validate_canvas
 
@@ -20,13 +18,8 @@ _STILL_CSP = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src
 
 def valid_png(path: Path, width: int, height: int, max_bytes: int) -> bool:
     try:
-        if path.stat().st_size > max_bytes:
-            return False
-        with Image.open(path, formats=["PNG"]) as image:
-            if image.size != (width, height):
-                return False
-            image.verify()
-    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        graphics.verify_still_image(path, "PNG", (width, height), max_bytes)
+    except graphics.GraphicsRenderError:
         return False
     return True
 

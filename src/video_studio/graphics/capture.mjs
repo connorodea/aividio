@@ -30,6 +30,7 @@ const CHROMIUM_ARGS = [
 ];
 
 const MAX_CONSOLE_ERRORS = 32;
+const CAPTURE_SURFACE_ERROR = "page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot";
 let activeBrowser = null;
 let closing = false;
 
@@ -62,6 +63,19 @@ function writeFrame(png) {
   return new Promise((resolve, reject) => {
     process.stdout.write(Buffer.concat([header, png]), (error) => (error ? reject(error) : resolve()));
   });
+}
+
+async function capturePng(page, options) {
+  try {
+    return await page.screenshot(options);
+  } catch (error) {
+    const reason = error?.message?.split("\n", 1)[0];
+    if (reason !== CAPTURE_SURFACE_ERROR || page.isClosed()) {
+      throw error;
+    }
+    // Retry only the capture. A second seek would run the scene's frame callbacks twice.
+    return page.screenshot(options);
+  }
 }
 
 function withTimeout(promise, ms, label) {
@@ -113,7 +127,7 @@ if (first === "--probe") {
       }
     });
     await page.setContent("<!doctype html><p>ok</p>", { waitUntil: "load", timeout: 10_000 });
-    await page.screenshot({ type: "png", scale: "css" });
+    await capturePng(page, { type: "png", scale: "css" });
   } catch (error) {
     closing = true;
     clearTimeout(probeWatchdog);
@@ -239,7 +253,7 @@ try {
     if (firstPageError !== null) {
       throw new Error(`uncaught page error: ${firstPageError}`);
     }
-    const png = await page.screenshot({
+    const png = await capturePng(page, {
       type: "png",
       omitBackground: cfg.transparent,
       scale: "css",

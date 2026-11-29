@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import io
+import json
 import shutil
 import subprocess
+import sys
 
 import pytest
 from PIL import Image
@@ -145,3 +147,70 @@ def test_real_creative_png_and_jpeg_selected_frame(tmp_path):
                 assert r > 230 and g < 25 and b < 25
                 assert min(image.convert("RGB").getpixel((0, 0))) > 245
     assert (tmp_path / "first.png").read_bytes() == (tmp_path / "repeat.png").read_bytes()
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("failure", ["damaged_packet", "short_video", "wrong_canvas", "wrong_codec"])
+def test_invalid_motion_preserves_published_output(tmp_path, monkeypatch, chromium, failure):
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("ffmpeg/ffprobe unavailable")
+    spec = _scene(frames=3)
+    fixture = tmp_path / "fixture.mp4"
+    size = "32x64" if failure == "wrong_canvas" else "64x64"
+    count = "2" if failure == "short_video" else "3"
+    codec = "mpeg4" if failure == "wrong_codec" else "libx264"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc2=s={size}:r=12",
+            "-frames:v",
+            count,
+            "-c:v",
+            codec,
+            "-threads",
+            "1",
+            str(fixture),
+        ],
+        check=True,
+        timeout=30,
+    )
+    if failure == "damaged_packet":
+        packet = json.loads(
+            subprocess.check_output(
+                [
+                    ffprobe,
+                    "-v",
+                    "error",
+                    "-show_packets",
+                    "-show_entries",
+                    "packet=pos,size",
+                    "-of",
+                    "json",
+                    str(fixture),
+                ],
+                timeout=30,
+            )
+        )["packets"][-1]
+        with fixture.open("r+b") as handle:
+            handle.seek(int(packet["pos"]))
+            handle.write(bytes([255]) * int(packet["size"]))
+
+    # Keep the real capture, framing, process cleanup and publication. Substitute only
+    # an encoder that exits successfully after leaving the bad movie in staging.
+    def encoder(_ffmpeg, _spec, staging):
+        script = "import shutil,sys; sys.stdin.buffer.read(); shutil.copyfile(sys.argv[1], sys.argv[2])"
+        return [sys.executable, "-c", script, str(fixture), str(staging)]
+
+    monkeypatch.setattr(graphics, "_ffmpeg_command", encoder)
+    target = tmp_path / "published.mp4"
+    target.write_bytes(b"previous version")
+    with pytest.raises(graphics.GraphicsRenderError, match="invalid encoded scene video"):
+        graphics.render_scene(spec, target, timeout_s=30)
+    assert target.read_bytes() == b"previous version"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["fixture.mp4", "published.mp4"]

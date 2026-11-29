@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import time
+import zlib
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,32 @@ def test_raster_propagates_validated_operator_browser(tmp_path, monkeypatch, ove
     out = tmp_path / "result.png"
     assert rasterize_svg(compose_scene("<g/>", canvas=(64, 64)), out, width=64, height=64) == out
     assert out.is_file()
+
+
+def test_undecodable_svg_screenshot_preserves_previous_png(tmp_path, monkeypatch):
+    entry = tmp_path / "playwright.mjs"
+    entry.touch()
+    monkeypatch.setenv(graphics.PLAYWRIGHT_ENV, str(entry))
+    out = tmp_path / "scene.png"
+    Image.new("RGB", (64, 64), "green").save(out)
+    previous = out.read_bytes()
+    # Keep PNG structure and chunk CRCs valid but make IDAT undecodable.
+    damaged = bytearray(previous)
+    chunk = damaged.index(b"IDAT")
+    end = chunk + 4 + int.from_bytes(damaged[chunk - 4 : chunk], "big")
+    damaged[chunk + 4] = 0
+    damaged[end : end + 4] = zlib.crc32(damaged[chunk:end]).to_bytes(4, "big")
+    with Image.open(io.BytesIO(damaged)) as image:
+        image.verify()
+
+    def capture(_node, config, _home, _deadline, _timeout):
+        Path(json.loads(config.read_text())["still"]["path"]).write_bytes(damaged)
+
+    monkeypatch.setattr("video_studio.illustrate.raster._capture_still", capture)
+    with pytest.raises(graphics.GraphicsRenderError, match="invalid SVG screenshot"):
+        rasterize_svg(compose_scene("<g/>", canvas=(64, 64)), out, width=64, height=64)
+    assert out.read_bytes() == previous
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["playwright.mjs", "scene.png"]
 
 
 def test_invalid_operator_browser_refused_before_raster_spawn(tmp_path, monkeypatch):

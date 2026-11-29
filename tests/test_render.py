@@ -263,6 +263,20 @@ def test_hdr_clip_does_not_drop_later_captions(tmp_path):
         assert (v.get("color_transfer"), v.get("color_primaries")) == ("bt709", "bt709"), seg.name
 
 
+@pytest.mark.parametrize(("configured", "expected"), [(0, "1"), (3, "3")])
+def test_filter_and_codec_threads_share_the_worker_limit(monkeypatch, configured, expected):
+    from video_studio import config
+    from video_studio.render import _threads
+
+    monkeypatch.setattr(config, "get_settings", lambda: Settings(render_threads=configured))
+    options = _threads()
+    assert dict(zip(options[::2], options[1::2], strict=True)) == {
+        "-threads": expected,
+        "-filter_threads": expected,
+        "-filter_complex_threads": expected,
+    }
+
+
 def test_ffmpeg_cpu_cap_allows_every_core_for_the_wall_timeout(monkeypatch):
     from video_studio.render import cpu_seconds
 

@@ -56,17 +56,19 @@ Example using an already authorized stored snapshot:
 
 ```python
 from video_studio.graphics.creative_design import (
-    bind_design, compile_design, parse_design, parse_values,
+    bind_design,
+    compile_design,
+    parse_design,
+    parse_values,
 )
 
 design = parse_design(stored_snapshot_bytes)
 reference = design.reference  # Normally read the caller-pinned stored reference.
-values = parse_values(b'''{"overrides":[
+values = parse_values(b"""{"overrides":[
   {"kind":"text","name":"headline","value":"A new explanation"},
   {"kind":"color","name":"accent","value":"#3977DD"}
-]}''')
-scene = compile_design(design, reference, values, still_frame=12,
-                       resolved_images=authorized_active_image_bytes)
+]}""")
+scene = compile_design(design, reference, values, still_frame=12, resolved_images=authorized_active_image_bytes)
 ```
 
 The adapter must authorize image bytes before passing them to the compiler.
@@ -116,6 +118,12 @@ parser rejects unknown schema versions today. This module has no persisted
 design records or database migration to execute.
 
 ## Verification
+
+Motion exports require FFmpeg and ffprobe. Before replacing the destination, the
+renderer decodes the staged H.264 or ProRes movie and checks its frame count,
+dimensions, pixel format, duration and presentation timestamps. A failed check
+preserves the previous output. Still exports validate the image structure and
+decode its pixels before replacement.
 
 `tests/test_creative_design.py` covers immutable branded variants, reference
 refusal, responsive geometry and fit, typed bounds, duplicate keys/targets,

@@ -1,5 +1,6 @@
 """Job-local PNGs rendered from pre-written doodle scenes."""
 
+import contextlib
 import fcntl
 import json
 from collections.abc import Callable, Mapping
@@ -59,7 +60,12 @@ class SvgKitMediaProvider:
             path = out_dir / "doodle" / f"{scene_digest(svg)}.png"
             path.parent.mkdir(parents=True, exist_ok=True)
             # A lock per digest also deduplicates simultaneous requests from director workers or a resumed job.
-            with path.with_suffix(".lock").open("a") as lock:
+            # Lock an existing file description. Concurrent creation-mode opens can
+            # each acquire an exclusive flock on a Docker Desktop bind mount.
+            lock_path = path.with_suffix(".lock")
+            with contextlib.suppress(FileExistsError):
+                lock_path.touch(exist_ok=False)
+            with lock_path.open("r+b") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 if not valid_png(path, width, height, MAX_PNG_BYTES):
                     rasterize_svg(svg, path, width=width, height=height, timeout_s=self._timeout_s)
