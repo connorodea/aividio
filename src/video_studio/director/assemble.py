@@ -5,8 +5,10 @@ of the finished audio with the script (when Whisper is installed) and has a visi
 failed final QA re-runs assembly once with the fixes it can make (narration gain, caption box).
 """
 
+import hashlib
 import json
 import logging
+import math
 import re
 import shutil
 import subprocess
@@ -14,11 +16,13 @@ from pathlib import Path
 
 from video_studio.director import prompts
 from video_studio.director.context import Ctx, checked, judged
+from video_studio.director.duration import DEFAULT_MAX_S
 from video_studio.director.llm import CapReached
-from video_studio.director.measure import measure, sample_frames
+from video_studio.director.measure import Stretch, measure, sample_frames
 from video_studio.director.models import (
     Assembly,
     AssetSet,
+    Brief,
     FinalQA,
     FinalReview,
     GateResult,
@@ -27,6 +31,7 @@ from video_studio.director.models import (
     Timing,
     Voice,
 )
+from video_studio.director.review_batches import review_scene_batches
 from video_studio.effects import EffectsSpec, load_library, plan_effects
 from video_studio.providers.base import ProviderError
 from video_studio.render import RenderError, render, verify_output
@@ -174,9 +179,10 @@ def build_timeline(ctx: Ctx, gain_db: float, caption_box: bool, dropped: list[st
             [t.start_ms for t in timing.shots[1:]],
             timing.duration_ms,
         )
+    width, height = ctx.template.canvas
     tl = Timeline(
-        width=1080,
-        height=1920,
+        width=width,
+        height=height,
         duration_ms=timing.duration_ms,
         assets=tl_assets,
         items=items,
@@ -218,7 +224,7 @@ def run_assembly(ctx: Ctx, feedback: str) -> Assembly:
         gain, box = prior_asm.narration_gain_db, prior_asm.caption_box
         lufs = previous.media.get("loudness_lufs")
         lo, hi = -26.0, -14.0
-        if isinstance(lufs, (int, float)) and not lo <= lufs <= hi:
+        if isinstance(lufs, (int, float)) and math.isfinite(lufs) and not lo <= lufs <= hi:
             gain = round(gain + (-16.0 - lufs), 1)
         if previous.review and sum(not f.caption_legible for f in previous.review.frames) > 0:
             box = True
@@ -330,14 +336,66 @@ def _transcript(ctx: Ctx, out: Path) -> str | None:
     return " ".join(w.text for w in aligner.words(wav))
 
 
+def _qa_sample_times(visuals: list[VisualClip]) -> list[float]:
+    """Sample at most QA_FRAMES shot midpoints, including the opening and closing shots."""
+    count = len(visuals)
+    if not count:
+        raise ProviderError("Final QA has no visual shots to review", retryable=False)
+    if count <= QA_FRAMES:
+        picks = visuals
+    else:
+        # The old fixed stride could omit the entire ending (e.g. 15 shots -> only shots 1-8).
+        picks = [visuals[i * (count - 1) // (QA_FRAMES - 1)] for i in range(QA_FRAMES)]
+    return [(v.start_ms + v.duration_ms / 2) / 1000 for v in picks]
+
+
+def _validate_frame_review(review: FinalReview, count: int) -> None:
+    """A total score is not sufficient if the reviewer omits or duplicates sampled frames."""
+    if sorted(f.index for f in review.frames) != list(range(count)):
+        raise ProviderError("Final QA must score every sampled frame exactly once", retryable=False)
+
+
+def _deterministic_problems(qa: FinalQA) -> list[str]:
+    problems = list(qa.media.get("problems", []))
+    if qa.caption_overlaps:
+        problems.append(f"{qa.caption_overlaps} caption overlap(s)")
+    problems += [f"script line {i} is missing from the audio" for i in qa.unheard_lines]
+    if qa.transcript_wer is not None and qa.transcript_wer > MAX_WER:
+        problems.append(f"transcript differs from the script (word error rate {qa.transcript_wer:.0%})")
+    return problems
+
+
+def _terminal_qa_failure(qa: FinalQA, problems: list[str]) -> bool:
+    # Assembly can change gain and caption contrast, but cannot recover missing
+    # speech, broken timing, or invalid pictures. Silence has no finite gain fix.
+    lufs = qa.media.get("loudness_lufs")
+    finite = isinstance(lufs, (int, float)) and math.isfinite(lufs)
+    return any(not (p.startswith("loudness ") and finite) for p in problems)
+
+
+def _qa_artifact_hashes(job_dir: Path) -> dict[str, str]:
+    """Bind the QA result to the exact rendered bytes and the timeline that was reviewed."""
+    hashes = {}
+    for name in ("output.mp4", "timeline.json"):
+        try:
+            with (job_dir / name).open("rb") as artifact:
+                hashes[name] = hashlib.file_digest(artifact, "sha256").hexdigest()
+        except OSError as exc:
+            raise ProviderError(f"Final QA cannot read {name}", retryable=False) from exc
+    return hashes
+
+
 def run_final_qa(ctx: Ctx, feedback: str) -> FinalQA:
     from video_studio.director.shots import final_script
 
+    ctx.check_cancelled("final_qa")
     a: Assembly = ctx.artifacts["assembly"]  # type: ignore[assignment]
     out = ctx.job_dir / a.output
+    hashes = _qa_artifact_hashes(ctx.job_dir)
     tl = Timeline.model_validate_json((ctx.job_dir / a.timeline).read_text())
     ctx.note("final_qa", 0.1, "measuring")
     report = measure(out)
+    ctx.check_cancelled("final_qa")
     # The closing sources card is a still panel by design; a frozen stretch inside it is not a defect.
     cards = [
         (c.start_ms / 1000 - 0.3, (c.start_ms + c.duration_ms) / 1000 + 0.3) for c in tl.cards() if c.role == "sources"
@@ -345,6 +403,7 @@ def run_final_qa(ctx: Ctx, feedback: str) -> FinalQA:
     report.frozen = [f for f in report.frozen if not any(a <= f.start_s and f.end_s <= b for a, b in cards)]
     script = final_script(ctx)
     heard = _transcript(ctx, out)
+    ctx.check_cancelled("final_qa")
     # Whisper writes numbers as digits ("17.3%") while `say` spells them out: compare with both forms.
     error_rate = None
     if heard is not None:
@@ -357,48 +416,79 @@ def run_final_qa(ctx: Ctx, feedback: str) -> FinalQA:
         for i, line in enumerate(script.lines)
         if heard is not None and not (was_heard(line.text, heard) or was_heard(line.spoken, heard))
     ]
-    review = None
-    if ctx.director.can_afford("vision"):  # about a cent: kept in saver mode, dropped only at the cap
-        visuals = tl.visuals()
-        step = max(1, len(visuals) // QA_FRAMES)
-        picks = visuals[::step][:QA_FRAMES]
-        times = [(v.start_ms + v.duration_ms / 2) / 1000 for v in picks]
-        frames = sample_frames(out, times, ctx.job_dir / "work" / "qa")
-        caps = tl.captions()
+    narration_spans = [
+        Stretch(c.start_ms / 1000, (c.start_ms + c.duration_ms) / 1000) for c in tl.audio() if c.asset_id == "narration"
+    ]
+    qa = FinalQA(
+        media={**report.to_dict(narration_spans=narration_spans), "artifact_sha256": hashes},
+        transcript_wer=error_rate,
+        unheard_lines=unheard,
+        caption_overlaps=_caption_overlaps(tl),
+    )
+    if _terminal_qa_failure(qa, _deterministic_problems(qa)):
+        return qa  # Do not spend on vision when a deterministic failure is terminal.
+    brief = ctx.artifacts.get("brief")
+    extended = isinstance(brief, Brief) and brief.length_s > DEFAULT_MAX_S
+    caps = tl.captions()
+
+    def review_batch(offset: int, times: list[float]) -> FinalReview | None:
+        ctx.check_cancelled("final_qa")
+        if not ctx.director.can_afford("vision"):
+            return None
+        dest = ctx.job_dir / "work" / "qa"
+        if extended:
+            dest /= f"batch_{offset:03d}"
+        frames = sample_frames(out, times, dest)
+        ctx.check_cancelled("final_qa")
         listing = []
         for i, t in enumerate(times):
             ms = t * 1000
             said = next((c.text for c in caps if c.start_ms <= ms < c.start_ms + c.duration_ms), "(no caption)")
             listing.append(f"{i}. at {t:.1f}s, caption: {said!r}")
         ctx.note("final_qa", 0.6, "reviewing frames")
+        system = prompts.FINAL
+        if extended:
+            system = system.replace("vertical short-form video", "educational video segment").replace(
+                "video as a whole", "segment as a whole"
+            )
         try:
             review = ctx.director.ask(
                 "final_qa",
                 "vision",
-                prompts.FINAL,
-                f"Video topic: {ctx.topic}\nFrames:\n" + "\n".join(listing),
+                system,
+                f"Video topic: {ctx.topic}\nScore each numbered frame exactly once.\nFrames:\n" + "\n".join(listing),
                 FinalReview,
                 0.0,
                 [f.read_bytes() for f in frames],
             )
-        except CapReached:  # at the cap the media checks still run; the frame review is skipped (degraded)
-            review = None
-    return FinalQA(
-        media=report.to_dict(),
-        review=review,
-        transcript_wer=error_rate,
-        unheard_lines=unheard,
-        caption_overlaps=_caption_overlaps(tl),
-    )
+        except CapReached:
+            ctx.check_cancelled("final_qa")
+            return None
+        ctx.check_cancelled("final_qa")
+        _validate_frame_review(review, len(times))
+        return review
+
+    visuals = tl.visuals()
+    if extended:
+        # The ordinary short-form sample can omit dozens of scenes in a long episode.
+        # Check each rendered clip, in bounded requests under the existing director cap.
+        times = [(v.start_ms + v.duration_ms / 2) / 1000 for v in visuals]
+        review = review_scene_batches(times, review_batch)
+    else:
+        review = review_batch(0, _qa_sample_times(visuals)) if ctx.director.can_afford("vision") else None
+    ctx.check_cancelled("final_qa")
+    if _qa_artifact_hashes(ctx.job_dir) != hashes:
+        raise ProviderError("Final QA artifacts changed during review", retryable=False)
+    qa.review = review
+    return qa
 
 
 def gate_final_qa(ctx: Ctx, qa: FinalQA) -> GateResult:
-    deterministic = list(qa.media.get("problems", []))
-    if qa.caption_overlaps:
-        deterministic.append(f"{qa.caption_overlaps} caption overlap(s)")
-    deterministic += [f"script line {i} is missing from the audio" for i in qa.unheard_lines]
-    if qa.transcript_wer is not None and qa.transcript_wer > MAX_WER:
-        deterministic.append(f"transcript differs from the script (word error rate {qa.transcript_wer:.0%})")
+    deterministic = _deterministic_problems(qa)
+    if _terminal_qa_failure(qa, deterministic):
+        gate = checked(deterministic)
+        gate.final = True
+        return gate
     threshold = ctx.director.config.threshold("final_qa", FINAL_THRESHOLD)
     if qa.review is None:
         return judged(None, threshold, [], deterministic=deterministic)
@@ -470,10 +560,78 @@ def run_publish(ctx: Ctx, feedback: str) -> Published:
     cues = [Cue(c.text, c.start_ms, c.duration_ms) for c in tl.captions()]
     cues += [Cue(c.srt_text(), c.start_ms, c.duration_ms) for c in tl.cards() if c.role == "sources"]
     (ctx.job_dir / "captions.srt").write_text(to_srt(cues))
+    files = _publish_files(ctx)
+    return Published(files=files, sidecar_sha256=_publish_sidecar_hashes(ctx.job_dir, files))
+
+
+def _publish_files(ctx: Ctx) -> list[str]:
     files = ["output.mp4", "captions.srt", "timeline.json", "script.json", "media.json", "narration.json"]
-    files += [n for n in ("research.json", "verification.json", "description.txt") if (ctx.job_dir / n).exists()]
-    return Published(files=files)
+    # A researched episode must ship its evidence even if a file disappeared
+    # between verification and publication. Never silently omit a required file.
+    if ctx.sheet is not None:
+        files += ["research.json", "verification.json", "description.txt"]
+    return files
+
+
+def _publish_sidecar_hashes(job_dir: Path, files: list[str]) -> dict[str, str]:
+    """Bind exported metadata and captions; final QA already binds the video and timeline."""
+    hashes = {}
+    for name in files:
+        if name in {"output.mp4", "timeline.json"}:
+            continue
+        try:
+            with (job_dir / name).open("rb") as artifact:
+                hashes[name] = hashlib.file_digest(artifact, "sha256").hexdigest()
+        except OSError as exc:
+            raise ProviderError(f"Publication cannot read {name}", retryable=False) from exc
+    return hashes
 
 
 def gate_publish(ctx: Ctx, p: Published) -> GateResult:
-    return checked([f"{n} is missing" for n in p.files if not (ctx.job_dir / n).is_file()])
+    expected = _publish_files(ctx)
+    problems = [f"{name} is missing from the publish manifest" for name in expected if name not in p.files]
+    if len(p.files) != len(set(p.files)) or set(p.files) - set(expected):
+        problems.append("Unexpected or duplicate file in publish manifest")
+    for name in expected:
+        path = ctx.job_dir / name
+        try:
+            if not path.is_file() or path.stat().st_size == 0:
+                problems.append(f"{name} is missing or empty")
+        except OSError:
+            problems.append(f"{name} could not be read")
+    if not problems:
+        qa = ctx.artifacts.get("final_qa")
+        reviewed = qa.media.get("artifact_sha256") if isinstance(qa, FinalQA) else None
+        if not reviewed:
+            problems.append("Final QA has no artifact binding; review the rendered video again")
+        else:
+            try:
+                if _qa_artifact_hashes(ctx.job_dir) != reviewed:
+                    problems.append("Published video or timeline differs from final QA")
+            except ProviderError as exc:
+                problems.append(str(exc))
+    if ctx.sheet is not None and not problems:
+        try:
+            audit = json.loads((ctx.job_dir / "verification.json").read_text())
+            script = json.loads((ctx.job_dir / "script.json").read_text())
+            final = audit["final"]
+            lines = final["sentences"]
+            if (
+                audit["passed"] is not True
+                or final["title"] != script["title"]
+                or [line["text"] for line in lines] != script["sentences"]
+                or [line["claims"] for line in lines] != script["claims"]
+            ):
+                problems.append("Research verification does not approve the published script")
+        except (OSError, ValueError, KeyError, TypeError):
+            problems.append("Research verification cannot be read or is invalid")
+    if not problems:
+        try:
+            if _publish_sidecar_hashes(ctx.job_dir, expected) != p.sidecar_sha256:
+                problems.append("Published sidecars differ from the saved export binding")
+        except ProviderError as exc:
+            problems.append(str(exc))
+    gate = checked(problems)
+    # Publication can rewrite the manifest but cannot recreate upstream evidence.
+    gate.final = not gate.passed
+    return gate

@@ -46,7 +46,8 @@ class Settings(BaseSettings):
     script_provider: Literal["deterministic", "openrouter", "openai_compatible"] = "deterministic"
     # replicate and fal both mean "AI visuals": Replicate first when its token is set, then fal when its key is set,
     # then free stock (Pexels, else procedural).
-    media_provider: Literal["procedural", "pexels", "pixabay", "replicate", "fal"] = "procedural"
+    media_provider: Literal["procedural", "doodle", "pexels", "pixabay", "replicate", "fal"] = "procedural"
+    doodle_scenes_file: Path | None = None  # operator-provided JSON object mapping scene IDs to SVG fragments
     # fish_audio narrates with Deepgram as the backup when its key is set (pipeline._fish_audio). deepgram alone is
     # also a choice. espeak and kokoro are never used as a fallback.
     tts_provider: Literal["espeak", "kokoro", "fish_audio", "deepgram"] = "espeak"

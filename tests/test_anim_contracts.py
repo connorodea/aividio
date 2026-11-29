@@ -26,6 +26,7 @@ from video_studio.anim.contracts import (
     Format,
     episode_problems,
 )
+from video_studio.illustrate.character import default_sheet
 
 ROOT = Path(__file__).resolve().parents[1]
 KIT = ROOT / "docs" / "animation-studio"
@@ -106,6 +107,7 @@ CAST = {
     ],
     "locations": [{"id": "tank", "description": "Inside the tank, above the water line.", "is_new": True}],
 }
+DOODLE_SHEET = default_sheet().model_dump(mode="json")
 SCRIPT = {
     "title": "The Flush",
     "word_count": 9,
@@ -180,6 +182,11 @@ INVALID = [
     ("cast", ("locations",), []),
     ("cast", ("locations", 0, "description"), "a tank"),
     ("cast", ("locations", 0, "is_new"), "<delete>"),
+    ("cast", ("doodle_sheet",), {**DOODLE_SHEET, "heads": ["head-missing"]}),
+    ("cast", ("doodle_sheet",), {**DOODLE_SHEET, "bodies": ["head-neutral"]}),
+    ("cast", ("doodle_sheet",), {**DOODLE_SHEET, "props": ["prop-missing"]}),
+    ("cast", ("doodle_sheet",), {**DOODLE_SHEET, "accent": "#010203"}),
+    ("cast", ("doodle_sheet",), {**DOODLE_SHEET, "stroke_width": {"min": 0, "max": 8}}),
     ("dialogue_script", ("title",), ""),
     ("dialogue_script", ("title",), "t" * 121),
     ("dialogue_script", ("word_count",), 0),
@@ -239,6 +246,14 @@ def test_what_the_model_writes_passes_the_schema_and_is_the_same_document(name: 
     assert written == doc
 
 
+@pytest.mark.parametrize("sheet", [None, {**DOODLE_SHEET, "glasses": True, "props": ["prop-paper"]}])
+def test_cast_doodle_sheet_round_trips(sheet):
+    doc = {**CAST, "doodle_sheet": sheet}
+    assert schema_errors("cast", doc) == []
+    assert Cast.model_validate(doc).to_contract() == doc
+    assert Cast.model_validate_json(json.dumps(doc)).to_contract() == doc
+
+
 @pytest.mark.parametrize(("name", "path", "value"), INVALID, ids=lambda v: str(v)[:40])
 def test_an_invalid_document_fails_the_schema_and_the_model(name: str, path: tuple, value: object) -> None:
     model, doc = VALID[name]
@@ -269,6 +284,10 @@ def _walk(model: type[BaseModel], schema: dict, where: str, defs: dict) -> list[
         out.append(f"{where}: model requires {sorted(model_required)}, schema requires {sorted(required)}")
     for name, field in fields.items():
         sub = schema["properties"].get(name, {})
+        if "anyOf" in sub:
+            non_null = [option for option in sub["anyOf"] if option.get("type") != "null"]
+            if len(non_null) == 1:
+                sub = non_null[0]
         while "$ref" in sub:
             sub = defs[sub["$ref"].rsplit("/", 1)[1]]
         if sub.get("type") == "array":

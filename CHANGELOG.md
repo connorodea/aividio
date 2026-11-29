@@ -11,6 +11,10 @@ regenerated from `origin/main` by `python scripts/update_changelog.py`, which th
 
 ### Added
 
+- illustrate: bundle the doodle SVG kit and validate scene fragments before composition (VS-15-002)
+- render: add eased still-image camera motions and template-defined director canvases (VS-15-002)
+- illustrate: add opt-in doodle media from pre-written SVG scenes with bounded Chromium capture and job-local PNG caching (VS-15-002)
+- illustrate: add an episode doodle character sheet and enforce its component and styling rules offline (VS-15-002)
 - tts: Deepgram voice as the backup when Fish Audio fails (#224)
 - scout: faceless niche scout, slice 1 (UPS-692) (#223)
 - record: record yourself with Cap and send it to FilmFusion (no Cap code copied) (#222)

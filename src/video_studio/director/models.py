@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field
 
+from video_studio.director.pacing import MAX_SCRIPT_LINES, MAX_SHOTS
 from video_studio.director.speech import pronounce
 
 Score = float  # 0-10 on every rubric
@@ -89,7 +90,7 @@ class Line(BaseModel):
 
 class DirectorScript(BaseModel):
     title: str = Field(min_length=1, max_length=120)
-    lines: list[Line] = Field(min_length=3, max_length=40)
+    lines: list[Line] = Field(min_length=3, max_length=MAX_SCRIPT_LINES)
 
     @property
     def words(self) -> int:
@@ -130,12 +131,12 @@ class Shot(BaseModel):
 
 class ShotList(BaseModel):
     style: StyleBible
-    shots: list[Shot] = Field(min_length=3, max_length=60)
+    shots: list[Shot] = Field(min_length=3, max_length=MAX_SHOTS)
 
 
 class Candidate(BaseModel):
     id: str
-    source: str  # pexels_video | pexels_photo | replicate | fal | openrouter_image | procedural
+    source: str  # pexels_video | pexels_photo | replicate | fal | openrouter_image | procedural | doodle-kit
     kind: Literal["image", "video"]
     thumb: str  # path relative to the job dir
     url: str | None = None  # remote file to download when chosen (stock)
@@ -328,3 +329,4 @@ class FinalQA(BaseModel):
 
 class Published(BaseModel):
     files: list[str]
+    sidecar_sha256: dict[str, str] = Field(default_factory=dict)

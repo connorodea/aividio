@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 
 import httpx
+import pytest
 from PIL import Image
 
 from video_studio.director.media import PexelsStock
@@ -185,6 +186,15 @@ def test_landscape_previews_are_cropped_and_sharp_files_chosen(tmp_path):
     ]
     assert PexelsStock._video_file({"video_files": files})["link"] == "https://v/uhd.mp4"
     assert PexelsStock._video_file({"video_files": files[:1]})["link"] == "https://v/hd.mp4"
+    assert PexelsStock._video_file({"video_files": files}, (1920, 1080))["link"] == "https://v/hd.mp4"
+
+
+def test_pexels_photo_preview_and_download_follow_landscape_canvas(tmp_path):
+    stock = PexelsStock("key", client=_client([]))
+    photos = stock.search("octopus", "image", 1, 1, tmp_path, set(), canvas=(1920, 1080))
+    assert photos[0].url.endswith("h=1080&w=1920")
+    with Image.open(photos[0].thumb) as im:
+        assert im.size == (320, 180)
 
 
 def test_fal_refusal_marks_ai_images_unavailable(tmp_path):
@@ -216,13 +226,15 @@ def test_one_clip_fetched_by_two_shots_at_once_downloads_once(tmp_path):
     assert sum(u.endswith(".mp4") for u in seen) == 1
 
 
-def test_openrouter_images_decode_one_vertical_image_and_report_cost(tmp_path):
+@pytest.mark.parametrize("canvas, ratio", [((1080, 1920), "9:16"), ((1920, 1080), "16:9")])
+def test_openrouter_images_follow_canvas_and_report_cost(tmp_path, canvas, ratio):
     import base64
 
     from video_studio.director.media import OpenRouterImages
 
     buf = io.BytesIO()
-    Image.new("RGB", (768, 1376), (5, 60, 90)).save(buf, format="PNG")
+    size = tuple(d * 2 // 3 for d in canvas)
+    Image.new("RGB", size, (5, 60, 90)).save(buf, format="PNG")
     sent: list[dict] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -235,7 +247,103 @@ def test_openrouter_images_decode_one_vertical_image_and_report_cost(tmp_path):
         )
 
     src = OpenRouterImages("key", "google/x-image", client=httpx.Client(transport=httpx.MockTransport(handler)))
-    found, cost = src.generate("an octopus arm on coral", 1, tmp_path, "s1-p1")
-    assert cost == 0.0333 and len(found) == 1 and found[0].kind == "image" and found[0].height == 1376
-    assert sent[0]["image_config"] == {"aspect_ratio": "9:16"} and sent[0]["modalities"] == ["image", "text"]
+    found, cost = src.generate("an octopus arm on coral", 1, tmp_path, "s1-p1", canvas=canvas)
+    assert cost == 0.0333 and len(found) == 1 and found[0].kind == "image"
+    assert (found[0].width, found[0].height) == size
+    assert sent[0]["image_config"] == {"aspect_ratio": ratio} and sent[0]["modalities"] == ["image", "text"]
     assert Path(found[0].path).exists() and Path(found[0].thumb).exists()
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_calls", "passed"),
+    [
+        ("valid", 1, True),
+        ("low", 1, False),
+        ("text", 1, False),
+        ("missing_score", 1, False),
+        ("duplicate_score", 1, False),
+        ("wrong_index", 1, False),
+        ("cap", 0, False),
+        ("cap_race", 1, False),
+        ("missing_asset", 0, False),
+        ("wrong_source", 0, False),
+    ],
+)
+def test_bound_doodle_requires_exact_vision_review(monkeypatch, case, expected_calls, passed):
+    from types import SimpleNamespace
+
+    from tests import director_fixtures as fx
+    from video_studio.director import media
+    from video_studio.director.llm import CapReached
+    from video_studio.director.models import AssetSet, Candidate, CandidateScore, ShotList, VisionVerdict
+
+    shots = ShotList.model_validate(next(r["reply"] for r in fx.scripted() if r["step"] == "shots"))
+    shot = shots.shots[0]
+    shots = shots.model_copy(update={"shots": [shot]})
+    ctx = SimpleNamespace(
+        deps=SimpleNamespace(fallback_media=SimpleNamespace(name="doodle")),
+        director=SimpleNamespace(can_afford=lambda role: case != "cap"),
+        check_cancelled=lambda stage: None,
+        artifacts={"shots": shots},
+    )
+    candidate = Candidate(
+        id="local",
+        source="procedural" if case == "wrong_source" else media.DOODLE_SOURCE,
+        kind="image",
+        thumb="thumb.jpg",
+        path="scene.png",
+        license="generated",
+    )
+    score = CandidateScore(
+        index=1 if case == "wrong_index" else 0,
+        relevance=4 if case == "low" else 8,
+        quality=8,
+        style=8,
+        text_in_image=case == "text",
+    )
+    calls = []
+
+    def judge(*args):
+        calls.append(args)
+        if case == "cap_race":
+            raise CapReached("fixture cap")
+        scores = [] if case == "missing_score" else [score, score] if case == "duplicate_score" else [score]
+        return VisionVerdict(candidates=scores, better_query="must not substitute")
+
+    monkeypatch.setattr(media, "judge_candidates", judge)
+    monkeypatch.setattr(media, "candidates_for", lambda *a, **kw: pytest.fail("must not replace a bound scene"))
+    judged = media._judge_shot(ctx, shot, "line", shots.style, [] if case == "missing_asset" else [candidate])
+    gate = media.gate_vision(ctx, AssetSet(choices=media._assign([judged])))
+    assert gate.passed is passed
+    assert not gate.degraded
+    assert gate.final is (not passed)
+    assert len(calls) == expected_calls
+    assert judged.attempts == 1
+
+
+def test_bound_doodle_gate_rejects_borrowed_or_incomplete_choices():
+    from types import SimpleNamespace
+
+    from tests import director_fixtures as fx
+    from video_studio.director import media
+    from video_studio.director.models import AssetSet, Candidate, CandidateScore, ShotChoice, ShotList
+
+    shots = ShotList.model_validate(next(r["reply"] for r in fx.scripted() if r["step"] == "shots"))
+    ctx = SimpleNamespace(
+        deps=SimpleNamespace(fallback_media=SimpleNamespace(name="doodle")),
+        artifacts={"shots": shots},
+    )
+    score = CandidateScore(index=0, relevance=8, quality=8, style=8)
+    candidate = Candidate(id="local", source=media.DOODLE_SOURCE, kind="image", thumb="t", license="generated")
+    choices = [
+        ShotChoice(shot=s.id, attempts=1, candidate=candidate, score=score.total, scores=[score]) for s in shots.shots
+    ]
+    assert media.gate_vision(ctx, AssetSet(choices=choices)).passed
+    incomplete = media.gate_vision(ctx, AssetSet(choices=choices[:-1]))
+    assert not incomplete.passed and incomplete.final
+    choices[1] = choices[1].model_copy(update={"reason": "borrowed from s1"})
+    borrowed = media.gate_vision(ctx, AssetSet(choices=choices))
+    assert not borrowed.passed and borrowed.final
+    ctx.artifacts["shots"] = shots.model_copy(update={"shots": []})
+    empty = media.gate_vision(ctx, AssetSet(choices=[]))
+    assert not empty.passed and empty.final

@@ -35,6 +35,15 @@ from sqlalchemy.engine import make_url  # noqa: E402
 import video_studio.pipeline  # noqa: E402,F401
 
 
+@pytest.fixture(scope="module")
+def chromium():
+    from video_studio.graphics.render import browser_status
+
+    ok, reason = browser_status()
+    if not ok:
+        pytest.skip(f"Chromium unavailable: {reason}")
+
+
 def _db_available() -> bool:
     url = make_url(_BASE_DB)
     admin = url.set(database="postgres")

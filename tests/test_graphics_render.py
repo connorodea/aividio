@@ -33,13 +33,6 @@ FFPROBE = shutil.which("ffprobe")
 needs_ffmpeg = pytest.mark.skipif(not (FFMPEG and FFPROBE), reason="ffmpeg/ffprobe not on PATH")
 
 
-@pytest.fixture(scope="module")
-def chromium():
-    ok, reason = browser_status()
-    if not ok:
-        pytest.skip(f"Chromium unavailable: {reason}")
-
-
 def _spec(**overrides) -> SceneSpec:
     base = {"template": "bar_chart_d3", "params": {"values": [3, 7, 5, 9], "labels": ["a", "b", "c", "d"]}}
     base.update({"width": 640, "height": 360, "fps": 30, "duration_s": 2.0})

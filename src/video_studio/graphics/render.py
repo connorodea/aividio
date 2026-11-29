@@ -29,6 +29,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from PIL import Image
+
 from video_studio.graphics.scene import TEMPLATE_NAMES, SceneSpec
 
 GRAPHICS_DIR = Path(__file__).resolve().parent
@@ -38,9 +40,11 @@ CAPTURE_JS = GRAPHICS_DIR / "capture.mjs"
 RUNTIME_JS = GRAPHICS_DIR / "runtime.js"
 # <repo>/web is where Playwright is declared (web/package.json, @playwright/test). Override with the env var.
 PLAYWRIGHT_ENV = "VS_PLAYWRIGHT_MODULE"
+CHROMIUM_ENV = "VS_CHROMIUM_EXECUTABLE"
 DEFAULT_TIMEOUT_S = 300.0
 MAX_TIMEOUT_S = 3600.0
 MAX_FRAME_BYTES = 64 * 1024 * 1024
+STILL_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
 MAX_STDERR_BYTES = 32 * 1024
 _VENDOR_SCRIPT = re.compile(r'<script src="vendor/([A-Za-z0-9._-]+\.js)"></script>')
 _INIT_PLACEHOLDERS = re.compile(r"__VS_PARAMS__|__VS_TRANSPARENT__")
@@ -72,6 +76,29 @@ def _playwright_entry() -> Path:
     if override:
         return Path(override)
     return GRAPHICS_DIR.parents[2] / "web" / "node_modules" / "@playwright" / "test" / "index.mjs"
+
+
+def _chromium_executable() -> Path | None:
+    """Explicit operator-only override; default remains Playwright's pinned browser."""
+    value = os.environ.get(CHROMIUM_ENV, "")
+    if not value:
+        return None
+    path = Path(value)
+    try:
+        if not path.is_absolute():
+            raise ValueError("relative executable path")
+        resolved = path.resolve(strict=True)
+        # Some shared filesystems report X_OK even when execve rejects a mode-0600 file.
+        # Require POSIX execute bits as well as effective access before starting a probe.
+        if (
+            not resolved.is_file()
+            or (os.name == "posix" and not resolved.stat().st_mode & 0o111)
+            or not os.access(resolved, os.X_OK)
+        ):
+            raise ValueError("not an executable file")
+        return resolved
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ValueError(f"{CHROMIUM_ENV} must name an absolute executable file") from exc
 
 
 def _browsers_path() -> str:
@@ -168,16 +195,26 @@ def _kill_work_processes(work: Path, parent_pids: tuple[int, ...] = ()) -> None:
 
 
 @functools.lru_cache(maxsize=8)
-def _probe_browser(node: str, entry_str: str, entry_mtime_ns: int, browsers_path: str) -> tuple[bool, str]:
-    del entry_mtime_ns  # part of the cache key so updated modules re-probe
+def _probe_browser(
+    node: str,
+    entry_str: str,
+    entry_mtime_ns: int,
+    browsers_path: str,
+    executable: str,
+    executable_mtime_ns: int,
+) -> tuple[bool, str]:
+    del entry_mtime_ns, executable_mtime_ns  # cache keys so updated runtimes re-probe
     probe_home = Path(tempfile.mkdtemp(prefix="vs-gfx-probe-"))
     proc: subprocess.Popen[str] | None = None
     try:
         env = _child_env(probe_home)
         if browsers_path:
             env["PLAYWRIGHT_BROWSERS_PATH"] = browsers_path
+        command = [node, str(CAPTURE_JS), "--probe", entry_str]
+        if executable:
+            command.append(executable)
         proc = subprocess.Popen(
-            [node, str(CAPTURE_JS), "--probe", entry_str],
+            command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -208,24 +245,43 @@ def browser_status() -> tuple[bool, str]:
     node = shutil.which("node")
     if node is None:
         return False, "node is not on PATH"
+    try:
+        executable = _chromium_executable()
+        executable_mtime = executable.stat().st_mtime_ns if executable is not None else 0
+    except (OSError, ValueError) as exc:
+        return False, str(exc)
     entry = _playwright_entry()
     if not entry.is_file():
         return False, f"Playwright not found at {entry} (run `pnpm install` in web/)"
     resolved = entry.resolve()
-    return _probe_browser(node, str(resolved), resolved.stat().st_mtime_ns, _browsers_path())
+    return _probe_browser(
+        node,
+        str(resolved),
+        resolved.stat().st_mtime_ns,
+        _browsers_path(),
+        str(executable) if executable is not None else "",
+        executable_mtime,
+    )
 
 
 browser_status.cache_clear = _probe_browser.cache_clear  # type: ignore[attr-defined]
 
 
 def _output_format(spec: SceneSpec, out: Path) -> str:
+    suffix = out.suffix
+    if suffix in STILL_FORMATS:
+        if spec.frame_count != 1:
+            raise ValueError("still output requires exactly one frame")
+        if spec.transparent and suffix != ".png":
+            raise ValueError("transparent still output requires .png")
+        return suffix
     if spec.transparent:
-        # VP9 alpha is not usable with the local ffmpeg libvpx build (alpha is dropped), so only ProRes 4444 is offered.
-        if out.suffix != ".mov":
-            raise ValueError("transparent output must be .mov (ProRes 4444)")
-    elif out.suffix != ".mp4":
-        raise ValueError("opaque output must be .mp4 (H.264)")
-    return out.suffix
+        # VP9 alpha is not usable with the local ffmpeg libvpx build (alpha is dropped).
+        if suffix != ".mov":
+            raise ValueError("transparent video output must be .mov (ProRes 4444); still output .png")
+    elif suffix != ".mp4":
+        raise ValueError("opaque video output must be .mp4 (H.264); still output .png or .jpg/.jpeg")
+    return suffix
 
 
 def _ffmpeg_command(ffmpeg: str, spec: SceneSpec, target: Path) -> list[str]:
@@ -244,11 +300,39 @@ def _ffmpeg_command(ffmpeg: str, spec: SceneSpec, target: Path) -> list[str]:
         "-i",
         "pipe:0",
     ]
+    if target.suffix in STILL_FORMATS:
+        # The browser already emits PNG. Stream-copy preserves its exact bytes and alpha;
+        # JPEG is encoded directly from that frame, never via a lossy video intermediate.
+        codec = (
+            ["-c:v", "copy"]
+            if target.suffix == ".png"
+            else ["-c:v", "mjpeg", "-q:v", "2", "-pix_fmt", "yuvj444p", "-threads", "1"]
+        )
+        # image2 update mode treats the staging name literally (including any '%' in it).
+        return [*head, *codec, "-frames:v", "1", "-f", "image2", "-update", "1", str(target)]
     if spec.transparent:
         codec = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]
     else:
         codec = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     return [*head, *codec, "-r", str(spec.fps), str(target)]
+
+
+def _verify_still(spec: SceneSpec, path: Path) -> None:
+    """Refuse corrupt, empty or wrong-sized still artifacts before atomic publication."""
+    expected = STILL_FORMATS[path.suffix]
+    try:
+        if not 0 < path.stat().st_size <= MAX_FRAME_BYTES:
+            raise ValueError("invalid still file size")
+        with Image.open(path, formats=[expected]) as image:
+            if image.format != expected or image.size != (spec.width, spec.height):
+                raise ValueError("still format or dimensions do not match scene")
+            if getattr(image, "n_frames", 1) != 1:
+                raise ValueError("still output contains multiple frames")
+            image.verify()
+        with Image.open(path, formats=[expected]) as image:
+            image.load()
+    except (OSError, SyntaxError, EOFError, ValueError, Image.DecompressionBombError) as exc:
+        raise GraphicsRenderError("invalid encoded still artifact") from exc
 
 
 def _inline_vendor(html: str) -> str:
@@ -362,7 +446,7 @@ def _document(spec: SceneSpec) -> str:
 
 def _init_script(spec: SceneSpec) -> str:
     replacements = {
-        "__VS_PARAMS__": json.dumps(spec.params, sort_keys=True).replace("</script", "<\\/script"),
+        "__VS_PARAMS__": json.dumps(spec.params, sort_keys=True).replace("<", "\\u003c"),
         "__VS_TRANSPARENT__": "true" if spec.transparent else "false",
     }
     return _INIT_PLACEHOLDERS.sub(lambda m: replacements[m.group(0)], RUNTIME_JS.read_text(encoding="utf-8"))
@@ -378,6 +462,21 @@ def _read_exact(stream, size: int) -> bytes:
         chunks.append(chunk)
         remaining -= len(chunk)
     return b"".join(chunks)
+
+
+def _pipe_frames(capture_stream, encoder_stream, frames: int) -> None:
+    """Forward exactly the promised frames; reject any trailing capture bytes.
+
+    The caller's watchdog bounds the final EOF read as well as frame reads.
+    Reading before waiting for the capture child avoids a full-pipe deadlock.
+    """
+    for _ in range(frames):
+        (size,) = struct.unpack(">I", _read_exact(capture_stream, 4))
+        if not 0 < size <= MAX_FRAME_BYTES:
+            raise GraphicsRenderError(f"invalid frame size {size}")
+        encoder_stream.write(_read_exact(capture_stream, size))
+    if capture_stream.read(1):
+        raise GraphicsRenderError("capture emitted trailing bytes after expected frames")
 
 
 def _drain(stream, sink: list[bytes], *, max_bytes: int = MAX_STDERR_BYTES) -> threading.Thread:
@@ -403,10 +502,52 @@ def _drain(stream, sink: list[bytes], *, max_bytes: int = MAX_STDERR_BYTES) -> t
     return thread
 
 
+def _start_render_processes(
+    encoder_cmd: list[str], capture_cmd: list[str], child_env: dict[str, str]
+) -> tuple[subprocess.Popen, subprocess.Popen]:
+    """Start the render pair, reaping the encoder if capture cannot start."""
+    try:
+        encoder = subprocess.Popen(
+            encoder_cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        raise GraphicsRenderError(f"could not start ffmpeg: {exc}") from exc
+    try:
+        capture = subprocess.Popen(
+            capture_cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=child_env,
+            start_new_session=True,
+        )
+    except BaseException as exc:
+        _kill_proc_group(encoder)
+        try:
+            encoder.wait()
+        finally:
+            for pipe in (encoder.stdin, encoder.stderr):
+                if pipe is not None:
+                    with contextlib.suppress(OSError, ValueError):
+                        pipe.close()
+        if isinstance(exc, OSError):
+            raise GraphicsRenderError(f"could not start capture: {exc}") from exc
+        raise
+    return encoder, capture
+
+
 def render_scene(spec: SceneSpec, out_path: Path, *, timeout_s: float = DEFAULT_TIMEOUT_S) -> RenderResult:
-    """Render ``spec`` to ``out_path``. Output is written atomically (unique temp file, then rename)."""
+    """Render a scene to video, or a one-frame scene to PNG/JPEG, atomically.
+
+    PNG preserves the captured bytes; JPEG requires an opaque capture. All
+    formats use the same virtual-time capture loop and process cleanup.
+    """
     out = Path(out_path)
-    _output_format(spec, out)
+    output_format = _output_format(spec, out)
     if not 0 < timeout_s <= MAX_TIMEOUT_S:
         raise ValueError(f"timeout_s must be in (0, {MAX_TIMEOUT_S:g}]")
     ok, reason = browser_status()
@@ -417,6 +558,8 @@ def render_scene(spec: SceneSpec, out_path: Path, *, timeout_s: float = DEFAULT_
     if ffmpeg is None or node is None:
         raise GraphicsRenderError("ffmpeg and node are required")
 
+    # Operator-selected binary is supplied to the existing capture process, not scene data.
+    executable = _chromium_executable()
     frames = spec.frame_count
     out.parent.mkdir(parents=True, exist_ok=True)
     # Unique per-invocation staging file next to output so concurrent renders never collide and rename stays atomic.
@@ -439,26 +582,17 @@ def render_scene(spec: SceneSpec, out_path: Path, *, timeout_s: float = DEFAULT_
                     "frames": frames,
                     "transparent": spec.transparent,
                     "timeoutMs": int(timeout_s * 1000),
-                    "playwright": str(_playwright_entry()),
+                    "playwright": str(_playwright_entry().resolve()),
+                    "chromiumExecutable": str(executable) if executable is not None else None,
                     "workDir": str(work),
                 }
             ),
             encoding="utf-8",
         )
-        encoder = subprocess.Popen(
+        encoder, capture = _start_render_processes(
             _ffmpeg_command(ffmpeg, spec, staging),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-        )
-        capture = subprocess.Popen(
             [node, str(CAPTURE_JS), str(config)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=_child_env(child_home),
-            start_new_session=True,
+            _child_env(child_home),
         )
         capture_err: list[bytes] = []
         encoder_err: list[bytes] = []
@@ -479,16 +613,12 @@ def render_scene(spec: SceneSpec, out_path: Path, *, timeout_s: float = DEFAULT_
         frame_err: GraphicsRenderError | None = None
         try:
             assert capture.stdout is not None and encoder.stdin is not None
-            for _ in range(frames):
-                (size,) = struct.unpack(">I", _read_exact(capture.stdout, 4))
-                if not 0 < size <= MAX_FRAME_BYTES:
-                    frame_err = GraphicsRenderError(f"invalid frame size {size}")
-                    break
-                encoder.stdin.write(_read_exact(capture.stdout, size))
-            if frame_err is None:
-                encoder.stdin.close()
-                capture.wait()
-                encoder.wait()
+            _pipe_frames(capture.stdout, encoder.stdin, frames)
+            encoder.stdin.close()
+            capture.wait()
+            encoder.wait()
+        except GraphicsRenderError as exc:
+            frame_err = exc
         except (OSError, EOFError, struct.error) as exc:
             stream_exc = exc
         finally:
@@ -522,6 +652,8 @@ def render_scene(spec: SceneSpec, out_path: Path, *, timeout_s: float = DEFAULT_
             detail = b"".join(encoder_err).decode(errors="replace")[-500:].strip()
             raise GraphicsRenderError(f"ffmpeg exited {encoder.returncode}: {detail}")
 
+        if output_format in STILL_FORMATS:
+            _verify_still(spec, staging)
         os.replace(staging, out)
     finally:
         shutil.rmtree(work, ignore_errors=True)

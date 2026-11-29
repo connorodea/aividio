@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -156,6 +157,25 @@ def test_corrupt_or_truncated_file_is_skipped_with_a_warning(tmp_path, caplog):
         assert library.usable("lut-1", "lut") is not None
     assert "lut-0 file luts/lut-0.bin does not match the manifest checksum" in caplog.text
     assert "overlay-grain file overlays/overlay-grain.bin is 0 bytes, manifest says 1" in caplog.text
+
+
+def test_file_problem_rechecks_same_size_content_with_unchanged_timestamp(tmp_path):
+    path = tmp_path / "overlay.bin"
+    path.write_bytes(b"original")
+    timestamp_ns = 1_700_000_000_000_000_000
+    os.utime(path, ns=(timestamp_ns, timestamp_ns))
+    original_stat = path.stat()
+    expected = hashlib.sha256(b"original").hexdigest()
+    assert fx.file_problem(path, expected, original_stat.st_size) is None
+
+    path.write_bytes(b"tampered")
+    os.utime(path, ns=(timestamp_ns, timestamp_ns))
+    changed_stat = path.stat()
+    assert (changed_stat.st_size, changed_stat.st_mtime_ns) == (
+        original_stat.st_size,
+        original_stat.st_mtime_ns,
+    )
+    assert fx.file_problem(path, expected, original_stat.st_size) == "does not match the manifest checksum"
 
 
 def test_no_spec_or_no_pack_means_no_effects(lib):

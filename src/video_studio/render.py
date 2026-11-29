@@ -200,14 +200,35 @@ def _segment_cmd(
     ]
     if kind == "image":
         n = max(frames - 1, 1)
-        zoom = {
+        legacy_zooms = {
             "zoom_in": f"1+{MAX_ZOOM - 1}*on/{n}",
             "zoom_out": f"{MAX_ZOOM}-{MAX_ZOOM - 1}*on/{n}",
             "none": "1",
-        }[clip.motion]
+        }
+        x = "iw/2-(iw/zoom/2)"
+        if clip.motion in legacy_zooms:
+            zoom = legacy_zooms[clip.motion]
+        else:
+            # Ease over the displayed frames. Drift is a fraction of the crop's available travel.
+            eased = f"(0.5-0.5*cos(PI*on/{n}))"
+            zoom = {
+                "push_in": f"1+0.06*{eased}",
+                "pull_out": f"1.06-0.06*{eased}",
+                "pan_left": "1.08",
+                "pan_right": "1.08",
+                "parallax": f"1+0.06*{eased}",
+            }[clip.motion]
+            drift = {
+                "pan_left": f"0.75-0.5*{eased}",
+                "pan_right": f"0.25+0.5*{eased}",
+                "parallax": f"0.5-0.15*{eased}",
+            }.get(clip.motion)
+            if drift is not None:
+                x = f"(iw-iw/zoom)*({drift})"
+        # Pre-scale stills before zoompan to reduce movement in whole output pixels as the crop advances.
         vf = (
             f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
-            f"zoompan=z='{zoom}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps},"
+            f"zoompan=z='{zoom}':d={frames}:x='{x}':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps},"
             f"setsar=1,{BT709}"
         )
         return [_ffmpeg(), "-hide_banner", "-y", *local, "-i", str(src), "-vf", vf, *common_out]

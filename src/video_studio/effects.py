@@ -96,12 +96,10 @@ class Library:
         return asset
 
 
-_DIGESTS: dict[tuple[str, int, int], str] = {}
-
-
 def file_problem(path: Path, sha256: str, size_bytes: int | None = None) -> str | None:
     """Why `path` is not the pack file the manifest describes, or None when it is. Checks existence, then size,
-    then the sha256; the digest is computed once per file version (path, size, mtime) per process."""
+    then the sha256. Re-read the bytes on each check: a mutable pack file can change without
+    changing its size or timestamp, particularly on filesystems with coarse timestamp resolution."""
     try:
         st = path.stat()
     except OSError:
@@ -110,17 +108,14 @@ def file_problem(path: Path, sha256: str, size_bytes: int | None = None) -> str 
         return "is missing"
     if size_bytes is not None and st.st_size != size_bytes:
         return f"is {st.st_size} bytes, manifest says {size_bytes}"
-    key = (str(path), st.st_size, st.st_mtime_ns)
-    if key not in _DIGESTS:
-        digest = hashlib.sha256()
-        try:
-            with path.open("rb") as fh:
-                for chunk in iter(lambda: fh.read(1 << 20), b""):
-                    digest.update(chunk)
-        except OSError:
-            return "is unreadable"
-        _DIGESTS[key] = digest.hexdigest()
-    if _DIGESTS[key] != sha256:
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+    except OSError:
+        return "is unreadable"
+    if digest.hexdigest() != sha256:
         return "does not match the manifest checksum"
     return None
 

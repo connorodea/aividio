@@ -23,6 +23,7 @@ dependencies = [
     "anthropic>=2.3,<3",
     "strawberry-graphql[fastapi]>=0.250",
     "python-multipart>=0.0.20",
+    "defusedxml>=0.7.1",
 ]
 
 [project.scripts]

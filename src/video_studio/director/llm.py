@@ -74,10 +74,22 @@ class CapReached(ProviderError):
 class Director:
     """LLM access for the stages: model per role, cap checks, usage per stage."""
 
-    def __init__(self, chat: Chat, config: DirectorConfig, budget: Budget | None = None) -> None:
+    def __init__(
+        self,
+        chat: Chat,
+        config: DirectorConfig,
+        budget: Budget | None = None,
+        *,
+        cost_high_water: dict[str, float] | None = None,
+    ) -> None:
         self.chat, self.config = chat, config
         self.budget = budget or Budget(config.max_usd, config.max_seconds)
-        self._largest: dict[str, float] = {}
+        self._largest: dict[str, float] = dict(cost_high_water or {})
+
+    @property
+    def cost_high_water(self) -> dict[str, float]:
+        """Copy the observed per-role call-cost estimates for the next durable checkpoint."""
+        return dict(self._largest)
 
     @property
     def spent(self) -> float:

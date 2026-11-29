@@ -5,10 +5,18 @@ import re
 
 from video_studio.director import prompts
 from video_studio.director.context import Ctx, checked, judged, revision
+from video_studio.director.duration import DEFAULT_MAX_S
 from video_studio.director.models import Brief, Critique, DirectorScript, GateResult, Shot, ShotList, Verification
+from video_studio.director.pacing import (
+    MAX_SHOT_S,
+    MIN_SHOT_S,
+    SPOKEN_WPS,
+    extended_shots_prompt,
+    shot_budget_problems,
+    shot_budget_text,
+)
+from video_studio.providers.base import ProviderError
 
-SPOKEN_WPS = 2.5  # 150 wpm
-MIN_SHOT_S, MAX_SHOT_S = 1.2, 5.0
 MEDICAL_FORBIDDEN = re.compile(r"\b(needles?|syringes?|inject\w*|pills?|capsules?|vials?|tablets?)\b", re.I)
 # "no needles, not pill-shaped" asks for their absence: negated phrases are dropped before the check.
 NEGATED = re.compile(r"\b(?:no|not|without|avoid|never|nothing like)\b[^,.;|]*", re.I)
@@ -30,8 +38,13 @@ def line_seconds(text: str) -> float:
 def run_shots(ctx: Ctx, feedback: str) -> ShotList:
     script = final_script(ctx)
     brief: Brief = ctx.artifacts["brief"]  # type: ignore[assignment]
+    extended = brief.length_s > DEFAULT_MAX_S
+    counts = [len(line.spoken.split()) for line in script.lines] if extended else []
+    if extended and (problems := shot_budget_problems(counts)):
+        raise ProviderError("; ".join(problems), retryable=False)
     lines = "\n".join(
-        f"{i}. [{line.beat}] ({line_seconds(line.text):.1f}s) {line.text}" for i, line in enumerate(script.lines)
+        f"{i}. [{line.beat}] ({line_seconds(line.spoken if extended else line.text):.1f}s) {line.text}"
+        for i, line in enumerate(script.lines)
     )
     from video_studio.director.media import ai_available
 
@@ -47,9 +60,13 @@ def run_shots(ctx: Ctx, feedback: str) -> ShotList:
         + ("Health topic: no needles, syringes, injections, pills, vials or dosing imagery.\n" if ctx.sheet else "")
         + f"Script lines (index, beat, estimated seconds, text):\n{lines}"
     )
+    system = prompts.SHOTS
+    if extended:
+        system = extended_shots_prompt(system)
+        user += "\n" + shot_budget_text(counts)
     if feedback:
         user += revision(ctx, "shots", feedback, "shot list")
-    shots = ctx.director.ask("shots", "writer", prompts.SHOTS, user, ShotList, temperature=0.5)
+    shots = ctx.director.ask("shots", "writer", system, user, ShotList, temperature=0.5)
     # Beat ids follow the line a shot illustrates; ids are renumbered so they are unique and in order.
     fixed = []
     for i, s in enumerate(shots.shots):
@@ -75,13 +92,13 @@ def run_shots(ctx: Ctx, feedback: str) -> ShotList:
     return ShotList(style=shots.style, shots=fixed)
 
 
-def shot_seconds(shots: list[Shot], script: DirectorScript) -> dict[str, float]:
+def shot_seconds(shots: list[Shot], script: DirectorScript, *, use_spoken: bool = False) -> dict[str, float]:
     out = {}
     for i, line in enumerate(script.lines):
         mine = [s for s in shots if s.line == i]
         total_w = sum(s.weight for s in mine) or 1.0
         for s in mine:
-            out[s.id] = round(line_seconds(line.text) * s.weight / total_w, 2)
+            out[s.id] = round(line_seconds(line.spoken if use_spoken else line.text) * s.weight / total_w, 2)
     return out
 
 
@@ -95,7 +112,9 @@ def shot_problems(ctx: Ctx, shots: ShotList) -> list[str]:
     lines = [s.line for s in shots.shots]
     if lines != sorted(lines):
         problems.append("shots must follow the script order")
-    secs = shot_seconds(shots.shots, script)
+    brief = ctx.artifacts.get("brief")
+    extended = isinstance(brief, Brief) and brief.length_s > DEFAULT_MAX_S
+    secs = shot_seconds(shots.shots, script, use_spoken=extended)
     for s in shots.shots:
         d = secs.get(s.id, 0)
         if d > MAX_SHOT_S:

@@ -51,8 +51,8 @@ client <──signed URL── /v1/media/<HMAC token>  (tenant, job, file, expir
 
 ## Render path
 
-1. One segment per visual clip: images get a zoom (zoompan) at exact frame counts; videos are
-   cropped to portrait and looped to fill.
+1. One segment per visual clip. Stills use FFmpeg `zoompan` at exact frame counts. Video clips are
+   cropped to the timeline canvas and looped to fill.
 2. Segments are concatenated without re-encoding.
 3. Captions are drawn to PNGs with Pillow (bundled DejaVu font) and overlaid with time windows.
    This needs no libass/freetype in the ffmpeg build.
@@ -60,6 +60,15 @@ client <──signed URL── /v1/media/<HMAC token>  (tenant, job, file, expir
 5. Optional effects (`timeline.effects`, planned per job from the template and the effects pack): a LUT grade,
    transition clips blended at scene cuts, looped textures, then captions on top; SFX and a ducked music bed
    are mixed under the narration. A missing pack file drops only that effect. See `docs/EFFECTS.md`.
+
+The director uses the template's `(width, height)` canvas for media selection, previews and timeline assembly.
+Built-in templates default to 1080×1920. A template can set a landscape canvas such as 1920×1080. Canvas dimensions
+must be even for `yuv420p`.
+
+Still-image motions `none`, `zoom_in` and `zoom_out` keep their original filters. `push_in` and `pull_out`
+ease between 1.00× and 1.06× around the centre. `pan_left` and `pan_right` drift horizontally at 1.08×.
+`parallax` combines the eased push-in with a slight counter-drift using the same `zoompan` filter. The new
+motions pre-scale and crop the still at twice the canvas size to reduce jitter from crop rounding.
 
 ## Uploaded videos → captioned shorts
 

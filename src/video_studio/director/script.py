@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 
 from video_studio.director import prompts
 from video_studio.director.context import Ctx, checked, judged, revision
+from video_studio.director.duration import DEFAULT_MAX_S
 from video_studio.director.llm import CapReached
 from video_studio.director.models import (
     AnglePlan,
@@ -21,6 +22,7 @@ from video_studio.director.models import (
     Outline,
     Verification,
 )
+from video_studio.director.pacing import extended_script_prompt, shot_budget_problems
 from video_studio.director.plan import fact_block
 from video_studio.director.speech import pronounce
 from video_studio.providers.base import ProviderError
@@ -106,7 +108,10 @@ def run_script(ctx: Ctx, feedback: str) -> DirectorScript:
     brief: Brief = ctx.artifacts["brief"]  # type: ignore[assignment]
     plan: AnglePlan = ctx.artifacts["angle"]  # type: ignore[assignment]
     outline: Outline = ctx.artifacts["outline"]  # type: ignore[assignment]
-    system = prompts.SCRIPT + (prompts.SCRIPT_RESEARCH_RULES if ctx.sheet is not None else "")
+    system = prompts.SCRIPT
+    if brief.length_s > DEFAULT_MAX_S:
+        system = extended_script_prompt(system)
+    system += prompts.SCRIPT_RESEARCH_RULES if ctx.sheet is not None else ""
     user = (
         f"Topic: {ctx.topic}\nAudience: {brief.audience}\nTone: {brief.tone}\nKey message: {brief.key_message}\n"
         f"Angle: {plan.angle.angle}\nChosen hook: {plan.hook.text}\n"
@@ -160,6 +165,13 @@ def spoken_problems(script: DirectorScript) -> list[str]:
     ]
 
 
+def extended_pacing_problems(ctx: Ctx, script: DirectorScript) -> list[str]:
+    brief = ctx.artifacts.get("brief")
+    if isinstance(brief, Brief) and brief.length_s > DEFAULT_MAX_S:
+        return shot_budget_problems([len(line.spoken.split()) for line in script.lines])
+    return []
+
+
 def script_problems(ctx: Ctx, script: DirectorScript) -> list[str]:
     outline: Outline = ctx.artifacts["outline"]  # type: ignore[assignment]
     order = [b.id for b in outline.beats]
@@ -190,6 +202,7 @@ def script_problems(ctx: Ctx, script: DirectorScript) -> list[str]:
         low = line.spoken.lower()
         problems += [f"line {i} uses filler {f!r}" for f in prompts.FILLER if f in low]
     problems += spoken_problems(script)
+    problems += extended_pacing_problems(ctx, script)
     if ctx.sheet is not None:
         from video_studio.research.rules import SENTENCE_RULES, check_script
 
@@ -371,6 +384,7 @@ def gate_verify(ctx: Ctx, v: Verification) -> GateResult:
         if b.id not in kept_beats:
             problems.append(f"the {b.role} beat {b.id} lost all its lines in fact-checking")
     problems += spoken_problems(v.script)  # a fact-checker rewrite may reintroduce an unspeakable code
+    problems += extended_pacing_problems(ctx, v.script)
     changed = [r for r in v.rows if r["action"] in ("rewritten", "removed")]
     if not problems and changed and ctx.director.can_afford("judge"):
         # The critic approved the script before the corrections; a corrected number can break the hook's promise

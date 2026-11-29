@@ -5,6 +5,8 @@ import re
 
 from video_studio.director import prompts
 from video_studio.director.context import Ctx, checked, judged, revision
+from video_studio.director.duration import DEFAULT_MAX_S, extended_outline_prompt, narration_limits
+from video_studio.director.duration import SOURCES_RESERVE_MS as SOURCES_RESERVE_MS
 from video_studio.director.models import (
     Angle,
     AngleDecision,
@@ -15,10 +17,8 @@ from video_studio.director.models import (
     Outline,
     ResearchArtifact,
 )
+from video_studio.providers.base import ProviderError
 
-DEFAULT_MAX_S = 75
-MIN_S = 25
-SOURCES_RESERVE_MS = 4000  # a researched video ends on a 4 s sources card that counts against the plan length
 HOOK_MAX_WORDS = 14
 ON_SCREEN_MAX_WORDS = 6
 CLICKBAIT = re.compile(r"you won'?t believe|blow your mind|doctors hate|this one trick|shocking|insane", re.I)
@@ -29,10 +29,7 @@ def words(text: str) -> int:
 
 
 def length_limits(ctx: Ctx) -> tuple[int, int]:
-    hi = DEFAULT_MAX_S
-    if ctx.max_duration_ms:
-        hi = min(hi, (ctx.max_duration_ms - ctx.template.tail_ms - SOURCES_RESERVE_MS) // 1000)
-    return min(MIN_S, hi), max(hi, 10)
+    return narration_limits(ctx.max_duration_ms, ctx.template.tail_ms, ctx.template.director_max_narration_s)
 
 
 def fact_block(ctx: Ctx) -> str:
@@ -47,6 +44,8 @@ def fact_block(ctx: Ctx) -> str:
 
 def run_brief(ctx: Ctx, feedback: str) -> Brief:
     lo, hi = length_limits(ctx)
+    if lo > hi:
+        raise ProviderError("Plan duration cannot fit the minimum narration, tail and sources reserve", retryable=False)
     user = (
         f"Topic: {ctx.topic}\nTemplate: {ctx.template.name} - {ctx.template.description}\n"
         f"Length limits: {lo}-{hi} seconds of narration."
@@ -54,7 +53,10 @@ def run_brief(ctx: Ctx, feedback: str) -> Brief:
     if feedback:
         user += f"\n\nYour previous brief was rejected:\n{feedback}"
     # The brief is the producer's plan for the whole video, so it is the director's one coordinator call.
-    return ctx.director.ask("brief", "orchestrator", prompts.BRIEF, user, Brief, temperature=0.3)
+    system = prompts.BRIEF
+    if hi > DEFAULT_MAX_S:
+        system = system.replace("vertical (9:16) short-form explainer video", "educational explainer video")
+    return ctx.director.ask("brief", "orchestrator", system, user, Brief, temperature=0.3)
 
 
 def gate_brief(ctx: Ctx, brief: Brief) -> GateResult:
@@ -174,7 +176,8 @@ def run_outline(ctx: Ctx, feedback: str) -> Outline:
     )
     if feedback:
         user += revision(ctx, "outline", feedback, "outline")
-    outline = ctx.director.ask("outline", "writer", prompts.OUTLINE, user, Outline, temperature=0.5)
+    system = extended_outline_prompt(prompts.OUTLINE, brief.length_s)
+    outline = ctx.director.ask("outline", "writer", system, user, Outline, temperature=0.5)
     # start_s is recomputed from the durations: the model's arithmetic is not trusted.
     cursor = 0.0
     beats = []

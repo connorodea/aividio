@@ -5,14 +5,10 @@ be overridden per render. Pacing fields drive segmentation: a caption holds for
 (word_count / tts_words_per_minute * 60s) + tail_ms.
 """
 
-from typing import Literal
-
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from video_studio.effects import EffectsSpec, OverlayLayer
-from video_studio.timeline import XFADE_TRANSITIONS, CaptionStyle, Xfade
-
-Motion = Literal["zoom_in", "zoom_out", "none"]
+from video_studio.timeline import VERTICAL_CANVAS, XFADE_TRANSITIONS, Canvas, CaptionStyle, Motion, Xfade
 
 
 class Template(BaseModel, frozen=True):
@@ -22,10 +18,19 @@ class Template(BaseModel, frozen=True):
     name: str = Field(min_length=1, max_length=64)
     description: str = Field(min_length=1, max_length=280)
     caption_style: CaptionStyle
+    canvas: Canvas = VERTICAL_CANVAS
     motion_pattern: list[Motion] = Field(min_length=1, max_length=4, description="Cycled across visual scenes")
     words_per_caption: int = Field(ge=2, le=6)
     tts_words_per_minute: int = Field(ge=130, le=200, description="Narration speed used to time captions")
     tail_ms: int = Field(ge=300, le=1500, description="Extra hold time appended to each caption")
+    director_max_narration_s: int | None = Field(
+        default=None,
+        ge=75,
+        le=180,
+        description=(
+            "Opt-in director narration ceiling; still bounded by the existing plan. None keeps the short default."
+        ),
+    )
     effects: EffectsSpec | None = Field(
         default=None,
         description="FilmFusion effects (transitions, textures, grade, font, SFX, music); need VS_EFFECTS_DIR",

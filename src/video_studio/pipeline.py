@@ -247,17 +247,23 @@ def _aligner_factory(settings: Settings):
 
 
 def build_director(
-    settings: Settings, research: "Researcher | None", voice: str | None = None, visuals: str = "ai"
+    settings: Settings,
+    research: "Researcher | None",
+    voice: str | None = None,
+    visuals: str = "ai",
+    *,
+    doodle_media: MediaProvider | None = None,
 ) -> "DirectorDeps":
-    """`visuals="stock"` gives the director no image generators at all, so it picks only stock footage."""
+    """Configure the director's stock, generated and offline media sources."""
     from video_studio.director.context import DirectorDeps
     from video_studio.providers.offline import ProceduralMediaProvider
     from video_studio.research.llm import OpenRouterChat
 
     if not settings.openrouter_api_key:
         raise ProviderError("VS_OPENROUTER_API_KEY is not set", retryable=False)
+    use_doodle = settings.media_provider == "doodle"
     stock = None
-    if settings.pexels_api_key:
+    if settings.pexels_api_key and not use_doodle:
         from video_studio.director.media import PexelsStock
 
         stock = PexelsStock(settings.pexels_api_key, cache_dir=settings.data_dir / "stock-cache")
@@ -284,10 +290,13 @@ def build_director(
             )
     images = ai_images[0] if ai_images else None
     fallback_images = None
-    if visuals == "ai" and settings.director_image_model and settings.media_provider != "procedural":
+    if visuals == "ai" and settings.director_image_model and settings.media_provider not in {"procedural", "doodle"}:
         from video_studio.director.media import OpenRouterImages
 
         fallback_images = OpenRouterImages(settings.openrouter_api_key, settings.director_image_model)
+    fallback_media: MediaProvider = ProceduralMediaProvider()
+    if use_doodle:
+        fallback_media = doodle_media if doodle_media is not None else _doodle_media(settings)
     return DirectorDeps(
         chat=OpenRouterChat(settings.openrouter_api_key),
         images_fallback=fallback_images,
@@ -297,7 +306,7 @@ def build_director(
         images_backup=ai_images[1] if len(ai_images) > 1 else None,
         researcher=research,
         aligner=_aligner_factory(settings),
-        fallback_media=ProceduralMediaProvider(),
+        fallback_media=fallback_media,
         voice=voice,
     )
 
@@ -316,8 +325,10 @@ def build_providers(
 
     script = build_script_provider(settings)
     used = resolve_visuals(settings, visuals).used
-    if settings.media_provider == "pixabay":
-        media: MediaProvider = _pixabay_media(settings)
+    if settings.media_provider == "doodle":
+        media: MediaProvider = _doodle_media(settings)
+    elif settings.media_provider == "pixabay":
+        media = _pixabay_media(settings)
     elif settings.media_provider == "pexels":
         from video_studio.providers.pexels import PexelsMediaProvider
 
@@ -358,7 +369,12 @@ def build_providers(
     from video_studio.research import from_settings
 
     research = from_settings(settings)
-    director = build_director(settings, research, voice, used) if uses_director(settings) else None
+    director = None
+    if uses_director(settings):
+        if settings.media_provider == "doodle":
+            director = build_director(settings, research, voice, used, doodle_media=media)
+        else:
+            director = build_director(settings, research, voice, used)
     return Providers(
         script=script, media=media, tts=tts, research=research, director=director, media_budgets=tuple(media_budgets)
     )
@@ -390,6 +406,29 @@ def _openai_compatible_script(settings: Settings) -> ScriptProvider:
     return OpenRouterScriptProvider(
         settings.llm_api_key, settings.llm_model, base_url=settings.llm_base_url, name="openai_compatible", label=host
     )
+
+
+def _doodle_media(settings: Settings) -> MediaProvider:
+    from video_studio.illustrate.character import default_sheet, lock_episode
+    from video_studio.illustrate.provider import SvgKitMediaProvider
+
+    path = settings.doodle_scenes_file
+    if path is None:
+        raise ProviderError("VS_DOODLE_SCENES_FILE is required for doodle media", retryable=False)
+    try:
+        scenes = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ProviderError("VS_DOODLE_SCENES_FILE must be a readable JSON file", retryable=False) from exc
+    if not isinstance(scenes, dict) or not scenes or not all(isinstance(fragment, str) for fragment in scenes.values()):
+        raise ProviderError("VS_DOODLE_SCENES_FILE must map scene IDs to SVG fragment strings", retryable=False)
+    # One structural character sheet for the entire pre-written episode. Reject
+    # inconsistent or unsafe scenes before the director can spend on writing or TTS.
+    sheet = default_sheet()
+    report = lock_episode(scenes, sheet)
+    for scene_id, result in report.scenes.items():
+        if not result.passed:
+            raise ProviderError(f"character lock: scene {scene_id!r}: {result.violations[0]}", retryable=False)
+    return SvgKitMediaProvider(scenes, sheet=sheet)
 
 
 def _pixabay_media(settings: Settings) -> MediaProvider:

@@ -5,6 +5,35 @@ never looked at the pictures, never measured the voice and timed captions by cha
 irrelevant visuals (an "octopus" video with no octopus in it), 6-17 s scenes, no hook, captions up to 3 s off.
 [DIAGNOSIS.md](DIAGNOSIS.md) has the evidence; [RESULTS.md](RESULTS.md) has the before/after.
 
+New director checkpoints bind the topic, complete template preset, requested duration, seed and explicit voice
+selection to the job before the first stage executes. Reusing a bound job directory with changed request
+inputs fails without generating new content; create a new job instead. Legacy checkpoints without this
+binding retain their previous resume behavior and are not retroactively certified. Provider configuration
+and credentials are not included in the binding.
+
+On resume, the voice checkpoint validates the saved narration file's SHA-256 and job-directory containment
+before timing or other downstream stages run. New voice approvals also bind the voice JSON (including its
+line spans) to the checkpoint; legacy voice artifacts retain the audio hash check without retroactive JSON
+attestation. This is not a worker lock or protection against concurrent changes after preflight.
+
+New assembly approvals bind the exact render, timeline and assembly JSON by SHA-256 before final QA. On resume,
+changed or missing bound artifacts fail before any provider call. Assembly retries clear the old binding before
+rendering; legacy checkpoints without an assembly binding are not retroactively certified.
+
+Before recording a passed local publication, and again on resume, the director requires the six canonical
+export files (MP4, captions, timeline, script, media and narration) to be listed exactly once and present as
+nonempty files inside the job directory. Listed optional research exports must also be present. New publication
+approvals persist streaming SHA-256 digests for all listed exports; changes to their bytes or manifest membership
+are rejected on resume without replaying generation. Legacy approvals retain availability-only validation and are
+not retroactively attested. This is a local integrity check, not semantic validation, a concurrent-writer lock,
+or authorization for external publication.
+
+The per-role observed call-cost estimates are saved alongside usage at each stage checkpoint (including
+handled failures), so a resumed job cannot forget a previously expensive call and revert to a lower
+default estimate. Older checkpoints without estimates use the configured defaults. This remains an
+estimated cap, not a provider-enforced spending limit; an unexpectedly expensive call or a hard worker
+crash before a checkpoint can still exceed the estimate or lose uncommitted usage.
+
 The director pipeline makes each decision a separate stage with a typed artifact and a quality gate. A gate is a
 set of deterministic checks plus, where judgement is needed, an LLM judge scoring a fixed rubric. A failed gate
 sends its feedback back to the stage (at most 2 retries); a stage that still fails ends the job with the gate's
@@ -36,7 +65,7 @@ topic
 
 | # | Stage | Artifact (`<job>/director/`) | What it decides | Gate | Model role |
 |---|---|---|---|---|---|
-| 1 | brief | `01_brief.json` | audience, goal, tone, `length_s`, key message | `length_s` within 25 s .. plan limit (max 75 s; a researched video keeps 4 s for its sources card) | orchestrator |
+| 1 | brief | `01_brief.json` | audience, goal, tone, `length_s`, key message | `length_s` within the feasible narration budget (default 25–75 s; shorter plans may allow 5–24 s). Reserve tail + 4 s sources card; an opted-in template may allow up to 180 s only with an explicit plan limit | orchestrator |
 | 2 | research | `02_research.json` + `research.json` | PR #70: medical or not; PubMed / ClinicalTrials.gov / openFDA fact sheet | PR #70's own (fails on fewer than 3 claims); research spend counts against the job cap | research models |
 | 3 | angle | `03_angle.json` | the take, 3 hooks with different devices, the judge's pick | chosen hook judge total ≥ 7; hook ≤ 14 words, on-screen text ≤ 6 words, 3 different hooks, no clickbait phrases, PR #70 sentence rules on health hooks | writer + judge |
 | 4 | outline | `04_outline.json` | beats b1..bn (hook, setup, point, turn, payoff, close) with durations | first beat is the hook and ≤ 3.5 s, last is the close, beats sum to the brief's length ±10 %, each 1.5-15 s; judge ≥ 7 | writer + judge |
@@ -56,6 +85,11 @@ topic
 is the same summary the job result carries (`result.director`), also written when a job fails.
 
 ## Retry groups and feedback
+
+A resumed script repair recovers the last available schema-valid draft from its own job directory, when a
+previous attempt recorded one. The writer receives that draft and the saved feedback, just as in a same-process
+retry. The draft is only revision input: it does not restore an approval or skip any gate. A missing, invalid or
+out-of-job draft falls back to feedback-only regeneration for an unapproved stage.
 
 A failed gate restarts its retry group from the group's first stage, with the gate's problems and the judge's
 feedback, and the previous draft: retries revise, they do not start over (a fresh draft fixed the old problems
@@ -157,7 +191,10 @@ not set one). The GLM 5.3 orchestrator price is not in the repo; its one brief c
 
 Every stage writes its artifact and record before the next starts. When the worker retries a job (a transient
 error, a crash, a lost worker), the runner loads every passed stage's artifact and continues at the first stage
-that has not passed; spend so far is kept, so the cap covers all attempts. Edit and export jobs carry a finished
+that has not passed; spend so far is kept, so the cap covers all attempts. Newly passed script, critic and verify
+artifacts are bound to their exact JSON bytes by SHA-256 in state.json; a changed bound artifact stops resume
+before further generation. Older unbound artifacts retain schema validation only. This detects artifact replacement,
+not deliberate modification of both the artifact and its state record. Edit and export jobs carry a finished
 timeline and no director state: they re-render through the one-shot path unchanged.
 
 ## Dashboard
@@ -183,3 +220,16 @@ uv run pytest -m live tests/test_director_live.py              # opt-in: brief t
 uv run python scripts/director_samples.py OUT --topic "TOPIC" --template cinematic [--record DIR]
 VS_PIPELINE=director VS_SCRIPT_PROVIDER=openrouter uv run video-studio render "TOPIC" --out DIR
 ```
+
+### Combined director QA and recovery candidate (2026-11-28)
+
+The isolated integration branch combines the checkpoint recovery work in #328 with
+final media measurement, review coverage, researched export checks and cancellation
+in #332. Path containment and saved checkpoint validation run before cached
+publication checks. A substituted completed render is attributed to the earlier
+assembly checkpoint, while changed captions or other exports fail publication.
+The final media probe is followed by another export-byte comparison, so a
+sidecar changed during probing cannot produce a successful verification receipt.
+Older checkpoints without final QA or export attestations are not silently
+promoted to verified completed jobs. This is an unverified integration candidate;
+run the full offline director render and local gate before release.

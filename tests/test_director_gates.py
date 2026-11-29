@@ -75,6 +75,29 @@ def test_brief_length_follows_the_plan_limit(tmp_path):
     assert plan.gate_brief(c, BRIEF.model_copy(update={"length_s": hi})).passed
 
 
+def test_extended_brief_needs_template_opt_in_and_explicit_plan(tmp_path):
+    c = ctx(tmp_path)
+    c.max_duration_ms = 126_000
+    assert not plan.gate_brief(c, BRIEF.model_copy(update={"length_s": 120})).passed
+    c.template = c.template.model_copy(update={"director_max_narration_s": 180})
+    assert plan.gate_brief(c, BRIEF.model_copy(update={"length_s": 120})).passed
+    assert not plan.gate_brief(c, BRIEF.model_copy(update={"length_s": 121})).passed
+    c.max_duration_ms = None
+    assert not plan.gate_brief(c, BRIEF.model_copy(update={"length_s": 120})).passed
+
+
+def test_impossible_brief_budget_fails_before_provider_call(tmp_path):
+    from video_studio.providers.base import ProviderError
+
+    c = ctx(tmp_path)
+    c.max_duration_ms = 8000
+    assert not plan.gate_brief(c, BRIEF.model_copy(update={"length_s": 10})).passed
+    with pytest.raises(ProviderError, match="Plan duration cannot fit") as exc:
+        plan.run_brief(c, "")
+    assert not exc.value.retryable
+    assert c.deps.chat.calls == []
+
+
 def _plan(texts, chosen=0, on_screen="Arms think"):
     hooks = [Hook(text=t, on_screen=on_screen) for t in texts]
     decision = AngleDecision(hooks=[HookScore(index=i, scores={}, total=8) for i in range(3)], chosen=chosen)
@@ -745,3 +768,59 @@ def test_timing_with_no_usable_visual_fails_with_a_clear_reason(tmp_path):
     with pytest.raises(ProviderError, match="No usable visual was found for any shot") as exc:
         timing.run_timing(c, "")
     assert not exc.value.retryable
+
+
+def test_extended_script_and_verify_reject_infeasible_shot_budget(tmp_path):
+    brief = BRIEF.model_copy(update={"length_s": 180})
+    c = ctx(tmp_path, brief=brief, outline=OUTLINE)
+    lines = _script(*[("b1", "word " * 13, "")] * 31)
+    assert "script requires at least 62 shots" in " ".join(script.script_problems(c, lines))
+    v = Verification(method="factcheck", script=lines)
+    assert "script requires at least 62 shots" in " ".join(script.gate_verify(c, v).problems)
+    c.artifacts["brief"] = BRIEF
+    assert script.extended_pacing_problems(c, lines) == []
+
+
+def test_extended_shot_preflight_stops_before_provider_call(tmp_path):
+    from video_studio.providers.base import ProviderError
+
+    brief = BRIEF.model_copy(update={"length_s": 180})
+    lines = _script(*[("b1", "word " * 13, "")] * 31)
+    c = ctx(tmp_path, brief=brief, verify=Verification(method="factcheck", script=lines))
+    with pytest.raises(ProviderError, match="at least 62 shots") as exc:
+        shots.run_shots(c, "")
+    assert not exc.value.retryable
+    assert c.deps.chat.calls == []
+
+
+def test_extended_estimate_counts_narrated_words_not_caption_words():
+    lines = _script(("b1", "GDP grows.", "gross domestic product grows"), ("b2", "a b c", ""), ("b3", "d e f", ""))
+    shot = Shot(id="s1", beat="b1", line=0, intent="chart", source="stock_photo", query="chart")
+    assert shots.shot_seconds([shot], lines) == {"s1": 1.0}
+    assert shots.shot_seconds([shot], lines, use_spoken=True) == {"s1": 1.6}
+
+
+def test_sparse_asr_captions_preserve_every_phrase_without_overlap():
+    text = "Octopus arms can think. Their neurons control movement. Each arm explores."
+    cues = timing.line_captions(text, 1000, 5000, [Word("Octopus", 1200, 1600)], 3)
+    assert " ".join(c.text for c in cues) == text
+    assert cues[0].start_ms == 1200
+    assert cues[-1].start_ms + cues[-1].duration_ms == 5000
+    assert all(a.start_ms + a.duration_ms <= b.start_ms for a, b in zip(cues, cues[1:], strict=False))
+
+
+@pytest.mark.parametrize("duration", [0, -100])
+def test_timing_gate_rejects_nonpositive_shots_even_when_total_matches(tmp_path, duration):
+    c = ctx(tmp_path)
+    t = Timing(
+        method="estimate",
+        duration_ms=3000,
+        captions=[],
+        shots=[
+            {"shot": "s1", "start_ms": 0, "duration_ms": 1000},
+            {"shot": "s2", "start_ms": 1000, "duration_ms": duration},
+            {"shot": "s3", "start_ms": 1000 + duration, "duration_ms": 2000 - duration},
+        ],
+    )
+    assert any("nonpositive duration" in problem for problem in timing.timing_problems(c, t))
+    assert not timing.gate_timing(c, t).passed

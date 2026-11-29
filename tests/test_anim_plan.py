@@ -378,8 +378,17 @@ def test_cast_marks_every_character_and_location_new(brief_doc: Brief, claims_do
     assert out.show_id == "pipe_show"
     assert all(c.is_new for c in out.characters) and all(loc.is_new for loc in out.locations)
     assert out.characters[0].voice_profile_id == "flap_voice_tbd"
+    assert out.doodle_sheet is None and "doodle_sheet" not in out.to_contract()
     assert schema_errors("cast", out.to_contract()) == []
     assert "between 2 and 8 characters" in d.chat.last_user["anim:cast"]
+
+
+def test_doodle_cast_writes_one_narrator_sheet(brief_doc: Brief, claims_doc: Claims) -> None:
+    d = director([said("anim:cast", cast_reply())])
+    out = plan.cast(brief_doc, claims_doc, d.ask, template="doodle")
+    assert out.doodle_sheet is not None
+    assert out.doodle_sheet.character_id == "narrator"
+    assert schema_errors("cast", out.to_contract()) == []
 
 
 @pytest.mark.parametrize(

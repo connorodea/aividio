@@ -1,17 +1,102 @@
+import hashlib
 import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests.director_fixtures import ToneTTS
 from video_studio.config import Settings
 from video_studio.pipeline import Providers, run_pipeline
 from video_studio.providers.base import MediaResult
-from video_studio.providers.offline import DeterministicScriptProvider, EspeakTTS
-from video_studio.render import probe
-from video_studio.timeline import Provenance
+from video_studio.providers.offline import DeterministicScriptProvider, EspeakTTS, ProceduralMediaProvider
+from video_studio.render import _segment_cmd, probe, render, verify_output
+from video_studio.timeline import Asset, AudioClip, Caption, Provenance, Timeline, VisualClip
 
 pytestmark = pytest.mark.render
+
+NEW_MOTIONS = ("push_in", "pull_out", "pan_left", "pan_right", "parallax")
+
+
+def _motion_filter(motion, canvas):
+    tl = Timeline(width=canvas[0], height=canvas[1], duration_ms=2000, assets=[], items=[])
+    clip = VisualClip(asset_id="still", start_ms=0, duration_ms=2000, motion=motion)
+    cmd = _segment_cmd(tl, clip, Path("still.png"), "image", 60, Path("out.mp4"), "png_pipe")
+    return cmd[cmd.index("-vf") + 1]
+
+
+@pytest.mark.parametrize(
+    ("motion", "zoom"),
+    [("none", "1"), ("zoom_in", "1+0.1499999999999999*on/59"), ("zoom_out", "1.15-0.1499999999999999*on/59")],
+)
+def test_legacy_vertical_motion_filters_are_byte_identical(motion, zoom):
+    assert _motion_filter(motion, (1080, 1920)) == (
+        "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
+        f"zoompan=z='{zoom}':d=60:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,"
+        "setsar=1,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    )
+
+
+@pytest.mark.parametrize(
+    ("motion", "zoom", "x"),
+    [
+        ("push_in", "1+0.06*(0.5-0.5*cos(PI*on/59))", "iw/2-(iw/zoom/2)"),
+        ("pull_out", "1.06-0.06*(0.5-0.5*cos(PI*on/59))", "iw/2-(iw/zoom/2)"),
+        ("pan_left", "1.08", "(iw-iw/zoom)*(0.75-0.5*(0.5-0.5*cos(PI*on/59)))"),
+        ("pan_right", "1.08", "(iw-iw/zoom)*(0.25+0.5*(0.5-0.5*cos(PI*on/59)))"),
+        ("parallax", "1+0.06*(0.5-0.5*cos(PI*on/59))", "(iw-iw/zoom)*(0.5-0.15*(0.5-0.5*cos(PI*on/59)))"),
+    ],
+)
+def test_new_motion_filters_prescale_and_ease(motion, zoom, x):
+    assert _motion_filter(motion, (1920, 1080)) == (
+        "scale=3840:2160:force_original_aspect_ratio=increase,crop=3840:2160,"
+        f"zoompan=z='{zoom}':d=60:x='{x}':y='ih/2-(ih/zoom/2)':s=1920x1080:fps=30,"
+        "setsar=1,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+    )
+
+
+@pytest.fixture(scope="module", params=[(1920, 1080), (1080, 1920)], ids=["landscape", "vertical"])
+def motion_assets(request, tmp_path_factory):
+    width, height = request.param
+    root = tmp_path_factory.mktemp("motion_assets")
+    image = ProceduralMediaProvider().fetch("camera motion", 0, root, width, height)
+    audio = ToneTTS(speed=1, base_wpm=60).synthesize("two seconds", root / "audio.wav")
+    assets = [
+        Asset(
+            id="still",
+            kind="image",
+            path=image.path.name,
+            sha256=hashlib.sha256(image.path.read_bytes()).hexdigest(),
+            provenance=image.provenance,
+        ),
+        Asset(
+            id="tone",
+            kind="audio",
+            path=audio.name,
+            sha256=hashlib.sha256(audio.read_bytes()).hexdigest(),
+            provenance=Provenance(source="test", license="generated"),
+        ),
+    ]
+    return (width, height), root, assets
+
+
+@pytest.mark.parametrize("motion", NEW_MOTIONS)
+def test_new_motion_renders_two_second_mp4(tmp_path, motion_assets, motion):
+    (width, height), root, assets = motion_assets
+    tl = Timeline(
+        width=width,
+        height=height,
+        duration_ms=2000,
+        assets=assets,
+        items=[
+            VisualClip(asset_id="still", start_ms=0, duration_ms=2000, motion=motion),
+            AudioClip(asset_id="tone", start_ms=0, duration_ms=2000),
+            Caption(text="Camera motion", start_ms=500, duration_ms=1000),
+        ],
+    )
+    out = render(tl, root, tmp_path / "work", tmp_path / f"{motion}-{width}x{height}.mp4", timeout_s=60)
+    summary = verify_output(out, tl)  # ffprobe checks dimensions, H.264, yuv420p, AAC and a 150 ms tolerance.
+    assert abs(summary["duration_ms"] - 2000) <= 150
 
 
 class LandscapeVideoMedia:

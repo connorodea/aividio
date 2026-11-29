@@ -53,7 +53,21 @@ class FakeStock:
     def __init__(self) -> None:
         self.queries: list[tuple[str, str, str]] = []
 
-    def search(self, query, kind, n, page, thumbs, exclude, subject="", avoid=None, rank="", per_page=20):
+    def search(
+        self,
+        query,
+        kind,
+        n,
+        page,
+        thumbs,
+        exclude,
+        subject="",
+        avoid=None,
+        rank="",
+        per_page=20,
+        *,
+        canvas=(1080, 1920),
+    ):
         self.queries.append((query, kind, subject))
         out = []
         for i in range(n):

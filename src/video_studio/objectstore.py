@@ -7,6 +7,8 @@ outside the known artifact set can be uploaded, linked or bulk-deleted.
 
 import re
 import uuid
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Protocol
 
@@ -14,6 +16,7 @@ import boto3
 from botocore.client import BaseClient
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from botocore.response import StreamingBody
 
 from video_studio.storage import DOWNLOADABLE
 
@@ -95,6 +98,17 @@ class S3ObjectStore(ObjectStore):
             # SSE-S3 is an AWS-only feature; S3-compatible servers may reject the header.
             extra["ServerSideEncryption"] = "AES256"
         self._client.upload_file(str(path), self._bucket, key, ExtraArgs=extra)
+
+    @contextmanager
+    def open_upload(self, tenant_id: uuid.UUID, upload_id: uuid.UUID, *, expected_size: int) -> Iterator[StreamingBody]:
+        """Open a single canonical upload response; caller must verify its pinned digest."""
+        if type(expected_size) is not int or expected_size <= 0:
+            raise ValueError("invalid expected upload size")
+        response = self._client.get_object(Bucket=self._bucket, Key=upload_key(tenant_id, upload_id))
+        with closing(response["Body"]) as body:
+            if response.get("ContentLength") != expected_size:
+                raise ValueError("stored upload size changed")
+            yield body
 
     def get_file(self, key: str, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

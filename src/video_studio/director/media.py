@@ -41,8 +41,10 @@ from video_studio.director.models import (
     ShotList,
     VisionVerdict,
 )
+from video_studio.illustrate.provider import DOODLE_SOURCE
 from video_studio.providers import netguard
 from video_studio.providers.base import ProviderError
+from video_studio.timeline import VERTICAL_CANVAS, Canvas
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +59,6 @@ PER_PAGE = 20
 SUBJECT_PAGE = 80  # Pexels' maximum: one wide search per subject serves every shot about it
 MIN_INTERVAL_S = 1.2
 THROTTLE_PAUSE_S = 120.0
-CROP_MIN_HEIGHT = 1600  # a 1080x1920 frame cut from less than this looks soft
 
 
 def _sha256(path: Path) -> str:
@@ -68,15 +69,19 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def save_thumb(data: bytes, dest: Path) -> Path:
+def save_thumb(data: bytes, dest: Path, canvas: Canvas = VERTICAL_CANVAS) -> Path:
     """Downscale an image to THUMB_WIDTH and save it as JPEG (what the vision model sees)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     with Image.open(io.BytesIO(data)) as img:
         img = img.convert("RGB")
         w, h = img.size
-        if w * 16 > h * 9:  # wider than 9:16: the render crops the centre, so the judge sees that crop
-            cw = h * 9 // 16
+        width, height = canvas
+        if w * height > h * width:
+            cw = max(1, h * width // height)
             img = img.crop(((w - cw) // 2, 0, (w - cw) // 2 + cw, h))
+        elif width >= height and w * height < h * width:
+            ch = max(1, w * height // width)
+            img = img.crop((0, (h - ch) // 2, w, (h - ch) // 2 + ch))
         img.thumbnail((THUMB_WIDTH, THUMB_WIDTH * 2))
         img.save(dest, format="JPEG", quality=82)
     return dest
@@ -93,10 +98,10 @@ def _get(client: httpx.Client, url: str, max_bytes: int, tries: int = 2) -> byte
     raise AssertionError("unreachable")
 
 
-def _thumb(client: httpx.Client, url: str, dest: Path) -> Path | None:
+def _thumb(client: httpx.Client, url: str, dest: Path, canvas: Canvas) -> Path | None:
     """A candidate whose preview cannot be fetched is skipped, not fatal."""
     try:
-        return save_thumb(_get(client, url, MAX_THUMB_BYTES), dest)
+        return save_thumb(_get(client, url, MAX_THUMB_BYTES), dest, canvas)
     except (ProviderError, OSError) as exc:
         log.warning("director: skipping candidate, preview %s failed: %s", dest.stem, str(exc)[:160])
         return None
@@ -227,14 +232,15 @@ class PexelsStock:
         return body
 
     @staticmethod
-    def _video_file(video: dict) -> dict | None:
-        """The smallest file whose 9:16 centre crop is at least CROP_MIN_HEIGHT tall, else the sharpest."""
+    def _video_file(video: dict, canvas: Canvas = VERTICAL_CANVAS) -> dict | None:
+        """The smallest file whose centre crop reaches five sixths of the canvas height, else the sharpest."""
         files = [f for f in video.get("video_files") or [] if f.get("file_type") == "video/mp4" and f.get("link")]
+        width, height = canvas
 
         def crop_height(f: dict) -> float:
-            return min(f.get("height") or 0, (f.get("width") or 0) * 16 / 9)
+            return min(f.get("height") or 0, (f.get("width") or 0) * height / width)
 
-        sharp = [f for f in files if crop_height(f) >= CROP_MIN_HEIGHT]
+        sharp = [f for f in files if crop_height(f) >= height * 5 / 6]
         if sharp:
             return min(sharp, key=crop_height)
         return max(files, key=crop_height, default=None)
@@ -263,6 +269,8 @@ class PexelsStock:
         avoid: list[str] | None = None,
         rank: str = "",
         per_page: int = PER_PAGE,
+        *,
+        canvas: Canvas = VERTICAL_CANVAS,
     ) -> list[Candidate]:
         """Up to n candidates; with `subject`, only results whose description mentions it and none of `avoid`;
         with `rank`, the results whose description shares most words with it come first."""
@@ -270,23 +278,26 @@ class PexelsStock:
         if subject:
             rows = [r for r in rows if mentions(r[0], subject) and not excluded(r[0], avoid or [])]
         if rank:
-            rows = sorted(rows, key=lambda r: (-overlap(r[0], rank), not _portrait(r[1])))
+            portrait = canvas[1] >= canvas[0]
+            rows = sorted(rows, key=lambda r: (-overlap(r[0], rank), _portrait(r[1]) != portrait))
         out: list[Candidate] = []
         for text, item in rows:
-            cand = self._candidate(kind, item, text, thumbs, exclude)
+            cand = self._candidate(kind, item, text, thumbs, exclude, canvas)
             if cand is not None:
                 out.append(cand)
             if len(out) >= n:
                 break
         return out
 
-    def _candidate(self, kind: str, item: dict, text: str, thumbs: Path, exclude: set[str]) -> Candidate | None:
+    def _candidate(
+        self, kind: str, item: dict, text: str, thumbs: Path, exclude: set[str], canvas: Canvas
+    ) -> Candidate | None:
         if kind == "video":
             cid = f"pexels-v{item['id']}"
-            f = self._video_file(item)
+            f = self._video_file(item, canvas)
             if cid in exclude or f is None or not item.get("image") or (item.get("duration") or 0) < 2:
                 return None
-            thumb = _thumb(self._client, item["image"], thumbs / f"{cid}.jpg")
+            thumb = _thumb(self._client, item["image"], thumbs / f"{cid}.jpg", canvas)
             if thumb is None:
                 return None
             return Candidate(
@@ -306,7 +317,9 @@ class PexelsStock:
         src = item.get("src") or {}
         if cid in exclude or not src.get("original"):
             return None
-        thumb = _thumb(self._client, src.get("portrait") or src["original"], thumbs / f"{cid}.jpg")
+        width, height = canvas
+        orientation = "portrait" if height >= width else "landscape"
+        thumb = _thumb(self._client, src.get(orientation) or src["original"], thumbs / f"{cid}.jpg", canvas)
         if thumb is None:
             return None
         return Candidate(
@@ -314,7 +327,7 @@ class PexelsStock:
             source="pexels_photo",
             kind="image",
             thumb=str(thumb),
-            url=src["original"] + "?auto=compress&cs=tinysrgb&fit=crop&h=1920&w=1080",
+            url=src["original"] + f"?auto=compress&cs=tinysrgb&fit=crop&h={height}&w={width}",
             width=item.get("width"),
             height=item.get("height"),
             author=item.get("photographer"),
@@ -362,19 +375,21 @@ class FalImages:
         except (OSError, ValueError):
             return True
 
-    def generate(self, prompt: str, n: int, dest_dir: Path, tag: str) -> tuple[list[Candidate], float]:
+    def generate(
+        self, prompt: str, n: int, dest_dir: Path, tag: str, *, canvas: Canvas = VERTICAL_CANVAS
+    ) -> tuple[list[Candidate], float]:
         try:
-            return self._generate(prompt, n, dest_dir, tag)
+            return self._generate(prompt, n, dest_dir, tag, canvas)
         except ProviderError as exc:
             if not exc.retryable and self._status is not None:
                 self._status.parent.mkdir(parents=True, exist_ok=True)
                 self._status.write_text(json.dumps({"unavailable_until": time.time() + 3600, "reason": str(exc)[:300]}))
             raise
 
-    def _generate(self, prompt: str, n: int, dest_dir: Path, tag: str) -> tuple[list[Candidate], float]:
+    def _generate(self, prompt: str, n: int, dest_dir: Path, tag: str, canvas: Canvas) -> tuple[list[Candidate], float]:
         from video_studio.providers.fal import IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, _fit_size
 
-        w, h = _fit_size(1080, 1920)
+        w, h = _fit_size(*canvas)
         cost = round(self._price * w * h / 1_000_000 * n, 6)
         result = self._client.run(
             self._model,
@@ -388,7 +403,7 @@ class FalImages:
             ext = IMAGE_EXTENSIONS.get(img.get("content_type"), "png")
             dest = dest_dir / f"fal-{tag}-{i}.{ext}"
             self._client.download(url, dest, MAX_IMAGE_BYTES)
-            thumb = save_thumb(dest.read_bytes(), dest_dir / "thumbs" / f"fal-{tag}-{i}.jpg")
+            thumb = save_thumb(dest.read_bytes(), dest_dir / "thumbs" / f"fal-{tag}-{i}.jpg", canvas)
             out.append(
                 Candidate(
                     id=f"fal-{tag}-{i}",
@@ -417,18 +432,20 @@ class ReplicateImages:
     def available(self) -> bool:
         return self._client.available()
 
-    def generate(self, prompt: str, n: int, dest_dir: Path, tag: str) -> tuple[list[Candidate], float]:
+    def generate(
+        self, prompt: str, n: int, dest_dir: Path, tag: str, *, canvas: Canvas = VERTICAL_CANVAS
+    ) -> tuple[list[Candidate], float]:
         from video_studio.providers.replicate import IMAGE_LICENSE, MAX_IMAGE_BYTES, image_inputs, output_urls
 
         n = max(1, min(n, self.max_batch))
-        urls = output_urls(self._client.run(self._model, image_inputs(prompt, 1080, 1920, n)))
+        urls = output_urls(self._client.run(self._model, image_inputs(prompt, *canvas, n)))
         cost = round(self._price * n, 6)  # billed per generated image, including any the safety filter withheld
         out = []
         for i, url in enumerate(urls[:n]):
             ext = Path(url.split("?", 1)[0]).suffix.lstrip(".").lower() or "jpg"
             dest = dest_dir / f"replicate-{tag}-{i}.{ext}"
             self._client.download(url, dest, MAX_IMAGE_BYTES)
-            thumb = save_thumb(dest.read_bytes(), dest_dir / "thumbs" / f"replicate-{tag}-{i}.jpg")
+            thumb = save_thumb(dest.read_bytes(), dest_dir / "thumbs" / f"replicate-{tag}-{i}.jpg", canvas)
             with Image.open(dest) as im:
                 w, h = im.size
             out.append(
@@ -447,7 +464,7 @@ class ReplicateImages:
 
 
 class OpenRouterImages:
-    """Text-to-image through OpenRouter's chat API (Gemini image models), one 9:16 image per request. The AI fallback
+    """Text-to-image through OpenRouter's chat API (Gemini image models), one image per request. The AI fallback
     when Replicate and fal.ai are unavailable; about $0.035 an image (2026-10-25), so a job asks for one image per AI
     shot."""
 
@@ -462,9 +479,13 @@ class OpenRouterImages:
     def available(self) -> bool:
         return True
 
-    def generate(self, prompt: str, n: int, dest_dir: Path, tag: str) -> tuple[list[Candidate], float]:
+    def generate(
+        self, prompt: str, n: int, dest_dir: Path, tag: str, *, canvas: Canvas = VERTICAL_CANVAS
+    ) -> tuple[list[Candidate], float]:
         import base64
 
+        width, height = canvas
+        aspect_ratio = "16:9" if width > height else "9:16" if width < height else "1:1"
         out, cost = [], 0.0
         for i in range(n):
             try:
@@ -474,7 +495,7 @@ class OpenRouterImages:
                     json={
                         "model": self._model,
                         "modalities": ["image", "text"],
-                        "image_config": {"aspect_ratio": "9:16"},
+                        "image_config": {"aspect_ratio": aspect_ratio},
                         "usage": {"include": True},
                         "messages": [{"role": "user", "content": prompt}],
                     },
@@ -494,7 +515,7 @@ class OpenRouterImages:
             dest = dest_dir / f"orimg-{tag}-{i}.png"
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(base64.b64decode(url.split(",", 1)[1]))
-            thumb = save_thumb(dest.read_bytes(), dest_dir / "thumbs" / f"orimg-{tag}-{i}.jpg")
+            thumb = save_thumb(dest.read_bytes(), dest_dir / "thumbs" / f"orimg-{tag}-{i}.jpg", canvas)
             with Image.open(dest) as im:
                 w, h = im.size
             out.append(
@@ -571,11 +592,12 @@ def _stock(ctx: Ctx, shot: Shot, query: str, page: int, exclude: set[str], n: in
             shot.exclude,
             rank=rank,
             per_page=per,
+            canvas=ctx.template.canvas,
         )
         if len(found) >= n:
             return found
     if not found and page == 1:  # nothing described with the subject: the vision judge decides among plain results
-        found = ctx.deps.stock.search(query, kinds[0], n, 1, thumbs, exclude)
+        found = ctx.deps.stock.search(query, kinds[0], n, 1, thumbs, exclude, canvas=ctx.template.canvas)
     return found
 
 
@@ -584,6 +606,7 @@ def candidates_for(
 ) -> list[Candidate]:
     n = 1 if ctx.director.degraded else ctx.director.config.candidates
     work = ctx.job_dir / "director" / "candidates"
+    canvas = ctx.template.canvas
     if shot.source == "ai_image" and not ctx.director.degraded:
         for source in ai_sources(ctx):
             # Replicate and fal draw several images per request for under a cent each; OpenRouter models get one.
@@ -592,7 +615,9 @@ def candidates_for(
                 break
             try:
                 t0 = time.monotonic()
-                found, cost = source.generate(prompt or _ai_prompt(shot, style), count, work, f"{shot.id}-p{page}")
+                found, cost = source.generate(
+                    prompt or _ai_prompt(shot, style), count, work, f"{shot.id}-p{page}", canvas=canvas
+                )
                 ctx.director.charge(f"assets:{shot.id}", source.name, cost, time.monotonic() - t0)
                 if found:
                     return [
@@ -604,13 +629,16 @@ def candidates_for(
                 log.warning("director: %s failed for %s: %s", source.name, shot.id, exc)
     if ctx.deps.stock is not None:
         return [c.model_copy(update={"thumb": _rel(ctx, c.thumb)}) for c in _stock(ctx, shot, query, page, exclude, n)]
-    if ctx.deps.fallback_media is not None:  # offline: one procedural still per shot
-        r = ctx.deps.fallback_media.fetch(query, int(shot.id[1:]) + 97 * page, work, 1080, 1920)
-        thumb = save_thumb(r.path.read_bytes(), work / "thumbs" / f"proc-{shot.id}-{page}.jpg")
+    if ctx.deps.fallback_media is not None:  # offline: one image per shot
+        provider = ctx.deps.fallback_media
+        r = provider.fetch(query, int(shot.id[1:]) + 97 * page, work, *canvas)
+        prefix = "proc" if provider.name == "procedural" else provider.name
+        candidate_id = f"{prefix}-{shot.id}-{page}"
+        thumb = save_thumb(r.path.read_bytes(), work / "thumbs" / f"{candidate_id}.jpg", canvas)
         return [
             Candidate(
-                id=f"proc-{shot.id}-{page}",
-                source="procedural",
+                id=candidate_id,
+                source=r.provenance.source,
                 kind=r.kind,
                 thumb=_rel(ctx, thumb),
                 path=_rel(ctx, r.path),
@@ -693,7 +721,36 @@ class _Judged:
         self.fallback: list[tuple[float, Candidate]] = []
 
 
+def _doodle_mode(ctx: Ctx) -> bool:
+    return getattr(getattr(ctx.deps, "fallback_media", None), "name", None) == "doodle"
+
+
+def _judge_doodle(ctx: Ctx, shot: Shot, line: str, style, pool: list[Candidate]) -> _Judged:
+    """A bound manifest cannot be repaired by substituting another shot or query."""
+    j = _Judged(shot)
+    j.attempts = 1
+    ctx.check_cancelled("vision")
+    if len(pool) != 1 or pool[0].source != DOODLE_SOURCE or not ctx.director.can_afford("vision"):
+        return j
+    try:
+        verdict = judge_candidates(ctx, shot, line, style, pool, 1)
+    except CapReached:
+        return j
+    ctx.check_cancelled("vision")
+    # One candidate means exactly one score at index zero; incomplete or ambiguous replies fail closed.
+    if len(verdict.candidates) != 1 or verdict.candidates[0].index != 0:
+        return j
+    score = verdict.candidates[0]
+    j.scores = [score]
+    j.best = score.total
+    if _passes(score):
+        j.ranked = [(score.total, pool[0])]
+    return j
+
+
 def _judge_shot(ctx: Ctx, shot: Shot, line: str, style, pool: list[Candidate]) -> _Judged:
+    if _doodle_mode(ctx):
+        return _judge_doodle(ctx, shot, line, style, pool)
     j = _Judged(shot)
     max_attempts = 1 + ctx.director.config.max_retries
     cands, seen = pool, {c.id for c in pool}
@@ -848,7 +905,9 @@ def run_vision(ctx: Ctx, feedback: str) -> AssetSet:
 
     with ThreadPoolExecutor(WORKERS) as ex:
         judged = list(ex.map(judge, shots.shots))
-    choices = _borrow(shots, _subject_only(shots, _assign(judged), judged))
+    choices = _assign(judged)
+    if not _doodle_mode(ctx):
+        choices = _borrow(shots, _subject_only(shots, choices, judged))
 
     def fetch(choice: ShotChoice) -> ShotChoice:
         c = choice.candidate
@@ -868,6 +927,31 @@ def run_vision(ctx: Ctx, feedback: str) -> AssetSet:
 
 def gate_vision(ctx: Ctx, assets: AssetSet) -> GateResult:
     shots: ShotList = ctx.artifacts["shots"]  # type: ignore[assignment]
+    if _doodle_mode(ctx):
+        # No degraded, borrowed, dropped, or subject-only approval for a fixed illustration manifest.
+        expected = [s.id for s in shots.shots]
+        if not expected or [c.shot for c in assets.choices] != expected:
+            gate = checked(["doodle vision must cover every planned shot in order"])
+            gate.final = True
+            return gate
+        problems = [
+            f"{c.shot}: bound illustration did not pass vision QA"
+            for c in assets.choices
+            if c.candidate is None
+            or c.candidate.source != DOODLE_SOURCE
+            or c.dropped
+            or c.reason
+            or len(c.scores) != 1
+            or c.scores[0].index != 0
+            or not _passes(c.scores[0])
+            or c.score != c.scores[0].total
+        ]
+        gate = checked(problems)
+        gate.threshold = PASS_RELEVANCE
+        gate.final = bool(problems)  # The same bound manifest cannot be repaired by regenerating assets.
+        if not problems:
+            gate.score = round(sum(c.score for c in assets.choices if c.score is not None) / len(expected), 2)
+        return gate
     ok = {c.shot for c in assets.choices if c.candidate is not None}
     problems = []
     beats: dict[str, list[Shot]] = {}

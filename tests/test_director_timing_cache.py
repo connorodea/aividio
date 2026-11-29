@@ -182,6 +182,17 @@ def test_runner_rejects_stale_saved_timing_without_touching_output(tmp_path, mon
     artifact.write_text(Timing(method="estimate", shots=[], captions=[], duration_ms=1000).model_dump_json())
     original_timing = artifact.read_bytes()
     records = {s: {"stage": s, "status": "passed"} for s in stages}
+    # Passed downstream stages must have typed checkpoints and available exports,
+    # even when stopping at timing.
+    files = ["output.mp4", "captions.srt", "timeline.json", "script.json", "media.json", "narration.json"]
+    for name in files:
+        (tmp_path / name).write_text("fixture")
+    for stage, payload in {
+        "assembly": {"output": "output.mp4", "timeline": "timeline.json", "effects": False, "music": False},
+        "final_qa": {"media": {}},
+        "publish": {"files": files},
+    }.items():
+        runner.artifact_path(tmp_path, stage).write_text(json.dumps(payload))
     if changed == "failed_timing":
         records["timing"]["status"] = "failed"
     elif changed.startswith("state:"):

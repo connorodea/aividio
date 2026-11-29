@@ -59,6 +59,7 @@ def test_every_template_revalidates_from_its_dump():
 
 def test_every_template_field_respects_the_specified_ranges():
     for template in TEMPLATES.values():
+        assert template.canvas == (1080, 1920)
         assert 2 <= template.words_per_caption <= 6
         assert 130 <= template.tts_words_per_minute <= 200
         assert 300 <= template.tail_ms <= 1500
@@ -153,12 +154,22 @@ def _bold_kwargs():
         {"tail_ms": 1501},
         {"motion_pattern": []},
         {"motion_pattern": ["zoom_in"] * 5},
-        {"motion_pattern": ["pan_left"]},
+        {"motion_pattern": ["tilt_up"]},
+        {"canvas": (1919, 1080)},
+        {"canvas": (1920, 1079)},
+        {"canvas": (0, 1080)},
     ],
 )
 def test_template_rejects_out_of_spec_values(overrides):
     with pytest.raises(ValidationError):
         Template(**{**_bold_kwargs(), **overrides})
+
+
+@pytest.mark.parametrize("motion", ["push_in", "pull_out", "pan_left", "pan_right", "parallax"])
+def test_template_accepts_landscape_canvas_and_new_motions(motion):
+    template = Template(**{**_bold_kwargs(), "canvas": (1920, 1080), "motion_pattern": [motion]})
+    assert template.canvas == (1920, 1080)
+    assert template.motion_for(0) == motion
 
 
 def test_templates_are_frozen():

@@ -87,7 +87,45 @@
             "required": ["id", "description", "is_new"],
             "properties": {"id": {"$ref": "#/$defs/id"}, "description": {"type": "string", "minLength": 10}, "is_new": {"type": "boolean"}}
           }
-        }
+        },
+        "doodle_sheet": {"anyOf": [{"$ref": "#/$defs/doodle_sheet"}, {"type": "null"}]}
+      }
+    },
+    "doodle_palette_color": {
+      "type": "string",
+      "enum": ["#d49a5a", "#a3a3a3", "#9fbf9a", "#e0857a", "#c98d92", "#b9a6dc", "#a8dcc4", "#f4c19c", "#f4f1ea", "#7fa7e0", "#f08a9b", "#ffd95a", "#8fc79a", "#e0525e"]
+    },
+    "doodle_sheet": {
+      "description": "One episode-wide character sheet for the doodle kit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["character_id", "display_name", "heads", "bodies", "shirt_fills", "accent", "stroke", "stroke_width"],
+      "properties": {
+        "character_id": {"$ref": "#/$defs/id"},
+        "display_name": {"type": "string", "minLength": 1},
+        "heads": {"type": "array", "minItems": 1, "items": {
+          "enum": ["head-base", "head-neutral", "head-happy", "head-curious", "head-worried", "head-surprised", "head-thinking", "head-smug", "head-sad"]
+        }},
+        "bodies": {"type": "array", "items": {
+          "enum": ["body-stand", "body-point", "body-present", "body-shrug", "body-think", "body-walk", "body-kneel", "body-wave", "body-armscrossed"]
+        }},
+        "shirt_fills": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/doodle_palette_color"}},
+        "accent": {"$ref": "#/$defs/doodle_palette_color"},
+        "stroke": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+        "stroke_width": {
+          "description": "Inclusive width range. The minimum must be at most the maximum.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max"],
+          "properties": {
+            "min": {"type": "number", "exclusiveMinimum": 0},
+            "max": {"type": "number", "exclusiveMinimum": 0}
+          }
+        },
+        "glasses": {"type": ["boolean", "null"]},
+        "props": {"type": ["array", "null"], "items": {
+          "enum": ["prop-question", "prop-check", "prop-cross", "prop-heart", "prop-bulb", "prop-brain", "prop-clock", "prop-magnifier", "prop-paper", "prop-gear", "prop-thought", "prop-arrow", "prop-eye", "prop-mirror", "prop-dot"]
+        }}
       }
     },
     "dialogue_script": {

@@ -49,6 +49,7 @@ from video_studio.director.context import judged
 from video_studio.director.llm import CapReached
 from video_studio.director.models import Critique
 from video_studio.director.prompts import TARGET_WPM, TERSE
+from video_studio.illustrate.character import default_sheet
 from video_studio.providers.base import ProviderError
 from video_studio.research import unresearched_medical
 
@@ -407,13 +408,15 @@ def cast(
     show_id: str = DEFAULT_SHOW_ID,
     fmt: Format = FORMAT,
     retries: int = RETRIES["cast"],
+    template: str | None = None,
 ) -> Cast:
     """Brief and fact sheet -> original characters and the places the story visits.
 
     Code checks: the cast is valid, ids are unique, and the number of characters (all speak) is inside
     `fmt.speaking_roles`. Every character and location is written as `is_new`: the lookup of a show's approved
     cast in the tenant's asset library is not built here (VS-14-007), so nothing is reused. The voice profile id
-    is a placeholder (`<id>_voice_tbd`); the voice stage chooses the real profile."""
+    is a placeholder (`<id>_voice_tbd`); the voice stage chooses the real profile. The doodle template
+    also gets one episode-wide character sheet."""
     if not _ID.fullmatch(show_id):
         raise PlanError(
             "cast",
@@ -435,6 +438,7 @@ def cast(
                     for c in reply.characters
                 ],
                 "locations": [{**loc.model_dump(), "is_new": True} for loc in reply.locations],
+                **({"doodle_sheet": default_sheet()} if template == "doodle" else {}),
             }
         )
         problems = _id_problems("character", [c.id for c in out.characters])

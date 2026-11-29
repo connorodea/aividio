@@ -21,6 +21,16 @@
         : values.map((_, i) => String(i + 1));
       const durationS = Number(p.duration_s) > 0 ? Number(p.duration_s) : 1.5;
 
+      // Optional typed binding parameters; defaults preserve legacy templates.
+      const offset = Number(p.seek_offset_s);
+      const seekOffset = Number.isFinite(offset) && offset >= 0 ? offset : 0;
+      const isColor = (value) => typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value);
+      const barColor = isColor(p.bar_color) ? p.bar_color : "#4cc9f0";
+      if (isColor(p.background_color)) {
+        document.documentElement.style.backgroundColor = p.background_color;
+        document.body.style.backgroundColor = p.background_color;
+      }
+
       const width = window.innerWidth;
       const height = window.innerHeight;
       const margin = { top: 48, right: 32, bottom: 56, left: 56 };
@@ -37,7 +47,7 @@
         .attr("x", (_, i) => x(labels[i]))
         .attr("width", x.bandwidth())
         .attr("rx", 6)
-        .attr("fill", "#4cc9f0");
+        .attr("fill", barColor);
       const valueText = g.selectAll("text.value").data(values).join("text")
         .attr("class", "value")
         .attr("text-anchor", "middle")
@@ -55,7 +65,7 @@
 
       const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
       window.__vsSeek = (t) => {
-        const k = easeOutCubic(Math.min(1, Math.max(0, t / durationS)));
+        const k = easeOutCubic(Math.min(1, Math.max(0, (t + seekOffset) / durationS)));
         bars.attr("y", (v) => y(v * k)).attr("height", (v) => innerH - y(v * k));
         valueText.attr("y", (v) => y(v * k) - 10).text((v) => Math.round(v * k));
       };

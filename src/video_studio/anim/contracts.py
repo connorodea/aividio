@@ -18,6 +18,8 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
+from video_studio.illustrate.character import CharacterSheet
+
 Id = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{1,63}$")]
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 HttpsUrl = Annotated[str, StringConstraints(pattern=r"^https://")]
@@ -159,6 +161,7 @@ class Cast(_Strict):
     show_id: Id
     characters: list[CastCharacter] = Field(min_length=2, max_length=10)
     locations: list[CastLocation] = Field(min_length=1, max_length=10)
+    doodle_sheet: CharacterSheet | None = None
 
 
 class ScriptLine(_Strict):
