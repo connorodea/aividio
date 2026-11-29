@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 from collections.abc import Mapping
+from importlib.resources import files
 from typing import Annotated, Literal
 
 from PIL import Image, ImageOps
@@ -38,6 +39,11 @@ MAX_IMAGE_DIMENSION = 2048
 MAX_IMAGE_PIXELS = 4_000_000
 # Bound the entire generated HTML separately from the unbound composition.
 MAX_BOUND_JSON_BYTES = 768 * 1024
+# One pinned bundled font fits within SceneSpec's unchanged one-million-character
+# HTML ceiling. Font-bearing scenes share this budget with their raster images.
+MAX_FONT_BOUND_JSON_BYTES = 990_000
+FONT_SHA256 = "e6476c1b80502924294eed40894c5b18e06c181444ca953e5334262df9c27724"
+FontId = Literal["sans-serif", "dejavu-sans-bold-v1"]
 # Initial internal admission ceiling; not a subscription limit.
 MAX_PIXEL_FRAMES = 2_000_000_000
 
@@ -93,6 +99,7 @@ class TextLayer(_Layer):
     kind: Literal["text"]
     color: Color = "#FFFFFF"
     font_size: int = Field(default=32, strict=True, ge=1, le=512)
+    font_id: FontId = "sans-serif"
     text: Text | None = None
     variable: Identifier | None = None
 
@@ -210,6 +217,21 @@ def _bind_images(spec: CreativeSpec, resolved_images: Mapping[str, bytes] | None
     return result
 
 
+def _bind_fonts(spec: CreativeSpec) -> dict[str, str]:
+    """Embed only the existing licensed, hash-pinned package font; never a path or URL."""
+    if not any(isinstance(layer, TextLayer) and layer.font_id == "dejavu-sans-bold-v1" for layer in spec.layers):
+        return {}
+    resource = files("video_studio").joinpath("assets/fonts/DejaVuSans-Bold.ttf")
+    try:
+        with resource.open("rb") as source:
+            payload = source.read(705_685)
+    except OSError as exc:
+        raise ValueError("bundled creative font is unavailable") from exc
+    if len(payload) != 705_684 or hashlib.sha256(payload).hexdigest() != FONT_SHA256:
+        raise ValueError("bundled creative font content digest mismatch")
+    return {"dejavu-sans-bold-v1": "data:font/ttf;base64," + base64.b64encode(payload).decode("ascii")}
+
+
 # Application-owned script. All caller data is read from an inert JSON element,
 # assigned through DOM properties, and never passed to HTML or code evaluation.
 _DOCUMENT_START = """<!doctype html><html><head><meta charset="utf-8">
@@ -250,6 +272,7 @@ _DOCUMENT_END = """
     } else {
       node.style.color = layer.color;
       node.style.fontSize = layer.font_size + "px";
+      node.style.fontFamily = layer.font_id;
       node.textContent = layer.text;
     }
     stage.appendChild(node);
@@ -292,7 +315,14 @@ _DOCUMENT_END = """
 
   let decoded;
   window.__vsSeek = async t => {
-    decoded ??= Promise.all(images.map(image => image.decode()));
+    decoded ??= Promise.all([
+      ...images.map(image => image.decode()),
+      ...Object.entries(data.fonts).map(async ([id, source]) => {
+        const font = new FontFace(id, "url(" + source + ")");
+        await font.load();
+        document.fonts.add(font);
+      }),
+    ]);
     await decoded;
     paint(data.still_frame === null ? Math.round(t * data.fps) : data.still_frame);
   };
@@ -343,9 +373,11 @@ def compile_scene(
         raise ValueError("bound composition exceeds encoded size budget")
 
     data["images"] = _bind_images(spec, resolved_images)
+    data["fonts"] = _bind_fonts(spec)
     encoded = json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
     encoded = encoded.replace("<", "\\u003c")
-    if len(encoded.encode("utf-8")) > MAX_BOUND_JSON_BYTES:
+    bound_limit = MAX_FONT_BOUND_JSON_BYTES if data["fonts"] else MAX_BOUND_JSON_BYTES
+    if len(encoded.encode("utf-8")) > bound_limit:
         raise ValueError("bound composition exceeds total embedded data budget")
 
     frame_count = 1 if still_frame is not None else spec.frame_count
