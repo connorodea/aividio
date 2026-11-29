@@ -51,7 +51,7 @@ client <──signed URL── /v1/media/<HMAC token>  (tenant, job, file, expir
 
 ## Render path
 
-1. One segment per visual clip. Stills use FFmpeg `zoompan` at exact frame counts. Video clips are
+1. One segment per visual clip. Stills use a frame-counted camera move sampled at fractional pixel positions. Video clips are
    cropped to the timeline canvas and looped to fill.
 2. Segments are concatenated without re-encoding.
 3. Captions are drawn to PNGs with Pillow (bundled DejaVu font) and overlaid with time windows.
@@ -65,10 +65,11 @@ The director uses the template's `(width, height)` canvas for media selection, p
 Built-in templates default to 1080×1920. A template can set a landscape canvas such as 1920×1080. Canvas dimensions
 must be even for `yuv420p`.
 
-Still-image motions `none`, `zoom_in` and `zoom_out` keep their original filters. `push_in` and `pull_out`
-ease between 1.00× and 1.06× around the centre. `pan_left` and `pan_right` drift horizontally at 1.08×.
-`parallax` combines the eased push-in with a slight counter-drift using the same `zoompan` filter. The new
-motions pre-scale and crop the still at twice the canvas size to reduce jitter from crop rounding.
+A still defaults to a centred, eased zoom from 1.00× to 1.15×. `zoom_out` reverses it.
+`push_in` and `pull_out` travel between 1.00× and 1.06×. The pans drift horizontally at 1.08×.
+`parallax` adds horizontal drift to a push-in. Each frame samples the original fitted still through
+FFmpeg's cubic `perspective` filter. The crop moves continuously between its first and last positions,
+including at slow speeds. An explicit `none` holds the fitted still for the entire shot.
 
 ## Uploaded videos → captioned shorts
 

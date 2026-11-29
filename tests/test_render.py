@@ -43,41 +43,74 @@ def test_visual_clip_source_offset_contract(field):
             Timeline.model_validate_json(json.dumps(payload))
 
 
-def _motion_filter(motion, canvas):
-    tl = Timeline(width=canvas[0], height=canvas[1], duration_ms=2000, assets=[], items=[])
-    clip = VisualClip(asset_id="still", start_ms=0, duration_ms=2000, motion=motion)
-    cmd = _segment_cmd(tl, clip, Path("still.png"), "image", 60, Path("out.mp4"), "png_pipe")
-    return cmd[cmd.index("-vf") + 1]
-
-
 @pytest.mark.parametrize(
-    ("motion", "zoom"),
-    [("none", "1"), ("zoom_in", "1+0.1499999999999999*on/59"), ("zoom_out", "1.15-0.1499999999999999*on/59")],
-)
-def test_legacy_vertical_motion_filters_are_byte_identical(motion, zoom):
-    assert _motion_filter(motion, (1080, 1920)) == (
-        "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
-        f"zoompan=z='{zoom}':d=60:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,"
-        "setsar=1,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
-    )
-
-
-@pytest.mark.parametrize(
-    ("motion", "zoom", "x"),
+    ("motion", "start_zoom", "end_zoom", "start_anchor", "end_anchor"),
     [
-        ("push_in", "1+0.06*(0.5-0.5*cos(PI*on/59))", "iw/2-(iw/zoom/2)"),
-        ("pull_out", "1.06-0.06*(0.5-0.5*cos(PI*on/59))", "iw/2-(iw/zoom/2)"),
-        ("pan_left", "1.08", "(iw-iw/zoom)*(0.75-0.5*(0.5-0.5*cos(PI*on/59)))"),
-        ("pan_right", "1.08", "(iw-iw/zoom)*(0.25+0.5*(0.5-0.5*cos(PI*on/59)))"),
-        ("parallax", "1+0.06*(0.5-0.5*cos(PI*on/59))", "(iw-iw/zoom)*(0.5-0.15*(0.5-0.5*cos(PI*on/59)))"),
+        (None, 1, 1.15, 0.5, 0.5),  # Omitted in an existing timeline or a new default clip.
+        ("zoom_in", 1, 1.15, 0.5, 0.5),
+        ("zoom_out", 1.15, 1, 0.5, 0.5),
+        ("push_in", 1, 1.06, 0.5, 0.5),
+        ("pull_out", 1.06, 1, 0.5, 0.5),
+        ("pan_left", 1.08, 1.08, 0.75, 0.25),
+        ("pan_right", 1.08, 1.08, 0.25, 0.75),
+        ("parallax", 1, 1.06, 0.5, 0.35),
+        ("none", 1, 1, 0.5, 0.5),
     ],
 )
-def test_new_motion_filters_prescale_and_ease(motion, zoom, x):
-    assert _motion_filter(motion, (1920, 1080)) == (
-        "scale=3840:2160:force_original_aspect_ratio=increase,crop=3840:2160,"
-        f"zoompan=z='{zoom}':d=60:x='{x}':y='ih/2-(ih/zoom/2)':s=1920x1080:fps=30,"
-        "setsar=1,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+def test_still_camera_tracks_subpixel_position(tmp_path, motion, start_zoom, end_zoom, start_anchor, end_anchor):
+    # Track an off-centre landmark in the encoded pixels on both axes. A centred
+    # marker would hide the staircase in a centred zoom.
+    import numpy as np
+    from PIL import Image
+
+    w, h, fps, frames = 320, 240, 24, 96
+    x, y = 76, 67
+    yy, xx = np.mgrid[:h, :w]
+    marker = 245 * np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / 48)
+    src = tmp_path / "landmark.png"
+    Image.fromarray(marker.astype("uint8")).save(src)
+    tl = Timeline(width=w, height=h, fps=fps, duration_ms=4000, assets=[], items=[])
+    clip = VisualClip(asset_id="still", start_ms=0, duration_ms=4000, **({"motion": motion} if motion else {}))
+    out = tmp_path / "camera.mp4"
+    cmd = _segment_cmd(tl, clip, src, "image", frames, out, "png_pipe")
+    subprocess.run(cmd, check=True, capture_output=True)
+    decoded = subprocess.check_output(
+        [cmd[0], "-v", "error", "-i", str(out), "-f", "rawvideo", "-pix_fmt", "gray", "-"]
     )
+    pixels = np.frombuffer(decoded, dtype="uint8").reshape(frames, h, w)
+    weights = np.maximum(pixels.astype(np.int16) - 12, 0)
+    mass = weights.sum(axis=(1, 2))
+    points = np.column_stack(((weights * xx).sum(axis=(1, 2)) / mass, (weights * yy).sum(axis=(1, 2)) / mass))
+
+    for p, zoom, anchor in [(points[0], start_zoom, start_anchor), (points[-1], end_zoom, end_anchor)]:
+        expected = (x * zoom - w * (zoom - 1) * anchor, y * zoom - h * (zoom - 1) / 2)
+        np.testing.assert_allclose(p, expected, atol=0.35)
+    # Whole-pixel jumps show up as abrupt changes in velocity at this slow speed.
+    assert np.max(np.abs(np.diff(points, n=2, axis=0))) < 0.24
+    if motion == "none":
+        assert np.max(np.abs(points - points[0])) < 0.12
+
+
+@pytest.mark.parametrize(("suffix", "demuxer"), [("jpg", "jpeg_pipe"), ("webp", "webp_pipe")])
+def test_single_frame_still_keeps_first_view(tmp_path, suffix, demuxer):
+    from PIL import Image, ImageDraw
+
+    # A one-frame edit must show the starting crop, even for a pull-out that
+    # begins zoomed in. Cover both non-PNG formats and the upper FPS limit.
+    image = Image.new("RGB", (640, 240))
+    ImageDraw.Draw(image).rectangle((183, 112, 199, 128), fill="white")
+    src = tmp_path / f"marker.{suffix}"
+    image.save(src)
+    tl = Timeline(width=320, height=240, fps=60, duration_ms=17, assets=[], items=[])
+    clip = VisualClip(asset_id="still", start_ms=0, duration_ms=17, motion="zoom_out")
+    out = tmp_path / "first.mp4"
+    cmd = _segment_cmd(tl, clip, src, "image", 1, out, demuxer)
+    subprocess.run(cmd, check=True, capture_output=True)
+    raw = subprocess.check_output([cmd[0], "-v", "error", "-i", str(out), "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+    assert len(raw) == tl.width * tl.height
+    # Fitting the wide image puts the marker at x=31. The 1.15x initial
+    # zoom moves it to x=12. An accidental end view leaves this pixel black.
+    assert raw[120 * tl.width + 12] > 200
 
 
 @pytest.fixture(scope="module", params=[(1920, 1080), (1080, 1920)], ids=["landscape", "vertical"])

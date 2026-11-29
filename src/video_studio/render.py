@@ -178,6 +178,48 @@ def visual_demuxer(src: Path, kind: str, scene: int) -> str:
         ) from exc
 
 
+def _still_camera_filter(tl: Timeline, clip: VisualClip, frames: int) -> str:
+    """Sample each camera frame from the same fitted still at fractional coordinates."""
+    w, h = tl.width, tl.height
+    fit = f"trim=end_frame=1,scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1"
+    hold = f"{fit},tpad=stop_mode=clone:stop={frames - 1}"
+    if clip.motion == "none":
+        return f"{hold},{BT709}"
+
+    start_zoom, end_zoom, start_anchor, end_anchor = {
+        "zoom_in": (1, MAX_ZOOM, 0.5, 0.5),
+        "zoom_out": (MAX_ZOOM, 1, 0.5, 0.5),
+        "push_in": (1, 1.06, 0.5, 0.5),
+        "pull_out": (1.06, 1, 0.5, 0.5),
+        "pan_left": (1.08, 1.08, 0.75, 0.25),
+        "pan_right": (1.08, 1.08, 0.25, 0.75),
+        "parallax": (1, 1.06, 0.5, 0.35),
+    }[clip.motion]
+
+    def bounds(zoom: float, anchor: float) -> tuple[float, float, float, float]:
+        size = 1 / zoom
+        left = (1 - size) * anchor
+        top = (1 - size) / 2
+        return left, top, left + size, top + size
+
+    # FFmpeg perspective numbers the first displayed frame 1. Move the source
+    # rectangle between its endpoints with zero velocity at each cut.
+    ease = f"(0.5-0.5*cos(PI*(on-1)/{max(1, frames - 1)}))"
+    start, end = bounds(start_zoom, start_anchor), bounds(end_zoom, end_anchor)
+
+    def edge(axis: str, a: float, b: float) -> str:
+        if a == b:
+            return f"{axis}*{a:.12g}"
+        return f"{axis}*({a:.12g}+({b - a:.12g})*{ease})"
+
+    left, top, right, bottom = (edge(axis, a, b) for axis, a, b in zip(("W", "H", "W", "H"), start, end, strict=True))
+    camera = (
+        f"perspective=x0='{left}':y0='{top}':x1='{right}':y1='{top}':"
+        f"x2='{left}':y2='{bottom}':x3='{right}':y3='{bottom}':sense=source:eval=frame:interpolation=cubic"
+    )
+    return f"{hold},{camera},{BT709}"
+
+
 def _segment_cmd(
     tl: Timeline,
     clip: VisualClip,
@@ -212,39 +254,8 @@ def _segment_cmd(
         str(out),
     ]
     if kind == "image":
-        n = max(frames - 1, 1)
-        legacy_zooms = {
-            "zoom_in": f"1+{MAX_ZOOM - 1}*on/{n}",
-            "zoom_out": f"{MAX_ZOOM}-{MAX_ZOOM - 1}*on/{n}",
-            "none": "1",
-        }
-        x = "iw/2-(iw/zoom/2)"
-        if clip.motion in legacy_zooms:
-            zoom = legacy_zooms[clip.motion]
-        else:
-            # Ease over the displayed frames. Drift is a fraction of the crop's available travel.
-            eased = f"(0.5-0.5*cos(PI*on/{n}))"
-            zoom = {
-                "push_in": f"1+0.06*{eased}",
-                "pull_out": f"1.06-0.06*{eased}",
-                "pan_left": "1.08",
-                "pan_right": "1.08",
-                "parallax": f"1+0.06*{eased}",
-            }[clip.motion]
-            drift = {
-                "pan_left": f"0.75-0.5*{eased}",
-                "pan_right": f"0.25+0.5*{eased}",
-                "parallax": f"0.5-0.15*{eased}",
-            }.get(clip.motion)
-            if drift is not None:
-                x = f"(iw-iw/zoom)*({drift})"
-        # Pre-scale stills before zoompan to reduce movement in whole output pixels as the crop advances.
-        vf = (
-            f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
-            f"zoompan=z='{zoom}':d={frames}:x='{x}':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps},"
-            f"setsar=1,{BT709}"
-        )
-        return [_ffmpeg(), "-hide_banner", "-y", *local, "-i", str(src), "-vf", vf, *common_out]
+        vf = _still_camera_filter(tl, clip, frames)
+        return [_ffmpeg(), "-hide_banner", "-y", *local, "-framerate", str(fps), "-i", str(src), "-vf", vf, *common_out]
     vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps},setsar=1,{BT709}"
     if strict_source:
         # Staging already proved the source prefix. Do not loop it to conceal an
