@@ -279,7 +279,7 @@ def test_real_creative_motion_two_pinned_cues(make_tenant, data_dir, tmp_path):
 
 
 @pytest.mark.render
-@pytest.mark.parametrize("corrupt_stream", [None, "v:0", "a:0"])
+@pytest.mark.parametrize("corrupt_stream", [None, "v:0", "a:0", "audio_gap"])
 def test_worker_rejects_corrupt_samples_before_atomic_publication(tmp_path, monkeypatch, corrupt_stream):
     """Real samples and metadata; substitute only the two expensive encoding stages."""
     ffmpeg = shutil.which("ffmpeg")
@@ -310,6 +310,8 @@ def test_worker_rejects_corrupt_samples_before_atomic_publication(tmp_path, monk
             "1",
             "-c:a",
             "aac",
+            "-ac",
+            "2",
             "-movflags",
             "+faststart",
             str(valid),
@@ -325,7 +327,28 @@ def test_worker_rejects_corrupt_samples_before_atomic_publication(tmp_path, monk
         timeout=30,
     )
     fixture = valid
-    if corrupt_stream:
+    if corrupt_stream == "audio_gap":
+        fixture = tmp_path / "gap.mp4"
+        subprocess.run(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-i",
+                str(valid),
+                "-map",
+                "0",
+                "-c",
+                "copy",
+                "-bsf:a",
+                "noise=drop='between(n,20,20)'",
+                str(fixture),
+            ],
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+    elif corrupt_stream:
         # Damage only the last encoded packet, leaving the MP4 sample table and clocks intact.
         packets = json.loads(
             subprocess.run(
@@ -381,7 +404,8 @@ def test_worker_rejects_corrupt_samples_before_atomic_publication(tmp_path, monk
         )
 
     if corrupt_stream:
-        with pytest.raises(RenderError, match="strict A/V decode"):
+        message = "decoded audio sample clock" if corrupt_stream == "audio_gap" else "strict A/V decode"
+        with pytest.raises(RenderError, match=message):
             run()
         assert out.read_bytes() == previous
     else:

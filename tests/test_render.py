@@ -18,6 +18,31 @@ pytestmark = pytest.mark.render
 NEW_MOTIONS = ("push_in", "pull_out", "pan_left", "pan_right", "parallax")
 
 
+@pytest.mark.parametrize("field", ["source_start_ms", "source_offset_ms", "offset_ms"])
+def test_visual_clip_source_offset_contract(field):
+    clip = {"type": "visual", "asset_id": "footage", "start_ms": 0, "duration_ms": 1000}
+    payload = {
+        "duration_ms": 1000,
+        "assets": [
+            {
+                "id": "footage",
+                "kind": "video",
+                "path": "shot.mp4",
+                "sha256": "a" * 64,
+                "provenance": {"source": "upload", "license": "user"},
+            }
+        ],
+        "items": [clip],
+    }
+    legacy = Timeline.model_validate_json(json.dumps(payload)).model_dump_json()
+    clip[field] = 0
+    assert Timeline.model_validate_json(json.dumps(payload)).model_dump_json() == legacy
+    for value in (250, -1, False, "0", None):
+        clip[field] = value
+        with pytest.raises(ValueError, match="zero source offset"):
+            Timeline.model_validate_json(json.dumps(payload))
+
+
 def _motion_filter(motion, canvas):
     tl = Timeline(width=canvas[0], height=canvas[1], duration_ms=2000, assets=[], items=[])
     clip = VisualClip(asset_id="still", start_ms=0, duration_ms=2000, motion=motion)

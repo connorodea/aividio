@@ -3,6 +3,7 @@
 A render is a pure function of (timeline, referenced asset files). Nothing else.
 """
 
+from collections.abc import Mapping
 from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, Field, model_validator
@@ -55,6 +56,17 @@ class VisualClip(BaseModel):
     start_ms: int = Field(ge=0)
     duration_ms: int = Field(gt=0)
     motion: Motion = "zoom_in"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_source_offset(cls, data: object) -> object:
+        # The visual renderer reads from frame zero. Preserve the v1 payload for
+        # an explicit zero, but never silently render a different part of a clip.
+        if isinstance(data, Mapping):
+            for field in ("source_start_ms", "source_offset_ms", "offset_ms"):
+                if field in data and (type(data[field]) is not int or data[field] != 0):
+                    raise ValueError(f"{field}: visual clips require a zero source offset")
+        return data
 
 
 class AudioClip(BaseModel):

@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 from pathlib import Path
 
+from video_studio.raster_asset import MAX_IMAGE_SOURCE_BYTES, decode_image
 from video_studio.render import cpu_limits
 
 # Demuxers we accept, as ffprobe names them, mapped to the format forced when ffmpeg reads the file later.
@@ -44,6 +45,7 @@ VIDEO_CODECS = frozenset(VIDEO_CODEC_LABELS)
 VIDEO_CODEC_HINT = f"{', '.join(_first)} or {_last}"  # "H.264, HEVC, ... or ProRes"
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v", ".webm", ".mkv"})
 AUDIO_EXTENSIONS = frozenset({".wav", ".mp3", ".m4a"})
+IMAGE_EXTENSIONS = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg"}
 EXTENSIONS = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS
 # Voiceover audio: demuxers ffprobe reports -> the format forced when ffmpeg reads the file later.
 AUDIO_CONTAINERS = {"wav": "wav", "mp3": "mp3", "mov,mp4,m4a,3gp,3g2,mj2": "mov"}
@@ -89,16 +91,20 @@ def is_audio(name: str) -> bool:
 
 
 def upload_kind(name: str) -> str:
+    if Path(clean_filename(name)).suffix.lower() in IMAGE_EXTENSIONS:
+        return "image"
     return "audio" if is_audio(name) else "video"
 
 
-def check_extension(name: str) -> None:
+def check_extension(name: str, *, allow_images: bool = False) -> None:
     suffix = Path(clean_filename(name)).suffix.lower()
+    if allow_images and suffix in IMAGE_EXTENSIONS:
+        return
     if suffix not in EXTENSIONS:
         # The suffix is the caller's text, so the message lists what is accepted and does not repeat it.
         raise UploadRejected(
             f"unsupported file type; upload a video ({', '.join(sorted(VIDEO_EXTENSIONS))}) "
-            f"or a voiceover ({', '.join(sorted(AUDIO_EXTENSIONS))})"
+            f"or a voiceover ({', '.join(sorted(AUDIO_EXTENSIONS))})" + (" or a PNG/JPEG image" if allow_images else "")
         )
 
 
@@ -331,8 +337,32 @@ def validate_audio_probe(info: dict, max_duration_s: int, family: str) -> AudioI
     return AudioInfo(container, duration_ms, a["codec_name"], rate, channels)
 
 
-def finalize(part: Path, dest: Path, max_duration_s: int, audio: bool = False) -> tuple[MediaInfo | AudioInfo, str]:
-    """Check a fully received upload (a video, or a voiceover when `audio`) and move it into place.
+@dataclass(frozen=True)
+class ImageInfo:
+    container: str
+    width: int
+    height: int
+    duration_ms: None = None
+
+
+def inspect_upload_image(path: Path, filename: str) -> ImageInfo:
+    family = sniff_image(path)
+    expected = IMAGE_EXTENSIONS.get(Path(clean_filename(filename)).suffix.lower())
+    if family != expected:
+        raise UploadRejected("image type differs from its file extension")
+    with path.open("rb") as source:
+        data = source.read(MAX_IMAGE_SOURCE_BYTES + 1)
+    try:
+        with decode_image(data) as image:
+            return ImageInfo(family, image.width, image.height)
+    except ValueError as exc:
+        raise UploadRejected("image requires a bounded single-frame PNG or JPEG") from exc
+
+
+def finalize(
+    part: Path, dest: Path, max_duration_s: int, audio: bool = False, *, image_filename: str | None = None
+) -> tuple[MediaInfo | AudioInfo | ImageInfo, str]:
+    """Check a complete video, voiceover or still image and move it into place.
     Returns its media info and sha256.
 
     On rejection the partial file is deleted and UploadRejected is raised.
@@ -340,7 +370,9 @@ def finalize(part: Path, dest: Path, max_duration_s: int, audio: bool = False) -
     import hashlib
 
     try:
-        if audio:
+        if image_filename is not None:
+            media = inspect_upload_image(part, image_filename)
+        elif audio:
             family = sniff_audio(part)
             media = validate_audio_probe(ffprobe(part, demuxer=AUDIO_FAMILY_DEMUXERS[family]), max_duration_s, family)
         else:

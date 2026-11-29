@@ -1586,18 +1586,26 @@ Only for `reconciliation_required`, after you checked the channel. Body: `{"vide
 
 ### `POST /v1/uploads`
 
-Start a resumable upload of a source video (MP4, MOV, M4V, WebM or MKV, with an audio track), or of a voiceover
-(WAV, MP3 or M4A; see [Voiceovers](#voiceovers)). The file name's extension decides which; `kind` in the response
-says `video` or `audio`.
+Start a resumable upload of a source video (MP4, MOV, M4V, WebM or MKV with audio),
+a voiceover (WAV, MP3 or M4A), or a creative still image (PNG or JPEG).
+The file extension selects the content checks. The response reports the selected upload kind.
+
 Body: `{"filename": str (display only; never used as a path), "size_bytes": int > 0, "content_type": str?}`.
 
-Returns `201` with an `UploadOut`: `id`, `kind` (`video` | `audio`), `filename`, `content_type`, `size_bytes`, `received_bytes`, `status`
+Returns `201` with an `UploadOut`: `id`, `kind` (`video` | `audio` | `image`), `sha256`, `filename`, `content_type`, `size_bytes`, `received_bytes`, `status`
 (`pending` → `completing` while the content check runs → `ready` | `rejected`; `deleted` after `DELETE`, a job
 purge or expiry), `error`, `duration_ms`, `width`,
 `height`, `created_at`, `completed_at`, `chunk_size` (send chunks of at most this many bytes; 4 MiB),
 `max_bytes` and `max_duration_s` (this plan's caps; for a voiceover `max_bytes` is at most 150 MB and
 `max_duration_s` is the smaller of the upload cap and the plan's video length — free 60 s, pro 180 s, business
 600 s — because the recording sets the video's length). `width` and `height` are `null` for a voiceover.
+
+The completed upload exposes the SHA-256 of its original bytes. A still must contain one
+image with at most 524,288 bytes, 2,048 pixels per side and four million pixels.
+The reported dimensions include EXIF orientation. For stills, `duration_ms` is null
+and `max_duration_s` is zero. Captioning jobs and Studio media projects require
+time-based media. Creative workers can use the still's upload ID and digest as a picture
+or an overlay layer.
 
 Errors: `413` — larger than the plan's file cap (free 250 MB, pro 1 GB, business 3 GB), or the tenant's
 unfinished and ready uploads together would exceed the plan's upload storage (free 1 GB, pro 10 GB,

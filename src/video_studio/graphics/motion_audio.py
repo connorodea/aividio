@@ -89,18 +89,39 @@ def build_motion_timeline(
         raise ValueError("the canonical H.264 video renderer requires opaque motion")
     if scene.width < 240 or scene.height < 240 or scene.fps < 12:
         raise ValueError("canonical video requires at least 240x240 and 12 fps")
+    duration_ms = _frame_ms(scene.frame_count, scene.fps)
+    visual = _asset(motion, "video")
+    picture = Timeline(
+        width=scene.width,
+        height=scene.height,
+        fps=scene.fps,
+        duration_ms=duration_ms,
+        assets=[visual],
+        items=[VisualClip(asset_id=visual.id, start_ms=0, duration_ms=duration_ms, motion="none")],
+    )
+    return attach_motion_audio(picture, cues, resolved_audio=resolved_audio)
+
+
+def attach_motion_audio(
+    picture: Timeline,
+    cues: Sequence[AudioCue],
+    *,
+    resolved_audio: Mapping[str, StagedAudio] | None,
+) -> Timeline:
+    """Bind staged cues to a verified picture timeline, preserving cuts and captions."""
+    if picture.audio() or any(asset.kind == "audio" for asset in picture.assets):
+        raise ValueError("creative audio must use staged cues")
     if len(cues) > MAX_AUDIO_TRACKS:
         raise ValueError("too many audio tracks")
-    frames = scene.frame_count
-    duration_ms = _frame_ms(frames, scene.fps)
-    visual = _asset(motion, "video")
+    frames = round(picture.duration_ms * picture.fps / 1000)
+    picture_ids = {asset.id for asset in picture.assets}
     expected: dict[str, str] = {}
     for cue in cues:
         if not isinstance(cue, AudioCue):
             raise ValueError("audio cues must be validated AudioCue models")
         if cue.end_frame > frames:
             raise ValueError("audio interval ends after the motion")
-        if cue.asset_id == visual.id:
+        if cue.asset_id in picture_ids:
             raise ValueError("audio asset id conflicts with motion asset")
         prior = expected.setdefault(cue.asset_id, cue.asset_sha256)
         if prior != cue.asset_sha256:
@@ -109,8 +130,8 @@ def build_motion_timeline(
     if set(supplied) != set(expected):
         raise ValueError("staged audio must match referenced asset ids exactly")
 
-    assets = [visual]
-    paths = {visual.path}
+    assets = list(picture.assets)
+    paths = {asset.path for asset in assets}
     for asset_id, digest in expected.items():
         entry = supplied[asset_id]
         audio = _asset(entry.asset, "audio")
@@ -123,22 +144,13 @@ def build_motion_timeline(
         paths.add(audio.path)
         assets.append(audio)
 
-    items: list[VisualClip | AudioClip] = [
-        VisualClip(asset_id=visual.id, start_ms=0, duration_ms=duration_ms, motion="none")
-    ]
+    items = list(picture.items)
     for cue in cues:
-        start_ms = _frame_ms(cue.start_frame, scene.fps)
-        end_ms = _frame_ms(cue.end_frame, scene.fps)
+        start_ms = _frame_ms(cue.start_frame, picture.fps)
+        end_ms = _frame_ms(cue.end_frame, picture.fps)
         # Round both endpoints, not duration independently: adjacent clips meet.
         length = end_ms - start_ms
         if length > supplied[cue.asset_id].duration_ms:
             raise ValueError("audio source is shorter than its requested interval")
         items.append(AudioClip(asset_id=cue.asset_id, start_ms=start_ms, duration_ms=length, gain_db=cue.gain_db))
-    return Timeline(
-        width=scene.width,
-        height=scene.height,
-        fps=scene.fps,
-        duration_ms=duration_ms,
-        assets=assets,
-        items=items,
-    )
+    return picture.model_copy(update={"assets": assets, "items": items}, deep=True)

@@ -32,6 +32,14 @@ from tests._creative_motion_evidence import (
         ("late", "cue begins late"),
         ("early", "cue begins early"),
         ("gain", "incorrect cue gain"),
+        ("mono", "decoded stereo channel count"),
+        ("mute_right", "missing audible cue"),
+        ("attenuate_right", "channel imbalance"),
+        ("drop_first", "cue dropout"),
+        ("drop_second", "cue dropout"),
+        ("stray", "unexpected sound between cues"),
+        ("antiphase_stray", "unexpected sound between cues"),
+        ("wrong_tone_window", "wrong 440 Hz cue"),
     ],
 )
 def test_decoded_sample_oracle_on_real_mp4(tmp_path, defect, message):
@@ -52,13 +60,28 @@ def test_decoded_sample_oracle_on_real_mp4(tmp_path, defect, message):
     shift = {"late": 1 / FPS, "early": -1 / FPS}.get(defect, 0)
     frequencies = (880, 440) if defect == "swapped" else (440, 880)
     gains = (8000, 8000 if defect == "gain" else round(8000 * 10 ** (-6 / 20)))
-    payload = bytearray(2 * RATE * 2)
-    for start, frequency, gain in zip((0.25, 1.25), frequencies, gains, strict=True):
+    channels = 1 if defect == "mono" else 2
+    payload = bytearray(2 * RATE * 2 * channels)
+    for cue, (start, frequency, gain) in enumerate(zip((0.25, 1.25), frequencies, gains, strict=True)):
         first = round((start + shift) * RATE)
         for n in range(round(0.5 * RATE)):
-            struct.pack_into("<h", payload, 2 * (first + n), round(gain * math.sin(math.tau * frequency * n / RATE)))
+            value = round(gain * math.sin(math.tau * frequency * n / RATE))
+            # A 40 ms dropout/wrong tone falls outside the old edge and midpoint probes.
+            if round(0.06 * RATE) <= n < round(0.10 * RATE):
+                if (cue == 0 and defect == "drop_first") or (cue == 1 and defect == "drop_second"):
+                    value = 0
+                if cue == 0 and defect == "wrong_tone_window":
+                    value = round(gain * math.sin(math.tau * 880 * n / RATE))
+            right = 0 if defect == "mute_right" else round(value * 0.3) if defect == "attenuate_right" else value
+            samples = (value,) if channels == 1 else (value, right)
+            struct.pack_into("<" + "h" * channels, payload, 2 * channels * (first + n), *samples)
+    if defect in ("stray", "antiphase_stray"):
+        for n in range(round(0.04 * RATE)):
+            value = round(8000 * math.sin(math.tau * 440 * n / RATE))
+            right = -value if defect == "antiphase_stray" else value
+            struct.pack_into("<hh", payload, 4 * (round(0.82 * RATE) + n), value, right)
     with wave.open(str(audio), "wb") as wav:
-        wav.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+        wav.setparams((channels, 2, RATE, 0, "NONE", "not compressed"))
         wav.writeframes(payload)
     out = tmp_path / "fixture.mp4"
     subprocess.run(

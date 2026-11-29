@@ -28,6 +28,7 @@ from video_studio import edit_ops as eo
 from video_studio.api import DbSession, JobOut, TenantId, _out
 from video_studio.config import get_settings
 from video_studio.db import Job, StudioEdit, StudioEditingWorkflow, StudioProject, Upload, UploadStatus, utcnow
+from video_studio.ingest import upload_kind
 from video_studio.observability import audit
 from video_studio.studio import textedit
 from video_studio.studio import transcript as tr
@@ -148,6 +149,8 @@ def make_project(db: Session, tenant_id: uuid.UUID, body: ProjectCreate) -> Stud
         upload = db.get(Upload, body.upload_id)
         if upload is None or upload.tenant_id != tenant_id or upload.status != UploadStatus.READY:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "upload not found, or not ready")
+        if upload_kind(upload.filename) == "image":
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "studio projects require video or audio")
         project = StudioProject(
             tenant_id=tenant_id,
             name=_unique_name(db, tenant_id, body.name or upload.filename.rsplit(".", 1)[0] or "Untitled"),
@@ -256,6 +259,8 @@ def upload_media(
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE, "too big for one request; use POST /v1/uploads in chunks"
         )
+    if upload_kind(file.filename or "") == "image":
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "studio projects require video or audio")
     created = upload_api.create_upload(
         upload_api.UploadCreate(filename=file.filename or "media", size_bytes=size, content_type=file.content_type),
         tenant_id,

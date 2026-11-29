@@ -179,10 +179,20 @@ def visual_demuxer(src: Path, kind: str, scene: int) -> str:
 
 
 def _segment_cmd(
-    tl: Timeline, clip: VisualClip, src: Path, kind: str, frames: int, out: Path, demuxer: str
+    tl: Timeline,
+    clip: VisualClip,
+    src: Path,
+    kind: str,
+    frames: int,
+    out: Path,
+    demuxer: str,
+    *,
+    strict_source: bool = False,
 ) -> list[str]:
     w, h, fps = tl.width, tl.height, tl.fps
     local = ["-protocol_whitelist", "file", "-f", demuxer]
+    if strict_source and (kind != "video" or demuxer != "mov"):
+        raise RenderError("strict footage requires staged MP4/MOV video")
     common_out = [
         *BT709_OUT,
         "-frames:v",
@@ -236,7 +246,52 @@ def _segment_cmd(
         )
         return [_ffmpeg(), "-hide_banner", "-y", *local, "-i", str(src), "-vf", vf, *common_out]
     vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps},setsar=1,{BT709}"
+    if strict_source:
+        # Staging already proved the source prefix. Do not loop it to conceal an
+        # insufficient resampled segment, including the outgoing transition tail.
+        return [
+            _ffmpeg(),
+            "-hide_banner",
+            "-y",
+            "-nostdin",
+            "-xerror",
+            "-threads",
+            "1",
+            "-err_detect",
+            "explode",
+            "-max_pixels",
+            str(4096**2),
+            *local,
+            "-enable_drefs",
+            "0",
+            "-use_absolute_path",
+            "0",
+            "-i",
+            str(src),
+            "-map",
+            "0:v:0",
+            "-sn",
+            "-dn",
+            "-vf",
+            vf,
+            *common_out,
+        ]
     return [_ffmpeg(), "-hide_banner", "-y", "-stream_loop", "-1", *local, "-i", str(src), "-vf", vf, *common_out]
+
+
+def _render_strict_video_segment(
+    tl: Timeline, clip: VisualClip, src: Path, kind: str, frames: int, out: Path, demuxer: str, timeout_s: int
+) -> None:
+    """Reject short segment output before it reaches the concat/xfade stage."""
+    from video_studio.graphics.video_clock import FrameClockError, verify_video_cadence
+
+    if type(frames) is not int or not 1 <= frames <= 7200:
+        raise RenderError("strict footage frame count outside creative bounds")
+    try:
+        _run(_segment_cmd(tl, clip, src, kind, frames, out, demuxer, strict_source=True), timeout_s)
+        verify_video_cadence(out, frames, tl.fps, timeout_s=timeout_s)
+    except FrameClockError as exc:
+        raise RenderError("staged footage does not cover the requested segment and transition tail") from exc
 
 
 def _hex_rgba(value: str) -> tuple[int, int, int, int]:
@@ -360,6 +415,16 @@ def xfade_frames(tl: Timeline, visuals: list[VisualClip]) -> list[int]:
     return out
 
 
+def visual_segment_plan(tl: Timeline, visuals: list[VisualClip]) -> tuple[list[int], list[int], list[int], list[int]]:
+    """Return (scene frames, transitions, held heads, source tails) on the render clock."""
+    frames = [_frame(v.start_ms + v.duration_ms, tl.fps) - _frame(v.start_ms, tl.fps) for v in visuals]
+    for i, count in enumerate(frames):
+        if count < 1:
+            raise RenderError(f"visual clip {i} is shorter than one frame")
+    d = xfade_frames(tl, visuals)
+    return frames, d, [0] + [n // 2 for n in d], [n - n // 2 for n in d] + [0]
+
+
 def _xfade_base_cmd(
     tl: Timeline,
     segments: list[Path],
@@ -480,37 +545,73 @@ def render(
     timeout_s: int = 900,
     progress: Progress = lambda _f, _d: None,
     effects_root: Path | None = None,
+    *,
+    strict_video_assets: frozenset[str] = frozenset(),
+    creative_overlay: Path | None = None,
 ) -> Path:
     """Render `tl` to `out_path`. Asset paths in the timeline are relative to `asset_root`; effect asset paths
     (tl.effects) are relative to `effects_root`, and an effect whose file is missing is left out.
 
     `progress(fraction, detail)` is called with fraction in [0, 1] of this render.
+    `strict_video_assets` is an internal, worker-selected set of already staged and prefix-verified video IDs.
+    The default preserves legacy stock-video looping; never take this set directly from public input.
+    `creative_overlay` is a server-generated full-canvas alpha MOV in the private asset snapshot.
     """
     from video_studio import effects as fxmod
 
     work_dir.mkdir(parents=True, exist_ok=True)
+    if (strict_video_assets or creative_overlay is not None) and tl.effects is not None and tl.effects.beat_sync:
+        raise RenderError("beat snapping is not supported for strict footage or creative overlays")
     fx = fxmod.usable_effects(tl.effects, effects_root)
     tl = fxmod.beat_snapped_timeline(tl, fx, effects_root)
     visuals = _check_visual_coverage(tl)
     fps = tl.fps
+    if strict_video_assets and not strict_video_assets <= {
+        v.asset_id for v in visuals if tl.asset(v.asset_id).kind == "video"
+    }:
+        raise RenderError("strict footage must reference a video in the visual track")
+
+    creative_inputs: list[str] = []
+    if creative_overlay is not None:
+        from video_studio.graphics.creative_overlay import CreativeOverlayError, prepare_creative_overlay
+
+        try:
+            creative_inputs = prepare_creative_overlay(
+                creative_overlay,
+                asset_root,
+                width=tl.width,
+                height=tl.height,
+                frames=_frame(tl.duration_ms, fps),
+                fps=fps,
+                timeout_s=timeout_s,
+            )
+        except CreativeOverlayError as exc:
+            raise RenderError("creative overlay does not match the timeline") from exc
+        # Decode the entire bounded track before rendering. A packet clock alone
+        # cannot prove that its alpha frames are playable.
+        _run(
+            [_ffmpeg(), "-v", "error", "-nostdin", "-xerror", *creative_inputs, "-map", "0:v:0", "-f", "null", "-"],
+            timeout_s,
+        )
 
     # xfade at scene cuts: frames per boundary; a segment is rendered longer by the second half of the next one.
-    d = xfade_frames(tl, visuals)
-    tails = [n - n // 2 for n in d] + [0]
-    heads = [0] + [n // 2 for n in d]
+    scene_frames, d, heads, tails = visual_segment_plan(tl, visuals)
     sources = [asset_root / tl.asset(c.asset_id).path for c in visuals]
     kinds = [tl.asset(c.asset_id).kind for c in visuals]
     demuxers = [visual_demuxer(src, kind, i) for i, (src, kind) in enumerate(zip(sources, kinds, strict=True))]
     segments: list[Path] = []
     lengths: list[int] = []
     for i, clip in enumerate(visuals):
-        frames = _frame(clip.start_ms + clip.duration_ms, fps) - _frame(clip.start_ms, fps)
-        if frames < 1:
-            raise RenderError(f"visual clip {i} is shorter than one frame")
+        frames = scene_frames[i]
         asset = tl.asset(clip.asset_id)
         seg = work_dir / f"seg_{i:03d}.mp4"
         progress(SEGMENT_SHARE * i / len(visuals), f"scene {i + 1}/{len(visuals)}")
-        _run(_segment_cmd(tl, clip, sources[i], asset.kind, frames + tails[i], seg, demuxers[i]), timeout_s)
+        if clip.asset_id in strict_video_assets:
+            _render_strict_video_segment(
+                tl, clip, sources[i], asset.kind, frames + tails[i], seg, demuxers[i], timeout_s
+            )
+        else:
+            _run(_segment_cmd(tl, clip, sources[i], asset.kind, frames + tails[i], seg, demuxers[i]), timeout_s)
         segments.append(seg)
         lengths.append(heads[i] + frames + tails[i])
     progress(SEGMENT_SHARE, "compositing captions and audio")
@@ -577,14 +678,23 @@ def render(
     v_label = "0:v"
     track_inputs = 1 if caption_track is not None else 0
     first_cap = 1 + len(audio) + track_inputs
-    # Effect inputs are appended after every caption and card still.
-    first_fx = first_cap + len(caption_imgs) + len(card_imgs)
+    # Creative alpha follows still inputs; effect indices must account for it.
+    creative_index = first_cap + len(caption_imgs) + len(card_imgs)
+    inputs += creative_inputs
+    first_fx = creative_index + int(bool(creative_inputs))
     fx_graph = fxmod.Graph()
     if fx is not None and effects_root is not None and fxmod.has_video(fx):
         # Grade, transitions and textures go under the captions so the text stays clean and readable.
         v_label = fxmod.video_graph(tl, fx, effects_root, "0:v", first_fx, fx_graph)
         filters += fx_graph.filters
         fx_graph.filters = []
+    if creative_inputs:
+        filters.append(f"[{creative_index}:v]settb=1/{fps},setpts=N,format=yuva444p[creativealpha]")
+        filters.append(
+            f"[{v_label}][creativealpha]overlay=0:0:eof_action=pass:repeatlast=0:"
+            "format=yuv420:alpha=straight[vcreative]"
+        )
+        v_label = "vcreative"
     if caption_track is not None:
         filters.append(f"[{1 + len(audio)}:v]format=rgba[captrack]")
         filters.append(f"[{v_label}][captrack]overlay=0:0:eof_action=pass:format=auto[vcap]")
@@ -672,6 +782,14 @@ def render(
         total_s,
         lambda f: progress(SEGMENT_SHARE + (1 - SEGMENT_SHARE) * f, f"encoding {f:.0%}"),
     )
+    if creative_inputs:
+        from video_studio.graphics.video_clock import FrameClockError, verify_video_cadence
+
+        try:
+            verify_video_cadence(tmp_out, _frame(tl.duration_ms, fps), fps, timeout_s=timeout_s)
+        except FrameClockError as exc:
+            tmp_out.unlink(missing_ok=True)
+            raise RenderError("creative composition output frame clock mismatch") from exc
     tmp_out.replace(out_path)
     progress(1.0, "encoded")
     return out_path
