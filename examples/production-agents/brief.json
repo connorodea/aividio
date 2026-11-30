@@ -1,0 +1,77 @@
+{
+  "topic": "Why British railway stations needed one common time",
+  "audience": "People who like trains and everyday design",
+  "episode": "british-railway-time",
+  "style": "woodcut",
+  "continuity": "Mid-19th-century British railway. One round station clock, a uniformed stationmaster, worn oak and a stone platform. Historical reconstructions in woodcut.",
+  "facts": [
+    {
+      "id": "F1",
+      "note": "Local town clocks differed. Coordinating train movements on shared tracks was harder when times differed.",
+      "source": "Science Museum Group, Potter railway clock dial",
+      "url": "https://collection.sciencemuseumgroup.org.uk/objects/co1016/clock-dial-marked-potter-railway-time-1840-1880",
+      "illustration": "A passenger studies a pocket watch beneath the station clock. Focus on the two dials.",
+      "avoid_visuals": [
+        "circle of clocks",
+        "modern",
+        "digital"
+      ],
+      "keep_terms": [
+        "local"
+      ]
+    },
+    {
+      "id": "F2",
+      "note": "Great Western timetable, 1841. Its stations kept London time. Offset at Bristol: Bristol local time was eleven minutes behind.",
+      "source": "Network Rail, 180 years of railway time, quoting the 1841 timetable",
+      "url": "https://www.networkrail.co.uk/stories/180-years-of-railway-time/",
+      "illustration": "A station clerk spreads a folded timetable beside a pocket watch on an oak counter. Keep print out of focus.",
+      "avoid_visuals": [
+        "lantern",
+        "modern",
+        "digital"
+      ],
+      "keep_terms": [
+        "1841",
+        "Bristol",
+        "eleven minutes behind",
+        "London"
+      ]
+    },
+    {
+      "id": "F3",
+      "note": "Station clocks could be set by a stationmaster receiving an electrical time signal from Greenwich.",
+      "source": "Network Rail, 180 years of railway time",
+      "url": "https://www.networkrail.co.uk/stories/180-years-of-railway-time/",
+      "illustration": "A stationmaster turns the clock-setting knob beside a wired receiver on a desk. Show receipt of the electrical signal; the stationmaster does not transmit it.",
+      "avoid_visuals": [
+        "lantern",
+        "sending",
+        "flag",
+        "flags",
+        "modern",
+        "digital"
+      ],
+      "keep_terms": [
+        "station",
+        "Greenwich"
+      ]
+    },
+    {
+      "id": "F4",
+      "note": "Railway Clearing House, 1847. Recommendation to operators: adopt common railway time.",
+      "source": "Science Museum Group, Potter railway clock dial",
+      "url": "https://collection.sciencemuseumgroup.org.uk/objects/co1016/clock-dial-marked-potter-railway-time-1840-1880",
+      "illustration": "A clerk stamps a circular before placing it beside the station clock.",
+      "avoid_visuals": [
+        "modern",
+        "digital"
+      ],
+      "keep_terms": [
+        "1847",
+        "Railway Clearing House"
+      ]
+    }
+  ],
+  "editorial_note": "Avoid the disputed date of the Great Western Railway's first announcement. The sources differ by one year. Keep the direction of the London and Bristol offset clear."
+}

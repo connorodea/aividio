@@ -40,6 +40,40 @@ video-studio ask make a video about tides        # unquoted words also work
 - A single bare word is never sent to the agent. `video-studio mkae` gets the usual command error with
   `Did you mean 'make'?`. For a one-word request, use `video-studio ask tides`.
 
+## Plan a sequence with local production agents
+
+`video-studio production plan` creates an editable sequence before recording or rendering. Its five roles share an episode brief and write a checkpoint after each step.
+
+| Role | Handoff |
+|---|---|
+| Video research | Selects cited facts from the brief, proposes an angle and identifies missing evidence. A supplied reference video can inform pacing. |
+| Keyword research | Ranks observed YouTube suggestions and selects a phrase for the topic. Search volume is unmeasured. |
+| Scriptwriting | Turns the selected facts into narration. Fact IDs and required terms carry through to the writing check. |
+| Storyboarding | Plans a subject, action and framing for each beat. Timings are estimates until the voice is recorded. |
+| Image prompts | Combines the individual shot directions with one episode style and continuity description. |
+
+Try the [railway brief](../examples/production-agents/brief.json) and [saved observations](../examples/production-agents/observations.json) from the repository root. Run Ollama with an installed model that supports structured output. The example uses a specific build of `qwen2.5:3b`. For a different build, use the full digest in the Ollama server's `/api/tags` response.
+
+```sh
+video-studio production styles
+video-studio production plan examples/production-agents/brief.json \
+  examples/production-agents/observations.json runs/railway \
+  --model qwen2.5:3b \
+  --model-digest 357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b
+```
+
+Open `runs/railway/studio-draft.txt` to edit the narration and scene notes for Studio's custom-script input. The same directory contains the source selection, ranked queries, storyboard, Director shot list, style-locked image requests and per-role usage. A completed run verifies and reuses its saved work. To revise a failed role, repeat the command with `--retry-stage script --feedback "Keep the Bristol and London time difference."` Changed briefs or styles need a new run directory.
+
+To update the evidence before a new run, pass the topic to the capture command. It saves current search suggestions. `--youtube-id` adds the title and channel of a reference. `--local-film` measures shot lengths in footage you provide.
+
+```sh
+video-studio production capture railway-observations.json \
+  --seed "railway time" --seed "greenwich mean time"
+```
+
+Planning runs on the local Ollama service. The saved packet is ready for editorial review. Image generation, recording and rendering are separate Studio operations.
+
+
 ## Layout
 
 | Part | What it shows |
