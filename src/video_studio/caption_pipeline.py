@@ -775,7 +775,11 @@ def run_caption_pipeline(
             size=out_size,
         )
     _write_json(job_dir / "timeline.json", tl.model_dump(mode="json"))
+    from video_studio.finisher import finish_master
+
+    finish = finish_master(settings, out, tl.duration_ms)
     summary = verify_output(out, tl)
+    summary.update(finish)
     summary.update(
         {
             "sha256": _sha256(out),

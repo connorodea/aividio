@@ -27,9 +27,9 @@ On 2026-11-05, this comparison found 530 method names in the installed 21.2 stub
 
 ## Finishing studio renders
 
-A studio render always writes `output.mp4` with ffmpeg first. With `VS_RESOLVE=true`, the job then asks DaVinci Resolve to finish the same cut (`edit.fcpxml`) in a throwaway project. Resolve's MP4 replaces `output.mp4` only if it passes the same length and size check as the ffmpeg render. If Resolve is not installed, not running, refuses scripting, fails, or times out, the job keeps the ffmpeg video and succeeds.
+Studio finishes videos longer than three minutes in headless DaVinci Resolve on supported Macs. It imports the composed picture after crops, titles, B-roll and the soundtrack mix. It checks the native frame count, rate and dimensions, then copies the approved audio and soft captions into the final MP4. The job records the finisher and the temporary Resolve project name. Retrying the same verified master reuses it.
 
-The job result records which finisher ran: `finisher` is `"resolve"` or `"ffmpeg"`, and `finisher_reason` says why ffmpeg ran. Resolve is off by default (`VS_RESOLVE` unset or false), so a deployment without Resolve needs no setup.
+Automatic finishing starts a private disk library and refuses an existing Resolve session. If Resolve is busy, unavailable or fails verification, the composed MP4 stays available and the job records the fallback. Studio uses buffered packet copying for ordinary AAC and timed-text tracks when PyAV is installed. Other layouts use FFmpeg. The native picture keeps its original encoded packets. The automatic full-length timeout allows 8 minutes for startup plus 12 seconds per second of film, with a 15-minute minimum. Set `VS_RENDER_TIMEOUT_S` to use an explicit limit on each finishing step. Set `VS_RESOLVE=false` to use FFmpeg for all durations. For short Studio cuts, `VS_RESOLVE=true` retains the explicit editable-timeline finish.
 
 Each job copies its uploaded media into the job folder (a hard link when possible), and the FCPXML points at that copy with an absolute path. `finish_with_resolve` only imports media inside the job directory, so real jobs reach Resolve. The finish step is covered by a fake Resolve driver in the tests, not by a live render. The render size is passed to Resolve, so the MP4 matches the ffmpeg video.
 

@@ -111,9 +111,8 @@ class Settings(BaseSettings):
     director_max_retries: int = Field(default=2, ge=0, le=4)
     director_music: Literal["auto", "off"] = "auto"  # auto: a ducked music bed when the template has none
     director_align: Literal["auto", "off"] = "auto"  # auto: Whisper word timing when the asr extra is installed
-    # DaVinci Resolve finishes a studio render when VS_RESOLVE=true and Resolve Studio is running or can start on
-    # this computer. Off by default: a render then uses ffmpeg only. Any Resolve failure falls back to ffmpeg.
-    resolve_enabled: bool = Field(default=False, validation_alias=AliasChoices("VS_RESOLVE", "vs_resolve"))
+    # Unset selects private headless Resolve for full-length composed masters.
+    resolve_enabled: bool | None = Field(default=None, validation_alias=AliasChoices("VS_RESOLVE", "vs_resolve"))
     # Conversational agent (docs/AGENT.md). Off unless VS_AGENT_ENABLED=true and a key is set; both are the operator's
     # step. Prices are per million tokens for the route's priced model
     # (platform.claude.com/docs/en/about-claude/pricing, checked 2026-10-31). Changing the route's model alone turns

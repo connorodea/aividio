@@ -680,3 +680,49 @@ def test_render_reaches_resolve_when_it_is_available(client, make_tenant, media_
     [media] = plan["media_paths"]
     assert Path(media).resolve().parent == Path(plan["timeline_path"]).resolve().parent and Path(media).is_file()
     assert download(client, h, job["id"], "output.mp4", tmp_path).stat().st_size > 0
+
+
+@needs_ffmpeg
+@pytest.mark.render
+def test_default_full_length_finishes_composed_vertical_picture(
+    client, make_tenant, media_bytes, tmp_path, monkeypatch
+):
+    from video_studio import finisher, resolve_finish
+    from video_studio.config import get_settings
+    from video_studio.render import probe
+
+    monkeypatch.delenv("VS_RESOLVE", raising=False)
+    # Exercise the normal route with a small fixture. Boundary coverage uses real duration values.
+    monkeypatch.setattr(finisher, "FULL_LENGTH_MS", 0)
+    for field in ("RESOLVE_EXECUTABLE", "RESOLVE_PYTHON"):
+        monkeypatch.setattr(resolve_finish, field, Path(__file__))
+    seen = []
+
+    def render_master(job_dir, xml, staged, preset, **kwargs):
+        import shutil
+
+        (source,) = resolve_finish.media_paths_from_fcpxml(xml.read_text(), job_dir)
+        assert Path(source).name == "master.mp4"
+        streams = probe(Path(source))["streams"]
+        picture = next(s for s in streams if s["codec_type"] == "video")
+        assert picture["height"] > picture["width"] and kwargs["private"] is True
+        shutil.copyfile(source, staged)
+        seen.append(preset)
+        return resolve_finish.FinishResult(staged, "vs-test-12345678", ())
+
+    monkeypatch.setattr(finisher, "finish_with_resolve", render_master)
+    _, headers = make_tenant("studio")
+    project = transcribed(client, headers, media_bytes)
+    get_settings.cache_clear()
+    try:
+        response = client.post(
+            f"/v1/studio/projects/{project['id']}/render",
+            json={"aspect": "9:16", "caption_style": "pop"},
+            headers=headers,
+        )
+        job = run(client, headers, response)
+    finally:
+        get_settings.cache_clear()
+    assert job["status"] == "succeeded", job["error"]
+    assert job["result"]["finisher"] == "resolve" and len(seen) == 1
+    assert download(client, headers, job["id"], "output.mp4", tmp_path).stat().st_size > 0

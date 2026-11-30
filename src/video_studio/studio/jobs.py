@@ -355,7 +355,13 @@ def run_render(ctx: Context) -> dict:
         _caption_file(ctx.dir, words)
     media = _stage_source(ctx.dir, source)
     _timeline_files(ctx.dir, edl, source, words, project.name, media)
-    if options.caption_style_spec or broll_records:
+    from video_studio.finisher import FULL_LENGTH_MS, finish_master
+
+    full_length = source.has_video and summary["duration_ms"] > FULL_LENGTH_MS
+    if full_length:
+        # Finishing follows the optional soundtrack mix below.
+        finish = {}
+    elif options.caption_style_spec or broll_records:
         # The Resolve timeline omits the approved caption raster and B-roll composition.
         finish = {"finisher": "ffmpeg", "finisher_reason": "preserving the approved caption and B-roll composition"}
     else:
@@ -376,6 +382,9 @@ def run_render(ctx: Context) -> dict:
             ctx.timeout,
         )
         ctx.stage("soundtrack", 0.97, "checking the mixed soundtrack")
+    if full_length:
+        finish = finish_master(ctx.settings, ctx.dir / name, summary["duration_ms"])
+        summary["size_bytes"] = (ctx.dir / name).stat().st_size
     (ctx.dir / "cut.json").write_text(json.dumps(edl.to_json(), indent=2), encoding="utf-8")
     from video_studio.studio.editing_workflow import digest
 
@@ -713,6 +722,9 @@ def run_animate(ctx: Context) -> dict:
     if result.captions_path and result.captions_path.is_file():
         shutil.copyfile(result.captions_path, ctx.dir / "captions.srt")
     shutil.rmtree(ctx.dir / "animation", ignore_errors=True)
+    from video_studio.finisher import finish_master
+
+    finish = finish_master(ctx.settings, ctx.dir / "output.mp4", result.duration_ms)
     source = Source(ctx.dir / "output.mp4", "mov", True, True, result.duration_ms, 0, 0, 24.0)
     voice = ((spec or {}).get("voice") or {}).get("voice") if isinstance(spec, dict) else None
     with session_scope() as db:
@@ -740,6 +752,7 @@ def run_animate(ctx: Context) -> dict:
         row.transcript = transcript.to_json()
     minutes = meter.minutes(result.duration_ms)
     return {
+        **finish,
         "kind": "studio_animate",
         "project_id": str(project_id),
         "duration_ms": result.duration_ms,

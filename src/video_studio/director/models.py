@@ -310,6 +310,8 @@ class CandidatePool(BaseModel):
 
 
 class Assembly(BaseModel):
+    finisher: str | None = None
+    finisher_reason: str | None = None
     output: str
     timeline: str
     effects: bool

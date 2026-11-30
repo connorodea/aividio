@@ -254,7 +254,12 @@ def run_assembly(ctx: Ctx, feedback: str) -> Assembly:
         tl = Timeline.model_validate({**tl.model_dump(mode="json"), "effects": None})
         go(tl)
     tl_path.write_text(json.dumps(tl.model_dump(mode="json"), indent=2, sort_keys=True))
+    from video_studio.finisher import finish_master
+
+    finish = finish_master(ctx.settings, out, tl.duration_ms)
     return Assembly(
+        finisher=finish["finisher"],
+        finisher_reason=finish["finisher_reason"],
         output="output.mp4",
         timeline="timeline.json",
         effects=tl.effects is not None,

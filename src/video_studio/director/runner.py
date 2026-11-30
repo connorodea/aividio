@@ -146,6 +146,9 @@ def _verify_published_output(ctx: Ctx, attempts: int) -> dict:
             raise ProviderError("Published video or timeline changed before final verification", retryable=False)
     except (OSError, ValueError, RenderError, ProviderError) as exc:
         raise GateFailed("publish", GateResult(passed=False, problems=[str(exc)], final=True), attempts) from exc
+    assembly = ctx.artifacts.get("assembly")
+    if isinstance(assembly, Assembly) and assembly.finisher is not None:
+        summary.update(finisher=assembly.finisher, finisher_reason=assembly.finisher_reason)
     summary.update(
         {
             "sha256": hashes["output.mp4"],

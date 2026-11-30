@@ -1067,7 +1067,11 @@ def run_pipeline(
     cues = [Cue(c.text, c.start_ms, c.duration_ms) for c in tl.captions()]
     cues += [Cue(c.srt_text(), c.start_ms, c.duration_ms) for c in tl.cards() if c.role == "sources"]
     srt.write_text(to_srt(cues))
+    from video_studio.finisher import finish_master
+
+    finish = finish_master(settings, out, tl.duration_ms)
     summary = verify_output(out, tl)
+    summary.update(finish)
     summary.update(
         {"sha256": _sha256(out), "captions": len(tl.captions()), "scenes": len(tl.visuals()), "title": script.title}
     )

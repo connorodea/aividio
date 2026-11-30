@@ -26,6 +26,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 import xml.etree.ElementTree as ET
@@ -71,6 +72,7 @@ class Preset:
     height: int
     format: str
     codec: str
+    fps: float | None = None
 
 
 PRESETS: dict[str, Preset] = {
@@ -115,6 +117,7 @@ class FinishPlan:
     codec: str
     timeout_s: float
     poll_s: float
+    fps: float | None = None
 
 
 @dataclass(frozen=True)
@@ -168,6 +171,8 @@ def _render(project, plan: FinishPlan, clock, sleep, *, state: _RenderState | No
     _require(project.SetSetting("timelineResolutionWidth", str(plan.width)), "set the timeline width")
     _require(project.SetSetting("timelineResolutionHeight", str(plan.height)), "set the timeline height")
 
+    if plan.fps is not None:
+        _require(project.SetSetting("timelineFrameRate", f"{plan.fps:g}"), "set the master frame rate")
     pool = project.GetMediaPool()
     if pool is None:
         raise ResolveFinishError("the throwaway project has no media pool")
@@ -195,6 +200,7 @@ def _render(project, plan: FinishPlan, clock, sleep, *, state: _RenderState | No
                 "ExportAudio": True,
                 "FormatWidth": plan.width,
                 "FormatHeight": plan.height,
+                **({"FrameRate": plan.fps, "VideoQuality": 16000, "AudioCodec": "aac"} if plan.fps else {}),
             }
         ),
         "apply the render settings",
@@ -504,6 +510,173 @@ def _connect_or_start(
         sleep(_STARTUP_POLL_S)
 
 
+def _private_resolve(bridge, database: str):
+    resolve = bridge.scriptapp("Resolve")
+    if not _ready(resolve):
+        raise ResolveUnavailableError("the private Resolve session is still starting")
+    manager = resolve.GetProjectManager()
+    current = manager.GetCurrentDatabase() or {}
+    libraries = manager.GetDatabaseList() or []
+    if (
+        current.get("DbName") != database
+        or str(current.get("DbType")).lower() != "disk"
+        or [library.get("DbName") for library in libraries] != [database]
+    ):
+        raise ResolveFinishError("could not verify the private Resolve project library")
+    return resolve
+
+
+def _run_private_driver(command, env, executable, stage, result, startup_timeout, render_timeout, log):
+    """Own a headless process and probe it with fresh ResolvePython clients until its private library is ready."""
+    running = subprocess.check_output(["/bin/ps", "-axo", "comm="], text=True).splitlines()
+    if any(line.strip() == str(executable) for line in running):
+        raise ResolveUnavailableError("another Resolve session is already open")
+    database = "Studio" + uuid.uuid4().hex
+    # Use a short, local, private runtime path even for jobs on a slow volume or under a long directory name.
+    with tempfile.TemporaryDirectory(prefix="vsr-", dir="/private/tmp") as directory:
+        runtime = Path(directory)
+        library = runtime / "library"
+        (library / "Resolve Projects/Users/guest/Projects").mkdir(parents=True)
+        client = list(command)
+        driver = runtime / "client.py"
+        shutil.copyfile(client[1], driver)
+        client[1] = str(driver)
+        local_plan = runtime / "plan.json"
+        plan_arg = client.index("--plan") + 1
+        shutil.copyfile(client[plan_arg], local_plan)
+        client[plan_arg] = str(local_plan)
+        child = dict(env)
+        for key, name in (
+            ("BMD_RESOLVE_CONFIG_DIR", "settings"),
+            ("BMD_RESOLVE_SUPPORT_DIR", "support"),
+            ("BMD_RESOLVE_LOGS_DIR", "logs"),
+            ("TMPDIR", "temp"),
+        ):
+            target = runtime / name
+            target.mkdir()
+            child[key] = str(target) + ("/" if key == "TMPDIR" else "")
+        # A fresh Resolve install uses the account home as its first media volume. Its gallery
+        # dialog blocks project creation under -nogui if that location is read-only.
+        factory = executable.parent.parent / "Resources/default-config.dat"
+        config = factory.read_text(encoding="utf-8")
+        media_root = "Site.1.FS.1.Root = HOMEDIR"
+        if config.count(media_root) != 1:
+            raise ResolveUnavailableError("the factory Resolve media-storage configuration is unsupported")
+        if any(ord(c) < 32 for c in str(stage)):
+            raise ResolveUnavailableError("the job path cannot be used as a Resolve media volume")
+        config = config.replace(media_root, f"Site.1.FS.1.Root = {runtime}")
+        config = config.replace("Site.1.FS.2.Root = /Volumes", f"Site.1.FS.2.Root = {stage.parent.parent}")
+        (runtime / "settings/config.dat").write_text(config, encoding="utf-8")
+        child.update(PYTHONUTF8="1", HOME=str(runtime), CFFIXED_USER_HOME=str(runtime))
+        (runtime / "settings/dblist.conf").write_text(f"{database}:{library}:*:::DISK\n", encoding="utf-8")
+        home, job, workspace, scratch = map(
+            lambda p: json.dumps(str(p)),
+            (
+                Path.home().resolve(),
+                stage.parent.parent,
+                stage,
+                runtime,
+            ),
+        )
+        profile = f"""(version 1)
+(allow default)
+(deny file-read* (subpath {home}) (subpath "/Volumes"))
+(allow file-read* (subpath {job}))
+(deny file-write*)
+(allow file-write* (subpath {workspace}) (subpath {scratch}) (literal "/dev/null"))
+(deny network-inbound network-outbound (local ip "*:*") (remote ip "*:*"))
+(allow network-inbound (local ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:*"))"""
+        deadline = time.monotonic() + startup_timeout
+        for _ in range(2):
+            restart = False
+            native = subprocess.Popen(
+                ["/usr/bin/sandbox-exec", "-p", profile, str(executable), "-nogui"],
+                cwd=runtime,
+                env=child,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+
+            def invoke(process, probe: bool, timeout: float) -> dict:
+                # A launcher may exit before its scripting client. Wait for that client's atomic result.
+                # Each attempt owns its result so a tardy probe cannot overwrite the render outcome.
+                dest = runtime / (f"probe-{uuid.uuid4().hex}.json" if probe else "finished.json")
+                args = list(client)
+                args[args.index("--result") + 1] = str(dest)
+                args.extend(["--database", database])
+                if probe:
+                    args.append("--probe")
+                until = time.monotonic() + timeout
+                reply = subprocess.run(
+                    ["/usr/bin/sandbox-exec", "-p", profile, *args],
+                    env=child,
+                    cwd=runtime,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=timeout,
+                    check=False,
+                )
+                log.write(reply.stdout[-4096:] + reply.stderr[-4096:])
+                while not dest.is_file() and process.poll() is None and time.monotonic() < until:
+                    time.sleep(0.2)
+                if not dest.is_file():
+                    if probe:
+                        return {"error": "unavailable"}
+                    raise ResolveFinishError("private Resolve driver returned without a completed render receipt")
+                return json.loads(dest.read_text(encoding="utf-8"))
+
+            try:
+                while native.poll() is None and time.monotonic() < deadline:
+                    time.sleep(_STARTUP_POLL_S)
+                    try:
+                        ready = invoke(native, True, max(1, min(30, deadline - time.monotonic())))
+                    except subprocess.TimeoutExpired:
+                        continue
+                    if ready.get("error") == "unavailable":
+                        continue
+                    if not ready.get("ok"):
+                        raise ResolveFinishError(ready.get("message", "private Resolve identity check failed"))
+                    if (
+                        f"Site.1.FS.1.Root = {runtime}"
+                        not in (runtime / "settings/config.dat").read_text().splitlines()
+                    ):
+                        # First launch can regenerate the factory profile with a home-based gallery.
+                        # Stop before creating any project, then fix that generated scratch profile.
+                        restart = True
+                        break
+                    data = invoke(native, False, render_timeout + _SUBPROCESS_GRACE_S)
+                    result.write_text(json.dumps(data), encoding="utf-8")
+                    return
+                if not restart:
+                    raise ResolveUnavailableError("private Resolve did not become ready before the startup deadline")
+            finally:
+                if native.poll() is None:
+                    native.terminate()
+                    try:
+                        native.wait(timeout=_TERMINATE_GRACE_S)
+                    except subprocess.TimeoutExpired:
+                        native.kill()
+                        native.wait()
+                debug = runtime / "logs/ResolveDebug.txt"
+                if debug.is_file():
+                    with debug.open("rb") as stream:
+                        stream.seek(max(0, debug.stat().st_size - 8192))
+                        log.write(stream.read())
+            settings_file = runtime / "settings/config.dat"
+            corrected, changed = re.subn(
+                r"(?m)^Site\.1\.FS\.1\.Root = [^\r\n]+",
+                f"Site.1.FS.1.Root = {runtime}",
+                settings_file.read_text(encoding="utf-8"),
+            )
+            if changed != 1:
+                raise ResolveUnavailableError("could not configure an isolated Resolve media volume")
+            settings_file.write_text(corrected, encoding="utf-8")
+        raise ResolveUnavailableError("Resolve did not retain its private media volume")
+
+
 def _error_payload(exc: BaseException) -> dict:
     kinds = (
         (ResolveTimeoutError, "timeout"),
@@ -528,6 +701,8 @@ def _driver_main(argv: list[str]) -> int:
     parser.add_argument("--startup-timeout", type=float, required=True)
     parser.add_argument("--log", required=True)
     parser.add_argument("--pid-file", default=None)
+    parser.add_argument("--database")
+    parser.add_argument("--probe", action="store_true")
     args = parser.parse_args(argv)
 
     pid_path = Path(args.pid_file) if args.pid_file else None
@@ -537,20 +712,24 @@ def _driver_main(argv: list[str]) -> int:
         raw["media_paths"] = tuple(raw["media_paths"])
         plan = FinishPlan(**raw)
         bridge = _load_scripting_module()
-        resolve, started = _connect_or_start(
-            bridge,
-            executable=Path(args.executable),
-            startup_timeout_s=args.startup_timeout,
-            log_path=Path(args.log),
-            pid_path=pid_path,
-        )
-        try:
-            outcome = run_finish(resolve, plan)
-        finally:
-            if started:
-                with contextlib.suppress(Exception):
-                    resolve.Quit()
-                _terminate_pid_file(pid_path, grace_s=_TERMINATE_GRACE_S, wait_before_term_s=1.0)
+        if args.database:
+            resolve = _private_resolve(bridge, args.database)
+            outcome = {"ready": True} if args.probe else run_finish(resolve, plan)
+        else:
+            resolve, started = _connect_or_start(
+                bridge,
+                executable=Path(args.executable),
+                startup_timeout_s=args.startup_timeout,
+                log_path=Path(args.log),
+                pid_path=pid_path,
+            )
+            try:
+                outcome = run_finish(resolve, plan)
+            finally:
+                if started:
+                    with contextlib.suppress(Exception):
+                        resolve.Quit()
+                    _terminate_pid_file(pid_path, grace_s=_TERMINATE_GRACE_S, wait_before_term_s=1.0)
         payload = {"ok": True, **outcome}
     except ResolveFinishError as exc:
         payload = _error_payload(exc)
@@ -597,6 +776,7 @@ def finish_with_resolve(
     executable: Path = RESOLVE_EXECUTABLE,
     lock_path: Path | None = None,
     lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S,
+    private: bool = False,
 ) -> FinishResult:
     """Finish the FCPXML ``timeline_file`` in Resolve Studio and write an MP4 to ``out_path``."""
     from video_studio.resolve_worker_lock import resolve_worker_lock
@@ -653,6 +833,7 @@ def finish_with_resolve(
             codec=settings.codec,
             timeout_s=float(timeout_s),
             poll_s=2.0,
+            fps=settings.fps,
         )
         plan_path = stage / "plan.json"
         result_path = stage / "result.json"
@@ -679,15 +860,18 @@ def finish_with_resolve(
         ]
         try:
             with open(log_path, "ab") as log:
-                subprocess.run(
-                    command,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    env=env,
-                    timeout=startup_timeout_s + timeout_s + _SUBPROCESS_GRACE_S,
-                    check=False,
-                )
+                if private:
+                    _run_private_driver(command, env, executable, stage, result_path, startup_timeout_s, timeout_s, log)
+                else:
+                    subprocess.run(
+                        command,
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        env=env,
+                        timeout=startup_timeout_s + timeout_s + _SUBPROCESS_GRACE_S,
+                        check=False,
+                    )
         except subprocess.TimeoutExpired as exc:
             _terminate_pid_file(pid_path, grace_s=_TERMINATE_GRACE_S)
             timeout_note = f"throwaway project {project_name} may remain after driver timeout"
