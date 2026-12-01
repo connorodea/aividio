@@ -75,6 +75,20 @@ _MEDIA_TOKEN = re.compile(
     r"(?P<prefix>/v1/media/)[^/\s?#<>\"'\\]+(?P<query>\?[^#\s<>\"'\\]*)?(?P<fragment>#[^\s<>\"'\\]*)?",
     re.IGNORECASE,
 )
+# The durable unlisted slug and short-lived media ticket are both access credentials.
+_PUBLICATION_PATH = re.compile(
+    r"(?P<prefix>/(?:v1/studio/(?:shared|published)|v1/descript/published_projects|published)/)"
+    r"[a-f0-9]{32}(?:/media(?:/[A-Za-z0-9_.-]+)?)?(?:[?#][A-Za-z0-9._%=&?#-]*)?",
+    re.IGNORECASE,
+)
+_PUBLICATION_QUERY = re.compile(r"(?P<prefix>[?&](?:publication|ticket)=)[A-Za-z0-9_.-]+", re.IGNORECASE)
+
+
+def redact_publication_links(value: str) -> str:
+    value = _PUBLICATION_PATH.sub(r"\g<prefix>[redacted]", value)
+    return _PUBLICATION_QUERY.sub(r"\g<prefix>[redacted]", value)
+
+
 _SECRET_FIELDS = frozenset(
     {
         "authorization",
@@ -95,6 +109,9 @@ _SECRET_FIELDS = frozenset(
         "refreshtoken",
         "xrefreshtoken",
         "token",
+        "slug",
+        "publishedprojectslug",
+        "ticket",
         "clientsecret",
         "secret",
         "secretaccesskey",
@@ -137,7 +154,7 @@ def _redact_log_value(value: Any, depth: int = 0) -> Any:
     if depth > 12:
         return "[redacted: nesting limit]"
     if isinstance(value, str):
-        return _MEDIA_TOKEN.sub(_redact_media_token, _HTTP_URL.sub(_redact_url, value))
+        return redact_publication_links(_MEDIA_TOKEN.sub(_redact_media_token, _HTTP_URL.sub(_redact_url, value)))
     if isinstance(value, dict):
         result = {}
         for key, item in value.items():

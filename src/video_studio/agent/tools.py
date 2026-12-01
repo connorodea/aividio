@@ -691,12 +691,17 @@ def _get_transcript(c: Context, p: GetTranscript) -> dict:
 
 def _edit_transcript(c: Context, p: EditTranscript) -> Any:
     return studio_api.apply_edit(
-        c.db, c.tenant_id, p.project_id, textedit.TextEditRequest(ops=p.ops, label=p.label), "agent"
+        c.db,
+        c.tenant_id,
+        p.project_id,
+        textedit.TextEditRequest(ops=p.ops, label=p.label),
+        "agent",
+        agent_run_id=c.run_id,
     )
 
 
 def _undo_edit(c: Context, p: ProjectRef) -> Any:
-    return studio_api.undo_edit(p.project_id, c.tenant_id, c.db)
+    return studio_api.undo_project_edit(c.db, c.tenant_id, p.project_id, agent_run_id=c.run_id)
 
 
 def _list_edits(c: Context, p: ProjectRef) -> Any:
@@ -1052,9 +1057,54 @@ TOOLS = tuple(sorted(_TOOLS, key=lambda t: t.name))
 _BY_NAME = {t.name: t for t in TOOLS}
 
 
-def definitions() -> list[dict]:
-    """The tool list in the API's shape."""
-    return [{"name": t.name, "description": t.description, "input_schema": t.params.model_json_schema()} for t in TOOLS]
+PROJECT_EDIT_TOOLS = frozenset({"get_transcript", "edit_transcript", "list_edits", "undo_edit"})
+
+
+def for_project(project_id: uuid.UUID | None) -> tuple[Tool, ...]:
+    return tuple(tool for tool in TOOLS if tool.name in PROJECT_EDIT_TOOLS) if project_id is not None else TOOLS
+
+
+def definitions(project_id: uuid.UUID | None = None) -> list[dict]:
+    """The tools and accepted target actually available in this conversation."""
+    result = []
+    for tool in for_project(project_id):
+        schema = tool.params.model_json_schema()
+        if project_id is not None:
+            schema["properties"]["project_id"]["enum"] = [str(project_id)]
+        result.append({"name": tool.name, "description": tool.description, "input_schema": schema})
+    return result
+
+
+def within_project(project_id: uuid.UUID | None, name: str, raw: Any) -> bool:
+    if project_id is None:
+        return True
+    if name not in PROJECT_EDIT_TOOLS or not isinstance(raw, dict):
+        return False
+    try:
+        return uuid.UUID(str(raw.get("project_id"))) == project_id
+    except ValueError:
+        return False
+
+
+class UnknownRunScope(Exception):
+    """The native run, conversation and tenant do not refer to the same scope."""
+
+
+def run_project_id(
+    db, tenant_id: uuid.UUID, run_id: uuid.UUID, conversation_id: uuid.UUID | None = None
+) -> uuid.UUID | None:
+    """Read the immutable scope through the authenticated run; a missing/mismatched run must fail closed."""
+    stmt = (
+        select(AgentConversation.project_id)
+        .join(AgentRun, AgentRun.conversation_id == AgentConversation.id)
+        .where(AgentRun.id == run_id, AgentRun.tenant_id == tenant_id, AgentConversation.tenant_id == tenant_id)
+    )
+    if conversation_id is not None:
+        stmt = stmt.where(AgentConversation.id == conversation_id)
+    row = db.execute(stmt).one_or_none()
+    if row is None:
+        raise UnknownRunScope
+    return row.project_id
 
 
 def is_paid(name: str) -> bool:
@@ -1164,11 +1214,19 @@ def _end_action(action_id: uuid.UUID, outcome: str, status_code: int | None, job
 
 
 def _run_tool(
-    settings: Settings, tool: Tool, params: _Params, tenant_id: uuid.UUID, run_id: uuid.UUID, tool_use_id: str
+    settings: Settings,
+    tool: Tool,
+    params: _Params,
+    tenant_id: uuid.UUID,
+    run_id: uuid.UUID,
+    tool_use_id: str,
+    project_id: uuid.UUID | None,
 ) -> tuple[str, str, int | None, uuid.UUID | None]:
     """Returns (text for the model, outcome, status code, the job a paid tool started)."""
     try:
         with session_scope() as db:
+            if project_id is not None:
+                studio_api.owned_project(db, tenant_id, project_id, lock=True)
             result = tool.handler(Context(tenant_id, run_id, tool_use_id, db), params)
             text = json.dumps({"untrusted_data": _plain(result)}, ensure_ascii=False, default=str)
             job_id = result.id if tool.paid and isinstance(result, api.JobOut) else None
@@ -1219,6 +1277,12 @@ def execute(
     label = tool.name if tool else "unknown"  # the model chose `name`, so an unknown one is not kept
     outcome = "failed"
     try:
+        with session_scope() as db:
+            project_id = run_project_id(db, tenant_id, run_id)
+        if not within_project(project_id, name, raw):
+            outcome = "denied"
+            _begin_action(tenant_id, run_id, label, outcome, None, tool_use_id)
+            return "error: this tool call is outside the conversation's project scope.", True
         if tool is None:
             outcome = "unknown_tool"
             _begin_action(tenant_id, run_id, label, outcome, None, tool_use_id)
@@ -1243,7 +1307,9 @@ def execute(
                 True,
             )
         action_id = _begin_action(tenant_id, run_id, label, "started", arguments, tool_use_id)
-        text, outcome, status_code, job_id = _run_tool(settings, tool, params, tenant_id, run_id, tool_use_id)
+        text, outcome, status_code, job_id = _run_tool(
+            settings, tool, params, tenant_id, run_id, tool_use_id, project_id
+        )
         try:
             _end_action(action_id, outcome, status_code, job_id)
         except Exception:

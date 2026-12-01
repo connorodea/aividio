@@ -371,7 +371,7 @@ class Client:
         return dest
 
     def upload(self, path: Path, on_progress=lambda sent, total: None) -> dict:
-        """Upload a video (or a .wav/.mp3/.m4a voiceover) in chunks, resuming from the server's offset after a
+        """Upload a video (or a .wav/.mp3/.m4a/.flac voiceover) in chunks, resuming from the server's offset after a
         dropped connection; then complete it."""
         total = path.stat().st_size
         up = self._check(self.http.post("/v1/uploads", json={"filename": path.name, "size_bytes": total}))

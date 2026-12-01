@@ -102,3 +102,24 @@ def test_scrub_masks_signed_media_tokens():
     out = scrub(event, {})
     assert out["request"]["url"] == "https://studio.example/v1/media/[redacted]"
     assert out["transaction"] == "GET /v1/media/[redacted]"
+
+
+def test_share_slug_and_tickets_are_scrubbed_from_both_telemetry_and_application_logs():
+    from video_studio.observability import _redact_log_value
+
+    slug, ticket = "a" * 32, "abc.signature"
+    fields = {"path_params": {"slug": slug, "publishedProjectSlug": slug}, "query": {"ticket": ticket}}
+    for cleaned in (_redact_log_value(fields), scrub(fields)):
+        assert slug not in str(cleaned) and ticket not in str(cleaned)
+    for path in (
+        f"/v1/studio/shared/{slug}",
+        f"/v1/studio/shared/{slug}/media/{ticket}?captions=true",
+        f"/v1/studio/published/{slug}/media/{ticket}",
+        f"/v1/descript/published_projects/{slug}",
+        f"/published/{slug}/media?ticket={ticket}",
+        f"/login?publication={slug}",
+    ):
+        for value in (path, "https://studio.test" + path):
+            logged = _redact_log_value(value)
+            tracked = scrub({"request": {"url": value}})["request"]["url"]
+            assert all(slug not in s and ticket not in s for s in (logged, tracked))

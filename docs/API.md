@@ -136,6 +136,36 @@ Every job endpoint returns `JobOut`, and `BatchOut.jobs` nests it.
 
 ## Endpoints
 
+### `POST /v1/descript/jobs/import/drive_media`
+
+Queue 1–100 audio, video or still files into the authenticated workspace media library. Send a bearer key and
+`X-Studio-Media-Rights` with `customer-owned`, `cleared-commercial-license` or `public-domain`. This declares
+that the authenticated key holder has the stated rights to every file in the request. Studio stores the key
+identifier, declaration and time with each verified asset. An optional `Idempotency-Key` replays the same batch.
+
+Provide `add_media` as a map from file names or relative folder paths to either `{"url":"https://…"}` or
+`{"content_type":"audio/wav","file_size":40044}`. The latter receives a private three-hour PUT URL. Send the entire
+file with `Content-Type: application/octet-stream`. Identical replays of an accepted PUT are safe. Mixed batches wait
+for all direct files, or for their deadline, before fetching URL sources. A successfully verified file stays in the
+library if a later file fails, expires or the user cancels the batch. The job reports individual outcomes and the
+exact sum of imported audio and video durations. Still images have no duration. A public HTTPS `callback_url` receives the signed terminal
+job status. Workspace media transcription is unavailable.
+
+Omit `folder_id`, pass `root`, or supply an owned folder UUID returned by an earlier import. Forward-slash paths
+create nested folders. All API and worker processes must share the media library catalog and configured data root.
+
+### `GET /v1/studio/drive-media/imports/{job_id}/assets`
+
+Find each submitted path, its folder, import state and any successfully imported library asset ID.
+
+### `GET /v1/studio/drive-media/assets/{asset_id}`
+
+Read an owned library asset's verified filename, content type, size, SHA-256 and optional duration in milliseconds.
+
+### `GET /v1/studio/drive-media/assets/{asset_id}/content`
+
+Download the owned original bytes after checking the stored digest. This endpoint requires a bearer key.
+
 ### `GET /health`
 
 Unauthenticated liveness probe. Parameters: none.
@@ -230,7 +260,7 @@ exceeded"}` with `Retry-After` until the next period; or a rate-limit `429`.
 
 #### Voiceovers
 
-Bring your own narration: upload a recording with `POST /v1/uploads` (a `.wav`, `.mp3` or `.m4a` file name makes
+Bring your own narration: upload a recording with `POST /v1/uploads` (a `.wav`, `.mp3`, `.m4a` or `.flac` file name makes
 it an audio upload), then create a job with `topic` and `voiceover_upload_id`. The job:
 
 - decodes the recording (ffmpeg, local file only, demuxer forced to what the upload check found) into 22.05 kHz
@@ -1058,6 +1088,24 @@ Newest first. Query: `folder`, `recursive`, `q` (words in the name or the transc
 `{id, name, folder, kind, status, duration_ms, edited_duration_ms, words, active_edits, upload_id, source_job_id,
 tts_voice, created_at, updated_at}`. `status` is `needs_transcript` or `ready`; `kind` is `media` or `animated`.
 
+### `GET /v1/studio/projects/{project_id}/markers`
+
+Read the project's editorial point markers. The response contains a `revision` and a `markers` array.
+Each marker has a caller-chosen UUID `id`, integer `source_ms` on the original master clock, and a plain-text
+`label`. The list stays in source-time order, including after cuts. Markers at the same time keep the order
+set by the caller. A ready master with a known positive duration is required. A transcript is optional.
+
+### `PUT /v1/studio/projects/{project_id}/markers`
+
+Replace the complete marker list with `{"expected_revision":"<revision from GET>","markers":[...]}`.
+Use an empty array to clear it. Supply up to 256 distinct marker IDs, one printable label of 1–512 characters
+per marker, and times from zero up to but excluding the master duration in milliseconds. Labels must contain
+visible text. A successful response has the same shape as GET. Repeating a write that already matches the
+stored list returns its current revision. A stale write that would change the list returns 409. Invalid
+markers return 422. A missing or foreign project returns 404, and an unavailable master returns 409.
+Changing markers preserves the cut, transcript and render freshness. On the playback clock, cuts omit
+removed markers and repeated segments repeat their markers. Undo restores the markers in the restored range.
+
 ### `PATCH /v1/studio/projects/{project_id}`
 
 Body `{name?, folder?}`.
@@ -1148,6 +1196,118 @@ Query `days` (1 to 366). `{totals: {kind: {unit, quantity}}, daily}`; kinds `med
 
 What the server offers: speech models, edit operations, caption styles, timeline and transcript formats, clip limit, and
 whether animation is ready.
+
+### `GET /v1/studio/projects/{project_id}/sources/{asset_id}`
+
+Returns metadata for the selected original media file in an accessible project. The asset must belong to that project's source inventory.
+
+### `POST /v1/studio/projects/{project_id}/private-publications`
+
+Pins a finished, owned render and its captions as a private Studio share. Repeating this operation on a shared page immediately makes the selected current render private and withdraws anonymous media tickets.
+
+### `GET /v1/studio/shared/{slug}`
+
+Returns the title, duration, media type, visibility and signed playback URL for an active public or unlisted cut. Private, deleted and unknown pages return 404. The playback URL supports byte ranges and `?captions=true` for the edited WebVTT. Replacing the active render, changing the page to private or deleting its source project prevents further anonymous reads.
+
+## Descript-compatible editing API
+
+Use the same workspace bearer key as the native Studio API. The [client guide](AGENT_API.md#descript-compatible-clients) includes example requests and supported options.
+
+### `GET /v1/descript/status`
+
+Returns the workspace ID, workspace name and compatibility API version for the authenticated key.
+
+### `GET /v1/descript/projects`
+
+Lists accessible projects. Filter by name, direct folder or creation and update timestamps. Pass the returned cursor with the same filters and sort order to read another page.
+
+### `GET /v1/descript/projects/{project_id}`
+
+Returns project metadata, source file inventory and available compositions. Single-composition projects use their project UUID as their composition ID.
+
+### `GET /v1/descript/search`
+
+Finds project names, phrases in the current edited transcript, filenames and folder names. A `project_folder` result opens the folder's direct projects and child folders. The name filter matches the final path component. The date filter uses changes to direct project membership or to the set of visible child folders. For paths that existed before folder tracking began, the initial timestamp records when Studio registered them. Folders appear while they contain a live project at any depth. Reusing a path in the same workspace restores its folder ID.
+
+A library file links to its original in the signed-in workspace. A `media_library_folder` result opens the media folder and supplies its ID for further drive imports. Its date reflects changes to the folder, its direct child folders and its file membership. Project media links open the containing project with the matching source selected.
+
+### `GET /v1/studio/project-folders/{folder_id}`
+
+Returns the workspace folder's name, full path and a page of direct members. Folders precede projects. Within each group the order is by path or name, then UUID. The default page has 50 members. Set `limit` from 1 to 100 and pass `next_cursor` as `cursor` for the next page. An empty, missing or foreign folder returns 404.
+
+### `GET /v1/studio/drive-media/folders/{folder_id}`
+
+Returns the owned folder path, immediate child folders and ready files. Removed files disappear from the folder. Empty folders remain available for later imports.
+
+### `POST /v1/descript/jobs/import/project_media`
+
+Creates a private project from one named audio or video file. Supply an HTTPS source or request a signed upload with its content type and byte length. HTTP 201 returns the project and job IDs. For direct uploads, send the bytes to the returned URL before it expires. Poll the job to retrieve verified media duration and completed transcription.
+
+To add originals to an existing project, supply its `project_id` and 1–100 plain filenames in `add_media`, each with
+an HTTPS URL and optional transcription language. The project must have a ready uploaded master in the local store.
+HTTP 201 identifies the same project immediately. Project creation options apply only to new projects.
+HTTP 400 identifies a filename already in the project or reserved by another running or queued import.
+After deleting an original, a new import can reuse its filename. The replacement receives a new asset ID.
+
+An existing-project import accepts WAV, MP3, M4A, native FLAC and the supported video containers. Its total source limits
+are 150 MiB and four minutes, subject to workspace upload and storage quotas. Studio verifies and transcribes the
+batch before it adds the originals together. A cancelled or failed batch adds no files or media charges. Input
+durations appear in the public job result. The authenticated native job result includes `source_asset_ids` and
+word-timed `source_transcripts` keyed by filename. The existing master, timeline and edited transcript remain
+available throughout the import. Direct uploads and composition creation require a new project.
+
+With local media storage, `add_compositions` accepts one flat composition and up to 100 named HTTPS videos.
+Each clip references a plain filename from `add_media`. Files omitted from the timeline remain in the project. The clip array
+sets playback order and can repeat a source. The composition uses 30 fps and optional even canvas dimensions
+from 16 to 4096 pixels. A muted clip silences the whole script layer. A source with video only contributes silence during its clips.
+If no selected clip has an audio track, the timeline has an empty transcript. All sources together must fit within 150 MiB. The timeline accepts
+up to 64 full-source clips and four minutes within the workspace plan. All sources can specify the same
+transcription language, or all can omit it. Studio transcribes the assembled timeline locally and retains
+the originals for project search and retrieval. The job result names the created composition and reports each
+original's duration. Media usage counts each source once. A failed composition publishes no files.
+
+
+### `GET /v1/descript/jobs`
+
+Lists recent workspace jobs with optional type, project and UTC time filters. Continue with the returned cursor. The default lookback is seven days and the maximum is 30 days.
+
+### `GET /v1/descript/jobs/{job_id}`
+
+Returns a single job with its state, timing and type-specific result. Completed editing jobs report whether the composition changed. Successful publication jobs include the share and expiring file links.
+
+### `DELETE /v1/descript/jobs/{job_id}`
+
+Cancels queued work or requests a stop at the next worker checkpoint. A repeated cancellation returns HTTP 204. Completed and failed jobs return HTTP 409.
+
+### `POST /v1/descript/export/transcript`
+
+Exports the selected composition's transcript with the edit timing applied. Choose text, Markdown, HTML, RTF, DOCX or SRT. The response carries the document bytes and composition ID.
+
+Set `include_markers` to include the labels from the project's editorial markers. Set `timecodes.on_markers` to include their times. Either option can be used alone. A cut hides markers in removed footage. Moving or repeating a source segment moves or repeats its markers in the export. Undo restores markers with their footage. The configured offset applies to the displayed times.
+
+Documents place a marker on its own line between words and retain its exact time when it falls inside a word. In SRT, Studio displays the marker at its edited time for up to two seconds, ending at the next marker or the end of the composition. Markers at the same time share a cue. While a marker is visible, spoken captions remain visible on separate lines. The source transcript stays available through the native Studio transcript endpoint.
+
+### `GET /v1/descript/agent/models`
+
+Lists models and aliases a workspace can request. An unavailable editing agent returns an empty catalog. An installed, tool-capable local Ollama model can record token usage with zero external model fees.
+
+### `POST /v1/descript/jobs/agent`
+
+Queues a prompt against a private project. A successful submission returns HTTP 201 with a project URL, job ID, conversation ID and model selection. Poll the job to retrieve the response and the effect on the composition.
+
+Use exactly one of `project_id` and `project_name`. With `project_name`, the local media store supports a private, silent 720 × 1280 title card lasting 1–10 whole seconds. For example, send `Create a 3-second title card that says "Welcome home".` for exact text or `Create a 3-second title card about "spring hiking".` for a model-written headline. Ordinary card requests also work, such as `I need a 4 second opening card reading “Pocket File Lab”.` Give one opening, closing or title card, one integer duration, and one quoted line or topic. The displayed line uses 1–60 printable ASCII characters. The title is part of the video image. Omit `team_access` or set it to `none`. New projects start their own composition and conversation. The request reserves the project ID. Job success confirms its verified H.264 master is ready for time-range edits, renders and private publication. A failed or cancelled creation can leave the reserved project without media. Other creation prompts return HTTP 400. Model calls use the configured agent budget. A successful creation uses one render and its actual duration.
+
+### `POST /v1/descript/edit_in_descript/schema`
+
+Creates a single-use partner link for one approved HTTPS media source. The recipient signs in and confirms the import into their workspace. The link expires after three hours.
+
+### `POST /v1/descript/jobs/publish`
+
+Queues an immutable render of the selected project composition. Choose video or audio and poll the returned job. For video, 1440p and 4K select a 1440- or 2160-pixel short side, up to 3840 pixels on the long side. Omitting `access_level` makes the share private. Explicit public and unlisted links support anonymous playback and byte ranges. Unlisted pages request no indexing. A later publication updates the stable page for that composition and media type.
+
+### `GET /v1/descript/published_projects/{publishedProjectSlug}`
+
+Retrieves publication metadata for an accessible share. Its subtitles and duration belong to the active render. Updating the project's transcript takes effect on the next publication.
 
 ## For agents: llms.txt and MCP
 
@@ -1587,7 +1747,7 @@ Only for `reconciliation_required`, after you checked the channel. Body: `{"vide
 ### `POST /v1/uploads`
 
 Start a resumable upload of a source video (MP4, MOV, M4V, WebM or MKV with audio),
-a voiceover (WAV, MP3 or M4A), or a creative still image (PNG or JPEG).
+a voiceover (WAV, MP3, M4A or native FLAC), or a creative still image (PNG or JPEG).
 The file extension selects the content checks. The response reports the selected upload kind.
 
 Body: `{"filename": str (display only; never used as a path), "size_bytes": int > 0, "content_type": str?}`.
@@ -1657,9 +1817,10 @@ video is accepted, and the captioning job fills the rest with silence. `200` —
 `duration_ms`, `width`, `height`. `422` — rejected (the reason is
 in `detail` and in the upload's `error`; the file is deleted). `409` — not all bytes received yet, or another
 `complete` call is still checking the file (status `completing`; poll `GET` until it is `ready` or `rejected`).
-A voiceover is checked the same way with its own rules: magic bytes must be WAV (`RIFF…WAVE`), MP3 (`ID3` or an
-MPEG frame sync) or M4A (`ftyp`); the probe must find an audio track in PCM, MP3, AAC or ALAC at 8–192 kHz with
-1–8 channels, no video track (MP3 cover art is allowed), and a length between 1 s and `max_duration_s`.
+A native FLAC original starts with `fLaC` and contains exactly one FLAC audio stream. The other accepted audio
+families are WAV (`RIFF…WAVE`), MP3 (`ID3` or an MPEG frame sync) and M4A (`ftyp`). Studio probes the
+container and codec, and requires an 8–192 kHz sample rate, 1–8 channels and a duration from 1 s through
+`max_duration_s`. Studio treats embedded FLAC cover art as metadata and renders the project as audio. Drive music imports require audio without artwork streams.
 If the check fails for a reason that is not the file's (for example the object store is down) the upload goes
 back to `pending` and `complete` can be called again; a check interrupted by a crash is returned to `pending`
 by the worker's sweep after an hour.

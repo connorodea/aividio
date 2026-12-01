@@ -1,7 +1,10 @@
+import ipaddress
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -39,6 +42,11 @@ class Settings(BaseSettings):
     # The origin the API is reachable at (media links, llms.txt, Stripe return URLs). Stored without a trailing
     # slash; a blank value means unset.
     public_base_url: str = DEFAULT_PUBLIC_BASE_URL
+    studio_web_origin: str | None = None
+    # Edit-in-Descript partner grants. Each drive has its own exact HTTPS media hosts.
+    descript_partner_hosts: dict[UUID, set[str]] = Field(default_factory=dict)
+    # A self-hosted operator can export complete existing cuts up to the workspace's source duration allowance.
+    studio_full_length_edit_tenants: frozenset[UUID] = Field(default_factory=frozenset)
 
     signing_secret: str = Field(default="", repr=False)
     signed_url_ttl_s: int = 900
@@ -126,11 +134,14 @@ class Settings(BaseSettings):
     anthropic_api_key: str = Field(default="", repr=False)
     # Provider: "openrouter" (Haiku 5.5 through OpenRouter's Anthropic-compatible endpoint) when only
     # VS_OPENROUTER_API_KEY is set, else "anthropic". VS_AGENT_PROVIDER overrides. Each route has its own model id.
-    agent_provider: Literal["anthropic", "openrouter"] = "anthropic"
+    agent_provider: Literal["anthropic", "openrouter", "ollama"] = "anthropic"
+    agent_ollama_origin: str = "http://127.0.0.1:11434"
+    agent_ollama_model: str = ""
     agent_model: str = "claude-haiku-5-5"
     agent_priced_model: str = "claude-haiku-5-5"
     agent_openrouter_model: str = "anthropic/claude-haiku-5.5"
     agent_openrouter_priced_model: str = "anthropic/claude-haiku-5.5"
+    agent_model_cost_tier: Literal["low", "medium", "high"] | None = None  # compatibility catalog display tier
     agent_price_version: str = "anthropic-2026-10-31"
     agent_input_usd_per_mtok: float = Field(default=0.10, gt=0)
     agent_output_usd_per_mtok: float = Field(default=0.50, gt=0)
@@ -265,6 +276,34 @@ class Settings(BaseSettings):
     def _empty_is_off(cls, v: object) -> object:
         return None if v in ("", None) else v
 
+    @field_validator("studio_web_origin")
+    @classmethod
+    def _web_origin(cls, value: str | None) -> str | None:
+        if not value or not value.strip():
+            return None
+        origin = value.strip().rstrip("/")
+        parts = urlsplit(origin)
+        if (
+            parts.scheme not in {"http", "https"}
+            or not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+            or parts.path
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError("expected an HTTP(S) origin for the Studio web app")
+        _ = parts.port  # Validate the port before emitting links to clients.
+        return origin
+
+    @property
+    def web_origin(self) -> str:
+        if self.studio_web_origin:
+            return self.studio_web_origin
+        if urlsplit(self.public_base_url).hostname in LOOPBACK_HOSTS:
+            return "http://localhost:3100"
+        return self.public_base_url
+
     @field_validator("public_base_url", mode="after")
     @classmethod
     def _normalize_public_base_url(cls, v: str) -> str:
@@ -284,6 +323,39 @@ class Settings(BaseSettings):
             ) from None
         return v
 
+    @field_validator("agent_ollama_origin")
+    @classmethod
+    def _private_ollama_origin(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        # This route is for owner-operated inference. A hosted endpoint belongs on a priced route.
+        host = parsed.hostname or ""
+        if host not in ("localhost", "host.docker.internal"):
+            ip = ipaddress.ip_address(host)
+            networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+            if not ip.is_loopback and not any(ip in ipaddress.ip_network(net) for net in networks):
+                raise ValueError("use a loopback or private LAN address for Ollama")
+        if (
+            parsed.scheme not in ("http", "https")
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+            or parsed.port == 0
+        ):
+            raise ValueError("configure an HTTP origin for Ollama without credentials or a path")
+        return value.rstrip("/")
+
+    @field_validator("agent_ollama_model")
+    @classmethod
+    def _local_ollama_model(cls, value: str) -> str:
+        if value and (
+            not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99}", value)
+            or value.lower().endswith((":cloud", "-cloud"))
+        ):
+            raise ValueError("configure an installed local Ollama model")
+        return value
+
     @model_validator(mode="after")
     def _agent_provider_follows_the_key(self) -> "Settings":
         """Only an OpenRouter key is set: the agent uses OpenRouter. An explicit VS_AGENT_PROVIDER always wins."""
@@ -294,15 +366,25 @@ class Settings(BaseSettings):
     @property
     def agent_model_id(self) -> str:
         """The model the agent asks for on its route."""
+        if self.agent_provider == "ollama":
+            return self.agent_ollama_model
         return self.agent_openrouter_model if self.agent_provider == "openrouter" else self.agent_model
 
     @property
     def agent_priced_id(self) -> str:
         """The model whose prices are set; a reply from any other model stops the run."""
+        if self.agent_provider == "ollama":
+            return self.agent_ollama_model
         return self.agent_openrouter_priced_model if self.agent_provider == "openrouter" else self.agent_priced_model
 
     @property
+    def agent_rate_card(self) -> str:
+        return "ollama-local" if self.agent_provider == "ollama" else self.agent_price_version
+
+    @property
     def agent_api_key(self) -> str:
+        if self.agent_provider == "ollama":
+            return "ollama"  # The local SDK requires a placeholder. Never forward a hosted provider key.
         return self.openrouter_api_key if self.agent_provider == "openrouter" else self.anthropic_api_key
 
     @model_validator(mode="after")

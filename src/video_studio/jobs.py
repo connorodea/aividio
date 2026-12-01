@@ -5,6 +5,8 @@ import shutil
 import time
 import uuid
 from contextvars import copy_context
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from sqlalchemy import and_, func, or_, select, update
 
@@ -40,6 +42,30 @@ def _report_worker_lost(job_ids: list[uuid.UUID], attempts: int | None = None) -
     """Log and audit jobs failed by the attempt cap. Their webhooks fire through the normal terminal-job sweep."""
     from video_studio.observability import audit
 
+    if job_ids:
+        with session_scope() as db:
+            abandoned = db.scalars(
+                select(Job)
+                .where(
+                    Job.id.in_(job_ids),
+                    Job.status == JobStatus.FAILED,
+                    or_(
+                        and_(Job.kind == "studio_import", Job.options["_composition_digest"].as_string().is_not(None)),
+                        and_(
+                            Job.kind == "studio_agent_edit",
+                            Job.options["_title_card"]["upload_id"].as_string().is_not(None),
+                        ),
+                    ),
+                )
+                .with_for_update()
+            )
+            for job in abandoned:
+                if job.kind == "studio_agent_edit":
+                    from video_studio.studio.title_card import discard_unpublished
+                else:
+                    from video_studio.studio.comp_import import discard_unpublished
+
+                discard_unpublished(db, job, get_settings())
     for job_id in job_ids:
         log.error("job %s failed: worker lost on every attempt; not re-queued", job_id)
         audit("job.failed_worker_lost", job_id=str(job_id), attempts=attempts or max_attempts())
@@ -63,9 +89,18 @@ def _claim(job_id: uuid.UUID) -> Job | None:
         job = db.execute(select(Job).where(Job.id == job_id).with_for_update()).scalar_one_or_none()
         if job is None or job.status in TERMINAL:
             return None
-        if job.cancel_requested:
+        # A requeued editing job must observe confirmation from its already-started native turn.
+        if job.cancel_requested and job.agent_run_id is None:
+            if job.kind == "studio_import" and (job.options or {}).get("_composition"):
+                from video_studio.studio.comp_import import discard_unpublished
+
+                discard_unpublished(db, job, get_settings())
             job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
             return None
+        if job.kind == "studio_drive_import" and job.stage == "awaiting_drive_upload":
+            return None
+        if job.stage in {"awaiting_upload", "receiving_upload"} and (job.options or {}).get("_direct_artifact"):
+            return None  # The signed PUT publishes the source and dispatches its own message.
         if (
             job.status == JobStatus.RUNNING
             and job.heartbeat_at is not None
@@ -157,9 +192,23 @@ def requeue_lost(lost_after_s: int = LOST_QUEUED_AFTER_S) -> list[uuid.UUID]:
 
     cutoff = utcnow() - timedelta(seconds=lost_after_s)
     with session_scope() as db:
+        from video_studio.direct_upload import expire_waiting_uploads
+        from video_studio.studio.drive_put import expire_waiting
+
+        expire_waiting_uploads(db)
+        expire_waiting(db)
         rows = db.execute(
             update(Job)
-            .where(Job.status == JobStatus.QUEUED, func.coalesce(Job.heartbeat_at, Job.created_at) < cutoff)
+            .where(
+                Job.status == JobStatus.QUEUED,
+                func.coalesce(Job.heartbeat_at, Job.created_at) < cutoff,
+                func.coalesce(Job.stage, "") != "awaiting_drive_upload",
+                or_(
+                    Job.kind != "studio_import",
+                    Job.options["_direct_artifact"].as_string().is_(None),
+                    func.coalesce(Job.stage, "").not_in(("awaiting_upload", "receiving_upload")),
+                ),
+            )
             .values(heartbeat_at=utcnow())
             .returning(Job.id)
         ).all()
@@ -174,8 +223,10 @@ def requeue_lost(lost_after_s: int = LOST_QUEUED_AFTER_S) -> list[uuid.UUID]:
 class _Heartbeat:
     """Background thread stamping heartbeat_at while a job runs, independent of progress callbacks."""
 
-    def __init__(self, job_id: uuid.UUID) -> None:
+    def __init__(self, job_id: uuid.UUID, attempt: int | None = None) -> None:
         import threading
+
+        self._attempt = attempt
 
         self._job_id, self._stop = job_id, threading.Event()
         self._thread = threading.Thread(target=self._run, name=f"heartbeat-{job_id}", daemon=True)
@@ -183,7 +234,17 @@ class _Heartbeat:
     def _run(self) -> None:
         while not self._stop.wait(HEARTBEAT_S):
             try:
-                _set(self._job_id, heartbeat_at=utcnow())
+                if self._attempt is None:
+                    _set(self._job_id, heartbeat_at=utcnow())
+                else:
+                    with session_scope() as db:
+                        db.execute(
+                            update(Job)
+                            .where(
+                                Job.id == self._job_id, Job.status == JobStatus.RUNNING, Job.attempts == self._attempt
+                            )
+                            .values(heartbeat_at=utcnow())
+                        )
             except Exception:  # a missed beat is harmless; the next one retries
                 log.warning("heartbeat failed for %s", self._job_id, exc_info=True)
 
@@ -206,12 +267,15 @@ def _cancel_requested(job_id: uuid.UUID) -> bool:
         return bool(db.scalar(select(Job.cancel_requested).where(Job.id == job_id)))
 
 
-def _max_duration_ms(tenant_id: uuid.UUID) -> int:
+def _max_duration_ms(tenant_id: uuid.UUID, edit_settings: Settings | None = None) -> int:
     from video_studio.db import Tenant
-    from video_studio.usage import plan_for
+    from video_studio.usage import edit_export_limit_ms, plan_for
 
     with session_scope() as db:
-        return plan_for(db.get(Tenant, tenant_id)).max_video_seconds * 1000
+        tenant = db.get_one(Tenant, tenant_id)
+        return (
+            edit_export_limit_ms(tenant, edit_settings) if edit_settings else plan_for(tenant).max_video_seconds * 1000
+        )
 
 
 def _run_upload_job(job: Job, settings: Settings, directory, on_progress) -> dict:
@@ -248,7 +312,7 @@ def _run_upload_job(job: Job, settings: Settings, directory, on_progress) -> dic
     )
 
 
-def _run_studio_job(job: Job, settings: Settings, directory, on_progress) -> dict:
+def _run_studio_job(job: Job, settings: Settings, directory, on_progress, *, attempt_fenced: bool = False) -> dict:
     """A job of the agent video-editing API (video_studio.studio.jobs): transcribe, render, clips and so on."""
     from video_studio.studio.jobs import Context, run
 
@@ -256,12 +320,72 @@ def _run_studio_job(job: Job, settings: Settings, directory, on_progress) -> dic
         job,
         settings,
         directory,
-        lambda s: _set(job.id, stage=s),
-        lambda: _cancel_requested(job.id),
+        (lambda stage: _set_attempt(job, stage=stage)) if attempt_fenced else (lambda s: _set(job.id, stage=s)),
+        (lambda: _attempt_inactive(job)) if attempt_fenced else (lambda: _cancel_requested(job.id)),
         on_progress,
-        _max_duration_ms(job.tenant_id),
+        _max_duration_ms(job.tenant_id, settings if job.kind in {"studio_render", "studio_publish"} else None),
     )
     return run(ctx)
+
+
+def _attempt_conditions(job: Job):
+    return (
+        Job.id == job.id,
+        Job.tenant_id == job.tenant_id,
+        Job.status == JobStatus.RUNNING,
+        Job.attempts == job.attempts,
+    )
+
+
+def _set_attempt(job: Job, **values: object) -> None:
+    with session_scope() as db:
+        db.execute(update(Job).where(*_attempt_conditions(job)).values(**values))
+
+
+def _attempt_inactive(job: Job) -> bool:
+    with session_scope() as db:
+        return db.scalar(select(Job.id).where(*_attempt_conditions(job), Job.cancel_requested.is_(False))) is None
+
+
+def _run_scoped_studio_job(job: Job, settings: Settings, final_attempt: bool) -> JobStatus:
+    """Complete adapter imports and editing turns that publish their own source and result records."""
+    status, result, error = JobStatus.SUCCEEDED, None, None
+    try:
+        root = job_dir(settings.data_dir, job.tenant_id, job.id)
+        root.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="studio-delivery-", dir=root) as scratch:
+            # Storage writes for these jobs occur in their guarded Studio transactions.
+            result = _run_studio_job(
+                job,
+                settings,
+                Path(scratch),
+                lambda progress, detail: _set_attempt(job, progress=progress, detail=detail[:160]),
+                attempt_fenced=True,
+            )
+    except Cancelled:
+        status = JobStatus.CANCELLED
+    except (ProviderError, RenderError, OSError) as exc:
+        retryable = getattr(exc, "retryable", isinstance(exc, OSError))
+        status = JobStatus.QUEUED if retryable and not final_attempt else JobStatus.FAILED
+        error = str(exc)[:2000]
+    except Exception:
+        log.exception("Studio delivery failed for job %s", job.id)
+        status, error = JobStatus.FAILED, "The Studio job failed."
+
+    with session_scope() as db:
+        active = db.scalar(select(Job).where(Job.id == job.id, Job.tenant_id == job.tenant_id).with_for_update())
+        if active is None:
+            return JobStatus.FAILED
+        if active.attempts != job.attempts or active.status != JobStatus.RUNNING:
+            return active.status
+        active.status, active.error = status, error
+        if status != JobStatus.QUEUED:
+            active.finished_at = utcnow()
+        if status == JobStatus.SUCCEEDED:
+            active.result, active.stage, active.progress, active.detail = result, None, 1.0, "done"
+    if status == JobStatus.QUEUED:
+        raise RetryableJobError(error)
+    return status
 
 
 def _voiceover(job: Job, settings: Settings):
@@ -397,6 +521,33 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
     set_job_context(str(job.id), str(job.tenant_id))
     log.info("job started", extra={"attempt": job.attempts})
     from video_studio.templates import Look, get_template
+
+    if job.kind == "studio_publish":
+        from video_studio.descript_publish_worker import run_claimed
+
+        with _Heartbeat(job.id, job.attempts):
+            return run_claimed(job, settings, final_attempt)
+    if job.kind == "studio_import" and (job.options or {}).get("_composition"):
+        from video_studio.studio.comp_import import run_claimed
+
+        with _Heartbeat(job.id, job.attempts):
+            return run_claimed(job, settings, final_attempt)
+    if job.kind == "studio_agent_edit" and (job.options or {}).get("_title_card"):
+        from video_studio.studio.title_card import run_claimed
+
+        with _Heartbeat(job.id, job.attempts):
+            return run_claimed(job, settings, final_attempt)
+    from video_studio.studio.import_reservation import RESERVATION
+
+    reserved_import = job.kind == "studio_import" and (job.options or {}).get(RESERVATION)
+    if job.kind == "studio_agent_edit" or reserved_import:
+        with _Heartbeat(job.id, job.attempts):
+            return _run_scoped_studio_job(job, settings, final_attempt)
+    if job.kind == "studio_drive_import":
+        from video_studio.studio.drive_import import run_claimed
+
+        with _Heartbeat(job.id, job.attempts):
+            return run_claimed(job, settings, final_attempt)
 
     directory = None
     last = {"t": 0.0, "p": -1.0}

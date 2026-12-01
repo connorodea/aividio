@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from video_studio import __version__
+from video_studio.observability import redact_publication_links
 
 _SENSITIVE_HEADERS = {"authorization", "cookie", "x-api-key", "stripe-signature"}
 # API keys, Stripe keys, bearer headers and signed media download tokens (/v1/media/<payload>.<mac>).
@@ -18,9 +19,14 @@ _REDACTED = "[redacted]"
 
 def _redact(value: Any) -> Any:
     if isinstance(value, str):
-        return _TOKEN_RE.sub(_REDACTED, value)
+        return redact_publication_links(_TOKEN_RE.sub(_REDACTED, value))
     if isinstance(value, dict):
-        return {key: _redact(item) for key, item in value.items()}
+        return {
+            key: _REDACTED
+            if str(key).lower().replace("_", "") in {"slug", "publishedprojectslug", "ticket"}
+            else _redact(item)
+            for key, item in value.items()
+        }
     if isinstance(value, (list, tuple)):
         return type(value)(_redact(item) for item in value)
     return value

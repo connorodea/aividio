@@ -6,9 +6,10 @@ An upload is received in chunks into `source.part`, then `finalize` checks it in
   2. ffprobe, under the renderer's CPU limit and timeout, reading only the local file (protocol whitelist `file`);
   3. the probe result must have a video stream in an allowed codec, an audio stream, sane dimensions, a
      duration within the tenant plan's cap, and a video track as long as that duration (the audio may be shorter).
+Composition imports can retain a video without an audio stream.
 Only then is the file renamed to `source` and marked ready.
 
-A voiceover (VS-11-004) is an audio upload: the file name ends in .wav, .mp3 or .m4a, and the same three steps
+A voiceover (VS-11-004) is an audio upload: the file name ends in .wav, .mp3, .m4a or .flac, and the same three steps
 check for a WAV/MP3/M4A container with an audio track in an allowed codec and no video track.
 """
 
@@ -44,13 +45,13 @@ VIDEO_CODECS = frozenset(VIDEO_CODEC_LABELS)
 *_first, _last = VIDEO_CODEC_LABELS.values()
 VIDEO_CODEC_HINT = f"{', '.join(_first)} or {_last}"  # "H.264, HEVC, ... or ProRes"
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v", ".webm", ".mkv"})
-AUDIO_EXTENSIONS = frozenset({".wav", ".mp3", ".m4a"})
+AUDIO_EXTENSIONS = frozenset({".wav", ".mp3", ".m4a", ".flac"})
 IMAGE_EXTENSIONS = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg"}
 EXTENSIONS = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS
 # Voiceover audio: demuxers ffprobe reports -> the format forced when ffmpeg reads the file later.
-AUDIO_CONTAINERS = {"wav": "wav", "mp3": "mp3", "mov,mp4,m4a,3gp,3g2,mj2": "mov"}
-AUDIO_FAMILY_DEMUXERS = {"wav": "wav", "mp3": "mp3", "isobmff": "mov"}
-AUDIO_CODECS = frozenset({"pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_u8", "mp3", "aac", "alac"})
+AUDIO_CONTAINERS = {"flac": "flac", "wav": "wav", "mp3": "mp3", "mov,mp4,m4a,3gp,3g2,mj2": "mov"}
+AUDIO_FAMILY_DEMUXERS = {"flac": "flac", "wav": "wav", "mp3": "mp3", "isobmff": "mov"}
+AUDIO_CODECS = frozenset({"pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_u8", "mp3", "aac", "alac", "flac"})
 # A voiceover file is at most this big whatever the plan allows for videos (a 10-minute 48 kHz stereo WAV is 110 MB).
 # Stills (stock and AI images): family sniff_image() recognises -> the single-image demuxer forced when ffmpeg reads it.
 IMAGE_DEMUXERS = {"png": "png_pipe", "jpeg": "jpeg_pipe", "webp": "webp_pipe"}
@@ -130,16 +131,18 @@ def sniff(path: Path) -> str:
 
 
 def sniff_audio(path: Path) -> str:
-    """Audio family from magic bytes: 'wav', 'mp3' or 'isobmff' (M4A). Raises UploadRejected otherwise."""
+    """Audio family from magic bytes: 'flac', 'wav', 'mp3' or 'isobmff' (M4A). Raises UploadRejected otherwise."""
     with path.open("rb") as f:
         head = f.read(16)
+    if head.startswith(b"fLaC"):
+        return "flac"
     if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
         return "wav"
     if head[:3] == b"ID3" or (len(head) >= 2 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0):
         return "mp3"
     if len(head) >= 12 and head[4:8] == b"ftyp":
         return "isobmff"
-    raise UploadRejected("this file is not a WAV, MP3 or M4A audio file")
+    raise UploadRejected("this file is not a WAV, MP3, M4A or native FLAC audio file")
 
 
 def sniff_image(path: Path) -> str:
@@ -198,7 +201,7 @@ class MediaInfo:
     height: int
     fps: float
     video_codec: str
-    audio_codec: str
+    audio_codec: str | None
     rotation: int = 0
 
     def to_json(self) -> dict:
@@ -241,7 +244,7 @@ def stream_duration_ms(stream: dict) -> int | None:
         return None
 
 
-def validate_probe(info: dict, max_duration_s: int, family: str) -> MediaInfo:
+def validate_probe(info: dict, max_duration_s: int, family: str, *, require_audio: bool = True) -> MediaInfo:
     """Apply the acceptance rules to an ffprobe result. Raises UploadRejected with a user-facing reason."""
     fmt = info.get("format") or {}
     container = CONTAINERS.get(fmt.get("format_name", ""))
@@ -256,7 +259,7 @@ def validate_probe(info: dict, max_duration_s: int, family: str) -> MediaInfo:
     audio = [s for s in streams if s.get("codec_type") == "audio"]
     if not video:
         raise UploadRejected("no video track found")
-    if not audio:
+    if require_audio and not audio:
         raise UploadRejected("the video has no audio track, so there is nothing to caption")
     v = video[0]
     if v.get("codec_name") not in VIDEO_CODECS:
@@ -285,13 +288,13 @@ def validate_probe(info: dict, max_duration_s: int, family: str) -> MediaInfo:
     rotation = _rotation(v)
     if rotation in (90, 270):
         width, height = height, width
-    audio_codec = audio[0].get("codec_name", "")
+    audio_codec = audio[0].get("codec_name", "") if audio else None
     return MediaInfo(container, duration_ms, width, height, _fps(v), v["codec_name"], audio_codec, rotation)
 
 
 @dataclass(frozen=True)
 class AudioInfo:
-    container: str  # demuxer to force when reading: 'wav', 'mp3' or 'mov'
+    container: str  # demuxer to force when reading: 'wav', 'mp3', 'mov' or 'flac'
     duration_ms: int
     audio_codec: str
     sample_rate: int
@@ -301,12 +304,28 @@ class AudioInfo:
         return asdict(self)
 
 
-def validate_audio_probe(info: dict, max_duration_s: int, family: str) -> AudioInfo:
-    """Acceptance rules for a voiceover: WAV/MP3/M4A, one audio track in an allowed codec, no video, 1 s to the cap."""
+def check_native_flac(container: str, streams: list[dict], codec: str) -> None:
+    """Admit one native FLAC track, optionally carrying attached artwork."""
+    if container != "flac" and codec != "flac":
+        return
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    if container != "flac" or codec != "flac" or len(audio) != 1:
+        raise UploadRejected("a native FLAC source must contain exactly one FLAC audio stream")
+    for stream in streams:
+        if stream.get("codec_type") == "audio":
+            continue
+        if stream.get("codec_type") != "video" or not (stream.get("disposition") or {}).get("attached_pic"):
+            raise UploadRejected("a native FLAC source may contain only audio and attached artwork")
+
+
+def validate_audio_probe(
+    info: dict, max_duration_s: int, family: str, *, require_single_aac: bool = False
+) -> AudioInfo:
+    """Check voiceover container, streams, duration, sample rate and channel count."""
     fmt = info.get("format") or {}
     container = AUDIO_CONTAINERS.get(fmt.get("format_name", ""))
     if container is None:
-        raise UploadRejected("unsupported audio container; upload WAV, MP3 or M4A")
+        raise UploadRejected("unsupported audio container; upload WAV, MP3, M4A or native FLAC")
     if AUDIO_FAMILY_DEMUXERS[family] != container:
         raise UploadRejected("the file's contents do not match its container")
     streams = info.get("streams") or []
@@ -316,8 +335,11 @@ def validate_audio_probe(info: dict, max_duration_s: int, family: str) -> AudioI
     if not audio:
         raise UploadRejected("no audio track found")
     a = audio[0]
+    check_native_flac(container, streams, a.get("codec_name", ""))
+    if require_single_aac and (family != "isobmff" or len(audio) != 1 or a.get("codec_name") != "aac"):
+        raise UploadRejected("a partner M4A source must contain exactly one AAC audio track")
     if a.get("codec_name") not in AUDIO_CODECS:
-        raise UploadRejected(f"unsupported audio codec {a.get('codec_name')}; use PCM WAV, MP3 or AAC")
+        raise UploadRejected(f"unsupported audio codec {a.get('codec_name')}; use PCM WAV, MP3, AAC or native FLAC")
     try:
         duration_ms = round(float(fmt.get("duration") or a.get("duration")) * 1000)
     except (TypeError, ValueError) as exc:
@@ -360,7 +382,15 @@ def inspect_upload_image(path: Path, filename: str) -> ImageInfo:
 
 
 def finalize(
-    part: Path, dest: Path, max_duration_s: int, audio: bool = False, *, image_filename: str | None = None
+    part: Path,
+    dest: Path,
+    max_duration_s: int,
+    audio: bool = False,
+    *,
+    image_filename: str | None = None,
+    require_audio: bool = True,
+    require_single_aac: bool = False,
+    audio_filename: str | None = None,
 ) -> tuple[MediaInfo | AudioInfo | ImageInfo, str]:
     """Check a complete video, voiceover or still image and move it into place.
     Returns its media info and sha256.
@@ -374,10 +404,19 @@ def finalize(
             media = inspect_upload_image(part, image_filename)
         elif audio:
             family = sniff_audio(part)
-            media = validate_audio_probe(ffprobe(part, demuxer=AUDIO_FAMILY_DEMUXERS[family]), max_duration_s, family)
+            if audio_filename is not None and (Path(audio_filename).suffix.lower() == ".flac") != (family == "flac"):
+                raise UploadRejected("the .flac filename and native FLAC container must match")
+            media = validate_audio_probe(
+                ffprobe(part, demuxer=AUDIO_FAMILY_DEMUXERS[family]),
+                max_duration_s,
+                family,
+                require_single_aac=require_single_aac,
+            )
         else:
             family = sniff(part)
-            media = validate_probe(ffprobe(part, demuxer=FAMILY_DEMUXERS[family]), max_duration_s, family)
+            media = validate_probe(
+                ffprobe(part, demuxer=FAMILY_DEMUXERS[family]), max_duration_s, family, require_audio=require_audio
+            )
     except UploadRejected:
         part.unlink(missing_ok=True)
         raise
@@ -414,16 +453,46 @@ def uses_upload(upload_id):
 
 def expire_uploads(db, settings, tenant_id: uuid.UUID | None = None) -> int:
     """Delete abandoned uploads (all tenants, or one): unfinished past PENDING_UPLOAD_TTL, or ready past
-    READY_UPLOAD_TTL with no queued or running job. A completion check that died (process killed) is returned to
+    READY_UPLOAD_TTL with no live project or active job using them. A completion check that died is returned to
     pending after STALE_CHECK so the client can complete again. Locked rows are skipped (a request is using them;
     the next sweep retries). Returns how many uploads were deleted; the caller commits."""
-    from sqlalchemy import and_, exists, or_, select
+    from itertools import batched
 
-    from video_studio.db import Job, JobStatus, Upload, UploadStatus, utcnow
+    from sqlalchemy import and_, exists, func, or_, select
+
+    from video_studio.db import Job, JobStatus, StudioProject, StudioProjectSource, Upload, UploadStatus, utcnow
     from video_studio.quotas import PENDING_UPLOAD_TTL, READY_UPLOAD_TTL
 
     now = utcnow()
-    in_use = exists().where(uses_upload(Upload.id), Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
+    active_states = (JobStatus.QUEUED, JobStatus.RUNNING)
+    active_job = exists().where(
+        Job.tenant_id == Upload.tenant_id, uses_upload(Upload.id), Job.status.in_(active_states)
+    )
+    live_project = (StudioProject.tenant_id == Upload.tenant_id, StudioProject.deleted_at.is_(None))
+    primary_source = exists().where(*live_project, StudioProject.upload_id == Upload.id)
+    pending = (
+        exists()
+        .where(
+            Job.id == StudioProjectSource.pending_job_id,
+            Job.tenant_id == Upload.tenant_id,
+            Job.cancel_requested.is_(False),
+            or_(
+                and_(Job.status == JobStatus.QUEUED, Job.created_at >= now - READY_UPLOAD_TTL),
+                and_(
+                    Job.status == JobStatus.RUNNING,
+                    func.coalesce(Job.heartbeat_at, Job.started_at, Job.created_at) >= now - READY_UPLOAD_TTL,
+                ),
+            ),
+        )
+        .correlate(Upload, StudioProjectSource)
+    )
+    named_source = exists().where(
+        *live_project,
+        StudioProject.id == StudioProjectSource.project_id,
+        StudioProjectSource.upload_id == Upload.id,
+        or_(StudioProjectSource.pending_job_id.is_(None), pending),
+    )
+    in_use = or_(active_job, primary_source, named_source)
     q = select(Upload).where(
         or_(
             and_(Upload.status == UploadStatus.PENDING, Upload.created_at < now - PENDING_UPLOAD_TTL),
@@ -436,7 +505,10 @@ def expire_uploads(db, settings, tenant_id: uuid.UUID | None = None) -> int:
     for upload in db.execute(stuck.with_for_update(skip_locked=True)).scalars():
         restore_part(settings.data_dir, upload.tenant_id, upload.id)
         upload.status, upload.check_started_at = UploadStatus.PENDING, None
-    expired = db.execute(q.with_for_update(skip_locked=True, of=Upload)).scalars().all()
+    # Admission locks each input before recording project ownership. Recheck using a fresh statement snapshot
+    # after taking the locks: ownership can commit after the first SELECT starts and before it reaches that row.
+    ids = db.scalars(q.with_only_columns(Upload.id).with_for_update(skip_locked=True, of=Upload)).all()
+    expired = [row for batch in batched(ids, 500, strict=False) for row in db.scalars(q.where(Upload.id.in_(batch)))]
     for upload in expired:
         delete_upload_files(settings, upload.tenant_id, upload.id)
         reason = "expired before completion" if upload.status == UploadStatus.PENDING else "expired unused"

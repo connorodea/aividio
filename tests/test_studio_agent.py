@@ -154,6 +154,51 @@ def test_instruction_runs_one_agent_turn_and_returns_what_changed(client, make_t
         assert db.scalar(select(StudioEdit.undone_at).where(StudioEdit.project_id == uuid.UUID(p["id"]))) is not None
 
 
+def test_concurrent_work_is_excluded_from_an_instruction_receipt(client, make_tenant, model, media_bytes, monkeypatch):
+    from video_studio import agent_api
+    from video_studio.db import Job
+
+    tenant_id, headers = make_tenant("shared project")
+    project_id = transcribed(client, headers, media_bytes)["id"]
+    model(text("No edits requested."))
+    send = agent_api.send_message
+
+    def during_request(*args, **kwargs):
+        # Simulate a second conversation editing this same project while the first model is thinking.
+        _, failed = _call(
+            tenant_id,
+            "edit_transcript",
+            {
+                "project_id": project_id,
+                "ops": [{"op": "remove_fillers"}],
+                "label": "Another editor",
+            },
+        )
+        assert not failed
+        with session_scope() as db:
+            db.add(
+                Job(
+                    tenant_id=uuid.UUID(tenant_id),
+                    kind="studio_render",
+                    topic="Concurrent render",
+                    options={"project_id": project_id},
+                )
+            )
+        return send(*args, **kwargs)
+
+    monkeypatch.setattr(agent_api, "send_message", during_request)
+    r = client.post(
+        f"/v1/studio/projects/{project_id}/instructions", headers=headers, json={"instruction": "Inspect the cut."}
+    )
+    assert r.status_code == 200, r.text
+    receipt = r.json()
+    assert receipt["edits"] == [] and receipt["jobs"] == [] and receipt["diff"] is None
+    with session_scope() as db:
+        edit = db.scalar(select(StudioEdit).where(StudioEdit.project_id == uuid.UUID(project_id)))
+        assert edit.label == "Another editor" and edit.agent_run_id is not None
+        assert str(edit.agent_run_id) != receipt["run_id"]
+
+
 def test_instruction_with_the_agent_off_is_a_clear_refusal(client, make_tenant, media_bytes):
     _, h = make_tenant("studio")
     p = transcribed(client, h, media_bytes)

@@ -6,12 +6,25 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from video_studio.config import Settings
 from video_studio.db import Job, JobStatus, Tenant
 from video_studio.quotas import PLANS, Decision, Plan, Usage, billing_period_start, charge, check_admission
 
 
 def plan_for(tenant: Tenant) -> Plan:
     return PLANS.get(tenant.plan, PLANS["free"])
+
+
+def edit_export_limit_ms(tenant: Tenant, settings: Settings) -> int:
+    plan = plan_for(tenant)
+    if tenant.id in settings.studio_full_length_edit_tenants:
+        return plan.max_upload_seconds * 1000
+    return plan.max_video_seconds * 1000
+
+
+def lock_tenant(db: Session, tenant_id: uuid.UUID) -> Tenant:
+    """Serialize admissions before project locks while permitting usage foreign-key checks."""
+    return db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update(key_share=True)).scalar_one()
 
 
 def current_usage(db: Session, tenant: Tenant, now: datetime) -> Usage:
@@ -39,7 +52,7 @@ def current_usage(db: Session, tenant: Tenant, now: datetime) -> Usage:
 
 def admit(db: Session, tenant_id: uuid.UUID, now: datetime) -> Decision:
     """Lock the tenant row so concurrent requests are admitted one at a time, then decide."""
-    tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
+    tenant = lock_tenant(db, tenant_id)
     return check_admission(plan_for(tenant), current_usage(db, tenant, now), now, anchor_day=tenant.created_at.day)
 
 

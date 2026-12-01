@@ -6,7 +6,7 @@ Protocol (similar to tus, without its headers):
   GET    /v1/uploads/{id}             received_bytes tells a client where to resume after a dropped connection
   POST   /v1/uploads/{id}/complete    sniff + sandboxed ffprobe + plan caps; status becomes ready or rejected
   DELETE /v1/uploads/{id}             delete the file (refused while a job is using it)
-Then POST /v1/jobs {"source_upload_id": id} makes a captioning job. An audio upload (.wav/.mp3/.m4a) is a
+Then POST /v1/jobs {"source_upload_id": id} makes a captioning job. An audio upload (.wav/.mp3/.m4a/.flac) is a
 voiceover instead: POST /v1/jobs {"topic": ..., "voiceover_upload_id": id} narrates a video with it.
 """
 
@@ -129,6 +129,14 @@ def _owned(db: Session, tenant_id: uuid.UUID, upload_id: uuid.UUID, lock: bool =
 @router.post("/v1/uploads", status_code=status.HTTP_201_CREATED, response_model=UploadOut)
 def create_upload(body: UploadCreate, tenant_id: TenantId, db: DbSession) -> UploadOut:
     """Start an upload. The size is checked against the plan before a single byte is accepted."""
+    upload = reserve_upload(body, tenant_id, db)
+    db.commit()
+    audit("upload.created", upload_id=str(upload.id), size_bytes=body.size_bytes)
+    return _out(upload, _plan(db, tenant_id))
+
+
+def reserve_upload(body: UploadCreate, tenant_id: uuid.UUID, db: Session) -> Upload:
+    """Reserve plan storage and one pending-upload slot in the caller's transaction."""
     from video_studio.quotas import check_upload, check_upload_storage
 
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
@@ -173,9 +181,8 @@ def create_upload(body: UploadCreate, tenant_id: TenantId, db: DbSession) -> Upl
         size_bytes=body.size_bytes,
     )
     db.add(upload)
-    db.commit()
-    audit("upload.created", upload_id=str(upload.id), size_bytes=body.size_bytes)
-    return _out(upload, plan)
+    db.flush()
+    return upload
 
 
 @router.get("/v1/uploads", response_model=list[UploadOut])
@@ -202,6 +209,10 @@ def _apply_chunk(tenant_id: uuid.UUID, upload_id: uuid.UUID, offset: int, data: 
     s = get_settings()
     with session_scope() as db:
         upload = _owned(db, tenant_id, upload_id, lock=True)
+        if upload.status == UploadStatus.PENDING:
+            from video_studio.direct_upload import require_native_upload
+
+            require_native_upload(db, upload)
         if upload.status != UploadStatus.PENDING:
             raise HTTPException(status.HTTP_409_CONFLICT, f"upload is {upload.status.value}")
         if offset != upload.received_bytes:
@@ -246,6 +257,10 @@ def complete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) ->
     s = get_settings()
     upload = _owned(db, tenant_id, upload_id, lock=True)
     plan = _plan(db, tenant_id)
+    if upload.status == UploadStatus.PENDING:
+        from video_studio.direct_upload import require_native_upload
+
+        require_native_upload(db, upload)
     if upload.status == UploadStatus.READY:
         return _out(upload, plan)
     if upload.status == UploadStatus.COMPLETING:
@@ -260,7 +275,7 @@ def complete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) ->
     dest = source_path(s.data_dir, tenant_id, upload_id)
     try:
         kind = upload_kind(upload.filename)
-        options = {"audio": True} if kind == "audio" else {}
+        options = {"audio": True, "audio_filename": upload.filename} if kind == "audio" else {}
         if kind == "image":
             options = {"image_filename": upload.filename}
         media, sha = finalize(
@@ -288,6 +303,8 @@ def complete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) ->
     upload = _owned(db, tenant_id, upload_id, lock=True)
     upload.status, upload.completed_at, upload.sha256 = UploadStatus.READY, utcnow(), sha
     upload.container, upload.duration_ms, upload.has_audio = media.container, media.duration_ms, kind != "image"
+    if media.container == "flac":
+        upload.content_type = "audio/flac"
     upload.width, upload.height = getattr(media, "width", None), getattr(media, "height", None)
     upload.check_started_at = None
     db.commit()

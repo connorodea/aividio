@@ -11,6 +11,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Enum,
     Float,
@@ -26,6 +27,7 @@ from sqlalchemy import (
     event,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -235,6 +237,7 @@ class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
         UniqueConstraint("tenant_id", "idempotency_key", name="uq_jobs_tenant_idempotency"),
+        UniqueConstraint("agent_run_id", name="uq_jobs_agent_run"),
         Index("ix_jobs_tenant_created", "tenant_id", "created_at"),
     )
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -245,6 +248,10 @@ class Job(Base):
     # "video" is a topic or caption job; the other kinds are studio jobs (video_studio.studio.jobs), named there.
     kind: Mapped[str] = mapped_column(String(24), default="video", server_default="video")
     batch_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("batches.id", ondelete="SET NULL"), index=True)
+    # One durable delivery record per native editing turn submitted through the public job API.
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_runs.id", ondelete="SET NULL", name="fk_jobs_agent_run")
+    )
     source_job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("jobs.id", ondelete="SET NULL", name="fk_jobs_source_job_id")
     )
@@ -341,6 +348,7 @@ class WebhookDelivery(Base):
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), unique=True)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
     url: Mapped[str] = mapped_column(String(2048))
+    descript_target: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -451,6 +459,8 @@ class AgentConversation(Base):
     __table_args__ = (Index("ix_agent_conversations_tenant", "tenant_id", "updated_at"),)
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    # Historical scope survives project removal. The migration forbids changing this UUID after creation.
+    project_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     title: Mapped[str | None] = mapped_column(String(200))
     # Tools the user allowed here that need a grant (agent/tools.py). Set only by the API, never by the model.
     granted_tools: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
@@ -707,16 +717,71 @@ class StudioProject(Base):
     name: Mapped[str] = mapped_column(String(200))
     folder: Mapped[str] = mapped_column(String(200), default="/", server_default="/")
     kind: Mapped[str] = mapped_column(String(16), default="media", server_default="media")
-    upload_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("uploads.id", ondelete="SET NULL"))
+    upload_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("uploads.id", ondelete="SET NULL"), index=True)
     source_job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     transcript: Mapped[dict | None] = mapped_column(JSON)
+    editorial_markers: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )
     edl: Mapped[dict | None] = mapped_column(JSON)
     spec: Mapped[dict | None] = mapped_column(JSON)
     tts_voice: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StudioProjectFolder(Base):
+    """Persistent identity of a project folder. Positive subtree count makes it visible."""
+
+    __tablename__ = "studio_project_folders"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "path", name="uq_studio_project_folders_tenant_path"),
+        CheckConstraint(
+            "direct_project_count >= 0 AND subtree_project_count >= direct_project_count", name="valid_project_counts"
+        ),
+        Index(
+            "ix_studio_project_folders_active_children",
+            "tenant_id",
+            "parent_path",
+            "path",
+            postgresql_where=text("subtree_project_count > 0"),
+            sqlite_where=text("subtree_project_count > 0"),
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    path: Mapped[str] = mapped_column(String(200))
+    parent_path: Mapped[str] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    direct_project_count: Mapped[int] = mapped_column(BigInteger)
+    subtree_project_count: Mapped[int] = mapped_column(BigInteger)
+
+
+class StudioPartnerHandoff(Base):
+    """The token itself is only sent to the partner. Consumption commits with the recipient's import."""
+
+    __tablename__ = "studio_partner_handoffs"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    partner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    sealed_source: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class StudioProjectSource(Base):
+    """A named original. Pending membership becomes permanent when its owning job publishes the project."""
+
+    __tablename__ = "studio_project_sources"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_studio_project_sources_name"),)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("studio_projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    upload_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("uploads.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    pending_job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
 
 
 class StudioEdit(Base):
@@ -730,6 +795,13 @@ class StudioEdit(Base):
     seq: Mapped[int] = mapped_column(Integer)
     label: Mapped[str] = mapped_column(String(200))
     actor: Mapped[str] = mapped_column(String(16), default="api", server_default="api")
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_runs.id", ondelete="SET NULL", name="fk_studio_edits_agent_run"), index=True
+    )
+    undone_by_agent_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_runs.id", ondelete="SET NULL", name="fk_studio_edits_undo_run"), index=True
+    )
+    agent_undo_before: Mapped[dict | None] = mapped_column(JSON)
     ops: Mapped[list] = mapped_column(JSON)
     edl_before: Mapped[dict | None] = mapped_column(JSON)
     edl_after: Mapped[dict] = mapped_column(JSON)

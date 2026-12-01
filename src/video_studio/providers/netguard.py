@@ -52,7 +52,8 @@ def public_addresses(host: str, port: int) -> list[str]:
     return addresses
 
 
-def require_public_https(url: str) -> None:
+def https_destination(url: str) -> tuple[str, int]:
+    """Validate the URL and return the host and port whose addresses must be checked."""
     try:
         parts = urlsplit(url)
         port = parts.port
@@ -62,4 +63,8 @@ def require_public_https(url: str) -> None:
         raise ProviderError("refusing non-https download URL", retryable=False)
     if parts.username or parts.password:
         raise ProviderError("refusing URL with embedded credentials", retryable=False)
-    public_addresses(parts.hostname, port or 443)
+    return parts.hostname, port or 443
+
+
+def require_public_https(url: str) -> None:
+    public_addresses(*https_destination(url))

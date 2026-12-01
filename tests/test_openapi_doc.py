@@ -1,6 +1,14 @@
 from video_studio.api import app
 
-PUBLIC = {"/health", "/ready", "/metrics", "/llms.txt", "/v1/media/{token}", "/v1/billing/webhook"}
+PUBLIC = {
+    "/health",
+    "/ready",
+    "/metrics",
+    "/llms.txt",
+    "/v1/media/{token}",
+    "/v1/studio/shared/{slug}",
+    "/v1/billing/webhook",
+}
 
 
 def _ops():

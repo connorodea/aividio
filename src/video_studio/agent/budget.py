@@ -51,6 +51,8 @@ def _cost(tokens: int, usd_per_mtok: float) -> Decimal:
 
 def cost_micros(settings: Settings, usage: Usage) -> int:
     """What the provider's price list charges for this usage, rounded up to a whole micro."""
+    if settings.agent_provider == "ollama":
+        return 0
     prompt = usage.input_tokens + usage.cache_write_tokens + usage.cache_read_tokens
     s, long = settings, prompt > settings.agent_long_prompt_tokens
     total = (
@@ -74,6 +76,8 @@ def estimate_prompt_tokens(payload: object) -> int:
 
 def reservation_micros(settings: Settings, prompt_tokens: int) -> int:
     """The most this call can cost: all of the prompt at the dearer cache-write price, and the full output limit."""
+    if settings.agent_provider == "ollama":
+        return 0
     dearest = max(settings.agent_input_usd_per_mtok, settings.agent_cache_write_usd_per_mtok)
     worst = _cost(prompt_tokens, dearest) + _cost(settings.agent_max_output_tokens, settings.agent_output_usd_per_mtok)
     return int(worst.to_integral_value(rounding=ROUND_CEILING))
@@ -114,18 +118,18 @@ def reserve(settings: Settings, tenant_id: uuid.UUID, run_id: uuid.UUID, amount:
     now = utcnow()
     with session_scope() as db:
         db.execute(select(func.pg_advisory_xact_lock(_LOCK_KEY)))
-        if run_charged_micros(db, run_id) + amount > to_micros(settings.agent_max_usd_per_run):
+        if amount and run_charged_micros(db, run_id) + amount > to_micros(settings.agent_max_usd_per_run):
             raise BudgetRefused("this request reached its spending limit")
-        if spent_micros(db, now) + amount > to_micros(settings.agent_monthly_budget_usd):
+        if amount and spent_micros(db, now) + amount > to_micros(settings.agent_monthly_budget_usd):
             raise BudgetRefused("the agent's monthly budget is used up")
         tenant_cap = settings.agent_tenant_monthly_budget_usd
-        if tenant_cap is not None and spent_micros(db, now, tenant_id) + amount > to_micros(tenant_cap):
+        if amount and tenant_cap is not None and spent_micros(db, now, tenant_id) + amount > to_micros(tenant_cap):
             raise BudgetRefused("your account's monthly agent budget is used up")
         entry = AgentLedgerEntry(
             tenant_id=tenant_id,
             run_id=run_id,
             model=settings.agent_model_id,
-            price_version=settings.agent_price_version,
+            price_version=settings.agent_rate_card,
             reserved_micros=amount,
         )
         db.add(entry)

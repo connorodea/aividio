@@ -20,6 +20,16 @@ Screenshots of every screen, recorded by `scripts/cli_tour.py` against a local s
 running, succeeded, with storyboard, the caption editor, the purge confirmation, after purge, and help). Open them
 in a browser; some SVG rasterizers (e.g. `rsvg-convert`) collapse leading spaces and misplace chart columns.
 
+## Make a proxy on a trusted Mac
+
+```bash
+video-studio desktop proxy "original.mov" "editing proxy.mp4" --host M1Desktop
+```
+
+Use a known SSH host with key-based login and an FFmpeg build that provides the VideoToolbox H.264 hardware encoder. The local computer needs FFmpeg and ffprobe. Both paths are local. Use an MP4, MOV, M4V, WebM or MKV file with a measurable duration. The command streams the first video track through SSH. The desktop writes the encoded video to stdout. The local computer adds the first audio track, if present, then decodes the complete MP4 and checks its tracks, dimensions and duration before creating the output.
+
+The proxy keeps the displayed aspect ratio and full duration. Its long side is at most 1280 pixels. Video uses H.264 with a 2400 kb/s target and 3600 kb/s peak. Compatible AAC packets are copied. Other audio is encoded as AAC. Silent videos stay silent. An existing destination is preserved. The output filesystem must support hard links for atomic creation. Use `--timeout SECONDS` to change the one-hour deadline or press Ctrl-C to cancel.
+
 ## Talk to the agent
 
 Type the request in quotes, or use `ask`. Both start an agent conversation on your account (the same one the dashboard's

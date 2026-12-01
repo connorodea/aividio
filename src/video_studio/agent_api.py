@@ -91,6 +91,7 @@ def _in_background(work: Callable[[], Any]) -> None:
 class ConversationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str | None = Field(default=None, max_length=200)
+    project_id: uuid.UUID | None = None
 
 
 class MessageCreate(BaseModel):
@@ -158,6 +159,7 @@ class EventOut(BaseModel):
 
 class ConversationOut(BaseModel):
     id: uuid.UUID
+    project_id: uuid.UUID | None = None
     title: str | None
     granted_tools: list[str]
     tool_modes: dict[str, str]
@@ -279,11 +281,24 @@ def agent_status(tenant_id: TenantId, db: DbSession) -> AgentStatus:
     )
 
 
+def new_conversation(
+    db: Session, tenant_id: uuid.UUID, *, title: str | None = None, project_id: uuid.UUID | None = None
+) -> AgentConversation:
+    """Create and flush a native chat in the caller's transaction; its project binding is set exactly once."""
+    if project_id is not None:
+        from video_studio.studio_api import owned_project
+
+        owned_project(db, tenant_id, project_id, lock=True)
+    row = AgentConversation(tenant_id=tenant_id, title=title, project_id=project_id)
+    db.add(row)
+    db.flush()
+    return row
+
+
 @router.post("/v1/agent/conversations", status_code=status.HTTP_201_CREATED, response_model=ConversationOut)
 def create_conversation(body: ConversationCreate, tenant_id: TenantId, db: DbSession) -> ConversationOut:
     _require_available()
-    row = AgentConversation(tenant_id=tenant_id, title=body.title)
-    db.add(row)
+    row = new_conversation(db, tenant_id, title=body.title, project_id=body.project_id)
     db.commit()
     audit("agent.conversation_created", conversation_id=str(row.id))
     return ConversationOut.model_validate(row, from_attributes=True)
@@ -310,6 +325,7 @@ def get_conversation(conversation_id: uuid.UUID, tenant_id: TenantId, db: DbSess
     ).scalars()
     return ConversationDetail(
         id=row.id,
+        project_id=row.project_id,
         title=row.title,
         granted_tools=row.granted_tools,
         tool_modes=row.tool_modes,
@@ -415,6 +431,8 @@ def steer_run(
         raise HTTPException(status.HTTP_409_CONFLICT, "the agent is waiting for your answer to its question") from exc
     except runner.RunEnded as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, "this run has already ended or is stopping") from exc
+    except runner.RunConflict as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     except runner.TooManySteers as exc:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, "the agent has not read your last messages yet; wait a moment"
@@ -555,13 +573,15 @@ def list_actions(
 def set_grants(conversation_id: uuid.UUID, body: GrantsUpdate, tenant_id: TenantId, db: DbSession) -> ConversationOut:
     """The caller's decision, never the model's: no tool reaches this route. Works while the agent is off, so a grant
     can always be taken back."""
+    row = _owned(db, tenant_id, conversation_id)
+    if row.project_id is not None and body.tools:
+        raise HTTPException(422, "Project editing conversations do not accept tool grants.")
     allowed = tools.grantable()
     unknown = sorted(set(body.tools) - set(allowed))
     if unknown:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, f"not a tool that takes a grant; choose from {', '.join(allowed)}"
         )
-    row = _owned(db, tenant_id, conversation_id)
     row.granted_tools = sorted(set(body.tools))
     db.commit()
     audit("agent.grants_changed", conversation_id=str(row.id), tools=row.granted_tools)
@@ -574,10 +594,10 @@ def set_tool_modes(
 ) -> ConversationOut:
     """The caller's decision, never the model's. Works while the agent is off. Saving clears earlier check_first yeses,
     so the agent asks again. A call already waiting keeps its question."""
-    known = {t.name for t in tools.TOOLS}
-    if set(body.modes) - known:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "not a tool name; see GET /v1/agent/tools")
     row = _owned(db, tenant_id, conversation_id)
+    known = {t.name for t in tools.for_project(row.project_id)}
+    if set(body.modes) - known:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a tool available to this conversation.")
     row.tool_modes = {name: mode for name, mode in sorted(body.modes.items()) if mode != "auto"}
     row.approved_tools = []
     db.commit()
@@ -586,8 +606,16 @@ def set_tool_modes(
 
 
 @router.get("/v1/agent/tools", response_model=list[ToolOut])
-def list_tools(_tenant_id: TenantId) -> list[ToolOut]:
+def list_tools(_tenant_id: TenantId, conversation_id: uuid.UUID | None = None) -> list[ToolOut]:
+    project_id = None
+    if conversation_id is not None:
+        from video_studio.db import session_scope
+
+        with session_scope() as db:
+            project_id = _owned(db, _tenant_id, conversation_id).project_id
+            if project_id and not runner.project_available(db, _tenant_id, project_id):
+                return []
     return [
         ToolOut(name=t.name, description=t.description, paid=t.paid, needs_grant=t.needs_grant, always_ask=t.always_ask)
-        for t in tools.TOOLS
+        for t in tools.for_project(project_id)
     ]

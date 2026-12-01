@@ -68,7 +68,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     p = g.add_parser("list", help="List your uploads")
     p.add_argument("--limit", type=limit_1_100, default=20, help="how many to show (1-100, default 20)")
     p.set_defaults(func=_list)
-    p = g.add_parser("add", help="Upload a video or .wav/.mp3/.m4a voiceover and print its id")
+    p = g.add_parser("add", help="Upload a video or .wav/.mp3/.m4a/.flac voiceover and print its id")
     p.add_argument("file")
     p.set_defaults(func=_add)
     p = g.add_parser("delete", help="Delete an upload (refused while a job is using it)")

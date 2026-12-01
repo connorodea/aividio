@@ -363,6 +363,20 @@ def test_timeline_export_in_three_formats(client, make_tenant, media_bytes):
     assert client.get(f"{url}/timeline?format=aaf", headers=h).status_code == 422
 
 
+def test_recursive_project_folder_treats_underscores_as_literal(client, make_tenant):
+    from video_studio.db import StudioProject, session_scope
+
+    tenant_id, headers = make_tenant()
+    folders = ["/Cut_1", "/Cut_1/Audio", "/Cut_1/Audio/Final", "/CutX1/Audio", "/Cut_10/Audio"]
+    with session_scope() as db:
+        for folder in folders:
+            db.add(StudioProject(tenant_id=uuid.UUID(tenant_id), name=folder, folder=folder))
+
+    response = client.get("/v1/studio/projects", params={"folder": "/Cut_1", "recursive": True}, headers=headers)
+    assert response.status_code == 200
+    assert {project["folder"] for project in response.json()} == {"/Cut_1", "/Cut_1/Audio", "/Cut_1/Audio/Final"}
+
+
 @needs_ffmpeg
 def test_projects_list_search_move_and_delete(client, make_tenant, media_bytes):
     _, h = make_tenant("studio")

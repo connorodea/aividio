@@ -31,6 +31,7 @@ class Source:
     fps: float
     sha256: str | None = None
     video_codec: str | None = None
+    display_aspect: tuple[int, int] | None = None
 
 
 def probe(path: Path, container: str) -> Source:
@@ -38,7 +39,14 @@ def probe(path: Path, container: str) -> Source:
     as the other way round."""
     info = ffprobe(path, demuxer=container)
     video = next(
-        (s for s in info["streams"] if s.get("codec_type") == "video" and s.get("codec_name") != "mjpeg"), None
+        (
+            s
+            for s in info["streams"]
+            if s.get("codec_type") == "video"
+            and s.get("codec_name") != "mjpeg"
+            and not (s.get("disposition") or {}).get("attached_pic")
+        ),
+        None,
     )
     audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)
     if video is None and audio is None:
@@ -48,13 +56,32 @@ def probe(path: Path, container: str) -> Source:
         raise RenderError("the media has no length")
     width = height = 0
     fps = 30.0
+    display_aspect = None
     if video is not None:
         width, height = int(video["width"]), int(video["height"])
+        # ffprobe's display aspect includes non-square pixels, before applying the rotation matrix.
+        aspect = (video.get("display_aspect_ratio") or "").split(":")
+        if len(aspect) == 2 and all(side.isdigit() and int(side) > 0 for side in aspect):
+            display_aspect = (int(aspect[0]), int(aspect[1]))
         if _rotation(video) in (90, 270):
             width, height = height, width
+            if display_aspect:
+                display_aspect = display_aspect[::-1]
         fps = _fps(video)
     codec = video.get("codec_name") if video is not None else None
-    return Source(path, container, video is not None, audio is not None, duration_ms, width, height, fps, None, codec)
+    return Source(
+        path,
+        container,
+        video is not None,
+        audio is not None,
+        duration_ms,
+        width,
+        height,
+        fps,
+        None,
+        codec,
+        display_aspect,
+    )
 
 
 def _fetch(settings: Settings, key: str, dest: Path) -> None:
@@ -102,12 +129,16 @@ def is_audio_upload(upload: Upload) -> bool:
 
 def new_name(base: str, taken: set[str]) -> str:
     """`base`, or `base (2)`, `base (3)` ... when a project of that name exists."""
+    base = base[:200]
     if base not in taken:
         return base
     n = 2
-    while f"{base} ({n})" in taken:
+    while True:
+        suffix = f" ({n})"
+        candidate = base[: 200 - len(suffix)] + suffix
+        if candidate not in taken:
+            return candidate
         n += 1
-    return f"{base} ({n})"
 
 
 def new_id() -> uuid.UUID:

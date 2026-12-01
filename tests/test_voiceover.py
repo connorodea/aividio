@@ -92,7 +92,7 @@ def test_audio_uploads_sniff_and_probe(tmp_path, suffix, family):
 def test_sniff_audio_rejects_other_bytes(tmp_path):
     junk = tmp_path / "x.wav"
     junk.write_bytes(b"#EXTM3U\nhttp://169.254.169.254/\n")
-    with pytest.raises(UploadRejected, match="not a WAV, MP3 or M4A"):
+    with pytest.raises(UploadRejected, match="not a WAV, MP3, M4A or native FLAC audio file"):
         sniff_audio(junk)
 
 
@@ -552,7 +552,7 @@ def test_cli_make_voiceover_uploads_then_creates_the_job(monkeypatch, tmp_path):
 @pytest.mark.parametrize(
     ("name", "result", "match"),
     [
-        ("talk.mp4", {}, "is a .wav, .mp3 or .m4a"),
+        ("talk.mp4", {}, r"is a \.wav, \.mp3, \.m4a or \.flac file"),
         ("missing.wav", None, "voiceover not found"),
         ("take.wav", {"id": "x", "status": "rejected", "error": "no audio track found"}, "no audio track"),
     ],

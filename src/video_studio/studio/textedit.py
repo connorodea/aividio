@@ -320,10 +320,11 @@ def describe(words: Sequence[Word], before: Edl, after: Edl) -> dict:
     text and source times), whether the order changed, and the new length. Everything here is computed from the two
     cuts, not from the operations, so it is true whatever produced them."""
     was, now = edited_indices(before, words), edited_indices(after, words)
-    gone = sorted(set(was) - set(now))
-    back = sorted(set(now) - set(was))
-    common_was = [i for i in was if i in set(now)]
-    common_now = [i for i in now if i in set(was)]
+    was_present, now_present = set(was), set(now)
+    gone = sorted(was_present - now_present)
+    back = sorted(now_present - was_present)
+    common_was = [i for i in was if i in now_present]
+    common_now = [i for i in now if i in was_present]
     return {
         "duration_ms_before": before.duration_ms,
         "duration_ms_after": after.duration_ms,

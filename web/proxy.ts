@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { apiUrl, isJobId } from "@/lib/api";
+import { projectFolderCursor } from "@/lib/projectFolderCursor";
+import { projectLoginReturn } from "@/lib/projectLoginReturn";
 import { publicUrl } from "@/lib/publicUrl";
 
 const PUBLIC = ["/login", "/logout", "/api/auth", "/help", "/icon.svg", "/caption-styles", "/llms.txt"];
@@ -29,9 +31,29 @@ async function missingJob(req: NextRequest, key: string): Promise<boolean> {
 export async function proxy(req: NextRequest): Promise<NextResponse> {
   const { pathname } = req.nextUrl;
   if (PUBLIC.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return NextResponse.next();
+  if (/^\/published\/[a-f0-9]{32}(?:\/media)?$/.test(pathname)) {
+    const res = NextResponse.next();
+    res.headers.set("Cache-Control", "private, no-store");
+    res.headers.set("Referrer-Policy", "no-referrer");
+    return res;
+  }
   const key = req.cookies.get("vs_key")?.value;
   if (!key) {
-    return NextResponse.redirect(publicUrl(req, "/login"));
+    const login = publicUrl(req, "/login");
+    const asset = /^\/library\/([^/]+)$/.exec(pathname)?.[1];
+    if (asset && isJobId(asset)) login.searchParams.set("asset", asset);
+    const folder = /^\/library\/folders\/([^/]+)$/.exec(pathname)?.[1];
+    if (folder && isJobId(folder)) login.searchParams.set("folder", folder);
+    const projectFolder = /^\/project-folders\/([^/]+)$/.exec(pathname)?.[1];
+    if (projectFolder && isJobId(projectFolder)) {
+      login.searchParams.set("projectFolder", projectFolder);
+      const cursor = projectFolderCursor(req.nextUrl.searchParams.getAll("cursor"));
+      if (cursor) login.searchParams.set("cursor", cursor);
+    }
+    const project = /^\/projects\/([^/]+)$/.exec(pathname)?.[1];
+    const projectParams = projectLoginReturn(project ?? null, req.nextUrl.searchParams);
+    if (projectParams) login.search = projectParams.toString();
+    return NextResponse.redirect(login);
   }
   if (await missingJob(req, key)) {
     const missing = req.nextUrl.clone();

@@ -140,6 +140,7 @@ uv run video-studio styles                                # video types and AI m
 uv run video-studio watch <id> | show <id> | cancel <id>
 uv run video-studio caption talk.mp4 --style pop --open   # captions for your own video (styles: video-studio caption-styles)
 uv run video-studio uploads list                          # source/voiceover files: list | add | delete
+uv run video-studio desktop proxy master.mov review.mp4 --host M1Desktop   # encode a review copy on the Mac desktop
 uv run video-studio record                                  # record yourself with Cap and send it to FilmFusion (import: record import <file>)
 uv run video-studio assets list                           # B-roll clip library: list | upload | delete
 uv run video-studio production plan --help                  # five local agents plan a video sequence

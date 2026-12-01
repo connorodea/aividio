@@ -124,12 +124,37 @@ the model to send that caption's present words.
 | `POST /v1/fish-agent/action` | none | called by the Fish voice session bridge |
 | `POST /v1/fish-agent/webhooks/inbound` | none | called by Fish Audio |
 | `POST /v1/fish-agent/webhooks/events` | none | called by Fish Audio |
+| `POST /v1/descript/edit_in_descript/schema` | none | An approved partner issues a private link for a recipient to accept. |
+| `POST /v1/descript/jobs/publish` | none | A workspace member chooses the access level and publishes a rendered cut. |
+| `GET /v1/descript/published_projects/{publishedProjectSlug}` | none | A workspace member reads publication details and edited VTT. |
+| `GET /v1/studio/shared/{slug}` | none | A visitor opens a public or unlisted cut by its share link. |
+| `POST /v1/studio/projects/{project_id}/private-publications` | none | A workspace member publishes a chosen finished render. |
+| `POST /v1/descript/jobs/agent` | none | Edit a private project or create a private, silent vertical title card from a quoted line or topic. The creation turn uses one bounded model design and a local render. |
+| `GET /v1/descript/agent/models` | none | Clients use the catalog to select the configured editing model for a workspace. |
+| `GET /v1/descript/status` | none | Compatibility clients use this route to identify the workspace associated with their key. |
+| `GET /v1/descript/projects` | `list_projects` | |
+| `GET /v1/descript/projects/{project_id}` | `get_project` | |
+| `POST /v1/descript/export/transcript` | none | The caller downloads a formatted document. The agent reads words with its transcript tool. |
+| `POST /v1/descript/jobs/import/project_media` | none | The caller chooses source URLs and can add originals to an existing upload-backed project. |
+| `GET /v1/descript/search` | none | Client search returns links to the matching projects and files. The agent searches its own project list. |
+| `GET /v1/descript/jobs` | `list_jobs` | |
+| `GET /v1/descript/jobs/{job_id}` | `get_job` | |
+| `DELETE /v1/descript/jobs/{job_id}` | `cancel_job` | |
 | `POST /v1/studio/media` | none | only the user sends a file |
 | `POST /v1/studio/media/import` | none | a link makes the server fetch from the network; only the user names one |
 | `POST /v1/studio/projects` | none | a project is made from an upload the user sent, or from a finished video: the user picks which |
 | `GET /v1/studio/projects` | `list_projects` | |
 | `GET /v1/studio/folders` | none | a folder is where the user files a project; every project in the list shows its folder |
+| `GET /v1/studio/project-folders/{folder_id}` | none | The owner opens a project folder and browses its direct members. |
+| `POST /v1/descript/jobs/import/drive_media` | none | A key holder attests the rights to each submitted media file. |
+| `GET /v1/studio/drive-media/imports/{job_id}/assets` | none | The owner retrieves the import manifest. |
+| `GET /v1/studio/drive-media/folders/{folder_id}` | none | The owner opens a folder in the workspace media library. |
+| `GET /v1/studio/drive-media/assets/{asset_id}` | none | The owner reads verified library metadata. |
+| `GET /v1/studio/drive-media/assets/{asset_id}/content` | none | The owner downloads original media. |
 | `GET /v1/studio/projects/{project_id}` | `get_project` | |
+| `GET /v1/studio/projects/{project_id}/markers` | none | Reviewers read the source-anchored editorial notes. |
+| `PUT /v1/studio/projects/{project_id}/markers` | none | Reviewers own the marker list and replace it using the current revision. |
+| `GET /v1/studio/projects/{project_id}/sources/{asset_id}` | none | The dashboard opens the selected original file from a media search result. |
 | `PATCH /v1/studio/projects/{project_id}` | none | renaming and moving are the user's filing |
 | `DELETE /v1/studio/projects/{project_id}` | `delete_project` | |
 | `PUT /v1/studio/projects/{project_id}/editing-workflow` | `start_editing_workflow` | |

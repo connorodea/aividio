@@ -34,6 +34,7 @@ GROUP_MODULES: tuple[str, ...] = (
     "commissioning",
     "styles",
     "record",
+    "desktop",
     "anim",
     "production",
 )
@@ -298,7 +299,7 @@ def _agent_costs(args: argparse.Namespace) -> int:
                 "month": start.strftime("%Y-%m"),
                 "budget_usd": settings.agent_monthly_budget_usd,
                 "remaining_usd": max(0.0, settings.agent_monthly_budget_usd - summary["charged_usd"]),
-                "price_version": settings.agent_price_version,
+                "price_version": settings.agent_rate_card,
                 **summary,
                 "to_reconcile": open_entries,
             },
@@ -597,7 +598,7 @@ def _upload_voiceover(c, src: Path, console) -> str:
     if not src.is_file():
         raise SystemExit(f"voiceover not found: {src}")
     if not is_audio(src.name):
-        raise SystemExit("a voiceover is a .wav, .mp3 or .m4a file")
+        raise SystemExit("a voiceover is a .wav, .mp3, .m4a or .flac file")
     up = c.upload(src)
     if up.get("status") != "ready":
         raise SystemExit(f"voiceover rejected: {up.get('error') or up}")
@@ -1722,7 +1723,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--voiceover",
         metavar="FILE",
-        help="narrate with your own recording (.wav/.mp3/.m4a) instead of TTS; captions and scenes follow it",
+        help="narrate with your own recording (.wav/.mp3/.m4a/.flac) instead of TTS; captions and scenes follow it",
     )
     p.set_defaults(func=_make)
 

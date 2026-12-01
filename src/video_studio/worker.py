@@ -99,6 +99,12 @@ def periodic_pass() -> None:
     except Exception:
         log.warning("upload expiry pass failed", exc_info=True)
     try:
+        from video_studio.studio.agent_job import recover_deliveries
+
+        recover_deliveries(get_settings())
+    except Exception:
+        log.warning("editing job recovery failed", exc_info=True)
+    try:
         publication_pass()
     except Exception:
         log.warning("publication pass failed", exc_info=True)

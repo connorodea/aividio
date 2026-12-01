@@ -30,7 +30,7 @@ from video_studio.timeline import Asset, Provenance
 
 # Bound the total private snapshot as well as each upload. Not a billing limit.
 MAX_STAGED_AUDIO_BYTES = MAX_AUDIO_BYTES
-_SUFFIX = {"wav": ".wav", "mp3": ".mp3", "mov": ".m4a"}
+_SUFFIX = {"flac": ".flac", "wav": ".wav", "mp3": ".mp3", "mov": ".m4a"}
 _BLOCK = 1 << 20
 
 

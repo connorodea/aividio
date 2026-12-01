@@ -169,3 +169,12 @@ def test_api_export_burst_is_limited_apart_from_writes(client, make_tenant, monk
     codes = [client.post("/v1/jobs/none/exports", json={}, headers=h).status_code for _ in range(2)]
     assert codes[1] == 429 and codes[0] != 429
     assert client.post("/v1/jobs/none/cancel", headers=h).status_code != 429  # writes keep their own bucket
+
+
+def test_public_agent_job_uses_the_native_studio_job_limit():
+    from video_studio.ratelimit import tier_for
+
+    native = tier_for("POST", "/v1/studio/projects/abc/instructions")
+    assert native == "studio"
+    assert tier_for("POST", "/v1/descript/jobs/agent/") == native
+    assert tier_for("GET", "/v1/descript/jobs/agent") == "read"

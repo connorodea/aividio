@@ -104,7 +104,11 @@ def current_tenant(request: Request, db: DbSession, authorization: Annotated[str
             raise HTTPException(
                 status.HTTP_429_TOO_MANY_REQUESTS,
                 "rate limit exceeded",
-                headers={"Retry-After": str(max(1, verdict.retry_after_s))},
+                headers={
+                    "Retry-After": str(max(1, verdict.retry_after_s)),
+                    "X-RateLimit-Remaining": str(verdict.remaining),
+                    "X-RateLimit-Consumed": str(LIMITS[kind].capacity - verdict.remaining),
+                },
             )
     return key.tenant_id
 
@@ -451,7 +455,21 @@ class JobOut(BaseModel):
 
 
 def _out(job: Job) -> JobOut:
-    return JobOut.model_validate(job, from_attributes=True)
+    out = JobOut.model_validate(job, from_attributes=True)
+    if job.kind == "studio_import":
+        from video_studio.studio.import_source import public_text
+
+        # Pre-encryption native imports stored the original URL in their options and sometimes their diagnostics.
+        if out.options:
+            out.options.pop("url", None)
+            for key in ("name", "filename", "folder"):
+                value = out.options.get(key)
+                if isinstance(value, str) and public_text(value, "") != value:
+                    out.options.pop(key)
+        out.topic = public_text(out.topic, "Media import")
+        out.error = public_text(out.error, "The media import failed.")
+        out.detail = public_text(out.detail, "Importing media")
+    return out
 
 
 def _owned_job(db: Session, tenant_id: uuid.UUID, job_id: uuid.UUID) -> Job:
@@ -822,7 +840,7 @@ def _check_voiceover(db: Session, tenant_id: uuid.UUID, upload_id: uuid.UUID, te
     max_ms = plan_for(db.get(Tenant, tenant_id)).max_video_seconds * 1000
     tail_ms = get_template(template).tail_ms
     if not is_audio(upload.filename):
-        problem = "this upload is a video; a voiceover is a .wav, .mp3 or .m4a upload"
+        problem = "this upload is a video; a voiceover is a .wav, .mp3, .m4a or .flac upload"
     elif (upload.duration_ms or 0) + tail_ms > max_ms:
         problem = (
             f"the voiceover is {upload.duration_ms / 1000:.1f} s; with the template's {tail_ms} ms closing hold the "
@@ -1266,8 +1284,25 @@ def cancel_job(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> JobOut:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
     if job.status in TERMINAL:
         raise HTTPException(status.HTTP_409_CONFLICT, f"job is already {job.status.value}")
+    confirmed = True
+    if job.agent_run_id is not None and job.kind == "studio_agent_edit":
+        from video_studio.studio.agent_job import interrupt_job
+
+        confirmed = interrupt_job(db, get_settings(), job)
+    if job.kind == "studio_drive_import":
+        from video_studio.studio.drive_import import stop_pending
+
+        stop_pending(db, job)
     job.cancel_requested = True
-    if job.status == JobStatus.QUEUED:
+    if job.status == JobStatus.QUEUED and confirmed:
+        if job.kind == "studio_import" and (job.options or {}).get("_composition"):
+            from video_studio.studio.comp_import import discard_unpublished
+
+            discard_unpublished(db, job, get_settings())
+        if (job.options or {}).get("_direct_artifact") and job.stage in {"awaiting_upload", "receiving_upload"}:
+            from video_studio.direct_upload import release_pending
+
+            release_pending(db, job)
         job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
     db.commit()
     audit("job.cancel_requested", job_id=str(job.id), status=job.status.value)
@@ -2038,9 +2073,14 @@ class PurgeRequest(BaseModel):
 @app.post("/v1/jobs/{job_id}/purge", response_model=JobOut)
 def purge_job(job_id: uuid.UUID, body: PurgeRequest, tenant_id: TenantId, db: DbSession) -> JobOut:
     """Delete a finished job's video and working files after the user confirms they downloaded it."""
+    from video_studio.descript_publish import retains_render
     from video_studio.storage import purge_job_files
 
-    job = _owned_job(db, tenant_id, job_id)
+    job = db.scalar(select(Job).where(Job.id == job_id, Job.tenant_id == tenant_id).with_for_update())
+    if job is None:
+        raise HTTPException(404, "job not found")
+    if retains_render(db, tenant_id, job_id):
+        raise HTTPException(409, "a private publication still uses this render")
     if job.status not in TERMINAL:
         raise HTTPException(status.HTTP_409_CONFLICT, "job is still running; cancel it or wait until it finishes")
     from video_studio.db import StudioProject
@@ -2059,7 +2099,8 @@ def purge_job(job_id: uuid.UUID, body: PurgeRequest, tenant_id: TenantId, db: Db
         s = get_settings()
         purge_job_files(s, tenant_id, job_id)
         job.purged_at = utcnow()
-        if job.source_upload_id is not None:
+        # A verified direct import transfers ownership of the source to its Studio project.
+        if job.source_upload_id is not None and not (job.options or {}).get("_direct_artifact"):
             _purge_source_upload(db, s, tenant_id, job, job.source_upload_id)
         if (voiceover := (job.options or {}).get("voiceover_upload_id")) and job.source_upload_id is None:
             _purge_source_upload(db, s, tenant_id, job, uuid.UUID(voiceover))
@@ -2101,6 +2142,10 @@ def job_files(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> Download
     _require_files(job)
     if job.status != JobStatus.SUCCEEDED:
         raise HTTPException(status.HTTP_409_CONFLICT, "job has not succeeded")
+    if job.kind == "studio_publish":
+        from video_studio.descript_publish_jobs import private_job_files
+
+        return private_job_files(db, tenant_id, job.id)
     s = get_settings()
     names = available_downloads(job_dir(s.data_dir, tenant_id, job_id), only_existing=job.kind != "video")
     if s.storage_backend == "s3":
@@ -2148,11 +2193,27 @@ from video_studio.catalog_api import router as _catalog_router  # noqa: E402
 from video_studio.channel_api import router as _channel_router  # noqa: E402
 from video_studio.clips_api import router as _clips_router  # noqa: E402
 from video_studio.commissioning_api import router as _commissioning_router  # noqa: E402
+from video_studio.descript_agent_jobs import agent_job_router  # noqa: E402
+from video_studio.descript_agent_models import agent_models_router  # noqa: E402
+from video_studio.descript_drive_import import router as _drive_import_router  # noqa: E402
+from video_studio.descript_export import router as _descript_export_router  # noqa: E402
+from video_studio.descript_handoff import browser_router as _handoff_browser_router  # noqa: E402
+from video_studio.descript_handoff import router as _descript_handoff_router  # noqa: E402
+from video_studio.descript_http import DescriptHTTPError, descript_http_error  # noqa: E402
+from video_studio.descript_import import router as _descript_import_router  # noqa: E402
+from video_studio.descript_jobs import router as _descript_jobs_router  # noqa: E402
+from video_studio.descript_project_list import router as _descript_project_list_router  # noqa: E402
+from video_studio.descript_projects import router as _descript_projects_router  # noqa: E402
+from video_studio.descript_publish import router as _descript_publish_router  # noqa: E402
+from video_studio.descript_publish_jobs import router as _descript_publish_jobs_router  # noqa: E402
+from video_studio.descript_search import router as _descript_search_router  # noqa: E402
+from video_studio.direct_upload import router as _direct_upload_router  # noqa: E402
 from video_studio.draft_api import router as _draft_router  # noqa: E402
 from video_studio.fish_agent_api import router as _fish_agent_router  # noqa: E402
 from video_studio.graphql_api import router as _graphql_router  # noqa: E402
 from video_studio.preset_api import router as _preset_router  # noqa: E402
 from video_studio.publication_api import router as _publication_router  # noqa: E402
+from video_studio.studio.drive_put import router as _drive_put_router  # noqa: E402
 from video_studio.studio_api import router as _studio_router  # noqa: E402
 from video_studio.studio_workflow_api import router as _studio_workflow_router  # noqa: E402
 from video_studio.upload_api import router as _upload_router  # noqa: E402
@@ -2167,6 +2228,7 @@ app.include_router(_channel_router)
 app.include_router(_commissioning_router)
 app.include_router(_preset_router)
 app.include_router(_publication_router)
+app.include_router(_direct_upload_router)
 app.include_router(_draft_router)
 app.include_router(_webhook_router)
 app.include_router(_catalog_router)
@@ -2177,3 +2239,20 @@ app.include_router(_graphql_router)
 app.include_router(_fish_agent_router)
 app.include_router(_studio_router)
 app.include_router(_studio_workflow_router)
+
+# Native job representations are already used by Studio clients. The compatibility API has its own base.
+app.add_exception_handler(DescriptHTTPError, descript_http_error)
+app.include_router(agent_models_router(), prefix="/v1/descript")
+app.include_router(_descript_projects_router, prefix="/v1/descript")
+app.include_router(_descript_project_list_router, prefix="/v1/descript")
+app.include_router(_descript_search_router, prefix="/v1/descript")
+app.include_router(_drive_import_router)
+app.include_router(_drive_put_router)
+app.include_router(_descript_publish_router)
+app.include_router(_descript_publish_jobs_router, prefix="/v1/descript")
+app.include_router(_descript_export_router, prefix="/v1/descript")
+app.include_router(_descript_jobs_router, prefix="/v1/descript")
+app.include_router(agent_job_router(), prefix="/v1/descript")
+app.include_router(_descript_import_router, prefix="/v1/descript")
+app.include_router(_descript_handoff_router, prefix="/v1/descript")
+app.include_router(_handoff_browser_router, prefix="/v1/studio/partner-handoffs")

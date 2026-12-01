@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   // Self-contained server bundle for the production container (web/Dockerfile).
   output: "standalone",
   poweredByHeader: false,
+  // Next development logs include the request URL. Share and login URLs can contain link credentials.
+  logging: { incomingRequests: { ignore: [/^\/published\//, /^\/login(?:\?|$)/] } },
   async headers() {
     return [
       {

@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, event, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
-from video_studio.db import Batch, ChannelProfile, Job, JobStatus, Tenant, Upload
+from video_studio.db import AgentConversation, AgentRun, Batch, ChannelProfile, Job, JobStatus, Tenant, Upload
 from video_studio.resolve_fence import ResolveOutcomeUnknown
 from video_studio.resolve_journal import ResolveAttempt, ResolveJobTimelineJournal, ResolveJournal, ResolveJournalError
 from video_studio.resolve_mcp_adapter import ResolveMCPError
@@ -31,6 +31,8 @@ def journal_store(tmp_path):
     Batch.__table__.create(engine)
     Upload.__table__.create(engine)
     ChannelProfile.__table__.create(engine)
+    AgentConversation.__table__.create(engine)
+    AgentRun.__table__.create(engine)
     Job.__table__.create(engine)
     ResolveAttempt.__table__.create(engine)
     factory = sessionmaker(engine)

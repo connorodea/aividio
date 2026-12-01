@@ -6,7 +6,7 @@ never shift each other. An edited transcript is the same words in the order and 
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from video_studio.edit_ops import Edl, Word
@@ -27,6 +27,14 @@ class Transcript:
     words: tuple[Word, ...]
     language: str | None = None
     model: str | None = None
+    speaker_labels: tuple[int, ...] | None = None
+
+    def __post_init__(self) -> None:
+        if self.speaker_labels is not None and (
+            len(self.speaker_labels) != len(self.words)
+            or any(type(label) is not int or label < 0 for label in self.speaker_labels)
+        ):
+            raise ValueError("speaker labels must contain one nonnegative integer per word")
 
     @property
     def duration_ms(self) -> int:
@@ -36,6 +44,7 @@ class Transcript:
         return {
             "language": self.language,
             "model": self.model,
+            **({"speaker_labels": list(self.speaker_labels)} if self.speaker_labels is not None else {}),
             "words": [[w.text, w.start_ms, w.end_ms] for w in self.words],
         }
 
@@ -45,6 +54,7 @@ class Transcript:
             tuple(Word(str(t), int(a), int(b)) for t, a, b in data.get("words", [])),
             data.get("language"),
             data.get("model"),
+            tuple(data["speaker_labels"]) if data.get("speaker_labels") is not None else None,
         )
 
 
@@ -105,9 +115,13 @@ def cues(words: Sequence[Word]) -> list[tuple[int, int, str]]:
     return out
 
 
-def to_srt(words: Sequence[Word]) -> str:
-    blocks = [f"{n}\n{_stamp(a, ',')} --> {_stamp(b, ',')}\n{text}\n" for n, (a, b, text) in enumerate(cues(words), 1)]
+def srt_from_cues(caption_cues: Sequence[tuple[int, int, str]]) -> str:
+    blocks = [f"{n}\n{_stamp(a, ',')} --> {_stamp(b, ',')}\n{text}\n" for n, (a, b, text) in enumerate(caption_cues, 1)]
     return "\n".join(blocks)
+
+
+def to_srt(words: Sequence[Word]) -> str:
+    return srt_from_cues(cues(words))
 
 
 def to_vtt(words: Sequence[Word]) -> str:
@@ -115,23 +129,27 @@ def to_vtt(words: Sequence[Word]) -> str:
     return "WEBVTT\n\n" + "\n".join(blocks)
 
 
-def to_txt(words: Sequence[Word]) -> str:
-    paragraphs: list[list[str]] = []
-    current: list[str] = []
+def paragraphs(words: Sequence[Word]) -> Iterator[list[Word]]:
+    """Group words at Studio's natural paragraph breaks without discarding their timestamps."""
+    current: list[Word] = []
     chars = 0
-    prev: Word | None = None
-    for w in words:
-        pause = prev is not None and w.start_ms - prev.end_ms >= PARAGRAPH_GAP_MS
-        long_sentence = prev is not None and prev.text.endswith(SENTENCE_END) and chars >= PARAGRAPH_CHARS
-        if current and (pause or long_sentence):
-            paragraphs.append(current)
-            current, chars = [], 0
-        current.append(w.text)
-        chars += len(w.text) + 1
-        prev = w
+    for word in words:
+        if current:
+            previous = current[-1]
+            pause = word.start_ms - previous.end_ms >= PARAGRAPH_GAP_MS
+            long_sentence = chars >= PARAGRAPH_CHARS and previous.text.endswith(SENTENCE_END)
+            if pause or long_sentence:
+                yield current
+                current, chars = [], 0
+        current.append(word)
+        chars += len(word.text) + 1
     if current:
-        paragraphs.append(current)
-    return "\n\n".join(" ".join(p) for p in paragraphs) + ("\n" if paragraphs else "")
+        yield current
+
+
+def to_txt(words: Sequence[Word]) -> str:
+    text = "\n\n".join(" ".join(w.text for w in paragraph) for paragraph in paragraphs(words))
+    return text + ("\n" if words else "")
 
 
 def render(transcript: Transcript, fmt: str, edl: Edl | None = None) -> tuple[str, str]:

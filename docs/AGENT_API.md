@@ -32,6 +32,89 @@ Route reference: [API.md](API.md#studio-edit-media-by-editing-its-words). What t
 | Rate limits | per API key: reads, writes, uploads, and a separate small bucket for calls that queue studio work | done |
 | MCP server | `video-studio-mcp`: 31 tools over the same API | done |
 
+## Descript-compatible clients
+
+Set the API base URL to `/v1/descript` and send the same Studio bearer key. Native Studio and MCP clients continue to use their existing routes. This adapter reads the current Studio projects and edits.
+
+| Method and path under the base URL | Supported behavior |
+|---|---|
+| `GET /status` | Returns the authenticated workspace's UUID, name and adapter contract version. |
+| `GET /projects` | Lists this workspace's current projects, with name, direct folder and timestamp filters, sort direction and opaque keyset cursors. Supply the same filters and sort order on the next request. |
+| `GET /projects/{project_id}` | Returns the source inventory and current composition. A single-source Studio project exposes its project UUID as its composition UUID. |
+| `GET /search` | Finds projects by name or edited transcript, media by filename, and project or media library folders by name. A project folder opens its child folders and projects. A media library folder also supplies the `folder_id` for a later drive import. |
+| `POST /jobs/import/project_media` | Creates a private project from one audio or video file, builds a composition from HTTPS videos, or adds HTTPS originals to an existing project. Poll the returned job ID. |
+| `POST /jobs/import/drive_media` | Imports 1–100 named files to a workspace folder from HTTPS sources or signed uploads. Send `X-Studio-Media-Rights` for the batch. |
+| `GET /jobs` | Lists this workspace's recent media imports and editing jobs. Filters include type, project and UTC creation bounds. The default lookback is seven days and the maximum is 30. Each cursor preserves the first page's time window. |
+| `GET /jobs/{job_id}` | Returns the job state, project UUID and a link that opens the project in Studio. Completed editing jobs include the agent response and whether the timeline changed. Completed imports include the file name and verified media duration when available. |
+| `DELETE /jobs/{job_id}` | Cancels a queued import or editing job, or requests cancellation at the running worker's next checkpoint. A repeated cancellation returns 204. A completed or failed job returns 409. |
+| `GET /agent/models` | Lists available Studio editing models and aliases with relative cost tiers for the authenticated workspace. An unavailable agent returns an empty catalog. |
+| `POST /jobs/agent` | Edits an existing project or creates a short, silent portrait title card in a new private project. Returns a job ID, conversation ID, project link and resolved model. |
+| `POST /edit_in_descript/schema` | An approved partner issues a single-use link for one WAV, MP3, FLAC, M4A, MP4 or MOV source. The recipient signs in, selects a folder and confirms the import. A native FLAC must contain one FLAC audio track and may carry embedded cover art. An M4A must contain one AAC audio track. Studio checks the container and track before attaching the original to the recipient's project. |
+| `POST /export/transcript` | Downloads the edited composition in TXT, Markdown, HTML, RTF, DOCX or SRT. The attachment includes `X-Composition-Id`. |
+
+Search accepts inclusive UTC dates or timestamps, repeated `type` and `match` filters, and relevance, newest or oldest ordering. The default limit is 30 and the maximum is 100. The owner filter and layout pack type return 400. A content-only query yields matching project transcripts. Visual-only search returns 403. Results include only records visible to the caller.
+
+For a URL import, send `{"project_name":"Field study","add_media":{"field.mp4":{"url":"https://media.example.com/field.mp4","language":"en"}}}`. Omit `language` for automatic detection with the cached multilingual model. Project imports accept an optional folder path and the Studio `Idempotency-Key` header. The worker requires locally installed weights and a tokenizer. For a direct upload, replace the URL item with `{"content_type":"video/mp4","file_size":123456,"language":"en"}`, using the exact file size in bytes. Read `upload_urls["field.mp4"].upload_url` from the 201 response. Send the unmodified bytes to that URL with HTTP PUT and `Content-Type: application/octet-stream`. The signed URL supplies upload authorization and expires after three hours. Verification succeeds with HTTP 204 and queues transcription. A repeated PUT with identical bytes is accepted during the upload window. The server applies the plan quota and a 512 MiB limit per file.
+
+Add HTTPS originals to a project with a ready uploaded master by passing its `project_id`. This adds source files without changing the current edit or transcript.
+
+```json
+{
+  "project_id": "12345678-1234-1234-1234-123456789abc",
+  "add_media": {
+    "Field-audio.wav": {"url": "https://media.example.com/field-audio.wav"},
+    "Camera-B.mp4": {"url": "https://media.example.com/camera-b.mp4"}
+  }
+}
+```
+
+To make a new project with one composition, pass `add_compositions` with one entry. List the source names in playback order under `clips`. If any clip sets `mute: true`, the whole composition is silent. The composition uses a 30 fps canvas, and the worker retains all originals, including any omitted from `clips`.
+
+```json
+{
+  "project_name": "Field study",
+  "add_media": {
+    "Intro.mp4": {"url": "https://media.example.com/intro.mp4"},
+    "Field.mp4": {"url": "https://media.example.com/field.mp4"}
+  },
+  "add_compositions": [{
+    "name": "First cut",
+    "width": 1080,
+    "height": 1920,
+    "clips": [{"media": "Intro.mp4"}, {"media": "Field.mp4"}]
+  }]
+}
+```
+
+Both batch modes require local media storage and public HTTPS originals. A batch may name up to 100 originals and use up to 150 MiB in total. Existing-project imports allow up to four minutes of combined source duration. A composition can play up to 64 clips and four minutes of video. Existing-project imports add files to the source list. Multitrack sequences and new compositions in existing projects are unavailable.
+
+For a partner handoff, configure `VS_DESCRIPT_PARTNER_HOSTS` with the issuing tenant UUID and its approved HTTPS hostnames. Send `{"partner_drive_id":"<issuer UUID>","project_schema":{"schema_version":"1.0.0","files":[{"uri":"https://media.example.com/field.mp4","name":"field.mp4"}]}}`. The response contains a link that expires in three hours. The file can start at zero. The initial request creates the link and redemption creates the project in the recipient's workspace. The same host rules apply to redirects.
+
+Model catalog entries come from the configured Studio provider and its budget. The default priced Haiku route has a low tier. Use `VS_AGENT_MODEL_COST_TIER` for a custom model. The native project instruction route remains available for editing. To edit a private project, send `{"project_id":"<project UUID>","prompt":"Remove the first three words."}` to `POST /jobs/agent`. A caller can also specify its composition and an available model ID. Reuse the same `Idempotency-Key` when retrying. Poll the job ID for the result. To continue the same edit, send its returned conversation ID with the same project and the next prompt. The worker sees the earlier turns. An omitted model retains the previous model and reports `inherited`. A previous turn must finish before another can start.
+
+To create a card, send `{"project_name":"Pocket File Lab opening","prompt":"I need a 4 second opening card reading “Pocket File Lab”."}` to `POST /jobs/agent`. Supply a duration of 1–10 seconds and one quoted line or topic. The local-storage worker creates a silent, editable 720×1280 video. Poll the job before using the project ID to edit or publish it. A request for a soundtrack, narration or several scenes exceeds this creation mode.
+
+Use `POST /v1/descript/jobs/publish` with a `project_id` and optional `composition_id`, `media_type`, `resolution` and `access_level`. The workspace default is private. Use `unlisted` to allow anyone with the link to view the cut and captions, with search indexing disabled. Use `public` to allow viewing and indexing. Studio does not submit these links to search engines or external platforms. Drive membership sharing receives an explicit error.
+
+Add an optional `callback_url` to a project import, drive import, agent edit or publish request. Studio sends the final job status to this public HTTPS address, including completion, failure and cancellation. The body follows `GET /v1/descript/jobs/{job_id}`. Studio encrypts the full address and signs each delivery. Use `POST /v1/webhooks/secret` before submitting jobs to obtain a verification key. Deduplicate retries on `X-VS-Delivery`. Reusing an idempotency key requires the same callback address.
+
+A native Studio render or a Descript publication exports the complete edited timeline. An over-limit cut receives HTTP 422 before queueing. Self-hosted operators can set `VS_STUDIO_FULL_LENGTH_EDIT_TENANTS` to a JSON array of workspace UUIDs on both the API and worker. Those workspaces can export existing cuts up to their source-duration allowance. Changing that setting while work is queued can cause the worker to refuse an over-limit export. Generated video and captioning jobs continue to use their plan’s video limit.
+
+Use the returned job ID with `GET /v1/descript/jobs/{job_id}`. The worker renders the cut and transcript captured at admission. Audio uses AAC in M4A. Video uses H.264 in MP4. An audio-only source selects Audio when media type is omitted. With no resolution, video keeps its source dimensions up to a 1920-pixel long side. Explicit 480p, 720p and 1080p use that same long-side limit. Explicit 1440p and 4K use a 1440- or 2160-pixel short side and preserve the display aspect within a 3840-pixel long side. This includes portrait and rotated anamorphic video. An upload whose actual display aspect exceeds those bounds fails before encoding. Studio applies its normal plan and worker time limits.
+
+A successful job returns a stable browser URL and a signed download URL. The same project, primary composition and media type keep the same browser URL across updates. Audio and video have separate URLs. The authenticated `GET /v1/descript/published_projects/{publishedProjectSlug}` returns the active title, duration, privacy, edited WebVTT and signed media URL. A private media URL also requires the owner's workspace bearer. Anyone with a shared media URL can read the active public or unlisted version until expiry, replacement or withdrawal. Media and caption requests recheck visibility. All download tickets expire within 15 minutes. Previously issued private tickets retain access to their pinned revision until their original deadline for the owner.
+
+To withdraw link access, publish again with `access_level: "private"`. The change takes effect on successful completion. To withdraw immediately, send the currently published render job ID as `render_job_id` to `POST /v1/studio/projects/{project_id}/private-publications`. This also prevents a previously queued shared render from reopening the page. A fresh explicit public or unlisted request can open the same browser URL again. Previously issued anonymous media tickets stay invalid. Deleting the source project withdraws access. Already downloaded copies remain with their recipients.
+
+
+A new Studio media import reserves its project before the worker starts. Its link works while queued, during processing and after cancellation or failure. A historical import appears in the compatibility job list if it references a project the caller can still open. The native jobs API retains the complete native history.
+
+Set `VS_STUDIO_WEB_ORIGIN` to the browser-facing origin when the web app and API use different hosts. Loopback development defaults to `http://localhost:3100`. A signed-in owner can follow a project link directly. A signed-out owner returns to the linked project after signing in. The link can also select a source file or composition.
+
+For example, send `{"project_id":"<Studio project UUID>","format":"docx","timecodes":{"on_paragraphs":true}}` to the transcript export route and save the response bytes. Omit `composition_id` to use the current cut or pass the full composition UUID, its five-character prefix, the Descript project/composition URL, or the Studio project link with an optional `?composition=<id>`. Projects require a transcript before export. SRT cues use the edited timeline. Document timecodes can be added at paragraph breaks or at intervals.
+
+Project detail lists each current audio or video share page, with its access level, stable URL, original publication time and latest update. Project records currently have one composition and lack creator and last-viewed metadata. Creator filtering and last-viewed sorting return a validation error. Compatibility imports group voices with Studio’s offline speaker detector. Exports preserve those source labels when words are cut or reordered. Set `include_speaker_labels` to `off`, `changes` (the default), or `every_paragraph`. Documents also support `timecodes.on_speakers`. Older transcripts without speaker data export as plain speech. Native Studio projects store editorial markers separately from spoken words. Request `include_markers` for their labels or `timecodes.on_markers` for their times in any transcript export. Share-page history is empty until Studio has a compatible publishing service. The public Descript reference also describes imports, agent jobs, search, publishing and partner operations. [Official API reference](https://help.descript.com/developers)
+
 ## Auth, tenants, limits
 
 Send `Authorization: Bearer <api-key>` on every request. Another tenant's project, job or file is `404`. Rate limits

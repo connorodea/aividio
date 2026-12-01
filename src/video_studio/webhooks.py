@@ -22,6 +22,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from video_studio.config import Settings
@@ -84,12 +85,18 @@ def rotate_secret(db: Session, settings: Settings, tenant_id: uuid.UUID) -> tupl
     plain = SECRET_PREFIX + secrets.token_urlsafe(32)
     sealed = seal(settings.signing_secret, tenant_id, plain)
     now = utcnow()
-    row = db.get(WebhookSecret, tenant_id)
-    if row is None:
-        db.add(WebhookSecret(tenant_id=tenant_id, sealed=sealed, created_at=now))
-    else:
-        row.sealed, row.created_at = sealed, now
+    db.execute(
+        insert(WebhookSecret)
+        .values(tenant_id=tenant_id, sealed=sealed, created_at=now)
+        .on_conflict_do_update(index_elements=[WebhookSecret.tenant_id], set_={"sealed": sealed, "created_at": now})
+    )
     return plain, now
+
+
+def ensure_secret(db: Session, settings: Settings, tenant_id: uuid.UUID) -> None:
+    """First-use signing for compatible clients. Preserve secrets chosen by existing native clients."""
+    value = seal(settings.signing_secret, tenant_id, SECRET_PREFIX + secrets.token_urlsafe(32))
+    db.execute(insert(WebhookSecret).values(tenant_id=tenant_id, sealed=value).on_conflict_do_nothing())
 
 
 def sign(secret: str, timestamp: int, body: bytes) -> str:
@@ -100,15 +107,21 @@ def sign(secret: str, timestamp: int, body: bytes) -> str:
 
 def payload(delivery_id: uuid.UUID, job: Job, settings: Settings) -> dict:
     base = settings.public_base_url.rstrip("/")
+    topic, error = job.topic, job.error
+    if job.kind == "studio_import":
+        from video_studio.studio.import_source import public_text
+
+        topic = public_text(topic, "Media import")
+        error = public_text(error, "The media import failed.")
     return {
         "id": str(delivery_id),
         "event": f"job.{job.status.value}",
         "job": {
             "id": str(job.id),
             "status": job.status.value,
-            "topic": job.topic,
+            "topic": topic,
             "template": job.template,
-            "error": job.error,
+            "error": error,
             "duration_ms": (job.result or {}).get("duration_ms"),
             "created_at": job.created_at.isoformat(),
             "finished_at": job.finished_at.isoformat() if job.finished_at else None,
@@ -200,6 +213,7 @@ def _claim(now: datetime) -> list[dict]:
                     "id": delivery.id,
                     "tenant_id": delivery.tenant_id,
                     "url": delivery.url,
+                    "descript_target": delivery.descript_target,
                     "attempts": delivery.attempts,
                     "sealed": db.scalar(
                         select(WebhookSecret.sealed).where(WebhookSecret.tenant_id == delivery.tenant_id)
@@ -246,7 +260,28 @@ def deliver_due(settings: Settings) -> int:
             log.warning("webhook %s: signing secret unavailable", item["id"])
             _record(item["id"], item["attempts"], None, "signing secret unavailable", True)
             continue
-        body = json.dumps(payload(item["id"], item["job"], settings), separators=(",", ":")).encode()
+        job = item["job"]
+        url = item["url"]
+        if item["descript_target"]:
+            from fastapi import HTTPException
+
+            from video_studio.descript_jobs import get_job
+
+            try:
+                url = open_(settings.signing_secret, item["tenant_id"], item["descript_target"])
+                with session_scope() as db:
+                    document = get_job(job.id, item["tenant_id"], db).model_dump(mode="json", exclude_none=True)
+            except SecretError:
+                _record(item["id"], item["attempts"], None, "callback target unavailable", False)
+                continue
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+                _record(item["id"], item["attempts"], None, "job no longer available", False)
+                continue
+        else:
+            document = payload(item["id"], job, settings)
+        body = json.dumps(document, separators=(",", ":")).encode()
         headers = {
             "Content-Type": "application/json",
             "User-Agent": "VideoStudio-Webhook/1",
@@ -254,7 +289,7 @@ def deliver_due(settings: Settings) -> int:
             "X-VS-Event": f"job.{item['job'].status.value}",
             "X-VS-Signature": sign(secret, int(time.time()), body),
         }
-        code, error, retry = _attempt(item["url"], body, headers)
+        code, error, retry = _attempt(url, body, headers)
         status = _record(item["id"], item["attempts"], code, error, retry)
         # The URL can carry the tenant's own token, so it is not logged.
         log.info("webhook %s attempt %d: %s (%s)", item["id"], item["attempts"], status, code or error)

@@ -20,6 +20,9 @@ from video_studio.render import _run as run_ffmpeg
 from video_studio.studio.sources import Source
 
 MAX_SIDE = 1920
+UHD_MAX_SIDE = 3840
+UHD_SHORT_SIDES = (1440, 2160)
+PUBLISH_SHORT_SIDES = {"480p": 480, "720p": 720, "1080p": 1080, "1440p": 1440, "4K": 2160}
 TARGET_9_16 = (1080, 1920)
 FADE_S = 0.012
 Progress = Callable[[float], None]
@@ -33,6 +36,7 @@ class RenderOptions:
     normalize: bool = True  # bring the loudness to -16 LUFS
     center_x: float = 0.5  # where the 9:16 crop is centred, 0 to 1 across the frame
     broll_slots: tuple[broll.BrollSlot, ...] = ()
+    short_side: int | None = None
 
 
 def is_in_order(edl: eo.Edl) -> bool:
@@ -42,8 +46,20 @@ def is_in_order(edl: eo.Edl) -> bool:
 def output_size(source: Source, options: RenderOptions) -> tuple[int, int]:
     if options.aspect == "9:16":
         return TARGET_9_16
-    scale = min(1.0, MAX_SIDE / max(source.width, source.height))
-    return max(2, round(source.width * scale / 2) * 2), max(2, round(source.height * scale / 2) * 2)
+    if options.short_side in UHD_SHORT_SIDES and source.display_aspect:
+        return scaled_size(*source.display_aspect, options.short_side)
+    return scaled_size(source.width, source.height, options.short_side)
+
+
+def scaled_size(width: int, height: int, short_side: int | None = None) -> tuple[int, int]:
+    if min(width, height) <= 0:
+        raise RenderError("the source has no video dimensions")
+    scale = short_side / min(width, height) if short_side else min(1.0, MAX_SIDE / max(width, height))
+    size = (max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2))
+    max_side = UHD_MAX_SIDE if short_side in UHD_SHORT_SIDES else MAX_SIDE
+    if max(size) > max_side:
+        raise RenderError(f"the requested output exceeds the {max_side}-pixel long-side limit")
+    return size
 
 
 def filtergraph(
@@ -92,11 +108,15 @@ def filtergraph(
             parts.append(f"[{base}]format=yuv420p[vout]")
     if source.has_audio:
         norm = "loudnorm=I=-16:TP=-1.5:LRA=11," if options.normalize else ""
-        parts.append(f"[ac]{norm}aresample=44100[aout]")
+        # Integer resampling keeps silent cuts encodable when loudnorm emits non-finite floats.
+        resample = "aresample=44100:osf=s32" if options.normalize else "aresample=44100"
+        parts.append(f"[ac]{norm}{resample}[aout]")
     return ";\n".join(parts)
 
 
-def _assemble(source: Source, edl: eo.Edl, work: Path, timeout: int, progress: Progress) -> tuple[Source, eo.Edl]:
+def _assemble(
+    source: Source, edl: eo.Edl, work: Path, timeout: int, progress: Progress, *, high_resolution: bool = False
+) -> tuple[Source, eo.Edl]:
     """Cut each segment into its own file at high quality and join them in play order. Returns the joined media and the
     cut that plays all of it."""
     work.mkdir(parents=True, exist_ok=True)
@@ -104,7 +124,8 @@ def _assemble(source: Source, edl: eo.Edl, work: Path, timeout: int, progress: P
     for i, s in enumerate(edl.segments):
         piece = work / f"piece_{i:04d}.mkv"
         cmd = [
-            _ffmpeg(), "-hide_banner", "-y", "-protocol_whitelist", "file", "-f", source.container,
+            _ffmpeg(), "-hide_banner", "-y", *(["-threads:v", "1"] if high_resolution else []),
+            "-protocol_whitelist", "file", "-f", source.container,
             "-ss", f"{s.src_start_ms / 1000:.3f}", "-t", f"{s.duration_ms / 1000:.3f}", "-i", str(source.path),
         ]  # fmt: skip
         if source.has_video:
@@ -120,6 +141,11 @@ def _assemble(source: Source, edl: eo.Edl, work: Path, timeout: int, progress: P
                 "-r",
                 str(round(source.fps)),
             ]
+        else:
+            # FLAC cover art is metadata, including when a cut needs reassembly.
+            cmd += ["-vn"]
+        if high_resolution and source.has_video:
+            cmd += ["-tune", "zerolatency"]
         if source.has_audio:
             cmd += ["-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2"]
         run_ffmpeg([*cmd, *_threads(), str(piece)], timeout)
@@ -171,8 +197,12 @@ def render_cut(
         source.height,
         source.fps,
     )
-    if not is_in_order(edl):
-        base, edl = _assemble(base, edl, work / "assemble", timeout, lambda f: progress(0.4 * f))
+    high_resolution = options.short_side in UHD_SHORT_SIDES
+    # A multi-trim filter can queue decoded source frames for later segments. Keep UHD cuts sequential.
+    if not is_in_order(edl) or (high_resolution and len(edl.segments) > 1):
+        base, edl = _assemble(
+            base, edl, work / "assemble", timeout, lambda f: progress(0.4 * f), high_resolution=high_resolution
+        )
     concat = None
     if captions:
         spec = options.caption_style_spec or cs.get_style(options.caption_style)
@@ -184,7 +214,11 @@ def render_cut(
     graph = work / "filters.txt"
     graph.write_text(filtergraph(edl, base, options, captions, size, fps))
     tmp = out_path.with_suffix(".partial" + out_path.suffix)
-    cmd = [_ffmpeg(), "-hide_banner", "-y", *_source_input(base.path, base.container, base.duration_ms / 1000)]
+    cmd = [_ffmpeg(), "-hide_banner", "-y"]
+    if high_resolution:
+        # A single decoder thread and no x264 lookahead keep two UHD renders inside the worker memory limit.
+        cmd += ["-threads:v", "1"]
+    cmd += _source_input(base.path, base.container, base.duration_ms / 1000)
     if captions:
         cmd += ["-protocol_whitelist", "file", "-f", "concat", "-i", str(concat)]
     cmd += broll_args
@@ -196,7 +230,7 @@ def render_cut(
             "-c:v",
             "libx264",
             "-preset",
-            "medium",
+            "veryfast" if high_resolution else "medium",
             "-crf",
             "20",
             "-pix_fmt",
@@ -204,6 +238,8 @@ def render_cut(
             "-r",
             str(fps),
         ]
+    if high_resolution and base.has_video:
+        cmd += ["-tune", "zerolatency"]
     if base.has_audio:
         cmd += ["-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-ar", "44100"]
     cmd += [*_threads(), "-t", f"{total_ms / 1000:.3f}"]
