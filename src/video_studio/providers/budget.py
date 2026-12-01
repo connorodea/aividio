@@ -1,10 +1,11 @@
 """Per-job USD budget and primary/secondary fallback shared by the paid AI media providers (Replicate, fal)."""
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from video_studio.providers.base import MediaResult, ProviderError
+from video_studio.providers.base import MediaProvider, MediaResult, ProviderError
 
 
 class CostBudget:
@@ -40,8 +41,16 @@ class FallbackMediaProvider:
         self.name = f"{primary.name}+{secondary.name}"
 
     def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
+        return self.fetch_with(lambda provider: provider.fetch(query, index, out_dir, width, height))
+
+    def fetch_with(self, request: Callable[[MediaProvider], MediaResult]) -> MediaResult:
+        """Try each provider with its own request, preserving the configured fallback order."""
+
+        def attempt(provider):
+            return provider.fetch_with(request) if isinstance(provider, FallbackMediaProvider) else request(provider)
+
         try:
-            return self._primary.fetch(query, index, out_dir, width, height)
+            return attempt(self._primary)
         except ProviderError as exc:
             logging.getLogger(__name__).warning(
                 "primary provider %s failed (%s); falling back to %s",
@@ -49,4 +58,4 @@ class FallbackMediaProvider:
                 exc,
                 self._secondary.name,
             )
-            return self._secondary.fetch(query, index, out_dir, width, height)
+            return attempt(self._secondary)

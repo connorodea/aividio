@@ -53,3 +53,37 @@ def test_capture_preserves_existing_snapshot_and_reports_error(tmp_path, capsys)
     assert destination.read_text() == "original observations"
     message = capsys.readouterr().err
     assert "production capture:" in message and "snapshot" in message
+
+
+def test_costs_combines_same_episode_and_deduplicates_copied_receipts(tmp_path, capsys):
+    from video_studio.production.openrouter import report
+
+    folders = []
+    for index in range(2):
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        folders.append(str(folder))
+        calls = [
+            {
+                "stage": "research",
+                "status": "metered",
+                "generation_id": "first",
+                "usage": {"prompt_tokens": 7, "completion_tokens": 2, "cost_usd": 0.0000081},
+            }
+        ]
+        if index:
+            calls.append({"stage": "script", "status": "unconfirmed", "dispatch_id": "pending"})
+        (folder / "agent-costs.json").write_text(json.dumps(report(calls, "test-episode")))
+    assert cli.main(["production", "costs", *folders, "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert len(result["calls"]) == 2 and result["openrouter_cost_usd"] is None
+    assert result["known_subtotal_usd"] == 0.0000081 and result["stages"]["research"]["attempts"] == 1
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    dest = Path(folders[1]) / "agent-costs.json"
+    (copy / dest.name).write_bytes(dest.read_bytes())
+    assert cli.main(["production", "costs", *folders, str(copy), "--json"]) == 0
+    assert len(json.loads(capsys.readouterr().out)["calls"]) == 2
+    dest.write_text(json.dumps(report([], "different")))
+    assert cli.main(["production", "costs", *folders]) == 1
+    assert "same episode" in capsys.readouterr().err

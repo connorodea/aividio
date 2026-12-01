@@ -120,6 +120,7 @@ class HelpScreen(ModalScreen[None]):
         for _, label, key in SECTIONS:
             t.add_row(key, label)
         for key, what in (
+            ("F2", "open or close the menu"),
             ("n", "new video"),
             ("r", "refresh the current screen"),
             ("tab / shift+tab", "move focus"),

@@ -112,7 +112,7 @@ async def test_sidebar_click_and_refresh(tmp_path):
         await settle(pilot)
         nav = app.query_one("#nav", OptionList)
         nav.focus()
-        nav.highlighted = 5
+        nav.highlighted = nav.get_option_index("analytics")
         await pilot.press("enter")
         await settle(pilot)
         assert app.query_one("#views").current == "analytics"
@@ -1210,3 +1210,207 @@ async def test_create_visuals_unavailable_keeps_server_default(tmp_path):
         await settle(pilot)
         assert isinstance(app.screen, JobScreen)
         assert fc.jobs_by_id[app.screen.job_id]["options"] is None
+
+
+@pytest.mark.parametrize("size", [(124, 36), (62, 26)])
+async def test_production_receipts_keyboard_and_resize(tmp_path, size):
+    run = tmp_path / "Episode one"
+    run.mkdir()
+    ledger = {
+        "episode": "railway time",
+        "calls": [
+            {
+                "stage": "research",
+                "status": "metered",
+                "usage": {"prompt_tokens": 501, "completion_tokens": 82, "cost_usd": 0.000105},
+            },
+            {"stage": "script", "status": "unconfirmed"},
+        ],
+    }
+    (run / "agent-costs.json").write_text(json.dumps(ledger))
+    app = StudioApp(auto_connect=False)
+    async with app.run_test(size=size) as pilot:
+        await pilot.press("f2")
+        nav = app.query_one("#nav", OptionList)
+        assert nav.display and app.focused is nav
+        nav.highlighted = nav.get_option_index("production")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.query_one("#views").current == "production"
+        assert app.query_one("#sidebar").display is (size[0] >= 84)
+        app.query_one("#episode-folder", Input).value = str(run)
+        await pilot.click("#open-receipt")
+        await settle(pilot)
+        text = rendered(app, "#receipt-output")
+        assert all(word in text for word in ("railway time", "Video research", "$0.000105", "Receipt pending", "501"))
+        assert "unconfirmed" in text
+        damaged = {
+            "stages": {"research": {"status": "complete", "attempts": [{"usage": [ledger["calls"][0]["usage"]]}]}}
+        }
+        (run / "checkpoint.json").write_text(json.dumps(damaged))
+        (run / "agent-costs.json").write_text(json.dumps({"episode": "railway time", "calls": []}))
+        app.action_refresh()
+        await settle(pilot)
+        assert "cost report disagree" in rendered(app, "#receipt-output")
+        assert "$0" not in rendered(app, "#receipt-output")
+        await pilot.resize_terminal(54, 23)
+        await pilot.press("f2")
+        await pilot.pause()
+        assert app.query_one("#sidebar").display and not app.query_one("#views").display
+        await pilot.press("f2")
+        await pilot.pause()
+        assert not app.query_one("#sidebar").display and app.query_one("#views").display
+
+
+async def test_plan_form_dispatches_real_cli_arguments(tmp_path, monkeypatch):
+    from video_studio.menu import production
+
+    called = []
+
+    class Process:
+        returncode = 0
+
+        async def communicate(self):
+            return b"{}", b""
+
+    async def spawn(*args, **kw):
+        called.append(args)
+        return Process()
+
+    monkeypatch.setattr(production.asyncio, "create_subprocess_exec", spawn)
+    app = make_app(tmp_path)
+    async with app.run_test(size=(100, 45)) as pilot:
+        await pilot.press("0")
+        tabs = app.query_one("#production TabbedContent")
+        tabs.active = "production-plan"
+        await pilot.pause()
+        folder = tmp_path / "ep one"
+        app.query_one("#episode-folder", Input).value = str(folder)
+        await pilot.click("#episode-run")
+        assert not called and "Select a file" in rendered(app, "#episode-status")
+        sources = []
+        for field in ("brief", "observations"):
+            path = tmp_path / (field + " with space.json")
+            path.write_text("{}")
+            sources.append(str(path))
+            app.query_one(f"#episode-{field}", Input).value = str(path)
+        app.query_one("#episode-run", Button).focus()
+        await pilot.pause(0.35)
+        await pilot.press("enter")
+        await settle(pilot)
+        assert len(called) == 1, rendered(app, "#episode-status")
+        assert called[0][:2] == (production.sys.executable, "-m")
+        assert called[0][2:] == (
+            "video_studio.cli",
+            "production",
+            "plan",
+            *sources,
+            str(folder),
+            "--provider",
+            "openrouter",
+            "--model",
+            production.DEFAULT_MODEL,
+            "--max-usd",
+            "0.10",
+        )
+        assert "Plan saved" in rendered(app, "#episode-status")
+
+
+async def test_delayed_templates_response_after_gallery_unmount(tmp_path):
+    entered, release = threading.Event(), threading.Event()
+
+    class SlowRecommendation(FakeClient):
+        def recommendation(self):
+            entered.set()
+            if not release.wait(timeout=10):
+                raise TimeoutError("test did not release the recommendation")
+            return super().recommendation()
+
+    app = make_app(tmp_path, SlowRecommendation())
+    async with app.run_test(size=SIZE) as pilot:
+        try:
+            app.action_section("templates")
+            await until(pilot, entered.is_set)
+            await app.query_one("#templates").remove_children()
+        finally:
+            release.set()
+        await settle(pilot)
+
+
+async def test_delayed_plan_after_production_controls_unmount(tmp_path, monkeypatch):
+    from video_studio.menu import production
+
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    class Process:
+        returncode = 0
+
+        async def communicate(self):
+            started.set()
+            await finish.wait()
+            return b"{}", b""
+
+    async def spawn(*args, **kwargs):
+        return Process()
+
+    monkeypatch.setattr(production.asyncio, "create_subprocess_exec", spawn)
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        view = app.query_one("#production")
+        worker = view.run_plan([])
+        try:
+            await asyncio.wait_for(started.wait(), 5)
+            await view.remove_children()
+        finally:
+            finish.set()
+        await worker.wait()
+        await settle(pilot)
+
+
+@pytest.mark.parametrize("switch_account", [False, True])
+async def test_create_ignores_delayed_catalog_after_account_change(tmp_path, switch_account):
+    entered, release = threading.Event(), threading.Event()
+    delay = threading.Event()
+    old_font_calls = []
+
+    class OldClient(FakeClient):
+        def voices(self):
+            if delay.is_set():
+                entered.set()
+                if not release.wait(timeout=10):
+                    raise TimeoutError("test did not release voice catalog")
+            return super().voices()
+
+        def caption_fonts(self):
+            old_font_calls.append("fonts")
+            return [{"id": "old-font", "name": "Private old font", "format": "ttf"}]
+
+    class NewClient(FakeClient):
+        def caption_fonts(self):
+            return [{"id": "new-font", "name": "Private new font", "format": "ttf"}]
+
+    app = make_app(tmp_path, OldClient())
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("create")
+        await settle(pilot)
+        form = app.query_one("#create")
+        font = form.query_one("#caption-font", Select)
+        font.value = "old-font"
+        form.query_one("#caption-style", Select).value = "neon"
+        assert form.selected_caption()["caption_font"] == "old-font"
+        delay.set()
+        form.load(force=True)
+        try:
+            await until(pilot, entered.is_set)
+            app.set_client(NewClient() if switch_account else None)
+            assert form.selected_caption() == {}
+        finally:
+            release.set()
+        await settle(pilot)
+        assert old_font_calls == ["fonts"]
+        assert font.value is Select.NULL
+        if switch_account:
+            assert not font.disabled
+            font.value = "new-font"
+        else:
+            assert font.disabled and not form.templates and not form.voices

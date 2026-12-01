@@ -370,6 +370,8 @@ def transition_catalog() -> list[dict]:
     labels = {
         "auto": "Template default",
         "none": "Hard cuts",
+        "motion-dissolve": "Claude Motion · eased dissolve",
+        "motion-iris": "Claude Motion · feathered iris",
         "film-burn": "Film burn (pack)",
         "film-gate": "Film gate (pack)",
         "glitch": "Glitch (pack)",

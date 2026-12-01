@@ -92,6 +92,11 @@ def test_plan_cuts_fills_in_only_when_the_pack_does_not_cover_the_cuts():
     assert cuts == [CutFx(at_ms=1200, name="smoothup"), CutFx(at_ms=2400, name="smoothup")]
     covered = _fx([TransitionFx(asset_id="t", start_ms=1000, duration_ms=400, blend="screen")])
     assert plan_cuts(bold, None, covered, [1200]) == []
+    # A pack overlay cannot cover a later cut once the overlay ends.
+    assert plan_cuts(bold, None, covered, [1200, 1400, 2400]) == [
+        CutFx(at_ms=1400, name="smoothup"),
+        CutFx(at_ms=2400, name="smoothup"),
+    ]
     assert plan_cuts(bold, Look(transition="none"), None, [1200]) == []
     assert plan_cuts(bold, Look(transition="dissolve", effects=False), None, [1200])[0].name == "dissolve"
     assert plan_cuts(bold, None, None, [0]) == []

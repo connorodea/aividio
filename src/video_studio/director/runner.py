@@ -21,7 +21,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from video_studio.config import Settings
-from video_studio.director import assemble, media, plan, script, shots, timing, voice
+from video_studio.director import assemble, generated_images, media, plan, script, shots, timing, voice
 from video_studio.director.context import Ctx, DirectorDeps
 from video_studio.director.llm import Director, DirectorConfig
 from video_studio.director.models import (
@@ -250,6 +250,11 @@ def _require_same_request(state: State, ctx: Ctx) -> None:
         "seed": ctx.seed,
         "voice": ctx.deps.voice,
     }
+    if generated_images.required(ctx):
+        request["openrouter_image_model"] = ctx.settings.openrouter_image_model
+        request["openrouter_image_review_version"] = 1
+        if state.path.exists() and (state.request is None or "openrouter_image_model" not in state.request):
+            raise CheckpointError("brief", "image provider was not bound to the original request")
     fallback = getattr(ctx.deps, "fallback_media", None)
     if isinstance(fallback, SvgKitMediaProvider):
         digest = fallback.manifest_digest()
@@ -784,6 +789,12 @@ def run_director(
         _write(job_dir / "director" / "summary.json", partial)
         return partial
 
+    if generated_images.required(ctx):
+        from video_studio.providers.openrouter_images import OpenRouterImageProvider
+
+        summary["media_cost_usd"] = float(
+            OpenRouterImageProvider.recorded_cost(ctx.dir / "candidates", job_id=job_dir.name)
+        )
     final_script = shots.final_script(ctx)
     summary.update(
         {

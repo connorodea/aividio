@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from video_studio.beats import BeatError, beat_times, snap_cuts
 from video_studio.timeline import (
     Blend,
+    CutFx,
     EffectAsset,
     Effects,
     LutFx,
@@ -466,6 +467,28 @@ def audio_graph(tl: Timeline, fx: Effects, root: Path, speech: str, first_input:
     return "fxa"
 
 
+def _snap_transition_effects(fx: Effects, remap: dict[int, int], duration_ms: int) -> Effects:
+    """Anchor a pack window to the nearest original cut inside it; preserve time-authored effects elsewhere."""
+    starts = {}
+    transitions = []
+    for transition in fx.transitions:
+        start = transition.start_ms
+        end = start + transition.duration_ms
+        anchor = min(remap, key=lambda cut: abs(2 * cut - start - end))
+        if start <= anchor < end:
+            start = min(max(0, start + remap[anchor] - anchor), duration_ms - transition.duration_ms)
+            starts[transition.start_ms] = start
+        transitions.append(transition.model_copy(update={"start_ms": start}))
+    sounds = []
+    for sound in fx.sfx:
+        # plan_effects places the accent at the start of its transition. Keep the opening sound anchored at zero.
+        start = starts.get(sound.start_ms, sound.start_ms) if sound.start_ms else 0
+        sounds.append(
+            sound.model_copy(update={"start_ms": start, "duration_ms": min(sound.duration_ms, duration_ms - start)})
+        )
+    return fx.model_copy(update={"transitions": transitions, "sfx": sounds})
+
+
 def beat_snapped_timeline(tl: Timeline, fx: Effects | None, root: Path | None) -> Timeline:
     """Opt-in (Effects.beat_sync): move each scene cut onto a beat of the music bed, within BEAT_SNAP_S.
 
@@ -503,7 +526,14 @@ def beat_snapped_timeline(tl: Timeline, fx: Effects | None, root: Path | None) -
         items.append(item)
     remap = dict(zip(old_ms, new_ms, strict=True))
     cuts = [c.model_copy(update={"at_ms": remap.get(c.at_ms, c.at_ms)}) for c in tl.cuts]
+    synced = _snap_transition_effects(fx, remap, tl.duration_ms)
+    # A wide original overlay can span two cuts. If snapping separates them, cover the newly exposed cut.
+    assigned = {c.at_ms for c in cuts}
+    for before, after in remap.items():
+        if after not in assigned and fx.covers_cut(before) and not synced.covers_cut(after):
+            cuts.append(CutFx(at_ms=after, name="motion-dissolve"))
     data = tl.model_dump(mode="json")
+    data["effects"] = synced.model_dump(mode="json")
     data["items"] = [i.model_dump(mode="json") for i in items]
     data["cuts"] = [c.model_dump(mode="json") for c in cuts]
     try:

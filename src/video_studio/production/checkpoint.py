@@ -71,6 +71,7 @@ def execute(
     retry=None,
     feedback="",
     finalize=None,
+    accounting=None,
 ):
     if run_dir.is_symlink():
         raise ValueError("Choose a run directory that is not a symbolic link")
@@ -104,6 +105,10 @@ def execute(
                 raise ValueError(f"Invalid checkpoint state at {name}")
         if retry and (retry not in records or records[retry]["status"] == "complete"):
             raise ValueError(f"{retry} has no incomplete attempt to retry")
+        if accounting:
+            accounting.check_history(records)
+            if not accounting.summary()["accounting_complete"]:
+                raise ValueError("Resolve the outstanding OpenRouter charge before sending another request")
         approved = {}
         for name, action in actions.items():
             row = records.get(name, {})
@@ -118,6 +123,14 @@ def execute(
                 if len(attempts) >= 3:
                     raise ValueError(f"{name} exhausted three attempts. Inspect this run before starting another.")
                 attempt = {"started_at": now(), "editor_feedback": feedback if retry == name else ""}
+                if accounting:
+                    attempt["dispatch_id"] = None
+
+                    def mark_dispatch(request_id, current_attempt=attempt):
+                        current_attempt["dispatch_id"] = request_id
+                        dump(path, state)
+
+                    accounting.mark_dispatch = mark_dispatch
                 attempts.append(attempt)
                 records[name] = {"status": "running", "attempts": attempts}
                 dump(path, state)
@@ -134,6 +147,9 @@ def execute(
                         else "Three attempts exhausted. Inspect the checkpoint before starting a new run."
                     )
                     raise ValueError(f"{name} failed: {exc}. {hint}") from exc
+                finally:
+                    if accounting:
+                        accounting.mark_dispatch = None
                 attempt.update(ended_at=now(), usage=director.budget.report()[mark:])
                 records[name].update(status="complete", artifact=artifact, sha256=fingerprint(artifact))
                 dump(path, state)

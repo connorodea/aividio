@@ -3,7 +3,7 @@ text, all under one style bible. Estimated shot lengths keep the picture changin
 
 import re
 
-from video_studio.director import prompts
+from video_studio.director import generated_images, prompts
 from video_studio.director.context import Ctx, checked, judged, revision
 from video_studio.director.duration import DEFAULT_MAX_S
 from video_studio.director.models import Brief, Critique, DirectorScript, GateResult, Shot, ShotList, Verification
@@ -42,8 +42,10 @@ def run_shots(ctx: Ctx, feedback: str) -> ShotList:
     counts = [len(line.spoken.split()) for line in script.lines] if extended else []
     if extended and (problems := shot_budget_problems(counts)):
         raise ProviderError("; ".join(problems), retryable=False)
+    spoken_time = extended or generated_images.required(ctx)
     lines = "\n".join(
-        f"{i}. [{line.beat}] ({line_seconds(line.spoken if extended else line.text):.1f}s) {line.text}"
+        f"{i}. [{line.beat}] ({line_seconds(line.spoken if spoken_time else line.text):.1f}s) "
+        f"{line.spoken if generated_images.required(ctx) else line.text}"
         for i, line in enumerate(script.lines)
     )
     from video_studio.director.media import ai_available
@@ -54,6 +56,8 @@ def run_shots(ctx: Ctx, feedback: str) -> ShotList:
         if ai_available(ctx) and limit
         else "NOT available: use stock_video or stock_photo only"
     )
+    if generated_images.required(ctx):
+        ai = f"required for every shot. Give each ai_image a scene-specific prompt. At most {limit} shots."
     user = (
         f"Topic: {ctx.topic}\nTone: {brief.tone}\nTemplate look: {ctx.template.name} - {ctx.template.description}\n"
         f"AI images: {ai}\n"
@@ -82,6 +86,9 @@ def run_shots(ctx: Ctx, feedback: str) -> ShotList:
                     "beat": script.lines[line].beat,
                     "query": query,
                     "subject": subject,
+                    **(
+                        {"source": "ai_image", "prompt": s.prompt or s.intent} if generated_images.required(ctx) else {}
+                    ),
                 }
             )
         )

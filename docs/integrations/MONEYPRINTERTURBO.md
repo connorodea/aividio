@@ -3,6 +3,7 @@
 Upstream: [harry0703/MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo), MIT License,
 Copyright (c) 2024 Harry. Pinned commit `6992380c5e82f07f3e1fc46b90927b6f1c655407` (2026-10-21), the same
 commit recorded in [P0_LICENSE_AUDIT.md](../P0_LICENSE_AUDIT.md). Reviewed 2026-10-26.
+The local task importer also targets upstream revision `7248b48f4ce89b1601f5aedc07b629792e0d5087`.
 
 MoneyPrinterTurbo (MPT) is a single-user desktop/WebUI app (Streamlit + FastAPI, local config file holding API
 keys). Video Studio is a multi-tenant API with quotas, billing and per-tenant storage. So we port *features* into
@@ -18,6 +19,7 @@ Legend: **Have** = equivalent exists; **Ported** = added by this integration; **
 | WebUI, API, CLI, agent workflows | Next.js dashboard (`web/`), REST API (`docs/API.md`), `video-studio` CLI/TUI | Have |
 | Batch generation of many variants | `POST /v1/batches`, `video-studio batch` | Have (one video per topic, not N variants of one topic) |
 | Task history | `GET /v1/jobs`, dashboard history | Have |
+| Reuse a local MPT task in Studio | `video-studio production import-mpt` | Imports one combined picture variant, narration and editable timed captions |
 | Import/export of settings + API keys | — | Not applicable: keys are operator env vars, never per-user files |
 | AI script in many languages | OpenRouter script provider (English prompt) | Gap: no `language` option on jobs |
 | **Supply your own complete script** | `script` field on `POST /v1/jobs`, `video-studio make --script-file` | **Ported** |
@@ -63,8 +65,33 @@ Adapted files carry an attribution header; the MIT notice is in [`THIRD_PARTY_NO
 
 ## Using the ported features
 
+### Import an existing task
+
+Point Studio at the original MPT task folder. For variant 2, run
+
+```sh
+video-studio production import-mpt /path/to/storage/tasks/TASK_ID ./studio-project --variant 2 --render
+```
+
+The three inputs are `combined-2.mp4`, `audio.mp3` and `subtitle.srt`. Variant 1 is the default.
+MPT writes the combined footage before its subtitle and audio mix. Studio keeps the cuts in that
+picture track, copies the source files, and records picture and narration hashes in `timeline.json`.
+Each subtitle becomes an editable Studio caption at its original time. To include a background score,
+add it as a separate asset in Studio. The input narration stem contains MPT's original spoken audio.
+[Upstream task writer](https://github.com/harry0703/MoneyPrinterTurbo/blob/7248b48f4ce89b1601f5aedc07b629792e0d5087/app/services/task.py)
+
+Choose a new output directory. Without `--render`, the command writes the editable project.
+With `--render`, it also produces and checks `output.mp4`. Use the clean combined footage and
+timed SRT from the same MPT task. The source needs a Studio-supported canvas and a whole-number
+frame rate from 12 to 60 fps. Studio checks the MP4 and MP3 file contents and measures the decoded
+narration after MP3 encoder padding. The picture and narration must end within one video frame.
+The optional render uses local FFmpeg and makes no provider API calls.
+
+### Writing and sourcing scenes
+
 **Own script** (API): `POST /v1/jobs` with `{"topic": "Why the sky is blue", "script": "Sunlight is white. ..."}`.
-The topic becomes the title and the stock-footage search term; the script is split into sentences (one scene each).
+The topic becomes the title and stock-footage search term. Generated imagery uses the current scene's
+own sentences. A scene's explicit visual note takes precedence for both generation and stock search.
 Limits: 20-5000 characters, at most 40 sentences. Research/fact-checking is skipped for custom scripts, and a script
 that reads as medical is refused (it would not be fact-checked). The director pipeline does not run for these jobs
 (it would rewrite the script). CLI: `video-studio make "Why the sky is blue" --script-file script.txt`.

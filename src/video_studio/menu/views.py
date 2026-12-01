@@ -42,6 +42,7 @@ from video_studio.menu.logic import (
     sparkline,
     status_chip,
 )
+from video_studio.menu.production import ProductionView
 
 STATUSES = ["all", "queued", "running", "succeeded", "failed", "cancelled"]
 
@@ -239,16 +240,8 @@ class CreateView(View):
         out["caption_font"] = font if isinstance(font, str) and out["caption_style"] else None
         return {k: v for k, v in out.items() if v is not None}
 
-    async def _load_captions(self) -> None:
-        client = self.app.require_client()
-        try:
-            self.caption_styles = await self.app.call(client.caption_styles, quiet=True)
-        except ApiFailed:
-            self.caption_styles = []
-        try:
-            fonts = await self.app.call(client.caption_fonts, quiet=True)
-        except ApiFailed:
-            fonts = []
+    def _show_captions(self, styles, fonts) -> None:
+        self.caption_styles = styles
         self.query_one("#caption-style", Select).set_options(
             (f"{s['name']}  ·  {s['animation']} · {s['position']}", s["id"]) for s in self.caption_styles
         )
@@ -272,11 +265,8 @@ class CreateView(View):
         value = self.query_one("#visuals", Select).value
         return value if isinstance(value, str) else None
 
-    async def _load_visuals(self) -> None:
-        try:
-            self.visuals = await self.app.call(self.app.require_client().visuals, quiet=True)
-        except ApiFailed:
-            self.visuals = {"default": None, "options": []}
+    def _show_visuals(self, visuals) -> None:
+        self.visuals = visuals
         default = self.visuals.get("default")
         self.query_one("#visuals", Select).set_options(
             (f"{o['name']}{' (default)' if o['id'] == default else ''}  ·  {o['cost_note']}", o["id"])
@@ -314,11 +304,8 @@ class CreateView(View):
             raise ValueError("Speed must be between 0.7 and 1.3.")
         return value
 
-    async def _load_voices(self) -> None:
-        try:
-            self.voices = await self.app.call(self.app.require_client().voices, quiet=True)
-        except ApiFailed:
-            self.voices = []
+    def _show_voices(self, voices) -> None:
+        self.voices = voices
         select = self.query_one("#voice", Select)
         select.set_options(
             (f"{v['name']}  ·  {v['language_name']} · {v['gender']}  ({v['id']})", v["id"]) for v in self.voices
@@ -356,23 +343,52 @@ class CreateView(View):
         problem = open_in_player(path)
         self.query_one("#voice-detail", Static).update(problem or f"Playing {voice} — saved at {path}")
 
+    def clear_catalog(self) -> None:
+        """Drop the previous account's choices before the form can submit for a new account."""
+        self.loaded = False
+        self.templates, self.voices, self.caption_styles = [], [], []
+        self.visuals, self.recommended, self.selected_template = {}, None, "bold"
+        self.query_one("#template-list", OptionList).clear_options()
+        for selector in ("#voice", "#visuals", "#caption-style", "#caption-font"):
+            self.query_one(selector, Select).set_options([])
+        self.query_one("#caption-font", Select).disabled = True
+        self.query_one("#voice", Select).disabled = True
+        self.query_one("#preview-voice", Button).disabled = True
+        for selector in ("#template-detail", "#voice-detail", "#visuals-detail", "#caption-detail"):
+            self.query_one(selector, Static).update("")
+
     @work(exclusive=True, group="create")
     async def fetch(self) -> None:
         app = self.app
         try:
             client = app.require_client()
-            self.templates = await app.call(client.templates)
+            templates = await app.call(client.templates)
         except ApiFailed:
             return
-        await self._load_voices()
-        await self._load_captions()
-        await self._load_visuals()
-        try:
-            rec = await app.call(client.recommendation, quiet=True)
-            self.recommended = rec.get("template")
-            self.rec_confidence = rec.get("confidence", "none")
-        except ApiFailed:
-            self.recommended, self.rec_confidence = None, "none"
+        if app.client is not client:
+            return
+
+        async def optional(fetch, fallback):
+            if app.client is not client:
+                return fallback
+            try:
+                return await app.call(fetch, quiet=True)
+            except ApiFailed:
+                return fallback
+
+        voices = await optional(client.voices, [])
+        styles = await optional(client.caption_styles, [])
+        fonts = await optional(client.caption_fonts, [])
+        visuals = await optional(client.visuals, {})
+        rec = await optional(client.recommendation, {})
+        if app.client is not client or self.query_one_optional("#template-list", OptionList) is None:
+            return
+        self.templates = templates
+        self._show_voices(voices)
+        self._show_captions(styles, fonts)
+        self._show_visuals(visuals)
+        self.recommended = rec.get("template")
+        self.rec_confidence = rec.get("confidence", "none")
         lst = self.query_one("#template-list", OptionList)
         lst.clear_options()
         for tpl in self.templates:
@@ -928,7 +944,8 @@ class TemplatesView(View):
             cards.append(card)
         for i in range(0, len(cards), 2):
             grid.add_row(*cards[i : i + 2])
-        self.query_one("#tpl-gallery", Static).update(grid)
+        if gallery := self.query_one_optional("#tpl-gallery", Static):
+            gallery.update(grid)
 
 
 # ---------------------------------------------------------------- 8. account
@@ -1086,4 +1103,5 @@ VIEW_CLASSES = {
     "templates": TemplatesView,
     "account": AccountView,
     "doctor": DoctorView,
+    "production": ProductionView,
 }

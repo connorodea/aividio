@@ -46,7 +46,9 @@ class Settings(BaseSettings):
     script_provider: Literal["deterministic", "openrouter", "openai_compatible"] = "deterministic"
     # replicate and fal both mean "AI visuals": Replicate first when its token is set, then fal when its key is set,
     # then free stock (Pexels, else procedural).
-    media_provider: Literal["procedural", "doodle", "pexels", "pixabay", "replicate", "fal"] = "procedural"
+    media_provider: Literal["procedural", "doodle", "pexels", "pixabay", "replicate", "fal", "openrouter_image"] = (
+        "procedural"
+    )
     doodle_scenes_file: Path | None = None  # operator-provided JSON object mapping scene IDs to SVG fragments
     # fish_audio narrates with Deepgram as the backup when its key is set (pipeline._fish_audio). deepgram alone is
     # also a choice. espeak and kokoro are never used as a fallback.
@@ -78,6 +80,9 @@ class Settings(BaseSettings):
     assets_per_tenant: int = Field(default=200, ge=1, le=5000)
 
     openrouter_api_key: str = Field(default="", repr=False)
+    openrouter_image_model: str = "black-forest-labs/flux-3-image-klein"
+    openrouter_image_max_usd_per_job: float = Field(default=0.10, ge=0, le=100)
+    openrouter_image_max_usd_per_image: float = Field(default=0.009, gt=0, le=1)
     # Every worker text role runs on Haiku 5.5 (UPS-686). The orchestrator role below is the one exception.
     openrouter_model: str = "anthropic/claude-haiku-5.5"
     # Research guardrails (docs/research/README.md): auto = on for medical topics when scripts come from OpenRouter.

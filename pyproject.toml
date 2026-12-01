@@ -3,6 +3,7 @@ name = "video-studio"
 version = "0.6.0"
 description = "Self-hosted short-form video generation platform"
 requires-python = ">=3.13,<3.14"
+license-files = ["THIRD_PARTY_NOTICES.md"]
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",

@@ -40,7 +40,7 @@ video-studio ask make a video about tides        # unquoted words also work
 - A single bare word is never sent to the agent. `video-studio mkae` gets the usual command error with
   `Did you mean 'make'?`. For a one-word request, use `video-studio ask tides`.
 
-## Plan a sequence with local production agents
+## Plan a sequence with production agents
 
 `video-studio production plan` creates an editable sequence before recording or rendering. Its five roles share an episode brief and write a checkpoint after each step.
 
@@ -52,13 +52,22 @@ video-studio ask make a video about tides        # unquoted words also work
 | Storyboarding | Plans a subject, action and framing for each beat. Timings are estimates until the voice is recorded. |
 | Image prompts | Combines the individual shot directions with one episode style and continuity description. |
 
-Try the [railway brief](../examples/production-agents/brief.json) and [saved observations](../examples/production-agents/observations.json) from the repository root. Run Ollama with an installed model that supports structured output. The example uses a specific build of `qwen2.5:3b`. For a different build, use the full digest in the Ollama server's `/api/tags` response.
+OpenRouter runs all five roles by default. Set `VS_OPENROUTER_API_KEY` (or `OPENROUTER_API_KEY`) in the runtime. Each run directory belongs to one episode.
+
+```sh
+video-studio production plan examples/production-agents/brief.json \
+  examples/production-agents/observations.json runs/railway-openrouter
+```
+
+The default model is `qwen/qwen3-30b-a3b-instruct-2507`. Use `--model` to select another OpenRouter model with structured outputs. Run `video-studio production costs runs/railway-openrouter` for per-agent totals. Pass all run directories for the same episode to include model changes and failed runs. Use `--json` for machine-readable output. Open `agent-costs.json` for the generation ID, model, input and output tokens, and provider-reported USD for each attempt. The episode total includes rejected creative output and earlier attempts. A replay of a completed episode retains its original total. Interrupted requests appear as unconfirmed until their charges can be reconciled. Image generation, voice and rendering require separate receipts for a full production total. `--max-usd` stops new requests at the recorded spending threshold. A single request can cross the threshold. Use a provider-side key limit for a hard cutoff.
+
+For offline production, try the [railway brief](../examples/production-agents/brief.json) and [saved observations](../examples/production-agents/observations.json) from the repository root. Run Ollama with an installed model that supports structured output. The example uses a specific build of `qwen2.5:3b`. For a different build, use the full digest in the Ollama server's `/api/tags` response.
 
 ```sh
 video-studio production styles
 video-studio production plan examples/production-agents/brief.json \
   examples/production-agents/observations.json runs/railway \
-  --model qwen2.5:3b \
+  --provider ollama --model qwen2.5:3b \
   --model-digest 357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b
 ```
 
@@ -71,7 +80,9 @@ video-studio production capture railway-observations.json \
   --seed "railway time" --seed "greenwich mean time"
 ```
 
-Planning runs on the local Ollama service. The saved packet is ready for editorial review. Image generation, recording and rendering are separate Studio operations.
+Use the terminal’s **Episode agents** screen to run a plan or open its costs. Press **F2** to open navigation on a narrow terminal. For transition cues, see [Claude Motion scene transitions](CLAUDE_MOTION.md).
+
+The saved packet is ready for editorial review. Image generation, recording and rendering are separate Studio operations.
 
 
 ## Layout
@@ -79,7 +90,7 @@ Planning runs on the local Ollama service. The saved packet is ready for editori
 | Part | What it shows |
 |---|---|
 | Header (top line) | server URL, account plan, API status (`ok`, `degraded`, `down`, `unauthorized`, `logged out`) with round-trip latency, CLI version. Refreshes every 20 s. |
-| Sidebar | the nine sections, numbered. Click one, or press its number. |
+| Sidebar | the menu sections, numbered. Click one, or press its number. |
 | Main area | the current section. |
 | Footer | the keys that work on the current screen. |
 
@@ -406,3 +417,45 @@ video-studio chart "bar chart of monthly sales" --data sales.csv --out chart.mp4
 uv run python scripts/cli_tour.py --url http://localhost:8080 --key-file KEYFILE \
     --with-batch --with-experiment --out docs/cli/screenshots
 ```
+
+## Generate stills with OpenRouter Images
+
+Set the media mode on the Studio worker. The same setting applies to the standard and Director pipelines.
+
+```bash
+export VS_MEDIA_PROVIDER=openrouter_image
+export VS_OPENROUTER_IMAGE_MAX_USD_PER_JOB=0.10
+export VS_OPENROUTER_IMAGE_MAX_USD_PER_IMAGE=0.009
+video-studio make "What the tide leaves behind" --visuals ai
+```
+
+Provide `VS_OPENROUTER_API_KEY` through the worker's secret configuration. The default model is
+`black-forest-labs/flux-3-image-klein` at 1K. Studio checks the current endpoint price before admitting a paid
+request. To use another fixed-price 1K image model, set `VS_OPENROUTER_IMAGE_MODEL` and its per-image limit.
+Studio's explicit AI mode stops if the provider or budget is unavailable. An explicit `--visuals stock`
+requests free stock. Director uses its configured AI shot count and total production budget as additional limits.
+
+For a local cut, use the same provider with stable shot IDs and an optional local picture of a character or set:
+
+```python
+import os
+from pathlib import Path
+from video_studio.providers.openrouter_images import OpenRouterImageProvider
+
+images = OpenRouterImageProvider(os.environ["VS_OPENROUTER_API_KEY"], max_job_usd="0.10")
+shot = images.draw(
+    "The brass bell hangs above the stove. Indigo ink, soft window light.",
+    shot_id="bell-01", work_dir=Path("episode/images"), canvas=(1920, 1080),
+    seed=42, references=(Path("kitchen-reference.png"),),
+)
+print(shot.path, shot.cost_usd, shot.dispatch_id, shot.generation_id)
+```
+
+The work directory contains the PNGs and `openrouter-image-receipts.json`. Each dispatch reserves its price
+before the POST. The ledger records the actual USD charge, provider usage, returned IDs, timestamps and file
+checksum. A repeated request with the same shot ID, inputs and reference bytes reuses its checked image.
+An interrupted request keeps its reservation. Inspect the ledger and the account's activity before resuming a
+shot with an unknown charge. The service can omit its generation ID. The local dispatch ID remains available.
+Studio stores legacy job receipts in `media/` and Director receipts in `director/candidates/`.
+
+[OpenRouter Images API](https://openrouter.ai/docs/guides/overview/multimodal/image-generation)

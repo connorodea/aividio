@@ -73,6 +73,7 @@ class DirectorDeps:
     fallback_media: MediaProvider | None = None
     # The job's chosen Kokoro voice (POST /v1/jobs `voice`); None uses the template's voice.
     voice: str | None = None
+    generated_images_only: bool = False
 
 
 @dataclass

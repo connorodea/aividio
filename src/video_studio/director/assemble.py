@@ -14,7 +14,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from video_studio.director import prompts
+from video_studio.director import generated_images, prompts
 from video_studio.director.context import Ctx, checked, judged
 from video_studio.director.duration import DEFAULT_MAX_S
 from video_studio.director.llm import CapReached
@@ -132,7 +132,11 @@ def build_timeline(ctx: Ctx, gain_db: float, caption_box: bool, dropped: list[st
                 path=c.file,
                 sha256=c.sha256,
                 provenance=Provenance(
-                    source=cand.source, license=cand.license or "unknown", url=cand.page, author=cand.author
+                    source=cand.source,
+                    license=cand.license or "unknown",
+                    url=cand.page,
+                    author=cand.author,
+                    engine=ctx.settings.openrouter_image_model if generated_images.required(ctx) else None,
                 ),
             )
         )

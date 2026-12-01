@@ -155,6 +155,22 @@ uv run video-studio render "Why sleep matters" --out var/demo   # one job locall
 `VS_API_URL` and `VS_API_KEY` in the environment replace `login`. `VS_CLI_RECORD=run.svg` also saves the terminal
 output as an SVG.
 
+### ClippingPro shorts
+
+Studio can run the ClipsMachine engine from ClippingPro through its local `repurpose` command.
+Install the ClipsMachine checkout in Studio's Python environment or on your PATH with
+`uv tool install /path/to/ClippingPro/clipsmachine`. The engine uses FFmpeg and Whisper.
+
+```sh
+video-studio repurpose episode.mp4 --engine clippingpro --count 3 --min 20 --max 60 --out shorts
+```
+
+The engine also accepts HTTP and HTTPS video URLs. By default it scores highlights locally.
+For its optional LLM picker, pass `--picker llm` and configure ClipsMachine's `CLIPS_LLM_BASE_URL`
+and `CLIPS_LLM_MODEL`. The engine falls back to its local scorer if the picker is unavailable.
+The result folder contains 1080×1920 MP4s with burned-in captions under `clips/` and the matching
+timed SRT files under `subtitles/`. Choose a fresh output root for another cut of the same source.
+
 ### Original recordings to social channels
 
 `video-studio-creator` connects the existing Studio editing APIs to a watched recording inbox and a

@@ -332,8 +332,26 @@ def run(args) -> int:
         raise ValueError("Keep retry feedback under 2001 characters")
     brief = Brief.model_validate(read_input(args.brief))
     observations = read_input(args.observations)
-    chat = LocalChat(args.endpoint, args.model_digest)
-    director = Director(chat, DirectorConfig(models=dict.fromkeys(ROLES, args.model), max_seconds=600))
+    import math
+
+    from . import openrouter
+
+    provider = args.provider or ("ollama" if args.model_digest or args.endpoint else "openrouter")
+    if not math.isfinite(args.max_usd) or args.max_usd <= 0:
+        raise ValueError("--max-usd must be finite and positive")
+    if provider == "ollama":
+        if not args.model or not args.model_digest:
+            raise ValueError("Ollama requires --model and --model-digest")
+        chat = LocalChat(args.endpoint or "http://127.0.0.1:11434", args.model_digest)
+    else:
+        if args.endpoint or args.model_digest:
+            raise ValueError("--endpoint and --model-digest apply to Ollama only")
+        args.model = args.model or openrouter.DEFAULT_MODEL
+        chat = openrouter.MeteredChat(args.run_dir / "agent-costs.json", brief.episode)
+    director_cls = openrouter.MeteredDirector if provider == "openrouter" else Director
+    director = director_cls(
+        chat, DirectorConfig(models=dict.fromkeys(ROLES, args.model), max_usd=args.max_usd, max_seconds=600)
+    )
     # Changed model, stage logic, visual recipe or input must not inherit an unrelated approval.
     import inspect
 
@@ -343,8 +361,18 @@ def run(args) -> int:
     from . import local_chat, styles
 
     modules = (local_chat, styles, models, shots, niche_research)
+    if provider == "openrouter":
+        modules = (*modules, openrouter)
     files = [Path(__file__)] + [Path(inspect.getfile(module)) for module in modules]
     implementation = [hashlib.sha256(path.read_bytes()).hexdigest() for path in files]
+    # Existing Ollama packets remain replayable while their stage definitions and dependencies match.
+    stage_source = Path(__file__).read_bytes().split(b"def run(args)")[0]
+    if (
+        provider == "ollama"
+        and hashlib.sha256(stage_source).hexdigest()
+        == "ff7982268b2b665f90c742ffe0f2dc51021d06725a9ba89409c63afc6801261e"
+    ):
+        implementation[0] = "a80edf998a59c17a21bbb3ebcd852a61a7159d74e3108fa56718b1ca018b2145"
     identity = fingerprint(
         [
             brief.model_dump(),
@@ -365,7 +393,16 @@ def run(args) -> int:
         dump(args.run_dir / "image-requests.json", result["image_prompts"]["requests"])
         dump(args.run_dir / "studio-shots.json", result["image_prompts"]["studio_shots"])
 
-    result = execute(args.run_dir, identity, actions, director, args.retry_stage, args.feedback, export)
+    result = execute(
+        args.run_dir,
+        identity,
+        actions,
+        director,
+        args.retry_stage,
+        args.feedback,
+        export,
+        accounting=chat if provider == "openrouter" else None,
+    )
     print(
         json.dumps(
             {
@@ -373,7 +410,8 @@ def run(args) -> int:
                 "new_model_calls": len(director.budget.usage),
                 "model": args.model,
                 "endpoint": chat.url,
-                "provider_usd": director.spent,
+                "provider": provider,
+                "provider_usd": chat.summary()["openrouter_cost_usd"] if provider == "openrouter" else director.spent,
             }
         )
     )

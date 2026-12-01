@@ -170,7 +170,7 @@ class LutFx(BaseModel):
     strength: float = Field(default=1.0, gt=0, le=1)
 
 
-# Plain ffmpeg `xfade` transitions: they need no effects pack. Every name here exists in ffmpeg 6.0 and later.
+# Pack-free transitions. The motion presets compile to fixed FFmpeg xfade expressions at render time.
 Xfade = Literal[
     "fade",
     "dissolve",
@@ -187,6 +187,8 @@ Xfade = Literal[
     "pixelize",
     "hblur",
     "zoomin",
+    "motion-dissolve",
+    "motion-iris",
 ]
 XFADE_TRANSITIONS: tuple[str, ...] = get_args(Xfade)
 
@@ -214,6 +216,9 @@ class Effects(BaseModel):
     caption_font: str | None = None
     # Opt-in (UPS-680): move scene cuts onto the beats of the music bed. Off by default; needs a music bed.
     beat_sync: bool = False
+
+    def covers_cut(self, at_ms: int) -> bool:
+        return any(t.start_ms <= at_ms < t.start_ms + t.duration_ms for t in self.transitions)
 
     @model_validator(mode="after")
     def _check_refs(self) -> "Effects":

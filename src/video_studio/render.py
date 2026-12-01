@@ -436,6 +436,21 @@ def visual_segment_plan(tl: Timeline, visuals: list[VisualClip]) -> tuple[list[i
     return frames, d, [0] + [n // 2 for n in d], [n - n // 2 for n in d] + [0]
 
 
+def _xfade_filter(name: str) -> str:
+    # whaleyxbt/claude-motion's clamped smoothstep, evaluated on FFmpeg's 1-to-0 progress clock.
+    # A and B are samples from the outgoing and incoming planes. Both endpoints stay exact.
+    incoming = "(1-P)*(1-P)*(1+2*P)"
+    if name == "motion-dissolve":
+        return f"transition=custom:expr='A+(B-A)*{incoming}'"
+    if name == "motion-iris":
+        # Adapt the example's expanding iris to the actual canvas diagonal. A narrow feather
+        # reveals the incoming picture across the boundary without introducing a blank frame.
+        distance = "hypot(2*X-W+1,2*Y-H+1)/hypot(W-1,H-1)"
+        weight = f"clip((1.06*{incoming}-({distance}))/0.06,0,1)"
+        return f"transition=custom:expr='A+(B-A)*{weight}'"
+    return f"transition={name}"
+
+
 def _xfade_base_cmd(
     tl: Timeline,
     segments: list[Path],
@@ -462,7 +477,7 @@ def _xfade_base_cmd(
         cut = cuts[i - 1]
         if n and cut is not None:
             filters.append(
-                f"[{cur}][s{i}]xfade=transition={cut.name}:duration={n / fps:.6f}:"
+                f"[{cur}][s{i}]xfade={_xfade_filter(cut.name)}:duration={n / fps:.6f}:"
                 f"offset={(length - n) / fps:.6f},settb=1/{fps},setpts=N,fps=fps={fps}:eof_action=pass[{nxt}]"
             )
             length += lengths[i] - n
@@ -574,7 +589,20 @@ def render(
     if (strict_video_assets or creative_overlay is not None) and tl.effects is not None and tl.effects.beat_sync:
         raise RenderError("beat snapping is not supported for strict footage or creative overlays")
     fx = fxmod.usable_effects(tl.effects, effects_root)
-    tl = fxmod.beat_snapped_timeline(tl, fx, effects_root)
+    if tl.effects and len(tl.effects.transitions) != (len(fx.transitions) if fx else 0):
+        # Files can disappear between planning and rendering. Replace just the lost picture
+        # transitions, preserving explicit native cuts and the rest of the pack.
+        existing = {cut.at_ms for cut in tl.cuts}
+        missing = [
+            CutFx(at_ms=v.start_ms, name="motion-dissolve")
+            for v in tl.visuals()[1:]
+            if v.start_ms not in existing
+            and tl.effects.covers_cut(v.start_ms)
+            and not (fx and fx.covers_cut(v.start_ms))
+        ]
+        tl = tl.model_copy(update={"cuts": [*tl.cuts, *missing]})
+    tl = fxmod.beat_snapped_timeline(tl.model_copy(update={"effects": fx}), fx, effects_root)
+    fx = tl.effects
     visuals = _check_visual_coverage(tl)
     fps = tl.fps
     if strict_video_assets and not strict_video_assets <= {

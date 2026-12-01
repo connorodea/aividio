@@ -834,6 +834,27 @@ def _clips(args: argparse.Namespace) -> int:
 
 def _repurpose(args: argparse.Namespace) -> int:
     """Long video -> transcript (Whisper) -> best clips -> vertical MP4s with SRT sidecars. Runs locally."""
+    if args.engine == "clippingpro":
+        from video_studio.clippingpro import repurpose
+
+        if args.snap_scenes:
+            print("--snap-scenes is available with the studio engine.", file=sys.stderr)
+            return 2
+        try:
+            destination = repurpose(
+                args.video, Path(args.out), args.count, args.min, args.max, args.whisper_model, args.picker
+            )
+        except subprocess.CalledProcessError as exc:
+            print(f"ClippingPro exited with status {exc.returncode}.", file=sys.stderr)
+            return 1
+        except (ValueError, OSError) as exc:
+            print(f"ClippingPro: {exc}", file=sys.stderr)
+            return 1
+        print(destination)
+        return 0
+    if args.picker != "heuristic":
+        print("--picker llm requires --engine clippingpro.", file=sys.stderr)
+        return 2
     from rich.table import Table
 
     from video_studio.align import WhisperAligner
@@ -1780,6 +1801,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_publish)
 
     p = sub.add_parser("repurpose", help="Cut the best vertical clips out of a long video (needs the asr extra)")
+    p.add_argument("--engine", choices=["studio", "clippingpro"], default="studio")
+    p.add_argument("--picker", choices=["heuristic", "llm"], default="heuristic", help="ClippingPro highlight picker")
     p.add_argument("video")
     p.add_argument("--out", default="clips")
     p.add_argument("--count", type=int, default=3)

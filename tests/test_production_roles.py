@@ -289,3 +289,153 @@ def test_style_lock_changes_reference_intentionally():
     assert "woodcut" in styles.catalog()
     with pytest.raises(ValueError, match="Unknown style"):
         styles.select("episode", "unlisted", "a clock")
+
+
+@pytest.fixture
+def routed(case, recorded, monkeypatch):
+    """Use the same five fixture roles through the production HTTP boundary."""
+    from video_studio.production import openrouter
+
+    client = httpx.Client
+    visits = []
+    replies = []
+    monkeypatch.setenv("OPENROUTER_API_KEY", "generic-key")
+    monkeypatch.setenv("VS_OPENROUTER_API_KEY", "test-key")
+    openrouter.get_settings.cache_clear()
+
+    def handler(request):
+        payload = json.loads(request.content)
+        stage = json.loads((case[-1] / "agent-costs.json").read_text())["calls"][-1]["stage"]
+        assert request.url == openrouter.URL
+        assert request.headers["authorization"] == "Bearer test-key"
+        assert payload["response_format"]["json_schema"]["strict"]
+        assert payload["provider"]["require_parameters"]
+        assert "tools" not in payload
+        visits.append(stage)
+        if replies:
+            return replies.pop(0)
+        from types import SimpleNamespace
+
+        result = local_chat.LocalChat.structured(
+            None,
+            stage,
+            payload["model"],
+            payload["messages"][0]["content"],
+            payload["messages"][1]["content"],
+            SimpleNamespace(model_validate=lambda v: v),
+            Budget(1, 60),
+        )
+        return httpx.Response(
+            200,
+            json={
+                "model": "actual/model",
+                "provider": "fixture",
+                "id": f"gen-{len(visits)}",
+                "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}],
+                "usage": {"cost": 0.00000013, "prompt_tokens": 430, "completion_tokens": 81},
+            },
+        )
+
+    monkeypatch.setattr(
+        openrouter.httpx, "Client", lambda **kwargs: client(transport=httpx.MockTransport(handler), **kwargs)
+    )
+    return visits, replies
+
+
+def test_openrouter_default_records_whole_episode_and_free_replay(case, routed, capsys):
+    from video_studio import cli
+
+    args = ["production", "plan", *map(str, case)]
+    assert cli.main(args) == 0
+    path = case[-1] / "agent-costs.json"
+    ledger = read(path)
+    assert routed[0] == list(planner.STAGES)
+    assert ledger["episode"] == "clock"
+    assert ledger["openrouter_cost_usd"] == 0.00000065
+    assert (ledger["prompt_tokens_measured"], ledger["completion_tokens_measured"]) == (2150, 405)
+    assert all(row["model"] == "actual/model" and row["generation_id"] for row in ledger["calls"])
+    assert "test-key" not in path.read_text()
+    capsys.readouterr()
+    assert cli.main(args) == 0
+    replay = json.loads(capsys.readouterr().out)
+    assert replay["provider_usd"] == ledger["openrouter_cost_usd"] and replay["new_model_calls"] == 0
+    assert len(routed[0]) == 5
+    path.unlink()
+    assert cli.main(args) == 1
+    assert "cost report disagree" in capsys.readouterr().err and len(routed[0]) == 5
+
+
+def test_billed_invalid_output_and_explicit_retry_count_once_each(case, routed):
+    routed[1].append(
+        httpx.Response(
+            200,
+            json={
+                "id": "gen-invalid",
+                "usage": {"cost": 0.009, "prompt_tokens": 110, "completion_tokens": 9},
+                "choices": [{"finish_reason": "length"}],
+            },
+        )
+    )
+    with pytest.raises(ValueError, match="Incomplete OpenRouter response"):
+        planner.main(list(map(str, case)))
+    assert planner.main([*map(str, case), "--retry-stage", "research"]) == 0
+    ledger = read(case[-1] / "agent-costs.json")
+    assert routed[0] == ["research", *planner.STAGES]
+    assert ledger["openrouter_cost_usd"] == 0.00900065
+    assert ledger["prompt_tokens_measured"] == 2260
+
+
+@pytest.mark.parametrize("incomplete", [{}, {"cost": None}, {"cost": -1}, {"cost": 0, "prompt_tokens": 0}])
+def test_unconfirmed_charge_survives_retry(case, routed, incomplete):
+    routed[1].append(httpx.Response(200, json={"id": "gen-pending", "usage": incomplete}))
+    with pytest.raises(ValueError, match="usage or cost"):
+        planner.main(list(map(str, case)))
+    ledger = read(case[-1] / "agent-costs.json")
+    assert ledger["openrouter_cost_usd"] is None and not ledger["accounting_complete"]
+    assert ledger["calls"][0]["generation_id"] == "gen-pending"
+    with pytest.raises(ValueError, match="outstanding OpenRouter charge"):
+        planner.main([*map(str, case), "--retry-stage", "research"])
+    assert routed[0] == ["research"]
+
+
+def test_explicit_free_receipt_is_measured_zero(case, routed):
+    routed[1].append(
+        httpx.Response(
+            200,
+            json={
+                "id": "gen-free",
+                "usage": {"cost": 0, "prompt_tokens": 12, "completion_tokens": 2},
+                "choices": [{"finish_reason": "length"}],
+            },
+        )
+    )
+    with pytest.raises(ValueError, match="Incomplete"):
+        planner.main(list(map(str, case)))
+    ledger = read(case[-1] / "agent-costs.json")
+    assert ledger["openrouter_cost_usd"] == 0 and ledger["accounting_complete"]
+    assert ledger["calls"][0]["usage"]["prompt_tokens"] == 12
+
+
+def test_small_production_limit_uses_episode_receipts_across_restarts(case, routed):
+    args = [*map(str, case), "--max-usd", "0.00000020"]
+    with pytest.raises(ValueError, match="cost cap"):
+        planner.main(args)
+    assert routed[0] == ["research", "keywords"]
+    with pytest.raises(ValueError, match="cost cap"):
+        planner.main([*args, "--retry-stage", "script"])
+    assert routed[0] == ["research", "keywords"]
+
+
+def test_lost_receipt_after_uncertain_dispatch_stops_before_retry(case, routed):
+    routed[1].append(httpx.Response(200, json={"id": "gen-unconfirmed"}))
+    with pytest.raises(ValueError, match="usage or cost"):
+        planner.main(list(map(str, case)))
+    retry = [*map(str, case), "--retry-stage", "research"]
+    with pytest.raises(ValueError, match="outstanding"):
+        planner.main(retry)
+    path = case[-1] / "checkpoint.json"
+    assert len(read(path)["stages"]["research"]["attempts"]) == 1
+    (case[-1] / "agent-costs.json").unlink()
+    with pytest.raises(ValueError, match="cost report disagree"):
+        planner.main(retry)
+    assert routed[0] == ["research"] and len(read(path)["stages"]["research"]["attempts"]) == 1
