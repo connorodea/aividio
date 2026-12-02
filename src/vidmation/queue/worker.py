@@ -26,13 +26,22 @@ logger = logging.getLogger(__name__)
 
 
 # Map job types to the subset of stages they should run
+# The topic→video pipeline, named explicitly so adding standalone stages (e.g.
+# clip_source) to STAGE_REGISTRY never pulls them into the full generation flow.
+_TOPIC_PIPELINE: list[str] = [
+    "script_generation", "tts", "captions", "music_selection",
+    "ai_video_generation", "media_sourcing", "video_assembly",
+    "thumbnail", "upload",
+]
+
 _JOB_TYPE_STAGES: dict[JobType, list[str]] = {
-    JobType.FULL_PIPELINE: [name for name, _ in STAGE_REGISTRY],
+    JobType.FULL_PIPELINE: _TOPIC_PIPELINE,
     JobType.SCRIPT_ONLY: ["script_generation"],
     JobType.TTS_ONLY: ["tts"],
     JobType.VIDEO_ONLY: ["media_sourcing", "video_assembly"],
     JobType.UPLOAD_ONLY: ["upload"],
     JobType.THUMBNAIL_ONLY: ["thumbnail"],
+    JobType.CLIP_FROM_SOURCE: ["clip_source"],
 }
 
 

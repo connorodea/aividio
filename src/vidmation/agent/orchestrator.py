@@ -407,6 +407,53 @@ class AgentOrchestrator:
         """Build Claude tool definitions with JSON Schema for all capabilities."""
         return [
             {
+                "name": "generate_clips",
+                "description": (
+                    "Clip an EXISTING source video (a YouTube/video URL or local file path) "
+                    "into vertical, captioned short-form clips via the clipsmachine engine. "
+                    "Use this to repurpose someone else's long video (e.g. a podcast) into "
+                    "Shorts. Different from extract_clips, which only works on a video this "
+                    "agent just generated."
+                ),
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "source": {
+                            "type": "string",
+                            "description": "YouTube/video URL or local file path to clip.",
+                        },
+                        "count": {
+                            "type": "integer",
+                            "description": "Number of clips to produce.",
+                            "default": 3,
+                        },
+                        "min_duration": {
+                            "type": "number",
+                            "description": "Shortest clip length in seconds.",
+                            "default": 20,
+                        },
+                        "max_duration": {
+                            "type": "number",
+                            "description": "Longest clip length in seconds.",
+                            "default": 60,
+                        },
+                        "reframe": {
+                            "type": "string",
+                            "description": "fit = whole frame on blurred fill; crop = center-crop.",
+                            "enum": ["fit", "crop"],
+                            "default": "fit",
+                        },
+                        "captions": {
+                            "type": "string",
+                            "description": "Caption style to burn in.",
+                            "enum": ["simple", "animated", "none"],
+                            "default": "simple",
+                        },
+                    },
+                    "required": ["source"],
+                },
+            },
+            {
                 "name": "generate_script",
                 "description": (
                     "Generate a complete video script with hook, sections (each with narration, "
