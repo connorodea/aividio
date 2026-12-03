@@ -554,6 +554,19 @@ def stage_upload(ctx: PipelineContext, settings: Settings) -> None:
     if ctx.script is None:
         raise RuntimeError("stage_upload requires ctx.script")
 
+    # Idempotency: never post the same video twice (retries, re-runs).
+    from vidmation.models.video import VideoFormat
+    from vidmation.services.youtube.dedupe import UploadLedger
+
+    ledger = UploadLedger(settings.data_dir / "published.json")
+    dedupe_key = ctx.video_id
+    if ledger.already_uploaded(dedupe_key):
+        logger.warning(
+            "[upload] video %s already uploaded as %s — skipping",
+            dedupe_key, ledger.youtube_id_for(dedupe_key),
+        )
+        return
+
     logger.info("[upload] Uploading video to YouTube")
 
     # Resolve OAuth credentials — prefer per-channel DB token, then
@@ -595,12 +608,13 @@ def stage_upload(ctx: PipelineContext, settings: Settings) -> None:
         token_path = settings.data_dir / "youtube_token.json"
 
         if not token_path.exists():
-            logger.warning(
-                "[upload] YouTube token not found at %s — skipping upload. "
-                "Run 'vidmation youtube setup' to configure.",
-                token_path,
+            # Fail loudly — silently returning here marked the job COMPLETED
+            # and reported "posted" when nothing was uploaded.
+            raise RuntimeError(
+                f"[upload] No YouTube credentials: neither a per-channel token "
+                f"nor the global token at {token_path} exists. "
+                f"Run 'vidmation youtube setup' (or authorize the channel) first."
             )
-            return
 
         credentials = get_credentials(
             token_path=token_path,
@@ -629,6 +643,10 @@ def stage_upload(ctx: PipelineContext, settings: Settings) -> None:
         logger.info("[upload] AI metadata generated: title=%r", title)
     except Exception as exc:
         logger.warning("[upload] AI metadata generation failed (%s), using script defaults", exc)
+
+    # Classify vertical short-form uploads as Shorts (YouTube reads the hint).
+    if ctx.format in (VideoFormat.PORTRAIT, VideoFormat.SHORT) and "#Shorts" not in description:
+        description = (description + "\n\n#Shorts").strip()
 
     # Parse schedule from profile
     publish_at = None
@@ -664,6 +682,7 @@ def stage_upload(ctx: PipelineContext, settings: Settings) -> None:
         )
 
     logger.info("[upload] Uploaded — YouTube video_id=%s", video_id)
+    ledger.mark_uploaded(dedupe_key, video_id)
 
     # Upload SRT captions if available
     srt_path = ctx.final_video_path.with_suffix(".srt")
