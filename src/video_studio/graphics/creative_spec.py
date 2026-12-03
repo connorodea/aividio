@@ -284,6 +284,11 @@ _DOCUMENT_END = """
     });
   }
 
+  const selectedFrames = data.frame_ranges?.flatMap(([start, end]) =>
+    Array.from({length: end - start + 1}, (_, index) => start + index));
+  const sourceFrame = index => data.still_frame ??
+    (selectedFrames === undefined ? index : selectedFrames[index]);
+
   let decoded;
   window.__vsSeek = async t => {
     decoded ??= Promise.all([
@@ -295,11 +300,26 @@ _DOCUMENT_END = """
       }),
     ]);
     await decoded;
-    paint(data.still_frame === null ? Math.round(t * data.fps) : data.still_frame);
+    paint(sourceFrame(Math.round(t * data.fps)));
   };
-  paint(data.still_frame === null ? 0 : data.still_frame);
+  paint(sourceFrame(0));
 })();
 </script></body></html>"""
+
+
+def _selected_frame_count(frame_ranges: tuple[tuple[int, int], ...], source_count: int) -> int:
+    if not frame_ranges:
+        raise ValueError("frame selection must include at least one frame")
+    previous_end = -1
+    count = 0
+    for start, end in frame_ranges:
+        if type(start) is not int or type(end) is not int or not 0 <= start <= end < source_count:
+            raise ValueError("frame range is reversed or outside the composition")
+        if start <= previous_end:
+            raise ValueError("frame ranges must be in ascending order with no overlap")
+        previous_end = end
+        count += end - start + 1
+    return count
 
 
 def compile_scene(
@@ -307,6 +327,7 @@ def compile_scene(
     variables: Mapping[str, str] | None = None,
     *,
     still_frame: int | None = None,
+    frame_ranges: tuple[tuple[int, int], ...] | None = None,
     resolved_images: Mapping[str, bytes] | None = None,
     transparent: bool = False,
     transparent_motion: bool = False,
@@ -318,6 +339,7 @@ def compile_scene(
     No files are written. For PNG alpha, choose a still_frame and transparent=True
     with an alpha-bearing background; the default opaque capture composites onto
     the browser's white background. JPEG output must use the opaque capture.
+    Motion frame ranges are inclusive and use the original composition clock.
     Trusted motion workers may instead choose transparent_motion=True and render
     the full scene to ProRes 4444 MOV. The authored stage background is preserved;
     use an alpha-bearing background for an overlay. This is not a public input.
@@ -331,10 +353,18 @@ def compile_scene(
     if still_frame is not None and (type(still_frame) is not int or not 0 <= still_frame < spec.frame_count):
         raise ValueError("still_frame is outside the composition")
 
+    frame_count = 1 if still_frame is not None else spec.frame_count
+    if frame_ranges is not None:
+        if still_frame is not None:
+            raise ValueError("frame ranges and still_frame are mutually exclusive")
+        frame_count = _selected_frame_count(frame_ranges, spec.frame_count)
+
     if type(transparent) is not bool or (transparent and still_frame is None):
         raise ValueError("transparent creative capture requires a selected still frame")
 
-    if type(transparent_motion) is not bool or (transparent_motion and (still_frame is not None or transparent)):
+    if type(transparent_motion) is not bool or (
+        transparent_motion and (still_frame is not None or frame_ranges is not None or transparent)
+    ):
         raise ValueError("transparent motion requires the full composition without still capture")
 
     data = spec.model_dump(mode="json")
@@ -344,6 +374,8 @@ def compile_scene(
             if variable is not None:
                 layer["text"] = supplied[variable]
     data["still_frame"] = still_frame
+    if frame_ranges is not None:
+        data["frame_ranges"] = frame_ranges
     # Escape ALL '<' characters, including mixed-case closing script tags.
     encoded = json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
     encoded = encoded.replace("<", "\\u003c")
@@ -358,7 +390,6 @@ def compile_scene(
     if len(encoded.encode("utf-8")) > bound_limit:
         raise ValueError("bound composition exceeds total embedded data budget")
 
-    frame_count = 1 if still_frame is not None else spec.frame_count
     return SceneSpec(
         html=_DOCUMENT_START + encoded + _DOCUMENT_END,
         width=spec.width,

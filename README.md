@@ -143,6 +143,7 @@ uv run video-studio uploads list                          # source/voiceover fil
 uv run video-studio desktop proxy master.mov review.mp4 --host M1Desktop   # encode a review copy on the Mac desktop
 uv run video-studio record                                  # record yourself with Cap and send it to FilmFusion (import: record import <file>)
 uv run video-studio assets list                           # B-roll clip library: list | upload | delete
+uv run video-studio creative --help                          # inspect and render native design files
 uv run video-studio production plan --help                  # five local agents plan a video sequence
 uv run video-studio anim brief --job-dir DIR --topic "How a toilet flushes"   # cartoon plan stages: brief | research | cast | script | shotplan
 uv run video-studio fonts list                            # tenant caption fonts: list | upload | show | delete

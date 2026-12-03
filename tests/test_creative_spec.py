@@ -65,6 +65,21 @@ def test_scene_contract_and_frame_selection():
             compile_scene(spec, still_frame=frame)
 
 
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"frame_ranges": ()}, "at least one frame"),
+        ({"frame_ranges": ((False, 2),)}, "outside the composition"),
+        ({"frame_ranges": ((5, 6), (0, 3))}, "ascending order"),
+        ({"frame_ranges": ((2, 3),), "still_frame": 3}, "mutually exclusive"),
+        ({"frame_ranges": ((2, 3),), "transparent_motion": True}, "full composition"),
+    ],
+)
+def test_compile_rejects_invalid_frame_selection(options, message):
+    with pytest.raises(ValueError, match=message):
+        compile_scene(CreativeSpec.model_validate(_payload()), **options)
+
+
 def test_variables_are_text_not_markup():
     spec = CreativeSpec.model_validate(_text_payload())
     value = '</ScRiPt><script>alert("inert")</script>'

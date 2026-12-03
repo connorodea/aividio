@@ -320,13 +320,19 @@ def compile_design(
     values: DesignValues | None = None,
     *,
     still_frame: int | None = None,
+    frame_ranges: tuple[tuple[int, int], ...] | None = None,
     resolved_images: Mapping[str, bytes] | None = None,
     transparent: bool = False,
 ) -> SceneSpec:
     """Use existing SceneSpec capture; supplied bytes still need tenant authorization."""
     composition, text = bind_design(design, reference, values)
     return compile_scene(
-        composition, text, still_frame=still_frame, resolved_images=resolved_images, transparent=transparent
+        composition,
+        text,
+        still_frame=still_frame,
+        frame_ranges=frame_ranges,
+        resolved_images=resolved_images,
+        transparent=transparent,
     )
 
 

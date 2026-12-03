@@ -20,6 +20,41 @@ Screenshots of every screen, recorded by `scripts/cli_tour.py` against a local s
 running, succeeded, with storyboard, the caption editor, the purge confirmation, after purge, and help). Open them
 in a browser; some SVG rasterizers (e.g. `rsvg-convert`) collapse leading spaces and misplace chart columns.
 
+
+## Creative design commands
+
+Use `video-studio creative compositions DESIGN... [-q] [--props JSON_OR_FILE]`
+to validate versioned design files and print their dimensions and frame clock.
+By default it returns one JSON array. Quiet mode returns space-separated IDs.
+
+```sh
+video-studio creative compositions report.design.json --props @report.props.json
+video-studio creative still report.design.json out/report.png --frame -1 --props @report.props.json
+video-studio creative render report.design.json out/report.mp4 --props @report.props.json
+```
+
+These commands read local declarative JSON. For active image layers pass
+`--asset ID=FILE` once per image. The design's asset digest must match the
+file. Use `--output` in place of the output positional argument. Stills support
+PNG and JPEG. `--transparent` preserves PNG alpha when authored in the design.
+Frame zero is the first frame and `-1` is the last. Video output is a picture-only
+H.264 MP4 at the design's original frame rate.
+
+Output must be separate from every input file. Existing files are protected by default. `--overwrite` replaces an output only
+after capture and validation succeed. Diagnostics go to stderr. Successful
+renders return a JSON receipt. `--timeout-ms` is the whole render deadline.
+
+
+Use `--frames` on the render command to select source frames. For example,
+`--frames 2-3,6,9-` selects frames 2 and 3, frame 6, and every frame from 9
+through the end. Ranges are inclusive, and all frame numbers are zero-based.
+List selections in ascending order with no duplicates or overlap.
+
+The MP4 starts at time zero and uses the design's original frame rate. Each frame
+uses the animation and layer visibility for its original source frame. The JSON
+result includes `source_frame_ranges` with the resolved inclusive endpoints.
+Use `creative still --frame` to export a single image.
+
 ## Make a proxy on a trusted Mac
 
 ```bash
