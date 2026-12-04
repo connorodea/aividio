@@ -136,7 +136,7 @@ class JobWorker:
 
             # Load channel profile
             if upload_only:
-                profile = load_profile(channel.profile_path, default_youtube_visibility="private")
+                profile = load_profile(channel.profile_path)
             else:
                 profile = self._load_channel_profile(channel.profile_path)
                 video.status = VideoStatus.GENERATING

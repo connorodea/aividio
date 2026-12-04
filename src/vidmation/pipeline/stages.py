@@ -549,7 +549,8 @@ def stage_upload(ctx: PipelineContext, settings: Settings) -> None:
         raise RuntimeError("Upload requires video metadata")
 
     yt_config = ctx.channel_profile.youtube
-    if yt_config.visibility not in {"private", "unlisted", "public"}:
+    visibility = "private" if ctx.upload_only else yt_config.visibility
+    if visibility not in {"private", "unlisted", "public"}:
         raise ValueError("YouTube visibility must be private, unlisted, or public")
     if ctx.upload_only and yt_config.schedule:
         raise ValueError("Upload-only jobs require a channel profile without a publish schedule")
@@ -621,7 +622,7 @@ def stage_upload(ctx: PipelineContext, settings: Settings) -> None:
         else:
             video_id = uploader.upload(
                 **metadata,
-                visibility=yt_config.visibility,
+                visibility=visibility,
                 contains_synthetic_media=contains_synthetic_media,
             )
         ledger.mark_uploaded(key, video_id)
@@ -631,7 +632,7 @@ def stage_upload(ctx: PipelineContext, settings: Settings) -> None:
         status = details["status"]
         if details["snippet"].get("channelId") != ctx.youtube_channel_id:
             raise RuntimeError("YouTube returned a video on a different channel")
-        if status.get("privacyStatus") != ("private" if publish_at else yt_config.visibility):
+        if status.get("privacyStatus") != ("private" if publish_at else visibility):
             raise RuntimeError("YouTube returned a different video visibility")
         if not publish_at and status.get("publishAt"):
             raise RuntimeError("YouTube returned an unexpected publication time")

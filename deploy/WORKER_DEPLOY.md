@@ -38,5 +38,5 @@ sudo systemctl daemon-reload
 2. **Cadence** lives in the channel profile (`youtube.schedule`) and/or the DB
    `Schedule` table. Confirm the intended per-channel cadence before enabling,
    or the scheduler will start enqueuing immediately.
-3. Optionally keep new channels on `youtube.visibility: private` until you have
-   watched a few posts.
+3. Upload-only jobs always use private visibility. Set `youtube.visibility`
+   to private on new channel profiles to preview generated videos privately.

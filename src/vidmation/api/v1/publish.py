@@ -42,7 +42,7 @@ async def publish_video(
     body: PublishRequest,
     user: User = Depends(require_active_user),
 ):
-    """Queue an existing owned video for upload to its connected YouTube channel."""
+    """Queue an existing owned video for private upload to its connected YouTube channel."""
     # --- Validate platforms ---
     invalid_platforms = set(body.platforms) - SUPPORTED_PLATFORMS
     if invalid_platforms:

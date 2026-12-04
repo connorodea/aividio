@@ -103,9 +103,7 @@ def _dict_to_dataclass(cls: type, data: dict[str, Any]) -> Any:
     return cls(**kwargs)
 
 
-def load_profile(
-    path: str | Path, *, default_youtube_visibility: str | None = None
-) -> ChannelProfile:
+def load_profile(path: str | Path) -> ChannelProfile:
     """Load a channel profile from a YAML file."""
     path = Path(path)
     if not path.exists():
@@ -114,8 +112,6 @@ def load_profile(
     with open(path) as f:
         data = yaml.safe_load(f)
 
-    if default_youtube_visibility is not None:
-        data.setdefault("youtube", {}).setdefault("visibility", default_youtube_visibility)
     return _dict_to_dataclass(ChannelProfile, data)
 
 

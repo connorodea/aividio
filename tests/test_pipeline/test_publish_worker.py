@@ -88,7 +88,10 @@ def fake_youtube(queue, monkeypatch):
     return SimpleNamespace(calls=calls, state=state)
 
 
-def test_owned_render_uploads_privately_once_across_jobs(queue, fake_youtube):
+@pytest.mark.parametrize("profile_visibility", [None, "private", "unlisted", "public"])
+def test_owned_render_uploads_privately_once_across_jobs(queue, fake_youtube, profile_visibility):
+    if profile_visibility is not None:
+        queue.profile.write_text(f"name: Pocket File Lab\nyoutube:\n  visibility: {profile_visibility}\n")
     for _ in range(2):
         video_id, job_id = queue.enqueue()
         job = queue.runner._claim_next_job()
