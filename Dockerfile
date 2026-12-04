@@ -7,12 +7,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install dependencies
-COPY pyproject.toml .
-RUN pip install --no-cache-dir -e .
+# Install the package from its metadata and source.
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN pip install --no-cache-dir .
 
-# Copy application
-COPY . .
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY channel_profiles ./channel_profiles
+COPY assets ./assets
+COPY scripts ./scripts
 
 # Create directories
 RUN mkdir -p data output assets/fonts assets/music channel_profiles
