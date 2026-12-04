@@ -81,6 +81,7 @@ class TraceEvent(BaseModel):
     arguments: dict | None = None
     result: str | None = None
     job_id: uuid.UUID | None = None
+    batch_id: uuid.UUID | None = None
     job_status: str | None = None
     provider_usd: float | None = None
 
@@ -182,6 +183,7 @@ def conversation_trace(
                 arguments=action.arguments,
                 result=results.get(action.tool_use_id),
                 job_id=action.job_id,
+                batch_id=action.batch_id,
                 job_status=job.status.value if job else None,
                 provider_usd=costs.job_provider_usd(job.result) if job else None,
             )

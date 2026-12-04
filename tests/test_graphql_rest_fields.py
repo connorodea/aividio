@@ -205,6 +205,7 @@ def test_agent_queries_ignore_extra_rest_fields(monkeypatch: pytest.MonkeyPatch)
             FutureActionOut(
                 id=uuid.uuid4(),
                 run_id=uuid.uuid4(),
+                batch_id=None,
                 tool="list_jobs",
                 outcome="ok",
                 status_code=200,

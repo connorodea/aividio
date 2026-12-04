@@ -91,14 +91,15 @@ the model to send that caption's present words.
 | `GET /v1/assets` | `list_broll_assets` | |
 | `DELETE /v1/assets/{name}` | none | not yet: asset library deletion stays on the dashboard |
 | `POST /v1/creative/elements` | none | publishing a revision records asset selections and license information supplied by the caller |
-| `GET /v1/creative/elements` | none | clients that build creative templates browse the tenant library through the API |
-| `GET /v1/creative/elements/{library_id}/{design_id}/{revision}` | none | clients export native manifests through the API |
-| `POST /v1/creative/elements/{library_id}/{design_id}/{revision}/resolve` | none | clients bind revisions through the API while the agent lacks a render tool that accepts pinned elements |
-| `POST /v1/creative/renders` | — | Studio authoring clients submit a pinned design revision with a durable request key. |
-| `POST /v1/creative/batches` | — | Studio authoring clients own batch submission, its render reservation, and callback destination. |
-| `GET /v1/creative/batches` | — | Studio authoring clients list their creative batch receipts. |
-| `GET /v1/creative/batches/{batch_id}` | — | Studio authoring clients poll row results and get job IDs. |
-| `POST /v1/creative/batches/{batch_id}/cancel` | — | Studio authoring clients own batch cancellation. |
+| `GET /v1/creative/elements` | `list_creative_elements` | |
+| `GET /v1/creative/elements/{library_id}/{design_id}/{revision}` | `get_creative_element` | |
+| `POST /v1/creative/elements/{library_id}/{design_id}/{revision}/resolve` | none | template authoring clients preview bindings through the API |
+| `POST /v1/creative/renders` | `submit_creative_render` | |
+| `POST /v1/creative/renders/estimate` | `estimate_creative_render` | |
+| `POST /v1/creative/batches` | `submit_creative_batch` | |
+| `GET /v1/creative/batches` | `list_creative_batches` | |
+| `GET /v1/creative/batches/{batch_id}` | `get_creative_batch` | |
+| `POST /v1/creative/batches/{batch_id}/cancel` | `cancel_creative_batch` | |
 | `POST /v1/presets` | none | not yet: presets and brand kits are managed on the dashboard; `create_job` accepts their ids |
 | `GET /v1/presets` | none | not yet: presets and brand kits are managed on the dashboard |
 | `GET /v1/presets/{preset_id}` | none | not yet: presets and brand kits are managed on the dashboard |

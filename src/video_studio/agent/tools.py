@@ -20,20 +20,33 @@ import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from datetime import datetime
+from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, WithJsonSchema
 from sqlalchemy import func, select
 
-from video_studio import api, asset_api, caption_api, draft_api, studio_api, upload_api
+from video_studio import (
+    api,
+    asset_api,
+    caption_api,
+    creative_batch_api,
+    creative_element_api,
+    creative_render_api,
+    draft_api,
+    studio_api,
+    upload_api,
+)
 from video_studio.agent import costs
 from video_studio.agent.grader import Brief
 from video_studio.caption_pipeline import CaptionOptions, ManualBroll
 from video_studio.config import Settings, get_settings
+from video_studio.creative_render_job import RenderRequest
 from video_studio.db import AgentAction, AgentConversation, AgentOutcome, AgentRun, session_scope, utcnow
 from video_studio.draft_api import ScriptStyle
 from video_studio.edits import CaptionEdit, EditRequest
+from video_studio.graphics.creative_spec import Identifier
 from video_studio.observability import audit
 from video_studio.studio import editing_workflow as editing
 from video_studio.studio import textedit
@@ -340,12 +353,86 @@ class UsageDays(_Params):
     days: int = Field(default=30, ge=1, le=366)
 
 
+# Deep render models duplicate many definitions in the model prompt. Keep the advertised shape small and
+# validate against the full REST models before calling a handler.
+_RENDER_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["library_id", "reference", "format"],
+    "properties": {
+        "library_id": {"type": "string"},
+        "reference": {
+            "type": "object",
+            "description": "Use the saved design's design_id, revision and SHA-256.",
+            "required": ["design_id", "revision", "sha256"],
+            "properties": {
+                "design_id": {"type": "string"},
+                "revision": {"type": "integer"},
+                "sha256": {"type": "string"},
+            },
+        },
+        "format": {"enum": ["png", "jpeg", "mp4"]},
+        "frame": {"type": "integer", "minimum": 0},
+        "transparent": {"type": "boolean"},
+        "values": {"type": "object", "description": "Optional canvas and typed design overrides."},
+        "audio": {
+            "type": "array",
+            "items": {"type": "object"},
+            "description": "Optional MP4 cues with asset_id, asset_sha256, start_frame, end_frame and gain_db.",
+        },
+    },
+}
+_BATCH_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["name", "render", "data_format", "data"],
+    "properties": {
+        "name": {"type": "string"},
+        "render": _RENDER_SCHEMA,
+        "data_format": {"enum": ["csv", "json"]},
+        "data": {"type": "string"},
+        "bindings": {"type": "array", "items": {"type": "string"}, "description": "Entries in SLOT=COLUMN form."},
+    },
+}
+
+
+class EstimateCreativeRender(_Params):
+    request: Annotated[RenderRequest, WithJsonSchema(_RENDER_SCHEMA)]
+
+
+class CreativeRender(EstimateCreativeRender):
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[!-~]+$")
+
+
+class CreativeBatch(_Params):
+    request: Annotated[creative_batch_api.BatchInput, WithJsonSchema(_BATCH_SCHEMA)]
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[!-~]+$")
+
+
+class CreativeBatchPage(_Params):
+    limit: int = Field(default=20, ge=1, le=100)
+    before: datetime | None = None
+
+
+class CreativeElementPage(_Params):
+    library_id: Identifier | None = None
+    offset: int = Field(default=0, ge=0, le=creative_element_api.MAX_REVISIONS_PER_TENANT)
+    limit: int = Field(default=25, ge=1, le=50)
+
+
+class CreativeElementRef(_Params):
+    library_id: Identifier
+    design_id: Identifier
+    revision: creative_element_api.Revision
+
+
 @dataclass(frozen=True)
 class Context:
     tenant_id: uuid.UUID
     run_id: uuid.UUID
     tool_use_id: str
     db: Any
+    action_id: uuid.UUID | None = None
 
     @property
     def idempotency_key(self) -> str:
@@ -768,6 +855,78 @@ def _get_studio_usage(c: Context, p: UsageDays) -> dict:
     return studio_usage.summary(c.db, c.tenant_id, p.days)
 
 
+def _creative_action(c: Context) -> AgentAction:
+    action = c.db.get(AgentAction, c.action_id) if c.action_id is not None else None
+    if action is None or action.tenant_id != c.tenant_id or action.run_id != c.run_id:
+        raise RuntimeError("missing authorized agent action")
+    return action
+
+
+def _submit_creative_render(c: Context, p: CreativeRender) -> dict:
+    action = _creative_action(c)
+
+    def record(job_id: uuid.UUID) -> None:
+        action.job_id = job_id
+
+    job = creative_render_api.queue_render(
+        c.tenant_id, c.db, p.idempotency_key or c.idempotency_key, p.request, on_admitted=record
+    )
+    return job.model_dump(mode="json")
+
+
+def _estimate_creative_render(c: Context, p: EstimateCreativeRender) -> creative_render_api.RenderEstimate:
+    return creative_render_api.estimate_render(c.tenant_id, c.db, p.request)
+
+
+def _list_creative_elements(c: Context, p: CreativeElementPage) -> list[creative_element_api.ElementCatalogEntry]:
+    rows = creative_element_api.list_elements(c.tenant_id, c.db, p.library_id, p.offset, p.limit)
+    return [creative_element_api.ElementCatalogEntry.model_validate(row.model_dump()) for row in rows]
+
+
+def _get_creative_element(c: Context, p: CreativeElementRef) -> creative_element_api.ElementCatalogEntry:
+    manifest = creative_element_api.export_element(p.library_id, p.design_id, p.revision, c.tenant_id, c.db)
+    return creative_element_api.ElementCatalogEntry.model_validate(
+        creative_element_api.summarize_element(manifest).model_dump()
+    )
+
+
+def _creative_receipt(batch: creative_batch_api.BatchOut) -> dict:
+    return batch.model_dump(mode="json", exclude={"rows"}) | {
+        "rows": [
+            {"row": row.row, "status": row.status, "job_id": str(row.job.id) if row.job else None, "error": row.error}
+            for row in batch.rows
+        ]
+    }
+
+
+def _submit_creative_batch(c: Context, p: CreativeBatch) -> dict:
+    action = _creative_action(c)
+
+    def record(batch_id: uuid.UUID) -> None:
+        action.batch_id = batch_id
+
+    batch = creative_batch_api.queue_batch(
+        c.tenant_id,
+        c.db,
+        p.idempotency_key or c.idempotency_key,
+        creative_batch_api.BatchRequest(**p.request.model_dump()),
+        on_admitted=record,
+    )
+    return _creative_receipt(batch)
+
+
+def _list_creative_batches(c: Context, p: CreativeBatchPage) -> list:
+    return creative_batch_api.list_batches(c.tenant_id, c.db, p.limit, p.before)
+
+
+def _get_creative_batch(c: Context, p: BatchRef) -> dict:
+    return _creative_receipt(creative_batch_api.get_batch(p.batch_id, c.tenant_id, c.db))
+
+
+def _cancel_creative_batch(c: Context, p: BatchRef) -> dict:
+    return _creative_receipt(creative_batch_api.cancel_batch(p.batch_id, c.tenant_id, c.db))
+
+
 def _get_studio_capabilities(c: Context, _p: Nothing) -> dict:
     return studio_api.capabilities(c.tenant_id, c.db)
 
@@ -1005,6 +1164,52 @@ _TOOLS = (
         True,
     ),
     Tool(
+        "submit_creative_render",
+        "Queue a saved design as PNG, JPEG or MP4. Uses quota.",
+        CreativeRender,
+        _submit_creative_render,
+        paid=True,
+    ),
+    Tool(
+        "submit_creative_batch",
+        "Queue CSV or JSON variants from one saved design. Each row uses an action slot.",
+        CreativeBatch,
+        _submit_creative_batch,
+        paid=True,
+    ),
+    Tool(
+        "list_creative_batches",
+        "List the workspace's saved creative batches.",
+        CreativeBatchPage,
+        _list_creative_batches,
+    ),
+    Tool(
+        "list_creative_elements",
+        "Find saved design revisions in the creative library.",
+        CreativeElementPage,
+        _list_creative_elements,
+    ),
+    Tool(
+        "get_creative_element",
+        "Read one pinned design revision and its variable types.",
+        CreativeElementRef,
+        _get_creative_element,
+    ),
+    Tool(
+        "estimate_creative_render",
+        "Validate saved render inputs and report duration and quota time before queuing.",
+        EstimateCreativeRender,
+        _estimate_creative_render,
+    ),
+    Tool("get_creative_batch", "Read a batch's row status and render job IDs.", BatchRef, _get_creative_batch),
+    Tool(
+        "cancel_creative_batch",
+        "Cancel unfinished jobs in a batch. Requires permission.",
+        BatchRef,
+        _cancel_creative_batch,
+        needs_grant=True,
+    ),
+    Tool(
         "make_clips",
         "Pick the best short vertical clips of a video's current cut and render them. Counts against the quota.",
         MakeClips,
@@ -1112,6 +1317,16 @@ def is_paid(name: str) -> bool:
     return tool is not None and tool.paid
 
 
+def paid_units(name: str, raw: Any) -> int:
+    """Count each submitted batch row against the run's action limit, including rejected rows."""
+    if name != "submit_creative_batch":
+        return int(is_paid(name))
+    try:
+        return len(creative_batch_api.batch_rows(CreativeBatch.model_validate(raw).request))
+    except (ValidationError, HTTPException, UnicodeError):
+        return 1  # Let the tool report the input error through its usual path.
+
+
 def grantable() -> list[str]:
     return [t.name for t in TOOLS if t.needs_grant]
 
@@ -1210,7 +1425,8 @@ def _end_action(action_id: uuid.UUID, outcome: str, status_code: int | None, job
     with session_scope() as db:
         action = db.get(AgentAction, action_id)
         action.outcome, action.status_code, action.finished_at = outcome, status_code, utcnow()
-        action.job_id = job_id
+        if job_id is not None:
+            action.job_id = job_id
 
 
 def _run_tool(
@@ -1221,13 +1437,14 @@ def _run_tool(
     run_id: uuid.UUID,
     tool_use_id: str,
     project_id: uuid.UUID | None,
+    action_id: uuid.UUID,
 ) -> tuple[str, str, int | None, uuid.UUID | None]:
     """Returns (text for the model, outcome, status code, the job a paid tool started)."""
     try:
         with session_scope() as db:
             if project_id is not None:
                 studio_api.owned_project(db, tenant_id, project_id, lock=True)
-            result = tool.handler(Context(tenant_id, run_id, tool_use_id, db), params)
+            result = tool.handler(Context(tenant_id, run_id, tool_use_id, db, action_id), params)
             text = json.dumps({"untrusted_data": _plain(result)}, ensure_ascii=False, default=str)
             job_id = result.id if tool.paid and isinstance(result, api.JobOut) else None
     except ValidationError as exc:
@@ -1308,7 +1525,7 @@ def execute(
             )
         action_id = _begin_action(tenant_id, run_id, label, "started", arguments, tool_use_id)
         text, outcome, status_code, job_id = _run_tool(
-            settings, tool, params, tenant_id, run_id, tool_use_id, project_id
+            settings, tool, params, tenant_id, run_id, tool_use_id, project_id, action_id
         )
         try:
             _end_action(action_id, outcome, status_code, job_id)

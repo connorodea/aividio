@@ -145,6 +145,7 @@ class ActionOut(BaseModel):
     outcome: str
     status_code: int | None
     arguments: dict | None
+    batch_id: uuid.UUID | None
     created_at: datetime
     finished_at: datetime | None
 

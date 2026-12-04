@@ -237,6 +237,7 @@ def queue(
     callback_url: str | None = None,
     reserved_render_ms: int = 0,
     lock_inputs: Callable[[], None] | None = None,
+    on_admitted: Callable[[uuid.UUID], None] | None = None,
 ) -> JobOut:
     """Queue a studio job after the plan's quota says yes. A repeated idempotency key answers with the first job."""
     from video_studio.descript_callbacks import attach_callback
@@ -279,6 +280,9 @@ def queue(
     )
     db.add(job)
     attach_callback(db, job, callback_url)
+    if on_admitted is not None:
+        db.flush()
+        on_admitted(job.id)
     db.commit()
     dispatch_job(job)
     db.refresh(job)

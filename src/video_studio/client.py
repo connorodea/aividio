@@ -483,6 +483,44 @@ class Client:
     def batch(self, batch_id: str) -> dict:
         return self._check(self._get(f"/v1/batches/{batch_id}"))
 
+    def creative_elements(self, library_id: str | None = None, *, offset: int = 0, limit: int = 25) -> list:
+        params: dict = {"offset": offset, "limit": limit}
+        if library_id is not None:
+            params["library_id"] = library_id
+        return self._check(self._get("/v1/creative/elements", params=params))
+
+    def creative_element(self, library_id: str, design_id: str, revision: int) -> dict:
+        path = "/".join(quote(str(part), safe="") for part in (library_id, design_id, revision))
+        return self._check(self._get(f"/v1/creative/elements/{path}"))
+
+    def estimate_creative_render(self, request: dict) -> dict:
+        """Validate a render without queuing a job or reserving quota."""
+        return self._check(self.http.post("/v1/creative/renders/estimate", json=request))
+
+    def submit_creative_render(self, request: dict, *, idempotency_key: str) -> dict:
+        """Queue a render from a saved design revision. Poll its job ID with wait()."""
+        return self._check(
+            self.http.post("/v1/creative/renders", json=request, headers={"Idempotency-Key": idempotency_key})
+        )
+
+    def submit_creative_batch(self, request: dict, *, idempotency_key: str) -> dict:
+        """Queue CSV or JSON text with its bindings, returning a receipt with one entry per row."""
+        return self._check(
+            self.http.post("/v1/creative/batches", json=request, headers={"Idempotency-Key": idempotency_key})
+        )
+
+    def creative_batches(self, limit: int = 20, before: str | None = None) -> list:
+        params: dict = {"limit": limit}
+        if before is not None:
+            params["before"] = before
+        return self._check(self._get("/v1/creative/batches", params=params))
+
+    def creative_batch(self, batch_id: str) -> dict:
+        return self._check(self._get(f"/v1/creative/batches/{quote(batch_id, safe='')}"))
+
+    def cancel_creative_batch(self, batch_id: str) -> dict:
+        return self._check(self.http.post(f"/v1/creative/batches/{quote(batch_id, safe='')}/cancel"))
+
     def job(self, job_id: str) -> dict:
         return self._check(self._get(f"/v1/jobs/{job_id}"))
 

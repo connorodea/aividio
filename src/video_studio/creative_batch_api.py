@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -36,7 +37,7 @@ MAX_BATCH_BYTES = 2 * MAX_DATA_BYTES + MAX_RENDER_REQUEST_BYTES
 REJECTED_ROW = "row does not match the design text bindings"
 
 
-class BatchRequest(BaseModel):
+class BatchInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=200)
@@ -46,7 +47,6 @@ class BatchRequest(BaseModel):
     bindings: tuple[Annotated[str, Field(min_length=1, max_length=256)], ...] = Field(
         default=(), max_length=MAX_VARIABLES
     )
-    webhook_url: str | None = Field(default=None, max_length=2048)
 
     @field_validator("name")
     @classmethod
@@ -54,6 +54,10 @@ class BatchRequest(BaseModel):
         if not name.strip():
             raise ValueError("name must not be blank")
         return name
+
+
+class BatchRequest(BatchInput):
+    webhook_url: str | None = Field(default=None, max_length=2048)
 
     @field_validator("webhook_url")
     @classmethod
@@ -142,14 +146,18 @@ def _replay(db: DbSession, tenant_id: UUID, key: str, digest: str) -> BatchOut |
     return _batch_out(batch, list(db.scalars(_jobs(batch))))
 
 
-def _row_values(request: BatchRequest, element: ElementManifest) -> list[DesignValues | None]:
+def batch_rows(request: BatchInput) -> list[dict]:
     data = request.data.encode()
     if len(data) > MAX_DATA_BYTES:
         raise HTTPException(413, "creative batch data is too large")
     try:
-        rows = _rows(data, "." + request.data_format)
+        return _rows(data, "." + request.data_format)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
+
+
+def _row_values(request: BatchRequest, element: ElementManifest) -> list[DesignValues | None]:
+    rows = batch_rows(request)
     try:
         bindings = _bindings(element.design, list(request.bindings))
     except ValueError:
@@ -192,6 +200,17 @@ def submit_batch(
     db: DbSession,
     idempotency_key: RenderKey,
     request: Annotated[BatchRequest, Depends(_read_batch)],
+) -> BatchOut:
+    return queue_batch(tenant_id, db, idempotency_key, request)
+
+
+def queue_batch(
+    tenant_id: TenantId,
+    db: DbSession,
+    idempotency_key: str,
+    request: BatchRequest,
+    *,
+    on_admitted: Callable[[UUID], None] | None = None,
 ) -> BatchOut:
     try:
         digest = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
@@ -251,6 +270,8 @@ def submit_batch(
     if request.webhook_url:
         db.flush()
         db.add_all(WebhookDelivery(job_id=job.id, tenant_id=tenant_id, url=request.webhook_url) for job in jobs)
+    if on_admitted is not None:
+        on_admitted(batch.id)
     db.commit()
     audit("creative.batch_queued", batch_id=str(batch.id), jobs=valid, rejected=len(values) - valid)
     for job in jobs:

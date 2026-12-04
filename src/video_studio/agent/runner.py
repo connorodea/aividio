@@ -720,10 +720,12 @@ def _loop(
             elif not can_ask and (tools.needs_answer(name, modes, approved) or tools.needs_user_present(name)):
                 tool_count += 1
                 text, is_error = tools.refuse(name, block["input"], tenant_id, run_id, block["id"], False), True
-            elif tools.is_paid(name) and paid >= settings.agent_max_paid_actions_per_run:
+            elif (
+                units := tools.paid_units(name, block["input"])
+            ) and paid + units > settings.agent_max_paid_actions_per_run:
                 text, is_error = "error: this request reached its limit of paid actions; ask the user to continue", True
             else:
-                paid += tools.is_paid(name)
+                paid += units
                 tool_count += 1
                 yes = block["id"] in asked or modes.get(name) == "check_first" and name in approved
                 _emit_for(run_id, "tool_started", tool=name, tool_use_id=block["id"])

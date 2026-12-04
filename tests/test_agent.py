@@ -451,12 +451,15 @@ def test_exhausted_budget_stops_before_any_call(client, make_tenant, model, agen
 
 
 def test_budget_running_out_mid_run_stops_the_next_call(client, make_tenant, model, agent_on):
-    agent_on.setenv("VS_AGENT_MAX_USD_PER_RUN", "0.004")  # the tool list is about 8k tokens, so a call reserves more
+    from video_studio.agent import budget
+
+    settings = get_settings()
+    allowance = budget.reservation_micros(settings, settings.agent_max_prompt_tokens)
+    agent_on.setenv("VS_AGENT_MAX_USD_PER_RUN", str(allowance / budget.MICROS))
     get_settings.cache_clear()
     _, h = make_tenant()
-    script = model(
-        *[tool_use("list_jobs", id_=f"t{i}", usage={"input_tokens": 1000, "output_tokens": 1000}) for i in range(5)]
-    )
+    usage = {"input_tokens": settings.agent_max_prompt_tokens // 2, "output_tokens": settings.agent_max_output_tokens}
+    script = model(*[tool_use("list_jobs", id_=f"t{i}", usage=usage) for i in range(5)])
     out = _say(client, h, _conversation(client, h))
     assert out["run"]["stop_reason"] == "budget"
     assert 0 < len(script.requests) < 5
@@ -677,6 +680,7 @@ def test_every_destructive_tool_needs_a_grant_and_no_paid_one_does():
         assert tool.needs_grant == any(word in tool.name for word in risky), tool.name
         assert not (tool.needs_grant and tool.paid), tool.name
     assert tools.grantable() == [
+        "cancel_creative_batch",
         "cancel_job",
         "cancel_schedule",
         "create_schedule",
@@ -694,6 +698,7 @@ def test_every_destructive_tool_needs_a_grant_and_no_paid_one_does():
 @pytest.mark.parametrize(
     ("name", "args"),
     [
+        ("cancel_creative_batch", {"batch_id": str(uuid.uuid4())}),
         ("cancel_job", {"job_id": str(uuid.uuid4())}),
         ("purge_job", {"job_id": str(uuid.uuid4()), "confirm_downloaded": True}),
         ("delete_upload", {"upload_id": str(uuid.uuid4())}),

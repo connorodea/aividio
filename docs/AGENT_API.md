@@ -30,7 +30,7 @@ Route reference: [API.md](API.md#studio-edit-media-by-editing-its-words). What t
 | Phrase re-voice | `POST .../revoice`: the new text spoken by a TTS voice and spliced in with a crossfade | partial (see below) |
 | Usage metering | `GET /v1/studio/usage`; one row per charge: minutes, renders, images, animated minutes, TTS characters | done (recorded; no invoicing) |
 | Rate limits | per API key: reads, writes, uploads, and a separate small bucket for calls that queue studio work | done |
-| MCP server | `video-studio-mcp`: 31 tools over the same API | done |
+| MCP server | `video-studio-mcp`: local tools over the same API | done |
 
 ## Descript-compatible clients
 
@@ -244,6 +244,7 @@ For Codex or any client that takes a config file: `{"mcpServers": {"video-studio
 | Jobs | `list_jobs`, `wait_for_job`, `cancel_job`, `download_job_files` |
 | Account | `get_studio_usage`, `get_studio_capabilities` |
 | Videos from a topic | `create_job`, `job_status`, `job_files`, `list_templates`, `list_voices` |
+| Saved creative designs | `list_creative_elements`, `get_creative_element`, `estimate_creative_render`, `submit_creative_render`, `submit_creative_batch`, `list_creative_batches`, `get_creative_batch`, `cancel_creative_batch` |
 
 A typical session: `upload_media` -> `transcribe` -> `wait_for_job` -> `get_transcript` -> `edit_transcript` ->
 `render` -> `wait_for_job` -> `download_job_files`. Tool errors carry the API's status and reason.

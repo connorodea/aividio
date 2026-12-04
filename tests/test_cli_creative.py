@@ -1,8 +1,10 @@
 import json
 
+import httpx
 import pytest
 
 from video_studio.cli import main
+from video_studio.client import Client, ClientConfig
 from video_studio.graphics.render import GraphicsRenderError, RenderResult
 
 
@@ -47,6 +49,52 @@ def test_compositions_applies_typed_props_and_quiet(design_file, tmp_path, capsy
     assert captured.err == ""
     assert main(["creative", "compositions", str(design_file), "-q"]) == 0
     assert capsys.readouterr().out == "weekly-report\n"
+
+
+def test_remote_creative_commands_send_the_request_and_stable_key(tmp_path, monkeypatch, capsys):
+    calls = []
+
+    def reply(request):
+        calls.append(request)
+        return httpx.Response(200, json={"id": "receipt"})
+
+    config = ClientConfig("https://studio.example", "test-key")
+    with httpx.Client(base_url=config.url, transport=httpx.MockTransport(reply)) as http:
+        monkeypatch.setattr("video_studio.cli._client", lambda: Client(config, http=http))
+        command = ["creative", "remote"]
+        request = tmp_path / "request.json"
+        body = {"name": "Variants", "data_format": "json", "data": '[{"price":0.00100}]'}
+        request.write_text(json.dumps(body))
+        assert main([*command, "batch", str(request), "--idempotency-key", "trial"]) == 0
+        assert json.loads(capsys.readouterr().out) == {"id": "receipt"}
+        assert json.loads(calls[-1].content) == body
+        assert calls[-1].headers["idempotency-key"] == "trial"
+        request.write_text('{"format":"png","frame":0}')
+        assert main([*command, "render", str(request), "--idempotency-key", "still"]) == 0
+        assert calls[-1].headers["idempotency-key"] == "still"
+        assert main([*command, "estimate", str(request)]) == 0
+        assert "idempotency-key" not in calls[-1].headers
+        assert main([*command, "elements", "--library-id", "library", "--offset", "3"]) == 0
+        assert dict(calls[-1].url.params) == {"library_id": "library", "offset": "3", "limit": "25"}
+        assert main([*command, "element", "library", "card", "2"]) == 0
+        assert main([*command, "status", "receipt"]) == 0
+        assert main([*command, "batches", "--limit", "5", "--before", "2026-12-04T00:00:00Z"]) == 0
+        assert dict(calls[-1].url.params) == {"limit": "5", "before": "2026-12-04T00:00:00Z"}
+        assert main([*command, "cancel", "receipt"]) == 0
+        request.write_text('{"format":"png","format":"jpeg"}')
+        assert main([*command, "render", str(request), "--idempotency-key", "still"]) == 1
+        assert "duplicate JSON key" in capsys.readouterr().err
+
+    assert [(r.method, r.url.path) for r in calls] == [
+        ("POST", "/v1/creative/batches"),
+        ("POST", "/v1/creative/renders"),
+        ("POST", "/v1/creative/renders/estimate"),
+        ("GET", "/v1/creative/elements"),
+        ("GET", "/v1/creative/elements/library/card/2"),
+        ("GET", "/v1/creative/batches/receipt"),
+        ("GET", "/v1/creative/batches"),
+        ("POST", "/v1/creative/batches/receipt/cancel"),
+    ]
 
 
 def test_still_binds_final_frame_and_preserves_output(design_file, tmp_path, monkeypatch, capsys):

@@ -258,6 +258,7 @@ export type TraceEvent = {
   arguments: unknown;
   result: string | null;
   job_id: string | null;
+  batch_id: string | null;
   job_status: string | null;
   provider_usd: number | null;
 };

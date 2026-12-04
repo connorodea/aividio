@@ -229,3 +229,86 @@ def register(sub: argparse._SubParsersAction) -> None:
             command.add_argument("--frames", help="Comma-separated zero-based frames and inclusive ranges")
             command.set_defaults(frame=None, transparent=False)
         command.set_defaults(func=_run)
+    remote = creative.add_parser("remote", help="Queue and manage renders on the connected Studio server")
+    calls = remote.add_subparsers(dest="remote_cmd", required=True, metavar="COMMAND")
+    for name, help_text in (("render", "Queue a saved design render"), ("batch", "Queue a CSV or JSON render batch")):
+        command = calls.add_parser(name, help=help_text)
+        command.add_argument("request", type=Path, help="JSON request body file")
+        command.add_argument("--idempotency-key", required=True, help="Reuse this key to retry the same request")
+        command.set_defaults(func=_submit_remote)
+    command = calls.add_parser("estimate", help="Validate render inputs and report dimensions and quota time")
+    command.add_argument("request", type=Path, help="JSON render request body file")
+    command.set_defaults(func=_submit_remote)
+    command = calls.add_parser("elements", help="List saved design revisions")
+    command.add_argument("--library-id")
+    command.add_argument("--offset", type=int, default=0)
+    command.add_argument("--limit", type=int, default=25)
+    command.set_defaults(func=_elements_remote)
+    command = calls.add_parser("element", help="Fetch one saved design revision")
+    command.add_argument("library_id")
+    command.add_argument("design_id")
+    command.add_argument("revision", type=int)
+    command.set_defaults(func=_element_remote)
+    command = calls.add_parser("batches", help="List your creative render batches")
+    command.add_argument("--limit", type=int, default=20)
+    command.add_argument("--before", help="Show batches created before this ISO timestamp")
+    command.set_defaults(func=_list_remote)
+    for name, help_text in (("status", "Show each row and its job status"), ("cancel", "Cancel unfinished batch jobs")):
+        command = calls.add_parser(name, help=help_text)
+        command.add_argument("batch_id")
+        command.set_defaults(func=_batch_remote)
+
+
+def _submit_remote(args: argparse.Namespace) -> int:
+    from video_studio import cli
+    from video_studio.creative_batch_api import MAX_BATCH_BYTES
+    from video_studio.creative_render_job import MAX_RENDER_REQUEST_BYTES
+    from video_studio.graphics.creative_design import parse_json_object
+
+    batch = args.remote_cmd == "batch"
+    limit = MAX_BATCH_BYTES if batch else MAX_RENDER_REQUEST_BYTES
+    try:
+        request = parse_json_object(read_bounded_file(args.request, limit, "render request"), limit)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    client = cli._client()
+    if args.remote_cmd == "estimate":
+        result = client.estimate_creative_render(request)
+    else:
+        submit = client.submit_creative_batch if batch else client.submit_creative_render
+        result = submit(request, idempotency_key=args.idempotency_key)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+def _elements_remote(args: argparse.Namespace) -> int:
+    from video_studio import cli
+
+    result = cli._client().creative_elements(args.library_id, offset=args.offset, limit=args.limit)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+def _element_remote(args: argparse.Namespace) -> int:
+    from video_studio import cli
+
+    result = cli._client().creative_element(args.library_id, args.design_id, args.revision)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+def _list_remote(args: argparse.Namespace) -> int:
+    from video_studio import cli
+
+    print(json.dumps(cli._client().creative_batches(limit=args.limit, before=args.before), ensure_ascii=False))
+    return 0
+
+
+def _batch_remote(args: argparse.Namespace) -> int:
+    from video_studio import cli
+
+    client = cli._client()
+    call = client.cancel_creative_batch if args.remote_cmd == "cancel" else client.creative_batch
+    print(json.dumps(call(args.batch_id), ensure_ascii=False))
+    return 0

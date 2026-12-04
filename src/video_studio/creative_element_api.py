@@ -75,13 +75,29 @@ class ElementManifest(BaseModel):
         return self
 
 
-class ElementSummary(BaseModel):
+class ElementCatalogEntry(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     library_id: Identifier
     reference: DesignReference
     title: Label
     license: Label
-    source_url: HttpUrl | None
     variables: dict[str, str]
+
+
+class ElementSummary(ElementCatalogEntry):
+    source_url: HttpUrl | None
+
+
+def summarize_element(element: ElementManifest) -> ElementSummary:
+    return ElementSummary(
+        library_id=element.library_id,
+        reference=element.reference,
+        title=element.title,
+        license=element.license,
+        source_url=element.source_url,
+        variables={variable.name: variable.kind for variable in element.design.variables},
+    )
 
 
 class ResolveRequest(BaseModel):
@@ -229,20 +245,10 @@ def list_elements(
     rows = rows.order_by(
         CreativeElementRevision.library_id, CreativeElementRevision.design_id, CreativeElementRevision.revision
     )
-    results = []
-    for entry in db.scalars(rows.offset(offset).limit(limit)):
-        element = ElementManifest.model_validate(entry.manifest)
-        results.append(
-            ElementSummary(
-                library_id=element.library_id,
-                reference=element.reference,
-                title=element.title,
-                license=element.license,
-                source_url=element.source_url,
-                variables={variable.name: variable.kind for variable in element.design.variables},
-            )
-        )
-    return results
+    return [
+        summarize_element(ElementManifest.model_validate(entry.manifest))
+        for entry in db.scalars(rows.offset(offset).limit(limit))
+    ]
 
 
 @router.get("/{library_id}/{design_id}/{revision}")

@@ -35,7 +35,11 @@ STUDIO_TOOLS = {
     "make_animated_video", "list_jobs", "wait_for_job", "cancel_job", "download_job_files", "get_studio_usage",
     "get_studio_capabilities",
 }  # fmt: skip
-TOOLS = VIDEO_TOOLS | STUDIO_TOOLS
+CREATIVE_TOOLS = {
+    "submit_creative_render", "submit_creative_batch", "list_creative_batches", "get_creative_batch",
+    "cancel_creative_batch", "list_creative_elements", "get_creative_element", "estimate_creative_render",
+}  # fmt: skip
+TOOLS = VIDEO_TOOLS | STUDIO_TOOLS | CREATIVE_TOOLS
 
 
 def _server(client, headers):
@@ -77,6 +81,7 @@ def test_lists_every_tool_with_a_schema():
     assert set(tools) == TOOLS
     assert tools["create_job"].inputSchema["required"] == ["topic"]
     assert "webhook_url" in tools["create_job"].inputSchema["properties"]
+    assert "webhook_url" not in json.dumps(tools["submit_creative_batch"].inputSchema)
     assert all(t.description for t in tools.values())
 
 
@@ -92,6 +97,58 @@ def test_create_status_files_through_the_api(isolated_client, make_tenant, monke
 
     early = _call(server, "job_files", job_id=job["id"])
     assert early.isError and "409" in early.content[0].text
+
+
+def test_creative_mcp_reuses_rest_receipt_and_tenant_checks(isolated_client, make_tenant, monkeypatch):
+    from tests.test_creative_render_api import publish
+
+    dispatch = mock.Mock()
+    monkeypatch.setattr("video_studio.worker.enqueue", dispatch)
+    _, owner = make_tenant("creative-owner")
+    _, other = make_tenant("creative-other")
+    ref = publish(isolated_client, owner, portrait=True)
+    render = ref | {"format": "mp4"}
+    body = {
+        "name": "MCP variants",
+        "render": render,
+        "data_format": "json",
+        "data": '[{"headline":"One"},{"headline":0.00100},{"headline":"Three"}]',
+        "bindings": ["headline=headline"],
+    }
+    server = _server(isolated_client, owner)
+    catalog = _json(_call(server, "list_creative_elements", library_id=ref["library_id"]))
+    assert catalog["reference"] == ref["reference"] and "source_url" not in catalog
+    pinned = {"library_id": ref["library_id"], **{k: ref["reference"][k] for k in ("design_id", "revision")}}
+    assert _json(_call(server, "get_creative_element", **pinned)) == catalog
+    estimate = _json(_call(server, "estimate_creative_render", request=render))
+    assert (estimate["width"], estimate["height"], estimate["duration_ms"]) == (1080, 1920, 1000)
+    assert dispatch.call_count == 0
+    key = "mcp-creative"
+    direct = isolated_client.post("/v1/creative/batches", json=body, headers={**owner, "Idempotency-Key": key})
+    assert direct.status_code == 202, direct.text
+    receipt = _json(_call(server, "submit_creative_batch", request=body, idempotency_key=key))
+    assert receipt == direct.json()
+    assert len(receipt["rows"]) == 3 and dispatch.call_count == 3
+    assert _json(_call(server, "get_creative_batch", batch_id=receipt["id"])) == receipt
+    assert _json(_call(server, "list_creative_batches"))["id"] == receipt["id"]
+    assert _call(
+        server, "submit_creative_batch", request=body | {"webhook_url": "https://example.com"}, idempotency_key=key
+    ).isError
+    other_server = _server(isolated_client, other)
+    assert _call(other_server, "get_creative_batch", batch_id=receipt["id"]).isError
+    assert _call(other_server, "cancel_creative_batch", batch_id=receipt["id"]).isError
+    cancelled = _json(_call(server, "cancel_creative_batch", batch_id=receipt["id"]))
+    assert cancelled["counts"]["cancelled"] == 3
+    solo = _json(_call(server, "submit_creative_render", request=render, idempotency_key="single-creative"))
+    assert _json(_call(server, "job_status", job_id=solo["id"])) == solo
+
+
+def test_creative_mcp_never_returns_the_signed_download_link():
+    api = mock.Mock()
+    api.job.return_value = {"kind": "studio_creative_render"}
+    api.files.return_value = {"output.mp4": "https://studio.example/v1/media/secret-capability"}
+    receipt = _json(_call(build_server(lambda: api), "job_files", job_id="rendered"))
+    assert receipt == {"files": ["output.mp4"]}
 
 
 def test_templates_and_voices(isolated_client, make_tenant):

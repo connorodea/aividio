@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from video_studio.agent import budget
@@ -81,9 +81,17 @@ def provider_summary(db: Session, tenant_id: uuid.UUID, start: datetime, end: da
     rows = db.execute(
         select(Job.id, Job.result).where(Job.tenant_id == tenant_id, Job.created_at >= start, Job.created_at < end)
     ).all()
+    actions = [AgentAction.tenant_id == tenant_id]
+    single_jobs = select(AgentAction.job_id).where(*actions, AgentAction.job_id.is_not(None))
+    batches = select(AgentAction.batch_id).where(*actions, AgentAction.batch_id.is_not(None))
     by_agent = set(
         db.scalars(
-            select(AgentAction.job_id).where(AgentAction.tenant_id == tenant_id, AgentAction.job_id.is_not(None))
+            select(Job.id).where(
+                Job.tenant_id == tenant_id,
+                Job.created_at >= start,
+                Job.created_at < end,
+                or_(Job.id.in_(single_jobs), Job.batch_id.in_(batches)),
+            )
         )
     )
     costs = {job_id: job_provider_usd(result) for job_id, result in rows}

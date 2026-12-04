@@ -8,9 +8,13 @@ It runs on the user's machine over stdio and holds no privileges of its own: it 
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field
 
 from video_studio.client import Client, ClientConfig, ClientError
+from video_studio.usage import CREATIVE_RENDER_KIND
 
 
 def _safe_download_target(folder: Path, file_name: str) -> Path:
@@ -34,6 +38,17 @@ def _safe_save_path(save_to: str) -> Path:
 
 def build_server(client_factory: Callable[[], Client] | None = None):
     from mcp.server.fastmcp import FastMCP
+
+    from video_studio.creative_batch_api import BatchInput
+    from video_studio.creative_element_api import (
+        MAX_REVISIONS_PER_TENANT,
+        ElementCatalogEntry,
+        ElementManifest,
+        Revision,
+        summarize_element,
+    )
+    from video_studio.creative_render_job import RenderRequest
+    from video_studio.graphics.creative_spec import Identifier
 
     make_client = client_factory or (lambda: Client(ClientConfig.load()))
     server = FastMCP("video-studio")
@@ -80,9 +95,63 @@ def build_server(client_factory: Callable[[], Client] | None = None):
         return make_client().job(job_id)
 
     @server.tool()
+    def list_creative_elements(
+        library_id: Identifier | None = None,
+        offset: Annotated[int, Field(ge=0, le=MAX_REVISIONS_PER_TENANT)] = 0,
+        limit: Annotated[int, Field(ge=1, le=50)] = 25,
+    ) -> list[ElementCatalogEntry]:
+        """Find saved design revisions in the creative library."""
+        rows = make_client().creative_elements(library_id, offset=offset, limit=limit)
+        return [ElementCatalogEntry.model_validate(row) for row in rows]
+
+    @server.tool()
+    def get_creative_element(library_id: Identifier, design_id: Identifier, revision: Revision) -> ElementCatalogEntry:
+        """Read one pinned design revision and its variable types."""
+        row = ElementManifest.model_validate(make_client().creative_element(library_id, design_id, revision))
+        return ElementCatalogEntry.model_validate(summarize_element(row).model_dump())
+
+    @server.tool()
+    def estimate_creative_render(request: RenderRequest) -> dict:
+        """Validate saved render inputs and report the output size, duration and quota time."""
+        return make_client().estimate_creative_render(request.model_dump(mode="json"))
+
+    @server.tool()
+    def submit_creative_render(
+        request: RenderRequest,
+        idempotency_key: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[!-~]+$")],
+    ) -> dict:
+        """Queue a PNG, JPEG or MP4 from a saved design revision. Uses workspace quota. Poll the returned job ID."""
+        return make_client().submit_creative_render(request.model_dump(mode="json"), idempotency_key=idempotency_key)
+
+    @server.tool()
+    def submit_creative_batch(
+        request: BatchInput, idempotency_key: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[!-~]+$")]
+    ) -> dict:
+        """Queue one render per valid data row. Uses quota for each accepted row. Retry with the same key."""
+        return make_client().submit_creative_batch(request.model_dump(mode="json"), idempotency_key=idempotency_key)
+
+    @server.tool()
+    def list_creative_batches(limit: Annotated[int, Field(ge=1, le=100)] = 20, before: str | None = None) -> list:
+        """List saved batch receipts. Pass a creation timestamp to read older batches."""
+        return make_client().creative_batches(limit=limit, before=before)
+
+    @server.tool()
+    def get_creative_batch(batch_id: UUID) -> dict:
+        """Read the row statuses and job IDs for a creative render batch."""
+        return make_client().creative_batch(str(batch_id))
+
+    @server.tool()
+    def cancel_creative_batch(batch_id: UUID) -> dict:
+        """Cancel unfinished jobs in a creative render batch. Finished jobs keep their files."""
+        return make_client().cancel_creative_batch(str(batch_id))
+
+    @server.tool()
     def job_files(job_id: str) -> dict:
-        """Download links (file name to URL) of a succeeded job. Links expire."""
-        return make_client().files(job_id)
+        """List finished job files. For creative renders, use download_job_files to save the listed files."""
+        client = make_client()
+        kind = client.job(job_id).get("kind")
+        files = client.files(job_id)
+        return {"files": sorted(files)} if kind == CREATIVE_RENDER_KIND else files
 
     @server.tool()
     def list_presets(kind: str | None = None) -> list:
