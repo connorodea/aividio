@@ -1,3 +1,3 @@
-"""VIDMATION - AI-powered faceless YouTube video automation platform."""
+"""Compatibility entry points for existing Aividio installations."""
 
-__version__ = "0.1.0"
+from aividio import __version__ as __version__

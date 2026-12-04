@@ -9,12 +9,12 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from vidmation.config.profiles import ChannelProfile, VoiceConfig
-from vidmation.config.settings import Settings
-from vidmation.models.video import VideoFormat
-from vidmation.pipeline.context import PipelineContext
-from vidmation.pipeline.stages import stage_tts
-from vidmation.services.tts.fish_audio import FishAudioTTS
+from aividio.config.profiles import ChannelProfile, VoiceConfig
+from aividio.config.settings import Settings
+from aividio.models.video import VideoFormat
+from aividio.pipeline.context import PipelineContext
+from aividio.pipeline.stages import stage_tts
+from aividio.services.tts.fish_audio import FishAudioTTS
 
 
 def settings(**kwargs):
@@ -82,7 +82,7 @@ def test_failed_provider_response_keeps_previous_output(tmp_path, status, body, 
 def test_model_is_validated_and_missing_key_fails_early():
     with pytest.raises(ValidationError):
         settings(fish_audio_model="invalid-model")
-    with pytest.raises(ValueError, match="VIDMATION_FISH_AUDIO_API_KEY"):
+    with pytest.raises(ValueError, match="AIVIDIO_FISH_AUDIO_API_KEY"):
         FishAudioTTS(Settings(_env_file=None, fish_audio_api_key=""))
 
 
@@ -98,11 +98,11 @@ def test_voice_listing_uses_licensed_models():
 
 def test_worker_cli_and_agent_use_fish_when_the_profile_inherits_defaults(tmp_path, monkeypatch, mp3):
     from typer.testing import CliRunner
-    from vidmation.agent.orchestrator import AgentOrchestrator
-    from vidmation.agent.registry import ToolRegistry
-    from vidmation.agent.tools import AgentToolkit
-    from vidmation.cli import generate
-    from vidmation.services.tts import fish_audio
+    from aividio.agent.orchestrator import AgentOrchestrator
+    from aividio.agent.registry import ToolRegistry
+    from aividio.agent.tools import AgentToolkit
+    from aividio.cli import generate
+    from aividio.services.tts import fish_audio
 
     requests = []
 
@@ -145,8 +145,8 @@ def test_worker_cli_and_agent_use_fish_when_the_profile_inherits_defaults(tmp_pa
     reply = json.loads(registry.execute("synthesize_speech", text=requests[0]["text"], output_path=str(agent_path)))
     assert reply["path"] == str(agent_path), reply
     assert agent_path.read_bytes() == mp3
-    monkeypatch.setattr("vidmation.agent.orchestrator.anthropic.Anthropic", lambda **kwargs: object())
-    monkeypatch.setattr("vidmation.agent.tools.get_tracker", lambda: None)
+    monkeypatch.setattr("aividio.agent.orchestrator.anthropic.Anthropic", lambda **kwargs: object())
+    monkeypatch.setattr("aividio.agent.tools.get_tracker", lambda: None)
     orchestrator = AgentOrchestrator(cfg)
     definition = next(tool for tool in orchestrator.tools if tool["name"] == "generate_voiceover")
     provider = definition["input_schema"]["properties"]["provider"]

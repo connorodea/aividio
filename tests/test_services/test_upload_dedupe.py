@@ -12,7 +12,7 @@ import pytest
 
 _DEDUPE_PATH = (
     Path(__file__).resolve().parents[2]
-    / "src" / "vidmation" / "services" / "youtube" / "dedupe.py"
+    / "src" / "aividio" / "services" / "youtube" / "dedupe.py"
 )
 
 

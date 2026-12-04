@@ -7,12 +7,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install dependencies
-COPY pyproject.toml .
+# Install the package from its metadata and source.
+COPY pyproject.toml README.md ./
+COPY src ./src
 RUN pip install --no-cache-dir -e .
 
-# Copy application
-COPY . .
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY channel_profiles ./channel_profiles
+COPY assets ./assets
+COPY scripts ./scripts
 
 # Create directories
 RUN mkdir -p data output assets/fonts assets/music channel_profiles
@@ -21,4 +25,4 @@ RUN mkdir -p data output assets/fonts assets/music channel_profiles
 EXPOSE 8000
 
 # Default: run web server
-CMD ["uvicorn", "vidmation.web.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "aividio.web.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

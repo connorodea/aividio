@@ -1,5 +1,5 @@
-"""Allow running as `python -m vidmation`."""
+"""Keep the previous module invocation working."""
 
-from vidmation.cli.app import app
+from aividio.cli.app import app
 
 app()

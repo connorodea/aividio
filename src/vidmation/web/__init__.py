@@ -1,1 +1,1 @@
-"""VIDMATION web dashboard."""
+"""Compatibility for the previous ASGI application path."""

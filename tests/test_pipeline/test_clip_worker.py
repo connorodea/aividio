@@ -13,36 +13,36 @@ import typer
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from vidmation.api.v1.jobs import router as job_router
-from vidmation.api.v1.videos import router as video_router
-from vidmation.auth.dependencies import require_active_user
-from vidmation.cli.job import job_cancel
-from vidmation.config.settings import get_settings
-from vidmation.db.engine import get_engine, get_session
-from vidmation.db.repos import JobRepo, VideoRepo
-from vidmation.models.base import Base
-from vidmation.models.channel import Channel
-from vidmation.models.job import Job, JobStatus, JobType
-from vidmation.models.user import User
-from vidmation.models.video import Video, VideoStatus
-from vidmation.pipeline.stages import STAGE_REGISTRY
-from vidmation.queue.tasks import enqueue_retry, enqueue_video
-from vidmation.queue.worker import JobWorker
-from vidmation.scheduling.advanced import AdvancedScheduler
-from vidmation.services.clipsmachine import jobs as clip_jobs
-from vidmation.services.clipsmachine.engine import ClipResult
-from vidmation.web.routes.api import router as legacy_job_router
-from vidmation.web.routes.jobs import router as legacy_jobs_page
-from vidmation.web.routes.videos import router as legacy_videos_page
+from aividio.api.v1.jobs import router as job_router
+from aividio.api.v1.videos import router as video_router
+from aividio.auth.dependencies import require_active_user
+from aividio.cli.job import job_cancel
+from aividio.config.settings import get_settings
+from aividio.db.engine import get_engine, get_session
+from aividio.db.repos import JobRepo, VideoRepo
+from aividio.models.base import Base
+from aividio.models.channel import Channel
+from aividio.models.job import Job, JobStatus, JobType
+from aividio.models.user import User
+from aividio.models.video import Video, VideoStatus
+from aividio.pipeline.stages import STAGE_REGISTRY
+from aividio.queue.tasks import enqueue_retry, enqueue_video
+from aividio.queue.worker import JobWorker
+from aividio.scheduling.advanced import AdvancedScheduler
+from aividio.services.clipsmachine import jobs as clip_jobs
+from aividio.services.clipsmachine.engine import ClipResult
+from aividio.web.routes.api import router as legacy_job_router
+from aividio.web.routes.jobs import router as legacy_jobs_page
+from aividio.web.routes.videos import router as legacy_videos_page
 
 OPTIONS = {"num_clips": 1, "min_duration": 1, "max_duration": 2}
 
 
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
-    monkeypatch.setenv("VIDMATION_DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
-    monkeypatch.setenv("VIDMATION_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("VIDMATION_OUTPUT_DIR", str(tmp_path / "output"))
+    monkeypatch.setenv("AIVIDIO_DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
+    monkeypatch.setenv("AIVIDIO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("AIVIDIO_OUTPUT_DIR", str(tmp_path / "output"))
     get_engine.cache_clear()
     get_settings.cache_clear()
     engine = get_engine()

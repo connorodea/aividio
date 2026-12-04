@@ -7,14 +7,14 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from vidmation.config.settings import Settings
-from vidmation.db.repos import ChannelRepo, JobRepo, VideoRepo
-from vidmation.models.base import Base
-from vidmation.models.job import JobStatus, JobType
-from vidmation.models.video import VideoStatus
-from vidmation.pipeline import orchestrator
-from vidmation.queue import worker
-from vidmation.services.youtube import auth, uploader
+from aividio.config.settings import Settings
+from aividio.db.repos import ChannelRepo, JobRepo, VideoRepo
+from aividio.models.base import Base
+from aividio.models.job import JobStatus, JobType
+from aividio.models.video import VideoStatus
+from aividio.pipeline import orchestrator
+from aividio.queue import worker
+from aividio.services.youtube import auth, uploader
 
 
 @pytest.fixture

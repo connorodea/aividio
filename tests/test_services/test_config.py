@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from vidmation.config.profiles import (
+from aividio.config.profiles import (
     ChannelProfile,
     ContentConfig,
     MusicConfig,
@@ -16,16 +16,16 @@ from vidmation.config.profiles import (
     get_default_profile,
     load_profile,
 )
-from vidmation.config.settings import Settings
+from aividio.config.settings import Settings
 
 
 class TestSettings:
     def test_settings_loads_defaults(self, monkeypatch):
         # Prevent .env file from overriding code defaults
-        monkeypatch.delenv("VIDMATION_DEFAULT_LLM_PROVIDER", raising=False)
-        monkeypatch.delenv("VIDMATION_DEFAULT_TTS_PROVIDER", raising=False)
-        monkeypatch.delenv("VIDMATION_DEFAULT_IMAGE_PROVIDER", raising=False)
-        monkeypatch.delenv("VIDMATION_DEFAULT_VIDEO_FORMAT", raising=False)
+        monkeypatch.delenv("AIVIDIO_DEFAULT_LLM_PROVIDER", raising=False)
+        monkeypatch.delenv("AIVIDIO_DEFAULT_TTS_PROVIDER", raising=False)
+        monkeypatch.delenv("AIVIDIO_DEFAULT_IMAGE_PROVIDER", raising=False)
+        monkeypatch.delenv("AIVIDIO_DEFAULT_VIDEO_FORMAT", raising=False)
         settings = Settings(_env_file=None)
         assert settings.database_url == "sqlite:///data/vidmation.db"
         assert settings.web_port == 8000
@@ -44,6 +44,24 @@ class TestSettings:
     def test_settings_default_budget(self):
         settings = Settings(_env_file=None)
         assert settings.monthly_budget == 100.0
+
+    def test_settings_preserve_legacy_env_and_local_file_precedence(self, monkeypatch, tmp_path):
+        config = tmp_path / "compat.env"
+        config.write_text(
+            "VIDMATION_WEB_PORT=9010\nAIVIDIO_WEB_PORT=9020\nVIDMATION_FISH_AUDIO_MODEL=s3-pro-free\n",
+            encoding="utf-8",
+        )
+        for prefix in ("AIVIDIO_", "VIDMATION_"):
+            monkeypatch.delenv(prefix + "WEB_PORT", raising=False)
+            monkeypatch.delenv(prefix + "FISH_AUDIO_MODEL", raising=False)
+        settings = Settings(_env_file=config)
+        assert settings.web_port == 9020
+        assert settings.fish_audio_model == "s3-pro-free"
+
+        monkeypatch.setenv("VIDMATION_WEB_PORT", "9030")
+        assert Settings(_env_file=config).web_port == 9030
+        monkeypatch.setenv("AIVIDIO_WEB_PORT", "9040")
+        assert Settings(_env_file=config).web_port == 9040
 
 
 class TestChannelProfileDefaults:

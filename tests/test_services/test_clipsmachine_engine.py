@@ -1,7 +1,7 @@
 """Tests for the clipsmachine engine wrapper.
 
 The engine is loaded by file path and clipsmachine is faked, so these run
-without the heavy vidmation provider stack or a real clipsmachine install.
+without the Aividio provider stack or a real ClipsMachine install.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import pytest
 
 _ENGINE_PATH = (
     Path(__file__).resolve().parents[2]
-    / "src" / "vidmation" / "services" / "clipsmachine" / "engine.py"
+    / "src" / "aividio" / "services" / "clipsmachine" / "engine.py"
 )
 
 

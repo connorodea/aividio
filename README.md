@@ -1,18 +1,25 @@
 
 
-# Vidmation
+# Aividio
 
 AI-powered faceless YouTube video automation platform.
 
 Requires Python 3.11 or newer.
 
+The Python package and CLI are named `aividio`. Existing installations can
+continue to use the `vidmation` CLI and ASGI entry point. Both
+`AIVIDIO_` and `VIDMATION_` settings are accepted, with `AIVIDIO_` taking
+priority within the same configuration source. The default SQLite path
+remains `data/vidmation.db` to open existing local projects. Install the new
+package in a fresh virtual environment and reuse your existing `.env` and
+`data` directory.
 
 ## Fish Audio narration
 
 Aividio defaults to Fish Audio for narration from the worker, generation CLI,
-and agent tools. Set `VIDMATION_FISH_AUDIO_API_KEY` in your local environment.
+and agent tools. Set `AIVIDIO_FISH_AUDIO_API_KEY` in your local environment.
 The default model is `s2.1-pro-free`. Select a supported model with
-`VIDMATION_FISH_AUDIO_MODEL`. Set `VIDMATION_FISH_AUDIO_REFERENCE_ID` for a
+`AIVIDIO_FISH_AUDIO_MODEL`. Set `AIVIDIO_FISH_AUDIO_REFERENCE_ID` for a
 consistent voice, or set `voice.voice_id` on a channel profile. With no ID,
 Fish Audio uses its default voice.
 
