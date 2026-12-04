@@ -10,7 +10,7 @@ WORKDIR /app
 # Install the package from its metadata and source.
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir -e .
 
 COPY alembic.ini ./
 COPY migrations ./migrations
