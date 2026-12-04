@@ -233,7 +233,7 @@ class EmailNotifier:
 
     def __init__(self) -> None:
         self.provider = env_value("EMAIL_PROVIDER", "resend").lower()
-        self.from_address = env_value("EMAIL_FROM", "noreply@aividio.io")
+        self.from_address = env_value("EMAIL_FROM", "noreply@vidmation.io")
         self.to_addresses = [
             addr.strip()
             for addr in env_value("EMAIL_TO", "").split(",")

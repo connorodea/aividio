@@ -86,7 +86,7 @@ class Settings(BaseSettings):
 
     # --- Notifications ---
     email_provider: Literal["resend", "smtp"] = "resend"
-    email_from: str = "noreply@aividio.io"
+    email_from: str = "noreply@vidmation.io"
     email_to: str = ""  # comma-separated
     resend_api_key: SecretStr = SecretStr("")
     smtp_host: str = ""
