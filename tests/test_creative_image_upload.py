@@ -5,7 +5,7 @@ import io
 import uuid
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, PngImagePlugin
 
 from tests._creative_motion_evidence import _decode
 from tests.test_creative_footage_worker import FRAMES, SIZE, _overlay, _picture
@@ -16,7 +16,7 @@ from video_studio.graphics.creative_spec import CreativeSpec
 from video_studio.graphics.image_stage import stage_creative_images
 from video_studio.graphics.motion_worker import render_creative_motion
 from video_studio.graphics.render import browser_status
-from video_studio.ingest import source_path
+from video_studio.ingest import part_path, source_path
 from video_studio.timeline import Asset, Provenance, Timeline, VisualClip
 
 pytestmark = pytest.mark.db
@@ -164,7 +164,10 @@ def test_image_snapshot_s3_authority_and_cleanup(client, make_tenant, data_dir, 
     assert not list(root.iterdir())
 
 
-@pytest.mark.parametrize("case", ["extension_mismatch", "invalid", "oversize_pixels", "animation", "oversize_bytes"])
+@pytest.mark.parametrize(
+    "case",
+    ["extension_mismatch", "invalid", "oversize_pixels", "animation", "oversize_bytes", "xmp", "transparency"],
+)
 def test_invalid_images_cannot_become_ready(client, make_tenant, data_dir, case):
     tenant, headers = make_tenant()
     if case == "oversize_bytes":
@@ -183,6 +186,10 @@ def test_invalid_images_cannot_become_ready(client, make_tenant, data_dir, case)
             duration=80,
             loop=0,
         )
+    elif case in {"xmp", "transparency"}:
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add_text(case, "not structured metadata")
+        first.save(buffer, format="PNG", pnginfo=metadata)
     else:
         first.save(buffer, format="JPEG" if case == "extension_mismatch" else "PNG")
     data = buffer.getvalue() if case != "invalid" else b"not an image"
@@ -195,6 +202,8 @@ def test_invalid_images_cannot_become_ready(client, make_tenant, data_dir, case)
     result = client.get(route, headers=headers).json()
     assert result["status"] == "rejected" and result["sha256"] is None
     assert not source_path(data_dir, uuid.UUID(tenant), uuid.UUID(uid)).exists()
+    assert not part_path(data_dir, uuid.UUID(tenant), uuid.UUID(uid)).exists()
+    assert client.post(route + "/complete", headers=headers).status_code == 409
 
 
 def test_changed_image_preserves_previous_worker_output(client, make_tenant, data_dir, tmp_path, monkeypatch):
