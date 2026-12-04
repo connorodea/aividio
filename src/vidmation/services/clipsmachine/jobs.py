@@ -20,6 +20,7 @@ from vidmation.models.video import Video, VideoStatus
 from vidmation.services.clipsmachine.engine import ClipRequest, generate_clips
 
 PLAN_KEY = "clip_plan"
+ACTIVE_JOB_KEY = "clip_job_id"
 RESULT_KEY = "clip_result"
 MAX_SOURCE_BYTES = 4 * 1024**3
 MAX_CLIP_BYTES = 512 * 1024**2
@@ -80,8 +81,12 @@ def owned_source(session: Session, source_id: UUID, owner_id: str | None, channe
     )
 
 
+def clip_metadata(video: Video) -> dict:
+    return video.script_json if isinstance(video.script_json, dict) else {}
+
+
 def clip_plan(video: Video) -> ClipPlan:
-    return ClipPlan.model_validate((video.script_json or {}).get(PLAN_KEY))
+    return ClipPlan.model_validate(clip_metadata(video).get(PLAN_KEY))
 
 
 def source_path(settings: Settings, source: Video) -> Path:
@@ -112,7 +117,7 @@ def fingerprint(path: Path, limit: int, copy: BinaryIO | None = None) -> tuple[s
 
 
 def attempt_directory(settings: Settings, video_id: str, job_id: str) -> Path:
-    path = settings.data_dir.resolve() / "work" / str(UUID(video_id)) / "clip-jobs" / str(UUID(job_id))
+    path = settings.data_dir.resolve() / "clip-artifacts" / str(UUID(video_id)) / str(UUID(job_id))
     if path.resolve() != path:
         raise ValueError("Clip workspace is unavailable")
     return path

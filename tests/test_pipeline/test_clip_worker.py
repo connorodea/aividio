@@ -16,11 +16,13 @@ from vidmation.api.v1.videos import router as video_router
 from vidmation.auth.dependencies import require_active_user
 from vidmation.config.settings import get_settings
 from vidmation.db.engine import get_engine, get_session
+from vidmation.db.repos import JobRepo
 from vidmation.models.base import Base
 from vidmation.models.channel import Channel
 from vidmation.models.job import Job, JobStatus, JobType
 from vidmation.models.user import User
 from vidmation.models.video import Video, VideoStatus
+from vidmation.pipeline.stages import STAGE_REGISTRY
 from vidmation.queue.worker import JobWorker
 from vidmation.services.clipsmachine import jobs as clip_jobs
 from vidmation.services.clipsmachine.engine import ClipResult
@@ -172,7 +174,7 @@ def test_missing_saved_request_fails_instead_of_marking_ready(workspace, monkeyp
     monkeypatch.setattr(clip_jobs, "generate_clips", lambda *_: pytest.fail("Engine cannot run without a source plan"))
     assert run_one(settings) == job_id
     assert client.get(f"/jobs/{job_id}").json()["status"] == "failed"
-    assert client.get(f"/videos/{source_id}").json()["status"] == "failed"
+    assert client.get(f"/videos/{source_id}").json()["status"] == "ready"
 
 
 def test_source_fingerprint_is_rechecked_and_retry_reuses_it(workspace, portrait, monkeypatch):
@@ -207,15 +209,26 @@ def test_cancellation_during_render_cannot_publish(workspace, portrait, monkeypa
     queued = queue_clip(client, source_id)
 
     def engine(req):
-        cancelled = client.post(f"/jobs/{queued['id']}/cancel")
-        assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
         result = Path(req.out_dir) / "late.mp4"
         shutil.copyfile(portrait, result)
         return ClipResult("fixture", [str(result)], req.out_dir)
 
+    original = JobRepo.transition
+
+    def cancel_at_completion(repo, job_id, expected, status, **changes):
+        if status == JobStatus.COMPLETED:
+            cancelled = client.post(f"/jobs/{queued['id']}/cancel")
+            assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+        return original(repo, job_id, expected, status, **changes)
+
+    monkeypatch.setattr(JobRepo, "transition", cancel_at_completion)
     monkeypatch.setattr(clip_jobs, "generate_clips", engine)
     assert run_one(settings) == queued["id"]
     assert client.get(f"/jobs/{queued['id']}").json()["status"] == "cancelled"
     assert client.get(f"/videos/{queued['video_id']}/clips").status_code == 404
     attempt = clip_jobs.attempt_directory(settings, queued["video_id"], queued["id"])
     assert not (attempt / "clips").exists()
+
+
+def test_standard_pipeline_never_runs_source_clipping():
+    assert "clip_source" not in {name for name, _ in STAGE_REGISTRY}

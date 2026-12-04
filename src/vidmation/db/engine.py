@@ -35,4 +35,12 @@ def get_session() -> Session:
 def init_db() -> None:
     """Create all tables. Use for development; prefer Alembic migrations in production."""
     engine = get_engine()
-    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        Base.metadata.create_all(connection)
+        if connection.dialect.name == "postgresql":
+            installed = connection.exec_driver_sql(
+                "SELECT EXISTS (SELECT 1 FROM pg_enum WHERE enumtypid = to_regtype('jobtype') "
+                "AND enumlabel = 'CLIP_FROM_SOURCE')"
+            ).scalar_one()
+            if not installed:
+                connection.exec_driver_sql("ALTER TYPE jobtype ADD VALUE IF NOT EXISTS 'CLIP_FROM_SOURCE'")

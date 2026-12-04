@@ -121,6 +121,18 @@ class JobRepo:
     def get(self, job_id: str) -> Job | None:
         return self.session.get(Job, job_id)
 
+    def transition(
+        self, job_id: str, expected: tuple[JobStatus, ...], status: JobStatus, **changes
+    ) -> bool:
+        """Compare and set a job state in the caller's transaction."""
+        statement = (
+            update(Job)
+            .where(Job.id == job_id, Job.status.in_(expected))
+            .values(status=status, **changes)
+            .returning(Job.id)
+        )
+        return self.session.scalar(statement) is not None
+
     def claim_next(self) -> Job | None:
         """Claim the next queued job. SQLite-compatible (no SKIP LOCKED)."""
         stmt = (

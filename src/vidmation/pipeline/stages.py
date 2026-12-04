@@ -685,8 +685,6 @@ STAGE_REGISTRY: list[tuple[str, callable]] = [
     ("video_assembly", stage_video_assembly),
     ("thumbnail", stage_thumbnail),
     ("upload", stage_upload),
-    # Source-first clipping (standalone — not part of the topic→video flow)
-    ("clip_source", stage_clip_source),
 ]
 """Ordered list of ``(stage_name, stage_function)`` tuples.
 

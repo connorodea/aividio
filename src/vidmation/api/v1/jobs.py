@@ -6,9 +6,10 @@ Jobs are scoped to the authenticated user by joining through the video's user_id
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from vidmation.api.v1.schemas import (
     ErrorResponse,
@@ -132,11 +133,17 @@ async def cancel_job(
                 detail=f"Cannot cancel job with status '{job.status.value}'",
             )
 
-        job.status = JobStatus.CANCELLED
-        job.completed_at = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc)
         if job.job_type == JobType.CLIP_FROM_SOURCE:
-            video = session.get_one(Video, job.video_id, with_for_update=True)
-            video.status, video.error_message = VideoStatus.FAILED, "Clipping was cancelled"
+            if not JobRepo(session).transition(
+                job.id, (JobStatus.QUEUED, JobStatus.RUNNING), JobStatus.CANCELLED, completed_at=now
+            ):
+                raise HTTPException(409, "The clip job is already finished")
+            video = session.get(Video, job.video_id)
+            if video is not None and clip_jobs.clip_metadata(video).get(clip_jobs.ACTIVE_JOB_KEY) == job.id:
+                video.status, video.error_message = VideoStatus.FAILED, "Clipping was cancelled"
+        else:
+            job.status, job.completed_at = JobStatus.CANCELLED, now
         session.commit()
         session.refresh(job)
 
@@ -180,20 +187,25 @@ async def retry_job(
             )
 
         if original.job_type == JobType.CLIP_FROM_SOURCE:
-            video = session.get_one(Video, original.video_id, with_for_update=True)
-            latest = session.scalar(
-                select(Job.id).where(Job.video_id == video.id, Job.job_type == JobType.CLIP_FROM_SOURCE)
-                .order_by(Job.created_at.desc(), Job.id.desc()).limit(1)
-            )
-            if latest != original.id:
-                raise HTTPException(409, "Retry the latest clip job")
+            video = session.get(Video, original.video_id)
+            if video is None:
+                raise HTTPException(404, "Video not found")
             try:
                 clip_jobs.clip_plan(video)
             except ValueError:
                 raise HTTPException(409, "This clip job has no saved source request") from None
-            new_job = Job(video_id=video.id, job_type=JobType.CLIP_FROM_SOURCE, status=JobStatus.QUEUED)
+            new_id = str(uuid4())
+            metadata = {**clip_jobs.clip_metadata(video), clip_jobs.ACTIVE_JOB_KEY: new_id}
+            updated = session.scalar(
+                update(Video)
+                .where(Video.id == video.id, Video.script_json[clip_jobs.ACTIVE_JOB_KEY].as_string() == original.id)
+                .values(script_json=metadata, status=VideoStatus.DRAFT, error_message=None)
+                .returning(Video.id)
+            )
+            if updated is None:
+                raise HTTPException(409, "Retry the latest clip job")
+            new_job = Job(id=new_id, video_id=video.id, job_type=JobType.CLIP_FROM_SOURCE, status=JobStatus.QUEUED)
             session.add(new_job)
-            video.status, video.error_message = VideoStatus.DRAFT, None
             session.commit()
             return JobResponse.model_validate(new_job)
 

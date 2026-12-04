@@ -17,7 +17,7 @@ from vidmation.models.job import Job, JobStatus, JobType
 from vidmation.models.video import VideoStatus
 from vidmation.pipeline.context import PipelineContext
 from vidmation.pipeline.orchestrator import PipelineError, PipelineOrchestrator
-from vidmation.pipeline.stages import STAGE_REGISTRY
+from vidmation.pipeline.stages import STAGE_REGISTRY, stage_clip_source
 from vidmation.services.clipsmachine import jobs as clip_jobs
 
 if TYPE_CHECKING:
@@ -42,7 +42,6 @@ _JOB_TYPE_STAGES: dict[JobType, list[str]] = {
     JobType.VIDEO_ONLY: ["media_sourcing", "video_assembly"],
     JobType.UPLOAD_ONLY: ["upload"],
     JobType.THUMBNAIL_ONLY: ["thumbnail"],
-    JobType.CLIP_FROM_SOURCE: ["clip_source"],
 }
 
 
@@ -127,13 +126,15 @@ class JobWorker:
         try:
             # Mark job as running with a start time
             job_repo = JobRepo(session)
-            db_job = session.get(Job, job.id, with_for_update=True) if clipping else job_repo.get(job.id)
-            if clipping and (db_job is None or db_job.status != JobStatus.RUNNING):
-                return
-            if db_job:
-                db_job.started_at = datetime.now(timezone.utc)
-                if not clipping:
-                    session.commit()
+            started = datetime.now(timezone.utc)
+            if clipping:
+                if not job_repo.transition(
+                    job.id, (JobStatus.RUNNING,), JobStatus.RUNNING, started_at=started
+                ):
+                    return
+            elif db_job := job_repo.get(job.id):
+                db_job.started_at = started
+                session.commit()
 
             # Load related data
             video_repo = VideoRepo(session)
@@ -150,6 +151,8 @@ class JobWorker:
 
             if clipping:
                 plan = clip_jobs.clip_plan(video)
+                if clip_jobs.clip_metadata(video).get(clip_jobs.ACTIVE_JOB_KEY) != job.id:
+                    raise ValueError("The clip attempt is no longer current")
                 source = clip_jobs.owned_source(session, plan.source_video_id, video.user_id, video.channel_id)
                 if source is None:
                     raise ValueError("The selected source video is unavailable")
@@ -230,6 +233,8 @@ class JobWorker:
 
     def _get_stages_for_job(self, job: Job) -> list[tuple[str, callable]]:
         """Return the filtered stage list based on job type."""
+        if job.job_type == JobType.CLIP_FROM_SOURCE:
+            return [("clip_source", stage_clip_source)]
         allowed = _JOB_TYPE_STAGES.get(job.job_type, [name for name, _ in STAGE_REGISTRY])
         return [(name, fn) for name, fn in STAGE_REGISTRY if name in allowed]
 
@@ -249,21 +254,13 @@ class JobWorker:
         self, session, job_id: str, video_id: str, ctx: PipelineContext, *, clipping: bool = False
     ) -> bool:
         """Commit the job and its provider result together."""
-        job = session.get(Job, job_id, with_for_update=True) if clipping else JobRepo(session).get(job_id)
-        if clipping and (job is None or job.status != JobStatus.RUNNING):
-            return False
+        if clipping:
+            return self._complete_clip(session, job_id, video_id, ctx)
+        job = JobRepo(session).get(job_id)
         video = VideoRepo(session).get(video_id)
         if video is None or job is None:
             raise RuntimeError("Job or video disappeared before completion")
         updates: dict = {}
-
-        if clipping:
-            result = clip_jobs.ClipResultSet.model_validate({"job_id": job_id, "clips": ctx.clip_artifacts})
-            updates["script_json"] = {
-                **(video.script_json or {}),
-                clip_jobs.RESULT_KEY: result.model_dump(mode="json"),
-            }
-            updates["duration_seconds"] = sum(clip.duration_seconds for clip in result.clips)
 
         if ctx.script:
             updates["title"] = ctx.script.get("title", "")
@@ -294,14 +291,39 @@ class JobWorker:
         session.commit()
         return True
 
+    def _complete_clip(self, session, job_id: str, video_id: str, ctx: PipelineContext) -> bool:
+        result = clip_jobs.ClipResultSet.model_validate({"job_id": job_id, "clips": ctx.clip_artifacts})
+        if not JobRepo(session).transition(
+            job_id, (JobStatus.RUNNING,), JobStatus.COMPLETED,
+            completed_at=datetime.now(timezone.utc), current_stage="done", progress_pct=100,
+        ):
+            return False
+        video = VideoRepo(session).get(video_id)
+        if video is None or clip_jobs.clip_metadata(video).get(clip_jobs.ACTIVE_JOB_KEY) != job_id:
+            session.rollback()
+            return False
+        video.script_json = {**clip_jobs.clip_metadata(video), clip_jobs.RESULT_KEY: result.model_dump(mode="json")}
+        video.duration_seconds = sum(clip.duration_seconds for clip in result.clips)
+        video.status, video.error_message = VideoStatus.READY, None
+        session.commit()
+        return True
+
     def _fail_job(self, session, job_id: str, error: str, *, upload_only: bool = False) -> None:
         """Mark a job as failed before pipeline execution."""
         job_repo = JobRepo(session)
         job = job_repo.get(job_id)
         if job and job.job_type == JobType.CLIP_FROM_SOURCE:
-            session.refresh(job, with_for_update=True)
-            if job.status != JobStatus.RUNNING:
+            if not job_repo.transition(
+                job_id, (JobStatus.RUNNING,), JobStatus.FAILED, error_detail=error,
+                completed_at=datetime.now(timezone.utc),
+            ):
                 return
+            video = VideoRepo(session).get(job.video_id)
+            if video is not None and clip_jobs.clip_metadata(video).get(clip_jobs.ACTIVE_JOB_KEY) == job_id:
+                video.status, video.error_message = VideoStatus.FAILED, error
+            session.commit()
+            logger.error("Job %s failed: %s", job_id, error)
+            return
         if job:
             job.status = JobStatus.FAILED
             job.error_detail = error

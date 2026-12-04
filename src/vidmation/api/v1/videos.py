@@ -344,7 +344,7 @@ async def export_video(
                 detail=f"Video is in '{video.status.value}' state. Must be 'ready' to export.",
             )
 
-        if clip_jobs.PLAN_KEY in (video.script_json or {}):
+        if clip_jobs.PLAN_KEY in clip_jobs.clip_metadata(video):
             raise HTTPException(409, "Download individual clips from the clip collection")
 
         # Create an upload job
@@ -385,6 +385,7 @@ def queue_clips(
         except (OSError, ValueError):
             raise HTTPException(409, "The selected source render is unavailable for clipping") from None
         plan = clip_jobs.ClipPlan(source_video_id=video_id, source_sha256=digest, options=options)
+        job_id = str(uuid.uuid4())
         video = Video(
             user_id=user.id,
             channel_id=source.channel_id,
@@ -392,11 +393,14 @@ def queue_clips(
             title=f"Clips from {source.title or source.topic_prompt}"[:500],
             format=VideoFormat.SHORT,
             status=VideoStatus.DRAFT,
-            script_json={clip_jobs.PLAN_KEY: plan.model_dump(mode="json")},
+            script_json={
+                clip_jobs.PLAN_KEY: plan.model_dump(mode="json"),
+                clip_jobs.ACTIVE_JOB_KEY: job_id,
+            },
         )
         session.add(video)
         session.flush()
-        job = Job(video_id=video.id, job_type=JobType.CLIP_FROM_SOURCE, status=JobStatus.QUEUED)
+        job = Job(id=job_id, video_id=video.id, job_type=JobType.CLIP_FROM_SOURCE, status=JobStatus.QUEUED)
         session.add(job)
         session.commit()
         return JobResponse.model_validate(job)
@@ -404,7 +408,7 @@ def queue_clips(
 
 def _clip_result(session, video_id: str, user_id: str) -> clip_jobs.ClipResultSet:
     video = _get_user_video(session, video_id, user_id)
-    receipt = (video.script_json or {}).get(clip_jobs.RESULT_KEY)
+    receipt = clip_jobs.clip_metadata(video).get(clip_jobs.RESULT_KEY)
     if video.status != VideoStatus.READY or receipt is None:
         raise HTTPException(404, "Clip collection is not available")
     return clip_jobs.ClipResultSet.model_validate(receipt)
