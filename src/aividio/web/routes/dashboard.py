@@ -24,14 +24,14 @@ async def dashboard(request: Request):
         job_repo = JobRepo(session)
         channel_repo = ChannelRepo(session)
 
-        recent_videos = video_repo.list_all(limit=10)
-        active_jobs = job_repo.list_all(status=JobStatus.RUNNING, limit=5)
-        queued_jobs = job_repo.list_all(status=JobStatus.QUEUED, limit=5)
+        recent_videos = video_repo.list_all(limit=10, include_clips=False)
+        active_jobs = job_repo.list_all(status=JobStatus.RUNNING, limit=5, include_clips=False)
+        queued_jobs = job_repo.list_all(status=JobStatus.QUEUED, limit=5, include_clips=False)
         channels = channel_repo.list_all()
 
         stats = {
-            "total_videos": len(video_repo.list_all(limit=1000)),
-            "uploaded_videos": len(video_repo.list_all(status=VideoStatus.UPLOADED, limit=1000)),
+            "total_videos": len(video_repo.list_all(limit=1000, include_clips=False)),
+            "uploaded_videos": len(video_repo.list_all(status=VideoStatus.UPLOADED, limit=1000, include_clips=False)),
             "active_jobs": len(active_jobs),
             "queued_jobs": len(queued_jobs),
             "channels": len(channels),

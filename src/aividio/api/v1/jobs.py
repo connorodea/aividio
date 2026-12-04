@@ -6,9 +6,10 @@ Jobs are scoped to the authenticated user by joining through the video's user_id
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from aividio.api.v1.schemas import (
     ErrorResponse,
@@ -24,6 +25,7 @@ from aividio.db.repos import JobRepo, VideoRepo
 from aividio.models.job import Job, JobStatus, JobType
 from aividio.models.user import User
 from aividio.models.video import Video, VideoStatus
+from aividio.services.clipsmachine import jobs as clip_jobs
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -123,7 +125,7 @@ async def cancel_job(
     """Cancel a queued or running job."""
     session = get_session()
     try:
-        job = _get_user_job(session, job_id, user.id)
+        job = _get_user_job(session, job_id, user.id, lock=True)
 
         if job.status not in (JobStatus.QUEUED, JobStatus.RUNNING):
             raise HTTPException(
@@ -131,8 +133,17 @@ async def cancel_job(
                 detail=f"Cannot cancel job with status '{job.status.value}'",
             )
 
-        job.status = JobStatus.CANCELLED
-        job.completed_at = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc)
+        if job.job_type == JobType.CLIP_FROM_SOURCE:
+            if not JobRepo(session).transition(
+                job.id, (JobStatus.QUEUED, JobStatus.RUNNING), JobStatus.CANCELLED, completed_at=now
+            ):
+                raise HTTPException(409, "The clip job is already finished")
+            video = session.get(Video, job.video_id)
+            if video is not None and clip_jobs.clip_metadata(video).get(clip_jobs.ACTIVE_JOB_KEY) == job.id:
+                video.status, video.error_message = VideoStatus.FAILED, "Clipping was cancelled"
+        else:
+            job.status, job.completed_at = JobStatus.CANCELLED, now
         session.commit()
         session.refresh(job)
 
@@ -167,13 +178,36 @@ async def retry_job(
     """Retry a failed or cancelled job, creating a new job record."""
     session = get_session()
     try:
-        original = _get_user_job(session, job_id, user.id)
+        original = _get_user_job(session, job_id, user.id, lock=True)
 
         if original.status not in (JobStatus.FAILED, JobStatus.CANCELLED):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Only FAILED or CANCELLED jobs can be retried (current: {original.status.value})",
             )
+
+        if original.job_type == JobType.CLIP_FROM_SOURCE:
+            video = session.get(Video, original.video_id)
+            if video is None:
+                raise HTTPException(404, "Video not found")
+            try:
+                clip_jobs.clip_plan(video)
+            except ValueError:
+                raise HTTPException(409, "This clip job has no saved source request") from None
+            new_id = str(uuid4())
+            metadata = {**clip_jobs.clip_metadata(video), clip_jobs.ACTIVE_JOB_KEY: new_id}
+            updated = session.scalar(
+                update(Video)
+                .where(Video.id == video.id, Video.script_json[clip_jobs.ACTIVE_JOB_KEY].as_string() == original.id)
+                .values(script_json=metadata, status=VideoStatus.DRAFT, error_message=None)
+                .returning(Video.id)
+            )
+            if updated is None:
+                raise HTTPException(409, "Retry the latest clip job")
+            new_job = Job(id=new_id, video_id=video.id, job_type=JobType.CLIP_FROM_SOURCE, status=JobStatus.QUEUED)
+            session.add(new_job)
+            session.commit()
+            return JobResponse.model_validate(new_job)
 
         job_repo = JobRepo(session)
         new_job = job_repo.create(
@@ -285,7 +319,7 @@ async def get_job_logs(
 # ---------------------------------------------------------------------------
 
 
-def _get_user_job(session, job_id: str, user_id: str) -> Job:
+def _get_user_job(session, job_id: str, user_id: str, *, lock: bool = False) -> Job:
     """Load a job and verify it belongs to a video owned by the given user.
 
     Raises 404 if the job doesn't exist or the associated video isn't owned by the user.
@@ -298,6 +332,8 @@ def _get_user_job(session, job_id: str, user_id: str) -> Job:
             Video.user_id == user_id,
         )
     )
+    if lock:
+        stmt = stmt.with_for_update(of=Job)
     job = session.scalars(stmt).first()
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")

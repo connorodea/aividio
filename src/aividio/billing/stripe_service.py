@@ -330,10 +330,6 @@ class StripeService:
             db.commit()
             logger.warning("Payment failed for user %s — marked past_due", user.id[:8])
 
-            # Send dunning email
-            from aividio.notifications.email import send_payment_failed_email
-
-            send_payment_failed_email(to=user.email)
         except Exception:
             db.rollback()
             logger.exception("Failed to process invoice.payment_failed")

@@ -27,10 +27,11 @@ class TestSettings:
         monkeypatch.delenv("AIVIDIO_DEFAULT_IMAGE_PROVIDER", raising=False)
         monkeypatch.delenv("AIVIDIO_DEFAULT_VIDEO_FORMAT", raising=False)
         settings = Settings(_env_file=None)
-        assert settings.database_url == "sqlite:///data/aividio.db"
+        assert settings.database_url == "sqlite:///data/vidmation.db"
         assert settings.web_port == 8000
         assert settings.default_llm_provider == "claude"
-        assert settings.default_tts_provider == "elevenlabs"
+        assert settings.default_tts_provider == "fish_audio"
+        assert settings.fish_audio_model == "s2.1-pro-free"
         assert settings.default_video_format == "landscape"
         assert settings.use_redis is False
 
@@ -43,6 +44,24 @@ class TestSettings:
     def test_settings_default_budget(self):
         settings = Settings(_env_file=None)
         assert settings.monthly_budget == 100.0
+
+    def test_settings_preserve_legacy_env_and_local_file_precedence(self, monkeypatch, tmp_path):
+        config = tmp_path / "compat.env"
+        config.write_text(
+            "VIDMATION_WEB_PORT=9010\nAIVIDIO_WEB_PORT=9020\nVIDMATION_FISH_AUDIO_MODEL=s3-pro-free\n",
+            encoding="utf-8",
+        )
+        for prefix in ("AIVIDIO_", "VIDMATION_"):
+            monkeypatch.delenv(prefix + "WEB_PORT", raising=False)
+            monkeypatch.delenv(prefix + "FISH_AUDIO_MODEL", raising=False)
+        settings = Settings(_env_file=config)
+        assert settings.web_port == 9020
+        assert settings.fish_audio_model == "s3-pro-free"
+
+        monkeypatch.setenv("VIDMATION_WEB_PORT", "9030")
+        assert Settings(_env_file=config).web_port == 9030
+        monkeypatch.setenv("AIVIDIO_WEB_PORT", "9040")
+        assert Settings(_env_file=config).web_port == 9040
 
 
 class TestChannelProfileDefaults:
@@ -57,7 +76,7 @@ class TestChannelProfileDefaults:
     def test_default_voice_config(self):
         profile = ChannelProfile()
         assert isinstance(profile.voice, VoiceConfig)
-        assert profile.voice.provider == "elevenlabs"
+        assert profile.voice.provider is None
         assert profile.voice.stability == 0.5
 
     def test_default_video_config(self):
@@ -98,7 +117,7 @@ class TestLoadProfile:
         assert profile.name == "Default Channel"
         assert profile.niche == "educational"
         assert profile.video.format == "landscape"
-        assert profile.voice.provider == "elevenlabs"
+        assert profile.voice.provider is None
 
     def test_load_profile_from_custom_yaml(self, tmp_dir):
         custom = {

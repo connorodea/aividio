@@ -11,10 +11,11 @@ Configuration (env vars with AIVIDIO_ prefix):
 from __future__ import annotations
 
 import logging
-import os
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+
+from aividio.config.settings import env_value
 
 logger = logging.getLogger("aividio.notifications.email")
 
@@ -231,18 +232,18 @@ class EmailNotifier:
     """
 
     def __init__(self) -> None:
-        self.provider = os.getenv("AIVIDIO_EMAIL_PROVIDER", "resend").lower()
-        self.from_address = os.getenv("AIVIDIO_EMAIL_FROM", "noreply@aividio.io")
+        self.provider = env_value("EMAIL_PROVIDER", "resend").lower()
+        self.from_address = env_value("EMAIL_FROM", "noreply@aividio.io")
         self.to_addresses = [
             addr.strip()
-            for addr in os.getenv("AIVIDIO_EMAIL_TO", "").split(",")
+            for addr in env_value("EMAIL_TO", "").split(",")
             if addr.strip()
         ]
-        self._resend_api_key = os.getenv("AIVIDIO_RESEND_API_KEY", "")
-        self._smtp_host = os.getenv("AIVIDIO_SMTP_HOST", "")
-        self._smtp_port = int(os.getenv("AIVIDIO_SMTP_PORT", "587"))
-        self._smtp_user = os.getenv("AIVIDIO_SMTP_USER", "")
-        self._smtp_password = os.getenv("AIVIDIO_SMTP_PASSWORD", "")
+        self._resend_api_key = env_value("RESEND_API_KEY", "")
+        self._smtp_host = env_value("SMTP_HOST", "")
+        self._smtp_port = int(env_value("SMTP_PORT", "587"))
+        self._smtp_user = env_value("SMTP_USER", "")
+        self._smtp_password = env_value("SMTP_PASSWORD", "")
 
     @property
     def is_configured(self) -> bool:

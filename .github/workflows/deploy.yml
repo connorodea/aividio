@@ -1,4 +1,4 @@
-name: Deploy AIVIDIO
+name: Deploy VIDMATION
 
 on:
   push:

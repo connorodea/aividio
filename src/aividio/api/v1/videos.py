@@ -7,8 +7,10 @@ Supports both JWT auth (primary) and API key auth (legacy/programmatic).
 from __future__ import annotations
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 
 from aividio.api.v1.schemas import (
@@ -16,6 +18,7 @@ from aividio.api.v1.schemas import (
     BatchItemResponse,
     BatchResponse,
     ErrorResponse,
+    JobResponse,
     VideoCreateRequest,
     VideoExportRequest,
     VideoExportResponse,
@@ -25,12 +28,14 @@ from aividio.api.v1.schemas import (
 )
 from aividio.api.webhooks import WebhookManager
 from aividio.auth.dependencies import require_active_user
+from aividio.config.settings import get_settings
 from aividio.db.engine import get_session
 from aividio.db.repos import JobRepo, VideoRepo
 from aividio.models.channel import Channel
 from aividio.models.job import Job, JobStatus, JobType
 from aividio.models.user import User
 from aividio.models.video import Video, VideoFormat, VideoStatus
+from aividio.services.clipsmachine import jobs as clip_jobs
 
 router = APIRouter(prefix="/videos", tags=["videos"])
 
@@ -339,6 +344,9 @@ async def export_video(
                 detail=f"Video is in '{video.status.value}' state. Must be 'ready' to export.",
             )
 
+        if clip_jobs.PLAN_KEY in clip_jobs.clip_metadata(video):
+            raise HTTPException(409, "Download individual clips from the clip collection")
+
         # Create an upload job
         job_repo = JobRepo(session)
         job = job_repo.create(
@@ -357,6 +365,79 @@ async def export_video(
 
     finally:
         session.close()
+
+
+@router.post("/{video_id}/clips", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
+def queue_clips(
+    video_id: uuid.UUID,
+    options: clip_jobs.ClipOptions,
+    user: User = Depends(require_active_user),
+):
+    """Queue a clip collection from a completed render owned by this user."""
+    with get_session() as session:
+        source = _get_user_video(session, str(video_id), user.id)
+        if clip_jobs.owned_source(session, video_id, user.id, source.channel_id) is None:
+            raise HTTPException(404, "Video not found")
+        settings = get_settings()
+        try:
+            path = clip_jobs.source_path(settings, source)
+            digest, _ = clip_jobs.fingerprint(path, clip_jobs.MAX_SOURCE_BYTES)
+        except (OSError, ValueError):
+            raise HTTPException(409, "The selected source render is unavailable for clipping") from None
+        plan = clip_jobs.ClipPlan(source_video_id=video_id, source_sha256=digest, options=options)
+        job_id = str(uuid.uuid4())
+        video = Video(
+            user_id=user.id,
+            channel_id=source.channel_id,
+            topic_prompt=source.topic_prompt,
+            title=f"Clips from {source.title or source.topic_prompt}"[:500],
+            format=VideoFormat.SHORT,
+            status=VideoStatus.DRAFT,
+            script_json={
+                clip_jobs.PLAN_KEY: plan.model_dump(mode="json"),
+                clip_jobs.ACTIVE_JOB_KEY: job_id,
+            },
+        )
+        session.add(video)
+        session.flush()
+        job = Job(id=job_id, video_id=video.id, job_type=JobType.CLIP_FROM_SOURCE, status=JobStatus.QUEUED)
+        session.add(job)
+        session.commit()
+        return JobResponse.model_validate(job)
+
+
+def _clip_result(session, video_id: str, user_id: str) -> clip_jobs.ClipResultSet:
+    video = _get_user_video(session, video_id, user_id)
+    receipt = clip_jobs.clip_metadata(video).get(clip_jobs.RESULT_KEY)
+    if video.status != VideoStatus.READY or receipt is None:
+        raise HTTPException(404, "Clip collection is not available")
+    return clip_jobs.ClipResultSet.model_validate(receipt)
+
+
+@router.get("/{video_id}/clips", response_model=clip_jobs.ClipResultSet)
+def list_clips(video_id: uuid.UUID, user: User = Depends(require_active_user)):
+    with get_session() as session:
+        return _clip_result(session, str(video_id), user.id)
+
+
+@router.get("/{video_id}/clips/{index}")
+def download_clip(video_id: uuid.UUID, index: Annotated[int, Path(ge=1, le=8)], user: User = Depends(require_active_user)):
+    with get_session() as session:
+        result = _clip_result(session, str(video_id), user.id)
+        clip = next((clip for clip in result.clips if clip.index == index), None)
+        if clip is None:
+            raise HTTPException(404, "Clip not found")
+        try:
+            attempt = clip_jobs.attempt_directory(get_settings(), str(video_id), str(result.job_id))
+            folder = attempt / "clips"
+            path = folder / clip_jobs.clip_filename(index)
+            if folder.is_symlink():
+                raise ValueError("Clip workspace no longer matches")
+            if clip_jobs.fingerprint(path, clip_jobs.MAX_CLIP_BYTES) != (clip.sha256, clip.size_bytes):
+                raise ValueError("Clip contents no longer match")
+        except (OSError, ValueError):
+            raise HTTPException(404, "Clip not found") from None
+        return FileResponse(path, filename=path.name, media_type="video/mp4")
 
 
 # ---------------------------------------------------------------------------

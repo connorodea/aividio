@@ -7,8 +7,9 @@ Configuration:
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
+
+from aividio.config.settings import env_value
 
 logger = logging.getLogger("aividio.notifications.discord")
 
@@ -42,7 +43,7 @@ class DiscordNotifier:
     """
 
     def __init__(self) -> None:
-        self.webhook_url = os.getenv("AIVIDIO_DISCORD_WEBHOOK_URL", "")
+        self.webhook_url = env_value("DISCORD_WEBHOOK_URL", "")
 
     @property
     def is_configured(self) -> bool:

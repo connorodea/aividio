@@ -2,20 +2,51 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource, SettingsConfigDict
+
+_ENV_PREFIX = "AIVIDIO_"
+_LEGACY_ENV_PREFIX = "VIDMATION_"
+
+
+def env_value(name: str, default: str = "") -> str:
+    """Read a process environment setting with the previous prefix as a fallback."""
+    return os.environ.get(_ENV_PREFIX + name, os.environ.get(_LEGACY_ENV_PREFIX + name, default))
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
-        env_prefix="AIVIDIO_",
+        env_prefix=_ENV_PREFIX,
         env_file_encoding="utf-8",
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # Normalize each source on its own so process env still wins over .env.
+        # When both names are present in one source, the current prefix wins.
+        for source in (env_settings, dotenv_settings):
+            if isinstance(source, EnvSettingsSource):
+                current = _ENV_PREFIX if source.case_sensitive else _ENV_PREFIX.lower()
+                legacy = _LEGACY_ENV_PREFIX if source.case_sensitive else _LEGACY_ENV_PREFIX.lower()
+                variables = dict(source.env_vars)
+                for key in tuple(variables):
+                    if key.startswith(legacy):
+                        variables.setdefault(current + key[len(legacy):], variables.pop(key))
+                source.env_vars = variables
+        return init_settings, env_settings, dotenv_settings, file_secret_settings
 
     # --- LLM Providers ---
     anthropic_api_key: SecretStr = SecretStr("")
@@ -23,6 +54,9 @@ class Settings(BaseSettings):
 
     # --- TTS ---
     elevenlabs_api_key: SecretStr = SecretStr("")
+    fish_audio_api_key: SecretStr = SecretStr("")
+    fish_audio_model: Literal["s2.1-pro-free", "s3-pro-free", "s2.1-pro", "s3-pro", "s2-pro", "drama-3", "s1"] = "s2.1-pro-free"
+    fish_audio_reference_id: str = ""
 
     # --- AI Model Platforms ---
     replicate_api_token: SecretStr = SecretStr("")
@@ -33,7 +67,7 @@ class Settings(BaseSettings):
     pixabay_api_key: SecretStr = SecretStr("")
 
     # --- Database ---
-    database_url: str = "sqlite:///data/aividio.db"
+    database_url: str = "sqlite:///data/vidmation.db"
 
     # --- Web ---
     secret_key: SecretStr = SecretStr("change-me-in-production")
@@ -46,7 +80,7 @@ class Settings(BaseSettings):
 
     # --- Defaults ---
     default_llm_provider: Literal["claude", "openai"] = "claude"
-    default_tts_provider: Literal["elevenlabs", "openai"] = "elevenlabs"
+    default_tts_provider: Literal["fish_audio", "elevenlabs", "openai"] = "fish_audio"
     default_image_provider: Literal["dalle", "replicate", "fal"] = "dalle"
     default_video_format: Literal["landscape", "portrait"] = "landscape"
 

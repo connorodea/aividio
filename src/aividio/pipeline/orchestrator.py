@@ -10,9 +10,10 @@ from typing import TYPE_CHECKING, Callable
 from aividio.config.settings import Settings, get_settings
 from aividio.db.engine import get_session
 from aividio.db.repos import JobRepo, VideoRepo
-from aividio.models.job import JobStatus
+from aividio.models.job import JobStatus, JobType
 from aividio.models.video import VideoStatus
 from aividio.pipeline.stages import STAGE_REGISTRY
+from aividio.services.clipsmachine import jobs as clip_jobs
 
 if TYPE_CHECKING:
     from aividio.pipeline.context import PipelineContext
@@ -57,6 +58,7 @@ class PipelineOrchestrator:
         *,
         job_id: str | None = None,
         start_from: str | None = None,
+        mark_complete: bool = True,
     ) -> PipelineContext:
         """Execute pipeline stages on *context*.
 
@@ -71,6 +73,8 @@ class PipelineOrchestrator:
         Raises:
             PipelineError: On any stage failure (context is saved first).
         """
+        if start_from is not None:
+            self.get_stages_from(start_from)
         total = len(self.stages)
         skipping = start_from is not None
 
@@ -105,7 +109,7 @@ class PipelineOrchestrator:
                 logger.error("Stage '%s' failed: %s", name, exc, exc_info=True)
                 # Save context for post-mortem / resume
                 self._save_context(context)
-                self._record_failure(job_id, context.video_id, name, exc)
+                self._record_failure(job_id, context.video_id, name, exc, upload_only=context.upload_only)
                 raise PipelineError(name, exc) from exc
 
             elapsed = time.monotonic() - t0
@@ -117,7 +121,8 @@ class PipelineOrchestrator:
             logger.info("Stage '%s' completed in %.1fs", name, elapsed)
 
         # All stages done
-        self._mark_complete(job_id, context.video_id)
+        if mark_complete:
+            self._mark_complete(job_id, context.video_id)
         logger.info("Pipeline completed for video=%s", context.video_id)
 
         return context
@@ -171,6 +176,8 @@ class PipelineOrchestrator:
         video_id: str,
         stage: str,
         exc: Exception,
+        *,
+        upload_only: bool = False,
     ) -> None:
         """Record pipeline failure in both Job and Video records."""
         try:
@@ -180,17 +187,28 @@ class PipelineOrchestrator:
             if job_id:
                 job_repo = JobRepo(session)
                 job = job_repo.get(job_id)
+                if job and job.job_type == JobType.CLIP_FROM_SOURCE:
+                    if job_repo.transition(
+                        job_id, (JobStatus.RUNNING,), JobStatus.FAILED,
+                        error_detail=error_msg, completed_at=datetime.now(timezone.utc),
+                    ):
+                        video = VideoRepo(session).get(video_id)
+                        if video is not None and clip_jobs.clip_metadata(video).get(clip_jobs.ACTIVE_JOB_KEY) == job_id:
+                            video.status, video.error_message = VideoStatus.FAILED, error_msg
+                        session.commit()
+                    session.close()
+                    return
                 if job:
                     job.status = JobStatus.FAILED
                     job.error_detail = error_msg
                     job.completed_at = datetime.now(timezone.utc)
 
-            video_repo = VideoRepo(session)
-            video_repo.update_status(
-                video_id,
-                VideoStatus.FAILED,
-                error_message=error_msg,
-            )
+            if not upload_only:
+                VideoRepo(session).update_status(
+                    video_id,
+                    VideoStatus.FAILED,
+                    error_message=error_msg,
+                )
 
             session.commit()
             session.close()

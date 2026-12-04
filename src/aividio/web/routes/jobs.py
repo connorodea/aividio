@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 
 from aividio.db.engine import get_session
 from aividio.db.repos import JobRepo
-from aividio.models.job import JobStatus
+from aividio.models.job import JobStatus, JobType
 from aividio.web.templating import get_templates
 
 router = APIRouter()
@@ -21,7 +21,7 @@ async def job_list(request: Request, status: str | None = None):
     try:
         repo = JobRepo(session)
         filter_status = JobStatus(status) if status else None
-        jobs = repo.list_all(status=filter_status, limit=50)
+        jobs = repo.list_all(status=filter_status, limit=50, include_clips=False)
         return templates.TemplateResponse(
             "jobs/list.html",
             {
@@ -43,7 +43,7 @@ async def job_detail(request: Request, job_id: str):
     try:
         repo = JobRepo(session)
         job = repo.get(job_id)
-        if not job:
+        if not job or job.job_type == JobType.CLIP_FROM_SOURCE:
             return HTMLResponse("Job not found", status_code=404)
         return templates.TemplateResponse(
             "jobs/detail.html",

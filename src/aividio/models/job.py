@@ -18,6 +18,7 @@ class JobType(str, enum.Enum):
     VIDEO_ONLY = "video_only"
     UPLOAD_ONLY = "upload_only"
     THUMBNAIL_ONLY = "thumbnail_only"
+    CLIP_FROM_SOURCE = "clip_from_source"  # clip an existing video (clipsmachine)
 
 
 class JobStatus(str, enum.Enum):

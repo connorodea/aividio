@@ -17,7 +17,7 @@ from aividio.cli.theme import (
 )
 from aividio.db.engine import get_session, init_db
 from aividio.db.repos import JobRepo, VideoRepo
-from aividio.models.job import JobStatus
+from aividio.models.job import JobStatus, JobType
 
 job_app = typer.Typer(no_args_is_help=True)
 
@@ -142,6 +142,11 @@ def job_cancel(
 
     if job is None:
         error(f"Job '{job_id}' not found.")
+        session.close()
+        raise typer.Exit(1)
+
+    if job.job_type == JobType.CLIP_FROM_SOURCE:
+        error("Manage clip cancellation through the signed-in API.")
         session.close()
         raise typer.Exit(1)
 

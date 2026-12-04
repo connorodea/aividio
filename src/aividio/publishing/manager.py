@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from aividio.config.settings import env_value
 from aividio.db.engine import get_session
 from aividio.models.video import Video, VideoStatus
 
@@ -171,8 +172,7 @@ class PublishManager:
                 raise ValueError(f"Video '{video_id}' has no rendered file")
 
             # Check for TikTok credentials
-            import os
-            tiktok_access_token = os.getenv("AIVIDIO_TIKTOK_ACCESS_TOKEN", "")
+            tiktok_access_token = env_value("TIKTOK_ACCESS_TOKEN", "")
             if not tiktok_access_token:
                 raise NotImplementedError(
                     "TikTok publishing requires AIVIDIO_TIKTOK_ACCESS_TOKEN. "
@@ -252,9 +252,8 @@ class PublishManager:
             if not video.file_path:
                 raise ValueError(f"Video '{video_id}' has no rendered file")
 
-            import os
-            ig_access_token = os.getenv("AIVIDIO_INSTAGRAM_ACCESS_TOKEN", "")
-            ig_account_id = os.getenv("AIVIDIO_INSTAGRAM_ACCOUNT_ID", "")
+            ig_access_token = env_value("INSTAGRAM_ACCESS_TOKEN", "")
+            ig_account_id = env_value("INSTAGRAM_ACCOUNT_ID", "")
 
             if not ig_access_token or not ig_account_id:
                 raise NotImplementedError(
@@ -266,7 +265,7 @@ class PublishManager:
 
             # The video must be hosted at a public URL for Instagram's API.
             # In production, this would upload to a CDN/S3 first.
-            video_url = os.getenv("AIVIDIO_PUBLIC_BASE_URL", "")
+            video_url = env_value("PUBLIC_BASE_URL", "")
             if not video_url:
                 raise NotImplementedError(
                     "Instagram publishing requires AIVIDIO_PUBLIC_BASE_URL to serve "

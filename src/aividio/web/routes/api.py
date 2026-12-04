@@ -8,7 +8,7 @@ from fastapi import APIRouter
 
 from aividio.db.engine import get_session
 from aividio.db.repos import JobRepo
-from aividio.models.job import JobStatus
+from aividio.models.job import JobStatus, JobType
 
 router = APIRouter()
 
@@ -20,7 +20,7 @@ async def job_progress(job_id: str):
     try:
         repo = JobRepo(session)
         job = repo.get(job_id)
-        if not job:
+        if not job or job.job_type == JobType.CLIP_FROM_SOURCE:
             return {"error": "Job not found"}
         return {
             "id": job.id,
@@ -42,7 +42,7 @@ async def job_cancel(job_id: str):
     try:
         repo = JobRepo(session)
         job = repo.get(job_id)
-        if not job:
+        if not job or job.job_type == JobType.CLIP_FROM_SOURCE:
             return {"error": "Job not found"}
         if job.status in (JobStatus.QUEUED, JobStatus.RUNNING):
             job.status = JobStatus.CANCELLED
@@ -61,7 +61,7 @@ async def job_retry(job_id: str):
     try:
         repo = JobRepo(session)
         job = repo.get(job_id)
-        if not job:
+        if not job or job.job_type == JobType.CLIP_FROM_SOURCE:
             return {"error": "Job not found"}
         if job.status != JobStatus.FAILED:
             return {"error": "Can only retry failed jobs"}

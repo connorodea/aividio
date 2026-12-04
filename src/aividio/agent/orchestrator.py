@@ -437,17 +437,16 @@ class AgentOrchestrator:
             {
                 "name": "generate_voiceover",
                 "description": (
-                    "Convert the script narration into speech audio using a TTS provider. "
-                    "ElevenLabs offers the most natural voices; OpenAI is cheaper."
+                    "Convert the script narration into speech audio. Leave the provider unset to use "
+                    "the channel or workspace setting. Select another provider only when explicitly requested."
                 ),
                 "input_schema": {
                     "type": "object",
                     "properties": {
                         "provider": {
                             "type": "string",
-                            "description": "TTS provider to use.",
-                            "enum": ["elevenlabs", "openai", "replicate", "fal"],
-                            "default": "elevenlabs",
+                            "description": "Optional TTS provider override.",
+                            "enum": ["fish_audio", "elevenlabs", "openai", "replicate", "fal"],
                         },
                     },
                     "required": [],

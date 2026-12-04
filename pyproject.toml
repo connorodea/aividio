@@ -101,9 +101,10 @@ dev = ["pytest>=8.0", "pytest-asyncio", "ruff", "mypy"]
 
 [project.scripts]
 aividio = "aividio.cli.app:app"
+vidmation = "aividio.cli.app:app"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/aividio"]
+packages = ["src/aividio", "src/vidmation"]
 
 [tool.ruff]
 target-version = "py311"

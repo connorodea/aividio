@@ -349,7 +349,7 @@ def generate_voiceover(
     output_path = Path(output) if output else Path("voiceover.mp3")
 
     with spinner("Synthesising voiceover..."):
-        tts = create_tts_provider(settings=settings)
+        tts = create_tts_provider(provider=profile.voice.provider, settings=settings)
         audio_path, duration = tts.synthesize(
             text=full_narration,
             output_path=output_path,

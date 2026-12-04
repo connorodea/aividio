@@ -20,13 +20,18 @@ def create_tts_provider(
     """Factory: return a TTSProvider for the requested backend.
 
     Args:
-        provider: ``"elevenlabs"``, ``"openai"``, ``"replicate"``, or
-            ``"fal"``.  Falls back to ``settings.default_tts_provider``
+        provider: ``"fish_audio"``, ``"elevenlabs"``, ``"openai"``, ``"replicate"``,
+            or ``"fal"``. Falls back to ``settings.default_tts_provider``
             when *None*.
         settings: Optional settings override.
     """
     settings = settings or get_settings()
     provider = provider or settings.default_tts_provider
+
+    if provider == "fish_audio":
+        from aividio.services.tts.fish_audio import FishAudioTTS
+
+        return FishAudioTTS(settings=settings)
 
     if provider == "elevenlabs":
         from aividio.services.tts.elevenlabs import ElevenLabsTTS

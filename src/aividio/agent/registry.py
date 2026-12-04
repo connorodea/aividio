@@ -411,10 +411,13 @@ class ToolRegistry:
     # ===================================================================
 
     def _register_tts_tools(self) -> None:
+        profile_provider = self.profile.voice.provider or self.settings.default_tts_provider
+        providers = ["fish_audio", "elevenlabs", "openai", "replicate", "fal"]
+
         # -- synthesize_speech ---------------------------------------------
         def _synthesize_speech(
             text: str,
-            provider: str = "elevenlabs",
+            provider: str | None = None,
             voice_id: str = "",
             output_path: str = "",
             speed: float = 1.0,
@@ -423,10 +426,11 @@ class ToolRegistry:
             from aividio.config.profiles import VoiceConfig
             from aividio.services.tts import create_tts_provider
 
+            provider = provider or profile_provider
             tts = create_tts_provider(provider=provider, settings=self.settings)
             vc = VoiceConfig(
                 provider=provider,
-                voice_id=voice_id or self.profile.voice.voice_id,
+                voice_id=voice_id or (self.profile.voice.voice_id if provider == profile_provider else ""),
                 stability=self.profile.voice.stability,
                 similarity_boost=self.profile.voice.similarity_boost,
                 speed=speed,
@@ -439,8 +443,7 @@ class ToolRegistry:
             ToolDefinition(
                 name="synthesize_speech",
                 description=(
-                    "Convert text to speech audio using ElevenLabs, OpenAI, Replicate, "
-                    "or fal.ai TTS. Returns the audio file path and duration in seconds."
+                    "Generate speech using the selected voice provider. Returns the audio file path and duration."
                 ),
                 category="tts",
                 input_schema={
@@ -453,9 +456,9 @@ class ToolRegistry:
                         },
                         "provider": {
                             "type": "string",
-                            "enum": ["elevenlabs", "openai", "replicate", "fal"],
+                            "enum": providers,
                             "description": "TTS provider to use.",
-                            "default": "elevenlabs",
+                            "default": profile_provider,
                         },
                         "voice_id": {
                             "type": "string",
@@ -476,14 +479,14 @@ class ToolRegistry:
                 },
                 executor=_synthesize_speech,
                 cost_estimate=0.01,
-                requires_api_key="elevenlabs_api_key",
             )
         )
 
         # -- list_voices ---------------------------------------------------
-        def _list_voices(provider: str = "elevenlabs", **kwargs: Any) -> str:
+        def _list_voices(provider: str | None = None, **kwargs: Any) -> str:
             from aividio.services.tts import create_tts_provider
 
+            provider = provider or profile_provider
             tts = create_tts_provider(provider=provider, settings=self.settings)
             voices = tts.list_voices()
             return json.dumps(voices, default=str)
@@ -491,16 +494,16 @@ class ToolRegistry:
         self._register(
             ToolDefinition(
                 name="list_voices",
-                description="List all available voices for a TTS provider.",
+                description="List voices available from the selected TTS provider.",
                 category="tts",
                 input_schema={
                     "type": "object",
                     "properties": {
                         "provider": {
                             "type": "string",
-                            "enum": ["elevenlabs", "openai", "replicate", "fal"],
+                            "enum": providers,
                             "description": "TTS provider.",
-                            "default": "elevenlabs",
+                            "default": profile_provider,
                         },
                     },
                 },
@@ -616,7 +619,7 @@ class ToolRegistry:
         def _synthesize_section(
             section_index: int,
             sections: str,
-            provider: str = "elevenlabs",
+            provider: str | None = None,
             output_dir: str = "",
             **kwargs: Any,
         ) -> str:
@@ -630,10 +633,11 @@ class ToolRegistry:
             section = sections_list[section_index]
             text = section.get("narration", section.get("text", ""))
 
+            provider = provider or profile_provider
             tts = create_tts_provider(provider=provider, settings=self.settings)
             vc = VoiceConfig(
                 provider=provider,
-                voice_id=self.profile.voice.voice_id,
+                voice_id=self.profile.voice.voice_id if provider == profile_provider else "",
                 stability=self.profile.voice.stability,
                 similarity_boost=self.profile.voice.similarity_boost,
                 speed=self.profile.voice.speed,
@@ -672,8 +676,8 @@ class ToolRegistry:
                         },
                         "provider": {
                             "type": "string",
-                            "enum": ["elevenlabs", "openai", "replicate", "fal"],
-                            "default": "elevenlabs",
+                            "enum": providers,
+                            "default": profile_provider,
                         },
                         "output_dir": {
                             "type": "string",
@@ -2207,7 +2211,7 @@ class ToolRegistry:
     # ===================================================================
 
     def _register_platform_tools(self) -> None:
-        def _make_export_tool(platform_name: str, description: str) -> Callable[..., str]:
+        def _make_export_tool(platform_name: str) -> Callable[..., str]:
             def _export(video_path: str, output_dir: str = "", **kwargs: Any) -> str:
                 from aividio.platforms.exporter import MultiPlatformExporter
 

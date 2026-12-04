@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from aividio.models.channel import Channel
-from aividio.models.job import Job, JobStatus
-from aividio.models.video import Video, VideoStatus
+from aividio.models.job import Job, JobStatus, JobType
+from aividio.models.video import CLIP_PLAN_KEY, Video, VideoStatus
 
 
 class ChannelRepo:
@@ -90,8 +90,10 @@ class VideoRepo:
         )
         return list(self.session.scalars(stmt).all())
 
-    def list_all(self, status: VideoStatus | None = None, limit: int = 50) -> list[Video]:
+    def list_all(self, status: VideoStatus | None = None, limit: int = 50, *, include_clips: bool = True) -> list[Video]:
         stmt = select(Video).order_by(Video.created_at.desc()).limit(limit)
+        if not include_clips:
+            stmt = stmt.where(Video.script_json[CLIP_PLAN_KEY].as_string().is_(None))
         if status:
             stmt = stmt.where(Video.status == status)
         return list(self.session.scalars(stmt).all())
@@ -121,6 +123,18 @@ class JobRepo:
     def get(self, job_id: str) -> Job | None:
         return self.session.get(Job, job_id)
 
+    def transition(
+        self, job_id: str, expected: tuple[JobStatus, ...], status: JobStatus, **changes
+    ) -> bool:
+        """Compare and set a job state in the caller's transaction."""
+        statement = (
+            update(Job)
+            .where(Job.id == job_id, Job.status.in_(expected))
+            .values(status=status, **changes)
+            .returning(Job.id)
+        )
+        return self.session.scalar(statement) is not None
+
     def claim_next(self) -> Job | None:
         """Claim the next queued job. SQLite-compatible (no SKIP LOCKED)."""
         stmt = (
@@ -129,15 +143,21 @@ class JobRepo:
             .order_by(Job.created_at.asc())
             .limit(1)
         )
-        job = self.session.scalars(stmt).first()
-        if job:
-            job.status = JobStatus.RUNNING
-            self.session.commit()
-            self.session.refresh(job)
-        return job
+        job_id = stmt.with_only_columns(Job.id).scalar_subquery()
+        claim = (
+            update(Job)
+            .where(Job.id == job_id, Job.status == JobStatus.QUEUED)
+            .values(status=JobStatus.RUNNING)
+            .returning(Job.id)
+        )
+        claimed_id = self.session.scalar(claim)
+        self.session.commit()
+        return self.get(claimed_id) if claimed_id else None
 
-    def list_all(self, status: JobStatus | None = None, limit: int = 50) -> list[Job]:
+    def list_all(self, status: JobStatus | None = None, limit: int = 50, *, include_clips: bool = True) -> list[Job]:
         stmt = select(Job).order_by(Job.created_at.desc()).limit(limit)
+        if not include_clips:
+            stmt = stmt.where(Job.job_type != JobType.CLIP_FROM_SOURCE)
         if status:
             stmt = stmt.where(Job.status == status)
         return list(self.session.scalars(stmt).all())

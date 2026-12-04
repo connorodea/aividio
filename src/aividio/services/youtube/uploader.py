@@ -53,6 +53,8 @@ class YouTubeUploader:
         category_id: str = "22",
         thumbnail_path: Path | None = None,
         visibility: str = "private",
+        *,
+        contains_synthetic_media: bool | None = None,
     ) -> str:
         """Upload a video to YouTube.
 
@@ -64,6 +66,7 @@ class YouTubeUploader:
             category_id: YouTube category ID (``"22"`` = People & Blogs).
             thumbnail_path: Optional custom thumbnail image to set.
             visibility: ``"public"``, ``"unlisted"``, or ``"private"``.
+            contains_synthetic_media: Optional owner-declared YouTube disclosure.
 
         Returns:
             The YouTube video ID of the uploaded video.
@@ -90,6 +93,8 @@ class YouTubeUploader:
                 "selfDeclaredMadeForKids": False,
             },
         }
+        if contains_synthetic_media is not None:
+            body["status"]["containsSyntheticMedia"] = contains_synthetic_media
 
         media = MediaFileUpload(
             str(video_path),
