@@ -30,7 +30,8 @@ class TestSettings:
         assert settings.database_url == "sqlite:///data/vidmation.db"
         assert settings.web_port == 8000
         assert settings.default_llm_provider == "claude"
-        assert settings.default_tts_provider == "elevenlabs"
+        assert settings.default_tts_provider == "fish_audio"
+        assert settings.fish_audio_model == "s2.1-pro-free"
         assert settings.default_video_format == "landscape"
         assert settings.use_redis is False
 
@@ -57,7 +58,7 @@ class TestChannelProfileDefaults:
     def test_default_voice_config(self):
         profile = ChannelProfile()
         assert isinstance(profile.voice, VoiceConfig)
-        assert profile.voice.provider == "elevenlabs"
+        assert profile.voice.provider is None
         assert profile.voice.stability == 0.5
 
     def test_default_video_config(self):
@@ -98,7 +99,7 @@ class TestLoadProfile:
         assert profile.name == "Default Channel"
         assert profile.niche == "educational"
         assert profile.video.format == "landscape"
-        assert profile.voice.provider == "elevenlabs"
+        assert profile.voice.provider is None
 
     def test_load_profile_from_custom_yaml(self, tmp_dir):
         custom = {

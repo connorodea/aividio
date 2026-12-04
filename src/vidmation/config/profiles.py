@@ -11,7 +11,7 @@ import yaml
 
 @dataclass
 class VoiceConfig:
-    provider: str = "elevenlabs"
+    provider: str | None = None
     voice_id: str = ""
     stability: float = 0.5
     similarity_boost: float = 0.75

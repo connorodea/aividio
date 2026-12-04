@@ -60,7 +60,7 @@ def stage_tts(ctx: PipelineContext, settings: Settings) -> None:
 
     logger.info("[tts] Synthesising voiceover")
 
-    tts = create_tts_provider(settings=settings)
+    tts = create_tts_provider(provider=ctx.channel_profile.voice.provider, settings=settings)
 
     # Build the full narration text from hook + sections + outro
     parts: list[str] = []
