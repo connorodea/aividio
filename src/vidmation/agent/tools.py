@@ -115,14 +115,21 @@ class AgentToolkit:
     # 2. TTS voiceover
     # ------------------------------------------------------------------
 
-    def generate_voiceover(self, provider: str = "elevenlabs") -> str:
+    def generate_voiceover(self, provider: str | None = None) -> str:
         """Generate TTS voiceover from script."""
         try:
+            from dataclasses import replace
+
             from vidmation.services.tts import create_tts_provider
 
             if self.ctx.script is None:
                 return "ERROR: No script available. Run generate_script first."
 
+            profile_provider = self.profile.voice.provider or self.settings.default_tts_provider
+            provider = provider or profile_provider
+            voice = self.profile.voice
+            if provider != profile_provider:
+                voice = replace(voice, provider=provider, voice_id="", model="")
             tts = create_tts_provider(provider=provider, settings=self.settings)
 
             # Build full narration from script parts
@@ -140,7 +147,7 @@ class AgentToolkit:
             voiceover_path, voiceover_duration = tts.synthesize(
                 text=full_narration,
                 output_path=output_path,
-                voice_config=self.profile.voice,
+                voice_config=voice,
             )
 
             self.ctx.voiceover_path = Path(voiceover_path)
@@ -942,7 +949,7 @@ class AgentToolkit:
                 profile_name=self.profile.name,
                 duration_minutes=10.0,
                 llm_provider="claude",
-                tts_provider=self.profile.voice.provider,
+                tts_provider=self.profile.voice.provider or self.settings.default_tts_provider,
                 image_provider=self.settings.default_image_provider,
                 num_images=len(self.ctx.script.get("sections", [])) if self.ctx.script else 15,
             )

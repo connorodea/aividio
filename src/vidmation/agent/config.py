@@ -112,7 +112,7 @@ class AgentConfig:
 
     # -- Provider defaults -------------------------------------------------
     preferred_video_provider: str = "replicate"
-    preferred_tts_provider: str = "elevenlabs"
+    preferred_tts_provider: str = "fish_audio"
     preferred_image_provider: str = "dalle"
 
     # -- Content defaults --------------------------------------------------
