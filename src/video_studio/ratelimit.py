@@ -201,6 +201,7 @@ def tier_for(method: str, path: str) -> str:
     ):
         return "studio"
     if method == "POST" and path.rstrip("/") in {
+        "/v1/creative/renders",
         "/v1/descript/jobs/agent",
         "/v1/descript/jobs/import/project_media",
         "/v1/descript/jobs/publish",

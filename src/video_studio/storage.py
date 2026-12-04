@@ -15,6 +15,8 @@ from pathlib import Path
 
 DOWNLOADABLE = {
     "output.mp4": "video/mp4",
+    "output.png": "image/png",
+    "output.jpg": "image/jpeg",
     "captions.srt": "application/x-subrip",
     # Written by uploaded-video jobs: WebVTT cues, and the words with a speaker number plus speaker turns.
     "captions.vtt": "text/vtt; charset=utf-8",

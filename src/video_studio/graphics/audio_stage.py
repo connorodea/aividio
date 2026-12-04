@@ -115,6 +115,66 @@ def _validate_m4a_clock(path: Path, duration_ms: int) -> None:
         raise AudioStageError("M4A requires one zero-based audio stream matching the upload duration") from exc
 
 
+class AudioUploadUnavailable(AudioStageError):
+    """At least one upload was not found in the tenant workspace."""
+
+
+def motion_audio_sources(
+    db: Session, tenant_id: uuid.UUID, cues: Sequence[AudioCue], *, lock: bool = False
+) -> tuple[dict[uuid.UUID, str], dict[uuid.UUID, Upload]]:
+    """Validate tenant ownership, digests and bounds before staging audio bytes."""
+    if len(cues) > MAX_AUDIO_TRACKS:
+        raise AudioStageError("too many audio tracks")
+    expected: dict[uuid.UUID, str] = {}
+    for cue in cues:
+        if not isinstance(cue, AudioCue):
+            raise AudioStageError("invalid audio cue")
+        try:
+            asset_id = uuid.UUID(cue.asset_id)
+        except ValueError as exc:
+            raise AudioStageError("audio asset must be a canonical upload id") from exc
+        if str(asset_id) != cue.asset_id:
+            raise AudioStageError("audio asset must be a canonical upload id")
+        if expected.setdefault(asset_id, cue.asset_sha256) != cue.asset_sha256:
+            raise AudioStageError("conflicting audio digests")
+    if not expected:
+        return {}, {}
+
+    query = select(Upload).where(
+        Upload.tenant_id == tenant_id,
+        Upload.id.in_(expected),
+        Upload.status == UploadStatus.READY,
+    )
+    if lock:
+        query = (
+            query.order_by(Upload.id).with_for_update(read=True, of=Upload).execution_options(populate_existing=True)
+        )
+    rows = db.scalars(query).all()
+    if {row.id for row in rows} != set(expected):
+        raise AudioUploadUnavailable("audio upload unavailable")
+    total = 0
+    for row in rows:
+        if (
+            not is_audio(row.filename)
+            or row.container not in _SUFFIX
+            or row.has_audio is not True
+            or row.width is not None
+            or row.height is not None
+            or row.sha256 != expected[row.id]
+            or type(row.duration_ms) is not int
+            or row.duration_ms <= 0
+            or type(row.size_bytes) is not int
+            or not 0 < row.size_bytes <= MAX_AUDIO_BYTES
+            or row.received_bytes != row.size_bytes
+        ):
+            raise AudioStageError("audio upload metadata does not match the pinned asset")
+        total += row.size_bytes
+        if total > MAX_STAGED_AUDIO_BYTES:
+            raise AudioStageError("audio snapshot exceeds storage bound")
+
+    return expected, {row.id: row for row in rows}
+
+
 @contextmanager
 def stage_motion_audio(
     db: Session,
@@ -136,61 +196,15 @@ def stage_motion_audio(
     server-configured S3 store selects S3 exclusively; never fall back to local
     bytes after an S3 error.
     """
-    if len(cues) > MAX_AUDIO_TRACKS:
-        raise AudioStageError("too many audio tracks")
-    expected: dict[uuid.UUID, str] = {}
-    for cue in cues:
-        if not isinstance(cue, AudioCue):
-            raise AudioStageError("invalid audio cue")
-        try:
-            asset_id = uuid.UUID(cue.asset_id)
-        except ValueError as exc:
-            raise AudioStageError("audio asset must be a canonical upload id") from exc
-        if str(asset_id) != cue.asset_id:
-            raise AudioStageError("audio asset must be a canonical upload id")
-        if expected.setdefault(asset_id, cue.asset_sha256) != cue.asset_sha256:
-            raise AudioStageError("conflicting audio digests")
+    expected, uploads = motion_audio_sources(db, tenant_id, cues)
     if not expected:
         yield {}
         return
 
-    rows = (
-        db.execute(
-            select(Upload).where(
-                Upload.tenant_id == tenant_id,
-                Upload.id.in_(expected),
-                Upload.status == UploadStatus.READY,
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if {row.id for row in rows} != set(expected):
-        raise AudioStageError("audio upload unavailable")
-    total = 0
-    for row in rows:
-        if (
-            not is_audio(row.filename)
-            or row.container not in _SUFFIX
-            or row.has_audio is not True
-            or row.width is not None
-            or row.height is not None
-            or row.sha256 != expected[row.id]
-            or type(row.duration_ms) is not int
-            or row.duration_ms <= 0
-            or type(row.size_bytes) is not int
-            or not 0 < row.size_bytes <= MAX_AUDIO_BYTES
-            or row.received_bytes != row.size_bytes
-        ):
-            raise AudioStageError("audio upload metadata does not match the pinned asset")
-        total += row.size_bytes
-        if total > MAX_STAGED_AUDIO_BYTES:
-            raise AudioStageError("audio snapshot exceeds storage bound")
-
     with tempfile.TemporaryDirectory(prefix="creative-audio-", dir=job_dir) as directory:
         root = Path(directory)
         staged: dict[str, StagedAudio] = {}
-        for row in rows:
+        for row in uploads.values():
             asset_id = str(row.id)
             dest = root / (asset_id + _SUFFIX[row.container])
             if object_store is None:

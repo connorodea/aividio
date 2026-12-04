@@ -172,7 +172,10 @@ class OwnedCompositions:
             plan = plan_for(tenant)
             if seconds > min(plan.max_video_seconds, MAX_FRAMES / FPS):
                 raise CompositionError("composition duration exceeds the limit")
-            if current_usage(db, tenant, utcnow()).render_seconds_used + seconds > plan.monthly_render_seconds:
+            if (
+                current_usage(db, tenant, utcnow(), include_reserved=True).render_seconds_used + seconds
+                > plan.monthly_render_seconds
+            ):
                 raise CompositionError("composition exceeds remaining render quota")
             receipt = Receipt(uuid4(), uuid4())
             db.add(StudioProject(id=receipt.project_id, tenant_id=tenant_id, name=name))
@@ -330,7 +333,8 @@ class OwnedCompositions:
             seconds = summary["duration_ms"] / 1000
             if (
                 seconds > plan.max_video_seconds
-                or current_usage(db, tenant, utcnow()).render_seconds_used + seconds > plan.monthly_render_seconds
+                or current_usage(db, tenant, utcnow(), include_reserved=True).render_seconds_used + seconds
+                > plan.monthly_render_seconds
             ):
                 raise CompositionError("master exceeds render quota")
             # A new immutable address for every winning attempt. The DB is the single publication pointer.

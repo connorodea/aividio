@@ -143,6 +143,7 @@ def test_api_returns_429_after_write_burst(client, make_tenant, monkeypatch):
         ("POST", "/v1/jobs/j1/translations", "export"),
         ("POST", "/v1/drafts/d1/render", "export"),
         ("POST", "/v1/batches", "export"),
+        ("POST", "/v1/creative/renders", "studio"),
         ("POST", "/v1/jobs/j1/cancel", "write"),
         ("GET", "/v1/jobs/j1/exports", "read"),
     ],

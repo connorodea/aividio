@@ -2281,6 +2281,47 @@ A project can retain its exact library ID, design ID, revision and SHA-256
 to keep its output stable as new revisions are published. Use an explicit
 reference update when the project adopts a newer revision.
 
+## Render a saved creative design
+
+### `POST /v1/creative/renders`
+
+`POST /v1/creative/renders` accepts one published design revision. Send its
+`library_id` and complete `reference`, an output `format`, and optional
+`values.overrides` using the same values as the element resolve route. The
+`Idempotency-Key` header is required and accepts up to 128 visible ASCII characters.
+Repeating the same request returns the
+original job. Reusing its key with different inputs returns `409`.
+
+| Format | Options | Download |
+| --- | --- | --- |
+| `png` | `frame` selects a zero-based frame and defaults to 0. Set `transparent` to preserve alpha. | `output.png` |
+| `jpeg` | `frame` selects a zero-based opaque frame and defaults to 0. | `output.jpg` |
+| `mp4` | Renders the complete design at 240 pixels or more per side and at least 12 fps. Optional `audio` cues use the existing clock. | `output.mp4`, H.264 with AAC |
+
+An audio cue accepts a ready workspace audio upload UUID as `asset_id`,
+its `asset_sha256`, a zero-based `start_frame`, an exclusive `end_frame`,
+and optional `gain_db`. The clip plays from the start of the uploaded
+audio. A video without cues contains silent AAC. Every input must belong
+to the caller's workspace and match its pinned digest.
+
+With an exported creative element manifest in `element.json`, submit one PNG:
+
+```bash
+jq '{library_id, reference} + {format: "png", frame: 0}' element.json |
+  curl --fail-with-body "$BASE/v1/creative/renders" \
+    -H "Authorization: Bearer $KEY" \
+    -H "Idempotency-Key: comparison-card-png-1" \
+    -H "Content-Type: application/json" --data-binary @-
+```
+
+The route returns `202`. Poll `GET /v1/jobs/{id}`, cancel with
+`POST /v1/jobs/{id}/cancel`, and fetch expiring signed links from
+`GET /v1/jobs/{id}/files` after success. No asset links are available while
+a job is queued or running. A still reserves one render second. A video
+reserves its composition duration rounded up to a second. A failed or
+cancelled job releases its reservation. A verified success records one
+render charge and returns the artifact's SHA-256, dimensions and size.
+
 ## End-to-end walkthrough
 
 Create a job, poll it to completion, fetch the signed links, download. Needs `curl`

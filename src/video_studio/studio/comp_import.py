@@ -115,7 +115,8 @@ def _budget(db, tenant, duration):
     plan = plan_for(tenant)
     if (
         duration > plan.max_video_seconds * 1000
-        or current_usage(db, tenant, utcnow()).render_seconds_used + duration / 1000 > plan.monthly_render_seconds
+        or current_usage(db, tenant, utcnow(), include_reserved=True).render_seconds_used + duration / 1000
+        > plan.monthly_render_seconds
     ):
         raise RenderError("The composition exceeds this workspace's render allowance.")
 

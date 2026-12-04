@@ -42,6 +42,7 @@ from video_studio.studio import transcript as tr
 from video_studio.studio import usage as meter
 from video_studio.studio.render import PUBLISH_SHORT_SIDES, RenderOptions, render_cut, verify
 from video_studio.studio.sources import Source, locate
+from video_studio.usage import CREATIVE_RENDER_KIND
 
 log = logging.getLogger(__name__)
 KINDS = (
@@ -55,6 +56,7 @@ KINDS = (
     "studio_revoice",
     "studio_animate",
     "studio_editing_stage",
+    CREATIVE_RENDER_KIND,
 )
 WHISPER_MODELS = ("tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en")
 ProgressFn = Callable[[float, str], None]
@@ -1103,7 +1105,14 @@ def run_private_publish(ctx: Context) -> dict:
     return render(ctx)
 
 
+def run_creative(ctx: Context) -> dict:
+    from video_studio.creative_render_job import run
+
+    return run(ctx)
+
+
 RUNNERS = {
+    CREATIVE_RENDER_KIND: run_creative,
     "studio_publish": run_private_publish,
     "studio_agent_edit": run_agent_edit,
     "studio_import": run_import,
@@ -1123,7 +1132,7 @@ def run(ctx: Context) -> dict:
     if runner is None:
         raise RenderError(f"unknown job kind {ctx.job.kind!r}")
     summary = runner(ctx)
-    if ctx.job.kind == "studio_publish":
+    if ctx.job.kind in {"studio_publish", CREATIVE_RENDER_KIND}:
         return summary  # The publication and its charges commit together after artifact storage.
     charges = summary.pop("usage", [])
     project_id = summary.get("project_id")

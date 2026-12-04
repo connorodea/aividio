@@ -34,6 +34,14 @@ def _tag(path: str) -> str:
 
 def build(app: FastAPI) -> dict:
     schema = get_openapi(title=app.title, version=app.version, description=DESCRIPTION, routes=app.routes)
+    if "/v1/creative/renders" in schema["paths"]:
+        from video_studio.creative_render_job import RenderRequest
+
+        request = RenderRequest.model_json_schema(ref_template="#/components/schemas/CreativeRender{model}")
+        models = schema["components"].setdefault("schemas", {})
+        for name, model in request.pop("$defs", {}).items():
+            models[f"CreativeRender{name}"] = model
+        models["CreativeRenderRequest"] = request
     schema["components"].setdefault("securitySchemes", {})["ApiKey"] = {
         "type": "http",
         "scheme": "bearer",

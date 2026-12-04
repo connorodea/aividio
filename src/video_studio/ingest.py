@@ -440,15 +440,27 @@ def restore_part(data_dir: Path, tenant_id: uuid.UUID, upload_id: uuid.UUID) -> 
 
 
 def uses_upload(upload_id):
-    """SQL condition: a job made from this upload, as its source video or as its voiceover.
+    """SQL condition: a job using this upload as video, narration or a creative audio cue.
 
     `upload_id` is a UUID, or a column such as Upload.id for a correlated subquery."""
-    from sqlalchemy import String, cast, or_
+    from sqlalchemy import String, and_, cast, func, or_
+    from sqlalchemy.dialects.postgresql import JSONB
 
     from video_studio.db import Job
+    from video_studio.usage import CREATIVE_RENDER_KIND
 
     ref = str(upload_id) if isinstance(upload_id, uuid.UUID) else cast(upload_id, String)
-    return or_(Job.source_upload_id == upload_id, Job.options["voiceover_upload_id"].as_string() == ref)
+    creative_cues = cast(Job.options["audio"], JSONB)
+    return or_(
+        Job.source_upload_id == upload_id,
+        Job.options["voiceover_upload_id"].as_string() == ref,
+        and_(
+            Job.kind == CREATIVE_RENDER_KIND,
+            creative_cues.contains(
+                func.jsonb_build_array(func.jsonb_build_object(cast("asset_id", String), cast(ref, String)))
+            ),
+        ),
+    )
 
 
 def expire_uploads(db, settings, tenant_id: uuid.UUID | None = None) -> int:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -125,9 +126,12 @@ async def _read_values(request: Request, _tenant: TenantId) -> ResolveRequest:
         raise HTTPException(422, "invalid creative element values") from None
 
 
-def _verify_assets(tenant_id: UUID, bindings: dict[str, UUID], pins: dict[str, str], selected: Collection[str]) -> None:
+def _verify_assets(
+    tenant_id: UUID, bindings: dict[str, UUID], pins: dict[str, str], selected: Collection[str]
+) -> dict[str, Path]:
     if not pins:
-        return
+        return {}
+    paths = {}
     media = library()
     total_bytes = 0
     try:
@@ -141,9 +145,10 @@ def _verify_assets(tenant_id: UUID, bindings: dict[str, UUID], pins: dict[str, s
                 total_bytes += item.size_bytes
                 if total_bytes > MAX_TOTAL_IMAGE_SOURCE_BYTES:
                     raise HTTPException(422, "creative images exceed the composition size limit")
-            _ensure_verified_local_source(media.storage_root, item, object_store=media.object_store)
+            paths[asset_id] = _ensure_verified_local_source(media.storage_root, item, object_store=media.object_store)
     except MediaLibraryNotFoundError:
         raise HTTPException(404, "creative image not found") from None
+    return paths
 
 
 def _get_revision(db: DbSession, tenant_id: UUID, library_id: str, design_id: str, revision: int) -> ElementManifest:
@@ -277,6 +282,13 @@ def resolve_element(
     request: Annotated[ResolveRequest, Depends(_read_values)],
 ) -> ResolvedElement:
     element = _get_revision(db, tenant_id, library_id, design_id, revision)
+    resolved = bind_element(element, request)
+    pins = image_refs(resolved.composition)
+    _verify_assets(tenant_id, resolved.assets, pins, pins)
+    return resolved
+
+
+def bind_element(element: ElementManifest, request: ResolveRequest) -> ResolvedElement:
     if request.sha256 != element.reference.sha256:
         raise HTTPException(409, "creative element digest does not match this revision")
     try:
@@ -285,5 +297,4 @@ def resolve_element(
         raise HTTPException(422, "creative element values do not match the design") from None
     pins = image_refs(composition)
     assets = {asset_id: element.asset_bindings[asset_id] for asset_id in pins}
-    _verify_assets(tenant_id, assets, pins, pins)
     return ResolvedElement(reference=element.reference, composition=composition, text=text, assets=assets)

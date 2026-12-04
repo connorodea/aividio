@@ -1372,7 +1372,7 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
     _require_storage()
     _check_voice(db, tenant_id, body.voice)
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
-    plan, usage = plan_for(tenant), current_usage(db, tenant, utcnow())
+    plan, usage = plan_for(tenant), current_usage(db, tenant, utcnow(), include_reserved=True)
     if reason := bulk_rejection(plan, usage, len(body.topics)):
         db.rollback()
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, reason)
@@ -1965,7 +1965,7 @@ def create_experiment(body: ExperimentCreate, tenant_id: TenantId, db: DbSession
     except ValueError as exc:
         raise _unprocessable("templates", str(exc)) from exc
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
-    usage = current_usage(db, tenant, utcnow())
+    usage = current_usage(db, tenant, utcnow(), include_reserved=True)
     if reason := bulk_rejection(plan_for(tenant), usage, len(variants)):
         db.rollback()
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, reason)
@@ -2118,13 +2118,15 @@ def _purge_source_upload(db: Session, settings, tenant_id: uuid.UUID, job: Job, 
     from video_studio.db import Upload, UploadStatus
     from video_studio.ingest import delete_upload_files, uses_upload
 
+    upload = db.scalar(select(Upload).where(Upload.id == upload_id, Upload.tenant_id == tenant_id).with_for_update())
+    if upload is None or upload.status == UploadStatus.DELETED:
+        return
     busy = db.scalar(
         select(func.count())
         .select_from(Job)
         .where(uses_upload(upload_id), Job.id != job.id, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
     )
-    upload = db.get(Upload, upload_id)
-    if busy or upload is None or upload.tenant_id != tenant_id or upload.status == UploadStatus.DELETED:
+    if busy:
         return
     delete_upload_files(settings, tenant_id, upload.id)
     upload.status, upload.deleted_at = UploadStatus.DELETED, utcnow()
@@ -2194,6 +2196,7 @@ from video_studio.channel_api import router as _channel_router  # noqa: E402
 from video_studio.clips_api import router as _clips_router  # noqa: E402
 from video_studio.commissioning_api import router as _commissioning_router  # noqa: E402
 from video_studio.creative_element_api import router as _creative_element_router  # noqa: E402
+from video_studio.creative_render_api import router as _creative_render_router  # noqa: E402
 from video_studio.descript_agent_jobs import agent_job_router  # noqa: E402
 from video_studio.descript_agent_models import agent_models_router  # noqa: E402
 from video_studio.descript_drive_import import router as _drive_import_router  # noqa: E402
@@ -2226,6 +2229,7 @@ app.include_router(_caption_router)
 app.include_router(_clips_router)
 app.include_router(_asset_router)
 app.include_router(_creative_element_router)
+app.include_router(_creative_render_router)
 app.include_router(_channel_router)
 app.include_router(_commissioning_router)
 app.include_router(_preset_router)

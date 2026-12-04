@@ -271,3 +271,12 @@ def test_upload_storage_cap_counts_files_already_held():
     assert check_upload_storage(free, 0, 100 * MB).allowed
     full = check_upload_storage(free, free.max_upload_storage_bytes - 10 * MB, 100 * MB)
     assert not full.allowed and "MB" in full.reason and "delete" in full.reason
+
+
+def test_bulk_budget_counts_exact_reservations_once():
+    from video_studio.usage import bulk_rejection
+
+    budget = Plan("test", 61, 3, 60)
+    usage = Usage(date(2026, 12, 1), render_seconds_used=1, jobs_running=1, jobs_reserved=1)
+    assert bulk_rejection(budget, usage, 1) is None
+    assert bulk_rejection(budget, usage, 2) == "these jobs would exceed the monthly render quota"

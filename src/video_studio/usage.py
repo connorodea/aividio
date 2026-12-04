@@ -3,12 +3,15 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.orm import Session
 
 from video_studio.config import Settings
 from video_studio.db import Job, JobStatus, Tenant
 from video_studio.quotas import PLANS, Decision, Plan, Usage, billing_period_start, charge, check_admission
+
+CREATIVE_RENDER_KIND = "studio_creative_render"
+RESERVED_RENDER_MS = "_reserved_render_ms"
 
 
 def plan_for(tenant: Tenant) -> Plan:
@@ -27,33 +30,51 @@ def lock_tenant(db: Session, tenant_id: uuid.UUID) -> Tenant:
     return db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update(key_share=True)).scalar_one()
 
 
-def current_usage(db: Session, tenant: Tenant, now: datetime) -> Usage:
+def current_usage(db: Session, tenant: Tenant, now: datetime, *, include_reserved: bool = False) -> Usage:
     anchor = tenant.created_at.day
     start = billing_period_start(now, anchor)
     period_start_dt = datetime.combine(start, datetime.min.time(), tzinfo=now.tzinfo)
-    running = (
-        db.scalar(
-            select(func.count())
-            .select_from(Job)
-            .where(Job.tenant_id == tenant.id, Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
+    entries = db.execute(
+        select(
+            Job.status,
+            Job.kind,
+            case((Job.kind == CREATIVE_RENDER_KIND, Job.options[RESERVED_RENDER_MS].as_integer())),
+            Job.result,
+        ).where(
+            Job.tenant_id == tenant.id,
+            or_(
+                Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+                and_(Job.status == JobStatus.SUCCEEDED, Job.finished_at >= period_start_dt),
+            ),
         )
-        or 0
     )
-    usage = Usage(period_start=start, render_seconds_used=0, jobs_running=running)
-    results = db.scalars(
-        select(Job.result).where(
-            Job.tenant_id == tenant.id, Job.status == JobStatus.SUCCEEDED, Job.finished_at >= period_start_dt
-        )
+    running = reserved = 0
+    usage = Usage(period_start=start)
+    for status, kind, reserved_ms, result in entries:
+        if status == JobStatus.SUCCEEDED:
+            summary = result or {}
+            duration_key = "quota_duration_ms" if kind == CREATIVE_RENDER_KIND else "duration_ms"
+            usage = charge(usage, int(summary.get(duration_key, 0)))
+        else:
+            running += 1
+            if include_reserved and kind == CREATIVE_RENDER_KIND:
+                usage = charge(usage, reserved_ms or 0)
+                reserved += 1
+    return Usage(
+        period_start=start, render_seconds_used=usage.render_seconds_used, jobs_running=running, jobs_reserved=reserved
     )
-    for result in results:
-        usage = charge(usage, int((result or {}).get("duration_ms", 0)))
-    return usage
 
 
-def admit(db: Session, tenant_id: uuid.UUID, now: datetime) -> Decision:
+def admit(db: Session, tenant_id: uuid.UUID, now: datetime, *, requested_ms: int = 0) -> Decision:
     """Lock the tenant row so concurrent requests are admitted one at a time, then decide."""
     tenant = lock_tenant(db, tenant_id)
-    return check_admission(plan_for(tenant), current_usage(db, tenant, now), now, anchor_day=tenant.created_at.day)
+    return check_admission(
+        plan_for(tenant),
+        current_usage(db, tenant, now, include_reserved=True),
+        now,
+        anchor_day=tenant.created_at.day,
+        requested_ms=requested_ms,
+    )
 
 
 # Bulk creation (batches, experiments) queues many jobs at once, so it is checked against what the jobs would
@@ -72,6 +93,6 @@ def bulk_rejection(plan, usage, new_jobs: int) -> str | None:
             f"{plan.max_concurrent_jobs * QUEUE_DEPTH_PER_SLOT}"
         )
     estimate = min(plan.max_video_seconds, ESTIMATED_VIDEO_SECONDS)
-    if usage.render_seconds_used + pending * estimate > plan.monthly_render_seconds:
+    if usage.render_seconds_used + (pending - usage.jobs_reserved) * estimate > plan.monthly_render_seconds:
         return "these jobs would exceed the monthly render quota"
     return None

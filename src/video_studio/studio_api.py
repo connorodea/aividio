@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -39,6 +40,7 @@ from video_studio.studio.project_folders import FolderPage, folder_page
 from video_studio.studio.project_media import ProjectSourceFile, project_uploads, source_file
 from video_studio.studio.soundtrack import Soundtrack
 from video_studio.studio.visuals import BrollPlacement
+from video_studio.usage import CREATIVE_RENDER_KIND, RESERVED_RENDER_MS
 
 router = APIRouter()
 FOLDER_RE = re.compile(r"^/([A-Za-z0-9 _.\-]{1,60}(/[A-Za-z0-9 _.\-]{1,60}){0,5})?$")
@@ -207,6 +209,8 @@ def _replay(
     if existing is None:
         return None
     original = dict(existing.options or {})
+    if existing.kind == CREATIVE_RENDER_KIND:
+        original.pop(RESERVED_RENDER_MS, None)
     if existing.kind == kind == "studio_import":
         original.pop(RESERVATION, None)
         if SEALED_SOURCE in original:
@@ -231,6 +235,8 @@ def queue(
     idempotency_key: str | None = None,
     *,
     callback_url: str | None = None,
+    reserved_render_ms: int = 0,
+    lock_inputs: Callable[[], None] | None = None,
 ) -> JobOut:
     """Queue a studio job after the plan's quota says yes. A repeated idempotency key answers with the first job."""
     from kombu.exceptions import OperationalError as BrokerUnavailable
@@ -243,7 +249,11 @@ def queue(
     from video_studio.worker import enqueue
 
     # Admission takes the tenant row lock. Check for an existing request under that same lock.
-    decision = admit(db, tenant_id, utcnow())
+    now = utcnow()
+    if reserved_render_ms:
+        decision = admit(db, tenant_id, now, requested_ms=reserved_render_ms)
+    else:
+        decision = admit(db, tenant_id, now)
     previous = _replay(db, tenant_id, kind, options, idempotency_key, callback_url)
     if previous is not None:
         return previous
@@ -264,6 +274,10 @@ def queue(
             raise HTTPException(
                 422, f"The complete cut exceeds the workspace edit export limit of {max_ms // 1000} seconds."
             )
+    if lock_inputs is not None:
+        lock_inputs()
+    if kind == CREATIVE_RENDER_KIND:
+        options = {**options, RESERVED_RENDER_MS: reserved_render_ms}
     job = Job(
         tenant_id=tenant_id, topic=topic[:500] or kind, kind=kind, options=options, idempotency_key=idempotency_key
     )
@@ -274,7 +288,7 @@ def queue(
     try:
         enqueue(job.id)
     except (BrokerUnavailable, RedisError, OSError):
-        if kind not in {"studio_import", "studio_publish"}:
+        if kind not in {"studio_import", "studio_publish", CREATIVE_RENDER_KIND}:
             raise
         # The job and project were accepted together. A lost broker acknowledgement can also mean
         # delivery succeeded. Keep their receipt; the existing queued-job sweep handles either case.

@@ -16,6 +16,7 @@ from video_studio.pipeline import Cancelled, Providers, run_pipeline
 from video_studio.providers.base import ProviderError
 from video_studio.render import RenderError
 from video_studio.storage import DOWNLOADABLE, available_downloads, job_dir
+from video_studio.usage import CREATIVE_RENDER_KIND
 
 log = logging.getLogger(__name__)
 
@@ -378,6 +379,8 @@ def _run_scoped_studio_job(job: Job, settings: Settings, final_attempt: bool) ->
             return JobStatus.FAILED
         if active.attempts != job.attempts or active.status != JobStatus.RUNNING:
             return active.status
+        if job.kind == CREATIVE_RENDER_KIND and active.cancel_requested:
+            status, error = JobStatus.CANCELLED, None
         active.status, active.error = status, error
         if status != JobStatus.QUEUED:
             active.finished_at = utcnow()
@@ -540,7 +543,7 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
     from video_studio.studio.import_reservation import RESERVATION
 
     reserved_import = job.kind == "studio_import" and (job.options or {}).get(RESERVATION)
-    if job.kind == "studio_agent_edit" or reserved_import:
+    if job.kind in {"studio_agent_edit", CREATIVE_RENDER_KIND} or reserved_import:
         with _Heartbeat(job.id, job.attempts):
             return _run_scoped_studio_job(job, settings, final_attempt)
     if job.kind == "studio_drive_import":
