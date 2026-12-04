@@ -49,7 +49,8 @@ def serve(
     success(f"Starting web server at [url]http://{bind_host}:{bind_port}[/url]")
 
     uvicorn.run(
-        "aividio.web.app:app",
+        "aividio.web.app:create_app",
+        factory=True,
         host=bind_host,
         port=bind_port,
         reload=reload,
@@ -110,7 +111,8 @@ def _start_web_thread(host: str, port: int) -> threading.Thread:
 
     def _run():
         uvicorn.run(
-            "aividio.web.app:app",
+            "aividio.web.app:create_app",
+            factory=True,
             host=host,
             port=port,
             log_level="warning",

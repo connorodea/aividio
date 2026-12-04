@@ -495,7 +495,7 @@ KNOWN_MCP_SERVERS: dict[str, MCPServerConfig] = {
         capabilities=["query", "execute", "list_tables", "describe_table"],
         transport="stdio",
         command="npx",
-        args=["-y", "@modelcontextprotocol/server-sqlite", "data/aividio.db"],
+        args=["-y", "@modelcontextprotocol/server-sqlite", "data/vidmation.db"],
     ),
     "youtube_data": MCPServerConfig(
         name="youtube_data",

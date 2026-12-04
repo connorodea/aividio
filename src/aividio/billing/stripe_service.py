@@ -48,7 +48,7 @@ class StripeService:
 
             customer = stripe.Customer.create(
                 email=email,
-                metadata={"aividio_user_id": user_id},
+                metadata={"vidmation_user_id": user_id},
             )
             user.stripe_customer_id = customer.id
             db.commit()
@@ -90,8 +90,8 @@ class StripeService:
                 line_items=[{"price": price_id, "quantity": 1}],
                 success_url=success_url,
                 cancel_url=cancel_url,
-                metadata={"aividio_user_id": user_id},
-                subscription_data={"metadata": {"aividio_user_id": user_id}},
+                metadata={"vidmation_user_id": user_id},
+                subscription_data={"metadata": {"vidmation_user_id": user_id}},
             )
             logger.info(
                 "Created checkout session %s for user %s (price=%s)",
@@ -165,7 +165,7 @@ class StripeService:
     def _resolve_user(self, obj: dict, db: Session) -> User | None:
         """Try to find the user from Stripe object metadata or customer ID."""
         # First try our metadata
-        user_id = (obj.get("metadata") or {}).get("aividio_user_id")
+        user_id = (obj.get("metadata") or {}).get("vidmation_user_id")
         if user_id:
             user = db.get(User, user_id)
             if user:
@@ -330,6 +330,7 @@ class StripeService:
             db.commit()
             logger.warning("Payment failed for user %s — marked past_due", user.id[:8])
 
+            # TODO: send dunning email via Resend
         except Exception:
             db.rollback()
             logger.exception("Failed to process invoice.payment_failed")

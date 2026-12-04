@@ -2266,8 +2266,8 @@ class ToolRegistry:
             from aividio.services.youtube.auth import get_credentials
             from aividio.services.youtube.uploader import YouTubeUploader
 
-            token_path = Path.home() / ".aividio" / "youtube_token.json"
-            secret_path = Path.home() / ".aividio" / "client_secret.json"
+            token_path = Path.home() / ".vidmation" / "youtube_token.json"
+            secret_path = Path.home() / ".vidmation" / "client_secret.json"
             creds = get_credentials(token_path=token_path, client_secret_path=secret_path)
             uploader = YouTubeUploader(credentials=creds)
             video_id = uploader.upload(
@@ -2284,8 +2284,8 @@ class ToolRegistry:
             from aividio.services.youtube.auth import get_credentials
             from aividio.services.youtube.uploader import YouTubeUploader
 
-            token_path = Path.home() / ".aividio" / "youtube_token.json"
-            secret_path = Path.home() / ".aividio" / "client_secret.json"
+            token_path = Path.home() / ".vidmation" / "youtube_token.json"
+            secret_path = Path.home() / ".vidmation" / "client_secret.json"
             creds = get_credentials(token_path=token_path, client_secret_path=secret_path)
             uploader = YouTubeUploader(credentials=creds)
             uploader._set_thumbnail(video_id, Path(thumbnail_path))
