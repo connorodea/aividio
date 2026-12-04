@@ -3,8 +3,8 @@
 clipsmachine (github.com/connorodea/clipsmachine-cli) turns a source video — a
 URL or a local file — into vertical, captioned short clips. aividio calls it as
 its *source-first* clip path (clip an existing video), as opposed to the
-generate-from-topic pipeline. The produced clips are then posted through the
-normal YouTube upload stage.
+generate-from-topic pipeline. The clip worker verifies the resulting media
+before making the collection available for review and download.
 
 clipsmachine is imported lazily so importing this module never requires it (nor
 Whisper/ffmpeg) to be installed — only calling :func:`generate_clips` does.
@@ -66,6 +66,7 @@ def generate_clips(req: ClipRequest) -> ClipResult:
         min_duration=req.min_duration,
         max_duration=req.max_duration,
         model=req.model,
+        picker="heuristic",
         reframe=req.reframe,
         captions=req.captions,
         output_root=req.out_dir,

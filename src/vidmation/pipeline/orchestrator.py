@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Callable
 from vidmation.config.settings import Settings, get_settings
 from vidmation.db.engine import get_session
 from vidmation.db.repos import JobRepo, VideoRepo
-from vidmation.models.job import JobStatus
+from vidmation.models.job import JobStatus, JobType
 from vidmation.models.video import VideoStatus
 from vidmation.pipeline.stages import STAGE_REGISTRY
 
@@ -186,6 +186,11 @@ class PipelineOrchestrator:
             if job_id:
                 job_repo = JobRepo(session)
                 job = job_repo.get(job_id)
+                if job and job.job_type == JobType.CLIP_FROM_SOURCE:
+                    session.refresh(job, with_for_update=True)
+                    if job.status != JobStatus.RUNNING:
+                        session.close()
+                        return
                 if job:
                     job.status = JobStatus.FAILED
                     job.error_detail = error_msg

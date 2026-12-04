@@ -24,6 +24,7 @@ from vidmation.db.repos import JobRepo, VideoRepo
 from vidmation.models.job import Job, JobStatus, JobType
 from vidmation.models.user import User
 from vidmation.models.video import Video, VideoStatus
+from vidmation.services.clipsmachine import jobs as clip_jobs
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -123,7 +124,7 @@ async def cancel_job(
     """Cancel a queued or running job."""
     session = get_session()
     try:
-        job = _get_user_job(session, job_id, user.id)
+        job = _get_user_job(session, job_id, user.id, lock=True)
 
         if job.status not in (JobStatus.QUEUED, JobStatus.RUNNING):
             raise HTTPException(
@@ -133,6 +134,9 @@ async def cancel_job(
 
         job.status = JobStatus.CANCELLED
         job.completed_at = datetime.now(timezone.utc)
+        if job.job_type == JobType.CLIP_FROM_SOURCE:
+            video = session.get_one(Video, job.video_id, with_for_update=True)
+            video.status, video.error_message = VideoStatus.FAILED, "Clipping was cancelled"
         session.commit()
         session.refresh(job)
 
@@ -167,13 +171,31 @@ async def retry_job(
     """Retry a failed or cancelled job, creating a new job record."""
     session = get_session()
     try:
-        original = _get_user_job(session, job_id, user.id)
+        original = _get_user_job(session, job_id, user.id, lock=True)
 
         if original.status not in (JobStatus.FAILED, JobStatus.CANCELLED):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Only FAILED or CANCELLED jobs can be retried (current: {original.status.value})",
             )
+
+        if original.job_type == JobType.CLIP_FROM_SOURCE:
+            video = session.get_one(Video, original.video_id, with_for_update=True)
+            latest = session.scalar(
+                select(Job.id).where(Job.video_id == video.id, Job.job_type == JobType.CLIP_FROM_SOURCE)
+                .order_by(Job.created_at.desc(), Job.id.desc()).limit(1)
+            )
+            if latest != original.id:
+                raise HTTPException(409, "Retry the latest clip job")
+            try:
+                clip_jobs.clip_plan(video)
+            except ValueError:
+                raise HTTPException(409, "This clip job has no saved source request") from None
+            new_job = Job(video_id=video.id, job_type=JobType.CLIP_FROM_SOURCE, status=JobStatus.QUEUED)
+            session.add(new_job)
+            video.status, video.error_message = VideoStatus.DRAFT, None
+            session.commit()
+            return JobResponse.model_validate(new_job)
 
         job_repo = JobRepo(session)
         new_job = job_repo.create(
@@ -285,7 +307,7 @@ async def get_job_logs(
 # ---------------------------------------------------------------------------
 
 
-def _get_user_job(session, job_id: str, user_id: str) -> Job:
+def _get_user_job(session, job_id: str, user_id: str, *, lock: bool = False) -> Job:
     """Load a job and verify it belongs to a video owned by the given user.
 
     Raises 404 if the job doesn't exist or the associated video isn't owned by the user.
@@ -298,6 +320,8 @@ def _get_user_job(session, job_id: str, user_id: str) -> Job:
             Video.user_id == user_id,
         )
     )
+    if lock:
+        stmt = stmt.with_for_update(of=Job)
     job = session.scalars(stmt).first()
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")

@@ -665,39 +665,14 @@ def stage_upload(ctx: PipelineContext, settings: Settings) -> None:
 # ---------------------------------------------------------------------------
 
 def stage_clip_source(ctx: PipelineContext, settings: Settings) -> None:
-    """Clip an existing source video into vertical captioned shorts.
+    """Render the source previously authorized by the clip job."""
+    from vidmation.services.clipsmachine.jobs import ClipPlan, render_clips
 
-    Source-first path (clip an existing video) rather than generate-from-topic.
-    Delegates to the external clipsmachine engine. No-ops when ``ctx.source_video``
-    is unset, so it is harmless if it ever runs in a non-clip pipeline.
-    """
-    if not ctx.source_video:
-        logger.debug("[clip] no source_video set; skipping clip_source stage")
-        return
-
-    from vidmation.services.clipsmachine.engine import ClipRequest, generate_clips
-
-    opts = ctx.clip_options or {}
-    request = ClipRequest(
-        source=ctx.source_video,
-        out_dir=str(ctx.work_dir / "clips"),
-        num_clips=int(opts.get("num_clips", 3)),
-        min_duration=float(opts.get("min_duration", 20.0)),
-        max_duration=float(opts.get("max_duration", 60.0)),
-        model=str(opts.get("model", "base")),
-        reframe=str(opts.get("reframe", "fit")),
-        captions=str(opts.get("captions", "simple")),
-    )
-    logger.info("[clip] Clipping %r", ctx.source_video)
-    result = generate_clips(request)
-    ctx.clip_files = list(result.clip_files)
-
-    manifest = ctx.work_dir / "clips.json"
-    manifest.write_text(
-        json.dumps({"source_id": result.source_id, "clips": ctx.clip_files}, indent=2),
-        encoding="utf-8",
-    )
-    logger.info("[clip] Done — %d clips", len(ctx.clip_files))
+    if ctx.clip_source_path is None or ctx.clip_plan is None:
+        raise ValueError("Clipping requires an owned source and a saved clip request")
+    plan = ClipPlan.model_validate(ctx.clip_plan)
+    records = render_clips(ctx.clip_source_path, plan, ctx.work_dir)
+    ctx.clip_artifacts = [record.model_dump(mode="json") for record in records]
 
 
 STAGE_REGISTRY: list[tuple[str, callable]] = [

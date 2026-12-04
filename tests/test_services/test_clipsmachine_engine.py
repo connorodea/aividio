@@ -80,6 +80,7 @@ def test_generate_clips_maps_request_and_returns_results():
     assert opts.reframe == "crop"
     assert opts.captions == "animated"
     assert opts.output_root == "/tmp/out"
+    assert opts.picker == "heuristic"
     assert record["source"] == "https://youtu.be/x"
 
 

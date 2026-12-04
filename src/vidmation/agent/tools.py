@@ -831,54 +831,6 @@ class AgentToolkit:
     # 17. Viral clip extraction
     # ------------------------------------------------------------------
 
-    def generate_clips(
-        self,
-        source: str,
-        count: int = 3,
-        min_duration: float = 20.0,
-        max_duration: float = 60.0,
-        reframe: str = "fit",
-        captions: str = "simple",
-        model: str = "base",
-    ) -> str:
-        """Clip an EXISTING source video (URL/file) into vertical captioned shorts.
-
-        Unlike ``extract_clips`` (which only works on a video this agent just
-        generated), this repurposes an external long video — e.g. a podcast —
-        via the clipsmachine engine.
-        """
-        try:
-            from vidmation.services.clipsmachine.engine import (
-                ClipRequest,
-                ClipsMachineError,
-                generate_clips as _run_clips,
-            )
-
-            if not source:
-                return "ERROR: 'source' (a video URL or file path) is required."
-
-            request = ClipRequest(
-                source=source,
-                out_dir=str(self.ctx.work_dir / "clips"),
-                num_clips=count,
-                min_duration=min_duration,
-                max_duration=max_duration,
-                model=model,
-                reframe=reframe,
-                captions=captions,
-            )
-            result = _run_clips(request)
-            self.ctx.source_video = source
-            self.ctx.clip_files = list(result.clip_files)
-            return (
-                f"Generated {result.count} vertical clip(s) from {source}: "
-                + ", ".join(result.clip_files)
-            )
-        except ClipsMachineError as exc:
-            return f"ERROR: {exc}"
-        except Exception as exc:  # defensive: never crash the agent loop
-            return f"ERROR: clip generation failed: {exc}"
-
     def extract_clips(
         self,
         count: int = 3,
@@ -1084,7 +1036,6 @@ class AgentToolkit:
             "apply_brand_kit": self.apply_brand_kit,
             "export_platforms": self.export_platforms,
             "extract_clips": self.extract_clips,
-            "generate_clips": self.generate_clips,
             "upload_youtube": self.upload_youtube,
             "estimate_cost": self.estimate_cost,
             "track_usage": self.track_usage,

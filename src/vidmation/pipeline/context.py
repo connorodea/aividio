@@ -39,10 +39,10 @@ class PipelineContext:
     final_video_path: Path | None = None
     thumbnail_path: Path | None = None
 
-    # --- Source-video clipping (CLIP_FROM_SOURCE / clipsmachine) ---
-    source_video: str | None = None        # URL or local path to clip
-    clip_options: dict | None = None       # overrides: num_clips, reframe, captions, ...
-    clip_files: list[str] = field(default_factory=list)  # produced clip paths
+    # --- Source-video clipping ---
+    clip_source_path: Path | None = None
+    clip_plan: dict | None = None
+    clip_artifacts: list[dict] = field(default_factory=list)
 
     # --- State tracking ---
     current_stage: str = ""

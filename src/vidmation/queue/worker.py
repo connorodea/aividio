@@ -18,6 +18,7 @@ from vidmation.models.video import VideoStatus
 from vidmation.pipeline.context import PipelineContext
 from vidmation.pipeline.orchestrator import PipelineError, PipelineOrchestrator
 from vidmation.pipeline.stages import STAGE_REGISTRY
+from vidmation.services.clipsmachine import jobs as clip_jobs
 
 if TYPE_CHECKING:
     pass
@@ -121,14 +122,18 @@ class JobWorker:
         logger.info("Executing job %s (type=%s, video=%s)", job.id, job.job_type.value, job.video_id)
 
         upload_only = job.job_type == JobType.UPLOAD_ONLY
+        clipping = job.job_type == JobType.CLIP_FROM_SOURCE
         session = get_session()
         try:
             # Mark job as running with a start time
             job_repo = JobRepo(session)
-            db_job = job_repo.get(job.id)
+            db_job = session.get(Job, job.id, with_for_update=True) if clipping else job_repo.get(job.id)
+            if clipping and (db_job is None or db_job.status != JobStatus.RUNNING):
+                return
             if db_job:
                 db_job.started_at = datetime.now(timezone.utc)
-                session.commit()
+                if not clipping:
+                    session.commit()
 
             # Load related data
             video_repo = VideoRepo(session)
@@ -143,6 +148,13 @@ class JobWorker:
                 self._fail_job(session, job.id, "Channel record not found", upload_only=upload_only)
                 return
 
+            if clipping:
+                plan = clip_jobs.clip_plan(video)
+                source = clip_jobs.owned_source(session, plan.source_video_id, video.user_id, video.channel_id)
+                if source is None:
+                    raise ValueError("The selected source video is unavailable")
+                path = clip_jobs.source_path(self.settings, source)
+
             # Load channel profile
             if upload_only:
                 profile = load_profile(channel.profile_path)
@@ -152,7 +164,11 @@ class JobWorker:
                 session.commit()
 
             # Build pipeline context
-            work_dir = self.settings.data_dir / "work" / video.id
+            work_dir = (
+                clip_jobs.attempt_directory(self.settings, video.id, job.id)
+                if clipping
+                else self.settings.data_dir / "work" / video.id
+            )
             work_dir.mkdir(parents=True, exist_ok=True)
             ctx = PipelineContext(
                 video_id=video.id,
@@ -164,7 +180,10 @@ class JobWorker:
                 youtube_channel_id=channel.youtube_channel_id,
                 upload_only=upload_only,
             )
-            if upload_only:
+            if clipping:
+                ctx.clip_plan = plan.model_dump(mode="json")
+                ctx.clip_source_path = path
+            elif upload_only:
                 if not video.file_path or not Path(video.file_path).is_file():
                     raise ValueError("Upload requires an existing rendered video file")
                 ctx.final_video_path = Path(video.file_path)
@@ -193,12 +212,13 @@ class JobWorker:
                 settings=self.settings,
             )
 
-            start_from = job.resume_from_stage if job.resume_from_stage else None
+            start_from = None if clipping else job.resume_from_stage
 
             orchestrator.run(ctx, job_id=job.id, start_from=start_from, mark_complete=False)
-            self._complete_job(session, job.id, video.id, ctx)
-
-            logger.info("Job %s completed successfully", job.id)
+            if self._complete_job(session, job.id, video.id, ctx, clipping=clipping):
+                logger.info("Job %s completed successfully", job.id)
+            elif clipping:
+                clip_jobs.discard_clips(ctx.work_dir, len(ctx.clip_artifacts))
 
         except PipelineError:
             logger.error("Job %s failed in the pipeline", job.id, exc_info=True)
@@ -225,13 +245,25 @@ class JobWorker:
             )
             return get_default_profile()
 
-    def _complete_job(self, session, job_id: str, video_id: str, ctx: PipelineContext) -> None:
+    def _complete_job(
+        self, session, job_id: str, video_id: str, ctx: PipelineContext, *, clipping: bool = False
+    ) -> bool:
         """Commit the job and its provider result together."""
+        job = session.get(Job, job_id, with_for_update=True) if clipping else JobRepo(session).get(job_id)
+        if clipping and (job is None or job.status != JobStatus.RUNNING):
+            return False
         video = VideoRepo(session).get(video_id)
-        job = JobRepo(session).get(job_id)
         if video is None or job is None:
             raise RuntimeError("Job or video disappeared before completion")
         updates: dict = {}
+
+        if clipping:
+            result = clip_jobs.ClipResultSet.model_validate({"job_id": job_id, "clips": ctx.clip_artifacts})
+            updates["script_json"] = {
+                **(video.script_json or {}),
+                clip_jobs.RESULT_KEY: result.model_dump(mode="json"),
+            }
+            updates["duration_seconds"] = sum(clip.duration_seconds for clip in result.clips)
 
         if ctx.script:
             updates["title"] = ctx.script.get("title", "")
@@ -260,11 +292,16 @@ class JobWorker:
         job.progress_pct = 100
         job.completed_at = datetime.now(timezone.utc)
         session.commit()
+        return True
 
     def _fail_job(self, session, job_id: str, error: str, *, upload_only: bool = False) -> None:
         """Mark a job as failed before pipeline execution."""
         job_repo = JobRepo(session)
         job = job_repo.get(job_id)
+        if job and job.job_type == JobType.CLIP_FROM_SOURCE:
+            session.refresh(job, with_for_update=True)
+            if job.status != JobStatus.RUNNING:
+                return
         if job:
             job.status = JobStatus.FAILED
             job.error_detail = error
