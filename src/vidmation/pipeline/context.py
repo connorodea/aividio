@@ -39,6 +39,11 @@ class PipelineContext:
     final_video_path: Path | None = None
     thumbnail_path: Path | None = None
 
+    # --- Source-video clipping ---
+    clip_source_path: Path | None = None
+    clip_plan: dict | None = None
+    clip_artifacts: list[dict] = field(default_factory=list)
+
     # --- State tracking ---
     current_stage: str = ""
     completed_stages: list[str] = field(default_factory=list)

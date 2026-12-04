@@ -42,3 +42,4 @@ Thumbs.db
 frontend/node_modules/
 frontend/.next/
 frontend/.turbo/
+.venv-test/

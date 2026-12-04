@@ -161,14 +161,15 @@ class AdvancedScheduler:
 
         session = get_session()
         try:
-            # Resolve channel_id from video if not provided
+            from vidmation.models.video import Video
+
+            video = session.get(Video, video_id)
+            if video is not None and video.is_clip_collection:
+                raise ValueError("Schedule an individual rendered video")
             if channel_id is None:
-                from vidmation.models.video import Video
-                video = session.get(Video, video_id)
-                if video:
-                    channel_id = video.channel_id
-                else:
+                if video is None:
                     raise ValueError(f"Video '{video_id}' not found")
+                channel_id = video.channel_id
 
             schedule = Schedule(
                 channel_id=channel_id,

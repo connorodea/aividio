@@ -21,3 +21,19 @@ Keep the provider and voice ID from the same service. The generation CLI
 accepts an MP3 or WAV output path for Fish Audio.
 
 [Fish Audio text-to-speech API](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)
+
+## Clip a completed video
+
+With the optional ClipsMachine engine installed on the worker, submit
+`POST /api/v1/videos/{source_video_id}/clips` using an authenticated account.
+The source must be a completed render owned by that account. The request can
+specify clip count, minimum and maximum duration, reframe mode, and caption style.
+For example, send `{"num_clips":2,"min_duration":15,"max_duration":45}`.
+
+Poll the returned job through `GET /api/v1/jobs/{job_id}`. After it completes,
+use the returned job's `video_id` to list the clip collection at
+`GET /api/v1/videos/{video_id}/clips`. Download a verified MP4 with
+`GET /api/v1/videos/{video_id}/clips/{index}`, where the index starts at one.
+Clip collections are available for review and download. The existing cancel and
+retry operations apply to the most recent clip job. A retry uses the saved source
+fingerprint and options.

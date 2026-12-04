@@ -664,6 +664,17 @@ def stage_upload(ctx: PipelineContext, settings: Settings) -> None:
 # Stage registry (name -> callable) — used by the orchestrator
 # ---------------------------------------------------------------------------
 
+def stage_clip_source(ctx: PipelineContext, settings: Settings) -> None:
+    """Render the source previously authorized by the clip job."""
+    from vidmation.services.clipsmachine.jobs import ClipPlan, render_clips
+
+    if ctx.clip_source_path is None or ctx.clip_plan is None:
+        raise ValueError("Clipping requires an owned source and a saved clip request")
+    plan = ClipPlan.model_validate(ctx.clip_plan)
+    records = render_clips(ctx.clip_source_path, plan, ctx.work_dir)
+    ctx.clip_artifacts = [record.model_dump(mode="json") for record in records]
+
+
 STAGE_REGISTRY: list[tuple[str, callable]] = [
     ("script_generation", stage_script_generation),
     ("tts", stage_tts),

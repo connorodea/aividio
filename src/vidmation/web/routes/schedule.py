@@ -31,7 +31,7 @@ async def schedule_dashboard(request: Request):
         channels = channel_repo.list_all()
 
         video_repo = VideoRepo(session)
-        ready_videos = video_repo.list_all(status=VideoStatus.READY, limit=50)
+        ready_videos = video_repo.list_all(status=VideoStatus.READY, limit=50, include_clips=False)
 
         all_schedules = scheduler.get_schedule(include_completed=False)
         one_time = [s for s in all_schedules if s["schedule_type"] == "one_time"]

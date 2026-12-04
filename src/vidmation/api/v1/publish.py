@@ -17,6 +17,7 @@ from vidmation.models.channel import Channel
 from vidmation.models.job import JobStatus, JobType
 from vidmation.models.user import User
 from vidmation.models.video import Video, VideoStatus
+from vidmation.services.clipsmachine.jobs import PLAN_KEY, clip_metadata
 
 router = APIRouter(prefix="/publish", tags=["publish"])
 
@@ -193,6 +194,8 @@ def _resolve_video(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Video not found on the selected channel",
         )
+    if PLAN_KEY in clip_metadata(video):
+        raise HTTPException(409, "Download individual clips from the clip collection")
     if video.status not in (VideoStatus.READY, VideoStatus.UPLOADED):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
