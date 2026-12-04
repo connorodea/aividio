@@ -1,0 +1,66 @@
+{
+  "layers": [
+    {
+      "id": "rail-1",
+      "kind": "rectangle",
+      "color": "#ADE3C2",
+      "width": 8,
+      "height": 41,
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 52,
+          "y": 70
+        }
+      ]
+    },
+    {
+      "id": "rail-2",
+      "kind": "rectangle",
+      "color": "#ADE3C2",
+      "width": 8,
+      "height": 41,
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 69,
+          "y": 70
+        }
+      ]
+    },
+    {
+      "id": "board-name",
+      "kind": "text",
+      "width": 526,
+      "height": 56,
+      "font_size": 38,
+      "color": "#EDEDE2",
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 103,
+          "y": 66
+        }
+      ],
+      "text": "Departures"
+    },
+    {
+      "id": "top-rule",
+      "kind": "rectangle",
+      "color": "#51635A",
+      "width": 616,
+      "height": 2,
+      "end_frame": 72,
+      "keyframes": [
+        {
+          "frame": 0,
+          "x": 52,
+          "y": 148
+        }
+      ]
+    }
+  ]
+}

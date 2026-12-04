@@ -336,7 +336,8 @@ def compile_design(
     )
 
 
-def _parse(payload: str | bytes, limit: int) -> dict:
+def parse_json_data(payload: str | bytes, limit: int, *, preserve_number_text: bool = False) -> object:
+    """Decode bounded JSON and reject ambiguous duplicate keys and nonfinite constants."""
     if type(payload) not in (str, bytes) or len(payload.encode() if isinstance(payload, str) else payload) > limit:
         raise ValueError("serialized design input exceeds budget or has invalid type")
 
@@ -352,9 +353,19 @@ def _parse(payload: str | bytes, limit: int) -> dict:
         raise ValueError("nonfinite JSON value")
 
     try:
-        data = json.loads(payload, object_pairs_hook=unique, parse_constant=constant)
+        return json.loads(
+            payload,
+            object_pairs_hook=unique,
+            parse_constant=constant,
+            parse_int=str if preserve_number_text else int,
+            parse_float=str if preserve_number_text else float,
+        )
     except (UnicodeError, RecursionError) as exc:
         raise ValueError("invalid serialized design input") from exc
+
+
+def parse_json_object(payload: str | bytes, limit: int) -> dict:
+    data = parse_json_data(payload, limit)
     if not isinstance(data, dict):
         raise ValueError("design input must be a JSON object")
     return data
@@ -362,8 +373,8 @@ def _parse(payload: str | bytes, limit: int) -> dict:
 
 def parse_design(payload: str | bytes) -> CreativeDesign:
     """Required JSON admission path: reject duplicate keys before a dict loses them."""
-    return CreativeDesign.model_validate(_parse(payload, MAX_SPEC_BYTES))
+    return CreativeDesign.model_validate(parse_json_object(payload, MAX_SPEC_BYTES))
 
 
 def parse_values(payload: str | bytes) -> DesignValues:
-    return DesignValues.model_validate(_parse(payload, MAX_VALUES_BYTES))
+    return DesignValues.model_validate(parse_json_object(payload, MAX_VALUES_BYTES))

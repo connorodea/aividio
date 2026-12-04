@@ -40,8 +40,8 @@ PNG and JPEG. `--transparent` preserves PNG alpha when authored in the design.
 Frame zero is the first frame and `-1` is the last. Video output is a picture-only
 H.264 MP4 at the design's original frame rate.
 
-Output must be separate from every input file. Existing files are protected by default. `--overwrite` replaces an output only
-after capture and validation succeed. Diagnostics go to stderr. Successful
+Output must be separate from every input file. Existing files are protected by default. `--overwrite` can replace a regular
+file after capture and validation succeed. Diagnostics go to stderr. Successful
 renders return a JSON receipt. `--timeout-ms` is the whole render deadline.
 
 
@@ -54,6 +54,18 @@ The MP4 starts at time zero and uses the design's original frame rate. Each fram
 uses the animation and layer visibility for its original source frame. The JSON
 result includes `source_frame_ranges` with the resolved inclusive endpoints.
 Use `creative still --frame` to export a single image.
+
+## Render a saved design from CSV or JSON
+
+```sh
+video-studio creative batch examples/creative-batch/departures.design.json examples/creative-batch/departures.csv out/departures
+```
+
+Use the adjacent `departures.json` for the same three videos. CSV uses a unique header row. JSON uses an array of objects. Both accept UTF-8 and an optional BOM. Text slots preserve the numeric spelling in both formats, including trailing zeros, signs, and exponent notation. Quote identifiers like platform `"04"` in JSON to preserve leading zeros. Each row supplies the declared text slots by name. Use repeated `--bind SLOT=COLUMN` options to map different column names or bind a subset of slots. Other slots keep their design defaults. Bound values must be strings, numbers, or booleans. Each data file can contain up to 100 rows and 1 MiB.
+
+The saved design can mix native layers with references of the form `{"use":"elements/station-header.json","sha256":"<file digest>"}`. Each referenced file contains one nonempty `layers` array of native layers. Layer IDs must be unique in the expanded design. Keep these files within the design directory, refresh the digest and bump the design revision when editing a saved element. The same references work with `compositions`, `still`, and `render`. Raster inputs use the existing `--asset ID=FILE` option.
+
+Batch output uses a new directory. Studio validates every row before capture, stages the MP4s locally, and publishes the directory once all captures succeed. `manifest.json` records the saved design revision and digest, the dataset digest, column bindings, and the one-based row number, filename, and digest of each finished MP4.
 
 ## Make a proxy on a trusted Mac
 

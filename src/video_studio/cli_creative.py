@@ -12,19 +12,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from video_studio.cli import subcommands
+from video_studio.graphics.creative_files import load_design_file, read_bounded_file
 
 if TYPE_CHECKING:
     from video_studio.graphics.creative_design import CreativeDesign, DesignValues
-
-
-def _bounded_file(path: Path, limit: int, label: str) -> bytes:
-    if not path.is_file():
-        raise ValueError(f"{label} must be a regular local file")
-    with path.open("rb") as source:
-        data = source.read(limit + 1)
-    if len(data) > limit:
-        raise ValueError(f"{label} exceeds {limit} bytes")
-    return data
 
 
 def _props_file(props: str | None) -> Path | None:
@@ -34,14 +25,13 @@ def _props_file(props: str | None) -> Path | None:
 
 
 def _read_inputs(path: Path, props: str | None) -> tuple[CreativeDesign, DesignValues]:
-    from video_studio.graphics.creative_design import MAX_VALUES_BYTES, DesignValues, parse_design, parse_values
-    from video_studio.graphics.creative_spec import MAX_SPEC_BYTES
+    from video_studio.graphics.creative_design import MAX_VALUES_BYTES, DesignValues, parse_values
 
-    design = parse_design(_bounded_file(path, MAX_SPEC_BYTES, "design"))
+    design = load_design_file(path)
     if props is None:
         return design, DesignValues()
     file = _props_file(props)
-    return design, parse_values(_bounded_file(file, MAX_VALUES_BYTES, "props") if file is not None else props)
+    return design, parse_values(read_bounded_file(file, MAX_VALUES_BYTES, "props") if file is not None else props)
 
 
 def _asset_files(entries: list[str]) -> dict[str, Path]:
@@ -63,7 +53,7 @@ def _images(paths: dict[str, Path]) -> dict[str, bytes]:
 
     images: dict[str, bytes] = {}
     for name, path in paths.items():
-        images[name] = _bounded_file(path, MAX_IMAGE_SOURCE_BYTES, "image asset")
+        images[name] = read_bounded_file(path, MAX_IMAGE_SOURCE_BYTES, "image asset")
         if sum(map(len, images.values())) > MAX_TOTAL_IMAGE_SOURCE_BYTES:
             raise ValueError("image assets exceed the total byte budget")
     return images
@@ -135,6 +125,8 @@ def _render(args: argparse.Namespace) -> None:
         inputs.append(props_file)
     if output.exists() and any(path.exists() and output.samefile(path) for path in inputs):
         raise ValueError("output must differ from the design, props, and asset inputs")
+    if args.overwrite and os.path.lexists(output) and (output.is_symlink() or not output.is_file()):
+        raise ValueError("--overwrite requires a regular output file")
 
     design, values = _read_inputs(args.design, args.props)
     source_count = design.composition.frame_count
@@ -182,6 +174,13 @@ def _run(args: argparse.Namespace) -> int:
     try:
         if args.creative_cmd == "compositions":
             _compositions(args)
+        elif args.creative_cmd == "batch":
+            from video_studio.graphics.creative_batch import render_batch
+
+            receipt = render_batch(
+                args.design, args.data, args.destination, args.bind, _images(_asset_files(args.asset))
+            )
+            print(json.dumps(receipt, ensure_ascii=False))
         else:
             _render(args)
     except ValidationError as exc:
@@ -204,6 +203,13 @@ def register(sub: argparse._SubParsersAction) -> None:
     compositions.add_argument("--props", help="Typed JSON overrides or @FILE")
     compositions.add_argument("-q", "--quiet", action="store_true", help="Print only space-separated design IDs")
     compositions.set_defaults(func=_run)
+    batch = creative.add_parser("batch", help="Render one MP4 per CSV or JSON row using one saved design")
+    batch.add_argument("design", type=Path)
+    batch.add_argument("data", type=Path)
+    batch.add_argument("destination", type=Path, help="New output directory")
+    batch.add_argument("--bind", action="append", default=[], metavar="SLOT=COLUMN", help="Bind a template text slot")
+    batch.add_argument("--asset", action="append", default=[], metavar="ID=FILE")
+    batch.set_defaults(func=_run)
     for name, help_text in (("render", "Render a graphics MP4"), ("still", "Render one PNG or JPEG frame")):
         command = creative.add_parser(name, help=help_text)
         command.add_argument("design", type=Path)
