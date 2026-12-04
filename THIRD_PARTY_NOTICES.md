@@ -8,6 +8,11 @@ comment. Runtime dependencies and their licenses are listed in [docs/P0_LICENSE_
 - Source: https://github.com/anthropics/anthropic-sdk-python, MIT License. Used by `video_studio.agent`, which is off by
   default. `scripts/license_check.py` covers it and everything it pulls in.
 
+## LangGraph and LangSmith (dependencies, no code included)
+
+- Sources: https://github.com/langchain-ai/langgraph and https://github.com/langchain-ai/langsmith-sdk, MIT License.
+  LangGraph runs the production planning roles. LangSmith tracing is disabled for the production graph.
+
 ## MCP Python SDK (optional dependency, no code included)
 
 - Source: https://github.com/modelcontextprotocol/python-sdk, MIT License. Installed only by the `mcp` extra for

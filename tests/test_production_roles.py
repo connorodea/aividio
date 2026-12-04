@@ -111,6 +111,38 @@ def test_public_entry_validates_each_real_studio_artifact_and_replays(case, reco
     assert '"new_model_calls": 0' in capsys.readouterr().out
 
 
+def test_production_graph_isolates_tracing(case, recorded, monkeypatch):
+    from langchain_core.callbacks import BaseCallbackHandler
+    from langchain_core.runnables import RunnableLambda
+    from langsmith import tracing_context
+    from langsmith.utils import tracing_is_enabled
+
+    original = local_chat.LocalChat.structured
+    traced = []
+
+    class TraceRecorder(BaseCallbackHandler):
+        def on_chain_start(self, serialized, inputs, **kwargs):
+            traced.append(kwargs["name"])
+
+    def check_tracing(self, *args, **kwargs):
+        assert tracing_is_enabled() is False
+        return original(self, *args, **kwargs)
+
+    def run_plan(_):
+        with tracing_context(enabled=True):
+            assert tracing_is_enabled() is True
+            result = planner.main(arguments(case))
+            assert tracing_is_enabled() is True
+        return result
+
+    monkeypatch.setattr(local_chat.LocalChat, "structured", check_tracing)
+    with tracing_context(enabled=False):
+        outer = RunnableLambda(run_plan, name="embedding-test")
+        assert outer.invoke(None, config={"callbacks": [TraceRecorder()]}) == 0
+    assert recorded == list(planner.STAGES)
+    assert traced == ["embedding-test"]
+
+
 def test_rejected_script_retry_reuses_research_and_keywords(case, recorded, monkeypatch):
     original = local_chat.LocalChat.structured
 

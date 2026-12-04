@@ -87,7 +87,7 @@ video-studio ask make a video about tides        # unquoted words also work
 
 ## Plan a sequence with production agents
 
-`video-studio production plan` creates an editable sequence before recording or rendering. Its five roles share an episode brief and write a checkpoint after each step.
+`video-studio production plan` creates an editable sequence before recording or rendering. A local LangGraph runs its five roles in order. The roles share an episode brief and write a checkpoint after each step. LangSmith tracing is disabled for the graph, and retries still require `--retry-stage`.
 
 | Role | Handoff |
 |---|---|

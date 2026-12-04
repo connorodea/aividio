@@ -4,12 +4,22 @@ import json
 import os
 import tempfile
 from collections.abc import Callable
+from contextvars import Context
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langsmith import tracing_context
 
 from video_studio.director.llm import Director
 
 from .styles import fingerprint
+
+
+class ProductionState(TypedDict):
+    approved: dict[str, object]
 
 
 def read_input(path: Path):
@@ -109,11 +119,12 @@ def execute(
             accounting.check_history(records)
             if not accounting.summary()["accounting_complete"]:
                 raise ValueError("Resolve the outstanding OpenRouter charge before sending another request")
-        approved = {}
-        for name, action in actions.items():
+
+        def run_stage(name: str, action: Callable, stage_state: ProductionState) -> ProductionState:
+            approved = stage_state["approved"]
             row = records.get(name, {})
             if row.get("status") == "complete":
-                approved[name] = row["artifact"]
+                artifact = row["artifact"]
             else:
                 if row and retry != name:
                     raise ValueError(
@@ -153,8 +164,23 @@ def execute(
                 attempt.update(ended_at=now(), usage=director.budget.report()[mark:])
                 records[name].update(status="complete", artifact=artifact, sha256=fingerprint(artifact))
                 dump(path, state)
-                approved[name] = artifact
-            dump(run_dir / (name + ".json"), approved[name])
+            dump(run_dir / (name + ".json"), artifact)
+            return {"approved": {**approved, name: artifact}}
+
+        graph = StateGraph(ProductionState)
+        previous = START
+        for name, action in actions.items():
+            graph.add_node(name, partial(run_stage, name, action))
+            graph.add_edge(previous, name)
+            previous = name
+        graph.add_edge(previous, END)
+
+        def invoke_graph() -> dict[str, object]:
+            with tracing_context(enabled=False):
+                return graph.compile().invoke({"approved": {}})["approved"]
+
+        # An embedding Runnable can supply callbacks even when LangSmith is disabled.
+        approved = Context().run(invoke_graph)
         if finalize:
             finalize(approved)
         return approved
