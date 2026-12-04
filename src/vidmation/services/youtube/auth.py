@@ -119,6 +119,8 @@ def get_credentials_for_channel(
     channel_id: str,
     client_secret_path: Path,
     scopes: list[str] | None = None,
+    *,
+    interactive: bool = True,
 ) -> Credentials:
     """Obtain valid YouTube API credentials for a specific channel.
 
@@ -178,6 +180,7 @@ def get_credentials_for_channel(
                 logger.info("Token refreshed for channel %s", channel.name)
                 # Save the refreshed token back to DB
                 store_credentials_for_channel(channel_id, creds, session=session)
+                session.commit()
             except Exception as exc:
                 logger.warning(
                     "Token refresh failed for channel %s (%s); will re-authenticate",
@@ -187,6 +190,8 @@ def get_credentials_for_channel(
                 creds = None
 
         if not creds or not creds.valid:
+            if not interactive:
+                raise RuntimeError("Authorize this YouTube channel with vidmation youtube setup before uploading")
             if not client_secret_path.exists():
                 raise FileNotFoundError(
                     f"YouTube client secret file not found: {client_secret_path}. "
@@ -210,6 +215,7 @@ def get_credentials_for_channel(
 
             # Save to DB
             store_credentials_for_channel(channel_id, creds, session=session)
+            session.commit()
 
         return creds
     finally:
