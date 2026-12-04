@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from vidmation.models.channel import Channel
-from vidmation.models.job import Job, JobStatus
+from vidmation.models.job import Job, JobStatus, JobType
 from vidmation.models.video import CLIP_PLAN_KEY, Video, VideoStatus
 
 
