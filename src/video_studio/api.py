@@ -2193,6 +2193,7 @@ from video_studio.catalog_api import router as _catalog_router  # noqa: E402
 from video_studio.channel_api import router as _channel_router  # noqa: E402
 from video_studio.clips_api import router as _clips_router  # noqa: E402
 from video_studio.commissioning_api import router as _commissioning_router  # noqa: E402
+from video_studio.creative_element_api import router as _creative_element_router  # noqa: E402
 from video_studio.descript_agent_jobs import agent_job_router  # noqa: E402
 from video_studio.descript_agent_models import agent_models_router  # noqa: E402
 from video_studio.descript_drive_import import router as _drive_import_router  # noqa: E402
@@ -2224,6 +2225,7 @@ app.include_router(_agent_memory_router)
 app.include_router(_caption_router)
 app.include_router(_clips_router)
 app.include_router(_asset_router)
+app.include_router(_creative_element_router)
 app.include_router(_channel_router)
 app.include_router(_commissioning_router)
 app.include_router(_preset_router)

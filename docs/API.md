@@ -2236,6 +2236,51 @@ Fish Audio `call.inbound` conversation-init webhook for WhatsApp and telephony c
 Fish Audio post-call (`call.ended`, `call.analyzed`) webhook receiver with `X-Fish-Webhook-Signature` verification and
 `event_id` deduplication. Returns `{"received": true, "duplicate": bool, "event_type": str, "session_id": str}`.
 
+## Reusable creative elements
+
+### `POST /v1/creative/elements`
+
+Publish a validated Studio creative design to a tenant library. Send a JSON object with `format_version: 1`,
+`library_id`, `title`, `license`, optional `source_url`, the native
+`design`, and the design's `reference` object with `design_id`, `revision`,
+and `sha256`. The reference is the hash of the normalized Studio design,
+including all image hashes. Use the reference emitted by `video-studio creative compositions DESIGN.json`.
+`asset_bindings` maps each image identifier in the design or its variable
+options to an owned workspace media UUID. Import images through
+`POST /v1/descript/jobs/import/drive_media` first. Each source must match the design's
+SHA-256 and the creative renderer's image size limits. Source URLs record
+provenance and are never fetched by these routes.
+
+A new revision returns `201`. Posting the same manifest returns `200`.
+A different manifest with the same library, design ID and revision returns
+`409`. To update a design, publish a higher revision and use its new hash.
+A tenant can hold up to 128 revisions. Element requests are limited to 160 KiB.
+
+### `GET /v1/creative/elements`
+
+List pinned references, sources, licenses, and available variable names and
+types. Filter by `library_id` and paginate with `limit` and `offset`.
+
+### `GET /v1/creative/elements/{library_id}/{design_id}/{revision}`
+
+Export the manifest. To import into another installation, upload the
+referenced images there, replace the UUIDs in `asset_bindings`, and post
+the manifest. Keep the design and image bytes identical to preserve the
+original reference. Expand local layer-group files into the native design
+before publishing.
+
+### `POST /v1/creative/elements/{library_id}/{design_id}/{revision}/resolve`
+
+Send `{"sha256":"…","values":{"overrides":[]}}`. Omit `values` to use the
+design defaults. The response contains the pinned reference, bound
+composition, text, and selected media UUIDs. The route checks asset access
+and integrity at resolution. An unavailable image or revision returns
+`404`. A revision hash mismatch returns `409`.
+
+A project can retain its exact library ID, design ID, revision and SHA-256
+to keep its output stable as new revisions are published. Use an explicit
+reference update when the project adopts a newer revision.
+
 ## End-to-end walkthrough
 
 Create a job, poll it to completion, fetch the signed links, download. Needs `curl`

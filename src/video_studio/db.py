@@ -80,6 +80,19 @@ class Tenant(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class CreativeElementRevision(Base):
+    """A publish-once creative design revision within a tenant library."""
+
+    __tablename__ = "creative_element_revisions"
+    __table_args__ = (CheckConstraint("revision > 0", name="valid_revision"),)
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
+    library_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    design_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, primary_key=True)
+    manifest: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
+
 class StripeEvent(Base):
     """Stripe webhook event ids already handled; Stripe retries and replays deliver duplicates."""
 
