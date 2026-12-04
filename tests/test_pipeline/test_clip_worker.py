@@ -5,27 +5,35 @@ from __future__ import annotations
 import hashlib
 import shutil
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+import typer
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vidmation.api.v1.jobs import router as job_router
 from vidmation.api.v1.videos import router as video_router
 from vidmation.auth.dependencies import require_active_user
+from vidmation.cli.job import job_cancel
 from vidmation.config.settings import get_settings
 from vidmation.db.engine import get_engine, get_session
-from vidmation.db.repos import JobRepo
+from vidmation.db.repos import JobRepo, VideoRepo
 from vidmation.models.base import Base
 from vidmation.models.channel import Channel
 from vidmation.models.job import Job, JobStatus, JobType
 from vidmation.models.user import User
 from vidmation.models.video import Video, VideoStatus
 from vidmation.pipeline.stages import STAGE_REGISTRY
+from vidmation.queue.tasks import enqueue_retry, enqueue_video
 from vidmation.queue.worker import JobWorker
+from vidmation.scheduling.advanced import AdvancedScheduler
 from vidmation.services.clipsmachine import jobs as clip_jobs
 from vidmation.services.clipsmachine.engine import ClipResult
+from vidmation.web.routes.api import router as legacy_job_router
+from vidmation.web.routes.jobs import router as legacy_jobs_page
+from vidmation.web.routes.videos import router as legacy_videos_page
 
 OPTIONS = {"num_clips": 1, "min_duration": 1, "max_duration": 2}
 
@@ -61,6 +69,9 @@ def workspace(tmp_path, monkeypatch):
     app = FastAPI()
     app.include_router(video_router)
     app.include_router(job_router)
+    app.include_router(legacy_job_router, prefix="/legacy")
+    app.include_router(legacy_jobs_page, prefix="/legacy/jobs")
+    app.include_router(legacy_videos_page, prefix="/legacy/videos")
     identity = [owner_id]
 
     def auth():
@@ -232,3 +243,26 @@ def test_cancellation_during_render_cannot_publish(workspace, portrait, monkeypa
 
 def test_standard_pipeline_never_runs_source_clipping():
     assert "clip_source" not in {name for name, _ in STAGE_REGISTRY}
+
+
+def test_clip_jobs_stay_on_the_owned_api(workspace):
+    client, _, source_id, _, _, _ = workspace
+    receipt = queue_clip(client, source_id)
+    job_path = f"/legacy/jobs/{receipt['id']}"
+    assert client.get(job_path + "/progress").json() == {"error": "Job not found"}
+    assert client.post(job_path + "/cancel").json() == {"error": "Job not found"}
+    assert client.post(job_path + "/retry").json() == {"error": "Job not found"}
+    assert client.get(job_path).status_code == 404
+    assert client.get(f"/legacy/videos/{receipt['video_id']}").status_code == 404
+    with pytest.raises(typer.Exit):
+        job_cancel(receipt["id"])
+    with pytest.raises(ValueError, match="signed-in API"):
+        enqueue_retry(receipt["id"])
+    with pytest.raises(ValueError, match="signed-in API"):
+        enqueue_video("Bypass", job_type=JobType.CLIP_FROM_SOURCE)
+    with pytest.raises(ValueError, match="individual rendered video"):
+        AdvancedScheduler().schedule_video(receipt["video_id"], datetime.now(timezone.utc), channel_id="fixture")
+    with get_session() as db:
+        assert not JobRepo(db).list_all(include_clips=False)
+        assert [video.id for video in VideoRepo(db).list_all(include_clips=False)] == [source_id]
+        assert db.get_one(Job, receipt["id"]).status == JobStatus.QUEUED

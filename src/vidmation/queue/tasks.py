@@ -41,6 +41,8 @@ def enqueue_video(
         format = VideoFormat(format)
     if isinstance(job_type, str):
         job_type = JobType(job_type)
+    if job_type == JobType.CLIP_FROM_SOURCE:
+        raise ValueError("Submit clip jobs through the signed-in API")
 
     session = get_session()
     try:
@@ -111,6 +113,9 @@ def enqueue_retry(
 
         if original is None:
             raise ValueError(f"Job '{job_id}' not found")
+
+        if original.job_type == JobType.CLIP_FROM_SOURCE:
+            raise ValueError("Retry clip jobs through the signed-in API")
 
         if original.status not in (JobStatus.FAILED, JobStatus.CANCELLED):
             raise ValueError(

@@ -11,6 +11,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from vidmation.models.base import Base, TimestampMixin, UUIDMixin
 
 
+CLIP_PLAN_KEY = "clip_plan"
+
+
 class VideoFormat(str, enum.Enum):
     LANDSCAPE = "landscape"
     PORTRAIT = "portrait"
@@ -53,6 +56,10 @@ class Video(Base, UUIDMixin, TimestampMixin):
     channel: Mapped["Channel"] = relationship(back_populates="videos")  # noqa: F821
     jobs: Mapped[list["Job"]] = relationship(back_populates="video")  # noqa: F821
     assets: Mapped[list["Asset"]] = relationship(back_populates="video")  # noqa: F821
+
+    @property
+    def is_clip_collection(self) -> bool:
+        return isinstance(self.script_json, dict) and CLIP_PLAN_KEY in self.script_json
 
     def __repr__(self) -> str:
         return f"<Video '{self.title}' [{self.status.value}] ({self.id[:8]})>"

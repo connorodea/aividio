@@ -16,10 +16,10 @@ from sqlalchemy.orm import Session
 
 from vidmation.config.settings import Settings
 from vidmation.models.channel import Channel
-from vidmation.models.video import Video, VideoStatus
+from vidmation.models.video import CLIP_PLAN_KEY, Video, VideoStatus
 from vidmation.services.clipsmachine.engine import ClipRequest, generate_clips
 
-PLAN_KEY = "clip_plan"
+PLAN_KEY = CLIP_PLAN_KEY
 ACTIVE_JOB_KEY = "clip_job_id"
 RESULT_KEY = "clip_result"
 MAX_SOURCE_BYTES = 4 * 1024**3

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from vidmation.models.channel import Channel
 from vidmation.models.job import Job, JobStatus
-from vidmation.models.video import Video, VideoStatus
+from vidmation.models.video import CLIP_PLAN_KEY, Video, VideoStatus
 
 
 class ChannelRepo:
@@ -90,8 +90,10 @@ class VideoRepo:
         )
         return list(self.session.scalars(stmt).all())
 
-    def list_all(self, status: VideoStatus | None = None, limit: int = 50) -> list[Video]:
+    def list_all(self, status: VideoStatus | None = None, limit: int = 50, *, include_clips: bool = True) -> list[Video]:
         stmt = select(Video).order_by(Video.created_at.desc()).limit(limit)
+        if not include_clips:
+            stmt = stmt.where(Video.script_json[CLIP_PLAN_KEY].as_string().is_(None))
         if status:
             stmt = stmt.where(Video.status == status)
         return list(self.session.scalars(stmt).all())
@@ -152,8 +154,10 @@ class JobRepo:
         self.session.commit()
         return self.get(claimed_id) if claimed_id else None
 
-    def list_all(self, status: JobStatus | None = None, limit: int = 50) -> list[Job]:
+    def list_all(self, status: JobStatus | None = None, limit: int = 50, *, include_clips: bool = True) -> list[Job]:
         stmt = select(Job).order_by(Job.created_at.desc()).limit(limit)
+        if not include_clips:
+            stmt = stmt.where(Job.job_type != JobType.CLIP_FROM_SOURCE)
         if status:
             stmt = stmt.where(Job.status == status)
         return list(self.session.scalars(stmt).all())

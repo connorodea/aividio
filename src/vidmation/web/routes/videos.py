@@ -22,7 +22,7 @@ async def video_list(request: Request, status: str | None = None):
     try:
         repo = VideoRepo(session)
         filter_status = VideoStatus(status) if status else None
-        videos = repo.list_all(status=filter_status, limit=50)
+        videos = repo.list_all(status=filter_status, limit=50, include_clips=False)
         return templates.TemplateResponse(
             "videos/list.html",
             {
@@ -88,7 +88,7 @@ async def video_detail(request: Request, video_id: str):
     try:
         repo = VideoRepo(session)
         video = repo.get(video_id)
-        if not video:
+        if not video or video.is_clip_collection:
             return HTMLResponse("Video not found", status_code=404)
         return templates.TemplateResponse(
             "videos/detail.html",
