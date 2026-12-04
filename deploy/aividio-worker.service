@@ -1,0 +1,21 @@
+[Unit]
+Description=AIVidio Job Worker + Scheduler
+After=network.target postgresql.service aividio-api.service
+Wants=postgresql.service
+
+[Service]
+Type=exec
+User=root
+Group=root
+WorkingDirectory=/var/www/aividio
+EnvironmentFile=/var/www/aividio/.env
+# Runs the DB job worker AND the cadence scheduler in one process.
+ExecStart=/var/www/aividio/.venv/bin/vidmation worker --with-scheduler
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=aividio-worker
+
+[Install]
+WantedBy=multi-user.target

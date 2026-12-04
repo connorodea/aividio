@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from vidmation.models.channel import Channel
@@ -129,12 +129,16 @@ class JobRepo:
             .order_by(Job.created_at.asc())
             .limit(1)
         )
-        job = self.session.scalars(stmt).first()
-        if job:
-            job.status = JobStatus.RUNNING
-            self.session.commit()
-            self.session.refresh(job)
-        return job
+        job_id = stmt.with_only_columns(Job.id).scalar_subquery()
+        claim = (
+            update(Job)
+            .where(Job.id == job_id, Job.status == JobStatus.QUEUED)
+            .values(status=JobStatus.RUNNING)
+            .returning(Job.id)
+        )
+        claimed_id = self.session.scalar(claim)
+        self.session.commit()
+        return self.get(claimed_id) if claimed_id else None
 
     def list_all(self, status: JobStatus | None = None, limit: int = 50) -> list[Job]:
         stmt = select(Job).order_by(Job.created_at.desc()).limit(limit)
