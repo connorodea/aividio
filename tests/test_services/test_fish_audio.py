@@ -98,7 +98,9 @@ def test_voice_listing_uses_licensed_models():
 
 def test_worker_cli_and_agent_use_fish_when_the_profile_inherits_defaults(tmp_path, monkeypatch, mp3):
     from typer.testing import CliRunner
+    from vidmation.agent.orchestrator import AgentOrchestrator
     from vidmation.agent.registry import ToolRegistry
+    from vidmation.agent.tools import AgentToolkit
     from vidmation.cli import generate
     from vidmation.services.tts import fish_audio
 
@@ -113,7 +115,7 @@ def test_worker_cli_and_agent_use_fish_when_the_profile_inherits_defaults(tmp_pa
         "FishAudioTTS",
         lambda *, settings: FishAudioTTS(settings, transport=httpx.MockTransport(serve)),
     )
-    cfg = settings(fish_audio_reference_id="default-voice-id")
+    cfg = settings(fish_audio_reference_id="default-voice-id", anthropic_api_key="test-key")
     profile = ChannelProfile()
     context = PipelineContext(
         video_id="test-video",
@@ -143,7 +145,17 @@ def test_worker_cli_and_agent_use_fish_when_the_profile_inherits_defaults(tmp_pa
     reply = json.loads(registry.execute("synthesize_speech", text=requests[0]["text"], output_path=str(agent_path)))
     assert reply["path"] == str(agent_path), reply
     assert agent_path.read_bytes() == mp3
-    assert len(requests) == 3
-    assert requests[0] == requests[1] == requests[2]
+    monkeypatch.setattr("vidmation.agent.orchestrator.anthropic.Anthropic", lambda **kwargs: object())
+    monkeypatch.setattr("vidmation.agent.tools.get_tracker", lambda: None)
+    orchestrator = AgentOrchestrator(cfg)
+    definition = next(tool for tool in orchestrator.tools if tool["name"] == "generate_voiceover")
+    provider = definition["input_schema"]["properties"]["provider"]
+    assert "fish_audio" in provider["enum"]
+    assert "default" not in provider
+    toolkit = AgentToolkit(cfg, profile, context)
+    monkeypatch.setattr(toolkit, "_track", lambda *args, **kwargs: None)
+    assert "Provider: fish_audio" in toolkit.execute("generate_voiceover", {})
+    assert len(requests) == 4
+    assert all(request == requests[0] for request in requests)
     assert requests[0]["text"] == "Read the first line.\n\nRead the second line."
     assert requests[0]["reference_id"] == "default-voice-id"
