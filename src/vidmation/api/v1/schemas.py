@@ -355,22 +355,23 @@ class APIKeyResponse(BaseModel):
 
 
 class PublishRequest(BaseModel):
-    """Request body for publishing a video to one or more platforms."""
+    """Request body for a YouTube upload."""
 
     video_id: str | None = Field(None, description="ID of an existing video to publish")
-    video_path: str | None = Field(None, description="File path to a generated video")
+    video_path: str | None = Field(None, description="Unsupported. Use an owned video ID.", deprecated=True)
     channel_id: str | None = Field(None, description="Channel ID to publish from")
     channel_name: str | None = Field(None, description="Channel name to publish from (alternative to channel_id)")
-    title: str | None = Field(None, description="Video title (AI-generated if omitted)")
-    description: str | None = Field(None, description="Video description (AI-generated if omitted)")
-    tags: list[str] | None = Field(None, description="Video tags (AI-generated if omitted)")
+    title: str | None = Field(None, description="Override the saved title")
+    description: str | None = Field(None, description="Override the saved description")
+    tags: list[str] | None = Field(None, description="Override the saved tags")
     schedule: str | None = Field(
         None,
-        description="ISO datetime or relative time (e.g. '+2h') to schedule publish",
+        description="Reserved for a future scheduler. Leave unset to queue the upload.",
+        deprecated=True,
     )
     platforms: list[str] = Field(
         default_factory=lambda: ["youtube"],
-        description="Target platforms: youtube, tiktok, instagram",
+        description="Target platform: youtube",
     )
 
 

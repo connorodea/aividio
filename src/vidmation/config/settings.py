@@ -23,6 +23,9 @@ class Settings(BaseSettings):
 
     # --- TTS ---
     elevenlabs_api_key: SecretStr = SecretStr("")
+    fish_audio_api_key: SecretStr = SecretStr("")
+    fish_audio_model: Literal["s2.1-pro-free", "s3-pro-free", "s2.1-pro", "s3-pro", "s2-pro", "drama-3", "s1"] = "s2.1-pro-free"
+    fish_audio_reference_id: str = ""
 
     # --- AI Model Platforms ---
     replicate_api_token: SecretStr = SecretStr("")
@@ -46,7 +49,7 @@ class Settings(BaseSettings):
 
     # --- Defaults ---
     default_llm_provider: Literal["claude", "openai"] = "claude"
-    default_tts_provider: Literal["elevenlabs", "openai"] = "elevenlabs"
+    default_tts_provider: Literal["fish_audio", "elevenlabs", "openai"] = "fish_audio"
     default_image_provider: Literal["dalle", "replicate", "fal"] = "dalle"
     default_video_format: Literal["landscape", "portrait"] = "landscape"
 

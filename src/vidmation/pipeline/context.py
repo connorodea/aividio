@@ -47,10 +47,25 @@ class PipelineContext:
     # --- State tracking ---
     current_stage: str = ""
     completed_stages: list[str] = field(default_factory=list)
+    upload_only: bool = False
+    youtube_channel_id: str | None = None
+    youtube_video_id: str | None = None
 
     # ------------------------------------------------------------------
     # Serialisation helpers (for resume / debugging)
     # ------------------------------------------------------------------
+
+    def restore_progress(self) -> None:
+        """Load artifacts for this video while retaining the current channel binding."""
+        data = json.loads((self.work_dir / "pipeline_context.json").read_text(encoding="utf-8"))
+        if data.get("video_id") != self.video_id or data.get("channel_id") not in (None, self.channel_id):
+            raise ValueError("Checkpoint belongs to a different video or channel")
+        for key in ("script", "voiceover_duration", "word_timestamps", "media_clips", "completed_stages"):
+            if key in data:
+                setattr(self, key, data[key])
+        for key in ("voiceover_path", "music_path", "final_video_path", "thumbnail_path"):
+            if data.get(key):
+                setattr(self, key, Path(data[key]))
 
     def to_dict(self) -> dict[str, Any]:
         """Serialise context to a JSON-safe dictionary."""
