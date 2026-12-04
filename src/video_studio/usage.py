@@ -84,7 +84,7 @@ QUEUE_DEPTH_PER_SLOT = 10
 ESTIMATED_VIDEO_SECONDS = 60
 
 
-def bulk_rejection(plan, usage, new_jobs: int) -> str | None:
+def bulk_rejection(plan: Plan, usage: Usage, new_jobs: int, *, reserved_ms: tuple[int, ...] = ()) -> str | None:
     """Reason to refuse queueing `new_jobs` more jobs, or None when they fit the plan."""
     pending = usage.jobs_running + new_jobs
     if pending > plan.max_concurrent_jobs * QUEUE_DEPTH_PER_SLOT:
@@ -92,7 +92,10 @@ def bulk_rejection(plan, usage, new_jobs: int) -> str | None:
             f"too many queued jobs: {pending} would exceed this plan's limit of "
             f"{plan.max_concurrent_jobs * QUEUE_DEPTH_PER_SLOT}"
         )
+    for duration in reserved_ms:
+        usage = charge(usage, duration)
+    estimated = pending - usage.jobs_reserved - len(reserved_ms)
     estimate = min(plan.max_video_seconds, ESTIMATED_VIDEO_SECONDS)
-    if usage.render_seconds_used + (pending - usage.jobs_reserved) * estimate > plan.monthly_render_seconds:
+    if usage.render_seconds_used + estimated * estimate > plan.monthly_render_seconds:
         return "these jobs would exceed the monthly render quota"
     return None

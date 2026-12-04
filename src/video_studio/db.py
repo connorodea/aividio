@@ -135,6 +135,10 @@ class LlmCall(Base):
 
 class Batch(Base):
     __tablename__ = "batches"
+    __table_args__ = (UniqueConstraint("tenant_id", "creative_key", name="uq_batches_tenant_creative_key"),)
+    creative_key: Mapped[str | None] = mapped_column(String(128))
+    # The submitted digest and one immutable job ID (or rejected row) per input row.
+    creative_request: Mapped[dict | None] = mapped_column(JSON)
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(200))

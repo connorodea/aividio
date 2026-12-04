@@ -30,6 +30,7 @@ from video_studio.db import TERMINAL, Job, WebhookDelivery, WebhookSecret, sessi
 from video_studio.providers import netguard
 from video_studio.providers.base import ProviderError
 from video_studio.tenant_secrets import SecretError, open_, seal
+from video_studio.usage import CREATIVE_RENDER_KIND
 
 log = logging.getLogger(__name__)
 
@@ -113,7 +114,7 @@ def payload(delivery_id: uuid.UUID, job: Job, settings: Settings) -> dict:
 
         topic = public_text(topic, "Media import")
         error = public_text(error, "The media import failed.")
-    return {
+    event = {
         "id": str(delivery_id),
         "event": f"job.{job.status.value}",
         "job": {
@@ -129,6 +130,11 @@ def payload(delivery_id: uuid.UUID, job: Job, settings: Settings) -> dict:
             "files_url": f"{base}/v1/jobs/{job.id}/files",
         },
     }
+    if job.kind == CREATIVE_RENDER_KIND and job.batch_id is not None:
+        event["job"]["batch_id"] = str(job.batch_id)
+        if error:
+            event["job"]["error"] = "creative render failed"
+    return event
 
 
 def _post(url: str, body: bytes, headers: dict[str, str]) -> int:
@@ -236,9 +242,11 @@ def _record(delivery_id: uuid.UUID, attempts: int, code: int | None, error: str 
     else:
         status = "failed"
     with session_scope() as db:
-        delivery = db.get(WebhookDelivery, delivery_id)
+        delivery = db.get(WebhookDelivery, delivery_id, with_for_update=True)
         if delivery is None:  # the job was deleted while sending
             return status
+        if delivery.attempts != attempts or delivery.status != "pending":
+            return delivery.status
         delivery.status, delivery.last_status_code, delivery.last_error = status, code, error
         if status == "delivered":
             delivery.delivered_at = now

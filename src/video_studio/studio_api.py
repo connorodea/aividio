@@ -239,14 +239,10 @@ def queue(
     lock_inputs: Callable[[], None] | None = None,
 ) -> JobOut:
     """Queue a studio job after the plan's quota says yes. A repeated idempotency key answers with the first job."""
-    from kombu.exceptions import OperationalError as BrokerUnavailable
-    from redis.exceptions import RedisError
-
     from video_studio.descript_callbacks import attach_callback
     from video_studio.studio.import_reservation import RESERVATION, reserve
     from video_studio.studio.import_source import sealed_options
     from video_studio.usage import admit, edit_export_limit_ms
-    from video_studio.worker import enqueue
 
     # Admission takes the tenant row lock. Check for an existing request under that same lock.
     now = utcnow()
@@ -284,17 +280,29 @@ def queue(
     db.add(job)
     attach_callback(db, job, callback_url)
     db.commit()
+    dispatch_job(job)
+    db.refresh(job)
+    return _out(job)
+
+
+def dispatch_job(job: Job) -> bool:
+    """Dispatch a committed Studio job and keep the queue receipt if delivery is uncertain."""
+    from kombu.exceptions import OperationalError as BrokerUnavailable
+    from redis.exceptions import RedisError
+
+    from video_studio.worker import enqueue
+
+    kind = job.kind
     audit("studio.job_queued", job_id=str(job.id), kind=kind)
     try:
         enqueue(job.id)
     except (BrokerUnavailable, RedisError, OSError):
         if kind not in {"studio_import", "studio_publish", CREATIVE_RENDER_KIND}:
             raise
-        # The job and project were accepted together. A lost broker acknowledgement can also mean
-        # delivery succeeded. Keep their receipt; the existing queued-job sweep handles either case.
+        # The queued-job sweep recovers a lost dispatch without making a second job.
         audit(f"{kind.replace('studio_', 'studio.')}_dispatch_uncertain", job_id=str(job.id))
-    db.refresh(job)
-    return _out(job)
+        return False
+    return True
 
 
 IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=128, pattern=r"\S")]

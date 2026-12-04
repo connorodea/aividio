@@ -32,16 +32,24 @@ def _tag(path: str) -> str:
     return "ops"
 
 
+def _request_schema(schema: dict, request_model, prefix: str) -> None:
+    request = request_model.model_json_schema(ref_template="#/components/schemas/" + prefix + "{model}")
+    models = schema["components"].setdefault("schemas", {})
+    for name, model in request.pop("$defs", {}).items():
+        models[f"{prefix}{name}"] = model
+    models[f"{prefix}Request"] = request
+
+
 def build(app: FastAPI) -> dict:
     schema = get_openapi(title=app.title, version=app.version, description=DESCRIPTION, routes=app.routes)
     if "/v1/creative/renders" in schema["paths"]:
         from video_studio.creative_render_job import RenderRequest
 
-        request = RenderRequest.model_json_schema(ref_template="#/components/schemas/CreativeRender{model}")
-        models = schema["components"].setdefault("schemas", {})
-        for name, model in request.pop("$defs", {}).items():
-            models[f"CreativeRender{name}"] = model
-        models["CreativeRenderRequest"] = request
+        _request_schema(schema, RenderRequest, "CreativeRender")
+    if "/v1/creative/batches" in schema["paths"]:
+        from video_studio.creative_batch_api import BatchRequest
+
+        _request_schema(schema, BatchRequest, "CreativeBatch")
     schema["components"].setdefault("securitySchemes", {})["ApiKey"] = {
         "type": "http",
         "scheme": "bearer",

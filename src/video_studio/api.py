@@ -1392,7 +1392,9 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
 
 @app.get("/v1/batches/{batch_id}", response_model=BatchOut)
 def get_batch(batch_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> BatchOut:
-    batch = db.execute(select(Batch).where(Batch.id == batch_id, Batch.tenant_id == tenant_id)).scalar_one_or_none()
+    batch = db.scalar(
+        select(Batch).where(Batch.id == batch_id, Batch.tenant_id == tenant_id, Batch.creative_key.is_(None))
+    )
     if batch is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "batch not found")
     jobs = list(db.execute(select(Job).where(Job.batch_id == batch.id).order_by(Job.created_at, Job.id)).scalars())
@@ -2195,6 +2197,7 @@ from video_studio.catalog_api import router as _catalog_router  # noqa: E402
 from video_studio.channel_api import router as _channel_router  # noqa: E402
 from video_studio.clips_api import router as _clips_router  # noqa: E402
 from video_studio.commissioning_api import router as _commissioning_router  # noqa: E402
+from video_studio.creative_batch_api import router as _creative_batch_router  # noqa: E402
 from video_studio.creative_element_api import router as _creative_element_router  # noqa: E402
 from video_studio.creative_render_api import router as _creative_render_router  # noqa: E402
 from video_studio.descript_agent_jobs import agent_job_router  # noqa: E402
@@ -2229,6 +2232,7 @@ app.include_router(_caption_router)
 app.include_router(_clips_router)
 app.include_router(_asset_router)
 app.include_router(_creative_element_router)
+app.include_router(_creative_batch_router)
 app.include_router(_creative_render_router)
 app.include_router(_channel_router)
 app.include_router(_commissioning_router)

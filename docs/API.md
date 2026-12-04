@@ -2373,3 +2373,52 @@ To iterate on the captions afterwards, `POST /v1/jobs/$JOB_ID/edits` and repeat 
 `examples/caption_video.py` shows the whole flow with `video_studio.client.Client`: upload, start a caption job,
 `client.wait(job_id)` (polls until `succeeded`, raises `ClientError` on `failed`/`cancelled`/timeout), then download
 every file from `client.files(job_id)`. Run: `VS_API_URL=... VS_API_KEY=... python examples/caption_video.py talk.mp4 out/`.
+
+### `POST /v1/creative/batches`
+
+Submit up to 100 data-bound renders of one saved creative design. Send the workspace key
+and an `Idempotency-Key`. The request contains a `name`, a `render` object with the same
+inputs as `POST /v1/creative/renders`, `data_format` (`csv` or `json`), and `data`
+with the UTF-8 contents of a CSV file or JSON array of row objects. The dataset is limited
+to 1 MiB. The enclosing request is limited to 2 MiB plus the single-render request allowance.
+
+For example, use `"data":"headline\nFirst frame\nSecond frame\n"` with
+`"data_format":"csv"` and `"bindings":["title=headline"]` to populate the design's
+`title` text slot. If bindings are omitted, column and text slot names must match.
+JSON numbers retain their written precision. Each acceptable row queues a job with the
+same immutable design revision, still or video settings, image references, and audio
+cues. Rows with missing, invalid, or oversized bound values appear as `rejected` in
+input order. A dataset with zero acceptable rows returns 422.
+
+The 202 response contains the batch ID, status, counts, and one-based row results.
+Accepted rows share one quota decision. Insufficient capacity returns 429 before any jobs
+are created. Replaying the same request returns the existing batch and its current state.
+Reusing the key with different input returns 409. Identical keys are independent across
+workspaces.
+
+Set `webhook_url` to receive terminal events for the accepted jobs. Create a workspace
+signing secret with `POST /v1/webhooks/secret` first. Only public HTTPS targets are
+accepted. Deliveries include `job.batch_id`, a stable `X-VS-Delivery` ID, and a signed
+timestamp. Deduplicate by delivery ID and use the authenticated job files endpoint to
+obtain signed download links. Failed deliveries use the existing bounded retry schedule.
+Rejected rows have no job or webhook event.
+
+### `GET /v1/creative/batches`
+
+List workspace-owned creative batches, newest first. Use `limit` (1 to 100) and an
+optional `before` timestamp. Each entry has `id`, `name`, `created_at`, and `row_count`.
+
+### `GET /v1/creative/batches/{batch_id}`
+
+Get batch status and each row. A batch is `completed` when every accepted job is
+terminal, including batches with failed, cancelled, or rejected rows. Use each job ID
+to retrieve or renew signed output links at `GET /v1/jobs/{job_id}/files`. Output files
+follow the existing workspace storage policy and the signed link lifetime applies to
+each issued URL. Confirmed cleanup at `POST /v1/jobs/{job_id}/purge` removes the
+files while retaining the job and its usage record.
+
+### `POST /v1/creative/batches/{batch_id}/cancel`
+
+Cancel queued variants and request cancellation of running variants. Poll the batch for
+final statuses. A repeated cancel returns the current state. Terminal jobs and their
+artifacts remain accessible through their own job and file endpoints.

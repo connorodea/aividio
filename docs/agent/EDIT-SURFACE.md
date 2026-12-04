@@ -95,6 +95,10 @@ the model to send that caption's present words.
 | `GET /v1/creative/elements/{library_id}/{design_id}/{revision}` | none | clients export native manifests through the API |
 | `POST /v1/creative/elements/{library_id}/{design_id}/{revision}/resolve` | none | clients bind revisions through the API while the agent lacks a render tool that accepts pinned elements |
 | `POST /v1/creative/renders` | — | Studio authoring clients submit a pinned design revision with a durable request key. |
+| `POST /v1/creative/batches` | — | Studio authoring clients own batch submission, its render reservation, and callback destination. |
+| `GET /v1/creative/batches` | — | Studio authoring clients list their creative batch receipts. |
+| `GET /v1/creative/batches/{batch_id}` | — | Studio authoring clients poll row results and get job IDs. |
+| `POST /v1/creative/batches/{batch_id}/cancel` | — | Studio authoring clients own batch cancellation. |
 | `POST /v1/presets` | none | not yet: presets and brand kits are managed on the dashboard; `create_job` accepts their ids |
 | `GET /v1/presets` | none | not yet: presets and brand kits are managed on the dashboard |
 | `GET /v1/presets/{preset_id}` | none | not yet: presets and brand kits are managed on the dashboard |

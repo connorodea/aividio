@@ -345,3 +345,16 @@ def test_a_job_that_keeps_killing_its_worker_sends_job_failed(client, tenant, re
     assert body["event"] == "job.failed"
     assert body["job"]["error"] == WORKER_LOST_ERROR
     assert body["job"]["finished_at"] is not None
+
+
+def test_old_delivery_attempt_cannot_overwrite_the_retry(client, tenant):
+    job = _job(client, tenant.headers)
+    _finish(job["id"])
+    started = utcnow()
+    (first,) = webhooks._claim(started)
+    (retry,) = webhooks._claim(started + timedelta(seconds=webhooks.LEASE_S + 1))
+    assert first["id"] == retry["id"]
+    assert webhooks._record(retry["id"], retry["attempts"], 200, None, False) == "delivered"
+    assert webhooks._record(first["id"], first["attempts"], 503, "receiver unavailable", True) == "delivered"
+    receipt = _delivery(job["id"])
+    assert (receipt.status, receipt.attempts, receipt.last_status_code) == ("delivered", 2, 200)
