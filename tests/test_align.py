@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from video_studio import align
-from video_studio.captions import Cue, cues_for_sentence
+from video_studio.captions import Cue
 
 
 class FakeWhisperWord:
@@ -116,6 +116,59 @@ def test_words_sorts_output_and_clamps_overlapping_timestamps(tmp_path):
     assert all(a.end_ms <= b.start_ms for a, b in zip(words, words[1:], strict=False))
 
 
+def test_whisper_words_cannot_start_in_leading_silence_or_end_after_audio(tmp_path):
+    import wave
+
+    wav = tmp_path / "speech.wav"
+    with wave.open(str(wav), "wb") as track:
+        track.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        track.writeframes(b"\0\0" * 24_000 + b"\0\x10" * 8_000 + b"\0\0" * 16_000)
+    aligner, _, _ = make_aligner(
+        [
+            [
+                FakeWhisperWord("early", 0.3, 0.6),
+                FakeWhisperWord("hello", 1.2, 1.75),
+                FakeWhisperWord("world", 1.75, 2.4),
+                FakeWhisperWord("late", 2.5, 2.7),
+            ]
+        ]
+    )
+    assert aligner.words(wav) == [align.Word("hello", 1500, 1750), align.Word("world", 1750, 2000)]
+
+
+def test_quiet_word_sets_the_leading_bound_before_a_louder_word(tmp_path):
+    import wave
+
+    wav = tmp_path / "quiet.wav"
+    with wave.open(str(wav), "wb") as track:
+        track.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        quiet = (16).to_bytes(2, "little", signed=True) * 4000
+        louder = (328).to_bytes(2, "little", signed=True) * 4000
+        track.writeframes(b"\0\0" * 8000 + quiet + louder)
+    aligner, _, _ = make_aligner(
+        [
+            [
+                FakeWhisperWord("soft", 0.4, 0.74),
+                FakeWhisperWord("voice", 0.75, 1.02),
+            ]
+        ]
+    )
+    assert aligner.words(wav) == [align.Word("soft", 500, 740), align.Word("voice", 750, 1000)]
+
+
+def test_silent_wav_does_not_load_the_speech_model(tmp_path):
+    import wave
+
+    wav = tmp_path / "silence.wav"
+    with wave.open(str(wav), "wb") as track:
+        track.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        track.writeframes(b"\0\0" * 16000)
+    aligner, _, factory = make_aligner([])
+    assert aligner.words(wav, language=None) == []
+    assert aligner.language is None
+    assert factory.calls == []
+
+
 def test_model_loaded_once_and_language_forwarded(tmp_path):
     one = tmp_path / "one.wav"
     two = tmp_path / "two.wav"
@@ -162,41 +215,26 @@ def test_default_factory_uses_faster_whisper(monkeypatch):
     assert [(w.text, w.start_ms, w.end_ms) for w in words] == [("ok", 0, 500)]
 
 
-def test_cue_text_comes_from_script_not_asr():
-    sentence = "the quick brown fox jumps over the lazy dog"
+def test_recognized_words_keep_timings_when_script_inserts_and_replaces():
     words = [
-        align.Word("teh", 0, 300),
-        align.Word("quik", 300, 600),
-        align.Word("brwn", 600, 900),
-        align.Word("fox", 900, 1200),
-        align.Word("jumpz", 1200, 1500),
-        align.Word("ovr", 1500, 1800),
-        align.Word("teh", 1800, 2100),
-        align.Word("lazee", 2100, 2400),
-        align.Word("dawg", 2400, 2700),
+        align.Word("hello", 300, 450),
+        align.Word("world", 500, 680),
+        align.Word("yes", 740, 990),
+        align.Word("today", 1100, 1250),
     ]
-    cues = align.align_cues([sentence], [(0, 3000)], words, 3)
-    assert triples(cues) == [
-        ("the quick brown", 0, 900),
-        ("fox jumps over", 900, 900),
-        ("the lazy dog", 1800, 900),
-    ]
-    assert " ".join(cue.text for cue in cues) == sentence
-    assert all("quik" not in cue.text and "dawg" not in cue.text for cue in cues)
+    cues = align.align_cues(["Hello unseen world. No today!"], [(0, 2000)], words, 2)
+    assert triples(cues) == [("Hello world.", 300, 380), ("yes today!", 740, 510)]
+    assert cues[1].words == (("yes", 740, 990), ("today!", 1100, 1250))
 
 
-def test_cue_boundaries_follow_next_chunk_first_word_start():
+def test_cues_end_at_last_spoken_word_and_do_not_bridge_a_long_pause():
     words = [
-        align.Word("alfa", 1000, 1400),
-        align.Word("betta", 2000, 2400),
-        align.Word("gama", 3000, 3600),
+        align.Word("alpha", 1000, 1400),
+        align.Word("beta", 2400, 2650),
+        align.Word("gamma", 2800, 3000),
     ]
-    cues = align.align_cues(["alpha beta gamma"], [(1000, 4000)], words, 1)
-    assert triples(cues) == [
-        ("alpha", 1000, 1000),  # ends at the *next* word's start (2000), not its own end (1400)
-        ("beta", 2000, 1000),
-        ("gamma", 3000, 600),  # the final chunk ends at its last word's end
-    ]
+    cues = align.align_cues(["Alpha beta gamma."], [(1000, 4000)], words, 3)
+    assert triples(cues) == [("Alpha", 1000, 400), ("beta gamma.", 2400, 600)]
 
 
 def test_max_words_caps_words_per_cue():
@@ -208,7 +246,7 @@ def test_max_words_caps_words_per_cue():
         align.Word("runs", 1600, 1800),
         align.Word("fast", 1800, 2000),
         align.Word("today", 2000, 2200),
-        align.Word("rite", 2200, 2400),
+        align.Word("right", 2200, 2400),
         align.Word("now", 2400, 2600),
     ]
     cues = align.align_cues([sentence], [(1000, 3000)], words, 3)
@@ -223,31 +261,30 @@ def test_max_words_caps_words_per_cue():
 def test_span_selects_by_word_midpoint_and_clamps_to_span():
     words = [
         align.Word("erly", 500, 900),  # midpoint 700 falls before the span
-        align.Word("helo", 900, 1300),  # midpoint 1100 inside; starts before the span
-        align.Word("theyre", 2000, 2400),
-        align.Word("frend", 3000, 4000),
+        align.Word("hello", 900, 1300),  # midpoint 1100 inside; starts before the span
+        align.Word("there", 2000, 2400),
+        align.Word("friend", 2900, 4000),
         align.Word("late", 3900, 4300),  # midpoint 4100 falls past the span
     ]
     cues = align.align_cues(["hello there friend"], [(1000, 4000)], words, 2)
     assert triples(cues) == [
-        ("hello there", 1000, 2000),  # start clamped up to the span start
-        ("friend", 3000, 1000),
+        ("hello there", 1000, 1400),  # start clamped up to the span start
+        ("friend", 2900, 1100),
     ]
 
 
-def test_span_without_words_falls_back_to_cues_for_sentence():
+def test_span_without_recognized_words_has_no_captions():
     sentences = ["nothing was heard here", "we have words now"]
     spans = [(0, 2000), (2000, 4000)]
     words = [
-        align.Word("wee", 2000, 2250),
-        align.Word("hav", 2250, 2500),
-        align.Word("wordz", 2500, 2750),
+        align.Word("we", 2000, 2250),
+        align.Word("have", 2250, 2500),
+        align.Word("words", 2500, 2750),
         align.Word("now", 2750, 3000),
     ]
     cues = align.align_cues(sentences, spans, words, 2)
     assert all(isinstance(cue, Cue) for cue in cues)
-    fallback = cues_for_sentence("nothing was heard here", 0, 2000, 2)
-    assert triples(cues) == triples(fallback) + [
+    assert triples(cues) == [
         ("we have", 2000, 500),
         ("words now", 2500, 500),
     ]
@@ -270,10 +307,10 @@ def test_alignment_end_to_end_from_whisper_words(tmp_path):
             FakeWhisperWord("cans", 1.25, 1.5),
         ],
         [
-            FakeWhisperWord("teh", 2.0, 2.25),
-            FakeWhisperWord("dogz", 2.25, 2.5),
+            FakeWhisperWord("the", 2.0, 2.25),
+            FakeWhisperWord("dogs", 2.25, 2.5),
             FakeWhisperWord("bark", 2.5, 2.75),
-            FakeWhisperWord("loudlee", 2.75, 3.0),
+            FakeWhisperWord("loudly", 2.75, 3.0),
         ],
     ]
     wav = tmp_path / "story.wav"
@@ -286,23 +323,19 @@ def test_alignment_end_to_end_from_whisper_words(tmp_path):
         ("five cans", 1000, 500),
         ("the dogs", 2000, 500),
         ("bark loudly", 2500, 500),
-    ] + triples(cues_for_sentence("silence fell over the crowd", 4000, 2000, 2))
+    ]
     assert triples(cues) == expected
 
 
-def test_script_words_distributed_when_asr_drops_words():
-    sentence = "we saw the big red barn"
+def test_unmatched_speech_uses_its_original_timing_and_text():
     words = [
-        align.Word("one", 1000, 1500),
-        align.Word("two", 1500, 2000),
-        align.Word("six", 2000, 2500),
+        align.Word("We", 1000, 1200),
+        align.Word("saw", 1280, 1500),
+        align.Word("a", 1500, 1600),
+        align.Word("barn.", 2000, 2500),
     ]
-    cues = align.align_cues([sentence], [(1000, 3000)], words, 2)
-    # Timing is fixed by the recognised chunks however the text is distributed.
-    assert [(cue.start_ms, cue.duration_ms) for cue in cues] == [(1000, 1000), (2000, 500)]
-    assert all(cue.text.strip() for cue in cues)
-    assert " ".join(cue.text for cue in cues).split() == sentence.split()
-    assert all("one" not in cue.text and "six" not in cue.text for cue in cues)
+    cues = align.align_cues(["We saw the big red barn."], [(1000, 3000)], words, 2)
+    assert triples(cues) == [("We saw", 1000, 500), ("a barn.", 1500, 1000)]
 
 
 def test_cues_stay_within_spans_and_never_overlap():
@@ -329,14 +362,14 @@ def test_cues_stay_within_spans_and_never_overlap():
         align.Word("nao", 6600, 7100),  # ends past its span, midpoint inside
     ]
     cues = align.align_cues(sentences, spans, words, 2)
-    assert len(cues) == 9
+    assert len(cues) == 7
     assert all(cue.duration_ms >= 1 for cue in cues)
     for cue in cues:
         assert any(start <= cue.start_ms and cue.start_ms + cue.duration_ms <= end for start, end in spans)
     assert all(
         later.start_ms >= earlier.start_ms + earlier.duration_ms for earlier, later in zip(cues, cues[1:], strict=False)
     )
-    assert " ".join(cue.text for cue in cues).split() == " ".join(sentences).split()
+    assert "gap" not in " ".join(cue.text for cue in cues).split()
 
 
 def test_words_stops_at_the_deadline(tmp_path):

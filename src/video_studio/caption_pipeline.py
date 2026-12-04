@@ -190,13 +190,14 @@ def _pad_wav(path: Path, total_ms: int) -> None:
 
 
 def extract_audio(source: Path, container: str, out_wav: Path, timeout: int, duration_ms: int) -> Path:
-    """16 kHz mono WAV of the first `duration_ms` of the source. An audio track that ends before the video is
-    padded with silence. When the video track is also short, the file's duration field does not describe its
-    streams, and this fails."""
+    """Extract a 16 kHz mono WAV on the source timeline, including silence before a late audio track.
+
+    Pad an early audio end with silence when the video verifies the container's reported duration.
+    """
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     _run(
         [_ffmpeg(), "-hide_banner", "-y", *_source_input(source, container, duration_ms / 1000), "-vn", "-ac", "1",
-         "-ar", "16000", "-c:a", "pcm_s16le", str(out_wav)],
+         "-af", "aresample=16000:async=1:first_pts=0", "-ar", "16000", "-c:a", "pcm_s16le", str(out_wav)],
         timeout,
     )  # fmt: skip
     try:

@@ -201,11 +201,41 @@ def write_transcript_files(directory: Path, transcript: tr.Transcript, edl: eo.E
         (directory / f"transcript.{fmt}").write_text(text, encoding="utf-8")
 
 
+def _reference_status(matched: int, expected: int, recognized: int) -> str:
+    if matched == expected == recognized:
+        return "matched"
+    return "partial" if matched else "unmatched"
+
+
 def run_transcribe(ctx: Context) -> dict:
     project = load_project(ctx.job)
     ctx.stage("read", 0.02, "finding the media")
     source = locate(ctx.settings, project)
     transcript = transcribe_source(ctx, source, ctx.dir / "work", (0.05, 0.9))
+    alignment = {}
+    if reference_text := ctx.options.get("reference_text"):
+        from dataclasses import replace
+
+        from video_studio.align import match_reference, reference_words
+
+        reference = reference_words(reference_text)
+        matches = match_reference(reference, [word.text for word in transcript.words])
+        transcript = replace(
+            transcript,
+            words=tuple(
+                replace(word, text=matches[index]) if index in matches else word
+                for index, word in enumerate(transcript.words)
+            ),
+        )
+        alignment = {
+            "reference_alignment": {
+                "status": _reference_status(len(matches), len(reference), len(transcript.words)),
+                "reference_words": len(reference),
+                "matched_words": len(matches),
+                "unmatched_reference_words": len(reference) - len(matches),
+                "unmatched_recognized_words": len(transcript.words) - len(matches),
+            }
+        }
     ctx.dir.mkdir(parents=True, exist_ok=True)
     write_transcript_files(ctx.dir, transcript)
     with session_scope() as db:
@@ -218,6 +248,7 @@ def run_transcribe(ctx: Context) -> dict:
             row.edl = None
     return {
         "kind": "studio_transcribe",
+        **alignment,
         "project_id": str(project.id),
         "words": len(transcript.words),
         "language": transcript.language,

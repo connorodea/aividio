@@ -25,6 +25,7 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from video_studio import edit_ops as eo
+from video_studio.align import reference_words
 from video_studio.api import DbSession, JobOut, TenantId, _out
 from video_studio.config import get_settings
 from video_studio.db import Job, StudioEdit, StudioEditingWorkflow, StudioProject, Tenant, Upload, UploadStatus, utcnow
@@ -555,6 +556,19 @@ class TranscribeBody(BaseModel):
     language: str | None = Field(
         default=None, pattern=r"^[a-z]{2,3}$", description="ISO 639-1 code; detected if left out"
     )
+
+    reference_text: str | None = Field(
+        default=None,
+        max_length=50_000,
+        description="Optional script. Matching words use its spelling and keep their measured speech timestamps.",
+    )
+
+    @field_validator("reference_text")
+    @classmethod
+    def validate_reference_text(cls, value: str | None) -> str | None:
+        if value is not None and not 0 < len(reference_words(value)) <= 6_000:
+            raise ValueError("reference_text must contain 1 to 6000 words")
+        return value
 
 
 @router.post("/v1/studio/projects/{project_id}/transcribe", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)

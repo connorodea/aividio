@@ -255,6 +255,27 @@ def test_audio_that_ends_before_the_video_is_padded_with_silence(tmp_path):
     assert abs(float(audio["duration"]) - 11.4) < 0.15
 
 
+@needs_ffmpeg
+def test_extract_audio_keeps_a_late_track_on_the_video_timeline(tmp_path):
+    import subprocess
+    import wave
+    from array import array
+
+    source = tmp_path / "late-audio.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=320x180:r=24:d=4",
+         "-itsoffset", "1.4", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=2.6",
+         "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-c:a", "aac", "-t", "4", str(source)],
+        check=True,
+    )  # fmt: skip
+    wav = cp.extract_audio(source, "mov", tmp_path / "track.wav", 15, 4000)
+    with wave.open(str(wav), "rb") as track:
+        rate = track.getframerate()
+        samples = array("h", track.readframes(track.getnframes()))
+    onset = next(i for i, sample in enumerate(samples) if abs(sample) > 1000)
+    assert onset / rate == pytest.approx(1.4, abs=0.05)
+
+
 def test_wav_padding_appends_silence(tmp_path):
     import wave
 

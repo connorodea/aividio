@@ -1116,9 +1116,14 @@ Removes the project, its transcript and its edit history. The upload or job vide
 
 ### `POST /v1/studio/projects/{project_id}/transcribe`
 
-Body `{model?, language?}`. Queues a job (`202`) that listens with word timings (free local speech recognition).
+Body `{model?, language?, reference_text?}`. Queues a job (`202`) that listens with word timings using local speech recognition.
 `model`: `tiny`, `base`, `small`, `medium` (with `.en` for English only). Run it again to redo the transcript: word numbers
 change, so the cut is cleared.
+
+Supply `reference_text` for a known narration script, up to 6,000 words and 50,000 characters. Matched words
+use the script's spelling and punctuation with the timestamps measured from the audio. Words heard outside the
+script keep their recognized text and timing. Reference words with no match are omitted. The completed job
+reports the counts and `matched`, `partial`, or `unmatched` in `result.reference_alignment`. Use them to flag sections that need review.
 
 ### `GET /v1/studio/projects/{project_id}/transcript`
 

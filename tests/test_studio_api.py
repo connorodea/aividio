@@ -87,8 +87,50 @@ def test_transcribe_job_stores_words_and_files(client, make_tenant, media_bytes)
         assert r.status_code == 200 and r.text.startswith(start), (fmt, r.text[:60])
     jobs = client.get("/v1/jobs", headers=h).json()
     assert jobs[0]["kind"] == "studio_transcribe" and jobs[0]["result"]["words"] == len(WORDS)
+    assert "reference_alignment" not in jobs[0]["result"]
     files = client.get(f"/v1/jobs/{jobs[0]['id']}/files", headers=h).json()["files"]
     assert set(files) == {"transcript.txt", "transcript.srt", "transcript.vtt", "transcript.json"}
+
+
+@needs_ffmpeg
+def test_reference_transcription_keeps_measured_words_and_exports_timed_cues(client, make_tenant, media_bytes):
+    _, headers = make_tenant("studio")
+    _, outsider = make_tenant("other")
+    project = project_from(client, headers, media_bytes)
+    url = f"/v1/studio/projects/{project['id']}"
+    body = {"reference_text": "HELLO world! This is very fast."}
+    assert client.post(f"{url}/transcribe", json=body, headers=outsider).status_code == 404
+    assert client.post(f"{url}/transcribe", json={"reference_text": "... "}, headers=headers).status_code == 422
+    job = run(client, headers, client.post(f"{url}/transcribe", json=body, headers=headers))
+    assert job["status"] == "succeeded", job["error"]
+    assert job["result"]["reference_alignment"] == {
+        "status": "partial",
+        "reference_words": 6,
+        "matched_words": 5,
+        "unmatched_reference_words": 1,
+        "unmatched_recognized_words": 2,
+    }
+    result = client.get(f"{url}/transcript", headers=headers).json()
+    assert [word["text"] for word in result["words"]] == ["HELLO", "um", "world!", "This", "is", "uh", "fast."]
+    assert [(word["start_ms"], word["end_ms"]) for word in result["words"]] == [
+        (word.start_ms, word.end_ms) for word in WORDS
+    ]
+    srt = client.get(f"{url}/transcript?format=srt", headers=headers).text
+    assert "00:00:00,200 --> 00:00:01,300\nHELLO um world!" in srt
+    assert "00:00:02,700 --> 00:00:03,800\nThis is uh fast." in srt
+
+
+@needs_ffmpeg
+def test_unrelated_reference_keeps_transcript_and_reports_no_match(client, make_tenant, media_bytes):
+    _, headers = make_tenant("studio")
+    project = project_from(client, headers, media_bytes)
+    url = f"/v1/studio/projects/{project['id']}"
+    body = {"reference_text": "Unrelated sample."}
+    job = run(client, headers, client.post(f"{url}/transcribe", json=body, headers=headers))
+    assert job["status"] == "succeeded", job["error"]
+    assert job["result"]["reference_alignment"]["status"] == "unmatched"
+    result = client.get(f"{url}/transcript", headers=headers).json()
+    assert [word["text"] for word in result["words"]] == [word.text for word in WORDS]
 
 
 @needs_ffmpeg

@@ -1,16 +1,20 @@
 """Word-level caption timing via faster-whisper (imported lazily)."""
 
+import math
 import threading
 import time
-from collections.abc import Callable
+import unicodedata
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
 
-from video_studio.captions import Cue, cues_for_sentence
+from video_studio.captions import Cue
 
 DEFAULT_MODEL_SIZE = "small"
 DEFAULT_DEVICE = "cpu"
 DEFAULT_COMPUTE_TYPE = "int8"
+CAPTION_GAP_MS = 900
 
 
 @dataclass(frozen=True)
@@ -40,6 +44,29 @@ def _load_wav_16k(path: Path):
         n = int(round(pcm.size * 16000 / rate))
         pcm = np.interp(np.linspace(0, pcm.size - 1, n), np.arange(pcm.size), pcm).astype(np.float32)
     return pcm
+
+
+def _first_audible_sample(audio, threshold: float) -> int | None:
+    import numpy as np
+
+    for start in range(0, audio.size, 16_000):
+        audible = np.flatnonzero(np.abs(audio[start : start + 16_000]) > threshold)
+        if audible.size:
+            return start + int(audible[0])
+    return None
+
+
+def _audible_bounds_ms(audio) -> tuple[int, int] | None:
+    """Limit word timestamps to the audible part of decoded 16 kHz PCM."""
+    if not audio.size:
+        return None
+    peak = max(abs(float(audio.min())), abs(float(audio.max())))
+    threshold = min(0.004, peak * 0.02)
+    first = _first_audible_sample(audio, threshold)
+    if first is None:
+        return None
+    trailing = _first_audible_sample(audio[::-1], threshold)
+    return math.ceil(first / 16), math.floor((audio.size - trailing) / 16)
 
 
 def _default_model_factory(model_size: str, device: str, compute_type: str):
@@ -85,16 +112,21 @@ class WhisperAligner:
         """Word timings for `wav_path`. `language=None` lets Whisper detect it; see `self.language` afterwards.
 
         `deadline` (a time.monotonic() value) stops transcription between segments with TimeoutError."""
-        self.load()
         path = Path(wav_path)
         audio: object = str(path)
+        bounds = None
         if path.suffix.lower() == ".wav" and path.is_file():
             import wave
 
             try:
                 audio = _load_wav_16k(path)
+                bounds = _audible_bounds_ms(audio)
+                if bounds is None:
+                    self.language = language
+                    return []
             except (wave.Error, EOFError):
                 pass  # not a PCM WAV we can read; let faster-whisper decode it
+        self.load()
         options = {"initial_prompt": initial_prompt} if initial_prompt else {}
         segments, info = self._model.transcribe(
             audio,
@@ -120,44 +152,45 @@ class WhisperAligner:
         raw.sort(key=lambda word: (word.start_ms, word.end_ms))
         clamped: list[Word] = []
         for word in raw:
-            start = word.start_ms
+            start, end = word.start_ms, word.end_ms
+            if bounds is not None:
+                start, end = max(start, bounds[0]), min(end, bounds[1])
+                if end <= start:
+                    continue
             if clamped and start < clamped[-1].end_ms:
                 start = clamped[-1].end_ms
-            end = max(start + 1, word.end_ms)
+            if bounds is not None and start >= bounds[1]:
+                break
+            end = max(start + 1, end)
             clamped.append(Word(word.text, start, end))
         return clamped
 
 
-def _chunk(items: list, max_words: int) -> list[list]:
-    if max_words < 1:
-        raise ValueError("max_words must be >= 1")
-    return [items[i : i + max_words] for i in range(0, len(items), max_words)]
+def _word_key(text: str) -> str:
+    return "".join(
+        char for char in unicodedata.normalize("NFKC", text).casefold() if unicodedata.category(char)[0] in "LMN"
+    )
 
 
-def _script_text(script_words: list[str], chunk_sizes: list[int]) -> list[str]:
-    """Distribute script words over chunks proportionally to recognised counts."""
-    n = len(script_words)
-    if n == 0:
-        return [""] * len(chunk_sizes)
-    total_rec = sum(chunk_sizes)
-    texts: list[str] = []
-    taken = 0
-    cumulative = 0
-    for i, size in enumerate(chunk_sizes):
-        cumulative += size
-        if i == len(chunk_sizes) - 1:
-            boundary = n
-        elif total_rec:
-            boundary = round(n * cumulative / total_rec)
-        else:
-            boundary = min(n, taken + max(1, -(-n // len(chunk_sizes))))
-        boundary = max(taken, min(boundary, n))
-        texts.append(" ".join(script_words[taken:boundary]))
-        taken = boundary
-    if taken < n:  # rounding may strand tail words; fold them into the last cue
-        tail = " ".join(script_words[taken:n])
-        texts[-1] = f"{texts[-1]} {tail}" if texts[-1] else tail
-    return texts
+def reference_words(text: str) -> list[str]:
+    """Extract script words that can be matched to spoken words."""
+    return [word for word in text.split() if _word_key(word)]
+
+
+def match_reference(reference: Sequence[str], recognised: Sequence[str]) -> dict[int, str]:
+    """Map recognised word indices to reference spellings through ordered lexical matches."""
+    expected_keys = [_word_key(word) for word in reference]
+    spoken_keys = [_word_key(word) for word in recognised]
+    if expected_keys == spoken_keys:
+        return dict(enumerate(reference))
+    # Let the matcher exclude very common tokens as initial anchors on long inputs.
+    # It still includes them when they extend an adjacent match.
+    matcher = SequenceMatcher(None, expected_keys, spoken_keys)
+    return {
+        block.b + offset: reference[block.a + offset]
+        for block in matcher.get_matching_blocks()
+        for offset in range(block.size)
+    }
 
 
 def align_cues(
@@ -166,37 +199,33 @@ def align_cues(
     words: list[Word],
     max_words: int,
 ) -> list[Cue]:
-    """Build cues timed from recognised words but worded from the script."""
+    """Use speech timestamps and text, with reference spelling for verified matches."""
     if len(sentences) != len(spans):
         raise ValueError("sentences and spans must have equal length")
+    if max_words < 1:
+        raise ValueError("max_words must be >= 1")
+
     cues: list[Cue] = []
     prev_end = 0
     for sentence, (span_start, span_end) in zip(sentences, spans, strict=True):
-        span_end = max(span_start + 1, span_end)
-        recognised = [w for w in words if span_start <= (w.start_ms + w.end_ms) / 2 < span_end]
-        if not recognised:
-            start = max(span_start, prev_end)
-            duration = max(1, span_end - start)
-            cues.extend(cues_for_sentence(sentence, start, duration, max_words))
-            prev_end = start + duration
-            continue
-        chunks = _chunk(recognised, max_words)
-        texts = _script_text(sentence.split(), [len(c) for c in chunks])
-        for i, chunk in enumerate(chunks):
-            start = max(chunk[0].start_ms, span_start, prev_end)
-            if i == len(chunks) - 1:
-                end = min(span_end, chunk[-1].end_ms)
-            else:
-                end = min(span_end, chunks[i + 1][0].start_ms)
-            end = max(start + 1, end)
-            script_words = texts[i].split()
-            timed = None
-            if script_words and len(script_words) == len(chunk):
-                # One recognised word per script word: keep Whisper's timing, the script's spelling.
-                timed = tuple(
-                    (t, min(max(w.start_ms, start), end - 1), min(max(w.end_ms, w.start_ms + 1, start + 1), end))
-                    for t, w in zip(script_words, chunk, strict=True)
-                )
-            cues.append(Cue(texts[i], start, end - start, timed))
+        recognised = [word for word in words if 2 * span_start <= word.start_ms + word.end_ms < 2 * span_end]
+        reference = match_reference(reference_words(sentence), [word.text for word in recognised])
+        timed: list[tuple[str, int, int]] = []
+        for index, word in enumerate(recognised):
+            start = max(word.start_ms, span_start, prev_end)
+            end = min(word.end_ms, span_end)
+            if end <= start:
+                continue
+            if timed and (len(timed) == max_words or start - prev_end >= CAPTION_GAP_MS):
+                cues.append(_timed_cue(timed))
+                timed.clear()
+            timed.append((reference.get(index, word.text), start, end))
             prev_end = end
+        if timed:
+            cues.append(_timed_cue(timed))
     return cues
+
+
+def _timed_cue(words: Sequence[tuple[str, int, int]]) -> Cue:
+    start = words[0][1]
+    return Cue(" ".join(word[0] for word in words), start, words[-1][2] - start, tuple(words))
