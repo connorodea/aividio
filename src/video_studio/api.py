@@ -1295,6 +1295,10 @@ def cancel_job(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> JobOut:
         stop_pending(db, job)
     job.cancel_requested = True
     if job.status == JobStatus.QUEUED and confirmed:
+        if job.kind == "owned_composition":
+            from video_studio.studio.owned_composition import discard_unpublished as discard_cut
+
+            discard_cut(db, job, get_settings().data_dir)
         if job.kind == "studio_import" and (job.options or {}).get("_composition"):
             from video_studio.studio.comp_import import discard_unpublished
 

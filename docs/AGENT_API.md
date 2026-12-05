@@ -290,3 +290,21 @@ variables): `STUDIO_WHISPER_MODEL` (default: `UPLOAD_WHISPER_MODEL`), `STUDIO_MA
 `STUDIO_ANIMATION_RENDER_BACKEND`, `STUDIO_ANIMATION_TIMEOUT_S`. Migration `0026` adds `jobs.kind` (default `video`, so
 existing rows and the live app are untouched) and three tables. Tests: `tests/test_studio_*.py`, `tests/test_mcp_server.py`;
 `tests/test_studio_whisper.py` runs the real `tiny.en` model when it is cached (or `VS_TEST_REAL_WHISPER=1`).
+
+### Cut from verified project sources
+
+Submit `POST /v1/studio/projects/{project_id}/compositions` with an optional
+`Idempotency-Key` and an ordered graph of original video asset IDs from that project.
+
+```json
+{"name":"Interview cut","graph":{"width":1080,"height":1920,"clips":[{"asset_id":"00000000-0000-4000-8000-000000000001"},{"asset_id":"00000000-0000-4000-8000-000000000002","mute":true}]}}
+```
+
+HTTP 202 returns `job_id` and the new editable output `project_id`. Poll
+`GET /v1/jobs/{job_id}` until success before transcribing or editing the cut.
+The source project keeps its original master. The local store supports up to two
+distinct source videos, 64 ordered full-source clips, 150 MiB of distinct source
+bytes, and four minutes at 30 fps. Workspace quotas also apply.
+An accepted idempotency key returns its original receipt after source deletion.
+A queued or running cut reserves render time. Cancellation or terminal failure
+releases the reservation and retires the unfinished output project.

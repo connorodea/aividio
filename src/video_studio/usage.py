@@ -30,15 +30,28 @@ def lock_tenant(db: Session, tenant_id: uuid.UUID) -> Tenant:
     return db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update(key_share=True)).scalar_one()
 
 
-def current_usage(db: Session, tenant: Tenant, now: datetime, *, include_reserved: bool = False) -> Usage:
+def current_usage(
+    db: Session,
+    tenant: Tenant,
+    now: datetime,
+    *,
+    include_reserved: bool = False,
+    exclude_reservation: uuid.UUID | None = None,
+) -> Usage:
     anchor = tenant.created_at.day
     start = billing_period_start(now, anchor)
     period_start_dt = datetime.combine(start, datetime.min.time(), tzinfo=now.tzinfo)
     entries = db.execute(
         select(
+            Job.id,
             Job.status,
             Job.kind,
-            case((Job.kind == CREATIVE_RENDER_KIND, Job.options[RESERVED_RENDER_MS].as_integer())),
+            case(
+                (
+                    Job.kind.in_((CREATIVE_RENDER_KIND, "owned_composition")),
+                    Job.options[RESERVED_RENDER_MS].as_integer(),
+                )
+            ),
             Job.result,
         ).where(
             Job.tenant_id == tenant.id,
@@ -50,14 +63,18 @@ def current_usage(db: Session, tenant: Tenant, now: datetime, *, include_reserve
     )
     running = reserved = 0
     usage = Usage(period_start=start)
-    for status, kind, reserved_ms, result in entries:
+    for job_id, status, kind, reserved_ms, result in entries:
         if status == JobStatus.SUCCEEDED:
             summary = result or {}
             duration_key = "quota_duration_ms" if kind == CREATIVE_RENDER_KIND else "duration_ms"
             usage = charge(usage, int(summary.get(duration_key, 0)))
         else:
             running += 1
-            if include_reserved and kind == CREATIVE_RENDER_KIND:
+            if (
+                include_reserved
+                and job_id != exclude_reservation
+                and kind in (CREATIVE_RENDER_KIND, "owned_composition")
+            ):
                 usage = charge(usage, reserved_ms or 0)
                 reserved += 1
     return Usage(

@@ -39,6 +39,7 @@ from video_studio.studio.jobs import WHISPER_MODELS, project_edl
 from video_studio.studio.project_folders import FolderPage, folder_page
 from video_studio.studio.project_media import ProjectSourceFile, project_uploads, source_file
 from video_studio.studio.soundtrack import Soundtrack
+from video_studio.studio.source_composition import CompositionPlan
 from video_studio.studio.visuals import BrollPlacement
 from video_studio.usage import CREATIVE_RENDER_KIND, RESERVED_RENDER_MS
 
@@ -301,7 +302,7 @@ def dispatch_job(job: Job) -> bool:
     try:
         enqueue(job.id)
     except (BrokerUnavailable, RedisError, OSError):
-        if kind not in {"studio_import", "studio_publish", CREATIVE_RENDER_KIND}:
+        if kind not in {"studio_import", "studio_publish", "owned_composition", CREATIVE_RENDER_KIND}:
             raise
         # The queued-job sweep recovers a lost dispatch without making a second job.
         audit(f"{kind.replace('studio_', 'studio.')}_dispatch_uncertain", job_id=str(job.id))
@@ -518,6 +519,59 @@ def list_folders(tenant_id: TenantId, db: DbSession) -> list[FolderOut]:
 @router.get("/v1/studio/projects/{project_id}", response_model=ProjectOut)
 def get_project(project_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> ProjectOut:
     return _out_project(db, owned_project(db, tenant_id, project_id))
+
+
+class ProjectCompositionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=200)
+    graph: CompositionPlan
+
+
+class CompositionReceipt(BaseModel):
+    job_id: uuid.UUID
+    project_id: uuid.UUID
+
+
+@router.post("/v1/studio/projects/{project_id}/compositions", status_code=202, response_model=CompositionReceipt)
+def compose_project_sources(
+    project_id: uuid.UUID,
+    body: ProjectCompositionBody,
+    tenant_id: TenantId,
+    db: DbSession,
+    idempotency_key: IdempotencyKey = None,
+) -> CompositionReceipt:
+    """Create a separate editable cut from verified source assets belonging to this project."""
+    from sqlalchemy.orm import sessionmaker
+
+    from video_studio.studio.owned_composition import (
+        CompositionConflict,
+        CompositionError,
+        CompositionQuota,
+        CompositionUnavailable,
+        OwnedCompositions,
+    )
+
+    settings = get_settings()
+    if settings.storage_backend != "local":
+        raise HTTPException(400, "Compositions require local media storage.")
+    service = OwnedCompositions(sessionmaker(db.get_bind()), settings.data_dir)
+    try:
+        receipt = service.admit(
+            tenant_id, body.name, body.graph, idempotency_key, source_project_id=project_id, session=db
+        )
+    except CompositionUnavailable as exc:
+        raise HTTPException(404, str(exc)) from None
+    except CompositionConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except CompositionQuota as exc:
+        raise HTTPException(429, str(exc), headers={"Retry-After": str(exc.retry_after_s)}) from None
+    except CompositionError as exc:
+        raise HTTPException(400, str(exc)) from None
+    if not receipt.replayed:
+        job = db.get_one(Job, receipt.job_id)
+        db.commit()
+        dispatch_job(job)
+    return CompositionReceipt(job_id=receipt.job_id, project_id=receipt.project_id)
 
 
 @router.get("/v1/studio/projects/{project_id}/markers")

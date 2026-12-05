@@ -1167,6 +1167,19 @@ The job fails if an asset is missing or changed; its result records the asset ha
 (or `output.m4a` for audio), `captions.srt`, `transcript.{txt,srt,vtt,json}`, `edit.otio`, `edit.fcpxml`, `edit.edl`,
 `cut.json`. The result has `duration_ms`, `width`, `height`, `cuts`, `removed_ms`.
 
+### `POST /v1/studio/projects/{project_id}/compositions`
+
+Creates an editable cut from an ordered list of verified source videos in this project. The request requires local media storage.
+
+```json
+{"name":"Interview cut","graph":{"width":1080,"height":1920,"clips":[{"asset_id":"00000000-0000-4000-8000-000000000001"}]}}
+```
+
+HTTP 202 returns `job_id` and the new output `project_id`. Poll `GET /v1/jobs/{job_id}` until success to open the output project.
+Repeating the same request with the same `Idempotency-Key` returns its receipt. A changed request with that key returns 409.
+A missing source or project returns 404. A quota denial returns 429 with `Retry-After`. The worker checks the encoded master's
+actual size against storage limits before it publishes the cut.
+
 ### `POST /v1/studio/projects/{project_id}/clips`
 
 Body `{count: 1-10, min_seconds, max_seconds, caption_style}`. Queues a job that picks the strongest 9:16 highlights of

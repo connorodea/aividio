@@ -182,7 +182,18 @@ _EXPORT_PATHS = (
 )
 _LLM_PATHS = frozenset({"/v1/scripts", "/v1/research"})
 _STUDIO_JOB_ACTIONS = frozenset(
-    {"transcribe", "render", "clips", "cleanup", "revoice", "animations", "animate", "instructions", "import"}
+    {
+        "transcribe",
+        "render",
+        "clips",
+        "cleanup",
+        "revoice",
+        "animations",
+        "animate",
+        "instructions",
+        "import",
+        "compositions",
+    }
 )
 
 
