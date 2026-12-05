@@ -1,5 +1,6 @@
 """Named sources and one ordered composition through the normal project import and worker."""
 
+import hashlib
 import json
 from uuid import UUID
 
@@ -64,13 +65,18 @@ def sources(tmp_path):
     }
 
 
+@pytest.mark.parametrize("mixed", [False, True])
 @needs_ffmpeg
-def test_real_cut_receipt_files_usage_callback_and_replay(client, make_tenant, owned, sources, monkeypatch):
+def test_real_cut_receipt_files_usage_callback_and_replay(mixed, client, make_tenant, owned, sources, monkeypatch):
     from video_studio.edit_ops import Word
 
     tenant, auth, deliveries = owned
     _, other = make_tenant()
     body = {**batch(), "callback_url": "https://callbacks.example/job?token=fixture-callback-secret"}
+    if mixed:
+        monkeypatch.setattr(get_settings(), "public_base_url", "https://testserver")
+        payload = sources["Red.mp4"].read_bytes()
+        body["add_media"]["Red.mp4"] = {"content_type": "video/mp4", "file_size": len(payload), "language": "en"}
     calls = []
 
     def fetch(request):
@@ -90,7 +96,22 @@ def test_real_cut_receipt_files_usage_callback_and_replay(client, make_tenant, o
     assert submitted.status_code == 201, submitted.text
     receipt = submitted.json()
     jid, pid = UUID(receipt["job_id"]), UUID(receipt["project_id"])
-    assert deliveries == [jid] and client.post(POST, headers=auth, json=body).json() == receipt
+    assert client.post(POST, headers=auth, json=body).json() == receipt
+    if mixed:
+        assert not deliveries and set(receipt["upload_urls"]) == {"Red.mp4"}
+        url = receipt["upload_urls"]["Red.mp4"]["upload_url"]
+        assert (
+            client.put(url, headers={"Content-Type": "application/octet-stream"}, content=b"invalid").status_code == 400
+        )
+        assert not deliveries
+        assert client.put(url, headers={"Content-Type": "application/octet-stream"}, content=payload).is_success
+        assert client.put(url, headers={"Content-Type": "application/octet-stream"}, content=payload).is_success
+        altered = bytes([payload[0] ^ 1]) + payload[1:]
+        assert client.put(url, headers={"Content-Type": "application/octet-stream"}, content=altered).status_code == 409
+        assert client.post(POST, headers=auth, json=body).json() == receipt
+        with session_scope() as db:
+            assert db.get_one(Job, jid).options["_direct_sha256"] == hashlib.sha256(payload).hexdigest()
+    assert deliveries == [jid]
     for changed in (
         {**body, "callback_url": "https://callbacks.example/changed"},
         {**body, "add_compositions": [{**body["add_compositions"][0], "clips": [{"media": n} for n in FILES]}]},
@@ -101,6 +122,47 @@ def test_real_cut_receipt_files_usage_callback_and_replay(client, make_tenant, o
         assert "fixture-private" not in json.dumps(db.get_one(Job, jid).options)
         cb = db.scalar(select(WebhookDelivery).where(WebhookDelivery.job_id == jid))
         assert "fixture-callback-secret" not in cb.url and cb.descript_target
+    if mixed:
+        from video_studio.providers.base import ProviderError
+
+        def interrupt_render(*args, **kwargs):
+            raise ProviderError("temporary fixture failure", retryable=True)
+
+        with monkeypatch.context() as broken:
+            broken.setattr(comp_import, "render_composition", interrupt_render)
+            with pytest.raises(RetryableJobError):
+                execute(jid, get_settings(), None, False)
+        with session_scope() as db:
+            job = db.get_one(Job, jid)
+            assert job.status == JobStatus.QUEUED
+            assert job.options["_composition_pins"] == {
+                name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in sources.items()
+            }
+            assert db.scalar(select(func.count()).select_from(Job).where(Job.tenant_id == tenant)) == 1
+            assert db.scalar(select(func.count()).select_from(StudioUsage).where(StudioUsage.job_id == jid)) == 0
+        from datetime import timedelta
+
+        from video_studio.db import UploadStatus, utcnow
+        from video_studio.ingest import expire_uploads
+        from video_studio.quotas import PENDING_UPLOAD_TTL
+
+        with session_scope() as db:
+            reserved = db.scalars(select(Upload).where(Upload.tenant_id == tenant)).all()
+            assert len(reserved) == 2 and all(row.status == UploadStatus.PENDING for row in reserved)
+            reserved_ids = [row.id for row in reserved]
+            for row in reserved:
+                row.created_at = utcnow() - PENDING_UPLOAD_TTL - timedelta(seconds=1)
+            db.flush()
+            assert expire_uploads(db, get_settings(), tenant) == 0
+        for upload_id in reserved_ids:
+            assert client.delete(f"/v1/uploads/{upload_id}", headers=auth).status_code == 409
+        assert calls == ["/Blue.mp4"]
+
+        # The HTTPS source was single-use; retry must use its verified local bytes.
+        def consumed(_request):
+            pytest.fail("retried a consumed HTTPS media URL")
+
+        monkeypatch.setattr(jobs, "fetch_transport", httpx.MockTransport(consumed))
     progress = []
     update = comp_import._progress
 
@@ -113,8 +175,9 @@ def test_real_cut_receipt_files_usage_callback_and_replay(client, make_tenant, o
     percentages = [event["percent"] for event in progress]
     assert percentages == sorted(percentages)
     assert [event["label"] for event in progress if event["percent"] >= 95] == ["Grouping speakers"] * 2
-    assert sorted(calls) == ["/Blue.mp4", "/Red.mp4"] and listened == [(True, "en")]
-    assert execute(jid, get_settings(), None, True) == JobStatus.SUCCEEDED and len(calls) == 2
+    assert sorted(calls) == (["/Blue.mp4"] if mixed else ["/Blue.mp4", "/Red.mp4"])
+    assert listened == [(True, "en")]
+    assert execute(jid, get_settings(), None, True) == JobStatus.SUCCEEDED and len(calls) == (1 if mixed else 2)
     answer = client.get(f"{JOBS}/{jid}", headers=auth).json()["result"]
     assert answer == {
         "status": "success",
@@ -207,7 +270,7 @@ def test_changed_source_on_retry_refused_without_charges(client, owned, sources,
         {
             "add_media": {
                 "Red.mp4": {"content_type": "video/mp4", "file_size": 300},
-                "Blue.mp4": {"url": "https://media.example/blue"},
+                "Blue.mp4": {"content_type": "video/mp4", "file_size": 300},
             }
         },
         {"callback_url": "http://127.0.0.1/bad"},
@@ -400,3 +463,96 @@ def test_spare_sources_share_the_same_staging_budget(client, owned, sources, mon
         assert len(db.get_one(Job, jid).options["_composition_pins"]) == 1
         assert db.scalar(select(func.count()).select_from(Upload).where(Upload.tenant_id == tenant)) == 0
         assert db.scalar(select(func.count()).select_from(StudioUsage).where(StudioUsage.job_id == jid)) == 0
+
+
+@needs_ffmpeg
+def test_mixed_cancel_retries_file_cleanup_before_releasing_storage(client, owned, sources, monkeypatch):
+    from video_studio import direct_upload
+    from video_studio.db import UploadStatus
+    from video_studio.ingest import upload_dir
+
+    tenant, auth, deliveries = owned
+    monkeypatch.setattr(get_settings(), "public_base_url", "https://testserver")
+    body = batch()
+    payload = sources["Red.mp4"].read_bytes()
+    body["add_media"]["Red.mp4"] = {"content_type": "video/mp4", "file_size": len(payload), "language": "en"}
+    response = client.post(POST, headers=auth, json=body)
+    assert response.status_code == 201
+    receipt = response.json()
+    job_id = UUID(receipt["job_id"])
+    target = receipt["upload_urls"]["Red.mp4"]
+    upload_id = UUID(target["asset_id"])
+    original = source_path(get_settings().data_dir, tenant, upload_id)
+    assert (
+        client.put(
+            target["upload_url"], headers={"Content-Type": "application/octet-stream"}, content=payload
+        ).status_code
+        == 204
+    )
+    assert deliveries == [job_id]
+    native_remove = direct_upload.shutil.rmtree
+
+    def blocked(path, *args, **kwargs):
+        if path == upload_dir(get_settings().data_dir, tenant, upload_id):
+            raise PermissionError("temporary disk error")
+        return native_remove(path, *args, **kwargs)
+
+    with monkeypatch.context() as busy:
+        busy.setattr(direct_upload.shutil, "rmtree", blocked)
+        result = client.delete(f"{JOBS}/{job_id}", headers=auth)
+        assert result.is_success, result.text
+
+    with session_scope() as db:
+        assert db.get_one(Job, job_id).status == JobStatus.CANCELLED
+        assert db.get_one(Job, job_id).options["_direct_cleanup_pending"]
+        assert db.get_one(Upload, upload_id).status == UploadStatus.PENDING
+        assert original.is_file()
+    assert client.delete(f"/v1/uploads/{upload_id}", headers=auth).status_code == 409
+    with session_scope() as db:
+        direct_upload.expire_waiting_uploads(db)
+    with session_scope() as db:
+        assert db.get_one(Upload, upload_id).status == UploadStatus.DELETED
+        assert "_direct_cleanup_pending" not in db.get_one(Job, job_id).options
+    assert not original.exists()
+
+
+@needs_ffmpeg
+def test_terminal_mixed_job_without_cleanup_marker_reclaims_every_reserved_path(client, owned, sources, monkeypatch):
+    from video_studio import direct_upload
+    from video_studio.db import UploadStatus
+    from video_studio.storage import job_dir
+
+    tenant, auth, _ = owned
+    settings = get_settings()
+    monkeypatch.setattr(settings, "public_base_url", "https://testserver")
+    body = batch()
+    content = sources["Red.mp4"].read_bytes()
+    body["add_media"]["Red.mp4"] = {"content_type": "video/mp4", "file_size": len(content), "language": "en"}
+    receipt = client.post(POST, headers=auth, json=body).json()
+    target = receipt["upload_urls"]["Red.mp4"]
+    assert client.put(
+        target["upload_url"], headers={"Content-Type": "application/octet-stream"}, content=content
+    ).is_success
+    job_id, direct_id = UUID(receipt["job_id"]), UUID(target["asset_id"])
+    with session_scope() as db:
+        job = db.get_one(Job, job_id)
+        # The terminal update committed; the process died before its independent cleanup transaction.
+        job.status = JobStatus.FAILED
+        spec = job.options["_composition"]
+        assert "_direct_cleanup_pending" not in job.options
+    assert client.delete(f"/v1/uploads/{direct_id}", headers=auth).status_code == 409
+    staged = [
+        source_path(settings.data_dir, tenant, UUID(value))
+        for value in (spec["inputs"]["Blue.mp4"]["id"], spec["master_id"])
+    ]
+    for orphan in staged:
+        orphan.parent.mkdir(parents=True)
+        orphan.write_bytes(b"uncommitted worker output")
+    work = job_dir(settings.data_dir, tenant, job_id) / "work" / "composition-crashed"
+    work.mkdir(parents=True)
+    (work / "scratch").write_bytes(b"uncommitted worker scratch")
+    with session_scope() as db:
+        direct_upload.expire_waiting_uploads(db)
+    assert not any(path.exists() for path in [*staged, work, source_path(settings.data_dir, tenant, direct_id)])
+    with session_scope() as db:
+        assert db.get_one(Upload, direct_id).status == UploadStatus.DELETED

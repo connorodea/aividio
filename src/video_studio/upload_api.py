@@ -316,6 +316,10 @@ def complete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) ->
 def delete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> UploadOut:
     """Delete the uploaded file. Refused while a queued or running job still needs it."""
     upload = _owned(db, tenant_id, upload_id, lock=True)
+    from video_studio.ingest import mixed_import_holds_upload
+
+    if upload.status == UploadStatus.PENDING and db.scalar(select(mixed_import_holds_upload(tenant_id, upload.id))):
+        raise HTTPException(409, "This composition source is reserved by its import.")
     busy = db.scalar(
         select(func.count())
         .select_from(Job)

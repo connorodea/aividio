@@ -14,6 +14,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from video_studio.config import get_settings
 from video_studio.db import (
     Job,
     JobStatus,
@@ -79,35 +80,57 @@ def _fetch(attempt, stage, plan):
     sources = {}
     remaining = MAX_STAGED_VIDEO_BYTES
     inputs = attempt.options["_composition"]["inputs"]
+    staged = set(attempt.options.get("_composition_staged", []))
     for index, (name, item) in enumerate(inputs.items()):
         _progress(attempt, 0.02 + 0.16 * index / len(inputs), "download")
         if remaining <= 0:
             raise RenderError("Composition sources exceed the local staging limit.")
         raw, verified = stage / "download", stage / item["id"]
-        url = source_url(attempt.tenant_id, {SEALED_SOURCE: item["sealed"]})
-        try:
-            _get(url, raw, min(plan.max_upload_bytes, remaining))
-        except httpx.TransportError:
-            raise ProviderError("A composition source is temporarily unavailable.", retryable=True) from None
-        except Exception:
-            raise RenderError("A composition source could not be downloaded.") from None
+        direct = item.get("direct", False)
+        cached = item["id"] in staged
+        if direct or cached:
+            if direct and (str(attempt.source_upload_id) != item["id"] or not attempt.options.get("_direct_sha256")):
+                raise RenderError("The composition upload is unavailable.")
+            original = source_path(get_settings().data_dir, attempt.tenant_id, UUID(item["id"]))
+            if original.stat().st_size > min(plan.max_upload_bytes, remaining):
+                raise RenderError("Composition sources exceed the local staging limit.")
+            os.link(original, raw)
+        else:
+            url = source_url(attempt.tenant_id, {SEALED_SOURCE: item["sealed"]})
+            try:
+                _get(url, raw, min(plan.max_upload_bytes, remaining))
+            except httpx.TransportError:
+                raise ProviderError("A composition source is temporarily unavailable.", retryable=True) from None
+            except Exception:
+                raise RenderError("A composition source could not be downloaded.") from None
         audio = is_audio(name)
         if audio:
             info, sha = finalize(raw, verified, plan.max_upload_seconds, audio=True)
         else:
             info, sha = finalize(raw, verified, plan.max_upload_seconds, require_audio=False)
+        if item.get("direct") and sha != attempt.options["_direct_sha256"]:
+            raise RenderError("The signed upload changed before composition.")
         family = {".flac": "flac", ".wav": "wav", ".mp3": "mp3", ".mkv": "matroska", ".webm": "matroska"}
         if info.container != family.get(Path(name).suffix.lower(), "mov"):
             raise RenderError("A source container does not match its filename.")
         size = verified.stat().st_size
         remaining -= size
+        media = Media(UUID(item["id"]), name, probe(verified, info.container), sha, size)
         with session_scope() as db:
             job = _active(db, attempt)
             pins = (job.options or {}).get("_composition_pins", {})
             if name in pins and pins[name] != sha:
                 raise RenderError("A composition source changed between attempts.")
+            if job.options.get("_direct_artifact") and not direct and not cached:
+                tenant = lock_tenant(db, job.tenant_id)
+                _store_uploads(db, tenant, [media], status=UploadStatus.PENDING)
+                _install_files(get_settings(), job.tenant_id, [media])
+                job.options = {
+                    **job.options,
+                    "_composition_staged": [*job.options.get("_composition_staged", []), item["id"]],
+                }
             job.options = {**job.options, "_composition_pins": {**pins, name: sha}}
-        sources[name] = Media(UUID(item["id"]), name, probe(verified, info.container), sha, size)
+        sources[name] = media
     return sources
 
 
@@ -121,7 +144,7 @@ def _budget(db, tenant, duration):
         raise RenderError("The composition exceeds this workspace's render allowance.")
 
 
-def _store_uploads(db, tenant, files, *, master=None, master_ms=None):
+def _store_uploads(db, tenant, files, *, master=None, master_ms=None, status=UploadStatus.READY):
     plan = plan_for(tenant)
     held = db.scalar(
         select(func.coalesce(func.sum(Upload.size_bytes), 0)).where(
@@ -151,7 +174,7 @@ def _store_uploads(db, tenant, files, *, master=None, master_ms=None):
                 height=media.source.height if media.source.has_video else None,
                 has_audio=media.source.has_audio,
                 duration_ms=master_ms if media is master else media.source.duration_ms,
-                status=UploadStatus.READY,
+                status=status,
                 completed_at=utcnow(),
             )
         )
@@ -193,7 +216,26 @@ def _publish(attempt, settings, sources, master, rendered, transcript):
         ):
             raise RenderError("The reserved project changed before the composition was ready.")
         _budget(db, tenant, rendered["duration_ms"])
-        _store_uploads(db, tenant, files, master=master, master_ms=rendered["duration_ms"])
+        fresh_files = files
+        if job.options.get("_direct_artifact"):
+            originals = {media.id: media for media in sources.values()}
+            rows = db.scalars(
+                select(Upload)
+                .where(Upload.tenant_id == job.tenant_id, Upload.id.in_(originals))
+                .order_by(Upload.id)
+                .with_for_update()
+            ).all()
+            if len(rows) != len(originals) or any(
+                row.status != UploadStatus.PENDING
+                or row.deleted_at is not None
+                or row.sha256 != originals[row.id].sha256
+                for row in rows
+            ):
+                raise RenderError("A verified composition source is no longer available.")
+            for row in rows:
+                row.status = UploadStatus.READY
+            fresh_files = [master]
+        _store_uploads(db, tenant, fresh_files, master=master, master_ms=rendered["duration_ms"])
         for media in sources.values():
             db.add(StudioProjectSource(project_id=project.id, upload_id=media.id, name=media.name))
         project.upload_id, project.duration_ms, project.transcript = (
@@ -219,7 +261,7 @@ def _publish(attempt, settings, sources, master, rendered, transcript):
         }
         job.status, job.progress, job.finished_at, job.stage, job.error = JobStatus.SUCCEEDED, 1, utcnow(), None, None
         db.flush()
-        _install_files(settings, tenant.id, files)
+        _install_files(settings, tenant.id, fresh_files)
     return JobStatus.SUCCEEDED
 
 
@@ -390,8 +432,23 @@ def _render(attempt, settings, stage):
     return _publish(attempt, settings, sources, master, result, transcript)
 
 
-def discard_unpublished(db, job, settings, *, scratch=True):
+def discard_unpublished(db, job, settings, *, scratch=True, terminal=True):
     """Caller holds the job lock. Clean reserved files whose database publication never committed."""
+    mixed_terminal = terminal and job.options.get("_direct_artifact")
+    try:
+        _discard_staged_files(db, job, settings, scratch)
+    except OSError:
+        if not mixed_terminal:
+            raise
+        job.options = {**job.options, "_direct_cleanup_pending": utcnow().isoformat()}
+        return
+    if mixed_terminal:
+        from video_studio.direct_upload import release_pending
+
+        release_pending(db, job)
+
+
+def _discard_staged_files(db, job, settings, scratch):
     spec = job.options["_composition"]
     ids = [UUID(item["id"]) for item in spec["inputs"].values()]
     if "master_id" in spec:
@@ -418,7 +475,7 @@ def run_claimed(attempt, settings, final_attempt):
         work.mkdir(parents=True, exist_ok=True)
         with session_scope() as db:
             current = _active(db, attempt)
-            discard_unpublished(db, current, settings)
+            discard_unpublished(db, current, settings, terminal=False)
         with tempfile.TemporaryDirectory(dir=work, prefix="composition-") as stage:
             return _render(attempt, settings, Path(stage))
     except Cancelled:
@@ -444,7 +501,7 @@ def _stop(attempt, settings, reason, *, retry):
         if job.attempts != attempt.attempts or job.status != JobStatus.RUNNING:
             return job.status
         if settings.storage_backend == "local":
-            discard_unpublished(db, job, settings)
+            discard_unpublished(db, job, settings, terminal=job.cancel_requested or not retry)
         if job.cancel_requested:
             job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
             return job.status

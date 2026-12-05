@@ -14,6 +14,7 @@ from video_studio.config import get_settings
 from video_studio.db import Job, utcnow
 from video_studio.descript_callbacks import attach_callback, check_callback_replay
 from video_studio.descript_http import OptionalField
+from video_studio.graphics.video_stage import MAX_STAGED_VIDEO_BYTES
 from video_studio.ingest import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, clean_filename
 from video_studio.studio.existing_sources import available_names, ready_project
 from video_studio.studio.import_reservation import RESERVATION, reserve
@@ -38,7 +39,8 @@ class ScriptComposition(BaseModel):
 
 
 def _validated(body):
-    from video_studio.descript_import import ImportSource
+    from video_studio.descript_import import DirectSource, ImportSource
+    from video_studio.studio_api import clean_folder
 
     if get_settings().storage_backend != "local":
         raise HTTPException(400, "Composition imports require the local media store.")
@@ -48,10 +50,15 @@ def _validated(body):
     for title in (body.project_name, composition.name if composition else None):
         if title is not None and (not title.strip() or not title.isprintable() or public_text(title, "") != title):
             raise HTTPException(400, "Invalid project or composition name.")
+    direct_count = sum(isinstance(source, DirectSource) for source in body.add_media.values())
+    if direct_count and (not composition or body.project_id or direct_count != 1 or len(body.add_media) < 2):
+        raise HTTPException(400, "Mixed compositions require one signed upload and at least one HTTPS source.")
+    try:
+        folder = clean_folder("/" if body.project_id else body.folder_name)
+    except ValueError:
+        raise HTTPException(400, "Invalid project folder.") from None
     languages = set()
     for name, source in body.add_media.items():
-        if not isinstance(source, ImportSource):
-            raise HTTPException(400, "Project source batches accept HTTPS sources.")
         if not name or name != clean_filename(name) or not name.isprintable() or public_text(name, "") != name:
             raise HTTPException(400, "Use plain source filenames without folders or URLs.")
         if composition and Path(name).suffix.lower() not in VIDEO_EXTENSIONS:
@@ -59,13 +66,16 @@ def _validated(body):
         if Path(name).suffix.lower() not in VIDEO_EXTENSIONS | AUDIO_EXTENSIONS:
             raise HTTPException(400, "Unsupported project source file type.")
         try:
-            native = ImportBody(url=source.url, filename=name, folder="/" if body.project_id else body.folder_name)
+            if isinstance(source, ImportSource):
+                ImportBody(url=source.url, filename=name, folder=folder)
         except ValidationError:
             raise HTTPException(400, "Invalid source URL or project folder.") from None
+        if isinstance(source, DirectSource) and source.file_size >= MAX_STAGED_VIDEO_BYTES:
+            raise HTTPException(400, "Mixed sources exceed the composition staging limit.")
         languages.add(source.language)
     if composition and len(languages) != 1:
         raise HTTPException(400, "Use a single transcription language or omit it for all source videos.")
-    return composition, native.folder, languages.pop() if composition else None
+    return composition, folder, languages.pop() if composition else None
 
 
 def _replay(db, tenant_id, key, digest, callback_url):
@@ -83,12 +93,17 @@ def submit_project_sources(db, tenant_id: UUID, body, key):
     from kombu.exceptions import OperationalError as BrokerUnavailable
     from redis.exceptions import RedisError
 
+    from video_studio.descript_import import DirectSource, ImportSource
+    from video_studio.direct_upload import WAITING, expire_waiting_uploads, reserve_direct_source, signed_target
     from video_studio.observability import audit
     from video_studio.providers import netguard
     from video_studio.providers.base import ProviderError
     from video_studio.worker import enqueue
 
     composition, folder, language = _validated(body)
+    direct = next(((name, source) for name, source in body.add_media.items() if isinstance(source, DirectSource)), None)
+    if direct:
+        expire_waiting_uploads(db, tenant=tenant_id)
     exclude = {"callback_url"} if body.project_id else {"callback_url", "project_id", "workspace_name"}
     digest = hashlib.sha256(
         json.dumps(body.model_dump(mode="json", exclude=exclude), sort_keys=True).encode()
@@ -100,7 +115,11 @@ def submit_project_sources(db, tenant_id: UUID, body, key):
         return existing
     public_sources = True
     try:
-        destinations = dict.fromkeys(netguard.https_destination(source.url) for source in body.add_media.values())
+        destinations = dict.fromkeys(
+            netguard.https_destination(source.url)
+            for source in body.add_media.values()
+            if isinstance(source, ImportSource)
+        )
         for host, port in destinations:
             netguard.public_addresses(host, port)
     except ProviderError:
@@ -117,7 +136,12 @@ def submit_project_sources(db, tenant_id: UUID, body, key):
     inputs = {
         name: {"id": str(uuid4()), "sealed": sealed_options(tenant_id, {"url": source.url})[SEALED_SOURCE]}
         for name, source in body.add_media.items()
+        if isinstance(source, ImportSource)
     }
+    if direct:
+        name, source = direct
+        upload = reserve_direct_source(db, tenant_id, name, source.file_size, source.content_type)
+        inputs[name] = {"id": str(upload.id), "direct": True}
     if body.project_id:
         project = ready_project(db, tenant_id, body.project_id, lock=True)
         available_names(db, project, inputs)
@@ -149,10 +173,18 @@ def submit_project_sources(db, tenant_id: UUID, body, key):
             "language": language,
         },
     )
+    if direct:
+        job.source_upload_id = upload.id
+        job.stage = WAITING
+        job.options = {**job.options, "_direct_artifact": str(uuid4())}
     db.add(job)
     db.flush()
     attach_callback(db, job, body.callback_url)
+    if direct:
+        signed_target(job)  # Verify signing configuration before committing the reservation.
     db.commit()
+    if direct:
+        return job
     try:
         enqueue(job.id)
     except (BrokerUnavailable, RedisError, OSError):

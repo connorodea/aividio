@@ -1274,7 +1274,7 @@ durations appear in the public job result. The authenticated native job result i
 word-timed `source_transcripts` keyed by filename. The existing master, timeline and edited transcript remain
 available throughout the import. Direct uploads and composition creation require a new project.
 
-With local media storage, `add_compositions` accepts one flat composition and up to 100 named HTTPS videos.
+With local media storage, `add_compositions` accepts one flat composition and up to 100 named videos. Use public HTTPS sources, or mix one signed PUT video with one or more HTTPS videos. A mixed request returns one job and an upload URL for the named PUT source. Upload its declared bytes as `application/octet-stream` before polling for the composition result.
 Each clip references a plain filename from `add_media`. Files omitted from the timeline remain in the project. The clip array
 sets playback order and can repeat a source. The composition uses 30 fps and optional even canvas dimensions
 from 16 to 4096 pixels. A muted clip silences the whole script layer. A source with video only contributes silence during its clips.

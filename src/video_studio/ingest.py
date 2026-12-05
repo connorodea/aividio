@@ -463,6 +463,25 @@ def uses_upload(upload_id):
     )
 
 
+def mixed_import_holds_upload(tenant_id, upload_id):
+    """Pending originals are owned by the import through publication or confirmed removal."""
+    from sqlalchemy import String, cast, exists, or_
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from video_studio.db import Job
+
+    return exists().where(
+        Job.tenant_id == tenant_id,
+        Job.kind == "studio_import",
+        Job.options["_direct_artifact"].as_string().is_not(None),
+        Job.options["_composition_digest"].as_string().is_not(None),
+        or_(
+            Job.source_upload_id == upload_id,
+            cast(Job.options["_composition_staged"], JSONB).has_key(cast(upload_id, String)),
+        ),
+    )
+
+
 def expire_uploads(db, settings, tenant_id: uuid.UUID | None = None) -> int:
     """Delete abandoned uploads (all tenants, or one): unfinished past PENDING_UPLOAD_TTL, or ready past
     READY_UPLOAD_TTL with no live project or active job using them. A completion check that died is returned to
@@ -507,7 +526,11 @@ def expire_uploads(db, settings, tenant_id: uuid.UUID | None = None) -> int:
     in_use = or_(active_job, primary_source, named_source)
     q = select(Upload).where(
         or_(
-            and_(Upload.status == UploadStatus.PENDING, Upload.created_at < now - PENDING_UPLOAD_TTL),
+            and_(
+                Upload.status == UploadStatus.PENDING,
+                Upload.created_at < now - PENDING_UPLOAD_TTL,
+                ~mixed_import_holds_upload(Upload.tenant_id, Upload.id),
+            ),
             and_(Upload.status == UploadStatus.READY, Upload.completed_at < now - READY_UPLOAD_TTL, ~in_use),
         )
     )

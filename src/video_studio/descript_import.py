@@ -16,7 +16,7 @@ from video_studio.descript_callbacks import CallbackUrl
 from video_studio.descript_comp_import import ScriptComposition, submit_project_sources
 from video_studio.descript_http import DescriptRoute, OptionalField, error_responses
 from video_studio.descript_jobs import get_import_job
-from video_studio.direct_upload import MAX_DIRECT_BYTES, direct_receipt
+from video_studio.direct_upload import MAX_DIRECT_BYTES, direct_receipt, signed_target
 from video_studio.ingest import UploadRejected, check_extension, clean_filename
 from video_studio.studio.import_source import public_text
 from video_studio.studio_api import IdempotencyKey, ImportBody, submit_import
@@ -128,16 +128,21 @@ class CreatedMediaImport(BaseModel):
 def create_import(
     body: ImportProjectMedia, tenant_id: TenantId, db: DbSession, idempotency_key: IdempotencyKey = None
 ) -> CreatedMediaImport:
-    """Import one file, or create one composition from named HTTPS videos."""
+    """Import media or build one composition from verified videos."""
     if body.add_compositions or body.project_id:
         job = submit_project_sources(db, tenant_id, body, idempotency_key)
         public = get_import_job(job.id, tenant_id, db)
+        upload_urls = {}
+        if job.options.get("_direct_artifact"):
+            name = next(name for name, source in body.add_media.items() if isinstance(source, DirectSource))
+            upload_urls[name] = SignedUpload(**signed_target(job))
         return CreatedMediaImport(
             job_id=job.id,
             drive_id=tenant_id,
             drive_name=db.get_one(Tenant, tenant_id).name,
             project_id=public.project_id,
             project_url=public.project_url,
+            **({"upload_urls": upload_urls} if upload_urls else {}),
         )
     name, source = next(iter(body.add_media.items()))
     if not name or clean_filename(name) != name or public_text(name, "") != name:

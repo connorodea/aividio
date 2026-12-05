@@ -42,7 +42,7 @@ Set the API base URL to `/v1/descript` and send the same Studio bearer key. Nati
 | `GET /projects` | Lists this workspace's current projects, with name, direct folder and timestamp filters, sort direction and opaque keyset cursors. Supply the same filters and sort order on the next request. |
 | `GET /projects/{project_id}` | Returns the source inventory and current composition. A single-source Studio project exposes its project UUID as its composition UUID. |
 | `GET /search` | Finds projects by name or edited transcript, media by filename, and project or media library folders by name. A project folder opens its child folders and projects. A media library folder also supplies the `folder_id` for a later drive import. |
-| `POST /jobs/import/project_media` | Creates a private project from one audio or video file, builds a composition from HTTPS videos, or adds HTTPS originals to an existing project. Poll the returned job ID. |
+| `POST /jobs/import/project_media` | Creates a private project from one audio or video file, builds a composition from HTTPS videos with an optional single signed upload, or adds HTTPS originals to an existing project. Poll the returned job ID. |
 | `POST /jobs/import/drive_media` | Imports 1–100 named files to a workspace folder from HTTPS sources or signed uploads. Send `X-Studio-Media-Rights` for the batch. |
 | `GET /jobs` | Lists this workspace's recent media imports and editing jobs. Filters include type, project and UTC creation bounds. The default lookback is seven days and the maximum is 30. Each cursor preserves the first page's time window. |
 | `GET /jobs/{job_id}` | Returns the job state, project UUID and a link that opens the project in Studio. Completed editing jobs include the agent response and whether the timeline changed. Completed imports include the file name and verified media duration when available. |
@@ -86,7 +86,7 @@ To make a new project with one composition, pass `add_compositions` with one ent
 }
 ```
 
-Both batch modes require local media storage and public HTTPS originals. A batch may name up to 100 originals and use up to 150 MiB in total. Existing-project imports allow up to four minutes of combined source duration. A composition can play up to 64 clips and four minutes of video. Existing-project imports add files to the source list. Multitrack sequences and new compositions in existing projects are unavailable.
+Both batch modes require local media storage. A new composition accepts public HTTPS originals and can include one signed PUT source alongside them. The response includes one job and an upload URL for that file. An existing-project batch requires HTTPS originals. A batch may name up to 100 originals and use up to 150 MiB in total. Existing-project imports allow up to four minutes of combined source duration. A composition can play up to 64 clips and four minutes of video. Existing-project imports add files to the source list. Multitrack sequences and new compositions in existing projects are unavailable.
 
 For a partner handoff, configure `VS_DESCRIPT_PARTNER_HOSTS` with the issuing tenant UUID and its approved HTTPS hostnames. Send `{"partner_drive_id":"<issuer UUID>","project_schema":{"schema_version":"1.0.0","files":[{"uri":"https://media.example.com/field.mp4","name":"field.mp4"}]}}`. The response contains a link that expires in three hours. The file can start at zero. The initial request creates the link and redemption creates the project in the recipient's workspace. The same host rules apply to redirects.
 
