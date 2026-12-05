@@ -19,6 +19,16 @@ comment. Runtime dependencies and their licenses are listed in [docs/P0_LICENSE_
   `video-studio-mcp`; not in the Docker images. Audited 2026-10-31 at 1.30.0: its dependencies are MIT, BSD-3-Clause,
   Apache-2.0 or PSF-2.0 (`scripts/license_check.py` passes).
 
+## clipsmachine (bundled, first-party)
+
+- Source: https://github.com/connorodea/clipsmachine-cli at commit 85e1ae4, written for this project and owned by
+  the same author. Bundled as `src/clipsmachine` and the `clipsmachine` script that `video_studio.clippingpro` runs.
+
+## yt-dlp (optional dependency, no code included)
+
+- Source: https://github.com/yt-dlp/yt-dlp, The Unlicense (public domain). Installed only by the `clips` extra; used
+  by `clipsmachine` to fetch a source video from a URL.
+
 ## Strawberry GraphQL (dependency, no code included)
 
 - Source: https://github.com/strawberry-graphql/strawberry, MIT License, Copyright (c) 2018 Patrick Arminio.

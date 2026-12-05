@@ -1051,6 +1051,34 @@
       "decision_question": "Publishing from the server needs per-tenant OAuth tokens stored server-side (DECISIONS.md keeps YouTube tokens on the user's machine today): store them encrypted on the server, or keep publishing CLI-only?"
     },
     {
+      "id": "VS-07-011",
+      "phase": "P6",
+      "title": "Bundle the clipsmachine engine so the ClippingPro bridge runs without a separate install",
+      "status": "Done",
+      "priority": "P1",
+      "owner": "",
+      "dependencies": [
+        "VS-06-001"
+      ],
+      "points": 3,
+      "linear_id": "",
+      "todoist_id": "6j7CxHJ4FrpP3XJj",
+      "evidence": [
+        "2026-12-05 branch feat/bundle-clipsmachine: src/clipsmachine bundled (from connorodea/clipsmachine-cli 85e1ae4), `clipsmachine` script, `clips` extra (faster-whisper, yt-dlp). tests/test_clipsmachine_bundle.py 23 passed + tests/test_clippingpro.py 7 passed (30). ruff check + format clean. scripts/license_check.py: 132 ALLOW, 0 WARN, 0 DENY (yt-dlp Unlicense).",
+        "Real E2E: `video-studio repurpose long.mp4 --engine clippingpro --count 3 --min 8 --max 18 --whisper-model tiny` exit 0; bridge published 3 MP4+SRT pairs, each h264 1080x1920 + aac, 12.8 s / 11.0 s / 15.6 s, 7/6/7 cues, last cue = clip end; burned captions confirmed by frame pixel check.",
+        "Independent review (agy) found 3 HIGH, 2 MEDIUM, 1 LOW; all fixed with regression tests: integer-ms SRT (no ',1000'), cue normalization (no overlap/zero length), per-clip segment fallback + skip caption-less moments, LLM clips capped at --max, slugged source ids (no path escape), LLM URL default localhost, SRT clamped to the encoded playback window.",
+        "Full suite: 6180 passed, 4 failed; 2 fresh-process import tests pass in isolation (timeout under load); 2 test_cli_desktop timeout/SIGTERM tests also fail on clean origin/main (pre-existing).",
+        "Review rounds 2-3 (agy) fixed: captions emptied by the encoded window no longer leave an orphan MP4 (render to scratch, publish only with captions); playback_window uses Studio's fps rule, handles silent video and rounds each part to ms like clippingpro._caption_window; cues sorted before cleanup; silent LLM windows dropped before taking the top N, else heuristic fallback. Each reproduced input is a regression test. Real E2E rerun: same 3 clips, exit 0.",
+        "Review round 4-5 (agy): silent LLM picks are dropped before overlap resolution. Independent verifier agy VERIFIED code head de41f45 (clean tree): all findings from rounds 1-4 FIXED, 30 tests pass, ruff clean. This status commit changes plan.json only."
+      ],
+      "acceptance": [
+        "video_studio.clippingpro finds the bundled clipsmachine script without a separate install",
+        "Engine output passes every clippingpro._collect check on a real video",
+        "Positive and negative tests for SRT timing, cue overlap, id safety and duration caps",
+        "Licensing reviewed (license_check passes) and docs in docs/clipsmachine"
+      ]
+    },
+    {
       "id": "VS-08-001",
       "phase": "P7",
       "title": "Filler-word and bad-take removal for uploaded videos",

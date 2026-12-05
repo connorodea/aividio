@@ -33,8 +33,13 @@ dependencies = [
 video-studio = "video_studio.cli:main"
 video-studio-mcp = "video_studio.mcp_server:main"
 video-studio-creator = "video_studio.creator.cli:main"
+clipsmachine = "clipsmachine.cli:main"
 
 [project.optional-dependencies]
+clips = [
+    "faster-whisper>=1.2.1",
+    "yt-dlp>=2025.1.1",
+]
 asr = [
     "faster-whisper>=1.2.1",
 ]
@@ -63,11 +68,11 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/video_studio"]
+packages = ["src/video_studio", "src/clipsmachine"]
 
 [tool.hatch.build.targets.sdist]
 only-include = [
-    "src/video_studio", "migrations", "alembic.ini", "docs", "scripts", "services", "web", "tests",
+    "src/video_studio", "src/clipsmachine", "migrations", "alembic.ini", "docs", "scripts", "services", "web", "tests",
     "pyproject.toml", "uv.lock", "README.md", "THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md",
     "Dockerfile", "compose.yaml", "compose.effects.yaml", ".dockerignore",
 ]
