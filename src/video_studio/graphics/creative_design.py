@@ -22,7 +22,7 @@ from video_studio.graphics.creative_spec import (
     CreativeSpec,
     FontId,
     Identifier,
-    ImageLayer,
+    RasterLayer,
     Sha256,
     Text,
     TextLayer,
@@ -210,7 +210,7 @@ class CreativeDesign(_Model):
         layers = {layer.id: layer for layer in self.composition.layers}
         targets: set[tuple[str, str]] = set()
         refs = {
-            layer.asset_id: layer.asset_sha256 for layer in self.composition.layers if isinstance(layer, ImageLayer)
+            layer.asset_id: layer.asset_sha256 for layer in self.composition.layers if isinstance(layer, RasterLayer)
         }
         for variable in self.variables:
             if isinstance(variable, TextVariable):
@@ -233,7 +233,7 @@ class CreativeDesign(_Model):
                     raise ValueError("unknown variable layer target")
                 if isinstance(variable, ColorVariable) and layer.kind not in ("text", "rectangle"):
                     raise ValueError("color variable requires a text or rectangle target")
-                if isinstance(variable, ImageVariable) and not isinstance(layer, ImageLayer):
+                if isinstance(variable, ImageVariable) and not isinstance(layer, RasterLayer):
                     raise ValueError("image variable requires an image target")
                 if isinstance(variable, FontVariable) and not isinstance(layer, TextLayer):
                     raise ValueError("font variable requires a text target")

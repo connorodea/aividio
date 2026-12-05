@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from video_studio.graphics.audio_clock import AudioClockError, verify_audio_clock
 from video_studio.graphics.audio_stage import stage_motion_audio
-from video_studio.graphics.creative_spec import CreativeSpec, compile_scene, image_refs
+from video_studio.graphics.creative_spec import CreativeSpec, PixelMagnifier, compile_scene, image_refs
 from video_studio.graphics.image_stage import stage_creative_images
 from video_studio.graphics.motion_audio import AudioCue, attach_motion_audio, build_motion_timeline
 from video_studio.graphics.render import render_scene
@@ -267,7 +267,10 @@ def render_creative_motion(
                 required[clip.asset_id] = max(required.get(clip.asset_id, 0), clip.duration_ms)
             for asset_id, duration_ms in required.items():
                 _verify_audio_prefix(root / audio[asset_id].asset.path, duration_ms, timeout_s=timeout_s)
-            render_scene(scene, motion, timeout_s=timeout_s)
+            if any(isinstance(layer, PixelMagnifier) for layer in spec.layers) and footage_timeline is None:
+                render_scene(scene, motion, timeout_s=timeout_s, timeline_bt709=True)
+            else:
+                render_scene(scene, motion, timeout_s=timeout_s)
             candidate = root / "candidate.mp4"
             if footage_timeline is None:
                 _check_motion_stream(probe(motion), scene, with_audio=False)

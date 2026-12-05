@@ -203,7 +203,8 @@ def test_invalid_motion_preserves_published_output(tmp_path, monkeypatch, chromi
 
     # Keep the real capture, framing, process cleanup and publication. Substitute only
     # an encoder that exits successfully after leaving the bad movie in staging.
-    def encoder(_ffmpeg, _spec, staging):
+    def encoder(_ffmpeg, _spec, staging, *, timeline_bt709=False):
+        assert timeline_bt709 is False
         script = "import shutil,sys; sys.stdin.buffer.read(); shutil.copyfile(sys.argv[1], sys.argv[2])"
         return [sys.executable, "-c", script, str(fixture), str(staging)]
 

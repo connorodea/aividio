@@ -289,7 +289,7 @@ def _output_format(spec: SceneSpec, out: Path) -> str:
     return suffix
 
 
-def _ffmpeg_command(ffmpeg: str, spec: SceneSpec, target: Path) -> list[str]:
+def _ffmpeg_command(ffmpeg: str, spec: SceneSpec, target: Path, *, timeline_bt709: bool = False) -> list[str]:
     head = [
         ffmpeg,
         "-hide_banner",
@@ -319,6 +319,10 @@ def _ffmpeg_command(ffmpeg: str, spec: SceneSpec, target: Path) -> list[str]:
         codec = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]
     else:
         codec = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    if timeline_bt709 and not spec.transparent:
+        # The timeline compositor tags the final YUV picture as BT.709. Convert the
+        # captured RGB samples with that same matrix before the first H.264 encode.
+        codec += ["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709", "-color_range", "tv"]
     return [*head, *codec, "-r", str(spec.fps), str(target)]
 
 
@@ -548,7 +552,9 @@ def _start_render_processes(
     return encoder, capture
 
 
-def render_scene(spec: SceneSpec, out_path: Path, *, timeout_s: float = DEFAULT_TIMEOUT_S) -> RenderResult:
+def render_scene(
+    spec: SceneSpec, out_path: Path, *, timeout_s: float = DEFAULT_TIMEOUT_S, timeline_bt709: bool = False
+) -> RenderResult:
     """Render a scene to video, or a one-frame scene to PNG/JPEG, atomically.
 
     PNG preserves the captured bytes; JPEG requires an opaque capture. All
@@ -600,7 +606,7 @@ def render_scene(spec: SceneSpec, out_path: Path, *, timeout_s: float = DEFAULT_
             encoding="utf-8",
         )
         encoder, capture = _start_render_processes(
-            _ffmpeg_command(ffmpeg, spec, staging),
+            _ffmpeg_command(ffmpeg, spec, staging, timeline_bt709=timeline_bt709),
             [node, str(CAPTURE_JS), str(config)],
             _child_env(child_home),
         )

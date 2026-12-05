@@ -2484,3 +2484,15 @@ export async function queueDepartureCards(body: CreativeBatchRequest) {
   return studio.submitBatch(body, "departure-cards-1");
 }
 ```
+
+### Pixel magnifier
+
+Publish a magnifier with `POST /v1/creative/elements`. Set the layer kind to `pixel_magnifier_v1`. Bind its `asset_id` to a rights-attested workspace image and set `asset_sha256` to the digest of the original PNG or JPEG. The required `origin` is the top-left pixel of an 8×8 crop after image orientation is applied. The required `focus` is a zero-based column and row within that crop (0 through 7). The crop must fit. Transparent PNG pixels show the dark recipe background (RGB 20, 24, 30). Partly transparent pixels blend with that background. A composition supports one magnifier whose pixel area fits the canvas budget.
+
+Use this layer with a 640×360 composition at 24 fps and 36 frames. Replace the digest with the workspace image digest before computing the design reference.
+
+```json
+{"kind":"pixel_magnifier_v1","id":"detail","width":640,"height":360,"end_frame":36,"asset_id":"source","asset_sha256":"0000000000000000000000000000000000000000000000000000000000000000","origin":[0,0],"focus":[5,2]}
+```
+
+List the saved revision with `GET /v1/creative/elements`. Submit its `library_id` and complete `reference` to `POST /v1/creative/renders` with `format: "mp4"` and an `Idempotency-Key`. The first frame fits the entire crop. The camera reaches 4× magnification at one second and holds on the focus pixel. The same clock supports stills and both orientations.

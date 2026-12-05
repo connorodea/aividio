@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 from collections.abc import Mapping
 from importlib.resources import files
 from typing import Annotated, Literal
 
+from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from video_studio.graphics.scene import (
@@ -106,16 +108,27 @@ class TextLayer(_Layer):
         return self
 
 
-class ImageLayer(_Layer):
+class RasterLayer(_Layer):
     """An immutable reference, never a caller-supplied URL or filesystem path."""
 
-    kind: Literal["image"]
     asset_id: AssetId
     asset_sha256: Sha256
+
+
+class ImageLayer(RasterLayer):
+    kind: Literal["image"]
     fit: Literal["contain", "cover", "fill"] = "contain"
 
 
-Layer = Annotated[RectangleLayer | TextLayer | ImageLayer, Field(discriminator="kind")]
+class PixelMagnifier(RasterLayer):
+    """Verified Three.js camera move over an 8 by 8 crop of a pinned workspace image."""
+
+    kind: Literal["pixel_magnifier_v1"]
+    origin: tuple[Frame, Frame]
+    focus: tuple[Annotated[int, Field(strict=True, ge=0, le=7)], Annotated[int, Field(strict=True, ge=0, le=7)]]
+
+
+Layer = Annotated[RectangleLayer | TextLayer | ImageLayer | PixelMagnifier, Field(discriminator="kind")]
 
 
 class CreativeSpec(_StrictModel):
@@ -145,6 +158,9 @@ class CreativeSpec(_StrictModel):
             raise ValueError("duplicate layer id")
         if any(layer.end_frame > self.frame_count for layer in self.layers):
             raise ValueError("layer ends after composition")
+        magnifiers = [layer for layer in self.layers if isinstance(layer, PixelMagnifier)]
+        if len(magnifiers) > 1 or any(layer.width * layer.height > self.width * self.height for layer in magnifiers):
+            raise ValueError("use at most one magnifier within the canvas pixel budget")
         image_refs(self)
         if len(self.model_dump_json().encode("utf-8")) > MAX_SPEC_BYTES:
             raise ValueError("composition exceeds encoded size budget")
@@ -154,7 +170,7 @@ class CreativeSpec(_StrictModel):
 def image_refs(spec: CreativeSpec) -> dict[str, str]:
     refs: dict[str, str] = {}
     for layer in spec.layers:
-        if isinstance(layer, ImageLayer):
+        if isinstance(layer, RasterLayer):
             prior = refs.setdefault(layer.asset_id, layer.asset_sha256)
             if prior != layer.asset_sha256:
                 raise ValueError("conflicting digests for one image asset")
@@ -163,7 +179,7 @@ def image_refs(spec: CreativeSpec) -> dict[str, str]:
     return refs
 
 
-def _bind_images(spec: CreativeSpec, resolved_images: Mapping[str, bytes] | None) -> dict[str, str]:
+def _bind_images(spec: CreativeSpec, resolved_images: Mapping[str, bytes] | None) -> dict[str, bytes]:
     refs = image_refs(spec)
     supplied = {} if resolved_images is None else dict(resolved_images)
     if set(supplied) != set(refs):
@@ -178,13 +194,13 @@ def _bind_images(spec: CreativeSpec, resolved_images: Mapping[str, bytes] | None
         if hashlib.sha256(source).hexdigest() != refs[asset_id]:
             raise ValueError("image content digest mismatch")
     total_png = 0
-    result: dict[str, str] = {}
+    result: dict[str, bytes] = {}
     for asset_id in sorted(refs):
         png = canonical_png(supplied[asset_id])
         total_png += len(png)
         if total_png > MAX_TOTAL_EMBEDDED_PNG_BYTES:
             raise ValueError("composition exceeds embedded PNG budget")
-        result[asset_id] = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+        result[asset_id] = png
     return result
 
 
@@ -223,6 +239,7 @@ _DOCUMENT_END = """
   stage.style.height = data.height + "px";
   stage.style.backgroundColor = data.background;
   const images = [];
+  const magnifiers = new Map();
   const nodes = data.layers.map(layer => {
     const node = document.createElement("div");
     node.className = "layer";
@@ -230,6 +247,8 @@ _DOCUMENT_END = """
     node.style.height = layer.height + "px";
     if (layer.kind === "rectangle") {
       node.style.backgroundColor = layer.color;
+    } else if (layer.kind === "pixel_magnifier_v1") {
+      magnifiers.set(node, createPixelMagnifier(node, layer.pixels, layer.focus, layer.width, layer.height));
     } else if (layer.kind === "image") {
       const image = document.createElement("img");
       image.alt = "";
@@ -277,7 +296,9 @@ _DOCUMENT_END = """
       const visible = layer.start_frame <= frame && frame < layer.end_frame;
       node.style.display = visible ? "block" : "none";
       if (!visible) return;
-      const s = state(layer.keyframes, frame - layer.start_frame);
+      const localFrame = frame - layer.start_frame;
+      if (magnifiers.has(node)) magnifiers.get(node)(localFrame / data.fps);
+      const s = state(layer.keyframes, localFrame);
       node.style.opacity = String(s.opacity);
       node.style.transform = "translate(" + s.x + "px," + s.y + "px) rotate(" +
         s.rotation + "deg) scale(" + s.scale + ")";
@@ -382,7 +403,27 @@ def compile_scene(
     if len(encoded.encode("utf-8")) > MAX_SPEC_BYTES:
         raise ValueError("bound composition exceeds encoded size budget")
 
-    data["images"] = _bind_images(spec, resolved_images)
+    images = _bind_images(spec, resolved_images)
+    resources = ""
+    for layer in data["layers"]:
+        if layer["kind"] == "pixel_magnifier_v1":
+            x, y = layer["origin"]
+            with Image.open(io.BytesIO(images[layer["asset_id"]])) as image:
+                if x + 8 > image.width or y + 8 > image.height:
+                    raise ValueError("the entire magnifier crop must fit inside the source image")
+                crop = image.crop((x, y, x + 8, y + 8)).convert("RGBA")
+                # Match the opaque Three.js scene backdrop, including semi-transparent source pixels.
+                backdrop = Image.new("RGBA", crop.size, (20, 24, 30, 255))
+                pixels = Image.alpha_composite(backdrop, crop).convert("RGB")
+                layer["pixels"] = list(pixels.tobytes())
+            graphics = files("video_studio.graphics")
+            vendor = graphics.joinpath("vendor", "three.min.js").read_text("utf-8")
+            recipe = graphics.joinpath("templates", "pixel_magnifier_v1.js").read_text("utf-8")
+            resources = f"<script>{vendor}</script><script>{recipe}</script>"
+    plain_images = {layer.asset_id for layer in spec.layers if isinstance(layer, ImageLayer)}
+    data["images"] = {
+        key: "data:image/png;base64," + base64.b64encode(images[key]).decode("ascii") for key in plain_images
+    }
     data["fonts"] = _bind_fonts(spec)
     encoded = json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
     encoded = encoded.replace("<", "\\u003c")
@@ -391,7 +432,7 @@ def compile_scene(
         raise ValueError("bound composition exceeds total embedded data budget")
 
     return SceneSpec(
-        html=_DOCUMENT_START + encoded + _DOCUMENT_END,
+        html=_DOCUMENT_START.replace("</head>", resources + "</head>") + encoded + _DOCUMENT_END,
         width=spec.width,
         height=spec.height,
         fps=spec.fps,
