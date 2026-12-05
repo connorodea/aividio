@@ -1,3 +1,4 @@
+import builtins
 import json
 
 import httpx
@@ -53,6 +54,13 @@ def test_compositions_applies_typed_props_and_quiet(design_file, tmp_path, capsy
 
 def test_remote_creative_commands_send_the_request_and_stable_key(tmp_path, monkeypatch, capsys):
     calls = []
+    original_import = builtins.__import__
+
+    def check_cli_import(name, *args, **kwargs):
+        assert name not in {"video_studio.api", "video_studio.creative_batch_api", "video_studio.creative_render_job"}
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", check_cli_import)
 
     def reply(request):
         calls.append(request)

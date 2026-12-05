@@ -39,15 +39,15 @@ def _safe_save_path(save_to: str) -> Path:
 def build_server(client_factory: Callable[[], Client] | None = None):
     from mcp.server.fastmcp import FastMCP
 
-    from video_studio.creative_batch_api import BatchInput
-    from video_studio.creative_element_api import (
+    from video_studio.creative_contracts import (
         MAX_REVISIONS_PER_TENANT,
+        BatchInput,
         ElementCatalogEntry,
         ElementManifest,
+        RenderRequest,
         Revision,
         summarize_element,
     )
-    from video_studio.creative_render_job import RenderRequest
     from video_studio.graphics.creative_spec import Identifier
 
     make_client = client_factory or (lambda: Client(ClientConfig.load()))

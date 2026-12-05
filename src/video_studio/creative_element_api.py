@@ -4,29 +4,39 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
 from video_studio.api import DbSession, TenantId
+from video_studio.creative_contracts import (
+    MAX_REVISIONS_PER_TENANT,
+    ElementManifest,
+    ElementSummary,
+    Revision,
+    _design_assets,
+    summarize_element,
+)
+from video_studio.creative_contracts import (
+    ElementCatalogEntry as ElementCatalogEntry,
+)
+from video_studio.creative_contracts import (
+    Label as Label,
+)
 from video_studio.db import CreativeElementRevision, Tenant
 from video_studio.graphics.creative_design import (
-    MAX_DESIGN_IMAGE_OPTIONS,
     MAX_VALUES_BYTES,
-    CreativeDesign,
     DesignReference,
     DesignValues,
-    ImageVariable,
     bind_design,
     parse_json_object,
 )
 from video_studio.graphics.creative_spec import (
     MAX_SPEC_BYTES,
     MAX_TOTAL_IMAGE_SOURCE_BYTES,
-    AssetId,
     CreativeSpec,
     Identifier,
     Sha256,
@@ -38,66 +48,6 @@ from video_studio.studio.drive_import import library
 
 router = APIRouter(prefix="/v1/creative/elements", tags=["creative elements"])
 MAX_ELEMENT_BYTES = MAX_SPEC_BYTES + 32 * 1024
-MAX_REVISIONS_PER_TENANT = 128
-Revision = Annotated[int, Field(ge=1, le=2_147_483_647)]
-Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-
-
-def _design_assets(design: CreativeDesign) -> dict[str, str]:
-    return image_refs(design.composition) | {
-        image.asset_id: image.asset_sha256
-        for variable in design.variables
-        if isinstance(variable, ImageVariable)
-        for image in variable.options
-    }
-
-
-class ElementManifest(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    format_version: Literal[1] = 1
-    library_id: Identifier
-    reference: DesignReference
-    title: Label
-    license: Label
-    source_url: HttpUrl | None = None
-    design: CreativeDesign
-    asset_bindings: dict[AssetId, UUID] = Field(default_factory=dict, max_length=MAX_DESIGN_IMAGE_OPTIONS)
-
-    @model_validator(mode="after")
-    def check_pins(self) -> ElementManifest:
-        if self.reference != self.design.reference:
-            raise ValueError("design reference does not match design content")
-        if self.asset_bindings.keys() != _design_assets(self.design).keys():
-            raise ValueError("asset bindings must match every image in the design")
-        if self.source_url and (self.source_url.username or self.source_url.password):
-            raise ValueError("source URL cannot include credentials")
-        return self
-
-
-class ElementCatalogEntry(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    library_id: Identifier
-    reference: DesignReference
-    title: Label
-    license: Label
-    variables: dict[str, str]
-
-
-class ElementSummary(ElementCatalogEntry):
-    source_url: HttpUrl | None
-
-
-def summarize_element(element: ElementManifest) -> ElementSummary:
-    return ElementSummary(
-        library_id=element.library_id,
-        reference=element.reference,
-        title=element.title,
-        license=element.license,
-        source_url=element.source_url,
-        variables={variable.name: variable.kind for variable in element.design.variables},
-    )
 
 
 class ResolveRequest(BaseModel):

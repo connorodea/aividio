@@ -5,21 +5,22 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from video_studio.creative_contracts import RenderFormat as RenderFormat
+from video_studio.creative_contracts import RenderRequest
 from video_studio.db import Job, JobStatus, Tenant, session_scope, utcnow
 from video_studio.graphics.audio_stage import AudioStageError, AudioUploadUnavailable, motion_audio_sources
-from video_studio.graphics.creative_design import MAX_VALUES_BYTES, DesignReference, DesignValues
+from video_studio.graphics.creative_design import MAX_RENDER_REQUEST_BYTES as MAX_RENDER_REQUEST_BYTES
 from video_studio.graphics.creative_files import read_bounded_file
-from video_studio.graphics.creative_spec import CreativeSpec, Identifier, compile_scene, image_refs
-from video_studio.graphics.motion_audio import MAX_AUDIO_TRACKS, AudioCue, Frame
+from video_studio.graphics.creative_spec import CreativeSpec, compile_scene, image_refs
+from video_studio.graphics.motion_audio import AudioCue
 from video_studio.graphics.motion_worker import render_creative_motion
 from video_studio.graphics.render import GraphicsRenderError, render_scene
 from video_studio.objectstore import from_settings, object_key
@@ -33,31 +34,7 @@ from video_studio.usage import CREATIVE_RENDER_KIND, RESERVED_RENDER_MS, plan_fo
 if TYPE_CHECKING:
     from video_studio.studio.jobs import Context
 
-MAX_RENDER_REQUEST_BYTES = MAX_VALUES_BYTES + 8 * 1024
-RenderFormat = Literal["png", "jpeg", "mp4"]
 OUTPUTS = {"png": "output.png", "jpeg": "output.jpg", "mp4": "output.mp4"}
-
-
-class RenderRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    library_id: Identifier
-    reference: DesignReference
-    values: DesignValues = Field(default_factory=DesignValues)
-    format: RenderFormat
-    frame: Frame | None = None
-    transparent: Annotated[bool, Field(strict=True)] = False
-    audio: tuple[AudioCue, ...] = Field(default=(), max_length=MAX_AUDIO_TRACKS)
-
-    @model_validator(mode="after")
-    def _check_options(self) -> RenderRequest:
-        if self.format == "mp4" and self.frame is not None:
-            raise ValueError("video renders use the complete composition")
-        if self.transparent and self.format != "png":
-            raise ValueError("only PNG supports transparency")
-        if self.audio and self.format != "mp4":
-            raise ValueError("only MP4 supports audio cues")
-        return self
 
 
 @dataclass(frozen=True)

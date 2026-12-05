@@ -9,18 +9,20 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 from pydantic_core import PydanticSerializationError
 from sqlalchemy import Select, select
 
 from video_studio import webhooks
 from video_studio.api import DbSession, JobOut, TenantId, _out, _require_storage
+from video_studio.creative_contracts import BatchInput
+from video_studio.creative_contracts import RenderRequest as RenderRequest
 from video_studio.creative_element_api import ElementManifest, ResolveRequest, _get_revision, _read_json, bind_element
 from video_studio.creative_render_api import RenderKey
-from video_studio.creative_render_job import MAX_RENDER_REQUEST_BYTES, RenderRequest, validate_audio, validate_input
+from video_studio.creative_render_job import validate_audio, validate_input
 from video_studio.db import TERMINAL, Batch, Job, JobStatus, WebhookDelivery, utcnow
 from video_studio.graphics.creative_batch import MAX_DATA_BYTES, _bindings, _rows, _values
-from video_studio.graphics.creative_design import MAX_VARIABLES, DesignValues
+from video_studio.graphics.creative_design import MAX_BATCH_BYTES, DesignValues
 from video_studio.observability import audit
 from video_studio.studio_api import dispatch_job
 from video_studio.usage import (
@@ -33,27 +35,7 @@ from video_studio.usage import (
 )
 
 router = APIRouter(prefix="/v1/creative/batches")
-MAX_BATCH_BYTES = 2 * MAX_DATA_BYTES + MAX_RENDER_REQUEST_BYTES
 REJECTED_ROW = "row does not match the design text bindings"
-
-
-class BatchInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(min_length=1, max_length=200)
-    render: RenderRequest
-    data_format: Literal["csv", "json"]
-    data: str = Field(min_length=1)
-    bindings: tuple[Annotated[str, Field(min_length=1, max_length=256)], ...] = Field(
-        default=(), max_length=MAX_VARIABLES
-    )
-
-    @field_validator("name")
-    @classmethod
-    def name_has_text(cls, name: str) -> str:
-        if not name.strip():
-            raise ValueError("name must not be blank")
-        return name
 
 
 class BatchRequest(BatchInput):

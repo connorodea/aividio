@@ -261,9 +261,7 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 def _submit_remote(args: argparse.Namespace) -> int:
     from video_studio import cli
-    from video_studio.creative_batch_api import MAX_BATCH_BYTES
-    from video_studio.creative_render_job import MAX_RENDER_REQUEST_BYTES
-    from video_studio.graphics.creative_design import parse_json_object
+    from video_studio.graphics.creative_design import MAX_BATCH_BYTES, MAX_RENDER_REQUEST_BYTES, parse_json_object
 
     batch = args.remote_cmd == "batch"
     limit = MAX_BATCH_BYTES if batch else MAX_RENDER_REQUEST_BYTES

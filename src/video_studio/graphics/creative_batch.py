@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from video_studio.production.files import publish_project
 
 from .creative_design import (
+    MAX_DATA_BYTES,
     CreativeDesign,
     DesignValues,
     TextValue,
@@ -26,7 +27,6 @@ from .creative_files import load_design_file, read_bounded_file
 from .render import render_scene
 from .scene import SceneSpec
 
-MAX_DATA_BYTES = 1024 * 1024
 MAX_ROWS = 100
 
 

@@ -1,6 +1,8 @@
 """MCP server (VS-07-009): real MCP client session, tools answered by the real API through the tenant's key."""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -70,6 +72,22 @@ def _json(result):
 def isolated_client(client):
     yield client
     client.headers.pop("Authorization", None)
+
+
+def test_server_starts_in_a_fresh_agent_process():
+    source = Path(__file__).resolve().parents[1] / "src"
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.path.insert(0, sys.argv[1]); "
+            "from video_studio.mcp_server import build_server; build_server(); "
+            "assert 'video_studio.api' not in sys.modules",
+            str(source),
+        ],
+        check=True,
+        timeout=90,
+    )
 
 
 def test_lists_every_tool_with_a_schema():
