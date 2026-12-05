@@ -2496,3 +2496,7 @@ Use this layer with a 640×360 composition at 24 fps and 36 frames. Replace the 
 ```
 
 List the saved revision with `GET /v1/creative/elements`. Submit its `library_id` and complete `reference` to `POST /v1/creative/renders` with `format: "mp4"` and an `Idempotency-Key`. The first frame fits the entire crop. The camera reaches 4× magnification at one second and holds on the focus pixel. The same clock supports stills and both orientations.
+
+### `POST /v1/studio/projects/{project_id}/compositions/{composition_id}/render`
+
+`POST /v1/studio/projects/{project_id}/compositions/{composition_id}/render` queues a private MP4 from a saved named cut. Use its full composition UUID and an optional `Idempotency-Key`. The job uses the saved canvas, scene order and mute settings and up to 64 ordered clip references to retained local videos, including repeats. The total duration must fit four minutes and the workspace export limit. Distinct source bytes must fit the shared staging budget. Poll the returned job and use its signed `output.mp4` link from `GET /v1/jobs/{id}/files`.

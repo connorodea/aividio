@@ -220,6 +220,9 @@ def _replay(
     if existing is None:
         return None
     original = dict(existing.options or {})
+    if existing.kind == "studio_render" and "named_composition_id" in original:
+        original.pop("_source_pins", None)
+        original.pop(RESERVED_RENDER_MS, None)
     if existing.kind == CREATIVE_RENDER_KIND:
         original.pop(RESERVED_RENDER_MS, None)
     if existing.kind == kind == "studio_import":
@@ -278,13 +281,18 @@ def queue(
     if kind in {"studio_render", "studio_publish"}:
         project = owned_project(db, tenant_id, uuid.UUID(options["project_id"]))
         max_ms = edit_export_limit_ms(db.get_one(Tenant, tenant_id), get_settings())
-        if project.duration_ms and project_edl(project, project.duration_ms).duration_ms > max_ms:
+        duration_ms = (
+            reserved_render_ms
+            if "named_composition_id" in options
+            else (project_edl(project, project.duration_ms).duration_ms if project.duration_ms else 0)
+        )
+        if duration_ms > max_ms:
             raise HTTPException(
                 422, f"The complete cut exceeds the workspace edit export limit of {max_ms // 1000} seconds."
             )
     if lock_inputs is not None:
         lock_inputs()
-    if kind == CREATIVE_RENDER_KIND:
+    if kind == CREATIVE_RENDER_KIND or (kind == "studio_render" and "named_composition_id" in options):
         options = {**options, RESERVED_RENDER_MS: reserved_render_ms}
     job = Job(
         tenant_id=tenant_id, topic=topic[:500] or kind, kind=kind, options=options, idempotency_key=idempotency_key
@@ -893,6 +901,54 @@ def render(
         project.name,
         options,
         idempotency_key,
+    )
+
+
+@router.post(
+    "/v1/studio/projects/{project_id}/compositions/{composition_id}/render", status_code=202, response_model=JobOut
+)
+def render_named_composition(
+    project_id: uuid.UUID,
+    composition_id: uuid.UUID,
+    tenant_id: TenantId,
+    db: DbSession,
+    idempotency_key: IdempotencyKey = None,
+) -> JobOut:
+    """Render the saved named cut as a private output.mp4 using its original canvas and scene order."""
+    from video_studio.studio.named_render import retained_pins
+    from video_studio.studio.owned_composition import CompositionError
+    from video_studio.usage import lock_tenant
+
+    lock_tenant(db, tenant_id)
+    owned_project(db, tenant_id, project_id, lock=True)
+    cut = db.scalar(
+        select(StudioNamedComposition).where(
+            StudioNamedComposition.id == composition_id, StudioNamedComposition.project_id == project_id
+        )
+    )
+    if cut is None:
+        raise HTTPException(404, "Named composition not found.")
+    if get_settings().storage_backend != "local":
+        raise HTTPException(400, "Named composition renders require local media storage.")
+    options = {"project_id": str(project_id), "named_composition_id": str(composition_id), "_graph": cut.graph}
+
+    def pin_inputs():
+        try:
+            options["_source_pins"] = retained_pins(
+                db, tenant_id, project_id, CompositionPlan.model_validate(cut.graph)
+            )
+        except CompositionError as exc:
+            raise HTTPException(409, str(exc)) from None
+
+    return queue(
+        db,
+        tenant_id,
+        "studio_render",
+        cut.name,
+        options,
+        idempotency_key,
+        reserved_render_ms=cut.duration_ms,
+        lock_inputs=pin_inputs,
     )
 
 

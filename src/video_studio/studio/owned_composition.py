@@ -115,6 +115,11 @@ def _pins(db: Session, tenant_id: UUID, graph: CompositionPlan) -> dict:
     ids = {clip.asset_id for clip in graph.clips}
     if len(ids) > 2:
         raise CompositionError("a private composition accepts at most two distinct videos")
+    return source_pins(db, tenant_id, ids)
+
+
+def source_pins(db: Session, tenant_id: UUID, ids: set[UUID]) -> dict:
+    """Lock and validate distinct uploads within the shared staging byte budget."""
     rows = db.scalars(
         select(Upload)
         .where(
@@ -153,6 +158,22 @@ def _pins(db: Session, tenant_id: UUID, graph: CompositionPlan) -> dict:
     if sum(pin["size_bytes"] for pin in pins.values()) > MAX_STAGED_VIDEO_BYTES:
         raise CompositionError("source snapshots exceed the local staging limit")
     return pins
+
+
+def stage_sources(data_dir, tenant_id, pins, directory, heartbeat):
+    sources = {}
+    for ref, pin in pins.items():
+        heartbeat()
+        upload_id = UUID(ref)
+        snapshot = directory / ref
+        _copy_pinned(source_path(data_dir, tenant_id, upload_id), snapshot, pin["size_bytes"], pin["sha256"])
+        source = probe(snapshot, pin["container"])
+        if not source.has_video or any(
+            getattr(source, key) != pin[key] for key in ("duration_ms", "has_audio", "width", "height")
+        ):
+            raise CompositionError("source bytes disagree with admitted metadata")
+        sources[upload_id] = source
+    return sources
 
 
 def _current(job: Job, number: int) -> None:
@@ -383,20 +404,9 @@ class OwnedCompositions:
                 scratch = tempfile.TemporaryDirectory(prefix=f"attempt-{number}-", dir=root)
             with scratch as work:
                 directory = Path(work)
-                sources = {}
-                for ref, pin in options["_source_pins"].items():
-                    heartbeat(0, force=True)
-                    upload_id = UUID(ref)
-                    snapshot = directory / ref
-                    _copy_pinned(
-                        source_path(self.data_dir, tenant_id, upload_id), snapshot, pin["size_bytes"], pin["sha256"]
-                    )
-                    source = probe(snapshot, pin["container"])
-                    if not source.has_video or any(
-                        getattr(source, key) != pin[key] for key in ("duration_ms", "has_audio", "width", "height")
-                    ):
-                        raise CompositionError("source bytes disagree with admitted metadata")
-                    sources[upload_id] = source
+                sources = stage_sources(
+                    self.data_dir, tenant_id, options["_source_pins"], directory, lambda: heartbeat(0, force=True)
+                )
                 candidate = directory / "master.mp4"
                 summary = render_composition(graph, sources, candidate, timeout_s=timeout_s, progress=heartbeat)
                 sha = sha256_file(candidate)

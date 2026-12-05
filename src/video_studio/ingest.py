@@ -453,6 +453,11 @@ def uses_upload(upload_id):
     creative_cues = cast(Job.options["audio"], JSONB)
     return or_(
         Job.source_upload_id == upload_id,
+        and_(
+            Job.kind == "studio_render",
+            Job.options["named_composition_id"].as_string().is_not(None),
+            func.jsonb_exists(cast(Job.options["_source_pins"], JSONB), cast(ref, String)),
+        ),
         Job.options["voiceover_upload_id"].as_string() == ref,
         and_(
             Job.kind == CREATIVE_RENDER_KIND,

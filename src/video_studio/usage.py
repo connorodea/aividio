@@ -48,7 +48,7 @@ def current_usage(
             Job.kind,
             case(
                 (
-                    Job.kind.in_((CREATIVE_RENDER_KIND, "owned_composition")),
+                    Job.kind.in_((CREATIVE_RENDER_KIND, "owned_composition", "studio_render")),
                     Job.options[RESERVED_RENDER_MS].as_integer(),
                 )
             ),
@@ -73,7 +73,7 @@ def current_usage(
             if (
                 include_reserved
                 and job_id != exclude_reservation
-                and kind in (CREATIVE_RENDER_KIND, "owned_composition")
+                and (kind in (CREATIVE_RENDER_KIND, "owned_composition") or (kind == "studio_render" and reserved_ms))
             ):
                 usage = charge(usage, reserved_ms or 0)
                 reserved += 1

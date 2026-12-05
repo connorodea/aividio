@@ -405,7 +405,10 @@ def _run_scoped_studio_job(job: Job, settings: Settings, final_attempt: bool) ->
             return JobStatus.FAILED
         if active.attempts != job.attempts or active.status != JobStatus.RUNNING:
             return active.status
-        if job.kind == CREATIVE_RENDER_KIND and active.cancel_requested:
+        if active.cancel_requested and (
+            job.kind == CREATIVE_RENDER_KIND
+            or (job.kind == "studio_render" and (job.options or {}).get("named_composition_id"))
+        ):
             status, error = JobStatus.CANCELLED, None
         active.status, active.error = status, error
         if status != JobStatus.QUEUED:
@@ -585,7 +588,8 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
     from video_studio.studio.import_reservation import RESERVATION
 
     reserved_import = job.kind == "studio_import" and (job.options or {}).get(RESERVATION)
-    if job.kind in {"studio_agent_edit", CREATIVE_RENDER_KIND} or reserved_import:
+    named_render = job.kind == "studio_render" and (job.options or {}).get("named_composition_id")
+    if job.kind in {"studio_agent_edit", CREATIVE_RENDER_KIND} or reserved_import or named_render:
         with _Heartbeat(job.id, job.attempts):
             return _run_scoped_studio_job(job, settings, final_attempt)
     if job.kind == "studio_drive_import":

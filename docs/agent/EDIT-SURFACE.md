@@ -180,6 +180,7 @@ the model to send that caption's present words.
 | `POST /v1/studio/projects/{project_id}/edits/undo` | `undo_edit` | |
 | `POST /v1/studio/projects/{project_id}/instructions` | none | it starts another agent conversation; the agent is already in one and has the edit tools |
 | `POST /v1/studio/projects/{project_id}/compositions` | none | The user selects the original videos and their order for a new editable project. |
+| `POST /v1/studio/projects/{project_id}/compositions/{composition_id}/render` | — | The API accepts a saved named composition ID for a private file export. The chat render tool selects the default cut. |
 | `POST /v1/studio/projects/{project_id}/render` | `render_project` | |
 | `POST /v1/studio/projects/{project_id}/clips` | `make_clips` | |
 | `POST /v1/studio/projects/{project_id}/cleanup` | `clean_audio` | |

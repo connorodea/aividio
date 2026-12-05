@@ -393,6 +393,10 @@ def run_render(
     export_source_dir: Path | None = None,
 ) -> dict:
     project = project or load_project(ctx.job)
+    if ctx.job.kind == "studio_render" and ctx.options.get("named_composition_id"):
+        from video_studio.studio.named_render import render_named
+
+        return render_named(ctx, project)
     ctx.stage("read", 0.02, "finding the media")
     source = source or locate(ctx.settings, project)
     if ctx.options.get("soundtrack") and (not source.has_video or not source.has_audio):
@@ -1132,7 +1136,9 @@ def run(ctx: Context) -> dict:
     if runner is None:
         raise RenderError(f"unknown job kind {ctx.job.kind!r}")
     summary = runner(ctx)
-    if ctx.job.kind in {"studio_publish", CREATIVE_RENDER_KIND}:
+    if ctx.job.kind in {"studio_publish", CREATIVE_RENDER_KIND} or (
+        ctx.job.kind == "studio_render" and ctx.options.get("named_composition_id")
+    ):
         return summary  # The publication and its charges commit together after artifact storage.
     charges = summary.pop("usage", [])
     project_id = summary.get("project_id")
