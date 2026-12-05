@@ -47,14 +47,13 @@ export default async function AgentPage({ searchParams }: { searchParams: Promis
     : [null, null, null, null];
 
   return (
-    <div className="space-y-6">
+    <div className="dark space-y-4 rounded-2xl border border-line bg-canvas p-3 text-ink sm:p-5 [--vs-accent:#c5adff] [--vs-on-accent:#20132e]">
       <PageHeader
         title="Agent"
-        description="Ask for what you want in plain words. The agent writes scripts, keeps drafts and starts videos on your account."
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm text-muted" data-testid="agent-month-spend">
-              Claude this month: <span className="font-mono text-ink">{formatUsd(status.tenant_month_usd)}</span>
+              Agent spend this month: <span className="font-mono text-ink">{formatUsd(status.tenant_month_usd)}</span>
             </p>
             {detail ? (
               <Link href={`/agent/trace?c=${detail.id}`} className={button.secondary}>
@@ -78,8 +77,8 @@ export default async function AgentPage({ searchParams }: { searchParams: Promis
       <AgentAlerts initial={alerts ?? []} />
       {asked && !detail ? <Notice title="Conversation not found">It does not exist on this account.</Notice> : null}
 
-      <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <nav aria-label="Conversations" className={`${card} self-start p-2`}>
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[13rem_minmax(0,1fr)]">
+        <nav aria-label="Conversations" className={`${card} min-w-0 self-start p-2`}>
           <Link href="/agent" className={`${button.secondary} mb-2 w-full`}>
             New conversation
           </Link>

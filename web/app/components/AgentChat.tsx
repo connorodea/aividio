@@ -18,9 +18,11 @@ import {
   type AgentRun,
   type AgentTool,
   type ChatItem,
+  type Conversation,
   type ConversationDetail,
   type ToolMode,
 } from "@/lib/agent";
+import { AgentPreview } from "./AgentPreview";
 import { AgentOutcomes } from "./AgentOutcomes";
 import { Notice, button, card, input } from "./ui";
 
@@ -277,25 +279,28 @@ export function AgentChat({
     let id = detail?.id ?? null;
     try {
       if (id === null) {
-        id = (await call<ConversationDetail>("conversations", {
+        const created = await call<Conversation>("conversations", {
           method: "POST",
           body: JSON.stringify({ title: titleFrom(words) }),
-        })).id;
+        });
+        id = created.id;
+        setDetail({ ...created, messages: [] });
       }
       // Sent once, never retried: a repeat could start a second paid video.
       await call<{ run: AgentRun; reply: null }>(`conversations/${id}/messages?wait=false`, {
         method: "POST",
         body: JSON.stringify({ text: words }),
       });
-      await reload(id);
+      await reload(id).catch(() => setProblem("Message accepted. Refresh to see the latest run."));
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "The message did not go through.");
       setText((now) => now || words);
       if (id !== null) await reload(id).catch(() => undefined);
+      return;
     } finally {
       setSending(null);
     }
-    if (id !== null && id !== detail?.id) router.replace(`/agent?c=${id}`);
+    if (id !== initial?.id) router.replace(`/agent?c=${id}`);
     else router.refresh();
   }
 
@@ -393,8 +398,19 @@ export function AgentChat({
     }
   }
 
+  const preview = outcomes.find((row) => row.job_id);
   return (
     <div className="min-w-0 space-y-6">
+      <AgentPreview key={preview?.job_id ?? "empty"} outcome={preview} canCompose={available && sending === null && !steering && !stopping}
+        onCue={(cue) => {
+          const next = text + (text ? " " : "") + cue;
+          if (next.length > MAX_TEXT) {
+            setProblem("Shorten your message before adding a playback time.");
+          } else {
+            setText(next);
+          }
+          document.getElementById("agent-text")?.focus();
+        }} />
       <section aria-label="Chat" className={`${card} flex flex-col`}>
         <div ref={logRef} role="log" aria-live="polite" className="max-h-[32rem] min-h-48 space-y-3 overflow-y-auto p-5">
           {items.length === 0 && sending === null ? (
@@ -464,7 +480,7 @@ export function AgentChat({
                 </li>
               ))}
             </ul>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button type="button" disabled={!available} className={`${button.primary} disabled:opacity-50`} onClick={() => void answer(true)}>
                 Yes, run it
               </button>
@@ -491,7 +507,7 @@ export function AgentChat({
             rows={2}
             maxLength={MAX_TEXT}
             value={text}
-            disabled={!available || sending !== null || stopping}
+            disabled={!available || sending !== null || steering || stopping}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
             placeholder={!available ? "The agent is off" : running ? "Add to what the agent is doing" : "Ask the agent"}

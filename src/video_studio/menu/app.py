@@ -20,10 +20,9 @@ from video_studio.client import Client, ClientConfig, ClientError
 from video_studio.menu.logic import describe_error
 
 NAV_GROUPS = (
-    ("Studio", "#7ddff1", (("dashboard", "Home", "1"), ("library", "Library", "3"))),
+    ("Studio", (("dashboard", "Home", "1"), ("library", "Library", "3"))),
     (
         "Production",
-        "#ddb2ff",
         (
             ("production", "Episode agents", "0"),
             ("create", "Create video", "2"),
@@ -31,18 +30,18 @@ NAV_GROUPS = (
             ("templates", "Templates", "7"),
         ),
     ),
-    ("Insights", "#90e0b7", (("analytics", "Analytics", "6"), ("experiments", "A/B experiments", "5"))),
-    ("Settings", "#ffca76", (("account", "Account & settings", "8"), ("doctor", "Doctor", "9"))),
+    ("Insights", (("analytics", "Analytics", "6"), ("experiments", "A/B experiments", "5"))),
+    ("Settings", (("account", "Account & settings", "8"), ("doctor", "Doctor", "9"))),
 )
-SECTIONS = [section for _, _, group in NAV_GROUPS for section in group]
+SECTIONS = [section for _, group in NAV_GROUPS for section in group]
+NAV_LABEL_WIDTH = max(len(label) for _, label, _ in SECTIONS)
 
 
 def navigation_options():
-    for index, (name, color, group) in enumerate(NAV_GROUPS):
-        heading = ("\n" if index else "") + name.upper()
-        yield Option(Text(heading, style=f"bold {color}"), disabled=True)
+    for name, group in NAV_GROUPS:
+        yield Option(Text(name, style="bold"), disabled=True)
         for sid, label, key in group:
-            yield Option(Text.assemble((f" {key} ", f"bold black on {color}"), f"  {label}"), id=sid)
+            yield Option(Text.assemble(f"  {label:<{NAV_LABEL_WIDTH}}  ", (key, "dim")), id=sid)
 
 
 class ApiFailed(Exception):
@@ -50,37 +49,50 @@ class ApiFailed(Exception):
 
 
 class StatusHeader(Static):
-    """Top bar: product, server, account plan and API status."""
+    """Keep the product and API state visible as the terminal narrows."""
+
+    _status: tuple[str | None, str | None, str, float | None] | None = None
 
     def show(self, url: str | None, plan: str | None, api: str, latency_ms: float | None) -> None:
-        if url is None:
-            self.update(
-                Text.assemble(
-                    (" ▶ Video Studio ", "bold black on #7ddff1"),
-                    ("   Studio API  ", "dim"),
-                    ("logged out", "bold yellow"),
-                    (f"   v{__version__}", "dim"),
-                )
-            )
+        self._status = (url, plan, api, latency_ms)
+        self._render_status()
+
+    def on_resize(self) -> None:
+        self._render_status()
+
+    def _render_status(self) -> None:
+        if self._status is None:
             return
-        dot = {"ok": "green", "degraded": "yellow"}.get(api, "red")
-        t = Text.assemble(
-            (" ▶ Video Studio ", "bold black on #7ddff1"),
-            "  ",
-            ("server ", "dim"),
-            (url, "bold"),
-            "   ",
-            ("plan ", "dim"),
-            (plan or "-", "bold cyan"),
-            "   ",
-            ("API ", "dim"),
-            ("● ", dot),
-            (api, f"bold {dot}"),
-            (f" {latency_ms:.0f} ms" if latency_ms is not None else "", "dim"),
-            "   ",
-            (f"v{__version__}", "dim"),
-        )
-        self.update(t)
+        url, plan, api, latency_ms = self._status
+        width = self.content_size.width
+        status = "logged out" if url is None else f"API ● {api}"
+        separator = "  ·  " if width >= 44 else " · "
+        line = Text(no_wrap=True, overflow="ellipsis")
+        for label in ("Video Studio", "Studio"):
+            if not width or len(label) + len(separator) + len(status) <= width:
+                line.append(label, style="bold")
+                line.append(separator, style="dim")
+                break
+        if url is None:
+            line.append("logged out", style="yellow")
+            if width >= 44:
+                line.append(f"  ·  v{__version__}", style="dim")
+        else:
+            color = {"ok": "green", "degraded": "yellow", "unknown": "dim"}.get(api, "red")
+            line.append("API ", style="dim")
+            line.append(f"● {api}", style=color)
+            if latency_ms is not None and width >= 38:
+                line.append(f"  ·  {latency_ms:.0f} ms", style="dim")
+            if width >= 62:
+                line.append("  ·  plan ", style="dim")
+                line.append(plan or "-")
+            if width >= 82:
+                line.append("  ·  server ", style="dim")
+                line.append(url)
+                version = f"  ·  v{__version__}"
+                if line.cell_len + len(version) <= width:
+                    line.append(version, style="dim")
+        self.update(line)
 
 
 class StudioApp(App):
@@ -136,7 +148,7 @@ class StudioApp(App):
             with ContentSwitcher(initial="dashboard", id="views"):
                 for sid, _, _ in SECTIONS:
                     yield VIEW_CLASSES[sid](id=sid)
-        yield Footer()
+        yield Footer(compact=True)
 
     def on_mount(self) -> None:
         self.update_header()
@@ -177,8 +189,11 @@ class StudioApp(App):
             self.client = client
             create = self.query_one("#create")
             create.clear_catalog()
-            if client is not None and self.query_one("#views", ContentSwitcher).current == "create":
+            current = self.query_one("#views", ContentSwitcher).current
+            if client is not None and current == "create":
                 create.load()
+            if current == "library":
+                self.query_one("#library").load(force=True)
         self.account_info = None
         self.api_status = "unknown" if client else "logged out"
         self.update_header()

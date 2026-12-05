@@ -1,11 +1,35 @@
 Screen {
-    background: $surface;
+    background: $background;
 }
 
 StatusHeader {
     dock: top;
-    height: 1;
-    background: $panel;
+    height: 2;
+    padding: 0 1;
+    background: $surface;
+    border-bottom: solid $foreground 16%;
+}
+
+Footer {
+    color: $text-muted;
+    background: $surface;
+    padding: 0 1;
+}
+
+Footer FooterKey {
+    background: transparent;
+}
+
+Footer FooterKey.-compact > .footer-key--key {
+    color: $text;
+    background: transparent;
+    padding: 0 1 0 0;
+}
+
+Footer FooterKey.-compact > .footer-key--description {
+    color: $text-muted;
+    background: transparent;
+    padding: 0;
 }
 
 #body {
@@ -13,18 +37,42 @@ StatusHeader {
 }
 
 #sidebar {
-    width: 26;
-    border-right: tall $primary;
-    padding: 1 0;
+    width: 25;
+    padding: 1 1 0 1;
 }
 
 #nav {
+    height: 1fr;
+    padding: 0;
     border: none;
     background: transparent;
 }
 
+#nav:focus {
+    border: none;
+    background-tint: transparent;
+}
+
+#nav > .option-list--option-disabled {
+    color: $text-muted;
+}
+
+#nav > .option-list--option-highlighted {
+    background: $primary 12%;
+    color: $primary-lighten-1;
+}
+
+#nav:focus > .option-list--option-highlighted {
+    background: $primary 24%;
+    color: $text;
+    text-style: bold;
+}
+
 #views {
     width: 1fr;
+    margin: 1 1 1 0;
+    border: round $foreground 16%;
+    background: $surface;
 }
 
 #views > * {
@@ -33,7 +81,7 @@ StatusHeader {
 
 .title {
     text-style: bold;
-    color: $accent;
+    color: $text;
     margin: 1 0;
 }
 
@@ -59,7 +107,7 @@ StatusHeader {
 }
 
 .card {
-    border: round $primary;
+    border: round $foreground 18%;
     padding: 0 1;
     width: 1fr;
     height: auto;
@@ -88,7 +136,7 @@ StatusHeader {
     margin: 0 0 0 0;
 }
 
-#dash-jobs, #lib-table, #batch-table, #doc-table {
+#dash-jobs, #batch-table, #doc-table {
     height: auto;
     max-height: 24;
 }
@@ -180,6 +228,10 @@ Screen.-compact.nav-open #sidebar {
 Screen.-compact.nav-open #views {
     display: none;
 }
+Screen.-compact #views {
+    margin: 0;
+    border: none;
+}
 Screen.-compact #views > * {
     padding: 0 1;
 }
@@ -205,4 +257,62 @@ Screen.-compact .dialog {
 }
 #receipt-output {
     margin-top: 1;
+}
+
+#library > .title {
+    color: $primary-lighten-1;
+}
+
+#lib-controls {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#lib-controls > Input, #lib-controls > Select > SelectCurrent {
+    border: tall $foreground 38%;
+    padding: 0 1;
+}
+
+#lib-controls > Input:focus, #lib-controls > Select:focus > SelectCurrent {
+    border: tall $primary;
+}
+
+#lib-controls > #lib-filter {
+    width: 1fr;
+    margin-right: 1;
+}
+
+#lib-controls > #lib-status {
+    width: 19;
+}
+
+#library.library-stacked #lib-controls {
+    layout: vertical;
+}
+
+#library.library-stacked #lib-controls > #lib-filter {
+    width: 1fr;
+    margin: 0 0 1 0;
+}
+
+#library.library-stacked #lib-controls > #lib-status {
+    width: 1fr;
+}
+
+#lib-state {
+    height: auto;
+    border: round $foreground 16%;
+    padding: 0 1;
+}
+
+#lib-more {
+    margin-top: 1;
+}
+
+#lib-table {
+    height: 1fr;
+    min-height: 4;
+    scrollbar-size-vertical: 1;
+    scrollbar-color: $foreground 25%;
+    scrollbar-background: $surface;
 }

@@ -10,7 +10,7 @@ from textual.widgets import Button, DataTable, Input, OptionList, Select, Static
 from textual.worker import WorkerCancelled
 
 import video_studio.client as client_mod
-from tests.fake_studio import FakeClient
+from tests.fake_studio import FakeClient, make_job
 from video_studio.client import ClientConfig, ClientError
 from video_studio.menu import screens
 from video_studio.menu.app import StudioApp
@@ -577,7 +577,7 @@ async def test_open_player_reports_missing_opener(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- library
 
 
-async def test_library_filter_sort_more_and_open(tmp_path):
+async def test_library_filter_sort_and_open(tmp_path):
     fc = FakeClient()
     app = make_app(tmp_path, fc)
     async with app.run_test(size=SIZE) as pilot:
@@ -610,22 +610,102 @@ async def test_library_filter_sort_more_and_open(tmp_path):
         )
         await pilot.pause()
         assert view.sort == "topic"
-        await pilot.click("#lib-more")
-        await settle(pilot)
-        assert any("No older jobs" in n for n in notes(app))
+        assert not app.query_one("#lib-more", Button).display
         table.focus()
         await pilot.press("enter")
         await settle(pilot)
         assert isinstance(app.screen, JobScreen)
 
 
-async def test_library_error(tmp_path):
-    app = make_app(tmp_path, FakeClient(fail={"jobs": ClientError("HTTP 401: invalid API key", status=401)}))
+async def test_library_empty_filtered_and_signed_out_states_at_narrow_width(tmp_path):
+    app = StudioApp(auto_connect=False, download_dir=tmp_path / "dl")
+    async with app.run_test(size=(32, 24)) as pilot:
+        app.action_section("library")
+        await settle(pilot)
+        assert "Sign in from Account" in static_text(app, "#lib-state")
+        assert not app.query_one("#lib-controls").display
+        table = app.query_one("#lib-table", DataTable)
+        assert not table.display and not table.show_cursor and not table.row_count
+
+        client = FakeClient()
+        client.jobs_by_id.clear()
+        app.set_client(client)
+        app.action_section("library")
+        await settle(pilot)
+        assert "No jobs yet." in static_text(app, "#lib-state")
+        view = app.query_one("#library")
+        assert view.has_class("library-stacked") and view.has_class("library-compact")
+
+        job = make_job("A narrated first cut")
+        client.jobs_by_id[job["id"]] = job
+        app.action_section("library")
+        await settle(pilot)
+        assert table.display and table.show_cursor and table.row_count == 1
+        assert [col.key.value for col in table.ordered_columns] == ["topic", "status"]
+        app.query_one("#lib-filter", Input).value = "missing title"
+        await pilot.pause()
+        assert "No jobs match these filters." == static_text(app, "#lib-state")
+        assert not table.display and not table.show_cursor and not table.row_count
+        await pilot.press("enter")
+        assert not isinstance(app.screen, JobScreen)
+
+
+async def test_library_pagination_uses_oldest_loaded_date(tmp_path):
+    client = FakeClient()
+    older_jobs = [make_job(f"Video {offset}", minutes=offset) for offset in range(55)]
+    client.jobs_by_id = {job["id"]: job for job in older_jobs}
+    app = make_app(tmp_path, client)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("library")
+        await settle(pilot)
+        table = app.query_one("#lib-table", DataTable)
+        more = app.query_one("#lib-more", Button)
+        assert table.row_count == 50 and more.display and not more.disabled
+        await pilot.click("#lib-more")
+        await settle(pilot)
+        assert table.row_count == 55 and not more.display
+        assert "55 jobs" in static_text(app, "#lib-summary")
+
+
+@pytest.mark.parametrize("size", [(32, 24), (120, 30)])
+async def test_library_full_page_fits_terminal_width_and_pages_with_keyboard(tmp_path, size):
+    client = FakeClient()
+    jobs = [
+        make_job(f"A long video title that exceeds the available width of the topic column {offset}", minutes=offset)
+        for offset in range(55)
+    ]
+    client.jobs_by_id = {job["id"]: job for job in jobs}
+    app = make_app(tmp_path, client)
+    async with app.run_test(size=size) as pilot:
+        app.action_section("library")
+        await settle(pilot)
+        view = app.query_one("#library")
+        table = app.query_one("#lib-table", DataTable)
+        more = app.query_one("#lib-more", Button)
+        assert table.row_count == 50 and table.show_vertical_scrollbar
+        assert not table.show_horizontal_scrollbar
+        assert not view.show_vertical_scrollbar
+        assert view.scrollable_content_region.contains_region(more.region)
+
+        app.query_one("#lib-status", Select).focus()
+        await pilot.press("tab")
+        assert more.has_focus
+        await pilot.press("enter")
+        await settle(pilot)
+        assert table.row_count == 55 and not more.display
+
+
+@pytest.mark.parametrize(
+    ("status", "message"), [(401, "Sign in from Account"), (503, "Could not load jobs. Press r to retry.")]
+)
+async def test_library_error(tmp_path, status, message):
+    app = make_app(tmp_path, FakeClient(fail={"jobs": ClientError(f"HTTP {status}: request rejected", status=status)}))
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("library")
         await settle(pilot)
         assert app.query_one("#lib-table", DataTable).row_count == 0
-        assert any("401" in n for n in notes(app))
+        assert message in static_text(app, "#lib-state")
+        assert any(str(status) in n for n in notes(app))
 
 
 # ---------------------------------------------------------------- batches

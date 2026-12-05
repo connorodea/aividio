@@ -139,7 +139,7 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
 
   return (
     <div
-      className="relative min-h-dvh bg-canvas lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]"
+      className="relative min-h-dvh bg-canvas lg:grid lg:grid-cols-[13rem_minmax(0,1fr)]"
       onClickCapture={handleClickCapture}
     >
       <a
@@ -153,7 +153,7 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
       {open ? (
         <div
           aria-hidden
-          className="fixed inset-0 z-40 bg-scrim/80 backdrop-blur-xs transition-opacity lg:hidden"
+          className="fixed inset-0 z-40 bg-scrim/80 transition-opacity lg:hidden"
           onClick={() => {
             setOpen(false);
             requestAnimationFrame(() => menuButton.current?.focus());
@@ -168,13 +168,13 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
         role={open ? "dialog" : undefined}
         aria-modal={open ? true : undefined}
         aria-label="Main"
-        className={`fixed inset-y-0 left-0 z-50 flex w-68 flex-col border-r border-line bg-surface/95 backdrop-blur-md transition-transform duration-200 ease-out lg:relative lg:inset-auto lg:w-auto lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 max-w-[calc(100%_-_2rem)] flex-col border-r border-line bg-canvas transition-transform duration-200 ease-out motion-reduce:transition-none lg:relative lg:inset-auto lg:w-auto lg:max-w-none lg:translate-x-0 lg:border-r-0 ${
           open ? "translate-x-0 shadow-2xl" : "max-lg:invisible max-lg:-translate-x-full"
         }`}
       >
         <div className="flex h-full flex-col overflow-y-auto lg:sticky lg:top-0 lg:h-dvh">
           {/* Header branding */}
-          <div className="flex h-15 shrink-0 items-center justify-between border-b border-line/60 px-4">
+          <div className="flex h-16 shrink-0 items-center justify-between px-3 lg:px-4">
             <Link
               href="/"
               onClick={() => {
@@ -183,17 +183,10 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
                   if (pathname === "/") requestAnimationFrame(() => menuButton.current?.focus());
                 }
               }}
-              className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-sunken/60 focus-visible:ring-1 focus-visible:ring-accent"
+              className="flex min-h-11 items-center gap-2.5 rounded-lg px-2 text-ink transition-colors hover:bg-raised"
             >
-              <LogoMark className="size-6 transition-transform group-hover:scale-105" />
-              <div className="flex flex-col">
-                <span className="font-display text-[15px] font-bold tracking-tight text-ink">
-                  Video Studio
-                </span>
-                <span aria-hidden className="font-mono text-[10px] tracking-wider text-faint uppercase">
-                  Studio Workspace
-                </span>
-              </div>
+              <LogoMark className="size-6 shrink-0" />
+              <span className="font-display text-sm font-semibold tracking-tight">Video Studio</span>
             </Link>
 
             <button
@@ -204,18 +197,15 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
                 requestAnimationFrame(() => menuButton.current?.focus());
               }}
               aria-label="Close menu"
-              className="inline-flex size-8 items-center justify-center rounded-md border border-line text-muted transition hover:bg-sunken hover:text-ink lg:hidden"
+              className="inline-flex size-11 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-ink lg:hidden"
             >
               <Icon name="close" className="size-4" />
             </button>
           </div>
 
           {/* Navigation Tools */}
-          <nav className="flex-1 px-3 py-3">
-            <div className="px-2 pb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-faint">
-              Tools
-            </div>
-            <ul className="space-y-1">
+          <nav aria-label="Studio tools" className="flex-1 px-3 pt-1 pb-4">
+            <ul className="space-y-0.5">
               {NAV.map((item) => {
                 const active = isActive(current, item.href);
                 return (
@@ -229,32 +219,14 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
                         }
                       }}
                       aria-current={active ? "page" : undefined}
-                      className={`group relative flex h-9.5 items-center justify-between rounded-lg px-2.5 text-[13px] font-medium transition-all ${
+                      className={`flex min-h-11 items-center gap-2.5 rounded-lg border px-2.5 text-sm transition-colors lg:min-h-9 lg:text-[13px] ${
                         active
-                          ? "bg-sunken text-ink shadow-xs ring-1 ring-line-strong/60"
-                          : "text-muted hover:bg-sunken/60 hover:text-ink"
+                          ? "border-line bg-surface font-semibold text-ink shadow-xs"
+                          : "border-transparent font-medium text-muted hover:bg-raised hover:text-ink"
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          aria-hidden
-                          className={`flex size-7 items-center justify-center rounded-md transition-colors ${
-                            active
-                              ? "bg-accent text-on-accent shadow-xs"
-                              : "bg-surface/80 text-muted border border-line group-hover:border-line-strong group-hover:text-ink"
-                          }`}
-                        >
-                          <Icon name={item.icon} className="size-3.5" />
-                        </span>
-                        <span className="tracking-tight">{item.label}</span>
-                      </div>
-
-                      {active ? (
-                        <span
-                          aria-hidden
-                          className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-accent shadow-[0_0_8px_var(--vs-accent)]"
-                        />
-                      ) : null}
+                      <Icon name={item.icon} className={`size-4 shrink-0 ${active ? "text-accent" : ""}`} />
+                      <span>{item.label}</span>
                     </Link>
                   </li>
                 );
@@ -263,10 +235,10 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
           </nav>
 
           {/* Footer: Workspace Key & Session Actions */}
-          <div className="shrink-0 border-t border-line/80 bg-surface/40 p-2.5">
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-line/50 bg-sunken/40 p-2">
+          <div className="shrink-0 px-3 py-3">
+            <div className="flex items-center justify-between gap-2 border-t border-line pt-2 pl-2">
               <div className="flex min-w-0 items-center gap-2.5">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-muted">
                   <Icon name="key" className="size-3.5" />
                 </span>
                 <div className="min-w-0">
@@ -281,7 +253,7 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
                   type="submit"
                   aria-label="Log out"
                   title="Log out"
-                  className="inline-flex size-7 items-center justify-center rounded-md border border-line/80 bg-surface text-muted transition hover:border-line-strong hover:bg-sunken hover:text-ink focus-visible:ring-1 focus-visible:ring-accent"
+                  className="inline-flex size-11 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-ink lg:size-9"
                 >
                   <Icon name="logout" className="size-3.5" />
                 </button>
@@ -292,9 +264,12 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
       </aside>
 
       {/* Main Studio Viewport Area */}
-      <div className="flex min-w-0 flex-col" inert={open ? true : undefined}>
+      <div
+        className="flex min-h-dvh min-w-0 flex-col bg-surface lg:m-3 lg:ml-0 lg:min-h-[calc(100dvh_-_1.5rem)] lg:rounded-xl lg:border lg:border-line lg:shadow-xs"
+        inert={open ? true : undefined}
+      >
         {/* Studio Top Control Bar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-canvas/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-line bg-surface/95 px-4 backdrop-blur-sm sm:px-6 lg:top-3 lg:rounded-t-xl lg:px-7">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -303,7 +278,7 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
               aria-label="Open menu"
               aria-expanded={open}
               aria-controls="sidebar"
-              className="inline-flex size-8.5 items-center justify-center rounded-lg border border-line text-muted transition hover:bg-sunken hover:text-ink lg:hidden"
+              className="inline-flex size-11 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-ink lg:hidden"
             >
               <Icon name="menu" className="size-4" />
             </button>
@@ -313,8 +288,8 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
             </Link>
 
             {/* Desktop breadcrumb */}
-            <div className="hidden items-center gap-2 lg:flex">
-              <span className="font-mono text-[11px] font-semibold text-faint uppercase tracking-wider">
+            <div className="hidden min-w-0 items-center gap-2.5 text-[13px] lg:flex">
+              <span className="text-muted">
                 Video Studio
               </span>
               {currentLabel ? (
@@ -322,7 +297,7 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
                   <span aria-hidden className="text-faint text-xs">
                     /
                   </span>
-                  <span className="text-xs font-semibold tracking-tight text-ink capitalize">
+                  <span className="font-medium text-ink">
                     {currentLabel}
                   </span>
                 </>
@@ -336,18 +311,15 @@ export function AppShell({ keyHint, children }: { keyHint: string; children: Rea
             <Link
               href="/settings"
               aria-label="Account settings"
-              className="group ml-1 inline-flex h-8.5 items-center gap-2 rounded-lg border border-line bg-surface/70 px-2 py-1 transition hover:border-line-strong hover:bg-sunken"
+              className="inline-flex size-11 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-ink lg:size-9"
             >
-              <span className="flex size-6 items-center justify-center rounded bg-ink font-mono text-[10px] font-bold text-canvas transition-transform group-hover:scale-105">
-                VS
-              </span>
-              <span className="hidden font-mono text-xs text-muted sm:inline">{keyHint}</span>
+              <Icon name="settings" className="size-4" />
             </Link>
           </div>
         </header>
 
         {/* Studio Content Viewport */}
-        <main id="main" className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main id="main" className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 sm:px-6 lg:px-7 lg:py-7">
           {children}
         </main>
       </div>

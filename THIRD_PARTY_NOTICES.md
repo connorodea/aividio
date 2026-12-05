@@ -113,6 +113,12 @@ SOFTWARE.
 - Installed in `/opt/playwright` inside the container image and driven as an isolated Node subprocess by
   `video_studio.graphics.render` (`capture.mjs`); no Playwright or Chromium code is copied or imported into Python.
 
+## Inter (via @fontsource-variable/inter)
+
+- Source: https://github.com/rsms/inter, packaged by https://fontsource.org
+- License: [SIL Open Font License 1.1](web/public/licenses/inter-OFL.txt)
+- Use: self-hosted web font for the dashboard (`web/`); no runtime request to a font CDN.
+
 ## Claude Motion scene transitions
 
 Studio adapts the smoothstep in `src/lib.ts` and the expanding iris in `src/EffortVideo.tsx` to native FFmpeg expressions. The integration uses the MIT-licensed technique and does not bundle Remotion, fonts, audio or example media. [Pinned Claude Motion source](https://github.com/whaleyxbt/claude-motion/tree/6f80380b91858dad66524a5b34e027dad656d538)

@@ -95,42 +95,12 @@ function sampleLine(mode: Mode, topic: string, script: string): string {
   return words || "Tides follow the moon";
 }
 
-function Step({
-  n,
-  title,
-  hint,
-  badge,
-  children,
-  id,
-}: {
-  n: number;
-  title: string;
-  hint?: ReactNode;
-  badge?: string;
-  children: ReactNode;
-  id: string;
-}) {
+function Step({ title, hint, children, id }: { title: string; hint?: ReactNode; children: ReactNode; id: string }) {
   return (
-    <section aria-labelledby={`${id}-title`} className="group relative rounded-2xl border border-line/60 bg-surface/70 p-5 shadow-sm backdrop-blur-sm sm:p-7">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <span
-            aria-hidden
-            className="tabular flex size-7 items-center justify-center rounded-lg border border-line-strong/60 bg-sunken/80 font-mono text-xs font-semibold text-ink shadow-inner"
-          >
-            0{n}
-          </span>
-          <h2 id={`${id}-title`} className="font-display text-lg font-semibold tracking-[-0.01em] text-ink sm:text-xl">
-            <span className="sr-only">Step {n}: </span>
-            {title}
-          </h2>
-          {badge ? (
-            <span className="hidden rounded-full border border-line-strong/40 bg-sunken px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted sm:inline-block">
-              {badge}
-            </span>
-          ) : null}
-        </div>
-      </div>
+    <section aria-labelledby={`${id}-title`} className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
+      <h2 id={`${id}-title`} className="font-display text-lg font-semibold tracking-tight text-ink sm:text-xl">
+        {title}
+      </h2>
       {hint ? <p className="mt-1 text-sm text-muted">{hint}</p> : null}
       <div className="mt-5">{children}</div>
     </section>
@@ -533,11 +503,8 @@ export function CreateForm({
     <form onSubmit={submit} noValidate className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start xl:gap-10">
       <div className="min-w-0 space-y-8">
         <Step
-          n={1}
           id="step-content"
           title="Content & Script"
-          hint="Provide a topic for automated script generation, or compose your own screenplay."
-          badge="Story"
         >
           <div className="rounded-xl border border-line/60 bg-sunken/40 p-4 sm:p-5">
             <div role="radiogroup" aria-label="Script source" className="mb-4 inline-flex rounded-lg border border-line/70 bg-sunken/90 p-1 shadow-inner">
@@ -690,7 +657,6 @@ export function CreateForm({
         </Step>
 
         <Step
-          n={2}
           id="step-look"
           title="Visual Theme & Directing"
           hint={
@@ -700,7 +666,6 @@ export function CreateForm({
               "Each look sets the caption style, effects and pacing. You can export other sizes later."
             )
           }
-          badge="Aesthetic"
         >
           <fieldset>
             <legend className="sr-only">Choose a look</legend>
@@ -921,11 +886,8 @@ export function CreateForm({
         </Step>
 
         <Step
-          n={3}
           id="step-voice"
           title="Audio & Narration"
-          hint="Select a voice performer and calibrate dialogue cadence."
-          badge="Audio"
         >
           <div className="grid gap-6 rounded-xl border border-line/60 bg-sunken/40 p-4 sm:grid-cols-2 sm:p-5">
             <div>

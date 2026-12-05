@@ -82,7 +82,7 @@ class DashboardView(View):
         yield Sparkline([0], id="dash-spark")
         yield Static("", id="dash-spark-label", classes="dim")
         yield Label("Recent jobs — Enter opens a job", classes="subtitle")
-        yield DataTable(id="dash-jobs", cursor_type="row", zebra_stripes=True)
+        yield DataTable(id="dash-jobs", cursor_type="row", zebra_stripes=True, cursor_foreground_priority="renderable")
 
     def on_mount(self) -> None:
         t = self.query_one("#dash-jobs", DataTable)
@@ -475,67 +475,150 @@ class CreateView(View):
 class LibraryView(View):
     reload_on_show = True
 
-    COLUMNS = [
-        ("id", None),
-        ("status", "status"),
-        ("progress", "progress"),
-        ("template", "template"),
-        ("topic", "topic"),
-        ("created", "created"),
-        ("duration", "duration"),
-    ]
+    PAGE_SIZE = 50
+    COLUMNS = ("id", "status", "progress", "template", "topic", "created", "duration")
+    COMPACT_COLUMNS = ("topic", "status")
+    COLUMN_WIDTHS = {"id": 8, "status": 11, "progress": 8, "template": 13, "created": 16, "duration": 8}
 
     def compose(self) -> ComposeResult:
-        yield Label("Library — click a column header to sort, Enter opens a job", classes="title")
-        with Horizontal(classes="row filters"):
-            yield Input(placeholder="Filter: topic text, id prefix or template", id="lib-filter")
-            yield Select([(s, s) for s in STATUSES], value="all", allow_blank=False, id="lib-status")
-            yield Button("Load more", id="lib-more")
+        yield Label("Library", classes="title")
+        with Horizontal(id="lib-controls", classes="row"):
+            yield Input(placeholder="Filter jobs", id="lib-filter")
+            yield Select(
+                [("All statuses", "all"), *((status.capitalize(), status) for status in STATUSES[1:])],
+                value="all",
+                allow_blank=False,
+                id="lib-status",
+            )
         yield Static("", id="lib-summary", classes="dim")
-        yield DataTable(id="lib-table", cursor_type="row", zebra_stripes=True)
+        yield Static("", id="lib-state")
+        yield Button("Load older", id="lib-more", disabled=True)
+        yield DataTable(id="lib-table", cursor_type="row", zebra_stripes=True, cursor_foreground_priority="renderable")
 
     def on_mount(self) -> None:
         self.jobs: list[dict] = []
         self.sort, self.descending = "created", True
-        t = self.query_one("#lib-table", DataTable)
-        for label, key in self.COLUMNS:
-            t.add_column(label, key=key or label)
+        self._columns: tuple[str, ...] = ()
+        self._topic_width = 0
+        self._client = None
+        self._loading = False
+        self._has_older = False
+        self._error = ""
+        self._signed_out = self.app.client is None
+        self._update_layout()
         self.load()
+
+    def on_resize(self) -> None:
+        if self._columns:
+            self._update_layout()
+
+    def _update_layout(self) -> None:
+        # Reserve space for the Library scroll bar before the table adds its own.
+        width = self.content_size.width - self.styles.scrollbar_size_vertical
+        compact = width < 86
+        self.set_class(compact, "library-compact")
+        self.set_class(width < 35, "library-stacked")
+        columns = self.COMPACT_COLUMNS if compact else self.COLUMNS
+        # Reserve the fixed columns, cell padding and the possible vertical scrollbar.
+        reserved = sum(self.COLUMN_WIDTHS.get(key, 0) + 2 for key in columns) + 2
+        topic_width = min(50, max(5, width - reserved))
+        if columns == self._columns and topic_width == self._topic_width:
+            return
+        self._columns, self._topic_width = columns, topic_width
+        table = self.query_one("#lib-table", DataTable)
+        table.clear(columns=True)
+        for key in columns:
+            table.add_column(
+                key.capitalize() if key != "id" else "ID",
+                key=key,
+                width=topic_width if key == "topic" else self.COLUMN_WIDTHS[key],
+            )
+        self.render_rows()
 
     @work(exclusive=True, group="library")
     async def fetch(self, more: bool = False) -> None:
-        try:
-            client = self.app.require_client()
-            before = self.jobs[-1]["created_at"] if more and self.jobs else None
-            page = await self.app.call(client.jobs, limit=50, before=before)
-        except ApiFailed:
+        app = self.app
+        client = app.client
+        if client is not self._client:
+            self.jobs = []
+            self._has_older = False
+            more = False
+        self._client = client
+        self._error = ""
+        self._signed_out = client is None
+        self._loading = client is not None
+        self.render_rows()
+        if client is None:
             return
-        self.jobs = [*self.jobs, *page] if more else page
-        if more and not page:
-            self.app.notify("No older jobs.")
+
+        before = self.jobs[-1]["created_at"] if more and self.jobs else None
+        try:
+            page = await app.call(client.jobs, limit=self.PAGE_SIZE, before=before)
+        except ApiFailed as exc:
+            if app.client is not client:
+                return
+            if getattr(exc.__cause__, "status", None) == 401:
+                self._signed_out = True
+                self.jobs = []
+                self._has_older = False
+            else:
+                self._error = (
+                    "Could not load older jobs. Try again." if more else "Could not load jobs. Press r to retry."
+                )
+        else:
+            if app.client is not client:
+                return
+            self.jobs = [*self.jobs, *page] if more else page
+            self._has_older = len(page) == self.PAGE_SIZE
+            if more and not page:
+                app.notify("No older jobs.")
+        self._loading = False
         self.render_rows()
 
     def render_rows(self) -> None:
         text = self.query_one("#lib-filter", Input).value
         status = self.query_one("#lib-status", Select).value
         rows = filter_jobs(self.jobs, text, status, self.sort, self.descending)
-        t = self.query_one("#lib-table", DataTable)
-        t.clear()
-        for j in rows:
-            t.add_row(
-                j["id"][:8],
-                status_chip(j["status"]),
-                f"{float(j['progress'] or 0):.0%}",
-                j["template"],
-                j["topic"][:50],
-                j["created_at"][:16].replace("T", " "),
-                _duration(j),
-                key=j["id"],
-            )
+        table = self.query_one("#lib-table", DataTable)
+        table.clear()
+        for job in rows:
+            cells = {
+                "id": job["id"][:8],
+                "status": status_chip(job["status"]),
+                "progress": f"{float(job['progress'] or 0):.0%}",
+                "template": job["template"],
+                "topic": Text(job["topic"], overflow="ellipsis", no_wrap=True),
+                "created": job["created_at"][:16].replace("T", " "),
+                "duration": _duration(job),
+            }
+            table.add_row(*(cells[column] for column in self._columns), key=job["id"])
+        table.display = bool(rows)
+        table.show_cursor = bool(rows)
+        self.query_one("#lib-controls", Horizontal).display = not self._signed_out
+
+        summary = self.query_one("#lib-summary", Static)
+        summary.display = bool(self.jobs)
         arrow = "↓" if self.descending else "↑"
-        self.query_one("#lib-summary", Static).update(
-            f"{len(rows)} of {len(self.jobs)} loaded jobs · sorted by {self.sort} {arrow}"
-        )
+        count = f"{len(rows)} of {len(self.jobs)}" if len(rows) != len(self.jobs) else str(len(rows))
+        unit = "job" if len(self.jobs) == 1 else "jobs"
+        summary.update(f"{count} {unit} · sorted by {self.sort} {arrow}")
+        message = self._error
+        if self._signed_out:
+            message = "Sign in from Account (8) to view your jobs."
+        elif not rows and not message:
+            if self._loading:
+                message = "Loading jobs…"
+            elif self.jobs:
+                message = "No jobs match these filters."
+            else:
+                message = "No jobs yet. Open Create (2) to start one."
+        state = self.query_one("#lib-state", Static)
+        state.update(message)
+        state.display = bool(message)
+
+        more = self.query_one("#lib-more", Button)
+        more.display = self._has_older
+        more.disabled = self._loading
 
     @on(Input.Changed, "#lib-filter")
     @on(Select.Changed, "#lib-status")
@@ -544,7 +627,8 @@ class LibraryView(View):
 
     @on(Button.Pressed, "#lib-more")
     def _more(self) -> None:
-        self.fetch(more=True)
+        if self._has_older and not self._loading:
+            self.fetch(more=True)
 
     @on(DataTable.HeaderSelected, "#lib-table")
     def _sort(self, event: DataTable.HeaderSelected) -> None:
@@ -579,7 +663,9 @@ class BatchesView(View):
             yield Input(placeholder="…or open a batch id", id="batch-id")
         yield Static("", id="batch-summary")
         yield ProgressBar(total=1.0, show_eta=False, id="batch-progress")
-        yield DataTable(id="batch-table", cursor_type="row", zebra_stripes=True)
+        yield DataTable(
+            id="batch-table", cursor_type="row", zebra_stripes=True, cursor_foreground_priority="renderable"
+        )
 
     def on_mount(self) -> None:
         self.batch: dict | None = None

@@ -35,11 +35,11 @@ STAGE_LABELS = [
     ("render", "Render"),
 ]
 STATUS_STYLES = {
-    "succeeded": "bold black on green",
-    "failed": "bold white on red",
-    "cancelled": "bold black on yellow",
-    "running": "bold black on cyan",
-    "queued": "bold white on blue",
+    "succeeded": "bold #b2edc5 on #214134",
+    "failed": "bold #ffbec7 on #4a2932",
+    "cancelled": "bold #ffd99f on #4a3724",
+    "running": "bold #b3e8f8 on #233e4b",
+    "queued": "bold #c5d5ff on #293858",
 }
 TERMINAL = {"succeeded", "failed", "cancelled"}
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"

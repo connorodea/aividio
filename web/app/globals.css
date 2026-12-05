@@ -5,54 +5,54 @@
 
 :root {
   color-scheme: light;
-  --vs-canvas: #f3f4f6;
-  --vs-surface: #ffffff;
-  --vs-raised: #f8f9fb;
-  --vs-sunken: #eceef2;
-  --vs-ink: #12141a;
-  --vs-muted: #5a6070;
-  --vs-faint: #8a90a0;
-  --vs-line: #e3e5ea;
-  --vs-line-strong: #cfd3db;
-  --vs-accent: #ffd60a;
-  --vs-accent-hover: #f5c800;
-  --vs-on-accent: #12141a;
-  --vs-ring: #12141a;
-  --vs-success: #12795a;
-  --vs-success-soft: #e3f4ec;
-  --vs-danger: #c2261d;
-  --vs-danger-soft: #fdecea;
-  --vs-warn: #9a4a07;
-  --vs-warn-soft: #fff3e0;
-  --vs-info: #2457d6;
-  --vs-info-soft: #e8eefc;
-  --vs-scrim: rgb(18 20 26 / 0.45);
+  --vs-canvas: #f0f1f3;
+  --vs-surface: #fff;
+  --vs-raised: #f7f8fa;
+  --vs-sunken: #edeff2;
+  --vs-ink: #17191e;
+  --vs-muted: #535966;
+  --vs-faint: #646b78;
+  --vs-line: #dde0e6;
+  --vs-line-strong: #828b9a;
+  --vs-accent: #1455c4;
+  --vs-accent-hover: #0e449f;
+  --vs-on-accent: #fff;
+  --vs-ring: #345ee0;
+  --vs-success: #087451;
+  --vs-success-soft: #e6f5ed;
+  --vs-danger: #b42332;
+  --vs-danger-soft: #fdeef0;
+  --vs-warn: #884909;
+  --vs-warn-soft: #fff2dd;
+  --vs-info: #294db7;
+  --vs-info-soft: #e9eefc;
+  --vs-scrim: rgb(16 19 26 / 0.45);
 }
 
 .dark {
   color-scheme: dark;
-  --vs-canvas: #0f1117;
-  --vs-surface: #171a22;
-  --vs-raised: #1e222c;
-  --vs-sunken: #12141b;
-  --vs-ink: #eef0f4;
-  --vs-muted: #a2a8b6;
-  --vs-faint: #767d8d;
-  --vs-line: #2a2f3a;
-  --vs-line-strong: #3a404d;
-  --vs-accent: #ffd60a;
-  --vs-accent-hover: #ffe04a;
-  --vs-on-accent: #12141a;
-  --vs-ring: #ffd60a;
-  --vs-success: #4fd1a1;
-  --vs-success-soft: #123326;
-  --vs-danger: #ff7b72;
-  --vs-danger-soft: #3a1714;
-  --vs-warn: #f5b25c;
-  --vs-warn-soft: #382510;
-  --vs-info: #84a9ff;
-  --vs-info-soft: #172443;
-  --vs-scrim: rgb(0 0 0 / 0.6);
+  --vs-canvas: #0b0c0e;
+  --vs-surface: #14161a;
+  --vs-raised: #1b1e23;
+  --vs-sunken: #101216;
+  --vs-ink: #f3f4f6;
+  --vs-muted: #adb2bd;
+  --vs-faint: #9299a7;
+  --vs-line: #2a2e36;
+  --vs-line-strong: #667184;
+  --vs-accent: #9bc8ff;
+  --vs-accent-hover: #c2dcff;
+  --vs-on-accent: #111c42;
+  --vs-ring: #a0b5ff;
+  --vs-success: #6fdeb1;
+  --vs-success-soft: #123327;
+  --vs-danger: #ff8891;
+  --vs-danger-soft: #3c1d24;
+  --vs-warn: #f4c47b;
+  --vs-warn-soft: #3a2b19;
+  --vs-info: #a4baff;
+  --vs-info-soft: #202c52;
+  --vs-scrim: rgb(3 4 6 / 0.65);
 }
 
 @theme inline {
@@ -80,11 +80,11 @@
   --color-scrim: var(--vs-scrim);
 
   --font-sans:
-    ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
+    "Inter Variable", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
   --font-display:
-    ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI",
-    Roboto, "Helvetica Neue", Arial, sans-serif;
+    "Inter Variable", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
   --font-caption: "Arial Black", "Helvetica Neue", Impact, ui-sans-serif, sans-serif;
 
   --radius-frame: 14px;
@@ -96,7 +96,7 @@ html {
 
 body {
   @apply bg-canvas font-sans text-ink antialiased;
-  font-feature-settings: "cv11", "ss01";
+  font-feature-settings: "cv11";
 }
 
 @layer base {
@@ -177,4 +177,25 @@ body {
   * {
     transition-duration: 0ms !important;
   }
+}
+
+
+/* The public entry page uses an atmospheric canvas around Studio's own preview frames. */
+.studio-entry {
+  background:
+    radial-gradient(ellipse at 90% 95%, #a3ded5a8 0%, transparent 45%),
+    radial-gradient(ellipse at 6% 74%, #74bde68f 0%, transparent 40%),
+    linear-gradient(158deg, #141e55 2%, #1853aa 49%, #75bfdb 100%);
+}
+
+.studio-entry-serif {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.studio-create-header {
+  background: linear-gradient(115deg, #e8eeff, #dcefff 55%, #dcefe9);
+}
+
+.dark .studio-create-header {
+  background: linear-gradient(115deg, #172544, #1a3156 60%, #204348);
 }

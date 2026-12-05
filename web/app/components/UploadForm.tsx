@@ -278,7 +278,7 @@ export function UploadForm({ styles, account }: { styles: CaptionStyleOption[]; 
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={previewUrl(s.id)} alt="" className="absolute inset-0 size-full" />
                   {checked ? (
-                    <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-white text-[#12141a] shadow">
+                    <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-white text-black shadow">
                       <Icon name="check" className="size-4" />
                     </span>
                   ) : null}

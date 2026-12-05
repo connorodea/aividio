@@ -54,7 +54,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           >
             <Icon
               name={t.tone === "success" ? "check" : t.tone === "error" ? "alert" : "info"}
-              className={`mt-0.5 size-4 shrink-0 ${t.tone === "success" ? "text-accent" : t.tone === "error" ? "text-[#ff8a80]" : ""}`}
+              className="mt-0.5 size-4 shrink-0"
             />
             <p className="min-w-0 flex-1">{t.message}</p>
             <button
