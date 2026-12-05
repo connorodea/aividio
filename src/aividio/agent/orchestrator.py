@@ -407,6 +407,69 @@ class AgentOrchestrator:
         """Build Claude tool definitions with JSON Schema for all capabilities."""
         return [
             {
+                "name": "generate_clips",
+                "description": (
+                    "Clip an EXISTING video (YouTube/video URL or local file) into vertical, "
+                    "captioned short-form clips. Use to repurpose a long video such as a "
+                    "podcast into Shorts. Different from extract_clips, which only works on "
+                    "a video this agent just generated."
+                ),
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "source": {"type": "string", "description": "Video URL or local file path."},
+                        "count": {"type": "integer", "description": "Number of clips.", "default": 3},
+                        "min_duration": {"type": "number", "description": "Shortest clip (s).", "default": 20},
+                        "max_duration": {"type": "number", "description": "Longest clip (s).", "default": 60},
+                        "reframe": {"type": "string", "enum": ["fit", "crop"], "default": "fit",
+                                    "description": "fit = whole frame on blurred fill; crop = center crop."},
+                        "captions": {"type": "string", "enum": ["simple", "animated", "none"],
+                                     "default": "simple", "description": "Caption style to burn in."},
+                    },
+                    "required": ["source"],
+                },
+            },
+            {
+                "name": "list_caption_templates",
+                "description": "List every caption style apply_captions accepts, plus aliases.",
+                "input_schema": {"type": "object", "properties": {}, "required": []},
+            },
+            {
+                "name": "get_channel_profile",
+                "description": (
+                    "Get the active channel's niche, audience, tone, topics, voice, format "
+                    "and YouTube cadence. Call this first to tailor every other step."
+                ),
+                "input_schema": {"type": "object", "properties": {}, "required": []},
+            },
+            {
+                "name": "suggest_publish_times",
+                "description": "Suggest the best UTC publish slots for this channel.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "limit": {"type": "integer", "description": "How many slots.", "default": 3},
+                    },
+                    "required": [],
+                },
+            },
+            {
+                "name": "schedule_publish",
+                "description": (
+                    "Schedule the current video to publish at a future ISO-8601 UTC time "
+                    "(e.g. 2026-12-05T15:00:00Z)."
+                ),
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "publish_at": {"type": "string", "description": "ISO-8601 UTC time, in the future."},
+                        "platforms": {"type": "array", "items": {"type": "string"},
+                                      "description": "Target platforms.", "default": ["youtube"]},
+                    },
+                    "required": ["publish_at"],
+                },
+            },
+            {
                 "name": "generate_script",
                 "description": (
                     "Generate a complete video script with hook, sections (each with narration, "
