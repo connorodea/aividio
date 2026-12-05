@@ -968,6 +968,18 @@ _reg(CaptionTemplate(
 # Public API
 # =========================================================================
 
+# Plain niche names and legacy names that point at a real template. Lets a
+# niche map say "finance" instead of the style name "finance_serious", and
+# keeps the old "bold_centered" default (never registered) from raising.
+TEMPLATE_ALIASES: dict[str, str] = {
+    "finance": "finance_serious",
+    "tech": "neon_glow",
+    "tech_modern": "neon_glow",
+    "meditation": "meditation_calm",
+    "bold_centered": "outline_bold",
+}
+
+
 def get_template(name: str) -> CaptionTemplate:
     """Retrieve a registered template by *name*.
 
@@ -977,6 +989,7 @@ def get_template(name: str) -> CaptionTemplate:
         If *name* is not a known template.
     """
     key = name.lower().strip().replace(" ", "_").replace("-", "_")
+    key = TEMPLATE_ALIASES.get(key, key)
     if key not in TEMPLATES:
         valid = ", ".join(sorted(TEMPLATES))
         raise ValueError(f"Unknown caption template '{name}'. Valid: {valid}")

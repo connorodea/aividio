@@ -24,9 +24,9 @@ logger = logging.getLogger(__name__)
 # ── Niche-to-caption-template mapping ────────────────────────────────────────
 
 NICHE_TEMPLATE_MAP: dict[str, str] = {
-    "finance": "finance_serious",
-    "tech": "tech_modern",
-    "meditation": "meditation_calm",
+    "finance": "finance",
+    "tech": "tech",
+    "meditation": "meditation",
     "spirituality": "meditation_calm",
     "education": "education_clear",
     "motivation": "motivation_fire",
@@ -942,6 +942,139 @@ class AgentToolkit:
     # 19. Cost estimation
     # ------------------------------------------------------------------
 
+    # ------------------------------------------------------------------
+    # Source-video clipping, channel context, scheduling
+    # ------------------------------------------------------------------
+
+    def generate_clips(
+        self,
+        source: str,
+        count: int = 3,
+        min_duration: float = 20.0,
+        max_duration: float = 60.0,
+        reframe: str = "fit",
+        captions: str = "simple",
+    ) -> str:
+        """Clip an EXISTING video (URL or file) into vertical captioned shorts."""
+        try:
+            from aividio.services.clipsmachine.engine import (
+                ClipRequest,
+                ClipsMachineError,
+            )
+            from aividio.services.clipsmachine.engine import (
+                generate_clips as run_clips,
+            )
+        except ImportError as exc:
+            return f"ERROR: clip engine unavailable: {exc}"
+
+        if not source:
+            return "ERROR: 'source' (a video URL or file path) is required."
+        if min_duration >= max_duration:
+            return "ERROR: min_duration must be less than max_duration."
+
+        try:
+            result = run_clips(ClipRequest(
+                source=source,
+                out_dir=str(self.ctx.work_dir / "clips"),
+                num_clips=count,
+                min_duration=min_duration,
+                max_duration=max_duration,
+                reframe=reframe,
+                captions=captions,
+            ))
+        except ClipsMachineError as exc:
+            return f"ERROR: {exc}"
+
+        # Not stored on ctx: ctx.clip_artifacts follows the clip-job schema
+        # (ClipResultSet) owned by the CLIP_FROM_SOURCE stage.
+        self.last_clip_files = list(result.clip_files)
+        return (
+            f"Generated {len(result.clip_files)} vertical clip(s) from {source}:\n"
+            + "\n".join(f"  - {p}" for p in result.clip_files)
+        )
+
+    def list_caption_templates(self) -> str:
+        """List the caption styles that apply_captions accepts."""
+        from aividio.captions.templates import TEMPLATE_ALIASES, list_templates
+
+        rows = [
+            f"  - {t['name']}: {t['display_name']} — {t['description']}"
+            for t in list_templates()
+        ]
+        aliases = ", ".join(f"{a}→{t}" for a, t in sorted(TEMPLATE_ALIASES.items()))
+        return (
+            f"{len(rows)} caption templates:\n" + "\n".join(rows)
+            + f"\nAliases: {aliases}"
+        )
+
+    def get_channel_profile(self) -> str:
+        """Summarise the active channel: niche, audience, voice, format, cadence."""
+        p = self.profile
+        niche_template = NICHE_TEMPLATE_MAP.get(p.niche.lower(), "bold_centered")
+        return "\n".join([
+            f"Channel: {p.name}",
+            f"Niche: {p.niche} (caption template: {niche_template})",
+            f"Audience: {p.target_audience}",
+            f"Tone: {p.content.tone} | Script style: {p.content.script_style}",
+            f"Typical topics: {', '.join(p.content.typical_topics) or '(none set)'}",
+            f"Voice: {p.voice.provider or 'default'} {p.voice.voice_id}".rstrip(),
+            f"Format: {p.video.format} {p.video.resolution}",
+            f"YouTube: visibility={p.youtube.visibility}, "
+            f"schedule={p.youtube.schedule or '(none)'}",
+        ])
+
+    def suggest_publish_times(self, limit: int = 3) -> str:
+        """Suggest the best UTC publish slots for this channel."""
+        try:
+            from aividio.scheduling.advanced import AdvancedScheduler
+
+            slots = AdvancedScheduler(settings=self.settings).optimal_publish_times(
+                self.profile.name
+            )
+        except Exception as exc:
+            return f"ERROR: could not compute publish times: {exc}"
+
+        top = slots[: max(1, limit)]
+        return "Best publish slots (UTC):\n" + "\n".join(
+            f"  - {s['day_of_week']} {s['hour']:02d}:00 "
+            f"(score {s['score']:.2f}) — {s['reasoning']}"
+            for s in top
+        )
+
+    def schedule_publish(
+        self,
+        publish_at: str,
+        platforms: list[str] | None = None,
+    ) -> str:
+        """Schedule the current video to publish at an ISO-8601 UTC time."""
+        from datetime import datetime, timezone
+
+        try:
+            when = datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
+        except ValueError:
+            return f"ERROR: publish_at {publish_at!r} is not ISO-8601 (e.g. 2026-12-05T15:00:00Z)."
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        if when <= datetime.now(timezone.utc):
+            return f"ERROR: publish_at {when.isoformat()} is in the past."
+
+        try:
+            from aividio.scheduling.advanced import AdvancedScheduler
+
+            schedule = AdvancedScheduler(settings=self.settings).schedule_video(
+                video_id=self.ctx.video_id,
+                publish_at=when,
+                platforms=platforms or ["youtube"],
+                channel_id=self.ctx.channel_id,
+            )
+        except Exception as exc:
+            return f"ERROR: scheduling failed: {exc}"
+
+        return (
+            f"Scheduled video {self.ctx.video_id} for {when.isoformat()} "
+            f"on {', '.join(platforms or ['youtube'])} (schedule id {schedule.id})."
+        )
+
     def estimate_cost(self, steps: list[str] | None = None) -> str:
         """Estimate cost for planned steps."""
         try:
@@ -1037,6 +1170,11 @@ class AgentToolkit:
             "export_platforms": self.export_platforms,
             "extract_clips": self.extract_clips,
             "upload_youtube": self.upload_youtube,
+            "generate_clips": self.generate_clips,
+            "list_caption_templates": self.list_caption_templates,
+            "get_channel_profile": self.get_channel_profile,
+            "suggest_publish_times": self.suggest_publish_times,
+            "schedule_publish": self.schedule_publish,
             "estimate_cost": self.estimate_cost,
             "track_usage": self.track_usage,
         }
