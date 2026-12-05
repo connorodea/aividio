@@ -308,3 +308,32 @@ bytes, and four minutes at 30 fps. Workspace quotas also apply.
 An accepted idempotency key returns its original receipt after source deletion.
 A queued or running cut reserves render time. Cancellation or terminal failure
 releases the reservation and retires the unfinished output project.
+
+## Export word captions to OpenMontage
+
+Use the finished caption job's `transcript.json` or save the JSON response from
+`GET /v1/studio/projects/{project_id}/transcript?edited=true` for the same edit
+as the video. Export the words with Python 3 from the Studio checkout.
+
+```sh
+python3 scripts/export_openmontage_captions.py transcript.json > subtitle-input.json
+```
+
+In the OpenMontage Python environment, save the subtitles with its subtitle tool.
+
+```python
+import json
+from pathlib import Path
+from tools.subtitle.subtitle_gen import SubtitleGen
+
+request = json.loads(Path("subtitle-input.json").read_text())
+for fmt in ("srt", "vtt"):
+    result = SubtitleGen().execute({**request, "format": fmt, "output_path": f"captions.{fmt}"})
+    if not result.success:
+        raise RuntimeError(result.error)
+```
+
+The generated SRT and VTT contain one cue per word and preserve millisecond
+boundaries and pauses. For a video with burned-in captions, use the SRT file
+directly in an FFmpeg subtitles filter. OpenMontage's raw segment burn adapter
+can truncate fractional seconds during conversion to milliseconds.
