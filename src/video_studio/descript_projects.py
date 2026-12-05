@@ -10,7 +10,16 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
 from video_studio.api import DbSession, TenantId
-from video_studio.db import Job, JobStatus, StudioProject, StudioProjectSource, Tenant, Upload, UploadStatus
+from video_studio.db import (
+    Job,
+    JobStatus,
+    StudioNamedComposition,
+    StudioProject,
+    StudioProjectSource,
+    Tenant,
+    Upload,
+    UploadStatus,
+)
 from video_studio.descript_http import DescriptRoute, error_responses
 from video_studio.descript_publish import _receipt
 from video_studio.descript_publish_model import PublishedPage, PublishedRevision
@@ -134,6 +143,25 @@ def _source_media(db: Session, project: StudioProject) -> tuple[dict[str, MediaF
     return {name: output}, output.type
 
 
+def composition_name(db: Session, project: StudioProject) -> str | None:
+    return (
+        db.scalar(
+            select(Job.result["composition_name"].as_string())
+            .where(
+                Job.kind == "studio_import",
+                Job.tenant_id == project.tenant_id,
+                Job.status == JobStatus.SUCCEEDED,
+                Job.options["reserved_project_id"].as_string() == str(project.id),
+                Job.result["upload_id"].as_string() == str(project.upload_id),
+                Job.result["composition_name"].as_string().is_not(None),
+            )
+            .limit(1)
+        )
+        if project.upload_id
+        else None
+    )
+
+
 @router.get(
     "/projects/{project_id}",
     response_model_exclude_none=True,
@@ -156,27 +184,12 @@ def project_detail(project_id: UUID, tenant_id: TenantId, db: DbSession) -> Proj
         else None
     )
     duration_ms = (project.edl or {}).get("duration_ms", project.duration_ms)
-    composition_name = (
-        db.scalar(
-            select(Job.result["composition_name"].as_string())
-            .where(
-                Job.kind == "studio_import",
-                Job.tenant_id == tenant_id,
-                Job.status == JobStatus.SUCCEEDED,
-                Job.options["reserved_project_id"].as_string() == str(project.id),
-                Job.result["upload_id"].as_string() == str(project.upload_id),
-                Job.result["composition_name"].as_string().is_not(None),
-            )
-            .limit(1)
-        )
-        if project.upload_id
-        else None
-    )
+    default_name = composition_name(db, project)
     composition = Composition(
         id=project.id,
-        name=composition_name or project.name,
+        name=default_name or project.name,
         duration=duration_ms / 1000 if duration_ms is not None else None,
-        media_type=upload_kind(master_name) if master_name else "video" if composition_name else job_media_type,
+        media_type=upload_kind(master_name) if master_name else "video" if default_name else job_media_type,
     )
     return ProjectDetail(
         id=project.id,
@@ -186,6 +199,16 @@ def project_detail(project_id: UUID, tenant_id: TenantId, db: DbSession) -> Proj
         updated_at=project.updated_at.astimezone(UTC),
         folder_path=project.folder.strip("/") or None,
         media_files=media_files,
-        compositions=[composition],
+        compositions=[
+            composition,
+            *(
+                Composition(id=c.id, name=c.name, duration=c.duration_ms / 1000, media_type="video")
+                for c in db.execute(
+                    select(StudioNamedComposition.id, StudioNamedComposition.name, StudioNamedComposition.duration_ms)
+                    .where(StudioNamedComposition.project_id == project.id)
+                    .order_by(StudioNamedComposition.name)
+                )
+            ),
+        ],
         publishes=_publishes(db, project),
     )

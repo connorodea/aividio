@@ -153,6 +153,20 @@ def test_public_batch_adds_sources_without_changing_the_cut(client, make_tenant,
         assert entries[0].quantity == pytest.approx(native["result"]["media_ms"] / 60000)
     assert client.post(POST, headers=auth, json=body(pid, "A.mp4")).status_code == 400
 
+    # Use timings written by the actual media import worker in a second scripted cut.
+    named = {"project_id": str(pid), "add_compositions": [{"name": "Bilingual intro", "clips": [{"media": "A.mp4"}]}]}
+    made = client.post(POST, headers=auth, json=named)
+    assert made.status_code == 201, made.text
+    created_cut = client.get("/v1/descript/jobs/" + made.json()["job_id"], headers=auth).json()["result"][
+        "created_compositions"
+    ][0]["id"]
+    exported = client.post(
+        "/v1/descript/export/transcript",
+        headers=auth,
+        json={"project_id": str(pid), "composition_id": created_cut, "format": "srt"},
+    )
+    assert exported.status_code == 200 and "fr" in exported.text and "00:00:00,000 --> 00:00:00,300" in exported.text
+
 
 def test_missing_collision_and_unready_projects_leave_no_jobs(client, project, monkeypatch):
     tenant, auth, pid, _ = project

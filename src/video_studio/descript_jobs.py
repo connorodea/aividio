@@ -81,6 +81,7 @@ def _imports(tenant_id: UUID):
             Job.created_at,
             Job.finished_at,
             Job.result["media_ms"].label("media_ms"),
+            Job.result["created_compositions"].label("created_compositions"),
             Job.result["composition_sources"].label("composition_sources"),
             Job.result["source_durations_ms"].label("source_durations_ms"),
             Job.result["composition_name"].as_string().label("composition_name"),
@@ -128,7 +129,7 @@ def _public_job(row) -> ImportJob:
         # Some legacy rows have neither duration. Preserve their terminal state and omit the incomplete result.
         if ms is not None and ms >= 0:
             media = {row.filename: ImportedMedia(duration_seconds=ms / 1000)} if row.filename else {}
-            compositions = None
+            compositions = row.created_compositions if isinstance(row.created_compositions, list) else None
             source_durations = (
                 row.source_durations_ms if isinstance(row.source_durations_ms, dict) else row.composition_sources
             )

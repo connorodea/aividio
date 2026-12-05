@@ -9,8 +9,10 @@ from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat
+from sqlalchemy import select
 
 from video_studio.api import DbSession, TenantId
+from video_studio.db import StudioNamedComposition
 from video_studio.descript_http import DescriptRoute, OptionalField, error_responses, project_url
 from video_studio.edit_ops import Edl
 from video_studio.studio import transcript
@@ -41,7 +43,9 @@ class ExportTranscript(BaseModel):
     timecodes: OptionalField[Timecodes] = None
 
 
-def _select_composition(project_id: uuid.UUID, reference: str | None, *, missing_status: int = 400) -> None:
+def _select_composition(
+    project_id: uuid.UUID, reference: str | None, *, missing_status: int = 400, db=None
+) -> StudioNamedComposition | None:
     """A Studio project has one composition, identified by the project's UUID."""
     if reference is None:
         return
@@ -69,8 +73,25 @@ def _select_composition(project_id: uuid.UUID, reference: str | None, *, missing
         else:
             raise HTTPException(400, "Invalid composition URL for this project.")
     token = token.lower()
-    if token == str(project_id) or (re.fullmatch(r"[0-9a-f]{5}", token) and token == project_id.hex[:5]):
-        return
+    prefix = bool(re.fullmatch(r"[0-9a-f]{5}", token))
+    default = token == str(project_id) or (prefix and token == project_id.hex[:5])
+    if db is not None:
+        query = select(StudioNamedComposition).where(StudioNamedComposition.project_id == project_id)
+        if prefix:
+            from sqlalchemy import String, cast
+
+            query = query.where(cast(StudioNamedComposition.id, String).like(token + "%"))
+        elif re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", token):
+            query = query.where(StudioNamedComposition.id == uuid.UUID(token))
+        else:
+            raise HTTPException(400, "Invalid composition identifier.")
+        matches = db.scalars(query.limit(2)).all()
+        if len(matches) + int(default) > 1:
+            raise HTTPException(400, "Ambiguous composition identifier. Use the full UUID.")
+        if matches:
+            return matches[0]
+    if default:
+        return None
     if missing_status != 400 and not re.fullmatch(r"[a-f0-9]{5}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", token):
         raise HTTPException(400, "Invalid composition identifier.")
     raise HTTPException(missing_status, "Unknown composition in this project.")
@@ -101,14 +122,15 @@ def export_transcript(body: ExportTranscript, tenant_id: TenantId, db: DbSession
         if exc.status_code != 404:
             raise
         raise HTTPException(403, "No access to this project.") from None
-    _select_composition(project.id, body.composition_id)
-    if project.transcript is None:
+    selected = _select_composition(project.id, body.composition_id, db=db)
+    document = selected if selected is not None else project
+    if document.transcript is None:
         raise HTTPException(400, "Transcribe the project before exporting.")
-    source = transcript.Transcript.from_json(project.transcript)
+    source = transcript.Transcript.from_json(document.transcript)
     words = source.words
     labels = source.speaker_labels
-    duration = project.duration_ms
-    if project.edl is not None:
+    duration = document.duration_ms
+    if selected is None and project.edl is not None:
         cut = Edl.from_json(project.edl)
         duration = cut.duration_ms
         kept = transcript.edited_words(cut, words)
@@ -126,7 +148,7 @@ def export_transcript(body: ExportTranscript, tenant_id: TenantId, db: DbSession
             frequency_seconds=timing.frequency_seconds,
             on_paragraphs=timing.on_paragraphs,
             offset_seconds=timing.offset_seconds,
-            markers=output_markers(project) if body.include_markers or timing.on_markers else (),
+            markers=output_markers(project) if selected is None and (body.include_markers or timing.on_markers) else (),
             include_markers=body.include_markers,
             on_markers=timing.on_markers,
             duration_ms=duration,
@@ -139,7 +161,7 @@ def export_transcript(body: ExportTranscript, tenant_id: TenantId, db: DbSession
         media_type=media_type,
         headers={
             "Content-Disposition": f'attachment; filename="transcript.{suffix}"',
-            "X-Composition-Id": str(project.id),
+            "X-Composition-Id": str(document.id),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
         },

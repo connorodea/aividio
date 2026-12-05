@@ -70,9 +70,9 @@ class ImportProjectMedia(BaseModel):
         default_factory=lambda: None
     )
     callback_url: CallbackUrl = Field(default_factory=lambda: None)
-    add_media: dict[str, ImportSource | DirectSource] = Field(min_length=1, max_length=100)
+    add_media: dict[str, ImportSource | DirectSource] = Field(default_factory=dict, max_length=100)
     add_compositions: OptionalField[list[ScriptComposition]] = Field(
-        default_factory=lambda: None, min_length=1, max_length=1
+        default_factory=lambda: None, min_length=1, max_length=16
     )
     project_name: OptionalField[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
         default_factory=lambda: None
@@ -85,9 +85,15 @@ class ImportProjectMedia(BaseModel):
     def supported_request(cls, data):
         if isinstance(data, dict):
             if "project_id" in data:
-                if "add_compositions" in data:
-                    raise HTTPException(400, "Adding compositions to existing projects is unavailable.")
+                if not data.get("add_compositions") and not data.get("add_media"):
+                    raise HTTPException(400, "Provide media or named compositions.")
                 return data
+            if isinstance(data.get("add_compositions"), list) and len(data["add_compositions"]) > 1:
+                raise HTTPException(400, "New project imports support one composition.")
+            if not data.get("add_media"):
+                raise HTTPException(
+                    400, "Provide exactly one audio or video source, or include named media for a composition."
+                )
             if "workspace_name" in data:
                 raise HTTPException(400, "Named workspaces are unavailable.")
             if data.get("team_access", "none") != "none":
@@ -130,7 +136,12 @@ def create_import(
 ) -> CreatedMediaImport:
     """Import media or build one composition from verified videos."""
     if body.add_compositions or body.project_id:
-        job = submit_project_sources(db, tenant_id, body, idempotency_key)
+        if body.project_id and body.add_compositions:
+            from video_studio.studio.named_compositions import save_named
+
+            job = save_named(db, tenant_id, body, idempotency_key)
+        else:
+            job = submit_project_sources(db, tenant_id, body, idempotency_key)
         public = get_import_job(job.id, tenant_id, db)
         upload_urls = {}
         if job.options.get("_direct_artifact"):

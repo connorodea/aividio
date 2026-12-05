@@ -22,14 +22,24 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import String, cast, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from video_studio import edit_ops as eo
 from video_studio.align import reference_words
 from video_studio.api import DbSession, JobOut, TenantId, _out
 from video_studio.config import get_settings
-from video_studio.db import Job, StudioEdit, StudioEditingWorkflow, StudioProject, Tenant, Upload, UploadStatus, utcnow
+from video_studio.db import (
+    Job,
+    StudioEdit,
+    StudioEditingWorkflow,
+    StudioNamedComposition,
+    StudioProject,
+    Tenant,
+    Upload,
+    UploadStatus,
+    utcnow,
+)
 from video_studio.ingest import upload_kind
 from video_studio.observability import audit
 from video_studio.studio import markers, textedit
@@ -617,6 +627,7 @@ def delete_project(project_id: uuid.UUID, tenant_id: TenantId, db: DbSession) ->
     out = _out_project(db, project)
     project.deleted_at = utcnow()
     project.transcript = project.edl = project.editorial_markers = None
+    db.execute(delete(StudioNamedComposition).where(StudioNamedComposition.project_id == project.id))
     workflow = db.scalar(select(StudioEditingWorkflow).where(StudioEditingWorkflow.project_id == project_id))
     if workflow is not None:
         db.delete(workflow)

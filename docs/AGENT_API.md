@@ -40,7 +40,7 @@ Set the API base URL to `/v1/descript` and send the same Studio bearer key. Nati
 |---|---|
 | `GET /status` | Returns the authenticated workspace's UUID, name and adapter contract version. |
 | `GET /projects` | Lists this workspace's current projects, with name, direct folder and timestamp filters, sort direction and opaque keyset cursors. Supply the same filters and sort order on the next request. |
-| `GET /projects/{project_id}` | Returns the source inventory and current composition. A single-source Studio project exposes its project UUID as its composition UUID. |
+| `GET /projects/{project_id}` | Returns the source inventory, default cut and saved named compositions. A single-source Studio project exposes its project UUID as its composition UUID. |
 | `GET /search` | Finds projects by name or edited transcript, media by filename, and project or media library folders by name. A project folder opens its child folders and projects. A media library folder also supplies the `folder_id` for a later drive import. |
 | `POST /jobs/import/project_media` | Creates a private project from one audio or video file, builds a composition from HTTPS videos with an optional single signed upload, or adds HTTPS originals to an existing project. Poll the returned job ID. |
 | `POST /jobs/import/drive_media` | Imports 1–100 named files to a workspace folder from HTTPS sources or signed uploads. Send `X-Studio-Media-Rights` for the batch. |
@@ -67,6 +67,14 @@ Add HTTPS originals to a project with a ready uploaded master by passing its `pr
   }
 }
 ```
+
+To save independent cuts over retained videos, send the existing project UUID and one to sixteen named compositions. Omit `add_media`. For example:
+
+```json
+{"project_id":"12345678-1234-1234-1234-123456789abc","add_compositions":[{"name":"Intro","clips":[{"media":"intro.mp4"}]},{"name":"Recap","clips":[{"media":"recap.mp4"},{"media":"intro.mp4"}]}]}
+```
+
+The job result lists each created composition UUID. Project detail lists the default cut and the named cuts. Pass a named UUID to `POST /v1/descript/export/transcript` for that cut's transcript snapshot. The default cut keeps its project UUID. Each project supports up to 100 saved named cuts. An audible cut requires retained word timings for every clip. A muted cut exports an empty transcript. Deleting an uploaded file removes its media bytes. Deleting the project also removes its saved cuts and their transcript snapshots. These metadata-only cuts support transcript export. Media publishing and agent editing use the default cut.
 
 To make a new project with one composition, pass `add_compositions` with one entry. List the source names in playback order under `clips`. If any clip sets `mute: true`, the whole composition is silent. The composition uses a 30 fps canvas, and the worker retains all originals, including any omitted from `clips`.
 
@@ -113,7 +121,7 @@ Set `VS_STUDIO_WEB_ORIGIN` to the browser-facing origin when the web app and API
 
 For example, send `{"project_id":"<Studio project UUID>","format":"docx","timecodes":{"on_paragraphs":true}}` to the transcript export route and save the response bytes. Omit `composition_id` to use the current cut or pass the full composition UUID, its five-character prefix, the Descript project/composition URL, or the Studio project link with an optional `?composition=<id>`. Projects require a transcript before export. SRT cues use the edited timeline. Document timecodes can be added at paragraph breaks or at intervals.
 
-Project detail lists each current audio or video share page, with its access level, stable URL, original publication time and latest update. Project records currently have one composition and lack creator and last-viewed metadata. Creator filtering and last-viewed sorting return a validation error. Compatibility imports group voices with Studio’s offline speaker detector. Exports preserve those source labels when words are cut or reordered. Set `include_speaker_labels` to `off`, `changes` (the default), or `every_paragraph`. Documents also support `timecodes.on_speakers`. Older transcripts without speaker data export as plain speech. Native Studio projects store editorial markers separately from spoken words. Request `include_markers` for their labels or `timecodes.on_markers` for their times in any transcript export. Share-page history is empty until Studio has a compatible publishing service. The public Descript reference also describes imports, agent jobs, search, publishing and partner operations. [Official API reference](https://help.descript.com/developers)
+Project detail lists each current audio or video share page, with its access level, stable URL, original publication time and latest update. Project records lack creator and last-viewed metadata. Creator filtering and last-viewed sorting return a validation error. Compatibility imports group voices with Studio’s offline speaker detector. Exports preserve those source labels when words are cut or reordered. Set `include_speaker_labels` to `off`, `changes` (the default), or `every_paragraph`. Documents also support `timecodes.on_speakers`. Older transcripts without speaker data export as plain speech. Native Studio projects store editorial markers separately from spoken words. Request `include_markers` for their labels or `timecodes.on_markers` for their times in a default-cut transcript export. Share-page history is empty until Studio has a compatible publishing service. The public Descript reference also describes imports, agent jobs, search, publishing and partner operations. [Official API reference](https://help.descript.com/developers)
 
 ## Auth, tenants, limits
 

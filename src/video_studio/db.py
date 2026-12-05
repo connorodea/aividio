@@ -752,6 +752,19 @@ class StudioProject(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class StudioNamedComposition(Base):
+    """An immutable script cut over a project's retained videos and its timed transcript snapshot."""
+
+    __tablename__ = "studio_named_compositions"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_studio_named_composition_name"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studio_projects.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(200))
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    graph: Mapped[dict] = mapped_column(JSON)
+    transcript: Mapped[dict | None] = mapped_column(JSON)
+
+
 class StudioProjectFolder(Base):
     """Persistent identity of a project folder. Positive subtree count makes it visible."""
 
