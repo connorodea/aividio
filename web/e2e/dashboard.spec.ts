@@ -284,6 +284,7 @@ test("login help link explains API keys and leads back", async ({ page }) => {
 
 test("create form offers installed voices with a playable preview", async ({ page }) => {
   await login(page);
+  await page.getByTestId("settings-tab-voice").click();
   const select = page.getByTestId("voice-select");
   await expect(select).toBeVisible();
   const options = await select.locator("option").allTextContents();
@@ -299,6 +300,7 @@ test("create form offers installed voices with a playable preview", async ({ pag
 
 test("create form offers caption styles with preview stills", async ({ page }) => {
   await login(page);
+  await page.getByTestId("settings-tab-captions").click();
   const neon = page.getByTestId("caption-style-neon");
   await expect(neon).toBeVisible();
   await expect(page.getByTestId("caption-style-template").locator("input")).toBeChecked();

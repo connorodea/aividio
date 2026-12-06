@@ -33,6 +33,8 @@ test("own script → look → voice → render, then the result plays and can be
   await expect(summary).toContainText(/About \d+ s/);
 
   // Step 3: speed.
+  await page.getByTestId("settings-tab-voice").click();
+  await expect(page.getByLabel("Speed", { exact: true })).toBeVisible();
   await page.getByLabel("Speed", { exact: true }).evaluate((el) => {
     const input = el as HTMLInputElement;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "1.1");

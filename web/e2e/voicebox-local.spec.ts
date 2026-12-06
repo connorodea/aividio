@@ -184,11 +184,13 @@ test("settings: CORS blocked, unreachable and not-Voicebox each say what failed"
 test("create: a medical topic stops at the script step with the reason", async ({ page }) => {
   await testLocal(page, fake.url);
   await page.goto("/");
+  await page.getByTestId("settings-tab-voice").click();
   await page.getByTestId("voice-select").selectOption("local:fake-morgan");
   await page.getByLabel("What's your video about?").fill("BPC-157 for tendon healing");
   await page.getByRole("button", { name: "Generate video" }).first().click();
   await expect(page.getByTestId("relay-step-script")).toHaveAttribute("data-state", "failed");
-  await expect(page.getByRole("complementary", { name: "Render" }).getByRole("alert")).toContainText("medical");
+  // The error shows by the Generate button, where the person acted.
+  await expect(page.getByRole("region", { name: "Your video" }).getByRole("alert")).toContainText("medical");
   await expect(page.getByTestId("relay-step-speech")).toHaveAttribute("data-state", "pending");
 });
 
@@ -197,6 +199,7 @@ async function fullFlow(page: Page, voiceboxUrl: string, voiceValue: RegExp | st
   const result = await testLocal(page, voiceboxUrl);
   await expect(result).toHaveAttribute("data-kind", "ok");
   await page.goto("/");
+  await page.getByTestId("settings-tab-voice").click();
   const select = page.getByTestId("voice-select");
   const option = select.locator('optgroup[label="On this computer"] option').first();
   await expect(option).toBeAttached({ timeout: 30_000 });
@@ -206,6 +209,7 @@ async function fullFlow(page: Page, voiceboxUrl: string, voiceValue: RegExp | st
   await expect(page.getByTestId("local-voice-help")).toContainText(new URL(voiceboxUrl).host);
   await expect(page.locator("#speed")).toBeDisabled();
   await page.getByLabel("What's your video about?").fill("How tides actually work");
+  await page.getByTestId("settings-tab-motion").click();
   await page.getByTestId("effects").uncheck();
   await page.getByRole("button", { name: "Generate video" }).first().click();
 

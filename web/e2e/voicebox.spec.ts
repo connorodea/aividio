@@ -72,6 +72,7 @@ test("connects a real Voicebox, lists its voices in the picker and previews one"
   await page.screenshot({ path: process.env.E2E_SHOTS ? `${process.env.E2E_SHOTS}/voicebox-settings.png` : undefined, fullPage: true });
 
   await page.goto("/");
+  await page.getByTestId("settings-tab-voice").click();
   const select = page.getByTestId("voice-select");
   const vbOptions = select.locator('optgroup[label="Your Voicebox"] option');
   await expect(vbOptions.first()).toBeAttached();
