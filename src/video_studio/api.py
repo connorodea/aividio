@@ -81,7 +81,9 @@ def _limiter():
     return _LIMITER
 
 
-def current_tenant(request: Request, db: DbSession, authorization: Annotated[str | None, Header()] = None) -> uuid.UUID:
+def current_tenant(
+    request: Request, db: DbSession, authorization: Annotated[str | None, Header(include_in_schema=False)] = None
+) -> uuid.UUID:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "missing bearer token", headers={"WWW-Authenticate": "Bearer"}

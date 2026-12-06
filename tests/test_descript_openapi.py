@@ -23,3 +23,20 @@ def test_compatibility_schemas_match_the_served_contract():
         == "binary"
     )
     assert "422" in paths["/v1/jobs/{job_id}"]["get"]["responses"]
+
+
+def test_compatibility_auth_uses_the_bearer_scheme():
+    paths = app.openapi()["paths"]
+    for path, operations in paths.items():
+        if not path.startswith("/v1/descript/"):
+            continue
+        for operation in operations.values():
+            assert operation["security"] == [{"ApiKey": []}]
+            assert "authorization" not in _header_names(operation)
+
+    imports = paths["/v1/descript/jobs/import/drive_media"]["post"]
+    assert {"idempotency-key", "x-studio-media-rights"} <= _header_names(imports)
+
+
+def _header_names(operation):
+    return {p["name"].lower() for p in operation.get("parameters", []) if p["in"] == "header"}
