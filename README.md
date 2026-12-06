@@ -103,6 +103,9 @@ Content Posting API adapter). Compose runs it as the `worker` service, memory-ca
 uv run celery -A video_studio.worker worker --loglevel=INFO --concurrency=2
 ```
 
+On macOS, add `-P threads`: Celery's default forking pool fails there with
+`ValueError: not enough values to unpack (expected 3, got 0)` and every job stays queued.
+
 Upload transcription (captions of your own video, `video-studio caption`) needs the `asr` extra:
 `uv sync --extra asr` (the Docker image includes it).
 
@@ -160,8 +163,8 @@ output as an SVG.
 ### ClippingPro shorts
 
 Studio can run the ClipsMachine engine from ClippingPro through its local `repurpose` command.
-Install the ClipsMachine checkout in Studio's Python environment or on your PATH with
-`uv tool install /path/to/ClippingPro/clipsmachine`. The engine uses FFmpeg and Whisper.
+The engine is bundled as the `clipsmachine` package and script; install its dependencies with
+`uv sync --extra clips` (faster-whisper and yt-dlp). It also needs FFmpeg. See [docs/clipsmachine](docs/clipsmachine/README.md).
 
 ```sh
 video-studio repurpose episode.mp4 --engine clippingpro --count 3 --min 20 --max 60 --out shorts
