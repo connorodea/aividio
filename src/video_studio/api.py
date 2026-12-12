@@ -1,25 +1,21 @@
 import json
 import logging
-import math
 import threading
 import time
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi import Path as PathParam
-from fastapi.encoders import jsonable_encoder
-from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
-from sqlalchemy.exc import DataError, IntegrityError, OperationalError
-from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from video_studio import __version__, openapi_doc
-from video_studio.backpressure import RETRY_AFTER_S, InflightLimitMiddleware
+from video_studio import __version__, api_errors, openapi_doc
+from video_studio.backpressure import InflightLimitMiddleware
 from video_studio.caption_pipeline import CaptionOptions
 from video_studio.config import get_settings
 from video_studio.db import (
@@ -46,12 +42,12 @@ from video_studio.storage import (
     verify,
 )
 from video_studio.telemetry import init_telemetry
-from video_studio.validation_errors import public_errors
 
 log = logging.getLogger(__name__)
 BILLING_REFUSED = "the billing provider could not complete this request; retry later"
 configure_logging(get_settings().log_level)
 app = FastAPI(title="Video Studio API", version=__version__)
+api_errors.install(app)
 openapi_doc.install(app)
 init_telemetry("api", get_settings())
 # Added first, so it runs inside the request context and refused requests still count in the metrics.
@@ -479,44 +475,6 @@ def _owned_job(db: Session, tenant_id: uuid.UUID, job_id: uuid.UUID) -> Job:
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
     return job
-
-
-def _finite(value: Any) -> Any:
-    """A validation error echoes the input, and NaN or Infinity cannot be written as JSON."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return str(value)
-    if isinstance(value, dict):
-        return {k: _finite(v) for k, v in value.items()}
-    if isinstance(value, list | tuple):
-        return [_finite(v) for v in value]
-    return value
-
-
-# FastAPI's default handler would send `input` (the submitted value); this one replaces it for every route on the
-# app, including the included routers. See validation_errors.py for the shape.
-@app.exception_handler(RequestValidationError)
-def _invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
-    return JSONResponse({"detail": _finite(jsonable_encoder(public_errors(exc.errors())))}, status_code=422)
-
-
-@app.exception_handler(DataError)
-def _unstorable_value(_request: Request, exc: DataError) -> JSONResponse:
-    log.info("request value refused by the database: %s", type(exc.orig).__name__ if exc.orig else exc)
-    return JSONResponse({"detail": "a value in this request cannot be stored"}, status_code=422)
-
-
-@app.exception_handler(OperationalError)
-def _db_unavailable(_request: Request, exc: OperationalError) -> JSONResponse:
-    log.error("database unavailable: %s", type(exc.orig).__name__ if exc.orig else exc)
-    return JSONResponse({"detail": "database unavailable"}, status_code=503, headers={"Retry-After": "5"})
-
-
-@app.exception_handler(PoolTimeoutError)
-def _db_pool_exhausted(_request: Request, _exc: PoolTimeoutError) -> JSONResponse:
-    log.error("database connection pool exhausted")
-    return JSONResponse(
-        {"detail": "server busy, retry shortly"}, status_code=503, headers={"Retry-After": str(RETRY_AFTER_S)}
-    )
 
 
 @app.get("/health")

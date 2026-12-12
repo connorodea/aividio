@@ -80,7 +80,8 @@ def test_tenant_b_gets_404_never_403_for_tenant_a_job(client, make_tenant):
         client.get(f"/v1/jobs/{job_id}/files", headers=auth_b),
     ):
         assert resp.status_code == 404
-        assert resp.json() == {"detail": "job not found"}
+        assert resp.json()["detail"] == "job not found"
+        assert resp.json()["error"]["code"] == "not_found"
 
     listing = client.get("/v1/jobs", headers=auth_b)
     assert listing.status_code == 200

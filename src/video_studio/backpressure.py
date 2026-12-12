@@ -10,8 +10,10 @@ import json
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from video_studio.api_errors import build_error_payload, resolve_request_id
+
 RETRY_AFTER_S = 1
-_BODY = json.dumps({"detail": "server busy, retry shortly"}).encode()
+_MESSAGE = "server busy, retry shortly"
 
 
 class InflightLimitMiddleware:
@@ -28,7 +30,7 @@ class InflightLimitMiddleware:
             await self.app(scope, receive, send)
             return
         if self.inflight >= self.limit:
-            await _refuse(send)
+            await _refuse(scope, send)
             return
         # The event loop runs this, so the counter needs no lock.
         self.inflight += 1
@@ -38,11 +40,23 @@ class InflightLimitMiddleware:
             self.inflight -= 1
 
 
-async def _refuse(send: Send) -> None:
+async def _refuse(scope: Scope, send: Send) -> None:
+    rid = resolve_request_id(scope=scope)
+    body = json.dumps(
+        build_error_payload(
+            status_code=503,
+            code="server_busy",
+            message=_MESSAGE,
+            request_id=rid,
+            retryable=True,
+            details={"retry_after_s": RETRY_AFTER_S},
+        )
+    ).encode()
     headers = [
         (b"content-type", b"application/json"),
-        (b"content-length", str(len(_BODY)).encode()),
+        (b"content-length", str(len(body)).encode()),
         (b"retry-after", str(RETRY_AFTER_S).encode()),
+        (b"x-request-id", rid.encode()),
     ]
     await send({"type": "http.response.start", "status": 503, "headers": headers})
-    await send({"type": "http.response.body", "body": _BODY})
+    await send({"type": "http.response.body", "body": body})

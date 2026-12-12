@@ -447,6 +447,7 @@ class RequestContextMiddleware:
             return
         candidate = Headers(scope=scope).get("x-request-id")
         rid = candidate if candidate and _REQUEST_ID_RE.fullmatch(candidate) else uuid.uuid4().hex
+        scope.setdefault("state", {})["request_id"] = rid
         token = request_id_var.set(rid)
         started = time.perf_counter()
         status = 500

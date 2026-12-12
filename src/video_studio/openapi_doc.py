@@ -3,6 +3,8 @@
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 
+from video_studio.api_errors import ErrorResponse
+
 PUBLIC_PATHS = {
     "/health",
     "/ready",
@@ -17,12 +19,39 @@ DESCRIPTION = """Tenant-scoped video API. Workspace calls carry `Authorization: 
 
 Work that takes time (renders, edits, exports) answers `202` with a job; poll `GET /v1/jobs/{id}`
 (`?wait_s=` long-polls) until `status` is final, then fetch `GET /v1/jobs/{id}/files`.
-Calls are rate limited per key: a `429` carries `Retry-After`."""
+Calls are rate limited per key: a `429` carries `Retry-After`.
+All native 4xx/5xx responses return the `ErrorResponse` envelope (with `X-Request-ID`; see `docs/ERRORS.md`)."""
 
-_ERRORS = {
-    "401": {"description": "Missing, invalid or revoked API key."},
-    "429": {"description": "Rate limit exceeded; wait `Retry-After` seconds."},
-}
+
+def _error_content() -> dict:
+    return {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
+
+
+def _auth_errors() -> dict[str, dict]:
+    return {
+        "401": {
+            "description": "Missing, invalid or revoked API key.",
+            "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
+            "content": _error_content(),
+        },
+        "429": {
+            "description": "Rate limit, concurrency limit, or quota exceeded; wait `Retry-After` seconds.",
+            "headers": {
+                "Retry-After": {
+                    "description": "Seconds to wait before retrying.",
+                    "schema": {"type": "integer"},
+                }
+            },
+            "content": _error_content(),
+        },
+    }
+
+
+def _universal_errors() -> dict[str, dict]:
+    return {
+        "500": {"description": "Internal server error.", "content": _error_content()},
+        "default": {"description": "Error response envelope (see docs/ERRORS.md).", "content": _error_content()},
+    }
 
 
 def _tag(path: str) -> str:
@@ -40,8 +69,36 @@ def _request_schema(schema: dict, request_model, prefix: str) -> None:
     models[f"{prefix}Request"] = request
 
 
+def _register_error_schemas(schema: dict) -> None:
+    models = schema.setdefault("components", {}).setdefault("schemas", {})
+    error_schema = ErrorResponse.model_json_schema(ref_template="#/components/schemas/{model}")
+    for name, model in error_schema.pop("$defs", {}).items():
+        models[name] = model
+    models["ErrorResponse"] = error_schema
+
+
+def _attach_error_schemas(op: dict, *, is_descript: bool) -> None:
+    responses = op.setdefault("responses", {})
+    if is_descript:
+        # DescriptRoute returns 400 for input errors and publishes an exact Descript-compatible
+        # response map; strip FastAPI's auto-generated 422 without injecting extra 500/default entries.
+        validation = responses.get("422", {}).get("content", {}).get("application/json", {})
+        if validation.get("schema", {}).get("$ref") == "#/components/schemas/HTTPValidationError":
+            del responses["422"]
+        return
+    validation = responses.get("422", {}).get("content", {}).get("application/json", {})
+    if validation.get("schema", {}).get("$ref") == "#/components/schemas/HTTPValidationError":
+        responses["422"] = {"description": "Validation Error", "content": _error_content()}
+    for code, resp in list(responses.items()):
+        if code.isdigit() and 400 <= int(code) <= 599 and "content" not in resp:
+            resp["content"] = _error_content()
+    for code, response in _universal_errors().items():
+        responses.setdefault(code, response)
+
+
 def build(app: FastAPI) -> dict:
     schema = get_openapi(title=app.title, version=app.version, description=DESCRIPTION, routes=app.routes)
+    _register_error_schemas(schema)
     if "/v1/creative/renders" in schema["paths"]:
         from video_studio.creative_render_job import RenderRequest
 
@@ -56,17 +113,14 @@ def build(app: FastAPI) -> dict:
         "description": "API key issued for the tenant.",
     }
     for path, item in schema["paths"].items():
+        is_descript = path.startswith("/v1/descript/")
         for op in item.values():
             op["tags"] = [_tag(path)]
+            _attach_error_schemas(op, is_descript=is_descript)
             if path in PUBLIC_PATHS:
                 continue
             op["security"] = [{"ApiKey": []}]
-            if path.startswith("/v1/descript/"):
-                # DescriptRoute returns 400 for input errors. Keep intentional 422 operation responses.
-                validation = op["responses"].get("422", {}).get("content", {}).get("application/json", {})
-                if validation.get("schema", {}).get("$ref") == "#/components/schemas/HTTPValidationError":
-                    del op["responses"]["422"]
-            for code, response in _ERRORS.items():
+            for code, response in _auth_errors().items():
                 op["responses"].setdefault(code, response)
     return schema
 
