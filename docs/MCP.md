@@ -1,0 +1,277 @@
+# Video Studio MCP Server
+
+`video-studio-mcp` exposes the Video Studio HTTP API as a Model Context Protocol (MCP) server so AI agents can drive end-to-end video production, word-based Studio editing, creative template rendering, uploads, drafts, presets, agent conversations/runs, and publishing as a full peer of the `video-studio` CLI.
+
+Every tool delegates to the real HTTP API via `Client` using the caller's API key (`VS_API_URL` and `VS_API_KEY`, or `~/.config/video-studio/config.json` written by `video-studio login`). It holds no server-side privileges of its own: quotas, rate limits, and tenant isolation apply identically to REST and CLI callers.
+
+## Installation & Transports
+
+Install with the `mcp` extra:
+
+```bash
+uv tool install 'video-studio[mcp] @ <path-to-repo>'
+```
+
+### Stdio (default)
+
+```bash
+VS_API_URL=https://<your-server> VS_API_KEY=<api-key> video-studio-mcp
+```
+
+Claude Code:
+
+```bash
+claude mcp add video-studio \
+  --env VS_API_URL=https://<your-server> \
+  --env VS_API_KEY=<api-key> \
+  -- video-studio-mcp
+```
+
+### Streamable HTTP (`--http`)
+
+When `mcp>=1.20` is installed, `video-studio-mcp` also supports the MCP Streamable HTTP transport:
+
+```bash
+VS_API_URL=https://<your-server> VS_API_KEY=<api-key> \
+  video-studio-mcp --http --host 127.0.0.1 --port 8765 --path /mcp
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--http` | off (stdio) | Serve over Streamable HTTP instead of stdio |
+| `--host` | `127.0.0.1` | Bind host for Streamable HTTP |
+| `--port` | `8765` | Bind port for Streamable HTTP (`1..65535`) |
+| `--path` | `/mcp` | Endpoint path for Streamable HTTP |
+| `--stateless` | off | Run Streamable HTTP without server-side session state |
+| `--json-response` | off | Return `application/json` instead of SSE streams |
+
+## Structured Error Mapping
+
+Every tool error returns an MCP `CallToolResult` with `isError=true`, JSON text in `content[0].text`, and the same object in `structuredContent`:
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "HTTP 404: job not found",
+    "status": 404,
+    "retryable": false
+  }
+}
+```
+
+When the API sends a `Retry-After` header, `error.retry_after` (seconds) is included.
+
+| HTTP status / source | `error.code` | `retryable` | Notes |
+|---|---|---|---|
+| Missing credentials (`VS_API_KEY` / login) | `not_configured` | `false` | Set `VS_API_URL` and `VS_API_KEY` |
+| Local input validation / missing file / unsafe path | `invalid_input` | `false` | Fix tool arguments or path |
+| Network / `httpx.HTTPError` | `transport_error` | `true` | Transient connection failure |
+| `400` | `bad_request` | `false` | |
+| `401` | `unauthorized` | `false` | Invalid or revoked API key |
+| `403` | `forbidden` | `false` | |
+| `404` | `not_found` | `false` | Missing or other tenant's resource |
+| `409` | `conflict` | `false` | State/revision/idempotency conflict |
+| `413` | `payload_too_large` | `false` | Exceeds upload/request size cap |
+| `415` | `unsupported_media_type` | `false` | |
+| `422` | `validation_error` | `false` | Schema or content rule violation |
+| `429` (rate limit / concurrency limit) | `rate_limited` / `concurrency_limit` | `true` | Wait `retry_after` seconds and retry |
+| `429` (monthly quota / static item limit) | `quota_exceeded` / `limit_exceeded` | `false` | Do not retry in a tight loop |
+| `503` (feature off / disabled) | `feature_disabled` | `false` | Agent/animation/secret feature off |
+| `503` (busy / storage / DB unavailable) | `service_unavailable` | `true` | Transient server pressure |
+| `500` / `502` / `504` / other `5xx` | `internal_error` / `bad_gateway` / `gateway_timeout` / `server_error` | `true` | Safe to retry with idempotency key |
+
+If the API returns an explicit structured `code` field, `error.code` preserves that exact server code.
+
+## REST-to-MCP Coverage Table
+
+The server registers **139 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
+
+### Videos, Jobs, Scripts, Batches & Experiments
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `POST /v1/jobs` (topic / script / voiceover) | `create_job` | Covered (enhanced with voiceover & caption options) |
+| `POST /v1/jobs` (upload captioning) | `create_caption_job` | Covered |
+| `GET /v1/jobs` | `list_jobs` | Covered (enhanced with `before` cursor) |
+| `GET /v1/jobs/{job_id}` | `job_status`, `wait_for_job` | Covered |
+| `POST /v1/jobs/{job_id}/cancel` | `cancel_job` | Covered |
+| `POST /v1/jobs/{job_id}/purge` | `purge_job` | Covered |
+| `GET /v1/jobs/{job_id}/files` | `job_files`, `download_job_files` | Covered |
+| `POST /v1/jobs/{job_id}/edits` | `edit_job_captions` | Covered |
+| `POST /v1/jobs/{job_id}/translations` | `translate_job_captions` | Covered |
+| `POST /v1/jobs/{job_id}/exports` | `export_job` | Covered |
+| `POST /v1/scripts` | `write_script` | Covered |
+| `POST /v1/batches` | `create_batch` | Covered |
+| `GET /v1/batches/{batch_id}` | `get_batch` | Covered |
+| `POST /v1/experiments` | `create_experiment` | Covered |
+| `GET /v1/experiments/{experiment_id}` | `get_experiment` | Covered |
+| `POST /v1/experiments/{experiment_id}/observations` | `record_experiment_observation` | Covered |
+| `GET /v1/recommendations` | `get_recommendation` | Covered |
+| `POST /v1/clips/suggest` | `suggest_clips` | Covered |
+
+### Drafts
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `POST /v1/drafts` | `create_draft` | Covered |
+| `GET /v1/drafts` | `list_drafts` | Covered |
+| `GET /v1/drafts/{draft_id}` | `get_draft` | Covered |
+| `PATCH /v1/drafts/{draft_id}` | `update_draft` | Covered |
+| `DELETE /v1/drafts/{draft_id}` | `delete_draft` | Covered |
+| `POST /v1/drafts/{draft_id}/render` | `render_draft` | Covered |
+
+### Uploads
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `POST /v1/uploads` + `PATCH /v1/uploads/{id}` + `POST /v1/uploads/{id}/complete` | `upload_file` | Covered (full resumable chunked flow) |
+| `GET /v1/uploads` | `list_uploads` | Covered |
+| `GET /v1/uploads/{upload_id}` | `get_upload` | Covered |
+| `DELETE /v1/uploads/{upload_id}` | `delete_upload` | Covered |
+
+### Presets & Brand Kits
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/presets` | `list_presets` | Covered |
+| `GET /v1/presets/{preset_id}` | `get_preset` | Covered |
+| `POST /v1/presets` | `create_preset` | Covered |
+| `PATCH /v1/presets/{preset_id}` | `update_preset` | Covered |
+| `DELETE /v1/presets/{preset_id}` | `delete_preset` | Covered |
+
+### Studio (Projects, Transcripts, Word Edits, Compositions, Workflow & Render)
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `POST /v1/studio/media` | `upload_media` | Covered |
+| `POST /v1/studio/media/import` | `import_media_from_url` | Covered |
+| `POST /v1/studio/projects` | `create_project` | Covered |
+| `GET /v1/studio/projects` | `list_projects` | Covered |
+| `GET /v1/studio/folders` | `list_folders` | Covered |
+| `GET /v1/studio/projects/{project_id}` | `get_project` | Covered |
+| `PATCH /v1/studio/projects/{project_id}` | `update_project` | Covered |
+| `DELETE /v1/studio/projects/{project_id}` | `delete_project` | Covered |
+| `GET /v1/studio/projects/{project_id}/sources/{asset_id}` | `get_project_source` | Covered |
+| `GET /v1/studio/projects/{project_id}/markers` | `get_project_markers` | Covered |
+| `PUT /v1/studio/projects/{project_id}/markers` | `set_project_markers` | Covered |
+| `POST /v1/studio/projects/{project_id}/compositions` | `compose_project_sources` | Covered |
+| `POST /v1/studio/projects/{project_id}/compositions/{composition_id}/render` | `render_named_composition` | Covered |
+| `POST /v1/studio/projects/{project_id}/transcribe` | `transcribe` | Covered (enhanced with `reference_text`, `idempotency_key`) |
+| `GET /v1/studio/projects/{project_id}/transcript` | `get_transcript` | Covered |
+| `POST /v1/studio/projects/{project_id}/edits` | `edit_transcript` | Covered |
+| `GET /v1/studio/projects/{project_id}/edits` | `list_edits` | Covered |
+| `POST /v1/studio/projects/{project_id}/edits/undo` | `undo_edit` | Covered |
+| `POST /v1/studio/projects/{project_id}/instructions` | `edit_with_instruction` | Covered |
+| `POST /v1/studio/projects/{project_id}/render` | `render` | Covered (enhanced with `soundtrack`, `broll`, workflow look, `idempotency_key`) |
+| `POST /v1/studio/projects/{project_id}/clips` | `make_clips` | Covered (enhanced with `idempotency_key`) |
+| `POST /v1/studio/projects/{project_id}/cleanup` | `clean_audio` | Covered |
+| `POST /v1/studio/projects/{project_id}/revoice` | `revoice_phrase` | Covered |
+| `GET /v1/studio/projects/{project_id}/timeline` | `export_timeline` | Covered |
+| `POST /v1/studio/animations` | `make_animated_video` | Covered |
+| `GET /v1/studio/audio-effects` | `list_studio_audio_effects` | Covered |
+| `PUT /v1/studio/projects/{project_id}/editing-workflow` | `start_editing_workflow` | Covered |
+| `GET /v1/studio/projects/{project_id}/editing-workflow` | `get_editing_workflow` | Covered |
+| `POST /v1/studio/projects/{project_id}/editing-workflow/stages` | `submit_editing_workflow_stage` | Covered |
+| `POST /v1/studio/projects/{project_id}/editing-workflow/stages/{stage}/approve` | `approve_editing_workflow_stage` | Covered |
+| `GET /v1/studio/usage` | `get_studio_usage` | Covered |
+| `GET /v1/studio/capabilities` | `get_studio_capabilities` | Covered |
+
+### Creative Library, Renders & Batches
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/creative/elements` | `list_creative_elements` | Covered |
+| `GET /v1/creative/elements/{library_id}/{design_id}/{revision}` | `get_creative_element` | Covered |
+| `POST /v1/creative/elements` | `save_creative_element` | Covered |
+| `POST /v1/creative/elements/{library_id}/{design_id}/{revision}/resolve` | `resolve_creative_element` | Covered |
+| `POST /v1/creative/renders/estimate` | `estimate_creative_render` | Covered |
+| `POST /v1/creative/renders` | `submit_creative_render` | Covered |
+| `POST /v1/creative/batches` | `submit_creative_batch` | Covered |
+| `GET /v1/creative/batches` | `list_creative_batches` | Covered |
+| `GET /v1/creative/batches/{batch_id}` | `get_creative_batch` | Covered |
+| `POST /v1/creative/batches/{batch_id}/cancel` | `cancel_creative_batch` | Covered |
+
+### Agent Conversations, Runs, Memory, Costs & Schedules
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/agent/status` | `agent_status` | Covered |
+| `POST /v1/agent/conversations` | `create_agent_conversation` | Covered |
+| `GET /v1/agent/conversations` | `list_agent_conversations` | Covered |
+| `GET /v1/agent/conversations/{conversation_id}` | `get_agent_conversation` | Covered |
+| `POST /v1/agent/conversations/{conversation_id}/messages` | `send_agent_message` | Covered |
+| `GET /v1/agent/conversations/{conversation_id}/events` | `list_agent_events` | Covered |
+| `GET /v1/agent/conversations/{conversation_id}/runs` | `list_agent_runs` | Covered |
+| `POST /v1/agent/conversations/{conversation_id}/runs/{run_id}/interrupt` | `interrupt_agent_run` | Covered |
+| `POST /v1/agent/conversations/{conversation_id}/runs/{run_id}/steer` | `steer_agent_run` | Covered |
+| `POST /v1/agent/conversations/{conversation_id}/runs/{run_id}/answer` | `answer_agent_run` | Covered |
+| `GET /v1/agent/conversations/{conversation_id}/actions` | `list_agent_actions` | Covered |
+| `GET /v1/agent/conversations/{conversation_id}/trace` | `get_agent_trace` | Covered |
+| `GET /v1/agent/conversations/{conversation_id}/outcomes` | `list_agent_outcomes` | Covered |
+| `POST /v1/agent/conversations/{conversation_id}/outcomes/{outcome_id}/cancel` | `cancel_agent_outcome` | Covered |
+| `GET /v1/agent/tools` | `list_agent_tools` | Covered |
+| `PUT /v1/agent/conversations/{conversation_id}/grants` | `set_agent_grants` | Covered |
+| `PUT /v1/agent/conversations/{conversation_id}/tool-modes` | `set_agent_tool_modes` | Covered |
+| `GET /v1/agent/costs` | `get_agent_costs` | Covered |
+| `GET /v1/agent/memory` | `list_agent_memory` | Covered |
+| `POST /v1/agent/memory` | `add_agent_memory` | Covered |
+| `DELETE /v1/agent/memory/{note_id}` | `delete_agent_memory` | Covered |
+| `POST /v1/agent/schedules` | `create_agent_schedule` | Covered |
+| `GET /v1/agent/schedules` | `list_agent_schedules` | Covered |
+| `GET /v1/agent/schedules/{schedule_id}` | `get_agent_schedule` | Covered |
+| `POST /v1/agent/schedules/{schedule_id}/pause` | `pause_agent_schedule` | Covered |
+| `POST /v1/agent/schedules/{schedule_id}/resume` | `resume_agent_schedule` | Covered |
+| `POST /v1/agent/schedules/{schedule_id}/cancel` | `cancel_agent_schedule` | Covered |
+| `GET /v1/agent/schedules/{schedule_id}/occurrences` | `list_agent_schedule_occurrences` | Covered |
+| `GET /v1/agent/alerts` | `list_agent_alerts` | Covered |
+| `POST /v1/agent/alerts/{alert_id}/read` | `mark_agent_alert_read` | Covered |
+
+### Catalog, Options, Assets, Fonts, Account, Webhooks, Channels & Publishing
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/account` | `get_account` | Covered |
+| `GET /v1/analytics` | `get_analytics` | Covered |
+| `GET /v1/templates` | `list_templates` | Covered |
+| `GET /v1/voices` | `list_voices` | Covered |
+| `GET /v1/visuals` | `list_visuals` | Covered |
+| `GET /v1/transitions` | `list_transitions` | Covered |
+| `GET /v1/caption-styles` | `list_caption_styles` | Covered |
+| `GET /v1/caption-fonts` | `list_caption_fonts` | Covered |
+| `GET /v1/caption-fonts/{font_id}` | `get_caption_font` | Covered |
+| `POST /v1/caption-fonts` | `upload_caption_font` | Covered |
+| `DELETE /v1/caption-fonts/{font_id}` | `delete_caption_font` | Covered |
+| `GET /v1/catalog/models` | `list_catalog_models` | Covered |
+| `GET /v1/catalog/types` | `list_catalog_types` | Covered |
+| `GET /v1/catalog/types/{id}` | `get_catalog_type` | Covered |
+| `POST /v1/catalog/types/{id}/make-like` | `make_like_style` | Covered |
+| `GET /v1/assets` | `list_assets` | Covered |
+| `POST /v1/assets` | `upload_asset` | Covered |
+| `DELETE /v1/assets/{name}` | `delete_asset` | Covered |
+| `GET /v1/webhooks/secret` | `get_webhook_secret_state` | Covered |
+| `GET /v1/jobs/{job_id}/webhook` | `get_job_webhook` | Covered |
+| `GET /v1/channels` | `list_channels` | Covered |
+| `GET /v1/channels/{profile_id}` | `get_channel` | Covered |
+| `POST /v1/channels` | `create_channel` | Covered |
+| `PATCH /v1/channels/{profile_id}` | `update_channel` | Covered |
+| `GET /v1/channels/{profile_id}/versions/{version}` | `get_channel_version` | Covered |
+| `GET /v1/publications` | `list_publications` | Covered |
+| `GET /v1/publications/{pub_id}` | `get_publication` | Covered |
+| `POST /v1/publications` | `create_publication` | Covered |
+| `PATCH /v1/publications/{pub_id}` | `update_publication` | Covered |
+| `POST /v1/publications/{pub_id}/{submit,approve,cancel,reconcile,resolve}` | `publication_action` | Covered |
+| `GET /v1/commissioning/commissions` | `list_commissions` | Covered |
+| `GET /v1/commissioning/commissions/{commission_id}` | `get_commission` | Covered |
+
+### Intentionally Excluded Routes
+
+| Route family | Reason excluded from MCP |
+|---|---|
+| `POST/GET /v1/keys*`, `POST /v1/webhooks/secret`, `PUT/DELETE /v1/channels/{id}/credential`, `GET/PUT/DELETE/POST /v1/integrations/voicebox*` | Credential, secret, and OAuth token management stays on the CLI (`video-studio keys`, `video-studio webhooks`, `video-studio youtube login`) and dashboard so agents cannot mint, rotate, or exfiltrate secrets. |
+| `POST /v1/billing/checkout`, `POST /v1/billing/portal`, `POST /v1/billing/webhook` | Human subscription checkout and Stripe inbound webhook surface. |
+| `GET /v1/media/{token}`, `GET /v1/voices/{id}/preview`, `GET /v1/caption-styles/{id}/preview.png`, `GET /v1/studio/.../previews/...`, `PUT /v1/studio/...` signed direct PUT routes | Binary media streaming and signed upload/download URLs (use `download_job_files`, `upload_media`, or `upload_file` instead). |
+| `/v1/descript/*`, `/v1/studio/drive-media/*`, `/v1/studio/project-folders/*`, `/v1/studio/published/*`, `/v1/studio/shared/*` | Descript-compatible adapter and public share-page endpoints; MCP agents use native Studio tools directly. |
+| `/v1/fish-agent/*`, `/fish-agent/*`, `POST /v1/research` | WhatsApp/Fish adapter and preview routes. |
+| `POST /v1/commissioning/runs`, `POST .../decisions`, `POST .../submit`, `GET .../brief`, `POST .../dispatch`, `GET .../receipts/{id}` | Human editorial review/dispatch workflow; read-only inspection is exposed via `list_commissions` and `get_commission` (use `video-studio commissioning` for review decisions). |
+| `GET /health`, `GET /ready`, `GET /metrics`, `GET /llms.txt` | Operational liveness/readiness/Prometheus probes and static documentation. |

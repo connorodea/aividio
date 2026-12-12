@@ -23,25 +23,83 @@ VIDEO_TOOLS = {
     "list_templates",
     "list_voices",
     "list_presets",
+    "get_preset",
     "create_preset",
+    "update_preset",
     "delete_preset",
     "suggest_clips",
     "list_assets",
     "upload_asset",
     "delete_asset",
+    "purge_job",
+    "write_script",
+    "edit_job_captions",
+    "translate_job_captions",
+    "export_job",
+    "create_batch",
+    "get_batch",
+    "create_experiment",
+    "get_experiment",
+    "record_experiment_observation",
+    "get_recommendation",
+    "get_account",
+    "get_analytics",
+    "list_visuals",
+    "list_transitions",
+    "list_caption_styles",
+    "list_caption_fonts",
+    "get_caption_font",
+    "upload_caption_font",
+    "delete_caption_font",
+    "list_catalog_models",
+    "list_catalog_types",
+    "get_catalog_type",
+    "make_like_style",
+    "get_webhook_secret_state",
+    "get_job_webhook",
+}
+DRAFT_AND_UPLOAD_TOOLS = {
+    "create_draft",
+    "list_drafts",
+    "get_draft",
+    "update_draft",
+    "delete_draft",
+    "render_draft",
+    "upload_file",
+    "list_uploads",
+    "get_upload",
+    "delete_upload",
+    "create_caption_job",
 }
 STUDIO_TOOLS = {
     "upload_media", "import_media_from_url", "create_project", "list_projects", "list_folders", "get_project",
-    "update_project", "delete_project", "transcribe", "get_transcript", "edit_transcript", "list_edits", "undo_edit",
-    "edit_with_instruction", "render", "make_clips", "clean_audio", "revoice_phrase", "export_timeline",
-    "make_animated_video", "list_jobs", "wait_for_job", "cancel_job", "download_job_files", "get_studio_usage",
-    "get_studio_capabilities",
+    "update_project", "delete_project", "get_project_source", "get_project_markers", "set_project_markers",
+    "compose_project_sources", "render_named_composition", "list_studio_audio_effects", "transcribe",
+    "get_transcript", "edit_transcript", "list_edits", "undo_edit", "edit_with_instruction", "render", "make_clips",
+    "clean_audio", "revoice_phrase", "export_timeline", "make_animated_video", "start_editing_workflow",
+    "get_editing_workflow", "submit_editing_workflow_stage", "approve_editing_workflow_stage", "list_jobs",
+    "wait_for_job", "cancel_job", "download_job_files", "get_studio_usage", "get_studio_capabilities",
 }  # fmt: skip
 CREATIVE_TOOLS = {
     "submit_creative_render", "submit_creative_batch", "list_creative_batches", "get_creative_batch",
-    "cancel_creative_batch", "list_creative_elements", "get_creative_element", "estimate_creative_render",
+    "cancel_creative_batch", "list_creative_elements", "get_creative_element", "save_creative_element",
+    "resolve_creative_element", "estimate_creative_render",
 }  # fmt: skip
-TOOLS = VIDEO_TOOLS | STUDIO_TOOLS | CREATIVE_TOOLS
+AGENT_TOOLS = {
+    "agent_status", "create_agent_conversation", "list_agent_conversations", "get_agent_conversation",
+    "send_agent_message", "list_agent_events", "list_agent_runs", "interrupt_agent_run", "steer_agent_run",
+    "answer_agent_run", "list_agent_actions", "get_agent_trace", "list_agent_outcomes", "cancel_agent_outcome",
+    "list_agent_tools", "set_agent_grants", "set_agent_tool_modes", "get_agent_costs", "list_agent_memory",
+    "add_agent_memory", "delete_agent_memory", "create_agent_schedule", "list_agent_schedules", "get_agent_schedule",
+    "pause_agent_schedule", "resume_agent_schedule", "cancel_agent_schedule", "list_agent_schedule_occurrences",
+    "list_agent_alerts", "mark_agent_alert_read",
+}  # fmt: skip
+CHANNEL_AND_PUB_TOOLS = {
+    "list_channels", "get_channel", "create_channel", "update_channel", "get_channel_version",
+    "list_publications", "get_publication", "create_publication", "update_publication", "publication_action",
+    "list_commissions", "get_commission",
+}  # fmt: skip
+TOOLS = VIDEO_TOOLS | DRAFT_AND_UPLOAD_TOOLS | STUDIO_TOOLS | CREATIVE_TOOLS | AGENT_TOOLS | CHANNEL_AND_PUB_TOOLS
 
 
 def _server(client, headers):
@@ -165,7 +223,7 @@ def test_creative_mcp_never_returns_the_signed_download_link():
     api = mock.Mock()
     api.job.return_value = {"kind": "studio_creative_render"}
     api.files.return_value = {"output.mp4": "https://studio.example/v1/media/secret-capability"}
-    receipt = _json(_call(build_server(lambda: api), "job_files", job_id="rendered"))
+    receipt = _json(_call(build_server(lambda: api), "job_files", job_id="11111111-1111-4111-8111-111111111111"))
     assert receipt == {"files": ["output.mp4"]}
 
 
@@ -222,7 +280,7 @@ def test_main_exits_with_a_message_without_credentials(monkeypatch):
     monkeypatch.delenv("VS_API_KEY", raising=False)
     monkeypatch.setattr("video_studio.client.CONFIG_PATH", Path("/nonexistent/config.json"))
     with pytest.raises(SystemExit, match="VS_API_KEY"):
-        main()
+        main(argv=[])
 
 
 def test_suggest_clips_through_the_api(isolated_client, make_tenant):
@@ -390,11 +448,12 @@ def test_every_other_tool_answers_through_the_api(studio, isolated_client, monke
 
 @pytest.mark.parametrize("bad_name", ["../escape.mp4", "nested/escape.mp4", "..", "."])
 def test_download_job_files_refuses_path_traversal_and_symlinks(tmp_path, bad_name):
+    jid = "11111111-1111-4111-8111-111111111111"
     api = mock.Mock()
     api.files.return_value = {bad_name: "https://example.com/file"}
     server = build_server(lambda: api)
     dest = tmp_path / "downloads"
-    res = _call(server, "download_job_files", job_id="j1", dest_dir=str(dest))
+    res = _call(server, "download_job_files", job_id=jid, dest_dir=str(dest))
     assert res.isError and "unsafe download file name" in res.content[0].text
     api.download.assert_not_called()
 
@@ -403,6 +462,6 @@ def test_download_job_files_refuses_path_traversal_and_symlinks(tmp_path, bad_na
     outside.write_bytes(b"keep")
     (dest / "output.mp4").symlink_to(outside)
     api.files.return_value = {"output.mp4": "https://example.com/file"}
-    sym_res = _call(server, "download_job_files", job_id="j1", dest_dir=str(dest))
+    sym_res = _call(server, "download_job_files", job_id=jid, dest_dir=str(dest))
     assert sym_res.isError and "outside destination" in sym_res.content[0].text
     api.download.assert_not_called()
