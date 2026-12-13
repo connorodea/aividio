@@ -86,6 +86,8 @@ def claim(job_id: uuid.UUID) -> Job | None:
 
 
 def _claim(job_id: uuid.UUID) -> Job | None:
+    cancelled_row = None
+    capped_row = None
     with session_scope() as db:
         job = db.execute(select(Job).where(Job.id == job_id).with_for_update()).scalar_one_or_none()
         if job is None or job.status in TERMINAL:
@@ -101,54 +103,65 @@ def _claim(job_id: uuid.UUID) -> Job | None:
 
                 discard_unpublished(db, job, get_settings())
             job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
+            cancelled_row = (job.status, job.stage, job.progress, job.detail, job.error, job.result)
+        elif job.kind == "studio_drive_import" and job.stage == "awaiting_drive_upload":
             return None
-        if job.kind == "studio_drive_import" and job.stage == "awaiting_drive_upload":
-            return None
-        if job.stage in {"awaiting_upload", "receiving_upload"} and (job.options or {}).get("_direct_artifact"):
+        elif job.stage in {"awaiting_upload", "receiving_upload"} and (job.options or {}).get("_direct_artifact"):
             return None  # The signed PUT publishes the source and dispatches its own message.
-        if (
+        elif (
             job.status == JobStatus.RUNNING
             and job.heartbeat_at is not None
             and (utcnow() - job.heartbeat_at).total_seconds() < STALE_AFTER_S
         ):
             return None  # another worker is alive and working on it (e.g. a late broker redelivery)
-        capped = job.attempts >= max_attempts()
-        if capped:
-            # Every allowed run already started and none finished: a redelivered message or a reaper re-queue.
-            job.status, job.finished_at = JobStatus.FAILED, utcnow()
-            job.error = job.error or WORKER_LOST_ERROR
-            job.detail = "attempt limit reached"
-            attempts = job.attempts
-            if job.kind == "owned_composition":
-                from video_studio.studio.owned_composition import discard_unpublished as discard_cut
-
-                discard_cut(db, job, get_settings().data_dir)
         else:
-            if job.status == JobStatus.QUEUED:
-                from video_studio.db import Tenant
-                from video_studio.usage import plan_for
+            capped = job.attempts >= max_attempts()
+            if capped:
+                # Every allowed run already started and none finished: a redelivered message or a reaper re-queue.
+                job.status, job.finished_at = JobStatus.FAILED, utcnow()
+                job.error = job.error or WORKER_LOST_ERROR
+                job.detail = "attempt limit reached"
+                attempts = job.attempts
+                if job.kind == "owned_composition":
+                    from video_studio.studio.owned_composition import discard_unpublished as discard_cut
 
-                tenant = db.execute(select(Tenant).where(Tenant.id == job.tenant_id).with_for_update()).scalar_one()
-                running = (
-                    db.scalar(
-                        select(func.count())
-                        .select_from(Job)
-                        .where(Job.tenant_id == job.tenant_id, Job.status == JobStatus.RUNNING)
+                    discard_cut(db, job, get_settings().data_dir)
+                capped_row = (job.status, job.stage, job.progress, job.detail, job.error, job.result)
+            else:
+                if job.status == JobStatus.QUEUED:
+                    from video_studio.db import Tenant
+                    from video_studio.usage import plan_for
+
+                    tenant = db.execute(select(Tenant).where(Tenant.id == job.tenant_id).with_for_update()).scalar_one()
+                    running = (
+                        db.scalar(
+                            select(func.count())
+                            .select_from(Job)
+                            .where(Job.tenant_id == job.tenant_id, Job.status == JobStatus.RUNNING)
+                        )
+                        or 0
                     )
-                    or 0
-                )
-                if running >= plan_for(tenant).max_concurrent_jobs:
-                    raise JobDeferred(str(job_id))
-            job.status = JobStatus.RUNNING
-            job.heartbeat_at = utcnow()
-            job.attempts += 1
-            job.started_at = job.started_at or utcnow()
-            job.error = None
-            db.flush()
-            db.expunge(job)
-    if capped:
+                    if running >= plan_for(tenant).max_concurrent_jobs:
+                        raise JobDeferred(str(job_id))
+                job.status = JobStatus.RUNNING
+                job.heartbeat_at = utcnow()
+                job.attempts += 1
+                job.started_at = job.started_at or utcnow()
+                job.error = None
+                db.flush()
+                db.expunge(job)
+    if cancelled_row is not None:
+        _emit_update(job_id, {"status": JobStatus.CANCELLED}, cancelled_row)
+        return None
+    if capped_row is not None:
+        _emit_update(job_id, {"status": JobStatus.FAILED}, capped_row)
         _report_worker_lost([job_id], attempts)
         return None
+    _emit_update(
+        job_id,
+        {"status": JobStatus.RUNNING},
+        (job.status, job.stage, job.progress, job.detail, job.error, job.result),
+    )
     return job
 
 
@@ -201,7 +214,11 @@ def reap_stale(stale_after_s: int = STALE_AFTER_S) -> list[uuid.UUID]:
             .returning(Job.id)
         ).all()
     _report_worker_lost([r[0] for r in failed])
+    for r in failed:
+        _publish_terminal(r[0], JobStatus.FAILED, detail="attempt limit reached", error=WORKER_LOST_ERROR)
     ids = [r[0] for r in rows]
+    for jid in ids:
+        _publish_terminal(jid, JobStatus.QUEUED, detail="worker lost; re-queued")
     if ids:
         log.warning("re-queued %d stale running job(s): %s", len(ids), ", ".join(str(i)[:8] for i in ids))
     return ids
@@ -284,9 +301,82 @@ class _Heartbeat:
         self._thread.join(timeout=5)
 
 
+_EVENT_KEYS = frozenset({"status", "stage", "progress", "detail"})
+
+
+def _emit_update(job_id: uuid.UUID, values: dict[str, object], row: tuple) -> None:
+    """Publish a committed job state update to Redis SSE stream/pub-sub and opt-in stage webhooks."""
+    from video_studio.job_events import publish_job_event
+
+    row_status, row_stage, row_progress, row_detail, row_error, row_result = row
+    status_str = row_status.value if isinstance(row_status, JobStatus) else str(row_status)
+    if "status" in values:
+        event = f"job.{status_str}"
+    elif "stage" in values and values["stage"] is not None:
+        event = "job.stage"
+    else:
+        event = "job.progress"
+    progress_val = float(row_progress or 0.0)
+    publish_job_event(
+        job_id,
+        event,
+        status=status_str,
+        stage=row_stage,
+        progress=progress_val,
+        detail=row_detail,
+        error=row_error,
+        result=row_result,
+    )
+    if event == "job.stage" and row_stage:
+        from video_studio.webhooks import enqueue_stage_webhook
+
+        enqueue_stage_webhook(
+            job_id,
+            str(row_stage),
+            get_settings(),
+            progress=progress_val,
+            detail=row_detail,
+        )
+
+
+def _publish_terminal(
+    job_id: uuid.UUID,
+    status: JobStatus,
+    *,
+    stage: str | None = None,
+    progress: float = 0.0,
+    detail: str | None = None,
+    error: str | None = None,
+    result: dict | None = None,
+) -> None:
+    from video_studio.job_events import publish_job_event
+
+    publish_job_event(
+        job_id,
+        f"job.{status.value}",
+        status=status.value,
+        stage=stage,
+        progress=progress,
+        detail=detail,
+        error=error,
+        result=result,
+    )
+
+
 def _set(job_id: uuid.UUID, **values: object) -> None:
+    if not _EVENT_KEYS.intersection(values):
+        with session_scope() as db:
+            db.execute(update(Job).where(Job.id == job_id).values(**values))
+        return
     with session_scope() as db:
-        db.execute(update(Job).where(Job.id == job_id).values(**values))
+        row = db.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(**values)
+            .returning(Job.status, Job.stage, Job.progress, Job.detail, Job.error, Job.result)
+        ).one_or_none()
+    if row is not None:
+        _emit_update(job_id, values, row)
 
 
 def _cancel_requested(job_id: uuid.UUID) -> bool:
@@ -365,8 +455,19 @@ def _attempt_conditions(job: Job):
 
 
 def _set_attempt(job: Job, **values: object) -> None:
+    if not _EVENT_KEYS.intersection(values):
+        with session_scope() as db:
+            db.execute(update(Job).where(*_attempt_conditions(job)).values(**values))
+        return
     with session_scope() as db:
-        db.execute(update(Job).where(*_attempt_conditions(job)).values(**values))
+        row = db.execute(
+            update(Job)
+            .where(*_attempt_conditions(job))
+            .values(**values)
+            .returning(Job.status, Job.stage, Job.progress, Job.detail, Job.error, Job.result)
+        ).one_or_none()
+    if row is not None:
+        _emit_update(job.id, values, row)
 
 
 def _attempt_inactive(job: Job) -> bool:
@@ -399,6 +500,7 @@ def _run_scoped_studio_job(job: Job, settings: Settings, final_attempt: bool) ->
         log.exception("Studio delivery failed for job %s", job.id)
         status, error = JobStatus.FAILED, "The Studio job failed."
 
+    final_row = None
     with session_scope() as db:
         active = db.scalar(select(Job).where(Job.id == job.id, Job.tenant_id == job.tenant_id).with_for_update())
         if active is None:
@@ -415,6 +517,9 @@ def _run_scoped_studio_job(job: Job, settings: Settings, final_attempt: bool) ->
             active.finished_at = utcnow()
         if status == JobStatus.SUCCEEDED:
             active.result, active.stage, active.progress, active.detail = result, None, 1.0, "done"
+        final_row = (active.status, active.stage, active.progress, active.detail, active.error, active.result)
+    if final_row is not None:
+        _emit_update(job.id, {"status": status}, final_row)
     if status == JobStatus.QUEUED:
         raise RetryableJobError(error)
     return status

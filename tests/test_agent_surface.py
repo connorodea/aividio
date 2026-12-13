@@ -67,14 +67,14 @@ def test_no_tool_reaches_the_agents_own_controls_or_money():
     names = {t.name for t in tools.TOOLS}
     assert not names & {"set_grants", "set_tool_modes", "create_checkout", "get_webhook_secret", "create_upload"}
     fields = {f for t in tools.TOOLS for f in t.params.model_fields}
-    assert not fields & {"tenant_id", "webhook_url", "url", "api_key", "granted_tools", "modes"}
+    assert not fields & {"tenant_id", "webhook_url", "webhook_events", "url", "api_key", "granted_tools", "modes"}
 
 
 @pytest.mark.parametrize(
     ("request_model", "tool", "left_out"),
     [
-        # webhook_url makes the server call out; a source upload and its options are the caption_upload tool.
-        (api.JobCreate, "create_job", {"webhook_url", "source_upload_id", "captions"}),
+        # Webhook delivery stays with the user; a source upload and its options are the caption_upload tool.
+        (api.JobCreate, "create_job", {"webhook_url", "webhook_events", "source_upload_id", "captions"}),
         (draft_api.DraftRender, "render_draft", set()),
         (draft_api.DraftCreate, "create_draft", set()),
         (draft_api.DraftUpdate, "update_draft", set()),

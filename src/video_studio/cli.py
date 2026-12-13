@@ -448,19 +448,9 @@ def _login(args: argparse.Namespace) -> int:
 
 
 def _watch(client, job_id: str, console) -> dict:
-    from rich.live import Live
+    from video_studio.cli_job_events import watch_job
 
-    from video_studio.tui import progress_panel
-
-    started, tick = time.monotonic(), 0
-    job = client.job(job_id)
-    with Live(progress_panel(job, started, tick), console=console, refresh_per_second=8) as live:
-        while job["status"] not in TERMINAL:
-            time.sleep(0.4)
-            tick += 1
-            job = client.job(job_id)
-            live.update(progress_panel(job, started, tick))
-    return job
+    return watch_job(client, job_id, console)
 
 
 def _slug(text: str) -> str:
@@ -581,6 +571,8 @@ def _make(args: argparse.Namespace) -> int:
         args.topic, args.idempotency_key, args.template, **extra, **_voice_kwargs(args), **_caption_kwargs(args)
     )
     console.print(f"created job [magenta]{job['id']}[/] with template [bold]{job['template']}[/]")
+    if not getattr(args, "wait", True):
+        return 0
     return finish_job(c, job["id"], console, Path(args.out), args.open)
 
 
@@ -990,6 +982,8 @@ def _export(args: argparse.Namespace) -> int:
     c = _client()
     job = c.export(args.job_id, args.preset)
     console.print(f"export job [magenta]{job['id']}[/] ({args.preset})")
+    if not getattr(args, "wait", True):
+        return 0
     job = _watch(c, job["id"], console)
     if job["status"] != "succeeded":
         console.print(f"[red]export {job['status']}:[/] {job.get('error') or ''}")
@@ -1606,6 +1600,7 @@ def subcommands(
 def _register_groups(sub: argparse._SubParsersAction) -> None:
     for name in GROUP_MODULES:
         importlib.import_module(f"video_studio.cli_{name}").register(sub)
+    importlib.import_module("video_studio.cli_job_events").register(sub)
 
 
 _COMMAND_ALIASES: dict[str, str] = {
@@ -1726,6 +1721,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="narrate with your own recording (.wav/.mp3/.m4a/.flac) instead of TTS; captions and scenes follow it",
     )
+    p.add_argument(
+        "--wait",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="wait for the job to finish via SSE, falling back to polling (--no-wait returns after queueing)",
+    )
     p.set_defaults(func=_make)
 
     p = sub.add_parser("caption", help="Caption your own talking-head video: cuts pauses, zooms, animated captions")
@@ -1819,6 +1820,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--preset", required=True, choices=["vertical", "square", "landscape"])
     p.add_argument("--out", default="videos")
     p.add_argument("--open", action="store_true")
+    p.add_argument(
+        "--wait",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="wait for the export to finish via SSE, falling back to polling (--no-wait returns after queueing)",
+    )
     p.set_defaults(func=_export)
 
     p = sub.add_parser("experiment", help="A/B test templates on one topic")
@@ -1953,7 +1960,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--open", action="store_true")
     p.set_defaults(func=_show)
 
-    p = sub.add_parser("jobs", help="List recent jobs")
+    p = sub.add_parser("jobs", help="List recent jobs, or stream live events (`jobs events ID`)")
     p.add_argument("--limit", type=limit_1_100, default=20)
     p.set_defaults(func=_jobs)
 

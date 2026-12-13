@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 
 def _failed_attempt(job: Job, retry: bool, error: str) -> JobStatus:
+    final_row = None
     with session_scope() as db:
         current = db.scalar(select(Job).where(Job.id == job.id).with_for_update())
         if current is None:
@@ -36,6 +37,11 @@ def _failed_attempt(job: Job, retry: bool, error: str) -> JobStatus:
         else:
             current.status, current.error, current.finished_at = JobStatus.FAILED, error, utcnow()
         status = current.status
+        final_row = (current.status, current.stage, current.progress, current.detail, current.error, current.result)
+    if final_row is not None:
+        from video_studio.jobs import _emit_update
+
+        _emit_update(job.id, {"status": status}, final_row)
     if status == JobStatus.QUEUED:
         raise RetryableJobError(error)
     return status
@@ -113,6 +119,7 @@ def finish(claim: Job, settings: Settings, root: Path, staging: Path, summary: d
     from video_studio.descript_publish import SharingWithdrawn, pin_render
     from video_studio.studio_api import owned_project
 
+    final_row = None
     with session_scope() as db:
         project = owned_project(db, claim.tenant_id, UUID(summary["project_id"]), lock=True)
         job = db.scalar(select(Job).where(Job.id == claim.id, Job.tenant_id == project.tenant_id).with_for_update())
@@ -121,14 +128,27 @@ def finish(claim: Job, settings: Settings, root: Path, staging: Path, summary: d
         now = utcnow()
         if job.cancel_requested:
             job.status, job.finished_at = JobStatus.CANCELLED, now
-            return job.status
-        _promote(job, settings, root, staging)
-        job.result = {key: value for key, value in summary.items() if key != "usage"}
-        job.status, job.finished_at, job.stage, job.progress, job.detail = JobStatus.SUCCEEDED, now, None, 1.0, "done"
-        try:
-            pin_render(db, project, job, historical=True)
-        except SharingWithdrawn:
-            job.status, job.result, job.detail = JobStatus.CANCELLED, None, "Sharing withdrawn."
-            return job.status
-        meter.record(db, project.tenant_id, summary["usage"], job.id, project.id)
-        return job.status
+            final_row = (job.status, job.stage, job.progress, job.detail, job.error, job.result)
+        else:
+            _promote(job, settings, root, staging)
+            job.result = {key: value for key, value in summary.items() if key != "usage"}
+            job.status, job.finished_at, job.stage, job.progress, job.detail = (
+                JobStatus.SUCCEEDED,
+                now,
+                None,
+                1.0,
+                "done",
+            )
+            try:
+                pin_render(db, project, job, historical=True)
+            except SharingWithdrawn:
+                job.status, job.result, job.detail = JobStatus.CANCELLED, None, "Sharing withdrawn."
+                final_row = (job.status, job.stage, job.progress, job.detail, job.error, job.result)
+            else:
+                meter.record(db, project.tenant_id, summary["usage"], job.id, project.id)
+                final_row = (job.status, job.stage, job.progress, job.detail, job.error, job.result)
+    if final_row is not None:
+        from video_studio.jobs import _emit_update
+
+        _emit_update(claim.id, {"status": final_row[0]}, final_row)
+    return final_row[0]

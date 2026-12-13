@@ -26,7 +26,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from video_studio.config import Settings
-from video_studio.db import TERMINAL, Job, WebhookDelivery, WebhookSecret, session_scope, utcnow
+from video_studio.db import (
+    TERMINAL,
+    Job,
+    WebhookDelivery,
+    WebhookEventDelivery,
+    WebhookSecret,
+    session_scope,
+    utcnow,
+)
 from video_studio.providers import netguard
 from video_studio.providers.base import ProviderError
 from video_studio.tenant_secrets import SecretError, open_, seal
@@ -79,6 +87,10 @@ def target_problem(db: Session, tenant_id: uuid.UUID, url: str) -> str | None:
 
 def url_of(db: Session, job_id: uuid.UUID) -> str | None:
     return db.scalar(select(WebhookDelivery.url).where(WebhookDelivery.job_id == job_id))
+
+
+def stage_events_of(db: Session, job_id: uuid.UUID) -> bool:
+    return bool(db.scalar(select(WebhookDelivery.stage_events).where(WebhookDelivery.job_id == job_id)))
 
 
 def rotate_secret(db: Session, settings: Settings, tenant_id: uuid.UUID) -> tuple[str, datetime]:
@@ -135,6 +147,70 @@ def payload(delivery_id: uuid.UUID, job: Job, settings: Settings) -> dict:
         if error:
             event["job"]["error"] = "creative render failed"
     return event
+
+
+def stage_payload(
+    delivery_id: uuid.UUID,
+    job: Job,
+    settings: Settings,
+    *,
+    stage: str,
+    progress: float | None = None,
+    detail: str | None = None,
+    timestamp: str | None = None,
+) -> dict:
+    """Typed `job.stage` webhook payload delivered when a job opts into stage webhooks."""
+    base = settings.public_base_url.rstrip("/")
+    topic = job.topic
+    actual_detail = job.detail if detail is None else detail
+    if job.kind == "studio_import":
+        from video_studio.studio.import_source import public_text
+
+        topic = public_text(topic, "Media import")
+        actual_detail = public_text(actual_detail, "Importing media")
+    actual_progress = float(job.progress if progress is None else progress)
+    event = {
+        "id": str(delivery_id),
+        "event": "job.stage",
+        "stage": stage,
+        "progress": actual_progress,
+        "detail": actual_detail,
+        "timestamp": timestamp or utcnow().isoformat(),
+        "job": {
+            "id": str(job.id),
+            "status": job.status.value,
+            "stage": stage,
+            "progress": actual_progress,
+            "detail": actual_detail,
+            "topic": topic,
+            "template": job.template,
+            "created_at": job.created_at.isoformat(),
+            "url": f"{base}/v1/jobs/{job.id}",
+            "events_url": f"{base}/v1/jobs/{job.id}/events",
+        },
+    }
+    if job.kind == CREATIVE_RENDER_KIND and job.batch_id is not None:
+        event["job"]["batch_id"] = str(job.batch_id)
+    return event
+
+
+def send_signed(
+    url: str,
+    secret: str,
+    delivery_id: uuid.UUID,
+    event_name: str,
+    document: dict,
+) -> tuple[int | None, str | None, bool]:
+    """Serialize, sign with X-VS-Signature, and deliver one webhook through the SSRF-checked path."""
+    body = json.dumps(document, separators=(",", ":")).encode()
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "VideoStudio-Webhook/1",
+        "X-VS-Delivery": str(delivery_id),
+        "X-VS-Event": event_name,
+        "X-VS-Signature": sign(secret, int(time.time()), body),
+    }
+    return _attempt(url, body, headers)
 
 
 def _post(url: str, body: bytes, headers: dict[str, str]) -> int:
@@ -255,8 +331,139 @@ def _record(delivery_id: uuid.UUID, attempts: int, code: int | None, error: str 
     return status
 
 
+def enqueue_stage_webhook(
+    job_id: uuid.UUID,
+    stage: str,
+    settings: Settings,
+    *,
+    progress: float | None = None,
+    detail: str | None = None,
+    timestamp: str | None = None,
+) -> uuid.UUID | None:
+    """Queue a durable `job.stage` webhook delivery when this job opted into stage webhooks.
+
+    Returns the delivery UUID if queued, or None when the job has no webhook or stage webhooks are off.
+    Never raises so a webhook issue cannot fail a running job.
+    """
+    try:
+        with session_scope() as db:
+            row = db.execute(
+                select(WebhookDelivery, Job)
+                .join(Job, Job.id == WebhookDelivery.job_id)
+                .where(
+                    WebhookDelivery.job_id == job_id,
+                    WebhookDelivery.stage_events.is_(True),
+                    WebhookDelivery.descript_target.is_(None),
+                )
+            ).one_or_none()
+            if row is None:
+                return None
+            delivery, job = row
+            delivery_id = uuid.uuid4()
+            document = stage_payload(
+                delivery_id,
+                job,
+                settings,
+                stage=stage,
+                progress=progress,
+                detail=detail,
+                timestamp=timestamp,
+            )
+            db.add(
+                WebhookEventDelivery(
+                    id=delivery_id,
+                    job_id=job.id,
+                    tenant_id=delivery.tenant_id,
+                    url=delivery.url,
+                    event="job.stage",
+                    payload=document,
+                )
+            )
+            return delivery_id
+    except Exception:
+        log.warning("job %s: failed to enqueue job.stage webhook for stage %s", job_id, stage, exc_info=True)
+        return None
+
+
+def _claim_stage_events(now: datetime) -> list[dict]:
+    """Lease due opt-in mid-job webhook events (such as job.stage) with SKIP LOCKED."""
+    with session_scope() as db:
+        rows = db.scalars(
+            select(WebhookEventDelivery)
+            .where(
+                WebhookEventDelivery.status == "pending",
+                WebhookEventDelivery.next_attempt_at <= now,
+            )
+            .order_by(WebhookEventDelivery.next_attempt_at, WebhookEventDelivery.created_at)
+            .limit(BATCH)
+            .with_for_update(skip_locked=True)
+        ).all()
+        claimed = []
+        for delivery in rows:
+            if delivery.attempts >= MAX_ATTEMPTS:
+                delivery.status = "failed"
+                continue
+            delivery.attempts += 1
+            delivery.next_attempt_at = now + timedelta(seconds=LEASE_S)
+            claimed.append(
+                {
+                    "id": delivery.id,
+                    "tenant_id": delivery.tenant_id,
+                    "url": delivery.url,
+                    "event": delivery.event,
+                    "payload": delivery.payload,
+                    "attempts": delivery.attempts,
+                    "sealed": db.scalar(
+                        select(WebhookSecret.sealed).where(WebhookSecret.tenant_id == delivery.tenant_id)
+                    ),
+                }
+            )
+        db.flush()
+        return claimed
+
+
+def _record_stage_event(delivery_id: uuid.UUID, attempts: int, code: int | None, error: str | None, retry: bool) -> str:
+    now = utcnow()
+    if error is None:
+        status = "delivered"
+    elif retry and attempts < MAX_ATTEMPTS:
+        status = "pending"
+    else:
+        status = "failed"
+    with session_scope() as db:
+        delivery = db.get(WebhookEventDelivery, delivery_id, with_for_update=True)
+        if delivery is None:
+            return status
+        if delivery.attempts != attempts or delivery.status != "pending":
+            return delivery.status
+        delivery.status, delivery.last_status_code, delivery.last_error = status, code, error
+        if status == "delivered":
+            delivery.delivered_at = now
+        elif status == "pending":
+            delivery.next_attempt_at = now + timedelta(seconds=BACKOFF_S[attempts - 1])
+    return status
+
+
+def deliver_stage_due(settings: Settings) -> int:
+    """Send every due opt-in mid-job webhook event (`job.stage`) through the signed webhook path."""
+    claimed = _claim_stage_events(utcnow())
+    for item in claimed:
+        try:
+            if item["sealed"] is None:
+                raise SecretError("no signing secret")
+            secret = open_(settings.signing_secret, item["tenant_id"], item["sealed"])
+        except SecretError:
+            log.warning("stage webhook %s: signing secret unavailable", item["id"])
+            _record_stage_event(item["id"], item["attempts"], None, "signing secret unavailable", True)
+            continue
+        code, error, retry = send_signed(item["url"], secret, item["id"], item["event"], item["payload"])
+        status = _record_stage_event(item["id"], item["attempts"], code, error, retry)
+        log.info("stage webhook %s attempt %d: %s (%s)", item["id"], item["attempts"], status, code or error)
+    return len(claimed)
+
+
 def deliver_due(settings: Settings) -> int:
-    """One sweep: send every due webhook and record each outcome. Returns how many were attempted."""
+    """One sweep: send every due terminal and stage webhook and record each outcome. Returns how many were attempted."""
     claimed = _claim(utcnow())
     for item in claimed:
         try:
@@ -289,16 +496,9 @@ def deliver_due(settings: Settings) -> int:
                 continue
         else:
             document = payload(item["id"], job, settings)
-        body = json.dumps(document, separators=(",", ":")).encode()
-        headers = {
-            "Content-Type": "application/json",
-            "User-Agent": "VideoStudio-Webhook/1",
-            "X-VS-Delivery": str(item["id"]),
-            "X-VS-Event": f"job.{item['job'].status.value}",
-            "X-VS-Signature": sign(secret, int(time.time()), body),
-        }
-        code, error, retry = _attempt(url, body, headers)
+        code, error, retry = send_signed(url, secret, item["id"], f"job.{item['job'].status.value}", document)
         status = _record(item["id"], item["attempts"], code, error, retry)
         # The URL can carry the tenant's own token, so it is not logged.
         log.info("webhook %s attempt %d: %s (%s)", item["id"], item["attempts"], status, code or error)
-    return len(claimed)
+    stage_count = deliver_stage_due(settings)
+    return len(claimed) + stage_count

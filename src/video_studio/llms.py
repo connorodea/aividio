@@ -12,8 +12,8 @@ Requests and responses are JSON. A 429 carries Retry-After. Another tenant's res
 
 ## Make a video
 
-1. POST /v1/jobs with {{"topic": "How tides work"}}. Optional: template, voice, speed, visuals, script, transition, effects, webhook_url. The answer is 202 with the job `id`. Send an Idempotency-Key header to retry safely.
-2. Wait: pass webhook_url, or poll GET /v1/jobs/{{id}} until status is succeeded, failed or cancelled. A render takes minutes, so poll no faster than every 10 s.
+1. POST /v1/jobs with {{"topic": "How tides work"}}. Optional: template, voice, speed, visuals, script, transition, effects, webhook_url, webhook_events. The answer is 202 with the job `id`. Send an Idempotency-Key header to retry safely.
+2. Wait: stream live SSE progress from GET /v1/jobs/{{id}}/events (supports Last-Event-ID resume, 15 s heartbeats, closes on terminal state) or `video-studio jobs events <id> [--json] [--from-event-id ID]` (exits 0 succeeded, 1 failed, 10 cancelled), pass webhook_url, or poll GET /v1/jobs/{{id}} until status is succeeded, failed or cancelled. A render takes minutes, so poll no faster than every 10 s. `video-studio make --wait` and `video-studio export --wait` prefer SSE and fall back to polling.
 3. GET /v1/jobs/{{id}}/files returns download links for the video and its captions.
 
 Options: GET /v1/templates, GET /v1/voices, GET /v1/visuals, GET /v1/transitions, GET /v1/caption-styles.
@@ -29,6 +29,7 @@ Long work is a job: GET /v1/jobs/<id> with wait_s=25 waits up to 25 s. POST .../
 ## Webhooks
 
 POST /v1/webhooks/secret once and store the secret; it is shown one time. A job with webhook_url gets one signed POST when it finishes.
+Opt into signed job.stage webhooks per API key or tenant via PUT /v1/webhooks/config (GET /v1/webhooks/config reads current flags) or per job via webhook_events.
 X-VS-Signature is `t=<unix seconds>,v1=<hex>`: HMAC-SHA256 with the secret over `<t>.<raw body>`. Deliveries can repeat: dedupe on X-VS-Delivery.
 Delivery state: GET /v1/jobs/{{id}}/webhook.
 

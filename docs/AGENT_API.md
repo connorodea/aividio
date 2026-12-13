@@ -24,7 +24,7 @@ Route reference: [API.md](API.md#studio-edit-media-by-editing-its-words). What t
 | Short clips from long media | `POST .../clips`: the clip finder picks 9:16 highlights from the current cut, each rendered with captions | done |
 | Timeline export | `GET .../timeline?format=otio\|fcpxml\|edl`; a render also writes all three | done, not opened in a real editor |
 | Render and signed links | `POST .../render`, then `GET /v1/jobs/{id}/files` | done |
-| Jobs: list, get, wait, cancel | `GET /v1/jobs`, `GET /v1/jobs/{id}?wait_s=25`, `POST /v1/jobs/{id}/cancel` | done |
+| Jobs: list, get, wait, stream, cancel | `GET /v1/jobs`, `GET /v1/jobs/{id}?wait_s=25`, `GET /v1/jobs/{id}/events` (SSE), `POST /v1/jobs/{id}/cancel` | done |
 | Whole animated video from a topic | `POST /v1/studio/animations`, behind `VS_STUDIO_ANIMATION` (off by default) | done with the `fake` backend; real generator unverified |
 | Voice clean-up | `POST .../cleanup`: high-pass, denoise, speech EQ, two-pass loudness; a new project | done |
 | Phrase re-voice | `POST .../revoice`: the new text spoken by a TTS voice and spliced in with a crossfade | partial (see below) |
@@ -141,12 +141,19 @@ The job has `kind` (`video`, `studio_transcribe`, `studio_render`, `studio_clips
 curl -s -X POST $URL/v1/studio/projects/$P/render -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
      -H 'Idempotency-Key: render-1' -d '{"caption_style":"pop"}'                    # 202, the job
 curl -s "$URL/v1/jobs/$JOB?wait_s=25" -H "Authorization: Bearer $KEY"               # holds up to 25 s
+curl -N "$URL/v1/jobs/$JOB/events" -H "Authorization: Bearer $KEY"                  # live SSE stream
 curl -s $URL/v1/jobs/$JOB/files -H "Authorization: Bearer $KEY"                      # signed links
 curl -s -X POST $URL/v1/jobs/$JOB/cancel -H "Authorization: Bearer $KEY"
 ```
 
 `wait_s` is at most 30. The server lets 16 requests wait at once; past that a request gets the job's state at once, so
-a client asks again. An `Idempotency-Key` makes a retry the same job (a different body with the same key is `409`).
+a client asks again. For real-time stage and progress updates without polling, open `GET /v1/jobs/{id}/events`
+(`text/event-stream`): it holds no database connection while streaming, emits `: heartbeat` comments every 15 s,
+supports `Last-Event-ID` resume from a bounded Redis stream, and closes automatically once the job reaches
+`succeeded`, `failed`, or `cancelled`. Python clients can iterate `Client.job_events(job_id, last_event_id=...)`.
+Agents using webhooks can also opt into signed `job.stage` webhooks via `PUT /v1/webhooks/config` (per key or tenant)
+or `webhook_events: ["job.stage"]` on `POST /v1/jobs`. An `Idempotency-Key` makes a retry the same job (a different
+body with the same key is `409`).
 
 ## Editing by words
 

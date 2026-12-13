@@ -230,6 +230,7 @@ Request body (`application/json`, required) — `JobCreate`:
 | `transition` | string | no | Scene transition, default `"auto"` (the template's own). `"none"` = hard cuts. `"film-burn"`, `"film-gate"`, `"glitch"` = FilmFusion pack transitions (need `effects: true`; without the pack the template's plain transition is used and `result.warnings` says so). Any other name from `GET /v1/transitions` is a plain ffmpeg xfade (`fade`, `dissolve`, `slideup`, `circleopen`, …) that needs no pack. Unknown name: `422`. Topic jobs only |
 | `effects` | boolean | no | Default `true`: the template's effects preset from the FilmFusion pack (colour grade, film/VHS texture, caption font, SFX, music bed). `false` = none of these; transitions still follow `transition`. When the server has no pack, the video still renders, with plain xfade transitions, and `result.warnings` says so. Topic jobs only |
 | `webhook_url` | string | no | `https` URL, at most 2048 characters, no username or password, host resolving to public addresses only (`422` otherwise). Needs a signing secret first (`422` without one). Gets one signed `POST` when the job finishes; see [Webhooks](#webhooks). An `Idempotency-Key` replay with a different URL is `409` |
+| `webhook_events` | string[] | no | Opt-in event list for `webhook_url`: `"job.terminal"` and/or `"job.stage"` (requires `webhook_url`, `422` otherwise). When omitted, inherits the authenticating API key's `key_stage_events` and the tenant's `stage_events` setting from `PUT /v1/webhooks/config` (both default off). An `Idempotency-Key` replay with different `webhook_events` is `409` |
 | `voice` | string | no | A voice `id` from `GET /v1/voices`; not with `source_upload_id`. Default: the template's voice (`voice` in `GET /v1/templates`) when it is installed on this server, else the server's voice (`VS_KOKORO_VOICE`); an espeak server ignores template voices. A voice that is not installed is `422`; so is any voice on a server that narrates with espeak (`VS_TTS_PROVIDER=espeak`): espeak voices are not mapped to Kokoro ones, so a job never silently gets a voice the caller did not pick. A `voicebox:<profile id>` voice narrates with the tenant's own Voicebox server (see [Voicebox](#voicebox-bring-your-own-voices)); it needs a saved connection that lists that profile (`422` otherwise, `503` when the Voicebox cannot be reached). Echoed in `JobOut.options.voice` |
 | `voiceover_upload_id` | string (uuid) | no | A `ready` audio upload (`kind: "audio"`, see [Voiceovers](#voiceovers)) that narrates the video instead of text-to-speech. Needs `topic` (the title and fallback footage search term); not with `source_upload_id`, `script`, `voice` or `speed` (`422`). Another tenant's or an unknown upload is `404`; one that is not `ready` is `409`; a video upload, a voiceover longer than the plan's video length minus the template's closing hold (`tail_ms`, 400–1200 ms), or a server without speech recognition (the `asr` extra) is `422`. Echoed in `JobOut.options.voiceover_upload_id`; an `Idempotency-Key` replay with a different one is `409` |
 | `caption_style` | string | no | A caption style `id` from `GET /v1/caption-styles`; not with `source_upload_id` (uploads use `captions.style`). Replaces the template's static captions with that style's animated caption track, timed per word (Whisper word timings when the `asr` extra is installed, else the cue's time shared by word length). Default (omitted): the template's own captions, exactly as before. Burned-in captions are on either way. Unknown id is `422`. A job with a caption style runs the one-shot pipeline even when `VS_PIPELINE=director` |
@@ -788,8 +789,31 @@ Each delivery is a `POST` with a JSON body:
 }
 ```
 
-Headers: `X-VS-Event` (`job.succeeded`, `job.failed`, `job.cancelled`), `X-VS-Delivery` (the delivery id, the same on
+Headers: `X-VS-Event` (`job.succeeded`, `job.failed`, `job.cancelled`, or opt-in `job.stage`), `X-VS-Delivery` (the delivery id, the same on
 every retry) and `X-VS-Signature`.
+
+**Opt-in stage webhooks (`job.stage`):** off by default so existing receivers only see terminal callbacks. Opt in per
+API key (`PUT /v1/webhooks/config` with `{"key_stage_events": true}`), per tenant webhook config
+(`{"stage_events": true}`), or per job (`POST /v1/jobs` with `"webhook_events": ["job.stage"]`). Pass
+`"webhook_events": ["job.terminal"]` on a job to keep terminal-only delivery when key or tenant stage webhooks are on.
+Each stage transition sends a signed `POST` with `X-VS-Event: job.stage` through the same SSRF-checked, retried path:
+
+```json
+{
+  "id": "<delivery id>",
+  "event": "job.stage",
+  "stage": "media",
+  "progress": 0.12,
+  "detail": "fetching visuals",
+  "timestamp": "...",
+  "job": {
+    "id": "<job id>", "status": "running", "stage": "media", "progress": 0.12, "detail": "fetching visuals",
+    "topic": "How tides work", "template": "bold", "created_at": "...",
+    "url": "https://<your server>/v1/jobs/<job id>",
+    "events_url": "https://<your server>/v1/jobs/<job id>/events"
+  }
+}
+```
 
 **Verify the signature** on the raw body. `X-VS-Signature` is `t=<unix seconds>,v1=<hex>`, where `v1` is
 HMAC-SHA256 with your secret over `<t>.<raw body>`. Refuse a `t` older than 5 minutes.
@@ -822,9 +846,21 @@ is stored encrypted; changing the server's `VS_SIGNING_SECRET` makes it unreadab
 
 `{"configured": true, "created_at": "..."}`. Never returns the secret.
 
+### `GET /v1/webhooks/config`
+
+Returns opt-in stage webhook settings for the tenant and the authenticating API key:
+`{"configured": bool, "stage_events": bool, "key_stage_events": bool}`. Both flags default to `false`.
+
+### `PUT /v1/webhooks/config`
+
+Body: `{"stage_events": bool?, "key_stage_events": bool?}` (provide at least one; `422` otherwise).
+Setting `stage_events` updates the tenant-wide webhook default and requires a signing secret first (`422` without one).
+Setting `key_stage_events` toggles stage webhook opt-in for the authenticating API key only. Returns the updated
+config object.
+
 ### `GET /v1/jobs/{job_id}/webhook`
 
-The delivery state of one job: `id`, `job_id`, `url`, `status` (`pending`, `delivered`, `failed`), `attempts`,
+The delivery state of one job: `id`, `job_id`, `url`, `stage_events`, `status` (`pending`, `delivered`, `failed`), `attempts`,
 `next_attempt_at` (only while `pending`), `last_status_code`, `last_error` (a fixed phrase such as `timed out` or
 `non-2xx response`) and `delivered_at`. `404` for a job with no webhook and for another tenant's job.
 
@@ -1859,6 +1895,28 @@ Responses: `200` — `JobOut`; `422` — validation error (e.g. malformed uuid).
 
 ```bash
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/jobs/$JOB_ID"
+```
+
+### `GET /v1/jobs/{job_id}/events`
+
+Stream live stage, progress, and terminal events for one job as Server-Sent Events (`text/event-stream`).
+Auth and tenant isolation match `GET /v1/jobs/{job_id}` (`401` on bad key, `404` for unknown or another tenant's job,
+`422` on malformed uuid, `429` on read rate limit). The server releases its database connection immediately after
+authorizing and snapshotting the job, so no pooled database connection is held while streaming.
+
+Events are published from workers into a bounded per-job Redis stream (`XADD` with `MAXLEN`) and Redis pub/sub channel:
+
+- Event types: `job.queued`, `job.running`, `job.stage`, `job.progress`, `job.succeeded`, `job.failed`, `job.cancelled`.
+- Each frame carries `id: <redis stream id>` (when from Redis), `event: <type>`, and JSON `data` with
+  `event`, `job_id`, `status`, `stage`, `progress`, `detail`, `error`, `result`, and `timestamp`.
+- A comment heartbeat (`: heartbeat`) is sent every 15 seconds while idle to keep proxies and connections alive.
+- The stream closes automatically once a terminal event (`job.succeeded`, `job.failed`, or `job.cancelled`) is emitted,
+  or immediately with a terminal event if the job is already finished when the client connects.
+- Pass `Last-Event-ID: <id>` to resume after a disconnect; missed events are replayed in order from the bounded Redis
+  stream before live pub/sub events continue without duplicates.
+
+```bash
+curl -N -H "Authorization: Bearer $KEY" -H "Accept: text/event-stream" "$BASE/v1/jobs/$JOB_ID/events"
 ```
 
 ### `POST /v1/jobs/{job_id}/cancel`

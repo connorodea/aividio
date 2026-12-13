@@ -516,3 +516,39 @@ shot with an unknown charge. The service can omit its generation ID. The local d
 Studio stores legacy job receipts in `media/` and Director receipts in `director/candidates/`.
 
 [OpenRouter Images API](https://openrouter.ai/docs/guides/overview/multimodal/image-generation)
+
+## Stream live job events
+
+`video-studio jobs events <job_id>` opens the server's Server-Sent Events stream (`GET /v1/jobs/{id}/events`) and
+follows stage, progress, and terminal transitions without polling.
+
+```bash
+video-studio jobs events <job_id>                             # live stage/progress line
+video-studio jobs events <job_id> --json                      # NDJSON: one JSON event object per line on stdout
+video-studio jobs events <job_id> --from-event-id 1700-0      # resume via Last-Event-ID
+video-studio jobs events <job_id> --json --from-event-id 1700-0 | jq -c '{stage,progress,status}'
+```
+
+- **Human mode** shows a single live-updating line with status icon, job ID prefix, status, current stage, progress
+  percentage, elapsed time, and stage detail or failure reason.
+- **`--json` mode** writes NDJSON (one compact JSON object per line, flushed immediately) to stdout and sends all
+  errors to stderr, skipping SSE `: heartbeat` comments. Successful HTTP requests do not write access logs to stderr.
+- **`--from-event-id ID`** sends the `Last-Event-ID` header so the server replays missed events from its bounded Redis
+  stream before switching to live updates.
+
+### Exit codes (`video-studio jobs events`)
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Job reached `succeeded` |
+| `1` | Job reached `failed`, the stream ended before a terminal state, or an HTTP/transport error occurred |
+| `10` | Job reached `cancelled` |
+| `130` | Interrupted by user (`Ctrl-C`) |
+
+### SSE-preferred waiting on `make` and `export`
+
+`video-studio make --wait` and `video-studio export --wait` (the default; pass `--no-wait` to return immediately after
+queueing) prefer `GET /v1/jobs/{id}/events` when the server supports it and automatically fall back to polling
+`GET /v1/jobs/{id}` when the endpoint is unavailable (`404`, `405`, `406`, `501`, `502`, `503`, `504`) or if the stream
+closes before the job finishes.
+

@@ -293,6 +293,8 @@ class JobCreate(BaseModel):
     brand_kit_id: uuid.UUID | None = None
     # Called once when the job finishes (docs/API.md "Webhooks"); needs POST /v1/webhooks/secret first.
     webhook_url: str | None = Field(default=None, max_length=2048)
+    # Opt-in webhook event types for this job ("job.terminal", "job.stage"). None inherits key/tenant config.
+    webhook_events: list[Literal["job.terminal", "job.stage"]] | None = Field(default=None, min_length=1, max_length=2)
 
     @field_validator("webhook_url")
     @classmethod
@@ -303,6 +305,13 @@ class JobCreate(BaseModel):
         if problem:
             raise ValueError(problem)
         return v
+
+    @field_validator("webhook_events")
+    @classmethod
+    def _dedupe_webhook_events(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        return list(dict.fromkeys(v))
 
     @field_validator("caption_style")
     @classmethod
@@ -356,6 +365,8 @@ class JobCreate(BaseModel):
                 raise ValueError("a voiceover job's script and captions come from its audio; leave out script")
             if self.voice is not None or self.speed is not None:
                 raise ValueError("voice and speed do not apply to a job narrated by a voiceover")
+        if self.webhook_events is not None and self.webhook_url is None:
+            raise ValueError("webhook_events requires webhook_url")
         return self
 
     def look(self):
@@ -565,12 +576,30 @@ def _require_storage() -> None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "storage unavailable", {"Retry-After": "30"}) from exc
 
 
+def _resolve_stage_events(db: Session, tenant_id: uuid.UUID, request: Request | None, body: JobCreate) -> bool:
+    """Whether this job opts into `job.stage` webhooks: per-job webhook_events > key/tenant config > off."""
+    if body.webhook_url is None:
+        return False
+    if body.webhook_events is not None:
+        return "job.stage" in body.webhook_events
+    from video_studio.db import WebhookSecret
+
+    key_id = getattr(getattr(request, "state", None), "api_key_id", None)
+    key_row = db.get(ApiKey, key_id) if key_id is not None else None
+    if key_row is not None and key_row.stage_webhooks:
+        return True
+    secret_row = db.get(WebhookSecret, tenant_id)
+    return bool(secret_row is not None and secret_row.stage_events)
+
+
 @app.post("/v1/jobs", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
 def create_job(
     body: JobCreate,
     tenant_id: TenantId,
     db: DbSession,
     idempotency_key: Annotated[str | None, Header(max_length=128)] = None,
+    *,
+    request: Request = None,
 ) -> JobOut:
     from video_studio.worker import enqueue
 
@@ -580,10 +609,16 @@ def create_job(
             select(Job).where(Job.tenant_id == tenant_id, Job.idempotency_key == idempotency_key)
         ).scalar_one_or_none()
         if existing:
-            from video_studio.webhooks import url_of
+            from video_studio.webhooks import stage_events_of, url_of
 
             if url_of(db, existing.id) != body.webhook_url:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different webhook_url")
+            if (
+                body.webhook_url is not None
+                and body.webhook_events is not None
+                and stage_events_of(db, existing.id) != ("job.stage" in body.webhook_events)
+            ):
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with different webhook_events")
             if body.source_upload_id is not None or existing.source_upload_id is not None:
                 if existing.source_upload_id != body.source_upload_id:
                     raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different upload")
@@ -677,7 +712,14 @@ def create_job(
             from video_studio.db import WebhookDelivery
 
             db.flush()
-            db.add(WebhookDelivery(job_id=job.id, tenant_id=tenant_id, url=body.webhook_url))
+            db.add(
+                WebhookDelivery(
+                    job_id=job.id,
+                    tenant_id=tenant_id,
+                    url=body.webhook_url,
+                    stage_events=_resolve_stage_events(db, tenant_id, request, body),
+                )
+            )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -688,6 +730,9 @@ def create_job(
         log.exception("enqueue failed for job %s", job.id)
         job.status, job.error, job.finished_at = JobStatus.FAILED, "could not enqueue job", utcnow()
         db.commit()
+        from video_studio.job_events import publish_job_event
+
+        publish_job_event(job.id, "job.failed", status="failed", error=job.error)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "job queue unavailable") from exc
     db.refresh(job)
     audit("job.created", job_id=str(job.id))
@@ -1269,6 +1314,17 @@ def cancel_job(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> JobOut:
             release_pending(db, job)
         job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
     db.commit()
+    if job.status == JobStatus.CANCELLED:
+        from video_studio.job_events import publish_job_event
+
+        publish_job_event(
+            job.id,
+            "job.cancelled",
+            status="cancelled",
+            stage=job.stage,
+            progress=float(job.progress or 0.0),
+            detail=job.detail,
+        )
     audit("job.cancel_requested", job_id=str(job.id), status=job.status.value)
     return _out(job)
 
@@ -1994,6 +2050,10 @@ def _enqueue_all(db: Session, jobs: list[Job]) -> None:
             for stranded in jobs[i:]:
                 stranded.status, stranded.error, stranded.finished_at = JobStatus.FAILED, "could not enqueue job", now
             db.commit()
+            from video_studio.job_events import publish_job_event
+
+            for stranded in jobs[i:]:
+                publish_job_event(stranded.id, "job.failed", status="failed", error=stranded.error)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "job queue unavailable") from exc
 
 
@@ -2182,6 +2242,7 @@ from video_studio.direct_upload import router as _direct_upload_router  # noqa: 
 from video_studio.draft_api import router as _draft_router  # noqa: E402
 from video_studio.fish_agent_api import router as _fish_agent_router  # noqa: E402
 from video_studio.graphql_api import router as _graphql_router  # noqa: E402
+from video_studio.job_events import router as _job_events_router  # noqa: E402
 from video_studio.preset_api import router as _preset_router  # noqa: E402
 from video_studio.publication_api import router as _publication_router  # noqa: E402
 from video_studio.studio.drive_put import router as _drive_put_router  # noqa: E402
@@ -2205,6 +2266,7 @@ app.include_router(_publication_router)
 app.include_router(_direct_upload_router)
 app.include_router(_draft_router)
 app.include_router(_webhook_router)
+app.include_router(_job_events_router)
 app.include_router(_catalog_router)
 app.include_router(_agent_router)
 app.include_router(_agent_schedule_router)

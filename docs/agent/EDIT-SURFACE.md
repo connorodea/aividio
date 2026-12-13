@@ -32,6 +32,7 @@ the model to send that caption's present words.
 | `POST /v1/jobs` | `create_job`, `caption_upload` | |
 | `GET /v1/jobs` | `list_jobs` | |
 | `GET /v1/jobs/{job_id}` | `get_job` | |
+| `GET /v1/jobs/{job_id}/events` | none | clients stream progress; the agent reads status with get_job |
 | `POST /v1/jobs/{job_id}/cancel` | `cancel_job` | |
 | `POST /v1/jobs/{job_id}/edits` | `edit_job` | |
 | `POST /v1/jobs/{job_id}/exports` | `export_job` | |
@@ -82,6 +83,8 @@ the model to send that caption's present words.
 | `POST /v1/integrations/voicebox/test` | none | makes the server call an address |
 | `POST /v1/webhooks/secret` | none | a secret must not reach the model |
 | `GET /v1/webhooks/secret` | none | webhook set-up stays with the user |
+| `GET /v1/webhooks/config` | none | webhook set-up stays with the user |
+| `PUT /v1/webhooks/config` | none | webhook set-up stays with the user |
 | `POST /v1/billing/checkout` | none | money: the user's act |
 | `POST /v1/billing/portal` | none | money: the user's act |
 | `POST /v1/billing/webhook` | none | called by Stripe |

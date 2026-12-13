@@ -641,6 +641,74 @@ class Client:
             if job["status"] in ("succeeded", "failed", "cancelled") or left <= 0:
                 return job
 
+    def job_events(
+        self,
+        job_id: str,
+        *,
+        last_event_id: str | None = None,
+        timeout_s: float | None = None,
+    ):
+        """Stream Server-Sent Events from GET /v1/jobs/{job_id}/events until the job reaches a terminal state.
+
+        Yields parsed event dicts (`event`, `job_id`, `status`, `stage`, `progress`, `detail`, and `id` when present).
+        Heartbeat comments (`: ...`) are ignored. Pass `last_event_id` to resume via the `Last-Event-ID` header.
+        """
+        headers = {"Accept": "text/event-stream"}
+        if last_event_id:
+            headers["Last-Event-ID"] = last_event_id
+        timeout = httpx.Timeout(connect=10.0, read=timeout_s, write=10.0, pool=10.0)
+
+        def _flush(event_id: str | None, event_type: str | None, data_lines: list[str]) -> dict | None:
+            if not data_lines:
+                return None
+            raw = "\n".join(data_lines)
+            try:
+                parsed = json.loads(raw)
+                payload = parsed if isinstance(parsed, dict) else {"data": parsed}
+            except ValueError:
+                payload = {"data": raw}
+            if event_id is not None and "id" not in payload:
+                payload["id"] = event_id
+            if event_type is not None and "event" not in payload:
+                payload["event"] = event_type
+            return payload
+
+        with self.http.stream(
+            "GET",
+            f"/v1/jobs/{quote(str(job_id), safe='')}/events",
+            headers=headers,
+            timeout=timeout,
+        ) as r:
+            if r.is_error:
+                r.read()
+                self._check(r)
+            event_id: str | None = None
+            event_type: str | None = None
+            data_lines: list[str] = []
+            for line in r.iter_lines():
+                if line == "":
+                    item = _flush(event_id, event_type, data_lines)
+                    event_id, event_type, data_lines = None, None, []
+                    if item is not None:
+                        yield item
+                    continue
+                if line.startswith(":"):
+                    continue
+                field, sep, value = line.partition(":")
+                if not sep:
+                    field, value = line, ""
+                elif value.startswith(" "):
+                    value = value[1:]
+                if field == "id":
+                    event_id = value
+                elif field == "event":
+                    event_type = value
+                elif field == "data":
+                    data_lines.append(value)
+            trailing = _flush(event_id, event_type, data_lines)
+            if trailing is not None:
+                yield trailing
+
     # ---------- mcp parity helpers ----------
 
     def preset(self, preset_id: str) -> dict:
