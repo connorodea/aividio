@@ -35,7 +35,7 @@ flowchart TD
 | Art | Original layered SVG/PNG + JSON rig manifests | Fixed geometry, transparent layers, pose libraries, asset reuse |
 | 2D animation | React + SVG transforms inside Remotion | Frame-controlled, parameterized scenes, deterministic render |
 | Sound | Fish Audio for permitted/licensed TTS; own/stock SFX; FFmpeg mix | Distinct consented voices and reproducible mastering |
-| Speech timing | Deepgram word-level timestamps; Rhubarb Lip Sync visemes | Subtitle and mouth-cue alignment; verify accuracy |
+| Speech timing | `video_studio.align.WhisperAligner` (or offline PCM-envelope fallback) + word-time mouth shapes in the Rhubarb alphabet (`A`–`H`, `X`) | Subtitle and mouth-cue alignment without invoking the Rhubarb CLI (no license-audit entry in `docs/P0_LICENSE_AUDIT.md`) |
 | Output | H.264 MP4 / AAC, horizontal and vertical variants | Stable codecs, publishable deliverables |
 | Review | Minimal dashboard with video, shot timeline, diffs and approval buttons | Human acceptance and stage-specific resubmission |
 | Publication | YouTube Data API OAuth on approved account | Scheduled/draft uploads after human publication gate |

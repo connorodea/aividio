@@ -30,7 +30,8 @@ from PIL import Image, UnidentifiedImageError
 
 from video_studio import ingest, quotas
 from video_studio.objectstore import ObjectStore
-from video_studio.render import cpu_limits, render, verify_output
+from video_studio.proc import OutputLimitExceeded, run_bounded
+from video_studio.render import render, verify_output
 from video_studio.timeline import (
     Asset,
     AudioClip,
@@ -558,17 +559,15 @@ def _ffprobe_isolated(path: Path, *, demuxer: str, timeout: int = PROBE_TIMEOUT_
         str(path),
     ]
     try:
-        proc = subprocess.run(
+        proc = run_bounded(
             cmd,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
             timeout=timeout,
-            start_new_session=True,
-            preexec_fn=cpu_limits(timeout),
             env=_scrubbed_env(),
         )
     except subprocess.TimeoutExpired as exc:
         raise MediaLibraryValidationError("media probe timed out") from exc
+    except OutputLimitExceeded as exc:
+        raise MediaLibraryValidationError("corrupt or unsupported media stream") from exc
     if proc.returncode != 0:
         raise MediaLibraryValidationError("corrupt or unsupported media stream")
     try:

@@ -34,7 +34,9 @@ commercial launch.
 | CapSoftware/Cap (`cap` CLI, used by `video-studio record`) | AGPL-3.0 (the MIT-licensed `cap-camera*`/`scap-*` crates are not used) | — (not vendored) | **External program only:** the user's own `cap` install runs as a subprocess with an argument list (`src/video_studio/cli_record.py`). No Cap source is copied, vendored, linked or imported. See `docs/RECORD.md`. |
 | connorodea/YoutubeAutomation (`format_spec.py`, `niche_research.py`, `topic_demand.py`, `cohort_spec.py`, `benchmarks.py`) | own code, no third-party | `dc5941f` | VS-09-011. Ported into `src/video_studio/intel/` as pure, typed, tenant-scoped library modules; own code, no third-party, and no new runtime dependencies added. See `docs/INTEL.md`. |
 
-### Adapted code
+#| KaTeX 0.16.22 (VS-15-005, math-explainer template) | MIT (`katex.LICENSE`, checked 2026-12-12 from the npm package `package.json` and `LICENSE`) | `katex@0.16.22` npm tarball | Vendored `vendor/katex.min.js` and `vendor/katex.min.css` (verbatim dist files, except the CSS keeps only the `woff2` `src` of each `@font-face`) and `vendor/katex-fonts/*.woff2` (20 files, 296 KB). Inlined into the `math_explainer` scene template by `graphics/render.py`, fonts as `data:` URIs. Fonts are **not** reviewed separately: see Open items. |
+
+## Adapted code
 
 | Our file | Upstream file (MoneyPrinterTurbo `6992380c5e82`) | License | Obligation |
 |---|---|---|---|
@@ -102,5 +104,8 @@ is not built.
 ## Open items
 
 - **Counsel:** distribution model for self-hosted customers (GPL source-offer duties for FFmpeg/x264/eSpeak NG).
+- **Counsel / check:** the KaTeX fonts in `vendor/katex-fonts/` are covered only by the KaTeX project's MIT statement
+  in its package; the typefaces derive from the AMS and Computer Modern families. Confirm the font terms before a
+  commercial launch (VS-15-005).
 - Automated gate: fail the build if a new dependency has a GPL/AGPL/non-commercial license and is
   imported in-process (planned: `scripts/license_check.py`).

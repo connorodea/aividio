@@ -100,7 +100,7 @@ Content Posting API adapter). Compose runs it as the `worker` service, memory-ca
 (default `4g`). Outside Docker, with Postgres and Redis up and migrations applied:
 
 ```bash
-uv run celery -A video_studio.worker worker --loglevel=INFO --concurrency=2
+uv run celery -A video_studio.worker worker -Q render,fast,publish --loglevel=INFO --concurrency=2
 ```
 
 On macOS, add `-P threads`: Celery's default forking pool fails there with
@@ -138,6 +138,7 @@ uv run video-studio ask "How tides work"                  # talk to the agent (o
 uv run video-studio agent "How tides work"                # same (`agent` is an alias for `ask`)
 uv run video-studio drafts create "How tides work"        # script drafts: create | list | show | edit | render | delete
 uv run video-studio jobs                                  # recent jobs
+uv run video-studio dlq list                              # dead-letter quarantined jobs: list | show | requeue
 uv run video-studio commissioning list                   # video concepts to review and approve (Spectanda)
 uv run video-studio styles                                # video types and AI models; styles show | make-like
 uv run video-studio watch <id> | show <id> | cancel <id>
@@ -147,12 +148,19 @@ uv run video-studio desktop proxy master.mov review.mp4 --host M1Desktop   # enc
 uv run video-studio record                                  # record yourself with Cap and send it to FilmFusion (import: record import <file>)
 uv run video-studio assets list                           # B-roll clip library: list | upload | delete
 uv run video-studio creative --help                          # inspect and render native design files
+uv run video-studio tools list                               # single-purpose media tools: list | show | run (docs/TOOLS.md)
 uv run video-studio production plan --help                  # five local agents plan a video sequence
 uv run video-studio anim brief --job-dir DIR --topic "How a toilet flushes"   # cartoon plan stages: brief | research | cast | script | shotplan
 uv run video-studio fonts list                            # tenant caption fonts: list | upload | show | delete
 uv run video-studio webhooks secret show                  # webhook signing secret (create | show) and status <job_id>
 uv run video-studio channels list                         # channel profiles: list | show | create | edit | version | credential
 uv run video-studio publications list                     # YouTube publications: list | show | create | edit | submit | approve | cancel
+uv run video-studio style-bible list                      # versioned style bibles: create | list | show | edit | use | delete
+uv run video-studio film styles                           # no-voiceover animated films: styles | style-test | ideas | plan | approve | render | export (docs/FILM_WORKFLOW.md)
+uv run video-studio translate languages                   # 26-language caption translation and glossaries: languages | job | glossary
+uv run video-studio subtitles validate <id>               # Netflix-style subtitle QA: validate | export | optimize
+uv run video-studio dub languages                         # multi-language video dubbing: languages | create | status
+uv run video-studio model3d status                        # 3D modeling: status | eval | shot (Sculta + Three.js camera shots, see docs/3D.md)
 uv run video-studio demo                                  # end-to-end product check, PASS/FAIL table
 uv run video-studio render "Why sleep matters" --out var/demo   # one job locally, no API (needs ffmpeg, espeak-ng)
 ```

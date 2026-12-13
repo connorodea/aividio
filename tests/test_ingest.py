@@ -202,7 +202,7 @@ def test_finalize_forces_the_sniffed_demuxer_on_ffprobe(tmp_path, monkeypatch, m
         fmt = "mov,mp4,m4a,3gp,3g2,mj2" if demuxer == "mov" else "matroska,webm"
         return subprocess.CompletedProcess(cmd, 0, json.dumps(probe(fmt=fmt)).encode(), b"")
 
-    monkeypatch.setattr(ingest.subprocess, "run", fake_run)
+    monkeypatch.setattr(ingest, "run_bounded", fake_run)
     monkeypatch.setattr(ingest.shutil, "which", lambda _name: "/usr/bin/ffprobe")
     part = tmp_path / "source.part"
     part.write_bytes(magic + b"\x00" * 64)

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "pipeline_id": "character_explainer",
   "title": "Character explainer: cartoon characters act out how something works",
-  "summary": "One topic in, one finished 2D cartoon out. Original characters stand for the parts of a real process and act it out in short dialogue scenes. Models write JSON plans only; code measures all timing and renders every frame, so the same episode file always gives the same video. The five plan stages (brief, research, cast, script, shotplan) are built and run on a job directory. Entry point (not built yet): video-studio anim make \"<topic>\" runs every stage below in order and stops at each human gate.",
+  "summary": "One topic in, one finished 2D cartoon out. Original characters stand for the parts of a real process and act it out in short dialogue scenes. Models write JSON plans only; code measures all timing and renders every frame, so the same episode file always gives the same video. The plan stages (brief, research, cast, script, shotplan) and audio/timing/binding stages (voice, timing, bind, validate) are built and run on a job directory. Entry point (not built yet): video-studio anim make \"<topic>\" runs every stage below in order and stops at each human gate.",
   "format": {
     "measured_from": "One public 2D character edutainment video, measured 2026-11-10 with yt-dlp metadata and ffmpeg scene detection (threshold 0.30). Only these numbers were kept. No frames, script, characters or audio from it are stored or reused.",
     "canvas": {
@@ -168,10 +168,12 @@
     },
     {
       "id": "relation_to_animationunlimited",
-      "decision": "This is a second AnimationBackend, not a replacement. AnimationUnlimited makes narrated videos from generated still images; this pipeline makes dialogue scenes with posed character rigs. Shared needs are taken from the AnimationUnlimited work, not rewritten: its lip-sync cue-to-frame mapping (branch feat/unify-animationunlimited, not merged on 2026-11-10) is the first candidate for the timing stage.",
-      "reason": "Four open tasks already move AnimationUnlimited into this repository. Two lip-sync or render-guard implementations would be new debt. That branch was read by its commit list only; VS-14-005 must read the code before writing any timing code.",
+      "decision": "This is a second AnimationBackend, not a replacement. AnimationUnlimited makes narrated videos from generated still images; this pipeline makes dialogue scenes with posed character rigs. Branch feat/unify-animationunlimited (inspected at commit 2e72268) was audited before implementing timing: it has no lip-sync code (docs/animation/ANIMATION.md explicitly puts lip sync under 'Not done (on purpose)' and src/video_studio/animation/spec/timing.py computes only floating-point beat/card seconds with no word times or visemes), so timing and word-time mouth shapes are built directly in src/video_studio/anim/timing.py on top of src/video_studio/align.py and src/video_studio/audio.py.",
+      "reason": "Checked the branch code first as required by VS-14-005 so nothing existing was duplicated. Because AnimationUnlimited intentionally does not implement lip sync, reusing video_studio.align (faster-whisper) and video_studio.audio avoids duplicate dependencies.",
       "evidence": [
-        "src/video_studio/studio/animation.py"
+        "src/video_studio/studio/animation.py",
+        "src/video_studio/anim/timing.py",
+        "src/video_studio/align.py"
       ]
     }
   ],
@@ -684,10 +686,14 @@
           "video-studio",
           "anim",
           "voice",
-          "--job",
-          "{job_id}"
+          "--job-dir",
+          "{job_dir}",
+          "--language",
+          "{language}",
+          "--budget-usd",
+          "{budget_usd}"
         ],
-        "implemented": false
+        "implemented": true
       },
       "fan_out": "per_line",
       "inputs": [
@@ -743,6 +749,7 @@
         "src/video_studio/providers/fish_audio_tts.py",
         "src/video_studio/providers/deepgram_tts.py",
         "src/video_studio/providers/kokoro_proc.py",
+        "src/video_studio/providers/offline.py",
         "src/video_studio/voices.py"
       ],
       "risk": "medium",
@@ -758,10 +765,12 @@
           "video-studio",
           "anim",
           "timing",
-          "--job",
-          "{job_id}"
+          "--job-dir",
+          "{job_dir}",
+          "--fps",
+          "{fps}"
         ],
-        "implemented": false
+        "implemented": true
       },
       "inputs": [
         {
@@ -814,7 +823,7 @@
         "src/video_studio/align.py"
       ],
       "risk": "medium",
-      "notes": "Integer frame maths only. Mouth shapes come from word times first; Rhubarb Lip Sync is the candidate upgrade and needs a licence audit entry before use."
+      "notes": "Integer frame maths only. Mouth shapes come from measured word times (video_studio.align.WhisperAligner with measured PCM-envelope fallback); Rhubarb Lip Sync is not used because it has no licence-audit entry in docs/P0_LICENSE_AUDIT.md. Branch feat/unify-animationunlimited (2e72268) was audited and contains no lip-sync code."
     },
     {
       "id": "bind",
@@ -826,10 +835,10 @@
           "video-studio",
           "anim",
           "bind",
-          "--job",
-          "{job_id}"
+          "--job-dir",
+          "{job_dir}"
         ],
-        "implemented": false
+        "implemented": true
       },
       "inputs": [
         {
@@ -903,10 +912,10 @@
           "video-studio",
           "anim",
           "validate",
-          "--job",
-          "{job_id}"
+          "--job-dir",
+          "{job_dir}"
         ],
-        "implemented": false
+        "implemented": true
       },
       "inputs": [
         {

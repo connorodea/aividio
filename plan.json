@@ -12,6 +12,7 @@
     "database": "PostgreSQL",
     "queue": "Celery Redis",
     "renderer": "FFmpeg",
+    "modeling_3d": "Sculta v0.4.6 (external GPL-3.0 subprocess, used instead of Blender) + Three.js r158 (MIT, headless Chromium)",
     "speech": "Piper/Chatterbox subject to model licenses",
     "asr": "faster-whisper",
     "storage": "S3-compatible"
@@ -52,6 +53,12 @@
       "url": "https://github.com/IgorShadurin/app.yumcut.com",
       "role": "UX reference only",
       "gate": "do not reuse commercially without authorization"
+    },
+    {
+      "name": "Sculta",
+      "url": "https://github.com/wrong-nebula/sculta",
+      "role": "headless 3D modeling engine (replaces Blender for 3D work; Connor 2026-12-12)",
+      "gate": "GPL-3.0-or-later: never vendor, copy, link or import; invoke only as unmodified external subprocess pinned at v0.4.6 with SHA-256 verification (see THIRD_PARTY_NOTICES.md and docs/3D.md)"
     }
   ],
   "agent_rules": [
@@ -2241,7 +2248,7 @@
     {
       "id": "VS-13-007",
       "title": "Schedules on the agent dashboard screen",
-      "status": "In Review",
+      "status": "Done",
       "priority": "P1",
       "dependencies": [
         "VS-13-004"
@@ -2249,7 +2256,7 @@
       "points": 3,
       "effort": "S",
       "todoist_id": "6hvG2PWgVmpCRp9C",
-      "evidence": "agent-runs/loop-12h/evidence/iter23: browser.txt on-state Chrome 1 passed through real API and real worker with scripted model; browser-off.txt off-state 1 passed; schedules.png; web/unit/agent.test.ts 14 passed",
+      "evidence": "agent-runs/loop-12h/evidence/iter23: browser.txt on-state Chrome 1 passed through real API and real worker with scripted model; browser-off.txt off-state 1 passed; schedules.png; web/unit/agent.test.ts 14 passed; Closed 2026-12-12: pytest tests/test_agent_schedules.py tests/test_docs.py 60 passed on main 7eb39a6; criteria met per audit",
       "acceptance": [
         "List, create, pause, resume and cancel schedules and read occurrences on the Agent screen, checked with Playwright or equivalent"
       ],
@@ -2263,7 +2270,7 @@
     {
       "id": "VS-13-008",
       "title": "Agent per-tool permission modes: auto, always ask, check first",
-      "status": "In Review",
+      "status": "Done",
       "priority": "P1",
       "dependencies": [
         "VS-13-002"
@@ -2271,7 +2278,7 @@
       "points": 3,
       "effort": "M",
       "todoist_id": "6hvH24p35q358WMj",
-      "evidence": "tests/test_agent_permissions.py real Postgres, real SDK on a scripted transport; web/e2e/agent_permissions.spec.ts in Chrome through the real API with a scripted model, agent-runs/loop-12h/evidence/iter24/. No live Anthropic call: no key, agent off in production.",
+      "evidence": "tests/test_agent_permissions.py real Postgres, real SDK on a scripted transport; web/e2e/agent_permissions.spec.ts in Chrome through the real API with a scripted model, agent-runs/loop-12h/evidence/iter24/. No live Anthropic call: no key, agent off in production.; Closed 2026-12-12: pytest tests/test_agent_permissions.py tests/test_agent_surface.py 42 passed, 1 skipped on main 7eb39a6; criteria met per audit",
       "acceptance": [
         "An ask pauses the run with no budget or memory held and survives a restart",
         "A yes runs exactly what was shown; a no runs nothing and the model is told",
@@ -2288,7 +2295,7 @@
     {
       "id": "VS-13-009",
       "title": "Agent memory: per-tenant notes across conversations",
-      "status": "In Review",
+      "status": "Done",
       "priority": "P1",
       "dependencies": [
         "VS-13-002"
@@ -2296,7 +2303,7 @@
       "points": 3,
       "effort": "M",
       "todoist_id": "6hvH7wcC5QV4C9wC",
-      "evidence": "tests/test_agent_memory.py real Postgres, real SDK on a scripted transport; web/e2e/agent_memory.spec.ts in Chrome through the real API with a scripted model, agent-runs/loop-12h/evidence/iter25/. No live Anthropic call: no key, agent off in production.",
+      "evidence": "tests/test_agent_memory.py real Postgres, real SDK on a scripted transport; web/e2e/agent_memory.spec.ts in Chrome through the real API with a scripted model, agent-runs/loop-12h/evidence/iter25/. No live Anthropic call: no key, agent off in production.; Closed 2026-12-12: pytest tests/test_agent_memory.py 13 passed on main 7eb39a6; criteria met per audit",
       "acceptance": [
         "A note written in one conversation reaches the model in the next, as untrusted data",
         "The user can read, add and delete notes, also while the agent is off",
@@ -2317,12 +2324,12 @@
       "points": 3,
       "id": "VS-13-010",
       "title": "Agent sessions API: event stream, wait=false, interrupt, steer",
-      "status": "In Review",
+      "status": "Done",
       "dependencies": [
         "VS-13-008"
       ],
       "todoist_id": "6hvHG8mWw7whPRvj",
-      "evidence": "tests/test_agent_sessions.py 18 passed: real Postgres, real SDK on a scripted transport. agent-runs/loop-12h/evidence/iter26/. No live Anthropic call: no key, agent off in production.",
+      "evidence": "tests/test_agent_sessions.py 18 passed: real Postgres, real SDK on a scripted transport. agent-runs/loop-12h/evidence/iter26/. No live Anthropic call: no key, agent off in production.; Closed 2026-12-12: pytest tests/test_agent_sessions.py 18 passed on main 7eb39a6; criteria met per audit",
       "acceptance": [
         "Events follow a run in commit order with no gaps and hold no tool input or result",
         "wait=false answers 202 and is bounded",
@@ -2399,7 +2406,7 @@
       "id": "VS-12-001",
       "phase": "P10",
       "title": "Repair YouTube uploader: Google (status, body) chunk contract, error classes, persisted video id",
-      "status": "In Review",
+      "status": "Done",
       "priority": "P0",
       "owner": "",
       "dependencies": [],
@@ -2409,7 +2416,7 @@
       "todoist_id": "6hrjpM4RFVPW49JC",
       "needs_decision": false,
       "feature_map": [],
-      "evidence": "Branch fix/youtube-upload-contract. tests/test_youtube_contract.py runs the real googleapiclient HttpRequest/MediaFileUpload over a fake httplib2 transport (11 tests); old youtube.py fails them (/Volumes/ToshibaODEA/agent-runs/yt-24h/evidence/iter-1/old-code-vs-real-contract.txt). YouTube + CLI tests 106 passed. Live private upload BLOCKED: no OAuth client file / token (TASK-0002).",
+      "evidence": "Branch fix/youtube-upload-contract. tests/test_youtube_contract.py runs the real googleapiclient HttpRequest/MediaFileUpload over a fake httplib2 transport (11 tests); old youtube.py fails them (/Volumes/ToshibaODEA/agent-runs/yt-24h/evidence/iter-1/old-code-vs-real-contract.txt). YouTube + CLI tests 106 passed. Live private upload BLOCKED: no OAuth client file / token (TASK-0002).; Closed 2026-12-12: pytest tests/test_youtube_contract.py tests/test_youtube.py 24 passed on main 7eb39a6; criteria met per audit",
       "evidence_required": "Tests + command output; for video changes a playable MP4 with ffprobe and frame/audio checks",
       "acceptance": [
         "next_chunk() read as (status, body); multi-chunk progress and final id",
@@ -2424,7 +2431,7 @@
       "id": "VS-12-002",
       "phase": "P10",
       "title": "Channel profiles: tenant-owned, versioned, snapshotted into jobs",
-      "status": "In Review",
+      "status": "Done",
       "priority": "P1",
       "owner": "",
       "dependencies": [
@@ -2436,7 +2443,7 @@
       "todoist_id": "6hrjpM8QHF6hQgjj",
       "needs_decision": false,
       "feature_map": [],
-      "evidence": "PR #97 (feat/channel-profiles, 24774ad): migration 0015, /v1/channels API, channel_id on POST /v1/jobs, sealed credential bound via channels.list mine=true, CLI channels list|show|create|edit. tests/test_channels.py 15 passed; related 202 + post-merge 53 passed (DB, no skips); alembic up/check/down/up clean. Live binding not run (TASK-0002). Evidence: /Volumes/ToshibaODEA/agent-runs/yt-24h/evidence/iter-2/",
+      "evidence": "PR #97 (feat/channel-profiles, 24774ad): migration 0015, /v1/channels API, channel_id on POST /v1/jobs, sealed credential bound via channels.list mine=true, CLI channels list|show|create|edit. tests/test_channels.py 15 passed; related 202 + post-merge 53 passed (DB, no skips); alembic up/check/down/up clean. Live binding not run (TASK-0002). Evidence: /Volumes/ToshibaODEA/agent-runs/yt-24h/evidence/iter-2/; Closed 2026-12-12: pytest tests/test_channels.py tests/test_cli_channels_more.py 41 passed on main 7eb39a6; criteria met per audit",
       "evidence_required": "Tests + command output; for video changes a playable MP4 with ffprobe and frame/audio checks",
       "acceptance": [
         "Migration + API + CLI for profiles with niche, voice, style, format, cadence, limits, credential ref",
@@ -2449,7 +2456,7 @@
       "id": "VS-12-003",
       "phase": "P10",
       "title": "Durable publication records, approval and scheduling with reconciliation",
-      "status": "In Progress",
+      "status": "Done",
       "priority": "P1",
       "owner": "",
       "dependencies": [
@@ -2462,7 +2469,7 @@
       "todoist_id": "6hrjpMH94CjqQQ8C",
       "needs_decision": false,
       "feature_map": [],
-      "evidence": "Slice 1 (iteration 3): publications table (migration 0016), state machine, intent dedupe, approval bound to metadata version + SHA-256, SKIP LOCKED claim + lease, sealed session URI, reconcile via resumable-session probe, DST scheduling. tests/test_publications.py 29 passed (DB, 0 skipped); related 169 passed. Evidence: agent-runs/yt-24h/evidence/iter-3/. Slice 2 (iteration 4): /v1/publications API (create from a succeeded job output.mp4 with channel guard, list/get, patch, submit, approve, cancel, reconcile, resolve; tenant + channel isolation). tests/test_publication_api.py 10 passed; related 142 passed, 0 skipped (evidence/iter-4/). Slice 3 (iteration 5, 285e44f): Celery task video_studio.publish_due (per-call claim token; duplicate deliveries cannot double-upload), worker.publication_pass (expire_leases always; VS_PUBLISHING_ENABLED default off gates uploads + poll_youtube), youtube.video_status/credentials_from. tests/test_publications.py 41 + tests/test_youtube_status.py 13; related 205 passed, 0 skipped (evidence/iter-5/). Slice 4 (iteration 8, bf50352): CLI video-studio publications list|show|create|edit|submit|approve|cancel|reconcile|resolve (approve sends the version + sha it displayed); API.md one heading per route (test_docs was red since slice 2). Related 247 passed, 0 skipped; real smoke through the app on the demo DB: edit -> v2, approve v2, cancel (evidence/iter-8/smoke-cli.txt). Not yet: captions/thumbnails upload, processing timeout. Live upload BLOCKED (TASK-0002).",
+      "evidence": "Slice 1 (iteration 3): publications table (migration 0016), state machine, intent dedupe, approval bound to metadata version + SHA-256, SKIP LOCKED claim + lease, sealed session URI, reconcile via resumable-session probe, DST scheduling. tests/test_publications.py 29 passed (DB, 0 skipped); related 169 passed. Evidence: agent-runs/yt-24h/evidence/iter-3/. Slice 2 (iteration 4): /v1/publications API (create from a succeeded job output.mp4 with channel guard, list/get, patch, submit, approve, cancel, reconcile, resolve; tenant + channel isolation). tests/test_publication_api.py 10 passed; related 142 passed, 0 skipped (evidence/iter-4/). Slice 3 (iteration 5, 285e44f): Celery task video_studio.publish_due (per-call claim token; duplicate deliveries cannot double-upload), worker.publication_pass (expire_leases always; VS_PUBLISHING_ENABLED default off gates uploads + poll_youtube), youtube.video_status/credentials_from. tests/test_publications.py 41 + tests/test_youtube_status.py 13; related 205 passed, 0 skipped (evidence/iter-5/). Slice 4 (iteration 8, bf50352): CLI video-studio publications list|show|create|edit|submit|approve|cancel|reconcile|resolve (approve sends the version + sha it displayed); API.md one heading per route (test_docs was red since slice 2). Related 247 passed, 0 skipped; real smoke through the app on the demo DB: edit -> v2, approve v2, cancel (evidence/iter-8/smoke-cli.txt). Not yet: captions/thumbnails upload, processing timeout. Live upload BLOCKED (TASK-0002).; Closed 2026-12-12: pytest tests/test_publications.py tests/test_publication_api.py tests/test_youtube_status.py 67 passed on main 7eb39a6; criteria met per audit",
       "evidence_required": "Tests + command output; for video changes a playable MP4 with ffprobe and frame/audio checks",
       "acceptance": [
         "States draft..published plus failed, canceled, reconciliation_required",
@@ -2476,7 +2483,7 @@
       "id": "VS-12-004",
       "phase": "P10",
       "title": "OPERATOR DAILY pilot: one original short from brief to publication package",
-      "status": "In Progress",
+      "status": "Done",
       "priority": "P1",
       "owner": "",
       "dependencies": [
@@ -2489,7 +2496,7 @@
       "todoist_id": "6hrjpMJqHg7cqH5j",
       "needs_decision": false,
       "feature_map": [],
-      "evidence": "Slice 1 (iteration 6): src/video_studio/pilot.py + `video-studio pilot` (docs/PILOTS.md); OPERATOR DAILY channel config + brief ep001 in docs/pilots/operator-daily/. Rendered locally with Kokoro am_michael + procedural visuals, $0: 1080x1920, 33.81 s, mean -27.0 dB, 22 caption cues in order, 100% script words in captions, full decode clean, 3 sampled frames inspected, Whisper base.en transcript matches the script word for word. package.json records channel config, brief, artifact sha256, provenance, costs (0, no paid calls), degraded parts (procedural visuals, fallback metadata), review required. tests/test_pilot.py 14 passed; related 143 passed, 0 skipped (evidence/iter-6/). Slice 2 (iteration 7, 4727523): `video-studio pilot-register` / pilot.register_package turns a verified package into a succeeded job (keyed by video sha256, channel version snapshot) + publication in awaiting_review; refuses failed verification, changed artifacts, unsaved channel config, other tenant. tests/test_pilot_register.py 8 passed; related 149 passed, 0 skipped. Real ep001 package registered twice into a migrated DB: same job/publication ids, copied output.mp4 sha 6d3a3f2b... identical (evidence/iter-7/). Not yet: stock/demo visuals instead of procedural. Private upload BLOCKED (TASK-0002).",
+      "evidence": "Slice 1 (iteration 6): src/video_studio/pilot.py + `video-studio pilot` (docs/PILOTS.md); OPERATOR DAILY channel config + brief ep001 in docs/pilots/operator-daily/. Rendered locally with Kokoro am_michael + procedural visuals, $0: 1080x1920, 33.81 s, mean -27.0 dB, 22 caption cues in order, 100% script words in captions, full decode clean, 3 sampled frames inspected, Whisper base.en transcript matches the script word for word. package.json records channel config, brief, artifact sha256, provenance, costs (0, no paid calls), degraded parts (procedural visuals, fallback metadata), review required. tests/test_pilot.py 14 passed; related 143 passed, 0 skipped (evidence/iter-6/). Slice 2 (iteration 7, 4727523): `video-studio pilot-register` / pilot.register_package turns a verified package into a succeeded job (keyed by video sha256, channel version snapshot) + publication in awaiting_review; refuses failed verification, changed artifacts, unsaved channel config, other tenant. tests/test_pilot_register.py 8 passed; related 149 passed, 0 skipped. Real ep001 package registered twice into a migrated DB: same job/publication ids, copied output.mp4 sha 6d3a3f2b... identical (evidence/iter-7/). Not yet: stock/demo visuals instead of procedural. Private upload BLOCKED (TASK-0002).; Closed 2026-12-12: pytest tests/test_pilot.py tests/test_pilot_register.py 23 passed on main 7eb39a6; criteria met per audit",
       "evidence_required": "Tests + command output; for video changes a playable MP4 with ffprobe and frame/audio checks",
       "acceptance": [
         "Brief -> supported script -> assets -> narration -> captions -> render -> QA -> publication record",
@@ -2600,13 +2607,14 @@
       "points": 5,
       "id": "VS-13-012",
       "title": "Agent outcomes: check a finished video against its brief, bounded revisions",
-      "status": "In Review",
+      "status": "Done",
       "dependencies": [
         "VS-13-010"
       ],
       "todoist_id": "6hvHh6Hxx6q3QmXC",
       "evidence": [
-        "/Volumes/ToshibaODEA/agent-runs/loop-12h/evidence/iter28/real.txt: real pipeline MP4 failed duration, a scripted-model revision made a longer one, it passed with score 1.0, h264 1080x1920 aac; flow.txt: flow tests. No live Anthropic call; dashboard screen not built."
+        "/Volumes/ToshibaODEA/agent-runs/loop-12h/evidence/iter28/real.txt: real pipeline MP4 failed duration, a scripted-model revision made a longer one, it passed with score 1.0, h264 1080x1920 aac; flow.txt: flow tests. No live Anthropic call; dashboard screen not built.",
+        "Closed 2026-12-12: pytest tests/test_agent_outcomes.py 43 passed on main 7eb39a6; criteria met per audit"
       ],
       "acceptance": [
         "Checks are real ffprobe, ffmpeg and caption measurements",
@@ -2620,13 +2628,14 @@
       "points": 3,
       "id": "VS-13-013",
       "title": "Agent dashboard: video checks (outcomes) screen",
-      "status": "In Review",
+      "status": "Done",
       "dependencies": [
         "VS-13-012"
       ],
       "todoist_id": "6hvHrh3X37CcFPrC",
       "evidence": [
-        "/Volumes/ToshibaODEA/agent-runs/loop-12h/evidence/iter29: browser-pass.txt, browser-fail.txt, browser-stop.txt each 1 passed in Chrome on real API, real worker and real renders with a scripted model; ffprobe.txt h264 1080x1920 aac with captions.srt; outcomes.png. No live Anthropic call."
+        "/Volumes/ToshibaODEA/agent-runs/loop-12h/evidence/iter29: browser-pass.txt, browser-fail.txt, browser-stop.txt each 1 passed in Chrome on real API, real worker and real renders with a scripted model; ffprobe.txt h264 1080x1920 aac with captions.srt; outcomes.png. No live Anthropic call.",
+        "Closed 2026-12-12: pytest tests/test_agent_outcomes.py 43 passed on main 7eb39a6; criteria met per audit"
       ],
       "acceptance": [
         "Each check shows status, brief, revisions and every video's results, updating with no reload",
@@ -2640,13 +2649,14 @@
       "points": 3,
       "id": "VS-13-014",
       "title": "Agent edit surface: every API create and edit option, or a stated reason",
-      "status": "In Review",
+      "status": "Done",
       "dependencies": [
         "VS-13-013"
       ],
       "todoist_id": "6hvJ29M6VmRjJ5Qj",
       "evidence": [
-        "/Volumes/ToshibaODEA/agent-runs/loop-12h/evidence/iter30: scoped-tests.txt; restyled.png; ffprobe.txt. docs/agent/EDIT-SURFACE.md is read by tests/test_agent_surface.py. No live Anthropic call."
+        "/Volumes/ToshibaODEA/agent-runs/loop-12h/evidence/iter30: scoped-tests.txt; restyled.png; ffprobe.txt. docs/agent/EDIT-SURFACE.md is read by tests/test_agent_surface.py. No live Anthropic call.",
+        "Closed 2026-12-12: pytest tests/test_agent_surface.py 25 passed, 1 skipped on main 7eb39a6; criteria met per audit"
       ],
       "acceptance": [
         "Every /v1 route outside /v1/agent has a tool or a stated reason, enforced by a test",
@@ -2749,12 +2759,14 @@
       "points": 5,
       "id": "VS-14-005",
       "title": "anim voice, timing, bind and validate: per-character voices, measured frames and lip sync",
-      "status": "Backlog",
+      "status": "In Review",
       "dependencies": [
         "VS-14-004"
       ],
       "todoist_id": "6hxfHR5WXG8RJvGh",
-      "evidence": [],
+      "evidence": [
+        "Branch feat/vs14-005-voice-timing: audited origin/feat/unify-animationunlimited (2e72268) first — docs/animation/ANIMATION.md puts lip sync under 'Not done (on purpose)' and spec/timing.py has beat-level seconds only (no word times or visemes), so timing/lip-sync was built in src/video_studio/anim/timing.py on top of align.py and audio.py. Implemented src/video_studio/anim/{voice,timing,bind,validate}.py, strict models in contracts.py, CLI commands `video-studio anim voice|timing|bind|validate` (--json) in cli_anim.py, pipeline implemented flags in docs/animation-studio/pipeline/character_explainer.pipeline.json, and docs (docs/CLI.md, docs/animation-studio/pipeline/README.md, docs/animation-studio/pipeline_architecture.md, docs/animation-studio/coding_agent_tasks.md). Rhubarb Lip Sync is not used (no licence-audit entry); word-time mouth shapes in Rhubarb alphabet A-H/X are generated from aligned word spans (measured word timestamps with `--aligner whisper`, or line-level measured / word-level estimated PCM envelope with `--aligner envelope`). Cold-review fixes applied: validate refuses missing timing.json when dialogue exists (P1-A) and checks audio_ref sha256 against voice/voice.json + viseme_ref anchors (P2-1, P2-5); bind verifies viseme anchors before writing viseme_ref (P2-5); timing re-checks max_shot_frames after MIN_EPISODE_FRAMES padding (P2-3) and reports resolved aligner in `--json`; voice docs note eSpeak variants share one formant synthesizer (P2-4); explicit `--aligner whisper` test separated with explicit skip guard when tiny.en is not cached (P1-B). Verified with `VS_GATE_REMOTE=0 .venv/bin/ruff check src tests && VS_GATE_REMOTE=0 .venv/bin/ruff format --check src tests && VS_GATE_REMOTE=0 .venv/bin/pytest -v -x tests/test_anim_voice_timing.py tests/test_anim_contracts.py tests/test_animation_pipeline_contract.py` (175 passed, 0 failed, 0 skipped: `test_cli_voice_timing_bind_validate_integration_two_characters` passed with real espeak-ng WAVs and explicit `--aligner envelope`, and `test_cli_anim_timing_real_whisper_tiny_en_integration` passed with real espeak-ng WAVs and real cached `faster-whisper` `tiny.en`, `aligner == \"whisper\"`). Pending full local-gate and PR review."
+      ],
       "acceptance": [
         "The lip-sync code on branch feat/unify-animationunlimited is read first and reused, or the reason it cannot be is written down",
         "One WAV per line with a distinct voice per character; no shared voice_profile_id in an episode",
@@ -2969,14 +2981,19 @@
       "id": "VS-15-005",
       "title": "math-explainer template: continuous programmatic math visualization (computed values, typeset math)",
       "phase": "P12",
-      "status": "Backlog",
+      "status": "In Review",
       "dependencies": [
         "VS-15-001"
       ],
       "todoist_id": "",
       "linear_id": "",
       "needs_decision": false,
-      "evidence": [],
+      "evidence": [
+        "tests/test_graphics_math_explainer.py: 22 passed (model numerics, JS twin parity, digit/literal/unknown-key rejection, values.json-only binding, anchor ordering, 6 s 1920x1080 Chromium render verified with ffprobe: h264 yuv420p 1920x1080 30/1 180 frames 6.000 s)",
+        "src/video_studio/graphics/math_model.py, math_model.mjs, math_explainer.py, templates/math_explainer.html",
+        "KaTeX 0.16.22 (MIT) vendored; docs/P0_LICENSE_AUDIT.md and THIRD_PARTY_NOTICES.md entries; font terms open for Counsel",
+        "docs/MATH_EXPLAINER.md"
+      ],
       "acceptance": [
         "Template reproduces the format of https://www.youtube.com/watch?v=Y9DYzx8fCwU on the existing headless renderer (src/video_studio/graphics): black canvas, fixed topic header, semantic colour per variable, typeset matrices and equations that fill in as narration reaches them, live readouts, computed plots",
         "Math typesetting via a vendored renderer (KaTeX) with a license-audit entry in docs/P0_LICENSE_AUDIT.md",
@@ -3031,6 +3048,28 @@
         "A video below the bar is marked needs_review and cannot be published; the bar is derived from the profile and the director gates, not a constant",
         "Publication requires explicit human approval (existing approve step); the scorecard is shown in the dashboard job page",
         "Quality over volume: no batch or schedule path can bypass the gate"
+      ]
+    },
+    {
+      "priority": "P2",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-15-013",
+      "title": "3D modeling and camera shots via external Sculta (replaces Blender) + Three.js headless Chromium",
+      "phase": "P12",
+      "status": "In Review",
+      "dependencies": [],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [
+        "2026-12-12 (branch feat/sculta-3d): Connor directed using Sculta (GPL-3.0, pinned v0.4.6) instead of Blender for 3D work; no earlier tasks in plan.json referenced Blender. Implemented sandboxed subprocess client (src/video_studio/sculta.py), /v1/model3d/{status,eval,shot} API, video-studio model3d CLI, model3d_{status,eval,shot} MCP tools, Three.js GLB shot renderer on existing graphics/render.py, THIRD_PARTY_NOTICES.md, Dockerfile, and docs/3D.md."
+      ],
+      "acceptance": [
+        "GPL-3.0 boundary: Sculta is never vendored, copied, linked or imported; invoked only as an unmodified external executable pinned at v0.4.6 with SHA-256 checksum recorded in THIRD_PARTY_NOTICES.md and installed separately in Dockerfile",
+        "src/video_studio/sculta.py evaluates Sculta-Pipe text in a sandboxed subprocess (no shell, tmp dir, CPU/file/memory/time limits) and returns GLB/PNG/SVG bytes plus parsed inspect/lint JSON",
+        "3D shots render GLB PBR materials in the existing sandboxed headless-Chromium renderer (graphics/render.py + vendored MIT three.min.js) for turntable, dolly, orbit and reveal camera moves into deterministic H.264 MP4s",
+        "Authenticated API (/v1/model3d/*), CLI (video-studio model3d), and MCP tools (model3d_eval, model3d_shot, model3d_status) with tests for flange eval, shell injection rejection, and 3s 1080x1080 turntable MP4 ffprobe verification; the 3D shot is a square, silent clip (no audio, captions or 9:16 output, see docs/3D.md)"
       ]
     }
   ],

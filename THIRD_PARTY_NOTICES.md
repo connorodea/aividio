@@ -114,7 +114,36 @@ SOFTWARE.
 - Source: https://github.com/mrdoob/three.js release r158, `build/three.min.js`, MIT License. Copyright 2010-2023
   three.js authors.
 - Vendored at `src/video_studio/graphics/vendor/three.min.js` with its licence in `vendor/three.LICENSE`. Inlined into
-  the `three_title` scene template by `video_studio.graphics.render`. Licence checked before vendoring (MIT).
+  the `three_title`, `pixel_magnifier_v1`, and `model3d_shot` scenes by `video_studio.graphics.render` and
+  `video_studio.graphics.model3d_shot`. Licence checked before vendoring (MIT).
+
+## Sculta (external GPL-3.0-or-later tool, unmodified subprocess only — no code included)
+
+- Source: https://github.com/wrong-nebula/sculta, GNU General Public License v3.0 or later (`GPL-3.0-or-later`),
+  Copyright wrong-nebula.
+- Pinned release: `v0.4.6` (`sculta-3d@0.4.6`).
+- Checksums (SHA-256):
+  - npm WASM package `sculta-3d-0.4.6.tgz` (`https://registry.npmjs.org/sculta-3d/-/sculta-3d-0.4.6.tgz`):
+    `b9b839d7802572881ad0e5f0371e60c4f2e6b358c25f07c55e58190100a53420`
+    (npm integrity `sha512-RX7CRVzm3YJAaUkHTI7aRFLA+DwK/mBAJDiuO6fm9vUTT/U7Yosb4D7TSc0BLl2ytF/lDrQ+Mni5nTBeM0BETw==`)
+  - Linux `x86_64` musl release (`forma-linux-x86_64-musl.tar.gz` at tag `v0.4.6`):
+    `28716daf052b2cbb61773b75af420fb7f5ccf04e3617fb230baa583d2966fcd4`
+  - Linux `aarch64` musl release (`forma-linux-aarch64-musl.tar.gz` at tag `v0.4.6`):
+    `834b47f404d839d8c5e87c5c0948fba8868d5cf6e2d9c7588976b7ae2a8a8e51`
+- License boundary: Video Studio NEVER vendors, copies, links, or imports any Sculta source or binary into the
+  `video_studio` Python package. `src/video_studio/sculta.py` invokes an unmodified external Sculta binary (or the
+  pinned `sculta-3d` CLI via Node, or an operator-run `sculta-server` over HTTP) as a separate sandboxed subprocess
+  over CLI/stdin. The child is not network-isolated: only proxy variables are blackholed. Installed in `/opt/sculta` inside the container image outside `/app` and `/opt/venv`.
+  Details: [docs/3D.md](docs/3D.md).
+
+## KaTeX (vendored, graphics renderer)
+
+- Source: https://github.com/KaTeX/KaTeX release v0.16.22 (npm `katex@0.16.22`), MIT License. Copyright (c) 2013-2020
+  Khan Academy and other contributors.
+- Vendored at `src/video_studio/graphics/vendor/katex.min.js`, `katex.min.css` (woff2 sources only) and
+  `vendor/katex-fonts/*.woff2`, with its licence in `vendor/katex.LICENSE`. Inlined into the `math_explainer` scene
+  template by `video_studio.graphics.render`; fonts are embedded as data URIs. See `docs/P0_LICENSE_AUDIT.md` for the
+  open font-terms item.
 
 ## Playwright & Chromium Headless Shell (subprocess driver, no code included)
 
@@ -156,3 +185,21 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## VideoLingo
+
+- Source: https://github.com/Huanshere/VideoLingo (fork https://github.com/connorodea/VideoLingo)
+- License: Apache License 2.0
+- Adapted into:
+  - `src/video_studio/subtitle_quality.py` (from `core/_3_1_split_nlp.py`, `core/_3_2_split_meaning.py`, `core/_5_split_sub.py`, `core/prompts.py`)
+  - `src/video_studio/translate.py` (from `core/_4_1_summarize.py`, `core/_4_2_translate.py`, `core/translate_lines.py`, `core/_8_1_audio_task.py`, `core/prompts.py`)
+  - `src/video_studio/dubbing.py` (from `core/_8_1_audio_task.py`, `core/_8_2_dub_chunks.py`, `core/_9_refer_audio.py`, `core/_10_gen_audio.py`, `core/_11_merge_audio.py`, `core/_12_dub_to_vid.py`)
+- Each adapted file names its upstream source files in its module header. Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0); distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.
+
+## Noto Sans CJK, Noto Sans Arabic, and Noto Sans Hebrew (bundled caption fonts)
+
+- Sources:
+  - Noto Sans CJK SC Bold (`src/video_studio/assets/fonts/NotoSansCJKsc-Bold.otf`): https://github.com/notofonts/noto-cjk, Copyright 2014-2023 Adobe / Google LLC. License: [SIL Open Font License 1.1](src/video_studio/assets/fonts/OFL-NotoSansCJK.txt).
+  - Noto Sans Arabic Medium (`src/video_studio/assets/fonts/NotoSansArabic-Medium.ttf`): derived from https://github.com/google/fonts (`ofl/notosansarabic`, via VideoLingo static instance), Copyright Google LLC. License: [SIL Open Font License 1.1](src/video_studio/assets/fonts/OFL-NotoSansArabic.txt).
+  - Noto Sans Hebrew Medium (`src/video_studio/assets/fonts/NotoSansHebrew-Medium.ttf`): derived from https://github.com/google/fonts (`ofl/notosanshebrew`, via VideoLingo static instance), Copyright Google LLC. License: [SIL Open Font License 1.1](src/video_studio/assets/fonts/OFL-NotoSansHebrew.txt).
+- Use: bundled caption fonts enabling CJK (Chinese, Japanese, Korean) and RTL (Arabic, Persian, Urdu, Hebrew) caption rendering with zero runtime CDN requests.

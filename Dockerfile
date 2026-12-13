@@ -13,6 +13,14 @@ RUN mkdir -p /opt/playwright && cd /opt/playwright \
  && ./node_modules/.bin/playwright install --with-deps --only-shell chromium \
  && chmod -R a+rX /opt/playwright \
  && rm -rf /var/lib/apt/lists/* /root/.npm
+# Sculta (GPL-3.0-or-later) runs strictly as an unmodified external subprocess from /opt/sculta (never vendored or
+# imported into video_studio). Pinned to sculta-3d@0.4.6 and verified by SHA-256 before extraction.
+RUN mkdir -p /opt/sculta \
+ && python -c "import urllib.request as u; u.urlretrieve('https://registry.npmjs.org/sculta-3d/-/sculta-3d-0.4.6.tgz', '/tmp/sculta-3d-0.4.6.tgz')" \
+ && echo "b9b839d7802572881ad0e5f0371e60c4f2e6b358c25f07c55e58190100a53420  /tmp/sculta-3d-0.4.6.tgz" | sha256sum -c - \
+ && cd /opt/sculta && npm install --no-audit --no-fund --ignore-scripts /tmp/sculta-3d-0.4.6.tgz \
+ && rm -f /tmp/sculta-3d-0.4.6.tgz && chmod -R a+rX /opt/sculta && rm -rf /root/.npm
+ENV VS_SCULTA_BIN=/opt/sculta/node_modules/sculta-3d/bin/sculta.mjs
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 # The asr extra (faster-whisper) powers upload transcription and word alignment; without it upload jobs fail.

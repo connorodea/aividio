@@ -28,6 +28,11 @@ VS_FISH_AGENT_ID=
 VS_FISH_WEBHOOK_SECRET=
 ```
 
+The webhook endpoints fail closed: until `VS_FISH_WEBHOOK_SECRET` is set they answer `503`, and unsigned or wrongly
+signed requests get `401`. `VS_ENV=production` refuses to start when `VS_FISH_API_KEY` is set without this secret.
+Set the same value as the `secret` on the agent's `conversation_init` and `post_call` webhooks (the provisioner does this
+when you pass the secret).
+
 ---
 
 ## 2. Provisioning & Updating the Voice Agent

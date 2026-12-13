@@ -102,7 +102,7 @@ Acceptance: same fixture produces consistent positioned poses, no frame gaps and
 1. Implement provider-neutral `TTSAdapter` with Fish Audio as an optional licensed implementation and a fixture/mock backend for tests.
 2. Cache outputs by exact text+voice+settings hash and store usage/rights metadata.
 3. Add Deepgram or an authorized equivalent for word timing and a script-to-audio mismatch check.
-4. Run Rhubarb CLI on WAV to produce viseme cues; map A–H to approved mouth poses.
+4. Generate viseme cues in the Rhubarb alphabet (`A`–`H`, `X`) from aligned word spans in Python (do not invoke the Rhubarb CLI unless it is audited in `docs/P0_LICENSE_AUDIT.md`); map `A`–`H`/`X` to approved mouth poses.
 5. Mix speech, music and cleared SFX; generate SRT/VTT; apply loudness/peak QC.
 6. Human reviewer selects legal voice IDs and signs performance/copyright approvals.
 

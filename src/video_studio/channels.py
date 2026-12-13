@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from video_studio.db import ChannelProfile, ChannelProfileVersion, utcnow
+from video_studio.director.models import StyleBible
 
 SLUG = r"^[a-z0-9][a-z0-9-]{1,47}$"
 # YouTube channel ids are "UC" + 22 url-safe base64 characters.
@@ -101,6 +102,7 @@ class ChannelConfig(BaseModel):
     speed: float | None = Field(default=None, ge=0.7, le=1.3, allow_inf_nan=False)
     caption_style: str | None = None
     visual_style: str = Field(default="", max_length=500)
+    style_bible: StyleBible | None = None
     format: Literal["short", "long"] = "short"
     duration_s: int = Field(default=45, ge=10, le=1800)
     research_sources: list[HttpUrl] = Field(default_factory=list, max_length=50)

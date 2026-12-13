@@ -2,13 +2,23 @@
 
 Archived code kept for reference. Nothing here is built, tested, linted or deployed.
 
-## filmfusion-v0/
+## filmfusion-v0/ (removed from the tree)
 
-Snapshot of `connorodea/FilmFusion` `main` at commit `7492eabdf983f93394285756a3a1cee202d58e0a`
-(last change 2025-08-22). It is the first FilmFusion prototype: a v0.app-generated Next.js
-front end (`app/`, `components/`, `i18n/`, `messages/`) and a small FastAPI back end
-(`backend/`) with Stripe and e-mail stubs.
+The FilmFusion v0 prototype was removed from `main` so its vulnerable lockfiles
+(`pnpm-lock.yaml`, `package.json`, `backend/requirements.txt`) no longer raise Dependabot alerts.
+Nothing imported from it.
 
-It was imported on 2026-11-10 so that all FilmFusion work lives in one repository. The live
-product is the code in `src/` and `web/`; do not import from this folder. Copy a piece out and
-bring it up to the current standards (tests, tenant isolation, license audit) if it is needed.
+Recover it from git history. The last commit that contains the tree is `7eb39a6`:
+
+```sh
+git show 7eb39a6:legacy/filmfusion-v0/README.md
+git archive 7eb39a6 legacy/filmfusion-v0 | tar -x -C /tmp
+```
+
+The tree is a snapshot of `connorodea/FilmFusion` `main` at commit `7492eabdf983f93394285756a3a1cee202d58e0a`
+(last change 2025-08-22), imported on 2026-11-10 (`730ce61`) so that all FilmFusion work lives in one repository.
+It was a v0.app-generated Next.js front end and a small FastAPI back end with Stripe and e-mail stubs.
+
+The live product is the code in `src/` and `web/`; do not import from git history either. Copy a piece out and
+bring it up to the current standards (tests, tenant isolation, license audit) if it is needed. Do not restore the
+old lockfiles to the tree.

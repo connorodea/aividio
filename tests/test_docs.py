@@ -77,13 +77,17 @@ def test_readme_env_vars_and_cli_commands_exist_in_the_repo():
     assert unknown == [], f"README names env vars that the repo does not use: {unknown}"
 
     cli = "\n".join(p.read_text() for p in (ROOT / "src/video_studio").glob("cli*.py"))
-    subcommands = set(re.findall(r"^\s*(?:uv run )?video-studio ([a-z][a-z-]*)", text, re.M))
+    subcommands = set(re.findall(r"^\s*(?:uv run )?video-studio ([a-z][a-z0-9-]*)", text, re.M))
     unknown_cmds = sorted(c for c in subcommands if f'"{c}"' not in cli)
     assert unknown_cmds == [], f"README names CLI commands that do not exist: {unknown_cmds}"
 
     from video_studio.cli import GROUP_MODULES
 
-    missing_groups = sorted(g for g in GROUP_MODULES if g not in subcommands)
+    group_commands = {
+        "style_bible": ("style-bible",),
+        "localize": ("translate", "subtitles", "dub"),
+    }
+    missing_groups = sorted(cmd for g in GROUP_MODULES for cmd in group_commands.get(g, (g,)) if cmd not in subcommands)
     assert missing_groups == [], f"README CLI section omits command groups: {missing_groups}"
     assert "VS_PUBLIC_BASE_URL" in env_vars, "README must document VS_PUBLIC_BASE_URL"
 
@@ -214,3 +218,69 @@ def test_site_to_video_similarity_guard_and_brand_bypasses():
         )
         assert res.passed is False, f"brand probe {probe!r} was not blocked"
         assert res.brand_violations == ("Forbes",)
+
+
+ERRORS_DOC = REPO_ROOT / "docs" / "ERRORS.md"
+
+
+def test_api_doc_errors_section_matches_error_envelope_catalog():
+    from video_studio import api_errors
+
+    api_text = DOC.read_text()
+    errors_text = ERRORS_DOC.read_text()
+
+    assert "docs/ERRORS.md" in api_text, "docs/API.md must reference docs/ERRORS.md"
+    assert "(ERRORS.md)" in api_text, "docs/API.md must link to ERRORS.md"
+    assert "single top-level" not in api_text.lower(), (
+        "docs/API.md must not claim `detail` is the only top-level error field"
+    )
+    assert "ErrorResponse" in api_text
+    assert "X-Request-ID" in api_text
+    for field_name in api_errors.ErrorBody.model_fields:
+        assert f"`error.{field_name}`" in api_text, f"docs/API.md missing error.{field_name}"
+
+    for spec in api_errors.ERROR_CATALOG:
+        assert f"`{spec.code}`" in errors_text, f"error code {spec.code!r} from api_errors.py missing in docs/ERRORS.md"
+
+
+def test_llms_txt_documents_error_envelope_cli_and_live_routes():
+    from video_studio import api_errors, llms
+
+    rendered = llms.render("https://api.example.com/")
+    assert rendered.startswith("# Video Studio\n\n> ")
+    assert "Base URL: https://api.example.com\n" in rendered
+    assert "{" not in rendered.replace('{"topic": "How tides work"}', "").replace("{id}", ""), (
+        "llms.txt rendered unexpected `{` placeholder"
+    )
+
+    for needle in (
+        "ErrorResponse",
+        "error.code",
+        "error.retryable",
+        "error.request_id",
+        "X-Request-ID",
+        "docs/ERRORS.md",
+        "/v1/jobs/{id}/events",
+        "video-studio",
+        "--json",
+        "--yes",
+        "docs/CLI.md",
+    ):
+        assert needle in rendered, f"llms.txt missing {needle!r}"
+
+    # Every error code named in the ## Errors section must belong to api_errors.ERROR_CODES.
+    errors_section = rendered.split("## Errors\n", 1)[1].split("\n## ", 1)[0]
+    code_tokens = [tok for tok in re.findall(r"`([a-z][a-z0-9_]+)`", errors_section) if tok not in {"detail", "error"}]
+    assert code_tokens, "expected error codes in llms.txt ## Errors section"
+    unknown_codes = sorted(set(code_tokens) - api_errors.ERROR_CODES)
+    assert unknown_codes == [], f"llms.txt ## Errors names unknown error codes: {unknown_codes}"
+
+    # Every concrete /v1/... route cited in llms.txt must exist in the live OpenAPI schema.
+    def _norm(path: str) -> str:
+        return re.sub(r"\{[^}]+\}|<[^>]+>", "{param}", path)
+
+    live_paths = {_norm(p) for p in app.openapi()["paths"]}
+    cited_paths = re.findall(r"(/v1/[A-Za-z0-9_/{}<>*-]+)", rendered)
+    assert cited_paths, "expected /v1/ routes in llms.txt"
+    missing_routes = sorted(p for p in set(cited_paths) if "*" not in p and _norm(p.rstrip(".,;:")) not in live_paths)
+    assert missing_routes == [], f"llms.txt cites routes missing from live OpenAPI schema: {missing_routes}"

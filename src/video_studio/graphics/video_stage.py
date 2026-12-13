@@ -25,7 +25,8 @@ from video_studio.db import Upload, UploadStatus
 from video_studio.graphics.audio_stage import AudioStageError, _copy_pinned, _copy_s3_pinned
 from video_studio.ingest import MAX_AUDIO_BYTES, ffprobe, sniff, source_path
 from video_studio.objectstore import S3ObjectStore
-from video_studio.render import _check_visual_coverage, _ffmpeg, cpu_limits, visual_segment_plan
+from video_studio.proc import OutputLimitExceeded, run_bounded
+from video_studio.render import _check_visual_coverage, _ffmpeg, visual_segment_plan
 from video_studio.timeline import Asset, Provenance, Timeline
 
 # Private snapshot limits, not subscription or upload policy. Reuse the existing
@@ -64,59 +65,60 @@ def _verify_decoded_prefix(path: Path, required_ms: int | Fraction, rate: Fracti
         raise ValueError("unsupported footage time base")
     count = ceil(Fraction(required_ms, 1000) * rate)
     timeout = 120
-    proc = subprocess.run(
-        [
-            _ffmpeg(),
-            "-v",
-            "error",
-            "-nostdin",
-            "-xerror",
-            "-threads",
-            "1",
-            "-filter_threads",
-            "1",
-            "-err_detect",
-            "explode",
-            "-max_pixels",
-            str(4096**2),
-            "-protocol_whitelist",
-            "file",
-            "-f",
-            "mov",
-            "-enable_drefs",
-            "0",
-            "-use_absolute_path",
-            "0",
-            "-copyts",
-            "-i",
-            str(path),
-            "-map",
-            "0:v:0",
-            "-an",
-            "-sn",
-            "-dn",
-            "-vf",
-            "scale=16:16:flags=area",
-            "-fps_mode",
-            "passthrough",
-            "-enc_time_base",
-            f"{tick.numerator}:{tick.denominator}",
-            "-frames:v",
-            str(count),
-            "-c:v",
-            "rawvideo",
-            "-threads:v",
-            "1",
-            "-f",
-            "framehash",
-            "-hash",
-            "sha256",
-            "pipe:1",
-        ],
-        capture_output=True,
-        timeout=timeout,
-        preexec_fn=cpu_limits(timeout),
-    )
+    try:
+        proc = run_bounded(
+            [
+                _ffmpeg(),
+                "-v",
+                "error",
+                "-nostdin",
+                "-xerror",
+                "-threads",
+                "1",
+                "-filter_threads",
+                "1",
+                "-err_detect",
+                "explode",
+                "-max_pixels",
+                str(4096**2),
+                "-protocol_whitelist",
+                "file",
+                "-f",
+                "mov",
+                "-enable_drefs",
+                "0",
+                "-use_absolute_path",
+                "0",
+                "-copyts",
+                "-i",
+                str(path),
+                "-map",
+                "0:v:0",
+                "-an",
+                "-sn",
+                "-dn",
+                "-vf",
+                "scale=16:16:flags=area",
+                "-fps_mode",
+                "passthrough",
+                "-enc_time_base",
+                f"{tick.numerator}:{tick.denominator}",
+                "-frames:v",
+                str(count),
+                "-c:v",
+                "rawvideo",
+                "-threads:v",
+                "1",
+                "-f",
+                "framehash",
+                "-hash",
+                "sha256",
+                "pipe:1",
+            ],
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired, OutputLimitExceeded) as exc:
+        raise ValueError("footage decode failed") from exc
     if proc.returncode or proc.stderr:
         raise ValueError("footage decode failed")
     lines = proc.stdout.decode("ascii").splitlines()

@@ -8,12 +8,10 @@ signature verification (`X-Fish-Webhook-Signature`) and WhatsApp Business number
 
 from __future__ import annotations
 
-import collections
 import hashlib
 import hmac
 import json
 import logging
-import threading
 import time
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -33,10 +31,6 @@ DEFAULT_VOICE_ID = "bf322df2096a46f18c579d0baa36f41d"
 DEFAULT_AGENT_TTS_MODEL = "drama-3"
 VALID_AGENT_TTS_MODELS = ("drama-3", "s2.1-pro")
 WEBHOOK_TOLERANCE_S = 300
-_MAX_SEEN_EVENTS = 2048
-
-_seen_lock = threading.Lock()
-_seen_event_ids: collections.OrderedDict[str, float] = collections.OrderedDict()
 
 AGENT_SYSTEM_PROMPT = "\n".join(
     [
@@ -199,23 +193,34 @@ def verify_fish_webhook(
 
 
 def mark_event_seen(event_id: str | None) -> bool:
-    """Record `event_id` and return True if it was already processed (duplicate delivery)."""
+    """Record `event_id` in the database and return True if it was already processed (duplicate delivery).
+
+    The primary key makes the insert the claim: concurrent workers and redeliveries after a restart all see the
+    same row, so only the first delivery returns False."""
     if not event_id:
         return False
-    with _seen_lock:
-        if event_id in _seen_event_ids:
-            _seen_event_ids.move_to_end(event_id)
-            return True
-        _seen_event_ids[event_id] = time.time()
-        while len(_seen_event_ids) > _MAX_SEEN_EVENTS:
-            _seen_event_ids.popitem(last=False)
-        return False
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from video_studio.db import FishWebhookEvent, session_scope, utcnow
+
+    with session_scope() as db:
+        claimed = db.execute(
+            pg_insert(FishWebhookEvent)
+            .values(id=event_id, received_at=utcnow())
+            .on_conflict_do_nothing(index_elements=["id"])
+            .returning(FishWebhookEvent.id)
+        ).scalar_one_or_none()
+    return claimed is None
 
 
 def clear_seen_events() -> None:
-    """Clear the in-memory webhook deduplication cache (used in tests)."""
-    with _seen_lock:
-        _seen_event_ids.clear()
+    """Forget every recorded webhook event id (used in tests)."""
+    from sqlalchemy import delete
+
+    from video_studio.db import FishWebhookEvent, session_scope
+
+    with session_scope() as db:
+        db.execute(delete(FishWebhookEvent))
 
 
 def _build_medical_fact_sheet(topic: str, cfg: Settings):

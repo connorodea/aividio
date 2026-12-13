@@ -426,7 +426,7 @@ fallback to a costlier model.
 | `VS_AGENT_MAX_RUN_SECONDS` | 120 | time checked before each model call |
 | `VS_AGENT_CALL_TIMEOUT_S` | 60 | one model call |
 | `VS_AGENT_MAX_OUTPUT_TOKENS` | 1024 | one answer |
-| `VS_AGENT_MAX_PROMPT_TOKENS` | 30000 | older turns leave the prompt above this estimate |
+| `VS_AGENT_MAX_PROMPT_TOKENS` | 45000 | older turns leave the prompt above this estimate |
 
 How the budget holds:
 

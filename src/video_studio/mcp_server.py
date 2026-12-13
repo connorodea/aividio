@@ -1701,6 +1701,472 @@ def build_server(
         """Read one commission with its revisions, decisions, and approved brief."""
         return make_client().commission(_validate_uuid(commission_id, "commission_id"))
 
+    # ---------- style bibles & no-voiceover film workflow ----------
+
+    @server.tool()
+    def list_style_bibles() -> list:
+        """List this tenant's versioned style bibles (channel rules for format, look, characters, pacing, SFX)."""
+        return make_client().style_bibles()
+
+    @server.tool()
+    def get_style_bible(bible_ref: str | None = None, version: int | None = None) -> dict:
+        """Read one style bible by id or name (optionally a historical version), or the active bible when omitted."""
+        client = make_client()
+        return client.style_bible(bible_ref, version=version) if bible_ref else client.active_style_bible()
+
+    @server.tool()
+    def create_style_bible(
+        name: str, style_id: str | None = None, config: dict | None = None, activate: bool = False
+    ) -> dict:
+        """Create a per-tenant versioned style bible, optionally seeded from a catalog animation style."""
+        return make_client().create_style_bible(name, style_id=style_id, config=config, activate=activate)
+
+    @server.tool()
+    def edit_style_bible(
+        bible_ref: str,
+        name: str | None = None,
+        config: dict | None = None,
+        replace: bool = False,
+        rewrite_for_style: str | None = None,
+    ) -> dict:
+        """Edit a style bible (bumps version and saves prior revision). Pass rewrite_for_style to adapt to a style."""
+        return make_client().edit_style_bible(
+            bible_ref, name=name, config=config, replace=replace, rewrite_for_style=rewrite_for_style
+        )
+
+    @server.tool()
+    def use_style_bible(bible_ref: str) -> dict:
+        """Set a style bible active for this tenant so the director and film workflow obey it."""
+        return make_client().use_style_bible(bible_ref)
+
+    @server.tool()
+    def list_film_styles() -> list:
+        """List the 23 built-in animation styles with render hints."""
+        return make_client().film_styles()
+
+    @server.tool()
+    def run_film_style_test(
+        styles: list[str], duration_s: float = 10.0, title: str = "STYLE TEST", style_bible_id: str | None = None
+    ) -> dict:
+        """Render the same short test sequence in N animation styles side by side (returns an async job)."""
+        return make_client().film_style_test(styles, duration_s=duration_s, title=title, style_bible_id=style_bible_id)
+
+    @server.tool()
+    def generate_film_ideas(
+        reference_image_path: str | None = None,
+        topic_hint: str = "",
+        style_bible_id: str | None = None,
+        count: int = 10,
+    ) -> dict:
+        """Generate 10 no-voiceover film ideas (2-3 lines each, true-story flags) from a screenshot or topic."""
+        import base64
+
+        b64 = None
+        if reference_image_path:
+            path = Path(reference_image_path).expanduser()
+            if not path.is_file():
+                raise ValueError(f"no reference image at {reference_image_path}")
+            b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        return make_client().film_ideas(
+            reference_image_b64=b64, topic_hint=topic_hint, style_bible_id=style_bible_id, count=count
+        )
+
+    @server.tool()
+    def plan_film(
+        idea: str,
+        title: str | None = None,
+        style_id: str | None = None,
+        style_bible_id: str | None = None,
+        duration_s: int | None = None,
+        scenes: list[dict] | None = None,
+    ) -> dict:
+        """Plan a no-voiceover film into a scene list (status awaiting_approval until approved)."""
+        return make_client().film_plan(
+            idea, title=title, style_id=style_id, style_bible_id=style_bible_id, duration_s=duration_s, scenes=scenes
+        )
+
+    @server.tool()
+    def get_film(film_id: str) -> dict:
+        """Read a film's status, scene list, revision history, thumbnails, titles and shot gate."""
+        return make_client().film(film_id)
+
+    @server.tool()
+    def approve_film(film_id: str) -> dict:
+        """Approve a planned film's scene list so rendering can begin."""
+        return make_client().film_approve(film_id)
+
+    @server.tool()
+    def revise_film(film_id: str, notes: str) -> dict:
+        """Revise a planned film's scene list from plain-English notes (returns to awaiting_approval)."""
+        return make_client().film_revise(film_id, notes)
+
+    @server.tool()
+    def render_film(film_id: str, skip_frame_gate: bool = False, shot_id: str | None = None) -> dict:
+        """Render an approved film (with reference-frame gate by default unless skip_frame_gate=True)."""
+        return make_client().film_render(film_id, skip_frame_gate=skip_frame_gate, shot_id=shot_id)
+
+    @server.tool()
+    def fix_film(film_id: str, notes: str, auto_render: bool = True, skip_frame_gate: bool = True) -> dict:
+        """Iterate on a film from plain-English fix notes and optionally re-render it."""
+        return make_client().film_fix(film_id, notes, auto_render=auto_render, skip_frame_gate=skip_frame_gate)
+
+    @server.tool()
+    def export_film(film_id: str, quality: Literal["high", "standard"] = "high") -> dict:
+        """Export the final mastered MP4 and manifest for an approved/rendered film."""
+        return make_client().film_export(film_id, quality=quality)
+
+    @server.tool()
+    def generate_film_thumbnails(film_id: str, offline: bool = False) -> dict:
+        """Generate 3 thumbnails at 1280x720 matching the film's style with text <= 3 words."""
+        return make_client().film_thumbnails(film_id, offline=offline)
+
+    @server.tool()
+    def generate_film_titles(film_id: str) -> dict:
+        """Generate 5 title ideas for a film."""
+        return make_client().film_titles(film_id)
+
+    @server.tool()
+    def preview_shot_frame(
+        film_id: str | None = None,
+        shot_id: str = "shot_1",
+        style_id: str | None = None,
+        scene_index: int = 0,
+    ) -> dict:
+        """Render (or reuse) one full-resolution reference test frame for a shot before full render."""
+        return make_client().film_shot_preview(
+            film_id=film_id, shot_id=shot_id, style_id=style_id, scene_index=scene_index
+        )
+
+    @server.tool()
+    def approve_shot_frame(gate_id: str, notes: str = "") -> dict:
+        """Approve a stored reference test frame gate so the full shot/film render may proceed."""
+        return make_client().film_shot_approve(gate_id, notes=notes)
+
+    @server.tool()
+    def render_shot_from_gate(gate_id: str, skip_frame_gate: bool = False) -> dict:
+        """Render the full shot MP4 after reference-frame approval (or with skip_frame_gate=True)."""
+        return make_client().film_shot_render(gate_id, skip_frame_gate=skip_frame_gate)
+
+    # ---------- single-purpose media tools (/v1/tools) ----------
+
+    @server.tool()
+    def tools_list(category: Literal["video", "audio", "image"] | None = None) -> list[dict]:
+        """List registered single-purpose media tools (video-trim, clip-merge, speed-ramp, frame-extract,
+        extract-audio, audio-separate, color-correct, video-diff, etc.) and their JSON Schemas."""
+        return make_client().tools_list(category=category)
+
+    @server.tool()
+    def tools_run(
+        name: Annotated[str, Field(min_length=1, max_length=64, description="Kebab-case media tool name.")],
+        inputs: dict[str, str],
+        params: dict | None = None,
+        idempotency_key: str | None = None,
+        consent_attestation: dict | None = None,
+        rights_attestation: str | None = None,
+    ) -> dict:
+        """Queue an async media tool run on the server. `inputs` maps input names to upload UUIDs, asset names, or
+        public https URLs. Poll with wait_for_job and fetch outputs with download_job_files."""
+        return make_client().run_tool(
+            _validate_slug_id(name, "name"),
+            inputs,
+            params=params,
+            idempotency_key=idempotency_key,
+            consent_attestation=consent_attestation,
+            rights_attestation=rights_attestation,
+        )
+
+    # ---------- 3D Modeling (Sculta) ----------
+
+    @server.tool()
+    def model3d_status() -> dict:
+        """Check server availability for the external Sculta 3D engine and Three.js shot renderer."""
+        return make_client().model3d_status()
+
+    @server.tool()
+    def model3d_eval(
+        pipe_source: Annotated[str, Field(min_length=1, description="Sculta-Pipe 3D modeling script text.")],
+        outputs: Annotated[
+            list[str] | None,
+            Field(description="Outputs to generate, e.g. ['glb', 'png', 'svg']. Defaults to ['glb', 'png', 'svg']."),
+        ] = None,
+        strict: Annotated[bool, Field(description="Enforce watertight manifold geometry (default true).")] = True,
+        critique: Annotated[bool, Field(description="Run craftsmanship lint and assembly contact checks.")] = False,
+        scene: Annotated[bool, Field(description="Export/render/draw all named parts together.")] = False,
+        view: Annotated[
+            Literal["quad", "front", "back", "right", "left", "top", "iso"],
+            Field(description="Studio PNG preview camera angle."),
+        ] = "quad",
+        size: Annotated[int, Field(ge=64, le=2048, description="Studio PNG preview resolution in pixels.")] = 512,
+        unit: Annotated[Literal["m", "cm", "mm", "um", "in", "ft"], Field(description="Model length unit.")] = "m",
+        timeout_s: Annotated[float, Field(gt=0, le=300.0, description="Evaluation timeout in seconds.")] = 30.0,
+        out_dir: Annotated[
+            str | None,
+            Field(description="Optional local directory to save generated model.<ext> files."),
+        ] = None,
+    ) -> dict:
+        """Evaluate Sculta-Pipe 3D source via the API and return inspect/lint JSON and generated artifacts."""
+        import base64
+
+        res = make_client().model3d_eval(
+            pipe_source,
+            outputs=outputs,
+            strict=strict,
+            critique=critique,
+            scene=scene,
+            view=view,
+            size=size,
+            unit=unit,
+            timeout_s=timeout_s,
+        )
+        if out_dir is None:
+            return res
+        folder = Path(out_dir).expanduser()
+        folder.mkdir(parents=True, exist_ok=True)
+        saved: dict[str, str] = {}
+        artifacts = res.get("artifacts", {})
+        for key, encoded in artifacts.items():
+            if key.endswith("_b64") and isinstance(encoded, str):
+                ext = key[:-4]
+                dest = _safe_download_target(folder, f"model.{ext}")
+                dest.write_bytes(base64.b64decode(encoded))
+                saved[ext] = str(dest)
+        return {
+            "ok": res.get("ok", True),
+            "runner": res.get("runner"),
+            "saved": saved,
+            "sizes": res.get("sizes", {}),
+            "sha256": res.get("sha256", {}),
+            "inspect": res.get("inspect", {}),
+            "lint": res.get("lint", {}),
+        }
+
+    @server.tool()
+    def model3d_shot(
+        glb_path: Annotated[str, Field(description="Local path to a binary glTF 2.0 (.glb) file.")],
+        out_path: Annotated[str, Field(description="Local destination path ending in .mp4.")],
+        move: Annotated[
+            Literal["turntable", "dolly", "orbit", "reveal"],
+            Field(description="Camera move preset."),
+        ] = "turntable",
+        lighting: Annotated[
+            Literal["studio", "dramatic", "warm", "cool", "flat"],
+            Field(description="Lighting preset."),
+        ] = "studio",
+        seconds: Annotated[float, Field(gt=0, le=60.0, description="Shot duration in seconds.")] = 6.0,
+        width: Annotated[int, Field(ge=64, le=1920, description="Output video width (even integer).")] = 1080,
+        height: Annotated[int, Field(ge=64, le=1920, description="Output video height (even integer).")] = 1080,
+        fps: Annotated[int, Field(ge=1, le=60, description="Output frames per second.")] = 30,
+        background: Annotated[str, Field(description="Hex background color, e.g. #0f141e.")] = "#0f141e",
+        timeout_s: Annotated[float, Field(gt=0, le=300.0, description="Render timeout in seconds.")] = 180.0,
+    ) -> dict:
+        """Render a local GLB model to a deterministic MP4 camera shot via the API."""
+        import base64
+
+        src = _existing_file(glb_path)
+        if Path(out_path).suffix.lower() != ".mp4":
+            raise ValueError("out_path must end in .mp4")
+        dest = _safe_save_path(out_path)
+        res = make_client().model3d_shot(
+            src.read_bytes(),
+            move=move,
+            lighting=lighting,
+            seconds=seconds,
+            width=width,
+            height=height,
+            fps=fps,
+            background=background,
+            timeout_s=timeout_s,
+        )
+        mp4_b64 = res.get("mp4_b64")
+        if not isinstance(mp4_b64, str):
+            raise ValueError("server response omitted mp4_b64")
+        dest.write_bytes(base64.b64decode(mp4_b64))
+        return {
+            "ok": res.get("ok", True),
+            "path": str(dest),
+            "move": res.get("move", move),
+            "lighting": res.get("lighting", lighting),
+            "width": res.get("width", width),
+            "height": res.get("height", height),
+            "fps": res.get("fps", fps),
+            "frames": res.get("frames"),
+            "duration_s": res.get("duration_s", seconds),
+            "size_bytes": res.get("size_bytes"),
+            "sha256": res.get("sha256"),
+        }
+
+    # ---------- localization, subtitles, glossaries, dubbing ----------
+
+    @server.tool()
+    def list_localize_languages() -> dict:
+        """List supported caption, translation, and dubbing languages (Latin, Cyrillic, Greek, CJK, RTL)."""
+        return make_client().localize_languages()
+
+    @server.tool()
+    def translate_job_localized(
+        job_id: Annotated[str, Field(description="Succeeded source job UUID.")],
+        language: Annotated[str, Field(description="Target ISO 639-1 language code (e.g. es, ja, zh, ko, ar, he).")],
+        two_pass: Annotated[bool, Field(description="Use faithful + expressive two-pass translation.")] = True,
+        summarize: Annotated[bool, Field(description="Extract video summary + terminology glossary first.")] = True,
+        length_fit: Annotated[bool, Field(description="Trim translated lines to fit source cue timing.")] = False,
+        channel_id: Annotated[str | None, Field(description="Optional channel UUID whose glossary to include.")] = None,
+        glossary: Annotated[
+            list[dict[str, str]] | None, Field(description="Optional [{src, tgt, note}] terms.")
+        ] = None,
+        translation_style: Annotated[str | None, Field(description="Optional tone/style instruction.")] = None,
+        captions: Annotated[list[str] | None, Field(description="Optional caller-supplied translated lines.")] = None,
+        hook: Annotated[str | None, Field(description="Optional translated hook title.")] = None,
+    ) -> dict:
+        """Translate a finished job's captions with optional two-pass polish, summary glossary, and length fitting."""
+        return make_client().translate_job_localized(
+            _validate_uuid(job_id, "job_id"),
+            language,
+            captions=captions,
+            hook=hook,
+            two_pass=two_pass,
+            summarize=summarize,
+            glossary=glossary,
+            channel_id=_validate_uuid(channel_id, "channel_id") if channel_id else None,
+            translation_style=translation_style,
+            length_fit=length_fit,
+        )
+
+    @server.tool()
+    def dub_job(
+        job_id: Annotated[str, Field(description="Succeeded source job UUID.")],
+        language: Annotated[str, Field(description="Target ISO 639-1 language code.")],
+        voice: Annotated[str | None, Field(description="Optional TTS voice id.")] = None,
+        speed: Annotated[float, Field(ge=0.7, le=1.3, description="Base narration speed.")] = 1.0,
+        preserve_background: Annotated[
+            Literal["auto", "demucs", "duck", "off"],
+            Field(description="Background audio preservation: auto (Demucs else ducking), demucs, duck, or off."),
+        ] = "auto",
+        include_original_audio: Annotated[bool, Field(description="Keep original audio as a second stream.")] = True,
+        burn_subtitles: Annotated[bool, Field(description="Burn target-language subtitles into video.")] = False,
+        two_pass: Annotated[bool, Field(description="Run faithful + expressive translation.")] = True,
+        summarize: Annotated[bool, Field(description="Summarize video and extract glossary.")] = True,
+        channel_id: Annotated[str | None, Field(description="Optional channel UUID for glossary.")] = None,
+        glossary: Annotated[
+            list[dict[str, str]] | None, Field(description="Optional [{src, tgt, note}] terms.")
+        ] = None,
+        captions: Annotated[list[str] | None, Field(description="Optional pre-translated lines.")] = None,
+        voice_match: Annotated[
+            bool, Field(description="Match source speaker voice (requires consent_attestation).")
+        ] = False,
+        consent_attestation: Annotated[
+            dict[str, Any] | None,
+            Field(
+                description="Required when voice_match=True: {attested: true, speaker_name, rights_holder, statement}."
+            ),
+        ] = None,
+    ) -> dict:
+        """Queue a dubbed child job producing a target-language dubbed MP4 and isolated dub track."""
+        body: dict[str, Any] = {
+            "language": language,
+            "speed": speed,
+            "preserve_background": preserve_background,
+            "include_original_audio": include_original_audio,
+            "burn_subtitles": burn_subtitles,
+            "two_pass": two_pass,
+            "summarize": summarize,
+            "voice_match": voice_match,
+        }
+        if voice is not None:
+            body["voice"] = voice
+        if channel_id is not None:
+            body["channel_id"] = _validate_uuid(channel_id, "channel_id")
+        if glossary is not None:
+            body["glossary"] = glossary
+        if captions is not None:
+            body["captions"] = captions
+        if consent_attestation is not None:
+            body["consent_attestation"] = consent_attestation
+        return make_client().dub_job(_validate_uuid(job_id, "job_id"), body)
+
+    @server.tool()
+    def validate_subtitles(
+        job_id: Annotated[str | None, Field(description="Job UUID to validate (omit when passing content).")] = None,
+        content: Annotated[str | None, Field(description="Raw SRT or VTT subtitle text.")] = None,
+        format: Annotated[Literal["srt", "vtt"], Field(description="Format of raw content.")] = "srt",
+        language: Annotated[str | None, Field(description="ISO 639-1 language code.")] = None,
+        max_chars_per_line: Annotated[int | None, Field(ge=8, le=120)] = None,
+        max_cps: Annotated[float | None, Field(ge=4.0, le=60.0)] = None,
+    ) -> dict:
+        """Validate subtitles against Netflix-style line length, duration, reading speed, and orphan-word rules."""
+        body: dict[str, Any] = {
+            k: v
+            for k, v in (
+                ("language", language),
+                ("max_chars_per_line", max_chars_per_line),
+                ("max_cps", max_cps),
+            )
+            if v is not None
+        }
+        if job_id:
+            return make_client().validate_job_subtitles(_validate_uuid(job_id, "job_id"), body)
+        if not content:
+            raise ValueError("pass either job_id or content")
+        body["content"] = content
+        body["format"] = format
+        return make_client().validate_subtitles(body)
+
+    @server.tool()
+    def export_subtitles(
+        job_id: Annotated[str, Field(description="Succeeded job UUID.")],
+        format: Annotated[Literal["srt", "vtt", "ass"], Field(description="Export format: srt, vtt, or ass.")] = "srt",
+        reflow: Annotated[bool, Field(description="Reflow cues to Netflix limits before export.")] = False,
+        max_chars_per_line: Annotated[int | None, Field(ge=8, le=120)] = None,
+    ) -> dict:
+        """Export a job's subtitles as SRT, VTT, or ASS with a Netflix quality validation report."""
+        return make_client().export_job_subtitles(
+            _validate_uuid(job_id, "job_id"),
+            fmt=format,
+            reflow=reflow,
+            max_chars_per_line=max_chars_per_line,
+        )
+
+    @server.tool()
+    def optimize_subtitles(
+        job_id: Annotated[str, Field(description="Succeeded job UUID.")],
+        llm_split: Annotated[bool, Field(description="Use LLM meaning-split for overly long lines.")] = False,
+        format: Annotated[Literal["srt", "vtt", "ass"], Field(description="Export format.")] = "srt",
+        language: Annotated[str | None, Field(description="ISO 639-1 language override.")] = None,
+    ) -> dict:
+        """Optimize a job's subtitles with sentence/meaning splitting, balanced 2-line reflow, and validation."""
+        body: dict[str, Any] = {"llm_split": llm_split, "format": format}
+        if language is not None:
+            body["language"] = language
+        return make_client().optimize_job_subtitles(_validate_uuid(job_id, "job_id"), body)
+
+    @server.tool()
+    def get_glossary(
+        channel_id: Annotated[str | None, Field(description="Optional channel UUID.")] = None,
+        include_default: Annotated[
+            bool, Field(description="Merge tenant default terms when channel_id is set.")
+        ] = True,
+    ) -> dict:
+        """Read the tenant or channel terminology glossary."""
+        cid = _validate_uuid(channel_id, "channel_id") if channel_id else None
+        return make_client().get_glossary(channel_id=cid, include_default=include_default)
+
+    @server.tool()
+    def upsert_glossary_terms(
+        terms: Annotated[list[dict[str, str]], Field(description="List of {src, tgt, note?} terms.")],
+        channel_id: Annotated[str | None, Field(description="Optional channel UUID.")] = None,
+    ) -> dict:
+        """Add or update custom terminology glossary terms for the tenant or a channel."""
+        cid = _validate_uuid(channel_id, "channel_id") if channel_id else None
+        return make_client().add_glossary_terms(terms, channel_id=cid)
+
+    @server.tool()
+    def delete_glossary_term(
+        src: Annotated[str, Field(description="Source term to remove.")],
+        channel_id: Annotated[str | None, Field(description="Optional channel UUID.")] = None,
+    ) -> dict:
+        """Delete one custom terminology glossary term."""
+        cid = _validate_uuid(channel_id, "channel_id") if channel_id else None
+        return make_client().delete_glossary_term(src, channel_id=cid)
+
     return server
 
 

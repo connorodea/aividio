@@ -101,6 +101,15 @@ class StripeEvent(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class FishWebhookEvent(Base):
+    """Fish Audio webhook event ids already handled. Deliveries repeat across workers and restarts, so the set lives in
+    the database, not in a process cache."""
+
+    __tablename__ = "fish_webhook_events"
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class StripeSubscription(Base):
     """Per-tenant Stripe subscription ordering and terminal-cancellation state."""
 
@@ -318,6 +327,7 @@ class ChannelProfile(Base):
     credential_sealed: Mapped[str | None] = mapped_column(Text)
     credential_channel_id: Mapped[str | None] = mapped_column(String(24))
     credential_bound_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    style_bible_active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -1077,6 +1087,56 @@ class CommissionHandoffAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Film(Base):
+    """Tenant-scoped DB film manifest referencing canonical Timeline, ChannelProfileVersion, Commissions, and Jobs.
+
+    Replaces the prior JSON file store: editorial plan and reference-frame approvals are recorded as
+    Commission / CommissionDecision rows, and rendered artifacts stay in their producing Job directories.
+    """
+
+    __tablename__ = "films"
+    __table_args__ = (Index("ix_films_tenant_updated", "tenant_id", "updated_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    channel_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("channel_profiles.id", ondelete="SET NULL", name="fk_films_channel_profile_id")
+    )
+    profile_version: Mapped[int | None] = mapped_column(Integer)
+    commission_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("commissions.id", ondelete="SET NULL", name="fk_films_commission_id")
+    )
+    shot_commission_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("commissions.id", ondelete="SET NULL", name="fk_films_shot_commission_id")
+    )
+    idea: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(String(200))
+    style_id: Mapped[str] = mapped_column(String(64), default="flat_design")
+    style_bible: Mapped[dict] = mapped_column(JSON, default=dict)
+    timeline: Mapped[dict | None] = mapped_column(JSON)
+    scene_plan: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(32), default="planning")
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    latest_plan_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_films_plan_job_id")
+    )
+    latest_render_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_films_render_job_id")
+    )
+    latest_export_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_films_export_job_id")
+    )
+    latest_thumbnails_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_films_thumbnails_job_id")
+    )
+    latest_titles_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_films_titles_job_id")
+    )
+    artifacts: Mapped[dict] = mapped_column(JSON, default=dict)
+    titles: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 @lru_cache
 def get_engine() -> Engine:
     settings = get_settings()
@@ -1108,7 +1168,10 @@ def session_scope() -> Iterator[Session]:
     session = _sessionmaker()()
     try:
         yield session
-        session.commit()
+        if session.is_active:
+            session.commit()
+        else:
+            session.rollback()
     except Exception:
         session.rollback()
         raise

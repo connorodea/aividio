@@ -38,6 +38,12 @@ GROUP_MODULES: tuple[str, ...] = (
     "anim",
     "production",
     "creative",
+    "style_bible",
+    "film",
+    "tools",
+    "model3d",
+    "localize",
+    "dlq",
 )
 # fmt: on
 

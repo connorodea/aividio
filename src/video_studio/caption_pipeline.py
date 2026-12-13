@@ -28,11 +28,12 @@ from video_studio import broll
 from video_studio import caption_styles as cs
 from video_studio import edit_ops as eo
 from video_studio.asset_library import AssetRejected, chain_fetch, clip_container, library_fetch
-from video_studio.captions import Cue, to_srt, to_vtt
+from video_studio.captions import Cue, to_ass, to_srt, to_vtt
 from video_studio.config import Settings
 from video_studio.ingest import durations_agree
 from video_studio.pipeline import Cancelled, _sha256
-from video_studio.render import RenderError, _ffmpeg, _run_with_progress, _threads, cpu_limits, verify_output
+from video_studio.proc import OutputLimitExceeded, run_bounded
+from video_studio.render import RenderError, _ffmpeg, _run_with_progress, _threads, verify_output
 from video_studio.timeline import Asset, Caption, Provenance, Timeline, VisualClip
 from video_studio.transcript import build_transcript
 
@@ -142,9 +143,11 @@ def _write_json(path: Path, data: object) -> None:
 
 def _run(cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=cpu_limits(timeout))
+        proc = run_bounded(cmd, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
+    except OutputLimitExceeded as exc:
+        raise RenderError(f"ffmpeg {exc.stream} exceeded {exc.limit_bytes} byte limit") from exc
     if proc.returncode != 0:
         raise RenderError(proc.stderr.decode(errors="replace")[-2000:])
     return proc
@@ -516,18 +519,20 @@ def output_timeline(
 # ---------- translated captions ----------
 
 
-def translated_pages(pages: list[cs.Page], lines: list[str]) -> list[cs.Page]:
+def translated_pages(pages: list[cs.Page], lines: list[str], *, language: str | None = None) -> list[cs.Page]:
     """The same pages at the same times with `lines` as their words. The speech is in another language, so no word
-    has a measured time: each page's spoken time is shared out by word length."""
+    has a measured time: each page's spoken time is shared out by word/token length (CJK-aware)."""
+    from video_studio.text_shaping import tokenize_caption_words
+
     if len(pages) != len(lines):
         raise RenderError(f"the translation has {len(lines)} lines for {len(pages)} captions")
     out: list[cs.Page] = []
     for page, line in zip(pages, lines, strict=True):
-        tokens = line.split()
+        tokens = tokenize_caption_words(line, language=language) or [line]
         start, spoken = page.start_ms, max(page.words[-1].end_ms - page.start_ms, 1)
         if spoken < len(tokens):  # too short to give each word a moment: the line appears as one piece
             tokens = [line]
-        total = sum(len(t) for t in tokens)
+        total = max(1, sum(len(t) for t in tokens))
         words, used = [], 0
         for token in tokens:
             first = start + spoken * used // total
@@ -693,7 +698,8 @@ def run_caption_pipeline(
         pages = cs.group_pages(out_words, spec.words_per_page)
         translation = job_dir / "translation.json"
         if translation.exists():
-            pages = translated_pages(pages, json.loads(translation.read_text())["lines"])
+            tdata = json.loads(translation.read_text())
+            pages = translated_pages(pages, tdata["lines"], language=tdata.get("language"))
         transcript = " ".join(w.text for w in out_words)
         hook = None
         if options.hook_title and (options.hook_text or transcript):
@@ -747,8 +753,19 @@ def run_caption_pipeline(
     pages = [cs.Page(tuple(eo.Word(**w) for w in p["words"]), p["start_ms"], p["end_ms"]) for p in plan["pages"]]
     zooms = [eo.Zoom(**z) for z in plan["zooms"]]
     page_cues = [Cue(p.text, p.start_ms, p.end_ms - p.start_ms) for p in pages]
-    (job_dir / "captions.srt").write_text(to_srt(page_cues))
-    (job_dir / "captions.vtt").write_text(to_vtt(page_cues))
+    caption_lang = language or "en"
+    translation_path = job_dir / "translation.json"
+    if translation_path.exists():
+        caption_lang = json.loads(translation_path.read_text()).get("language") or caption_lang
+    (job_dir / "captions.srt").write_text(to_srt(page_cues), encoding="utf-8")
+    (job_dir / "captions.vtt").write_text(to_vtt(page_cues), encoding="utf-8")
+    if translation_path.exists():
+        (job_dir / "captions.ass").write_text(
+            to_ass(page_cues, width=out_size[0], height=out_size[1], language=caption_lang), encoding="utf-8"
+        )
+        from video_studio.subtitle_quality import validate_subtitles
+
+        _write_json(job_dir / "subtitle_report.json", validate_subtitles(page_cues, language=caption_lang).to_dict())
     labels = json.loads(speakers_path.read_text())["labels"] if speakers_path.exists() else None
     _write_json(
         job_dir / "transcript.json",

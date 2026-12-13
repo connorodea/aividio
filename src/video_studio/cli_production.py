@@ -68,13 +68,32 @@ def _styles(args: argparse.Namespace) -> int:
     return 0
 
 
-def register(sub: argparse._SubParsersAction) -> None:
-    from video_studio.production.moneyprinter import register as register_moneyprinter
-    from video_studio.production.motion import register as register_motion
+def _run_motion_cuts(args: argparse.Namespace) -> int:
+    from video_studio.production.motion import _run as run_motion
 
+    return run_motion(args)
+
+
+def _run_import_mpt(args: argparse.Namespace) -> int:
+    from video_studio.production.moneyprinter import _run as run_moneyprinter
+
+    return run_moneyprinter(args)
+
+
+def register(sub: argparse._SubParsersAction) -> None:
     group = subcommands(sub, "production", help="Plan a video sequence with AI production agents")
-    register_motion(group)
-    register_moneyprinter(group)
+    motion = group.add_parser("motion-cuts", help="Apply Claude Motion cue windows between scenes")
+    motion.add_argument("timeline", type=Path, help="Existing Studio timeline JSON")
+    motion.add_argument("cues", type=Path, help="Claude Motion timing JSON in seconds")
+    motion.add_argument("output", type=Path, help="New Studio timeline JSON in the same asset workspace")
+    motion.add_argument("--window", metavar=("STYLE", "START_CUE", "END_CUE"), nargs=3, action="append", required=True)
+    motion.set_defaults(func=_run_motion_cuts)
+    mpt = group.add_parser("import-mpt", help="Import a MoneyPrinterTurbo picture, narration and timed subtitles")
+    mpt.add_argument("task_dir", type=Path, help="MoneyPrinterTurbo task folder")
+    mpt.add_argument("output_dir", type=Path, help="New folder for the editable Studio project")
+    mpt.add_argument("--variant", type=int, default=1, help="Combined video number, starting at 1")
+    mpt.add_argument("--render", action="store_true", help="Render and verify the imported timeline as output.mp4")
+    mpt.set_defaults(func=_run_import_mpt)
     plan = group.add_parser("plan", help="Research, write and storyboard a sequence with one image style")
     configure_plan(plan)
     plan.set_defaults(func=_run)

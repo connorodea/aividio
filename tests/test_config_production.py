@@ -22,6 +22,8 @@ def production(**overrides) -> dict:
         "metrics_token": "metrics-token-value",
         "stripe_secret_key": "",
         "stripe_webhook_secret": "",
+        "fish_api_key": "",
+        "fish_webhook_secret": "",
     }
     base.update(overrides)
     return base
@@ -75,6 +77,7 @@ def test_development_and_staging_do_not_enforce_the_production_checks():
         ({"metrics_token": ""}, ["VS_METRICS_TOKEN"]),
         ({"metrics_token": "   "}, ["VS_METRICS_TOKEN"]),
         ({"stripe_secret_key": "sk_live_example", "stripe_webhook_secret": ""}, ["VS_STRIPE_WEBHOOK_SECRET"]),
+        ({"fish_api_key": "fk_live_example", "fish_webhook_secret": ""}, ["VS_FISH_WEBHOOK_SECRET"]),
     ],
 )
 def test_each_unsafe_production_setting_refuses_to_start_and_is_named(overrides, names):
@@ -114,6 +117,12 @@ def test_the_refusal_never_quotes_a_secret_value():
 def test_a_stripe_webhook_secret_alone_is_fine_in_production():
     s = Settings(_env_file=None, **production(stripe_secret_key="", stripe_webhook_secret="whsec_example"))
     assert s.stripe_webhook_secret == "whsec_example"
+
+
+def test_fish_agent_without_a_webhook_secret_is_refused_but_a_disabled_agent_is_not():
+    assert Settings(_env_file=None, **production(fish_api_key="", fish_webhook_secret="")).fish_api_key == ""
+    s = Settings(_env_file=None, **production(fish_api_key="fk_live_x", fish_webhook_secret="whsec_fish"))
+    assert s.fish_webhook_secret == "whsec_fish"
 
 
 def test_sentry_environment_follows_vs_env_when_not_set():

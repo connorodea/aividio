@@ -85,7 +85,7 @@ If the API returns an explicit structured `code` field, `error.code` preserves t
 
 ## REST-to-MCP Coverage Table
 
-The server registers **139 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
+The server registers **173 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
 
 ### Videos, Jobs, Scripts, Batches & Experiments
 
@@ -263,6 +263,55 @@ The server registers **139 tools** (expanded from the original 46). Every REST r
 | `POST /v1/publications/{pub_id}/{submit,approve,cancel,reconcile,resolve}` | `publication_action` | Covered |
 | `GET /v1/commissioning/commissions` | `list_commissions` | Covered |
 | `GET /v1/commissioning/commissions/{commission_id}` | `get_commission` | Covered |
+| `GET /v1/tools` | `tools_list` | Covered |
+| `POST /v1/tools/{name}/runs` | `tools_run` | Covered |
+
+### 3D Modeling & Camera Shots (Sculta + Three.js)
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/model3d/status` | `model3d_status` | Covered |
+| `POST /v1/model3d/eval` | `model3d_eval` | Covered |
+| `POST /v1/model3d/shot` | `model3d_shot` | Covered |
+
+### Style Bibles & Film Director Workflow
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/style-bibles` | `list_style_bibles` | Covered |
+| `GET /v1/style-bibles/{bible_ref}` / `GET /v1/style-bibles/active` | `get_style_bible` | Covered |
+| `POST /v1/style-bibles` | `create_style_bible` | Covered |
+| `PATCH /v1/style-bibles/{bible_ref}` | `edit_style_bible` | Covered |
+| `POST /v1/style-bibles/{bible_ref}/use` | `use_style_bible` | Covered |
+| `GET /v1/films/styles` | `list_film_styles` | Covered |
+| `POST /v1/films/style-test` | `run_film_style_test` | Covered |
+| `POST /v1/films/ideas` | `generate_film_ideas` | Covered |
+| `POST /v1/films/plan` | `plan_film` | Covered |
+| `GET /v1/films/{film_id}` | `get_film` | Covered |
+| `POST /v1/films/{film_id}/approve` | `approve_film` | Covered |
+| `POST /v1/films/{film_id}/revise` | `revise_film` | Covered |
+| `POST /v1/films/{film_id}/render` | `render_film` | Covered |
+| `POST /v1/films/{film_id}/fix` | `fix_film` | Covered |
+| `POST /v1/films/{film_id}/export` | `export_film` | Covered |
+| `POST /v1/films/{film_id}/thumbnails` | `generate_film_thumbnails` | Covered |
+| `POST /v1/films/{film_id}/titles` | `generate_film_titles` | Covered |
+| `POST /v1/films/shots/preview` | `preview_shot_frame` | Covered |
+| `POST /v1/films/shots/{gate_id}/approve` | `approve_shot_frame` | Covered |
+| `POST /v1/films/shots/{gate_id}/render` | `render_shot_from_gate` | Covered |
+
+### Localization, Subtitles, Glossaries & Dubbing
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/localize/languages` | `list_localize_languages` | Covered |
+| `POST /v1/jobs/{job_id}/translations` | `translate_job_localized` | Covered |
+| `POST /v1/jobs/{job_id}/dub` | `dub_job` | Covered |
+| `POST /v1/subtitles/validate` / `POST /v1/jobs/{job_id}/subtitles/validate` | `validate_subtitles` | Covered |
+| `GET /v1/jobs/{job_id}/subtitles` | `export_subtitles` | Covered |
+| `POST /v1/jobs/{job_id}/subtitles/optimize` | `optimize_subtitles` | Covered |
+| `GET /v1/glossaries` | `get_glossary` | Covered |
+| `POST /v1/glossaries/terms` | `upsert_glossary_terms` | Covered |
+| `DELETE /v1/glossaries/terms/{src}` | `delete_glossary_term` | Covered |
 
 ### Intentionally Excluded Routes
 

@@ -17,6 +17,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
+from starlette.concurrency import run_in_threadpool
 
 from video_studio.agent import tools as agent_tools
 from video_studio.api import DbSession, JobCreate, TenantId, current_tenant, job_files, list_jobs
@@ -403,21 +404,15 @@ def research_topic(body: ResearchRequest, tenant_id: TenantId, db: DbSession) ->
 
 
 async def _parse_fish_webhook(request: Request) -> dict[str, Any]:
+    """Verify the Fish webhook signature. Fails closed: with no VS_FISH_WEBHOOK_SECRET nothing is accepted."""
     payload = await request.body()
     secret = get_settings().fish_webhook_secret.strip()
-    sig = request.headers.get("x-fish-webhook-signature")
-    if secret:
-        try:
-            return verify_fish_webhook(payload, sig, secret)
-        except FishWebhookSignatureError as exc:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    if not secret:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Fish webhook signing secret is not configured")
     try:
-        data = json.loads(payload.decode("utf-8")) if payload else {}
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid JSON payload") from exc
-    if not isinstance(data, dict):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "webhook body must be a JSON object")
-    return data
+        return verify_fish_webhook(payload, request.headers.get("x-fish-webhook-signature"), secret)
+    except FishWebhookSignatureError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
 
 
 @router.post("/v1/fish-agent/webhooks/inbound")
@@ -450,7 +445,7 @@ async def fish_agent_events_webhook(request: Request) -> dict[str, Any]:
     event_id = str(event.get("event_id") or "").strip() or None
     event_type = str(event.get("event_type") or "unknown")
     session_id = str(event.get("session_id") or "")
-    duplicate = mark_event_seen(event_id)
+    duplicate = await run_in_threadpool(mark_event_seen, event_id)
     if not duplicate:
         audit(
             "fish_agent.event_received",

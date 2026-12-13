@@ -28,7 +28,8 @@ from video_studio.graphics.scene import SceneSpec
 from video_studio.graphics.video_clock import FrameClockError, verify_video_cadence
 from video_studio.graphics.video_stage import stage_timeline_footage
 from video_studio.objectstore import S3ObjectStore
-from video_studio.render import RenderError, _ffmpeg, _run, cpu_limits, probe, render, verify_output
+from video_studio.proc import OutputLimitExceeded, run_bounded
+from video_studio.render import RenderError, _ffmpeg, _run, probe, render, verify_output
 from video_studio.timeline import Asset, Provenance, Timeline
 
 
@@ -129,7 +130,7 @@ def _verify_audio_prefix(path: Path, duration_ms: int, *, timeout_s: int) -> Non
         "asettb=1/44100,aselect='if(isnan(pts)+gt(abs(pts-ld(0)),1),st(1,1),0);st(0,ld(0)+samples_n);not(ld(1))'"
     )
     try:
-        proc = subprocess.run(
+        proc = run_bounded(
             [
                 _ffmpeg(),
                 "-v",
@@ -158,11 +159,9 @@ def _verify_audio_prefix(path: Path, duration_ms: int, *, timeout_s: int) -> Non
                 "s16le",
                 "pipe:1",
             ],
-            capture_output=True,
             timeout=timeout_s,
-            preexec_fn=cpu_limits(timeout_s),
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except (OSError, subprocess.TimeoutExpired, OutputLimitExceeded) as exc:
         raise RenderError("creative audio prefix could not be decoded") from exc
     if proc.returncode or len(proc.stdout) % 2:
         raise RenderError("creative audio prefix could not be decoded")

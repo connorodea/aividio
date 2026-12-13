@@ -176,7 +176,7 @@ LIMITS = {
 }
 
 _EXPORT_PATHS = (
-    re.compile(r"^/v1/jobs/[^/]+/(exports|edits|translations)$"),
+    re.compile(r"^/v1/jobs/[^/]+/(exports|edits|translations|dub)$"),
     re.compile(r"^/v1/drafts/[^/]+/render$"),
     re.compile(r"^/v1/batches$"),
 )

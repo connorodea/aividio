@@ -885,3 +885,382 @@ class Client:
 
     def agent_read_alert(self, alert_id: str) -> dict:
         return self._check(self.http.post(f"/v1/agent/alerts/{quote(alert_id, safe='')}/read"))
+
+    # ---------- style bibles & film director workflow ----------
+
+    def style_bibles(self) -> list:
+        return self._check(self._get("/v1/style-bibles"))
+
+    def active_style_bible(self) -> dict:
+        return self._check(self._get("/v1/style-bibles/active"))
+
+    def style_bible(self, bible_ref: str, *, version: int | None = None) -> dict:
+        params = {"version": version} if version is not None else None
+        return self._check(self._get(f"/v1/style-bibles/{quote(bible_ref, safe='')}", params=params))
+
+    def create_style_bible(
+        self,
+        name: str,
+        *,
+        style_id: str | None = None,
+        config: dict | None = None,
+        activate: bool = False,
+    ) -> dict:
+        body: dict = {"name": name, "config": config or {}, "activate": activate}
+        if style_id is not None:
+            body["style_id"] = style_id
+        return self._check(self.http.post("/v1/style-bibles", json=body))
+
+    def edit_style_bible(
+        self,
+        bible_ref: str,
+        *,
+        name: str | None = None,
+        config: dict | None = None,
+        replace: bool = False,
+        rewrite_for_style: str | None = None,
+    ) -> dict:
+        body: dict = {"config": config or {}, "replace": replace}
+        if name is not None:
+            body["name"] = name
+        if rewrite_for_style is not None:
+            body["rewrite_for_style"] = rewrite_for_style
+        return self._check(self.http.patch(f"/v1/style-bibles/{quote(bible_ref, safe='')}", json=body))
+
+    def use_style_bible(self, bible_ref: str) -> dict:
+        return self._check(self.http.post(f"/v1/style-bibles/{quote(bible_ref, safe='')}/use"))
+
+    def delete_style_bible(self, bible_ref: str) -> dict:
+        return self._check(self.http.delete(f"/v1/style-bibles/{quote(bible_ref, safe='')}"))
+
+    def film_styles(self) -> list:
+        return self._check(self._get("/v1/films/styles"))
+
+    def film_style_test(
+        self,
+        styles: list[str],
+        *,
+        duration_s: float = 10.0,
+        title: str = "STYLE TEST",
+        style_bible_id: str | None = None,
+    ) -> dict:
+        body: dict = {"styles": styles, "duration_s": duration_s, "title": title}
+        if style_bible_id is not None:
+            body["style_bible_id"] = style_bible_id
+        return self._check(self.http.post("/v1/films/style-test", json=body))
+
+    def film_ideas(
+        self,
+        *,
+        reference_image_b64: str | None = None,
+        topic_hint: str = "",
+        style_bible_id: str | None = None,
+        count: int = 10,
+    ) -> dict:
+        body: dict = {"topic_hint": topic_hint, "count": count}
+        if reference_image_b64 is not None:
+            body["reference_image_b64"] = reference_image_b64
+        if style_bible_id is not None:
+            body["style_bible_id"] = style_bible_id
+        return self._check(self.http.post("/v1/films/ideas", json=body))
+
+    def films(self, limit: int = 50) -> list:
+        return self._check(self._get("/v1/films", params={"limit": limit}))
+
+    def film(self, film_id: str) -> dict:
+        return self._check(self._get(f"/v1/films/{quote(film_id, safe='')}"))
+
+    def film_plan(
+        self,
+        idea: str,
+        *,
+        title: str | None = None,
+        style_id: str | None = None,
+        style_bible_id: str | None = None,
+        duration_s: int | None = None,
+        scenes: list[dict] | None = None,
+    ) -> dict:
+        body: dict = {"idea": idea}
+        if title is not None:
+            body["title"] = title
+        if style_id is not None:
+            body["style_id"] = style_id
+        if style_bible_id is not None:
+            body["style_bible_id"] = style_bible_id
+        if duration_s is not None:
+            body["duration_s"] = duration_s
+        if scenes is not None:
+            body["scenes"] = scenes
+        return self._check(self.http.post("/v1/films/plan", json=body))
+
+    def film_approve(self, film_id: str) -> dict:
+        return self._check(self.http.post(f"/v1/films/{quote(film_id, safe='')}/approve"))
+
+    def film_revise(self, film_id: str, notes: str) -> dict:
+        return self._check(self.http.post(f"/v1/films/{quote(film_id, safe='')}/revise", json={"notes": notes}))
+
+    def film_render(self, film_id: str, *, skip_frame_gate: bool = False, shot_id: str | None = None) -> dict:
+        body: dict = {"skip_frame_gate": skip_frame_gate}
+        if shot_id is not None:
+            body["shot_id"] = shot_id
+        return self._check(self.http.post(f"/v1/films/{quote(film_id, safe='')}/render", json=body))
+
+    def film_fix(
+        self,
+        film_id: str,
+        notes: str,
+        *,
+        auto_render: bool = True,
+        skip_frame_gate: bool = True,
+    ) -> dict:
+        body = {"notes": notes, "auto_render": auto_render, "skip_frame_gate": skip_frame_gate}
+        return self._check(self.http.post(f"/v1/films/{quote(film_id, safe='')}/fix", json=body))
+
+    def film_export(self, film_id: str, *, fmt: str = "mp4", quality: str = "high") -> dict:
+        return self._check(
+            self.http.post(f"/v1/films/{quote(film_id, safe='')}/export", json={"format": fmt, "quality": quality})
+        )
+
+    def film_thumbnails(self, film_id: str, *, concepts: list[dict] | None = None, offline: bool = False) -> dict:
+        body: dict = {"offline": offline}
+        if concepts is not None:
+            body["concepts"] = concepts
+        return self._check(self.http.post(f"/v1/films/{quote(film_id, safe='')}/thumbnails", json=body))
+
+    def film_titles(self, film_id: str) -> dict:
+        return self._check(self.http.post(f"/v1/films/{quote(film_id, safe='')}/titles"))
+
+    def film_shot_preview(
+        self,
+        *,
+        film_id: str | None = None,
+        shot_id: str = "shot_1",
+        style_id: str | None = None,
+        style_bible_id: str | None = None,
+        scene: dict | None = None,
+        scene_index: int = 0,
+    ) -> dict:
+        body: dict = {"shot_id": shot_id, "scene_index": scene_index}
+        if film_id is not None:
+            body["film_id"] = film_id
+        if style_id is not None:
+            body["style_id"] = style_id
+        if style_bible_id is not None:
+            body["style_bible_id"] = style_bible_id
+        if scene is not None:
+            body["scene"] = scene
+        return self._check(self.http.post("/v1/films/shots/preview", json=body))
+
+    def film_shot_gate(self, gate_id: str) -> dict:
+        return self._check(self._get(f"/v1/films/shots/{quote(gate_id, safe='')}"))
+
+    def film_shot_approve(self, gate_id: str, notes: str = "") -> dict:
+        return self._check(self.http.post(f"/v1/films/shots/{quote(gate_id, safe='')}/approve", json={"notes": notes}))
+
+    def film_shot_reject(self, gate_id: str, notes: str = "") -> dict:
+        return self._check(self.http.post(f"/v1/films/shots/{quote(gate_id, safe='')}/reject", json={"notes": notes}))
+
+    def film_shot_render(
+        self,
+        gate_id: str,
+        *,
+        skip_frame_gate: bool = False,
+        scene: dict | None = None,
+        style_id: str | None = None,
+    ) -> dict:
+        body: dict = {"skip_frame_gate": skip_frame_gate}
+        if scene is not None:
+            body["scene"] = scene
+        if style_id is not None:
+            body["style_id"] = style_id
+        return self._check(self.http.post(f"/v1/films/shots/{quote(gate_id, safe='')}/render", json=body))
+
+    # ---------- media tools (/v1/tools) ----------
+
+    def tools_list(self, category: str | None = None) -> list[dict]:
+        """List registered single-purpose media tools and their parameter schemas."""
+        params = {"category": category} if category else None
+        return self._check(self._get("/v1/tools", params=params))
+
+    def tool_info(self, name: str) -> dict:
+        """Return metadata, accepted inputs, availability, and parameter schema for one tool."""
+        return self._check(self._get(f"/v1/tools/{quote(name, safe='')}"))
+
+    def run_tool(
+        self,
+        name: str,
+        inputs: dict[str, str],
+        params: dict | None = None,
+        *,
+        idempotency_key: str | None = None,
+        consent_attestation: dict | None = None,
+        rights_attestation: str | None = None,
+    ) -> dict:
+        """Queue an asynchronous run of a media tool via POST /v1/tools/{name}/runs."""
+        body: dict = {"inputs": inputs, "params": params or {}}
+        if consent_attestation is not None:
+            body["consent_attestation"] = consent_attestation
+        if rights_attestation is not None:
+            body["rights_attestation"] = rights_attestation
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post(f"/v1/tools/{quote(name, safe='')}/runs", json=body, headers=headers))
+
+    # ---------- 3D modeling (Sculta) ----------
+
+    def model3d_status(self) -> dict:
+        return self._check(self._get("/v1/model3d/status"))
+
+    def model3d_eval(
+        self,
+        pipe_source: str,
+        *,
+        outputs: list[str] | None = None,
+        strict: bool = True,
+        critique: bool = False,
+        scene: bool = False,
+        view: str = "quad",
+        size: int = 512,
+        unit: str = "m",
+        timeout_s: float = 30.0,
+    ) -> dict:
+        body = {
+            "pipe_source": pipe_source,
+            "outputs": ["glb", "png", "svg"] if outputs is None else list(outputs),
+            "strict": strict,
+            "critique": critique,
+            "scene": scene,
+            "view": view,
+            "size": size,
+            "unit": unit,
+            "timeout_s": timeout_s,
+        }
+        return self._check(self.http.post("/v1/model3d/eval", json=body, timeout=max(timeout_s + 15.0, 30.0)))
+
+    def model3d_shot(
+        self,
+        glb_bytes: bytes,
+        *,
+        move: str = "turntable",
+        lighting: str = "studio",
+        seconds: float = 6.0,
+        width: int = 1080,
+        height: int = 1080,
+        fps: int = 30,
+        background: str = "#0f141e",
+        timeout_s: float = 180.0,
+    ) -> dict:
+        import base64
+
+        body = {
+            "glb_b64": base64.b64encode(glb_bytes).decode("ascii"),
+            "move": move,
+            "lighting": lighting,
+            "seconds": seconds,
+            "width": width,
+            "height": height,
+            "fps": fps,
+            "background": background,
+            "timeout_s": timeout_s,
+        }
+        return self._check(self.http.post("/v1/model3d/shot", json=body, timeout=max(timeout_s + 30.0, 60.0)))
+
+    # ---------- localization, subtitles, glossaries, dubbing ----------
+
+    def localize_languages(self) -> dict:
+        return self._check(self._get("/v1/localize/languages"))
+
+    def translate_job_localized(
+        self,
+        job_id: str,
+        language: str,
+        *,
+        captions: list[str] | None = None,
+        hook: str | None = None,
+        two_pass: bool = False,
+        summarize: bool = False,
+        glossary: list[dict[str, str]] | None = None,
+        channel_id: str | None = None,
+        translation_style: str | None = None,
+        length_fit: bool = False,
+    ) -> dict:
+        body: dict = {
+            "language": language,
+            "two_pass": two_pass,
+            "summarize": summarize,
+            "length_fit": length_fit,
+        }
+        if captions is not None:
+            body["captions"] = captions
+        if hook is not None:
+            body["hook"] = hook
+        if glossary is not None:
+            body["glossary"] = glossary
+        if channel_id is not None:
+            body["channel_id"] = channel_id
+        if translation_style is not None:
+            body["translation_style"] = translation_style
+        return self._check(self.http.post(f"/v1/jobs/{quote(job_id, safe='')}/translations", json=body, timeout=180))
+
+    def get_glossary(self, channel_id: str | None = None, *, include_default: bool = True) -> dict:
+        params: dict[str, str] = {"include_default": str(include_default).lower()}
+        if channel_id is not None:
+            params["channel_id"] = channel_id
+        return self._check(self._get("/v1/glossaries", params=params))
+
+    def set_glossary(self, terms: list[dict[str, str]], channel_id: str | None = None) -> dict:
+        body: dict = {"terms": terms}
+        if channel_id is not None:
+            body["channel_id"] = channel_id
+        return self._check(self.http.put("/v1/glossaries", json=body))
+
+    def add_glossary_terms(self, terms: list[dict[str, str]], channel_id: str | None = None) -> dict:
+        body: dict = {"terms": terms}
+        if channel_id is not None:
+            body["channel_id"] = channel_id
+        return self._check(self.http.post("/v1/glossaries/terms", json=body))
+
+    def delete_glossary_term(self, src: str, channel_id: str | None = None) -> dict:
+        params = {"channel_id": channel_id} if channel_id is not None else None
+        return self._check(self.http.delete(f"/v1/glossaries/terms/{quote(src, safe='')}", params=params))
+
+    def validate_subtitles(self, body: dict) -> dict:
+        return self._check(self.http.post("/v1/subtitles/validate", json=body))
+
+    def validate_job_subtitles(self, job_id: str, body: dict | None = None) -> dict:
+        return self._check(self.http.post(f"/v1/jobs/{quote(job_id, safe='')}/subtitles/validate", json=body or {}))
+
+    def export_job_subtitles(
+        self,
+        job_id: str,
+        *,
+        fmt: str = "srt",
+        reflow: bool = False,
+        max_chars_per_line: int | None = None,
+    ) -> dict:
+        params: dict[str, object] = {"format": fmt, "reflow": str(reflow).lower()}
+        if max_chars_per_line is not None:
+            params["max_chars_per_line"] = max_chars_per_line
+        return self._check(self._get(f"/v1/jobs/{quote(job_id, safe='')}/subtitles", params=params))
+
+    def optimize_job_subtitles(self, job_id: str, body: dict | None = None) -> dict:
+        return self._check(
+            self.http.post(f"/v1/jobs/{quote(job_id, safe='')}/subtitles/optimize", json=body or {}, timeout=180)
+        )
+
+    def dub_job(self, job_id: str, body: dict) -> dict:
+        return self._check(self.http.post(f"/v1/jobs/{quote(job_id, safe='')}/dub", json=body, timeout=180))
+
+    # ---------- dead-letter queue (quarantined jobs) ----------
+
+    def dlq_jobs(self, limit: int = 20, before: str | None = None) -> list:
+        params: dict = {"limit": limit}
+        if before:
+            params["before"] = before
+        return self._check(self._get("/v1/jobs/dead-letter", params=params))
+
+    def dlq_job(self, job_id: str) -> dict:
+        return self._check(self._get(f"/v1/jobs/dead-letter/{quote(str(job_id), safe='')}"))
+
+    def requeue_job(self, job_id: str, reason: str | None = None) -> dict:
+        body = {"reason": reason} if reason else {}
+        return self._check(self.http.post(f"/v1/jobs/{quote(str(job_id), safe='')}/requeue", json=body))

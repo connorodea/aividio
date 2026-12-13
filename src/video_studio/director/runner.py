@@ -263,6 +263,10 @@ def _require_same_request(state: State, ctx: Ctx) -> None:
         request["doodle_manifest_sha256"] = digest
         if state.path.exists() and (state.request is None or "doodle_manifest_sha256" not in state.request):
             raise CheckpointError("brief", "doodle manifest was not bound to the original request")
+    active_bible = getattr(ctx, "style_bible", None)
+    if active_bible is not None:
+        request["style_bible_id"] = active_bible.get("id")
+        request["style_bible_version"] = active_bible.get("version")
     if state.request is not None:
         if state.request != request:
             raise CheckpointError("brief", "request inputs changed")
@@ -580,6 +584,7 @@ def run_director(
     on_progress: Callable[[float, str], None] = lambda _f, _d: None,
     config: DirectorConfig | None = None,
     until: str | None = None,
+    style_bible: dict | None = None,
 ) -> dict:
     """Run (or resume) every stage. With `until`, stop after that stage's group and return the stage summary
     (a plan-only run: brief to shot list without paying for media or rendering)."""
@@ -611,6 +616,7 @@ def run_director(
         seed=seed or job_dir.name,
         progress=progress,
         check_cancelled=check_cancelled,
+        style_bible=style_bible,
     )
 
     def load(stage: str) -> None:

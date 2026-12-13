@@ -32,7 +32,11 @@
   "pnpm": {
     "ignoredBuiltDependencies": [
       "unrs-resolver"
-    ]
+    ],
+    "overrides": {
+      "cross-spawn@>=7.0.0 <7.1.1": "^7.1.1",
+      "minimatch@>=7.0.0 <11.0.8": "^11.0.8"
+    }
   },
   "packageManager": "pnpm@10.33.1"
 }

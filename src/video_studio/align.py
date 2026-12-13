@@ -229,3 +229,16 @@ def align_cues(
 def _timed_cue(words: Sequence[tuple[str, int, int]]) -> Cue:
     start = words[0][1]
     return Cue(" ".join(word[0] for word in words), start, words[-1][2] - start, tuple(words))
+
+
+def align_sentences(
+    words: Sequence[Word],
+    language: str = "en",
+    *,
+    pause_gap_ms: int = CAPTION_GAP_MS,
+    use_spacy: bool = True,
+) -> list[Cue]:
+    """Segment word-level Whisper alignments into sentence-level Cues (spaCy or multilingual rules)."""
+    from video_studio.subtitle_quality import segment_words_to_cues
+
+    return segment_words_to_cues(words, language=language, pause_gap_ms=pause_gap_ms, use_spacy=use_spacy)

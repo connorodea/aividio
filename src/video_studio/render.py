@@ -1,12 +1,10 @@
 """Timeline -> MP4. The renderer reads only the timeline and the files it references."""
 
+import contextlib
 import json
 import logging
-import os
 import shutil
-import signal
 import subprocess
-import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,7 +12,17 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from video_studio.proc import (
+    DEFAULT_MAX_STDERR_BYTES,
+    OutputLimitExceeded,
+    cpu_seconds,
+    drain_pipe_bounded,
+    kill_process_group,
+    run_bounded,
+    wrap_cpu_limit,
+)
 from video_studio.providers.base import ProviderError
+from video_studio.text_shaping import select_font_path, shape_text, wrap_text_lines
 from video_studio.timeline import Caption, CaptionStyle, Card, CutFx, Timeline, VisualClip
 
 FONT_PATH = Path(__file__).resolve().parent / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
@@ -22,21 +30,12 @@ MAX_ZOOM = 1.15
 log = logging.getLogger(__name__)
 
 
-def cpu_seconds(timeout: int) -> int:
-    """CPU-time cap for one ffmpeg process. RLIMIT_CPU counts every thread, so a multi-threaded encode uses
-    CPU seconds several times faster than wall time; the cap is the wall timeout on every core. Capping at the
-    wall timeout alone killed a 6.5-minute effects render on a 4-core server with SIGXCPU."""
-    import os
-
-    return timeout * max(1, os.cpu_count() or 1)
-
-
 def cpu_limits(timeout: int):
-    """preexec_fn capping CPU seconds for one ffmpeg process (Linux only). Wall time is capped by the caller.
+    """Deprecated compatibility shim kept for external callers; prefer `video_studio.proc.run_bounded`.
 
-    Memory is capped by the worker container's cgroup (compose mem_limit), not RLIMIT_AS: ffmpeg with many
-    inputs reserves >8 GB of virtual address space while its resident use is far lower, so an address-space
-    cap breaks normal renders.
+    Caps CPU seconds for one ffmpeg process on Linux. Memory is capped by the worker container's cgroup
+    (compose mem_limit), not RLIMIT_AS: ffmpeg with many inputs reserves >8 GB of virtual address space
+    while its resident use is far lower, so an address-space cap breaks normal renders.
     """
     import sys
 
@@ -67,19 +66,18 @@ class RenderError(RuntimeError):
 
 def _run(cmd: list[str], timeout: int) -> None:
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=cpu_limits(timeout))
+        proc = run_bounded(cmd, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
+    except OutputLimitExceeded as exc:
+        raise RenderError(f"ffmpeg {exc.stream} exceeded {exc.limit_bytes} byte limit") from exc
     if proc.returncode != 0:
         raise RenderError(proc.stderr.decode(errors="replace")[-2000:])
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
     """SIGKILL the ffmpeg process group (it was started in its own session), so no child keeps stdout open."""
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        proc.kill()
+    kill_process_group(proc)
 
 
 def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction: Callable[[float], None]) -> None:
@@ -88,44 +86,59 @@ def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction
     The deadline is enforced by a watchdog timer, not by the progress loop: that loop only wakes when ffmpeg writes a
     line, so a silent ffmpeg (a stalled filter or a hung input) would block the worker slot on the pipe forever while
     the heartbeat kept the reaper away. The timer kills the process group at the deadline, which closes stdout and
-    ends the loop.
+    ends the loop. Stderr is drained in a bounded reader so noisy output cannot exhaust worker memory.
     """
-    with tempfile.TemporaryFile() as err:
-        proc = subprocess.Popen(
-            [cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]],
-            stdout=subprocess.PIPE,
-            stderr=err,
-            text=True,
-            preexec_fn=cpu_limits(timeout),
-            start_new_session=True,
-        )
-        timed_out = threading.Event()
+    launch_cmd = wrap_cpu_limit([cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]], timeout)
+    proc = subprocess.Popen(
+        launch_cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    timed_out = threading.Event()
+    err_sink: dict[str, tuple[bytes, bool]] = {}
+    err_thread = threading.Thread(
+        target=drain_pipe_bounded,
+        args=(proc.stderr, DEFAULT_MAX_STDERR_BYTES),
+        kwargs={"on_overflow": "raise", "proc": proc, "sink": err_sink, "key": "stderr"},
+        daemon=True,
+    )
 
-        def kill_at_deadline() -> None:
-            if proc.poll() is None:
-                timed_out.set()
-                _kill_group(proc)
+    def kill_at_deadline() -> None:
+        if proc.poll() is None:
+            timed_out.set()
+            _kill_group(proc)
 
-        watchdog = threading.Timer(timeout, kill_at_deadline)
-        watchdog.daemon = True
-        watchdog.start()
-        try:
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                key, _, value = line.strip().partition("=")
-                if key == "out_time_us" and value.isdigit() and total_s > 0:
-                    on_fraction(min(int(value) / 1e6 / total_s, 1.0))
-            returncode = proc.wait()
-        finally:
-            watchdog.cancel()
-            if proc.poll() is None:  # an exception in the loop above: never leave ffmpeg running
-                _kill_group(proc)
-                proc.wait()
-        if timed_out.is_set():
-            raise RenderError(f"ffmpeg timed out after {timeout}s")
-        if returncode != 0:
-            err.seek(0)
-            raise RenderError(err.read().decode(errors="replace")[-2000:])
+    watchdog = threading.Timer(timeout, kill_at_deadline)
+    watchdog.daemon = True
+    err_thread.start()
+    watchdog.start()
+    try:
+        assert proc.stdout is not None
+        for raw_line in proc.stdout:
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            key, _, value = line.partition("=")
+            if key == "out_time_us" and value.isdigit() and total_s > 0:
+                on_fraction(min(int(value) / 1e6 / total_s, 1.0))
+        returncode = proc.wait()
+    finally:
+        watchdog.cancel()
+        if proc.poll() is None:  # an exception in the loop above: never leave ffmpeg running
+            _kill_group(proc)
+            proc.wait()
+        err_thread.join(2.0)
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                with contextlib.suppress(OSError):
+                    pipe.close()
+    stderr_bytes, stderr_over = err_sink.get("stderr", (b"", False))
+    if stderr_over:
+        raise RenderError(f"ffmpeg stderr exceeded {DEFAULT_MAX_STDERR_BYTES} byte limit")
+    if timed_out.is_set():
+        raise RenderError(f"ffmpeg timed out after {timeout}s")
+    if returncode != 0:
+        raise RenderError(stderr_bytes.decode(errors="replace")[-2000:])
 
 
 def _ffmpeg() -> str:
@@ -314,14 +327,7 @@ def _hex_rgba(value: str) -> tuple[int, int, int, int]:
 
 
 def _wrap(text: str, font: ImageFont.FreeTypeFont, max_w: int, draw: ImageDraw.ImageDraw) -> list[str]:
-    lines: list[str] = []
-    for word in text.split():
-        trial = f"{lines[-1]} {word}" if lines else word
-        if lines and draw.textlength(trial, font=font) <= max_w:
-            lines[-1] = trial
-        else:
-            lines.append(word)
-    return lines
+    return wrap_text_lines(text, lambda s: draw.textlength(shape_text(s).text, font=font), max_w)
 
 
 @dataclass(frozen=True)
@@ -331,39 +337,46 @@ class CaptionImage:
     y: int
 
 
-def _load_font(path: Path | None, size: int) -> ImageFont.FreeTypeFont:
-    if path is not None:
+def _load_font(path: Path | None, size: int, text: str = "") -> ImageFont.FreeTypeFont:
+    resolved = select_font_path(text, preferred=path)
+    if resolved != FONT_PATH:
         try:
-            return ImageFont.truetype(str(path), size)
+            return ImageFont.truetype(str(resolved), size)
         except OSError as exc:
-            log.warning("caption font %s unusable (%s); using the bundled font", path.name, exc)
+            log.warning("caption font %s unusable (%s); using the bundled font", resolved.name, exc)
     return ImageFont.truetype(str(FONT_PATH), size)
 
 
 def render_caption_png(
     text: str, style: CaptionStyle, width: int, height: int, out: Path, font_path: Path | None = None
 ) -> CaptionImage:
-    font = _load_font(font_path, style.font_size)
+    font = _load_font(font_path, style.font_size, text)
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     max_w = int(width * style.max_width_ratio)
-    lines = _wrap(text, font, max_w, probe)
+    raw_lines = _wrap(text, font, max_w, probe)
+    shaped_lines = [shape_text(line) for line in raw_lines]
     line_h = int(style.font_size * 1.22)
     pad = style.font_size // 3 + style.stroke_width
-    text_w = max(int(probe.textlength(line, font=font)) for line in lines)
-    box_w, box_h = text_w + 2 * pad, line_h * len(lines) + 2 * pad
+    text_w = max(
+        int(probe.textlength(s.text, font=font, **({"direction": s.direction} if s.direction else {})))
+        for s in shaped_lines
+    )
+    box_w, box_h = text_w + 2 * pad, line_h * len(shaped_lines) + 2 * pad
     img = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     if style.box_color:
         draw.rounded_rectangle([0, 0, box_w - 1, box_h - 1], radius=pad, fill=_hex_rgba(style.box_color))
-    for i, line in enumerate(lines):
-        lw = draw.textlength(line, font=font)
+    for i, s in enumerate(shaped_lines):
+        dir_kw = {"direction": s.direction} if s.direction else {}
+        lw = draw.textlength(s.text, font=font, **dir_kw)
         draw.text(
             ((box_w - lw) / 2, pad + i * line_h),
-            line,
+            s.text,
             font=font,
             fill=_hex_rgba(style.text_color),
             stroke_width=style.stroke_width,
             stroke_fill=_hex_rgba(style.stroke_color),
+            **dir_kw,
         )
     img.save(out, format="PNG")
     x = (width - box_w) // 2

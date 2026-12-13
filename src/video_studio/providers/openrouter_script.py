@@ -157,6 +157,46 @@ class OpenRouterScriptProvider:
             ]
         raise ProviderError(f"{self._label} returned an invalid translation after retry: {problem}", retryable=False)
 
+    def chat_json(
+        self,
+        system: str,
+        user: str,
+        *,
+        validator=None,
+        retries: int = 2,
+    ) -> dict:
+        """Send a JSON-object chat request with optional validation and bounded retry."""
+        messages: list[dict[str, str]] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+        problem = ""
+        for _ in range(max(1, retries)):
+            content = self._request(messages)
+            try:
+                parsed = json.loads(_unfence(content))
+                if not isinstance(parsed, dict):
+                    problem = "reply must be a JSON object"
+                elif validator is not None:
+                    err = validator(parsed)
+                    if err:
+                        problem = str(err)
+                    else:
+                        return parsed
+                else:
+                    return parsed
+            except (ValueError, TypeError) as exc:
+                problem = f"invalid JSON: {exc}"
+            messages = [
+                *messages,
+                {"role": "assistant", "content": content},
+                {
+                    "role": "user",
+                    "content": f"Your previous reply could not be used: {problem}. Reply again with strict JSON only.",
+                },
+            ]
+        raise ProviderError(f"{self._label} returned an invalid JSON reply after retry: {problem}", retryable=False)
+
     def _request(self, messages: list[dict[str, str]]) -> str:
         try:
             response = self._client.post(

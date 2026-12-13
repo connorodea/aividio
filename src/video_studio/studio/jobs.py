@@ -34,8 +34,9 @@ from video_studio import edit_ops as eo
 from video_studio.config import Settings
 from video_studio.db import Job, StudioEdit, StudioProject, session_scope, utcnow
 from video_studio.pipeline import Cancelled
+from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.providers.base import ProviderError
-from video_studio.render import RenderError, _ffmpeg, cpu_limits
+from video_studio.render import RenderError, _ffmpeg
 from video_studio.resolve_finish import Preset
 from video_studio.studio import audio_fx, textedit, timeline_export
 from video_studio.studio import transcript as tr
@@ -57,6 +58,17 @@ KINDS = (
     "studio_animate",
     "studio_editing_stage",
     CREATIVE_RENDER_KIND,
+    "film_ideas",
+    "film_plan",
+    "film_render",
+    "film_fix",
+    "film_export",
+    "film_thumbnails",
+    "film_titles",
+    "film_style_test",
+    "film_shot_preview",
+    "film_shot_render",
+    "tool_run",
 )
 WHISPER_MODELS = ("tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en")
 ProgressFn = Callable[[float, str], None]
@@ -579,9 +591,11 @@ def _decode_audio(source: Source, wav: Path, timeout: int) -> Path:
         "-c:a", "pcm_s16le", str(wav),
     ]  # fmt: skip
     try:
-        done = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=cpu_limits(timeout))
+        done = run_bounded(cmd, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
+    except OutputLimitExceeded as exc:
+        raise RenderError(f"ffmpeg {exc.stream} exceeded {exc.limit_bytes} byte limit") from exc
     if done.returncode != 0:
         raise RenderError(done.stderr.decode(errors="replace")[-2000:])
     return wav
@@ -644,9 +658,11 @@ def _mux(source: Source, audio: Path, out: Path, timeout: int, hold: tuple[int, 
             ]
         cmd += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
     try:
-        done = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=cpu_limits(timeout))
+        done = run_bounded(cmd, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise RenderError(f"ffmpeg timed out after {timeout}s") from exc
+    except OutputLimitExceeded as exc:
+        raise RenderError(f"ffmpeg {exc.stream} exceeded {exc.limit_bytes} byte limit") from exc
     if done.returncode != 0:
         raise RenderError(done.stderr.decode(errors="replace")[-2000:])
     return out
@@ -1115,6 +1131,19 @@ def run_creative(ctx: Context) -> dict:
     return run(ctx)
 
 
+def _run_film(ctx: Context) -> dict:
+    from video_studio.film_jobs import FILM_RUNNERS
+
+    ctx.dir.mkdir(parents=True, exist_ok=True)
+    return FILM_RUNNERS[ctx.job.kind](ctx)
+
+
+def run_tool(ctx: Context) -> dict:
+    from video_studio.tools_api import run_tool_context
+
+    return run_tool_context(ctx)
+
+
 RUNNERS = {
     CREATIVE_RENDER_KIND: run_creative,
     "studio_publish": run_private_publish,
@@ -1127,6 +1156,17 @@ RUNNERS = {
     "studio_revoice": run_revoice,
     "studio_animate": run_animate,
     "studio_editing_stage": run_editing_stage,
+    "film_ideas": _run_film,
+    "film_plan": _run_film,
+    "film_render": _run_film,
+    "film_fix": _run_film,
+    "film_export": _run_film,
+    "film_thumbnails": _run_film,
+    "film_titles": _run_film,
+    "film_style_test": _run_film,
+    "film_shot_preview": _run_film,
+    "film_shot_render": _run_film,
+    "tool_run": run_tool,
 }
 
 

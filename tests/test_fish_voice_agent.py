@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from types import SimpleNamespace
 from typing import Any
@@ -37,8 +38,8 @@ class _DummySession:
 
 
 @pytest.fixture
-def api_client(monkeypatch):
-    """FastAPI TestClient with tenant & session overrides so route tests run without needing external Postgres.
+def api_client(monkeypatch, database):
+    """FastAPI TestClient with tenant & session overrides. Webhook dedupe is a database ledger, so the schema migrates.
 
     The LLM budget is a database ledger (tests/test_llm_budget.py covers it against Postgres), so it is a no-op here."""
     tenant_id = uuid.uuid4()
@@ -325,6 +326,69 @@ def test_api_research_and_webhooks(api_client, monkeypatch):
     )
     assert r_ev2.status_code == 200
     assert r_ev2.json()["duplicate"] is True
+
+
+WEBHOOK_PATHS = ("/v1/fish-agent/webhooks/inbound", "/v1/fish-agent/webhooks/events")
+
+
+def _webhook_body(event_id: str = "evt_guard_1") -> bytes:
+    return json.dumps(
+        {"event_type": "call.ended", "event_id": event_id, "session_id": "sess_guard", "channel": "whatsapp"}
+    ).encode("utf-8")
+
+
+def test_webhooks_fail_closed_when_the_secret_is_unset(api_client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "fish_webhook_secret", "")
+    body = _webhook_body()
+    signed = sign_fish_webhook("whsec_anything", int(time.time()), body)
+    for path in WEBHOOK_PATHS:
+        unsigned = api_client.post(path, content=body)
+        assert unsigned.status_code == 503, path
+        assert api_client.post(path, content=body, headers={"X-Fish-Webhook-Signature": signed}).status_code == 503
+
+
+def test_webhooks_reject_missing_invalid_and_stale_signatures(api_client, monkeypatch):
+    secret = "whsec_guard_secret"
+    monkeypatch.setattr(get_settings(), "fish_webhook_secret", secret)
+    body = _webhook_body("evt_guard_reject")
+    now_ts = int(time.time())
+    good = sign_fish_webhook(secret, now_ts, body)
+    wrong_secret = sign_fish_webhook("whsec_wrong", now_ts, body)
+    stale = sign_fish_webhook(secret, now_ts - 3600, body)
+    tampered = sign_fish_webhook(secret, now_ts, body.replace(b"evt_guard_reject", b"evt_forged"))
+    for path in WEBHOOK_PATHS:
+        assert api_client.post(path, content=body).status_code == 401, path
+        for bad in (wrong_secret, stale, tampered, "t=abc,v1=00"):
+            r = api_client.post(path, content=body, headers={"X-Fish-Webhook-Signature": bad})
+            assert r.status_code == 401, (path, bad)
+        ok = api_client.post(path, content=body, headers={"X-Fish-Webhook-Signature": good})
+        assert ok.status_code == 200, path
+
+
+def test_duplicate_event_id_is_rejected_across_a_restart(api_client, monkeypatch, database):
+    from video_studio import db as db_mod
+    from video_studio.fish_agent import mark_event_seen
+
+    secret = "whsec_restart_secret"
+    monkeypatch.setattr(get_settings(), "fish_webhook_secret", secret)
+    body = _webhook_body("evt_restart_99")
+    sig = sign_fish_webhook(secret, int(time.time()), body)
+    headers = {"X-Fish-Webhook-Signature": sig}
+
+    assert mark_event_seen(None) is False
+    assert mark_event_seen(None) is False
+    assert api_client.post(WEBHOOK_PATHS[1], content=body, headers=headers).json()["duplicate"] is False
+
+    # Simulate a worker restart: drop every engine and pool so the next call starts from a fresh connection.
+    db_mod.get_engine().dispose()
+    db_mod.get_engine.cache_clear()
+    db_mod._sessionmaker.cache_clear()
+
+    assert mark_event_seen("evt_restart_99") is True
+    r = api_client.post(WEBHOOK_PATHS[1], content=body, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["duplicate"] is True
+    assert mark_event_seen("evt_restart_100") is False
 
 
 def test_fish_agent_client_provisioning_and_whatsapp_binding():

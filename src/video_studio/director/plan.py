@@ -18,6 +18,7 @@ from video_studio.director.models import (
     ResearchArtifact,
 )
 from video_studio.providers.base import ProviderError
+from video_studio.style_bible import director_prompt_block
 
 HOOK_MAX_WORDS = 14
 ON_SCREEN_MAX_WORDS = 6
@@ -50,6 +51,8 @@ def run_brief(ctx: Ctx, feedback: str) -> Brief:
         f"Topic: {ctx.topic}\nTemplate: {ctx.template.name} - {ctx.template.description}\n"
         f"Length limits: {lo}-{hi} seconds of narration."
     )
+    if bible_block := director_prompt_block(getattr(ctx, "style_bible", None)):
+        user += f"\n\n{bible_block}\nObey the active style bible's rules."
     if feedback:
         user += f"\n\nYour previous brief was rejected:\n{feedback}"
     # The brief is the producer's plan for the whole video, so it is the director's one coordinator call.
@@ -174,6 +177,8 @@ def run_outline(ctx: Ctx, feedback: str) -> Outline:
         f"Angle: {plan.angle.angle}\nChosen hook: {plan.hook.text} (on screen: {plan.hook.on_screen})"
         f"{fact_block(ctx)}"
     )
+    if bible_block := director_prompt_block(getattr(ctx, "style_bible", None)):
+        user += f"\n\n{bible_block}\nFollow the pacing and structure rules of the active style bible."
     if feedback:
         user += revision(ctx, "outline", feedback, "outline")
     system = extended_outline_prompt(prompts.OUTLINE, brief.length_s)

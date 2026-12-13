@@ -5,7 +5,7 @@ set -euo pipefail
 
 DIR=/var/lib/node_exporter/textfile
 OUT="$DIR/vs_containers.prom"
-SERVICES=(api worker web postgres redis)
+SERVICES=(api worker worker-fast web postgres redis)
 MONITORING=(prometheus alertmanager node-exporter blackbox-exporter)
 
 mkdir -p "$DIR"

@@ -1,0 +1,239 @@
+"""Integration tests for `/v1/tools` HTTP API, worker execution, tenant isolation, and asset persistence."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from video_studio.tools.base import Tool, ToolOutput
+
+
+def _make_mp4(path: Path, duration: float = 1.5) -> Path:
+    proc = subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc2=s=160x120:r=15:d={duration}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={duration}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(path),
+        ],
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr.decode(errors="replace")
+    return path
+
+
+def _upload_video(client, headers: dict, src: Path) -> str:
+    data = src.read_bytes()
+    r = client.post("/v1/uploads", headers=headers, json={"filename": src.name, "size_bytes": len(data)})
+    assert r.status_code == 201, r.text
+    uid = r.json()["id"]
+    p = client.patch(f"/v1/uploads/{uid}", headers={**headers, "Upload-Offset": "0"}, content=data)
+    assert p.status_code == 200, p.text
+    c = client.post(f"/v1/uploads/{uid}/complete", headers=headers)
+    assert c.status_code == 200 and c.json()["status"] == "ready", c.text
+    return uid
+
+
+@pytest.mark.db
+def test_tools_list_and_show_auth_and_filter(client, make_tenant):
+    assert client.get("/v1/tools").status_code == 401
+    _, headers = make_tenant("tools-list")
+    r = client.get("/v1/tools", headers=headers)
+    assert r.status_code == 200
+    names = {item["name"] for item in r.json()}
+    assert {"video-trim", "clip-merge", "extract-audio", "color-correct", "video-diff"} <= names
+    assert "gif-studio" not in names and "green-screen" not in names and "safe-zone-check" not in names
+
+    r_audio = client.get("/v1/tools?category=audio", headers=headers)
+    assert r_audio.status_code == 200
+    assert all(item["category"] == "audio" for item in r_audio.json())
+    assert {"extract-audio", "audio-separate"} <= {item["name"] for item in r_audio.json()}
+
+    assert client.get("/v1/tools/video-trim", headers=headers).status_code == 200
+    assert client.get("/v1/tools/does-not-exist", headers=headers).status_code == 404
+
+
+@pytest.mark.db
+def test_tools_run_e2e_worker_assets_signed_download_and_tenant_isolation(client, make_tenant, tmp_path):
+    _, h1 = make_tenant("tenant-1")
+    _, h2 = make_tenant("tenant-2")
+    src = _make_mp4(tmp_path / "sample.mp4", duration=1.5)
+    uid = _upload_video(client, h1, src)
+
+    # Tenant 2 cannot use tenant 1's upload (strict 404 isolation)
+    r_other = client.post(
+        "/v1/tools/video-trim/runs",
+        headers=h2,
+        json={"inputs": {"video": uid}, "params": {"start_s": 0.0, "duration_s": 0.6}},
+    )
+    assert r_other.status_code == 404
+
+    # Invalid param -> 422 before queueing
+    r_bad = client.post(
+        "/v1/tools/video-trim/runs",
+        headers=h1,
+        json={"inputs": {"video": uid}, "params": {"start_s": -5, "duration_s": 0.6}},
+    )
+    assert r_bad.status_code == 422
+
+    # Non-https URL -> 422 before queueing
+    r_http = client.post(
+        "/v1/tools/video-trim/runs",
+        headers=h1,
+        json={"inputs": {"video": "http://example.com/v.mp4"}, "params": {"start_s": 0.0, "duration_s": 0.6}},
+    )
+    assert r_http.status_code == 422
+
+    # Valid run with idempotency key (Celery eager mode runs worker inline!)
+    r_run = client.post(
+        "/v1/tools/video-trim/runs",
+        headers={**h1, "Idempotency-Key": "trim-run-1"},
+        json={"inputs": {"video": uid}, "params": {"start_s": 0.2, "duration_s": 0.6}},
+    )
+    assert r_run.status_code == 202, r_run.text
+    job = r_run.json()
+    job_id = job["id"]
+
+    # Idempotency replay returns same job; conflicting params -> 409
+    r_replay = client.post(
+        "/v1/tools/video-trim/runs",
+        headers={**h1, "Idempotency-Key": "trim-run-1"},
+        json={"inputs": {"video": uid}, "params": {"start_s": 0.2, "duration_s": 0.6}},
+    )
+    assert r_replay.status_code == 202 and r_replay.json()["id"] == job_id
+
+    r_conflict = client.post(
+        "/v1/tools/video-trim/runs",
+        headers={**h1, "Idempotency-Key": "trim-run-1"},
+        json={"inputs": {"video": uid}, "params": {"start_s": 0.3, "duration_s": 0.6}},
+    )
+    assert r_conflict.status_code == 409
+
+    # Check completed job & persisted output asset
+    r_job = client.get(f"/v1/jobs/{job_id}", headers=h1)
+    assert r_job.status_code == 200
+    done = r_job.json()
+    assert done["status"] == "succeeded", done
+    assert done["result"]["tool"] == "video-trim"
+    assert done["result"]["files"] == ["trimmed.mp4"]
+    assert len(done["result"]["assets"]) == 1
+    out_asset_id = done["result"]["assets"][0]["id"]
+    assert out_asset_id is not None
+
+    # Signed download URL from GET /v1/jobs/{id}/files works without Bearer auth
+    r_files = client.get(f"/v1/jobs/{job_id}/files", headers=h1)
+    assert r_files.status_code == 200
+    signed_url = r_files.json()["files"]["trimmed.mp4"]
+    path_and_query = signed_url.replace("http://testserver", "")
+    r_dl = client.get(path_and_query)
+    assert r_dl.status_code == 200 and len(r_dl.content) > 500
+
+    # Tenant 2 cannot download tenant 1's tool file
+    assert client.get(f"/v1/tools/runs/{job_id}/files/trimmed.mp4", headers=h2).status_code == 404
+
+    # Downstream chaining: use persisted output asset ID as input to extract-audio!
+    r_chain = client.post(
+        "/v1/tools/extract-audio/runs",
+        headers=h1,
+        json={"inputs": {"video": out_asset_id}, "params": {"format": "wav"}},
+    )
+    assert r_chain.status_code == 202, r_chain.text
+    chain_job = client.get(f"/v1/jobs/{r_chain.json()['id']}", headers=h1).json()
+    assert chain_job["status"] == "succeeded", chain_job
+    assert chain_job["result"]["files"] == ["audio.wav"]
+
+
+@pytest.mark.db
+def test_tools_run_enforces_consent_and_rights_gates(client, make_tenant, tmp_path, monkeypatch):
+    class _GatedTool(Tool):
+        name = "gated-test-tool"
+        category = "video"
+        summary = "Test consent and rights gates"
+        inputs = {"video": "video/*"}
+        params_schema = {"type": "object", "additionalProperties": False, "properties": {}}
+        license = "MIT"
+        needs_consent = True
+        needs_rights = True
+
+        def run(self, inputs, params, out_dir):
+            return ToolOutput(files=[], data={})
+
+    monkeypatch.setattr("video_studio.tools_api.TOOLS", {"gated-test-tool": "fake"})
+    monkeypatch.setattr("video_studio.tools_api.get_tool", lambda _name: _GatedTool())
+    monkeypatch.setattr("video_studio.worker.enqueue", mock.Mock())
+
+    _, headers = make_tenant("gated")
+    uid = _upload_video(client, headers, _make_mp4(tmp_path / "g.mp4", duration=1.0))
+
+    r_no_consent = client.post("/v1/tools/gated-test-tool/runs", headers=headers, json={"inputs": {"video": uid}})
+    assert r_no_consent.status_code == 422 and "consent" in r_no_consent.text
+
+    r_no_rights = client.post(
+        "/v1/tools/gated-test-tool/runs",
+        headers=headers,
+        json={
+            "inputs": {"video": uid},
+            "consent_attestation": {"who": "Alice", "when": "2026-12-12T00:00:00Z", "scope": "demo"},
+        },
+    )
+    assert r_no_rights.status_code == 422 and "rights" in r_no_rights.text
+
+    r_ok = client.post(
+        "/v1/tools/gated-test-tool/runs",
+        headers=headers,
+        json={
+            "inputs": {"video": uid},
+            "consent_attestation": {"who": "Alice", "when": "2026-12-12T00:00:00Z", "scope": "demo"},
+            "rights_attestation": "customer-owned",
+        },
+    )
+    assert r_ok.status_code == 202
+
+
+def test_storage_sign_verify_tool_run_kind_isolation():
+    import uuid
+
+    from video_studio.storage import SigningError, sign, verify
+    from video_studio.studio import jobs as studio_jobs
+    from video_studio.tools_api import TOOL_RUN_KIND
+
+    assert TOOL_RUN_KIND in studio_jobs.KINDS
+    assert TOOL_RUN_KIND in studio_jobs.RUNNERS
+
+    tid, jid = uuid.uuid4(), uuid.uuid4()
+    tool_tok = sign("secret-key", tid, jid, "trimmed.mp4", 60, now=1000.0, kind=TOOL_RUN_KIND)
+    assert verify("secret-key", tool_tok, now=1010.0, kind=TOOL_RUN_KIND) == (tid, jid, "trimmed.mp4")
+
+    # Cross-kind confusion must be rejected in both directions
+    with pytest.raises(SigningError, match="wrong token kind"):
+        verify("secret-key", tool_tok, now=1010.0)
+    media_tok = sign("secret-key", tid, jid, "output.mp4", 60, now=1000.0)
+    with pytest.raises(SigningError, match="wrong token kind"):
+        verify("secret-key", media_tok, now=1010.0, kind=TOOL_RUN_KIND)
+
+    # Path traversal and expired tokens are rejected
+    with pytest.raises(SigningError):
+        sign("secret-key", tid, jid, "../escape.mp4", 60, kind=TOOL_RUN_KIND)
+    with pytest.raises(SigningError, match="expired"):
+        verify("secret-key", tool_tok, now=1061.0, kind=TOOL_RUN_KIND)

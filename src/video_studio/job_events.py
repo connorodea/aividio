@@ -13,24 +13,19 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Annotated, Any
 
 import redis
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Header, Request
-from fastapi.concurrency import run_in_threadpool
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
 
 from video_studio.config import get_settings
-from video_studio.db import TERMINAL, Job, get_session, session_scope, utcnow
+from video_studio.db import TERMINAL, Job, utcnow
 
 log = logging.getLogger(__name__)
-
-router = APIRouter()
 
 STREAM_MAXLEN = 200
 STREAM_TTL_S = 3600
@@ -215,38 +210,6 @@ class JobSnapshot:
             error=error,
             result=job.result,
         )
-
-
-@contextmanager
-def _short_db_session(request: Request) -> Iterator[Session]:
-    """Open a DB session (honoring FastAPI dependency overrides in tests) and close it immediately on exit."""
-    override = request.app.dependency_overrides.get(get_session)
-    if override is None:
-        with session_scope() as db:
-            yield db
-        return
-    gen = override()
-    db = next(gen)
-    try:
-        yield db
-    finally:
-        try:
-            next(gen)
-        except StopIteration:
-            pass
-        finally:
-            close = getattr(gen, "close", None)
-            if callable(close):
-                close()
-
-
-def _authorize_and_snapshot(request: Request, authorization: str | None, job_id: uuid.UUID) -> JobSnapshot:
-    from video_studio.api import _owned_job, current_tenant
-
-    with _short_db_session(request) as db:
-        tenant_id = current_tenant(request, db, authorization)
-        job = _owned_job(db, tenant_id, job_id)
-        return JobSnapshot.from_job(job)
 
 
 def _decode_stream_entry(entry_id: str | bytes, fields: dict[Any, Any]) -> tuple[str, str, dict[str, Any]] | None:
@@ -461,26 +424,51 @@ async def stream_events(
             log.debug("job %s: error closing async Redis client", snapshot.id, exc_info=True)
 
 
-@router.get("/v1/jobs/{job_id}/events")
-async def get_job_events(
-    job_id: uuid.UUID,
-    request: Request,
-    authorization: Annotated[str | None, Header(include_in_schema=False)] = None,
-    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
-) -> StreamingResponse:
-    """Stream live stage, progress, and terminal events for a job as Server-Sent Events (text/event-stream).
+def build_router() -> APIRouter:
+    """Build the SSE events router with `current_tenant` + function-scoped DB dependencies.
 
-    Authenticates and checks job ownership in a short-lived DB session that closes before streaming starts.
-    Supports `Last-Event-ID` resume from the job's bounded Redis stream, sends a `: heartbeat` comment every
-    15 seconds, and closes once the job reaches a terminal state (`succeeded`, `failed`, or `cancelled`).
+    Built lazily so worker processes that only import `publish_job_event` do not import `video_studio.api`.
+    Because `get_session` is function-scoped here (matching `api.DbSession`), FastAPI closes the DB session as
+    soon as `get_job_events` returns the `StreamingResponse`, before the SSE generator begins streaming.
     """
-    snapshot = await run_in_threadpool(_authorize_and_snapshot, request, authorization, job_id)
-    return StreamingResponse(
-        stream_events(request, snapshot, last_event_id=last_event_id),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
+    from video_studio import api as _api
+    from video_studio.db import get_session
+
+    events_router = APIRouter()
+    _tenant_dep = Depends(_api.current_tenant)
+    _db_dep = Depends(get_session, scope="function")
+
+    def _job_snapshot(
+        job_id: uuid.UUID,
+        tenant_id: uuid.UUID = _tenant_dep,
+        db: Any = _db_dep,
+    ) -> JobSnapshot:
+        job = _api._owned_job(db, tenant_id, job_id)
+        return JobSnapshot.from_job(job)
+
+    _snapshot_dep = Depends(_job_snapshot)
+
+    @events_router.get("/v1/jobs/{job_id}/events")
+    async def get_job_events(
+        request: Request,
+        snapshot: JobSnapshot = _snapshot_dep,
+        last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+    ) -> StreamingResponse:
+        """Stream live stage, progress, and terminal events for a job as Server-Sent Events (text/event-stream).
+
+        Authenticates and checks job ownership via `current_tenant` + function-scoped `DbSession`, releasing the DB
+        connection before streaming starts. Supports `Last-Event-ID` resume from the job's bounded Redis stream,
+        sends a `: heartbeat` comment every 15 seconds, and closes once the job reaches a terminal state
+        (`succeeded`, `failed`, or `cancelled`).
+        """
+        return StreamingResponse(
+            stream_events(request, snapshot, last_event_id=last_event_id),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    return events_router

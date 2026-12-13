@@ -1,14 +1,16 @@
-"""`video-studio anim brief | research | cast | script | shotplan --job-dir DIR` (VS-14-004): the plan stages of the
-character explainer pipeline (docs/animation-studio/pipeline). Each command runs here, with no API server: it reads
-the files of the earlier stages from DIR and writes its own file there. DIR is one job's `anim` directory.
+"""`video-studio anim ... --job-dir DIR` (VS-14-004, VS-14-005): stages of the character explainer pipeline
+(docs/animation-studio/pipeline). Each command runs locally, with no API server: it reads earlier stage files from
+DIR and writes its own file(s) there. DIR is one job's `anim` directory.
 
-    brief     writes brief.json            from --topic
-    research  writes claims.json           from brief.json
-    cast      writes cast.json             from brief.json, claims.json
-    script    writes script.json           from brief.json, claims.json, cast.json
-    shotplan  writes episode.draft.json    from script.json, cast.json
-
-The commands take a directory, not a tenant: they read no asset library, so `cast` marks every character as new.
+    brief     writes brief.json                     from --topic
+    research  writes claims.json                    from brief.json
+    cast      writes cast.json                      from brief.json, claims.json
+    script    writes script.json                    from brief.json, claims.json, cast.json
+    shotplan  writes episode.draft.json             from script.json, cast.json
+    voice     writes voice/voice.json + WAVs        from script.json, cast.json
+    timing    writes timing.json + episode.timed.json from episode.draft.json, voice/voice.json
+    bind      writes episode.json                   from episode.timed.json, timing.json, voice, rigs, backgrounds
+    validate  writes validation.json                from episode.json, rigs, backgrounds, timing.json
 """
 
 import argparse
@@ -18,7 +20,23 @@ import sys
 from pathlib import Path
 
 BRIEF, CLAIMS, CAST, SCRIPT, EPISODE = "brief.json", "claims.json", "cast.json", "script.json", "episode.draft.json"
-_MADE_BY = {BRIEF: "brief", CLAIMS: "research", CAST: "cast", SCRIPT: "script"}
+VOICE = "voice/voice.json"
+TIMING = "timing.json"
+EPISODE_TIMED = "episode.timed.json"
+EPISODE_FINAL = "episode.json"
+VALIDATION = "validation.json"
+
+_MADE_BY = {
+    BRIEF: "brief",
+    CLAIMS: "research",
+    CAST: "cast",
+    SCRIPT: "script",
+    EPISODE: "shotplan",
+    VOICE: "voice",
+    TIMING: "timing",
+    EPISODE_TIMED: "timing",
+    EPISODE_FINAL: "bind",
+}
 
 
 class Stop(Exception):
@@ -56,8 +74,8 @@ def _read(job_dir: Path, name: str, model):
 
 
 def _write(job_dir: Path, name: str, model) -> Path:
-    job_dir.mkdir(parents=True, exist_ok=True)
     path = job_dir / name
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(model.to_contract(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)
@@ -69,8 +87,12 @@ def _given(**options) -> dict:
     return {name: value for name, value in options.items() if value is not None}
 
 
+def _emit_json(payload: dict) -> None:
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+
+
 def _run(args: argparse.Namespace, name: str, work) -> int:
-    """Run one stage: `work(job_dir, ask)` returns the stage output, which is written to DIR/`name`."""
+    """Run one LLM plan stage: `work(job_dir, ask)` returns the stage output, written to DIR/`name`."""
     from video_studio.providers.base import ProviderError
 
     job_dir = Path(args.job_dir).expanduser()
@@ -153,14 +175,134 @@ def _shotplan(args: argparse.Namespace) -> int:
     return _run(args, EPISODE, work)
 
 
+def _voice(args: argparse.Namespace) -> int:
+    from video_studio.anim.contracts import Cast, DialogueScript
+    from video_studio.anim.voice import synthesize_voice
+    from video_studio.providers.base import ProviderError
+
+    job_dir = Path(args.job_dir).expanduser()
+    try:
+        script = _read(job_dir, SCRIPT, DialogueScript)
+        cast = _read(job_dir, CAST, Cast)
+        manifest = synthesize_voice(
+            script,
+            cast,
+            job_dir,
+            **_given(provider=args.provider, language=args.language, budget_usd=args.budget_usd),
+        )
+        path = _write(job_dir, VOICE, manifest)
+    except (Stop, ProviderError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.as_json:
+        _emit_json({"path": str(path), "voice": manifest.to_contract()})
+    else:
+        print(f"wrote {path} ({len(manifest.lines)} line(s) at {manifest.sample_rate_hz} Hz)")
+    return 0
+
+
+def _timing(args: argparse.Namespace) -> int:
+    from video_studio.anim.contracts import Episode, VoiceManifest
+    from video_studio.anim.timing import measure_timing, resolve_aligner_name
+    from video_studio.providers.base import ProviderError
+
+    job_dir = Path(args.job_dir).expanduser()
+    try:
+        draft = _read(job_dir, EPISODE, Episode)
+        voice = _read(job_dir, VOICE, VoiceManifest)
+        chosen_aligner = resolve_aligner_name(args.aligner, model_size=args.whisper_model)
+        timing, timed = measure_timing(
+            draft,
+            voice,
+            job_dir,
+            fps=args.fps,
+            aligner_mode=args.aligner,
+            whisper_model=args.whisper_model,
+            enforce_format_duration=args.strict_duration,
+        )
+        timing_path = _write(job_dir, TIMING, timing)
+        episode_path = _write(job_dir, EPISODE_TIMED, timed)
+    except (Stop, ProviderError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.as_json:
+        _emit_json(
+            {
+                "timing_path": str(timing_path),
+                "episode_timed_path": str(episode_path),
+                "fps": timing.fps,
+                "duration_frames": timed.duration_frames,
+                "lines": len(timing.lines),
+                "aligner": chosen_aligner,
+            }
+        )
+    else:
+        print(
+            f"wrote {timing_path} and {episode_path} "
+            f"({timed.duration_frames} frames at {timing.fps} fps, aligner={chosen_aligner})"
+        )
+    return 0
+
+
+def _bind(args: argparse.Namespace) -> int:
+    from video_studio.anim.bind import bind_episode
+    from video_studio.anim.contracts import Episode, Timing, VoiceManifest
+    from video_studio.providers.base import ProviderError
+
+    job_dir = Path(args.job_dir).expanduser()
+    try:
+        timed = _read(job_dir, EPISODE_TIMED, Episode)
+        timing = _read(job_dir, TIMING, Timing)
+        voice = _read(job_dir, VOICE, VoiceManifest)
+        episode = bind_episode(timed, timing, voice, job_dir)
+        path = _write(job_dir, EPISODE_FINAL, episode)
+    except (Stop, ProviderError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.as_json:
+        _emit_json({"path": str(path), "episode": episode.to_contract()})
+    else:
+        print(f"wrote {path} ({len(episode.assets)} asset(s), {len(episode.shots)} shot(s))")
+    return 0
+
+
+def _validate(args: argparse.Namespace) -> int:
+    from video_studio.anim.validate import validate_episode
+    from video_studio.providers.base import ProviderError
+
+    job_dir = Path(args.job_dir).expanduser()
+    ep_override = Path(args.episode).expanduser() if args.episode else None
+    try:
+        report = validate_episode(job_dir, episode_path=ep_override)
+        path = _write(job_dir, VALIDATION, report)
+    except (Stop, ProviderError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.as_json:
+        _emit_json({"path": str(path), **report.to_contract()})
+    elif report.ok:
+        print(f"wrote {path} (ok)")
+    else:
+        print(f"error: validation failed ({len(report.errors)} error(s)); wrote {path}:", file=sys.stderr)
+        for err in report.errors:
+            print(f"  - {err}", file=sys.stderr)
+    return 0 if report.ok else 1
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     from video_studio.cli import subcommands
 
-    g = subcommands(sub, "anim", help="Character explainer cartoon: plan stages (brief, research, cast, script, shots)")
+    g = subcommands(
+        sub,
+        "anim",
+        help="Character explainer cartoon: plan, voice, timing, bind and validate stages",
+    )
 
-    def stage(name: str, text: str, func) -> argparse.ArgumentParser:
+    def stage(name: str, text: str, func, *, with_json: bool = False) -> argparse.ArgumentParser:
         p = g.add_parser(name, help=text)
         p.add_argument("--job-dir", required=True, metavar="DIR", help="the job's anim directory (files are in it)")
+        if with_json:
+            p.add_argument("--json", dest="as_json", action="store_true", help="emit one JSON object on stdout")
         p.set_defaults(func=func)
         return p
 
@@ -178,3 +320,56 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--fps", type=int, default=None, choices=(24, 25, 30, 60))
     p.add_argument("--language", default=None, help="spoken language, for example en or en-US")
     p.add_argument("--episode-id", default=None, help="default: made from the script title")
+
+    p = stage(
+        "voice",
+        "script.json + cast.json -> voice/voice.json + one WAV per line (distinct character voices)",
+        _voice,
+        with_json=True,
+    )
+    p.add_argument("--language", default=None, help="spoken language, for example en")
+    p.add_argument("--budget-usd", type=float, default=0.0, metavar="USD", help="maximum paid TTS spend (default 0)")
+    p.add_argument(
+        "--provider",
+        default=None,
+        choices=("espeak", "kokoro", "deepgram", "fish_audio"),
+        help="TTS adapter (default: VS_TTS_PROVIDER)",
+    )
+
+    p = stage(
+        "timing",
+        "episode.draft.json + voice/voice.json -> timing.json + episode.timed.json (measured frames & mouth shapes)",
+        _timing,
+        with_json=True,
+    )
+    p.add_argument("--fps", type=int, default=None, choices=(24, 25, 30, 60))
+    p.add_argument(
+        "--aligner",
+        default="auto",
+        choices=("auto", "whisper", "envelope"),
+        help=(
+            "word-timing aligner: auto (cached Whisper else line-measured/word-estimated PCM envelope), "
+            "whisper, or envelope"
+        ),
+    )
+    p.add_argument("--whisper-model", default="tiny.en", help="faster-whisper model size when using Whisper")
+    p.add_argument(
+        "--strict-duration",
+        action="store_true",
+        help="refuse measured episode duration outside format.duration_s (90 to 240 s)",
+    )
+
+    stage(
+        "bind",
+        "episode.timed.json + timing.json + rigs + backgrounds + voice -> episode.json",
+        _bind,
+        with_json=True,
+    )
+
+    p = stage(
+        "validate",
+        "episode.json + rigs + backgrounds -> validation.json (schema, refs, rigs, gaps, drawable actions)",
+        _validate,
+        with_json=True,
+    )
+    p.add_argument("--episode", default=None, metavar="FILE", help="episode JSON path (default: DIR/episode.json)")

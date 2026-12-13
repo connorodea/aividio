@@ -14,6 +14,7 @@ document, so the browser never reads a file from disk.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import functools
 import json
@@ -48,6 +49,8 @@ MAX_FRAME_BYTES = 64 * 1024 * 1024
 STILL_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
 MAX_STDERR_BYTES = 32 * 1024
 _VENDOR_SCRIPT = re.compile(r'<script src="vendor/([A-Za-z0-9._-]+\.js)"></script>')
+_VENDOR_STYLE = re.compile(r'<link rel="stylesheet" href="vendor/([A-Za-z0-9._-]+\.css)">')
+_VENDOR_FONT_URL = re.compile(r"url\((katex-fonts/[A-Za-z0-9_.-]+\.woff2)\)")
 _INIT_PLACEHOLDERS = re.compile(r"__VS_PARAMS__|__VS_TRANSPARENT__")
 _SANDBOX_CSP = (
     '<meta http-equiv="Content-Security-Policy" content="'
@@ -356,7 +359,23 @@ def _inline_vendor(html: str) -> str:
         body = source.read_text(encoding="utf-8").replace("</script", "<\\/script")
         return f"<script>\n{body}\n</script>"
 
-    return _VENDOR_SCRIPT.sub(replace, html)
+    def replace_style(match: re.Match[str]) -> str:
+        source = VENDOR_DIR / match.group(1)
+        if not source.is_file():
+            raise GraphicsRenderError(f"vendored stylesheet missing: {match.group(1)}")
+        body = source.read_text(encoding="utf-8")
+        # Fonts are inlined as data: URIs; the sandbox aborts every other request.
+        body = _VENDOR_FONT_URL.sub(lambda m: f'url("{_font_data_uri(m.group(1))}")', body)
+        return f"<style>\n{body}\n</style>"
+
+    return _VENDOR_STYLE.sub(replace_style, _VENDOR_SCRIPT.sub(replace, html))
+
+
+def _font_data_uri(relative: str) -> str:
+    source = VENDOR_DIR / relative
+    if not source.is_file():
+        raise GraphicsRenderError(f"vendored font missing: {relative}")
+    return "data:font/woff2;base64," + base64.b64encode(source.read_bytes()).decode("ascii")
 
 
 def _skip_ws_and_comments(html: str, pos: int) -> int:

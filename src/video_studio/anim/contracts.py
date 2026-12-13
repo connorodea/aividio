@@ -23,6 +23,8 @@ from video_studio.illustrate.character import CharacterSheet
 Id = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{1,63}$")]
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 HttpsUrl = Annotated[str, StringConstraints(pattern=r"^https://")]
+MouthShape = Literal["A", "B", "C", "D", "E", "F", "G", "H", "X"]
+MOUTH_SHAPES: tuple[str, ...] = get_args(MouthShape)
 Emotion = Literal["neutral", "dry", "surprised", "fearful", "angry", "joyful", "whisper"]
 Primitive = Literal[
     "hold",
@@ -198,6 +200,99 @@ class DialogueScript(_Strict):
 
 def count_words(text: str) -> int:
     return len(text.split())
+
+
+# --- voice, timing, background, approval, validation (contracts.schema.json) --------------------------------------
+
+
+class FileRef(_Strict):
+    path: str
+    sha256: Sha256
+
+
+class VoiceLine(_Strict):
+    line_id: Id
+    speaker_id: Id
+    voice_profile_id: str
+    provider: str
+    wav: FileRef
+    duration_ms: int = Field(ge=1)
+    cost_usd: float | None = Field(default=None, ge=0)
+
+    @field_validator("cost_usd")
+    @classmethod
+    def _no_null_cost(cls, value: float | None) -> float | None:
+        if value is None:
+            raise ValueError("leave cost_usd out when there is none; null is not allowed")
+        return value
+
+
+class VoiceManifest(_Strict):
+    sample_rate_hz: int = Field(ge=16000)
+    lines: list[VoiceLine] = Field(min_length=1)
+
+
+class TimedWord(_Strict):
+    word: str
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(ge=0)
+
+
+class VisemeCue(_Strict):
+    frame: int = Field(ge=0)
+    shape: MouthShape
+
+
+class TimingLine(_Strict):
+    line_id: Id
+    start_frame: int = Field(ge=0)
+    duration_frames: int = Field(ge=1)
+    words: list[TimedWord]
+    visemes: list[VisemeCue]
+
+
+class Timing(_Strict):
+    fps: Literal[24, 25, 30, 60]
+    lines: list[TimingLine]
+
+
+class BackgroundManifest(_Strict):
+    location_id: Id
+    image: FileRef
+    width: int = Field(ge=480)
+    height: int = Field(ge=480)
+    provider: str
+    cost_usd: float | None = Field(default=None, ge=0)
+    rights: Rights
+
+    @field_validator("cost_usd")
+    @classmethod
+    def _no_null_cost(cls, value: float | None) -> float | None:
+        if value is None:
+            raise ValueError("leave cost_usd out when there is none; null is not allowed")
+        return value
+
+
+class Approval(_Strict):
+    gate: Id
+    decision: Literal["approved", "changes_requested", "rejected"]
+    reviewer_id: str = Field(min_length=1)
+    subject_sha256: Sha256
+    decided_at: str
+    feedback: str | None = None
+
+    @field_validator("feedback")
+    @classmethod
+    def _no_null_feedback(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("leave feedback out when there is none; null is not allowed")
+        return value
+
+
+class ValidationReport(_Strict):
+    ok: bool
+    episode_sha256: Sha256
+    errors: list[str]
 
 
 # --- episode (episode.schema.json) --------------------------------------------------------------------------------

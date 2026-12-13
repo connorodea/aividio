@@ -24,6 +24,7 @@ from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel, Field
 
 from video_studio.edit_ops import EMPHASIS_WORDS, Word
+from video_studio.text_shaping import is_rtl_text, select_font_path, shape_text, wrap_text_lines
 from video_studio.timeline import CaptionStyle
 
 FONT_PATH = Path(__file__).resolve().parent / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
@@ -506,11 +507,12 @@ def _load(size: int, path: str) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(path, size)
 
 
-def _font(size: int, font_path: Path | None = None) -> ImageFont.FreeTypeFont:
-    """The caption font at `size`: a tenant's uploaded font when given and loadable, else the bundled one."""
-    if font_path is not None:
+def _font(size: int, font_path: Path | None = None, text: str = "") -> ImageFont.FreeTypeFont:
+    """The caption font at `size`: a tenant's uploaded font when given and loadable, else the bundled script font."""
+    resolved = select_font_path(text, preferred=font_path)
+    if resolved != FONT_PATH:
         try:
-            return _load(size, str(font_path))
+            return _load(size, str(resolved))
         except OSError:
             pass
     return _load(size, str(FONT_PATH))
@@ -533,11 +535,16 @@ def _layout(
     style = spec.caption_style
     size = round(style.font_size * min(width, height) / 1080)
     max_w = width * style.max_width_ratio
+    joined = " ".join(texts)
+    rtl = is_rtl_text(joined)
+    shaped = [shape_text(t) for t in texts]
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     while True:
-        font = _font(size, font_path)
+        font = _font(size, font_path, joined)
         space = probe.textlength(" ", font=font)
-        widths = [probe.textlength(t, font=font) for t in texts]
+        widths = [
+            probe.textlength(s.text, font=font, **({"direction": s.direction} if s.direction else {})) for s in shaped
+        ]
         lines: list[list[int]] = [[]]
         line_w = 0.0
         for i, w in enumerate(widths):
@@ -560,7 +567,8 @@ def _layout(
         total = sum(widths[i] for i in idx) + space * (len(idx) - 1)
         x = (width - total) / 2
         cy = top + line_h * (li + 0.5)
-        for i in idx:
+        ordered = list(reversed(idx)) if rtl else idx
+        for i in ordered:
             placed[i] = _Placed(texts[i], x + widths[i] / 2, cy, widths[i])
             x += widths[i] + space
     return placed, size
@@ -602,27 +610,31 @@ def _draw_word(
     if scale <= 0.05 or alpha <= 0.02:
         return
     d = ImageDraw.Draw(img)
-    font = _font(max(8, round(size * scale)), font_path)
+    font = _font(max(8, round(size * scale)), font_path, p.text)
+    shaped = shape_text(p.text)
+    dir_kw = {"direction": shaped.direction} if shaped.direction else {}
     stroke = round(spec.caption_style.stroke_width * size / spec.caption_style.font_size * scale)
     shadow = max(2, round(size * 0.05))
     if spec.caption_style.box_color is None:  # a box already separates the text from the picture
         d.text(
             (p.cx, p.cy + shadow),
-            p.text,
+            shaped.text,
             font=font,
             fill=(0, 0, 0, round(110 * alpha)),
             anchor="mm",
             stroke_width=stroke,
             stroke_fill=(0, 0, 0, round(110 * alpha)),
+            **dir_kw,
         )
     d.text(
         (p.cx, p.cy),
-        p.text,
+        shaped.text,
         font=font,
         fill=fill[:3] + (round(fill[3] * alpha),),
         anchor="mm",
         stroke_width=stroke,
         stroke_fill=_rgba(spec.caption_style.stroke_color, alpha),
+        **dir_kw,
     )
 
 
@@ -741,14 +753,7 @@ class Hook:
 
 
 def _hook_lines(d: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, max_w: float) -> list[str]:
-    lines = [""]
-    for word in text.split():
-        trial = f"{lines[-1]} {word}".strip()
-        if lines[-1] and d.textlength(trial, font=font) > max_w:
-            lines.append(word)
-        else:
-            lines[-1] = trial
-    return lines[:3]
+    return wrap_text_lines(text, lambda s: d.textlength(shape_text(s).text, font=font), max_w)[:3]
 
 
 def _paste_hook(img: Image.Image, card: Image.Image, cx: float, cy: float, fade: float) -> None:
@@ -763,11 +768,11 @@ def draw_hook(img: Image.Image, hook: Hook, spec: CaptionStyleSpec, t_ms: float,
         return
     fade = min(1.0, (hook.duration_ms - t_ms) / 300)
     size = round(60 * min(width, height) / 1080)
-    font = _font(size)
+    font = _font(size, text=hook.text)
     d = ImageDraw.Draw(img)
     line_h = size * 1.25
     cy = height * 0.09
-    lines = _hook_lines(d, hook.text, font, width * 0.86)
+    lines = [shape_text(ln).text for ln in _hook_lines(d, hook.text, font, width * 0.86)]
     if hook.template == "card":
         scale = _curve((0.6, 0.9, 1.06, 1.0), t_ms)
         text_w = max(d.textlength(line, font=font) for line in lines)
@@ -796,8 +801,8 @@ def draw_hook(img: Image.Image, hook: Hook, spec: CaptionStyleSpec, t_ms: float,
         _paste_hook(img, card, width / 2, cy - drop * box_h, fade)
     elif hook.template == "bold":
         # No card: large stroked text in the accent colour, popping in.
-        big = _font(round(size * 1.45))
-        lines = _hook_lines(d, hook.text.upper(), big, width * 0.88)
+        big = _font(round(size * 1.45), text=hook.text)
+        lines = [shape_text(ln).text for ln in _hook_lines(d, hook.text.upper(), big, width * 0.88)]
         row_h = size * 1.45 * 1.2
         bold_h = math.ceil(row_h * len(lines) + size * 0.6)
         card = Image.new("RGBA", (width, bold_h), (0, 0, 0, 0))

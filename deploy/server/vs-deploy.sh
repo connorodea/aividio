@@ -22,17 +22,24 @@ done
 previous="$(cat "$CURRENT_FILE" 2>/dev/null || true)"
 
 worker_ok() {
-  local state
-  state="$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' video-studio-worker-1 2>/dev/null)" || return 1
-  [[ "$state" == "true 0" ]]
+  local target="$1" state svc
+  local containers=(video-studio-worker-1)
+  if compose "$target" config --services 2>/dev/null | grep -qx worker-fast; then
+    containers+=(video-studio-worker-fast-1)
+  fi
+  for svc in "${containers[@]}"; do
+    state="$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$svc" 2>/dev/null)" || return 1
+    [[ "$state" == "true 0" ]] || return 1
+  done
 }
 
 healthy() {
+  local target="$1"
   local deadline=$((SECONDS + HEALTH_TIMEOUT_S))
   while (( SECONDS < deadline )); do
     # /login is prerendered and never runs the proxy; / must redirect a logged-out visitor (307), not 500.
     if curl -fsS -o /dev/null http://127.0.0.1:8080/ready && curl -fsS -o /dev/null http://127.0.0.1:3100/login \
-      && [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/)" == 307 ]] && worker_ok; then
+      && [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/)" == 307 ]] && worker_ok "$target"; then
       return 0
     fi
     sleep 3
@@ -52,10 +59,20 @@ if [[ -n "$previous" && -x "$APP_DIR/vs-backup.sh" ]]; then
   log "pre-migration backup"
   "$APP_DIR/vs-backup.sh"
 fi
-compose "$TAG" --profile migrate run --rm migrate
-compose "$TAG" up -d --remove-orphans api worker web
+app_services_for() {
+  local target="$1"
+  if compose "$target" config --services 2>/dev/null | grep -qx worker-fast; then
+    echo "api worker worker-fast web"
+  else
+    echo "api worker web"
+  fi
+}
 
-if healthy; then
+compose "$TAG" --profile migrate run --rm migrate
+# shellcheck disable=SC2046
+compose "$TAG" up -d --remove-orphans $(app_services_for "$TAG")
+
+if healthy "$TAG"; then
   echo "$TAG" > "$CURRENT_FILE"
   log "deployed $TAG"
   exit 0
@@ -64,8 +81,9 @@ fi
 log "health check failed for $TAG"
 if [[ -n "$previous" && "$previous" != "$TAG" ]]; then
   log "rolling back to $previous"
-  compose "$previous" up -d --remove-orphans api worker web
-  if healthy; then
+  # shellcheck disable=SC2046
+  compose "$previous" up -d --remove-orphans $(app_services_for "$previous")
+  if healthy "$previous"; then
     log "rolled back to $previous"
   else
     log "rollback to $previous is unhealthy too; check: docker compose -f compose.prod.yaml logs"

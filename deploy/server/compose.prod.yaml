@@ -82,8 +82,14 @@ services:
 
   api:
     <<: *app
+    # Trust X-Forwarded-* headers only from explicitly allowed proxy IPs/CIDRs (never "*").
+    # Defaults to 127.0.0.1 (fail-closed). Because host nginx proxies to 127.0.0.1:8080 over Docker's
+    # bridge network, Uvicorn sees the bridge gateway IP (not 127.0.0.1) inside the container namespace:
+    # verify the gateway on the host (`docker network inspect video-studio_default -f '{{(index .IPAM.Config 0).Gateway}}'`)
+    # and set VS_FORWARDED_ALLOW_IPS=127.0.0.1,<gateway-ip> in /opt/video-studio/.env (do not widen to
+    # 172.16.0.0/12, which also covers containers on video-studio-monitoring).
     command: ["uvicorn", "video_studio.api:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers",
-              "--forwarded-allow-ips", "*"]
+              "--forwarded-allow-ips", "${VS_FORWARDED_ALLOW_IPS:-127.0.0.1}"]
     ports:
       - "127.0.0.1:8080:8080"
     mem_limit: 1g
@@ -98,9 +104,21 @@ services:
 
   worker:
     <<: *app
-    command: ["celery", "-A", "video_studio.worker", "worker", "--loglevel=INFO", "--concurrency=2", "--without-mingle"]
-    # Sum of all limits stays under the 8 GB host (worker 3.5g + postgres 1.5g + api 1g + redis 0.75g + web 0.5g,
-    # monitoring ~1.5g with swap as headroom).
+    command:
+      [
+        "celery",
+        "-A",
+        "video_studio.worker",
+        "worker",
+        "-Q",
+        "render",
+        "--loglevel=INFO",
+        "--concurrency=2",
+        "--without-mingle",
+      ]
+    # Sum of all limits stays under the 8 GB host (worker 3000m + worker-fast 500m = 3500m, matching the original
+    # single-worker budget; plus postgres 1536m + api 1024m + redis 768m + web 512m = 7340m, monitoring ~1.5g with
+    # swap as headroom).
     volumes:
       - video_data:/data
       - type: bind
@@ -109,11 +127,39 @@ services:
         read_only: true
         bind:
           create_host_path: true
-    mem_limit: ${VS_WORKER_MEM_LIMIT:-3500m}
+    mem_limit: ${VS_WORKER_MEM_LIMIT:-3000m}
     pids_limit: 2048
     # Let in-flight renders finish on deploy instead of being killed after the default 10 s (acks_late redelivers
     # anything that still gets cut off).
     stop_grace_period: 120s
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A video_studio.worker inspect ping -d celery@$$HOSTNAME --timeout 10 >/dev/null"]
+      interval: 60s
+      timeout: 20s
+      start_period: 60s
+      retries: 3
+
+  worker-fast:
+    <<: *app
+    # Dedicated lightweight worker for agent schedules/outcomes (`fast`) and publishing (`publish`) so two saturated
+    # render slots in `worker` cannot starve fast or publish tasks.
+    command:
+      [
+        "celery",
+        "-A",
+        "video_studio.worker",
+        "worker",
+        "-Q",
+        "fast,publish",
+        "--loglevel=INFO",
+        "--concurrency=2",
+        "--without-mingle",
+      ]
+    tmpfs:
+      - /tmp:size=128m
+    mem_limit: ${VS_WORKER_FAST_MEM_LIMIT:-500m}
+    pids_limit: 256
+    stop_grace_period: 60s
     healthcheck:
       test: ["CMD-SHELL", "celery -A video_studio.worker inspect ping -d celery@$$HOSTNAME --timeout 10 >/dev/null"]
       interval: 60s

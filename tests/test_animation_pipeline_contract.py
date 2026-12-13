@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PIPELINE_DIR = ROOT / "docs" / "animation-studio" / "pipeline"
 PIPELINE = PIPELINE_DIR / "character_explainer.pipeline.json"
 _PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
-BUILT = {"brief", "research", "cast", "script", "shotplan", "publish"}
+BUILT = {"brief", "research", "cast", "script", "shotplan", "voice", "timing", "bind", "validate", "publish"}
 _STATUS_ORDER = [
     "script_approved",
     "shotplan_approved",
@@ -177,9 +177,26 @@ def test_implemented_flag_matches_the_real_cli_parser_for_each_stage(doc: dict) 
 
 
 def test_one_built_stage_cannot_mark_another_as_built(doc: dict) -> None:
-    # `anim` exists and five of its sub-commands are built; the others must still fail to parse.
+    # `anim` exists and nine of its sub-commands are built; the others must still fail to parse.
     params = doc["params"]
     assert cli_accepts(["video-studio", "anim", "research", "--job-dir", "{job_dir}"], params)
+    assert cli_accepts(
+        [
+            "video-studio",
+            "anim",
+            "voice",
+            "--job-dir",
+            "{job_dir}",
+            "--language",
+            "{language}",
+            "--budget-usd",
+            "{budget_usd}",
+        ],
+        params,
+    )
+    assert cli_accepts(["video-studio", "anim", "timing", "--job-dir", "{job_dir}", "--fps", "{fps}"], params)
+    assert cli_accepts(["video-studio", "anim", "bind", "--job-dir", "{job_dir}"], params)
+    assert cli_accepts(["video-studio", "anim", "validate", "--job-dir", "{job_dir}"], params)
     assert not cli_accepts(["video-studio", "anim", "rig", "--job-dir", "{job_dir}"], params)
     assert not cli_accepts(["video-studio", "anim", "render", "--draft", "--job", "{job_id}"], params)
     assert not cli_accepts(["video-studio", "anim"], params)

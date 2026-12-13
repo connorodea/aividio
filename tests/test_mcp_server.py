@@ -99,7 +99,31 @@ CHANNEL_AND_PUB_TOOLS = {
     "list_publications", "get_publication", "create_publication", "update_publication", "publication_action",
     "list_commissions", "get_commission",
 }  # fmt: skip
-TOOLS = VIDEO_TOOLS | DRAFT_AND_UPLOAD_TOOLS | STUDIO_TOOLS | CREATIVE_TOOLS | AGENT_TOOLS | CHANNEL_AND_PUB_TOOLS
+FILM_TOOLS = {
+    "list_style_bibles", "get_style_bible", "create_style_bible", "edit_style_bible", "use_style_bible",
+    "list_film_styles", "run_film_style_test", "generate_film_ideas", "plan_film", "get_film", "approve_film",
+    "revise_film", "render_film", "fix_film", "export_film", "generate_film_thumbnails", "generate_film_titles",
+    "preview_shot_frame", "approve_shot_frame", "render_shot_from_gate",
+}  # fmt: skip
+MEDIA_TOOLS = {"tools_list", "tools_run"}
+MODEL3D_TOOLS = {"model3d_status", "model3d_eval", "model3d_shot"}
+LOCALIZE_AND_DUB_TOOLS = {
+    "list_localize_languages", "translate_job_localized", "dub_job", "validate_subtitles",
+    "export_subtitles", "optimize_subtitles", "get_glossary", "upsert_glossary_terms",
+    "delete_glossary_term",
+}  # fmt: skip
+TOOLS = (
+    VIDEO_TOOLS
+    | DRAFT_AND_UPLOAD_TOOLS
+    | STUDIO_TOOLS
+    | CREATIVE_TOOLS
+    | AGENT_TOOLS
+    | CHANNEL_AND_PUB_TOOLS
+    | FILM_TOOLS
+    | MEDIA_TOOLS
+    | MODEL3D_TOOLS
+    | LOCALIZE_AND_DUB_TOOLS
+)
 
 
 def _server(client, headers):
@@ -465,3 +489,92 @@ def test_download_job_files_refuses_path_traversal_and_symlinks(tmp_path, bad_na
     sym_res = _call(server, "download_job_files", job_id=jid, dest_dir=str(dest))
     assert sym_res.isError and "outside destination" in sym_res.content[0].text
     api.download.assert_not_called()
+
+
+def test_film_and_style_bible_mcp_tools_through_api(isolated_client, make_tenant, monkeypatch):
+    from tests._film_render_stub import make_render_scene_stub
+    from video_studio import film_scene_spec
+
+    monkeypatch.setattr(film_scene_spec, "render_scene", make_render_scene_stub([]))
+    _, headers = make_tenant("mcp-film")
+    server = _server(isolated_client, headers)
+
+    created = _json(
+        _call(
+            server,
+            "create_style_bible",
+            name="McpBible",
+            style_id="pixel_art",
+            config={"width": 640, "height": 360, "fps": 12},
+            activate=True,
+        )
+    )
+    assert created["active"] is True and created["style_id"] == "pixel_art"
+
+    active = _json(_call(server, "get_style_bible"))
+    assert active["id"] == created["id"]
+
+    styles_res = _call(server, "list_film_styles")
+    assert not styles_res.isError
+    assert len(styles_res.content) == 23
+
+    planned = _json(
+        _call(
+            server,
+            "plan_film",
+            idea="A small light endures through 30 quiet days.",
+            scenes=[
+                {
+                    "id": "sc1",
+                    "duration_s": 1.0,
+                    "kind": "calm",
+                    "visual": "Minimalist stage with lamp.",
+                    "narrator_text": "Day one.",
+                    "sfx": ["whoosh"],
+                }
+            ],
+        )
+    )
+    fid = planned["film_id"]
+    assert planned["film"]["status"] == "awaiting_approval"
+
+    approved = _json(_call(server, "approve_film", film_id=fid))
+    assert approved["status"] == "approved"
+
+    rendered = _json(_call(server, "render_film", film_id=fid, skip_frame_gate=True))
+    assert rendered["job"]["status"] == "succeeded"
+    assert rendered["film"]["status"] == "rendered"
+
+
+def test_media_tools_mcp_list_and_run_and_rejects_traversal():
+    api = mock.Mock()
+    api.tools_list.return_value = [{"name": "video-trim", "category": "video"}]
+    api.run_tool.return_value = {"id": "j-tool-1", "status": "queued", "kind": "tool_run"}
+    server = build_server(lambda: api)
+
+    listed = _call(server, "tools_list", category="video")
+    assert not listed.isError
+    api.tools_list.assert_called_once_with(category="video")
+
+    queued = _json(
+        _call(
+            server,
+            "tools_run",
+            name="video-trim",
+            inputs={"video": "u-1"},
+            params={"start_s": 0, "duration_s": 1},
+            idempotency_key="mcp-t1",
+        )
+    )
+    assert queued["id"] == "j-tool-1"
+    api.run_tool.assert_called_once_with(
+        "video-trim",
+        {"video": "u-1"},
+        params={"start_s": 0, "duration_s": 1},
+        idempotency_key="mcp-t1",
+        consent_attestation=None,
+        rights_attestation=None,
+    )
+
+    bad = _call(server, "tools_run", name="../escape", inputs={"video": "u-1"})
+    assert bad.isError

@@ -133,6 +133,37 @@ Reliability rules the suite enforces:
 - `/health` is liveness; `/ready` checks Postgres, Redis, storage and the production config (see Production mode) and
   returns 503 when any of them is down or invalid.
 
+## Celery queues, deferral limits, and dead-letter quarantine
+
+Celery routes tasks to three distinct queues (`src/video_studio/worker.py`):
+
+| Task pattern | Queue | Purpose |
+|---|---|---|
+| `video_studio.generate` | `render` | Heavy FFmpeg/director/caption/Studio render jobs |
+| `video_studio.agent_*` | `fast` | Conversational agent scheduled occurrences and outcome revisions |
+| `video_studio.publish_due` | `publish` | Approved YouTube / social publication uploads |
+
+- **Production (`deploy/server/compose.prod.yaml`)**: `worker` consumes `-Q render` (`--concurrency=2`, `mem_limit: 3000m`,
+  `VS_WORKER_MEM_LIMIT`) and a dedicated lightweight `worker-fast` consumes `-Q fast,publish` (`--concurrency=2`,
+  `mem_limit: 500m`, `VS_WORKER_FAST_MEM_LIMIT`). Combined worker memory stays at `3500m` within the 8 GB HetznerVS
+  envelope while preventing saturated render slots from starving scheduled agent runs or publishing.
+- **Local dev (`compose.yaml`)**: a single `worker` consumes `-Q render,fast,publish` by default (`VS_CELERY_EAGER=true`
+  continues to execute all tasks inline without a broker).
+- **Bounded concurrency deferrals (`VS_JOB_DEFER_MAX_SECONDS`)**: when a tenant is at its plan's concurrency limit,
+  `video_studio.generate` retries `JobDeferred` every 20 s up to `VS_JOB_DEFER_MAX_SECONDS` (default `3600` s). Once
+  the deferral window is exceeded, the job fails cleanly (`detail: "deferral timeout exceeded"`,
+  `error: "job timed out waiting for a tenant concurrency slot ..."`) instead of spinning forever.
+- **Poison-pill dead-letter quarantine**: when a job exhausts `max_attempts()` (`VS_MAX_RETRIES + 1`) due to worker
+  crashes/OOM kills, it transitions to `failed` with `quarantined: true` and structured `quarantine` metadata (exposed
+  on `JobOut`, counted in Prometheus metric `video_studio_jobs_quarantined`, and audited as `job.quarantined`). Inspect
+  and replay quarantined jobs through the API or CLI:
+
+```bash
+video-studio dlq list --json
+video-studio dlq show <job_id> --json
+video-studio dlq requeue <job_id> --reason "increased worker mem_limit" --yes --json
+```
+
 ## Billing setup (Stripe test mode)
 
 Video Studio uses its own Stripe account, never another business's. All steps use the Stripe CLI.
@@ -152,15 +183,31 @@ Video Studio uses its own Stripe account, never another business's. All steps us
 
 ## First production renders with effects
 
-Watch the first production renders with effects: memory and pids of the worker must stay under its
-`mem_limit` 3500m and `pids_limit` 2048 (`deploy/server/compose.prod.yaml`) with 2 concurrent jobs
+Watch the first production renders with effects: memory and pids of the render worker must stay under its
+`mem_limit` 3000m (`worker-fast` uses 500m, keeping the combined worker budget at 3500m) and `pids_limit` 2048
+(`deploy/server/compose.prod.yaml`) with 2 concurrent jobs
 (`--concurrency=2`). Effects add one ffmpeg input per transition, overlay and sound, so a full template uses
 more memory and threads than a plain render. Submit two effects jobs at the same time, then watch:
 
 ```bash
-ssh HetznerVS "docker stats --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.PIDs}}\t{{.CPUPerc}}' video-studio-worker-1"
+ssh HetznerVS "docker stats --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.PIDs}}\t{{.CPUPerc}}' video-studio-worker-1 video-studio-worker-fast-1"
 ```
 
-`MemUsage` must stay well below `3.418GiB` (3500m) and `PIDs` below 2048 for both renders. If either gets
+`MemUsage` must stay well below `2.93GiB` (3000m) on `video-studio-worker-1` (`500m` on `video-studio-worker-fast-1`)
+and `PIDs` below 2048 for both renders. If either gets
 close, or a job ends with an OOM kill (`docker inspect -f '{{.State.OOMKilled}}' video-studio-worker-1`),
 raise `VS_WORKER_MEM_LIMIT` or remove effect layers from the template before more customers use it.
+
+## Alembic Migration Chain
+
+Migrations in `migrations/versions/` must always form a single linear chain (one head, no duplicate revision IDs,
+strictly forward-only and backward-compatible with rollback). `tests/test_migration_heads.py` enforces the
+single-head invariant without needing Postgres, and `scripts/gate.sh` verifies `uv run alembic upgrade head` and
+`uv run alembic check`.
+
+Linear merge chain for queued branches:
+
+1. `studio_named_compositions_01` -> `film_director_manifest_01` (landed in `release/train-1`)
+2. Subsequent queued migrations (e.g., `job_events_webhooks_01` -> `signup_paywall_01` -> `budget_recovery_01`)
+   must update `down_revision` to the latest `main` head before merge and confirm `uv run alembic heads` outputs
+   exactly one revision.

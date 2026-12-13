@@ -7,7 +7,7 @@ out-of-range reply is caught before any deterministic gate runs.
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, field_validator
 
 from video_studio.director.pacing import MAX_SCRIPT_LINES, MAX_SHOTS
 from video_studio.director.speech import pronounce
@@ -104,12 +104,109 @@ class Critique(BaseModel):
     feedback: str = ""
 
 
+def _palette_str(value: object) -> object:
+    if isinstance(value, list):
+        return ", ".join(str(item).strip() for item in value if str(item).strip())
+    return value
+
+
 class StyleBible(BaseModel):
-    look: str = Field(min_length=3, max_length=600, description="One visual world for the whole video")
-    palette: str = Field(min_length=3, max_length=400)
-    lighting: str = Field(min_length=3, max_length=400)
-    lens: str = Field(min_length=3, max_length=400)
+    """Single canonical style bible shared by director ShotList, ChannelProfileVersion, and film production."""
+
+    look: str = Field(
+        default="Deep dark stage with a thin muted floor line and clean negative space.",
+        min_length=3,
+        max_length=600,
+        description="One visual world for the whole video",
+    )
+    palette: Annotated[str, BeforeValidator(_palette_str)] = Field(
+        default="#0d1017, #1a2030, #4ea8de, #ff4d6d, #f8f9fa",
+        min_length=3,
+        max_length=400,
+    )
+    lighting: str = Field(
+        default=(
+            "Diegetic practical light sources only (lamps, screens, streetlights, moonlight) with soft radial glows."
+        ),
+        min_length=3,
+        max_length=400,
+    )
+    lens: str = Field(
+        default="locked static frame, side-on 2D stage view",
+        min_length=3,
+        max_length=400,
+    )
     avoid: list[str] = Field(default_factory=list, max_length=30)
+    # Channel/film production rules (all defaulted so ShotList.style stays compact and backward-compatible).
+    style_id: str | None = None
+    width: int = Field(default=1920, ge=320, le=3840)
+    height: int = Field(default=1080, ge=320, le=2160)
+    fps: int = Field(default=30, ge=12, le=60)
+    min_duration_s: int = Field(default=120, ge=5, le=1200)
+    max_duration_s: int = Field(default=180, ge=5, le=1200)
+    letterbox_px: int = Field(default=44, ge=0, le=240)
+    voiceover: bool = False
+    camera_perspective: str = Field(default="side-on 2D stage view", max_length=160)
+    line_style: str = Field(default="simple flat shapes with subtle wobbly grey outlines", max_length=240)
+    protagonist: str = Field(
+        default=(
+            "Minimalist round-headed figure in a signature colour, dot eyes, expressive single-line brows, "
+            "simple limbs."
+        ),
+        max_length=500,
+    )
+    secondary_character: str = Field(
+        default=(
+            "Taller pure-black silhouette with a glowing accent outline and narrow slit eyes "
+            "representing inner tension."
+        ),
+        max_length=500,
+    )
+    primary_color: str = Field(default="#4ea8de", max_length=32)
+    accent_color: str = Field(default="#ff4d6d", max_length=32)
+    font: str = Field(default="Comic Neue", max_length=80)
+    narrator_max_words: int = Field(default=8, ge=1, le=25)
+    narrator_position: Literal["top_center", "bottom_center", "center"] = "top_center"
+    narrator_color: str = Field(default="#ffffff", max_length=32)
+    dialogue_color: str = Field(default="#ff4d6d", max_length=32)
+    text_transition: Literal["fade", "cut", "typewriter"] = "fade"
+    calm_shot_min_s: float = Field(default=4.0, ge=0.5, le=30.0)
+    calm_shot_max_s: float = Field(default=8.0, ge=0.5, le=60.0)
+    montage_shot_s: float = Field(default=1.0, ge=0.2, le=10.0)
+    emotional_move: str = Field(default="slow push-in on emotional beats", max_length=160)
+    object_cuts: str = Field(default="hard cut to tight close-ups of key props", max_length=160)
+    procedural_sfx_only: bool = True
+    sfx_cues: list[str] = Field(
+        default_factory=lambda: ["whoosh", "pop", "hit", "typewriter", "ui_click", "riser"],
+        max_length=20,
+    )
+    title_card_duration_s: float = Field(default=12.0, ge=1.0, le=30.0)
+    title_card_reveal: Literal["typewriter", "fade", "pop"] = "typewriter"
+    title_card_end_fade: Literal["black", "white", "none"] = "black"
+    hud_counter: str = Field(default="DAY", max_length=40)
+    notes: str = Field(default="", max_length=4000)
+
+    @field_validator("width", "height")
+    @classmethod
+    def _even_dims(cls, value: int) -> int:
+        if value % 2:
+            raise ValueError("width and height must be even for yuv420p output")
+        return value
+
+    @field_validator("style_id")
+    @classmethod
+    def _valid_style_id(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        from video_studio.film_styles import normalize_style_id
+
+        return normalize_style_id(value)
+
+    @property
+    def palette_colors(self) -> list[str]:
+        """Extract hex color tokens from `palette`, falling back to defaults when palette is prose."""
+        found = re.findall(r"#[0-9a-fA-F]{6}\b", self.palette)
+        return found if len(found) >= 5 else ["#0d1017", "#1a2030", "#4ea8de", "#ff4d6d", "#f8f9fa"]
 
 
 class Shot(BaseModel):

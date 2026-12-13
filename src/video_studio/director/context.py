@@ -92,6 +92,7 @@ class Ctx:
     ai_rescues: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     check_cancelled: Callable[[str], None] = lambda _stage: None
+    style_bible: dict | None = None
 
     def take_ai_shot(self) -> bool:
         """Reserve one AI image for a stock shot nothing matched; planned AI shots and rescues share the limit."""

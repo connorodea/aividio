@@ -20,6 +20,12 @@ DOWNLOADABLE = {
     "captions.srt": "application/x-subrip",
     # Written by uploaded-video jobs: WebVTT cues, and the words with a speaker number plus speaker turns.
     "captions.vtt": "text/vtt; charset=utf-8",
+    # Written by translated/dubbed jobs: ASS subtitles, validation report, glossary, dub track, and dub report.
+    "captions.ass": "text/plain; charset=utf-8",
+    "subtitle_report.json": "application/json",
+    "glossary.json": "application/json",
+    "dub_track.wav": "audio/wav",
+    "dub_report.json": "application/json",
     "transcript.json": "application/json",
     "timeline.json": "application/json",
     # Written only for researched (medical) videos: fact sheet, verifier report, description with sources.
@@ -41,6 +47,16 @@ DOWNLOADABLE = {
     "production.json": "application/json",
     "clips.json": "application/json",
     **{f"clip-{n}.mp4": "video/mp4" for n in range(1, 11)},
+    # Film director workflow outputs: ideas, scene plans, reference frames, thumbnails, titles, style comparisons.
+    "film.json": "application/json",
+    "scenes.json": "application/json",
+    "ideas.json": "application/json",
+    "titles.json": "application/json",
+    "export.json": "application/json",
+    "preview.png": "image/png",
+    "reference_frame.png": "image/png",
+    **{f"thumbnail-{n}.png": "image/png" for n in range(1, 4)},
+    **{f"style-{n}.mp4": "video/mp4" for n in range(1, 7)},
 }
 OPTIONAL_DOWNLOADS = frozenset(DOWNLOADABLE) - {"output.mp4", "captions.srt", "timeline.json"}
 
@@ -75,20 +91,46 @@ def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def sign(secret: str, tenant_id: uuid.UUID, job_id: uuid.UUID, name: str, ttl_s: int, now: float | None = None) -> str:
+def _check_safe_name(name: str) -> None:
+    if not isinstance(name, str) or Path(name).name != name or name in {"", ".", ".."} or "/" in name or "\\" in name:
+        raise SigningError(f"{name!r} is not a valid filename")
+
+
+def sign(
+    secret: str,
+    tenant_id: uuid.UUID,
+    job_id: uuid.UUID,
+    name: str,
+    ttl_s: int,
+    now: float | None = None,
+    *,
+    kind: str | None = None,
+) -> str:
     if not secret:
         raise SigningError("signing secret is not configured")
-    if name not in DOWNLOADABLE:
-        raise SigningError(f"{name} is not downloadable")
+    if kind is None:
+        if name not in DOWNLOADABLE:
+            raise SigningError(f"{name} is not downloadable")
+    else:
+        if not isinstance(kind, str) or not kind.strip():
+            raise SigningError("token kind must be a non-empty string")
+        _check_safe_name(name)
     exp = int((now if now is not None else time.time()) + ttl_s)
-    payload = json.dumps(
-        {"t": str(tenant_id), "j": str(job_id), "n": name, "e": exp}, separators=(",", ":"), sort_keys=True
-    ).encode()
+    body: dict[str, object] = {"t": str(tenant_id), "j": str(job_id), "n": name, "e": exp}
+    if kind is not None:
+        body["k"] = kind
+    payload = json.dumps(body, separators=(",", ":"), sort_keys=True).encode()
     mac = hmac.new(secret.encode(), payload, hashlib.sha256).digest()
     return f"{_b64(payload)}.{_b64(mac)}"
 
 
-def verify(secret: str, token: str, now: float | None = None) -> tuple[uuid.UUID, uuid.UUID, str]:
+def verify(
+    secret: str,
+    token: str,
+    now: float | None = None,
+    *,
+    kind: str | None = None,
+) -> tuple[uuid.UUID, uuid.UUID, str]:
     if not secret:
         raise SigningError("signing secret is not configured")
     try:
@@ -100,11 +142,17 @@ def verify(secret: str, token: str, now: float | None = None) -> tuple[uuid.UUID
     if not hmac.compare_digest(mac, expected):
         raise SigningError("bad signature")
     data = json.loads(payload)
+    if data.get("k") != kind:
+        raise SigningError("wrong token kind")
     if data["e"] < (now if now is not None else time.time()):
         raise SigningError("token expired")
-    if data["n"] not in DOWNLOADABLE:
-        raise SigningError("file not downloadable")
-    return uuid.UUID(data["t"]), uuid.UUID(data["j"]), data["n"]
+    name = data["n"]
+    if kind is None:
+        if name not in DOWNLOADABLE:
+            raise SigningError("file not downloadable")
+    else:
+        _check_safe_name(name)
+    return uuid.UUID(data["t"]), uuid.UUID(data["j"]), name
 
 
 def purge_job_files(settings, tenant_id: uuid.UUID, job_id: uuid.UUID) -> None:

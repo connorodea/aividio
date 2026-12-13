@@ -170,7 +170,7 @@ class Settings(BaseSettings):
     agent_call_timeout_s: float = Field(default=60.0, gt=0, le=600)
     agent_max_output_tokens: int = Field(default=1024, ge=1, le=16000)
     # Older turns are left out of the prompt to stay under this estimate. Below the long-prompt threshold on purpose.
-    agent_max_prompt_tokens: int = Field(default=30_000, ge=1000, le=100_000)
+    agent_max_prompt_tokens: int = Field(default=45_000, ge=1000, le=100_000)
     agent_max_tool_result_chars: int = Field(default=8000, ge=500, le=100_000)
     # Messages sent with wait=false run on a thread in the API process; past this many the API answers 503.
     agent_max_background_runs: int = Field(default=4, ge=1, le=32)
@@ -270,6 +270,8 @@ class Settings(BaseSettings):
     render_timeout_s: int = 900
     render_threads: int = 2
     max_retries: int = 3
+    # Maximum wall-clock seconds a queued job may be deferred at its tenant's concurrency limit before failing cleanly.
+    job_defer_max_seconds: int = Field(default=3600, ge=20, le=86400)
 
     @field_validator("effects_dir", "agent_tenant_monthly_budget_usd", mode="before")
     @classmethod
@@ -440,6 +442,8 @@ def production_problems(settings: Settings) -> list[tuple[str, str]]:
         problems.append(("VS_METRICS_TOKEN", "must be set, or /metrics cannot be scraped securely"))
     if settings.stripe_secret_key.strip() and not settings.stripe_webhook_secret.strip():
         problems.append(("VS_STRIPE_WEBHOOK_SECRET", "must be set when VS_STRIPE_SECRET_KEY is set"))
+    if settings.fish_api_key.strip() and not settings.fish_webhook_secret.strip():
+        problems.append(("VS_FISH_WEBHOOK_SECRET", "must be set when VS_FISH_API_KEY is set"))
     return problems
 
 

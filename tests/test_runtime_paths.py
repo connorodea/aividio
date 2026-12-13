@@ -148,8 +148,10 @@ def test_generate_task_job_deferred_retries_without_spending_a_retry(monkeypatch
     with pytest.raises(celery.exceptions.Retry):
         _raw_generate(worker)(task, str(uuid.uuid4()))
     (call,) = task.retry_calls
-    assert call["countdown"] == 20
-    assert call["max_retries"] is None  # deferred retries are unlimited: no retry budget is spent
+    assert call["countdown"] == worker.JOB_DEFER_COUNTDOWN_S
+    assert call["max_retries"] == worker.max_defer_retries(get_settings())
+    assert call["max_retries"] is not None
+    assert call["max_retries"] > task.max_retries
     assert isinstance(call["exc"], JobDeferred)
 
 

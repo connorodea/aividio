@@ -915,6 +915,7 @@ def run_pipeline(
     captions: CaptionChoice | None = None,
     voiceover: "Voiceover | None" = None,
     transcribe: "Transcribe | None" = None,
+    style_bible: dict | None = None,
 ) -> dict:
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
     (the job id), so a job keeps its look across retries while different jobs vary. `look` holds the job's
@@ -941,6 +942,7 @@ def run_pipeline(
                 on_stage=on_stage,
                 is_cancelled=is_cancelled,
                 on_progress=on_progress,
+                style_bible=style_bible,
             )
         except DirectorCancelled as exc:
             raise Cancelled(str(exc)) from exc

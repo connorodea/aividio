@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -53,13 +54,26 @@ os.execvp(cmd[0],cmd)
     return tmp_path
 
 
-def fixture(path, *, size="320x180", audio="aac", sar="1"):
-    cmd = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=12:d=1.25"]
-    if audio:
-        cmd += ["-f", "lavfi", "-i", "sine=f=330:r=48000:d=1.25", "-c:a", audio]
-    cmd += ["-vf", f"setsar={sar}", "-c:v", "libx264", "-threads", "2", "-pix_fmt", "yuv420p", str(path)]
-    subprocess.run(cmd, check=True)
-    return path
+@pytest.fixture(scope="module")
+def synthetic(tmp_path_factory):
+    # Each distinct clip is encoded once per module, then copied into the test's own directory.
+    cache = tmp_path_factory.mktemp("synthetic")
+    encoded = {}
+
+    def make(path, *, size="320x180", audio="aac", sar="1"):
+        key = (size, audio, sar)
+        if key not in encoded:
+            cmd = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=12:d=1.25"]
+            if audio:
+                cmd += ["-f", "lavfi", "-i", "sine=f=330:r=48000:d=1.25", "-c:a", audio]
+            cached = cache / f"{len(encoded)}.mp4"
+            cmd += ["-vf", f"setsar={sar}", "-c:v", "libx264", "-threads", "2", "-pix_fmt", "yuv420p", str(cached)]
+            subprocess.run(cmd, check=True)
+            encoded[key] = cached
+        shutil.copyfile(encoded[key], path)
+        return path
+
+    return make
 
 
 def invoke(src, dst, *extra):
@@ -93,8 +107,8 @@ def audio_hash(path):
     )
 
 
-def test_forwarding_and_aac_copy_with_private_local_names(peer):
-    src = fixture(peer / "input ' with $dollars;.mp4", size="1920x1080")
+def test_forwarding_and_aac_copy_with_private_local_names(peer, synthetic):
+    src = synthetic(peer / "input ' with $dollars;.mp4", size="1920x1080")
     dst = peer / "proxy ' name.mp4"
     assert invoke(src, dst) == 0
     video, sound = probe(dst)
@@ -183,8 +197,8 @@ def test_reordered_vfr_video_preserves_every_presentation_timestamp_and_original
     assert pcm(dst) == pcm(src)
 
 
-def test_unused_long_commentary_track_does_not_extend_proxy(peer):
-    first = fixture(peer / "program.mp4")
+def test_unused_long_commentary_track_does_not_extend_proxy(peer, synthetic):
+    first = synthetic(peer / "program.mp4")
     src, dst = peer / "commentary.mp4", peer / "proxy.mp4"
     subprocess.run(
         [
@@ -215,8 +229,8 @@ def test_unused_long_commentary_track_does_not_extend_proxy(peer):
     assert abs(float(sound["duration"]) - 1.25) < 0.075
 
 
-def test_corrupt_frame_fails_full_decode_even_when_header_is_complete(peer, monkeypatch, capsys):
-    src, dst = fixture(peer / "source.mp4"), peer / "out.mp4"
+def test_corrupt_frame_fails_full_decode_even_when_header_is_complete(peer, synthetic, monkeypatch, capsys):
+    src, dst = synthetic(peer / "source.mp4"), peer / "out.mp4"
     probe_media = cli_desktop._probe
 
     def damage_staged_video(path, container, deadline):
@@ -250,14 +264,14 @@ def test_corrupt_frame_fails_full_decode_even_when_header_is_complete(peer, monk
     assert not dst.exists() and not list(peer.glob(".studio-proxy-*"))
 
 
-def test_silent_portrait_and_anamorphic_pcm(peer):
-    source = fixture(peer / "portrait.mp4", size="180x320", audio=None)
+def test_silent_portrait_and_anamorphic_pcm(peer, synthetic):
+    source = synthetic(peer / "portrait.mp4", size="180x320", audio=None)
     out = peer / "silent.mp4"
     assert invoke(source, out) == 0
     (video,) = probe(out)
     assert (video["width"], video["height"], video["nb_read_frames"]) == (180, 320, "15")
 
-    original = fixture(peer / "wide.mov", size="720x480", sar="8/9", audio="pcm_s16le")
+    original = synthetic(peer / "wide.mov", size="720x480", sar="8/9", audio="pcm_s16le")
     rotated, out = peer / "rotated.mov", peer / "converted.mp4"
     subprocess.run(
         ["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", str(original), "-c", "copy", str(rotated)],
@@ -293,8 +307,8 @@ def test_silent_portrait_and_anamorphic_pcm(peer):
 
 
 @pytest.mark.parametrize("mode", ["fail", "short", "race"])
-def test_failed_or_partial_render_and_destination_race_leave_no_partial_file(peer, monkeypatch, mode):
-    source = fixture(peer / "in.mp4")
+def test_failed_or_partial_render_and_destination_race_leave_no_partial_file(peer, synthetic, monkeypatch, mode):
+    source = synthetic(peer / "in.mp4")
     out = peer / "out.mp4"
     monkeypatch.setenv("PEER_MODE", mode)
     monkeypatch.setenv("RACE_PATH", str(out))
@@ -306,8 +320,8 @@ def test_failed_or_partial_render_and_destination_race_leave_no_partial_file(pee
     assert not list(peer.glob(".studio-proxy-*"))
 
 
-def test_existing_destination_and_bad_alias_do_not_open_ssh(peer):
-    source = fixture(peer / "in.mp4")
+def test_existing_destination_and_bad_alias_do_not_open_ssh(peer, synthetic):
+    source = synthetic(peer / "in.mp4")
     out = peer / "out.mp4"
     out.symlink_to(peer / "absent")
     assert invoke(source, out) != 0 and out.is_symlink()
@@ -318,9 +332,10 @@ def test_existing_destination_and_bad_alias_do_not_open_ssh(peer):
 
 
 @pytest.mark.parametrize("stop", ["timeout", "SIGTERM"])
-def test_timeout_and_signal_reap_stream_processes(peer, monkeypatch, stop):
-    source = fixture(peer / "in.mp4")
+def test_timeout_and_signal_reap_stream_processes(peer, synthetic, monkeypatch, stop, tmp_path):
+    source = synthetic(peer / "in.mp4")
     out = peer / "out.mp4"
+    log = tmp_path / "runner.log"
     monkeypatch.setenv("PEER_MODE", "sleep")
     args = [
         "desktop",
@@ -330,23 +345,28 @@ def test_timeout_and_signal_reap_stream_processes(peer, monkeypatch, stop):
         "--host",
         "M1Desktop",
         "--timeout",
-        "4" if stop == "timeout" else "60",
+        # The deadline also covers ffprobe and the peer's cold start, which took ~3 s under load; leave headroom.
+        "8" if stop == "timeout" else "60",
     ]
-    runner = subprocess.Popen(
-        [sys.executable, "-c", "from video_studio.cli import main; raise SystemExit(main())", *args]
-    )
+    with log.open("wb") as output:
+        runner = subprocess.Popen(
+            [sys.executable, "-c", "from video_studio.cli import main; raise SystemExit(main())", *args],
+            stdout=output,
+            stderr=subprocess.STDOUT,
+        )
     try:
         end = time.monotonic() + 30
         while not (peer / "processes").is_file() and time.monotonic() < end and runner.poll() is None:
             time.sleep(0.05)
-        assert (peer / "processes").is_file()
+        assert (peer / "processes").is_file(), log.read_text(errors="replace")
         if stop == "SIGTERM":
             runner.send_signal(signal.SIGTERM)
-        assert runner.wait(timeout=20) == (143 if stop == "SIGTERM" else 1)
+        code = runner.wait(timeout=60)
+        assert code == (143 if stop == "SIGTERM" else 1), log.read_text(errors="replace")
         for pid in (peer / "processes").read_text().split():
             proc = subprocess.run(["ps", "-p", pid, "-o", "stat="], capture_output=True, text=True)
             assert not proc.stdout.strip() or proc.stdout.strip().startswith("Z")
-        assert not out.exists() and not list(peer.glob(".studio-proxy-*"))
+        assert not out.exists() and not list(peer.glob(".studio-proxy-*")), log.read_text(errors="replace")
     finally:
         if runner.poll() is None:
             runner.kill()

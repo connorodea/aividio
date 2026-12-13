@@ -5,6 +5,7 @@ import shutil
 import time
 import uuid
 from contextvars import copy_context
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -33,10 +34,229 @@ LOST_QUEUED_AFTER_S = 600
 # message starts at retries=0, so Celery's max_retries never applies. Capping claims at max_retries + 1 (the budget a
 # ProviderError gets) stops one crashing job from killing a worker every pass and re-running paid stages forever.
 WORKER_LOST_ERROR = "the worker stopped while running this job several times; it was not retried again"
+DEFER_TIMEOUT_ERROR = "job timed out waiting for a tenant concurrency slot"
+DEFER_TIMEOUT_DETAIL = "deferral timeout exceeded"
+QUARANTINE_KEY = "_quarantine"
+DEFERRED_SINCE_KEY = "_deferred_since"
+DEFER_COUNT_KEY = "_defer_count"
+DEFERRAL_TIMEOUT_KEY = "_deferral_timeout"
 
 
 def max_attempts() -> int:
     return get_settings().max_retries + 1
+
+
+def quarantine_info(job: Job) -> dict | None:
+    """Return a clean public copy of a job's quarantine metadata, or None when never quarantined."""
+    raw = (job.options or {}).get(QUARANTINE_KEY)
+    if not isinstance(raw, dict):
+        return None
+    return dict(raw)
+
+
+def is_quarantined(job: Job) -> bool:
+    """True while a failed poison-pill job is quarantined in the dead-letter state."""
+    info = (job.options or {}).get(QUARANTINE_KEY)
+    return bool(job.status == JobStatus.FAILED and isinstance(info, dict) and info.get("quarantined") is True)
+
+
+def _mark_quarantined(
+    job: Job,
+    *,
+    reason: str = "worker_lost",
+    attempts: int,
+    error: str,
+    now: datetime | None = None,
+) -> dict:
+    """Attach dead-letter quarantine metadata to `job.options` in place (replacing the dict so SQLAlchemy tracks it)."""
+    ts = now or utcnow()
+    options = dict(job.options or {})
+    prev = options.get(QUARANTINE_KEY) if isinstance(options.get(QUARANTINE_KEY), dict) else {}
+    record: dict[str, object] = {
+        "quarantined": True,
+        "reason": reason,
+        "error": error,
+        "attempts": attempts,
+        "quarantined_at": ts.isoformat(),
+        "requeued_count": int(prev.get("requeued_count") or 0),
+    }
+    if prev.get("last_requeued_at"):
+        record["last_requeued_at"] = prev["last_requeued_at"]
+    options[QUARANTINE_KEY] = record
+    job.options = options
+    return record
+
+
+def _discard_job_artifacts(db, job: Job) -> None:
+    if job.kind == "owned_composition":
+        from video_studio.studio.owned_composition import discard_unpublished as discard_cut
+
+        discard_cut(db, job, get_settings().data_dir)
+    if job.kind == "studio_import" and (job.options or {}).get("_composition"):
+        from video_studio.studio.comp_import import discard_unpublished
+
+        discard_unpublished(db, job, get_settings())
+
+
+def fail_deferred(
+    job_id: uuid.UUID,
+    *,
+    waited_seconds: float | None = None,
+    max_seconds: int | None = None,
+) -> JobStatus:
+    """Fail a QUEUED job cleanly once its deferral window has elapsed so it stops spinning in the broker."""
+    from video_studio.observability import audit
+
+    now = utcnow()
+    limit_s = max_seconds if max_seconds is not None else get_settings().job_defer_max_seconds
+    failed_row = None
+    audit_payload: dict[str, object] | None = None
+    final_status = JobStatus.FAILED
+    with session_scope() as db:
+        job = db.execute(select(Job).where(Job.id == job_id).with_for_update()).scalar_one_or_none()
+        if job is None:
+            return JobStatus.FAILED
+        if job.status != JobStatus.QUEUED:
+            return job.status
+        options = dict(job.options or {})
+        deferred_since_raw = options.get(DEFERRED_SINCE_KEY)
+        if waited_seconds is not None:
+            waited = max(0.0, float(waited_seconds))
+        elif isinstance(deferred_since_raw, str):
+            try:
+                waited = max(0.0, (now - datetime.fromisoformat(deferred_since_raw)).total_seconds())
+            except ValueError:
+                waited = float(limit_s)
+        else:
+            waited = float(limit_s)
+        defer_count = int(options.get(DEFER_COUNT_KEY) or 0)
+        _discard_job_artifacts(db, job)
+        job.status = JobStatus.FAILED
+        job.finished_at = now
+        job.detail = DEFER_TIMEOUT_DETAIL
+        job.error = f"{DEFER_TIMEOUT_ERROR} (waited {int(waited)}s; limit {limit_s}s)"
+        options[DEFERRAL_TIMEOUT_KEY] = {
+            "code": "job_defer_timeout",
+            "reason": "concurrency_starvation",
+            "deferred_since": deferred_since_raw if isinstance(deferred_since_raw, str) else now.isoformat(),
+            "waited_seconds": int(waited),
+            "max_seconds": limit_s,
+            "defer_count": defer_count,
+        }
+        job.options = options
+        failed_row = (job.status, job.stage, job.progress, job.detail, job.error, job.result)
+        audit_payload = {
+            "job_id": str(job.id),
+            "waited_seconds": int(waited),
+            "max_seconds": limit_s,
+            "defer_count": defer_count,
+        }
+        final_status = job.status
+    if failed_row is not None:
+        _emit_update(job_id, {"status": JobStatus.FAILED}, failed_row)
+    if audit_payload is not None:
+        log.warning(
+            "job %s failed: deferral timeout exceeded after %ss (limit %ss)",
+            job_id,
+            audit_payload["waited_seconds"],
+            audit_payload["max_seconds"],
+        )
+        audit("job.failed_defer_timeout", **audit_payload)
+    return final_status
+
+
+def list_quarantined_jobs(
+    db,
+    tenant_id: uuid.UUID,
+    *,
+    limit: int = 20,
+    before: datetime | None = None,
+) -> list[Job]:
+    """Return this tenant's currently quarantined poison-pill jobs, newest first."""
+    q = select(Job).where(Job.tenant_id == tenant_id, Job.status == JobStatus.FAILED)
+    if before is not None:
+        q = q.where(Job.created_at < before)
+    rows = db.execute(q.order_by(Job.finished_at.desc(), Job.created_at.desc())).scalars()
+    out: list[Job] = []
+    for job in rows:
+        if is_quarantined(job):
+            out.append(job)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def count_quarantined_jobs(db) -> int:
+    """Count currently quarantined failed jobs across all tenants (for Prometheus /metrics)."""
+    rows = db.execute(select(Job).where(Job.status == JobStatus.FAILED)).scalars()
+    return sum(1 for job in rows if is_quarantined(job))
+
+
+def requeue_quarantined(
+    db,
+    tenant_id: uuid.UUID,
+    job_id: uuid.UUID,
+    *,
+    reason: str | None = None,
+) -> tuple[Job, dict[str, object]]:
+    """Reset a tenant-owned quarantined job back to QUEUED with a fresh attempt budget.
+
+    Returns `(job, snapshot)` so the caller can restore quarantine state if broker enqueue fails.
+    """
+    job = db.execute(
+        select(Job).where(Job.id == job_id, Job.tenant_id == tenant_id).with_for_update()
+    ).scalar_one_or_none()
+    if job is None:
+        raise LookupError("job not found")
+    if not is_quarantined(job):
+        raise ValueError("job is not in dead-letter quarantine")
+    if job.purged_at is not None:
+        raise ValueError("job files have been purged")
+
+    now = utcnow()
+    snapshot: dict[str, object] = {
+        "status": job.status,
+        "attempts": job.attempts,
+        "error": job.error,
+        "detail": job.detail,
+        "stage": job.stage,
+        "progress": job.progress,
+        "started_at": job.started_at,
+        "finished_at": job.finished_at,
+        "heartbeat_at": job.heartbeat_at,
+        "cancel_requested": job.cancel_requested,
+        "options": dict(job.options) if isinstance(job.options, dict) else None,
+    }
+
+    options = dict(job.options or {})
+    prev_q = dict(options.get(QUARANTINE_KEY) or {})
+    requeued_count = int(prev_q.get("requeued_count") or 0) + 1
+    new_q: dict[str, object] = {
+        **prev_q,
+        "quarantined": False,
+        "requeued_count": requeued_count,
+        "last_requeued_at": now.isoformat(),
+    }
+    if reason:
+        new_q["requeue_reason"] = reason
+    options[QUARANTINE_KEY] = new_q
+    options.pop(DEFERRED_SINCE_KEY, None)
+    options.pop(DEFER_COUNT_KEY, None)
+    options.pop(DEFERRAL_TIMEOUT_KEY, None)
+
+    job.status = JobStatus.QUEUED
+    job.attempts = 0
+    job.error = None
+    job.detail = "requeued from dead-letter quarantine"
+    job.stage = None
+    job.progress = 0.0
+    job.started_at = None
+    job.finished_at = None
+    job.heartbeat_at = now
+    job.cancel_requested = False
+    job.options = options
+    db.flush()
+    return job, snapshot
 
 
 def _report_worker_lost(job_ids: list[uuid.UUID], attempts: int | None = None) -> None:
@@ -68,40 +288,41 @@ def _report_worker_lost(job_ids: list[uuid.UUID], attempts: int | None = None) -
 
                 discard_unpublished(db, job, get_settings())
     for job_id in job_ids:
-        log.error("job %s failed: worker lost on every attempt; not re-queued", job_id)
-        audit("job.failed_worker_lost", job_id=str(job_id), attempts=attempts or max_attempts())
+        log.error("job %s failed: worker lost on every attempt; quarantined in dead-letter state", job_id)
+        used = attempts or max_attempts()
+        audit("job.failed_worker_lost", job_id=str(job_id), attempts=used)
+        audit("job.quarantined", job_id=str(job_id), reason="worker_lost", attempts=used)
 
 
 class JobDeferred(Exception):
     """The tenant is at its plan's concurrency limit; try again later without spending a retry."""
 
+    def __init__(self, job_id: str, *, deferred_seconds: float | None = None) -> None:
+        super().__init__(job_id)
+        self.job_id = job_id
+        self.deferred_seconds = deferred_seconds
+
 
 def claim(job_id: uuid.UUID) -> Job | None:
     """Move a queued (or interrupted running) job to RUNNING. Returns None if nothing to do."""
-    try:
-        return _claim(job_id)
-    except JobDeferred:
-        _set(job_id, heartbeat_at=utcnow())  # its broker message is alive: requeue_lost must leave it alone
-        raise
+    return _claim(job_id)
 
 
 def _claim(job_id: uuid.UUID) -> Job | None:
+    from video_studio.observability import audit
+
     cancelled_row = None
     capped_row = None
+    deferred_timeout_row = None
+    deferred_timeout_audit = None
+    deferred_raise: tuple[str, float] | None = None
     with session_scope() as db:
         job = db.execute(select(Job).where(Job.id == job_id).with_for_update()).scalar_one_or_none()
         if job is None or job.status in TERMINAL:
             return None
         # A requeued editing job must observe confirmation from its already-started native turn.
         if job.cancel_requested and job.agent_run_id is None:
-            if job.kind == "owned_composition":
-                from video_studio.studio.owned_composition import discard_unpublished as discard_cut
-
-                discard_cut(db, job, get_settings().data_dir)
-            if job.kind == "studio_import" and (job.options or {}).get("_composition"):
-                from video_studio.studio.comp_import import discard_unpublished
-
-                discard_unpublished(db, job, get_settings())
+            _discard_job_artifacts(db, job)
             job.status, job.finished_at = JobStatus.CANCELLED, utcnow()
             cancelled_row = (job.status, job.stage, job.progress, job.detail, job.error, job.result)
         elif job.kind == "studio_drive_import" and job.stage == "awaiting_drive_upload":
@@ -118,10 +339,12 @@ def _claim(job_id: uuid.UUID) -> Job | None:
             capped = job.attempts >= max_attempts()
             if capped:
                 # Every allowed run already started and none finished: a redelivered message or a reaper re-queue.
-                job.status, job.finished_at = JobStatus.FAILED, utcnow()
+                now = utcnow()
+                job.status, job.finished_at = JobStatus.FAILED, now
                 job.error = job.error or WORKER_LOST_ERROR
                 job.detail = "attempt limit reached"
                 attempts = job.attempts
+                _mark_quarantined(job, reason="worker_lost", attempts=attempts, error=job.error, now=now)
                 if job.kind == "owned_composition":
                     from video_studio.studio.owned_composition import discard_unpublished as discard_cut
 
@@ -142,14 +365,69 @@ def _claim(job_id: uuid.UUID) -> Job | None:
                         or 0
                     )
                     if running >= plan_for(tenant).max_concurrent_jobs:
-                        raise JobDeferred(str(job_id))
-                job.status = JobStatus.RUNNING
-                job.heartbeat_at = utcnow()
-                job.attempts += 1
-                job.started_at = job.started_at or utcnow()
-                job.error = None
-                db.flush()
-                db.expunge(job)
+                        now = utcnow()
+                        max_defer_s = get_settings().job_defer_max_seconds
+                        options = dict(job.options or {})
+                        deferred_since_raw = options.get(DEFERRED_SINCE_KEY)
+                        if isinstance(deferred_since_raw, str):
+                            try:
+                                deferred_since = datetime.fromisoformat(deferred_since_raw)
+                            except ValueError:
+                                deferred_since = now
+                                options[DEFERRED_SINCE_KEY] = now.isoformat()
+                        else:
+                            deferred_since = now
+                            options[DEFERRED_SINCE_KEY] = now.isoformat()
+                        waited = max(0.0, (now - deferred_since).total_seconds())
+                        defer_count = int(options.get(DEFER_COUNT_KEY) or 0) + 1
+                        options[DEFER_COUNT_KEY] = defer_count
+                        if waited >= max_defer_s:
+                            _discard_job_artifacts(db, job)
+                            job.status = JobStatus.FAILED
+                            job.finished_at = now
+                            job.detail = DEFER_TIMEOUT_DETAIL
+                            job.error = f"{DEFER_TIMEOUT_ERROR} (waited {int(waited)}s; limit {max_defer_s}s)"
+                            options[DEFERRAL_TIMEOUT_KEY] = {
+                                "code": "job_defer_timeout",
+                                "reason": "concurrency_starvation",
+                                "deferred_since": deferred_since.isoformat(),
+                                "waited_seconds": int(waited),
+                                "max_seconds": max_defer_s,
+                                "defer_count": defer_count,
+                            }
+                            job.options = options
+                            deferred_timeout_row = (
+                                job.status,
+                                job.stage,
+                                job.progress,
+                                job.detail,
+                                job.error,
+                                job.result,
+                            )
+                            deferred_timeout_audit = {
+                                "job_id": str(job.id),
+                                "waited_seconds": int(waited),
+                                "max_seconds": max_defer_s,
+                                "defer_count": defer_count,
+                            }
+                        else:
+                            # Persist heartbeat_at + deferral window in one committed tx before raising JobDeferred.
+                            job.options = options
+                            job.heartbeat_at = now
+                            deferred_raise = (str(job_id), waited)
+                if deferred_raise is None and deferred_timeout_row is None:
+                    now = utcnow()
+                    if isinstance(job.options, dict) and DEFERRED_SINCE_KEY in job.options:
+                        options = dict(job.options)
+                        options.pop(DEFERRED_SINCE_KEY, None)
+                        job.options = options
+                    job.status = JobStatus.RUNNING
+                    job.heartbeat_at = now
+                    job.attempts += 1
+                    job.started_at = job.started_at or now
+                    job.error = None
+                    db.flush()
+                    db.expunge(job)
     if cancelled_row is not None:
         _emit_update(job_id, {"status": JobStatus.CANCELLED}, cancelled_row)
         return None
@@ -157,6 +435,19 @@ def _claim(job_id: uuid.UUID) -> Job | None:
         _emit_update(job_id, {"status": JobStatus.FAILED}, capped_row)
         _report_worker_lost([job_id], attempts)
         return None
+    if deferred_timeout_row is not None:
+        _emit_update(job_id, {"status": JobStatus.FAILED}, deferred_timeout_row)
+        if deferred_timeout_audit is not None:
+            log.warning(
+                "job %s failed: deferral timeout exceeded after %ss (limit %ss)",
+                job_id,
+                deferred_timeout_audit["waited_seconds"],
+                deferred_timeout_audit["max_seconds"],
+            )
+            audit("job.failed_defer_timeout", **deferred_timeout_audit)
+        return None
+    if deferred_raise is not None:
+        raise JobDeferred(deferred_raise[0], deferred_seconds=deferred_raise[1])
     _emit_update(
         job_id,
         {"status": JobStatus.RUNNING},
@@ -190,6 +481,7 @@ def reap_stale(stale_after_s: int = STALE_AFTER_S) -> list[uuid.UUID]:
         )
         for job in db.scalars(pending_cleanup):
             discard_unpublished(db, job, get_settings().data_dir)
+        now = utcnow()
         stale = or_(Job.heartbeat_at < cutoff, and_(Job.heartbeat_at.is_(None), Job.started_at < cutoff))
         failed = db.execute(
             update(Job)
@@ -198,15 +490,15 @@ def reap_stale(stale_after_s: int = STALE_AFTER_S) -> list[uuid.UUID]:
                 status=JobStatus.FAILED,
                 error=WORKER_LOST_ERROR,
                 detail="attempt limit reached",
-                finished_at=utcnow(),
+                finished_at=now,
             )
             .returning(Job.id)
         ).all()
         if failed:
-            for job in db.scalars(
-                select(Job).where(Job.id.in_([r[0] for r in failed]), Job.kind == "owned_composition")
-            ):
-                discard_unpublished(db, job, get_settings().data_dir)
+            for job in db.scalars(select(Job).where(Job.id.in_([r[0] for r in failed]))):
+                _mark_quarantined(job, reason="worker_lost", attempts=job.attempts, error=WORKER_LOST_ERROR, now=now)
+                if job.kind == "owned_composition":
+                    discard_unpublished(db, job, get_settings().data_dir)
         rows = db.execute(
             update(Job)
             .where(Job.status == JobStatus.RUNNING, stale)
@@ -393,6 +685,56 @@ def _max_duration_ms(tenant_id: uuid.UUID, edit_settings: Settings | None = None
         return (
             edit_export_limit_ms(tenant, edit_settings) if edit_settings else plan_for(tenant).max_video_seconds * 1000
         )
+
+
+def _run_dub_job(job: Job, settings: Settings, directory: Path, on_progress) -> dict:
+    """Dub an existing finished video job into a target language using the shared job pipeline."""
+    import json
+
+    from video_studio.dubbing import ConsentAttestation, DubOptions, DubSegment, run_dub_pipeline
+    from video_studio.pipeline import build_script_provider
+
+    req_path = directory / "dub_request.json"
+    if not req_path.is_file():
+        raise RenderError("dubbing request metadata is missing")
+    req = json.loads(req_path.read_text(encoding="utf-8"))
+    parent_id = uuid.UUID(req["parent_job_id"])
+    source_video = job_dir(settings.data_dir, job.tenant_id, parent_id) / "output.mp4"
+    if not source_video.is_file():
+        raise RenderError("source job video is no longer available")
+    opts_raw = req["options"]
+    att_raw = opts_raw.get("consent_attestation")
+    att = ConsentAttestation.model_validate(att_raw) if att_raw else None
+    options = DubOptions(
+        language=opts_raw["language"],
+        voice=opts_raw.get("voice"),
+        speed=float(opts_raw.get("speed", 1.0)),
+        min_speed=float(opts_raw.get("min_speed", 0.85)),
+        max_speed=float(opts_raw.get("max_speed", 1.4)),
+        preserve_background=opts_raw.get("preserve_background", "auto"),
+        include_original_audio=bool(opts_raw.get("include_original_audio", True)),
+        voice_match=bool(opts_raw.get("voice_match", False)),
+        consent_attestation=att,
+        burn_subtitles=bool(opts_raw.get("burn_subtitles", False)),
+    )
+    segments = [DubSegment(**s) for s in req["segments"]]
+    script_provider = None
+    if settings.script_provider != "deterministic":
+        try:
+            script_provider = build_script_provider(settings)
+        except Exception:
+            script_provider = None
+    result = run_dub_pipeline(
+        source_video,
+        segments,
+        directory,
+        settings,
+        options,
+        script_provider=script_provider,
+        on_stage=lambda s: _set(job.id, stage=s),
+        on_progress=on_progress,
+    )
+    return result.to_summary()
 
 
 def _run_upload_job(job: Job, settings: Settings, directory, on_progress) -> dict:
@@ -717,29 +1059,44 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
     try:
         with _Heartbeat(job_id):
             directory = job_dir(settings.data_dir, job.tenant_id, job.id)
-            uploaded = job.source_upload_id is not None
-            studio = job.kind != "video"
+            dub = job.kind == "dub"
+            uploaded = (not dub) and job.source_upload_id is not None
+            studio = job.kind not in ("video", "dub")
             voiceover = None
-            if not uploaded and not studio:
+            if not uploaded and not studio and not dub:
                 template = get_template(job.template)
                 opts = job.options or {}
                 look = Look(transition=opts.get("transition", "auto"), effects=opts.get("effects", True))
                 providers = providers or _job_providers(settings, template, job.tenant_id, opts)
                 if opts.get("script"):
                     providers = _with_custom_script(providers, job.options["script"])
-            captions = None if uploaded or studio else _caption_choice(job, settings)
+            captions = None if uploaded or studio or dub else _caption_choice(job, settings)
             if captions is not None and providers is not None and providers.director is not None:
                 # The director renders its own captions; a job that picks its caption look runs the one-shot pipeline.
                 from dataclasses import replace
 
                 providers = replace(providers, director=None)
-            if not uploaded and not studio:
+            if not uploaded and not studio and not dub:
                 voiceover = _voiceover(job, settings)
-            if studio:
+            if dub:
+                summary = _run_dub_job(job, settings, directory, on_progress)
+            elif studio:
                 summary = _run_studio_job(job, settings, directory, on_progress)
             elif uploaded:
                 summary = _run_upload_job(job, settings, directory, on_progress)
             else:
+                from video_studio.style_bible import load_active_bible, load_channel_bible
+
+                active_bible = (job.options or {}).get("style_bible")
+                if active_bible is None:
+                    with session_scope() as db:
+                        ch_meta = (job.options or {}).get("channel") or {}
+                        active_bible = load_channel_bible(
+                            db,
+                            job.tenant_id,
+                            job.channel_profile_id,
+                            version=ch_meta.get("version"),
+                        ) or load_active_bible(db, job.tenant_id)
                 summary = run_pipeline(
                     job.topic,
                     directory,
@@ -752,13 +1109,14 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                     max_duration_ms=_max_duration_ms(job.tenant_id),
                     look=look,
                     voiceover=voiceover,
+                    style_bible=active_bible,
                     **({"captions": captions} if captions is not None else {}),
                 )
-            if not uploaded and not studio:
+            if not uploaded and not studio and not dub:
                 _record_visuals(summary, job, settings)
             if (job.options or {}).get("caption_language"):
                 summary["caption_language"] = job.options["caption_language"]
-            if not studio:
+            if not studio and not dub:
                 from video_studio.metadata import write_bundle
 
                 try:

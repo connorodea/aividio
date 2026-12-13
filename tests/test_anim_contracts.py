@@ -16,14 +16,20 @@ from video_studio.anim.contracts import (
     ACTION_PRIMITIVES,
     EMOTIONS,
     FORMAT,
+    MOUTH_SHAPES,
     RETRIES,
     SHOT_TYPES,
+    Approval,
+    BackgroundManifest,
     Brief,
     Cast,
     Claims,
     DialogueScript,
     Episode,
     Format,
+    Timing,
+    ValidationReport,
+    VoiceManifest,
     episode_problems,
 )
 from video_studio.illustrate.character import default_sheet
@@ -132,12 +138,66 @@ SCRIPT = {
     ],
 }
 EPISODE = json.loads((KIT / "episode.example.json").read_text(encoding="utf-8"))
+ZERO_SHA = "0" * 64
+VOICE_MANIFEST = {
+    "sample_rate_hz": 22050,
+    "lines": [
+        {
+            "line_id": "l1",
+            "speaker_id": "flap",
+            "voice_profile_id": "en-us+f1",
+            "provider": "espeak",
+            "wav": {"path": "voice/l1.wav", "sha256": ZERO_SHA},
+            "duration_ms": 1120,
+        }
+    ],
+}
+TIMING = {
+    "fps": 24,
+    "lines": [
+        {
+            "line_id": "l1",
+            "start_frame": 0,
+            "duration_frames": 27,
+            "words": [
+                {"word": "Not", "start_ms": 0, "end_ms": 400},
+                {"word": "again", "start_ms": 420, "end_ms": 1000},
+            ],
+            "visemes": [{"frame": 0, "shape": "B"}, {"frame": 4, "shape": "E"}, {"frame": 12, "shape": "D"}],
+        }
+    ],
+}
+BACKGROUND_MANIFEST = {
+    "location_id": "tank",
+    "image": {"path": "background.png", "sha256": ZERO_SHA},
+    "width": 1920,
+    "height": 1080,
+    "provider": "procedural",
+    "rights": {"basis": "original", "record_id": "bg-tank-1", "human_checked": False},
+}
+APPROVAL = {
+    "gate": "rig_build",
+    "decision": "approved",
+    "reviewer_id": "connor",
+    "subject_sha256": ZERO_SHA,
+    "decided_at": "2026-12-12T15:00:00Z",
+}
+VALIDATION_REPORT = {
+    "ok": True,
+    "episode_sha256": ZERO_SHA,
+    "errors": [],
+}
 VALID = {
     "brief": (Brief, BRIEF),
     "claims": (Claims, CLAIMS),
     "cast": (Cast, CAST),
     "dialogue_script": (DialogueScript, SCRIPT),
     "episode": (Episode, EPISODE),
+    "voice_manifest": (VoiceManifest, VOICE_MANIFEST),
+    "timing": (Timing, TIMING),
+    "background_manifest": (BackgroundManifest, BACKGROUND_MANIFEST),
+    "approval": (Approval, APPROVAL),
+    "validation_report": (ValidationReport, VALIDATION_REPORT),
 }
 
 
@@ -228,6 +288,24 @@ INVALID = [
     ("episode", ("publication", "human_release_approved"), "no"),
     ("episode", ("publication", "tags"), ["t"] * 21),
     ("episode", ("unknown_key",), 1),
+    ("voice_manifest", ("sample_rate_hz",), 8000),
+    ("voice_manifest", ("lines",), []),
+    ("voice_manifest", ("lines", 0, "duration_ms"), 0),
+    ("voice_manifest", ("lines", 0, "wav", "sha256"), "short"),
+    ("voice_manifest", ("lines", 0, "cost_usd"), -1),
+    ("timing", ("fps",), 12),
+    ("timing", ("lines", 0, "duration_frames"), 0),
+    ("timing", ("lines", 0, "visemes", 0, "shape"), "Z"),
+    ("timing", ("lines", 0, "words", 0, "start_ms"), -5),
+    ("background_manifest", ("width",), 100),
+    ("background_manifest", ("height",), 100),
+    ("background_manifest", ("rights", "basis"), "stolen"),
+    ("approval", ("decision",), "maybe"),
+    ("approval", ("reviewer_id",), ""),
+    ("approval", ("subject_sha256",), "not-a-hash"),
+    ("validation_report", ("ok",), "yes"),
+    ("validation_report", ("episode_sha256",), "bad"),
+    ("validation_report", ("errors",), "not a list"),
 ]
 
 
@@ -323,6 +401,8 @@ def test_enums_repeated_in_src_are_the_schema_enums() -> None:
     assert list(EMOTIONS) == defs["dialogue"]["properties"]["emotion"]["enum"]
     line = CONTRACTS["$defs"]["dialogue_script"]["properties"]["scenes"]["items"]["properties"]["lines"]["items"]
     assert list(EMOTIONS) == line["properties"]["emotion"]["enum"]
+    viseme = CONTRACTS["$defs"]["timing"]["properties"]["lines"]["items"]["properties"]["visemes"]["items"]
+    assert list(MOUTH_SHAPES) == viseme["properties"]["shape"]["enum"]
 
 
 def test_format_and_retries_repeated_in_src_are_the_pipeline_numbers() -> None:

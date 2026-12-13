@@ -462,6 +462,28 @@ browser (run `pnpm install` in `web/` once).
 video-studio chart "bar chart of monthly sales" --data sales.csv --out chart.mp4
 ```
 
+## Character explainer animation (`anim`)
+
+Local stage commands for the character-explainer pipeline ([pipeline README](animation-studio/pipeline/README.md)). Each stage reads upstream files from `--job-dir DIR` and writes its own schema-validated artifact there:
+
+```bash
+DIR=./out/flush/anim
+video-studio anim brief    --job-dir "$DIR" --topic "How a toilet flushes"
+video-studio anim research --job-dir "$DIR"
+video-studio anim cast     --job-dir "$DIR"
+video-studio anim script   --job-dir "$DIR"
+video-studio anim shotplan --job-dir "$DIR" --canvas 1920x1080 --fps 24
+video-studio anim voice    --job-dir "$DIR" --provider espeak --budget-usd 0 --json
+video-studio anim timing   --job-dir "$DIR" --fps 24 --aligner auto --json
+video-studio anim bind     --job-dir "$DIR" --json
+video-studio anim validate --job-dir "$DIR" --json
+```
+
+- `voice` writes `voice/voice.json` and one mono 16-bit PCM WAV per line using the existing TTS adapters (`espeak`, `kokoro`, `deepgram`, `fish_audio`), enforces a distinct `voice_profile_id` per character, caches unchanged lines, and checks `--budget-usd` before any paid call. Note: distinctness is enforced by `voice_profile_id`; offline eSpeak NG variants (`+f1..+f5`, `+m1..+m5`, `+whisper`, `+croak`) share one formant synthesizer and may sound alike, so use Kokoro, Deepgram, or Fish Audio for audibly distinct production voices.
+- `timing` measures every WAV on disk, aligns words via `video_studio.align.WhisperAligner` (`--aligner whisper`, measured word timestamps) or `--aligner envelope` (**line-level measured, word-level estimated**: WAV duration and audible span are measured from PCM while word and viseme positions inside each line are distributed proportionally by character weight), derives word-time Rhubarb-alphabet mouth shapes (`A`–`H`, `X`) without calling Rhubarb Lip Sync, and rewrites every shot, dialogue, action, and sound frame into `timing.json` and `episode.timed.json` so no model-written frame survives. `--json` reports which aligner ran (`"whisper"` or `"envelope"`).
+- `bind` verifies rig/background manifests, SVG/image hashes, approval records (`rights.human_checked`), `timing.json` frame parity, and viseme anchors on disk, then writes `episode.json` with `audio_ref` and `viseme_ref` on every line.
+- `validate` checks schema, cross-references, distinct voices, rig/background files and hashes on disk, required `timing.json` whenever dialogue exists (so hand-written frames cannot bypass timing), `audio_ref` SHA-256 hashes against `voice/voice.json`, `viseme_ref` anchors, and headless renderer drawability (`shot.build_shot_plan`), writes `validation.json`, and exits non-zero on any missing rig, missing timing, shot gap, or unknown/unsupported action.
+
 ## Testing
 
 - `tests/test_menu_app.py` drives every screen with Textual's Pilot against an in-memory fake client
@@ -517,6 +539,121 @@ Studio stores legacy job receipts in `media/` and Director receipts in `director
 
 [OpenRouter Images API](https://openrouter.ai/docs/guides/overview/multimodal/image-generation)
 
+## Style bible commands (`video-studio style-bible`)
+
+Manage per-tenant, versioned style bible documents (`/v1/style-bibles`). Every command calls the HTTP API,
+supports `--json` (single JSON document on stdout), never prompts when `--yes` or non-TTY, and exits
+non-zero on error.
+
+```bash
+video-studio style-bible create "Night Desk" --style pixel_art --activate --json
+video-studio style-bible list --json
+video-studio style-bible show "Night Desk" --version 1 --json
+video-studio style-bible edit "Night Desk" --set narrator_max_words=6 --json
+video-studio style-bible use "Night Desk" --json
+video-studio style-bible delete "Night Desk" --yes --json
+```
+
+## Film director commands (`video-studio film`)
+
+Drive the full no-voiceover animated film workflow, 23-style catalog, side-by-side style comparison,
+and cinematic shot reference-frame gates over the HTTP API (see [FILM_WORKFLOW.md](FILM_WORKFLOW.md)).
+Every command supports `--json`, never prompts in non-TTY mode, and returns non-zero on error.
+
+```bash
+video-studio film styles --json
+video-studio film style-test pixel_art paper_cutout ink_wash chalkboard neon_line_art --wait --json
+video-studio film ideas --reference channel.png --topic "habits" --wait --json
+video-studio film plan "A runner builds a 30-day streak" --style ink_wash --wait --json
+video-studio film list --json
+video-studio film show <FILM_ID> --json
+video-studio film revise <FILM_ID> "Faster montage in the middle" --wait --json
+video-studio film approve <FILM_ID> --json
+video-studio film render <FILM_ID> --wait --json
+video-studio film render <FILM_ID> --skip-frame-gate --wait --json
+video-studio film fix <FILM_ID> "Make the title card punchier" --wait --json
+video-studio film export <FILM_ID> --wait --json
+video-studio film thumbnails <FILM_ID> --wait --json
+video-studio film titles <FILM_ID> --wait --json
+video-studio film shot preview --film <FILM_ID> --shot-id s1 --wait --json
+video-studio film shot show <GATE_ID> --json
+video-studio film shot approve <GATE_ID> --json
+video-studio film shot reject <GATE_ID> --notes "Too dark" --json
+video-studio film shot render <GATE_ID> --wait --json
+```
+
+## Media tools
+
+Run single-purpose media operations (`video-trim`, `clip-merge`, `speed-ramp`, `frame-extract`, `extract-audio`, `audio-separate`, `color-correct`, `video-diff`) through the API or locally in-process with `--local`. This `src/video_studio/tools/` media-processing registry is distinct from `src/video_studio/agent/tools.py` (the conversational LLM agent's tool catalog). See [docs/TOOLS.md](TOOLS.md) for the full catalog.
+
+```bash
+video-studio tools list --json
+video-studio tools show video-trim --json
+video-studio tools run video-trim --in clip.mp4 --param start_s=1 --param duration_s=5 -o trimmed.mp4 --wait --json
+video-studio tools run extract-audio --in clip.mp4 --param format=wav --local -o out.wav --json
+video-studio tools run clip-merge --in a.mp4 --in b.mp4 --param crossfade_s=0.5 --local -o merged.mp4 --json
+```
+
+`--in` accepts local files (uploaded automatically in remote mode), upload UUIDs, tenant asset names, or public `https://` URLs, and may be repeated with or without explicit `KEY=` prefixes (`--in video_a=a.mp4 --in video_b=b.mp4`). `--param KEY=VALUE` parses JSON literals (numbers, booleans, arrays) with string fallback; `--params` accepts a JSON object or `@file.json`. All `tools` subcommands support `--json` for single-document stdout output and exit non-zero on error.
+
+## 3D modeling and shots (`model3d`)
+
+Generate 3D models from Sculta-Pipe text (using the external GPL-3.0 Sculta engine on the server, instead of Blender) and render deterministic Three.js camera shots through the sandboxed headless-Chromium renderer. Every subcommand calls the authenticated HTTP API (`/v1/model3d/*`), supports `--json` for single-document machine output, never prompts when `--yes` or non-TTY, and exits non-zero on error. See [docs/3D.md](3D.md).
+
+```bash
+video-studio model3d status --json
+video-studio model3d eval flange.pipe --out flange.glb --render flange.png --draw flange.svg --json
+video-studio model3d shot flange.glb --move turntable --lighting studio --seconds 6 -o shot.mp4 --json
+```
+
+- `model3d status [--json]`: checks server availability for external Sculta and headless Chromium.
+- `model3d eval <file.pipe|-> [--out x.glb] [--render x.png] [--draw x.svg] [--strict|--no-strict] [--critique] [--scene] [--view quad|front|back|right|left|top|iso] [--size 512] [--unit m|cm|mm|um|in|ft] [--timeout 30] [--yes] [--json]`: evaluates Sculta-Pipe source, saves requested artifacts atomically, and outputs parsed `inspect` and `lint` JSON.
+- `model3d shot <file.glb> [--move turntable|dolly|orbit|reveal] [--lighting studio|dramatic|warm|cool|flat] [--seconds 6] [--width 1080] [--height 1080] [--fps 30] [--background #0f141e] -o shot.mp4 [--yes] [--json]`: renders a deterministic H.264 MP4 camera shot with PBR materials from the GLB. The shot is square (1:1) and silent, with no captions or audio; see [3D output scope](3D.md#output-scope-of-3d-shots).
+
+## Translate captions and manage glossaries (`translate`)
+
+Translate a finished video's captions into 26 languages including Latin, Cyrillic, Greek, CJK (`zh`, `ja`, `ko`), and
+RTL (`ar`, `he`, `fa`, `ur`) with bundled OFL Noto fonts, per-video summary + terminology extraction, two-pass
+faithful-then-expressive polish, and timing length-fitting.
+
+```bash
+video-studio translate languages --json
+video-studio translate job <job_id> --lang ja --two-pass --summarize --length-fit --json
+video-studio translate glossary list --json
+video-studio translate glossary add --src "Kubernetes" --tgt "Kubernetes" --note "Keep untranslated" --json
+video-studio translate glossary set glossary.json --channel <channel_id> --yes --json
+video-studio translate glossary remove "Kubernetes" --yes --json
+```
+
+All commands call the HTTP API (`GET /v1/localize/languages`, `POST /v1/jobs/{id}/translations`, `/v1/glossaries`) and
+emit a single JSON document on stdout when `--json` is passed.
+
+## Validate, optimize, and export subtitles (`subtitles`)
+
+Validate subtitles against Netflix-style quality rules (max chars/line, max 2 lines, min/max duration, CPS reading
+speed, no orphan words, no overlaps), run sentence/meaning splitting and balanced reflow, and export SRT, VTT, or ASS.
+
+```bash
+video-studio subtitles validate <job_id> --strict --json
+video-studio subtitles validate --file captions.srt --lang ja --json
+video-studio subtitles export <job_id> --format ass --reflow --out captions.ass --json
+video-studio subtitles optimize <job_id> --llm-split --format srt --out optimized.srt --json
+```
+
+## Dub videos into target languages (`dub`)
+
+Synthesize per-segment target-language TTS, fit segment durations via pitch-preserving `atempo` (with LLM re-phrasing
+when over budget), preserve background audio via Demucs stem separation (when installed) or sidechain ducking, and mux a
+dubbed MP4 plus an isolated `dub_track.wav`. Optional `--voice-match` requires an explicit speaker consent attestation.
+
+```bash
+video-studio dub languages --json
+video-studio dub create <job_id> --lang es --background auto --wait --json
+video-studio dub create <job_id> --lang fr --voice-match \
+  --consent-speaker "Jane Doe" --consent-rights-holder "Jane Doe" \
+  --consent-statement "I grant permission to match my voice for French dubbing" --json
+video-studio dub status <dub_job_id> --wait --json
+```
 ## Stream live job events
 
 `video-studio jobs events <job_id>` opens the server's Server-Sent Events stream (`GET /v1/jobs/{id}/events`) and
@@ -551,4 +688,21 @@ video-studio jobs events <job_id> --json --from-event-id 1700-0 | jq -c '{stage,
 queueing) prefer `GET /v1/jobs/{id}/events` when the server supports it and automatically fall back to polling
 `GET /v1/jobs/{id}` when the endpoint is unavailable (`404`, `405`, `406`, `501`, `502`, `503`, `504`) or if the stream
 closes before the job finishes.
+
+## Dead-letter queue (`dlq`)
+
+Jobs that exhaust `max_attempts()` due to repeated worker crashes/OOM kills are marked `quarantined: true` instead of
+being retried indefinitely. Inspect and replay them through the tenant-scoped HTTP API:
+
+```bash
+video-studio dlq list [--limit N] [--before ISO] [--json]
+video-studio dlq show <job_id> [--json]               # alias: `dlq inspect`
+video-studio dlq requeue <job_id> [--reason TEXT] [--yes] [--json]
+```
+
+- Every subcommand talks to the HTTP API (`GET /v1/jobs/dead-letter`, `GET /v1/jobs/dead-letter/{job_id}`,
+  `POST /v1/jobs/{job_id}/requeue`) with your tenant API key (cross-tenant IDs answer `404`).
+- `--json` emits one compact JSON document on stdout and nothing else; errors go to stderr with a non-zero exit code.
+- `dlq requeue` never prompts when `--yes`, `--json`, or a non-TTY stdin is used.
+
 

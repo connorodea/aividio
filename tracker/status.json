@@ -341,6 +341,150 @@
       "status": "Done",
       "title": "Implement feedback optimization and public API",
       "updated": "2026-10-22"
+    },
+    "VS-12-001": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_youtube_contract.py tests/test_youtube.py 24 passed on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "P10",
+      "priority": "P0",
+      "prs": [
+        96
+      ],
+      "status": "Done",
+      "title": "Repair YouTube uploader: Google (status, body) chunk contract, error classes, persisted video id",
+      "updated": "2026-12-12"
+    },
+    "VS-12-002": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_channels.py tests/test_cli_channels_more.py 41 passed on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "P10",
+      "priority": "P1",
+      "prs": [
+        97
+      ],
+      "status": "Done",
+      "title": "Channel profiles: tenant-owned, versioned, snapshotted into jobs",
+      "updated": "2026-12-12"
+    },
+    "VS-12-003": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_publications.py tests/test_publication_api.py tests/test_youtube_status.py 67 passed on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "P10",
+      "priority": "P1",
+      "prs": [
+        98
+      ],
+      "status": "Done",
+      "title": "Durable publication records, approval and scheduling with reconciliation",
+      "updated": "2026-12-12"
+    },
+    "VS-12-004": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_pilot.py tests/test_pilot_register.py 23 passed on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "P10",
+      "priority": "P1",
+      "prs": [
+        157
+      ],
+      "status": "Done",
+      "title": "OPERATOR DAILY pilot: one original short from brief to publication package",
+      "updated": "2026-12-12"
+    },
+    "VS-13-007": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_agent_schedules.py tests/test_docs.py 60 passed on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "P11",
+      "priority": "P1",
+      "prs": [
+        156
+      ],
+      "status": "Done",
+      "title": "Schedules on the agent dashboard screen",
+      "updated": "2026-12-12"
+    },
+    "VS-13-008": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_agent_permissions.py tests/test_agent_surface.py 42 passed, 1 skipped on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "P11",
+      "priority": "P1",
+      "prs": [
+        159
+      ],
+      "status": "Done",
+      "title": "Agent per-tool permission modes: auto, always ask, check first",
+      "updated": "2026-12-12"
+    },
+    "VS-13-009": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_agent_memory.py 13 passed on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "P11",
+      "priority": "P1",
+      "prs": [
+        163
+      ],
+      "status": "Done",
+      "title": "Agent memory: per-tenant notes across conversations",
+      "updated": "2026-12-12"
+    },
+    "VS-13-010": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_agent_sessions.py 18 passed on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "",
+      "priority": "P1",
+      "prs": [
+        166
+      ],
+      "status": "Done",
+      "title": "Agent sessions API: event stream, wait=false, interrupt, steer",
+      "updated": "2026-12-12"
+    },
+    "VS-13-012": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_agent_outcomes.py 43 passed on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "",
+      "priority": "P1",
+      "prs": [
+        128
+      ],
+      "status": "Done",
+      "title": "Agent outcomes: check a finished video against its brief, bounded revisions",
+      "updated": "2026-12-12"
+    },
+    "VS-13-013": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_agent_outcomes.py 43 passed on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "",
+      "priority": "P1",
+      "prs": [
+        129
+      ],
+      "status": "Done",
+      "title": "Agent dashboard: video checks (outcomes) screen",
+      "updated": "2026-12-12"
+    },
+    "VS-13-014": {
+      "evidence": "Closed 2026-12-12: pytest tests/test_agent_surface.py 25 passed, 1 skipped on main 7eb39a6; criteria met per audit",
+      "linear_id": "",
+      "note": "closed from In Review/In Progress via inreview-audit 2026-12-12",
+      "phase": "",
+      "priority": "P1",
+      "prs": [
+        130,
+        365
+      ],
+      "status": "Done",
+      "title": "Agent edit surface: every API create and edit option, or a stated reason",
+      "updated": "2026-12-12"
     }
   }
 }

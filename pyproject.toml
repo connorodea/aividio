@@ -51,6 +51,10 @@ publish = [
     "google-auth>=2.62.0",
     "google-auth-oauthlib>=1.5.0",
 ]
+localize = [
+    "spacy>=3.8,<4",
+    "uharfbuzz>=0.40",
+]
 
 [dependency-groups]
 dev = [

@@ -40,6 +40,9 @@ the model to send that caption's present words.
 | `POST /v1/jobs/{job_id}/purge` | `purge_job` | |
 | `GET /v1/jobs/{job_id}/files` | `list_job_files` | |
 | `GET /v1/jobs/{job_id}/webhook` | none | webhook set-up stays with the user |
+| `GET /v1/jobs/dead-letter` | none | operator dead-letter inspection; the user handles quarantined jobs |
+| `GET /v1/jobs/dead-letter/{job_id}` | none | operator dead-letter inspection; the user handles quarantined jobs |
+| `POST /v1/jobs/{job_id}/requeue` | none | requeuing quarantined jobs stays with the user or operator |
 | `GET /v1/media/{token}` | none | a download link works for anyone who holds it |
 | `POST /v1/scripts` | `write_script` | |
 | `POST /v1/drafts` | `create_draft` | |
@@ -198,3 +201,46 @@ the model to send that caption's present words.
 | `GET /v1/catalog/types` | none | not yet: the style gallery is browsed by people; the agent picks video types itself |
 | `GET /v1/catalog/types/{id}` | none | not yet: the style gallery is browsed by people; the agent picks video types itself |
 | `POST /v1/catalog/types/{id}/make-like` | none | not yet: make-like writes a prompt for a person to send to the agent |
+| `GET /v1/tools` | none | Single-purpose media tools are exposed via the CLI and MCP (`tools_list`), outside the conversational agent's tool set. |
+| `GET /v1/tools/{name}` | none | Single-purpose media tool schemas are inspected via the CLI and MCP (`tools_list`). |
+| `POST /v1/tools/{name}/runs` | none | Single-purpose media tool runs are invoked via the CLI and MCP (`tools_run`), which enforce external consent/rights attestations. |
+| `GET /v1/tools/runs/{job_id}/files/{filename}` | none | Binary media file download; callers fetch outputs via signed job file links. |
+| `GET /v1/model3d/status` | none | 3D engine availability probe is exposed via the CLI and MCP (`model3d_status`). |
+| `POST /v1/model3d/eval` | none | Sculta-Pipe 3D modeling is invoked via the CLI and MCP (`model3d_eval`). |
+| `POST /v1/model3d/shot` | none | Three.js 3D camera shot rendering is invoked via the CLI and MCP (`model3d_shot`). |
+| `POST /v1/style-bibles` | none | Style bibles are managed via the CLI and MCP (`create_style_bible`). |
+| `GET /v1/style-bibles` | none | Style bibles are listed via the CLI and MCP (`list_style_bibles`). |
+| `GET /v1/style-bibles/active` | none | Active style bible lookup is exposed via the CLI and MCP (`get_style_bible`). |
+| `GET /v1/style-bibles/{bible_ref}` | none | Style bible inspection is exposed via the CLI and MCP (`get_style_bible`). |
+| `PATCH /v1/style-bibles/{bible_ref}` | none | Style bible edits are managed via the CLI and MCP (`edit_style_bible`). |
+| `POST /v1/style-bibles/{bible_ref}/use` | none | Style bible activation is managed via the CLI and MCP (`use_style_bible`). |
+| `DELETE /v1/style-bibles/{bible_ref}` | none | Destructive style bible deletion stays on the CLI and HTTP API. |
+| `GET /v1/films/styles` | none | Film animation style catalog is browsed via the CLI and MCP (`list_film_styles`). |
+| `POST /v1/films/style-test` | none | Side-by-side film style tests are launched via the CLI and MCP (`run_film_style_test`). |
+| `POST /v1/films/ideas` | none | Film idea generation is driven via the CLI and MCP (`generate_film_ideas`). |
+| `GET /v1/films` | none | Film manifest listing is exposed via the CLI and HTTP API. |
+| `POST /v1/films/plan` | none | Approval-gated film planning is driven via the CLI and MCP (`plan_film`). |
+| `GET /v1/films/{film_id}` | none | Film manifest inspection is exposed via the CLI and MCP (`get_film`). |
+| `POST /v1/films/{film_id}/approve` | none | Human-in-the-loop film plan approval is driven via the CLI and MCP (`approve_film`). |
+| `POST /v1/films/{film_id}/revise` | none | Film scene-plan revision is driven via the CLI and MCP (`revise_film`). |
+| `POST /v1/films/{film_id}/render` | none | Approved film rendering is driven via the CLI and MCP (`render_film`). |
+| `POST /v1/films/{film_id}/fix` | none | Film fix iterations are driven via the CLI and MCP (`fix_film`). |
+| `POST /v1/films/{film_id}/export` | none | Final film mastering export is driven via the CLI and MCP (`export_film`). |
+| `POST /v1/films/{film_id}/thumbnails` | none | Film thumbnail generation is driven via the CLI and MCP (`generate_film_thumbnails`). |
+| `POST /v1/films/{film_id}/titles` | none | Film title generation is driven via the CLI and MCP (`generate_film_titles`). |
+| `POST /v1/films/shots/preview` | none | Shot reference-frame previews are driven via the CLI and MCP (`preview_shot_frame`). |
+| `GET /v1/films/shots/{gate_id}` | none | Shot gate inspection is exposed via the CLI and HTTP API. |
+| `GET /v1/films/shots/{gate_id}/frame` | none | Binary PNG preview download for human or client inspection. |
+| `POST /v1/films/shots/{gate_id}/approve` | none | Shot reference-frame approval is driven via the CLI and MCP (`approve_shot_frame`). |
+| `POST /v1/films/shots/{gate_id}/reject` | none | Shot reference-frame rejection is driven via the CLI and HTTP API. |
+| `POST /v1/films/shots/{gate_id}/render` | none | Approved shot rendering is driven via the CLI and MCP (`render_shot_from_gate`). |
+| `GET /v1/localize/languages` | none | Localization language catalog is exposed via the CLI and MCP (`list_localize_languages`). |
+| `GET /v1/glossaries` | none | Glossary reads are exposed via the CLI and MCP (`get_glossary`). |
+| `PUT /v1/glossaries` | none | Full glossary replacement stays on the CLI and HTTP API. |
+| `POST /v1/glossaries/terms` | none | Glossary term upserts are exposed via the CLI and MCP (`upsert_glossary_terms`). |
+| `DELETE /v1/glossaries/terms/{src}` | none | Glossary term deletion is exposed via the CLI and MCP (`delete_glossary_term`). |
+| `POST /v1/subtitles/validate` | none | Raw subtitle validation is exposed via the CLI and MCP (`validate_subtitles`). |
+| `POST /v1/jobs/{job_id}/subtitles/validate` | none | Job subtitle validation is exposed via the CLI and MCP (`validate_subtitles`). |
+| `GET /v1/jobs/{job_id}/subtitles` | none | Job subtitle export is exposed via the CLI and MCP (`export_subtitles`). |
+| `POST /v1/jobs/{job_id}/subtitles/optimize` | none | Job subtitle optimization is exposed via the CLI and MCP (`optimize_subtitles`). |
+| `POST /v1/jobs/{job_id}/dub` | none | Video dubbing (and speaker voice-match consent attestation) is invoked via the CLI and MCP (`dub_job`). |

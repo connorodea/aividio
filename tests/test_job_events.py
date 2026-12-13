@@ -193,7 +193,12 @@ def _install_fake_auth(
             state["closed"] += 1
             state["active"] -= 1
 
-    def fake_current_tenant(request, db, authorization=None):
+    def fake_current_tenant(
+        request: Request,
+        db: api.DbSession,
+        authorization: str | None = Header(default=None, include_in_schema=False),
+    ):
+        _ = request, db
         if not authorization or not authorization.startswith("Bearer "):
             raise HTTPException(401, "missing bearer token", headers={"WWW-Authenticate": "Bearer"})
         tok = authorization[7:].strip()
@@ -208,8 +213,8 @@ def _install_fake_auth(
             raise HTTPException(404, "job not found")
         return job
 
-    api.app.dependency_overrides[get_session] = fake_get_session
-    monkeypatch.setattr(api, "current_tenant", fake_current_tenant)
+    monkeypatch.setitem(api.app.dependency_overrides, get_session, fake_get_session)
+    monkeypatch.setitem(api.app.dependency_overrides, api.current_tenant, fake_current_tenant)
     monkeypatch.setattr(api, "_owned_job", fake_owned_job)
     return state
 

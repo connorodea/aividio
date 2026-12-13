@@ -24,8 +24,8 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 from pathlib import Path
 
+from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.raster_asset import MAX_IMAGE_SOURCE_BYTES, decode_image
-from video_studio.render import cpu_limits
 
 # Demuxers we accept, as ffprobe names them, mapped to the format forced when ffmpeg reads the file later.
 CONTAINERS = {"mov,mp4,m4a,3gp,3g2,mj2": "mov", "matroska,webm": "matroska"}
@@ -182,9 +182,11 @@ def ffprobe(path: Path, timeout: int = PROBE_TIMEOUT_S, demuxer: str | None = No
         str(path),
     ]
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=cpu_limits(timeout))
+        proc = run_bounded(cmd, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise UploadRejected("the video could not be read in time") from exc
+    except OutputLimitExceeded as exc:
+        raise UploadRejected("the video could not be read") from exc
     if proc.returncode != 0:
         raise UploadRejected("the video could not be read; it may be damaged or in an unsupported format")
     try:

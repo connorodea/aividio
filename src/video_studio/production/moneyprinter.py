@@ -12,8 +12,9 @@ from pathlib import Path
 
 from video_studio import ingest
 from video_studio.clips import parse_srt
+from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.production.files import publish_project as _publish_project
-from video_studio.render import cpu_limits, render, verify_output
+from video_studio.render import render, verify_output
 from video_studio.timeline import Asset, AudioClip, Caption, Provenance, Timeline, VisualClip
 
 
@@ -56,7 +57,10 @@ def _decoded_audio_ms(path: Path, picture_ms: int, frame_ms: Fraction) -> int:
         "-protocol_whitelist", "file", "-f", "mp3", "-i", str(path),
         "-map", "0:a:0", "-af", "asetpts=N/SR/TB", "-t", f"{limit_s:.6f}", "-f", "null", "-",
     ]  # fmt: skip
-    result = subprocess.run(cmd, capture_output=True, timeout=timeout, preexec_fn=cpu_limits(timeout))
+    try:
+        result = run_bounded(cmd, timeout=timeout)
+    except (subprocess.TimeoutExpired, OutputLimitExceeded) as exc:
+        raise ValueError("MoneyPrinterTurbo narration could not be decoded") from exc
     if result.returncode:
         raise ValueError("MoneyPrinterTurbo narration could not be decoded")
     for line in reversed(result.stdout.splitlines()):

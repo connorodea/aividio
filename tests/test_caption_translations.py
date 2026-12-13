@@ -67,8 +67,10 @@ def test_offline_provider_cannot_translate():
 
 def test_request_validation():
     assert TranslationCreate(language="de", captions=["  a   b "]).captions == ["a b"]
+    for supported in ("ja", "zh", "ko", "ar", "he"):
+        assert TranslationCreate(language=supported).language == supported
     for bad in (
-        {"language": "ja"},  # the caption font has no Japanese letters
+        {"language": "zz"},  # unknown ISO language code
         {"language": "ES"},
         {"language": "es", "captions": []},
         {"language": "es", "captions": ["   "]},
@@ -140,7 +142,7 @@ def test_translation_errors_and_isolation(client, make_tenant, data_dir, monkeyp
     n = len(_source_lines(data_dir, tenant_id, parent["id"]))
     good = {"language": "de", "captions": ["x y"] * n}
     assert client.post(url, json=good, headers=hb).status_code == 404
-    assert client.post(url, json={"language": "ja"}, headers=ha).status_code == 422
+    assert client.post(url, json={"language": "zz"}, headers=ha).status_code == 422
     wrong = client.post(url, json={"language": "de", "captions": ["only one"] * (n + 1)}, headers=ha)
     assert wrong.status_code == 422 and f"has {n} captions" in wrong.text
 

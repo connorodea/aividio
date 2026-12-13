@@ -27,9 +27,9 @@ import httpx
 
 from video_studio import ingest
 from video_studio.audio import SAMPLE_RATE
+from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.providers import netguard
 from video_studio.providers.base import ProviderError
-from video_studio.render import cpu_limits
 
 MAX_REDIRECTS = 3
 JSON_CAP_BYTES = 2_000_000
@@ -317,9 +317,14 @@ def to_wav(
         cmd += ["-filter:a", f"atempo={speed:.3f}"]
     cmd += ["-c:a", "pcm_s16le", "-f", "wav", str(out_path)]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, preexec_fn=cpu_limits(timeout_s))
+        proc = run_bounded(cmd, timeout=timeout_s, text=True)
     except subprocess.TimeoutExpired as exc:
         raise ProviderError(f"converting audio from {host} timed out", retryable=True) from exc
+    except OutputLimitExceeded as exc:
+        raise ProviderError(
+            f"Voicebox at {host} returned audio that cannot be decoded: decoder output exceeded limit",
+            retryable=False,
+        ) from exc
     finally:
         src.unlink(missing_ok=True)
     if proc.returncode != 0 or not out_path.is_file() or out_path.stat().st_size <= 44:

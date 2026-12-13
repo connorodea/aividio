@@ -8,8 +8,20 @@ from celery import Celery
 from celery.signals import setup_logging, worker_ready
 
 from video_studio.config import Settings, get_settings
-from video_studio.jobs import JobDeferred, RetryableJobError, execute
+from video_studio.jobs import JobDeferred, RetryableJobError, execute, fail_deferred
 from video_studio.telemetry import init_telemetry
+
+RENDER_QUEUE = "render"
+FAST_QUEUE = "fast"
+PUBLISH_QUEUE = "publish"
+ALL_QUEUES = (RENDER_QUEUE, FAST_QUEUE, PUBLISH_QUEUE)
+JOB_DEFER_COUNTDOWN_S = 20
+
+TASK_ROUTES: dict[str, dict[str, str]] = {
+    "video_studio.generate": {"queue": RENDER_QUEUE},
+    "video_studio.agent_*": {"queue": FAST_QUEUE},
+    "video_studio.publish_due": {"queue": PUBLISH_QUEUE},
+}
 
 _settings = get_settings()
 celery_app = Celery("video_studio", broker=_settings.redis_url, backend=None)
@@ -19,12 +31,19 @@ celery_app.conf.update(
     task_acks_late=True,
     task_reject_on_worker_lost=True,
     worker_prefetch_multiplier=1,
+    task_default_queue=RENDER_QUEUE,
+    task_routes=TASK_ROUTES,
     task_always_eager=_settings.celery_eager,
     task_eager_propagates=True,
     broker_connection_retry_on_startup=True,
 )
 app = celery_app
 init_telemetry("worker", _settings)
+
+
+def max_defer_retries(settings: Settings) -> int:
+    """Upper bound on Celery JobDeferred retries derived from VS_JOB_DEFER_MAX_SECONDS."""
+    return max(1, math.ceil(settings.job_defer_max_seconds / JOB_DEFER_COUNTDOWN_S))
 
 
 def task_time_limits(settings: Settings) -> tuple[int, int]:
@@ -190,7 +209,19 @@ def generate(self, job_id: str) -> str:
     try:
         status = execute(uuid.UUID(job_id), settings, None, final_attempt=final)
     except JobDeferred as exc:
-        raise self.retry(exc=exc, countdown=20, max_retries=None) from exc
+        defer_limit = max_defer_retries(settings)
+        retries = int(getattr(self.request, "retries", 0) or 0)
+        exceeded = exc.deferred_seconds is not None and exc.deferred_seconds >= settings.job_defer_max_seconds
+        if exceeded or retries >= defer_limit:
+            waited = (
+                exc.deferred_seconds if exc.deferred_seconds is not None else float(retries * JOB_DEFER_COUNTDOWN_S)
+            )
+            return fail_deferred(
+                uuid.UUID(job_id),
+                waited_seconds=waited,
+                max_seconds=settings.job_defer_max_seconds,
+            ).value
+        raise self.retry(exc=exc, countdown=JOB_DEFER_COUNTDOWN_S, max_retries=defer_limit) from exc
     except RetryableJobError as exc:
         raise self.retry(exc=exc, countdown=min(300, 15 * 2**self.request.retries)) from exc
     return status.value
