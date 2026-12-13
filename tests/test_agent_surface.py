@@ -73,8 +73,9 @@ def test_no_tool_reaches_the_agents_own_controls_or_money():
 @pytest.mark.parametrize(
     ("request_model", "tool", "left_out"),
     [
-        # Webhook delivery stays with the user; a source upload and its options are the caption_upload tool.
-        (api.JobCreate, "create_job", {"webhook_url", "webhook_events", "source_upload_id", "captions"}),
+        # Webhook delivery and multimodal source (which can fetch network URLs) stay with the user;
+        # a source upload and its options are the caption_upload tool.
+        (api.JobCreate, "create_job", {"webhook_url", "webhook_events", "source_upload_id", "captions", "source"}),
         (draft_api.DraftRender, "render_draft", set()),
         (draft_api.DraftCreate, "create_draft", set()),
         (draft_api.DraftUpdate, "update_draft", set()),

@@ -26,6 +26,7 @@ from video_studio.db import Job, JobStatus, Tenant, Upload, UploadStatus, sessio
 from video_studio.ingest import (
     CHUNK_SIZE,
     MAX_AUDIO_BYTES,
+    MAX_PDF_BYTES,
     UploadRejected,
     append_chunk,
     check_extension,
@@ -34,6 +35,7 @@ from video_studio.ingest import (
     expire_uploads,
     finalize,
     is_audio,
+    is_pdf,
     part_path,
     restore_part,
     source_path,
@@ -57,7 +59,7 @@ class UploadCreate(BaseModel):
 
 class UploadOut(BaseModel):
     id: uuid.UUID
-    kind: Literal["video", "audio", "image"]
+    kind: Literal["video", "audio", "image", "pdf"]
     sha256: str | None = None
     filename: str
     content_type: str | None
@@ -82,14 +84,17 @@ def _plan(db: Session, tenant_id: uuid.UUID):
 
 
 def max_bytes(plan, filename: str) -> int:
-    if upload_kind(filename) == "image":
+    kind = upload_kind(filename)
+    if kind == "pdf":
+        return min(plan.max_upload_bytes, MAX_PDF_BYTES)
+    if kind == "image":
         return min(plan.max_upload_bytes, MAX_IMAGE_SOURCE_BYTES)
     return min(plan.max_upload_bytes, MAX_AUDIO_BYTES) if is_audio(filename) else plan.max_upload_bytes
 
 
 def max_seconds(plan, filename: str) -> int:
     """A voiceover sets the video's length, so it is capped by the plan's video length as well as its upload cap."""
-    if upload_kind(filename) == "image":
+    if upload_kind(filename) in ("image", "pdf"):
         return 0
     if is_audio(filename):
         return min(plan.max_upload_seconds, plan.max_video_seconds)
@@ -142,12 +147,16 @@ def reserve_upload(body: UploadCreate, tenant_id: uuid.UUID, db: Session) -> Upl
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
     plan = _plan(db, tenant.id)
     try:
-        check_extension(body.filename, allow_images=True)
+        check_extension(body.filename, allow_images=True, allow_pdfs=True)
     except UploadRejected as exc:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
     decision = check_upload(plan, body.size_bytes)
     if not decision.allowed:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, decision.reason)
+    if is_pdf(body.filename) and body.size_bytes > MAX_PDF_BYTES:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"PDF files are at most {MAX_PDF_BYTES // (1024 * 1024)} MB"
+        )
     if upload_kind(body.filename) == "image" and body.size_bytes > MAX_IMAGE_SOURCE_BYTES:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"images are at most {MAX_IMAGE_SOURCE_BYTES} bytes")
     if is_audio(body.filename) and body.size_bytes > MAX_AUDIO_BYTES:
@@ -275,9 +284,11 @@ def complete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) ->
     dest = source_path(s.data_dir, tenant_id, upload_id)
     try:
         kind = upload_kind(upload.filename)
-        options = {"audio": True, "audio_filename": upload.filename} if kind == "audio" else {}
+        options: dict[str, object] = {"audio": True, "audio_filename": upload.filename} if kind == "audio" else {}
         if kind == "image":
             options = {"image_filename": upload.filename}
+        elif kind == "pdf":
+            options = {"pdf": True}
         media, sha = finalize(
             part_path(s.data_dir, tenant_id, upload_id), dest, max_seconds(plan, upload.filename), **options
         )
@@ -302,9 +313,15 @@ def complete_upload(upload_id: uuid.UUID, tenant_id: TenantId, db: DbSession) ->
 
     upload = _owned(db, tenant_id, upload_id, lock=True)
     upload.status, upload.completed_at, upload.sha256 = UploadStatus.READY, utcnow(), sha
-    upload.container, upload.duration_ms, upload.has_audio = media.container, media.duration_ms, kind != "image"
+    upload.container, upload.duration_ms, upload.has_audio = (
+        media.container,
+        media.duration_ms,
+        kind not in ("image", "pdf"),
+    )
     if media.container == "flac":
         upload.content_type = "audio/flac"
+    elif media.container == "pdf":
+        upload.content_type = "application/pdf"
     upload.width, upload.height = getattr(media, "width", None), getattr(media, "height", None)
     upload.check_started_at = None
     db.commit()

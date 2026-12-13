@@ -208,6 +208,8 @@ def build_edl(
     silences: Sequence[tuple[int, int]],
     duration_ms: int,
     options: CutOptions | None = None,
+    *,
+    filler_spans: Sequence[tuple[int, int]] | None = None,
 ) -> Edl:
     """Decide which source ranges to keep.
 
@@ -218,14 +220,24 @@ def build_edl(
     if duration_ms <= 0:
         raise ValueError("duration_ms must be positive")
     options = options or CutOptions()
-    words = sorted(words, key=lambda w: (w.start_ms, w.end_ms))
+    indexed_words = sorted(enumerate(words), key=lambda pair: (pair[1].start_ms, pair[1].end_ms, pair[0]))
+    words = [w for _, w in indexed_words]
+    orig_to_sorted = {orig_i: pos for pos, (orig_i, _) in enumerate(indexed_words)}
     drop: set[int] = set()
     cuts: list[tuple[int, int, str]] = []
     if options.remove_fillers:
-        for i, w in enumerate(words):
-            if is_filler(w):
-                drop.add(i)
-                cuts.append((w.start_ms, w.end_ms, "filler"))
+        if filler_spans is not None:
+            for a_i, b_i in filler_spans:
+                mapped = [orig_to_sorted[k] for k in range(a_i, b_i) if k in orig_to_sorted]
+                if not mapped:
+                    continue
+                drop.update(mapped)
+                cuts.append((words[min(mapped)].start_ms, words[max(mapped)].end_ms, "filler"))
+        else:
+            for i, w in enumerate(words):
+                if is_filler(w):
+                    drop.add(i)
+                    cuts.append((w.start_ms, w.end_ms, "filler"))
     if options.remove_retakes:
         for i, j in find_retakes(words):
             drop.update(range(i, j))

@@ -34,6 +34,18 @@ from video_studio.db import (
 from video_studio.edits import EditRequest
 from video_studio.estimate import JobEstimateOut, estimate_job_plan
 from video_studio.observability import RequestContextMiddleware, audit, bind, configure_logging, render_prometheus
+from video_studio.source_inputs import (
+    ArticleUrlSource,
+    AudioUploadSource,
+    PdfUploadSource,
+    SocialPostSource,
+    SourceInput,
+    SourceInputSpec,
+    SourceInputValidationError,
+    extract_social_post_source,
+    source_default_topic,
+    validate_article_url,
+)
 from video_studio.storage import (
     DOWNLOADABLE,
     SigningError,
@@ -332,6 +344,8 @@ class JobCreate(BaseModel):
     visuals: Visuals = None
     # Narrate with this audio upload (POST /v1/uploads, kind "audio") instead of text-to-speech.
     voiceover_upload_id: uuid.UUID | None = None
+    # Multimodal source input (VS-08-011): article URL, PDF upload, social post text, or audio upload.
+    source: SourceInput | None = None
     # Generated videos only (uploads use captions.style). None keeps the template's own captions; burned-in
     # captions are always on.
     caption_style: str | None = Field(default=None, description="a caption style id from GET /v1/caption-styles")
@@ -340,10 +354,11 @@ class JobCreate(BaseModel):
     # Make the video for this channel profile (POST /v1/channels): its voice, speed, caption style and template
     # fill in whatever this request leaves out, and the job records the profile version (docs/CHANNELS.md).
     channel_id: uuid.UUID | None = None
-    # Saved settings (POST /v1/presets) that fill whatever this request leaves out; precedence: request, preset,
-    # brand kit, channel. The job copies the values and records which ones it used.
+    # Saved settings (POST /v1/presets) or full tenant brand kits (POST /v1/brand-kits) that fill whatever this
+    # request leaves out; precedence: request, preset, brand kit, channel. The job copies/snapshots which ones it used.
     preset_id: uuid.UUID | None = None
     brand_kit_id: uuid.UUID | None = None
+    brand_kit: uuid.UUID | Literal["default"] | None = None
     # Called once when the job finishes (docs/API.md "Webhooks"); needs POST /v1/webhooks/secret first.
     webhook_url: str | None = Field(default=None, max_length=2048)
     # Opt-in webhook event types for this job ("job.terminal", "job.stage"). None inherits key/tenant config.
@@ -393,8 +408,17 @@ class JobCreate(BaseModel):
 
     @model_validator(mode="after")
     def _one_source(self) -> "JobCreate":
-        if self.source_upload_id is None and self.topic is None:
-            raise ValueError("give a topic, or a source_upload_id to caption an uploaded video")
+        if self.source_upload_id is None and self.topic is None and self.source is None:
+            raise ValueError("give a topic, a source, or a source_upload_id to caption an uploaded video")
+        if self.source is not None:
+            if self.source_upload_id is not None:
+                raise ValueError("source cannot be combined with source_upload_id")
+            if self.script is not None:
+                raise ValueError("source generates its own script; leave out script")
+            if self.voiceover_upload_id is not None:
+                raise ValueError("source cannot be combined with voiceover_upload_id")
+            if self.source.kind == "audio" and (self.voice is not None or self.speed is not None):
+                raise ValueError("voice and speed do not apply to an audio source job")
         if self.source_upload_id is None and self.captions is not None:
             raise ValueError("captions options apply only to a job with a source_upload_id")
         if self.source_upload_id is not None and self.script is not None:
@@ -411,12 +435,16 @@ class JobCreate(BaseModel):
             raise ValueError("visuals apply only to a job made from a topic")
         if self.source_upload_id is not None and self.caption_options():
             raise ValueError("caption_style, caption_font and caption_emoji apply to generated videos; use captions")
-        saved = self.channel_id or self.preset_id or self.brand_kit_id
+        saved = self.channel_id or self.preset_id or self.brand_kit_id or self.brand_kit
         if self.caption_emoji is not None and self.caption_style is None and saved is None:
             raise ValueError("caption_emoji needs a caption_style")
+        if self.brand_kit_id is not None and self.brand_kit is not None and self.brand_kit != self.brand_kit_id:
+            raise ValueError("pass either brand_kit_id or brand_kit, not both")
         if self.source_upload_id is not None and self.channel_id is not None:
             raise ValueError("channel_id applies only to a job made from a topic")
-        if self.source_upload_id is not None and (self.preset_id is not None or self.brand_kit_id is not None):
+        if self.source_upload_id is not None and (
+            self.preset_id is not None or self.brand_kit_id is not None or self.brand_kit is not None
+        ):
             raise ValueError("preset_id and brand_kit_id apply only to a job made from a topic")
         if self.voiceover_upload_id is not None:
             if self.source_upload_id is not None:
@@ -468,6 +496,12 @@ class JobCreate(BaseModel):
             "visuals": self.visuals,
         }
         return {k: v for k, v in opts.items() if v is not None}
+
+    def source_options(self) -> dict:
+        """Serialized multimodal source spec when `source` is provided."""
+        if self.source is None:
+            return {}
+        return {"source": self.source.model_dump(mode="json", exclude_none=True)}
 
     def look_options(self) -> dict:
         """The job's stored look: only what differs from the defaults, so existing jobs keep the same options."""
@@ -727,16 +761,29 @@ def create_job(
                 return _out(existing)
             if existing.channel_profile_id != body.channel_id:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different channel")
-            for field, key in (("preset_id", "preset"), ("brand_kit_id", "brand_kit")):
-                used = ((existing.options or {}).get(key) or {}).get("id")
-                if used != (str(getattr(body, field)) if getattr(body, field) else None):
-                    raise HTTPException(status.HTTP_409_CONFLICT, f"idempotency key reused with a different {key}")
+            used_preset = ((existing.options or {}).get("preset") or {}).get("id")
+            if used_preset != (str(body.preset_id) if body.preset_id else None):
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different preset")
+            existing_bk = (existing.options or {}).get("brand_kit") or {}
+            used_bk = existing_bk.get("id")
+            if body.brand_kit == "default":
+                if existing_bk.get("requested") != "default":
+                    raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different brand_kit")
+            else:
+                wanted_bk = body.brand_kit_id or (body.brand_kit if isinstance(body.brand_kit, uuid.UUID) else None)
+                if used_bk != (str(wanted_bk) if wanted_bk else None) or existing_bk.get("requested") == "default":
+                    raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different brand_kit")
             # Replay the preset/brand-kit defaults from the first request so later edits or deletes never 409/404.
             _fill_preset_defaults(body, (existing.options or {}).get("_preset_defaults") or {})
             if body.channel_id is not None:
                 # Compare against the profile version the first request used, not one edited since.
                 _apply_channel(db, tenant_id, body, version=(existing.options or {}).get("channel", {}).get("version"))
-            if existing.topic != body.topic:
+            wanted_source = body.source_options().get("source")
+            if (existing.options or {}).get("source") != wanted_source:
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different source")
+            if body.topic is not None and existing.topic != body.topic:
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different topic")
+            if body.source is None and existing.topic != body.topic:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different topic")
             if (existing.options or {}).get("script") != body.script:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different script")
@@ -798,6 +845,9 @@ def create_job(
         job = _upload_job(db, tenant_id, body, idempotency_key)
     else:
         template = _resolve_template(db, tenant_id, body.template)
+        source_filename: str | None = None
+        if body.source is not None:
+            source_filename, _ = _check_source(db, tenant_id, body.source, lock=True)
         if body.voiceover_upload_id is not None:
             _check_voiceover(db, tenant_id, body.voiceover_upload_id, template)
         if body.caption_font is not None:
@@ -824,6 +874,7 @@ def create_job(
                 raise
         options = {
             **body.narration_options(),
+            **body.source_options(),
             **body.look_options(),
             **body.caption_options(),
             **body.library_media_options(),
@@ -831,9 +882,12 @@ def create_job(
         if channel is not None:
             options["channel"] = channel
         options.update(saved_presets)
+        resolved_topic = (
+            body.topic if body.topic is not None else source_default_topic(body.source, upload_filename=source_filename)
+        )
         job = Job(
             tenant_id=tenant_id,
-            topic=body.topic,
+            topic=resolved_topic,
             template=template,
             idempotency_key=idempotency_key,
             options=options or None,
@@ -903,6 +957,8 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
             raise HTTPException(status.HTTP_404_NOT_FOUND, "upload not found")
         if upload.status != UploadStatus.READY:
             raise HTTPException(status.HTTP_409_CONFLICT, f"upload is {upload.status.value}, not ready")
+        if upload_kind(upload.filename) == "pdf":
+            raise _unprocessable("source_upload_id", "this upload is a PDF; pass it in source")
         if upload_kind(upload.filename) == "image":
             raise _unprocessable("source_upload_id", "captioning requires a video upload")
         if is_audio(upload.filename):
@@ -911,8 +967,12 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
             )
         upload_duration_ms = upload.duration_ms
         template = (body.captions or CaptionOptions()).style
+        resolved_topic = body.topic
     else:
         template = _resolve_template(db, tenant_id, body.template)
+        source_filename: str | None = None
+        if body.source is not None:
+            source_filename, upload_duration_ms = _check_source(db, tenant_id, body.source, lock=False)
         if body.voiceover_upload_id is not None:
             upload = db.execute(
                 select(Upload).where(Upload.id == body.voiceover_upload_id, Upload.tenant_id == tenant_id)
@@ -940,9 +1000,16 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
                 music_media_id=body.music_media_id,
                 logo_media_id=body.logo_media_id,
             )
+        resolved_topic = (
+            body.topic
+            if body.topic is not None
+            else (
+                source_default_topic(body.source, upload_filename=source_filename) if body.source is not None else None
+            )
+        )
 
     return estimate_job_plan(
-        topic=body.topic,
+        topic=resolved_topic,
         template=template,
         script=body.script,
         voice=body.voice,
@@ -972,7 +1039,7 @@ def _fill_preset_defaults(body: JobCreate, defaults_by_kind: dict[str, dict]) ->
         defaults = dict(defaults_by_kind.get(kind) or {})
         if not defaults:
             continue
-        if body.voiceover_upload_id is not None:
+        if body.voiceover_upload_id is not None or (body.source is not None and body.source.kind == "audio"):
             defaults.pop("voice", None), defaults.pop("speed", None)
         if isinstance(defaults.get("caption_font"), str):
             defaults["caption_font"] = uuid.UUID(defaults["caption_font"])
@@ -988,22 +1055,58 @@ def _fill_preset_defaults(body: JobCreate, defaults_by_kind: dict[str, dict]) ->
         raise _unprocessable("caption_emoji", "caption_emoji needs a caption_style (none set here or on the preset)")
 
 
+def _brand_kit_store_snapshot(kit, *, requested: str | None = None) -> dict:
+    snap: dict = {
+        "id": str(kit.kit_id),
+        "name": kit.name,
+        "slug": kit.slug,
+        "kind": "brand_kit",
+        "source": "brand_kit_store",
+        "has_logo": kit.logo is not None,
+        "has_font": kit.font is not None,
+        "has_intro": kit.intro_clip is not None,
+        "has_outro": kit.outro_clip is not None,
+    }
+    if requested is not None:
+        snap["requested"] = requested
+    return snap
+
+
 def _apply_presets(db: Session, tenant_id: uuid.UUID, body: JobCreate) -> dict:
     """Fill the request's unset options from its preset, then its brand kit, in place; return the {preset, brand_kit}
     snapshots the job stores. A wrong id or the wrong kind of row is 404 (as is another tenant's)."""
+    from video_studio import brand_kit as bk
     from video_studio import presets
 
     snapshots: dict = {}
     defaults_by_kind: dict[str, dict] = {}
-    for field, kind in (("preset_id", "preset"), ("brand_kit_id", "brand_kit")):
-        wanted = getattr(body, field)
-        if wanted is None:
-            continue
-        row = presets.owned(db, tenant_id, wanted, kind)
+    if body.preset_id is not None:
+        row = presets.owned(db, tenant_id, body.preset_id, "preset")
         if row is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{kind.replace('_', ' ')} not found")
-        defaults_by_kind[kind] = presets.job_defaults(row)
-        snapshots[kind] = presets.snapshot(row)
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "preset not found")
+        defaults_by_kind["preset"] = presets.job_defaults(row)
+        snapshots["preset"] = presets.snapshot(row)
+
+    if body.brand_kit == "default":
+        try:
+            kit = bk.get_default_brand_kit(bk.brand_kit_root(get_settings().data_dir), tenant_id)
+        except bk.BrandKitNotFoundError as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+        snapshots["brand_kit"] = _brand_kit_store_snapshot(kit, requested="default")
+    else:
+        wanted_bk = body.brand_kit_id or (body.brand_kit if isinstance(body.brand_kit, uuid.UUID) else None)
+        if wanted_bk is not None:
+            row = presets.owned(db, tenant_id, wanted_bk, "brand_kit")
+            if row is not None:
+                defaults_by_kind["brand_kit"] = presets.job_defaults(row)
+                snapshots["brand_kit"] = presets.snapshot(row)
+            else:
+                try:
+                    kit = bk.get_brand_kit(bk.brand_kit_root(get_settings().data_dir), tenant_id, wanted_bk)
+                except bk.BrandKitNotFoundError as exc:
+                    raise HTTPException(status.HTTP_404_NOT_FOUND, "brand kit not found") from exc
+                snapshots["brand_kit"] = _brand_kit_store_snapshot(kit)
+
     _fill_preset_defaults(body, defaults_by_kind)
     if defaults_by_kind:
         snapshots["_preset_defaults"] = defaults_by_kind
@@ -1028,7 +1131,7 @@ def _apply_channel(db: Session, tenant_id: uuid.UUID, body: JobCreate, version: 
         raise HTTPException(status.HTTP_409_CONFLICT, "the channel version this request first used no longer exists")
     config = channels.ChannelConfig.model_validate(row.config)
     defaults = config.job_defaults()
-    if body.voiceover_upload_id is not None:
+    if body.voiceover_upload_id is not None or (body.source is not None and body.source.kind == "audio"):
         defaults.pop("voice", None), defaults.pop("speed", None)
     for key, value in defaults.items():
         if getattr(body, key) is None:
@@ -1045,6 +1148,82 @@ def _unprocessable(field: str, msg: str) -> HTTPException:
     return HTTPException(
         status.HTTP_422_UNPROCESSABLE_CONTENT, [{"type": "value_error", "loc": ["body", field], "msg": msg}]
     )
+
+
+def _check_source(
+    db: Session,
+    tenant_id: uuid.UUID,
+    spec: SourceInputSpec,
+    *,
+    lock: bool = True,
+) -> tuple[str | None, int | None]:
+    """Validate a multimodal `source` input at admission; enforces netguard SSRF rules and 404 tenant isolation."""
+    from video_studio.db import Upload, UploadStatus
+    from video_studio.ingest import upload_kind
+    from video_studio.usage import plan_for
+
+    if isinstance(spec, ArticleUrlSource):
+        try:
+            validate_article_url(spec.url)
+        except SourceInputValidationError as exc:
+            if lock:
+                db.rollback()
+            raise _unprocessable("source", str(exc)) from exc
+        return None, None
+
+    if isinstance(spec, SocialPostSource):
+        try:
+            extract_social_post_source(spec.text, author_handle=spec.author_handle, platform=spec.platform)
+        except SourceInputValidationError as exc:
+            if lock:
+                db.rollback()
+            raise _unprocessable("source", str(exc)) from exc
+        return None, None
+
+    if isinstance(spec, (PdfUploadSource, AudioUploadSource)):
+        try:
+            uid = uuid.UUID(spec.upload_id)
+        except ValueError as exc:
+            if lock:
+                db.rollback()
+            raise _unprocessable("source", "source.upload_id must be a valid UUID") from exc
+        stmt = select(Upload).where(Upload.id == uid, Upload.tenant_id == tenant_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        upload = db.execute(stmt).scalar_one_or_none()
+        if upload is None or upload.deleted_at is not None or upload.status == UploadStatus.DELETED:
+            if lock:
+                db.rollback()
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "source upload not found")
+        if upload.status != UploadStatus.READY:
+            if lock:
+                db.rollback()
+            raise HTTPException(status.HTTP_409_CONFLICT, f"source upload is {upload.status.value}, not ready")
+        actual_kind = upload_kind(upload.filename)
+        if isinstance(spec, PdfUploadSource):
+            if actual_kind != "pdf":
+                if lock:
+                    db.rollback()
+                raise _unprocessable("source", "this upload is not a PDF; upload a .pdf file")
+            return upload.filename, None
+        if actual_kind != "audio":
+            if lock:
+                db.rollback()
+            raise _unprocessable("source", "this upload is not audio; upload a .wav, .mp3, .m4a or .flac file")
+        max_ms = plan_for(db.get(Tenant, tenant_id)).max_video_seconds * 1000
+        if (upload.duration_ms or 0) > max_ms:
+            if lock:
+                db.rollback()
+            raise _unprocessable(
+                "source",
+                f"the audio upload is {(upload.duration_ms or 0) / 1000:.1f} s; "
+                f"your plan allows up to {max_ms // 1000} s",
+            )
+        return upload.filename, upload.duration_ms
+
+    if lock:
+        db.rollback()
+    raise _unprocessable("source", "unsupported source kind")
 
 
 def _check_voiceover(db: Session, tenant_id: uuid.UUID, upload_id: uuid.UUID, template: str) -> None:
@@ -1100,6 +1279,9 @@ def _upload_job(db: Session, tenant_id: uuid.UUID, body: JobCreate, idempotency_
     if upload.status != UploadStatus.READY:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, f"upload is {upload.status.value}, not ready")
+    if upload_kind(upload.filename) == "pdf":
+        db.rollback()
+        raise _unprocessable("source_upload_id", "this upload is a PDF; pass it in source")
     if upload_kind(upload.filename) == "image":
         db.rollback()
         raise _unprocessable("source_upload_id", "captioning requires a video upload")
@@ -2862,6 +3044,7 @@ from video_studio.agent_schedule_api import router as _agent_schedule_router  # 
 from video_studio.asset_api import router as _asset_router  # noqa: E402
 from video_studio.audio_polish_api import router as _audio_polish_router  # noqa: E402
 from video_studio.auth_api import router as _auth_router  # noqa: E402
+from video_studio.brand_kit_api import router as _brand_kit_router  # noqa: E402
 from video_studio.budget_api import router as _budget_router  # noqa: E402
 from video_studio.caption_api import router as _caption_router  # noqa: E402
 from video_studio.catalog_api import router as _catalog_router  # noqa: E402
@@ -2899,6 +3082,7 @@ from video_studio.media_library_api import router as _media_library_router  # no
 from video_studio.model3d_api import router as _model3d_router  # noqa: E402
 from video_studio.preset_api import router as _preset_router  # noqa: E402
 from video_studio.publication_api import router as _publication_router  # noqa: E402
+from video_studio.reframe_api import router as _reframe_router  # noqa: E402
 from video_studio.render_spec_api import router as _render_spec_router  # noqa: E402
 from video_studio.render_template_api import router as _render_template_router  # noqa: E402
 from video_studio.scorecard_api import router as _scorecard_router  # noqa: E402
@@ -2909,6 +3093,7 @@ from video_studio.studio.drive_put import router as _drive_put_router  # noqa: E
 from video_studio.studio_api import router as _studio_router  # noqa: E402
 from video_studio.studio_workflow_api import router as _studio_workflow_router  # noqa: E402
 from video_studio.tools_api import router as _tools_router  # noqa: E402
+from video_studio.transcript_cuts_api import build_router as _transcript_cuts_router  # noqa: E402
 from video_studio.upload_api import router as _upload_router  # noqa: E402
 from video_studio.webhook_api import router as _webhook_router  # noqa: E402
 
@@ -2919,6 +3104,7 @@ app.include_router(_clips_router)
 app.include_router(_asset_router)
 app.include_router(_media_library_router)
 app.include_router(_auth_router)
+app.include_router(_brand_kit_router)
 app.include_router(_creative_element_router)
 app.include_router(_creative_batch_router)
 app.include_router(_creative_render_router)
@@ -2949,10 +3135,12 @@ app.include_router(_fish_agent_router)
 app.include_router(_studio_router)
 app.include_router(_studio_workflow_router)
 app.include_router(_tools_router)
+app.include_router(_reframe_router)
 app.include_router(_model3d_router)
 app.include_router(_illustrated_router)
 app.include_router(_localize_router())
 app.include_router(_audio_polish_router)
+app.include_router(_transcript_cuts_router())
 
 # Native job representations are already used by Studio clients. The compatibility API has its own base.
 app.add_exception_handler(DescriptHTTPError, descript_http_error)

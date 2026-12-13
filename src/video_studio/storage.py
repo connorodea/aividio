@@ -36,6 +36,7 @@ DOWNLOADABLE = {
     # Written only for researched (medical) videos: fact sheet, verifier report, description with sources.
     "research.json": "application/json",
     "verification.json": "application/json",
+    "verify.json": "application/json",
     "description.txt": "text/plain; charset=utf-8",
     # Upload metadata (title, description, hashtags) and a cover image; every job finished since VS-07-008 has them.
     "metadata.json": "application/json",

@@ -60,20 +60,24 @@ COMMAND_SECTIONS: dict[str, str] = {
     "commissioning": "CREATE",
     "production": "CREATE",
     "film": "CREATE",
+    "sources": "CREATE",
     # EDIT
     "caption": "EDIT",
     "repurpose": "EDIT",
     "clips": "EDIT",
+    "magic-clips": "EDIT",
     "clip-suggest": "EDIT",
     "scenes": "EDIT",
     "export": "EDIT",
     "exports": "EDIT",
+    "reframe": "EDIT",
     "record": "EDIT",
     "tools": "EDIT",
     "translate": "EDIT",
     "subtitles": "EDIT",
     "dub": "EDIT",
     "audio": "EDIT",
+    "transcript-cuts": "EDIT",
     # RENDER
     "jobs": "RENDER",
     "watch": "RENDER",
@@ -108,6 +112,7 @@ COMMAND_SECTIONS: dict[str, str] = {
     "fonts": "ASSETS",
     "visuals": "ASSETS",
     "presets": "ASSETS",
+    "brand-kits": "ASSETS",
     "styles": "ASSETS",
     "style-bible": "ASSETS",
     "catalog": "ASSETS",
@@ -182,6 +187,41 @@ _CURATED_EXAMPLES: dict[str, tuple[str, ...]] = {
     "keys revoke": (
         "video-studio keys revoke <key-id>                         # Confirm interactively and revoke",
         "video-studio keys revoke <key-id> --yes --json            # Revoke without prompting",
+    ),
+    "sources url": (
+        "video-studio sources url https://example.com/article --json # Queue video from article URL",
+        "video-studio sources url https://example.com/post --wait    # Wait for render completion",
+    ),
+    "sources pdf": (
+        "video-studio sources pdf report.pdf --json                # Upload PDF and queue video",
+        "video-studio sources pdf --upload-id <uuid> --json        # Queue video from ready PDF upload",
+    ),
+    "sources social": (
+        'video-studio sources social "1/2 Ship fast." --json       # Queue video from social post',
+        "video-studio sources social --file thread.txt --json      # Queue video from thread file",
+    ),
+    "sources audio": (
+        "video-studio sources audio clip.wav --json                # Upload audio, transcribe, match visuals",
+        "video-studio sources audio --upload-id <uuid> --json      # Queue video from ready audio upload",
+    ),
+    "transcript-cuts fillers": (
+        "video-studio transcript-cuts fillers                      # List default fillers for every language",
+        "video-studio transcript-cuts fillers --language es --json # Spanish filler words & phrases as JSON",
+    ),
+    "transcript-cuts show": (
+        "video-studio transcript-cuts show <job-id>                # View indexed words & cut status",
+        "video-studio transcript-cuts show <job-id> --json         # Emit full transcript view as JSON",
+    ),
+    "transcript-cuts apply": (
+        "video-studio transcript-cuts apply <job-id> --delete-words 4-6 --json # Cut words 4..6 into a child job",
+        "video-studio transcript-cuts apply <job-id> --remove-fillers --filler-language es --wait --json",
+    ),
+    "brand-kits create": (
+        'video-studio brand-kits create "Acme" --primary-color "#00F5D4" --default --json',
+        'video-studio brand-kits create "Acme" --logo logo.png --intro intro.mp4 --outro outro.mp4 --json',
+    ),
+    "brand-kits set-logo": (
+        "video-studio brand-kits set-logo <kit-id> logo.png --position top-right --opacity 0.85 --json",
     ),
 }
 

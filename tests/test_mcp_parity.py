@@ -875,6 +875,31 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("audio_polish_waveform", {}, "upload_id"),
         ("audio_polish_waveform", {"upload_id": valid_uuid}, "background_upload_id"),
         ("audio_polish_verify", {}, "job_id"),
+        # Auto-reframe (VS-07-004)
+        ("create_reframe", {}, "source_upload_id"),
+        ("create_reframe", {}, "source_job_id"),
+        ("get_reframe", {}, "job_id"),
+        ("get_reframe_verify", {}, "job_id"),
+        # Magic Clips (VS-07-003)
+        ("create_magic_clips", {}, "upload_id"),
+        ("list_magic_clips", {}, "upload_id"),
+        ("list_magic_clips", {}, "batch_id"),
+        ("get_magic_clips_batch", {}, "batch_id"),
+        # Multimodal sources (VS-08-011)
+        ("create_source_job", {"kind": "pdf"}, "upload_id"),
+        ("create_source_job", {"kind": "audio"}, "upload_id"),
+        # Transcript cuts (VS-08-001, VS-08-002)
+        ("get_job_transcript", {}, "job_id"),
+        ("preview_transcript_cuts", {}, "job_id"),
+        ("create_transcript_cut_job", {}, "job_id"),
+        # Brand kits (VS-08-007)
+        ("get_brand_kit", {}, "kit_id"),
+        ("update_brand_kit", {"name": "Acme"}, "kit_id"),
+        ("delete_brand_kit", {}, "kit_id"),
+        ("upload_brand_kit_logo", {"file_path": str(tmp_path / "logo.png")}, "kit_id"),
+        ("upload_brand_kit_font", {"file_path": str(tmp_path / "font.ttf")}, "kit_id"),
+        ("upload_brand_kit_intro", {"file_path": str(tmp_path / "intro.mp4")}, "kit_id"),
+        ("upload_brand_kit_outro", {"file_path": str(tmp_path / "outro.mp4")}, "kit_id"),
     ]
 
     # Ensure every tool in mcp_server.py that calls project() or any path-parameterized validator is covered.

@@ -299,16 +299,31 @@ def plan_effects(
     )
 
 
-def usable_effects(effects: Effects | None, root: Path | None) -> Effects | None:
-    """Drop every effect whose file is missing or corrupt under `root` (warning each); None when nothing is left."""
+def _resolve_effect_path(rel_path: str, root: Path | None, fallback_root: Path | None = None) -> Path | None:
+    """Locate an effect asset under `root` first, falling back to `fallback_root` (e.g. a job directory)."""
+    for base in (root, fallback_root):
+        if base is None:
+            continue
+        candidate = base / rel_path
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def usable_effects(effects: Effects | None, root: Path | None, fallback_root: Path | None = None) -> Effects | None:
+    """Drop missing or corrupt effects under `root` (or `fallback_root`); return None when nothing is left."""
     if effects is None:
         return None
-    if root is None:
+    if root is None and fallback_root is None:
         log.warning("effects: timeline has effects but VS_EFFECTS_DIR is not set; rendering without them")
         return None
     present = set()
     for a in effects.assets:
-        problem = file_problem(root / a.path, a.sha256)
+        resolved = _resolve_effect_path(a.path, root, fallback_root)
+        problem = "is missing" if resolved is None else file_problem(resolved, a.sha256)
         if problem:
             log.warning("effects: %s file %s %s; rendering without it", a.id, a.path, problem)
         else:
@@ -361,7 +376,26 @@ class Graph:
         return self.count - 1
 
 
-def video_graph(tl: Timeline, fx: Effects, root: Path, in_label: str, first_input: int, graph: Graph) -> str:
+def _asset_file(fx: Effects, asset_id: str, root: Path | None, fallback_root: Path | None = None) -> Path:
+    rel = fx.asset(asset_id).path
+    resolved = _resolve_effect_path(rel, root, fallback_root)
+    if resolved is not None:
+        return resolved
+    base = root if root is not None else fallback_root
+    assert base is not None
+    return base / rel
+
+
+def video_graph(
+    tl: Timeline,
+    fx: Effects,
+    root: Path | None,
+    in_label: str,
+    first_input: int,
+    graph: Graph,
+    *,
+    fallback_root: Path | None = None,
+) -> str:
     """Grade, transitions and overlays on `in_label`; returns the output label (yuv420p)."""
     w, h, fps = tl.width, tl.height, tl.fps
     total = _frame(tl.duration_ms, fps)
@@ -371,7 +405,7 @@ def video_graph(tl: Timeline, fx: Effects, root: Path, in_label: str, first_inpu
     f.append(f"[{in_label}]{retime},format=gbrp[fx0]")
     cur = "fx0"
     if fx.lut:
-        lut = f"lut3d=file={filter_path(root / fx.asset(fx.lut.asset_id).path)}:interp=tetrahedral"
+        lut = f"lut3d=file={filter_path(_asset_file(fx, fx.lut.asset_id, root, fallback_root))}:interp=tetrahedral"
         if fx.lut.strength >= 1:
             f.append(f"[{cur}]{lut}[fxl]")
         else:
@@ -395,7 +429,7 @@ def video_graph(tl: Timeline, fx: Effects, root: Path, in_label: str, first_inpu
                     f"color=c={neutral}:s={w}x{h}:r={fps},trim=end_frame={start - cursor},format=yuv420p[tg{g}f{i}]"
                 )
                 segs.append(f"[tg{g}f{i}]")
-            idx = first_input + graph.add_input("-i", str(root / fx.asset(t.asset_id).path))
+            idx = first_input + graph.add_input("-i", str(_asset_file(fx, t.asset_id, root, fallback_root)))
             f.append(
                 f"[{idx}:v]{norm},format=yuv420p,tpad=stop={n}:color={neutral},trim=end_frame={n},"
                 f"setpts=PTS-STARTPTS[tg{g}c{i}]"
@@ -410,7 +444,7 @@ def video_graph(tl: Timeline, fx: Effects, root: Path, in_label: str, first_inpu
         cur = f"fxt{g}"
 
     for i, o in enumerate(fx.overlays):
-        path = str(root / fx.asset(o.asset_id).path)
+        path = str(_asset_file(fx, o.asset_id, root, fallback_root))
         if o.still:
             idx = first_input + graph.add_input("-loop", "1", "-framerate", str(fps), "-i", path)
         else:
@@ -435,7 +469,16 @@ def has_audio(fx: Effects) -> bool:
     return bool(fx.sfx or fx.music)
 
 
-def audio_graph(tl: Timeline, fx: Effects, root: Path, speech: str, first_input: int, graph: Graph) -> str:
+def audio_graph(
+    tl: Timeline,
+    fx: Effects,
+    root: Path | None,
+    speech: str,
+    first_input: int,
+    graph: Graph,
+    *,
+    fallback_root: Path | None = None,
+) -> str:
     """Mix SFX and a (ducked) music bed under `speech`; returns the mixed label (44.1 kHz stereo)."""
     f = graph.filters
     total_s = tl.duration_ms / 1000
@@ -447,14 +490,14 @@ def audio_graph(tl: Timeline, fx: Effects, root: Path, speech: str, first_input:
         speech = "spm"
     labels = [f"[{speech}]"]
     for i, x in enumerate(fx.sfx):
-        idx = first_input + graph.add_input("-i", str(root / fx.asset(x.asset_id).path))
+        idx = first_input + graph.add_input("-i", str(_asset_file(fx, x.asset_id, root, fallback_root)))
         f.append(
             f"[{idx}:a]{fmt},atrim=0:{x.duration_ms / 1000:.3f},adelay={x.start_ms}|{x.start_ms},"
             f"volume={x.gain_db}dB[sx{i}]"
         )
         labels.append(f"[sx{i}]")
     if music:
-        path = str(root / fx.asset(music.asset_id).path)
+        path = str(_asset_file(fx, music.asset_id, root, fallback_root))
         idx = first_input + graph.add_input("-ss", f"{music.offset_ms / 1000:.3f}", "-t", f"{total_s:.3f}", "-i", path)
         fade_out = max(total_s - 1.5, 0)
         f.append(f"[{idx}:a]{fmt},volume={music.gain_db}dB,afade=t=in:d=0.6,afade=t=out:st={fade_out:.3f}:d=1.5[mus]")
@@ -489,13 +532,15 @@ def _snap_transition_effects(fx: Effects, remap: dict[int, int], duration_ms: in
     return fx.model_copy(update={"transitions": transitions, "sfx": sounds})
 
 
-def beat_snapped_timeline(tl: Timeline, fx: Effects | None, root: Path | None) -> Timeline:
+def beat_snapped_timeline(
+    tl: Timeline, fx: Effects | None, root: Path | None, fallback_root: Path | None = None
+) -> Timeline:
     """Opt-in (Effects.beat_sync): move each scene cut onto a beat of the music bed, within BEAT_SNAP_S.
 
     A scene boundary and the transition mark on it move together. `fx` is the usable effects (see usable_effects).
     Returns `tl` unchanged when the job did not ask for it, there is no music, the scenes are not back to back, or
     the track cannot be read: the video is still made, with the cuts where the job put them."""
-    if fx is None or root is None or not fx.beat_sync or fx.music is None:
+    if fx is None or (root is None and fallback_root is None) or not fx.beat_sync or fx.music is None:
         return tl
     visuals = tl.visuals()
     if len(visuals) < 2 or any(
@@ -503,7 +548,7 @@ def beat_snapped_timeline(tl: Timeline, fx: Effects | None, root: Path | None) -
     ):
         return tl
     try:
-        beats = beat_times(root / fx.asset(fx.music.asset_id).path)
+        beats = beat_times(_asset_file(fx, fx.music.asset_id, root, fallback_root))
     except BeatError as exc:
         log.warning("beat sync: %s; cuts stay where they are", exc)
         return tl
@@ -543,7 +588,7 @@ def beat_snapped_timeline(tl: Timeline, fx: Effects | None, root: Path | None) -
         return tl
 
 
-def font_path(fx: Effects | None, root: Path | None) -> Path | None:
-    if fx is None or root is None or fx.caption_font is None:
+def font_path(fx: Effects | None, root: Path | None, fallback_root: Path | None = None) -> Path | None:
+    if fx is None or (root is None and fallback_root is None) or fx.caption_font is None:
         return None
-    return root / fx.asset(fx.caption_font).path
+    return _asset_file(fx, fx.caption_font, root, fallback_root)

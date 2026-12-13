@@ -34,8 +34,9 @@ from video_studio.ingest import durations_agree
 from video_studio.pipeline import Cancelled, _sha256
 from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.render import RenderError, _ffmpeg, _run_with_progress, _threads, verify_output
-from video_studio.timeline import Asset, Caption, Provenance, Timeline, VisualClip
+from video_studio.timeline import Asset, Caption, CaptionWord, Provenance, Timeline, VisualClip
 from video_studio.transcript import build_transcript
+from video_studio.transcript_cuts import FillerConfig, find_filler_spans
 
 log = logging.getLogger(__name__)
 STAGES = ("upload", "transcribe", "cut", "captions", "render")
@@ -80,6 +81,26 @@ class CaptionOptions(BaseModel):
         default=None, description="pause pace preset; overrides silence_threshold_ms"
     )
     remove_fillers: bool = True
+    filler_words: list[str] = Field(
+        default_factory=list,
+        max_length=100,
+        description="extra single-word or multi-word filler phrases to remove for this video",
+    )
+    replace_default_fillers: bool = Field(
+        default=False,
+        description="when true, remove only filler_words instead of the language's built-in fillers",
+    )
+    filler_language: str | None = Field(
+        default=None,
+        pattern=r"^[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})?$",
+        description="language tag for built-in filler list; defaults to detected or requested language",
+    )
+    max_phrase_gap_ms: int = Field(
+        default=300,
+        ge=0,
+        le=2000,
+        description="max inter-word gap in ms for multi-word filler phrases",
+    )
     remove_bad_takes: bool | None = Field(
         default=None, description="cut abandoned takes and keep the last; None follows remove_fillers"
     )
@@ -125,6 +146,19 @@ class CaptionOptions(BaseModel):
         if v not in cs.HOOK_TEMPLATES:
             raise ValueError(f"unknown hook template; choose one of {', '.join(cs.HOOK_TEMPLATES)}")
         return v
+
+    @field_validator("filler_words")
+    @classmethod
+    def _clean_filler_words(cls, v: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for entry in v:
+            item = " ".join(str(entry).split())
+            if not item:
+                raise ValueError("filler_words entries must not be blank")
+            if len(item) > 80:
+                raise ValueError("filler_words entries must be at most 80 characters")
+            cleaned.append(item)
+        return cleaned
 
     @field_validator("hook_text")
     @classmethod
@@ -496,7 +530,23 @@ def output_timeline(
         end = min(max(p.end_ms, start + 1), total)
         text = p.text.strip()[:200]
         if text:
-            items.append(Caption(text=text, start_ms=start, duration_ms=end - start))
+            cap_words = [
+                CaptionWord(
+                    text=w.text[:100],
+                    start_ms=max(start, min(end - 1, w.start_ms)),
+                    end_ms=max(max(start, min(end - 1, w.start_ms)) + 1, min(end, w.end_ms)),
+                )
+                for w in p.words
+                if w.text.strip()
+            ]
+            items.append(
+                Caption(
+                    text=text,
+                    start_ms=start,
+                    duration_ms=end - start,
+                    words=cap_words or None,
+                )
+            )
     return Timeline(
         width=size[0],
         height=size[1],
@@ -513,6 +563,10 @@ def output_timeline(
         ],
         items=items,
         caption_style=spec.caption_style,
+        before_duration_ms=edl.source_duration_ms,
+        after_duration_ms=edl.duration_ms,
+        removed_duration_ms=edl.removed_ms,
+        cut_list=edl.to_json(),
     )
 
 
@@ -671,6 +725,14 @@ def run_caption_pipeline(
             log.warning("speaker labels failed; the video is captioned without them", exc_info=True)
 
     checkpoint("cut")
+    filler_cfg = FillerConfig(
+        language=options.filler_language or language or options.language or "en",
+        extra_fillers=tuple(options.filler_words),
+        replace_defaults=options.replace_default_fillers,
+        max_phrase_gap_ms=options.max_phrase_gap_ms,
+    )
+    filler_spans = find_filler_spans(words, filler_cfg) if options.remove_fillers else []
+    filler_indices = {idx for a_i, b_i in filler_spans for idx in range(a_i, b_i)}
     edl_path = job_dir / "edl.json"
     if not edl_path.exists():
         flags = {
@@ -682,13 +744,13 @@ def run_caption_pipeline(
             cut = eo.pace_options(options.silence_pace, **flags)
         else:
             cut = eo.CutOptions(min_silence_ms=options.silence_threshold_ms, **flags)
-        edl = eo.build_edl(words, silences, media["duration_ms"], cut)
+        edl = eo.build_edl(words, silences, media["duration_ms"], cut, filler_spans=filler_spans)
         if max_output_ms:
             edl = eo.limit_edl(edl, max_output_ms)
         edl = eo.snap_edl(edl, media["fps"])
         _write_json(edl_path, edl.to_json())
     edl = eo.Edl.from_json(json.loads(edl_path.read_text()))
-    kept = [(i, w) for i, w in eo.remap_words_indexed(edl, words) if not eo.is_filler(w)]
+    kept = [(i, w) for i, w in eo.remap_words_indexed(edl, words) if i not in filler_indices]
     out_words = [w for _, w in kept]
 
     checkpoint("captions")

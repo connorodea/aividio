@@ -299,7 +299,7 @@ Request body (`application/json`, required) — `JobCreate`:
 
 | Field | Type | Required | Constraints / default |
 |---|---|---|---|
-| `topic` | string | yes, unless `source_upload_id` is set | 3–500 characters |
+| `topic` | string | yes, unless `source_upload_id` or `source` is set | 3–500 characters (optional title override when `source` is set) |
 | `template` | string | no | Defaults to `"bold"`; a template name from `GET /v1/templates`, or `"auto"` for the tenant's current `GET /v1/recommendations` pick (resolved once, at creation) |
 | `source_upload_id` | string (uuid) | no | A `ready` upload from `POST /v1/uploads`: caption that video instead of generating one. The job's `topic` becomes the file name and `template` the caption style |
 | `captions` | object | no | Only with `source_upload_id` — `CaptionOptions`, below |
@@ -310,6 +310,7 @@ Request body (`application/json`, required) — `JobCreate`:
 | `webhook_events` | string[] | no | Opt-in event list for `webhook_url`: `"job.terminal"` and/or `"job.stage"` (requires `webhook_url`, `422` otherwise). When omitted, inherits the authenticating API key's `key_stage_events` and the tenant's `stage_events` setting from `PUT /v1/webhooks/config` (both default off). An `Idempotency-Key` replay with different `webhook_events` is `409` |
 | `voice` | string | no | A voice `id` from `GET /v1/voices`; not with `source_upload_id`. Default: the template's voice (`voice` in `GET /v1/templates`) when it is installed on this server, else the server's voice (`VS_KOKORO_VOICE`); an espeak server ignores template voices. A voice that is not installed is `422`; so is any voice on a server that narrates with espeak (`VS_TTS_PROVIDER=espeak`): espeak voices are not mapped to Kokoro ones, so a job never silently gets a voice the caller did not pick. A `voicebox:<profile id>` voice narrates with the tenant's own Voicebox server (see [Voicebox](#voicebox-bring-your-own-voices)); it needs a saved connection that lists that profile (`422` otherwise, `503` when the Voicebox cannot be reached). Echoed in `JobOut.options.voice` |
 | `voiceover_upload_id` | string (uuid) | no | A `ready` audio upload (`kind: "audio"`, see [Voiceovers](#voiceovers)) that narrates the video instead of text-to-speech. Needs `topic` (the title and fallback footage search term); not with `source_upload_id`, `script`, `voice` or `speed` (`422`). Another tenant's or an unknown upload is `404`; one that is not `ready` is `409`; a video upload, a voiceover longer than the plan's video length minus the template's closing hold (`tail_ms`, 400–1200 ms), or a server without speech recognition (the `asr` extra) is `422`. Echoed in `JobOut.options.voiceover_upload_id`; an `Idempotency-Key` replay with a different one is `409` |
+| `source` | object | no | Multimodal source input (VS-08-011): `{"kind": "url", "url": "https://..."}` (or `{"url": ...}`, validated through `providers/netguard.py` on admission and every redirect hop), `{"kind": "pdf", "upload_id": "<uuid>"}` (or `{"pdf_upload_id": "<uuid>"}`, a `ready` `.pdf` upload from `POST /v1/uploads`), `{"kind": "social_post", "text": "...", "author_handle": "...", "platform": "..."}` (or `{"text": "..."}`), or `{"kind": "audio", "upload_id": "<uuid>", "language": "en"}` (or `{"audio_upload_id": "<uuid>"}`, a `ready` audio upload transcribed into word-timed captions with matched visuals). Not with `source_upload_id`, `script`, or `voiceover_upload_id` (`422`); audio sources also disallow `voice`/`speed` (`422`). Another tenant's or unknown upload is `404`; unready upload is `409`. Echoed in `JobOut.options.source`; an `Idempotency-Key` replay with a different source is `409` |
 | `caption_style` | string | no | A caption style `id` from `GET /v1/caption-styles`; not with `source_upload_id` (uploads use `captions.style`). Replaces the template's static captions with that style's animated caption track, timed per word (Whisper word timings when the `asr` extra is installed, else the cue's time shared by word length). Default (omitted): the template's own captions, exactly as before. Burned-in captions are on either way. Unknown id is `422`. A job with a caption style runs the one-shot pipeline even when `VS_PIPELINE=director` |
 | `caption_font` | string (uuid) | no | A font `id` from `GET /v1/caption-fonts` (this tenant's). Another tenant's or a deleted font is `404`. Without `caption_style` it changes only the template captions' font |
 | `caption_emoji` | boolean | no | Icons above key words (money, fast, idea …) on or off; needs `caption_style` (`422` without). Default: the style's own setting |
@@ -383,6 +384,10 @@ curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type
 | `silence_threshold_ms` | integer | `400` | 200–3000: pauses at least this long are cut (120 ms of breathing room stays on each side) |
 | `silence_pace` | string | none | `natural` (pauses ≥ 0.6 s), `fast` (≥ 0.2 s) or `extra_fast` (≥ 0.1 s); overrides `silence_threshold_ms` |
 | `remove_fillers` | boolean | `true` | Cut "um"/"uh"-type fillers and abandoned takes (a phrase restarted within 12 words) |
+| `filler_words` | string[] | `[]` | Extra single-word or multi-word filler phrases to remove alongside language defaults |
+| `replace_default_fillers` | boolean | `false` | When `true`, remove only `filler_words` instead of the built-in per-language filler list |
+| `filler_language` | string or null | null | Language tag (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, or BCP-47) for built-in fillers; defaults to detected/requested language |
+| `max_phrase_gap_ms` | integer | `300` | 0–2000: maximum pause in ms between adjacent words in a multi-word filler phrase |
 | `zoom` | boolean | `true` | Alternate framing on every jump cut and punch in on emphasis words (numbers, superlatives, "!") |
 | `hook_title` | boolean | `true` | Show a title card for the first 2 s |
 | `hook_text` | string or null | null | The hook text (≤ 80 chars). Null: the configured script provider writes one from the transcript, else the first sentence |
@@ -399,6 +404,8 @@ download goes on, so the next job uses it.
 The finished video is at most the plan's `max_video_seconds` (free 60 s, pro 180 s, business 600 s), the same cap
 as generated videos: whatever remains after the cuts is trimmed from the end (an edit-list removal with reason
 `length`). The source itself may be longer, up to `max_upload_seconds`, because the cuts usually shorten it.
+
+`timeline.json` records `before_duration_ms`, `after_duration_ms`, `removed_duration_ms`, `cut_list` (EDL segments and removals), and re-timed captions. To inspect indexed source words or delete words into a frame-synced child job, use `GET /v1/transcript-cuts/fillers`, `GET /v1/jobs/{job_id}/transcript`, `POST /v1/jobs/{job_id}/transcript/cuts/preview`, and `POST /v1/jobs/{job_id}/transcript/cuts`.
 
 Responses: `202` — `JobOut` for the queued job; `404` — unknown upload; `409` — upload not `ready`;
 `422` — validation error.
@@ -696,6 +703,45 @@ Responses: `200` — `{"clips": [...]}`; `422` — both or neither source, `min_
 ```bash
 curl -s -X POST "$BASE/v1/clips/suggest" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
   -d '{"srt": "1\n00:00:00,000 --> 00:00:30,000\nHello there", "count": 3}'
+```
+
+### `POST /v1/clips`
+
+Turn an uploaded long-form video (`POST /v1/uploads`) into `N` child jobs, each rendering one vertical (`1080x1920@30fps` H.264 + AAC) captioned Short with burned-in word-highlighted captions, shifted `captions.srt`, `timeline.json`, and `verify.json`. Each clip carries its `score`, `reasons`, `title`, and `virality` breakdown from `clips.py`, sorted strictly by score descending.
+
+Quota counts render seconds of the **produced clips** (not the source video's duration). Long-source plan limits apply (`free`: 15 min / 900 s, `pro`: 60 min / 3600 s, `business`: 180 min / 10800 s) — a 60-minute source on the `free` plan is rejected with `429`.
+
+Body: `upload_id` (required ready video upload UUID), `count` (1–20, default 5), `min_seconds` (15–300, default 15), `max_seconds` (15–300, default 60), optional `srt` or `segments` (at most one; omitted transcribes the uploaded video's audio), optional `caption_style` (from `GET /v1/caption-styles`), `language`, and `name`.
+
+Responses: `202` — `MagicClipsBatchOut` (`batch_id`, `upload_id`, `name`, `source_duration_ms`, `planned_render_seconds`, `clip_count`, `counts`, `progress`, `created_at`, `clips` sorted by score descending); `404` — upload missing or belongs to another tenant; `409` — upload is not `ready`; `422` — invalid parameters, non-video upload, or no matching clip windows; `429` — source duration exceeds plan cap, concurrency/queue limit reached, per-clip cap exceeded, or monthly render quota exceeded (`Retry-After` set when applicable).
+
+Each returned clip has a `job_id` compatible with `GET /v1/jobs/{job_id}`, `GET /v1/jobs/{job_id}/files`, `GET /v1/jobs/{job_id}/events`, and `POST /v1/jobs/{job_id}/cancel`.
+
+```bash
+curl -s -X POST "$BASE/v1/clips" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d "{\"upload_id\": \"$UPLOAD_ID\", \"count\": 3, \"min_seconds\": 15, \"max_seconds\": 45}"
+```
+
+### `GET /v1/clips`
+
+List this tenant's Magic Clips child jobs sorted strictly by `score` descending (dashboard view).
+
+Query parameters: optional `upload_id` (UUID), optional `batch_id` (UUID), `limit` (1–200, default 50).
+
+Responses: `200` — `{"clips": [...], "total": <int>}`; `404` — specified `upload_id` or `batch_id` does not exist or belongs to another tenant.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/clips?upload_id=$UPLOAD_ID&limit=20"
+```
+
+### `GET /v1/clips/{batch_id}`
+
+Inspect one Magic Clips batch and its child Short jobs sorted strictly by `score` descending.
+
+Responses: `200` — `MagicClipsBatchOut`; `404` — batch does not exist or belongs to another tenant.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/clips/$BATCH_ID"
 ```
 
 ### `GET /v1/templates`
@@ -3394,3 +3440,123 @@ Responses: `200` — `verify.json` object; `404` — unknown, purged, missing `v
 Download a produced output artifact (`output.mp4`, `output.wav`, `output.m4a`, or `verify.json`) from a tenant-owned succeeded audio-polish job.
 
 Responses: `200` — binary/JSON file; `404` — unknown file, traversal path, unknown/purged job, or cross-tenant job; `409` — job has not succeeded.
+
+## Face-tracking auto-reframe
+
+### `GET /v1/reframe/status`
+
+Report availability of FFmpeg, FFprobe, MediaPipe (Apache-2.0), and the built-in active-speaker face detector, plus default output dimensions (`1080x1920`) and frame rate (`30` fps).
+
+Responses: `200` — status JSON object; `401` — missing or invalid API key.
+
+### `POST /v1/reframe`
+
+Queue an asynchronous `auto_reframe` job (`202 Accepted`, `JobOut`) that crops a landscape source to `9:16` (`1080x1920@30fps` by default) following the active speaker's face with smoothed horizontal pan and automatic center-crop fallback when no face is found. Supply exactly one of `source_upload_id` (ready tenant-owned video upload) or `source_job_id` (succeeded tenant-owned job with an MP4 output). Optional fields: `detector` (`auto`, `mediapipe`, `builtin`), `output_width`, `output_height`, `fps`, `sample_fps`, `min_face_ratio`, `min_hold_s`, `max_pan_px_per_sec`, `deadband_px`, `smoothing_alpha`. Supports `Idempotency-Key` (`409` on mismatch).
+
+Responses: `202` — `JobOut`; `404` — unknown or cross-tenant upload/job; `409` — source not ready/succeeded or idempotency conflict; `422` — invalid parameters or non-video source; `429` — quota/rate limit; `503` — storage unavailable or `detector="mediapipe"` requested when MediaPipe is not installed.
+
+### `GET /v1/reframe`
+
+List this tenant's `auto_reframe` jobs, newest first. Query parameters: `limit` (1–100, default 20), `before` (optional UTC ISO 8601 cursor).
+
+Responses: `200` — array of `JobOut`.
+
+### `GET /v1/reframe/{job_id}`
+
+Fetch one tenant-owned `auto_reframe` job, including its `reframe` telemetry, recorded `verify.json` payload, and signed download links (`output.mp4`, `verify.json`) once succeeded. Optional query `wait_s` (0–30) long-polls until terminal.
+
+Responses: `200` — `ReframeJobOut`; `404` — unknown, non-reframe, purged, or cross-tenant job.
+
+### `GET /v1/reframe/{job_id}/verify`
+
+Return the `verify.json` telemetry for a succeeded tenant-owned `auto_reframe` job, including `reframe.mode` (`face_tracked` or `center_fallback`), `reframe.fallback_center_crop`, `reframe.fallback_reason`, `reframe.detector`, and `reframe.speaker_in_frame_ratio`.
+
+Responses: `200` — JSON object; `404` — unknown or cross-tenant job, or missing `verify.json`; `409` — job has not succeeded.
+
+### `GET /v1/reframe/{job_id}/files/{filename}`
+
+Download `output.mp4` or `verify.json` from a succeeded tenant-owned `auto_reframe` job.
+
+Responses: `200` — file stream; `404` — unknown/cross-tenant job or disallowed/missing filename; `409` — job has not succeeded.
+
+## Transcript cuts and configurable filler removal
+
+### `GET /v1/transcript-cuts/fillers`
+
+List built-in single-word and multi-word filler lexicons per supported language (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`). Optional query `language` (ISO/BCP-47 tag, e.g. `es-MX`) filters to one language (`404` if unsupported).
+
+### `GET /v1/jobs/{job_id}/transcript`
+
+Dashboard transcript view for a succeeded uploaded-video or transcript-cut job: returns `job_id`, `source_job_id`, `source_upload_id`, `language`, `before_duration_ms`, `after_duration_ms`, `removed_duration_ms`, `fps`, indexed source `words` (each with `index`, `text`, `start_ms`, `end_ms`, `kept`, `removed_reason`, `speaker`), `output_words`, `turns`, `cut_list`, and `captions`. Returns `404` for unknown or cross-tenant jobs, `409` for unfinished or non-transcript jobs, `410` if files were purged.
+
+### `POST /v1/jobs/{job_id}/transcript/cuts/preview`
+
+Dry-run filler removal, retake removal, silence shortening, and explicit word/span deletion (`deleted_word_indices`, `deleted_time_ranges_ms`, `remove_fillers`, `filler_words`, `replace_default_fillers`, `filler_language`, `remove_retakes`, `remove_silences`, `fps`) against an owned succeeded job's word transcript without creating a job or charging quota. Returns `200` with planned `before_duration_ms`, `after_duration_ms`, `removed_duration_ms`, `max_boundary_drift_ms`, `cut_list`, `kept_words`, and synced `captions`; `404` cross-tenant; `409` unfinished/non-transcript; `422` invalid indices or deleting every word.
+
+### `POST /v1/jobs/{job_id}/transcript/cuts`
+
+Delete transcript words, time spans, per-language fillers, retakes, or silences from a succeeded uploaded-video job and enqueue a frame-synced `transcript_cut` child job (`source_job_id` = parent job ID, `source_upload_id` = parent upload ID). Renders `output.mp4` (`1080x1920`, H.264 + 48 kHz AAC) with captions and audio kept in sync within one frame at every cut, and writes `before_duration_ms`, `after_duration_ms`, `removed_duration_ms`, and `cut_list` into `timeline.json`. Responses: `202 Accepted` (`JobOut`), `404` cross-tenant, `409` unfinished job or missing source upload, `422` invalid indices/ranges or exceeding plan duration cap, `429` over quota/concurrency.
+
+## Brand kits
+
+Tenant-scoped brand kits (`VS-08-007`) store validated RGBA logo watermarks (position, opacity, scale, margin), caption color palettes and typography overrides, custom `.ttf`/`.otf` fonts, and 0.5–15 s intro/outro video bumpers. Pass a kit's `id` as `brand_kit_id` or `brand_kit` (or `"default"` for the tenant's default kit) to `POST /v1/jobs` to apply the logo, colors/font, and intro/outro automatically during rendering. Another tenant's kit id returns `404` on every route.
+
+### `POST /v1/brand-kits`
+
+Create a tenant-scoped brand kit (`name`, optional `slug`, `is_default`, optional `colors`: `primary_text_color`, `stroke_color`, `box_color`, `highlight_color`, `font_size`, `stroke_width`, `y_ratio`). Marking `is_default: true` demotes any previous default kit for this tenant.
+
+Responses: `201` — `BrandKitOut`; `422` — invalid color hex, typography range, or unknown keys.
+
+### `GET /v1/brand-kits`
+
+List this tenant's active brand kits, default kit first.
+
+Responses: `200` — array of `BrandKitOut`.
+
+### `GET /v1/brand-kits/default`
+
+Fetch this tenant's current default brand kit.
+
+Responses: `200` — `BrandKitOut`; `404` — no default brand kit is set for this tenant.
+
+### `GET /v1/brand-kits/{kit_id}`
+
+Fetch one tenant-owned brand kit by UUID.
+
+Responses: `200` — `BrandKitOut`; `404` — unknown, malformed, deleted, or cross-tenant kit id.
+
+### `PATCH /v1/brand-kits/{kit_id}`
+
+Update a brand kit's `name`, `slug`, `is_default`, caption `colors`, stored logo placement (`logo_position`, `logo_opacity`, `logo_scale_width_ratio`, `logo_margin_px`), or remove stored media (`clear_logo`, `clear_font`, `clear_intro`, `clear_outro`).
+
+Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant kit id; `422` — invalid colors/placement or logo placement update before a logo is uploaded.
+
+### `DELETE /v1/brand-kits/{kit_id}`
+
+Soft-delete a tenant-owned brand kit and unlink its stored media files.
+
+Responses: `200` — `{"deleted": "<kit_id>"}`; `404` — unknown or cross-tenant kit id.
+
+### `PUT /v1/brand-kits/{kit_id}/logo`
+
+Upload or replace a brand kit's RGBA logo watermark (raw PNG, WebP, or JPEG bytes as the request body; up to 25 MiB, <= 4096 px, <= 25 MP). Query parameters: `filename`, `position` (`top-left`, `top-right`, `bottom-left`, `bottom-right`, `top-center`), `opacity` (`0.05..1.0`), `scale_width_ratio` (`0.05..0.40`), `margin_px` (`0..240`).
+
+Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant kit id; `413` — exceeds 25 MiB; `422` — corrupt/unsupported image or invalid placement.
+
+### `PUT /v1/brand-kits/{kit_id}/font`
+
+Upload or replace a brand kit's custom caption font (raw `.ttf` or `.otf` bytes as the request body; up to 25 MiB, verified in an isolated subprocess). Query parameter: `filename`.
+
+Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant kit id; `413` — exceeds 25 MiB; `422` — invalid or unsupported font file.
+
+### `PUT /v1/brand-kits/{kit_id}/intro`
+
+Upload or replace a brand kit's intro bumper video clip (raw MP4, MOV, WebM, or MKV bytes as the request body; 0.5–15 s, up to 250 MiB, verified via process-isolated `ffprobe`). Query parameter: `filename`.
+
+Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant kit id; `413` — exceeds 250 MiB; `422` — unsupported codec/container or out-of-range duration.
+
+### `PUT /v1/brand-kits/{kit_id}/outro`
+
+Upload or replace a brand kit's outro bumper video clip (raw MP4, MOV, WebM, or MKV bytes as the request body; 0.5–15 s, up to 250 MiB, verified via process-isolated `ffprobe`). Query parameter: `filename`.
+
+Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant kit id; `413` — exceeds 250 MiB; `422` — unsupported codec/container or out-of-range duration.

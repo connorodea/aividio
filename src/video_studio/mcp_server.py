@@ -330,6 +330,75 @@ def build_server(
         )
 
     @server.tool()
+    def create_source_job(
+        kind: Annotated[
+            Literal["url", "pdf", "social_post", "audio"],
+            Field(description="Multimodal source kind: 'url', 'pdf', 'social_post', or 'audio'."),
+        ],
+        url: Annotated[
+            str | None,
+            Field(description="Public HTTPS article URL (required when kind='url'; validated by netguard)."),
+        ] = None,
+        upload_id: Annotated[
+            str | None,
+            Field(description="Ready PDF or audio upload UUID (required when kind='pdf' or kind='audio')."),
+        ] = None,
+        text: Annotated[
+            str | None,
+            Field(description="Social post or thread text (required when kind='social_post')."),
+        ] = None,
+        author_handle: Annotated[
+            str | None, Field(description="Optional author handle for kind='social_post'.")
+        ] = None,
+        platform: Annotated[str | None, Field(description="Optional source platform for kind='social_post'.")] = None,
+        language: Annotated[
+            str | None, Field(description="Optional ISO 639-1 language code for kind='audio' transcription.")
+        ] = None,
+        topic: Annotated[
+            str | None, Field(description="Optional override title (3-500 chars); derived from source when omitted.")
+        ] = None,
+        template: Annotated[str, Field(description="Template id from list_templates, or 'auto'.")] = "bold",
+        caption_style: Annotated[str | None, Field(description="Caption style id from list_caption_styles.")] = None,
+        webhook_url: Annotated[
+            str | None, Field(description="Public HTTPS webhook URL for completion delivery.")
+        ] = None,
+        idempotency_key: Annotated[
+            str | None, Field(min_length=1, max_length=128, description="Idempotency key for safe retries.")
+        ] = None,
+    ) -> dict:
+        """Queue one 9:16 video from an article URL, PDF upload, social post text, or audio upload (POST /v1/jobs).
+
+        Article URLs are checked by netguard (public HTTPS only); PDFs and articles are summarized into scenes,
+        social posts/threads are structured into scenes, and audio uploads are transcribed with matched visuals."""
+        source: dict[str, Any] = {"kind": kind}
+        if kind == "url":
+            if not url or not url.strip():
+                raise ValueError("url is required when kind='url'")
+            source["url"] = url.strip()
+        elif kind in ("pdf", "audio"):
+            if not upload_id:
+                raise ValueError(f"upload_id is required when kind='{kind}'")
+            source["upload_id"] = _validate_uuid(upload_id, "upload_id")
+            if kind == "audio" and language:
+                source["language"] = language
+        elif kind == "social_post":
+            if not text or not text.strip():
+                raise ValueError("text is required when kind='social_post'")
+            source["text"] = text
+            if author_handle:
+                source["author_handle"] = author_handle
+            if platform:
+                source["platform"] = platform
+        return make_client().create_source_job(
+            source,
+            topic=topic,
+            template=template,
+            caption_style=caption_style,
+            webhook_url=webhook_url,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
     def job_status(job_id: Annotated[str, Field(description="Job UUID.")]) -> dict:
         """One job: status (queued, running, succeeded, failed, cancelled), progress, error and result."""
         return make_client().job(_validate_uuid(job_id, "job_id"))
@@ -937,6 +1006,56 @@ def build_server(
         return make_client().suggest_clips(
             srt=srt, segments=segments, min_seconds=min_seconds, max_seconds=max_seconds, count=count
         )
+
+    @server.tool()
+    def create_magic_clips(
+        upload_id: Annotated[str, Field(description="Ready uploaded long video UUID.")],
+        count: Annotated[int, Field(description="Number of vertical captioned Shorts to produce (1-20).")] = 5,
+        min_seconds: Annotated[int, Field(description="Minimum clip duration in seconds (15-300).")] = 15,
+        max_seconds: Annotated[int, Field(description="Maximum clip duration in seconds (15-300).")] = 60,
+        srt: Annotated[str | None, Field(description="Optional SRT transcript text.")] = None,
+        segments: Annotated[
+            list[dict] | None, Field(description="Optional list of {start_ms, end_ms, text} transcript segments.")
+        ] = None,
+        caption_style: Annotated[str | None, Field(description="Optional caption style ID.")] = None,
+        language: Annotated[str | None, Field(description="Optional ISO 639-1 language code.")] = None,
+        name: Annotated[str | None, Field(description="Optional batch display name.")] = None,
+    ) -> dict:
+        """Turn an uploaded long video into N child jobs, one vertical captioned 1080x1920 Short each (POST /v1/clips).
+
+        Quota counts render seconds of the produced clips; long sources over the plan cap (e.g. 60-min on free)
+        are rejected with 429. Each child clip carries its score, virality breakdown, and reasons from clips.py."""
+        return make_client().create_magic_clips(
+            _validate_uuid(upload_id, "upload_id"),
+            count=count,
+            min_seconds=min_seconds,
+            max_seconds=max_seconds,
+            srt=srt,
+            segments=segments,
+            caption_style=caption_style,
+            language=language,
+            name=name,
+        )
+
+    @server.tool()
+    def list_magic_clips(
+        upload_id: Annotated[str | None, Field(description="Optional parent upload UUID filter.")] = None,
+        batch_id: Annotated[str | None, Field(description="Optional Magic Clips batch UUID filter.")] = None,
+        limit: Annotated[int, Field(description="Maximum clips to return (1-200).")] = 50,
+    ) -> dict:
+        """List Magic Clips child Short jobs sorted strictly by score descending (GET /v1/clips)."""
+        return make_client().list_magic_clips(
+            upload_id=_validate_uuid(upload_id, "upload_id") if upload_id is not None else None,
+            batch_id=_validate_uuid(batch_id, "batch_id") if batch_id is not None else None,
+            limit=limit,
+        )
+
+    @server.tool()
+    def get_magic_clips_batch(
+        batch_id: Annotated[str, Field(description="Magic Clips batch UUID.")],
+    ) -> dict:
+        """Inspect one Magic Clips batch and its child Short jobs sorted by score descending (GET /v1/clips/{id})."""
+        return make_client().get_magic_clips_batch(_validate_uuid(batch_id, "batch_id"))
 
     @server.tool()
     def list_assets() -> list:
@@ -2686,6 +2805,273 @@ def build_server(
             music_gain_db=music_gain_db,
             music_duck=music_duck,
             idempotency_key=idempotency_key,
+        )
+
+    # ---------- Auto-reframe (VS-07-004) ----------
+
+    @server.tool()
+    def reframe_status() -> dict:
+        """Check availability of MediaPipe, the built-in speaker detector, and FFmpeg (GET /v1/reframe/status)."""
+        return make_client().reframe_status()
+
+    @server.tool()
+    def create_reframe(
+        source_upload_id: str | None = None,
+        source_job_id: str | None = None,
+        detector: Literal["auto", "mediapipe", "builtin"] = "auto",
+        output_width: Annotated[int, Field(ge=360, le=2160)] = 1080,
+        output_height: Annotated[int, Field(ge=640, le=3840)] = 1920,
+        fps: Annotated[int, Field(ge=15, le=60)] = 30,
+        sample_fps: Annotated[float, Field(ge=1.0, le=30.0)] = 12.0,
+        idempotency_key: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[!-~]+$")] | None = None,
+    ) -> dict:
+        """Queue a face-tracking 9:16 auto-reframe job for a landscape upload or job output (POST /v1/reframe)."""
+        uid = _validate_uuid(source_upload_id, "source_upload_id") if source_upload_id is not None else None
+        jid = _validate_uuid(source_job_id, "source_job_id") if source_job_id is not None else None
+        return make_client().create_reframe(
+            source_upload_id=uid,
+            source_job_id=jid,
+            detector=detector,
+            output_width=output_width,
+            output_height=output_height,
+            fps=fps,
+            sample_fps=sample_fps,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def list_reframes(
+        limit: Annotated[int, Field(ge=1, le=100)] = 20,
+        before: str | None = None,
+    ) -> list[dict]:
+        """List this tenant's face-tracking auto-reframe jobs, newest first (GET /v1/reframe)."""
+        return make_client().list_reframes(limit=limit, before=before)
+
+    @server.tool()
+    def get_reframe(
+        job_id: str,
+        wait_s: Annotated[int, Field(ge=0, le=30)] | None = None,
+    ) -> dict:
+        """Inspect one auto-reframe job with telemetry, verify.json, and download links (GET /v1/reframe/{id})."""
+        return make_client().get_reframe(_validate_uuid(job_id, "job_id"), wait_s=wait_s)
+
+    @server.tool()
+    def get_reframe_verify(job_id: str) -> dict:
+        """Fetch verify.json telemetry for a succeeded auto-reframe job (GET /v1/reframe/{id}/verify)."""
+        return make_client().get_reframe_verify(_validate_uuid(job_id, "job_id"))
+
+    # ---------- transcript cuts & configurable per-language filler removal (VS-08-001, VS-08-002) ----------
+
+    @server.tool()
+    def list_filler_words(
+        language: Annotated[str, Field(min_length=2, max_length=24)] | None = None,
+    ) -> dict:
+        """List built-in per-language single-word and multi-word filler lexicons (GET /v1/transcript-cuts/fillers)."""
+        return make_client().filler_words(language=language)
+
+    @server.tool()
+    def get_job_transcript(job_id: str) -> dict:
+        """Fetch a finished upload job's indexed source words, cut status, before/after durations, EDL, and captions."""
+        return make_client().job_transcript(_validate_uuid(job_id, "job_id"))
+
+    @server.tool()
+    def preview_transcript_cuts(
+        job_id: str,
+        deleted_word_indices: list[int] | None = None,
+        deleted_time_ranges_ms: list[list[int]] | None = None,
+        remove_fillers: bool = False,
+        filler_words: list[str] | None = None,
+        replace_default_fillers: bool = False,
+        filler_language: str | None = None,
+        max_phrase_gap_ms: int = 300,
+        remove_retakes: bool = False,
+        remove_silences: bool = False,
+        min_silence_ms: int = 400,
+        keep_pad_ms: int = 80,
+        fps: int | None = None,
+    ) -> dict:
+        """Dry-run filler/retake/word-deletion cuts on a job transcript without queueing a job or charging quota."""
+        body: dict = {
+            "deleted_word_indices": deleted_word_indices or [],
+            "deleted_time_ranges_ms": deleted_time_ranges_ms or [],
+            "remove_fillers": remove_fillers,
+            "filler_words": filler_words or [],
+            "replace_default_fillers": replace_default_fillers,
+            "max_phrase_gap_ms": max_phrase_gap_ms,
+            "remove_retakes": remove_retakes,
+            "remove_silences": remove_silences,
+            "min_silence_ms": min_silence_ms,
+            "keep_pad_ms": keep_pad_ms,
+        }
+        if filler_language is not None:
+            body["filler_language"] = filler_language
+        if fps is not None:
+            body["fps"] = fps
+        return make_client().preview_transcript_cuts(_validate_uuid(job_id, "job_id"), body)
+
+    @server.tool()
+    def create_transcript_cut_job(
+        job_id: str,
+        deleted_word_indices: list[int] | None = None,
+        deleted_time_ranges_ms: list[list[int]] | None = None,
+        remove_fillers: bool = False,
+        filler_words: list[str] | None = None,
+        replace_default_fillers: bool = False,
+        filler_language: str | None = None,
+        max_phrase_gap_ms: int = 300,
+        remove_retakes: bool = False,
+        remove_silences: bool = False,
+        min_silence_ms: int = 400,
+        keep_pad_ms: int = 80,
+        burn_captions: bool = True,
+        style: str | None = None,
+        fps: int | None = None,
+    ) -> dict:
+        """Delete transcript words or fillers/retakes and queue a frame-synced cut child job."""
+        body: dict = {
+            "deleted_word_indices": deleted_word_indices or [],
+            "deleted_time_ranges_ms": deleted_time_ranges_ms or [],
+            "remove_fillers": remove_fillers,
+            "filler_words": filler_words or [],
+            "replace_default_fillers": replace_default_fillers,
+            "max_phrase_gap_ms": max_phrase_gap_ms,
+            "remove_retakes": remove_retakes,
+            "remove_silences": remove_silences,
+            "min_silence_ms": min_silence_ms,
+            "keep_pad_ms": keep_pad_ms,
+            "burn_captions": burn_captions,
+        }
+        if filler_language is not None:
+            body["filler_language"] = filler_language
+        if style is not None:
+            body["style"] = style
+        if fps is not None:
+            body["fps"] = fps
+        return make_client().create_transcript_cut(_validate_uuid(job_id, "job_id"), body)
+
+    # ---------- brand kits (VS-08-007) ----------
+
+    @server.tool()
+    def list_brand_kits() -> list:
+        """List this tenant's active brand kits (default kit first; GET /v1/brand-kits)."""
+        return make_client().brand_kits()
+
+    @server.tool()
+    def get_brand_kit(kit_id: Annotated[str, Field(description="Brand kit UUID.")]) -> dict:
+        """Get one tenant-owned brand kit by UUID (GET /v1/brand-kits/{kit_id})."""
+        return make_client().brand_kit(_validate_uuid(kit_id, "kit_id"))
+
+    @server.tool()
+    def get_default_brand_kit() -> dict:
+        """Get this tenant's default brand kit (GET /v1/brand-kits/default)."""
+        return make_client().default_brand_kit()
+
+    @server.tool()
+    def create_brand_kit(
+        name: Annotated[str, Field(min_length=1, max_length=120, description="Brand kit display name.")],
+        slug: Annotated[str | None, Field(max_length=80, description="Optional URL-safe slug.")] = None,
+        is_default: Annotated[bool, Field(description="Mark as this tenant's default brand kit.")] = False,
+        colors: Annotated[
+            dict | None,
+            Field(
+                description=(
+                    "Optional caption colors/typography object: primary_text_color, stroke_color, box_color, "
+                    "highlight_color, font_size, stroke_width, y_ratio."
+                )
+            ),
+        ] = None,
+    ) -> dict:
+        """Create a tenant brand kit (POST /v1/brand-kits). Upload logo/font/intro/outro with upload_brand_kit_*."""
+        return make_client().create_brand_kit(name, slug=slug, is_default=is_default, colors=colors)
+
+    @server.tool()
+    def update_brand_kit(
+        kit_id: Annotated[str, Field(description="Brand kit UUID.")],
+        name: Annotated[str | None, Field(min_length=1, max_length=120)] = None,
+        slug: Annotated[str | None, Field(max_length=80)] = None,
+        is_default: bool | None = None,
+        colors: dict | None = None,
+        logo_position: Literal["top-left", "top-right", "bottom-left", "bottom-right", "top-center"] | None = None,
+        logo_opacity: Annotated[float | None, Field(ge=0.05, le=1.0)] = None,
+        logo_scale_width_ratio: Annotated[float | None, Field(ge=0.05, le=0.40)] = None,
+        logo_margin_px: Annotated[int | None, Field(ge=0, le=240)] = None,
+        clear_logo: bool = False,
+        clear_font: bool = False,
+        clear_intro: bool = False,
+        clear_outro: bool = False,
+    ) -> dict:
+        """Update brand kit metadata, caption colors, logo placement, or clear stored assets."""
+        return make_client().update_brand_kit(
+            _validate_uuid(kit_id, "kit_id"),
+            name=name,
+            slug=slug,
+            is_default=is_default,
+            colors=colors,
+            logo_position=logo_position,
+            logo_opacity=logo_opacity,
+            logo_scale_width_ratio=logo_scale_width_ratio,
+            logo_margin_px=logo_margin_px,
+            clear_logo=clear_logo,
+            clear_font=clear_font,
+            clear_intro=clear_intro,
+            clear_outro=clear_outro,
+        )
+
+    @server.tool()
+    def delete_brand_kit(kit_id: Annotated[str, Field(description="Brand kit UUID.")]) -> dict:
+        """Soft-delete a tenant-owned brand kit and unlink its stored assets (DELETE /v1/brand-kits/{id})."""
+        return make_client().delete_brand_kit(_validate_uuid(kit_id, "kit_id"))
+
+    @server.tool()
+    def upload_brand_kit_logo(
+        kit_id: Annotated[str, Field(description="Brand kit UUID.")],
+        file_path: Annotated[str, Field(description="Local path to a PNG, WebP, or JPEG logo image.")],
+        position: Literal["top-left", "top-right", "bottom-left", "bottom-right", "top-center"] = "top-right",
+        opacity: Annotated[float, Field(ge=0.05, le=1.0)] = 0.85,
+        scale_width_ratio: Annotated[float, Field(ge=0.05, le=0.40)] = 0.18,
+        margin_px: Annotated[int, Field(ge=0, le=240)] = 48,
+    ) -> dict:
+        """Upload or replace a brand kit's RGBA logo watermark (PUT /v1/brand-kits/{id}/logo)."""
+        return make_client().upload_brand_kit_logo(
+            _validate_uuid(kit_id, "kit_id"),
+            _existing_file(file_path),
+            position=position,
+            opacity=opacity,
+            scale_width_ratio=scale_width_ratio,
+            margin_px=margin_px,
+        )
+
+    @server.tool()
+    def upload_brand_kit_font(
+        kit_id: Annotated[str, Field(description="Brand kit UUID.")],
+        file_path: Annotated[str, Field(description="Local path to a .ttf or .otf caption font file.")],
+    ) -> dict:
+        """Upload or replace a brand kit's custom caption font (PUT /v1/brand-kits/{id}/font)."""
+        return make_client().upload_brand_kit_font(
+            _validate_uuid(kit_id, "kit_id"),
+            _existing_file(file_path),
+        )
+
+    @server.tool()
+    def upload_brand_kit_intro(
+        kit_id: Annotated[str, Field(description="Brand kit UUID.")],
+        file_path: Annotated[str, Field(description="Local path to a 0.5s..15s MP4/MOV/WebM/MKV intro clip.")],
+    ) -> dict:
+        """Upload or replace a brand kit's intro bumper clip (PUT /v1/brand-kits/{id}/intro)."""
+        return make_client().upload_brand_kit_intro(
+            _validate_uuid(kit_id, "kit_id"),
+            _existing_file(file_path),
+        )
+
+    @server.tool()
+    def upload_brand_kit_outro(
+        kit_id: Annotated[str, Field(description="Brand kit UUID.")],
+        file_path: Annotated[str, Field(description="Local path to a 0.5s..15s MP4/MOV/WebM/MKV outro clip.")],
+    ) -> dict:
+        """Upload or replace a brand kit's outro bumper clip (PUT /v1/brand-kits/{id}/outro)."""
+        return make_client().upload_brand_kit_outro(
+            _validate_uuid(kit_id, "kit_id"),
+            _existing_file(file_path),
         )
 
     return server

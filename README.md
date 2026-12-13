@@ -185,6 +185,7 @@ uv run video-studio agent status --json                   # agent control suite:
 uv run video-studio studio projects list --json           # Studio media, transcript, text-based edits, render, clips, timeline, workflow
 uv run video-studio publish-adapter status --json          # Studio publish & media compatibility adapter: projects | search | jobs | import | drive | agent | export | publish | handoff
 uv run video-studio presets list --json                   # saved presets and brand kits: list | show | create | update | delete
+uv run video-studio brand-kits list --json                # tenant brand kits: logo watermark, colors, custom font, intro/outro clips
 uv run video-studio scripts create "How tides work"       # generate a script without starting a job
 uv run video-studio estimate "How tides work" --json      # dry-run quota, duration and cost estimate
 uv run video-studio voicebox show --json                  # tenant Voicebox server: show | set | test | delete
@@ -199,7 +200,9 @@ uv run video-studio commissioning list                   # video concepts to rev
 uv run video-studio styles                                # video types and AI models; styles show | make-like
 uv run video-studio watch <id> | show <id> | cancel <id>
 uv run video-studio caption talk.mp4 --style pop --open   # captions for your own video (styles: video-studio caption-styles)
-uv run video-studio uploads list                          # source/voiceover files: list | show | add | put | delete
+uv run video-studio magic-clips list --json               # Magic Clips long-video-to-shorts: create | list | show (POST/GET /v1/clips)
+uv run video-studio uploads list                          # source/voiceover/PDF files: list | show | add | put | delete
+uv run video-studio sources url https://example.com/post --json   # multimodal sources: url | pdf | social | audio -> 9:16 MP4
 uv run video-studio desktop proxy master.mov review.mp4 --host M1Desktop   # encode a review copy on the Mac desktop
 uv run video-studio record                                  # record yourself with Cap and send it to FilmFusion (import: record import <file>)
 uv run video-studio assets list                           # B-roll clip library: list | upload | delete
@@ -211,6 +214,8 @@ uv run video-studio ingest transform --upload-id <id> --cfr-proxy --json  # inge
 uv run video-studio serve list --json                         # durable Serve asset registry: list | show | render | delete
 uv run video-studio destinations list --json                  # tenant delivery destinations: list | create | show | update | delete | deliveries | delivery | retry
 uv run video-studio render-templates list --json                # parameterized {{merge}} templates: list | create | show | update | delete | preview | render | batch
+uv run video-studio reframe status --json                       # face-tracking 9:16 auto-reframe: status | create | list | show | verify | download
+uv run video-studio transcript-cuts fillers --json              # per-language filler removal & word-deletion video cuts: fillers | show | preview | apply
 uv run video-studio production plan --help                  # five local agents plan a video sequence
 uv run video-studio budget summary --json                   # provider budget reservations, caps, and reconciliation
 uv run video-studio anim brief --job-dir DIR --topic "How a toilet flushes"   # cartoon plan stages: brief | research | cast | script | shotplan

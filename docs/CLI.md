@@ -1687,3 +1687,84 @@ video-studio export <job_id> --preset portrait45 --fps 60 --gif --greenscreen-ca
 - `60` fps exports require a paid plan (`pro` or `business`); `free` plan tenants receive HTTP `403` (exit code `3`).
 - Another tenant's job ID always returns HTTP `404` (exit code `4`) across both `exports create` and `exports files`.
 - Every `exports` command calls the live HTTP API via `Client`, supports `--json` (single JSON document on stdout, structured error JSON on stderr), never prompts non-interactively, and returns semantic non-zero exit codes on error.
+
+## Magic Clips (`video-studio magic-clips`)
+
+Turn an uploaded long-form video (`video-studio uploads`) into `N` vertical (`1080x1920@30fps`) captioned Short child jobs over `/v1/clips`, with scores and reasons from `clips.py` and clip-seconds quota accounting:
+
+```bash
+video-studio magic-clips create <upload-id> [--count 5] [--min 15] [--max 60] [--srt-file talk.srt | --srt TEXT | --segments-file segs.json] [--caption-style pop] [--language en] [--name "Keynote Shorts"] [--yes] [--json]
+video-studio magic-clips list [--upload-id <upload-id>] [--batch-id <batch-id>] [--limit 50] [--json]
+video-studio magic-clips show <batch-id> [--json]
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout) and `--format jsonl`, never prompts under `--yes`/`--no-input`/non-TTY, and returns semantic non-zero exit codes (`4` on 404, `6` on 429 quota/plan cap, `7` on 422 validation).
+- `list` and `show` return clips sorted strictly by `score` descending; download individual Shorts with `video-studio show <job-id>`.
+
+## Face-tracking auto-reframe (`video-studio reframe`)
+
+Crop landscape videos to `9:16` (`1080x1920@30fps`) following the active speaker's face (MediaPipe Apache-2.0 when installed, with a built-in active-speaker detector and deterministic center-crop fallback recorded in `verify.json`) over `/v1/reframe`:
+
+```bash
+video-studio reframe status --json
+video-studio reframe create --upload-id <upload-id> [--detector auto|mediapipe|builtin] [--wait] [--download out.mp4] [--yes] [--json]
+video-studio reframe create --job-id <job-id> [--idempotency-key <key>] [--json]
+video-studio reframe create --file interview_16_9.mp4 --wait --download short_9_16.mp4 --yes --json
+video-studio reframe list [--limit 20] [--before 2026-12-13T00:00:00Z] [--json]
+video-studio reframe show <job-id> [--wait-s 30] [--json]
+video-studio reframe verify <job-id> [--json]
+video-studio reframe download <job-id> [--file output.mp4|verify.json] -o out.mp4 [--yes] [--json]
+```
+
+- Every command talks to the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+
+## Multimodal source inputs (`video-studio sources`)
+
+Turn an article URL, PDF upload, social post / thread text, or audio upload into a 1080×1920 captioned video via `POST /v1/jobs` (`source`) and `POST /v1/uploads`:
+
+```bash
+video-studio sources url https://example.com/article [--topic TEXT] [--template bold] [--dry-run] [--wait] [--download DIR] [--json]
+video-studio sources pdf report.pdf [--topic TEXT] [--template bold] [--wait] [--download DIR] [--json]
+video-studio sources pdf --upload-id <upload-id> [--template bold] [--json]
+video-studio sources social "1/2 Ship fast.\n\n2/2 Measure results." [--author @creator] [--platform x] [--json]
+video-studio sources social --file thread.txt [--json]
+video-studio sources audio clip.wav [--language en] [--template bold] [--wait] [--download DIR] [--json]
+video-studio sources audio --upload-id <upload-id> [--language en] [--json]
+```
+
+- Article URLs are validated through `providers/netguard.py` (public HTTPS only; private/loopback/link-local IPs, credentials, and HTTP URLs are rejected with `422` / exit `7`).
+- PDF uploads accept `.pdf` files up to 25 MiB and 50 pages (rejecting active content `/JS`/`/JavaScript`/`/Launch`/`/EmbeddedFile`/`/RichMedia` and encrypted PDFs).
+- Articles, PDFs, and social posts are summarized into scenes with matched visuals; audio uploads are transcribed into word-timed captions paired with matched visuals.
+- Every subcommand calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), `--idempotency-key`, and `--dry-run`, never prompts when non-TTY / `--no-input` / `--json`, and exits non-zero on error.
+
+## Transcript cuts & configurable filler removal (`video-studio transcript-cuts`)
+
+Inspect per-language filler lexicons, view a finished uploaded-video job's indexed transcript and cut list, dry-run cuts, and queue frame-synced child jobs with deleted words, fillers, retakes, or silences removed (captions and audio stay in sync within one frame):
+
+```bash
+video-studio transcript-cuts fillers [--language en|es|fr|de|pt|it|ja] [--json]
+video-studio transcript-cuts show <job-id> [--json]
+video-studio transcript-cuts preview <job-id> --delete-words 4-6 [--remove-fillers] [--filler-language es] [--filler-word "o sea"] [--replace-default-fillers] [--remove-retakes] [--remove-silences] [--json]
+video-studio transcript-cuts apply <job-id> --delete-words 4,5,6 [--delete-range 2000:4000] [--remove-fillers] [--filler-word "basically"] [--no-captions] [--style pop] [--fps 30] [--wait] [--yes] [--json]
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout), never prompts when `--yes` / `--no-input` / non-TTY is active, and exits with semantic non-zero codes on error.
+
+## Brand kits (`video-studio brand-kits`)
+
+Manage tenant-scoped brand kits with RGBA logo watermarks, caption colors and typography, custom `.ttf`/`.otf` fonts, and 0.5–15 s intro/outro video bumpers (`/v1/brand-kits`), then pass `--brand-kit-id <kit_id>` to `video-studio make`:
+
+```bash
+video-studio brand-kits list [--json]
+video-studio brand-kits default [--json]
+video-studio brand-kits show <kit_id|default> [--json]
+video-studio brand-kits create "Acme Tech" --default --primary-color "#00F5D4" --stroke-color "#050816" [--logo logo.png --logo-position top-right --logo-opacity 0.85] [--font brand.ttf] [--intro intro.mp4] [--outro outro.mp4] [--json]
+video-studio brand-kits update <kit_id> [--name NAME] [--default|--no-default] [--primary-color HEX] [--no-box] [--logo-position POS] [--logo-opacity 0.85] [--clear-logo|--clear-font|--clear-intro|--clear-outro] [--json]
+video-studio brand-kits set-logo <kit_id> logo.png [--position top-left|top-right|bottom-left|bottom-right|top-center] [--opacity 0.85] [--scale 0.18] [--margin 48] [--json]
+video-studio brand-kits set-font <kit_id> brand.ttf [--json]
+video-studio brand-kits set-intro <kit_id> intro.mp4 [--json]
+video-studio brand-kits set-outro <kit_id> outro.mp4 [--json]
+video-studio brand-kits delete <kit_id> [--yes] [--json]
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.

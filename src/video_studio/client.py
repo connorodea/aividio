@@ -2713,3 +2713,350 @@ class Client:
     def export_files(self, job_id: str) -> dict:
         """Return signed download URLs and TTL for a succeeded job (including captions.vtt, GIF, green-screen)."""
         return self._check(self._get(f"/v1/jobs/{quote(str(job_id), safe='')}/files"))
+
+    def create_magic_clips(
+        self,
+        upload_id: str,
+        *,
+        count: int = 5,
+        min_seconds: int = 15,
+        max_seconds: int = 60,
+        srt: str | None = None,
+        segments: list[dict] | None = None,
+        caption_style: str | None = None,
+        language: str | None = None,
+        name: str | None = None,
+    ) -> dict:
+        """Create N vertical captioned Short child jobs from an uploaded long video (POST /v1/clips)."""
+        body: dict = {
+            "upload_id": str(upload_id),
+            "count": count,
+            "min_seconds": min_seconds,
+            "max_seconds": max_seconds,
+        }
+        if srt is not None:
+            body["srt"] = srt
+        if segments is not None:
+            body["segments"] = segments
+        if caption_style is not None:
+            body["caption_style"] = caption_style
+        if language is not None:
+            body["language"] = language
+        if name is not None:
+            body["name"] = name
+        return self._check(self.http.post("/v1/clips", json=body))
+
+    def list_magic_clips(
+        self,
+        *,
+        upload_id: str | None = None,
+        batch_id: str | None = None,
+        limit: int = 50,
+    ) -> dict:
+        """List Magic Clips child jobs sorted by score descending (GET /v1/clips)."""
+        params: dict[str, object] = {"limit": limit}
+        if upload_id is not None:
+            params["upload_id"] = str(upload_id)
+        if batch_id is not None:
+            params["batch_id"] = str(batch_id)
+        return self._check(self.http.get("/v1/clips", params=params))
+
+    def get_magic_clips_batch(self, batch_id: str) -> dict:
+        """Fetch one Magic Clips batch and its child jobs sorted by score descending (GET /v1/clips/{batch_id})."""
+        return self._check(self.http.get(f"/v1/clips/{quote(str(batch_id), safe='')}"))
+
+    # ---------- Auto-reframe (VS-07-004) ----------
+
+    def reframe_status(self) -> dict:
+        """Check availability of MediaPipe, the built-in speaker detector, and FFmpeg (GET /v1/reframe/status)."""
+        return self._check(self.http.get("/v1/reframe/status"))
+
+    def create_reframe(
+        self,
+        *,
+        source_upload_id: str | None = None,
+        source_job_id: str | None = None,
+        detector: str = "auto",
+        output_width: int = 1080,
+        output_height: int = 1920,
+        fps: int = 30,
+        sample_fps: float = 12.0,
+        min_face_ratio: float | None = None,
+        min_hold_s: float | None = None,
+        max_pan_px_per_sec: float | None = None,
+        deadband_px: float | None = None,
+        smoothing_alpha: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue an asynchronous face-tracking 9:16 auto-reframe job (POST /v1/reframe)."""
+        body: dict = {
+            "detector": detector,
+            "output_width": output_width,
+            "output_height": output_height,
+            "fps": fps,
+            "sample_fps": sample_fps,
+        }
+        if source_upload_id is not None:
+            body["source_upload_id"] = str(source_upload_id)
+        if source_job_id is not None:
+            body["source_job_id"] = str(source_job_id)
+        if min_face_ratio is not None:
+            body["min_face_ratio"] = min_face_ratio
+        if min_hold_s is not None:
+            body["min_hold_s"] = min_hold_s
+        if max_pan_px_per_sec is not None:
+            body["max_pan_px_per_sec"] = max_pan_px_per_sec
+        if deadband_px is not None:
+            body["deadband_px"] = deadband_px
+        if smoothing_alpha is not None:
+            body["smoothing_alpha"] = smoothing_alpha
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post("/v1/reframe", json=body, headers=headers))
+
+    def list_reframes(self, *, limit: int = 20, before: str | None = None) -> list[dict]:
+        """List this tenant's auto-reframe jobs, newest first (GET /v1/reframe)."""
+        params: dict[str, object] = {"limit": limit}
+        if before is not None:
+            params["before"] = before
+        return self._check(self.http.get("/v1/reframe", params=params))
+
+    def get_reframe(self, job_id: str, *, wait_s: int | None = None) -> dict:
+        """Fetch one auto-reframe job, telemetry, verify.json, and signed download links (GET /v1/reframe/{id})."""
+        params: dict[str, object] = {}
+        if wait_s is not None:
+            params["wait_s"] = wait_s
+        return self._check(self.http.get(f"/v1/reframe/{quote(str(job_id), safe='')}", params=params or None))
+
+    def get_reframe_verify(self, job_id: str) -> dict:
+        """Fetch the recorded verify.json telemetry for a succeeded auto-reframe job (GET /v1/reframe/{id}/verify)."""
+        return self._check(self.http.get(f"/v1/reframe/{quote(str(job_id), safe='')}/verify"))
+
+    def download_reframe_file(self, job_id: str, filename: str, dest: Path) -> Path:
+        """Download output.mp4 or verify.json from a succeeded auto-reframe job (GET /v1/reframe/{id}/files/{name})."""
+        target = Path(dest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        path = f"/v1/reframe/{quote(str(job_id), safe='')}/files/{quote(str(filename), safe='')}"
+        with self.http.stream("GET", path) as resp:
+            if resp.is_error:
+                resp.read()
+                self._check(resp)
+            with target.open("wb") as fh:
+                for chunk in resp.iter_bytes():
+                    fh.write(chunk)
+        return target
+
+    # ------------------------------------------------------------------ multimodal sources (VS-08-011)
+
+    def create_source_job(
+        self,
+        source: dict,
+        *,
+        topic: str | None = None,
+        template: str = "bold",
+        idempotency_key: str | None = None,
+        caption_style: str | None = None,
+        caption_font: str | None = None,
+        caption_emoji: bool | None = None,
+        webhook_url: str | None = None,
+        webhook_events: list[str] | None = None,
+        preset_id: str | None = None,
+        brand_kit_id: str | None = None,
+        channel_id: str | None = None,
+    ) -> dict:
+        """Queue one 9:16 video from a multimodal source (`url`, `pdf`, `social_post`, or `audio`) via POST /v1/jobs."""
+        body: dict = {"source": source, "template": template}
+        if topic is not None:
+            body["topic"] = topic
+        if caption_style is not None:
+            body["caption_style"] = caption_style
+        if caption_font is not None:
+            body["caption_font"] = caption_font
+        if caption_emoji is not None:
+            body["caption_emoji"] = caption_emoji
+        if webhook_url is not None:
+            body["webhook_url"] = webhook_url
+        if webhook_events is not None:
+            body["webhook_events"] = webhook_events
+        if preset_id is not None:
+            body["preset_id"] = preset_id
+        if brand_kit_id is not None:
+            body["brand_kit_id"] = brand_kit_id
+        if channel_id is not None:
+            body["channel_id"] = channel_id
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post("/v1/jobs", json=body, headers=headers))
+
+    def estimate_source_job(
+        self,
+        source: dict,
+        *,
+        topic: str | None = None,
+        template: str = "bold",
+    ) -> dict:
+        """Validate a multimodal source job and estimate quota, duration, and cost via POST /v1/jobs/estimate."""
+        body: dict = {"source": source, "template": template}
+        if topic is not None:
+            body["topic"] = topic
+        return self._check(self.http.post("/v1/jobs/estimate", json=body))
+
+    def filler_words(self, *, language: str | None = None) -> dict:
+        """List built-in configurable filler words and phrases per language (GET /v1/transcript-cuts/fillers)."""
+        params = {"language": language} if language else None
+        return self._check(self.http.get("/v1/transcript-cuts/fillers", params=params))
+
+    def job_transcript(self, job_id: str) -> dict:
+        """Fetch the indexed transcript view, cut list, and captions for a finished upload job."""
+        return self._check(self.http.get(f"/v1/jobs/{quote(str(job_id), safe='')}/transcript"))
+
+    def preview_transcript_cuts(self, job_id: str, payload: dict) -> dict:
+        """Dry-run filler/retake/word-deletion cuts on a job transcript without queueing a job."""
+        return self._check(
+            self.http.post(f"/v1/jobs/{quote(str(job_id), safe='')}/transcript/cuts/preview", json=payload)
+        )
+
+    def create_transcript_cut(self, job_id: str, payload: dict) -> dict:
+        """Delete transcript words or fillers/retakes to queue a cut child job (POST /v1/jobs/{id}/transcript/cuts)."""
+        return self._check(self.http.post(f"/v1/jobs/{quote(str(job_id), safe='')}/transcript/cuts", json=payload))
+
+    # ---------- brand kits (VS-08-007) ----------
+
+    def brand_kits(self) -> list[dict]:
+        """List this tenant's active brand kits, default kit first."""
+        return self._check(self._get("/v1/brand-kits"))
+
+    def brand_kit(self, kit_id: str) -> dict:
+        """Fetch one tenant-owned brand kit by id."""
+        return self._check(self._get(f"/v1/brand-kits/{quote(str(kit_id), safe='')}"))
+
+    def default_brand_kit(self) -> dict:
+        """Fetch this tenant's default brand kit."""
+        return self._check(self._get("/v1/brand-kits/default"))
+
+    def create_brand_kit(
+        self,
+        name: str,
+        *,
+        slug: str | None = None,
+        is_default: bool = False,
+        colors: dict | None = None,
+    ) -> dict:
+        """Create a tenant brand kit."""
+        body: dict = {"name": name, "is_default": is_default}
+        if slug is not None:
+            body["slug"] = slug
+        if colors is not None:
+            body["colors"] = colors
+        return self._check(self.http.post("/v1/brand-kits", json=body))
+
+    def update_brand_kit(
+        self,
+        kit_id: str,
+        *,
+        name: str | None = None,
+        slug: str | None = None,
+        is_default: bool | None = None,
+        colors: dict | None = None,
+        logo_position: str | None = None,
+        logo_opacity: float | None = None,
+        logo_scale_width_ratio: float | None = None,
+        logo_margin_px: int | None = None,
+        clear_logo: bool = False,
+        clear_font: bool = False,
+        clear_intro: bool = False,
+        clear_outro: bool = False,
+    ) -> dict:
+        """Update brand kit metadata, caption colors, logo placement, or clear stored assets."""
+        body: dict = {}
+        if name is not None:
+            body["name"] = name
+        if slug is not None:
+            body["slug"] = slug
+        if is_default is not None:
+            body["is_default"] = is_default
+        if colors is not None:
+            body["colors"] = colors
+        if logo_position is not None:
+            body["logo_position"] = logo_position
+        if logo_opacity is not None:
+            body["logo_opacity"] = logo_opacity
+        if logo_scale_width_ratio is not None:
+            body["logo_scale_width_ratio"] = logo_scale_width_ratio
+        if logo_margin_px is not None:
+            body["logo_margin_px"] = logo_margin_px
+        if clear_logo:
+            body["clear_logo"] = True
+        if clear_font:
+            body["clear_font"] = True
+        if clear_intro:
+            body["clear_intro"] = True
+        if clear_outro:
+            body["clear_outro"] = True
+        return self._check(self.http.patch(f"/v1/brand-kits/{quote(str(kit_id), safe='')}", json=body))
+
+    def delete_brand_kit(self, kit_id: str) -> dict:
+        """Soft-delete a tenant-owned brand kit and unlink its stored media files."""
+        return self._check(self.http.delete(f"/v1/brand-kits/{quote(str(kit_id), safe='')}"))
+
+    def upload_brand_kit_logo(
+        self,
+        kit_id: str,
+        path: Path,
+        *,
+        position: str = "top-right",
+        opacity: float = 0.85,
+        scale_width_ratio: float = 0.18,
+        margin_px: int = 48,
+    ) -> dict:
+        """Upload or replace a brand kit's RGBA logo watermark."""
+        file_path = Path(path)
+        params = {
+            "filename": file_path.name,
+            "position": position,
+            "opacity": opacity,
+            "scale_width_ratio": scale_width_ratio,
+            "margin_px": margin_px,
+        }
+        return self._check(
+            self.http.put(
+                f"/v1/brand-kits/{quote(str(kit_id), safe='')}/logo",
+                params=params,
+                content=file_path.read_bytes(),
+                timeout=120,
+            )
+        )
+
+    def upload_brand_kit_font(self, kit_id: str, path: Path) -> dict:
+        """Upload or replace a brand kit's custom TTF/OTF caption font."""
+        file_path = Path(path)
+        return self._check(
+            self.http.put(
+                f"/v1/brand-kits/{quote(str(kit_id), safe='')}/font",
+                params={"filename": file_path.name},
+                content=file_path.read_bytes(),
+                timeout=120,
+            )
+        )
+
+    def upload_brand_kit_intro(self, kit_id: str, path: Path) -> dict:
+        """Upload or replace a brand kit's intro bumper clip."""
+        file_path = Path(path)
+        return self._check(
+            self.http.put(
+                f"/v1/brand-kits/{quote(str(kit_id), safe='')}/intro",
+                params={"filename": file_path.name},
+                content=file_path.read_bytes(),
+                timeout=600,
+            )
+        )
+
+    def upload_brand_kit_outro(self, kit_id: str, path: Path) -> dict:
+        """Upload or replace a brand kit's outro bumper clip."""
+        file_path = Path(path)
+        return self._check(
+            self.http.put(
+                f"/v1/brand-kits/{quote(str(kit_id), safe='')}/outro",
+                params={"filename": file_path.name},
+                content=file_path.read_bytes(),
+                timeout=600,
+            )
+        )

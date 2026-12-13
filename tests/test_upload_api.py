@@ -73,6 +73,7 @@ def test_upload_then_caption_job_produces_a_short(client, make_tenant, data_dir,
         "timeline.json",
         "metadata.json",
         "cover.jpg",
+        "verify.json",
     }
     srt = client.get(files["captions.srt"].replace("http://testserver", "")).text
     assert "Hello" in srt

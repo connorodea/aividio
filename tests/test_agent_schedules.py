@@ -56,10 +56,14 @@ def _jobs(client, h) -> list:
     return client.get("/v1/jobs", headers=h).json()
 
 
-def _dispatch() -> list[uuid.UUID]:
+def _dispatch(schedule_id: str | None = None) -> list[uuid.UUID]:
+    """Due occurrences sent this call; with a schedule id, only that schedule's (the shard DB is shared)."""
     sent: list[uuid.UUID] = []
     schedules.dispatch_due(get_settings(), sent.append)
-    return sent
+    if schedule_id is None:
+        return sent
+    own = {o.id for o in _occurrences(schedule_id)}
+    return [occurrence for occurrence in sent if occurrence in own]
 
 
 # Times
@@ -269,7 +273,7 @@ def test_a_redelivered_message_does_nothing(client, make_tenant, model):  # noqa
     _, h = make_tenant()
     created = _create(client, h)
     _make_due(created["id"])
-    [occurrence_id] = _dispatch()
+    [occurrence_id] = _dispatch(created["id"])
     settings = get_settings()
     assert schedules.run_occurrence(settings, occurrence_id) == "succeeded"
     assert schedules.run_occurrence(settings, occurrence_id) == "not run"

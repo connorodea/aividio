@@ -2,7 +2,7 @@
 
 # Video Studio CLI Reference
 
-Auto-generated reference for all **396** `video-studio` commands.
+Auto-generated reference for all **423** `video-studio` commands.
 For live machine-readable discovery, run `video-studio commands --json`.
 To regenerate this file after changing any CLI parser, run `video-studio commands --markdown --write`.
 
@@ -57,6 +57,7 @@ Global flags work both before and after any subcommand.
 | [`batch`](#batch) | 1 | Render one video per line of a text file, with a live table |
 | [`batches`](#batches) | 1 | Inspect batch campaigns |
 | [`billing`](#billing) | 4 | Subscription status, plans, Stripe checkout and billing portal |
+| [`brand-kits`](#brand-kits) | 10 | Manage tenant brand kits: logo watermarks, caption colors/fonts, and intro/outro clips |
 | [`budget`](#budget) | 4 | Inspect persistent provider budget reservations and reconcile unknown outcomes |
 | [`cancel`](#cancel) | 1 | Cancel a job |
 | [`caption`](#caption) | 1 | Caption your own talking-head video: cuts pauses, zooms, animated captions |
@@ -93,6 +94,7 @@ Global flags work both before and after any subcommand.
 | [`keys`](#keys) | 4 | List, create, revoke or rotate this tenant's API keys |
 | [`login`](#login) | 1 | Save API URL and key, or sign in with --email |
 | [`logout`](#logout) | 1 | Log out and remove saved CLI credentials |
+| [`magic-clips`](#magic-clips) | 3 | Turn an uploaded long video into scored vertical captioned Shorts (POST/GET /v1/clips) |
 | [`make`](#make) | 1 | Create a video, watch it render, download and preview it |
 | [`media`](#media) | 6 | Reusable tenant media library: images, clips, logos, and music (/v1/media) |
 | [`menu`](#menu) | 1 | Open the interactive full-screen app (the default with no command) |
@@ -107,6 +109,7 @@ Global flags work both before and after any subcommand.
 | [`purge`](#purge) | 1 | Delete a downloaded job's video from the server |
 | [`recommend`](#recommend) | 1 | Best template for you, from your A/B experiments |
 | [`record`](#record) | 2 | Record yourself with Cap and send the video to FilmFusion |
+| [`reframe`](#reframe) | 6 | Face-tracking 9:16 auto-reframe for landscape sources: status, create, list, show, verify, download |
 | [`render`](#render) | 1 | [server] Run the pipeline locally for one topic, no API |
 | [`render-templates`](#render-templates) | 8 | Parameterized RenderSpec merge templates: list, create, show, update, delete, preview, render, batch |
 | [`renders`](#renders) | 8 | Declarative multi-track timeline renders: init, schema, validate, estimate, create, show, frame, benchmark |
@@ -121,6 +124,7 @@ Global flags work both before and after any subcommand.
 | [`show`](#show) | 1 | Download and preview a finished job |
 | [`signup`](#signup) | 1 | Create an account and get the payment URL |
 | [`social`](#social) | 10 | TikTok and Instagram Reels: accounts per channel, posts, approval, schedule |
+| [`sources`](#sources) | 4 | Turn an article URL, PDF, social post, or audio file into a 9:16 video |
 | [`stats`](#stats) | 1 | Usage analytics for your account |
 | [`studio`](#studio) | 46 | Studio editing API: projects, media, transcripts, word edits, renders, clips, cleanup, workflow |
 | [`style-bible`](#style-bible) | 6 | Per-tenant versioned style bibles (create, list, show, edit, use) |
@@ -128,6 +132,7 @@ Global flags work both before and after any subcommand.
 | [`subtitles`](#subtitles) | 3 | Validate, optimize, and export subtitles (SRT/VTT/ASS) |
 | [`templates`](#templates) | 1 | List video templates |
 | [`tools`](#tools) | 3 | Single-purpose media tools: list, show, run |
+| [`transcript-cuts`](#transcript-cuts) | 4 | Remove filler words/retakes or delete transcript words to cut uploaded videos |
 | [`transitions`](#transitions) | 1 | List scene transitions for `make --transition` |
 | [`translate`](#translate) | 6 | Translate captions and manage terminology glossaries |
 | [`uploads`](#uploads) | 5 | Your uploaded source and voiceover files: list, show, add, put or delete |
@@ -1137,6 +1142,173 @@ video-studio billing status --json
 ```
 
 No command-specific arguments.
+
+
+## brand-kits
+
+Manage tenant brand kits: logo watermarks, caption colors/fonts, and intro/outro clips
+
+### `video-studio brand-kits create`
+
+Create a brand kit (and optionally upload logo/font/intro/outro)
+
+```bash
+video-studio brand-kits create my-item --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `name` | `string` | yes | — | — | display name for the brand kit |
+| `--slug` | `string` | no | — | — | optional URL-safe slug |
+| `--default` | `boolean` | no | `false` | — | mark as this tenant's default kit |
+| `--primary-color` | `string` | no | — | — | primary caption text hex color, e.g. #00F5D4 |
+| `--stroke-color` | `string` | no | — | — | caption stroke hex color, e.g. #050816 |
+| `--box-color` | `string` | no | — | — | caption background box hex color (#RRGGBB or #RRGGBBAA) |
+| `--no-box` | `boolean` | no | `false` | — | disable caption background box (sets box_color=null) |
+| `--highlight-color` | `string` | no | — | — | caption highlight hex color, e.g. #FFE14D |
+| `--font-size` | `integer` | no | — | — | caption font size in pixels (16..200) |
+| `--stroke-width` | `integer` | no | — | — | caption stroke width in pixels (0..20) |
+| `--y-ratio` | `number` | no | — | — | vertical caption placement ratio (0.0..1.0) |
+| `--logo` | `string` | no | — | — | optional local PNG/WebP/JPEG logo file to upload |
+| `--logo-position` | `string` | no | `top-right` | `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top-center` | watermark corner/position when --logo is given |
+| `--logo-opacity` | `number` | no | `0.85` | — | watermark opacity (0.05..1.0) |
+| `--logo-scale` | `number` | no | `0.18` | — | watermark width ratio (0.05..0.40) |
+| `--logo-margin` | `integer` | no | `48` | — | watermark margin in pixels (0..240) |
+| `--font` | `string` | no | — | — | optional local .ttf/.otf caption font file to upload |
+| `--intro` | `string` | no | — | — | optional local intro video clip (0.5s..15s) to upload |
+| `--outro` | `string` | no | — | — | optional local outro video clip (0.5s..15s) to upload |
+
+### `video-studio brand-kits default`
+
+Show this tenant's default brand kit
+
+```bash
+video-studio brand-kits default --json
+```
+
+No command-specific arguments.
+
+### `video-studio brand-kits delete`
+
+Delete a brand kit and its stored assets
+
+```bash
+video-studio brand-kits delete <kit-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `kit_id` | `string` | yes | — | — | brand kit UUID |
+| `--yes`, `-y` | `boolean` | no | `false` | — | skip interactive confirmation |
+
+### `video-studio brand-kits list`
+
+List this tenant's brand kits (default first)
+
+```bash
+video-studio brand-kits list --json
+```
+
+No command-specific arguments.
+
+### `video-studio brand-kits set-font`
+
+Upload or replace a brand kit's custom TTF/OTF caption font
+
+```bash
+video-studio brand-kits set-font <kit-id> input.mp4 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `kit_id` | `string` | yes | — | — | brand kit UUID |
+| `file` | `string` | yes | — | — | local .ttf or .otf font file |
+
+### `video-studio brand-kits set-intro`
+
+Upload or replace a brand kit's intro bumper video clip
+
+```bash
+video-studio brand-kits set-intro <kit-id> input.mp4 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `kit_id` | `string` | yes | — | — | brand kit UUID |
+| `file` | `string` | yes | — | — | local MP4/MOV/WebM/MKV intro clip (0.5s..15s) |
+
+### `video-studio brand-kits set-logo`
+
+Upload or replace a brand kit's RGBA logo watermark
+
+```bash
+video-studio brand-kits set-logo <kit-id> input.mp4 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `kit_id` | `string` | yes | — | — | brand kit UUID |
+| `file` | `string` | yes | — | — | local PNG, WebP, or JPEG logo file |
+| `--position` | `string` | no | `top-right` | `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top-center` | watermark position |
+| `--opacity` | `number` | no | `0.85` | — | watermark opacity (0.05..1.0) |
+| `--scale` | `number` | no | `0.18` | — | watermark width ratio (0.05..0.40) |
+| `--margin` | `integer` | no | `48` | — | watermark margin in pixels (0..240) |
+
+### `video-studio brand-kits set-outro`
+
+Upload or replace a brand kit's outro bumper video clip
+
+```bash
+video-studio brand-kits set-outro <kit-id> input.mp4 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `kit_id` | `string` | yes | — | — | brand kit UUID |
+| `file` | `string` | yes | — | — | local MP4/MOV/WebM/MKV outro clip (0.5s..15s) |
+
+### `video-studio brand-kits show`
+
+Show one brand kit by id (or 'default')
+
+```bash
+video-studio brand-kits show <kit-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `kit_id` | `string` | yes | — | — | brand kit UUID, or 'default' |
+
+### `video-studio brand-kits update`
+
+Update brand kit metadata, caption colors, logo placement, or clear assets
+
+```bash
+video-studio brand-kits update <kit-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `kit_id` | `string` | yes | — | — | brand kit UUID |
+| `--name` | `string` | no | — | — | new brand kit name |
+| `--slug` | `string` | no | — | — | new slug |
+| `--default`, `--no-default` | `boolean` | no | — | — | set or unset this kit as the tenant default |
+| `--primary-color` | `string` | no | — | — | primary caption text hex color, e.g. #00F5D4 |
+| `--stroke-color` | `string` | no | — | — | caption stroke hex color, e.g. #050816 |
+| `--box-color` | `string` | no | — | — | caption background box hex color (#RRGGBB or #RRGGBBAA) |
+| `--no-box` | `boolean` | no | `false` | — | disable caption background box (sets box_color=null) |
+| `--highlight-color` | `string` | no | — | — | caption highlight hex color, e.g. #FFE14D |
+| `--font-size` | `integer` | no | — | — | caption font size in pixels (16..200) |
+| `--stroke-width` | `integer` | no | — | — | caption stroke width in pixels (0..20) |
+| `--y-ratio` | `number` | no | — | — | vertical caption placement ratio (0.0..1.0) |
+| `--logo-position` | `string` | no | — | `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top-center` | update stored logo position |
+| `--logo-opacity` | `number` | no | — | — | update stored logo opacity (0.05..1.0) |
+| `--logo-scale` | `number` | no | — | — | update stored logo width ratio (0.05..0.40) |
+| `--logo-margin` | `integer` | no | — | — | update stored logo margin in pixels (0..240) |
+| `--clear-logo` | `boolean` | no | `false` | — | remove stored logo watermark |
+| `--clear-font` | `boolean` | no | `false` | — | remove stored custom font |
+| `--clear-intro` | `boolean` | no | `false` | — | remove stored intro clip |
+| `--clear-outro` | `boolean` | no | `false` | — | remove stored outro clip |
 
 
 ## budget
@@ -3331,6 +3503,59 @@ video-studio logout --json
 | `--yes` | `boolean` | no | `false` | — | Non-interactive mode |
 
 
+## magic-clips
+
+Turn an uploaded long video into scored vertical captioned Shorts (POST/GET /v1/clips)
+
+### `video-studio magic-clips create`
+
+Create N vertical captioned Short child jobs from an uploaded long video
+
+```bash
+video-studio magic-clips create <upload-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `upload_id` | `string` | yes | — | — | Ready video upload UUID from `video-studio uploads` |
+| `--count` | `integer` | no | `5` | — | Number of Shorts to generate (1-20, default 5) |
+| `--min` | `integer` | no | `15` | — | Minimum clip length in seconds (15-300, default 15) |
+| `--max` | `integer` | no | `60` | — | Maximum clip length in seconds (15-300, default 60) |
+| `--srt-file` | `string` | no | — | — | Optional SRT transcript file path |
+| `--srt` | `string` | no | — | — | Optional inline SRT transcript text |
+| `--segments-file` | `string` | no | — | — | Optional JSON file or inline JSON array of {start_ms, end_ms, text} |
+| `--caption-style` | `string` | no | — | — | Optional caption style ID from `video-studio caption-styles` |
+| `--language` | `string` | no | — | — | Optional ISO 639-1 speech language code (e.g. en) |
+| `--name` | `string` | no | — | — | Optional display name for this clip batch |
+| `--yes` | `boolean` | no | `false` | — | Non-interactive mode; never prompt |
+
+### `video-studio magic-clips list`
+
+List produced Magic Clips sorted by score descending
+
+```bash
+video-studio magic-clips list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--upload-id` | `string` | no | — | — | Filter clips to one parent upload UUID |
+| `--batch-id` | `string` | no | — | — | Filter clips to one Magic Clips batch UUID |
+| `--limit` | `integer` | no | `50` | — | Maximum clips to return (1-200, default 50) |
+
+### `video-studio magic-clips show`
+
+Show one Magic Clips batch and its scored child Short jobs
+
+```bash
+video-studio magic-clips show <batch-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `batch_id` | `string` | yes | — | — | Magic Clips batch UUID |
+
+
 ## make
 
 Create a video, watch it render, download and preview it
@@ -4387,6 +4612,102 @@ video-studio record import input.mp4 --json
 | `file` | `string` | yes | — | — | — |
 
 
+## reframe
+
+Face-tracking 9:16 auto-reframe for landscape sources: status, create, list, show, verify, download
+
+### `video-studio reframe create`
+
+Queue a 9:16 face-tracking auto-reframe job for a landscape video
+
+```bash
+video-studio reframe create --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--upload-id` | `string` | no | — | — | ready tenant-owned video upload UUID |
+| `--job-id` | `string` | no | — | — | succeeded tenant-owned job UUID with a video output |
+| `--file` | `string` | no | — | — | local landscape video path (uploaded over HTTP before queuing reframe) |
+| `--detector` | `string` | no | `auto` | `auto`, `mediapipe`, `builtin` | face detector backend (default: auto) |
+| `--width` | `integer` | no | `1080` | — | even output width in pixels (default: 1080) |
+| `--height` | `integer` | no | `1920` | — | even output height in pixels (default: 1920) |
+| `--fps` | `integer` | no | `30` | — | output frame rate 15-60 (default: 30) |
+| `--sample-fps` | `number` | no | `12.0` | — | analysis sampling fps (default: 12) |
+| `--min-face-ratio` | `number` | no | — | — | minimum fraction of frames with a face before falling back to center crop |
+| `--min-hold-s` | `number` | no | — | — | minimum seconds to hold active speaker before switching |
+| `--max-pan` | `number` | no | — | — | maximum horizontal pan speed in pixels/sec |
+| `--deadband` | `number` | no | — | — | deadband in pixels to suppress micro-jitter |
+| `--smoothing` | `number` | no | — | — | exponential smoothing alpha (0..1] |
+| `--idempotency-key` | `string` | no | — | — | idempotency key for safe retries |
+| `--wait` | `boolean` | no | `false` | — | wait for the reframe job to finish |
+| `--download` | `string` | no | — | — | wait and download output.mp4 to PATH |
+| `--yes` | `boolean` | no | `false` | — | overwrite existing output path without prompting |
+
+### `video-studio reframe download`
+
+Download output.mp4 or verify.json from a succeeded auto-reframe job
+
+```bash
+video-studio reframe download <job-id> --out output --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | auto-reframe job UUID |
+| `--file` | `string` | no | `output.mp4` | `output.mp4`, `verify.json` | artifact to download |
+| `-o`, `--out` | `string` | yes | — | — | destination file path |
+| `--yes` | `boolean` | no | `false` | — | overwrite existing destination file without prompting |
+
+### `video-studio reframe list`
+
+List this tenant's auto-reframe jobs, newest first
+
+```bash
+video-studio reframe list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `20` | — | maximum jobs to return (1-100) |
+| `--before` | `string` | no | — | — | only jobs created before this UTC ISO timestamp |
+
+### `video-studio reframe show`
+
+Show one auto-reframe job, telemetry, verify.json, and signed download links
+
+```bash
+video-studio reframe show <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | auto-reframe job UUID |
+| `--wait-s` | `integer` | no | `0` | — | long-poll up to 30 seconds for completion |
+
+### `video-studio reframe status`
+
+Show face-tracking detector and FFmpeg availability
+
+```bash
+video-studio reframe status --json
+```
+
+No command-specific arguments.
+
+### `video-studio reframe verify`
+
+Show verify.json telemetry for a succeeded auto-reframe job
+
+```bash
+video-studio reframe verify <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | auto-reframe job UUID |
+
+
 ## render
 
 [server] Run the pipeline locally for one topic, no API
@@ -5065,6 +5386,101 @@ video-studio social post submit <post-id> --json
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `post_id` | `string` | yes | — | — | — |
+
+
+## sources
+
+Turn an article URL, PDF, social post, or audio file into a 9:16 video
+
+### `video-studio sources audio`
+
+Upload or reference an audio file, transcribe it, and match visuals
+
+```bash
+video-studio sources audio --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `file` | `string` | no | — | — | local .wav/.mp3/.m4a/.flac file to upload (omit with --upload-id) |
+| `--upload-id` | `string` | no | — | — | existing ready audio upload UUID from `video-studio uploads add` |
+| `--language` | `string` | no | — | — | optional ISO 639-1 language code for transcription (default: en) |
+| `--topic` | `string` | no | — | — | optional override title for the video (3-500 chars) |
+| `--template` | `string` | no | `bold` | — | template name or 'auto' (default: bold) |
+| `--caption-style` | `string` | no | — | — | caption style id from `video-studio caption-styles` |
+| `--webhook-url` | `string` | no | — | — | public HTTPS webhook URL for completion notification |
+| `--dry-run` | `boolean` | no | `false` | — | validate and estimate quota/duration without creating a job |
+| `--wait` | `boolean` | no | `false` | — | wait until the job reaches a terminal state |
+| `--wait-timeout` | `integer` | no | `300` | — | max seconds to wait with --wait (default: 300) |
+| `--download` | `string` | no | — | — | download finished files into DIR (use with --wait) |
+| `--idempotency-key` | `string` | no | — | — | Idempotency-Key header for safe retries |
+
+### `video-studio sources pdf`
+
+Upload or reference a PDF document and summarize it into a 9:16 video
+
+```bash
+video-studio sources pdf --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `file` | `string` | no | — | — | local .pdf file to upload (omit when passing --upload-id) |
+| `--upload-id` | `string` | no | — | — | existing ready PDF upload UUID from `video-studio uploads add` |
+| `--topic` | `string` | no | — | — | optional override title for the video (3-500 chars) |
+| `--template` | `string` | no | `bold` | — | template name or 'auto' (default: bold) |
+| `--caption-style` | `string` | no | — | — | caption style id from `video-studio caption-styles` |
+| `--webhook-url` | `string` | no | — | — | public HTTPS webhook URL for completion notification |
+| `--dry-run` | `boolean` | no | `false` | — | validate and estimate quota/duration without creating a job |
+| `--wait` | `boolean` | no | `false` | — | wait until the job reaches a terminal state |
+| `--wait-timeout` | `integer` | no | `300` | — | max seconds to wait with --wait (default: 300) |
+| `--download` | `string` | no | — | — | download finished files into DIR (use with --wait) |
+| `--idempotency-key` | `string` | no | — | — | Idempotency-Key header for safe retries |
+
+### `video-studio sources social`
+
+Turn a social post or thread into a 9:16 video
+
+```bash
+video-studio sources social --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `text` | `string` | no | — | — | post or thread text (omit when passing --file) |
+| `--file` | `string` | no | — | — | read post or thread text from a UTF-8 file |
+| `--author` | `string` | no | — | — | optional author handle (e.g. @creator) |
+| `--platform` | `string` | no | — | — | optional source platform (e.g. x, linkedin, threads) |
+| `--topic` | `string` | no | — | — | optional override title for the video (3-500 chars) |
+| `--template` | `string` | no | `bold` | — | template name or 'auto' (default: bold) |
+| `--caption-style` | `string` | no | — | — | caption style id from `video-studio caption-styles` |
+| `--webhook-url` | `string` | no | — | — | public HTTPS webhook URL for completion notification |
+| `--dry-run` | `boolean` | no | `false` | — | validate and estimate quota/duration without creating a job |
+| `--wait` | `boolean` | no | `false` | — | wait until the job reaches a terminal state |
+| `--wait-timeout` | `integer` | no | `300` | — | max seconds to wait with --wait (default: 300) |
+| `--download` | `string` | no | — | — | download finished files into DIR (use with --wait) |
+| `--idempotency-key` | `string` | no | — | — | Idempotency-Key header for safe retries |
+
+### `video-studio sources url`
+
+Summarize a public HTTPS article URL into a 9:16 video
+
+```bash
+video-studio sources url https://example.com/media.mp4 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `url` | `string` | yes | — | — | public HTTPS article URL (checked by netguard) |
+| `--topic` | `string` | no | — | — | optional override title for the video (3-500 chars) |
+| `--template` | `string` | no | `bold` | — | template name or 'auto' (default: bold) |
+| `--caption-style` | `string` | no | — | — | caption style id from `video-studio caption-styles` |
+| `--webhook-url` | `string` | no | — | — | public HTTPS webhook URL for completion notification |
+| `--dry-run` | `boolean` | no | `false` | — | validate and estimate quota/duration without creating a job |
+| `--wait` | `boolean` | no | `false` | — | wait until the job reaches a terminal state |
+| `--wait-timeout` | `integer` | no | `300` | — | max seconds to wait with --wait (default: 300) |
+| `--download` | `string` | no | — | — | download finished files into DIR (use with --wait) |
+| `--idempotency-key` | `string` | no | — | — | Idempotency-Key header for safe retries |
 
 
 ## stats
@@ -6068,6 +6484,88 @@ video-studio tools show my-item --json
 |---|---|---|---|---|---|
 | `name` | `string` | yes | — | — | tool name (e.g. video-trim) |
 | `--local` | `boolean` | no | `false` | — | inspect local in-process tool registry (no API) |
+
+
+## transcript-cuts
+
+Remove filler words/retakes or delete transcript words to cut uploaded videos
+
+### `video-studio transcript-cuts apply`
+
+Delete transcript words or fillers to queue a frame-synced cut child job
+
+```bash
+video-studio transcript-cuts apply <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | finished upload or transcript-cut job UUID |
+| `--delete-words` | `string` | no | — | — | 0-based word indices or ranges to delete (e.g. 3,4,5 or 3-5; repeatable) |
+| `--delete-range` | `string` | no | — | — | explicit source millisecond range to cut (e.g. 2000:4000; repeatable) |
+| `--remove-fillers` | `boolean` | no | `false` | — | remove filler words/phrases for the language |
+| `--filler-word` | `string` | no | — | — | extra filler word or multi-word phrase to remove (repeatable; implies --remove-fillers) |
+| `--replace-default-fillers` | `boolean` | no | `false` | — | remove only --filler-word entries instead of built-in defaults |
+| `--filler-language` | `string` | no | — | — | language tag for built-in filler list (e.g. en, es, fr, de, pt, it, ja) |
+| `--max-phrase-gap-ms` | `integer` | no | — | — | max inter-word gap in ms for filler phrases |
+| `--remove-retakes` | `boolean` | no | `false` | — | remove abandoned repeated takes |
+| `--remove-silences` | `boolean` | no | `false` | — | shorten long silences between words |
+| `--min-silence-ms` | `integer` | no | — | — | minimum pause length in ms to shorten |
+| `--keep-pad-ms` | `integer` | no | — | — | breathing room in ms kept on each side of a cut |
+| `--fps` | `integer` | no | — | `24`, `25`, `30`, `50`, `60` | output frame rate |
+| `--no-captions` | `boolean` | no | `false` | — | do not burn captions into the rendered cut MP4 |
+| `--style` | `string` | no | — | — | caption style id from `video-studio caption-styles` |
+| `--wait` | `boolean` | no | `false` | — | wait for the cut child job to finish |
+| `--wait-timeout` | `number` | no | `600.0` | — | seconds to wait when --wait is set |
+| `--yes`, `-y` | `boolean` | no | `false` | — | non-interactive confirmation flag |
+
+### `video-studio transcript-cuts fillers`
+
+List built-in per-language filler words and multi-word phrases
+
+```bash
+video-studio transcript-cuts fillers --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--language` | `string` | no | — | — | filter to one language code (e.g. en, es, fr, de, pt, it, ja) |
+
+### `video-studio transcript-cuts preview`
+
+Dry-run filler/retake/word-deletion cuts without queueing a render
+
+```bash
+video-studio transcript-cuts preview <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | finished upload or transcript-cut job UUID |
+| `--delete-words` | `string` | no | — | — | 0-based word indices or ranges to delete (e.g. 3,4,5 or 3-5; repeatable) |
+| `--delete-range` | `string` | no | — | — | explicit source millisecond range to cut (e.g. 2000:4000; repeatable) |
+| `--remove-fillers` | `boolean` | no | `false` | — | remove filler words/phrases for the language |
+| `--filler-word` | `string` | no | — | — | extra filler word or multi-word phrase to remove (repeatable; implies --remove-fillers) |
+| `--replace-default-fillers` | `boolean` | no | `false` | — | remove only --filler-word entries instead of built-in defaults |
+| `--filler-language` | `string` | no | — | — | language tag for built-in filler list (e.g. en, es, fr, de, pt, it, ja) |
+| `--max-phrase-gap-ms` | `integer` | no | — | — | max inter-word gap in ms for filler phrases |
+| `--remove-retakes` | `boolean` | no | `false` | — | remove abandoned repeated takes |
+| `--remove-silences` | `boolean` | no | `false` | — | shorten long silences between words |
+| `--min-silence-ms` | `integer` | no | — | — | minimum pause length in ms to shorten |
+| `--keep-pad-ms` | `integer` | no | — | — | breathing room in ms kept on each side of a cut |
+| `--fps` | `integer` | no | — | `24`, `25`, `30`, `50`, `60` | output frame rate |
+
+### `video-studio transcript-cuts show`
+
+Show a job's indexed transcript words, cut status, and durations
+
+```bash
+video-studio transcript-cuts show <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | finished upload or transcript-cut job UUID |
 
 
 ## transitions

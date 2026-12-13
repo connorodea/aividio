@@ -797,7 +797,7 @@
       "id": "VS-07-003",
       "phase": "P6",
       "title": "Long video to shorts in the API and dashboard (Magic Clips parity)",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P1",
       "owner": "",
       "dependencies": [
@@ -806,7 +806,7 @@
       "points": 5,
       "linear_id": "",
       "todoist_id": "6hqcWcccj9x97Q3C",
-      "evidence": "",
+      "evidence": "2026-12-13 branch feat/p1-vs-07-003: ported PR #256 magic_clips.py (replaced preexec_fn with video_studio.proc.run_bounded); wired POST /v1/clips (202, N child jobs), GET /v1/clips (score-sorted), GET /v1/clips/{batch_id}, worker execution (kind=magic_clip), clip-seconds quota reservations/billing (60-min free-plan 429 gate), Client methods, video-studio magic-clips create|list|show CLI (Whop-style help, --json/--format jsonl), 3 MCP tools (create_magic_clips, list_magic_clips, get_magic_clips_batch), docs/API.md, docs/CLI.md, docs/MCP.md, README.md, llms.py. Real 75s 1920x1080 MP4 -> 2 vertical 1080x1920@30fps H.264+AAC captioned Shorts verified via ffprobe, volumedetect, burned-in caption pixels, clip-only account usage, and strict 404 tenant isolation in tests/test_clips_api.py + tests/test_magic_clips.py + tests/test_cli_magic_clips.py. Alembic single head + alembic check clean; ruff check/format clean. Supersedes open PR #256 (web dashboard remains outside backend+CLI lane).",
       "acceptance": [
         "POST /v1/clips takes an uploaded long video and returns N child jobs, one vertical captioned short each",
         "Each clip carries its score and reason from clips.py; the dashboard lists clips sorted by score",
@@ -826,16 +826,16 @@
       "id": "VS-07-004",
       "phase": "P6",
       "title": "Face-tracking auto-reframe for landscape sources",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P1",
-      "owner": "",
+      "owner": "p1-vs-07-004",
       "dependencies": [
         "VS-07-003"
       ],
       "points": 5,
       "linear_id": "",
       "todoist_id": "6hqcWcrmFp886CfC",
-      "evidence": "",
+      "evidence": "Implemented src/video_studio/auto_reframe.py (ported from PR #252 with all subprocess calls migrated to video_studio.proc.run_bounded and zero preexec_fn), /v1/reframe/* REST API & worker runner (reframe_api.py, auto_reframe job kind, strict 404 tenant isolation), Client methods, `video-studio reframe` CLI group (status|create|list|show|verify|download with Whop-style help and --json), and 5 MCP tools (201 total). Real playable MP4 proof rendered end-to-end via API+worker and saved at /Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/p1-vs-07-004/evidence/reframed_two_person_1080x1920.mp4: ffprobe 1080x1920 H.264 yuv420p 30fps (180 frames) + 48 kHz AAC, 6.000000s (0 ms drift), 67/72 (93.06%) ground-truth active speaker in frame (verify.json speaker_in_frame_ratio=0.9444), sampled frames verify Speaker A (t=1.5s) and Speaker B (t=4.5s) centered; faceless landscape clip falls back to center crop recorded in verify.json (mode=center_fallback, fallback_center_crop=true, fallback_reason=no_face_detected). Alembic single head (render_templates_merge_01) & alembic check clean on Postgres :55432.",
       "acceptance": [
         "Landscape input is cropped to 9:16 following the main face (MediaPipe, Apache-2.0) with smoothed motion",
         "Falls back to center crop when no face is found; the fallback is recorded in verify.json",
@@ -1089,7 +1089,7 @@
       "id": "VS-08-001",
       "phase": "P7",
       "title": "Filler-word and bad-take removal for uploaded videos",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P2",
       "owner": "",
       "dependencies": [
@@ -1098,7 +1098,7 @@
       "points": 5,
       "linear_id": "",
       "todoist_id": "6hqcWffWMP7fMHRj",
-      "evidence": "",
+      "evidence": "2026-12-13 branch feat/p2-vs-08-001-002 (ported PR #249 feat/transcript-filler-and-word-cuts, replaced preexec_fn with video_studio.proc.run_bounded): per-language configurable filler lexicons (en, es, fr, de, pt, it, ja + custom extra_fillers + replace_default_fillers + multi-word phrases) wired into CaptionOptions/caption_pipeline.py, transcript_cuts.py, transcript_cuts_api.py (GET /v1/transcript-cuts/fillers), CLI (`video-studio transcript-cuts fillers|show|preview|apply --json`), Client, and MCP (list_filler_words). Timeline stores before_duration_ms, after_duration_ms, removed_duration_ms, and cut_list in timeline.json with synced captions. Real 1080x1920 H.264+AAC MP4 rendered end-to-end through POST /v1/uploads -> POST /v1/jobs + worker execute() with Spanish + custom fillers + bad takes removed; ffprobe verified duration within 150ms of timeline and cross-tenant 404 isolation.",
       "acceptance": [
         "Removes filler words from word-level ASR timings with a configurable list per language",
         "Before/after durations and cut list stored in timeline.json; captions stay in sync",
@@ -1116,7 +1116,7 @@
       "id": "VS-08-002",
       "phase": "P7",
       "title": "Text-based editing: delete transcript words to cut the video",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P2",
       "owner": "",
       "dependencies": [
@@ -1126,7 +1126,7 @@
       "points": 8,
       "linear_id": "",
       "todoist_id": "6hqcWfj6QmWCqJ8C",
-      "evidence": "",
+      "evidence": "2026-12-13 branch feat/p2-vs-08-001-002 (supersedes PR #249): dashboard transcript view GET /v1/jobs/{job_id}/transcript, dry-run POST /v1/jobs/{job_id}/transcript/cuts/preview, and word-deletion cut endpoint POST /v1/jobs/{job_id}/transcript/cuts producing a child Job (kind='transcript_cut', source_job_id=parent.id) executed via video_studio.jobs._run_transcript_cut_job + transcript_cuts.render_transcript_cut_video (using proc.run_bounded). CLI (`video-studio transcript-cuts show|preview|apply --json`), Client, and MCP (`get_job_transcript`, `preview_transcript_cuts`, `create_transcript_cut_job`, 200 total tools). Real 6s->4s 1080x1920@30fps H.264+AAC MP4 rendered through API+worker: ffprobe verified 1080x1920, 48kHz AAC, AV drift <=34ms (1 frame), visual frame Navy->Emerald cut at t=2.0s with burned white captions, Goertzel 1200Hz deleted tone <2% and 660Hz onset within <=34ms of 2000ms, cross-tenant 404 on every resource.",
       "acceptance": [
         "Dashboard transcript view; deleting words produces a child job with those spans cut",
         "Captions and audio stay in sync within one frame at every cut",
@@ -1252,9 +1252,9 @@
       "id": "VS-08-007",
       "phase": "P7",
       "title": "Brand kit: logo watermark, colors, fonts, intro/outro",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P2",
-      "owner": "",
+      "owner": "feat/p2-vs-08-007",
       "dependencies": [
         "VS-08-006",
         "VS-07-005"
@@ -1262,7 +1262,7 @@
       "points": 5,
       "linear_id": "",
       "todoist_id": "6hqcWgM3GGVjpFFj",
-      "evidence": "",
+      "evidence": "Ported PR #258 brand_kit.py (replaced preexec_fn with video_studio.proc.run_bounded; added placement updates & clear_* flags), added /v1/brand-kits REST API (10 routes, strict 404 tenant isolation), wired brand_kit/brand_kit_id through POST /v1/jobs -> jobs.py -> pipeline.py -> effects.py/render.py, added Client methods, `video-studio brand-kits` CLI group (10 subcommands, Whop-style help, --json), 10 MCP tools (206 total), updated docs (API.md, CLI.md, CLI_REFERENCE.md, MCP.md, README.md, llms.py). Verified with VS_ENV_FILE=/dev/null VS_GATE_REMOTE=0: ruff check + format clean (822 files); alembic single head render_templates_merge_01 + alembic check clean on Postgres :55432; pytest 470 passed, 0 failed across test_brand_kit.py, test_brand_kit_api.py, test_cli_brand_kits.py, test_presets.py, test_effects.py, test_proc.py, test_route_auth_coverage.py, test_docs.py, test_migration_heads.py, test_mcp_server.py, test_cli_whop_style.py, test_cli_json_sweep.py. Real API-rendered playable MP4 evidence at /Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/p2-vs-08-007/evidence/output.mp4 (1080x1920 H.264+AAC, 8.167s, 0.33ms drift, 209413 bytes, sha256 eb1d68a99b67842c6a02235d4f9829f3d3dfef86a1c3582cfec7f886a7a2b889) with pixel-verified frame_intro.png (crimson intro), frame_body_logo_captions.png (cobalt body + top-right gold RGBA watermark + neon cyan custom-font captions), and frame_outro.png (emerald outro).",
       "acceptance": [
         "Brand kit per tenant; a job with brand_kit applies logo position/opacity, caption colors/font and intro/outro clips",
         "Sample MP4 shows the logo and intro/outro",
@@ -1369,14 +1369,14 @@
       "id": "VS-08-011",
       "phase": "P7",
       "title": "More input types: article URL, PDF, social post text, audio file to video",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P2",
       "owner": "",
       "dependencies": [],
       "points": 5,
       "linear_id": "",
       "todoist_id": "6hqcWgmfRMqfQhcC",
-      "evidence": "",
+      "evidence": "Ported and hardened PR #254 (source_inputs.py using video_studio.proc.run_bounded, zero preexec_fn); added .pdf uploads to POST /v1/uploads (kind=pdf, active-content/encryption/zip-bomb/page guards) and source {url|pdf|social_post|audio} to POST /v1/jobs + POST /v1/jobs/estimate + worker jobs.py + Client + CLI `video-studio sources url|pdf|social|audio` (--json, Whop-style help) + MCP `create_source_job` (197 tools). 4 real playable 1080x1920 H.264+AAC sample MP4s rendered & ffprobe/volumedetect/frame-verified in /Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/p2-vs-08-011/evidence/ (sample_article_url.mp4 5867ms drift 17ms -23.3dB; sample_pdf_upload.mp4 4800ms drift 0ms -23.4dB; sample_social_post.mp4 3750ms drift 0ms -23.5dB; sample_audio_upload.mp4 3600ms drift 0ms -22.0dB). 409 passed (0 failed) across test_source_inputs, test_source_inputs_api, test_cli_sources, test_mcp_server, test_migration_heads, test_docs, test_route_auth_coverage, test_cli_whop_style, test_cli_json_sweep; alembic upgrade head + alembic check clean; ruff check + format clean.",
       "acceptance": [
         "POST /v1/jobs accepts source {url | pdf upload | audio upload}; URL fetch goes through providers/netguard.py",
         "Article and PDF are summarized to a script; audio is transcribed and gets matched visuals",
@@ -2094,7 +2094,7 @@
       "todoist_id": "6hrVfhc924Qh23qC",
       "evidence": "PR feat/voicebox-local. Local stack (uvicorn API + Celery worker with faster-whisper base + standalone dashboard, scratch DB) in Chrome. Real Voicebox 0.6.0 (jamiepine/voicebox 8af7efe, native, kokoro 'Heart') on 127.0.0.1:17494 with VOICEBOX_CORS_ORIGINS=http://127.0.0.1:3390: browser relay script -> /generate -> upload -> job succeeded; ffprobe h264 1080x1920 + aac, 22.900 s = voiceover 22400 ms + bold tail 500 ms (0 ms off); 19 caption cues, burned (frame at 3.6 s). Fake Voicebox (espeak-ng) run: 24.267 s vs 24258 ms (9 ms). MP4s /Volumes/ToshibaODEA/agent-runs/voicebox-local/evidence/{real,fake}-output.mp4. Tests: web/e2e/voicebox-local.spec.ts 5/5 (settings ok/CORS/unreachable/bad response/invalid URL, address never sent to API, medical refused at script step, full relay fake + real); web/unit/localVoicebox.test.ts 21 (ok, CORS, unreachable, bad JSON, timeout, cancel, failed generation, deadline); tests/test_scripts_api.py 17; e2e voicebox.spec + create-flow.spec regression 6 passed. Re-verified after merging main (caption styles, transitions, visuals) at 349d268: e2e/voicebox-local.spec.ts 4 passed 1 skipped (real Voicebox not rerun), asserting a relayed job carries the form's effects choice; e2e voicebox + create-flow 6 passed 1 skipped; unit 21 passed; ffprobe /Volumes/ToshibaODEA/agent-runs/voicebox-local/evidence-merge/fake-output.mp4 h264 1080x1920 + aac, 24.267 s vs 23758+500 ms (9 ms), 19 cues, captions burned. Fake espeak voice is misheard by Whisper base ('tidesack truly' for 'tides actually'): caption text accuracy comes from the real-Voicebox run only.",
       "acceptance": [
-        "Settings → Integrations → Voicebox has a second mode 'On this computer': URL (default http://127.0.0.1:17493) saved in the browser only (localStorage), never sent to the API",
+        "Settings \u2192 Integrations \u2192 Voicebox has a second mode 'On this computer': URL (default http://127.0.0.1:17493) saved in the browser only (localStorage), never sent to the API",
         "Test connection is a browser fetch of /health; errors say which failed: unreachable / CORS blocked / bad response / timeout; help explains VOICEBOX_CORS_ORIGINS and Chrome's local-network prompt",
         "Create flow lists the local Voicebox profiles; a local voice runs: server writes the script (POST /v1/scripts, tenant-authenticated) -> browser POST /generate on the local Voicebox -> upload audio (POST /v1/uploads) -> POST /v1/jobs voiceover_upload_id; each step shows progress",
         "The server never fetches the local URL; the server-side BYO Voicebox (VS-11-005) and its SSRF guard are unchanged",
@@ -2765,7 +2765,7 @@
       ],
       "todoist_id": "6hxfHR5WXG8RJvGh",
       "evidence": [
-        "Branch feat/vs14-005-voice-timing: audited origin/feat/unify-animationunlimited (2e72268) first — docs/animation/ANIMATION.md puts lip sync under 'Not done (on purpose)' and spec/timing.py has beat-level seconds only (no word times or visemes), so timing/lip-sync was built in src/video_studio/anim/timing.py on top of align.py and audio.py. Implemented src/video_studio/anim/{voice,timing,bind,validate}.py, strict models in contracts.py, CLI commands `video-studio anim voice|timing|bind|validate` (--json) in cli_anim.py, pipeline implemented flags in docs/animation-studio/pipeline/character_explainer.pipeline.json, and docs (docs/CLI.md, docs/animation-studio/pipeline/README.md, docs/animation-studio/pipeline_architecture.md, docs/animation-studio/coding_agent_tasks.md). Rhubarb Lip Sync is not used (no licence-audit entry); word-time mouth shapes in Rhubarb alphabet A-H/X are generated from aligned word spans (measured word timestamps with `--aligner whisper`, or line-level measured / word-level estimated PCM envelope with `--aligner envelope`). Cold-review fixes applied: validate refuses missing timing.json when dialogue exists (P1-A) and checks audio_ref sha256 against voice/voice.json + viseme_ref anchors (P2-1, P2-5); bind verifies viseme anchors before writing viseme_ref (P2-5); timing re-checks max_shot_frames after MIN_EPISODE_FRAMES padding (P2-3) and reports resolved aligner in `--json`; voice docs note eSpeak variants share one formant synthesizer (P2-4); explicit `--aligner whisper` test separated with explicit skip guard when tiny.en is not cached (P1-B). Verified with `VS_GATE_REMOTE=0 .venv/bin/ruff check src tests && VS_GATE_REMOTE=0 .venv/bin/ruff format --check src tests && VS_GATE_REMOTE=0 .venv/bin/pytest -v -x tests/test_anim_voice_timing.py tests/test_anim_contracts.py tests/test_animation_pipeline_contract.py` (175 passed, 0 failed, 0 skipped: `test_cli_voice_timing_bind_validate_integration_two_characters` passed with real espeak-ng WAVs and explicit `--aligner envelope`, and `test_cli_anim_timing_real_whisper_tiny_en_integration` passed with real espeak-ng WAVs and real cached `faster-whisper` `tiny.en`, `aligner == \"whisper\"`). Pending full local-gate and PR review."
+        "Branch feat/vs14-005-voice-timing: audited origin/feat/unify-animationunlimited (2e72268) first \u2014 docs/animation/ANIMATION.md puts lip sync under 'Not done (on purpose)' and spec/timing.py has beat-level seconds only (no word times or visemes), so timing/lip-sync was built in src/video_studio/anim/timing.py on top of align.py and audio.py. Implemented src/video_studio/anim/{voice,timing,bind,validate}.py, strict models in contracts.py, CLI commands `video-studio anim voice|timing|bind|validate` (--json) in cli_anim.py, pipeline implemented flags in docs/animation-studio/pipeline/character_explainer.pipeline.json, and docs (docs/CLI.md, docs/animation-studio/pipeline/README.md, docs/animation-studio/pipeline_architecture.md, docs/animation-studio/coding_agent_tasks.md). Rhubarb Lip Sync is not used (no licence-audit entry); word-time mouth shapes in Rhubarb alphabet A-H/X are generated from aligned word spans (measured word timestamps with `--aligner whisper`, or line-level measured / word-level estimated PCM envelope with `--aligner envelope`). Cold-review fixes applied: validate refuses missing timing.json when dialogue exists (P1-A) and checks audio_ref sha256 against voice/voice.json + viseme_ref anchors (P2-1, P2-5); bind verifies viseme anchors before writing viseme_ref (P2-5); timing re-checks max_shot_frames after MIN_EPISODE_FRAMES padding (P2-3) and reports resolved aligner in `--json`; voice docs note eSpeak variants share one formant synthesizer (P2-4); explicit `--aligner whisper` test separated with explicit skip guard when tiny.en is not cached (P1-B). Verified with `VS_GATE_REMOTE=0 .venv/bin/ruff check src tests && VS_GATE_REMOTE=0 .venv/bin/ruff format --check src tests && VS_GATE_REMOTE=0 .venv/bin/pytest -v -x tests/test_anim_voice_timing.py tests/test_anim_contracts.py tests/test_animation_pipeline_contract.py` (175 passed, 0 failed, 0 skipped: `test_cli_voice_timing_bind_validate_integration_two_characters` passed with real espeak-ng WAVs and explicit `--aligner envelope`, and `test_cli_anim_timing_real_whisper_tiny_en_integration` passed with real espeak-ng WAVs and real cached `faster-whisper` `tiny.en`, `aligner == \"whisper\"`). Pending full local-gate and PR review."
       ],
       "acceptance": [
         "The lip-sync code on branch feat/unify-animationunlimited is read first and reused, or the reason it cannot be is written down",
@@ -2943,8 +2943,8 @@
       "linear_id": "",
       "needs_decision": true,
       "evidence": [
-        "2026-11-28 PR #341: optional template narration ceiling (75–180 s, explicit existing total budget required; no commercial limit changes), strict tail and source reserve arithmetic, feasible extended outline beat counts, default short request identity preserved. Standalone exact-readback duration tests 15 passed in 0.06 s at code 5710d0ff; repository seam/runner tests, full gate, opt-in illustrated template and actual multi-minute render remain unexecuted. See docs/pipeline/OFFLINE_PILOT.md. Partial only; existing acceptance and decision gate unchanged.",
-        "2026-11-28 PR #341 code df4c2883044751ebf25ecf83890d7fd8bce77d00: extended script/verified-script gate and shot preflight share existing 1.2–5 s shot duration bounds and 60-shot cap; estimate from spoken words, per-line/total count guidance. Exact-readback pure pacing tests 12/12 passed (0.07 s, 6,000 count/duration combinations), feasible 450-word/180 s arithmetic example, not a video render. Three repository seam tests, full pilot/gate and VS-15 landscape integration remain unexecuted; checkout DNS failure. No entitlement or acceptance/status change.",
+        "2026-11-28 PR #341: optional template narration ceiling (75\u2013180 s, explicit existing total budget required; no commercial limit changes), strict tail and source reserve arithmetic, feasible extended outline beat counts, default short request identity preserved. Standalone exact-readback duration tests 15 passed in 0.06 s at code 5710d0ff; repository seam/runner tests, full gate, opt-in illustrated template and actual multi-minute render remain unexecuted. See docs/pipeline/OFFLINE_PILOT.md. Partial only; existing acceptance and decision gate unchanged.",
+        "2026-11-28 PR #341 code df4c2883044751ebf25ecf83890d7fd8bce77d00: extended script/verified-script gate and shot preflight share existing 1.2\u20135 s shot duration bounds and 60-shot cap; estimate from spoken words, per-line/total count guidance. Exact-readback pure pacing tests 12/12 passed (0.07 s, 6,000 count/duration combinations), feasible 450-word/180 s arithmetic example, not a video render. Three repository seam tests, full pilot/gate and VS-15 landscape integration remain unexecuted; checkout DNS failure. No entitlement or acceptance/status change.",
         "2026-11-28 PR #341 code ee24e5e58bbcf1514a25d7aceec2190c23639e94: coalesce ASR caption boundaries that collapse or are too close, preserving phrase order and line end without fabricated 1 ms overlaps. Exact GitHub blob readback standalone tests 8 passed in 0.06 s, including 2,002 ordered timestamp combinations. New timing seam regression unexecuted; full checkout DNS failure and missing Celery/Docker/Ruff; actual illustrated multi-minute render, visual legibility and alignment quality still unverified. No plan entitlement or acceptance/status change.",
         "2026-11-28 PR #341 code abde2f29ccc1e3cfef8fcb685a711f56ab829e5e: weighted measured narration cuts reserve a positive interval for each remaining shot, and timing gate rejects nonpositive shots. Exact GitHub-readback standalone tests 14 passed in 0.02 s, including 648 dense/sparse timestamp and weight combinations. Prior raw cut sequence reproduced [0, 1300, 1100, 3000] (negative 200 ms segment); candidate [0, 1300, 1301, 3000] before existing short-shot folding. Two new repository gate cases unexecuted; no actual render or full gate. No commercial limit, acceptance or status changes."
       ],

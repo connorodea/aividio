@@ -600,6 +600,70 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"topic": "tides", "mode_used": "general", "title": "Tides", "summary": "ok"})
     if path == "/v1/clips/suggest":
         return httpx.Response(200, json={"clips": [{"start_ms": 0, "end_ms": 25000, "score": 0.9, "title": "Hook"}]})
+    if path == "/v1/clips":
+        sample_clip = {
+            "job_id": "11111111-1111-4111-8111-111111111111",
+            "batch_id": "22222222-2222-4222-8222-222222222222",
+            "upload_id": "33333333-3333-4333-8333-333333333333",
+            "clip_index": 1,
+            "status": "queued",
+            "progress": 0.0,
+            "stage": None,
+            "error": None,
+            "start_ms": 0,
+            "end_ms": 21000,
+            "duration_ms": 21000,
+            "render_seconds": 21,
+            "score": 12.5,
+            "reasons": ["hook:question"],
+            "title": "Why do 90% of creators fail?",
+            "virality": {
+                "total": 90,
+                "shareability": 85,
+                "hook_strength": 95,
+                "story_quality": 90,
+                "emotional_impact": 80,
+            },
+            "hook_preview": "Why do 90% of creators fail?",
+            "transcript_text": "Why do 90% of creators fail?",
+            "caption_style": None,
+            "created_at": "2026-12-13T00:00:00Z",
+            "finished_at": None,
+            "result": None,
+        }
+        if method == "POST":
+            return httpx.Response(
+                202,
+                json={
+                    "batch_id": "22222222-2222-4222-8222-222222222222",
+                    "upload_id": "33333333-3333-4333-8333-333333333333",
+                    "name": "Magic Clips: talk.mp4",
+                    "source_duration_ms": 75000,
+                    "planned_render_seconds": 21,
+                    "clip_count": 1,
+                    "counts": {"queued": 1, "running": 0, "succeeded": 0, "failed": 0, "cancelled": 0},
+                    "progress": 0.0,
+                    "created_at": "2026-12-13T00:00:00Z",
+                    "clips": [sample_clip],
+                },
+            )
+        return httpx.Response(200, json={"clips": [sample_clip], "total": 1})
+    if path.startswith("/v1/clips/"):
+        return httpx.Response(
+            200,
+            json={
+                "batch_id": "22222222-2222-4222-8222-222222222222",
+                "upload_id": "33333333-3333-4333-8333-333333333333",
+                "name": "Magic Clips: talk.mp4",
+                "source_duration_ms": 75000,
+                "planned_render_seconds": 21,
+                "clip_count": 1,
+                "counts": {"queued": 1, "running": 0, "succeeded": 0, "failed": 0, "cancelled": 0},
+                "progress": 0.0,
+                "created_at": "2026-12-13T00:00:00Z",
+                "clips": [],
+            },
+        )
     if path == "/v1/graphql":
         return httpx.Response(200, json={"data": {"health": "ok"}})
     if path == "/v1/fish-agent/status":
@@ -1040,6 +1104,57 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
             json={"id": "d1", "name": "prod-s3", "kind": "s3", "config": {"bucket": "b"}, "enabled": True},
         )
 
+    if path == "/v1/brand-kits":
+        bk = {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "name": "Acme Brand",
+            "slug": "acme-brand",
+            "is_default": True,
+            "logo": None,
+            "colors": {
+                "primary_text_color": "#FFFFFF",
+                "stroke_color": "#000000",
+                "box_color": "#000000A0",
+                "highlight_color": "#FFE14D",
+                "font_size": None,
+                "stroke_width": None,
+                "y_ratio": None,
+            },
+            "font": None,
+            "intro_clip": None,
+            "outro_clip": None,
+            "created_at": "2026-12-10T00:00:00Z",
+            "updated_at": "2026-12-10T00:00:00Z",
+        }
+        return httpx.Response(200 if method == "GET" else 201, json=[bk] if method == "GET" else bk)
+    if path.startswith("/v1/brand-kits/"):
+        if method == "DELETE":
+            return httpx.Response(200, json={"deleted": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"})
+        return httpx.Response(
+            200,
+            json={
+                "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                "name": "Acme Brand",
+                "slug": "acme-brand",
+                "is_default": True,
+                "logo": None,
+                "colors": {
+                    "primary_text_color": "#FFFFFF",
+                    "stroke_color": "#000000",
+                    "box_color": "#000000A0",
+                    "highlight_color": "#FFE14D",
+                    "font_size": None,
+                    "stroke_width": None,
+                    "y_ratio": None,
+                },
+                "font": None,
+                "intro_clip": None,
+                "outro_clip": None,
+                "created_at": "2026-12-10T00:00:00Z",
+                "updated_at": "2026-12-10T00:00:00Z",
+            },
+        )
+
     # Parameterized render templates
     if path == "/v1/render-templates":
         tpl = {
@@ -1182,6 +1297,76 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
                 "created_at": "2026-12-13T00:00:00+00:00",
             },
         )
+
+    # Auto-reframe (VS-07-004)
+    if path == "/v1/reframe/status":
+        return httpx.Response(
+            200,
+            json={
+                "available": True,
+                "ffmpeg": True,
+                "ffprobe": True,
+                "default_detector": "builtin_skin_speaker",
+                "default_output_resolution": [1080, 1920],
+                "default_fps": 30,
+                "detectors": {
+                    "mediapipe": {"available": False, "license": "Apache-2.0", "detail": "not installed"},
+                    "builtin": {"available": True, "license": "internal", "detail": "built-in"},
+                },
+            },
+        )
+    if path == "/v1/reframe":
+        return httpx.Response(202 if method == "POST" else 200, json=job_obj if method == "POST" else [job_obj])
+    if path.startswith("/v1/reframe/"):
+        if path.endswith("/verify"):
+            return httpx.Response(200, json={"reframe": {"mode": "face_tracked", "fallback_center_crop": False}})
+        if "/files/" in path:
+            return httpx.Response(200, content=b"reframed-mp4-bytes")
+        return httpx.Response(
+            200,
+            json={
+                **job_obj,
+                "reframe": {"mode": "face_tracked", "fallback_center_crop": False},
+                "verify": {"reframe": {"mode": "face_tracked", "fallback_center_crop": False}},
+                "files": {"output.mp4": "http://test/v1/media/tok"},
+            },
+        )
+
+    # Transcript cuts & configurable per-language fillers (VS-08-001, VS-08-002)
+    if path == "/v1/transcript-cuts/fillers":
+        return httpx.Response(
+            200,
+            json={"languages": ["en", "es"], "fillers": {"en": {"words": ["um"], "phrases": ["you know"]}}},
+        )
+    if path.startswith("/v1/jobs/") and path.endswith("/transcript"):
+        return httpx.Response(
+            200,
+            json={
+                "job_id": job_obj["id"],
+                "language": "en",
+                "before_duration_ms": 6000,
+                "after_duration_ms": 4000,
+                "removed_duration_ms": 2000,
+                "words": [{"index": 0, "text": "hello", "start_ms": 100, "end_ms": 500, "kept": True}],
+            },
+        )
+    if path.startswith("/v1/jobs/") and path.endswith("/transcript/cuts/preview"):
+        return httpx.Response(
+            200,
+            json={
+                "job_id": job_obj["id"],
+                "language": "en",
+                "before_duration_ms": 6000,
+                "after_duration_ms": 4000,
+                "removed_duration_ms": 2000,
+                "max_boundary_drift_ms": 0.0,
+                "cut_list": {"segments": [], "removals": []},
+                "kept_words": [],
+                "captions": [],
+            },
+        )
+    if path.startswith("/v1/jobs/") and path.endswith("/transcript/cuts"):
+        return httpx.Response(202, json={**job_obj, "kind": "transcript_cut", "source_job_id": job_obj["id"]})
 
     # Fallback for any other JSON route
     return httpx.Response(200, json={"ok": True, "path": path})
@@ -1860,6 +2045,69 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("media download", lambda f: ["media", "download", "m1", "-o", str(f["dl"]), "--json"]),
     ("media delete", lambda f: ["media", "delete", "m1", "--yes", "--json"]),
     ("media render", lambda f: ["media", "render", "Ocean Tides", "--scene-media", "m1", "--json"]),
+    # Magic Clips
+    (
+        "magic-clips create",
+        lambda f: [
+            "magic-clips",
+            "create",
+            "33333333-3333-4333-8333-333333333333",
+            "--srt-file",
+            str(f["srt"]),
+            "--json",
+        ],
+    ),
+    ("magic-clips list", lambda f: ["magic-clips", "list", "--json"]),
+    ("magic-clips show", lambda f: ["magic-clips", "show", "22222222-2222-4222-8222-222222222222", "--json"]),
+    # Auto-reframe (VS-07-004)
+    ("reframe status", lambda f: ["reframe", "status", "--json"]),
+    ("reframe create", lambda f: ["reframe", "create", "--upload-id", "u1", "--json"]),
+    ("reframe list", lambda f: ["reframe", "list", "--json"]),
+    ("reframe show", lambda f: ["reframe", "show", "j1", "--json"]),
+    ("reframe verify", lambda f: ["reframe", "verify", "j1", "--json"]),
+    (
+        "reframe download",
+        lambda f: ["reframe", "download", "j1", "-o", str(f["tmp"] / "rf.mp4"), "--yes", "--json"],
+    ),
+    # Multimodal sources (VS-08-011)
+    ("sources url", lambda f: ["sources", "url", "https://example.com/article", "--json"]),
+    ("sources pdf", lambda f: ["sources", "pdf", "--upload-id", "u1", "--json"]),
+    ("sources social", lambda f: ["sources", "social", "1/2 Ship fast.", "--json"]),
+    ("sources audio", lambda f: ["sources", "audio", "--upload-id", "u1", "--json"]),
+    # Transcript cuts & filler removal (VS-08-001, VS-08-002)
+    ("transcript-cuts fillers", lambda f: ["transcript-cuts", "fillers", "--json"]),
+    ("transcript-cuts show", lambda f: ["transcript-cuts", "show", "j1", "--json"]),
+    ("transcript-cuts preview", lambda f: ["transcript-cuts", "preview", "j1", "--delete-words", "1,2", "--json"]),
+    ("transcript-cuts apply", lambda f: ["transcript-cuts", "apply", "j1", "--delete-words", "1,2", "--yes", "--json"]),
+    # Brand kits (VS-08-007)
+    ("brand-kits list", lambda f: ["brand-kits", "list", "--json"]),
+    ("brand-kits default", lambda f: ["brand-kits", "default", "--json"]),
+    ("brand-kits show", lambda f: ["brand-kits", "show", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--json"]),
+    ("brand-kits create", lambda f: ["brand-kits", "create", "Acme Brand", "--default", "--json"]),
+    (
+        "brand-kits update",
+        lambda f: ["brand-kits", "update", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--name", "Acme v2", "--json"],
+    ),
+    (
+        "brand-kits set-logo",
+        lambda f: ["brand-kits", "set-logo", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", str(f["logo_png"]), "--json"],
+    ),
+    (
+        "brand-kits set-font",
+        lambda f: ["brand-kits", "set-font", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", str(f["ttf"]), "--json"],
+    ),
+    (
+        "brand-kits set-intro",
+        lambda f: ["brand-kits", "set-intro", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", str(f["mp4"]), "--json"],
+    ),
+    (
+        "brand-kits set-outro",
+        lambda f: ["brand-kits", "set-outro", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", str(f["mp4"]), "--json"],
+    ),
+    (
+        "brand-kits delete",
+        lambda f: ["brand-kits", "delete", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--yes", "--json"],
+    ),
 ]
 
 
@@ -1922,6 +2170,8 @@ def sweep_env(monkeypatch, tmp_path):
     render_spec_file.write_text(json.dumps({"schema_version": "1", "tracks": []}), encoding="utf-8")
     template_rows_file = tmp_path / "template-rows.json"
     template_rows_file.write_text(json.dumps([{"title": "Hi"}]), encoding="utf-8")
+    logo_png = tmp_path / "logo.png"
+    logo_png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
     out_dir = tmp_path / "out"
     out_dir.mkdir()
     return {
@@ -1929,6 +2179,7 @@ def sweep_env(monkeypatch, tmp_path):
         "wav": wav,
         "mp4": mp4,
         "ttf": ttf,
+        "logo_png": logo_png,
         "topics": topics,
         "srt": srt,
         "cred": cred,

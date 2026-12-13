@@ -18,6 +18,7 @@ from video_studio.mcp_server import build_server  # noqa: E402
 
 VIDEO_TOOLS = {
     "create_job",
+    "create_source_job",
     "job_status",
     "job_files",
     "list_templates",
@@ -28,6 +29,9 @@ VIDEO_TOOLS = {
     "update_preset",
     "delete_preset",
     "suggest_clips",
+    "create_magic_clips",
+    "list_magic_clips",
+    "get_magic_clips_batch",
     "list_assets",
     "upload_asset",
     "delete_asset",
@@ -162,6 +166,20 @@ MEDIA_LIBRARY_TOOLS = {
     "delete_library_media",
     "create_job_with_library_media",
 }
+REFRAME_TOOLS = {
+    "reframe_status", "create_reframe", "list_reframes", "get_reframe", "get_reframe_verify",
+}  # fmt: skip
+TRANSCRIPT_CUT_TOOLS = {
+    "list_filler_words",
+    "get_job_transcript",
+    "preview_transcript_cuts",
+    "create_transcript_cut_job",
+}
+BRAND_KIT_TOOLS = {
+    "list_brand_kits", "get_brand_kit", "get_default_brand_kit", "create_brand_kit", "update_brand_kit",
+    "delete_brand_kit", "upload_brand_kit_logo", "upload_brand_kit_font", "upload_brand_kit_intro",
+    "upload_brand_kit_outro",
+}  # fmt: skip
 TOOLS = (
     VIDEO_TOOLS
     | DRAFT_AND_UPLOAD_TOOLS
@@ -180,6 +198,9 @@ TOOLS = (
     | SOCIAL_TOOLS
     | AUDIO_POLISH_TOOLS
     | MEDIA_LIBRARY_TOOLS
+    | REFRAME_TOOLS
+    | TRANSCRIPT_CUT_TOOLS
+    | BRAND_KIT_TOOLS
 )
 
 
@@ -635,3 +656,104 @@ def test_media_tools_mcp_list_and_run_and_rejects_traversal():
 
     bad = _call(server, "tools_run", name="../escape", inputs={"video": "u-1"})
     assert bad.isError
+
+
+def test_reframe_mcp_tools_and_uuid_validation():
+    api = mock.Mock()
+    uid = "11111111-2222-4333-8444-555555555555"
+    jid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    api.reframe_status.return_value = {"available": True, "default_detector": "builtin_skin_speaker"}
+    api.create_reframe.return_value = {"id": jid, "status": "queued", "kind": "auto_reframe"}
+    api.list_reframes.return_value = [{"id": jid, "status": "succeeded", "kind": "auto_reframe"}]
+    api.get_reframe.return_value = {"id": jid, "status": "succeeded", "reframe": {"mode": "face_tracked"}}
+    api.get_reframe_verify.return_value = {"reframe": {"mode": "face_tracked", "fallback_center_crop": False}}
+    server = build_server(lambda: api)
+
+    assert _json(_call(server, "reframe_status"))["available"] is True
+    created = _json(_call(server, "create_reframe", source_upload_id=uid, detector="builtin", idempotency_key="rf-1"))
+    assert created["id"] == jid
+    api.create_reframe.assert_called_once_with(
+        source_upload_id=uid,
+        source_job_id=None,
+        detector="builtin",
+        output_width=1080,
+        output_height=1920,
+        fps=30,
+        sample_fps=12.0,
+        idempotency_key="rf-1",
+    )
+    listed = _call(server, "list_reframes", limit=5)
+    assert not listed.isError and json.loads(listed.content[0].text)["id"] == jid
+    api.list_reframes.assert_called_once_with(limit=5, before=None)
+    assert _json(_call(server, "get_reframe", job_id=jid))["reframe"]["mode"] == "face_tracked"
+    assert _json(_call(server, "get_reframe_verify", job_id=jid))["reframe"]["fallback_center_crop"] is False
+
+    assert _call(server, "get_reframe", job_id="../escape").isError
+    assert _call(server, "create_reframe", source_upload_id="../escape").isError
+
+
+def test_brand_kit_mcp_crud_uploads_and_tenant_isolation(isolated_client, make_tenant, tmp_path):
+    from PIL import Image
+
+    from tests.caption_font_fixtures import TTF
+    from tests.test_brand_kit_api import _make_clip_mp4
+
+    _, owner_h = make_tenant("mcp-bk-owner")
+    _, other_h = make_tenant("mcp-bk-other")
+    owner = _server(isolated_client, owner_h)
+    other = _server(isolated_client, other_h)
+
+    created = _json(
+        _call(
+            owner,
+            "create_brand_kit",
+            name="MCP Brand",
+            is_default=True,
+            colors={"primary_text_color": "#00F5D4", "stroke_color": "#050816"},
+        )
+    )
+    kit_id = created["id"]
+    assert created["is_default"] is True
+    assert _json(_call(owner, "get_default_brand_kit"))["id"] == kit_id
+    assert _json(_call(owner, "get_brand_kit", kit_id=kit_id))["id"] == kit_id
+    assert len(_call(owner, "list_brand_kits").content) == 1
+
+    logo_path = tmp_path / "logo.png"
+    Image.new("RGBA", (128, 128), (245, 195, 24, 255)).save(logo_path, format="PNG")
+    with_logo = _json(
+        _call(
+            owner,
+            "upload_brand_kit_logo",
+            kit_id=kit_id,
+            file_path=str(logo_path),
+            position="bottom-right",
+            opacity=0.8,
+        )
+    )
+    assert with_logo["logo"]["position"] == "bottom-right"
+
+    with_font = _json(_call(owner, "upload_brand_kit_font", kit_id=kit_id, file_path=str(TTF)))
+    assert with_font["font"]["format"] == "ttf"
+
+    intro_path = _make_clip_mp4(tmp_path / "intro.mp4", duration_s=1.0, width=360, height=640)
+    outro_path = _make_clip_mp4(tmp_path / "outro.mp4", duration_s=1.0, width=360, height=640, with_audio=False)
+    assert (
+        _json(_call(owner, "upload_brand_kit_intro", kit_id=kit_id, file_path=str(intro_path)))["intro_clip"]
+        is not None
+    )
+    assert (
+        _json(_call(owner, "upload_brand_kit_outro", kit_id=kit_id, file_path=str(outro_path)))["outro_clip"]
+        is not None
+    )
+
+    updated = _json(_call(owner, "update_brand_kit", kit_id=kit_id, name="MCP Brand v2", logo_position="top-left"))
+    assert updated["name"] == "MCP Brand v2" and updated["logo"]["position"] == "top-left"
+
+    # Cross-tenant isolation -> 404 error
+    cross = _call(other, "get_brand_kit", kit_id=kit_id)
+    assert cross.isError and "404" in cross.content[0].text
+    cross_del = _call(other, "delete_brand_kit", kit_id=kit_id)
+    assert cross_del.isError and "404" in cross_del.content[0].text
+
+    deleted = _json(_call(owner, "delete_brand_kit", kit_id=kit_id))
+    assert deleted == {"deleted": kit_id}

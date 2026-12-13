@@ -47,7 +47,10 @@ VIDEO_CODEC_HINT = f"{', '.join(_first)} or {_last}"  # "H.264, HEVC, ... or Pro
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v", ".webm", ".mkv"})
 AUDIO_EXTENSIONS = frozenset({".wav", ".mp3", ".m4a", ".flac"})
 IMAGE_EXTENSIONS = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg"}
+PDF_EXTENSIONS = frozenset({".pdf"})
 EXTENSIONS = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS
+MAX_PDF_BYTES = 25 * 1024 * 1024
+MAX_PDF_PAGES = 50
 # Voiceover audio: demuxers ffprobe reports -> the format forced when ffmpeg reads the file later.
 AUDIO_CONTAINERS = {"flac": "flac", "wav": "wav", "mp3": "mp3", "mov,mp4,m4a,3gp,3g2,mj2": "mov"}
 AUDIO_FAMILY_DEMUXERS = {"flac": "flac", "wav": "wav", "mp3": "mp3", "isobmff": "mov"}
@@ -91,21 +94,37 @@ def is_audio(name: str) -> bool:
     return Path(clean_filename(name)).suffix.lower() in AUDIO_EXTENSIONS
 
 
+def is_pdf(name: str) -> bool:
+    """An upload is a PDF document when its file name ends in .pdf."""
+    return Path(clean_filename(name)).suffix.lower() in PDF_EXTENSIONS
+
+
 def upload_kind(name: str) -> str:
-    if Path(clean_filename(name)).suffix.lower() in IMAGE_EXTENSIONS:
+    suffix = Path(clean_filename(name)).suffix.lower()
+    if suffix in PDF_EXTENSIONS:
+        return "pdf"
+    if suffix in IMAGE_EXTENSIONS:
         return "image"
-    return "audio" if is_audio(name) else "video"
+    return "audio" if suffix in AUDIO_EXTENSIONS else "video"
 
 
-def check_extension(name: str, *, allow_images: bool = False) -> None:
+def check_extension(name: str, *, allow_images: bool = False, allow_pdfs: bool = False) -> None:
     suffix = Path(clean_filename(name)).suffix.lower()
     if allow_images and suffix in IMAGE_EXTENSIONS:
         return
+    if allow_pdfs and suffix in PDF_EXTENSIONS:
+        return
     if suffix not in EXTENSIONS:
         # The suffix is the caller's text, so the message lists what is accepted and does not repeat it.
+        extra: list[str] = []
+        if allow_images:
+            extra.append("a PNG/JPEG image")
+        if allow_pdfs:
+            extra.append("a PDF (.pdf)")
+        tail = f", {', '.join(extra)}" if extra else ""
         raise UploadRejected(
             f"unsupported file type; upload a video ({', '.join(sorted(VIDEO_EXTENSIONS))}) "
-            f"or a voiceover ({', '.join(sorted(AUDIO_EXTENSIONS))})" + (" or a PNG/JPEG image" if allow_images else "")
+            f"or a voiceover ({', '.join(sorted(AUDIO_EXTENSIONS))}){tail}"
         )
 
 
@@ -383,6 +402,23 @@ def inspect_upload_image(path: Path, filename: str) -> ImageInfo:
         raise UploadRejected("image requires a bounded single-frame PNG or JPEG") from exc
 
 
+@dataclass(frozen=True)
+class PdfInfo:
+    container: str = "pdf"
+    page_count: int = 0
+    duration_ms: None = None
+
+
+def inspect_upload_pdf(path: Path) -> PdfInfo:
+    from video_studio.source_inputs import SourceInputValidationError, validate_pdf_upload
+
+    try:
+        pages = validate_pdf_upload(path, max_pdf_bytes=MAX_PDF_BYTES, max_pages=MAX_PDF_PAGES)
+    except SourceInputValidationError as exc:
+        raise UploadRejected(str(exc)) from exc
+    return PdfInfo(container="pdf", page_count=pages)
+
+
 def finalize(
     part: Path,
     dest: Path,
@@ -390,11 +426,12 @@ def finalize(
     audio: bool = False,
     *,
     image_filename: str | None = None,
+    pdf: bool = False,
     require_audio: bool = True,
     require_single_aac: bool = False,
     audio_filename: str | None = None,
-) -> tuple[MediaInfo | AudioInfo | ImageInfo, str]:
-    """Check a complete video, voiceover or still image and move it into place.
+) -> tuple[MediaInfo | AudioInfo | ImageInfo | PdfInfo, str]:
+    """Check a complete video, voiceover, still image or PDF document and move it into place.
     Returns its media info and sha256.
 
     On rejection the partial file is deleted and UploadRejected is raised.
@@ -402,7 +439,9 @@ def finalize(
     import hashlib
 
     try:
-        if image_filename is not None:
+        if pdf:
+            media = inspect_upload_pdf(part)
+        elif image_filename is not None:
             media = inspect_upload_image(part, image_filename)
         elif audio:
             family = sniff_audio(part)
@@ -461,6 +500,7 @@ def uses_upload(upload_id):
             func.jsonb_exists(cast(Job.options["_source_pins"], JSONB), cast(ref, String)),
         ),
         Job.options["voiceover_upload_id"].as_string() == ref,
+        Job.options["source"]["upload_id"].as_string() == ref,
         and_(
             Job.kind == CREATIVE_RENDER_KIND,
             creative_cues.contains(

@@ -70,7 +70,9 @@ def test_reconciled_money_estimates_and_providers_are_kept_apart(client, make_te
     tenant, h = make_tenant()
     _make_a_job(client, h, model)
     with session_scope() as db:
-        action = db.execute(select(AgentAction).where(AgentAction.tool == "create_job")).scalars().all()[-1]
+        action = db.execute(
+            select(AgentAction).where(AgentAction.tool == "create_job", AgentAction.tenant_id == uuid.UUID(str(tenant)))
+        ).scalar_one()
         db.get(Job, action.job_id).result = {"research": {"cost_usd": 0.02}, "media_cost_usd": 0.1}
         db.add(
             Job(tenant_id=uuid.UUID(str(tenant)), topic="by hand", result={"metadata": {"title": "x", "cost_usd": 0.5}})

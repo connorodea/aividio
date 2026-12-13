@@ -4,7 +4,7 @@ A render is a pure function of (timeline, referenced asset files). Nothing else.
 """
 
 from collections.abc import Mapping
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -280,6 +280,11 @@ class Timeline(BaseModel):
     # Both None (the default) keep the template's static captions in the bundled or effects-pack font.
     caption_preset: CaptionPreset | None = None
     caption_font: CaptionFont | None = None
+    # Cut manifest metadata populated for uploaded-video and transcript-cut jobs (VS-08-001, VS-08-002).
+    before_duration_ms: int | None = None
+    after_duration_ms: int | None = None
+    removed_duration_ms: int | None = None
+    cut_list: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _check_refs(self) -> "Timeline":

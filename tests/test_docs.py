@@ -92,6 +92,9 @@ def test_readme_env_vars_and_cli_commands_exist_in_the_repo():
         "localize": ("translate", "subtitles", "dub"),
         "catalog": ("commands",),
         "destinations": ("destinations", "serve", "ingest"),
+        "magic_clips": ("magic-clips",),
+        "transcript_cuts": ("transcript-cuts",),
+        "brand_kits": ("brand-kits",),
     }
     missing_groups = sorted(cmd for g in GROUP_MODULES for cmd in group_commands.get(g, (g,)) if cmd not in subcommands)
     assert missing_groups == [], f"README CLI section omits command groups: {missing_groups}"

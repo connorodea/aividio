@@ -35,7 +35,15 @@ def test_job_outputs_uploaded_and_links_presigned(client, make_tenant, s3_settin
     prefix = f"tenants/{tenant_id}/jobs/{job['id']}/"
     assert keys == {
         prefix + n
-        for n in ("output.mp4", "captions.srt", "captions.vtt", "timeline.json", "metadata.json", "cover.jpg")
+        for n in (
+            "output.mp4",
+            "captions.srt",
+            "captions.vtt",
+            "timeline.json",
+            "metadata.json",
+            "cover.jpg",
+            "verify.json",
+        )
     }
     links = client.get(f"/v1/jobs/{job['id']}/files", headers=h).json()["files"]
     assert "X-Amz-Signature=" in links["output.mp4"] and prefix + "output.mp4" in links["output.mp4"]

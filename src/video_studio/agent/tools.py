@@ -88,6 +88,9 @@ class CreateJob(_Params):
     channel_id: uuid.UUID | None = Field(default=None, description="a channel profile id; fills options left out")
     preset_id: uuid.UUID | None = Field(default=None, description="a preset id; fills options left out")
     brand_kit_id: uuid.UUID | None = Field(default=None, description="a brand kit id; fills options left out")
+    brand_kit: uuid.UUID | Literal["default"] | None = Field(
+        default=None, description="a brand kit id or 'default' for the tenant default kit"
+    )
     scene_media_ids: list[uuid.UUID] | None = Field(
         default=None, min_length=1, max_length=40, description="tenant media library IDs to use as scene visuals"
     )
@@ -168,6 +171,26 @@ class CaptionUpload(_Params):
         default=None, description="pause pace preset; overrides silence_threshold_ms"
     )
     remove_fillers: bool = True
+    filler_words: list[str] = Field(
+        default_factory=list,
+        max_length=100,
+        description="extra single-word or multi-word filler phrases to remove for this video",
+    )
+    replace_default_fillers: bool = Field(
+        default=False,
+        description="when true, remove only filler_words instead of the language's built-in fillers",
+    )
+    filler_language: str | None = Field(
+        default=None,
+        pattern=r"^[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})?$",
+        description="language tag for built-in filler list; defaults to detected or requested language",
+    )
+    max_phrase_gap_ms: int = Field(
+        default=300,
+        ge=0,
+        le=2000,
+        description="max inter-word gap in ms for multi-word filler phrases",
+    )
     remove_bad_takes: bool | None = Field(
         default=None, description="cut abandoned takes and keep the last; left out, follows remove_fillers"
     )

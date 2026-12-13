@@ -316,3 +316,26 @@ the model to send that caption's present words.
 | `GET /v1/media/items/{media_id}` | none | Inspecting one reusable tenant media library asset is exposed via the CLI (`media show`) and MCP (`get_library_media`). |
 | `GET /v1/media/items/{media_id}/content` | none | Binary tenant media library download stays on the CLI (`media download`) and MCP (`download_library_media`). |
 | `DELETE /v1/media/items/{media_id}` | none | Deleting reusable tenant media library assets is driven via the CLI (`media delete`) and MCP (`delete_library_media`). |
+| `POST /v1/clips` | none | Magic Clips long-video-to-shorts generation is driven via the CLI (`magic-clips create`) and MCP (`create_magic_clips`). |
+| `GET /v1/clips` | none | Listing Magic Clips child jobs sorted by score is exposed via the CLI (`magic-clips list`) and MCP (`list_magic_clips`). |
+| `GET /v1/clips/{batch_id}` | none | Inspecting a Magic Clips batch and its child jobs is exposed via the CLI (`magic-clips show`) and MCP (`get_magic_clips_batch`). |
+| `GET /v1/reframe/status` | none | Auto-reframe detector and FFmpeg availability probe is exposed via the CLI (`reframe status`) and MCP (`reframe_status`). |
+| `POST /v1/reframe` | none | Face-tracking 9:16 auto-reframe job creation is driven via the CLI (`reframe create`) and MCP (`create_reframe`). |
+| `GET /v1/reframe` | none | Listing tenant auto-reframe jobs is exposed via the CLI (`reframe list`) and MCP (`list_reframes`). |
+| `GET /v1/reframe/{job_id}` | none | Inspecting one auto-reframe job and its telemetry is exposed via the CLI (`reframe show`) and MCP (`get_reframe`). |
+| `GET /v1/reframe/{job_id}/verify` | none | Reading auto-reframe `verify.json` telemetry is exposed via the CLI (`reframe verify`) and MCP (`get_reframe_verify`). |
+| `GET /v1/reframe/{job_id}/files/{filename}` | none | Binary auto-reframe artifact download stays on the CLI (`reframe download`) and HTTP API. |
+| `GET /v1/transcript-cuts/fillers` | none | Inspecting per-language default filler word lexicons is exposed via the CLI (`transcript-cuts fillers`) and MCP (`list_filler_words`). |
+| `GET /v1/jobs/{job_id}/transcript` | none | Inspecting a finished upload job's indexed words and cut status is exposed via the CLI (`transcript-cuts show`) and MCP (`get_job_transcript`). |
+| `POST /v1/jobs/{job_id}/transcript/cuts/preview` | none | Dry-run previewing transcript word and filler cuts is driven via the CLI (`transcript-cuts preview`) and MCP (`preview_transcript_cuts`). |
+| `POST /v1/jobs/{job_id}/transcript/cuts` | none | Queuing a frame-synced transcript-cut child job is driven via the CLI (`transcript-cuts apply`) and MCP (`create_transcript_cut_job`). |
+| `POST /v1/brand-kits` | none | Creating tenant brand kits is driven via the CLI (`brand-kits create`) and MCP (`create_brand_kit`). |
+| `GET /v1/brand-kits` | none | Listing tenant brand kits is exposed via the CLI (`brand-kits list`) and MCP (`list_brand_kits`). |
+| `GET /v1/brand-kits/default` | none | Reading the tenant's default brand kit is exposed via the CLI (`brand-kits default`) and MCP (`get_default_brand_kit`). |
+| `GET /v1/brand-kits/{kit_id}` | none | Inspecting one tenant brand kit is exposed via the CLI (`brand-kits show`) and MCP (`get_brand_kit`). |
+| `PATCH /v1/brand-kits/{kit_id}` | none | Updating tenant brand kit settings is driven via the CLI (`brand-kits update`) and MCP (`update_brand_kit`). |
+| `DELETE /v1/brand-kits/{kit_id}` | none | Deleting a tenant brand kit is driven via the CLI (`brand-kits delete`) and MCP (`delete_brand_kit`). |
+| `PUT /v1/brand-kits/{kit_id}/logo` | none | Uploading a binary RGBA logo image for a brand kit stays on the CLI (`brand-kits set-logo`) and MCP (`upload_brand_kit_logo`). |
+| `PUT /v1/brand-kits/{kit_id}/font` | none | Uploading a binary `.ttf`/`.otf` font file for a brand kit stays on the CLI (`brand-kits set-font`) and MCP (`upload_brand_kit_font`). |
+| `PUT /v1/brand-kits/{kit_id}/intro` | none | Uploading a binary intro bumper video clip for a brand kit stays on the CLI (`brand-kits set-intro`) and MCP (`upload_brand_kit_intro`). |
+| `PUT /v1/brand-kits/{kit_id}/outro` | none | Uploading a binary outro bumper video clip for a brand kit stays on the CLI (`brand-kits set-outro`) and MCP (`upload_brand_kit_outro`). |

@@ -69,6 +69,7 @@ KINDS = (
     "film_shot_preview",
     "film_shot_render",
     "tool_run",
+    "auto_reframe",
     TIMELINE_RENDER_KIND,
 )
 WHISPER_MODELS = ("tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en")
@@ -1145,6 +1146,12 @@ def run_tool(ctx: Context) -> dict:
     return run_tool_context(ctx)
 
 
+def run_auto_reframe(ctx: Context) -> dict:
+    from video_studio.reframe_api import run_reframe_context
+
+    return run_reframe_context(ctx)
+
+
 def run_timeline_render(ctx: Context) -> dict:
     from video_studio.render_spec_job import run
 
@@ -1196,6 +1203,7 @@ RUNNERS = {
     "film_shot_preview": _run_film,
     "film_shot_render": _run_film,
     "tool_run": run_tool,
+    "auto_reframe": run_auto_reframe,
 }
 
 

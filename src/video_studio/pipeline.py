@@ -1086,6 +1086,7 @@ def run_pipeline(
     tenant_id: object | None = None,
     job_id: object | None = None,
     library_media: dict | None = None,
+    brand_kit_id: object | None = None,
 ) -> dict:
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
     (the job id), so a job keeps its look across retries while different jobs vary. `look` holds the job's
@@ -1219,6 +1220,16 @@ def run_pipeline(
             from video_studio.research.cards import SOURCES_CARD_MS
 
             tail += SOURCES_CARD_MS
+        if brand_kit_id is not None and tenant_id is not None:
+            from video_studio.brand_kit import BrandKitError, brand_kit_root, get_brand_kit
+
+            try:
+                _kit = get_brand_kit(brand_kit_root(settings.data_dir), str(tenant_id), str(brand_kit_id))
+            except BrandKitError as exc:
+                raise RenderError(str(exc)) from exc
+            tail += (_kit.intro_clip.duration_ms if _kit.intro_clip is not None else 0) + (
+                _kit.outro_clip.duration_ms if _kit.outro_clip is not None else 0
+            )
         parts: list[Path] = []
         pauses = script.pauses()
         total = script.lead_ms
@@ -1280,6 +1291,19 @@ def run_pipeline(
             tl = _with_research_cards(tl, job_dir, sheet, script.title, raw.get("claims", [])[: len(script.sentences)])
         if captions is not None:
             tl = with_caption_choice(tl, job_dir, captions)
+        if brand_kit_id is not None and tenant_id is not None:
+            from video_studio.brand_kit import BrandKitError, apply_brand_kit_to_timeline, brand_kit_root
+
+            try:
+                tl = apply_brand_kit_to_timeline(
+                    brand_kit_root(settings.data_dir),
+                    tenant_id=str(tenant_id),
+                    timeline=tl,
+                    job_dir=job_dir,
+                    kit_id=str(brand_kit_id),
+                )
+            except BrandKitError as exc:
+                raise RenderError(str(exc)) from exc
         _write_json(tl_path, tl.model_dump(mode="json"))
     tl = Timeline.model_validate_json(tl_path.read_text())
 
@@ -1341,6 +1365,8 @@ def run_pipeline(
     summary.update(
         {"sha256": _sha256(out), "captions": len(tl.captions()), "scenes": len(tl.visuals()), "title": script.title}
     )
+    if brand_kit_id is not None:
+        summary["brand_kit_id"] = str(brand_kit_id)
     if sheet is not None:
         summary["research"] = _research_summary(job_dir, sheet)
     if (

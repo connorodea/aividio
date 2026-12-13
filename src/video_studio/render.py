@@ -636,7 +636,7 @@ def render(
     work_dir.mkdir(parents=True, exist_ok=True)
     if (strict_video_assets or creative_overlay is not None) and tl.effects is not None and tl.effects.beat_sync:
         raise RenderError("beat snapping is not supported for strict footage or creative overlays")
-    fx = fxmod.usable_effects(tl.effects, effects_root)
+    fx = fxmod.usable_effects(tl.effects, effects_root, fallback_root=asset_root)
     if tl.effects and len(tl.effects.transitions) != (len(fx.transitions) if fx else 0):
         # Files can disappear between planning and rendering. Replace just the lost picture
         # transitions, preserving explicit native cuts and the rest of the pack.
@@ -649,7 +649,7 @@ def render(
             and not (fx and fx.covers_cut(v.start_ms))
         ]
         tl = tl.model_copy(update={"cuts": [*tl.cuts, *missing]})
-    tl = fxmod.beat_snapped_timeline(tl.model_copy(update={"effects": fx}), fx, effects_root)
+    tl = fxmod.beat_snapped_timeline(tl.model_copy(update={"effects": fx}), fx, effects_root, fallback_root=asset_root)
     fx = tl.effects
     visuals = _check_visual_coverage(tl)
     fps = tl.fps
@@ -744,7 +744,7 @@ def render(
     # per CPU, and ~20 inputs x 2 concurrent jobs exhausts the worker's pids limit (EAGAIN).
     for a in audio:
         inputs += ["-threads", "1", "-protocol_whitelist", "file", "-i", str(asset_root / tl.asset(a.asset_id).path)]
-    caption_font = fxmod.font_path(fx, effects_root)
+    caption_font = fxmod.font_path(fx, effects_root, fallback_root=asset_root)
     if tl.caption_font is not None:
         custom = asset_root / tl.caption_font.path
         if custom.is_file():
@@ -777,9 +777,9 @@ def render(
     inputs += creative_inputs
     first_fx = creative_index + int(bool(creative_inputs))
     fx_graph = fxmod.Graph()
-    if fx is not None and effects_root is not None and fxmod.has_video(fx):
+    if fx is not None and fxmod.has_video(fx):
         # Grade, transitions and textures go under the captions so the text stays clean and readable.
-        v_label = fxmod.video_graph(tl, fx, effects_root, "0:v", first_fx, fx_graph)
+        v_label = fxmod.video_graph(tl, fx, effects_root, "0:v", first_fx, fx_graph, fallback_root=asset_root)
         filters += fx_graph.filters
         fx_graph.filters = []
     if creative_inputs:
@@ -816,14 +816,14 @@ def render(
             f"atrim=0:{a.duration_ms / 1000:.3f},adelay={delay_arg},volume={a.gain_db}dB[a{i}]"
         )
         a_labels.append(f"[a{i}]")
-    if fx is not None and effects_root is not None and fxmod.has_audio(fx):
+    if fx is not None and fxmod.has_audio(fx):
         if a_labels:
             mix = f"amix=inputs={len(a_labels)}:normalize=0" if len(a_labels) > 1 else "anull"
             filters.append(f"{''.join(a_labels)}{mix}[speech]")
         else:
             filters.append(f"anullsrc=r={audio_sample_rate}:cl={cl_layout},atrim=0:{total_s:.3f}[speech]")
         # Graph input numbers continue after the video effects' inputs, so the base index is the same.
-        mixed = fxmod.audio_graph(tl, fx, effects_root, "speech", first_fx, fx_graph)
+        mixed = fxmod.audio_graph(tl, fx, effects_root, "speech", first_fx, fx_graph, fallback_root=asset_root)
         filters += fx_graph.filters
         filters.append(f"[{mixed}]apad,atrim=0:{total_s:.3f}[aout]")
     elif a_labels:
