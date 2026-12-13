@@ -501,4 +501,11 @@ def deliver_due(settings: Settings) -> int:
         # The URL can carry the tenant's own token, so it is not logged.
         log.info("webhook %s attempt %d: %s (%s)", item["id"], item["attempts"], status, code or error)
     stage_count = deliver_stage_due(settings)
-    return len(claimed) + stage_count
+    sub_count = 0
+    try:
+        from video_studio.automation_api import deliver_due_subscriptions
+
+        sub_count = deliver_due_subscriptions(settings, transport=_test_transport)
+    except Exception:
+        log.warning("automation subscription webhook pass failed", exc_info=True)
+    return len(claimed) + stage_count + sub_count

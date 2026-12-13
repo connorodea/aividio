@@ -316,6 +316,8 @@ def billing_plans_catalog(settings: Any) -> list[dict[str, Any]]:
         except ValueError:
             pass
 
+    from video_studio.quotas import allowed_resolutions_for_plan
+
     checkout_enabled = bool(getattr(settings, "stripe_secret_key", "").strip())
     entries: list[dict[str, Any]] = []
     for plan_id, default_name, price_attr, lookup_attr, default_lookup in (
@@ -341,6 +343,8 @@ def billing_plans_catalog(settings: Any) -> list[dict[str, Any]]:
                     "max_upload_bytes": plan_obj.max_upload_bytes,
                     "max_upload_seconds": plan_obj.max_upload_seconds,
                     "max_upload_storage_bytes": plan_obj.max_upload_storage_bytes,
+                    "max_export_resolution": plan_obj.max_export_resolution,
+                    "allowed_export_resolutions": list(allowed_resolutions_for_plan(plan_obj)),
                 },
             }
         )

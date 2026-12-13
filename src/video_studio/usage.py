@@ -1,12 +1,13 @@
 """Usage for quota checks, derived from the jobs table (one source of truth, no counters to drift)."""
 
 import uuid
+from dataclasses import replace
 from datetime import datetime
 
 from sqlalchemy import and_, case, or_, select
 from sqlalchemy.orm import Session
 
-from video_studio.config import Settings
+from video_studio.config import Settings, get_settings
 from video_studio.db import Job, JobStatus, Tenant
 from video_studio.quotas import PLANS, Decision, Plan, Usage, billing_period_start, charge, check_admission
 
@@ -16,8 +17,20 @@ MAGIC_CLIP_KIND = "magic_clip"
 RESERVED_RENDER_MS = "_reserved_render_ms"
 
 
-def plan_for(tenant: Tenant) -> Plan:
-    return PLANS.get(tenant.plan, PLANS["free"])
+def plan_for(tenant: Tenant, settings: Settings | None = None) -> Plan:
+    base = PLANS.get(tenant.plan, PLANS["free"])
+    cfg = settings if settings is not None else get_settings()
+    plan_key = base.name
+    updates: dict[str, object] = {}
+    vid_override = getattr(cfg, f"max_video_seconds_{plan_key}", None)
+    if vid_override is not None:
+        updates["max_video_seconds"] = int(vid_override)
+        if base.max_upload_seconds < int(vid_override):
+            updates["max_upload_seconds"] = int(vid_override)
+    res_override = getattr(cfg, f"max_export_resolution_{plan_key}", None)
+    if res_override is not None:
+        updates["max_export_resolution"] = res_override
+    return replace(base, **updates) if updates else base
 
 
 def edit_export_limit_ms(tenant: Tenant, settings: Settings) -> int:

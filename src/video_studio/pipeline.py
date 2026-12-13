@@ -732,8 +732,18 @@ def plan_timeline(
         )
     if cues is None:
         cues = []
-        for sentence, (start, dur) in zip(script.sentences, spans, strict=True):
-            cues.extend(cues_for_sentence(sentence, start, dur, template.words_per_caption))
+        for idx, (sentence, (start, dur)) in enumerate(zip(script.sentences, spans, strict=True)):
+            caption_text = sentence
+            if (
+                script.speakers is not None
+                and script.speaker_voices is not None
+                and script.show_speaker_labels
+                and idx < len(script.speakers)
+            ):
+                spk_info = script.speaker_voices.get(script.speakers[idx])
+                if spk_info and spk_info.get("name"):
+                    caption_text = f"{spk_info['name']}: {sentence}"
+            cues.extend(cues_for_sentence(caption_text, start, dur, template.words_per_caption))
         cues = merge_short(cues)
     for c in cues:
         words = [CaptionWord(text=t, start_ms=a, end_ms=b) for t, a, b in c.words] if c.words else None
@@ -989,15 +999,17 @@ def _research_summary(job_dir: Path, sheet) -> dict:
 
 
 def _truncated(script: Script, n: int) -> Script:
-    """The first n sentences, with their scenes, pauses and the notes of the scenes that remain."""
+    """The first n sentences, with their scenes, pauses, speakers and the notes of the scenes that remain."""
     scenes = script.scenes[:n] if script.scenes is not None else None
     notes = script.notes[: scenes[-1] + 1] if script.notes is not None and scenes else script.notes
+    speakers = script.speakers[:n] if script.speakers is not None else None
     return replace(
         script,
         sentences=script.sentences[:n],
         scenes=scenes,
         pauses_ms=script.pauses_ms[:n] if script.pauses_ms is not None else None,
         notes=notes,
+        speakers=speakers,
     )
 
 
@@ -1159,6 +1171,7 @@ def run_pipeline(
     job_id: object | None = None,
     library_media: dict | None = None,
     brand_kit_id: object | None = None,
+    speaker_tts_factory: Callable[[str, float], TTSProvider] | None = None,
 ) -> dict:
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
     (the job id), so a job keeps its look across retries while different jobs vary. `look` holds the job's
@@ -1242,6 +1255,12 @@ def run_pipeline(
         pauses_ms=raw.get("pauses_ms"),
         lead_ms=raw.get("lead_ms") or 0,
         notes=raw.get("notes"),
+        speakers=raw.get("speakers"),
+        speaker_voices=raw.get("speaker_voices"),
+        sources=raw.get("sources"),
+        dialogue_mode=raw.get("dialogue_mode"),
+        description=raw.get("description"),
+        show_speaker_labels=bool(raw.get("show_speaker_labels", True)),
     )
 
     checkpoint("media")
@@ -1292,6 +1311,10 @@ def run_pipeline(
             from video_studio.research.cards import SOURCES_CARD_MS
 
             tail += SOURCES_CARD_MS
+        elif script.sources:
+            from video_studio.dialogue import NEWS_SOURCES_CARD_MS
+
+            tail += NEWS_SOURCES_CARD_MS
         if brand_kit_id is not None and tenant_id is not None:
             from video_studio.brand_kit import BrandKitError, brand_kit_root, get_brand_kit
 
@@ -1305,29 +1328,70 @@ def run_pipeline(
         parts: list[Path] = []
         pauses = script.pauses()
         total = script.lead_ms
+        speaker_tts_cache: dict[tuple[str, float], TTSProvider] = {}
+        used_speakers: dict[str, dict] = {}
+        line_speakers: list[str] = []
+        first_wav_params: tuple[int, int, int] | None = None
         for i, s in enumerate(script.sentences):
             report("narration", i / len(script.sentences), f"line {i + 1}/{len(script.sentences)}")
-            part = providers.tts.synthesize(s, job_dir / "audio" / f"line_{i:02d}.wav")
+            line_tts = providers.tts
+            spk_id: str | None = None
+            if (
+                script.speakers is not None
+                and script.speaker_voices is not None
+                and speaker_tts_factory is not None
+                and i < len(script.speakers)
+            ):
+                spk_id = script.speakers[i]
+                spk_cfg = script.speaker_voices[spk_id]
+                key = (str(spk_cfg["voice"]), float(spk_cfg.get("speed", 1.0)))
+                if key not in speaker_tts_cache:
+                    speaker_tts_cache[key] = speaker_tts_factory(key[0], key[1])
+                line_tts = speaker_tts_cache[key]
+                used_speakers[spk_id] = {**spk_cfg, **tts_provenance(line_tts)}
+            part = line_tts.synthesize(s, job_dir / "audio" / f"line_{i:02d}.wav")
             dur = wav_duration_ms(part)
             if dur <= 0:
                 raise ProviderError(f"TTS produced empty audio for {part.name}", retryable=True)
+            if used_speakers:
+                import wave
+
+                if first_wav_params is None:
+                    with wave.open(str(part), "rb") as w_in:
+                        first_wav_params = (w_in.getnchannels(), w_in.getsampwidth(), w_in.getframerate())
+                else:
+                    from video_studio.dialogue import ensure_wav_format
+
+                    ensure_wav_format(
+                        part,
+                        channels=first_wav_params[0],
+                        sampwidth=first_wav_params[1],
+                        sample_rate=first_wav_params[2],
+                    )
+                    dur = wav_duration_ms(part)
             projected = total + (GAP_MS + pauses[i - 1] if parts else 0) + dur
             # Always keep the first sentence; stop before a sentence that would push past the plan's length.
             if max_duration_ms is not None and parts and projected + tail > max_duration_ms:
                 script = _truncated(script, i)
                 if sheet is not None:
                     _check_truncated(sheet, script.sentences, raw.get("claims", [])[:i])
-                kept = {k: getattr(script, k) for k in ("sentences", "scenes", "pauses_ms", "notes")}
+                kept = {k: getattr(script, k) for k in ("sentences", "scenes", "pauses_ms", "notes", "speakers")}
                 _write_json(script_path, {**raw, **kept, "truncated_to_ms": max_duration_ms})
                 media = media[: len(scene_starts(script))]
                 _write_json(media_path, media)
                 break
             parts.append(part)
+            if spk_id is not None:
+                line_speakers.append(spk_id)
             total = projected
         spans = concat_wavs(parts, narration, pauses_ms=pauses[: len(parts)], lead_ms=script.lead_ms)
         narrator = tts_provenance(providers.tts)
+        extra_narr: dict = {}
+        if used_speakers:
+            extra_narr = {"speakers": used_speakers, "line_speakers": line_speakers}
         _write_json(
-            narr_meta, {"spans": spans, "sha256": _sha256(narration), "provider": narrator["engine"], **narrator}
+            narr_meta,
+            {"spans": spans, "sha256": _sha256(narration), "provider": narrator["engine"], **narrator, **extra_narr},
         )
     narr = json.loads(narr_meta.read_text())
 
@@ -1361,6 +1425,13 @@ def run_pipeline(
         )
         if sheet is not None:
             tl = _with_research_cards(tl, job_dir, sheet, script.title, raw.get("claims", [])[: len(script.sentences)])
+        elif script.sources:
+            from video_studio.dialogue import NewsSource, add_news_sources_card, build_news_description
+
+            parsed_sources = [NewsSource.model_validate(s) for s in script.sources]
+            desc_text = script.description or build_news_description(script.title, [], [], parsed_sources)
+            (job_dir / "description.txt").write_text(desc_text, encoding="utf-8")
+            tl = add_news_sources_card(tl, parsed_sources)
         if captions is not None:
             tl = with_caption_choice(tl, job_dir, captions)
         if brand_kit_id is not None and tenant_id is not None:
@@ -1441,6 +1512,15 @@ def run_pipeline(
         summary["brand_kit_id"] = str(brand_kit_id)
     if sheet is not None:
         summary["research"] = _research_summary(job_dir, sheet)
+    if script.dialogue_mode is not None:
+        summary["dialogue"] = {
+            "mode": script.dialogue_mode,
+            "speakers": list(script.speaker_voices.keys()) if script.speaker_voices else [],
+            "voices": {k: v["voice"] for k, v in (script.speaker_voices or {}).items()},
+            "turns": len(script.sentences),
+            "sources": len(script.sources or []),
+            "description_file": "description.txt" if (job_dir / "description.txt").is_file() else None,
+        }
     if (
         derived
         and raw.get("provider") == "director"

@@ -399,3 +399,56 @@ the model to send that caption's present words.
 | `DELETE /v1/research/sources/{source_ref}` | none | Deleting a stored research source is exposed via the CLI (`sources delete`) and MCP (`delete_research_source`). |
 | `POST /v1/research/claims/verify` | none | Verifying claim-to-source links with excerpts and checksums is exposed via the CLI (`sources verify-claims`) and MCP (`verify_research_claims`). |
 | `POST /v1/research/originality/check` | none | Running channel-history repetition and verbatim source-copy originality checks is exposed via the CLI (`sources check-originality`) and MCP (`check_research_originality`). |
+| `GET /v1/dialogues/voices` | none | Listing valid speaker voices and presets for multi-speaker dialogue/news scripts is exposed via the CLI (`dialogues voices`) and MCP (`list_dialogue_voices`). |
+| `POST /v1/dialogues` | none | Creating a multi-speaker dialogue or source-cited AI news script is driven via the CLI (`dialogues create`) and MCP (`create_dialogue`). |
+| `GET /v1/dialogues` | none | Listing tenant dialogue and AI news scripts is exposed via the CLI (`dialogues list`) and MCP (`list_dialogues`). |
+| `GET /v1/dialogues/{dialogue_id}` | none | Inspecting a tenant dialogue script is exposed via the CLI (`dialogues show`) and MCP (`get_dialogue`). |
+| `PATCH /v1/dialogues/{dialogue_id}` | none | Updating a tenant dialogue script is driven via the CLI (`dialogues edit`) and MCP (`update_dialogue`). |
+| `DELETE /v1/dialogues/{dialogue_id}` | none | Deleting a tenant dialogue script is driven via the CLI (`dialogues delete`) and MCP (`delete_dialogue`). |
+| `POST /v1/dialogues/{dialogue_id}/render` | none | Queuing a multi-speaker video render from a dialogue script is driven via the CLI (`dialogues render`) and MCP (`render_dialogue`). |
+| `GET /v1/exports/capabilities` | none | Inspecting plan-scoped export resolutions (1080p/1440p/2160p), frame rates, presets, and duration caps is exposed via the CLI (`exports capabilities`) and MCP (`export_capabilities`). |
+| `GET /v1/motion-graphics/templates` | none | Listing bundled motion-graphics templates is exposed via the CLI (`motion-graphics templates`) and MCP (`list_motion_graphics_templates`). |
+| `GET /v1/motion-graphics/templates/{template_id}` | none | Inspecting one motion-graphics template schema and variants is exposed via the CLI (`motion-graphics template`) and MCP (`get_motion_graphics_template`). |
+| `POST /v1/motion-graphics/validate` | none | Validating a declarative motion-graphics scene spec is driven via the CLI (`motion-graphics validate`) and MCP (`validate_motion_graphics_spec`). |
+| `POST /v1/motion-graphics/scenes` | none | Creating a tenant-owned motion-graphics scene is driven via the CLI (`motion-graphics create`) and MCP (`create_motion_graphics_scene`). |
+| `GET /v1/motion-graphics/scenes` | none | Listing tenant motion-graphics scenes is exposed via the CLI (`motion-graphics list`) and MCP (`list_motion_graphics_scenes`). |
+| `GET /v1/motion-graphics/scenes/{scene_id}` | none | Inspecting one tenant motion-graphics scene is exposed via the CLI (`motion-graphics show`) and MCP (`get_motion_graphics_scene`). |
+| `PATCH /v1/motion-graphics/scenes/{scene_id}` | none | Updating a tenant motion-graphics scene is driven via the CLI (`motion-graphics update`) and MCP (`update_motion_graphics_scene`). |
+| `DELETE /v1/motion-graphics/scenes/{scene_id}` | none | Deleting a tenant motion-graphics scene and its artifacts is driven via the CLI (`motion-graphics delete`) and MCP (`delete_motion_graphics_scene`). |
+| `POST /v1/motion-graphics/scenes/{scene_id}/preview` | none | Rendering a PNG preview frame for a motion-graphics scene is driven via the CLI (`motion-graphics preview`) and MCP (`preview_motion_graphics_scene`). |
+| `POST /v1/motion-graphics/scenes/{scene_id}/render` | none | Rendering an H.264+AAC MP4 for a motion-graphics scene is driven via the CLI (`motion-graphics render`) and MCP (`render_motion_graphics_scene`). |
+| `GET /v1/motion-graphics/scenes/{scene_id}/artifacts/{filename}` | none | Binary motion-graphics artifact download (`output.mp4`, `preview.png`) stays on the CLI (`motion-graphics download`) and HTTP API. |
+| `GET /v1/gallery/samples` | none | Listing first-party curated example gallery samples is exposed via the CLI (`gallery list`) and MCP (`list_gallery_samples`). |
+| `GET /v1/gallery/samples/{sample_id}` | none | Inspecting one curated example gallery sample and its provenance is exposed via the CLI (`gallery show`) and MCP (`get_gallery_sample`). |
+| `GET /v1/gallery/samples/{sample_id}/poster.png` | none | Binary PNG gallery sample poster download stays on the CLI (`gallery poster`) and HTTP API. |
+| `GET /v1/gallery/samples/{sample_id}/video` | none | Binary MP4 gallery sample video download stays on the CLI (`gallery video`) and HTTP API. |
+| `POST /v1/gallery/samples/{sample_id}/prefill` | none | Building a 'Use this' job prefill payload from a gallery sample is exposed via the CLI (`gallery use`) and MCP (`prefill_gallery_sample`). |
+| `POST /v1/gallery/remixes` | none | Creating a tenant-isolated remix project from a gallery sample is driven via the CLI (`gallery remix create`) and MCP (`create_gallery_remix`). |
+| `GET /v1/gallery/remixes` | none | Listing tenant gallery remixes is exposed via the CLI (`gallery remix list`) and MCP (`list_gallery_remixes`). |
+| `GET /v1/gallery/remixes/{remix_id}` | none | Inspecting one tenant gallery remix is exposed via the CLI (`gallery remix show`) and MCP (`get_gallery_remix`). |
+| `PATCH /v1/gallery/remixes/{remix_id}` | none | Updating a tenant gallery remix is driven via the CLI (`gallery remix update`) and MCP (`update_gallery_remix`). |
+| `DELETE /v1/gallery/remixes/{remix_id}` | none | Deleting a tenant gallery remix is driven via the CLI (`gallery remix delete`) and MCP (`delete_gallery_remix`). |
+| `POST /v1/gallery/remixes/{remix_id}/render` | none | Rendering a verified 1080x1920 MP4 for a tenant gallery remix is driven via the CLI (`gallery remix render`) and MCP (`render_gallery_remix`). |
+| `GET /v1/gallery/remixes/{remix_id}/video` | none | Binary MP4 gallery remix download stays on the CLI (`gallery remix download`) and HTTP API. |
+| `GET /v1/gallery/remixes/{remix_id}/verify` | none | Reading verification and provenance reports for a rendered gallery remix is exposed via the CLI (`gallery remix verify`) and MCP (`get_gallery_remix_verify`). |
+| `GET /v1/integrations/connectors` | none | Listing Zapier, Make, and n8n connector metadata is exposed via the CLI (`integrations connectors`) and MCP (`list_integration_connectors`). |
+| `GET /v1/integrations/connectors/{connector}` | none | Exporting one Zapier, Make, or n8n connector bundle is exposed via the CLI (`integrations export`) and MCP (`get_integration_connector`). |
+| `POST /v1/integrations/connectors/validate` | none | Validating automation connector bundles against live OpenAPI routes is driven via the CLI (`integrations validate`) and MCP (`validate_integration_connectors`). |
+| `POST /v1/integrations/webhooks/verify` | none | Verifying an `X-VS-Signature` HMAC webhook header is an integration utility kept on the CLI (`integrations verify-webhook`) and HTTP API. |
+| `POST /v1/webhooks/subscriptions` | none | Registering a REST Hook subscription for Zapier/Make/n8n is driven via the CLI (`integrations subscriptions create`) and MCP (`create_webhook_subscription`). |
+| `GET /v1/webhooks/subscriptions` | none | Listing tenant REST Hook subscriptions is exposed via the CLI (`integrations subscriptions list`) and MCP (`list_webhook_subscriptions`). |
+| `GET /v1/webhooks/subscriptions/{subscription_id}` | none | Inspecting one tenant REST Hook subscription is exposed via the CLI (`integrations subscriptions show`) and MCP (`get_webhook_subscription`). |
+| `DELETE /v1/webhooks/subscriptions/{subscription_id}` | none | Deleting a tenant REST Hook subscription is driven via the CLI (`integrations subscriptions delete`) and MCP (`delete_webhook_subscription`). |
+| `GET /v1/webhooks/subscriptions/{subscription_id}/deliveries` | none | Listing delivery history for a REST Hook subscription is exposed via the CLI (`integrations subscriptions deliveries`) and MCP (`list_webhook_subscription_deliveries`). |
+| `POST /v1/webhooks/subscriptions/{subscription_id}/test` | none | Sending a signed synthetic test event to a REST Hook subscription is driven via the CLI (`integrations subscriptions test`) and MCP (`test_webhook_subscription`). |
+| `POST /v1/intel/trends` | none | Running official YouTube Data API v3 trend and topic research is driven via the CLI (`intel trends suggest`) and MCP (`research_trends`). |
+| `GET /v1/intel/trends` | none | Listing saved tenant trend research reports is exposed via the CLI (`intel trends list`) and MCP (`list_trend_reports`). |
+| `GET /v1/intel/trends/{report_id}` | none | Inspecting one saved trend research report is exposed via the CLI (`intel trends show`) and MCP (`get_trend_report`). |
+| `DELETE /v1/intel/trends/{report_id}` | none | Deleting a saved trend research report is driven via the CLI (`intel trends delete`) and MCP (`delete_trend_report`). |
+| `POST /v1/intel/outliers` | none | Discovering YouTube breakout outlier videos via official APIs is driven via the CLI (`intel outliers discover`) and MCP (`discover_outliers`). |
+| `GET /v1/intel/outliers` | none | Listing saved tenant outlier reports is exposed via the CLI (`intel outliers list`) and MCP (`list_outlier_reports`). |
+| `GET /v1/intel/outliers/{report_id}` | none | Inspecting one saved outlier report is exposed via the CLI (`intel outliers show`) and MCP (`get_outlier_report`). |
+| `DELETE /v1/intel/outliers/{report_id}` | none | Deleting a saved outlier report is driven via the CLI (`intel outliers delete`) and MCP (`delete_outlier_report`). |
+| `GET /v1/intel/reference` | none | Inspecting a YouTube reference video's metadata and chapters is exposed via the CLI (`intel reference`) and MCP (`inspect_reference_video`). |
+| `GET /v1/intel/quota` | none | Reading daily YouTube Data API quota usage and key source is exposed via the CLI (`intel quota`) and MCP (`get_research_quota`). |
+| `PUT /v1/intel/youtube-key` | none | Storing or clearing a sealed tenant YouTube Data API key is credential management kept on the CLI (`intel youtube-key set` and `intel youtube-key clear`) and dashboard. |

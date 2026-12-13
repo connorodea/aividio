@@ -356,6 +356,20 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
         if path.endswith(("/cancel", "/purge", "/edits", "/exports", "/translate")):
             return httpx.Response(200, json=job_obj)
         return httpx.Response(200, json=job_obj)
+    if path == "/v1/exports/capabilities":
+        return httpx.Response(
+            200,
+            json={
+                "plan": "business",
+                "max_export_resolution": "2160p",
+                "allowed_resolutions": ["1080p", "1440p", "2160p"],
+                "allowed_fps": [30, 60],
+                "max_video_seconds": 1800,
+                "max_upload_seconds": 2400,
+                "monthly_render_seconds": 60000,
+                "presets": {},
+            },
+        )
     if path == "/v1/batches":
         return httpx.Response(201, json=batch_obj)
     if path.startswith("/v1/batches/"):
@@ -665,6 +679,68 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
         if method == "DELETE":
             return httpx.Response(204)
         return httpx.Response(200, json=draft_obj)
+    dialogue_obj = {
+        "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        "mode": "dialogue",
+        "topic": "Ocean tides",
+        "title": "Ocean tides",
+        "speakers": [
+            {"id": "host", "name": "Host", "voice": "en-us+f3", "speed": 1.0, "role": "host", "accent_color": None},
+            {"id": "guest", "name": "Guest", "voice": "en-gb+m3", "speed": 1.0, "role": "guest", "accent_color": None},
+        ],
+        "turns": [
+            {
+                "speaker": "host",
+                "text": "Welcome to the podcast.",
+                "visual_note": None,
+                "pause_ms": 0,
+                "source_ids": [],
+            },
+            {"speaker": "guest", "text": "Glad to be here.", "visual_note": None, "pause_ms": 0, "source_ids": []},
+        ],
+        "sources": [],
+        "description": "Ocean tides\n",
+        "provider": "dialogue_deterministic",
+        "job_id": None,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+    }
+    if path == "/v1/dialogues/voices":
+        return httpx.Response(
+            200,
+            json={
+                "tts_provider": "espeak",
+                "default_dialogue_speakers": dialogue_obj["speakers"],
+                "default_news_speakers": dialogue_obj["speakers"],
+                "voices": [
+                    {
+                        "id": "en-us+f3",
+                        "name": "US Female",
+                        "language": "en-us",
+                        "language_name": "American English",
+                        "gender": "female",
+                    },
+                    {
+                        "id": "en-gb+m3",
+                        "name": "UK Male",
+                        "language": "en-gb",
+                        "language_name": "British English",
+                        "gender": "male",
+                    },
+                ],
+                "consent_required_prefixes": ["voicebox:"],
+            },
+        )
+    if path == "/v1/dialogues":
+        return httpx.Response(
+            201 if method == "POST" else 200, json=dialogue_obj if method == "POST" else [dialogue_obj]
+        )
+    if path.startswith("/v1/dialogues/"):
+        if path.endswith("/render"):
+            return httpx.Response(202, json=job_obj)
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json=dialogue_obj)
     if path == "/v1/presets":
         return httpx.Response(200, json=[preset_obj] if method == "GET" else preset_obj)
     if path.startswith("/v1/presets/"):
@@ -1120,6 +1196,78 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
     if path.startswith("/v1/illustrated/episodes/"):
         return httpx.Response(200, json={"episode_id": "ep_1", "metadata": {"chapters": []}})
 
+    # Motion-graphics scenes (VS-10-009)
+    if path == "/v1/motion-graphics/templates":
+        return httpx.Response(
+            200,
+            json={
+                "count": 1,
+                "templates": [{"id": "kinetic_text", "category": "typography", "variants": [], "summary": "Text"}],
+            },
+        )
+    if path.startswith("/v1/motion-graphics/templates/"):
+        return httpx.Response(200, json={"id": "kinetic_text", "category": "typography"})
+    if path == "/v1/motion-graphics/validate":
+        return httpx.Response(200, json={"valid": True, "template": "kinetic_text", "errors": []})
+    if path == "/v1/motion-graphics/scenes" and method == "POST":
+        return httpx.Response(
+            201,
+            json={
+                "id": "11111111-1111-4111-8111-111111111111",
+                "name": "Intro",
+                "template": "kinetic_text",
+                "version": 1,
+            },
+        )
+    if path == "/v1/motion-graphics/scenes" and method == "GET":
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Intro",
+                    "template": "kinetic_text",
+                    "version": 1,
+                    "updated_at": "2026-12-13T00:00:00Z",
+                }
+            ],
+        )
+    if path.startswith("/v1/motion-graphics/scenes/") and "/artifacts/" in path:
+        return httpx.Response(200, content=b"mock-artifact")
+    if path.startswith("/v1/motion-graphics/scenes/") and path.endswith("/preview"):
+        return httpx.Response(
+            200,
+            json={
+                "scene_id": "11111111-1111-4111-8111-111111111111",
+                "width": 1080,
+                "height": 1920,
+                "t_s": 0.5,
+                "filename": "preview.png",
+            },
+        )
+    if path.startswith("/v1/motion-graphics/scenes/") and path.endswith("/render"):
+        return httpx.Response(
+            200,
+            json={
+                "scene_id": "11111111-1111-4111-8111-111111111111",
+                "version": 1,
+                "filename": "output.mp4",
+                "receipt": {"width": 1080, "height": 1920, "duration_ms": 2000, "renderer_used": "pillow"},
+            },
+        )
+    if path.startswith("/v1/motion-graphics/scenes/"):
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(
+            200,
+            json={
+                "id": "11111111-1111-4111-8111-111111111111",
+                "name": "Intro",
+                "template": "kinetic_text",
+                "version": 2,
+            },
+        )
+
     # Localization, glossaries, subtitles, dubbing
     if path == "/v1/localize/languages":
         return httpx.Response(200, json=[{"code": "es", "name": "Spanish", "script": "Latin", "rtl": False}])
@@ -1500,6 +1648,116 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
                 "tags": ["brand"],
                 "attestation": {"rights_attested": True, "license_basis": "customer-owned"},
                 "provenance": {"source": "tenant-media-library", "upload_id": "m1"},
+                "created_at": "2026-12-13T00:00:00+00:00",
+            },
+        )
+    if path == "/v1/integrations/connectors":
+        return httpx.Response(
+            200,
+            json={
+                "base_url": "https://api.example",
+                "connectors": [
+                    {
+                        "name": "zapier",
+                        "display_name": "Zapier Platform App",
+                        "package_name": "video-studio",
+                        "license": "MIT",
+                        "pricing": "free",
+                        "auth": "bearer_api_key",
+                        "actions": ["create_job"],
+                        "triggers": ["job_finished"],
+                        "marketplace_published": False,
+                    }
+                ],
+                "supported_events": ["job.succeeded", "job.failed", "job.canceled"],
+                "signature_header": "X-VS-Signature",
+                "delivery_header": "X-VS-Delivery",
+                "event_header": "X-VS-Event",
+                "valid": True,
+                "template_count": 7,
+                "voice_count": 6,
+            },
+        )
+    if path == "/v1/integrations/connectors/validate":
+        return httpx.Response(
+            200,
+            json={
+                "valid": True,
+                "base_url": "https://api.example",
+                "connectors": ["n8n", "make", "zapier"],
+                "template_ids": ["bold"],
+                "voice_ids": ["af_bella"],
+                "events": ["job.succeeded", "job.failed", "job.canceled"],
+            },
+        )
+    if path.startswith("/v1/integrations/connectors/"):
+        conn = path.rsplit("/", 1)[-1]
+        return httpx.Response(
+            200,
+            json={"connector": conn, "base_url": "https://api.example", "valid": True, "descriptor": {"name": conn}},
+        )
+    if path == "/v1/integrations/webhooks/verify":
+        return httpx.Response(
+            200,
+            json={"valid": True, "timestamp": 1765645000, "delivery_id": "deliv-1", "event": "job.succeeded"},
+        )
+    if path == "/v1/webhooks/subscriptions":
+        sub_doc = {
+            "id": "sub_1",
+            "tenant_id": "t1",
+            "connector": "zapier",
+            "target_url": "https://hooks.zapier.com/hooks/catch/1/2",
+            "events": ["job.succeeded"],
+            "active": True,
+            "created_at": "2026-12-13T00:00:00+00:00",
+        }
+        return httpx.Response(200 if method == "GET" else 201, json=[sub_doc] if method == "GET" else sub_doc)
+    if path.startswith("/v1/webhooks/subscriptions/"):
+        if path.endswith("/deliveries"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "dlv_1",
+                        "subscription_id": "sub_1",
+                        "connector": "zapier",
+                        "delivery_id": "deliv-1",
+                        "event": "job.succeeded",
+                        "status": "delivered",
+                        "status_code": 200,
+                        "error": None,
+                        "target_url": "https://hooks.zapier.com/hooks/catch/1/2",
+                        "created_at": "2026-12-13T00:00:00+00:00",
+                    }
+                ],
+            )
+        if path.endswith("/test"):
+            return httpx.Response(
+                200,
+                json={
+                    "id": "dlv_test",
+                    "subscription_id": "sub_1",
+                    "connector": "zapier",
+                    "delivery_id": "deliv-test",
+                    "event": "job.succeeded",
+                    "status": "delivered",
+                    "status_code": 200,
+                    "error": None,
+                    "target_url": "https://hooks.zapier.com/hooks/catch/1/2",
+                    "created_at": "2026-12-13T00:00:00+00:00",
+                },
+            )
+        if method == "DELETE":
+            return httpx.Response(200, json={"id": "sub_1", "unsubscribed": True})
+        return httpx.Response(
+            200,
+            json={
+                "id": "sub_1",
+                "tenant_id": "t1",
+                "connector": "zapier",
+                "target_url": "https://hooks.zapier.com/hooks/catch/1/2",
+                "events": ["job.succeeded"],
+                "active": True,
                 "created_at": "2026-12-13T00:00:00+00:00",
             },
         )
@@ -1891,6 +2149,135 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
         )
     if path.startswith("/v1/demo-captures/runs/demo_run_1/artifacts/"):
         return httpx.Response(200, content=b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 16)
+    # First-party example gallery and remixable sample projects
+    if path.startswith("/v1/gallery/"):
+        gallery_sample = {
+            "sample_id": "stem-thermohaline-conveyor",
+            "title": "Deep Ocean Conveyor Belt",
+            "category": "stem_explainer",
+            "topic": "How deep ocean currents regulate planetary heat transport",
+            "summary": "Three-scene science explainer.",
+            "template_id": "cinematic",
+            "voice_id": "am_michael",
+            "duration_target_s": 8,
+            "scene_count": 3,
+            "palette": ["#081C34", "#0F4C75", "#38BDF8"],
+            "provenance": {
+                "source": "video-studio-gallery",
+                "license": "CC0-1.0-first-party",
+                "author": "Video Studio Editorial",
+            },
+            "poster_url": "/v1/gallery/samples/stem-thermohaline-conveyor/poster.png",
+            "video_url": "/v1/gallery/samples/stem-thermohaline-conveyor/video",
+            "prefill_url": "/v1/gallery/samples/stem-thermohaline-conveyor/prefill",
+            "scenes": [],
+            "script": "[visual: waves]\nOcean currents move heat.",
+            "caption_style": {},
+        }
+        gallery_remix = {
+            "remix_id": "rmx_0123456789abcdef",
+            "source_sample_id": "stem-thermohaline-conveyor",
+            "title": "Ocean Remix",
+            "topic": "How deep ocean currents regulate planetary heat transport",
+            "template": "cinematic",
+            "voice": "am_michael",
+            "script": "[visual: waves]\nOcean currents move heat.",
+            "scenes": [],
+            "status": "rendered",
+            "has_video": True,
+            "video_url": "/v1/gallery/remixes/rmx_0123456789abcdef/video",
+            "verify_url": "/v1/gallery/remixes/rmx_0123456789abcdef/verify",
+            "provenance": gallery_sample["provenance"],
+            "verification": {"ok": True, "width": 1080, "height": 1920, "provenance": {"verified": True}},
+            "created_at": "2026-12-13T00:00:00+00:00",
+            "updated_at": "2026-12-13T00:00:00+00:00",
+        }
+        if path == "/v1/gallery/samples":
+            return httpx.Response(200, json=[gallery_sample])
+        if path.endswith("/poster.png"):
+            return httpx.Response(200, content=b"\x89PNG\r\n\x1a\n", headers={"Content-Type": "image/png"})
+        if path.endswith("/video"):
+            return httpx.Response(200, content=b"\x00\x00\x00\x18ftypmp42", headers={"Content-Type": "video/mp4"})
+        if path.endswith("/prefill"):
+            return httpx.Response(
+                200,
+                json={
+                    "source_sample_id": "stem-thermohaline-conveyor",
+                    "category": "stem_explainer",
+                    "title": "Deep Ocean Conveyor Belt",
+                    "topic": "How deep ocean currents regulate planetary heat transport",
+                    "script": "[visual: waves]\nOcean currents move heat.",
+                    "scenes": [],
+                    "template": "cinematic",
+                    "voice": "am_michael",
+                    "caption_style": {},
+                    "duration_target_s": 8,
+                    "provenance_summary": gallery_sample["provenance"],
+                },
+            )
+        if path.startswith("/v1/gallery/samples/"):
+            return httpx.Response(200, json=gallery_sample)
+        if path == "/v1/gallery/remixes":
+            return httpx.Response(
+                200 if method == "GET" else 201, json=[gallery_remix] if method == "GET" else gallery_remix
+            )
+        if path.endswith("/verify"):
+            return httpx.Response(200, json=gallery_remix["verification"])
+        if method == "DELETE":
+            return httpx.Response(200, json={"remix_id": "rmx_0123456789abcdef", "deleted": True})
+        return httpx.Response(200, json=gallery_remix)
+
+    # Trend & idea research / Intel (VS-09-008)
+    if path.startswith("/v1/intel/"):
+        intel_report = {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "source_provider": "youtube_data_api_v3",
+            "source_license": "official_api",
+            "queries": ["woodworking tips"],
+            "quota_units_used": 100,
+            "suggestions": [],
+            "candidates": [],
+            "created_at": "2026-11-11T00:00:00Z",
+        }
+        if path == "/v1/intel/trends":
+            return httpx.Response(
+                201 if method == "POST" else 200, json=intel_report if method == "POST" else [intel_report]
+            )
+        if path.startswith("/v1/intel/trends/"):
+            return httpx.Response(204) if method == "DELETE" else httpx.Response(200, json=intel_report)
+        if path == "/v1/intel/outliers":
+            return httpx.Response(
+                201 if method == "POST" else 200, json=intel_report if method == "POST" else [intel_report]
+            )
+        if path.startswith("/v1/intel/outliers/"):
+            return httpx.Response(204) if method == "DELETE" else httpx.Response(200, json=intel_report)
+        if path == "/v1/intel/reference":
+            return httpx.Response(
+                200,
+                json={
+                    "video_id": "dQw4w9WgXcQ",
+                    "title": "Sample Reference",
+                    "channel_title": "Workshop",
+                    "views": 120000,
+                    "duration_s": 180,
+                    "quota_units_used": 1,
+                    "chapters": [],
+                },
+            )
+        if path == "/v1/intel/quota":
+            return httpx.Response(
+                200,
+                json={
+                    "utc_day": "2026-11-11",
+                    "key_source": "tenant",
+                    "units_used": 10,
+                    "units_reserved": 0,
+                    "units_left": 990,
+                    "daily_limit": 1000,
+                },
+            )
+        if path == "/v1/intel/youtube-key":
+            return httpx.Response(204)
 
     # Fallback for any other JSON route
     return httpx.Response(200, json={"ok": True, "path": path})
@@ -1927,6 +2314,7 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("batch", lambda f: ["batch", str(f["topics"]), "--no-wait", "--json"]),
     ("clips", lambda f: ["clips", str(f["srt"]), "--json"]),
     ("export", lambda f: ["export", "j1", "--preset", "landscape", "--no-wait", "--json"]),
+    ("exports capabilities", lambda f: ["exports", "capabilities", "--json"]),
     (
         "exports create",
         lambda f: ["exports", "create", "j1", "--preset", "portrait45", "--fps", "60", "--gif", "--no-wait", "--json"],
@@ -2085,6 +2473,19 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("drafts edit", lambda f: ["drafts", "edit", "d1", "--title", "New Title", "--json"]),
     ("drafts delete", lambda f: ["drafts", "delete", "d1", "--yes", "--json"]),
     ("drafts render", lambda f: ["drafts", "render", "d1", "--json"]),
+    ("dialogues voices", lambda f: ["dialogues", "voices", "--json"]),
+    ("dialogues create", lambda f: ["dialogues", "create", "Ocean tides", "--json"]),
+    ("dialogues list", lambda f: ["dialogues", "list", "--json"]),
+    ("dialogues show", lambda f: ["dialogues", "show", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "--json"]),
+    (
+        "dialogues edit",
+        lambda f: ["dialogues", "edit", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "--title", "New Title", "--json"],
+    ),
+    ("dialogues delete", lambda f: ["dialogues", "delete", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "--yes", "--json"]),
+    (
+        "dialogues render",
+        lambda f: ["dialogues", "render", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "--no-wait", "--json"],
+    ),
     ("uploads list", lambda f: ["uploads", "list", "--json"]),
     ("uploads show", lambda f: ["uploads", "show", "u1", "--json"]),
     ("uploads add", lambda f: ["uploads", "add", str(f["wav"]), "--json"]),
@@ -2721,6 +3122,42 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
             "--json",
         ],
     ),
+    # Motion-graphics scenes (VS-10-009)
+    ("motion-graphics templates", lambda f: ["motion-graphics", "templates", "--json"]),
+    ("motion-graphics template", lambda f: ["motion-graphics", "template", "kinetic_text", "--json"]),
+    ("motion-graphics validate", lambda f: ["motion-graphics", "validate", str(f["json_obj"]), "--json"]),
+    (
+        "motion-graphics create",
+        lambda f: ["motion-graphics", "create", "--name", "Intro", "--spec", str(f["json_obj"]), "--json"],
+    ),
+    ("motion-graphics list", lambda f: ["motion-graphics", "list", "--json"]),
+    (
+        "motion-graphics show",
+        lambda f: ["motion-graphics", "show", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "motion-graphics update",
+        lambda f: ["motion-graphics", "update", "11111111-1111-4111-8111-111111111111", "--name", "Intro v2", "--json"],
+    ),
+    (
+        "motion-graphics delete",
+        lambda f: ["motion-graphics", "delete", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    (
+        "motion-graphics preview",
+        lambda f: ["motion-graphics", "preview", "11111111-1111-4111-8111-111111111111", "--t", "0.5", "--json"],
+    ),
+    (
+        "motion-graphics render",
+        lambda f: [
+            "motion-graphics",
+            "render",
+            "11111111-1111-4111-8111-111111111111",
+            "--renderer",
+            "pillow",
+            "--json",
+        ],
+    ),
     (
         "sources fetch",
         lambda f: ["sources", "fetch", "https://reuters.com/article", "--allow-domain", "reuters.com", "--json"],
@@ -2814,6 +3251,107 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
             "--json",
         ],
     ),
+    (
+        "motion-graphics download",
+        lambda f: [
+            "motion-graphics",
+            "download",
+            "11111111-1111-4111-8111-111111111111",
+            "output.mp4",
+            "-o",
+            str(f["dl"]),
+            "--yes",
+            "--json",
+        ],
+    ),
+    # First-party example gallery and remixable sample projects
+    ("gallery list", lambda f: ["gallery", "list", "--json"]),
+    ("gallery show", lambda f: ["gallery", "show", "stem-thermohaline-conveyor", "--json"]),
+    ("gallery poster", lambda f: ["gallery", "poster", "stem-thermohaline-conveyor", "-o", str(f["dl"]), "--json"]),
+    ("gallery video", lambda f: ["gallery", "video", "stem-thermohaline-conveyor", "-o", str(f["dl"]), "--json"]),
+    ("gallery use", lambda f: ["gallery", "use", "stem-thermohaline-conveyor", "--json"]),
+    ("gallery remix list", lambda f: ["gallery", "remix", "list", "--json"]),
+    ("gallery remix create", lambda f: ["gallery", "remix", "create", "stem-thermohaline-conveyor", "--json"]),
+    ("gallery remix show", lambda f: ["gallery", "remix", "show", "rmx_0123456789abcdef", "--json"]),
+    (
+        "gallery remix update",
+        lambda f: ["gallery", "remix", "update", "rmx_0123456789abcdef", "--title", "New", "--json"],
+    ),
+    ("gallery remix render", lambda f: ["gallery", "remix", "render", "rmx_0123456789abcdef", "--json"]),
+    (
+        "gallery remix download",
+        lambda f: ["gallery", "remix", "download", "rmx_0123456789abcdef", "-o", str(f["dl"]), "--json"],
+    ),
+    ("gallery remix verify", lambda f: ["gallery", "remix", "verify", "rmx_0123456789abcdef", "--json"]),
+    ("gallery remix delete", lambda f: ["gallery", "remix", "delete", "rmx_0123456789abcdef", "--yes", "--json"]),
+    # Automation integrations (VS-09-003)
+    ("integrations connectors", lambda _f: ["integrations", "connectors", "--json"]),
+    ("integrations export", lambda _f: ["integrations", "export", "zapier", "--json"]),
+    ("integrations validate", lambda _f: ["integrations", "validate", "--json"]),
+    (
+        "integrations verify-webhook",
+        lambda _f: [
+            "integrations",
+            "verify-webhook",
+            "--signature",
+            "t=1,v1=abc",
+            "--body",
+            '{"id":"d1","event":"job.succeeded"}',
+            "--json",
+        ],
+    ),
+    ("integrations subscriptions list", lambda _f: ["integrations", "subscriptions", "list", "--json"]),
+    (
+        "integrations subscriptions create",
+        lambda _f: [
+            "integrations",
+            "subscriptions",
+            "create",
+            "--connector",
+            "zapier",
+            "--target-url",
+            "https://hooks.zapier.com/hooks/catch/1/2",
+            "--json",
+        ],
+    ),
+    ("integrations subscriptions show", lambda _f: ["integrations", "subscriptions", "show", "sub_1", "--json"]),
+    (
+        "integrations subscriptions delete",
+        lambda _f: ["integrations", "subscriptions", "delete", "sub_1", "--yes", "--json"],
+    ),
+    (
+        "integrations subscriptions deliveries",
+        lambda _f: ["integrations", "subscriptions", "deliveries", "sub_1", "--json"],
+    ),
+    (
+        "integrations subscriptions test",
+        lambda _f: ["integrations", "subscriptions", "test", "sub_1", "--yes", "--json"],
+    ),
+    # Trend & idea research / Intel (VS-09-008)
+    ("intel trends suggest", lambda _f: ["intel", "trends", "suggest", "woodworking tips", "--json"]),
+    ("intel trends list", lambda _f: ["intel", "trends", "list", "--json"]),
+    (
+        "intel trends show",
+        lambda _f: ["intel", "trends", "show", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "intel trends delete",
+        lambda _f: ["intel", "trends", "delete", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    ("intel outliers discover", lambda _f: ["intel", "outliers", "discover", "woodworking tips", "--json"]),
+    ("intel outliers list", lambda _f: ["intel", "outliers", "list", "--json"]),
+    (
+        "intel outliers show",
+        lambda _f: ["intel", "outliers", "show", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "intel outliers delete",
+        lambda _f: ["intel", "outliers", "delete", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    ("intel reference", lambda _f: ["intel", "reference", "dQw4w9WgXcQ", "--json"]),
+    ("intel quota", lambda _f: ["intel", "quota", "--json"]),
+    ("intel youtube-key set", lambda f: ["intel", "youtube-key", "set", "--key-file", str(f["token"]), "--json"]),
+    ("intel youtube-key clear", lambda _f: ["intel", "youtube-key", "clear", "--yes", "--json"]),
 ]
 
 

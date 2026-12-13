@@ -8,8 +8,11 @@ pytestmark = pytest.mark.db
 
 ACCOUNT = """{ account { tenantId name plan
   limits { monthlyRenderSeconds maxConcurrentJobs maxVideoSeconds maxUploadBytes maxUploadSeconds
-           maxUploadStorageBytes }
+           maxUploadStorageBytes maxExportResolution allowedExportResolutions }
   usage { periodStart periodEnd renderSecondsUsed jobsRunning } } }"""
+
+EXPORT_CAPS = """{ exportCapabilities { plan maxExportResolution allowedResolutions allowedFps
+  maxVideoSeconds maxUploadSeconds monthlyRenderSeconds presets } }"""
 
 COSTS = """query($m: String) { agentCosts(month: $m) { month model priceVersion tenantCapUsd
   claude { reconciledUsd estimatedUsd chargedUsd modelCalls inputTokens outputTokens }
@@ -41,7 +44,18 @@ def test_account_matches_rest(client, make_tenant):
     assert got["name"] == rest["name"] and got["plan"] == rest["plan"]
     assert got["limits"]["monthlyRenderSeconds"] == rest["limits"]["monthly_render_seconds"]
     assert got["limits"]["maxUploadStorageBytes"] == rest["limits"]["max_upload_storage_bytes"]
+    assert got["limits"]["maxExportResolution"] == rest["limits"]["max_export_resolution"]
+    assert got["limits"]["allowedExportResolutions"] == rest["limits"]["allowed_export_resolutions"]
     assert got["usage"]["periodStart"] == rest["usage"]["period_start"]
+
+    caps_gql = _data(gql(client, h, EXPORT_CAPS))["exportCapabilities"]
+    caps_rest = client.get("/v1/exports/capabilities", headers=h).json()
+    assert caps_gql["plan"] == caps_rest["plan"]
+    assert caps_gql["maxExportResolution"] == caps_rest["max_export_resolution"]
+    assert caps_gql["allowedResolutions"] == caps_rest["allowed_resolutions"]
+    assert caps_gql["allowedFps"] == caps_rest["allowed_fps"]
+    assert caps_gql["maxVideoSeconds"] == caps_rest["max_video_seconds"]
+    assert caps_gql["presets"] == caps_rest["presets"]
     assert got["usage"]["periodEnd"] == rest["usage"]["period_end"]
     assert got["usage"]["renderSecondsUsed"] == rest["usage"]["render_seconds_used"]
     assert got["usage"]["jobsRunning"] == rest["usage"]["jobs_running"]

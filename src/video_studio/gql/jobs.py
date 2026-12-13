@@ -122,10 +122,32 @@ class JobQuery:
         return Job.of(rest(api.get_job, id, info.context.tenant_id, info.context.db))
 
     @strawberry.field
-    def jobs(self, info: Info, limit: int = 20, before: datetime | None = None) -> list[Job]:
+    def jobs(
+        self,
+        info: Info,
+        limit: int = 20,
+        before: datetime | None = None,
+        status: str | None = None,
+    ) -> list[Job]:
         if not 1 <= limit <= 100:
             raise ArgumentError("limit must be between 1 and 100")
-        outs = rest(api.list_jobs, info.context.tenant_id, info.context.db, limit=limit, before=before)
+        parsed_status = None
+        if status is not None:
+            from video_studio.db import JobStatus
+
+            try:
+                parsed_status = JobStatus(status)
+            except ValueError:
+                allowed = ", ".join(s.value for s in JobStatus)
+                raise ArgumentError(f"status must be one of {allowed}") from None
+        outs = rest(
+            api.list_jobs,
+            info.context.tenant_id,
+            info.context.db,
+            limit=limit,
+            before=before,
+            status=parsed_status,
+        )
         return [Job.of(o) for o in outs]
 
     @strawberry.field

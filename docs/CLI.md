@@ -1695,18 +1695,19 @@ video-studio media delete <media-id> [--yes] [--json]
 - `upload` requires `--rights-attested` and records `license_basis`, `attested_by`, `attested_at`, and optional `attribution` in both the catalog and every `Timeline` asset's `provenance`.
 - `render` queues a job via `POST /v1/jobs` using `scene_media_ids`, `logo_media_id`, and `music_media_id`; cross-tenant IDs return `404` (exit code `4`).
 
-## Multi-format exports (`video-studio exports` & `video-studio export`)
+## Multi-format & 2K/4K exports (`video-studio exports` & `video-studio export`)
 
-Re-render a succeeded job at another aspect ratio (`vertical` 1080×1920, `portrait45` 1080×1350, `square` 1080×1080, `landscape` 1920×1080) and frame rate (`30` or paid-plan `60` fps), with optional animated palette GIF (`preview.gif`) and chroma-key green-screen caption-only MP4 (`captions_greenscreen.mp4`), and inspect or download signed export artifacts (`output.mp4`, `captions.srt`, `captions.vtt`, `preview.gif`, `captions_greenscreen.mp4`) over the HTTP API:
+Inspect your plan's export limits (`1080p` / `1440p` 2K / `2160p` 4K, frame rates, and 10–30 min duration caps), re-render a succeeded job at another aspect ratio (`vertical` 9:16, `portrait45` 4:5, `square` 1:1, `landscape` 16:9), resolution (`1080p`, `1440p`/`2k` on `pro`+, `2160p`/`4k` on `business`), and frame rate (`30` or paid-plan `60` fps), with optional animated palette GIF (`preview.gif`) and chroma-key green-screen caption-only MP4 (`captions_greenscreen.mp4`), and inspect or download signed export artifacts (`output.mp4`, `captions.srt`, `captions.vtt`, `preview.gif`, `captions_greenscreen.mp4`) over the HTTP API:
 
 ```bash
-video-studio exports create <job_id> --preset portrait45 --fps 60 --gif --greenscreen-captions [--chroma-hex '#00FF00'] [--gif-width 540] [--gif-fps 15] [--gif-max-duration-ms 15000] [--no-wait] [--out videos] [--json]
+video-studio exports capabilities [--json] [--quiet]
+video-studio exports create <job_id> --preset landscape --resolution 2160p --fps 60 [--gif] [--greenscreen-captions] [--chroma-hex '#00FF00'] [--gif-width 540] [--gif-fps 15] [--gif-max-duration-ms 15000] [--no-wait] [--out videos] [--json]
 video-studio exports files <job_id> [--name captions.vtt --name preview.gif] [--download ./out] [--json]
-video-studio export <job_id> --preset portrait45 --fps 60 --gif --greenscreen-captions [--no-wait] [--json]
+video-studio export <job_id> --preset vertical --resolution 1440p --fps 60 [--gif] [--greenscreen-captions] [--no-wait] [--json]
 ```
 
-- `60` fps exports require a paid plan (`pro` or `business`); `free` plan tenants receive HTTP `403` (exit code `3`).
-- Another tenant's job ID always returns HTTP `404` (exit code `4`) across both `exports create` and `exports files`.
+- Resolution & frame-rate plan gates: `free` allows `1080p` at `30` fps (60 s max video); `pro` adds `1440p` (`2k`) and `60` fps (600 s / 10 min max video); `business` adds `2160p` (`4k`) (1800 s / 30 min max video). Disallowed requests receive HTTP `403` (exit code `3`).
+- Another tenant's job ID always returns HTTP `404` (exit code `4`) across both `exports create` and `exports files` (checked before plan gating).
 - Every `exports` command calls the live HTTP API via `Client`, supports `--json` (single JSON document on stdout, structured error JSON on stderr), never prompts non-interactively, and returns semantic non-zero exit codes on error.
 
 ## Magic Clips (`video-studio magic-clips`)
@@ -1917,3 +1918,107 @@ video-studio sources check-originality --title "Ocean currents" --hook "Deep cur
 
 - Every command calls the real HTTP API via `Client`, supports `--json` (single JSON document on stdout, structured error JSON on stderr), never prompts when `--yes` / `--no-input` / non-TTY is active, and returns semantic non-zero exit codes on error or `--strict` failure.
 - Tenant isolation is enforced on every call: another tenant's `channel_id` or `source_id` returns HTTP `404` (exit code `4`).
+## Multi-speaker podcast/dialogue & AI news scripts (`video-studio dialogues`)
+
+Create, inspect, edit, delete, and render multi-speaker podcast/dialogue videos (distinct per-speaker voices and optional speaker caption labels) and source-cited AI news briefings (inline public `https://` sources or SSRF-guarded RSS/Atom feeds with automatic `Sources:` citations in `description.txt`, `metadata.json`, and a closing `Sources` card) over `/v1/dialogues`:
+
+```bash
+video-studio dialogues voices [--json]
+video-studio dialogues create "Why solar microgrids scale" --mode dialogue [--speakers-file speakers.json] [--markup-file script.txt | --turns-file turns.json] [--turn-count 6] [--json]
+video-studio dialogues create "Solid-state battery progress" --mode news [--sources-file sources.json] [--feed-url https://news.example.com/rss.xml] [--json]
+video-studio dialogues list [--mode dialogue|news] [--limit 50] [--json]
+video-studio dialogues show <dialogue_id> [--json]
+video-studio dialogues edit <dialogue_id> [--title "New Title"] [--speakers-file speakers.json] [--turns-file turns.json | --markup-file script.txt] [--sources-file sources.json] [--json]
+video-studio dialogues render <dialogue_id> [--template bold] [--visuals stock|ai] [--speaker-labels|--no-speaker-labels] [--wait|--no-wait] [--out videos] [--json]
+video-studio dialogues delete <dialogue_id> [--yes] [--json]
+```
+
+- Custom/cloned `voicebox:` speaker voices require an explicit `consent_attestation` (at least 10 characters confirming the voice owner's permission).
+- News mode requires at least one public `https://` source (via `--sources-file` or `--feed-url`); `http://`, `javascript:`, localhost, and private/link-local addresses are rejected (`422`).
+- Every command calls the HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / non-TTY is active, and returns non-zero on error. Another tenant's dialogue ID always returns `404`.
+## Motion-graphics scenes (`video-studio motion-graphics`)
+
+Create, validate, preview, and render animated text and diagram motion-graphics scenes (`kinetic_text`, `diagram`, `bar_chart_d3`, `counter`, `filmstyles`, `pixelfx`, `three_title`) over the HTTP API (`/v1/motion-graphics/*`):
+
+```bash
+video-studio motion-graphics templates [--json]
+video-studio motion-graphics template <template_id> [--json]
+video-studio motion-graphics validate <spec.json | '{...}' | -> [--json]
+video-studio motion-graphics create --name "Intro Card" --spec scene.json [--description "..."] [--json]
+video-studio motion-graphics list [--template kinetic_text|diagram|...] [--limit 50] [--json]
+video-studio motion-graphics show <scene_id> [--json]
+video-studio motion-graphics update <scene_id> [--name NAME] [--description DESC] [--spec scene.json] [--json]
+video-studio motion-graphics delete <scene_id> [--yes] [--json]
+video-studio motion-graphics preview <scene_id> [--t 1.0] [-o preview.png] [--yes] [--json]
+video-studio motion-graphics render <scene_id> [--renderer auto|pillow|chromium] [--audio-cue auto|whoosh|pop|hit|typewriter|ui_click|riser|silent] [-o output.mp4] [--yes] [--json]
+video-studio motion-graphics download <scene_id> <output.mp4|preview.png> -o <path> [--yes] [--json]
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / non-TTY is active, and exits with non-zero codes on error (`validate` exits `7` when invalid).
+- Rendered MP4s default to `1080x1920` 30 fps H.264 `yuv420p` + synthesized AAC stereo audio verified by `ffprobe`, with strict `404` tenant isolation across every scene and artifact route.
+## Example gallery & remixes (`video-studio gallery`)
+
+Browse Video Studio-owned curated sample showcase projects (every asset carries verified first-party provenance), build `'Use this'` prefill payloads (`topic`, `template`, `voice`, `script`), download deterministic `540x960` posters or verified `1080x1920` sample MP4s, and manage tenant-isolated remix projects over `/v1/gallery`:
+
+```bash
+video-studio gallery list [--category stem_explainer] [--template cinematic] [--json]
+video-studio gallery show <sample_id> [--json]
+video-studio gallery poster <sample_id> -o poster.png [--json]
+video-studio gallery video <sample_id> -o sample.mp4 [--json]
+video-studio gallery use <sample_id> [--topic "..."] [--template minimal] [--voice af_sky] [--save-remix] [--title "..."] [--json]
+video-studio gallery remix list [--json]
+video-studio gallery remix create <sample_id> [--title "..."] [--topic "..."] [--template minimal] [--voice af_sky] [--json]
+video-studio gallery remix show <remix_id> [--json]
+video-studio gallery remix update <remix_id> [--title "..."] [--topic "..."] [--template minimal] [--voice af_sky] [--script "..."] [--json]
+video-studio gallery remix render <remix_id> [-o remix.mp4] [--json]
+video-studio gallery remix download <remix_id> -o remix.mp4 [--json]
+video-studio gallery remix verify <remix_id> [--json]
+video-studio gallery remix delete <remix_id> [--yes] [--json]
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one valid JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error (`4` for `404`, `7` for `422`, `3` for `401`).
+- Tenant isolation: another tenant's remix ID returns HTTP `404` (exit code `4`) across every `gallery remix` command.
+- MCP tools: `list_gallery_samples`, `get_gallery_sample`, `prefill_gallery_sample`, `create_gallery_remix`, `list_gallery_remixes`, `get_gallery_remix`, `update_gallery_remix`, `delete_gallery_remix`, `render_gallery_remix`, `get_gallery_remix_verify`.
+## Automation integrations (`video-studio integrations`)
+
+Export and validate Zapier, Make, and n8n connector definitions, verify `X-VS-Signature` webhook payloads, and manage tenant-isolated REST Hook subscriptions over the HTTP API (`/v1/integrations/*` and `/v1/webhooks/subscriptions*`; see [docs/INTEGRATIONS.md](INTEGRATIONS.md)):
+
+```bash
+video-studio integrations connectors [--json]
+video-studio integrations export <zapier|make|n8n> [--base-url https://studio.example.com] [-o ./out] [--json]
+video-studio integrations validate [--base-url https://studio.example.com] [--json]
+video-studio integrations verify-webhook --signature "t=...,v1=..." (--body JSON | --body-file payload.json) [--tolerance 300] [--json]
+video-studio integrations subscriptions list [--connector zapier|make|n8n] [--json]
+video-studio integrations subscriptions create --connector <zapier|make|n8n> --target-url https://... [--event job.succeeded] [--json]
+video-studio integrations subscriptions show <subscription_id> [--json]
+video-studio integrations subscriptions delete <subscription_id> [--yes] [--json]
+video-studio integrations subscriptions deliveries <subscription_id> [--json]
+video-studio integrations subscriptions test <subscription_id> [--yes] [--json]
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+- `subscriptions create` requires a tenant signing secret (`video-studio webhooks secret create`) and a public HTTPS URL (`422` otherwise); another tenant's subscription ID always returns `404` (exit code `4`).
+## Trend and idea research (`video-studio intel`)
+
+Suggest video topics from official YouTube Data API v3 search with explicit source attribution, discover breakout outlier videos, inspect reference videos, monitor daily YouTube API quota, and configure a tenant-owned sealed YouTube Data API key over the HTTP API (`/v1/intel/*`):
+
+```bash
+video-studio intel trends suggest "woodworking tips" "workshop storage" --min-views 10000 --max-topics 10 [--channel-id <uuid>] --json
+video-studio intel trends list --json
+video-studio intel trends show <report_id> --json
+video-studio intel trends delete <report_id> --yes --json
+
+video-studio intel outliers discover "woodworking tips" --per-query 25 --min-views 100000 --shorts include --json
+video-studio intel outliers list --json
+video-studio intel outliers show <report_id> --json
+video-studio intel outliers delete <report_id> --yes --json
+
+video-studio intel reference "https://www.youtube.com/watch?v=dQw4w9WgXcQ" --json
+video-studio intel quota --json
+video-studio intel youtube-key set --key-file ./yt.key --json
+video-studio intel youtube-key clear --yes --json
+```
+
+- Every command calls the live HTTP API via `Client` (no local DB shortcuts), supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / non-TTY is active, and exits with semantic non-zero codes on error.
+- Every suggested topic includes explicit `source` attribution (`provider`, `license_type`, `video_id`, `video_url`, `channel_title`, `views`, `outlier_score`, `views_per_sub`).
+- Saved trend and outlier reports are strictly tenant-isolated (another tenant's key receives `404` / exit code `4`) and expire after 30 days per YouTube API Services policy.

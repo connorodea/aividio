@@ -1,8 +1,8 @@
 # Channel & Topic Intelligence (`video_studio.intel`)
 
-`src/video_studio/intel/` provides pure, typed, tenant-scoped library modules for reference-video format extraction, search-demand measurement, long-tail niche research, cohort narration norms, and age-matched channel benchmarking.
+`src/video_studio/intel/` provides pure, typed, tenant-scoped library modules for reference-video format extraction, search-demand measurement, long-tail niche research, cohort narration norms, age-matched channel benchmarking, YouTube Data API v3 outlier discovery, and source-attributed trend & topic research.
 
-> HTTP API routes and CLI commands are not wired in this slice; callers invoke `video_studio.intel` directly in Python.
+HTTP API routes (`/v1/intel/*` via `intel_api.py`), GraphQL types (`gql/intel.py`), CLI commands (`video-studio intel`), and MCP tools (`video-studio-mcp`) expose official-API trend/topic suggestions, outlier discovery, reference inspection, quota status, and tenant-sealed YouTube Data API key management.
 
 ## Design Invariants
 
@@ -164,3 +164,16 @@ If `allow_paid=False`, the credential belongs to a different `tenant_id`, or the
   - Default: `<data_dir>/tenants/<tenant_id>/intel/profiles/profile.json`
   - Named (`profile_id`): `<data_dir>/tenants/<tenant_id>/intel/profiles/<slug>/profile.json`
   - URL staging scratch (cleaned up after extraction): `<data_dir>/tenants/<tenant_id>/intel/scratch/profile_*/`
+
+---
+
+## Trend, Topic Suggestion & Outlier Research (VS-09-008)
+
+- **`video_studio.intel.outliers`**: Official **YouTube Data API v3** (`search.list`, `videos.list`, `channels.list`, `playlistItems.list`) outlier discovery (`YouTubeDataApiOutlierProvider`) plus deterministic `OfflineOutlierProvider` for tests. Scores `outlier_score = views / median(channel recent uploads)` and `views_per_sub`, enforces Shorts filtering (`<= 180s`), accounts exact quota units (`search=100`, `list=1`), and persists reports under `<data_dir>/tenants/<tenant_id>/intel/outliers/<report_id>/outliers.json`.
+- **`video_studio.intel.trends`**: Turns official-source discovery results into deduplicated, ranked `TopicSuggestion` entries with explicit `TopicSource` attribution (`provider`, `license_type`, `query`, `video_id`, `video_url`, `title`, `channel_id`, `channel_title`, `published_at`, `views`, `duration_s`, `is_short`, `outlier_score`, `views_per_sub`). Filters optional channel forbidden/used topics and persists under `<data_dir>/tenants/<tenant_id>/intel/trends/<report_id>/trends.json`.
+- **`video_studio.intel_service`**: Shared tenant-scoped service enforcing 30-day retention, tenant-sealed YouTube Data API key precedence (`tenants.youtube_data_api_key_sealed`) over server `VS_YOUTUBE_DATA_API_KEY`, atomic file-locked per-plan daily quota caps (`VS_YOUTUBE_DAILY_QUOTA_FREE=300`, `PRO=3000`, `BUSINESS=8000`), and 404 isolation across tenants.
+- **Surfaces:**
+  - REST (`src/video_studio/intel_api.py`): `POST/GET /v1/intel/trends`, `GET/DELETE /v1/intel/trends/{report_id}`, `POST/GET /v1/intel/outliers`, `GET/DELETE /v1/intel/outliers/{report_id}`, `GET /v1/intel/reference`, `GET /v1/intel/quota`, `PUT /v1/intel/youtube-key`.
+  - GraphQL (`src/video_studio/gql/intel.py`): `trendReports`, `trendReport`, `outlierReports`, `outlierReport`, `referenceVideo`, `researchQuota`, `researchTrends`, `deleteTrendReport`, `discoverOutliers`, `deleteOutlierReport`.
+  - CLI (`src/video_studio/cli_intel.py`): `video-studio intel trends|outliers|reference|quota|youtube-key ... --json`.
+  - MCP (`src/video_studio/mcp_server.py`): `research_trends`, `list_trend_reports`, `get_trend_report`, `delete_trend_report`, `discover_outliers`, `list_outlier_reports`, `get_outlier_report`, `delete_outlier_report`, `inspect_reference_video`, `get_research_quota`.

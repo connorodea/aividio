@@ -21,7 +21,16 @@ from sqlalchemy.orm import Session
 from video_studio.captions import Cue, to_vtt, vtt_timestamp
 from video_studio.db import Job
 from video_studio.proc import OutputLimitExceeded, run_bounded
-from video_studio.quotas import PLANS, Plan
+from video_studio.quotas import (
+    PLANS,
+    RESOLUTION_ORDER,
+    RESOLUTION_SHORT_SIDES,
+    Plan,
+    ResolutionTier,
+    allowed_resolutions_for_plan,
+    normalize_resolution,
+    plan_allows_resolution,
+)
 from video_studio.render import BT709, BT709_OUT, render_caption_png
 from video_studio.timeline import Caption, CaptionStyle
 
@@ -35,6 +44,7 @@ ASPECT_PRESETS: dict[str, tuple[int, int]] = {
     "landscape": (1920, 1080),
 }
 ALLOWED_FPS: tuple[int, ...] = (30, 60)
+ALLOWED_RESOLUTIONS: tuple[ResolutionTier, ...] = RESOLUTION_ORDER
 
 KNOWN_EXPORT_FILENAMES: tuple[str, ...] = (
     "output.mp4",
@@ -42,6 +52,8 @@ KNOWN_EXPORT_FILENAMES: tuple[str, ...] = (
     "output_square.mp4",
     "output_landscape.mp4",
     "output_60fps.mp4",
+    "output_1440p.mp4",
+    "output_2160p.mp4",
     "captions.srt",
     "captions.vtt",
     "preview.gif",
@@ -72,6 +84,7 @@ class ExportResourceNotFoundError(LookupError):
 class ExportOptions:
     preset: PresetName = "portrait"
     fps: Literal[30, 60] = 30
+    resolution: ResolutionTier = "1080p"
     include_gif: bool = False
     include_greenscreen_captions: bool = False
     include_vtt: bool = True
@@ -81,7 +94,22 @@ class ExportOptions:
     gif_max_duration_ms: int = 15_000
 
     def __post_init__(self) -> None:
+        if isinstance(self.resolution, str):
+            object.__setattr__(self, "resolution", normalize_resolution(self.resolution))
         _validate_options_fields(self)
+
+
+def resolve_export_dimensions(preset: str, resolution: str = "1080p") -> tuple[int, int]:
+    """Compute even pixel (width, height) for a `(preset, resolution)` pair preserving exact aspect ratio."""
+    if preset not in ASPECT_PRESETS:
+        raise ValueError(f"unsupported export preset: {preset}")
+    tier = normalize_resolution(resolution)
+    base_w, base_h = ASPECT_PRESETS[preset]
+    short_side = RESOLUTION_SHORT_SIDES[tier]
+    base_short = min(base_w, base_h)
+    w = max(2, round(base_w * short_side / base_short / 2) * 2)
+    h = max(2, round(base_h * short_side / base_short / 2) * 2)
+    return w, h
 
 
 def _validate_options_fields(options: ExportOptions) -> None:
@@ -89,6 +117,8 @@ def _validate_options_fields(options: ExportOptions) -> None:
         raise ValueError(f"unsupported export preset: {options.preset}")
     if type(options.fps) is not int or options.fps not in ALLOWED_FPS:
         raise ValueError(f"fps must be one of {ALLOWED_FPS}")
+    if options.resolution not in ALLOWED_RESOLUTIONS:
+        raise ValueError(f"resolution must be one of {ALLOWED_RESOLUTIONS}")
     if not isinstance(options.chroma_hex, str) or not _HEX_COLOR_RE.fullmatch(options.chroma_hex):
         raise ValueError("chroma_hex must match ^#[0-9A-Fa-f]{6}$")
     if type(options.gif_width) is not int or not (64 <= options.gif_width <= 1920) or options.gif_width % 2 != 0:
@@ -104,11 +134,42 @@ _DEFAULT_PRO_PLAN = PLANS["pro"]
 
 
 def validate_export_for_plan(options: ExportOptions, plan: Plan) -> tuple[int, int]:
-    """Validate ExportOptions and enforce that 60 fps exports require a paid plan."""
+    """Validate ExportOptions and enforce per-plan gates (60 fps paid gate; 1440p/2160p resolution caps)."""
     _validate_options_fields(options)
     if options.fps == 60 and plan.name == "free":
         raise ExportPlanRestrictionError("60 fps export requires a paid plan")
-    return ASPECT_PRESETS[options.preset]
+    if not plan_allows_resolution(plan, options.resolution):
+        raise ExportPlanRestrictionError(
+            f"{options.resolution} export is not allowed on the '{plan.name}' plan "
+            f"(plan allows up to {plan.max_export_resolution})"
+        )
+    return resolve_export_dimensions(options.preset, options.resolution)
+
+
+def export_capabilities_for_plan(plan: Plan) -> dict[str, object]:
+    """Describe the export resolutions, frame rates, presets, and duration caps allowed on `plan`."""
+    allowed_res = list(allowed_resolutions_for_plan(plan))
+    allowed_fps = [30] if plan.name == "free" else [30, 60]
+    presets: dict[str, dict[str, dict[str, object]]] = {}
+    for preset_name in ("vertical", "portrait45", "square", "landscape"):
+        presets[preset_name] = {}
+        for tier in ALLOWED_RESOLUTIONS:
+            w, h = resolve_export_dimensions(preset_name, tier)
+            presets[preset_name][tier] = {
+                "width": w,
+                "height": h,
+                "allowed": tier in allowed_res,
+            }
+    return {
+        "plan": plan.name,
+        "max_export_resolution": plan.max_export_resolution,
+        "allowed_resolutions": allowed_res,
+        "allowed_fps": allowed_fps,
+        "max_video_seconds": plan.max_video_seconds,
+        "max_upload_seconds": plan.max_upload_seconds,
+        "monthly_render_seconds": plan.monthly_render_seconds,
+        "presets": presets,
+    }
 
 
 def _escape_vtt_text(text: str) -> str:
@@ -405,11 +466,13 @@ def render_export_preset_mp4(
         raise ExportFormatError("source MP4 has invalid duration")
 
     dst = Path(out_mp4)
+    is_uhd = max(target_w, target_h) > 1920
     vf = (
-        f"scale=w={target_w}:h={target_h}:force_original_aspect_ratio=increase,"
+        f"scale=w={target_w}:h={target_h}:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop={target_w}:{target_h},fps={options.fps},setsar=1,format=yuv420p,{BT709}"
     )
     dur_s = src_info.duration_ms / 1000.0
+    uhd_tune = ["-tune", "zerolatency"] if is_uhd else []
 
     with _atomic_sibling_path(dst) as tmp_mp4:
         if src_info.audio_codec is not None:
@@ -441,6 +504,7 @@ def render_export_preset_mp4(
                 "libx264",
                 "-preset",
                 "veryfast",
+                *uhd_tune,
                 "-crf",
                 "20",
                 "-pix_fmt",
@@ -601,6 +665,7 @@ def render_greenscreen_captions_mp4(
         filter_script.write_text(";\n".join(filters), encoding="utf-8")
 
         rendered_mp4 = work_dir / "rendered_gs.mp4"
+        uhd_tune = ["-tune", "zerolatency"] if max(target_w, target_h) > 1920 else []
         _run_media_cmd(
             [
                 _binary("ffmpeg"),
@@ -622,6 +687,7 @@ def render_greenscreen_captions_mp4(
                 "libx264",
                 "-preset",
                 "veryfast",
+                *uhd_tune,
                 "-crf",
                 "18",
                 "-pix_fmt",

@@ -85,6 +85,7 @@ class Tenant(Base):
     # only if created later (or in the same second once the tenant is already on `free`).
     stripe_subscription_created: Mapped[int | None] = mapped_column(BigInteger)
     plan_event_created: Mapped[int | None] = mapped_column(BigInteger)
+    youtube_data_api_key_sealed: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -409,6 +410,34 @@ class Draft(Base):
     render_attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("jobs.id", ondelete="SET NULL", name="fk_drafts_job_id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class DialogueScript(Base):
+    """Multi-speaker podcast/dialogue or AI news script (VS-10-011).
+
+    Holds per-speaker voices, ordered turns, optional news sources, and the source-citing description.
+    Quota is charged only when rendered into a Job.
+    """
+
+    __tablename__ = "dialogue_scripts"
+    __table_args__ = (Index("ix_dialogue_scripts_tenant_created", "tenant_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    mode: Mapped[str] = mapped_column(String(16), default="dialogue", server_default="dialogue")
+    topic: Mapped[str] = mapped_column(String(500))
+    title: Mapped[str] = mapped_column(String(500))
+    speakers: Mapped[list[dict]] = mapped_column(JSON)
+    turns: Mapped[list[dict]] = mapped_column(JSON)
+    sources: Mapped[list[dict]] = mapped_column(JSON)
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    provider: Mapped[str] = mapped_column(String(32), default="custom", server_default="custom")
+    render_attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_dialogue_scripts_job_id")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -1481,6 +1510,23 @@ class VisualStylePreset(Base):
     prompt_suffix: Mapped[str] = mapped_column(String(500))
     negative_prompt: Mapped[str | None] = mapped_column(String(500))
     default_quality_tier: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MotionScene(Base):
+    """Tenant-scoped saved motion-graphics scene definition and latest render receipt (VS-10-009)."""
+
+    __tablename__ = "motion_scenes"
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_motion_scenes_tenant_name"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str | None] = mapped_column(String(500))
+    template: Mapped[str] = mapped_column(String(48))
+    spec: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    last_render_meta: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

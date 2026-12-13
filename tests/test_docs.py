@@ -99,6 +99,7 @@ def test_readme_env_vars_and_cli_commands_exist_in_the_repo():
         "scene_editor": ("scene-editor",),
         "post_analytics": ("post-analytics",),
         "demo_capture": ("demo-capture",),
+        "motion_graphics": ("motion-graphics",),
     }
     missing_groups = sorted(cmd for g in GROUP_MODULES for cmd in group_commands.get(g, (g,)) if cmd not in subcommands)
     assert missing_groups == [], f"README CLI section omits command groups: {missing_groups}"

@@ -1,0 +1,250 @@
+{
+  "name": "videoStudio",
+  "displayName": "Video Studio",
+  "version": 1,
+  "description": "Create and inspect Video Studio render jobs",
+  "group": [
+    "transform"
+  ],
+  "defaults": {
+    "name": "Video Studio"
+  },
+  "inputs": [
+    "main"
+  ],
+  "outputs": [
+    "main"
+  ],
+  "credentials": [
+    {
+      "name": "videoStudioApi",
+      "required": true
+    }
+  ],
+  "requestDefaults": {
+    "baseURL": "https://studio.aividio.com",
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json"
+    }
+  },
+  "operations": [
+    "job:create",
+    "job:get",
+    "job:listFiles"
+  ],
+  "properties": [
+    {
+      "displayName": "Resource",
+      "name": "resource",
+      "type": "options",
+      "default": "job",
+      "options": [
+        {
+          "name": "Job",
+          "value": "job"
+        }
+      ]
+    },
+    {
+      "displayName": "Operation",
+      "name": "operation",
+      "type": "options",
+      "default": "create",
+      "displayOptions": {
+        "show": {
+          "resource": [
+            "job"
+          ]
+        }
+      },
+      "options": [
+        {
+          "name": "Create",
+          "value": "create",
+          "action": "job:create",
+          "routing": {
+            "request": {
+              "method": "POST",
+              "url": "/v1/jobs"
+            }
+          }
+        },
+        {
+          "name": "Get",
+          "value": "get",
+          "action": "job:get",
+          "routing": {
+            "request": {
+              "method": "GET",
+              "url": "=/v1/jobs/{{$parameter.jobId}}"
+            }
+          }
+        },
+        {
+          "name": "List Files",
+          "value": "listFiles",
+          "action": "job:listFiles",
+          "routing": {
+            "request": {
+              "method": "GET",
+              "url": "=/v1/jobs/{{$parameter.jobId}}/files"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "displayName": "Topic",
+      "name": "topic",
+      "type": "string",
+      "required": true,
+      "default": "",
+      "displayOptions": {
+        "show": {
+          "resource": [
+            "job"
+          ],
+          "operation": [
+            "create"
+          ]
+        }
+      }
+    },
+    {
+      "displayName": "Template",
+      "name": "template",
+      "type": "options",
+      "default": "bold",
+      "options": [
+        {
+          "name": "Bold",
+          "value": "bold",
+          "description": "High-impact default. Large white captions with a heavy black stroke over a dark box, steady zoom, brisk 165 wpm narration."
+        },
+        {
+          "name": "Calm",
+          "value": "calm",
+          "description": "Soft and measured. Off-white captions on a translucent box, slow alternating zoom, relaxed 145 wpm narration."
+        },
+        {
+          "name": "Cinematic",
+          "value": "cinematic",
+          "description": "Trailer energy. Teal-and-orange cinematic grade, fine grain, light-leak and film-flash transitions with a whoosh, bold clean captions and a ducked score."
+        },
+        {
+          "name": "Karaoke",
+          "value": "karaoke",
+          "description": "Word-by-word emphasis. Big yellow captions centred mid-frame with a thick outline, quick rhythmic pacing."
+        },
+        {
+          "name": "Minimal",
+          "value": "minimal",
+          "description": "Clean and quiet. Smaller thin-stroked captions without a box, near-static visuals, unhurried pacing."
+        },
+        {
+          "name": "VHS Tape",
+          "value": "vhs",
+          "description": "Home-video nostalgia. Tape noise and grain, glitch cuts with a whoosh, a faded retro grade and chunky hot-pink captions."
+        },
+        {
+          "name": "Vintage Film",
+          "value": "vintage-film",
+          "description": "Hand-made 16mm look. Warm faded grade, film grain and dust, film-burn and gate-slip transitions with a projector click, cream serif-style captions over a soft music bed."
+        }
+      ],
+      "displayOptions": {
+        "show": {
+          "resource": [
+            "job"
+          ],
+          "operation": [
+            "create"
+          ]
+        }
+      }
+    },
+    {
+      "displayName": "Voice",
+      "name": "voice",
+      "type": "options",
+      "default": "af_bella",
+      "options": [
+        {
+          "name": "Bella (American English, female)",
+          "value": "af_bella",
+          "description": "American English (en-us) female narration voice"
+        },
+        {
+          "name": "Nicole (American English, female)",
+          "value": "af_nicole",
+          "description": "American English (en-us) female narration voice"
+        },
+        {
+          "name": "Sky (American English, female)",
+          "value": "af_sky",
+          "description": "American English (en-us) female narration voice"
+        },
+        {
+          "name": "Michael (American English, male)",
+          "value": "am_michael",
+          "description": "American English (en-us) male narration voice"
+        },
+        {
+          "name": "Puck (American English, male)",
+          "value": "am_puck",
+          "description": "American English (en-us) male narration voice"
+        },
+        {
+          "name": "George (British English, male)",
+          "value": "bm_george",
+          "description": "British English (en-gb) male narration voice"
+        }
+      ],
+      "displayOptions": {
+        "show": {
+          "resource": [
+            "job"
+          ],
+          "operation": [
+            "create"
+          ]
+        }
+      }
+    },
+    {
+      "displayName": "Idempotency Key",
+      "name": "idempotencyKey",
+      "type": "string",
+      "default": "",
+      "displayOptions": {
+        "show": {
+          "resource": [
+            "job"
+          ],
+          "operation": [
+            "create"
+          ]
+        }
+      }
+    },
+    {
+      "displayName": "Job ID",
+      "name": "jobId",
+      "type": "string",
+      "required": true,
+      "default": "",
+      "displayOptions": {
+        "show": {
+          "resource": [
+            "job"
+          ],
+          "operation": [
+            "get",
+            "listFiles"
+          ]
+        }
+      }
+    }
+  ]
+}

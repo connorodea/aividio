@@ -49,6 +49,7 @@ VIDEO_TOOLS = {
     "list_job_versions",
     "translate_job_captions",
     "export_job",
+    "get_export_capabilities",
     "create_batch",
     "get_batch",
     "create_experiment",
@@ -230,6 +231,62 @@ RESEARCH_SOURCE_TOOLS = {
     "verify_research_claims",
     "check_research_originality",
 }
+DIALOGUE_TOOLS = {
+    "list_dialogue_voices",
+    "create_dialogue",
+    "list_dialogues",
+    "get_dialogue",
+    "update_dialogue",
+    "delete_dialogue",
+    "render_dialogue",
+}
+MOTION_GRAPHICS_TOOLS = {
+    "list_motion_graphics_templates",
+    "get_motion_graphics_template",
+    "validate_motion_graphics_spec",
+    "create_motion_graphics_scene",
+    "list_motion_graphics_scenes",
+    "get_motion_graphics_scene",
+    "update_motion_graphics_scene",
+    "delete_motion_graphics_scene",
+    "preview_motion_graphics_scene",
+    "render_motion_graphics_scene",
+}
+GALLERY_TOOLS = {
+    "list_gallery_samples",
+    "get_gallery_sample",
+    "prefill_gallery_sample",
+    "create_gallery_remix",
+    "list_gallery_remixes",
+    "get_gallery_remix",
+    "update_gallery_remix",
+    "delete_gallery_remix",
+    "render_gallery_remix",
+    "get_gallery_remix_verify",
+}
+INTEGRATION_TOOLS = {
+    "list_integration_connectors",
+    "get_integration_connector",
+    "validate_integration_connectors",
+    "list_webhook_subscriptions",
+    "get_webhook_subscription",
+    "create_webhook_subscription",
+    "delete_webhook_subscription",
+    "list_webhook_subscription_deliveries",
+    "test_webhook_subscription",
+}
+INTEL_TOOLS = {
+    "research_trends",
+    "list_trend_reports",
+    "get_trend_report",
+    "delete_trend_report",
+    "discover_outliers",
+    "list_outlier_reports",
+    "get_outlier_report",
+    "delete_outlier_report",
+    "inspect_reference_video",
+    "get_research_quota",
+}
 TOOLS = (
     VIDEO_TOOLS
     | DRAFT_AND_UPLOAD_TOOLS
@@ -256,6 +313,11 @@ TOOLS = (
     | POST_ANALYTICS_TOOLS
     | DEMO_CAPTURE_TOOLS
     | RESEARCH_SOURCE_TOOLS
+    | DIALOGUE_TOOLS
+    | MOTION_GRAPHICS_TOOLS
+    | GALLERY_TOOLS
+    | INTEGRATION_TOOLS
+    | INTEL_TOOLS
 )
 
 
@@ -982,3 +1044,130 @@ def test_research_source_mcp_tools_delegate_to_client():
         _json(_call(server, "check_research_originality", title="Fresh", script_body="Unique text."))["passed"] is True
     )
     assert _json(_call(server, "delete_research_source", source_ref="s1"))["deleted"] is True
+
+
+@pytest.mark.db
+def test_dialogue_mcp_tools_end_to_end(client, make_tenant, monkeypatch):
+    import uuid
+
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda job_id: None)
+    _, auth_a = make_tenant(f"mcp-dlg-a-{uuid.uuid4().hex[:8]}")
+    _, auth_b = make_tenant(f"mcp-dlg-b-{uuid.uuid4().hex[:8]}")
+    srv_a = _server(client, auth_a)
+    srv_b = _server(client, auth_b)
+
+    voices = _json(_call(srv_a, "list_dialogue_voices"))
+    assert len(voices["voices"]) >= 2
+
+    created = _json(
+        _call(
+            srv_a,
+            "create_dialogue",
+            topic="Ocean thermal energy briefing",
+            mode="news",
+            sources=[
+                {
+                    "title": "Deep Ocean Cooling Pilot Launches",
+                    "url": "https://news.example.com/ocean-cooling",
+                    "publisher": "Marine Science Wire",
+                    "published_at": "2026-11-11",
+                    "summary": "A pilot plant began testing deep-water heat exchangers.",
+                }
+            ],
+        )
+    )
+    did = created["id"]
+    assert created["mode"] == "news"
+    assert "https://news.example.com/ocean-cooling" in created["description"]
+
+    err_b = _call(srv_b, "get_dialogue", dialogue_id=did)
+    assert err_b.isError
+    assert "404" in err_b.content[0].text or "not_found" in err_b.content[0].text
+
+    updated = _json(_call(srv_a, "update_dialogue", dialogue_id=did, title="Ocean Cooling News Update"))
+    assert updated["title"] == "Ocean Cooling News Update"
+
+    job = _json(_call(srv_a, "render_dialogue", dialogue_id=did, template="bold", effects=False))
+    assert job["status"] == "queued"
+
+    deleted = _json(_call(srv_a, "delete_dialogue", dialogue_id=did))
+    assert deleted == {"deleted": True, "dialogue_id": did}
+
+
+def test_motion_graphics_mcp_tools_delegate_to_client():
+    sid = "44444444-4444-4444-8444-444444444444"
+    api = mock.Mock()
+    api.list_motion_graphics_templates.return_value = {"count": 7, "templates": [{"id": "kinetic_text"}]}
+    api.create_motion_graphics_scene.return_value = {
+        "id": sid,
+        "name": "Demo",
+        "template": "kinetic_text",
+        "version": 1,
+    }
+    api.get_motion_graphics_scene.return_value = {"id": sid, "name": "Demo", "template": "kinetic_text", "version": 1}
+    api.render_motion_graphics_scene.return_value = {"scene_id": sid, "filename": "output.mp4"}
+    api.delete_motion_graphics_scene.return_value = None
+    server = build_server(lambda: api)
+
+    assert _json(_call(server, "list_motion_graphics_templates"))["count"] == 7
+    created = _json(
+        _call(
+            server,
+            "create_motion_graphics_scene",
+            name="Demo",
+            spec={"template": "kinetic_text", "params": {"title": "Hi"}},
+        )
+    )
+    assert created["id"] == sid
+    assert _json(_call(server, "get_motion_graphics_scene", scene_id=sid))["id"] == sid
+    assert (
+        _json(_call(server, "render_motion_graphics_scene", scene_id=sid, renderer="pillow"))["filename"]
+        == "output.mp4"
+    )
+    assert _json(_call(server, "delete_motion_graphics_scene", scene_id=sid)) == {"id": sid, "deleted": True}
+
+    bad_uuid = _call(server, "get_motion_graphics_scene", scene_id="not-a-uuid")
+    assert bad_uuid.isError
+
+
+def test_integration_connectors_and_subscriptions_mcp_tools():
+    api = mock.Mock()
+    api.integration_connectors.return_value = {"valid": True, "connectors": [{"name": "zapier"}]}
+    api.integration_connector.return_value = {"connector": "n8n", "valid": True, "descriptor": {}}
+    api.validate_integration_connectors.return_value = {"valid": True, "connectors": ["n8n", "make", "zapier"]}
+    api.create_webhook_subscription.return_value = {
+        "id": "sub_abc123",
+        "connector": "zapier",
+        "target_url": "https://hooks.zapier.com/catch/1/2",
+        "events": ["job.succeeded"],
+        "active": True,
+    }
+    api.webhook_subscriptions.return_value = [api.create_webhook_subscription.return_value]
+    api.webhook_subscription.return_value = api.create_webhook_subscription.return_value
+    api.webhook_subscription_deliveries.return_value = [{"id": "dlv_1", "status": "delivered"}]
+    api.test_webhook_subscription.return_value = {"id": "dlv_test", "status": "delivered", "status_code": 200}
+    api.delete_webhook_subscription.return_value = {"id": "sub_abc123", "unsubscribed": True}
+    server = build_server(lambda: api)
+
+    assert _json(_call(server, "list_integration_connectors"))["valid"] is True
+    assert _json(_call(server, "get_integration_connector", connector="n8n"))["connector"] == "n8n"
+    assert _json(_call(server, "validate_integration_connectors"))["valid"] is True
+
+    created = _json(
+        _call(
+            server,
+            "create_webhook_subscription",
+            connector="zapier",
+            target_url="https://hooks.zapier.com/catch/1/2",
+            events=["job.succeeded"],
+        )
+    )
+    assert created["id"] == "sub_abc123"
+    assert _json(_call(server, "list_webhook_subscriptions", connector="zapier"))["id"] == "sub_abc123"
+    assert _json(_call(server, "get_webhook_subscription", subscription_id="sub_abc123"))["id"] == "sub_abc123"
+    assert _json(_call(server, "test_webhook_subscription", subscription_id="sub_abc123"))["status"] == "delivered"
+    assert _json(_call(server, "list_webhook_subscription_deliveries", subscription_id="sub_abc123"))["id"] == "dlv_1"
+    assert _json(_call(server, "delete_webhook_subscription", subscription_id="sub_abc123"))["unsubscribed"] is True
+
+    bad = _call(server, "get_webhook_subscription", subscription_id="../escape")
+    assert bad.isError

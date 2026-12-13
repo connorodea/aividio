@@ -1423,6 +1423,35 @@ def _with_custom_script(providers: Providers, text: str) -> Providers:
     return replace(providers, script=CustomScriptProvider(text), director=None)
 
 
+def _with_dialogue_script(providers: Providers, payload: dict) -> Providers:
+    """A multi-speaker dialogue or news script replaces the script provider and bypasses the director."""
+    from dataclasses import replace
+
+    from video_studio.dialogue import DialogueScriptProvider
+
+    return replace(providers, script=DialogueScriptProvider(payload), director=None)
+
+
+def _speaker_tts_factory(settings: Settings, tenant_id: uuid.UUID):
+    """Per-speaker TTS provider factory supporting Kokoro, eSpeak, Fish Audio, Deepgram, and tenant Voicebox."""
+    from video_studio.pipeline import ESPEAK_BASE_WPM, _deepgram, _fish_audio, _kokoro
+    from video_studio.providers.offline import EspeakTTS
+    from video_studio.voicebox import PREFIX, tts_for_job
+
+    def make(voice: str, speed: float):
+        if voice.startswith(PREFIX):
+            return tts_for_job(settings, tenant_id, voice, speed)
+        if settings.tts_provider == "kokoro":
+            return _kokoro(settings, voice, speed)
+        if settings.tts_provider == "fish_audio":
+            return _fish_audio(settings, voice, speed)
+        if settings.tts_provider == "deepgram":
+            return _deepgram(settings, speed)
+        return EspeakTTS(voice=voice, words_per_minute=round(ESPEAK_BASE_WPM * speed))
+
+    return make
+
+
 def _caption_choice(job: Job, settings: Settings):
     """The job's caption options, with the tenant's font file resolved (fetched from S3 when stored there).
 
@@ -1540,6 +1569,7 @@ def _render_optional_exports(job: Job, directory: Path, summary: dict, settings:
             export_opts = ExportOptions(
                 preset=opts.get("export_preset", "vertical"),
                 fps=int(opts.get("export_fps", tl.fps)),
+                resolution=opts.get("export_resolution", "1080p"),
                 include_gif=want_gif,
                 include_greenscreen_captions=True,
                 chroma_hex=str(opts.get("chroma_hex", "#00FF00")),
@@ -1547,6 +1577,7 @@ def _render_optional_exports(job: Job, directory: Path, summary: dict, settings:
                 gif_fps=int(opts.get("gif_fps", 15)),
                 gif_max_duration_ms=int(opts.get("gif_max_duration_ms", 15_000)),
             )
+            gs_timeout = min(settings.render_timeout_s, 600 if export_opts.resolution != "1080p" else 240)
             rep = render_greenscreen_captions_mp4(
                 tl.captions(),
                 directory / "captions_greenscreen.mp4",
@@ -1554,7 +1585,7 @@ def _render_optional_exports(job: Job, directory: Path, summary: dict, settings:
                 options=export_opts,
                 plan=plan,
                 audio_path=audio_path,
-                timeout_s=min(settings.render_timeout_s, 240),
+                timeout_s=gs_timeout,
             )
             exports_meta["captions_greenscreen.mp4"] = {
                 "width": rep.width,
@@ -1728,6 +1759,7 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                 and bool((job.options or {}).get("source"))
             )
             voiceover = None
+            speaker_tts_factory = None
             if (
                 not uploaded
                 and not studio
@@ -1760,7 +1792,10 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                     music=opts.get("music"),
                 )
                 providers = providers or _job_providers(settings, template, job.tenant_id, opts, job_id=job.id)
-                if opts.get("script"):
+                if opts.get("dialogue"):
+                    providers = _with_dialogue_script(providers, opts["dialogue"])
+                    speaker_tts_factory = _speaker_tts_factory(settings, job.tenant_id)
+                elif opts.get("script"):
                     providers = _with_custom_script(providers, job.options["script"])
             captions = (
                 None
@@ -1856,6 +1891,7 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                     job_id=job.id,
                     library_media=library_media,
                     brand_kit_id=brand_kit_id,
+                    speaker_tts_factory=speaker_tts_factory,
                     **({"captions": captions} if captions is not None else {}),
                 )
             if not uploaded and not studio and not dub and not magic_clip and not transcript_cut and not sourced:

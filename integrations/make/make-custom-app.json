@@ -1,0 +1,272 @@
+{
+  "name": "video-studio",
+  "label": "Video Studio",
+  "version": "1.0.0",
+  "base": {
+    "baseUrl": "https://studio.aividio.com",
+    "headers": {
+      "Authorization": "Bearer {{connection.apiKey}}",
+      "Accept": "application/json"
+    },
+    "response": {
+      "error": {
+        "message": "[{{statusCode}}] {{body.detail}}"
+      }
+    }
+  },
+  "connection": {
+    "label": "Video Studio API Key",
+    "type": "apiKey",
+    "url": "https://studio.aividio.com/v1/jobs?limit=1",
+    "method": "GET",
+    "headers": {
+      "Authorization": "Bearer {{parameters.apiKey}}"
+    },
+    "parameters": [
+      {
+        "name": "apiKey",
+        "label": "API Key",
+        "type": "password",
+        "required": true
+      },
+      {
+        "name": "webhookSecret",
+        "label": "Webhook Signing Secret",
+        "type": "password",
+        "required": false
+      }
+    ]
+  },
+  "rpcs": {
+    "listTemplates": {
+      "label": "List Video Templates",
+      "url": "/v1/templates",
+      "method": "GET",
+      "response": {
+        "iterate": "{{body}}",
+        "output": {
+          "label": "{{item.name}}",
+          "value": "{{item.id}}"
+        }
+      },
+      "staticFallback": [
+        {
+          "label": "Bold",
+          "value": "bold"
+        },
+        {
+          "label": "Calm",
+          "value": "calm"
+        },
+        {
+          "label": "Cinematic",
+          "value": "cinematic"
+        },
+        {
+          "label": "Karaoke",
+          "value": "karaoke"
+        },
+        {
+          "label": "Minimal",
+          "value": "minimal"
+        },
+        {
+          "label": "VHS Tape",
+          "value": "vhs"
+        },
+        {
+          "label": "Vintage Film",
+          "value": "vintage-film"
+        }
+      ]
+    },
+    "listVoices": {
+      "label": "List Narration Voices",
+      "url": "/v1/voices",
+      "method": "GET",
+      "response": {
+        "iterate": "{{body}}",
+        "output": {
+          "label": "{{item.name}}",
+          "value": "{{item.id}}"
+        }
+      },
+      "staticFallback": [
+        {
+          "label": "Bella",
+          "value": "af_bella",
+          "language": "en-us",
+          "gender": "female"
+        },
+        {
+          "label": "Nicole",
+          "value": "af_nicole",
+          "language": "en-us",
+          "gender": "female"
+        },
+        {
+          "label": "Sky",
+          "value": "af_sky",
+          "language": "en-us",
+          "gender": "female"
+        },
+        {
+          "label": "Michael",
+          "value": "am_michael",
+          "language": "en-us",
+          "gender": "male"
+        },
+        {
+          "label": "Puck",
+          "value": "am_puck",
+          "language": "en-us",
+          "gender": "male"
+        },
+        {
+          "label": "George",
+          "value": "bm_george",
+          "language": "en-gb",
+          "gender": "male"
+        }
+      ]
+    }
+  },
+  "modules": {
+    "createJob": {
+      "label": "Create Video Job",
+      "type": "action",
+      "url": "/v1/jobs",
+      "method": "POST",
+      "headers": {
+        "Idempotency-Key": "{{parameters.idempotencyKey}}",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "topic": "{{parameters.topic}}",
+        "template": "{{parameters.template}}",
+        "voice": "{{parameters.voice}}"
+      },
+      "parameters": [
+        {
+          "name": "topic",
+          "label": "Topic",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "template",
+          "label": "Template",
+          "type": "select",
+          "options": "rpc://listTemplates",
+          "default": "bold"
+        },
+        {
+          "name": "voice",
+          "label": "Voice",
+          "type": "select",
+          "options": "rpc://listVoices",
+          "required": false
+        },
+        {
+          "name": "idempotencyKey",
+          "label": "Idempotency Key",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "interface": [
+        {
+          "name": "id",
+          "type": "text",
+          "label": "Job ID"
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "label": "Status"
+        },
+        {
+          "name": "topic",
+          "type": "text",
+          "label": "Topic"
+        },
+        {
+          "name": "template",
+          "type": "text",
+          "label": "Template"
+        }
+      ]
+    },
+    "getJob": {
+      "label": "Get Video Job",
+      "type": "search",
+      "url": "/v1/jobs/{{parameters.jobId}}",
+      "method": "GET",
+      "parameters": [
+        {
+          "name": "jobId",
+          "label": "Job ID",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "interface": [
+        {
+          "name": "id",
+          "type": "text",
+          "label": "Job ID"
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "label": "Status"
+        },
+        {
+          "name": "duration_ms",
+          "type": "number",
+          "label": "Duration (ms)"
+        }
+      ]
+    }
+  },
+  "webhooks": {
+    "jobFinished": {
+      "label": "Watch Finished Jobs",
+      "type": "web-shared",
+      "dedicated": true,
+      "events": [
+        "job.succeeded",
+        "job.failed",
+        "job.canceled"
+      ],
+      "verification": {
+        "signatureHeader": "X-VS-Signature",
+        "deliveryHeader": "X-VS-Delivery",
+        "toleranceSeconds": 300
+      },
+      "attach": {
+        "url": "https://studio.aividio.com/v1/webhooks/subscriptions",
+        "method": "POST",
+        "body": {
+          "connector": "make",
+          "target_url": "{{webhook.url}}",
+          "events": "{{parameters.events}}"
+        },
+        "response": {
+          "data": {
+            "externalHookId": "{{body.id}}"
+          }
+        }
+      },
+      "detach": {
+        "url": "https://studio.aividio.com/v1/webhooks/subscriptions/{{webhook.externalHookId}}",
+        "method": "DELETE"
+      },
+      "output": {
+        "delivery_id": "{{headers.`x-vs-delivery`}}",
+        "event": "{{body.event}}",
+        "job": "{{body.job}}"
+      }
+    }
+  }
+}

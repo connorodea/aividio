@@ -18,7 +18,16 @@ MAX_DURATION_S = 120.0
 MAX_HTML_CHARS = 1_000_000
 MAX_PARAMS_BYTES = 64 * 1024
 
-TemplateName = Literal["bar_chart_d3", "counter", "three_title", "math_explainer", "filmstyles", "pixelfx"]
+TemplateName = Literal[
+    "bar_chart_d3",
+    "counter",
+    "three_title",
+    "math_explainer",
+    "filmstyles",
+    "pixelfx",
+    "kinetic_text",
+    "diagram",
+]
 TEMPLATE_NAMES: frozenset[str] = frozenset(get_args(TemplateName))
 
 

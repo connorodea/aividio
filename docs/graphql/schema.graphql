@@ -13,6 +13,8 @@ type AccountLimits {
   maxUploadBytes: Float!
   maxUploadSeconds: Int!
   maxUploadStorageBytes: Float!
+  maxExportResolution: String!
+  allowedExportResolutions: [String!]!
 }
 
 type AccountUsage {
@@ -258,6 +260,49 @@ scalar Date
 """Date with time (isoformat)"""
 scalar DateTime
 
+type DialogueScript {
+  id: UUID!
+  mode: String!
+  topic: String!
+  title: String!
+  speakers: [DialogueSpeaker!]!
+  turns: [DialogueTurnItem!]!
+  sources: [DialogueSource!]!
+  description: String!
+  provider: String!
+  jobId: UUID
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type DialogueSource {
+  id: String!
+  title: String!
+  url: String!
+  publisher: String!
+  publishedAt: String
+  summary: String!
+  retrievedAt: String
+  sha256: String
+}
+
+type DialogueSpeaker {
+  id: String!
+  name: String!
+  voice: String!
+  speed: Float!
+  role: String
+  accentColor: String
+}
+
+type DialogueTurnItem {
+  speaker: String!
+  text: String!
+  visualNote: String
+  pauseMs: Int!
+  sourceIds: [String!]!
+}
+
 type ExperimentPublicationBinding {
   publicationId: String!
   experimentId: String!
@@ -276,6 +321,17 @@ type ExperimentPublications {
   experimentId: String!
   publications: [PostAnalyticsItem!]!
   syncedPostTotals: JSON!
+}
+
+type ExportCapabilities {
+  plan: String!
+  maxExportResolution: String!
+  allowedResolutions: [String!]!
+  allowedFps: [Int!]!
+  maxVideoSeconds: Int!
+  maxUploadSeconds: Int!
+  monthlyRenderSeconds: Int!
+  presets: JSON!
 }
 
 """
@@ -347,6 +403,29 @@ type JobVersions {
   versions: [JobVersion!]!
 }
 
+type MotionGraphicsScene {
+  id: UUID!
+  name: String!
+  description: String
+  template: String!
+  spec: JSON!
+  version: Int!
+  lastRenderMeta: JSON
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type MotionGraphicsTemplate {
+  id: String!
+  category: String!
+  summary: String!
+  variants: JSON!
+  renderers: [String!]!
+  chromiumAvailable: Boolean!
+  license: String!
+  example: JSON!
+}
+
 type Mutation {
   cancelJob(id: UUID!): Job!
   editJobScenes(id: UUID!, ops: [SceneEditOpInput!]!): Job!
@@ -366,6 +445,8 @@ type Mutation {
   bindExperimentPublication(experimentId: UUID!, publicationId: UUID!, variant: String!): ExperimentPublicationBinding!
   syncPostAnalytics(days: Int! = 30, startDate: Date = null, endDate: Date = null, platform: String = null, publicationId: UUID = null, approveLivePull: Boolean! = false, dryRun: Boolean! = false, partialOk: Boolean! = true): PostAnalyticsSyncResult!
   syncExperimentAnalytics(experimentId: UUID!, days: Int! = 30, startDate: Date = null, endDate: Date = null, platform: String = null, approveLivePull: Boolean! = false, dryRun: Boolean! = false, partialOk: Boolean! = true): PostAnalyticsSyncResult!
+  createWebhookSubscription(connector: String!, targetUrl: String!, events: [String!] = null): WebhookSubscription!
+  deleteWebhookSubscription(id: String!): Boolean!
   createVisualStyle(slug: String!, name: String!, promptSuffix: String!, description: String! = "", negativePrompt: String = null, defaultQualityTier: String = null): VisualStylePreset!
   updateVisualStyle(id: String!, name: String, description: String, promptSuffix: String, negativePrompt: String, defaultQualityTier: String): VisualStylePreset!
   deleteVisualStyle(id: String!): VisualStylePreset!
@@ -376,6 +457,14 @@ type Mutation {
   deleteResearchSource(sourceRef: String!): Boolean!
   verifyResearchClaims(claims: JSON!, sourceIds: [String!], sources: JSON, strict: Boolean! = false): ClaimAudit!
   checkResearchOriginality(title: String!, scriptBody: String!, hook: String! = "", claims: [String!], channelId: UUID, history: JSON, sourceIds: [String!], sources: JSON, thresholds: JSON, strict: Boolean! = false): OriginalityReport!
+  deleteDialogue(id: UUID!): Boolean!
+  createMotionGraphicsScene(name: String!, spec: JSON!, description: String = null): MotionGraphicsScene!
+  updateMotionGraphicsScene(id: UUID!, name: String, description: String, spec: JSON): MotionGraphicsScene!
+  deleteMotionGraphicsScene(id: UUID!): Boolean!
+  researchTrends(queries: [String!]!, perQuery: Int! = 25, minViews: Int! = 10000, shorts: String! = "include", maxTopics: Int! = 10, channelId: UUID = null): TrendReport!
+  deleteTrendReport(id: UUID!): Boolean!
+  discoverOutliers(queries: [String!]!, perQuery: Int! = 25, minViews: Int! = 100000, shorts: String! = "include"): OutlierReport!
+  deleteOutlierReport(id: UUID!): Boolean!
 }
 
 type OidcConfig {
@@ -410,6 +499,39 @@ type OriginalityReport {
   reasons: [String!]!
   historyCheckedCount: Int!
   sourcesCheckedCount: Int!
+}
+
+type OutlierCandidate {
+  videoId: String!
+  title: String!
+  channelId: String!
+  channelTitle: String!
+  views: Int!
+  durationS: Float!
+  publishedAt: String!
+  query: String!
+  isShort: Boolean!
+  channelSubscribers: Int
+  channelMedianViews: Float
+  outlierScore: Float
+  viewsPerSub: Float
+}
+
+type OutlierReport {
+  id: UUID!
+  createdAt: DateTime!
+  generatedAt: String!
+  queries: [String!]!
+  candidates: [OutlierCandidate!]!
+  quotaUnitsUsed: Int!
+}
+
+type OutlierReportSummary {
+  id: UUID!
+  createdAt: DateTime!
+  queries: [String!]!
+  candidateCount: Int!
+  quotaUnitsUsed: Int!
 }
 
 type PostAnalyticsItem {
@@ -545,7 +667,7 @@ type QualityTier {
 
 type Query {
   job(id: UUID!): Job!
-  jobs(limit: Int! = 20, before: DateTime = null): [Job!]!
+  jobs(limit: Int! = 20, before: DateTime = null, status: String = null): [Job!]!
   jobScenes(id: UUID!): JobScenes!
   jobVersions(id: UUID!): JobVersions!
   agentStatus: AgentStatus!
@@ -571,11 +693,15 @@ type Query {
   publications(channelId: UUID = null, state: String = null, platform: String = null, limit: Int! = 100): [Publication!]!
   publication(id: UUID!): Publication!
   account: Account!
+  exportCapabilities: ExportCapabilities!
   agentCosts(month: String = null): AgentCosts!
   agentNotes: [AgentNote!]!
   postAnalytics(days: Int! = 30, platform: String = null): PostAnalyticsSummary!
   publicationAnalytics(publicationId: UUID!, days: Int! = 30): PublicationAnalyticsDetail!
   experimentPublications(experimentId: UUID!): ExperimentPublications!
+  webhookSubscriptions(connector: String = null): [WebhookSubscription!]!
+  webhookSubscription(id: String!): WebhookSubscription!
+  webhookSubscriptionDeliveries(subscriptionId: String!): [WebhookSubscriptionDelivery!]!
   visualStyles(origin: String = null): VisualStylesCatalog!
   visualStyle(id: String!): VisualStylePreset!
   teamWorkspace: TeamWorkspace!
@@ -586,12 +712,50 @@ type Query {
   teamOidcConfig: OidcConfig!
   researchSources(channelId: UUID = null, kind: String = null, limit: Int! = 50, offset: Int! = 0): [ResearchSource!]!
   researchSource(sourceRef: String!): ResearchSourceDetail!
+  dialogue(id: UUID!): DialogueScript!
+  dialogues(mode: String = null, limit: Int! = 50): [DialogueScript!]!
+  motionGraphicsTemplates: [MotionGraphicsTemplate!]!
+  motionGraphicsScenes(template: String = null, limit: Int! = 50): [MotionGraphicsScene!]!
+  motionGraphicsScene(id: UUID!): MotionGraphicsScene!
+  trendReports: [TrendReportSummary!]!
+  trendReport(id: UUID!): TrendReport!
+  outlierReports: [OutlierReportSummary!]!
+  outlierReport(id: UUID!): OutlierReport!
+  referenceVideo(url: String!): ReferenceMetadata!
+  researchQuota: ResearchQuota!
+}
+
+type ReferenceMetadata {
+  videoId: String!
+  title: String!
+  channelId: String!
+  channelTitle: String!
+  durationS: Float!
+  views: Int
+  likes: Int
+  comments: Int
+  publishedAt: String!
+  tags: [String!]!
+  categoryId: String
+  chapters: [VideoChapter!]!
+  channelSubscribers: Int
+  channelVideoCount: Int
+  quotaUnitsUsed: Int!
 }
 
 type RejectedClaim {
   claimText: String!
   sourceId: String!
   reason: String!
+}
+
+type ResearchQuota {
+  utcDay: Date!
+  keySource: String
+  unitsUsed: Int!
+  unitsReserved: Int!
+  unitsLeft: Int
+  dailyLimit: Int
 }
 
 type ResearchSource {
@@ -670,7 +834,59 @@ type TeamWorkspace {
   oidcSlug: String
 }
 
+type TopicSource {
+  provider: String!
+  licenseType: String!
+  query: String!
+  videoId: String!
+  videoUrl: String!
+  title: String!
+  channelId: String!
+  channelTitle: String!
+  publishedAt: String!
+  views: Int!
+  durationS: Float!
+  isShort: Boolean!
+  outlierScore: Float
+  viewsPerSub: Float
+}
+
+type TopicSuggestion {
+  topic: String!
+  angle: String!
+  score: Float!
+  source: TopicSource!
+}
+
+type TrendReport {
+  id: UUID!
+  createdAt: DateTime!
+  generatedAt: String!
+  sourceProvider: String!
+  sourceLicense: String!
+  queries: [String!]!
+  channelId: UUID
+  suggestions: [TopicSuggestion!]!
+  quotaUnitsUsed: Int!
+}
+
+type TrendReportSummary {
+  id: UUID!
+  createdAt: DateTime!
+  sourceProvider: String!
+  sourceLicense: String!
+  queries: [String!]!
+  channelId: UUID
+  suggestionCount: Int!
+  quotaUnitsUsed: Int!
+}
+
 scalar UUID
+
+type VideoChapter {
+  startS: Int!
+  title: String!
+}
 
 type VisualStylePreset {
   id: UUID
@@ -690,4 +906,27 @@ type VisualStylesCatalog {
   falMaxUsdPerJob: Float!
   styles: [VisualStylePreset!]!
   tiers: [QualityTier!]!
+}
+
+type WebhookSubscription {
+  id: String!
+  tenantId: String!
+  connector: String!
+  targetUrl: String!
+  events: [String!]!
+  active: Boolean!
+  createdAt: String!
+}
+
+type WebhookSubscriptionDelivery {
+  id: String!
+  subscriptionId: String!
+  connector: String!
+  deliveryId: String!
+  event: String!
+  status: String!
+  statusCode: Int
+  error: String
+  targetUrl: String!
+  createdAt: String!
 }

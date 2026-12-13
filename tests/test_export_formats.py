@@ -467,3 +467,99 @@ def test_cue_word_timings_and_greenscreen_explicit_audio(tmp_path: Path) -> None
     assert (rep.width, rep.height) == (1920, 1080)
     assert rep.audio_codec == "aac"
     assert abs(rep.duration_ms - 1000) <= 150
+
+
+def test_resolution_dimensions_and_plan_gating_unit() -> None:
+    ef = _ef()
+
+    # Exact even aspect-preserving dimensions across all presets and tiers
+    assert ef.resolve_export_dimensions("vertical", "1080p") == (1080, 1920)
+    assert ef.resolve_export_dimensions("vertical", "1440p") == (1440, 2560)
+    assert ef.resolve_export_dimensions("vertical", "2160p") == (2160, 3840)
+    assert ef.resolve_export_dimensions("portrait45", "1440p") == (1440, 1800)
+    assert ef.resolve_export_dimensions("portrait45", "2160p") == (2160, 2700)
+    assert ef.resolve_export_dimensions("square", "1440p") == (1440, 1440)
+    assert ef.resolve_export_dimensions("square", "2160p") == (2160, 2160)
+    assert ef.resolve_export_dimensions("landscape", "1440p") == (2560, 1440)
+    assert ef.resolve_export_dimensions("landscape", "2160p") == (3840, 2160)
+    assert ef.resolve_export_dimensions("landscape", "4K") == (3840, 2160)
+    assert ef.resolve_export_dimensions("vertical", "2k") == (1440, 2560)
+
+    # Free: 1080p allowed, 1440p and 2160p rejected
+    assert ef.validate_export_for_plan(ef.ExportOptions(preset="vertical", resolution="1080p"), PLANS["free"]) == (
+        1080,
+        1920,
+    )
+    for denied in ("1440p", "2160p"):
+        with pytest.raises(ef.ExportPlanRestrictionError, match=denied):
+            ef.validate_export_for_plan(ef.ExportOptions(preset="vertical", resolution=denied), PLANS["free"])
+
+    # Pro: 1080p and 1440p (2K) allowed, 2160p (4K) rejected
+    assert ef.validate_export_for_plan(ef.ExportOptions(preset="landscape", resolution="1440p"), PLANS["pro"]) == (
+        2560,
+        1440,
+    )
+    assert ef.validate_export_for_plan(ef.ExportOptions(preset="vertical", resolution="2k"), PLANS["pro"]) == (
+        1440,
+        2560,
+    )
+    with pytest.raises(ef.ExportPlanRestrictionError, match="2160p"):
+        ef.validate_export_for_plan(ef.ExportOptions(preset="landscape", resolution="2160p"), PLANS["pro"])
+
+    # Business: 1080p, 1440p, and 2160p (4K) all allowed
+    assert ef.validate_export_for_plan(
+        ef.ExportOptions(preset="landscape", resolution="4k", fps=60), PLANS["business"]
+    ) == (3840, 2160)
+    assert ef.validate_export_for_plan(
+        ef.ExportOptions(preset="vertical", resolution="2160p", fps=30), PLANS["business"]
+    ) == (2160, 3840)
+
+    # Invalid resolution rejected
+    with pytest.raises(ValueError):
+        ef.ExportOptions(preset="vertical", resolution="8k")
+
+    # Capabilities matrix reflects plan limits
+    free_caps = ef.export_capabilities_for_plan(PLANS["free"])
+    assert free_caps["allowed_resolutions"] == ["1080p"]
+    assert free_caps["presets"]["landscape"]["2160p"]["allowed"] is False
+
+    pro_caps = ef.export_capabilities_for_plan(PLANS["pro"])
+    assert pro_caps["allowed_resolutions"] == ["1080p", "1440p"]
+    assert pro_caps["max_video_seconds"] == 600
+    assert pro_caps["presets"]["vertical"]["1440p"] == {"width": 1440, "height": 2560, "allowed": True}
+    assert pro_caps["presets"]["vertical"]["2160p"]["allowed"] is False
+
+    biz_caps = ef.export_capabilities_for_plan(PLANS["business"])
+    assert biz_caps["allowed_resolutions"] == ["1080p", "1440p", "2160p"]
+    assert biz_caps["max_video_seconds"] == 1800
+    assert biz_caps["presets"]["landscape"]["2160p"] == {"width": 3840, "height": 2160, "allowed": True}
+
+
+@pytest.mark.render
+def test_render_export_preset_mp4_4k_uhd_ffprobe(tmp_path: Path) -> None:
+    ef = _ef()
+    src = _synthesize_source_1080x1920_mp4(tmp_path / "src_1080.mp4", duration_s=1.5, fps=30)
+
+    # Pro cannot render 4K
+    with pytest.raises(ef.ExportPlanRestrictionError, match="2160p"):
+        ef.render_export_preset_mp4(
+            src,
+            tmp_path / "denied_4k.mp4",
+            options=ef.ExportOptions(preset="vertical", resolution="2160p", fps=30),
+            plan=PLANS["pro"],
+        )
+
+    # Business renders 4K vertical (2160x3840) verified by ffprobe
+    out_4k = tmp_path / "out_4k_vertical.mp4"
+    rep = ef.render_export_preset_mp4(
+        src,
+        out_4k,
+        options=ef.ExportOptions(preset="vertical", resolution="2160p", fps=30),
+        plan=PLANS["business"],
+    )
+    assert (rep.width, rep.height) == (2160, 3840)
+    assert rep.video_codec == "h264"
+    assert rep.pix_fmt == "yuv420p"
+    assert rep.audio_codec == "aac"
+    assert rep.r_frame_rate == "30/1"
+    assert abs(rep.duration_ms - 1500) <= 150

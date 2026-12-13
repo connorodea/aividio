@@ -11,12 +11,41 @@ import calendar
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from math import ceil
-from typing import Final
+from typing import Final, Literal
 
 CONCURRENCY_RETRY_S: Final = 30
 
 
 MB: Final = 1024 * 1024
+
+ResolutionTier = Literal["1080p", "1440p", "2160p"]
+RESOLUTION_ORDER: Final[tuple[ResolutionTier, ...]] = ("1080p", "1440p", "2160p")
+RESOLUTION_SHORT_SIDES: Final[dict[ResolutionTier, int]] = {
+    "1080p": 1080,
+    "1440p": 1440,
+    "2160p": 2160,
+}
+RESOLUTION_ALIASES: Final[dict[str, ResolutionTier]] = {
+    "1080p": "1080p",
+    "fhd": "1080p",
+    "1440p": "1440p",
+    "2k": "1440p",
+    "qhd": "1440p",
+    "2160p": "2160p",
+    "4k": "2160p",
+    "uhd": "2160p",
+}
+
+
+def normalize_resolution(value: str) -> ResolutionTier:
+    """Normalize a resolution tier string (1080p, 1440p/2k, 2160p/4k) to canonical form."""
+    if not isinstance(value, str):
+        raise ValueError("resolution must be one of 1080p, 1440p, 2160p")
+    key = value.strip().lower()
+    tier = RESOLUTION_ALIASES.get(key)
+    if tier is None:
+        raise ValueError("resolution must be one of 1080p, 1440p (2k), 2160p (4k)")
+    return tier
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,12 +63,57 @@ class Plan:
     max_concurrent_cpu_ops: int = 1
     # Optional unified monthly USD spend cap; None defers to server config (VS_SPEND_CAP_<PLAN>_MONTHLY_USD).
     monthly_spend_cap_usd: float | None = None
+    # Highest export resolution tier allowed on this plan ("1080p", "1440p" = 2K, "2160p" = 4K).
+    max_export_resolution: ResolutionTier = "1080p"
+
+
+def allowed_resolutions_for_plan(plan: Plan) -> tuple[ResolutionTier, ...]:
+    """Return every export resolution tier allowed on `plan` in ascending order."""
+    max_tier = normalize_resolution(plan.max_export_resolution)
+    max_idx = RESOLUTION_ORDER.index(max_tier)
+    return RESOLUTION_ORDER[: max_idx + 1]
+
+
+def plan_allows_resolution(plan: Plan, resolution: str) -> bool:
+    """Whether `plan` permits exporting at `resolution` (1080p, 1440p/2K, or 2160p/4K)."""
+    tier = normalize_resolution(resolution)
+    return tier in allowed_resolutions_for_plan(plan)
 
 
 PLANS: dict[str, Plan] = {
-    "free": Plan("free", 300, 1, 60, 250 * MB, 120, 1024 * MB, max_concurrent_cpu_ops=1),
-    "pro": Plan("pro", 6000, 3, 180, 1024 * MB, 300, 10240 * MB, max_concurrent_cpu_ops=2),
-    "business": Plan("business", 60000, 10, 600, 3072 * MB, 1800, 30720 * MB, max_concurrent_cpu_ops=4),
+    "free": Plan(
+        "free",
+        300,
+        1,
+        60,
+        250 * MB,
+        120,
+        1024 * MB,
+        max_concurrent_cpu_ops=1,
+        max_export_resolution="1080p",
+    ),
+    "pro": Plan(
+        "pro",
+        6000,
+        3,
+        600,
+        1024 * MB,
+        900,
+        10240 * MB,
+        max_concurrent_cpu_ops=2,
+        max_export_resolution="1440p",
+    ),
+    "business": Plan(
+        "business",
+        60000,
+        10,
+        1800,
+        3072 * MB,
+        2400,
+        30720 * MB,
+        max_concurrent_cpu_ops=4,
+        max_export_resolution="2160p",
+    ),
 }
 # Uploads are deleted when unfinished this long after creation, or ready this long after their check with no
 # queued or running job using them (the worker sweeps every tenant; creating an upload sweeps the caller's).

@@ -558,6 +558,11 @@ def build_server(
         return make_client().translate_job(_validate_uuid(job_id, "job_id"), language, captions=captions, hook=hook)
 
     @server.tool()
+    def get_export_capabilities() -> dict:
+        """Return this tenant's plan-scoped export resolutions (1080p/1440p/2160p), fps, presets, and duration caps."""
+        return make_client().export_capabilities()
+
+    @server.tool()
     def export_job(
         job_id: Annotated[str, Field(description="Succeeded topic job UUID.")],
         preset: Annotated[
@@ -565,7 +570,7 @@ def build_server(
             Field(
                 description=(
                     "Target aspect ratio preset: 'vertical'/'portrait' (9:16), "
-                    "'portrait45' (4:5, 1080x1350), 'square' (1:1), or 'landscape' (16:9)."
+                    "'portrait45' (4:5), 'square' (1:1), or 'landscape' (16:9)."
                 )
             ),
         ] = "vertical",
@@ -573,6 +578,14 @@ def build_server(
             Literal[30, 60],
             Field(description="Output frame rate: 30 or 60 (60 fps requires a paid plan)."),
         ] = 30,
+        resolution: Annotated[
+            Literal["1080p", "1440p", "2160p", "2k", "4k"],
+            Field(
+                description=(
+                    "Target resolution tier: '1080p' (all plans), '1440p'/'2k' (pro+), or '2160p'/'4k' (business)."
+                )
+            ),
+        ] = "1080p",
         include_gif: Annotated[
             bool,
             Field(description="Also export an animated Lanczos palette GIF (preview.gif) downloadable via job_files."),
@@ -601,10 +614,11 @@ def build_server(
             Field(gt=0, le=60_000, description="Maximum GIF duration in milliseconds (default 15000)."),
         ] = 15_000,
     ) -> dict:
-        """Re-render a finished job at another aspect ratio/fps, with optional GIF and green-screen captions."""
+        """Re-render a finished job at another aspect ratio, resolution (1080p/1440p/2160p), and/or fps."""
         jid = _validate_uuid(job_id, "job_id")
         if (
             fps == 30
+            and resolution == "1080p"
             and not include_gif
             and not include_greenscreen_captions
             and chroma_hex == "#00FF00"
@@ -617,6 +631,7 @@ def build_server(
             jid,
             preset,
             fps=fps,
+            resolution=resolution,
             include_gif=include_gif,
             include_greenscreen_captions=include_greenscreen_captions,
             chroma_hex=chroma_hex,
@@ -3767,6 +3782,395 @@ def build_server(
             thresholds=thresholds,
             strict=strict,
         )
+
+    # ---------- Multi-speaker podcast/dialogue & AI news scripts (VS-10-011) ----------
+
+    @server.tool()
+    def list_dialogue_voices() -> dict:
+        """List valid speaker voices and default speaker presets for multi-speaker dialogue and news scripts."""
+        return make_client().dialogue_voices()
+
+    @server.tool()
+    def create_dialogue(
+        topic: Annotated[str, Field(min_length=3, max_length=500, description="Topic or headline (3-500 chars).")],
+        mode: Annotated[
+            Literal["dialogue", "news"],
+            Field(description="'dialogue' for multi-speaker podcast/dialogue or 'news' for source-cited AI news."),
+        ] = "dialogue",
+        title: Annotated[
+            str | None, Field(min_length=3, max_length=500, description="Optional title override.")
+        ] = None,
+        speakers: Annotated[
+            list[dict] | None,
+            Field(description="Speaker specs: [{id, name, voice, speed?, role?, consent_attestation?}]."),
+        ] = None,
+        turns: Annotated[
+            list[dict] | None,
+            Field(description="Ordered turns: [{speaker, text, visual_note?, pause_ms?, source_ids?}]."),
+        ] = None,
+        markup: Annotated[
+            str | None,
+            Field(
+                max_length=6000, description="Optional 'Speaker: line' dialogue markup (mutually exclusive with turns)."
+            ),
+        ] = None,
+        sources: Annotated[
+            list[dict] | None,
+            Field(description="Public https news sources: [{title, url, publisher, published_at?, summary?}]."),
+        ] = None,
+        feed_urls: Annotated[
+            list[str] | None,
+            Field(description="1-5 public https RSS/Atom feed URLs to fetch news sources from."),
+        ] = None,
+        turn_count: Annotated[
+            int | None,
+            Field(ge=2, le=12, description="Target turn count when server generates the script (2-12)."),
+        ] = None,
+    ) -> dict:
+        """Create a multi-speaker podcast/dialogue script or source-cited AI news script without charging quota."""
+        return make_client().create_dialogue(
+            topic,
+            mode=mode,
+            title=title,
+            speakers=speakers,
+            turns=turns,
+            markup=markup,
+            sources=sources,
+            feed_urls=feed_urls,
+            turn_count=turn_count,
+        )
+
+    @server.tool()
+    def list_dialogues(
+        mode: Annotated[
+            Literal["dialogue", "news"] | None, Field(description="Optional filter: dialogue or news.")
+        ] = None,
+        limit: Annotated[int, Field(ge=1, le=100, description="Max dialogue scripts to return (1-100).")] = 50,
+    ) -> list:
+        """List saved dialogue and AI news scripts for this tenant, newest first."""
+        return make_client().dialogues(mode=mode, limit=limit)
+
+    @server.tool()
+    def get_dialogue(dialogue_id: Annotated[str, Field(description="Dialogue script UUID.")]) -> dict:
+        """Read one dialogue/news script with its speakers, turns, sources, and cited description."""
+        return make_client().dialogue(_validate_uuid(dialogue_id, "dialogue_id"))
+
+    @server.tool()
+    def update_dialogue(
+        dialogue_id: Annotated[str, Field(description="Dialogue script UUID.")],
+        title: Annotated[str | None, Field(min_length=3, max_length=500, description="Updated title.")] = None,
+        speakers: Annotated[list[dict] | None, Field(description="Updated speaker specs.")] = None,
+        turns: Annotated[list[dict] | None, Field(description="Updated dialogue turns.")] = None,
+        markup: Annotated[str | None, Field(max_length=6000, description="Updated 'Speaker: line' markup.")] = None,
+        sources: Annotated[list[dict] | None, Field(description="Updated public https sources.")] = None,
+    ) -> dict:
+        """Edit a dialogue/news script before rendering (recomputes source-citing description)."""
+        return make_client().update_dialogue(
+            _validate_uuid(dialogue_id, "dialogue_id"),
+            title=title,
+            speakers=speakers,
+            turns=turns,
+            markup=markup,
+            sources=sources,
+        )
+
+    @server.tool()
+    def delete_dialogue(dialogue_id: Annotated[str, Field(description="Dialogue script UUID to delete.")]) -> dict:
+        """Delete a dialogue/news script. Any rendered video job is kept."""
+        did = _validate_uuid(dialogue_id, "dialogue_id")
+        make_client().delete_dialogue(did)
+        return {"deleted": True, "dialogue_id": did}
+
+    @server.tool()
+    def render_dialogue(
+        dialogue_id: Annotated[str, Field(description="Dialogue script UUID to render.")],
+        template: Annotated[str | None, Field(description="Template id from list_templates.")] = None,
+        transition: Annotated[str | None, Field(description="Transition id from list_transitions.")] = None,
+        effects: Annotated[bool | None, Field(description="Enable template effects pack.")] = None,
+        visuals: Annotated[Literal["ai", "stock"] | None, Field(description="Visual source: 'ai' or 'stock'.")] = None,
+        caption_style: Annotated[str | None, Field(description="Caption style id from list_caption_styles.")] = None,
+        caption_font: Annotated[str | None, Field(description="Caption font UUID from list_caption_fonts.")] = None,
+        caption_emoji: Annotated[bool | None, Field(description="Show keyword emojis.")] = None,
+        show_speaker_labels: Annotated[
+            bool | None, Field(description="Prefix captions with the active speaker's name (default true).")
+        ] = None,
+    ) -> dict:
+        """Render a dialogue or AI news script into a multi-speaker MP4 video job (202). Charges render quota."""
+        return make_client().render_dialogue(
+            _validate_uuid(dialogue_id, "dialogue_id"),
+            template=template,
+            transition=transition,
+            effects=effects,
+            visuals=visuals,
+            caption_style=caption_style,
+            caption_font=_validate_uuid(caption_font, "caption_font") if caption_font is not None else None,
+            caption_emoji=caption_emoji,
+            show_speaker_labels=show_speaker_labels,
+        )
+
+    # ---------- Motion-graphics scenes (VS-10-009) ----------
+
+    @server.tool()
+    def list_motion_graphics_templates() -> dict:
+        """List bundled motion-graphics templates (kinetic_text, diagram, charts, filmstyles, pixelfx)."""
+        return make_client().list_motion_graphics_templates()
+
+    @server.tool()
+    def get_motion_graphics_template(template_id: str) -> dict:
+        """Show schema, variants, and example spec for one motion-graphics template."""
+        return make_client().get_motion_graphics_template(template_id)
+
+    @server.tool()
+    def validate_motion_graphics_spec(spec: dict) -> dict:
+        """Validate a motion-graphics scene spec without saving it (POST /v1/motion-graphics/validate)."""
+        return make_client().validate_motion_graphics_spec(spec)
+
+    @server.tool()
+    def create_motion_graphics_scene(
+        name: Annotated[str, Field(min_length=1, max_length=128)],
+        spec: dict,
+        description: Annotated[str | None, Field(max_length=500)] = None,
+    ) -> dict:
+        """Create a tenant-scoped motion-graphics scene (POST /v1/motion-graphics/scenes)."""
+        return make_client().create_motion_graphics_scene(name, spec, description=description)
+
+    @server.tool()
+    def list_motion_graphics_scenes(
+        template: str | None = None,
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+    ) -> list[dict]:
+        """List saved motion-graphics scenes owned by this tenant (GET /v1/motion-graphics/scenes)."""
+        return make_client().list_motion_graphics_scenes(template=template, limit=limit)
+
+    @server.tool()
+    def get_motion_graphics_scene(scene_id: str) -> dict:
+        """Get one tenant-owned motion-graphics scene (GET /v1/motion-graphics/scenes/{id})."""
+        return make_client().get_motion_graphics_scene(_validate_uuid(scene_id, "scene_id"))
+
+    @server.tool()
+    def update_motion_graphics_scene(
+        scene_id: str,
+        name: Annotated[str | None, Field(min_length=1, max_length=128)] = None,
+        description: Annotated[str | None, Field(max_length=500)] = None,
+        spec: dict | None = None,
+    ) -> dict:
+        """Update a saved motion-graphics scene (PATCH /v1/motion-graphics/scenes/{id})."""
+        return make_client().update_motion_graphics_scene(
+            _validate_uuid(scene_id, "scene_id"),
+            name=name,
+            description=description,
+            spec=spec,
+        )
+
+    @server.tool()
+    def delete_motion_graphics_scene(scene_id: str) -> dict:
+        """Delete a tenant-owned motion-graphics scene and its rendered artifacts."""
+        sid = _validate_uuid(scene_id, "scene_id")
+        make_client().delete_motion_graphics_scene(sid)
+        return {"id": sid, "deleted": True}
+
+    @server.tool()
+    def preview_motion_graphics_scene(
+        scene_id: str,
+        t_s: Annotated[float | None, Field(ge=0.0, le=60.0)] = None,
+        include_png_b64: bool = False,
+    ) -> dict:
+        """Render a single PNG preview frame of a saved motion-graphics scene."""
+        return make_client().preview_motion_graphics_scene(
+            _validate_uuid(scene_id, "scene_id"),
+            t_s=t_s,
+            include_png_b64=include_png_b64,
+        )
+
+    @server.tool()
+    def render_motion_graphics_scene(
+        scene_id: str,
+        renderer: Literal["auto", "pillow", "chromium"] | None = None,
+        audio_cue: Literal["auto", "whoosh", "pop", "hit", "typewriter", "ui_click", "riser", "silent"] | None = None,
+    ) -> dict:
+        """Render a saved motion-graphics scene to an H.264+AAC MP4 verified by ffprobe."""
+        return make_client().render_motion_graphics_scene(
+            _validate_uuid(scene_id, "scene_id"),
+            renderer=renderer,
+            audio_cue=audio_cue,
+        )
+
+    # ---------- Example gallery & remixable sample projects (VS-09-006) ----------
+
+    @server.tool()
+    def list_gallery_samples(
+        category: str | None = None,
+        template_id: str | None = None,
+    ) -> list[dict]:
+        """List curated first-party Video Studio gallery samples with provenance (GET /v1/gallery/samples)."""
+        return make_client().gallery_samples(category=category, template_id=template_id)
+
+    @server.tool()
+    def get_gallery_sample(sample_id: str) -> dict:
+        """Inspect one curated first-party gallery sample with scenes, script, and provenance."""
+        return make_client().gallery_sample(_validate_slug_id(sample_id, "sample_id"))
+
+    @server.tool()
+    def prefill_gallery_sample(
+        sample_id: str,
+        topic: Annotated[str, Field(min_length=3, max_length=240)] | None = None,
+        template: str | None = None,
+        voice: str | None = None,
+    ) -> dict:
+        """Build a 'Use this' prefill payload (topic, template, voice, script, scenes, provenance) from a sample."""
+        return make_client().gallery_prefill(
+            _validate_slug_id(sample_id, "sample_id"),
+            topic=topic,
+            template=template,
+            voice=voice,
+        )
+
+    @server.tool()
+    def create_gallery_remix(
+        sample_id: str,
+        title: Annotated[str, Field(min_length=1, max_length=140)] | None = None,
+        topic: Annotated[str, Field(min_length=3, max_length=240)] | None = None,
+        template: str | None = None,
+        voice: str | None = None,
+        script: Annotated[str, Field(min_length=1, max_length=10000)] | None = None,
+    ) -> dict:
+        """Create a tenant-isolated remix draft prefilled from a gallery sample (POST /v1/gallery/remixes)."""
+        return make_client().create_gallery_remix(
+            _validate_slug_id(sample_id, "sample_id"),
+            title=title,
+            topic=topic,
+            template=template,
+            voice=voice,
+            script=script,
+        )
+
+    @server.tool()
+    def list_gallery_remixes() -> list[dict]:
+        """List remix drafts owned by the authenticated tenant (GET /v1/gallery/remixes)."""
+        return make_client().gallery_remixes()
+
+    @server.tool()
+    def get_gallery_remix(remix_id: str) -> dict:
+        """Inspect one owned remix draft; another tenant's remix returns 404 (GET /v1/gallery/remixes/{id})."""
+        return make_client().gallery_remix(_validate_identifier(remix_id, "remix_id"))
+
+    @server.tool()
+    def update_gallery_remix(
+        remix_id: str,
+        title: Annotated[str, Field(min_length=1, max_length=140)] | None = None,
+        topic: Annotated[str, Field(min_length=3, max_length=240)] | None = None,
+        template: str | None = None,
+        voice: str | None = None,
+        script: Annotated[str, Field(min_length=1, max_length=10000)] | None = None,
+    ) -> dict:
+        """Update an owned remix draft (PATCH /v1/gallery/remixes/{id})."""
+        return make_client().update_gallery_remix(
+            _validate_identifier(remix_id, "remix_id"),
+            title=title,
+            topic=topic,
+            template=template,
+            voice=voice,
+            script=script,
+        )
+
+    @server.tool()
+    def delete_gallery_remix(remix_id: str) -> dict:
+        """Delete an owned remix draft and its artifacts (DELETE /v1/gallery/remixes/{id})."""
+        return make_client().delete_gallery_remix(_validate_identifier(remix_id, "remix_id"))
+
+    @server.tool()
+    def render_gallery_remix(remix_id: str) -> dict:
+        """Render an owned remix draft to a verified 1080x1920 H.264+AAC MP4 (POST /v1/gallery/remixes/{id}/render)."""
+        return make_client().render_gallery_remix(_validate_identifier(remix_id, "remix_id"))
+
+    @server.tool()
+    def get_gallery_remix_verify(remix_id: str) -> dict:
+        """Return verification & provenance report for an owned rendered remix (GET /v1/gallery/remixes/{id}/verify)."""
+        return make_client().gallery_remix_verify(_validate_identifier(remix_id, "remix_id"))
+
+    from video_studio import mcp_integrations
+
+    mcp_integrations.register(server, make_client)
+    # ---------- Trend & idea research / Intel (VS-09-008) ----------
+
+    @server.tool()
+    def research_trends(
+        queries: Annotated[list[str], Field(min_length=1, max_length=5)],
+        per_query: Annotated[int, Field(ge=1, le=50)] = 25,
+        min_views: Annotated[int, Field(ge=0)] = 10_000,
+        shorts: Literal["include", "exclude", "only"] = "include",
+        max_topics: Annotated[int, Field(ge=1, le=50)] = 10,
+        channel_id: str | None = None,
+    ) -> dict:
+        """Suggest topics from official YouTube Data API v3 search with source attribution (POST /v1/intel/trends)."""
+        cid = _validate_uuid(channel_id, "channel_id") if channel_id is not None else None
+        return make_client().intel_trends_create(
+            queries,
+            per_query=per_query,
+            min_views=min_views,
+            shorts=shorts,
+            max_topics=max_topics,
+            channel_id=cid,
+        )
+
+    @server.tool()
+    def list_trend_reports() -> list[dict]:
+        """List saved trend and topic suggestion reports for this tenant (GET /v1/intel/trends)."""
+        return make_client().intel_trends_list()
+
+    @server.tool()
+    def get_trend_report(report_id: str) -> dict:
+        """Inspect one saved trend report with source-attributed topic suggestions (GET /v1/intel/trends/{id})."""
+        return make_client().intel_trends_get(_validate_uuid(report_id, "report_id"))
+
+    @server.tool()
+    def delete_trend_report(report_id: str) -> dict:
+        """Delete one saved trend research report (DELETE /v1/intel/trends/{id})."""
+        rid = _validate_uuid(report_id, "report_id")
+        make_client().intel_trends_delete(rid)
+        return {"deleted": True, "report_id": rid}
+
+    @server.tool()
+    def discover_outliers(
+        queries: Annotated[list[str], Field(min_length=1, max_length=5)],
+        per_query: Annotated[int, Field(ge=1, le=50)] = 25,
+        min_views: Annotated[int, Field(ge=0)] = 100_000,
+        shorts: Literal["include", "exclude", "only"] = "include",
+    ) -> dict:
+        """Discover YouTube videos outperforming channel median via YouTube Data API v3 (POST /v1/intel/outliers)."""
+        return make_client().intel_outliers_create(
+            queries,
+            per_query=per_query,
+            min_views=min_views,
+            shorts=shorts,
+        )
+
+    @server.tool()
+    def list_outlier_reports() -> list[dict]:
+        """List saved YouTube outlier discovery reports for this tenant (GET /v1/intel/outliers)."""
+        return make_client().intel_outliers_list()
+
+    @server.tool()
+    def get_outlier_report(report_id: str) -> dict:
+        """Inspect one saved YouTube outlier discovery report (GET /v1/intel/outliers/{id})."""
+        return make_client().intel_outliers_get(_validate_uuid(report_id, "report_id"))
+
+    @server.tool()
+    def delete_outlier_report(report_id: str) -> dict:
+        """Delete one saved YouTube outlier discovery report (DELETE /v1/intel/outliers/{id})."""
+        rid = _validate_uuid(report_id, "report_id")
+        make_client().intel_outliers_delete(rid)
+        return {"deleted": True, "report_id": rid}
+
+    @server.tool()
+    def inspect_reference_video(url: Annotated[str, Field(min_length=1, max_length=2048)]) -> dict:
+        """Inspect a YouTube reference video's metadata, stats, and parsed chapters (GET /v1/intel/reference)."""
+        return make_client().intel_reference(url)
+
+    @server.tool()
+    def get_research_quota() -> dict:
+        """Inspect this tenant's daily YouTube Data API quota usage and key source (GET /v1/intel/quota)."""
+        return make_client().intel_quota()
 
     return server
 

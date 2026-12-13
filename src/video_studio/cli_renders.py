@@ -39,8 +39,8 @@ def build_starter_spec(
     """Build a valid, self-contained deterministic RenderSpec v1 (or v2 FX when ``with_fx=True``) dict."""
     if preset not in PRESETS:
         raise ValueError(f"unknown preset {preset!r}; choose from {', '.join(PRESETS)}")
-    if duration_ms < 1000 or duration_ms > 600_000:
-        raise ValueError("duration_ms must be between 1000 and 600000")
+    if duration_ms < 1000 or duration_ms > 1_800_000:
+        raise ValueError("duration_ms must be between 1000 and 1800000")
     width, height = PRESETS[preset]
     half = duration_ms // 2
     second = duration_ms - half

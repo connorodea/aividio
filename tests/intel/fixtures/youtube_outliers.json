@@ -1,0 +1,175 @@
+{
+  "search_first": {
+    "kind": "youtube#searchListResponse",
+    "nextPageToken": "more-results",
+    "items": [{"id": {"videoId": "long"}}, {"id": {"videoId": "winner"}}]
+  },
+  "search_next": {
+    "kind": "youtube#searchListResponse",
+    "items": [{"id": {"videoId": "too-small"}}]
+  },
+  "search_storage": {
+    "kind": "youtube#searchListResponse",
+    "items": [{"id": {"videoId": "winner"}}, {"id": {"videoId": "removed"}}]
+  },
+  "videos": {
+    "kind": "youtube#videoListResponse",
+    "items": [
+      {
+        "id": "long",
+        "snippet": {
+          "title": "Build a compact workshop",
+          "channelId": "UC_wood",
+          "channelTitle": "Wood Shop",
+          "publishedAt": "2026-05-12T12:00:00Z"
+        },
+        "contentDetails": {"duration": "PT1H2M3S"},
+        "statistics": {"viewCount": "900000"}
+      },
+      {
+        "id": "winner",
+        "snippet": {
+          "title": "Three storage changes",
+          "channelId": "UC_fast",
+          "channelTitle": "Quick Builds",
+          "publishedAt": "2026-05-13T12:00:00Z"
+        },
+        "contentDetails": {"duration": "PT3M"},
+        "statistics": {"viewCount": "450000"}
+      },
+      {
+        "id": "too-small",
+        "snippet": {"title": "A small jig", "channelId": "UC_tiny", "channelTitle": "Small Shop"},
+        "contentDetails": {"duration": "PT25S"},
+        "statistics": {"viewCount": "99999"}
+      }
+    ]
+  },
+  "channels": {
+    "kind": "youtube#channelListResponse",
+    "items": [
+      {
+        "id": "UC_wood",
+        "statistics": {"subscriberCount": "45000", "hiddenSubscriberCount": false},
+        "contentDetails": {"relatedPlaylists": {"uploads": "UU_wood"}}
+      },
+      {
+        "id": "UC_fast",
+        "statistics": {"subscriberCount": "25000", "hiddenSubscriberCount": true},
+        "contentDetails": {"relatedPlaylists": {"uploads": "UU_fast"}}
+      }
+    ]
+  },
+  "wood_uploads": {
+    "kind": "youtube#playlistItemListResponse",
+    "items": [{"contentDetails": {"videoId": "wood1"}}, {"contentDetails": {"videoId": "wood2"}}]
+  },
+  "fast_uploads": {
+    "kind": "youtube#playlistItemListResponse",
+    "nextPageToken": "more-uploads",
+    "items": [{"contentDetails": {"videoId": "fast1"}}, {"contentDetails": {"videoId": "fast2"}}]
+  },
+  "fast_uploads_next": {
+    "kind": "youtube#playlistItemListResponse",
+    "items": [{"contentDetails": {"videoId": "fast3"}}, {"contentDetails": {"videoId": "fast_removed"}}]
+  },
+  "counts": {
+    "kind": "youtube#videoListResponse",
+    "items": [
+      {"id": "wood1", "statistics": {"viewCount": "80000"}},
+      {"id": "wood2", "statistics": {"viewCount": "120000"}},
+      {"id": "fast1", "statistics": {"viewCount": "0"}},
+      {"id": "fast2", "statistics": {"viewCount": "20000"}},
+      {"id": "fast3", "statistics": {"viewCount": "60000"}},
+      {"id": "fast_removed", "statistics": {}}
+    ]
+  },
+  "channels_batch": {
+    "kind": "youtube#channelListResponse",
+    "items": [{"id": "UC_0", "contentDetails": {"relatedPlaylists": {"uploads": "UU_large"}}}]
+  },
+  "uploads_batch": {
+    "kind": "youtube#playlistItemListResponse",
+    "nextPageToken": "last-upload",
+    "items": [
+      {"contentDetails": {"videoId": "upload0"}},
+      {"contentDetails": {"videoId": "upload1"}},
+      {"contentDetails": {"videoId": "upload2"}},
+      {"contentDetails": {"videoId": "upload3"}},
+      {"contentDetails": {"videoId": "upload4"}},
+      {"contentDetails": {"videoId": "upload5"}},
+      {"contentDetails": {"videoId": "upload6"}},
+      {"contentDetails": {"videoId": "upload7"}},
+      {"contentDetails": {"videoId": "upload8"}},
+      {"contentDetails": {"videoId": "upload9"}},
+      {"contentDetails": {"videoId": "upload10"}},
+      {"contentDetails": {"videoId": "upload11"}},
+      {"contentDetails": {"videoId": "upload12"}},
+      {"contentDetails": {"videoId": "upload13"}},
+      {"contentDetails": {"videoId": "upload14"}},
+      {"contentDetails": {"videoId": "upload15"}},
+      {"contentDetails": {"videoId": "upload16"}},
+      {"contentDetails": {"videoId": "upload17"}},
+      {"contentDetails": {"videoId": "upload18"}},
+      {"contentDetails": {"videoId": "upload19"}},
+      {"contentDetails": {"videoId": "upload20"}},
+      {"contentDetails": {"videoId": "upload21"}},
+      {"contentDetails": {"videoId": "upload22"}},
+      {"contentDetails": {"videoId": "upload23"}},
+      {"contentDetails": {"videoId": "upload24"}},
+      {"contentDetails": {"videoId": "upload25"}},
+      {"contentDetails": {"videoId": "upload26"}},
+      {"contentDetails": {"videoId": "upload27"}},
+      {"contentDetails": {"videoId": "upload28"}},
+      {"contentDetails": {"videoId": "upload29"}},
+      {"contentDetails": {"videoId": "upload30"}},
+      {"contentDetails": {"videoId": "upload31"}},
+      {"contentDetails": {"videoId": "upload32"}},
+      {"contentDetails": {"videoId": "upload33"}},
+      {"contentDetails": {"videoId": "upload34"}},
+      {"contentDetails": {"videoId": "upload35"}},
+      {"contentDetails": {"videoId": "upload36"}},
+      {"contentDetails": {"videoId": "upload37"}},
+      {"contentDetails": {"videoId": "upload38"}},
+      {"contentDetails": {"videoId": "upload39"}},
+      {"contentDetails": {"videoId": "upload40"}},
+      {"contentDetails": {"videoId": "upload41"}},
+      {"contentDetails": {"videoId": "upload42"}},
+      {"contentDetails": {"videoId": "upload43"}},
+      {"contentDetails": {"videoId": "upload44"}},
+      {"contentDetails": {"videoId": "upload45"}},
+      {"contentDetails": {"videoId": "upload46"}},
+      {"contentDetails": {"videoId": "upload47"}},
+      {"contentDetails": {"videoId": "upload48"}},
+      {"contentDetails": {"videoId": "upload49"}}
+    ]
+  },
+  "uploads_batch_next": {
+    "kind": "youtube#playlistItemListResponse",
+    "items": [{"contentDetails": {"videoId": "upload50"}}]
+  },
+  "counts_batch": {"kind": "youtube#videoListResponse", "items": [{"id": "upload0", "statistics": {"viewCount": "40"}}]},
+  "counts_batch_next": {"kind": "youtube#videoListResponse", "items": [{"id": "upload50", "statistics": {"viewCount": "100"}}]},
+  "empty": {"items": []},
+  "quota_exceeded": {
+    "error": {
+      "code": 403,
+      "message": "Quota limit reached for fixture-secret-key.",
+      "errors": [{"reason": "quotaExceeded", "domain": "youtube.quota"}]
+    }
+  },
+  "bad_key": {
+    "error": {
+      "code": 400,
+      "message": "The API key fixture-secret-key is invalid.",
+      "errors": [{"reason": "keyInvalid", "domain": "usageLimits"}]
+    }
+  },
+  "bad_key_error_info": {
+    "error": {
+      "code": 400,
+      "message": "The API key fixture-secret-key is invalid.",
+      "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID", "domain": "googleapis.com"}]
+    }
+  }
+}

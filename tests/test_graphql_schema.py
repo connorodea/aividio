@@ -22,7 +22,19 @@ def _root_fields(sdl: str, type_name: str) -> set[str]:
 
 
 def test_every_slice_is_mounted_on_the_root_types():
-    assert SLICES == ("jobs", "agent_runs", "assets", "channels", "usage", "visual_styles", "team", "research")
+    assert SLICES == (
+        "jobs",
+        "agent_runs",
+        "assets",
+        "channels",
+        "usage",
+        "visual_styles",
+        "team",
+        "research",
+        "dialogues",
+        "motion_graphics",
+        "intel",
+    )
     sdl = str(build_schema())
     queries = _root_fields(sdl, "Query")
     assert {
@@ -37,6 +49,17 @@ def test_every_slice_is_mounted_on_the_root_types():
         "visualStyle",
         "teamWorkspace",
         "researchSources",
+        "dialogue",
+        "dialogues",
+        "motionGraphicsTemplates",
+        "motionGraphicsScenes",
+        "motionGraphicsScene",
+        "trendReports",
+        "trendReport",
+        "outlierReports",
+        "outlierReport",
+        "referenceVideo",
+        "researchQuota",
     } <= queries
     mutations = _root_fields(sdl, "Mutation")
     assert {
@@ -51,6 +74,14 @@ def test_every_slice_is_mounted_on_the_root_types():
         "updateTeamMemberRole",
         "verifyResearchClaims",
         "checkResearchOriginality",
+        "deleteDialogue",
+        "createMotionGraphicsScene",
+        "updateMotionGraphicsScene",
+        "deleteMotionGraphicsScene",
+        "researchTrends",
+        "deleteTrendReport",
+        "discoverOutliers",
+        "deleteOutlierReport",
     } <= mutations
 
 

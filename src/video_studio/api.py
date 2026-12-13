@@ -805,6 +805,28 @@ def _resolve_stage_events(db: Session, tenant_id: uuid.UUID, request: Request | 
     return bool(secret_row is not None and secret_row.stage_events)
 
 
+def create_job_with_options(
+    body: JobCreate,
+    tenant_id: uuid.UUID,
+    db: Session,
+    idempotency_key: str | None = None,
+    *,
+    request: Request = None,
+    extra_options: dict | None = None,
+) -> JobOut:
+    """Create a job via `create_job`, merging internal `extra_options` into `job.options` before enqueue."""
+    token = _EXTRA_JOB_OPTIONS.set(extra_options)
+    try:
+        return create_job(body, tenant_id, db, idempotency_key, request=request)
+    finally:
+        _EXTRA_JOB_OPTIONS.reset(token)
+
+
+from contextvars import ContextVar  # noqa: E402
+
+_EXTRA_JOB_OPTIONS: ContextVar[dict | None] = ContextVar("_EXTRA_JOB_OPTIONS", default=None)
+
+
 @app.post("/v1/jobs", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
 def create_job(
     body: JobCreate,
@@ -988,6 +1010,9 @@ def create_job(
         options.update(saved_presets)
         if template not in TEMPLATES:
             options["_custom_template"] = tpl_obj.model_dump(mode="json")
+        extra_opts = _EXTRA_JOB_OPTIONS.get()
+        if extra_opts:
+            options.update(extra_opts)
         resolved_topic = (
             body.topic if body.topic is not None else source_default_topic(body.source, upload_filename=source_filename)
         )
@@ -1586,7 +1611,7 @@ def analytics(tenant_id: TenantId, db: DbSession, days: Annotated[int, Query(ge=
 @app.get("/v1/account")
 def account(tenant_id: TenantId, db: DbSession) -> dict:
     """The caller's tenant, plan limits and usage in the current billing period."""
-    from video_studio.quotas import next_period_start
+    from video_studio.quotas import allowed_resolutions_for_plan, next_period_start
     from video_studio.usage import current_usage, plan_for
 
     tenant = db.get(Tenant, tenant_id)
@@ -1604,6 +1629,8 @@ def account(tenant_id: TenantId, db: DbSession) -> dict:
             "max_upload_bytes": plan.max_upload_bytes,
             "max_upload_seconds": plan.max_upload_seconds,
             "max_upload_storage_bytes": plan.max_upload_storage_bytes,
+            "max_export_resolution": plan.max_export_resolution,
+            "allowed_export_resolutions": list(allowed_resolutions_for_plan(plan)),
         },
         "usage": {
             "period_start": usage.period_start.isoformat(),
@@ -1829,14 +1856,20 @@ def list_jobs(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     before: datetime | None = None,
     quarantined: bool | None = None,
+    status: JobStatus | None = None,
 ) -> list[JobOut]:
     if quarantined is True:
         from video_studio.jobs import list_quarantined_jobs
 
-        return [_out(j) for j in list_quarantined_jobs(db, tenant_id, limit=limit, before=before)]
+        jobs = list_quarantined_jobs(db, tenant_id, limit=limit, before=before)
+        if status is not None:
+            jobs = [j for j in jobs if j.status == status]
+        return [_out(j) for j in jobs]
     q = select(Job).where(Job.tenant_id == tenant_id)
     if before:
         q = q.where(Job.created_at < before)
+    if status is not None:
+        q = q.where(Job.status == status)
     if quarantined is False:
         from video_studio.jobs import is_quarantined
 
@@ -2521,6 +2554,7 @@ EXPORT_PRESETS = {
 class ExportRequest(BaseModel):
     preset: str = "vertical"
     fps: int = 30
+    resolution: str = "1080p"
     include_gif: bool = False
     include_greenscreen_captions: bool = False
     chroma_hex: str = Field(default="#00FF00", pattern=r"^#[0-9A-Fa-f]{6}$")
@@ -2541,6 +2575,15 @@ class ExportRequest(BaseModel):
         if type(v) is not int or v not in (30, 60):
             raise ValueError("fps must be 30 or 60")
         return v
+
+    @field_validator("resolution", mode="before")
+    @classmethod
+    def _valid_resolution(cls, v: object) -> str:
+        from video_studio.quotas import normalize_resolution
+
+        if not isinstance(v, str):
+            raise ValueError("resolution must be one of 1080p, 1440p (2k), 2160p (4k)")
+        return normalize_resolution(v)
 
     @field_validator("gif_width", mode="before")
     @classmethod
@@ -2564,9 +2607,20 @@ class ExportRequest(BaseModel):
         return v
 
 
+@app.get("/v1/exports/capabilities")
+def export_capabilities(tenant_id: TenantId, db: DbSession) -> dict:
+    """Return this tenant's plan-scoped export resolutions (1080p/1440p/2160p), fps, presets, and duration caps."""
+    from video_studio.export_formats import export_capabilities_for_plan
+    from video_studio.usage import plan_for
+
+    tenant = db.get(Tenant, tenant_id)
+    plan = plan_for(tenant)
+    return export_capabilities_for_plan(plan)
+
+
 @app.post("/v1/jobs/{job_id}/exports", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
 def export_job(job_id: uuid.UUID, body: ExportRequest, tenant_id: TenantId, db: DbSession) -> JobOut:
-    """Re-render a finished job at another aspect ratio and/or fps, with optional GIF and green-screen captions."""
+    """Re-render a finished job at another aspect ratio, resolution (1080p/1440p/2160p), and/or fps."""
     from video_studio.export_formats import ExportOptions, ExportPlanRestrictionError, validate_export_for_plan
     from video_studio.usage import plan_for
 
@@ -2578,6 +2632,7 @@ def export_job(job_id: uuid.UUID, body: ExportRequest, tenant_id: TenantId, db: 
         export_opts = ExportOptions(
             preset=body.preset,  # type: ignore[arg-type]
             fps=body.fps,  # type: ignore[arg-type]
+            resolution=body.resolution,  # type: ignore[arg-type]
             include_gif=body.include_gif,
             include_greenscreen_captions=body.include_greenscreen_captions,
             chroma_hex=body.chroma_hex,
@@ -2594,6 +2649,7 @@ def export_job(job_id: uuid.UUID, body: ExportRequest, tenant_id: TenantId, db: 
     job_options: dict[str, object] = {
         "export_preset": body.preset,
         "export_fps": body.fps,
+        "export_resolution": export_opts.resolution,
     }
     if body.include_gif:
         job_options["include_gif"] = True
@@ -2612,6 +2668,7 @@ def export_job(job_id: uuid.UUID, body: ExportRequest, tenant_id: TenantId, db: 
         options=job_options,
         preset=body.preset,
         fps=body.fps,
+        resolution=export_opts.resolution,
         include_gif=body.include_gif,
         include_greenscreen_captions=body.include_greenscreen_captions,
     )
@@ -2669,7 +2726,7 @@ def billing_plans() -> list[dict]:
 @app.get("/v1/billing/status")
 def billing_status(tenant_id: TenantId, db: DbSession) -> dict:
     """Caller's billing status, plan, limits and usage (always accessible while authenticated, even when unpaid)."""
-    from video_studio.quotas import next_period_start
+    from video_studio.quotas import allowed_resolutions_for_plan, next_period_start
     from video_studio.usage import current_usage, plan_for
 
     tenant = db.get(Tenant, tenant_id)
@@ -2691,6 +2748,8 @@ def billing_status(tenant_id: TenantId, db: DbSession) -> dict:
             "max_upload_bytes": plan.max_upload_bytes,
             "max_upload_seconds": plan.max_upload_seconds,
             "max_upload_storage_bytes": plan.max_upload_storage_bytes,
+            "max_export_resolution": plan.max_export_resolution,
+            "allowed_export_resolutions": list(allowed_resolutions_for_plan(plan)),
         },
         "usage": {
             "period_start": usage.period_start.isoformat(),
@@ -3363,6 +3422,7 @@ from video_studio.agent_schedule_api import router as _agent_schedule_router  # 
 from video_studio.asset_api import router as _asset_router  # noqa: E402
 from video_studio.audio_polish_api import router as _audio_polish_router  # noqa: E402
 from video_studio.auth_api import router as _auth_router  # noqa: E402
+from video_studio.automation_api import router as _automation_router  # noqa: E402
 from video_studio.brand_kit_api import router as _brand_kit_router  # noqa: E402
 from video_studio.broll_api import build_router as _broll_router  # noqa: E402
 from video_studio.budget_api import router as _budget_router  # noqa: E402
@@ -3391,17 +3451,21 @@ from video_studio.descript_publish import router as _descript_publish_router  # 
 from video_studio.descript_publish_jobs import router as _descript_publish_jobs_router  # noqa: E402
 from video_studio.descript_search import router as _descript_search_router  # noqa: E402
 from video_studio.destinations_api import router as _destinations_router  # noqa: E402
+from video_studio.dialogue_api import router as _dialogue_router  # noqa: E402
 from video_studio.direct_upload import router as _direct_upload_router  # noqa: E402
 from video_studio.draft_api import router as _draft_router  # noqa: E402
 from video_studio.film_api import router as _film_router  # noqa: E402
 from video_studio.fish_agent_api import router as _fish_agent_router  # noqa: E402
+from video_studio.gallery_api import router as _gallery_router  # noqa: E402
 from video_studio.graphql_api import router as _graphql_router  # noqa: E402
 from video_studio.illustrated_api import router as _illustrated_router  # noqa: E402
 from video_studio.ingest_transforms import router as _ingest_transforms_router  # noqa: E402
+from video_studio.intel_api import router as _intel_router  # noqa: E402
 from video_studio.job_events import build_router as _build_job_events_router  # noqa: E402
 from video_studio.localize_api import build_router as _localize_router  # noqa: E402
 from video_studio.media_library_api import router as _media_library_router  # noqa: E402
 from video_studio.model3d_api import router as _model3d_router  # noqa: E402
+from video_studio.motion_graphics_api import router as _motion_graphics_router  # noqa: E402
 from video_studio.post_analytics_api import router as _post_analytics_router  # noqa: E402
 from video_studio.preset_api import router as _preset_router  # noqa: E402
 from video_studio.publication_api import router as _publication_router  # noqa: E402
@@ -3454,9 +3518,11 @@ app.include_router(_research_router)
 app.include_router(_scorecard_router)
 app.include_router(_social_router)
 app.include_router(_direct_upload_router)
+app.include_router(_dialogue_router)
 app.include_router(_draft_router)
 app.include_router(_film_router)
 app.include_router(_webhook_router)
+app.include_router(_automation_router)
 app.include_router(_build_job_events_router())
 app.include_router(_catalog_router)
 app.include_router(_agent_router)
@@ -3471,11 +3537,14 @@ app.include_router(_studio_workflow_router)
 app.include_router(_tools_router)
 app.include_router(_reframe_router)
 app.include_router(_model3d_router)
+app.include_router(_motion_graphics_router)
 app.include_router(_illustrated_router)
 app.include_router(_localize_router())
 app.include_router(_audio_polish_router)
 app.include_router(_transcript_cuts_router())
 app.include_router(_demo_capture_router)
+app.include_router(_gallery_router)
+app.include_router(_intel_router)
 
 # Native job representations are already used by Studio clients. The compatibility API has its own base.
 app.add_exception_handler(DescriptHTTPError, descript_http_error)

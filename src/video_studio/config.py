@@ -103,6 +103,10 @@ class Settings(BaseSettings):
     assets_per_tenant: int = Field(default=200, ge=1, le=5000)
 
     openrouter_api_key: str = Field(default="", repr=False)
+    youtube_data_api_key: str = Field(default="", repr=False)
+    youtube_daily_quota_free: int = Field(default=300, ge=0)
+    youtube_daily_quota_pro: int = Field(default=3000, ge=0)
+    youtube_daily_quota_business: int = Field(default=8000, ge=0)
     openrouter_image_model: str = "black-forest-labs/flux-3-image-klein"
     openrouter_image_max_usd_per_job: float = Field(default=0.10, ge=0, le=100)
     openrouter_image_max_usd_per_image: float = Field(default=0.009, gt=0, le=1)
@@ -192,6 +196,13 @@ class Settings(BaseSettings):
     cpu_ops_free_max: int | None = Field(default=None, ge=1, le=64)
     cpu_ops_pro_max: int | None = Field(default=None, ge=1, le=64)
     cpu_ops_business_max: int | None = Field(default=None, ge=1, le=64)
+    # Optional per-plan overrides for max video duration and max export resolution (VS-08-013).
+    max_video_seconds_free: int | None = Field(default=None, ge=10, le=3600)
+    max_video_seconds_pro: int | None = Field(default=None, ge=10, le=3600)
+    max_video_seconds_business: int | None = Field(default=None, ge=10, le=7200)
+    max_export_resolution_free: Literal["1080p", "1440p", "2160p"] | None = None
+    max_export_resolution_pro: Literal["1080p", "1440p", "2160p"] | None = None
+    max_export_resolution_business: Literal["1080p", "1440p", "2160p"] | None = None
     # Paid LLM calls per tenant per billing period for POST /v1/scripts and POST /v1/research (UPS-694). Every
     # attempted call counts, failed ones included; 0 turns that plan's calls off.
     llm_calls_free_monthly: int = Field(default=20, ge=0)
@@ -364,6 +375,12 @@ class Settings(BaseSettings):
         "fal_plan_tiers_free",
         "fal_plan_tiers_pro",
         "fal_plan_tiers_business",
+        "max_video_seconds_free",
+        "max_video_seconds_pro",
+        "max_video_seconds_business",
+        "max_export_resolution_free",
+        "max_export_resolution_pro",
+        "max_export_resolution_business",
         mode="before",
     )
     @classmethod

@@ -85,7 +85,7 @@ If the API returns an explicit structured `code` field, `error.code` preserves t
 
 ## REST-to-MCP Coverage Table
 
-The server registers **291 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
+The server registers **338 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
 
 ### Videos, Jobs, Scripts, Batches & Experiments
 
@@ -104,7 +104,8 @@ The server registers **291 tools** (expanded from the original 46). Every REST r
 | `POST /v1/jobs/{job_id}/scenes` | `edit_job_scenes` | Covered |
 | `GET /v1/jobs/{job_id}/versions` | `list_job_versions` | Covered |
 | `POST /v1/jobs/{job_id}/translations` | `translate_job_captions` | Covered |
-| `POST /v1/jobs/{job_id}/exports` | `export_job` | Covered |
+| `POST /v1/jobs/{job_id}/exports` | `export_job` | Covered (presets, 1080p/1440p/2160p resolution, 30/60 fps, GIF, green-screen) |
+| `GET /v1/exports/capabilities` | `get_export_capabilities` | Covered |
 | `POST /v1/scripts` | `write_script` | Covered |
 | `POST /v1/batches` | `create_batch` | Covered (supports `preset_id`, `brand_kit_id`, `music`, `transition`, `effects`, captions, custom templates) |
 | `GET /v1/batches/{batch_id}` | `get_batch` | Covered |
@@ -479,14 +480,86 @@ The server registers **291 tools** (expanded from the original 46). Every REST r
 | `POST /v1/research/claims/verify` | `verify_research_claims` | Covered |
 | `POST /v1/research/originality/check` | `check_research_originality` | Covered |
 
+### Multi-Speaker Dialogues & AI News Scripts
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/dialogues/voices` | `list_dialogue_voices` | Covered |
+| `POST /v1/dialogues` | `create_dialogue` | Covered |
+| `GET /v1/dialogues` | `list_dialogues` | Covered |
+| `GET /v1/dialogues/{dialogue_id}` | `get_dialogue` | Covered |
+| `PATCH /v1/dialogues/{dialogue_id}` | `update_dialogue` | Covered |
+| `DELETE /v1/dialogues/{dialogue_id}` | `delete_dialogue` | Covered |
+| `POST /v1/dialogues/{dialogue_id}/render` | `render_dialogue` | Covered |
+
+### Motion-Graphics Scenes
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/motion-graphics/templates` | `list_motion_graphics_templates` | Covered |
+| `GET /v1/motion-graphics/templates/{template_id}` | `get_motion_graphics_template` | Covered |
+| `POST /v1/motion-graphics/validate` | `validate_motion_graphics_spec` | Covered |
+| `POST /v1/motion-graphics/scenes` | `create_motion_graphics_scene` | Covered |
+| `GET /v1/motion-graphics/scenes` | `list_motion_graphics_scenes` | Covered |
+| `GET /v1/motion-graphics/scenes/{scene_id}` | `get_motion_graphics_scene` | Covered |
+| `PATCH /v1/motion-graphics/scenes/{scene_id}` | `update_motion_graphics_scene` | Covered |
+| `DELETE /v1/motion-graphics/scenes/{scene_id}` | `delete_motion_graphics_scene` | Covered |
+| `POST /v1/motion-graphics/scenes/{scene_id}/preview` | `preview_motion_graphics_scene` | Covered |
+| `POST /v1/motion-graphics/scenes/{scene_id}/render` | `render_motion_graphics_scene` | Covered |
+
+### Example Gallery & Remixable Sample Projects
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/gallery/samples` | `list_gallery_samples` | Covered |
+| `GET /v1/gallery/samples/{sample_id}` | `get_gallery_sample` | Covered |
+| `POST /v1/gallery/samples/{sample_id}/prefill` | `prefill_gallery_sample` | Covered |
+| `POST /v1/gallery/remixes` | `create_gallery_remix` | Covered |
+| `GET /v1/gallery/remixes` | `list_gallery_remixes` | Covered |
+| `GET /v1/gallery/remixes/{remix_id}` | `get_gallery_remix` | Covered |
+| `PATCH /v1/gallery/remixes/{remix_id}` | `update_gallery_remix` | Covered |
+| `DELETE /v1/gallery/remixes/{remix_id}` | `delete_gallery_remix` | Covered |
+| `POST /v1/gallery/remixes/{remix_id}/render` | `render_gallery_remix` | Covered |
+| `GET /v1/gallery/remixes/{remix_id}/verify` | `get_gallery_remix_verify` | Covered |
+
+### Automation Integrations (Zapier, Make, n8n)
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/integrations/connectors` | `list_integration_connectors` | Covered |
+| `GET /v1/integrations/connectors/{connector}` | `get_integration_connector` | Covered |
+| `POST /v1/integrations/connectors/validate` | `validate_integration_connectors` | Covered |
+| `GET /v1/webhooks/subscriptions` | `list_webhook_subscriptions` | Covered |
+| `GET /v1/webhooks/subscriptions/{subscription_id}` | `get_webhook_subscription` | Covered |
+| `POST /v1/webhooks/subscriptions` | `create_webhook_subscription` | Covered |
+| `DELETE /v1/webhooks/subscriptions/{subscription_id}` | `delete_webhook_subscription` | Covered |
+| `GET /v1/webhooks/subscriptions/{subscription_id}/deliveries` | `list_webhook_subscription_deliveries` | Covered |
+| `POST /v1/webhooks/subscriptions/{subscription_id}/test` | `test_webhook_subscription` | Covered |
+
+### Trend & Idea Research (Intel)
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `POST /v1/intel/trends` | `research_trends` | Covered |
+| `GET /v1/intel/trends` | `list_trend_reports` | Covered |
+| `GET /v1/intel/trends/{report_id}` | `get_trend_report` | Covered |
+| `DELETE /v1/intel/trends/{report_id}` | `delete_trend_report` | Covered |
+| `POST /v1/intel/outliers` | `discover_outliers` | Covered |
+| `GET /v1/intel/outliers` | `list_outlier_reports` | Covered |
+| `GET /v1/intel/outliers/{report_id}` | `get_outlier_report` | Covered |
+| `DELETE /v1/intel/outliers/{report_id}` | `delete_outlier_report` | Covered |
+| `GET /v1/intel/reference` | `inspect_reference_video` | Covered |
+| `GET /v1/intel/quota` | `get_research_quota` | Covered |
+
 ### Intentionally Excluded Routes
 
 | Route family | Reason excluded from MCP |
 |---|---|
+| `PUT /v1/intel/youtube-key` | Storing or clearing a tenant YouTube Data API key is credential management: use `video-studio intel youtube-key set --key-file` so API keys never pass through an LLM context or argv. |
 | `PUT/DELETE /v1/channels/{id}/platforms/{platform}` | Connecting a TikTok, Instagram, X or LinkedIn token is credential management: use `video-studio social accounts connect --token-file` (the token never goes through an agent or argv). |
 | `POST/GET /v1/keys*`, `POST /v1/webhooks/secret`, `PUT/DELETE /v1/channels/{id}/credential`, `GET/PUT/DELETE/POST /v1/integrations/voicebox*`, `POST /v1/team/invites`, `POST /v1/auth/invites/accept`, `POST /v1/auth/sessions*`, `PUT/DELETE /v1/team/sso/oidc`, `POST /v1/auth/oidc/{slug}/*` | Credential, secret, invite-token, session-cookie, and OAuth/OIDC client-secret management stays on the CLI (`video-studio keys`, `video-studio team`, `video-studio webhooks`, `video-studio youtube login`) and dashboard so agents cannot mint, rotate, or exfiltrate secrets or session tokens. |
 | `POST /v1/billing/checkout`, `POST /v1/billing/portal`, `POST /v1/billing/webhook` | Human subscription checkout and Stripe inbound webhook surface. |
-| `GET /v1/media/{token}`, `GET /v1/voices/{id}/preview`, `GET /v1/caption-styles/{id}/preview.png`, `GET /v1/studio/.../previews/...`, `PUT /v1/studio/...` signed direct PUT routes | Binary media streaming and signed upload/download URLs (use `download_job_files`, `upload_media`, or `upload_file` instead). |
+| `GET /v1/media/{token}`, `GET /v1/voices/{id}/preview`, `GET /v1/caption-styles/{id}/preview.png`, `GET /v1/gallery/samples/{id}/poster.png`, `GET /v1/gallery/samples/{id}/video`, `GET /v1/gallery/remixes/{id}/video`, `GET /v1/studio/.../previews/...`, `PUT /v1/studio/...` signed direct PUT routes | Binary media streaming and signed upload/download URLs (use `download_job_files`, `upload_media`, `upload_file`, or `video-studio gallery poster|video|remix download` instead). |
 | `/v1/descript/*`, `/v1/studio/drive-media/*`, `/v1/studio/project-folders/*`, `/v1/studio/published/*`, `/v1/studio/shared/*` | Descript-compatible adapter and public share-page endpoints; MCP agents use native Studio tools directly. |
 | `/v1/fish-agent/*`, `/fish-agent/*`, `POST /v1/research` | WhatsApp/Fish adapter and preview routes. |
 | `POST /v1/commissioning/runs`, `POST .../decisions`, `POST .../submit`, `GET .../brief`, `POST .../dispatch`, `GET .../receipts/{id}` | Human editorial review/dispatch workflow; read-only inspection is exposed via `list_commissions` and `get_commission` (use `video-studio commissioning` for review decisions). |

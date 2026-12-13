@@ -2704,7 +2704,7 @@ class Client:
             body["music_duck"] = music_duck
         return self._check(self.http.post("/v1/jobs", json=body, headers=headers))
 
-    # ---------- Multi-format exports (VS-08-009) ----------
+    # ---------- Multi-format exports (VS-08-009 / VS-08-013) ----------
 
     def export_video(
         self,
@@ -2712,6 +2712,7 @@ class Client:
         preset: str = "vertical",
         *,
         fps: int = 30,
+        resolution: str = "1080p",
         include_gif: bool = False,
         include_greenscreen_captions: bool = False,
         chroma_hex: str = "#00FF00",
@@ -2719,13 +2720,15 @@ class Client:
         gif_fps: int = 15,
         gif_max_duration_ms: int = 15_000,
     ) -> dict:
-        """Queue a multi-format export of a succeeded job (preset, 30/60 fps, optional GIF & green-screen captions)."""
+        """Queue a multi-format export (preset, 1080p/1440p/2160p, 30/60 fps, optional GIF & green-screen)."""
         body: dict[str, object] = {
             "preset": preset,
             "fps": fps,
             "include_gif": include_gif,
             "include_greenscreen_captions": include_greenscreen_captions,
         }
+        if resolution != "1080p":
+            body["resolution"] = resolution
         if include_greenscreen_captions or chroma_hex != "#00FF00":
             body["chroma_hex"] = chroma_hex
         if include_gif or gif_width != 540:
@@ -3760,3 +3763,517 @@ class Client:
         if thresholds:
             body["thresholds"] = dict(thresholds)
         return self._check(self.http.post("/v1/research/originality/check", json=body))
+
+    # ---------- Multi-speaker podcast/dialogue & AI news scripts (VS-10-011) ----------
+
+    def dialogue_voices(self) -> dict:
+        """List valid speaker voices and default speaker presets for dialogue/news scripts."""
+        return self._check(self._get("/v1/dialogues/voices"))
+
+    def create_dialogue(
+        self,
+        topic: str,
+        *,
+        mode: str = "dialogue",
+        title: str | None = None,
+        speakers: list[dict] | None = None,
+        turns: list[dict] | None = None,
+        markup: str | None = None,
+        sources: list[dict] | None = None,
+        feed_urls: list[str] | None = None,
+        turn_count: int | None = None,
+    ) -> dict:
+        """Create a multi-speaker podcast/dialogue or source-cited AI news script (POST /v1/dialogues)."""
+        body: dict[str, object] = {"topic": topic, "mode": mode}
+        if title is not None:
+            body["title"] = title
+        if speakers is not None:
+            body["speakers"] = speakers
+        if turns is not None:
+            body["turns"] = turns
+        if markup is not None:
+            body["markup"] = markup
+        if sources is not None:
+            body["sources"] = sources
+        if feed_urls is not None:
+            body["feed_urls"] = feed_urls
+        if turn_count is not None:
+            body["turn_count"] = turn_count
+        return self._check(self.http.post("/v1/dialogues", json=body))
+
+    def dialogues(self, *, mode: str | None = None, limit: int = 50) -> list:
+        """List this tenant's dialogue/news scripts, newest first (GET /v1/dialogues)."""
+        params: dict[str, object] = {"limit": limit}
+        if mode is not None:
+            params["mode"] = mode
+        return self._check(self._get("/v1/dialogues", params=params))
+
+    def dialogue(self, dialogue_id: str) -> dict:
+        """Read one dialogue/news script by UUID (GET /v1/dialogues/{id})."""
+        return self._check(self._get(f"/v1/dialogues/{quote(str(dialogue_id), safe='')}"))
+
+    def update_dialogue(
+        self,
+        dialogue_id: str,
+        *,
+        title: str | None = None,
+        speakers: list[dict] | None = None,
+        turns: list[dict] | None = None,
+        markup: str | None = None,
+        sources: list[dict] | None = None,
+    ) -> dict:
+        """Edit a dialogue/news script before rendering (PATCH /v1/dialogues/{id})."""
+        body: dict[str, object] = {}
+        if title is not None:
+            body["title"] = title
+        if speakers is not None:
+            body["speakers"] = speakers
+        if turns is not None:
+            body["turns"] = turns
+        if markup is not None:
+            body["markup"] = markup
+        if sources is not None:
+            body["sources"] = sources
+        return self._check(self.http.patch(f"/v1/dialogues/{quote(str(dialogue_id), safe='')}", json=body))
+
+    def delete_dialogue(self, dialogue_id: str) -> None:
+        """Delete a dialogue/news script (DELETE /v1/dialogues/{id})."""
+        r = self.http.delete(f"/v1/dialogues/{quote(str(dialogue_id), safe='')}")
+        if r.status_code != 204:
+            self._check(r)
+
+    def render_dialogue(
+        self,
+        dialogue_id: str,
+        *,
+        template: str | None = None,
+        transition: str | None = None,
+        effects: bool | None = None,
+        visuals: str | None = None,
+        caption_style: str | None = None,
+        caption_font: str | None = None,
+        caption_emoji: bool | None = None,
+        show_speaker_labels: bool | None = None,
+    ) -> dict:
+        """Queue a multi-speaker video render job for a dialogue/news script (POST /v1/dialogues/{id}/render)."""
+        body: dict[str, object] = {}
+        for k, v in (
+            ("template", template),
+            ("transition", transition),
+            ("effects", effects),
+            ("visuals", visuals),
+            ("caption_style", caption_style),
+            ("caption_font", caption_font),
+            ("caption_emoji", caption_emoji),
+            ("show_speaker_labels", show_speaker_labels),
+        ):
+            if v is not None:
+                body[k] = v
+        return self._check(self.http.post(f"/v1/dialogues/{quote(str(dialogue_id), safe='')}/render", json=body))
+
+    def export_capabilities(self) -> dict:
+        """Return this tenant's plan-scoped export resolutions (1080p/1440p/2160p), fps, presets, and duration caps."""
+        return self._check(self._get("/v1/exports/capabilities"))
+
+    # ---------- Motion-graphics scenes (VS-10-009) ----------
+
+    def list_motion_graphics_templates(self) -> dict:
+        """List all bundled motion-graphics templates and variants (GET /v1/motion-graphics/templates)."""
+        return self._check(self._get("/v1/motion-graphics/templates"))
+
+    def get_motion_graphics_template(self, template_id: str) -> dict:
+        """Inspect one bundled motion-graphics template schema (GET /v1/motion-graphics/templates/{id})."""
+        return self._check(self._get(f"/v1/motion-graphics/templates/{quote(str(template_id), safe='')}"))
+
+    def validate_motion_graphics_spec(self, spec: dict) -> dict:
+        """Validate a motion-graphics scene spec without persisting (POST /v1/motion-graphics/validate)."""
+        return self._check(self.http.post("/v1/motion-graphics/validate", json=spec))
+
+    def create_motion_graphics_scene(
+        self,
+        name: str,
+        spec: dict,
+        *,
+        description: str | None = None,
+    ) -> dict:
+        """Create a tenant-scoped motion-graphics scene (POST /v1/motion-graphics/scenes)."""
+        body: dict[str, object] = {"name": name, "spec": spec}
+        if description is not None:
+            body["description"] = description
+        return self._check(self.http.post("/v1/motion-graphics/scenes", json=body))
+
+    def list_motion_graphics_scenes(
+        self,
+        *,
+        template: str | None = None,
+        limit: int = 50,
+    ) -> list[dict]:
+        """List this tenant's saved motion-graphics scenes (GET /v1/motion-graphics/scenes)."""
+        params: dict[str, object] = {"limit": limit}
+        if template is not None:
+            params["template"] = template
+        return self._check(self._get("/v1/motion-graphics/scenes", params=params))
+
+    def get_motion_graphics_scene(self, scene_id: str) -> dict:
+        """Fetch one tenant-owned motion-graphics scene (GET /v1/motion-graphics/scenes/{id})."""
+        return self._check(self._get(f"/v1/motion-graphics/scenes/{quote(str(scene_id), safe='')}"))
+
+    def update_motion_graphics_scene(
+        self,
+        scene_id: str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        spec: dict | None = None,
+    ) -> dict:
+        """Update a saved motion-graphics scene (PATCH /v1/motion-graphics/scenes/{id})."""
+        body: dict[str, object] = {}
+        if name is not None:
+            body["name"] = name
+        if description is not None:
+            body["description"] = description
+        if spec is not None:
+            body["spec"] = spec
+        return self._check(self.http.patch(f"/v1/motion-graphics/scenes/{quote(str(scene_id), safe='')}", json=body))
+
+    def delete_motion_graphics_scene(self, scene_id: str) -> None:
+        """Delete a tenant-owned motion-graphics scene and its artifacts (DELETE /v1/motion-graphics/scenes/{id})."""
+        resp = self.http.delete(f"/v1/motion-graphics/scenes/{quote(str(scene_id), safe='')}")
+        if resp.status_code != 204:
+            self._check(resp)
+
+    def preview_motion_graphics_scene(
+        self,
+        scene_id: str,
+        *,
+        t_s: float | None = None,
+        include_png_b64: bool = False,
+    ) -> dict:
+        """Render a single PNG preview frame for a saved scene (POST /v1/motion-graphics/scenes/{id}/preview)."""
+        body: dict[str, object] = {"include_png_b64": include_png_b64}
+        if t_s is not None:
+            body["t_s"] = t_s
+        return self._check(
+            self.http.post(f"/v1/motion-graphics/scenes/{quote(str(scene_id), safe='')}/preview", json=body)
+        )
+
+    def render_motion_graphics_scene(
+        self,
+        scene_id: str,
+        *,
+        renderer: str | None = None,
+        audio_cue: str | None = None,
+    ) -> dict:
+        """Render a saved motion-graphics scene to an H.264+AAC MP4 (POST /v1/motion-graphics/scenes/{id}/render)."""
+        body: dict[str, object] = {}
+        if renderer is not None:
+            body["renderer"] = renderer
+        if audio_cue is not None:
+            body["audio_cue"] = audio_cue
+        return self._check(
+            self.http.post(f"/v1/motion-graphics/scenes/{quote(str(scene_id), safe='')}/render", json=body)
+        )
+
+    def download_motion_graphics_artifact(self, scene_id: str, filename: str, dest: Path) -> Path:
+        """Download a rendered motion-graphics artifact (output.mp4 or preview.png) to disk."""
+        url = f"/v1/motion-graphics/scenes/{quote(str(scene_id), safe='')}/artifacts/{quote(str(filename), safe='')}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with self.http.stream("GET", url) as resp:
+            if resp.status_code >= 400:
+                resp.read()
+                self._check(resp)
+            with dest.open("wb") as handle:
+                for chunk in resp.iter_bytes():
+                    handle.write(chunk)
+        return dest
+
+    # ---------- Example gallery & remixable sample projects (VS-09-006) ----------
+
+    def gallery_samples(self, *, category: str | None = None, template_id: str | None = None) -> list[dict]:
+        """List curated first-party gallery samples with provenance (GET /v1/gallery/samples)."""
+        params: dict[str, str] = {}
+        if category is not None:
+            params["category"] = category
+        if template_id is not None:
+            params["template_id"] = template_id
+        return self._check(self._get("/v1/gallery/samples", params=params or None))
+
+    def gallery_sample(self, sample_id: str) -> dict:
+        """Inspect one curated first-party gallery sample (GET /v1/gallery/samples/{sample_id})."""
+        return self._check(self._get(f"/v1/gallery/samples/{quote(str(sample_id), safe='')}"))
+
+    def download_gallery_poster(self, sample_id: str, dest: Path) -> Path:
+        """Download deterministic 540x960 poster PNG for a gallery sample (GET /v1/gallery/samples/{id}/poster.png)."""
+        target = Path(dest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with self.http.stream(
+            "GET", f"/v1/gallery/samples/{quote(str(sample_id), safe='')}/poster.png", timeout=120
+        ) as r:
+            if r.is_error:
+                r.read()
+                self._check(r)
+            with target.open("wb") as fh:
+                for chunk in r.iter_bytes():
+                    fh.write(chunk)
+        return target
+
+    def download_gallery_sample_video(self, sample_id: str, dest: Path) -> Path:
+        """Download verified 1080x1920 sample MP4 (GET /v1/gallery/samples/{sample_id}/video)."""
+        target = Path(dest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with self.http.stream("GET", f"/v1/gallery/samples/{quote(str(sample_id), safe='')}/video", timeout=300) as r:
+            if r.is_error:
+                r.read()
+                self._check(r)
+            with target.open("wb") as fh:
+                for chunk in r.iter_bytes():
+                    fh.write(chunk)
+        return target
+
+    def gallery_prefill(
+        self,
+        sample_id: str,
+        *,
+        topic: str | None = None,
+        template: str | None = None,
+        voice: str | None = None,
+    ) -> dict:
+        """Build a 'Use this' prefill payload from a gallery sample (POST /v1/gallery/samples/{id}/prefill)."""
+        body: dict[str, object] = {}
+        if topic is not None:
+            body["topic"] = topic
+        if template is not None:
+            body["template"] = template
+        if voice is not None:
+            body["voice"] = voice
+        return self._check(self.http.post(f"/v1/gallery/samples/{quote(str(sample_id), safe='')}/prefill", json=body))
+
+    def create_gallery_remix(
+        self,
+        sample_id: str,
+        *,
+        title: str | None = None,
+        topic: str | None = None,
+        template: str | None = None,
+        voice: str | None = None,
+        script: str | None = None,
+    ) -> dict:
+        """Create a tenant-isolated remix draft from a gallery sample (POST /v1/gallery/remixes)."""
+        body: dict[str, object] = {"sample_id": sample_id}
+        if title is not None:
+            body["title"] = title
+        if topic is not None:
+            body["topic"] = topic
+        if template is not None:
+            body["template"] = template
+        if voice is not None:
+            body["voice"] = voice
+        if script is not None:
+            body["script"] = script
+        return self._check(self.http.post("/v1/gallery/remixes", json=body))
+
+    def gallery_remixes(self) -> list[dict]:
+        """List remix drafts owned by the authenticated tenant (GET /v1/gallery/remixes)."""
+        return self._check(self._get("/v1/gallery/remixes"))
+
+    def gallery_remix(self, remix_id: str) -> dict:
+        """Inspect one owned remix draft (GET /v1/gallery/remixes/{remix_id})."""
+        return self._check(self._get(f"/v1/gallery/remixes/{quote(str(remix_id), safe='')}"))
+
+    def update_gallery_remix(
+        self,
+        remix_id: str,
+        *,
+        title: str | None = None,
+        topic: str | None = None,
+        template: str | None = None,
+        voice: str | None = None,
+        script: str | None = None,
+        scenes: list[dict] | None = None,
+    ) -> dict:
+        """Update an owned remix draft (PATCH /v1/gallery/remixes/{remix_id})."""
+        body: dict[str, object] = {}
+        if title is not None:
+            body["title"] = title
+        if topic is not None:
+            body["topic"] = topic
+        if template is not None:
+            body["template"] = template
+        if voice is not None:
+            body["voice"] = voice
+        if script is not None:
+            body["script"] = script
+        if scenes is not None:
+            body["scenes"] = scenes
+        return self._check(self.http.patch(f"/v1/gallery/remixes/{quote(str(remix_id), safe='')}", json=body))
+
+    def delete_gallery_remix(self, remix_id: str) -> dict:
+        """Delete an owned remix draft (DELETE /v1/gallery/remixes/{remix_id})."""
+        return self._check(self.http.delete(f"/v1/gallery/remixes/{quote(str(remix_id), safe='')}"))
+
+    def render_gallery_remix(self, remix_id: str) -> dict:
+        """Render an owned remix draft to a verified 1080x1920 MP4 (POST /v1/gallery/remixes/{id}/render)."""
+        return self._check(self.http.post(f"/v1/gallery/remixes/{quote(str(remix_id), safe='')}/render", timeout=300))
+
+    def download_gallery_remix_video(self, remix_id: str, dest: Path) -> Path:
+        """Download rendered MP4 for an owned remix draft (GET /v1/gallery/remixes/{remix_id}/video)."""
+        target = Path(dest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with self.http.stream("GET", f"/v1/gallery/remixes/{quote(str(remix_id), safe='')}/video", timeout=300) as r:
+            if r.is_error:
+                r.read()
+                self._check(r)
+            with target.open("wb") as fh:
+                for chunk in r.iter_bytes():
+                    fh.write(chunk)
+        return target
+
+    def gallery_remix_verify(self, remix_id: str) -> dict:
+        """Fetch verification & provenance report for an owned rendered remix (GET /v1/gallery/remixes/{id}/verify)."""
+        return self._check(self._get(f"/v1/gallery/remixes/{quote(str(remix_id), safe='')}/verify"))
+
+    # ---------- Automation integrations & REST Hook subscriptions (VS-09-003) ----------
+
+    def integration_connectors(self) -> dict:
+        """List supported automation connectors (Zapier, Make, n8n), events, and parity status."""
+        return self._check(self._get("/v1/integrations/connectors"))
+
+    def integration_connector(self, connector: str, *, base_url: str | None = None) -> dict:
+        """Export one schema-validated connector descriptor (zapier, make, or n8n)."""
+        params = {"base_url": base_url} if base_url else None
+        return self._check(self._get(f"/v1/integrations/connectors/{quote(str(connector), safe='')}", params=params))
+
+    def validate_integration_connectors(self, *, base_url: str | None = None) -> dict:
+        """Validate all connector descriptors against this server's templates and voices."""
+        body: dict[str, object] = {}
+        if base_url is not None:
+            body["base_url"] = base_url
+        return self._check(self.http.post("/v1/integrations/connectors/validate", json=body))
+
+    def verify_integration_webhook(
+        self,
+        *,
+        signature: str,
+        body: str,
+        tolerance_s: int = 300,
+    ) -> dict:
+        """Verify an X-VS-Signature header and raw JSON payload against this tenant's signing secret."""
+        payload = {"signature": signature, "body": body, "tolerance_s": tolerance_s}
+        return self._check(self.http.post("/v1/integrations/webhooks/verify", json=payload))
+
+    def webhook_subscriptions(self, *, connector: str | None = None) -> list[dict]:
+        """List this tenant's active REST Hook subscriptions, optionally filtered by connector."""
+        params = {"connector": connector} if connector else None
+        return self._check(self._get("/v1/webhooks/subscriptions", params=params))
+
+    def webhook_subscription(self, subscription_id: str) -> dict:
+        """Inspect one owned REST Hook subscription."""
+        return self._check(self._get(f"/v1/webhooks/subscriptions/{quote(str(subscription_id), safe='')}"))
+
+    def create_webhook_subscription(
+        self,
+        *,
+        connector: str,
+        target_url: str,
+        events: list[str] | None = None,
+    ) -> dict:
+        """Register a tenant-owned REST Hook subscription for Zapier, Make, or n8n."""
+        payload: dict[str, object] = {"connector": connector, "target_url": target_url}
+        if events is not None:
+            payload["events"] = list(events)
+        return self._check(self.http.post("/v1/webhooks/subscriptions", json=payload))
+
+    def delete_webhook_subscription(self, subscription_id: str) -> dict:
+        """Unsubscribe / deactivate one owned REST Hook subscription."""
+        return self._check(self.http.delete(f"/v1/webhooks/subscriptions/{quote(str(subscription_id), safe='')}"))
+
+    def webhook_subscription_deliveries(self, subscription_id: str) -> list[dict]:
+        """List sanitized delivery records for one owned REST Hook subscription."""
+        return self._check(self._get(f"/v1/webhooks/subscriptions/{quote(str(subscription_id), safe='')}/deliveries"))
+
+    def test_webhook_subscription(self, subscription_id: str) -> dict:
+        """Dispatch a signed synthetic test event to one owned REST Hook subscription."""
+        return self._check(self.http.post(f"/v1/webhooks/subscriptions/{quote(str(subscription_id), safe='')}/test"))
+
+    # ---------- Trend & idea research / Intel (VS-09-008) ----------
+
+    def intel_trends_create(
+        self,
+        queries: list[str],
+        *,
+        per_query: int = 25,
+        min_views: int = 10_000,
+        shorts: str = "include",
+        max_topics: int = 10,
+        channel_id: str | None = None,
+    ) -> dict:
+        """Run official-source trend and topic research (POST /v1/intel/trends)."""
+        body: dict[str, object] = {
+            "queries": list(queries),
+            "per_query": per_query,
+            "min_views": min_views,
+            "shorts": shorts,
+            "max_topics": max_topics,
+        }
+        if channel_id is not None:
+            body["channel_id"] = str(channel_id)
+        return self._check(self.http.post("/v1/intel/trends", json=body))
+
+    def intel_trends_list(self) -> list[dict]:
+        """List saved trend research reports for this tenant (GET /v1/intel/trends)."""
+        return self._check(self._get("/v1/intel/trends"))
+
+    def intel_trends_get(self, report_id: str) -> dict:
+        """Inspect one saved trend research report (GET /v1/intel/trends/{report_id})."""
+        return self._check(self._get(f"/v1/intel/trends/{quote(str(report_id), safe='')}"))
+
+    def intel_trends_delete(self, report_id: str) -> None:
+        """Delete one saved trend research report (DELETE /v1/intel/trends/{report_id})."""
+        r = self.http.delete(f"/v1/intel/trends/{quote(str(report_id), safe='')}")
+        if r.is_error:
+            self._check(r)
+
+    def intel_outliers_create(
+        self,
+        queries: list[str],
+        *,
+        per_query: int = 25,
+        min_views: int = 100_000,
+        shorts: str = "include",
+    ) -> dict:
+        """Discover YouTube outlier videos outperforming their channel median (POST /v1/intel/outliers)."""
+        body: dict[str, object] = {
+            "queries": list(queries),
+            "per_query": per_query,
+            "min_views": min_views,
+            "shorts": shorts,
+        }
+        return self._check(self.http.post("/v1/intel/outliers", json=body))
+
+    def intel_outliers_list(self) -> list[dict]:
+        """List saved YouTube outlier reports for this tenant (GET /v1/intel/outliers)."""
+        return self._check(self._get("/v1/intel/outliers"))
+
+    def intel_outliers_get(self, report_id: str) -> dict:
+        """Inspect one saved YouTube outlier report (GET /v1/intel/outliers/{report_id})."""
+        return self._check(self._get(f"/v1/intel/outliers/{quote(str(report_id), safe='')}"))
+
+    def intel_outliers_delete(self, report_id: str) -> None:
+        """Delete one saved YouTube outlier report (DELETE /v1/intel/outliers/{report_id})."""
+        r = self.http.delete(f"/v1/intel/outliers/{quote(str(report_id), safe='')}")
+        if r.is_error:
+            self._check(r)
+
+    def intel_reference(self, url: str) -> dict:
+        """Inspect one YouTube reference video's metadata and parsed chapters (GET /v1/intel/reference)."""
+        return self._check(self._get("/v1/intel/reference", params={"url": url}))
+
+    def intel_quota(self) -> dict:
+        """Return this tenant's daily YouTube Data API quota usage (GET /v1/intel/quota)."""
+        return self._check(self._get("/v1/intel/quota"))
+
+    def intel_youtube_key_set(self, api_key: str | None) -> None:
+        """Store or clear this tenant's sealed YouTube Data API key (PUT /v1/intel/youtube-key)."""
+        r = self.http.put("/v1/intel/youtube-key", json={"api_key": api_key})
+        if r.is_error:
+            self._check(r)

@@ -257,6 +257,7 @@ class ExportJob(_Params):
     job_id: uuid.UUID
     preset: Literal["vertical", "portrait", "portrait45", "square", "landscape"] = "vertical"
     fps: Literal[30, 60] = 30
+    resolution: Literal["1080p", "1440p", "2160p"] = "1080p"
     include_gif: bool = False
     include_greenscreen_captions: bool = False
     chroma_hex: str = Field(default="#00FF00", pattern=r"^#[0-9A-Fa-f]{6}$")
@@ -612,6 +613,7 @@ def _export_job(c: Context, p: ExportJob) -> api.JobOut:
         api.ExportRequest(
             preset=p.preset,
             fps=p.fps,
+            resolution=p.resolution,
             include_gif=p.include_gif,
             include_greenscreen_captions=p.include_greenscreen_captions,
             chroma_hex=p.chroma_hex,

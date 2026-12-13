@@ -369,7 +369,7 @@ def test_audio_upload_is_a_ready_voiceover(client, make_tenant, audio):
     assert up["status"] == "ready", up
     assert up["kind"] == "audio" and up["width"] is None and up["height"] is None
     assert 6900 <= up["duration_ms"] <= 7200
-    assert up["max_duration_s"] == 180  # pro: the video cap (180 s) is below the upload cap (300 s)
+    assert up["max_duration_s"] == 600  # pro: the video cap (600 s) is below the upload cap (900 s)
     assert up["max_bytes"] == 150 * 1024 * 1024
 
 

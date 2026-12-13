@@ -17,6 +17,13 @@ class Script:
     pauses_ms: list[int] | None = None  # extra silence after each sentence
     lead_ms: int = 0  # silence before the first sentence
     notes: list[str] | None = None  # visual note per scene ("" = none)
+    # Multi-speaker dialogue and AI news scripts (VS-10-011).
+    speakers: list[str] | None = None  # speaker id per sentence
+    speaker_voices: dict[str, dict] | None = None  # speaker_id -> {name, voice, speed, ...}
+    sources: list[dict] | None = None  # cited public HTTPS sources (news mode)
+    dialogue_mode: str | None = None  # "dialogue" | "news"
+    description: str | None = None  # pre-built description citing sources
+    show_speaker_labels: bool = True
 
     def scene_of(self) -> list[int]:
         return self.scenes if self.scenes is not None else list(range(len(self.sentences)))

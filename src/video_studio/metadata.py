@@ -498,6 +498,10 @@ def build_metadata(src: Source, settings: Settings, client: httpx.Client | None 
         log.warning(
             "metadata: LLM call cost $%.4f, over the $%.2f cap", usage["cost_usd"], settings.metadata_max_usd_per_job
         )
+    if src.research_description:
+        # Preserve research disclaimer/sources or news citations even when an LLM rewrites the hook.
+        merged_desc = f"{meta['description'].strip()}\n\n{src.research_description.strip()}"[:DESCRIPTION_MAX]
+        meta = {**meta, "description": merged_desc}
     # The LLM writes the title and description; tags and chapters always come from the transcript, never the model.
     return {
         **meta,
@@ -533,9 +537,9 @@ def source_for(job_dir: Path, tl: Timeline) -> Source:
     researched = (job_dir / "research.json").is_file()
     description_txt = job_dir / "description.txt"
     research_description = None
-    if researched and description_txt.is_file():
-        # Drop its first line: description() repeats the title there.
-        research_description = description_txt.read_text().split("\n", 1)[-1].strip() or None
+    if description_txt.is_file():
+        # Drop its first line: description() / news description repeats the title there.
+        research_description = description_txt.read_text(encoding="utf-8").split("\n", 1)[-1].strip() or None
     # The timed words of the finished video: chapters and tags are computed from these.
     segments = tuple((c.start_ms, c.start_ms + c.duration_ms, c.text) for c in tl.captions())
     medical = researched or bool(unresearched_medical([title, *sentences, *terms, *(t for _, _, t in segments)]))

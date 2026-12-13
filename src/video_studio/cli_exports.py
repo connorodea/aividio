@@ -1,8 +1,9 @@
-"""`video-studio exports create | files` (and extended `video-studio export`): multi-format video & caption exports.
+"""`video-studio exports create | files | capabilities` & `video-studio export`: 2K/4K & multi-format exports.
 
-Supports aspect presets (`vertical`, `portrait`, `portrait45` 1080x1350, `square`, `landscape`),
-30/60 fps (60 fps gated to paid plans), WebVTT (`captions.vtt`), animated GIF (`preview.gif`),
-and chroma-key green-screen caption-only MP4 (`captions_greenscreen.mp4`) via the HTTP API.
+Supports aspect presets (`vertical`, `portrait`, `portrait45` 4:5, `square`, `landscape`),
+resolutions (`1080p`, `1440p`/`2k` on Pro+, `2160p`/`4k` on Business), 30/60 fps (60 fps gated to paid plans),
+WebVTT (`captions.vtt`), animated GIF (`preview.gif`), and chroma-key green-screen caption-only MP4
+(`captions_greenscreen.mp4`) via the HTTP API.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from pathlib import Path
 
 PRESET_CHOICES = ("vertical", "portrait45", "square", "landscape")
 FPS_CHOICES = (30, 60)
+RESOLUTION_CHOICES = ("1080p", "1440p", "2160p", "2k", "4k")
 
 
 @contextmanager
@@ -47,6 +49,12 @@ def _attach_export_options(parser: argparse.ArgumentParser, *, preset_required: 
         default=30,
         choices=list(FPS_CHOICES),
         help="Output frame rate: 30 or 60 (60 fps requires a paid plan).",
+    )
+    parser.add_argument(
+        "--resolution",
+        default="1080p",
+        choices=list(RESOLUTION_CHOICES),
+        help="Target resolution tier: 1080p (all plans), 1440p/2k (pro+), or 2160p/4k (business).",
     )
     parser.add_argument(
         "--gif",
@@ -99,6 +107,7 @@ def _export_create(args: argparse.Namespace) -> int:
 
     as_json = cli_output.is_json(args)
     fps = int(getattr(args, "fps", 30))
+    resolution = str(getattr(args, "resolution", "1080p"))
     include_gif = bool(getattr(args, "gif", False))
     include_gs = bool(getattr(args, "greenscreen_captions", False))
     chroma_hex = str(getattr(args, "chroma_hex", "#00FF00"))
@@ -108,6 +117,7 @@ def _export_create(args: argparse.Namespace) -> int:
 
     has_extended = (
         fps != 30
+        or resolution != "1080p"
         or include_gif
         or include_gs
         or chroma_hex != "#00FF00"
@@ -125,6 +135,7 @@ def _export_create(args: argparse.Namespace) -> int:
                     args.job_id,
                     args.preset,
                     fps=fps,
+                    resolution=resolution,
                     include_gif=include_gif,
                     include_greenscreen_captions=include_gs,
                     chroma_hex=chroma_hex,
@@ -138,6 +149,8 @@ def _export_create(args: argparse.Namespace) -> int:
             return cli_output.emit_error(exc, args=args)
 
         label_parts = [args.preset]
+        if resolution != "1080p":
+            label_parts.append(resolution)
         if fps != 30:
             label_parts.append(f"{fps}fps")
         if include_gif:
@@ -256,20 +269,75 @@ def _export_files(args: argparse.Namespace) -> int:
     return 0
 
 
+def _export_capabilities(args: argparse.Namespace) -> int:
+    import httpx
+    from rich.table import Table
+
+    from video_studio import cli, cli_output
+    from video_studio.client import ClientError
+
+    as_json = cli_output.is_json(args)
+    with _quiet_http(as_json):
+        c = cli._client()
+        try:
+            data = c.export_capabilities()
+        except (ClientError, httpx.HTTPError) as exc:
+            return cli_output.emit_error(exc, args=args)
+
+    if as_json:
+        cli_output.emit_json(data)
+        return 0
+    if cli_output.is_quiet(args):
+        print(str(data.get("max_export_resolution") or "1080p"))
+        return 0
+
+    console = cli._console()
+    console.print(
+        f"Plan [magenta]{data.get('plan', '')}[/]  "
+        f"max resolution [bold]{data.get('max_export_resolution', '1080p')}[/]  "
+        f"max video [bold]{data.get('max_video_seconds', 0)}s[/]  "
+        f"fps {data.get('allowed_fps', [30])}"
+    )
+    table = Table(title="Export Resolution Matrix")
+    table.add_column("preset", style="bold")
+    table.add_column("1080p")
+    table.add_column("1440p (2K)")
+    table.add_column("2160p (4K)")
+    presets = data.get("presets") or {}
+    for preset_name, tiers in presets.items():
+        cells = []
+        for tier in ("1080p", "1440p", "2160p"):
+            info = (tiers or {}).get(tier) or {}
+            dims = f"{info.get('width', '?')}x{info.get('height', '?')}"
+            mark = "[green]ok[/]" if info.get("allowed") else "[dim]plan[/]"
+            cells.append(f"{dims} ({mark})")
+        table.add_row(preset_name, *cells)
+    console.print(table)
+    return 0
+
+
 def _extend_export_shortcut(sub: argparse._SubParsersAction) -> None:
-    """Extend the built-in `video-studio export` command with portrait45, fps, gif, and green-screen flags."""
+    """Extend `video-studio export` with portrait45, resolution, fps, gif, and green-screen flags."""
     p = sub.choices.get("export")
     if p is None:
         return
     p.description = (
-        "Re-render a finished video in another aspect ratio (vertical, portrait45 1080x1350, "
-        "square, landscape) and frame rate (30 or paid 60 fps), with optional GIF and green-screen captions."
+        "Re-render a finished video in another aspect ratio (vertical, portrait45 4:5, square, landscape), "
+        "resolution (1080p, 1440p/2k on pro+, 2160p/4k on business), and frame rate (30 or paid 60 fps), "
+        "with optional GIF and green-screen captions."
     )
     for action in p._actions:
         if "--preset" in action.option_strings:
             action.choices = list(PRESET_CHOICES)
-            action.help = "Target preset: vertical, portrait45 (1080x1350), square, or landscape."
+            action.help = "Target preset: vertical, portrait45 (4:5), square, or landscape."
     existing = {opt for action in p._actions for opt in action.option_strings}
+    if "--resolution" not in existing:
+        p.add_argument(
+            "--resolution",
+            default="1080p",
+            choices=list(RESOLUTION_CHOICES),
+            help="Target resolution tier: 1080p (all plans), 1440p/2k (pro+), or 2160p/4k (business).",
+        )
     if "--fps" not in existing:
         p.add_argument(
             "--fps",
@@ -312,27 +380,36 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     epilog = (
         "Examples:\n"
-        "  video-studio exports create <job_id> --preset portrait45 --fps 60 --gif --greenscreen-captions --json\n"
-        "  video-studio exports files <job_id> --json\n"
+        "  video-studio exports capabilities --json\n"
+        "  video-studio exports create <job_id> --preset landscape --resolution 2160p --fps 60 --json\n"
+        "  video-studio exports create <job_id> --preset portrait45 --resolution 1440p --fps 60 --gif --json\n"
         "  video-studio exports files <job_id> --name captions.vtt --name preview.gif --download ./out --json"
     )
     p = sub.add_parser(
         "exports",
-        help="Export videos (4:5 portrait45, 30/60 fps, GIF, WebVTT, green-screen captions) and fetch export files",
+        help="Export videos (1080p/1440p/2160p 4K, 4:5 portrait45, 30/60 fps, GIF, WebVTT, green-screen) & limits",
         description=(
-            "Create multi-format exports from finished jobs and inspect/download signed export artifacts "
-            "(output.mp4, captions.srt, captions.vtt, preview.gif, captions_greenscreen.mp4)."
+            "Inspect plan export capabilities, create multi-format & 2K/4K exports from finished jobs, "
+            "and inspect/download signed export artifacts (output.mp4, captions.srt, captions.vtt, "
+            "preview.gif, captions_greenscreen.mp4)."
         ),
         epilog=epilog,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     esub = p.add_subparsers(dest="exports_cmd", required=True, metavar="COMMAND")
 
+    cap = esub.add_parser(
+        "capabilities",
+        help="Show this tenant plan's allowed resolutions (1080p/1440p/2160p), fps, presets, and duration caps",
+        description="GET /v1/exports/capabilities for the authenticated tenant's plan.",
+    )
+    cap.set_defaults(func=_export_capabilities)
+
     c = esub.add_parser(
         "create",
-        help="Queue a multi-format export (portrait45, 30/60 fps, optional GIF & green-screen captions)",
+        help="Queue a multi-format export (1080p/1440p/2160p, portrait45, 30/60 fps, optional GIF & green-screen)",
         description=(
-            "POST /v1/jobs/{job_id}/exports to re-render a finished job at another preset/fps "
+            "POST /v1/jobs/{job_id}/exports to re-render a finished job at another preset/resolution/fps "
             "and produce optional deliverables."
         ),
     )

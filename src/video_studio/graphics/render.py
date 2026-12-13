@@ -546,6 +546,14 @@ def _document(spec: SceneSpec) -> str:
         from video_studio.graphics.templates import pixelfx
 
         raw = pixelfx.render_document(spec)
+    elif spec.template == "kinetic_text":
+        from video_studio.graphics.templates import kinetic_text
+
+        raw = kinetic_text.render_document(spec)
+    elif spec.template == "diagram":
+        from video_studio.graphics.templates import diagram
+
+        raw = diagram.render_document(spec)
     else:
         assert spec.template in TEMPLATE_NAMES
         raw = _inline_vendor((TEMPLATE_DIR / f"{spec.template}.html").read_text(encoding="utf-8"))

@@ -9,11 +9,14 @@ from video_studio.quotas import (
     Decision,
     Plan,
     Usage,
+    allowed_resolutions_for_plan,
     billing_period_start,
     charge,
     check_admission,
     clamp_target_duration,
     next_period_start,
+    normalize_resolution,
+    plan_allows_resolution,
 )
 
 FREE = PLANS["free"]
@@ -35,28 +38,31 @@ def test_plans_catalog():
             max_upload_storage_bytes=1024 * MB,
             max_concurrent_cpu_ops=1,
             monthly_spend_cap_usd=None,
+            max_export_resolution="1080p",
         ),
         "pro": Plan(
             "pro",
             6000,
             3,
-            180,
+            600,
             max_upload_bytes=1024 * MB,
-            max_upload_seconds=300,
+            max_upload_seconds=900,
             max_upload_storage_bytes=10240 * MB,
             max_concurrent_cpu_ops=2,
             monthly_spend_cap_usd=None,
+            max_export_resolution="1440p",
         ),
         "business": Plan(
             "business",
             60000,
             10,
-            600,
+            1800,
             max_upload_bytes=3072 * MB,
-            max_upload_seconds=1800,
+            max_upload_seconds=2400,
             max_upload_storage_bytes=30720 * MB,
             max_concurrent_cpu_ops=4,
             monthly_spend_cap_usd=None,
+            max_export_resolution="2160p",
         ),
     }
 
@@ -247,7 +253,32 @@ def test_clamp_target_duration_within_plan_is_unchanged():
 
 def test_clamp_target_duration_caps_at_plan_max():
     assert clamp_target_duration(FREE, 61) == 60
-    assert clamp_target_duration(PLANS["business"], 3_600) == 600
+    assert clamp_target_duration(PLANS["pro"], 900) == 600
+    assert clamp_target_duration(PLANS["business"], 3_600) == 1800
+
+
+def test_resolution_normalization_and_plan_gating():
+    assert normalize_resolution("1080p") == "1080p"
+    assert normalize_resolution("2K") == "1440p"
+    assert normalize_resolution("1440p") == "1440p"
+    assert normalize_resolution("4k") == "2160p"
+    assert normalize_resolution("UHD") == "2160p"
+    for bad in ("720p", "8k", "", "4k;rm"):
+        with pytest.raises(ValueError):
+            normalize_resolution(bad)
+
+    assert allowed_resolutions_for_plan(PLANS["free"]) == ("1080p",)
+    assert allowed_resolutions_for_plan(PLANS["pro"]) == ("1080p", "1440p")
+    assert allowed_resolutions_for_plan(PLANS["business"]) == ("1080p", "1440p", "2160p")
+
+    assert plan_allows_resolution(PLANS["free"], "1080p") is True
+    assert plan_allows_resolution(PLANS["free"], "1440p") is False
+    assert plan_allows_resolution(PLANS["free"], "2160p") is False
+    assert plan_allows_resolution(PLANS["pro"], "1440p") is True
+    assert plan_allows_resolution(PLANS["pro"], "2k") is True
+    assert plan_allows_resolution(PLANS["pro"], "2160p") is False
+    assert plan_allows_resolution(PLANS["business"], "2160p") is True
+    assert plan_allows_resolution(PLANS["business"], "4K") is True
 
 
 def test_clamp_target_duration_floors_at_one_second():

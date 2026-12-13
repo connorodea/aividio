@@ -1,0 +1,282 @@
+{
+  "version": "1.0.0",
+  "platformVersion": "15.0.0",
+  "authentication": {
+    "type": "custom",
+    "fields": [
+      {
+        "key": "api_key",
+        "label": "API Key",
+        "type": "password",
+        "required": true
+      },
+      {
+        "key": "base_url",
+        "label": "Video Studio Server URL",
+        "type": "string",
+        "required": true,
+        "default": "https://studio.aividio.com"
+      },
+      {
+        "key": "webhook_secret",
+        "label": "Webhook Signing Secret",
+        "type": "password",
+        "required": false
+      }
+    ],
+    "test": {
+      "url": "https://studio.aividio.com/v1/jobs",
+      "method": "GET",
+      "params": {
+        "limit": 1
+      },
+      "headers": {
+        "Authorization": "Bearer {{bundle.authData.api_key}}"
+      }
+    },
+    "connectionLabel": "Video Studio ({{bundle.authData.base_url}})"
+  },
+  "beforeRequest": [
+    {
+      "name": "addBearerToken",
+      "header": "Authorization",
+      "value": "Bearer {{bundle.authData.api_key}}"
+    }
+  ],
+  "creates": {
+    "create_job": {
+      "key": "create_job",
+      "noun": "Job",
+      "display": {
+        "label": "Create Video Job",
+        "description": "Submits a new short-form video render job to Video Studio."
+      },
+      "operation": {
+        "inputFields": [
+          {
+            "key": "topic",
+            "label": "Topic",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "template",
+            "label": "Template",
+            "type": "string",
+            "required": false,
+            "default": "bold",
+            "choices": {
+              "bold": "Bold",
+              "calm": "Calm",
+              "cinematic": "Cinematic",
+              "karaoke": "Karaoke",
+              "minimal": "Minimal",
+              "vhs": "VHS Tape",
+              "vintage-film": "Vintage Film"
+            }
+          },
+          {
+            "key": "voice",
+            "label": "Voice",
+            "type": "string",
+            "required": false,
+            "choices": {
+              "af_bella": "Bella (American English, female)",
+              "af_nicole": "Nicole (American English, female)",
+              "af_sky": "Sky (American English, female)",
+              "am_michael": "Michael (American English, male)",
+              "am_puck": "Puck (American English, male)",
+              "bm_george": "George (British English, male)"
+            }
+          },
+          {
+            "key": "idempotency_key",
+            "label": "Idempotency Key",
+            "type": "string",
+            "required": false
+          }
+        ],
+        "perform": {
+          "url": "https://studio.aividio.com/v1/jobs",
+          "method": "POST",
+          "headers": {
+            "Authorization": "Bearer {{bundle.authData.api_key}}",
+            "Idempotency-Key": "{{bundle.inputData.idempotency_key}}"
+          },
+          "body": {
+            "topic": "{{bundle.inputData.topic}}",
+            "template": "{{bundle.inputData.template}}",
+            "voice": "{{bundle.inputData.voice}}"
+          }
+        },
+        "sample": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "status": "succeeded",
+          "topic": "How ocean tides work",
+          "template": "bold",
+          "duration_ms": 12000,
+          "created_at": "2026-01-01T00:00:00+00:00",
+          "finished_at": "2026-01-01T00:00:25+00:00",
+          "url": "https://studio.aividio.com/v1/jobs/00000000-0000-4000-8000-000000000001",
+          "files_url": "https://studio.aividio.com/v1/jobs/00000000-0000-4000-8000-000000000001/files"
+        },
+        "outputFields": [
+          {
+            "key": "id",
+            "label": "Job ID",
+            "type": "string"
+          },
+          {
+            "key": "status",
+            "label": "Job Status",
+            "type": "string"
+          },
+          {
+            "key": "topic",
+            "label": "Topic",
+            "type": "string"
+          },
+          {
+            "key": "template",
+            "label": "Template",
+            "type": "string"
+          },
+          {
+            "key": "duration_ms",
+            "label": "Duration (ms)",
+            "type": "integer"
+          },
+          {
+            "key": "url",
+            "label": "Job URL",
+            "type": "string"
+          },
+          {
+            "key": "files_url",
+            "label": "Files URL",
+            "type": "string"
+          }
+        ]
+      }
+    }
+  },
+  "triggers": {
+    "job_finished": {
+      "key": "job_finished",
+      "noun": "Finished Job",
+      "display": {
+        "label": "Job Finished",
+        "description": "Triggers via signed REST Hook when a Video Studio job reaches a terminal state."
+      },
+      "operation": {
+        "type": "hook",
+        "inputFields": [
+          {
+            "key": "events",
+            "label": "Events",
+            "type": "string",
+            "list": true,
+            "required": false,
+            "default": "job.succeeded",
+            "choices": {
+              "job.succeeded": "Job Succeeded",
+              "job.failed": "Job Failed",
+              "job.canceled": "Job Canceled"
+            }
+          }
+        ],
+        "performSubscribe": {
+          "url": "https://studio.aividio.com/v1/webhooks/subscriptions",
+          "method": "POST",
+          "body": {
+            "connector": "zapier",
+            "target_url": "{{bundle.targetUrl}}",
+            "events": "{{bundle.inputData.events}}"
+          }
+        },
+        "performUnsubscribe": {
+          "url": "https://studio.aividio.com/v1/webhooks/subscriptions/{{bundle.subscribeData.id}}",
+          "method": "DELETE"
+        },
+        "perform": {
+          "type": "inbound_rest_hook",
+          "signatureHeader": "X-VS-Signature",
+          "deliveryHeader": "X-VS-Delivery",
+          "eventHeader": "X-VS-Event",
+          "toleranceSeconds": 300
+        },
+        "performList": {
+          "url": "https://studio.aividio.com/v1/jobs",
+          "method": "GET",
+          "params": {
+            "status": "succeeded",
+            "limit": 10
+          }
+        },
+        "sample": {
+          "id": "00000000-0000-4000-8000-000000000099",
+          "delivery_id": "00000000-0000-4000-8000-000000000099",
+          "event": "job.succeeded",
+          "job": {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "status": "succeeded",
+            "topic": "How ocean tides work",
+            "template": "bold",
+            "duration_ms": 12000,
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "finished_at": "2026-01-01T00:00:25+00:00",
+            "url": "https://studio.aividio.com/v1/jobs/00000000-0000-4000-8000-000000000001",
+            "files_url": "https://studio.aividio.com/v1/jobs/00000000-0000-4000-8000-000000000001/files"
+          }
+        },
+        "outputFields": [
+          {
+            "key": "id",
+            "label": "Delivery ID",
+            "type": "string"
+          },
+          {
+            "key": "event",
+            "label": "Event",
+            "type": "string"
+          },
+          {
+            "key": "job__id",
+            "label": "Job ID",
+            "type": "string"
+          },
+          {
+            "key": "job__status",
+            "label": "Job Status",
+            "type": "string"
+          },
+          {
+            "key": "job__topic",
+            "label": "Topic",
+            "type": "string"
+          },
+          {
+            "key": "job__template",
+            "label": "Template",
+            "type": "string"
+          },
+          {
+            "key": "job__duration_ms",
+            "label": "Duration (ms)",
+            "type": "integer"
+          },
+          {
+            "key": "job__url",
+            "label": "Job URL",
+            "type": "string"
+          },
+          {
+            "key": "job__files_url",
+            "label": "Files URL",
+            "type": "string"
+          }
+        ]
+      }
+    }
+  }
+}

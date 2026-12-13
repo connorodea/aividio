@@ -6,7 +6,7 @@ from datetime import date, datetime
 import strawberry
 from strawberry.scalars import JSON
 
-from video_studio import agent_cost_api, agent_memory_api, api, post_analytics_api
+from video_studio import agent_cost_api, agent_memory_api, api, automation_api, post_analytics_api
 from video_studio.gql.context import Info, body, from_rest, rest
 
 
@@ -18,6 +18,24 @@ class AccountLimits:
     max_upload_bytes: float  # byte counts outgrow GraphQL's 32-bit Int
     max_upload_seconds: int
     max_upload_storage_bytes: float
+    max_export_resolution: str
+    allowed_export_resolutions: list[str]
+
+
+@strawberry.type
+class ExportCapabilities:
+    plan: str
+    max_export_resolution: str
+    allowed_resolutions: list[str]
+    allowed_fps: list[int]
+    max_video_seconds: int
+    max_upload_seconds: int
+    monthly_render_seconds: int
+    presets: JSON
+
+    @classmethod
+    def of(cls, out: dict) -> "ExportCapabilities":
+        return from_rest(cls, out)
 
 
 @strawberry.type
@@ -39,11 +57,17 @@ class Account:
     @classmethod
     def of(cls, out: dict) -> "Account":
         usage = out["usage"]
+        limits_raw = out["limits"]
+        limits_overrides: dict[str, object] = {}
+        if "max_export_resolution" not in limits_raw:
+            limits_overrides["max_export_resolution"] = "1080p"
+        if "allowed_export_resolutions" not in limits_raw:
+            limits_overrides["allowed_export_resolutions"] = ["1080p"]
         return from_rest(
             cls,
             out,
             tenant_id=uuid.UUID(out["tenant_id"]),
-            limits=from_rest(AccountLimits, out["limits"]),
+            limits=from_rest(AccountLimits, limits_raw, **limits_overrides),
             usage=from_rest(
                 AccountUsage,
                 usage,
@@ -126,6 +150,21 @@ class PostMetricsTotals:
 
     @classmethod
     def of(cls, out: dict) -> "PostMetricsTotals":
+        return from_rest(cls, out)
+
+
+@strawberry.type
+class WebhookSubscription:
+    id: str
+    tenant_id: str
+    connector: str
+    target_url: str
+    events: list[str]
+    active: bool
+    created_at: str
+
+    @classmethod
+    def of(cls, out: automation_api.SubscriptionOut) -> "WebhookSubscription":
         return from_rest(cls, out)
 
 
@@ -271,10 +310,32 @@ class ExperimentPublicationBinding:
 
 
 @strawberry.type
+class WebhookSubscriptionDelivery:
+    id: str
+    subscription_id: str
+    connector: str
+    delivery_id: str
+    event: str
+    status: str
+    status_code: int | None
+    error: str | None
+    target_url: str
+    created_at: str
+
+    @classmethod
+    def of(cls, out: automation_api.SubscriptionDeliveryOut) -> "WebhookSubscriptionDelivery":
+        return from_rest(cls, out)
+
+
+@strawberry.type
 class UsageQuery:
     @strawberry.field
     def account(self, info: Info) -> Account:
         return Account.of(rest(api.account, info.context.tenant_id, info.context.db))
+
+    @strawberry.field
+    def export_capabilities(self, info: Info) -> ExportCapabilities:
+        return ExportCapabilities.of(rest(api.export_capabilities, info.context.tenant_id, info.context.db))
 
     @strawberry.field
     def agent_costs(self, info: Info, month: str | None = None) -> AgentCosts:
@@ -319,6 +380,21 @@ class UsageQuery:
             info.context.db,
         )
         return ExperimentPublications.of(out)
+
+    @strawberry.field
+    def webhook_subscriptions(self, info: Info, connector: str | None = None) -> list[WebhookSubscription]:
+        outs = rest(automation_api.list_subscriptions, info.context.tenant_id, connector=connector)
+        return [WebhookSubscription.of(o) for o in outs]
+
+    @strawberry.field
+    def webhook_subscription(self, info: Info, id: str) -> WebhookSubscription:
+        out = rest(automation_api.get_subscription, id, info.context.tenant_id)
+        return WebhookSubscription.of(out)
+
+    @strawberry.field
+    def webhook_subscription_deliveries(self, info: Info, subscription_id: str) -> list[WebhookSubscriptionDelivery]:
+        outs = rest(automation_api.list_subscription_deliveries, subscription_id, info.context.tenant_id)
+        return [WebhookSubscriptionDelivery.of(o) for o in outs]
 
 
 @strawberry.type
@@ -404,6 +480,26 @@ class UsageMutation:
             info.context.db,
         )
         return PostAnalyticsSyncResult.of(out)
+
+    @strawberry.mutation
+    def create_webhook_subscription(
+        self,
+        info: Info,
+        connector: str,
+        target_url: str,
+        events: list[str] | None = None,
+    ) -> WebhookSubscription:
+        fields: dict[str, object] = {"connector": connector, "target_url": target_url}
+        if events is not None:
+            fields["events"] = events
+        req = body(automation_api.SubscriptionCreateIn, **fields)
+        out = rest(automation_api.create_subscription, req, info.context.tenant_id, info.context.db)
+        return WebhookSubscription.of(out)
+
+    @strawberry.mutation
+    def delete_webhook_subscription(self, info: Info, id: str) -> bool:
+        out = rest(automation_api.delete_subscription, id, info.context.tenant_id)
+        return bool(out.unsubscribed)
 
 
 QUERY = UsageQuery

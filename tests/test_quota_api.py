@@ -138,10 +138,12 @@ def test_account_reports_plan_limits_and_usage(client, make_tenant, no_enqueue):
     assert body["limits"] == {
         "monthly_render_seconds": 6000,
         "max_concurrent_jobs": 3,
-        "max_video_seconds": 180,
+        "max_video_seconds": 600,
         "max_upload_bytes": 1024 * 1024 * 1024,
-        "max_upload_seconds": 300,
+        "max_upload_seconds": 900,
         "max_upload_storage_bytes": 10240 * 1024 * 1024,
+        "max_export_resolution": "1440p",
+        "allowed_export_resolutions": ["1080p", "1440p"],
     }
     assert body["usage"]["render_seconds_used"] == 42 and body["usage"]["jobs_running"] == 1
     assert body["usage"]["period_start"] < body["usage"]["period_end"]

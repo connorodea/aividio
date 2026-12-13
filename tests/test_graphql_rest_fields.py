@@ -17,8 +17,12 @@ from video_studio import (
     agent_schedule_api,
     api,
     asset_api,
+    automation_api,
     broll_api,
     channel_api,
+    intel_api,
+    intel_service,
+    motion_graphics_api,
     publication_api,
     research_api,
 )
@@ -26,7 +30,9 @@ from video_studio.db import JobStatus, PublicationState
 from video_studio.gql.agent_runs import AgentConversation, AgentQuery, AgentRun, AgentTurn
 from video_studio.gql.assets import Asset, BrollLayout, BrollManifest
 from video_studio.gql.channels import Channel, ChannelQuery, Publication
+from video_studio.gql.intel import OutlierReport, ReferenceMetadata, ResearchQuota, TrendReport
 from video_studio.gql.jobs import Job
+from video_studio.gql.motion_graphics import MotionGraphicsScene, MotionGraphicsTemplate
 from video_studio.gql.research import ClaimAudit, OriginalityReport, ResearchSource, ResearchSourceDetail
 from video_studio.gql.usage import (
     Account,
@@ -38,6 +44,8 @@ from video_studio.gql.usage import (
     PostAnalyticsSyncResult,
     PublicationAnalyticsDetail,
     UsageQuery,
+    WebhookSubscription,
+    WebhookSubscriptionDelivery,
 )
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -602,3 +610,230 @@ def test_research_graphql_types_ignore_extra_rest_fields():
         sources_checked_count=1,
     )
     assert OriginalityReport.of(orig_out).passed is True
+
+
+def test_dialogue_graphql_tolerates_extra_rest_fields():
+    from video_studio import dialogue_api
+    from video_studio.dialogue import DialogueTurn, NewsSource, SpeakerSpec
+    from video_studio.gql.dialogues import DialogueScript
+
+    class FutureDialogueOut(dialogue_api.DialogueOut):
+        future_field: str = "added later"
+
+    out = FutureDialogueOut(
+        id=uuid.uuid4(),
+        mode="news",
+        topic="Topic",
+        title="Title",
+        speakers=[SpeakerSpec(id="anchor", name="Anchor", voice="en-us+f3")],
+        turns=[
+            DialogueTurn(speaker="anchor", text="Line one from reporting.", source_ids=["S1"]),
+            DialogueTurn(speaker="anchor", text="Line two with closing citations.", source_ids=["S1"]),
+        ],
+        sources=[
+            NewsSource(
+                id="S1",
+                title="Report",
+                url="https://news.example.com/report",
+                publisher="Wire",
+            )
+        ],
+        description="Title\n\nSources:\n- [1] Wire: Report — https://news.example.com/report\n",
+        provider="news_briefing",
+        job_id=None,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    gql = DialogueScript.of(out)
+    assert gql.mode == "news"
+    assert len(gql.sources) == 1
+    assert gql.speakers[0].voice == "en-us+f3"
+
+
+def test_motion_graphics_graphql_ignores_future_rest_fields() -> None:
+    class FutureMotionSceneOut(motion_graphics_api.MotionSceneOut):
+        future_field: str = "added later"
+
+    scene = MotionGraphicsScene.of(
+        FutureMotionSceneOut(
+            id=uuid.uuid4(),
+            name="Kinetic Intro",
+            description="Animated opener",
+            template="kinetic_text",
+            spec={"template": "kinetic_text", "params": {"title": "Hi"}},
+            version=1,
+            last_render_meta=None,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+    )
+    assert scene.name == "Kinetic Intro" and scene.template == "kinetic_text"
+
+    tpl = MotionGraphicsTemplate.of(
+        {
+            "id": "kinetic_text",
+            "category": "typography",
+            "summary": "Animated text",
+            "variants": [{"id": "headline"}],
+            "renderers": ["pillow", "chromium"],
+            "chromium_available": False,
+            "license": "first-party",
+            "example": {"template": "kinetic_text"},
+            "future_field": "ignored",
+        }
+    )
+    assert tpl.id == "kinetic_text" and tpl.renderers == ["pillow", "chromium"]
+
+
+def test_webhook_subscription_graphql_types_ignore_extra_rest_fields() -> None:
+    tid = uuid.uuid4()
+
+    class FutureSubOut(automation_api.SubscriptionOut):
+        future_field: str = "added later"
+
+    class FutureDelivOut(automation_api.SubscriptionDeliveryOut):
+        future_field: str = "added later"
+
+    sub = WebhookSubscription.of(
+        FutureSubOut(
+            id="sub_future1",
+            tenant_id=str(tid),
+            connector="zapier",
+            target_url="https://hooks.zapier.com/catch/1/2",
+            events=["job.succeeded"],
+            active=True,
+            created_at=NOW.isoformat(),
+        )
+    )
+    assert sub.id == "sub_future1" and sub.connector == "zapier"
+
+    deliv = WebhookSubscriptionDelivery.of(
+        FutureDelivOut(
+            id="dlv_future1",
+            subscription_id="sub_future1",
+            connector="zapier",
+            delivery_id="deliv-1",
+            event="job.succeeded",
+            status="delivered",
+            status_code=200,
+            error=None,
+            target_url="https://hooks.zapier.com/catch/1/2",
+            created_at=NOW.isoformat(),
+        )
+    )
+    assert deliv.id == "dlv_future1" and deliv.status_code == 200
+
+
+def test_intel_graphql_types_ignore_extra_rest_fields():
+    from datetime import date
+
+    from video_studio.intel.outliers import OutlierCandidate
+    from video_studio.intel.trends import TopicSource, TopicSuggestion
+
+    class FutureTrendReportOut(intel_api.TrendReportOut):
+        future_field: str = "added later"
+
+    class FutureOutlierReportOut(intel_api.OutlierReportOut):
+        future_field: str = "added later"
+
+    class FutureReferenceMetadata(intel_service.ReferenceMetadata):
+        future_field: str = "added later"
+
+    class FutureResearchQuota(intel_service.ResearchQuota):
+        future_field: str = "added later"
+
+    suggestion = TopicSuggestion(
+        topic="Workshop storage",
+        angle="Short-form breakout (5.0x channel median views)",
+        score=100.0,
+        source=TopicSource(
+            provider="youtube_data_api_v3",
+            license_type="official_api",
+            query="workshop",
+            video_id="sample-0000",
+            video_url="https://www.youtube.com/watch?v=sample-0000",
+            title="Workshop storage",
+            channel_id="ch-1",
+            channel_title="Workshop Channel",
+            published_at="2026-01-01T00:00:00Z",
+            views=250_000,
+            duration_s=90.0,
+            is_short=True,
+            outlier_score=5.0,
+            views_per_sub=2.0,
+        ),
+    )
+    trend = TrendReport.of(
+        FutureTrendReportOut(
+            id=uuid.uuid4(),
+            created_at=NOW,
+            generated_at=NOW.isoformat(),
+            source_provider="youtube_data_api_v3",
+            source_license="official_api",
+            queries=("workshop",),
+            channel_id=None,
+            suggestions=(suggestion,),
+            quota_units_used=104,
+        )
+    )
+    assert trend.source_provider == "youtube_data_api_v3" and trend.suggestions[0].source.video_id == "sample-0000"
+
+    cand = OutlierCandidate(
+        video_id="sample-0000",
+        title="Workshop storage",
+        channel_id="ch-1",
+        channel_title="Workshop Channel",
+        views=250_000,
+        duration_s=90.0,
+        published_at="2026-01-01T00:00:00Z",
+        query="workshop",
+        is_short=True,
+        channel_subscribers=100,
+        channel_median_views=500.0,
+        outlier_score=500.0,
+        views_per_sub=2500.0,
+    )
+    outlier = OutlierReport.of(
+        FutureOutlierReportOut(
+            id=uuid.uuid4(),
+            created_at=NOW,
+            generated_at=NOW.isoformat(),
+            queries=("workshop",),
+            candidates=(cand,),
+            quota_units_used=104,
+        )
+    )
+    assert outlier.candidates[0].video_id == "sample-0000"
+
+    ref = ReferenceMetadata.of(
+        FutureReferenceMetadata(
+            video_id="sample-0000",
+            title="Workshop storage",
+            channel_id="ch-1",
+            channel_title="Workshop Channel",
+            duration_s=780.0,
+            views=250_000,
+            likes=400,
+            comments=12,
+            published_at="2026-01-01T00:00:00Z",
+            tags=["workshop"],
+            category_id="26",
+            chapters=[intel_service.Chapter(start_s=0, title="Intro")],
+            channel_subscribers=123,
+            channel_video_count=9,
+            quota_units_used=2,
+        )
+    )
+    assert ref.chapters[0].title == "Intro"
+
+    quota = ResearchQuota.of(
+        FutureResearchQuota(
+            utc_day=date(2026, 6, 1),
+            key_source="server",
+            units_used=10,
+            units_reserved=0,
+            units_left=290,
+            daily_limit=300,
+        )
+    )
+    assert quota.units_left == 290

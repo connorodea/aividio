@@ -321,3 +321,132 @@ def test_exports_files_list_filter_download_and_404(monkeypatch, capsys, tmp_pat
     cap = capsys.readouterr()
     assert cap.out == ""
     assert json.loads(cap.err)["status"] == 404
+
+
+def test_exports_create_and_shortcut_with_1440p_and_2160p_resolution(monkeypatch, capsys):
+    captured: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == f"/v1/jobs/{SRC_JOB_ID}/exports"
+        body = json.loads(request.content)
+        captured.append(body)
+        return httpx.Response(202, json={**QUEUED_EXPORT_JOB, "options": {"export_resolution": body.get("resolution")}})
+
+    _install_http_client(monkeypatch, handler)
+
+    rc = cli.main(
+        [
+            "exports",
+            "create",
+            SRC_JOB_ID,
+            "--preset",
+            "landscape",
+            "--resolution",
+            "2160p",
+            "--fps",
+            "60",
+            "--no-wait",
+            "--json",
+        ]
+    )
+    assert rc == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["options"]["export_resolution"] == "2160p"
+    assert captured[-1]["preset"] == "landscape"
+    assert captured[-1]["resolution"] == "2160p"
+    assert captured[-1]["fps"] == 60
+
+    # Shortcut `video-studio export` with --resolution 1440p
+    rc = cli.main(
+        [
+            "export",
+            SRC_JOB_ID,
+            "--preset",
+            "vertical",
+            "--resolution",
+            "1440p",
+            "--no-wait",
+            "--json",
+        ]
+    )
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out)["options"]["export_resolution"] == "1440p"
+    assert captured[-1]["resolution"] == "1440p"
+
+    # 403 plan restriction for 2160p on pro plan -> non-zero exit + JSON stderr
+    _install_http_client(
+        monkeypatch,
+        lambda _r: httpx.Response(
+            403,
+            json={"detail": "2160p export is not allowed on the 'pro' plan (plan allows up to 1440p)"},
+        ),
+    )
+    rc = cli.main(
+        ["exports", "create", SRC_JOB_ID, "--preset", "landscape", "--resolution", "2160p", "--no-wait", "--json"]
+    )
+    assert rc == cli_output.EXIT_AUTH
+    cap = capsys.readouterr()
+    assert cap.out == ""
+    err = json.loads(cap.err)
+    assert err["status"] == 403
+    assert "2160p" in err["message"]
+
+
+def test_exports_capabilities_json_human_quiet_and_error(monkeypatch, capsys):
+    caps_payload = {
+        "plan": "business",
+        "max_export_resolution": "2160p",
+        "allowed_resolutions": ["1080p", "1440p", "2160p"],
+        "allowed_fps": [30, 60],
+        "max_video_seconds": 1800,
+        "max_upload_seconds": 2400,
+        "monthly_render_seconds": 60000,
+        "presets": {
+            "vertical": {
+                "1080p": {"width": 1080, "height": 1920, "allowed": True},
+                "1440p": {"width": 1440, "height": 2560, "allowed": True},
+                "2160p": {"width": 2160, "height": 3840, "allowed": True},
+            },
+            "landscape": {
+                "1080p": {"width": 1920, "height": 1080, "allowed": True},
+                "1440p": {"width": 2560, "height": 1440, "allowed": True},
+                "2160p": {"width": 3840, "height": 2160, "allowed": True},
+            },
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == "/v1/exports/capabilities"
+        return httpx.Response(200, json=caps_payload)
+
+    _install_http_client(monkeypatch, handler)
+
+    # --json
+    rc = cli.main(["exports", "capabilities", "--json"])
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == caps_payload
+    assert len(captured.out.strip().splitlines()) == 1
+
+    # Human table
+    rc = cli.main(["exports", "capabilities"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "business" in out
+    assert "2160p" in out
+    assert "3840x2160" in out
+
+    # --quiet
+    rc = cli.main(["exports", "capabilities", "--quiet"])
+    assert rc == 0
+    assert capsys.readouterr().out.strip() == "2160p"
+
+    # 401 unauthorized -> non-zero exit + JSON stderr
+    _install_http_client(monkeypatch, lambda _r: httpx.Response(401, json={"detail": "unauthorized"}))
+    rc = cli.main(["exports", "capabilities", "--json"])
+    assert rc == cli_output.EXIT_AUTH
+    cap = capsys.readouterr()
+    assert cap.out == ""
+    assert json.loads(cap.err)["status"] == 401

@@ -276,3 +276,50 @@ Linear merge chain for queued branches:
 2. Subsequent queued migrations (e.g., `job_events_webhooks_01` -> `signup_paywall_01` -> `budget_recovery_01`)
    must update `down_revision` to the latest `main` head before merge and confirm `uv run alembic heads` outputs
    exactly one revision.
+
+## 2K / 4K and long-video render benchmark (VS-08-013)
+
+Plan defaults for resolution and video length (`src/video_studio/quotas.py`):
+
+| Plan | `max_export_resolution` | `allowed_export_resolutions` | `max_video_seconds` | `max_upload_seconds` |
+|---|---|---|---|---|
+| `free` | `1080p` | `1080p` | 60 s (1 min) | 120 s (2 min) |
+| `pro` | `1440p` (2K) | `1080p`, `1440p` | 600 s (10 min) | 900 s (15 min) |
+| `business` | `2160p` (4K) | `1080p`, `1440p`, `2160p` | 1800 s (30 min) | 2400 s (40 min) |
+
+Operators can tune or cap any plan's resolution or duration per deployment without a code change using environment variables:
+`VS_MAX_EXPORT_RESOLUTION_FREE`, `VS_MAX_EXPORT_RESOLUTION_PRO`, `VS_MAX_EXPORT_RESOLUTION_BUSINESS` (`1080p` | `1440p` | `2160p`) and `VS_MAX_VIDEO_SECONDS_FREE`, `VS_MAX_VIDEO_SECONDS_PRO`, `VS_MAX_VIDEO_SECONDS_BUSINESS`.
+
+UHD (`1440p` and `2160p`) renders in `src/video_studio/render.py` and `src/video_studio/export_formats.py` automatically switch libx264 from `-preset medium` to `-preset veryfast -tune zerolatency` (non-deterministic mode) to eliminate deep lookahead frame buffers and keep 2 concurrent 4K renders inside the `3000m` (`2.93 GiB`) worker memory limit.
+
+### Measured benchmark (2026-12-13) and CAX21 production projection
+
+Repeatable benchmark script:
+
+```bash
+uv run python scripts/benchmark_4k_export.py --duration-s 5 --preset vertical --resolutions 1080p,1440p,2160p --fps 30
+uv run python scripts/benchmark_4k_export.py --duration-s 5 --preset landscape --resolutions 1080p,1440p,2160p --fps 30
+```
+
+Baseline measured on 10-core Apple Silicon ARM64 (`macOS-26.7.3-arm64`, Python 3.13.13, `VS_RENDER_THREADS=2`, 5.0 s timeline with procedural still + zoom-in motion + 440 Hz WAV audio + burned-in caption, ffprobe-verified H.264 `yuv420p` + AAC 44.1 kHz stereo, 0 ms duration drift):
+
+| Preset | Tier | Dimensions | Encoder preset | Wall (5 s) | RT factor | vs 1080p | Output size / bitrate | Peak child RSS | CAX21 proj. 60 s* | CAX21 proj. 10 min* | CAX21 proj. 30 min* |
+|---|---|---|---|---:|---:|---:|---|---:|---:|---:|---:|
+| `vertical` (9:16) | `1080p` | 1080×1920 | `medium` | 7.64 s | 1.53× | 1.00× | 0.74 MB / 1.24 Mbps | 500.6 MB | 4.0–7.0 min | 40–70 min | 120–210 min |
+| `vertical` (9:16) | `1440p` (2K) | 1440×2560 | `veryfast` + `zerolatency` | 6.30 s | 1.26× | 0.82× | 2.26 MB / 3.79 Mbps | 500.6 MB | 3.3–5.7 min | 33–57 min | 98–172 min |
+| `vertical` (9:16) | `2160p` (4K) | 2160×3840 | `veryfast` + `zerolatency` | 13.11 s | 2.62× | 1.72× | 3.08 MB / 5.17 Mbps | 856.4 MB | 6.9–12.0 min | 69–120 min | 206–361 min |
+| `landscape` (16:9) | `1080p` | 1920×1080 | `medium` | 7.09 s | 1.42× | 1.00× | 0.92 MB / 1.55 Mbps | 501.8 MB | 4.0–7.0 min | 40–70 min | 120–210 min |
+| `landscape` (16:9) | `1440p` (2K) | 2560×1440 | `veryfast` + `zerolatency` | 6.86 s | 1.37× | 0.97× | 2.85 MB / 4.78 Mbps | 501.8 MB | 3.9–6.8 min | 39–68 min | 116–204 min |
+| `landscape` (16:9) | `2160p` (4K) | 3840×2160 | `veryfast` + `zerolatency` | 14.05 s | 2.81× | 1.98× | 4.34 MB / 7.29 Mbps | 823.4 MB | 7.9–13.9 min | 79–139 min | 238–416 min |
+
+\*CAX21 projections scale the observed production Hetzner CAX21 (4 vCPU Ampere ARM64, 8 GB RAM, `worker` container `mem_limit: 3000m`, `--concurrency=2`) 1080p baseline of **4–7 min per 60 s video** by the measured ARM64 resolution ratios above.
+
+### Production sizing and verification on `HetznerVS`
+
+- **Memory**: peak child RSS at 4K stays at ~823–856 MB with `veryfast` + `zerolatency`, so 2 concurrent 4K renders (~1.7 GB) fit inside `worker` `mem_limit: 3000m` (`2.93 GiB`).
+- **CPU / Wall time**: on a 4-vCPU CAX21, 1–5 min 4K exports finish in ~7–70 min, whereas 30-min 4K exports take an estimated 3.4–6.9 h (Celery's soft limit scales automatically with `max(plan.max_video_seconds)` to 8 h at 30 min). For frequent 10–30 min 4K workloads, upgrade the render node to Hetzner CAX31/CAX41 (8–16 vCPU) or a GPU worker (`h264_nvenc`), or temporarily cap CAX21 via `VS_MAX_EXPORT_RESOLUTION_BUSINESS=1440p` / `VS_MAX_VIDEO_SECONDS_BUSINESS=600` until the larger host is provisioned.
+- **Post-deploy production measurement**: after deploying to `HetznerVS`, record live CAX21 timings directly inside the render worker container and update the table above:
+
+```bash
+ssh HetznerVS "docker compose -f /opt/video-studio/compose.prod.yaml exec -T worker python /app/scripts/benchmark_4k_export.py --duration-s 5 --preset vertical --json"
+```

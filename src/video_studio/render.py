@@ -378,13 +378,19 @@ def _load_font(path: Path | None, size: int, text: str = "") -> ImageFont.FreeTy
 def render_caption_png(
     text: str, style: CaptionStyle, width: int, height: int, out: Path, font_path: Path | None = None
 ) -> CaptionImage:
-    font = _load_font(font_path, style.font_size, text)
+    # Scale captions proportionally above 1080p so 1440p (2K) and 2160p (4K) renders stay legible while
+    # keeping <=1080p renders pixel-identical.
+    short_side = min(width, height)
+    res_scale = short_side / 1080.0 if short_side > 1080 else 1.0
+    eff_font_size = max(16, round(style.font_size * res_scale))
+    eff_stroke_width = round(style.stroke_width * res_scale)
+    font = _load_font(font_path, eff_font_size, text)
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     max_w = int(width * style.max_width_ratio)
     raw_lines = _wrap(text, font, max_w, probe)
     shaped_lines = [shape_text(line) for line in raw_lines]
-    line_h = int(style.font_size * 1.22)
-    pad = style.font_size // 3 + style.stroke_width
+    line_h = int(eff_font_size * 1.22)
+    pad = eff_font_size // 3 + eff_stroke_width
     text_w = max(
         int(probe.textlength(s.text, font=font, **({"direction": s.direction} if s.direction else {})))
         for s in shaped_lines
@@ -402,7 +408,7 @@ def render_caption_png(
             s.text,
             font=font,
             fill=_hex_rgba(style.text_color),
-            stroke_width=style.stroke_width,
+            stroke_width=eff_stroke_width,
             stroke_fill=_hex_rgba(style.stroke_color),
             **dir_kw,
         )
@@ -843,6 +849,11 @@ def render(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_out = out_path.with_suffix(".partial.mp4")
     det_final = [*_BITEXACT_AV, "-x264-params", _X264_DETERMINISTIC] if deterministic else []
+    high_resolution = max(tl.width, tl.height) > 1920
+    # UHD (1440p/2160p) encodes use veryfast + zerolatency (when non-deterministic) so x264 avoids deep
+    # lookahead frame buffers and stays comfortably within the worker container memory limit.
+    v_preset = "veryfast" if high_resolution else "medium"
+    uhd_tune = ["-tune", "zerolatency"] if (high_resolution and not deterministic) else []
     _run_with_progress(
         [
             _ffmpeg(),
@@ -856,7 +867,8 @@ def render(
             "-c:v",
             "libx264",
             "-preset",
-            "medium",
+            v_preset,
+            *uhd_tune,
             "-crf",
             "20",
             "-pix_fmt",

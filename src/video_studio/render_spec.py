@@ -33,7 +33,7 @@ from video_studio.graphics.creative_spec import (
     image_refs,
 )
 from video_studio.ingest import IMAGE_EXTENSIONS, is_audio, upload_kind
-from video_studio.quotas import charge
+from video_studio.quotas import RESOLUTION_SHORT_SIDES, charge, normalize_resolution
 from video_studio.render_filters import ClipFilterSpec
 from video_studio.render_transforms import (
     AnchorName,
@@ -65,7 +65,7 @@ MAX_TRACKS = 16
 MAX_CLIPS_PER_TRACK = 128
 MAX_TOTAL_CLIPS = 256
 MAX_TRANSITIONS = 64
-MAX_DURATION_MS = 600_000
+MAX_DURATION_MS = 1_800_000
 MAX_FILTERS_PER_CLIP = 16
 
 RenderOutputFormat = Literal["mp4", "mov", "webm"]
@@ -987,6 +987,19 @@ def _validate_tenant_resources(
                         message=(
                             f"render duration {total_ms} ms exceeds plan '{plan.name}' "
                             f"limit of {plan.max_video_seconds * 1000} ms"
+                        ),
+                    )
+                )
+            max_short = RESOLUTION_SHORT_SIDES[normalize_resolution(plan.max_export_resolution)]
+            req_short = min(spec.output.width, spec.output.height)
+            if req_short > max_short:
+                issues.append(
+                    ValidationIssue(
+                        pointer=json_pointer("output"),
+                        code="exceeds_plan_resolution",
+                        message=(
+                            f"output resolution {spec.output.width}x{spec.output.height} exceeds plan "
+                            f"'{plan.name}' limit of {plan.max_export_resolution} (short side <= {max_short}px)"
                         ),
                     )
                 )

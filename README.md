@@ -194,10 +194,13 @@ uv run video-studio billing portal --no-input --json      # Stripe billing check
 uv run video-studio version --json                        # CLI version (also: video-studio completion bash|zsh|fish)
 uv run video-studio commands --json                       # machine-readable catalog of every command (--markdown --write for docs/CLI_REFERENCE.md)
 uv run video-studio drafts create "How tides work"        # script drafts: create | list | show | edit | render | delete
+uv run video-studio dialogues create "AI batteries"       # multi-speaker podcasts & source-cited AI news: voices | create | list | show | edit | render | delete
 uv run video-studio jobs                                  # recent jobs (also: jobs list | edit | translate; batches show)
 uv run video-studio scene-editor list <job_id> --json     # scene editor: list | reorder | replace | regenerate | edit | versions
 uv run video-studio dlq list                              # dead-letter quarantined jobs: list | show | requeue
 uv run video-studio exports create <id> --preset portrait45 --fps 60 --gif --greenscreen-captions --json  # multi-format exports: create | files (4:5, 30/60 fps, VTT, GIF, green-screen)
+uv run video-studio motion-graphics templates --json        # animated text/diagram motion-graphics scenes: templates | validate | create | list | show | update | delete | preview | render | download
+uv run video-studio intel trends suggest "woodworking tips" --json  # official-API trend/topic research & outliers: trends | outliers | reference | quota | youtube-key (docs/INTEL.md)
 uv run video-studio commissioning list                   # video concepts to review and approve (Spectanda)
 uv run video-studio styles                                # video types and AI models; styles show | make-like
 uv run video-studio visual-styles list --json             # per-job visual style presets & fal.ai model tiers: list | tiers | show | create | update | delete
@@ -226,6 +229,7 @@ uv run video-studio budget summary --json                   # provider budget re
 uv run video-studio anim brief --job-dir DIR --topic "How a toilet flushes"   # cartoon plan stages: brief | research | cast | script | shotplan
 uv run video-studio fonts list                            # tenant caption fonts: list | upload | show | delete
 uv run video-studio webhooks secret show                  # webhook signing secret (create | show) and status <job_id>
+uv run video-studio integrations connectors --json        # Zapier, Make & n8n connectors and REST Hook subscriptions (docs/INTEGRATIONS.md)
 uv run video-studio channels list                         # channel profiles: list | show | create | edit | version | credential
 uv run video-studio publications list                     # YouTube publications: list | show | create | edit | submit | approve | cancel
 uv run video-studio social accounts list --channel <id>   # TikTok & Instagram Reels publishing: accounts | post (docs/PUBLICATIONS.md)
@@ -233,6 +237,7 @@ uv run video-studio post-analytics stats --json           # post analytics sync 
 uv run video-studio scorecard show <job_id> --json        # quality scorecard & publish gate: show | run | verdict
 uv run video-studio sources list --json                   # approved web/feed research sources, claim verification & originality checks: fetch | list | show | delete | verify-claims | check-originality
 uv run video-studio illustrated styles --json             # 16:9 illustrated explainers: styles | style | plan | validate | character-check | contact-sheet | render | list | show
+uv run video-studio gallery list --json                   # first-party example gallery & tenant remixes: list | show | poster | video | use | remix
 uv run video-studio style-bible list                      # versioned style bibles: create | list | show | edit | use | delete
 uv run video-studio film styles                           # no-voiceover animated films: styles | style-test | ideas | plan | approve | render | export (docs/FILM_WORKFLOW.md)
 uv run video-studio translate languages                   # 26-language caption translation and glossaries: languages | job | glossary
@@ -381,6 +386,7 @@ Steps in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - [docs/pipeline/PIPELINE.md](docs/pipeline/PIPELINE.md): the director pipeline.
 - [docs/EFFECTS.md](docs/EFFECTS.md): the FilmFusion effects pack.
 - [docs/CHANNELS.md](docs/CHANNELS.md), [docs/PUBLICATIONS.md](docs/PUBLICATIONS.md): channel profiles and publishing.
+- [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md): Zapier, Make, and n8n automation connectors and REST Hook subscriptions.
 - [docs/VOICEBOX.md](docs/VOICEBOX.md): bring-your-own Voicebox voices.
 - [docs/NARRATION.md](docs/NARRATION.md): text-to-speech engines, the Fish Audio to Deepgram backup, and their settings.
 - [docs/design/site-to-video.md](docs/design/site-to-video.md): design spec for Site-to-Video, a continuous video idea pipeline from a website (UPS-693).

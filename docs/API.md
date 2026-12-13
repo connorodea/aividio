@@ -404,7 +404,7 @@ The first captioning job on a server with an empty model cache also downloads th
 its own limit of 15 minutes and does not count against the transcription limit, which scales with the video's length.
 A job past the download limit fails with `the speech model is still downloading; try again in a few minutes`, and the
 download goes on, so the next job uses it.
-The finished video is at most the plan's `max_video_seconds` (free 60 s, pro 180 s, business 600 s), the same cap
+The finished video is at most the plan's `max_video_seconds` (free 60 s, pro 600 s, business 1800 s), the same cap
 as generated videos: whatever remains after the cuts is trimmed from the end (an edit-list removal with reason
 `length`). The source itself may be longer, up to `max_upload_seconds`, because the cuts usually shorten it.
 
@@ -603,7 +603,9 @@ Parameters: `Authorization` header; query `limit` (integer, 1–100, default 20)
 query `before` (ISO 8601 date-time, e.g. `2025-01-15T00:00:00Z`) — only jobs created
 before this instant. Page by passing the oldest `created_at` on the current page.
 Optional query `quarantined` (boolean) filters to only dead-letter quarantined jobs
-(`true`) or non-quarantined jobs (`false`).
+(`true`) or non-quarantined jobs (`false`). Optional query `status` (`queued`,
+`running`, `succeeded`, `failed`, or `cancelled`) filters to jobs in that status (used by
+Zapier's `performList` trigger fallback).
 
 Responses: `200` — array of `JobOut`; `422` — validation error.
 
@@ -1130,6 +1132,51 @@ config object.
 The delivery state of one job: `id`, `job_id`, `url`, `stage_events`, `status` (`pending`, `delivered`, `failed`), `attempts`,
 `next_attempt_at` (only while `pending`), `last_status_code`, `last_error` (a fixed phrase such as `timed out` or
 `non-2xx response`) and `delivered_at`. `404` for a job with no webhook and for another tenant's job.
+
+## Automation integrations (Zapier, Make, n8n)
+
+REST Hook subscriptions and schema-validated connector definitions for Zapier, Make, and n8n; see [INTEGRATIONS.md](INTEGRATIONS.md).
+Every subscription requires an active signing secret (`POST /v1/webhooks/secret`) and a public HTTPS `target_url` checked through `netguard` (private, loopback, link-local, metadata, HTTP, or credential-bearing URLs return `422`). Deliveries are signed with `X-VS-Signature` (`t=<unix>,v1=<hex>`) and include `X-VS-Delivery` and `X-VS-Event`. Another tenant's subscription always returns `404`.
+
+### `GET /v1/integrations/connectors`
+
+Lists supported automation connectors (`zapier`, `make`, `n8n`), their MIT license and action/trigger catalogs, supported events (`job.succeeded`, `job.failed`, `job.canceled`), signing header names, and live parity validation status against this server's templates and voices.
+
+### `GET /v1/integrations/connectors/{connector}`
+
+Exports the schema-validated connector package or app definition for `zapier`, `make`, or `n8n`, tailored to this server's templates and installed voices. Optional query `base_url` overrides the public HTTPS origin (`422` if not a valid HTTPS URL without query/fragment). Unknown connector returns `404`.
+
+### `POST /v1/integrations/connectors/validate`
+
+Validates all three connector descriptors (n8n, Make, Zapier) for structural integrity, HTTPS endpoints, unsubscribe placeholder syntax, and template/voice parity. Optional body `{"base_url": "https://..."}`. Returns `{valid, base_url, connectors, template_ids, voice_ids, events}`.
+
+### `POST /v1/integrations/webhooks/verify`
+
+Verifies an `X-VS-Signature` header and raw JSON webhook body against the authenticated tenant's active webhook signing secret. Body: `{"signature": "t=...,v1=...", "body": "...", "tolerance_s": 300}`. Returns `200 {valid: true, timestamp, delivery_id, event}`, `401` on invalid/expired signature, or `422` when the tenant has no signing secret. Never echoes the signing secret.
+
+### `POST /v1/webhooks/subscriptions`
+
+Registers a tenant-owned REST Hook subscription (`201`) for `connector` (`zapier`, `make`, or `n8n`), `target_url` (public HTTPS only; stored sanitized without query/fragment in responses), and `events` (non-empty list from `job.succeeded`, `job.failed`, `job.canceled`; `job.cancelled` normalizes to `job.canceled`; defaults to `["job.succeeded"]`). Requires a signing secret first (`422` without one).
+
+### `GET /v1/webhooks/subscriptions`
+
+Lists this tenant's active REST Hook subscriptions, oldest first. Optional query `connector` (`zapier`, `make`, `n8n`) filters by platform.
+
+### `GET /v1/webhooks/subscriptions/{subscription_id}`
+
+Inspects one owned active REST Hook subscription. Returns `404` when missing, unsubscribed, or owned by another tenant.
+
+### `DELETE /v1/webhooks/subscriptions/{subscription_id}`
+
+Unsubscribes and deactivates one owned REST Hook subscription. Returns `200 {"id": "...", "unsubscribed": true}`, or `404` when missing or owned by another tenant.
+
+### `GET /v1/webhooks/subscriptions/{subscription_id}/deliveries`
+
+Lists sanitized webhook delivery logs (`id`, `subscription_id`, `connector`, `delivery_id`, `event`, `status`, `status_code`, `error`, `target_url`, `created_at`) for one owned subscription. Returns `404` when missing or owned by another tenant.
+
+### `POST /v1/webhooks/subscriptions/{subscription_id}/test`
+
+Dispatches one signed synthetic test event (using the tenant's active signing secret and DNS-pinned HTTPS delivery) to an owned REST Hook subscription and records the delivery outcome. Returns `200` with the delivery record, or `404` when missing or owned by another tenant.
 
 ## The agent
 
@@ -2472,15 +2519,26 @@ curl -s -X POST "$BASE/v1/jobs/$JOB_ID/translations" \
   -d '{"language": "es"}'
 ```
 
+### `GET /v1/exports/capabilities`
+
+Return the authenticated tenant's plan-scoped export limits: `plan`, `max_export_resolution` (`1080p` on `free`, `1440p` on `pro`, `2160p` on `business`, overridable via `VS_MAX_EXPORT_RESOLUTION_<PLAN>`), `allowed_resolutions`, `allowed_fps`, `max_video_seconds` (`60` / `600` / `1800`, overridable via `VS_MAX_VIDEO_SECONDS_<PLAN>`), `max_upload_seconds`, `monthly_render_seconds`, and the full `presets` dimension matrix (`vertical`, `portrait45`, `square`, `landscape` × `1080p` / `1440p` / `2160p` with `width`, `height`, and `allowed`).
+
+Responses: `200` — JSON capabilities object; `401` — missing or invalid key.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/exports/capabilities"
+```
+
 ### `POST /v1/jobs/{job_id}/exports`
 
-Re-render a **succeeded** job at another aspect ratio and/or frame rate as a new child job, with optional animated GIF preview and chroma-key green-screen captions-only MP4. The script, visuals and narration are reused; visuals are re-cropped and captions keep their style.
+Re-render a **succeeded** job at another aspect ratio, resolution (`1080p`, `1440p` / 2K on `pro`+, `2160p` / 4K on `business`), and/or frame rate as a new child job, with optional animated GIF preview and chroma-key green-screen captions-only MP4. The script, visuals and narration are reused; visuals are re-cropped/scaled and captions scale proportionally above 1080p.
 
 Request body:
 
 | field | type | notes |
 |---|---|---|
-| `preset` | string | `vertical` / `portrait` (1080×1920), `portrait45` (1080×1350, 4:5), `square` (1080×1080) or `landscape` (1920×1080); default `vertical` |
+| `preset` | string | `vertical` / `portrait` (9:16), `portrait45` (4:5), `square` (1:1) or `landscape` (16:9); default `vertical` |
+| `resolution` | string | `1080p` (default, all plans), `1440p` / `2k` (`pro` and `business`: 1440×2560 vertical, 1440×1800 4:5, 1440×1440 square, 2560×1440 landscape), or `2160p` / `4k` (`business`: 2160×3840 vertical, 2160×2700 4:5, 2160×2160 square, 3840×2160 landscape). Disallowed plan receives `403 Forbidden`; invalid tier receives `422` |
 | `fps` | integer | `30` (default) or `60` (`60` fps requires a paid plan — `pro` or `business`; `free` plan receives `403 Forbidden`) |
 | `include_gif` | boolean | Optional (default `false`): also render an animated Lanczos palette GIF (`preview.gif`) |
 | `gif_width` | integer | Even pixel width for `preview.gif` (`64`–`1920`, default `540`) |
@@ -2489,14 +2547,14 @@ Request body:
 | `include_greenscreen_captions` | boolean | Optional (default `false`): also render a caption-only chroma-key MP4 (`captions_greenscreen.mp4`) |
 | `chroma_hex` | string | Solid `#RRGGBB` chroma background color for `captions_greenscreen.mp4` (default `#00FF00`) |
 
-Responses: `202` with the child `JobOut` (`source_job_id` = the parent), `403` (60 fps requested on `free` plan), `404` (not your job), `409` (parent not
-succeeded), `422` (unknown preset or invalid option), `429` (concurrency limit, quota or rate limit — see
+Responses: `202` with the child `JobOut` (`source_job_id` = the parent, `options.export_resolution` set), `403` (60 fps or 1440p/2160p requested on a plan that does not allow it), `404` (not your job — checked before plan gating), `409` (parent not
+succeeded), `422` (unknown preset, resolution or invalid option), `429` (concurrency limit, quota or rate limit — see
 [Concurrency limit](#concurrency-limit)).
 
 ```bash
 curl -X POST localhost:8080/v1/jobs/$JOB_ID/exports -H "Authorization: Bearer $KEY" \
      -H 'Content-Type: application/json' \
-     -d '{"preset":"portrait45","fps":60,"include_gif":true,"include_greenscreen_captions":true}'
+     -d '{"preset":"landscape","resolution":"2160p","fps":60,"include_gif":true,"include_greenscreen_captions":true}'
 ```
 
 ### `POST /v1/jobs/{job_id}/purge`
@@ -4006,3 +4064,269 @@ Responses: `200` — `ClaimAuditOut`; `422` — validation error or unsupported 
 Check a candidate script's title, opening hook, script body, and factual claims for repetition against a tenant-owned channel's job history (`channel_id`), optional inline `history`, and verbatim source-copy containment against tenant-owned `source_ids` and/or inline `sources`. When `strict: true`, rejects repetitive or copied scripts with HTTP `422`.
 
 Responses: `200` — `OriginalityCheckOut`; `404` — unknown or cross-tenant `channel_id` or `source_id`; `422` — validation error or originality failure under `strict: true`.
+### `GET /v1/dialogues/voices`
+
+List valid speaker voices and default speaker presets for multi-speaker podcast/dialogue and AI news scripts on this server's active TTS provider. Reports `consent_required_prefixes` (`["voicebox:"]`).
+
+Responses: `200` — `DialogueVoicesOut` (`tts_provider`, `default_dialogue_speakers`, `default_news_speakers`, `voices`, `consent_required_prefixes`).
+
+### `POST /v1/dialogues`
+
+Create a multi-speaker podcast/dialogue script (`mode: "dialogue"`) or a source-cited AI news script (`mode: "news"`) without charging render quota. Accepts explicit `speakers` (distinct voices required in dialogue mode; `consent_attestation` required for any `voicebox:` voice), explicit `turns` or `markup` (`Speaker: line [visual note] <break 500ms>`), inline public `https://` `sources`, and/or 1–5 public `https://` RSS/Atom `feed_urls` fetched with SSRF, redirect, size, and timeout guards. News mode requires at least one public HTTPS source and generates a `description` citing every source URL.
+
+Responses: `201` — `DialogueOut`; `422` — validation error (missing news sources, non-HTTPS/private URL, duplicate dialogue speaker voices, unknown voice, missing Voicebox consent attestation, or medical topic); `429` — per-tenant dialogue script limit reached; `502` — upstream RSS/Atom feed fetch failed.
+
+### `GET /v1/dialogues`
+
+List this tenant's dialogue and AI news scripts, newest first. Optional `mode` (`dialogue` or `news`) and `limit` (`1`–`100`, default `50`).
+
+Responses: `200` — array of `DialogueOut`.
+
+### `GET /v1/dialogues/{dialogue_id}`
+
+Read one tenant-owned dialogue or AI news script, including its speakers, turns, cited sources, and formatted description.
+
+Responses: `200` — `DialogueOut`; `404` — unknown or cross-tenant dialogue script.
+
+### `PATCH /v1/dialogues/{dialogue_id}`
+
+Edit `title`, `speakers`, `turns` or `markup`, or `sources` before rendering. Recomputes the source-citing `description` automatically.
+
+Responses: `200` — updated `DialogueOut`; `404` — unknown or cross-tenant dialogue script; `409` — dialogue script has already been rendered to a live or succeeded job; `422` — validation error.
+
+### `DELETE /v1/dialogues/{dialogue_id}`
+
+Delete a tenant-owned dialogue or AI news script. Any video job already rendered from it is kept.
+
+Responses: `204` — deleted; `404` — unknown or cross-tenant dialogue script.
+
+### `POST /v1/dialogues/{dialogue_id}/render`
+
+Queue a multi-speaker video job (`JobOut`) for a dialogue or AI news script; monthly render quota is charged here. Synthesizes each turn with its assigned speaker voice, optionally prefixes burned-in captions with the active speaker's name (`show_speaker_labels`, default `true`), and for news/sourced scripts writes `description.txt`, preserves the `Sources:` block in `metadata.json`, and appends a closing `Sources` card to the rendered timeline.
+
+Responses: `202` — `JobOut`; `404` — unknown or cross-tenant dialogue script; `409` — already rendered to a non-failed/non-cancelled job; `422` — validation error; `429` — concurrency or quota limit reached.
+## Motion-graphics scenes
+
+Create, validate, preview, and render animated text and diagram scenes on the native `video_studio.graphics` + Pillow/FFmpeg stack (default `1080x1920`, H.264 `yuv420p` + synthesized AAC stereo audio verified by `ffprobe`). Every tenant-scoped scene resource enforces strict `404` cross-tenant isolation.
+
+### `GET /v1/motion-graphics/templates`
+
+List all bundled motion-graphics templates (`kinetic_text`, `diagram`, `bar_chart_d3`, `counter`, `filmstyles`, `pixelfx`, `three_title`), their sub-layouts/variants, licenses, examples, and runtime renderer availability (`pillow`, `chromium`).
+
+Responses: `200` — `{"templates": [...], "count": 7}`.
+
+### `GET /v1/motion-graphics/templates/{template_id}`
+
+Inspect one bundled motion-graphics template.
+
+Responses: `200` — template object; `404` — unknown template.
+
+### `POST /v1/motion-graphics/validate`
+
+Validate a `MotionGraphicsSceneSpec` without saving it.
+
+Responses: `200` — `{"valid": bool, "template": ..., "frame_count": ..., "duration_ms": ..., "renderer_resolved": ..., "errors": [...]}`.
+
+### `POST /v1/motion-graphics/scenes`
+
+Create a saved tenant-owned motion-graphics scene (`name`, optional `description`, and validated `spec`).
+
+Responses: `201` — `MotionSceneOut`; `409` — duplicate scene name within this tenant; `422` — invalid spec; `429` — per-tenant scene limit reached.
+
+### `GET /v1/motion-graphics/scenes`
+
+List this tenant's saved motion-graphics scenes, newest first. Optional query params: `template` (filter by template id), `limit` (1–100, default 50).
+
+Responses: `200` — `MotionSceneOut[]`; `422` — unknown `template` filter.
+
+### `GET /v1/motion-graphics/scenes/{scene_id}`
+
+Fetch one saved motion-graphics scene.
+
+Responses: `200` — `MotionSceneOut`; `404` — unknown or cross-tenant scene.
+
+### `PATCH /v1/motion-graphics/scenes/{scene_id}`
+
+Update `name`, `description`, and/or `spec` (increments `version`).
+
+Responses: `200` — `MotionSceneOut`; `404` — unknown or cross-tenant scene; `409` — duplicate name; `422` — empty update or invalid spec.
+
+### `DELETE /v1/motion-graphics/scenes/{scene_id}`
+
+Delete a saved motion-graphics scene and remove its rendered artifacts from storage.
+
+Responses: `204`; `404` — unknown or cross-tenant scene.
+
+### `POST /v1/motion-graphics/scenes/{scene_id}/preview`
+
+Render a single PNG preview frame at optional timestamp `t_s` (defaults to midpoint). Optional `include_png_b64: true` embeds the PNG bytes in base64.
+
+Responses: `200` — `MotionPreviewOut`; `404` — unknown or cross-tenant scene; `422` — `t_s` out of range.
+
+### `POST /v1/motion-graphics/scenes/{scene_id}/render`
+
+Render the saved motion-graphics scene to a playable H.264 `yuv420p` + AAC MP4 verified by `ffprobe` (duration within 150 ms, audible audio track, measured frame motion). Optional body overrides: `renderer` (`auto`, `pillow`, `chromium`), `audio_cue` (`auto`, `whoosh`, `pop`, `hit`, `typewriter`, `ui_click`, `riser`, `silent`).
+
+Responses: `200` — `MotionRenderOut` (includes `receipt` and `ffprobe` telemetry); `404` — unknown or cross-tenant scene; `503` — `chromium` renderer explicitly requested when unavailable.
+
+### `GET /v1/motion-graphics/scenes/{scene_id}/artifacts/{filename}`
+
+Download a rendered artifact (`output.mp4` or `preview.png`) for a tenant-owned motion-graphics scene.
+
+Responses: `200` — binary file; `404` — unknown filename, not yet rendered, unknown scene, or cross-tenant scene.
+## Example gallery and remixable sample projects (VS-09-006)
+
+First-party curated Video Studio sample showcase projects with mandatory verified provenance (`procedural`, `tts`, `video-studio-gallery`), deterministic `540x960` poster cards, `'Use this'` prefill payloads (`topic`, `template`, `voice`, `script`, `scenes`), and strictly `404`-isolated tenant remix workspaces with verified `1080x1920@30fps` H.264+AAC MP4 rendering. CLI: `video-studio gallery`.
+
+### `GET /v1/gallery/samples`
+
+List curated first-party Video Studio gallery samples with mandatory provenance, poster/video URLs, and prefill links. Optional query parameters: `category`, `template_id`.
+
+Responses: `200` — array of `GallerySampleOut`; `401` — unauthorized.
+
+### `GET /v1/gallery/samples/{sample_id}`
+
+Inspect one curated first-party gallery sample, including its ordered scenes, formatted script, caption style, and provenance.
+
+Responses: `200` — `GallerySampleDetailOut`; `404` — unknown sample ID.
+
+### `GET /v1/gallery/samples/{sample_id}/poster.png`
+
+Return the deterministic `540x960` PNG poster card for a curated gallery sample.
+
+Responses: `200` — `image/png`; `404` — unknown sample ID.
+
+### `GET /v1/gallery/samples/{sample_id}/video`
+
+Stream the verified `1080x1920@30fps` H.264+AAC first-party sample showcase MP4 (materialized and verified on first request).
+
+Responses: `200` — `video/mp4`; `404` — unknown sample ID.
+
+### `POST /v1/gallery/samples/{sample_id}/prefill`
+
+Build a ready-to-submit `'Use this'` prefill payload (`topic`, `template`, `voice`, `script`, `scenes`, `caption_style`, `duration_target_s`, `provenance_summary`) from a curated sample, with optional validated `topic`, `template`, and `voice` overrides. Rejects unknown templates/voices and prohibited third-party URLs (`docs/MEDIA_RIGHTS.md`).
+
+Responses: `200` — `GalleryPrefillOut`; `404` — unknown sample ID; `422` — validation or media-rights error.
+
+### `POST /v1/gallery/remixes`
+
+Create a tenant-isolated remix draft prefilled from a curated gallery sample (`sample_id` plus optional `title`, `topic`, `template`, `voice`, `script`).
+
+Responses: `201` — `GalleryRemixOut`; `404` — unknown sample ID; `422` — validation or media-rights error.
+
+### `GET /v1/gallery/remixes`
+
+List remix drafts owned by the authenticated tenant, newest first.
+
+Responses: `200` — array of `GalleryRemixOut`.
+
+### `GET /v1/gallery/remixes/{remix_id}`
+
+Inspect one owned remix draft. Unknown, traversal, or cross-tenant IDs always return `404`.
+
+Responses: `200` — `GalleryRemixOut`; `404` — unknown or cross-tenant remix.
+
+### `PATCH /v1/gallery/remixes/{remix_id}`
+
+Update an owned remix draft's `title`, `topic`, `template`, `voice`, `script`, or `scenes`.
+
+Responses: `200` — `GalleryRemixOut`; `404` — unknown or cross-tenant remix; `422` — validation or media-rights error.
+
+### `DELETE /v1/gallery/remixes/{remix_id}`
+
+Delete an owned remix draft and remove its rendered local artifacts.
+
+Responses: `200` — `{"remix_id": "...", "deleted": true}`; `404` — unknown or cross-tenant remix.
+
+### `POST /v1/gallery/remixes/{remix_id}/render`
+
+Render an owned remix draft into a verified `1080x1920@30fps` H.264+AAC MP4 with burned-in captions, audible narration, and verified first-party asset provenance.
+
+Responses: `200` — updated `GalleryRemixOut` with `status: "rendered"` and `verification`; `404` — unknown or cross-tenant remix; `422` — validation or verification error.
+
+### `GET /v1/gallery/remixes/{remix_id}/video`
+
+Stream the rendered MP4 for an owned remix draft.
+
+Responses: `200` — `video/mp4`; `404` — unknown, unrendered, or cross-tenant remix.
+
+### `GET /v1/gallery/remixes/{remix_id}/verify`
+
+Return the ffprobe, loudness, frame-variance, and first-party asset provenance verification report for an owned rendered remix.
+
+Responses: `200` — verification JSON object; `404` — unknown, unrendered, or cross-tenant remix.
+## Trend and idea research
+
+Official-API trend research, topic suggestions with explicit source attribution, YouTube outlier discovery, and reference video inspection. Uses only the official **YouTube Data API v3** (`search.list`, `videos.list`, `channels.list`, `playlistItems.list`); scraping is never performed. A tenant's sealed YouTube Data API key (`PUT /v1/intel/youtube-key`) takes precedence over the server's `VS_YOUTUBE_DATA_API_KEY` and is not subject to the server key's per-plan daily quota (`VS_YOUTUBE_DAILY_QUOTA_FREE`, `VS_YOUTUBE_DAILY_QUOTA_PRO`, `VS_YOUTUBE_DAILY_QUOTA_BUSINESS`). Saved reports are isolated per tenant and automatically expire after 30 days.
+
+### `POST /v1/intel/trends`
+
+Suggest deduplicated, ranked video topics from official YouTube Data API v3 search and outlier baselines, with explicit source attribution (`source.provider`, `source.license_type`, `source.video_id`, `source.video_url`, `source.channel_title`, `source.views`, `source.outlier_score`, `source.views_per_sub`) on every suggestion.
+
+Request body (`application/json`, required): `queries` (1–5 strings, 1–200 chars each), optional `per_query` (1–50, default `25`), `min_views` (>= 0, default `10000`), `shorts` (`include` | `exclude` | `only`, default `include`), `max_topics` (1–50, default `10`), and `channel_id` (optional tenant-owned channel profile UUID used to filter out that channel's forbidden and recently used topics).
+
+Responses: `201` — `TrendReportOut` (persisted under the tenant's intel directory for 30 days); `401` — unauthorized; `404` — unknown or cross-tenant `channel_id`; `422` — validation error; `429` — daily YouTube quota exceeded (with `Retry-After` when server-key capped); `503` — YouTube Data API key not configured or upstream error.
+
+### `GET /v1/intel/trends`
+
+List this tenant's saved trend research reports (newest first, enforcing 30-day retention).
+
+Responses: `200` — array of `TrendReportSummary`; `401` — unauthorized.
+
+### `GET /v1/intel/trends/{report_id}`
+
+Inspect one saved trend research report owned by the authenticated tenant.
+
+Responses: `200` — `TrendReportOut`; `401` — unauthorized; `404` — unknown, expired, or cross-tenant report.
+
+### `DELETE /v1/intel/trends/{report_id}`
+
+Delete one saved trend research report owned by the authenticated tenant.
+
+Responses: `204` — deleted; `401` — unauthorized; `404` — unknown, expired, or cross-tenant report.
+
+### `POST /v1/intel/outliers`
+
+Discover YouTube videos that outperform their own channel's recent median upload views via official YouTube Data API v3.
+
+Request body (`application/json`, required): `queries` (1–5 strings, 1–200 chars each), optional `per_query` (1–50, default `25`), `min_views` (>= 0, default `100000`), `shorts` (`include` | `exclude` | `only`, default `include`).
+
+Responses: `201` — `OutlierReportOut` (persisted per tenant for 30 days); `401` — unauthorized; `422` — validation error; `429` — daily quota exceeded; `503` — YouTube Data API key not configured or upstream error.
+
+### `GET /v1/intel/outliers`
+
+List this tenant's saved YouTube outlier discovery reports (newest first, enforcing 30-day retention).
+
+Responses: `200` — array of `ReportSummary`; `401` — unauthorized.
+
+### `GET /v1/intel/outliers/{report_id}`
+
+Inspect one saved YouTube outlier report owned by the authenticated tenant.
+
+Responses: `200` — `OutlierReportOut`; `401` — unauthorized; `404` — unknown, expired, or cross-tenant report.
+
+### `DELETE /v1/intel/outliers/{report_id}`
+
+Delete one saved YouTube outlier report owned by the authenticated tenant.
+
+Responses: `204` — deleted; `401` — unauthorized; `404` — unknown, expired, or cross-tenant report.
+
+### `GET /v1/intel/reference`
+
+Inspect one YouTube reference video's metadata, statistics, channel subscribers, and description chapters via official YouTube Data API v3 (`videos.list` + `channels.list`, 2 quota units).
+
+Parameters: query `url` (required) — YouTube `watch`, `youtu.be`, or `/shorts/` URL, or an 11-character video ID.
+
+Responses: `200` — `ReferenceMetadata`; `401` — unauthorized; `404` — video not found or unavailable; `422` — invalid URL or video ID; `429` — daily quota exceeded; `503` — YouTube Data API key not configured or upstream error.
+
+### `GET /v1/intel/quota`
+
+Return the authenticated tenant's daily UTC YouTube Data API quota usage (`utc_day`, `key_source`: `"tenant" | "server" | null`, `units_used`, `units_reserved`, `units_left`, `daily_limit`).
+
+Responses: `200` — `ResearchQuota`; `401` — unauthorized.
+
+### `PUT /v1/intel/youtube-key`
+
+Store a tenant-owned YouTube Data API v3 key (sealed at rest with AES-256-GCM bound to the tenant UUID), or pass `{"api_key": null}` to clear it. The key is never returned or logged.
+
+Responses: `204` — stored or cleared; `401` — unauthorized; `422` — invalid key format; `503` — key could not be sealed.
