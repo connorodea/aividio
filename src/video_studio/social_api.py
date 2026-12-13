@@ -1,12 +1,12 @@
-"""Social platform accounts per channel (VS-07-010, docs/PUBLICATIONS.md "Social platforms").
+"""Social platform accounts per channel (VS-07-010, VS-09-001, docs/PUBLICATIONS.md "Social platforms").
 
 GET    /v1/channels/{id}/platforms                 the channel's connected social accounts (no tokens)
 GET    /v1/channels/{id}/platforms/{platform}
 PUT    /v1/channels/{id}/platforms/{platform}      connect or replace: account_name, account_id, access_token
 DELETE /v1/channels/{id}/platforms/{platform}      disconnect; approved records fail at upload until reconnected
 
-platform is tiktok or instagram. Posts are created through /v1/publications with a "platform" field. Another tenant's
-channel is 404 on every route here.
+platform is tiktok, instagram, x or linkedin. Posts are created through /v1/publications with a "platform" field.
+Another tenant's channel is 404 on every route here.
 """
 
 import uuid
@@ -24,14 +24,15 @@ from video_studio.observability import audit
 
 router = APIRouter()
 
-PlatformName = Literal["tiktok", "instagram"]
+PlatformName = Literal["tiktok", "instagram", "x", "linkedin"]
 
 
 class AccountIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    # The public handle: TikTok @name, Instagram username. It builds the TikTok post URL.
+    # Public handle: TikTok @name, Instagram username, X @handle, or LinkedIn vanity slug.
     account_name: str = Field(min_length=1, max_length=64)
-    # Instagram only: the numeric business account id. Leave unset for TikTok.
+    # Instagram: numeric business account id; LinkedIn: author URN (urn:li:person:... or urn:li:organization:...).
+    # Leave unset for TikTok and X.
     account_id: str | None = Field(default=None, max_length=64)
     # Not length-limited here on purpose: a validation error would echo it back. social.validate_token checks it.
     access_token: str = Field(default="", repr=False)

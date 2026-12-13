@@ -85,7 +85,7 @@ If the API returns an explicit structured `code` field, `error.code` preserves t
 
 ## REST-to-MCP Coverage Table
 
-The server registers **242 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
+The server registers **291 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
 
 ### Videos, Jobs, Scripts, Batches & Experiments
 
@@ -100,10 +100,13 @@ The server registers **242 tools** (expanded from the original 46). Every REST r
 | `POST /v1/jobs/{job_id}/purge` | `purge_job` | Covered |
 | `GET /v1/jobs/{job_id}/files` | `job_files`, `download_job_files` | Covered |
 | `POST /v1/jobs/{job_id}/edits` | `edit_job_captions` | Covered |
+| `GET /v1/jobs/{job_id}/scenes` | `list_job_scenes` | Covered |
+| `POST /v1/jobs/{job_id}/scenes` | `edit_job_scenes` | Covered |
+| `GET /v1/jobs/{job_id}/versions` | `list_job_versions` | Covered |
 | `POST /v1/jobs/{job_id}/translations` | `translate_job_captions` | Covered |
 | `POST /v1/jobs/{job_id}/exports` | `export_job` | Covered |
 | `POST /v1/scripts` | `write_script` | Covered |
-| `POST /v1/batches` | `create_batch` | Covered |
+| `POST /v1/batches` | `create_batch` | Covered (supports `preset_id`, `brand_kit_id`, `music`, `transition`, `effects`, captions, custom templates) |
 | `GET /v1/batches/{batch_id}` | `get_batch` | Covered |
 | `POST /v1/experiments` | `create_experiment` | Covered |
 | `GET /v1/experiments/{experiment_id}` | `get_experiment` | Covered |
@@ -270,9 +273,26 @@ The server registers **242 tools** (expanded from the original 46). Every REST r
 |---|---|---|
 | `GET /v1/account` | `get_account` | Covered |
 | `GET /v1/analytics` | `get_analytics` | Covered |
-| `GET /v1/templates` | `list_templates` | Covered |
+| `GET /v1/analytics/posts` | `get_post_analytics` | Covered |
+| `GET /v1/analytics/posts/{publication_id}` | `get_publication_analytics` | Covered |
+| `POST /v1/analytics/posts/sync` | `sync_post_analytics` | Covered |
+| `GET /v1/experiments/{experiment_id}/publications` | `list_experiment_publications` | Covered |
+| `POST /v1/experiments/{experiment_id}/publications` | `bind_experiment_publication` | Covered |
+| `POST /v1/experiments/{experiment_id}/sync-analytics` | `sync_experiment_analytics` | Covered |
+| `POST /v1/jobs/{job_id}/preset` | `save_preset_from_job` | Covered |
+| `GET /v1/templates` | `list_templates` | Covered (built-ins + tenant custom templates with preview metadata) |
+| `POST /v1/templates` | `create_custom_template` | Covered |
+| `GET /v1/templates/{template_id}` | `get_template` | Covered |
+| `PATCH /v1/templates/{template_id}` | `update_custom_template` | Covered |
+| `DELETE /v1/templates/{template_id}` | `delete_custom_template` | Covered |
+| `GET /v1/templates/{template_id}/preview.png` | `download_template_preview` | Covered |
 | `GET /v1/voices` | `list_voices` | Covered |
 | `GET /v1/visuals` | `list_visuals` | Covered |
+| `GET /v1/visual-styles` | `list_visual_styles` | Covered |
+| `GET /v1/visual-styles/{style_id}` | `get_visual_style` | Covered |
+| `POST /v1/visual-styles` | `create_visual_style` | Covered |
+| `PATCH /v1/visual-styles/{style_id}` | `update_visual_style` | Covered |
+| `DELETE /v1/visual-styles/{style_id}` | `delete_visual_style` | Covered |
 | `GET /v1/transitions` | `list_transitions` | Covered |
 | `GET /v1/caption-styles` | `list_caption_styles` | Covered |
 | `GET /v1/caption-fonts` | `list_caption_fonts` | Covered |
@@ -302,7 +322,8 @@ The server registers **242 tools** (expanded from the original 46). Every REST r
 | `POST /v1/jobs/{job_id}/scorecard` | `run_scorecard` | Covered |
 | `POST /v1/jobs/{job_id}/scorecard/verdict` | `set_scorecard_verdict` | Covered |
 | `GET /v1/channels/{profile_id}/platforms` | `list_social_accounts` | Covered (read-only; connect and disconnect stay on the CLI) |
-| `GET /v1/publications?platform=` and `POST /v1/publications/{pub_id}` (TikTok, Instagram Reels) | `create_social_post`, `list_social_posts`, `get_social_post`, `submit_social_post`, `approve_social_post`, `cancel_social_post`, `schedule_social_post` | Covered |
+| `GET /v1/channels/{profile_id}/platforms/{platform}` | `get_social_account` | Covered (read-only; TikTok, Instagram, X, LinkedIn; never returns a token) |
+| `GET /v1/publications?platform=` and `POST /v1/publications/{pub_id}` (TikTok, Instagram Reels, X, LinkedIn) | `create_social_post`, `list_social_posts`, `get_social_post`, `submit_social_post`, `approve_social_post`, `cancel_social_post`, `schedule_social_post` | Covered |
 | `GET /v1/commissioning/commissions` | `list_commissions` | Covered |
 | `GET /v1/commissioning/commissions/{commission_id}` | `get_commission` | Covered |
 | `GET /v1/tools` | `tools_list` | Covered |
@@ -410,13 +431,60 @@ The server registers **242 tools** (expanded from the original 46). Every REST r
 | `PUT /v1/brand-kits/{kit_id}/font` | `upload_brand_kit_font` | Covered |
 | `PUT /v1/brand-kits/{kit_id}/intro` | `upload_brand_kit_intro` | Covered |
 | `PUT /v1/brand-kits/{kit_id}/outro` | `upload_brand_kit_outro` | Covered |
+### Auto B-roll Compositor
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/broll/layouts` | `list_broll_layouts` | Covered |
+| `POST /v1/broll/plan` | `plan_broll_inserts` | Covered |
+| `POST /v1/broll/jobs` | `create_broll_job` | Covered |
+| `GET /v1/broll/jobs/{job_id}/manifest` | `get_broll_manifest` | Covered |
+
+### Team Workspaces, Invites, Server-Side Sessions & OIDC SSO
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/team/workspace` | `get_team_workspace` | Covered |
+| `GET /v1/team/members` | `list_team_members` | Covered |
+| `GET /v1/team/members/{user_id}` | `get_team_member` | Covered |
+| `PATCH /v1/team/members/{user_id}` | `update_team_member_role` | Covered |
+| `DELETE /v1/team/members/{user_id}` | `remove_team_member` | Covered |
+| `GET /v1/team/invites` | `list_team_invites` | Covered |
+| `GET /v1/team/invites/{invite_id}` | `get_team_invite` | Covered |
+| `DELETE /v1/team/invites/{invite_id}` | `revoke_team_invite` | Covered |
+| `GET /v1/auth/sessions` | `list_auth_sessions` | Covered |
+| `DELETE /v1/auth/sessions/{session_id}` | `revoke_auth_session` | Covered |
+| `GET /v1/team/sso/oidc` | `get_team_oidc_config` | Covered |
+
+### Demo Capture
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `POST /v1/demo-captures/fixture` | `demo_capture_fixture` | Covered |
+| `POST /v1/demo-captures/script` | `demo_capture_script` | Covered |
+| `POST /v1/demo-captures/runs` | `demo_capture_run` | Covered |
+| `GET /v1/demo-captures/runs` | `list_demo_capture_runs` | Covered |
+| `GET /v1/demo-captures/runs/{run_id}` | `get_demo_capture_run` | Covered |
+| `GET /v1/demo-captures/runs/{run_id}/timeline` | `get_demo_capture_timeline` | Covered |
+| `GET /v1/demo-captures/runs/{run_id}/verify` | `get_demo_capture_verify` | Covered |
+
+### General Research Sources & Originality
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `POST /v1/research/sources/fetch` | `fetch_research_sources` | Covered |
+| `GET /v1/research/sources` | `list_research_sources` | Covered |
+| `GET /v1/research/sources/{source_ref}` | `get_research_source` | Covered |
+| `DELETE /v1/research/sources/{source_ref}` | `delete_research_source` | Covered |
+| `POST /v1/research/claims/verify` | `verify_research_claims` | Covered |
+| `POST /v1/research/originality/check` | `check_research_originality` | Covered |
 
 ### Intentionally Excluded Routes
 
 | Route family | Reason excluded from MCP |
 |---|---|
-| `PUT/DELETE /v1/channels/{id}/platforms/{platform}` | Connecting a TikTok or Instagram token is credential management: use `video-studio social accounts connect --token-file` (the token never goes through an agent or argv). |
-| `POST/GET /v1/keys*`, `POST /v1/webhooks/secret`, `PUT/DELETE /v1/channels/{id}/credential`, `GET/PUT/DELETE/POST /v1/integrations/voicebox*` | Credential, secret, and OAuth token management stays on the CLI (`video-studio keys`, `video-studio webhooks`, `video-studio youtube login`) and dashboard so agents cannot mint, rotate, or exfiltrate secrets. |
+| `PUT/DELETE /v1/channels/{id}/platforms/{platform}` | Connecting a TikTok, Instagram, X or LinkedIn token is credential management: use `video-studio social accounts connect --token-file` (the token never goes through an agent or argv). |
+| `POST/GET /v1/keys*`, `POST /v1/webhooks/secret`, `PUT/DELETE /v1/channels/{id}/credential`, `GET/PUT/DELETE/POST /v1/integrations/voicebox*`, `POST /v1/team/invites`, `POST /v1/auth/invites/accept`, `POST /v1/auth/sessions*`, `PUT/DELETE /v1/team/sso/oidc`, `POST /v1/auth/oidc/{slug}/*` | Credential, secret, invite-token, session-cookie, and OAuth/OIDC client-secret management stays on the CLI (`video-studio keys`, `video-studio team`, `video-studio webhooks`, `video-studio youtube login`) and dashboard so agents cannot mint, rotate, or exfiltrate secrets or session tokens. |
 | `POST /v1/billing/checkout`, `POST /v1/billing/portal`, `POST /v1/billing/webhook` | Human subscription checkout and Stripe inbound webhook surface. |
 | `GET /v1/media/{token}`, `GET /v1/voices/{id}/preview`, `GET /v1/caption-styles/{id}/preview.png`, `GET /v1/studio/.../previews/...`, `PUT /v1/studio/...` signed direct PUT routes | Binary media streaming and signed upload/download URLs (use `download_job_files`, `upload_media`, or `upload_file` instead). |
 | `/v1/descript/*`, `/v1/studio/drive-media/*`, `/v1/studio/project-folders/*`, `/v1/studio/published/*`, `/v1/studio/shared/*` | Descript-compatible adapter and public share-page endpoints; MCP agents use native Studio tools directly. |

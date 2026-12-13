@@ -363,8 +363,13 @@ class FalImages:
         model: str = "fal-ai/flux/schnell",
         price_per_megapixel: float = 0.003,
         status_file: Path | None = None,
+        *,
+        style: Any | None = None,
+        quality_tier: str | None = None,
     ) -> None:
         self._client, self._model, self._price, self._status = client, model, price_per_megapixel, status_file
+        self._style = style
+        self._quality_tier = quality_tier
 
     def available(self) -> bool:
         """False for an hour after fal refused a request outright (exhausted balance, locked or bad key), so shot
@@ -389,13 +394,21 @@ class FalImages:
 
     def _generate(self, prompt: str, n: int, dest_dir: Path, tag: str, canvas: Canvas) -> tuple[list[Candidate], float]:
         from video_studio.providers.fal import IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, _fit_size
+        from video_studio.visual_styles import build_fal_image_prompt, model_license
 
         w, h = _fit_size(*canvas)
         cost = round(self._price * w * h / 1_000_000 * n, 6)
+        effective_prompt = build_fal_image_prompt(prompt, self._style) if self._style is not None else prompt
         result = self._client.run(
             self._model,
-            {"prompt": prompt, "image_size": {"width": w, "height": h}, "num_images": n, "enable_safety_checker": True},
+            {
+                "prompt": effective_prompt,
+                "image_size": {"width": w, "height": h},
+                "num_images": n,
+                "enable_safety_checker": True,
+            },
         )
+        style_id = getattr(self._style, "id", None) if self._style is not None else None
         out = []
         for i, img in enumerate((result or {}).get("images") or []):
             url = img.get("url") if isinstance(img, dict) else None
@@ -408,13 +421,16 @@ class FalImages:
             out.append(
                 Candidate(
                     id=f"fal-{tag}-{i}",
-                    source="fal",
+                    source=f"fal:{self._model}" if self._quality_tier else "fal",
                     kind="image",
                     thumb=str(thumb),
                     path=str(dest),
                     width=w,
                     height=h,
-                    license="AI-generated; FLUX.1 [schnell] Apache-2.0",
+                    license=model_license(self._model, "image"),
+                    model=self._model,
+                    visual_style=style_id,
+                    quality_tier=self._quality_tier or "standard",
                 )
             )
         return out, cost

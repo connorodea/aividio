@@ -24,6 +24,32 @@ log = logging.getLogger(__name__)
 
 Layout = Literal["full", "rounded", "split-50", "split-35", "pip-tr", "pip-br"]
 LAYOUTS: Final = get_args(Layout)
+LAYOUT_ALIASES: Final[dict[str, Layout]] = {
+    "cover": "full",
+    "full": "full",
+    "split": "split-50",
+    "split_50_50": "split-50",
+    "split-50": "split-50",
+    "split-35": "split-35",
+    "pip": "pip-br",
+    "pip-br": "pip-br",
+    "pip-tr": "pip-tr",
+    "rounded": "rounded",
+}
+
+
+def normalize_layout(layout: str) -> Layout:
+    """Normalize user-facing layout names (`cover`, `split_50_50`, `pip`, etc.) to a canonical `Layout`.
+
+    Never echoes caller-supplied values in error messages.
+    """
+    if not isinstance(layout, str):
+        raise ValueError(f"unknown layout; one of {', '.join(LAYOUTS)} (aliases: cover, split, split_50_50, pip)")
+    resolved = LAYOUT_ALIASES.get(layout.strip().lower())
+    if resolved is None:
+        raise ValueError(f"unknown layout; one of {', '.join(LAYOUTS)} (aliases: cover, split, split_50_50, pip)")
+    return resolved
+
 
 HOOK_MS: Final = 1500
 TAIL_MS: Final = 500
@@ -86,8 +112,7 @@ def plan_broll(
     """
     if not 0 <= frequency <= 100:
         raise ValueError("frequency must be 0-100")
-    if layout not in LAYOUTS:
-        raise ValueError(f"unknown layout; one of {', '.join(LAYOUTS)}")  # never the value: it is caller text
+    layout = normalize_layout(layout)
     budget = total_ms * frequency // 100
     if budget < MIN_SLOT_MS:
         return []
@@ -115,8 +140,7 @@ def manual_slots(items: Sequence[dict], total_ms: int, default_layout: str = "fu
         layout = it.get("layout") or default_layout
         if not query:
             raise ValueError("a manual B-roll slot needs a search query")
-        if layout not in LAYOUTS:
-            raise ValueError(f"unknown layout; one of {', '.join(LAYOUTS)}")  # never the value: it is caller text
+        layout = normalize_layout(layout)
         if start < 0 or end > total_ms:
             raise ValueError("a B-roll slot falls outside the video")  # the window is the caller's own numbers
         if end - start < MANUAL_MIN_MS:
@@ -224,9 +248,16 @@ def fetch_slots(slots: Sequence[BrollSlot], fetch: Fetch, out_dir: Path) -> tupl
             continue
         paths.append(str(clip.path))
         p = clip.provenance
-        credits.append(
-            {"query": slot.query, "source": p.source, "license": p.license, "author": p.author, "url": p.url}
-        )
+        credit: dict[str, object] = {
+            "query": slot.query,
+            "source": p.source,
+            "license": p.license,
+            "author": p.author,
+            "url": p.url,
+        }
+        if p.upload_id is not None:
+            credit["upload_id"] = p.upload_id
+        credits.append(credit)
     return with_paths(slots, paths), credits
 
 

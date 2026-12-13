@@ -704,6 +704,9 @@ def test_v1_route_entitlement_coverage_guard():
         "/v1/auth/verify-email",
         "/v1/auth/password-reset/request",
         "/v1/auth/password-reset/confirm",
+        "/v1/auth/invites/accept",
+        "/v1/auth/oidc/{slug}/start",
+        "/v1/auth/oidc/{slug}/callback",
         # Public billing catalog and signature-verified Stripe webhook
         "/v1/billing/plans",
         "/v1/billing/webhook",

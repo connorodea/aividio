@@ -247,6 +247,8 @@ def test_publications_filter(client, make_tenant):
     q = 'query($c: UUID) { publications(channelId: $c, state: "draft", platform: "youtube") { id platform } }'
     assert _data(gql(client, h, q, {"c": a["id"]}), "publications") == [{"id": pa["id"], "platform": "youtube"}]
     assert _data(gql(client, h, '{ publications(platform: "tiktok") { id } }'), "publications") == []
+    assert _data(gql(client, h, '{ publications(platform: "x") { id } }'), "publications") == []
+    assert _data(gql(client, h, '{ publications(platform: "linkedin") { id } }'), "publications") == []
     bad = gql(client, h, '{ publications(platform: "vimeo") { id } }').json()
     assert "unknown publication platform" in bad["errors"][0]["message"]
     none = _data(gql(client, h, '{ publications(state: "approved") { id } }'), "publications")

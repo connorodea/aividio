@@ -537,3 +537,104 @@ def test_a_blocked_scorecard_is_refused_before_social_send(tenant, video, monkey
     assert rec.published == []
     state, _, _, kind, _ = _state(pub_id)
     assert state == S.AWAITING_REVIEW and kind == "needs_review"
+
+
+# --- X and LinkedIn (VS-09-001) -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("platform", "name", "account_id", "token"),
+    [
+        ("x", "bad handle", None, TOKEN),
+        ("x", "a" * 16, None, TOKEN),  # X handles are max 15 chars
+        ("x", "studio_x", "12345", TOKEN),  # X takes no account id
+        ("linkedin", "studio-li", None, TOKEN),  # LinkedIn needs author URN
+        ("linkedin", "studio-li", "12345", TOKEN),  # not a URN
+        ("linkedin", "studio-li", "urn:li:company:123", TOKEN),  # wrong URN type
+        ("linkedin", "bad slug!", "urn:li:person:abc123", TOKEN),
+    ],
+)
+def test_x_and_linkedin_refuse_bad_accounts(tenant, platform, name, account_id, token):
+    _, profile_id = tenant
+    with pytest.raises(social.SocialError):
+        _connect(profile_id, platform=platform, name=name, account_id=account_id, token=token)
+
+
+@pytest.mark.parametrize(
+    ("platform", "privacy"), [("x", "private"), ("x", "unlisted"), ("linkedin", "private"), ("linkedin", "unlisted")]
+)
+def test_x_and_linkedin_refuse_non_public_privacy(platform, privacy):
+    with pytest.raises(social.SocialError, match="through the API"):
+        social.privacy_for(platform, privacy)
+
+
+def test_x_and_linkedin_privacy_and_caption_limits():
+    assert social.privacy_for("x", "public") == "public"
+    assert social.privacy_for("linkedin", "public") == "PUBLIC"
+    assert len(social.caption_for("x" * 500, "", "x")) == 280
+    assert len(social.caption_for("y" * 4000, "", "linkedin")) == 3000
+
+
+def test_post_url_for_x_and_linkedin():
+    assert social.post_url("x", "studio_x", PublishStatus("published", post_id="18900001")) == (
+        "https://x.com/studio_x/status/18900001"
+    )
+    assert social.post_url("x", "studio_x", PublishStatus("published", post_id="bad-id")) is None
+    assert social.post_url("linkedin", "studio-li", PublishStatus("published", post_id="urn:li:share:72900001")) == (
+        "https://www.linkedin.com/feed/update/urn:li:share:72900001/"
+    )
+    assert social.post_url("linkedin", "studio-li", PublishStatus("published", post_id="not-a-urn")) is None
+
+
+def test_x_publish_and_poll_records_handle_and_url(tenant, video):
+    _, profile_id = tenant
+    _connect(profile_id, platform="x", name="studio_x")
+    pub_id = _approved(profile_id, video, platform="x", privacy="public", publish_at=T0 + timedelta(hours=1))
+    rec = Recorder()
+    assert _publish(rec, now=T0) is None  # waits for publish_at
+    assert _publish(rec, now=T0 + timedelta(hours=1, minutes=1)) == (pub_id, S.PROCESSING)
+    assert rec.made[0] == ("x", TOKEN, {"handle": "studio_x"})
+    assert rec.published[0]["privacy"] == "public"
+
+    poll_rec = Recorder(status=PublishStatus("published", post_id="18900001"))
+    assert _poll(poll_rec) == {pub_id: S.PUBLISHED}
+    assert _state(pub_id)[:3] == (S.PUBLISHED, "PUB-7", "https://x.com/studio_x/status/18900001")
+
+
+def test_linkedin_publish_and_poll_records_author_urn_and_url(tenant, video):
+    _, profile_id = tenant
+    org_urn = "urn:li:organization:987654321"
+    _connect(profile_id, platform="linkedin", name="acme-video", account_id=org_urn)
+    pub_id = _approved(profile_id, video, platform="linkedin", privacy="public")
+    rec = Recorder()
+    assert _publish(rec) == (pub_id, S.PROCESSING)
+    assert rec.made[0] == ("linkedin", TOKEN, {"author_urn": org_urn})
+    assert rec.published[0]["privacy"] == "PUBLIC"
+
+    post_urn = "urn:li:share:7290000000000000001"
+    poll_rec = Recorder(status=PublishStatus("published", post_id=post_urn))
+    assert _poll(poll_rec) == {pub_id: S.PUBLISHED}
+    assert _state(pub_id)[:3] == (S.PUBLISHED, "PUB-7", f"https://www.linkedin.com/feed/update/{post_urn}/")
+
+
+def test_linkedin_changed_author_urn_after_approval_is_refused_before_send(tenant, video):
+    _, profile_id = tenant
+    _connect(profile_id, platform="linkedin", name="acme-video", account_id="urn:li:organization:111")
+    pub_id = _approved(profile_id, video, platform="linkedin", privacy="public")
+    _connect(profile_id, platform="linkedin", name="acme-video", account_id="urn:li:organization:222")
+    rec = Recorder()
+    assert _publish(rec) == (pub_id, S.AWAITING_REVIEW)
+    assert rec.published == []
+    assert _state(pub_id)[3] == "destination_changed"
+
+
+def test_same_video_can_be_drafted_for_x_and_linkedin_independently(tenant, video):
+    _, profile_id = tenant
+    _connect(profile_id, platform="x", name="studio_x")
+    _connect(profile_id, platform="linkedin", name="acme-video", account_id="urn:li:person:abc123")
+    x_id = _draft(profile_id, video, platform="x", privacy="public")
+    li_id = _draft(profile_id, video, platform="linkedin", privacy="public")
+    assert x_id != li_id
+    with pytest.raises(DuplicateIntent) as exc:
+        _draft(profile_id, video, platform="x", privacy="public")
+    assert exc.value.existing_id == x_id

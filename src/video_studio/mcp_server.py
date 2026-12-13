@@ -285,8 +285,21 @@ def build_server(
             float | None, Field(ge=0.7, le=1.3, description="Narration speed multiplier (0.7-1.3).")
         ] = None,
         visuals: Annotated[Literal["ai", "stock"] | None, Field(description="Visual source: 'ai' or 'stock'.")] = None,
+        visual_style: Annotated[
+            str | None,
+            Field(
+                min_length=2,
+                max_length=64,
+                description="Visual style preset slug or custom UUID (e.g. anime, watercolor, claymation, cinematic).",
+            ),
+        ] = None,
+        quality_tier: Annotated[
+            Literal["standard", "high", "ultra"] | None,
+            Field(description="fal.ai model quality tier: 'standard', 'high', or 'ultra'."),
+        ] = None,
         transition: Annotated[str | None, Field(description="Transition id from list_transitions.")] = None,
         effects: Annotated[bool | None, Field(description="Enable template effects pack (default true).")] = None,
+        music: Annotated[str | None, Field(description="Music track id or 'none' to mute music bed.")] = None,
         webhook_url: Annotated[
             str | None, Field(description="Public HTTPS webhook URL for completion delivery.")
         ] = None,
@@ -310,6 +323,26 @@ def build_server(
         list_voices for valid names. `preset_id` / `brand_kit_id` (see list_presets) fill in the options you leave out.
         `webhook_url` needs a signing secret (POST /v1/webhooks/secret). Reuse an
         `idempotency_key` to retry without making a second video."""
+        if music is not None:
+            return make_client().create_job_with_options(
+                topic,
+                idempotency_key=idempotency_key,
+                template=template,
+                script=script,
+                voice=voice,
+                speed=speed,
+                visuals=visuals,
+                transition=transition,
+                effects=effects,
+                music=music,
+                voiceover_upload_id=voiceover_upload_id,
+                caption_style=caption_style,
+                caption_font=caption_font,
+                caption_emoji=caption_emoji,
+                webhook_url=webhook_url,
+                preset_id=preset_id,
+                brand_kit_id=brand_kit_id,
+            )
         return make_client().create_job(
             topic,
             idempotency_key=idempotency_key,
@@ -318,6 +351,8 @@ def build_server(
             voice=voice,
             speed=speed,
             visuals=visuals,
+            visual_style=visual_style,
+            quality_tier=quality_tier,
             transition=transition,
             effects=effects,
             voiceover_upload_id=voiceover_upload_id,
@@ -479,6 +514,38 @@ def build_server(
         return make_client().edit(_validate_uuid(job_id, "job_id"), captions, caption_style=caption_style)
 
     @server.tool()
+    def list_job_scenes(
+        job_id: Annotated[str, Field(description="Succeeded topic job UUID.")],
+    ) -> dict:
+        """Inspect the ordered visual scenes, assets, timings, and captions of a finished video job."""
+        return make_client().job_scenes(_validate_uuid(job_id, "job_id"))
+
+    @server.tool()
+    def edit_job_scenes(
+        job_id: Annotated[str, Field(description="Succeeded topic job UUID.")],
+        ops: Annotated[
+            list[dict],
+            Field(
+                min_length=1,
+                description=(
+                    "Atomic list of scene-edit ops: {'op':'reorder','order':[...]}, "
+                    "{'op':'replace','scene_index':N,'upload_id':'<uuid>','motion':...}, or "
+                    "{'op':'regenerate','scene_index':N,'prompt':'...','motion':...}."
+                ),
+            ),
+        ],
+    ) -> dict:
+        """Reorder scenes, replace a scene with an upload, or regenerate a scene from a prompt as a child job."""
+        return make_client().edit_job_scenes(_validate_uuid(job_id, "job_id"), ops)
+
+    @server.tool()
+    def list_job_versions(
+        job_id: Annotated[str, Field(description="Any job UUID in a version lineage chain.")],
+    ) -> dict:
+        """Return the ordered, hash-chain verified version history (v1..vK) for a job and its child edits."""
+        return make_client().job_versions(_validate_uuid(job_id, "job_id"))
+
+    @server.tool()
     def translate_job_captions(
         job_id: Annotated[str, Field(description="Succeeded job UUID.")],
         language: Annotated[str, Field(description="Target ISO 639-1 language code (e.g. 'es', 'fr', 'de').")],
@@ -562,13 +629,67 @@ def build_server(
     def create_batch(
         name: Annotated[str, Field(min_length=1, max_length=200, description="Batch campaign name.")],
         topics: Annotated[list[str], Field(min_length=1, description="List of video topics to queue in one batch.")],
-        template: Annotated[str, Field(description="Template id from list_templates.")] = "bold",
+        template: Annotated[str, Field(description="Template id from list_templates (built-in or custom).")] = "bold",
         voice: Annotated[str | None, Field(description="Voice id from list_voices.")] = None,
         speed: Annotated[float | None, Field(ge=0.7, le=1.3, description="Narration speed multiplier.")] = None,
         visuals: Annotated[Literal["ai", "stock"] | None, Field(description="Visual source: 'ai' or 'stock'.")] = None,
+        preset_id: Annotated[str | None, Field(description="Preset UUID from list_presets to fill defaults.")] = None,
+        brand_kit_id: Annotated[str | None, Field(description="Brand kit UUID from list_presets.")] = None,
+        transition: Annotated[str | None, Field(description="Transition id from list_transitions.")] = None,
+        effects: Annotated[bool | None, Field(description="Enable template effects pack (default true).")] = None,
+        music: Annotated[str | None, Field(description="Music track id or 'none' to disable music bed.")] = None,
+        caption_style: Annotated[str | None, Field(description="Caption style id from list_caption_styles.")] = None,
+        caption_font: Annotated[str | None, Field(description="Caption font UUID from list_caption_fonts.")] = None,
+        caption_emoji: Annotated[
+            bool | None, Field(description="Show keyword emojis (requires caption_style).")
+        ] = None,
+        visual_style: Annotated[
+            str | None,
+            Field(
+                min_length=2,
+                max_length=64,
+                description="Visual style preset slug or custom style UUID.",
+            ),
+        ] = None,
+        quality_tier: Annotated[
+            Literal["standard", "high", "ultra"] | None,
+            Field(description="fal.ai model quality tier: 'standard', 'high', or 'ultra'."),
+        ] = None,
     ) -> dict:
-        """Queue a batch of videos across multiple topics; jobs queue safely past single-job concurrency limits."""
-        return make_client().create_batch(name, topics, template=template, voice=voice, speed=speed, visuals=visuals)
+        """Queue a batch of videos across topics with presets, custom templates, visual styles, and quality tiers."""
+        pid = _validate_uuid(preset_id, "preset_id") if preset_id is not None else None
+        bkid = _validate_uuid(brand_kit_id, "brand_kit_id") if brand_kit_id is not None else None
+        cfid = _validate_uuid(caption_font, "caption_font") if caption_font is not None else None
+        if any(x is not None for x in (pid, bkid, transition, effects, music, caption_style, cfid, caption_emoji)):
+            tpl_arg = None if ((pid or bkid) and template == "bold") else template
+            return make_client().create_batch_with_preset(
+                name,
+                topics,
+                preset_id=pid,
+                brand_kit_id=bkid,
+                template=tpl_arg,
+                voice=voice,
+                speed=speed,
+                visuals=visuals,
+                transition=transition,
+                effects=effects,
+                music=music,
+                caption_style=caption_style,
+                caption_font=cfid,
+                caption_emoji=caption_emoji,
+                visual_style=visual_style,
+                quality_tier=quality_tier,
+            )
+        return make_client().create_batch(
+            name,
+            topics,
+            template=template,
+            voice=voice,
+            speed=speed,
+            visuals=visuals,
+            visual_style=visual_style,
+            quality_tier=quality_tier,
+        )
 
     @server.tool()
     def get_batch(batch_id: Annotated[str, Field(description="Batch UUID from create_batch.")]) -> dict:
@@ -674,6 +795,18 @@ def build_server(
         voice: Annotated[str | None, Field(description="Voice id from list_voices.")] = None,
         speed: Annotated[float | None, Field(ge=0.7, le=1.3, description="Narration speed (0.7-1.3).")] = None,
         visuals: Annotated[Literal["ai", "stock"] | None, Field(description="Visual source: 'ai' or 'stock'.")] = None,
+        visual_style: Annotated[
+            str | None,
+            Field(
+                min_length=2,
+                max_length=64,
+                description="Visual style preset slug or custom style UUID.",
+            ),
+        ] = None,
+        quality_tier: Annotated[
+            Literal["standard", "high", "ultra"] | None,
+            Field(description="fal.ai model quality tier: 'standard', 'high', or 'ultra'."),
+        ] = None,
         caption_style: Annotated[str | None, Field(description="Caption style id from list_caption_styles.")] = None,
         caption_font: Annotated[str | None, Field(description="Caption font UUID from list_caption_fonts.")] = None,
         caption_emoji: Annotated[
@@ -689,6 +822,8 @@ def build_server(
             voice=voice,
             speed=speed,
             visuals=visuals,
+            visual_style=visual_style,
+            quality_tier=quality_tier,
             caption_style=caption_style,
             caption_font=caption_font,
             caption_emoji=caption_emoji,
@@ -747,6 +882,31 @@ def build_server(
         language: Annotated[
             str | None, Field(description="ISO 639-1 speech language code; omit to auto-detect.")
         ] = None,
+        broll_frequency: Annotated[
+            int | None, Field(ge=0, le=100, description="Auto B-roll coverage percentage (0-100).")
+        ] = None,
+        broll_layout: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Default B-roll layout: cover/full, split/split_50_50/split-50, "
+                    "split-35, pip/pip-br, pip-tr, or rounded."
+                )
+            ),
+        ] = None,
+        broll_layout_cycle: Annotated[
+            list[str] | None,
+            Field(max_length=20, description="Optional per-insert layout cycle across auto-planned B-roll slots."),
+        ] = None,
+        broll_manual: Annotated[
+            list[dict] | None,
+            Field(
+                max_length=50,
+                description=(
+                    "Optional manual B-roll cutaway objects ({start_ms, end_ms, query, layout, asset_upload_id})."
+                ),
+            ),
+        ] = None,
     ) -> dict:
         """Queue a captioning and auto-cut job for a ready uploaded video."""
         raw = {
@@ -759,6 +919,10 @@ def build_server(
             "hook_title": hook_title,
             "hook_text": hook_text,
             "language": language,
+            "broll_frequency": broll_frequency,
+            "broll_layout": broll_layout,
+            "broll_layout_cycle": broll_layout_cycle,
+            "broll_manual": broll_manual,
         }
         options = {k: v for k, v in raw.items() if v is not None} or None
         return make_client().create_caption_job(upload_id, options=options)
@@ -883,6 +1047,15 @@ def build_server(
         """Delete a preset or brand kit. Jobs already made from it keep their values."""
         return make_client().delete_preset(_validate_uuid(preset_id, "preset_id"))
 
+    @server.tool()
+    def save_preset_from_job(
+        job_id: Annotated[str, Field(description="Source topic video job UUID.")],
+        name: Annotated[str, Field(min_length=1, max_length=100, description="Unique preset name.")],
+        overrides: Annotated[dict | None, Field(description="Optional PresetConfig field overrides.")] = None,
+    ) -> dict:
+        """Save a tenant-owned video job's settings (template, captions, voice, music, effects) as a named preset."""
+        return make_client().save_preset_from_job(_validate_uuid(job_id, "job_id"), name, overrides=overrides)
+
     # ---------- catalog, options, fonts, assets, account & webhooks ----------
 
     @server.tool()
@@ -899,8 +1072,93 @@ def build_server(
 
     @server.tool()
     def list_templates() -> list:
-        """The video templates this server offers."""
+        """Built-in video templates plus this tenant's custom templates, each with preview frame metadata."""
         return make_client().templates()
+
+    @server.tool()
+    def get_template(
+        template_id: Annotated[
+            str, Field(min_length=1, max_length=96, description="Built-in or custom template slug.")
+        ],
+    ) -> dict:
+        """Read one built-in or tenant custom template with preview metadata."""
+        if not _SLUG_ID_RE.fullmatch(template_id):
+            raise ValueError("invalid template_id: expected lowercase slug identifier")
+        return make_client().template(template_id)
+
+    @server.tool()
+    def create_custom_template(
+        template_id: Annotated[
+            str,
+            Field(min_length=1, max_length=96, description="Unique lowercase slug id (cannot collide with built-ins)."),
+        ],
+        name: Annotated[str, Field(min_length=1, max_length=64, description="Display name.")],
+        description: Annotated[str, Field(min_length=1, max_length=280, description="Template description.")],
+        caption_style: Annotated[dict | None, Field(description="Optional CaptionStyle overrides.")] = None,
+        motion_pattern: Annotated[list[str] | None, Field(description="Motion pattern list (1-4 entries).")] = None,
+        words_per_caption: Annotated[int | None, Field(ge=2, le=6, description="Words per caption cue (2-6).")] = None,
+        tts_words_per_minute: Annotated[
+            int | None, Field(ge=130, le=200, description="Narration pacing WPM (130-200).")
+        ] = None,
+        tail_ms: Annotated[
+            int | None, Field(ge=300, le=1500, description="Closing hold per caption in ms (300-1500).")
+        ] = None,
+        transition: Annotated[
+            str | None, Field(description="Plain xfade transition name (e.g. 'fade', 'wipeleft').")
+        ] = None,
+        voice: Annotated[str | None, Field(description="Optional Kokoro voice id (e.g. 'af_heart').")] = None,
+        effects: Annotated[dict | None, Field(description="Optional EffectsSpec object.")] = None,
+    ) -> dict:
+        """Create a tenant-owned custom video template and generate its deterministic PNG preview frame."""
+        if not _SLUG_ID_RE.fullmatch(template_id):
+            raise ValueError("invalid template_id: expected lowercase slug identifier")
+        payload: dict[str, Any] = {"id": template_id, "name": name, "description": description}
+        for key, value in (
+            ("caption_style", caption_style),
+            ("motion_pattern", motion_pattern),
+            ("words_per_caption", words_per_caption),
+            ("tts_words_per_minute", tts_words_per_minute),
+            ("tail_ms", tail_ms),
+            ("transition", transition),
+            ("voice", voice),
+            ("effects", effects),
+        ):
+            if value is not None:
+                payload[key] = value
+        return make_client().create_template(payload)
+
+    @server.tool()
+    def update_custom_template(
+        template_id: Annotated[str, Field(min_length=1, max_length=96, description="Tenant custom template slug id.")],
+        updates: Annotated[dict, Field(description="Partial template fields to update.")],
+    ) -> dict:
+        """Update a tenant-owned custom video template and regenerate its preview PNG."""
+        if not _SLUG_ID_RE.fullmatch(template_id):
+            raise ValueError("invalid template_id: expected lowercase slug identifier")
+        return make_client().update_template(template_id, updates)
+
+    @server.tool()
+    def delete_custom_template(
+        template_id: Annotated[str, Field(min_length=1, max_length=96, description="Tenant custom template slug id.")],
+    ) -> dict:
+        """Delete a tenant-owned custom video template and its preview PNG."""
+        if not _SLUG_ID_RE.fullmatch(template_id):
+            raise ValueError("invalid template_id: expected lowercase slug identifier")
+        return make_client().delete_template(template_id)
+
+    @server.tool()
+    def download_template_preview(
+        template_id: Annotated[
+            str, Field(min_length=1, max_length=96, description="Built-in or custom template slug.")
+        ],
+        dest_dir: Annotated[str, Field(description="Local directory path to save the preview PNG into.")],
+    ) -> dict:
+        """Download a template's verified PNG preview frame into `dest_dir`."""
+        if not _SLUG_ID_RE.fullmatch(template_id):
+            raise ValueError("invalid template_id: expected lowercase slug identifier")
+        dest = _safe_download_target(Path(dest_dir), f"template-{template_id}.png")
+        saved = make_client().template_preview(template_id, dest)
+        return {"template_id": template_id, "path": str(saved), "size_bytes": saved.stat().st_size}
 
     @server.tool()
     def list_voices() -> list:
@@ -911,6 +1169,86 @@ def build_server(
     def list_visuals() -> dict:
         """Per-job visual options ('ai' and 'stock'), server default, availability and cost notes."""
         return make_client().visuals()
+
+    @server.tool()
+    def list_visual_styles(
+        origin: Annotated[
+            Literal["builtin", "tenant"] | None,
+            Field(description="Filter visual styles by origin ('builtin' or 'tenant')."),
+        ] = None,
+    ) -> dict:
+        """List built-in and custom visual styles plus fal.ai quality tiers, models, caps, and plan eligibility."""
+        return make_client().visual_styles(origin=origin)
+
+    @server.tool()
+    def get_visual_style(
+        style_id: Annotated[str, Field(min_length=2, max_length=64, description="Built-in slug or custom style UUID.")],
+    ) -> dict:
+        """Inspect one built-in or tenant-owned visual style preset."""
+        return make_client().visual_style(style_id)
+
+    @server.tool()
+    def create_visual_style(
+        slug: Annotated[
+            str, Field(min_length=2, max_length=64, description="Unique lowercase slug (e.g. 'studio-noir').")
+        ],
+        name: Annotated[str, Field(min_length=1, max_length=100, description="Display name for the visual style.")],
+        prompt_suffix: Annotated[
+            str, Field(min_length=3, max_length=500, description="Prompt style directives appended to fal.ai prompts.")
+        ],
+        description: Annotated[str, Field(max_length=500, description="Optional short description.")] = "",
+        negative_prompt: Annotated[
+            str | None, Field(max_length=500, description="Optional negative prompt tokens for fal.ai.")
+        ] = None,
+        default_quality_tier: Annotated[
+            Literal["standard", "high", "ultra"] | None,
+            Field(description="Optional default fal.ai quality tier when this style is used."),
+        ] = None,
+    ) -> dict:
+        """Create a tenant-owned custom visual style preset mapped to fal.ai prompts."""
+        return make_client().create_visual_style(
+            slug=slug,
+            name=name,
+            prompt_suffix=prompt_suffix,
+            description=description,
+            negative_prompt=negative_prompt,
+            default_quality_tier=default_quality_tier,
+        )
+
+    @server.tool()
+    def update_visual_style(
+        style_id: Annotated[str, Field(min_length=2, max_length=64, description="Custom visual style UUID or slug.")],
+        name: Annotated[str | None, Field(min_length=1, max_length=100, description="New display name.")] = None,
+        description: Annotated[str | None, Field(max_length=500, description="New description.")] = None,
+        prompt_suffix: Annotated[
+            str | None, Field(min_length=3, max_length=500, description="New fal.ai prompt directives.")
+        ] = None,
+        negative_prompt: Annotated[str | None, Field(max_length=500, description="New negative prompt tokens.")] = None,
+        default_quality_tier: Annotated[
+            Literal["standard", "high", "ultra"] | None,
+            Field(description="New default fal.ai quality tier."),
+        ] = None,
+    ) -> dict:
+        """Update a tenant-owned custom visual style preset (provide at least one field)."""
+        fields = {
+            k: v
+            for k, v in (
+                ("name", name),
+                ("description", description),
+                ("prompt_suffix", prompt_suffix),
+                ("negative_prompt", negative_prompt),
+                ("default_quality_tier", default_quality_tier),
+            )
+            if v is not None
+        }
+        return make_client().update_visual_style(style_id, **fields)
+
+    @server.tool()
+    def delete_visual_style(
+        style_id: Annotated[str, Field(min_length=2, max_length=64, description="Custom visual style UUID or slug.")],
+    ) -> dict:
+        """Delete a tenant-owned custom visual style preset. Existing jobs keep their copied style prompt."""
+        return make_client().delete_visual_style(style_id)
 
     @server.tool()
     def list_transitions() -> list:
@@ -2600,9 +2938,10 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    from video_studio import mcp_social
+    from video_studio import mcp_post_analytics, mcp_social
 
     mcp_social.register(server, make_client, _validate_uuid)
+    mcp_post_analytics.register(server, make_client, _validate_uuid)
 
     # ---------- Audio polish (VS-08-010) ----------
 
@@ -3072,6 +3411,361 @@ def build_server(
         return make_client().upload_brand_kit_outro(
             _validate_uuid(kit_id, "kit_id"),
             _existing_file(file_path),
+        )
+
+    # ---------- Auto B-roll compositor (VS-08-003) ----------
+
+    @server.tool()
+    def list_broll_layouts() -> list[dict]:
+        """List supported B-roll layouts and user-facing aliases (cover, split 50/50, PiP, rounded)."""
+        return make_client().broll_layouts()
+
+    @server.tool()
+    def plan_broll_inserts(
+        upload_id: Annotated[str, Field(description="Ready uploaded talking-head video UUID.")],
+        frequency: Annotated[int, Field(ge=0, le=100, description="Target B-roll coverage percentage (0-100).")] = 40,
+        default_layout: Annotated[
+            str,
+            Field(
+                description=(
+                    "Default layout: cover/full, split/split_50_50/split-50, split-35, pip/pip-br, pip-tr, rounded."
+                )
+            ),
+        ] = "cover",
+        layout_cycle: Annotated[
+            list[str] | None, Field(max_length=20, description="Optional per-insert layout cycle across auto slots.")
+        ] = None,
+        slot_ms: Annotated[int, Field(ge=1000, le=4000, description="Target slot duration in milliseconds.")] = 2400,
+        manual_inserts: Annotated[
+            list[dict] | None,
+            Field(
+                max_length=50,
+                description="Optional manual insert specs ({start_ms, end_ms, query, layout, asset_upload_id}).",
+            ),
+        ] = None,
+        words: Annotated[
+            list[dict] | None,
+            Field(max_length=10000, description="Optional transcript word timings ({text, start_ms, end_ms})."),
+        ] = None,
+    ) -> dict:
+        """Dry-run B-roll planning over an uploaded video without queuing a render job."""
+        return make_client().plan_broll(
+            _validate_uuid(upload_id, "upload_id"),
+            frequency=frequency,
+            default_layout=default_layout,
+            layout_cycle=layout_cycle,
+            slot_ms=slot_ms,
+            manual_inserts=manual_inserts,
+            words=words,
+        )
+
+    @server.tool()
+    def create_broll_job(
+        upload_id: Annotated[str, Field(description="Ready uploaded talking-head video UUID.")],
+        frequency: Annotated[int, Field(ge=0, le=100, description="Target B-roll coverage percentage (0-100).")] = 40,
+        default_layout: Annotated[
+            str,
+            Field(
+                description=(
+                    "Default layout: cover/full, split/split_50_50/split-50, split-35, pip/pip-br, pip-tr, rounded."
+                )
+            ),
+        ] = "cover",
+        layout_cycle: Annotated[
+            list[str] | None, Field(max_length=20, description="Optional per-insert layout cycle across auto slots.")
+        ] = None,
+        slot_ms: Annotated[int, Field(ge=1000, le=4000, description="Target slot duration in milliseconds.")] = 2400,
+        manual_inserts: Annotated[
+            list[dict] | None,
+            Field(
+                max_length=50,
+                description="Optional manual insert specs ({start_ms, end_ms, query, layout, asset_upload_id}).",
+            ),
+        ] = None,
+        words: Annotated[
+            list[dict] | None,
+            Field(max_length=10000, description="Optional transcript word timings ({text, start_ms, end_ms})."),
+        ] = None,
+        captions: Annotated[
+            list[dict] | None,
+            Field(max_length=2000, description="Optional canonical Caption cues to burn over the composite."),
+        ] = None,
+        burn_captions: Annotated[
+            bool, Field(description="Burn word-timed captions when words or captions are supplied.")
+        ] = True,
+        enable_procedural_fallback: Annotated[
+            bool, Field(description="Synthesize offline procedural B-roll when library and stock have no match.")
+        ] = True,
+        width: Annotated[int, Field(ge=240, le=4096, description="Output width (even pixels, default 1080).")] = 1080,
+        height: Annotated[int, Field(ge=240, le=4096, description="Output height (even pixels, default 1920).")] = 1920,
+        fps: Annotated[int, Field(ge=12, le=60, description="Output FPS (default 30).")] = 30,
+        idempotency_key: Annotated[str | None, Field(max_length=128)] = None,
+    ) -> dict:
+        """Queue an uploaded-footage auto/manual B-roll compositing job with full timeline provenance."""
+        return make_client().create_broll_job(
+            _validate_uuid(upload_id, "upload_id"),
+            frequency=frequency,
+            default_layout=default_layout,
+            layout_cycle=layout_cycle,
+            slot_ms=slot_ms,
+            manual_inserts=manual_inserts,
+            words=words,
+            captions=captions,
+            burn_captions=burn_captions,
+            enable_procedural_fallback=enable_procedural_fallback,
+            width=width,
+            height=height,
+            fps=fps,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def get_broll_manifest(
+        job_id: Annotated[str, Field(description="Succeeded B-roll or captioning job UUID.")],
+    ) -> dict:
+        """Read every B-roll asset inserted into a finished job, including layout, SHA-256, and provenance."""
+        return make_client().broll_manifest(_validate_uuid(job_id, "job_id"))
+
+    # ---------- team workspaces, members, invites, sessions, OIDC SSO ----------
+
+    @server.tool()
+    def get_team_workspace() -> dict:
+        """Get current workspace summary: role, member/invite/session counts, and OIDC status."""
+        return make_client().team_workspace()
+
+    @server.tool()
+    def list_team_members() -> list[dict]:
+        """List all members and roles in the current workspace (GET /v1/team/members)."""
+        return make_client().team_members()
+
+    @server.tool()
+    def get_team_member(user_id: str) -> dict:
+        """Get one member of the current workspace by user UUID (GET /v1/team/members/{user_id})."""
+        return make_client().team_member(_validate_uuid(user_id, "user_id"))
+
+    @server.tool()
+    def update_team_member_role(
+        user_id: str,
+        role: Literal["owner", "editor", "viewer"] | None = None,
+        display_name: Annotated[str, Field(max_length=200)] | None = None,
+    ) -> dict:
+        """Update a workspace member's role or display name (owner only; PATCH /v1/team/members/{user_id})."""
+        return make_client().update_team_member(
+            _validate_uuid(user_id, "user_id"),
+            role=role,
+            display_name=display_name,
+        )
+
+    @server.tool()
+    def remove_team_member(user_id: str) -> dict:
+        """Remove a workspace member and revoke their sessions (owner only)."""
+        return make_client().remove_team_member(_validate_uuid(user_id, "user_id"))
+
+    @server.tool()
+    def list_team_invites(
+        status: Literal["pending", "accepted", "revoked", "expired"] | None = None,
+    ) -> list[dict]:
+        """List workspace email invites (owner only; GET /v1/team/invites)."""
+        return make_client().team_invites(status=status)
+
+    @server.tool()
+    def get_team_invite(invite_id: str) -> dict:
+        """Get one workspace email invite by UUID (owner only; GET /v1/team/invites/{invite_id})."""
+        return make_client().team_invite(_validate_uuid(invite_id, "invite_id"))
+
+    @server.tool()
+    def revoke_team_invite(invite_id: str) -> dict:
+        """Revoke a pending workspace invite (owner only; DELETE /v1/team/invites/{invite_id})."""
+        return make_client().revoke_team_invite(_validate_uuid(invite_id, "invite_id"))
+
+    @server.tool()
+    def list_auth_sessions(
+        user_id: str | None = None,
+        include_revoked: bool = False,
+    ) -> list[dict]:
+        """List active server-side sessions in the current workspace (GET /v1/auth/sessions)."""
+        uid = _validate_uuid(user_id, "user_id") if user_id is not None else None
+        return make_client().auth_sessions(user_id=uid, include_revoked=include_revoked)
+
+    @server.tool()
+    def revoke_auth_session(session_id: str) -> dict:
+        """Revoke a server-side session by UUID (DELETE /v1/auth/sessions/{session_id})."""
+        return make_client().revoke_auth_session(_validate_uuid(session_id, "session_id"))
+
+    @server.tool()
+    def get_team_oidc_config() -> dict:
+        """Read this workspace's OIDC SSO configuration without secrets (owner only; GET /v1/team/sso/oidc)."""
+        return make_client().team_oidc_config()
+
+    # ---------- Repeatable Playwright demo capture (VS-12-006) ----------
+
+    @server.tool()
+    def demo_capture_fixture(
+        seed: Annotated[int, Field(ge=0, le=2**31 - 1)] = 42,
+    ) -> dict:
+        """Build a deterministic synthetic demo capture fixture (POST /v1/demo-captures/fixture)."""
+        return make_client().demo_capture_fixture(seed=seed)
+
+    @server.tool()
+    def demo_capture_script(
+        seed: Annotated[int, Field(ge=0, le=2**31 - 1)] = 42,
+        plan: dict | None = None,
+        step_duration_ms: Annotated[int, Field(ge=500, le=15_000)] = 2000,
+    ) -> dict:
+        """Generate a Playwright .mjs runner from a synthetic demo plan (POST /v1/demo-captures/script)."""
+        return make_client().demo_capture_script(seed=seed, plan=plan, step_duration_ms=step_duration_ms)
+
+    @server.tool()
+    def demo_capture_run(
+        seed: Annotated[int, Field(ge=0, le=2**31 - 1)] = 42,
+        plan: dict | None = None,
+        run_id: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
+        | None = None,
+        step_duration_ms: Annotated[int, Field(ge=500, le=15_000)] = 2000,
+        render_landscape: bool = True,
+        safe_margin_px: Annotated[int, Field(ge=0, le=240)] = 48,
+    ) -> dict:
+        """Run a synthetic demo capture, provenance timeline, and 9:16 render (POST /v1/demo-captures/runs)."""
+        return make_client().demo_capture_run(
+            seed=seed,
+            plan=plan,
+            run_id=run_id,
+            step_duration_ms=step_duration_ms,
+            render_landscape=render_landscape,
+            safe_margin_px=safe_margin_px,
+        )
+
+    @server.tool()
+    def list_demo_capture_runs(
+        limit: Annotated[int, Field(ge=1, le=200)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> list[dict]:
+        """List demo capture runs for the authenticated tenant (GET /v1/demo-captures/runs)."""
+        return make_client().demo_capture_runs(limit=limit, offset=offset)
+
+    @server.tool()
+    def get_demo_capture_run(
+        run_id: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")],
+    ) -> dict:
+        """Inspect one owned demo capture run and its artifacts (GET /v1/demo-captures/runs/{run_id})."""
+        return make_client().demo_capture_get_run(run_id)
+
+    @server.tool()
+    def get_demo_capture_timeline(
+        run_id: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")],
+        variant: Literal["vertical", "landscape"] = "vertical",
+    ) -> dict:
+        """Read canonical Timeline JSON with provenance (GET /v1/demo-captures/runs/{run_id}/timeline)."""
+        return make_client().demo_capture_timeline(run_id, variant=variant)
+
+    @server.tool()
+    def get_demo_capture_verify(
+        run_id: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")],
+    ) -> dict:
+        """Read ffprobe/audio/caption/framing verification report (GET /v1/demo-captures/runs/{run_id}/verify)."""
+        return make_client().demo_capture_verify(run_id)
+
+    # ---------- General research sources & originality checks (VS-12-005) ----------
+
+    @server.tool()
+    def fetch_research_sources(
+        url: Annotated[str, Field(min_length=8, max_length=2048)],
+        kind: Literal["web_page", "feed"] = "web_page",
+        allowed_domains: list[str] | None = None,
+        channel_id: str | None = None,
+        source_id: Annotated[str, Field(min_length=1, max_length=128)] | None = None,
+        max_bytes: Annotated[int, Field(ge=1024, le=10_000_000)] | None = None,
+        max_redirects: Annotated[int, Field(ge=0, le=5)] | None = None,
+        timeout_s: Annotated[float, Field(gt=0.0, le=60.0)] | None = None,
+        max_entries: Annotated[int, Field(ge=1, le=100)] | None = None,
+    ) -> dict:
+        """Fetch an approved web page or RSS/Atom feed with SSRF/limit guards (POST /v1/research/sources/fetch)."""
+        validated_channel = _validate_uuid(channel_id, "channel_id") if channel_id else None
+        return make_client().fetch_research_sources(
+            url,
+            kind=kind,
+            allowed_domains=allowed_domains,
+            channel_id=validated_channel,
+            source_id=source_id,
+            max_bytes=max_bytes,
+            max_redirects=max_redirects,
+            timeout_s=timeout_s,
+            max_entries=max_entries,
+        )
+
+    @server.tool()
+    def list_research_sources(
+        channel_id: str | None = None,
+        kind: Literal["web_page", "feed_entry"] | None = None,
+        limit: Annotated[int, Field(ge=1, le=200)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> list[dict]:
+        """List stored tenant research sources (GET /v1/research/sources)."""
+        validated_channel = _validate_uuid(channel_id, "channel_id") if channel_id else None
+        return make_client().list_research_sources(
+            channel_id=validated_channel,
+            kind=kind,
+            limit=limit,
+            offset=offset,
+        )
+
+    @server.tool()
+    def get_research_source(
+        source_ref: Annotated[str, Field(min_length=1, max_length=128)],
+    ) -> dict:
+        """Show one stored research source with body, checksum, and retrieval time (GET /v1/research/sources/{ref})."""
+        return make_client().get_research_source(source_ref)
+
+    @server.tool()
+    def delete_research_source(
+        source_ref: Annotated[str, Field(min_length=1, max_length=128)],
+    ) -> dict:
+        """Delete a stored research source (DELETE /v1/research/sources/{ref})."""
+        return make_client().delete_research_source(source_ref)
+
+    @server.tool()
+    def verify_research_claims(
+        claims: list[dict],
+        source_ids: list[str] | None = None,
+        sources: list[dict] | None = None,
+        strict: bool = False,
+    ) -> dict:
+        """Verify claim-to-source links with excerpts, checksums, and fetched time (POST /v1/research/claims/verify)."""
+        return make_client().verify_research_claims(
+            claims,
+            source_ids=source_ids,
+            sources=sources,
+            strict=strict,
+        )
+
+    @server.tool()
+    def check_research_originality(
+        title: Annotated[str, Field(min_length=1, max_length=500)],
+        script_body: Annotated[str, Field(min_length=1, max_length=50_000)],
+        hook: Annotated[str, Field(max_length=1000)] = "",
+        claims: list[str] | None = None,
+        channel_id: str | None = None,
+        history_limit: Annotated[int, Field(ge=1, le=500)] | None = None,
+        history: list[dict] | None = None,
+        source_ids: list[str] | None = None,
+        sources: list[dict] | None = None,
+        thresholds: dict | None = None,
+        strict: bool = False,
+    ) -> dict:
+        """Check script originality vs channel history and source bodies (POST /v1/research/originality/check)."""
+        validated_channel = _validate_uuid(channel_id, "channel_id") if channel_id else None
+        return make_client().check_research_originality(
+            title=title,
+            script_body=script_body,
+            hook=hook,
+            claims=claims,
+            channel_id=validated_channel,
+            history_limit=history_limit,
+            history=history,
+            source_ids=source_ids,
+            sources=sources,
+            thresholds=thresholds,
+            strict=strict,
         )
 
     return server

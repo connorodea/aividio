@@ -300,17 +300,27 @@ class FalImageProvider:
         budget: CostBudget,
         model: str = "fal-ai/flux/schnell",
         price_per_megapixel: float = 0.003,
+        *,
+        style: Any | None = None,
+        quality_tier: str | None = None,
     ) -> None:
         self._client = client
         self._budget = budget
         self._model = model
         self._price_per_megapixel = price_per_megapixel
+        self._style = style
+        self._quality_tier = quality_tier
 
     def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
+        from video_studio.visual_styles import build_fal_image_prompt, model_license
+
         request_width, request_height = _fit_size(width, height)
         cost = self._price_per_megapixel * (request_width * request_height) / 1_000_000
+        prompt = (
+            build_fal_image_prompt(query, self._style) if self._style is not None else IMAGE_PROMPT.format(query=query)
+        )
         payload = {
-            "prompt": IMAGE_PROMPT.format(query=query),
+            "prompt": prompt,
             "image_size": {"width": request_width, "height": request_height},
             "num_images": 1,
             "enable_safety_checker": True,
@@ -335,14 +345,19 @@ class FalImageProvider:
         dest = out_dir / f"fal_image_{index:02d}.{extension}"
         if not dest.exists():
             self._client.download(url, dest, MAX_IMAGE_BYTES)
+        style_id = getattr(self._style, "id", None) if self._style is not None else None
         return MediaResult(
             path=dest,
             kind="image",
             provenance=Provenance(
                 source=f"fal:{self._model}",
-                license=IMAGE_LICENSE,
+                license=model_license(self._model, "image"),
                 url=None,
                 author=None,
+                provider="fal",
+                model=self._model,
+                visual_style=style_id,
+                quality_tier=self._quality_tier or "standard",
             ),
         )
 
@@ -358,6 +373,9 @@ class FalVideoProvider:
         video_scenes: int = 1,
         model: str = "fal-ai/ltx-video",
         price_per_video: float = 0.02,
+        *,
+        style: Any | None = None,
+        quality_tier: str | None = None,
     ) -> None:
         self._client = client
         self._budget = budget
@@ -365,13 +383,25 @@ class FalVideoProvider:
         self._video_scenes = video_scenes
         self._model = model
         self._price_per_video = price_per_video
+        self._style = style
+        self._quality_tier = quality_tier
 
     def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
+        from video_studio.visual_styles import build_fal_negative_prompt, build_fal_video_prompt, model_license
+
         if index >= self._video_scenes:
             return self._fallback.fetch(query, index, out_dir, width, height)
+        prompt = (
+            build_fal_video_prompt(query, self._style) if self._style is not None else VIDEO_PROMPT.format(query=query)
+        )
+        negative_prompt = (
+            build_fal_negative_prompt(self._style, VIDEO_NEGATIVE_PROMPT)
+            if self._style is not None
+            else VIDEO_NEGATIVE_PROMPT
+        )
         payload = {
-            "prompt": VIDEO_PROMPT.format(query=query),
-            "negative_prompt": VIDEO_NEGATIVE_PROMPT,
+            "prompt": prompt,
+            "negative_prompt": negative_prompt,
         }
         digest = _fal_input_hash(self._model, payload)
         key = self._budget.make_key("fal", "video", index, digest[:16])
@@ -393,13 +423,18 @@ class FalVideoProvider:
         dest = out_dir / f"fal_video_{index:02d}.mp4"
         if not dest.exists():
             self._client.download(url, dest, MAX_VIDEO_BYTES)
+        style_id = getattr(self._style, "id", None) if self._style is not None else None
         return MediaResult(
             path=dest,
             kind="video",
             provenance=Provenance(
                 source=f"fal:{self._model}",
-                license=VIDEO_LICENSE,
+                license=model_license(self._model, "video"),
                 url=None,
                 author=None,
+                provider="fal",
+                model=self._model,
+                visual_style=style_id,
+                quality_tier=self._quality_tier or "standard",
             ),
         )

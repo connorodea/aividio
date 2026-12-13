@@ -265,3 +265,83 @@ def test_the_social_group_is_in_the_help(capsys):
     assert exc.value.code == 0
     out = capsys.readouterr().out
     assert "accounts" in out and "post" in out
+
+
+def test_connect_x_and_linkedin_accounts_via_cli(console, use_client, tmp_path, capsys):  # noqa: F811
+    x_acct = {**ACCOUNT, "platform": "x", "account_name": "studio_x"}
+    fake_x = use_client(FakeClient(put_social_account=x_acct))
+    rc = cli.main(
+        [
+            "social",
+            "accounts",
+            "connect",
+            "--channel",
+            PID,
+            "--platform",
+            "x",
+            "--name",
+            "studio_x",
+            "--token-file",
+            str(_token_file(tmp_path)),
+            "--json",
+        ]
+    )
+    assert rc == 0
+    assert fake_x.calls[0][1] == (PID, "x", {"account_name": "studio_x", "account_id": None, "access_token": TOKEN})
+    out_x = capsys.readouterr().out
+    assert json.loads(out_x)["platform"] == "x" and TOKEN not in out_x
+
+    li_acct = {**ACCOUNT, "platform": "linkedin", "account_name": "acme-video", "account_id": "urn:li:organization:42"}
+    fake_li = use_client(FakeClient(put_social_account=li_acct))
+    rc = cli.main(
+        [
+            "social",
+            "accounts",
+            "connect",
+            "--channel",
+            PID,
+            "--platform",
+            "linkedin",
+            "--name",
+            "acme-video",
+            "--account-id",
+            "urn:li:organization:42",
+            "--token-file",
+            str(_token_file(tmp_path)),
+            "--json",
+        ]
+    )
+    assert rc == 0
+    assert fake_li.calls[0][1] == (
+        PID,
+        "linkedin",
+        {"account_name": "acme-video", "account_id": "urn:li:organization:42", "access_token": TOKEN},
+    )
+    out_li = capsys.readouterr().out
+    assert json.loads(out_li)["account_id"] == "urn:li:organization:42" and TOKEN not in out_li
+
+
+def test_accounts_show_json_and_not_found(console, use_client, capsys):  # noqa: F811
+    li_acct = {**ACCOUNT, "platform": "linkedin", "account_name": "acme-video", "account_id": "urn:li:person:abc"}
+    fake = use_client(FakeClient(social_account=li_acct))
+    assert cli.main(["social", "accounts", "show", "--channel", PID, "--platform", "linkedin", "--json"]) == 0
+    assert fake.calls == [("social_account", (PID, "linkedin"), {})]
+    assert json.loads(capsys.readouterr().out)["platform"] == "linkedin"
+
+    use_client(FakeClient(social_account=ClientError("HTTP 404: platform account not found", status=404)))
+    rc = cli.main(["social", "accounts", "show", "--channel", PID, "--platform", "x", "--json"])
+    assert rc == 4
+    streams = capsys.readouterr()
+    assert streams.out == "" and json.loads(streams.err)
+
+
+@pytest.mark.parametrize("platform", ["x", "linkedin"])
+def test_post_create_and_list_for_x_and_linkedin(console, use_client, capsys, platform):  # noqa: F811
+    post = {**POST_OBJ, "platform": platform}
+    fake = use_client(FakeClient(create_publication=post, social_posts=[post]))
+    assert cli.main(["social", "post", "create", "job-1", "--platform", platform, "--privacy", "public", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["platform"] == platform
+    assert cli.main(["social", "post", "list", "--platform", platform, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["platform"] == platform
+    assert fake.calls[0][1][0]["platform"] == platform
+    assert fake.calls[1][2]["platform"] == platform

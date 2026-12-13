@@ -33,6 +33,7 @@ DOWNLOADABLE = {
     "dub_report.json": "application/json",
     "transcript.json": "application/json",
     "timeline.json": "application/json",
+    "broll_manifest.json": "application/json",
     # Written only for researched (medical) videos: fact sheet, verifier report, description with sources.
     "research.json": "application/json",
     "verification.json": "application/json",

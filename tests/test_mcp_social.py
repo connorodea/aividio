@@ -58,8 +58,8 @@ def _tools():
 
 def test_connecting_or_disconnecting_an_account_is_not_an_mcp_tool():
     names = _tools()
-    assert {"list_social_accounts", "create_social_post", "approve_social_post"} <= names
-    assert not {n for n in names if "social_account" in n and n != "list_social_accounts"}
+    assert {"list_social_accounts", "get_social_account", "create_social_post", "approve_social_post"} <= names
+    assert not {n for n in names if "social_account" in n and n not in {"list_social_accounts", "get_social_account"}}
 
 
 def test_list_accounts_reads_through_the_client():
@@ -145,3 +145,27 @@ def test_get_post_reads_one_record():
     client = mock.Mock()
     client.publication.return_value = POST_OBJ
     assert _json(_call(client, "get_social_post", post_id=POST))["platform"] == "tiktok"
+
+
+def test_get_social_account_reads_through_client_and_validates_inputs():
+    client = mock.Mock()
+    client.social_account.return_value = {"platform": "linkedin", "account_name": "acme", "account_id": "urn:li:org:1"}
+    out = _json(_call(client, "get_social_account", channel_id=PID, platform="linkedin"))
+    assert out["platform"] == "linkedin"
+    client.social_account.assert_called_once_with(PID, "linkedin")
+
+    err = _err(_call(client, "get_social_account", channel_id="../bad", platform="x"))
+    assert err["code"] == "invalid_input"
+
+
+@pytest.mark.parametrize("platform", ["x", "linkedin"])
+def test_create_and_list_posts_accept_x_and_linkedin(platform):
+    client = mock.Mock()
+    client.create_publication.return_value = {**POST_OBJ, "platform": platform}
+    client.social_posts.return_value = [{**POST_OBJ, "platform": platform}]
+    created = _json(_call(client, "create_social_post", job_id=JOB, platform=platform, privacy="public", title="Hi"))
+    assert created["platform"] == platform
+    assert client.create_publication.call_args.args[0]["platform"] == platform
+    listed = _json_list(_call(client, "list_social_posts", platform=platform))
+    assert listed[0]["platform"] == platform
+    client.social_posts.assert_called_once_with(channel_id=None, platform=platform, state=None, limit=100)

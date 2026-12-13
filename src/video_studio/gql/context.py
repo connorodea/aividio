@@ -34,10 +34,20 @@ class ArgumentError(Exception):
 
 
 class GqlContext(BaseContext):
-    def __init__(self, tenant_id: uuid.UUID, db: Session) -> None:
+    def __init__(
+        self,
+        tenant_id: uuid.UUID,
+        db: Session,
+        role: str = "owner",
+        user_id: uuid.UUID | None = None,
+        session_id: uuid.UUID | None = None,
+    ) -> None:
         super().__init__()
         self.tenant_id = tenant_id
         self.db = db
+        self.role = role
+        self.user_id = user_id
+        self.session_id = session_id
 
 
 Info = strawberry.Info[GqlContext, None]

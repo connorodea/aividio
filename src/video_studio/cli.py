@@ -33,6 +33,7 @@ GROUP_MODULES: tuple[str, ...] = (
     "agent",
     "commissioning",
     "styles",
+    "visual_styles",
     "record",
     "desktop",
     "anim",
@@ -51,6 +52,7 @@ GROUP_MODULES: tuple[str, ...] = (
     "render_templates",
     "budget",
     "auth",
+    "team",
     "destinations",
     "illustrated",
     "scorecard",
@@ -63,6 +65,10 @@ GROUP_MODULES: tuple[str, ...] = (
     "sources",
     "transcript_cuts",
     "brand_kits",
+    "broll",
+    "scene_editor",
+    "post_analytics",
+    "demo_capture",
 )
 # fmt: on
 
@@ -84,14 +90,18 @@ def _render(args: argparse.Namespace) -> int:
 
     if problem := check_choice(settings, getattr(args, "voice", None)):
         raise SystemExit(problem)
-    picked = {}
+    picked: dict = {}
     if args.visuals is not None:  # no flag: the server's default visuals, as before
         from video_studio.pipeline import resolve_visuals
 
         visuals = resolve_visuals(settings, args.visuals)
         if visuals.warning:
             print(f"warning: {visuals.warning}", file=sys.stderr)
-        picked = {"visuals": args.visuals}
+        picked["visuals"] = args.visuals
+    if getattr(args, "visual_style", None):
+        picked["visual_style"] = args.visual_style
+    if getattr(args, "quality_tier", None):
+        picked["quality_tier"] = args.quality_tier
     from video_studio import cli_rails
 
     rails = cli_rails.RailSession() if cli_rails.is_interactive_tty(args) else None
@@ -113,7 +123,7 @@ def _render(args: argparse.Namespace) -> int:
         on_stage=_on_stage,
         **({"captions": choice} if (choice := _local_caption_choice(args)) is not None else {}),
     )
-    if picked:
+    if "visuals" in picked:
         summary["visuals"] = visuals.provenance()
     if rails is not None:
         rails.end()
@@ -791,6 +801,10 @@ def _make(args: argparse.Namespace) -> int:
         extra["webhook_url"] = args.webhook_url
     if args.visuals:
         extra["visuals"] = args.visuals
+    if getattr(args, "visual_style", None):
+        extra["visual_style"] = args.visual_style
+    if getattr(args, "quality_tier", None):
+        extra["quality_tier"] = args.quality_tier
     if getattr(args, "dry_run", False):
         if getattr(args, "voiceover", None):
             return cli_output.emit_error(
@@ -807,9 +821,20 @@ def _make(args: argparse.Namespace) -> int:
         return render_estimate(est, as_json=cli_output.is_json(args))
     if getattr(args, "voiceover", None):
         extra["voiceover_upload_id"] = _upload_voiceover(c, Path(args.voiceover).expanduser(), _status_console(args))
-    job = c.create_job(
-        args.topic, args.idempotency_key, args.template, **extra, **_voice_kwargs(args), **_caption_kwargs(args)
-    )
+    if getattr(args, "music", None):
+        job = c.create_job_with_options(
+            args.topic,
+            idempotency_key=args.idempotency_key,
+            template=args.template,
+            music=args.music,
+            **extra,
+            **_voice_kwargs(args),
+            **_caption_kwargs(args),
+        )
+    else:
+        job = c.create_job(
+            args.topic, args.idempotency_key, args.template, **extra, **_voice_kwargs(args), **_caption_kwargs(args)
+        )
     if not getattr(args, "wait", True):
         cli_output.emit(
             job,
@@ -1077,8 +1102,47 @@ def _batch(args: argparse.Namespace) -> int:
     console = _console()
     topics = [line.strip() for line in Path(args.file).read_text().splitlines() if line.strip()]
     c = _client()
-    visuals = {"visuals": args.visuals} if args.visuals else {}
-    batch = c.create_batch(args.name or Path(args.file).stem, topics, args.template, **_voice_kwargs(args), **visuals)
+    visuals = {
+        k: v
+        for k, v in (
+            ("visuals", args.visuals),
+            ("visual_style", getattr(args, "visual_style", None)),
+            ("quality_tier", getattr(args, "quality_tier", None)),
+        )
+        if v is not None
+    }
+    preset_id = getattr(args, "preset_id", None)
+    brand_kit_id = getattr(args, "brand_kit_id", None)
+    transition = getattr(args, "transition", None)
+    effects = getattr(args, "effects", None)
+    music = getattr(args, "music", None)
+    caption_kw = (
+        _caption_kwargs(args)
+        if any(getattr(args, k, None) is not None for k in ("caption_style", "caption_font", "caption_emoji"))
+        else {}
+    )
+    use_preset_api = any(x is not None for x in (preset_id, brand_kit_id, transition, effects, music)) or bool(
+        caption_kw
+    )
+    if use_preset_api:
+        tpl_arg = None if ((preset_id or brand_kit_id) and args.template == "bold") else args.template
+        batch = c.create_batch_with_preset(
+            args.name or Path(args.file).stem,
+            topics,
+            preset_id=preset_id,
+            brand_kit_id=brand_kit_id,
+            template=tpl_arg,
+            transition=transition,
+            effects=effects,
+            music=music,
+            **_voice_kwargs(args),
+            **visuals,
+            **caption_kw,
+        )
+    else:
+        batch = c.create_batch(
+            args.name or Path(args.file).stem, topics, args.template, **_voice_kwargs(args), **visuals
+        )
     if not getattr(args, "wait", True):
         cli_output.emit(
             batch,
@@ -1573,6 +1637,24 @@ def _stats(args: argparse.Namespace) -> int:
         for name, v in sorted(s["by_template"].items()):
             by.add_row(name, str(v["jobs"]), str(v["succeeded"]), f"{v['rendered_seconds']:.0f}")
         console.print(by)
+        posts = s.get("posts") or []
+        if posts:
+            pt = Table(title="Published posts")
+            for col in ("publication", "platform", "views", "watch s", "likes", "engagement", "ctr"):
+                pt.add_column(col)
+            for p in posts:
+                eng = "n/a" if p.get("engagement_rate") is None else f"{p['engagement_rate']:.1%}"
+                ctr = "n/a" if p.get("ctr") is None else f"{p['ctr']:.1%}"
+                pt.add_row(
+                    str(p["publication_id"]),
+                    str(p["platform"]),
+                    str(p.get("views", 0)),
+                    f"{float(p.get('watch_seconds', 0.0)):.1f}",
+                    str(p.get("likes", 0)),
+                    eng,
+                    ctr,
+                )
+            console.print(pt)
 
     cli_output.emit(s, _render_human, args=args)
     return 0
@@ -1598,8 +1680,8 @@ def _templates(args: argparse.Namespace) -> int:
     rows = _client().templates()
     cli_output.emit_table(
         rows,
-        ("id", "name", "description"),
-        lambda tpl: (tpl["id"], tpl["name"], tpl["description"]),
+        ("id", "origin", "name", "description"),
+        lambda tpl: (tpl["id"], tpl.get("origin", "builtin"), tpl["name"], tpl["description"]),
         title="Templates",
         args=args,
     )
@@ -1660,6 +1742,15 @@ def _add_visuals_arg(p: argparse.ArgumentParser) -> None:
         "--visuals",
         choices=("ai", "stock"),
         help="ai = paid AI images and clips; stock = free Pexels/Pixabay (default: the server's, see `visuals`)",
+    )
+    p.add_argument(
+        "--visual-style",
+        help="visual style preset slug or custom id (e.g. anime, watercolor, claymation, cinematic)",
+    )
+    p.add_argument(
+        "--quality-tier",
+        choices=("standard", "high", "ultra"),
+        help="fal.ai model quality tier: standard, high, or ultra (see `visual-styles tiers`)",
     )
 
 
@@ -2261,6 +2352,7 @@ def _register_groups(sub: argparse._SubParsersAction) -> None:
         importlib.import_module(f"video_studio.cli_{name}").register(sub)
     importlib.import_module("video_studio.cli_output").register(sub)
     importlib.import_module("video_studio.cli_core_extra").register(sub)
+    importlib.import_module("video_studio.cli_custom_templates").register(sub)
     importlib.import_module("video_studio.cli_job_events").register(sub)
     importlib.import_module("video_studio.cli_chunk_bench").register(sub)
 
@@ -2607,6 +2699,7 @@ def build_parser() -> argparse.ArgumentParser:
         "name such as fade, slideup, circleopen (list: `video-studio transitions`)",
     )
     p.add_argument("--no-effects", action="store_true", help="no grade, texture, music or SFX from the effects pack")
+    p.add_argument("--music", help="music track id from effects pack, or 'none' to disable music bed")
     _add_voice_args(p)
     _add_caption_args(p)
     _add_visuals_arg(p)
@@ -2660,8 +2753,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("batch", help="Render one video per line of a text file, with a live table")
     p.add_argument("file")
     p.add_argument("--name")
-    p.add_argument("--template", default="bold", help="template id, or auto")
+    p.add_argument("--template", default="bold", help="template id (built-in or custom), or auto")
+    p.add_argument("--preset-id", help="saved preset id from `video-studio presets list`")
+    p.add_argument("--brand-kit-id", help="saved brand kit id from `video-studio presets list --kind brand_kit`")
+    p.add_argument("--transition", help="scene transition id (auto, none, film-burn, xfade, ...)")
+    p.add_argument("--effects", action=argparse.BooleanOptionalAction, default=None, help="effects pack on/off")
+    p.add_argument("--music", help="music track id or 'none'")
     _add_voice_args(p)
+    _add_caption_args(p)
     _add_visuals_arg(p)
     p.add_argument("--download", action="store_true")
     p.add_argument("--out", default="videos")

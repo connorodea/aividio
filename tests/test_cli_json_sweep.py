@@ -329,6 +329,30 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json={"files": {"output.mp4": "https://api.example/v1/media/out"}})
         if path.endswith("/webhook"):
             return httpx.Response(200, json={"url": "https://hook.example", "status": "delivered", "attempts": 1})
+        if path.endswith("/scenes"):
+            if method == "GET":
+                return httpx.Response(
+                    200,
+                    json={
+                        "job_id": job_obj["id"],
+                        "duration_ms": 6000,
+                        "width": 1080,
+                        "height": 1920,
+                        "fps": 30,
+                        "scenes": [],
+                    },
+                )
+            return httpx.Response(202, json=job_obj)
+        if path.endswith("/versions"):
+            return httpx.Response(
+                200,
+                json={
+                    "job_id": job_obj["id"],
+                    "root_job_id": job_obj["id"],
+                    "hash_chain_verified": True,
+                    "versions": [],
+                },
+            )
         if path.endswith(("/cancel", "/purge", "/edits", "/exports", "/translate")):
             return httpx.Response(200, json=job_obj)
         return httpx.Response(200, json=job_obj)
@@ -367,8 +391,127 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
         return httpx.Response(201, json={"secret": "whsec_new", "created_at": "2026-12-10T00:00:00Z"})
 
     # Experiments, Analytics, Recommendation, Templates, Transitions, Voices, Caption Styles, Visuals
+    if path.startswith("/v1/experiments/") and path.endswith("/publications"):
+        if method == "POST":
+            return httpx.Response(
+                201,
+                json={
+                    "publication_id": "33333333-3333-4333-8333-333333333333",
+                    "experiment_id": "44444444-4444-4444-8444-444444444444",
+                    "variant_key": "A",
+                    "platform": "youtube",
+                    "external_post_id": "yt_abc123",
+                    "post_url": None,
+                    "job_id": job_obj["id"],
+                    "title": "Tides A",
+                    "state": "published",
+                    "last_synced_at": None,
+                    "last_sync_error": None,
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "experiment_id": "44444444-4444-4444-8444-444444444444",
+                "publications": [],
+                "synced_post_totals": {
+                    "views": 0,
+                    "watch_seconds": 0.0,
+                    "avg_watch_s": None,
+                    "likes": 0,
+                    "comments": 0,
+                    "shares": 0,
+                    "impressions": None,
+                    "ctr": None,
+                    "engagement_rate": None,
+                    "by_variant": {},
+                },
+            },
+        )
+    if path.startswith("/v1/experiments/") and path.endswith("/sync-analytics"):
+        return httpx.Response(
+            200,
+            json={
+                "experiment_id": "44444444-4444-4444-8444-444444444444",
+                "dry_run": True,
+                "start_date": "2026-11-13",
+                "end_date": "2026-12-13",
+                "targeted_count": 0,
+                "synced_count": 0,
+                "failed_count": 0,
+                "targets": [],
+                "outcomes": [],
+                "experiment": exp_obj,
+            },
+        )
     if path == "/v1/experiments" or path.startswith("/v1/experiments/"):
         return httpx.Response(200, json=exp_obj)
+    if path == "/v1/analytics/posts/sync":
+        return httpx.Response(
+            200,
+            json={
+                "dry_run": True,
+                "start_date": "2026-11-13",
+                "end_date": "2026-12-13",
+                "targeted_count": 0,
+                "synced_count": 0,
+                "failed_count": 0,
+                "targets": [],
+                "outcomes": [],
+            },
+        )
+    if path.startswith("/v1/analytics/posts/"):
+        return httpx.Response(
+            200,
+            json={
+                "window_days": 30,
+                "publication_id": "33333333-3333-4333-8333-333333333333",
+                "platform": "youtube",
+                "external_post_id": "yt_abc123",
+                "post_url": None,
+                "job_id": job_obj["id"],
+                "experiment_id": None,
+                "variant_key": None,
+                "title": "Tides A",
+                "state": "published",
+                "last_synced_at": None,
+                "last_sync_error": None,
+                "totals": {
+                    "views": 100,
+                    "watch_seconds": 450.0,
+                    "avg_watch_s": 4.5,
+                    "likes": 10,
+                    "comments": 2,
+                    "shares": 1,
+                    "impressions": 500,
+                    "ctr": 0.2,
+                    "engagement_rate": 0.13,
+                },
+                "daily": [],
+            },
+        )
+    if path == "/v1/analytics/posts":
+        return httpx.Response(
+            200,
+            json={
+                "window_days": 30,
+                "platform": None,
+                "posts": [],
+                "totals": {
+                    "views": 0,
+                    "watch_seconds": 0.0,
+                    "avg_watch_s": None,
+                    "likes": 0,
+                    "comments": 0,
+                    "shares": 0,
+                    "impressions": None,
+                    "ctr": None,
+                    "engagement_rate": None,
+                },
+                "by_platform": {},
+                "daily": [],
+            },
+        )
     if path == "/v1/analytics":
         return httpx.Response(
             200,
@@ -392,7 +535,34 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
             json={"template": "bold", "confidence": "high", "reason": "wins", "scores": {}},
         )
     if path == "/v1/templates":
-        return httpx.Response(200, json=[{"id": "bold", "name": "Bold", "description": "Bold look"}])
+        tpl = {
+            "id": "bold",
+            "origin": "builtin",
+            "name": "Bold",
+            "description": "Bold look",
+            "caption_style": {"font_size": 68, "text_color": "#FFFFFF"},
+            "voice": None,
+            "preview_url": "/v1/templates/bold/preview.png",
+            "preview_sha256": "0" * 64,
+            "preview_dimensions": [540, 960],
+        }
+        return httpx.Response(200 if method == "GET" else 201, json=[tpl] if method == "GET" else tpl)
+    if path.startswith("/v1/templates/"):
+        if path.endswith("/preview.png"):
+            return httpx.Response(200, content=b"\x89PNG\r\n\x1a\n", headers={"content-type": "image/png"})
+        tpl = {
+            "id": "solaris",
+            "origin": "tenant",
+            "name": "Solaris",
+            "description": "Custom look",
+            "caption_style": {"font_size": 76, "text_color": "#FFD166"},
+            "voice": "af_heart",
+            "transition": "wipeleft",
+            "preview_url": "/v1/templates/solaris/preview.png",
+            "preview_sha256": "1" * 64,
+            "preview_dimensions": [540, 960],
+        }
+        return httpx.Response(200, json=tpl)
     if path == "/v1/transitions":
         return httpx.Response(200, json=[{"id": "fade", "kind": "xfade", "name": "Fade"}])
     if path == "/v1/voices":
@@ -499,6 +669,8 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=[preset_obj] if method == "GET" else preset_obj)
     if path.startswith("/v1/presets/"):
         return httpx.Response(200, json=preset_obj)
+    if path.startswith("/v1/jobs/") and path.endswith("/preset"):
+        return httpx.Response(201, json=preset_obj)
     if path == "/v1/voicebox":
         if method == "DELETE":
             return httpx.Response(204)
@@ -962,6 +1134,40 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
     if path.endswith("/dub"):
         return httpx.Response(202, json=job_obj)
 
+    # Auto B-roll compositor (VS-08-003)
+    if path == "/v1/broll/layouts":
+        return httpx.Response(
+            200, json=[{"id": "full", "aliases": ["cover"], "description": "Full-frame cover cutaway."}]
+        )
+    if path == "/v1/broll/plan":
+        return httpx.Response(
+            200,
+            json={
+                "upload_id": "11111111-2222-4333-8444-555555555555",
+                "duration_ms": 9000,
+                "frequency": 40,
+                "default_layout": "full",
+                "insert_count": 0,
+                "coverage_ms": 0,
+                "coverage_pct": 0.0,
+                "planned": [],
+            },
+        )
+    if path == "/v1/broll/jobs":
+        return httpx.Response(202, json=job_obj)
+    if path.startswith("/v1/broll/jobs/") and path.endswith("/manifest"):
+        return httpx.Response(
+            200,
+            json={
+                "job_id": "22222222-3333-4444-8555-666666666666",
+                "source_upload_id": "11111111-2222-4333-8444-555555555555",
+                "frequency": 40,
+                "duration_ms": 9000,
+                "insert_count": 0,
+                "inserts": [],
+            },
+        )
+
     # Declarative timeline renders
     if path == "/v1/schemas/render-spec/1":
         return httpx.Response(200, json={"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"})
@@ -1368,6 +1574,324 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
     if path.startswith("/v1/jobs/") and path.endswith("/transcript/cuts"):
         return httpx.Response(202, json={**job_obj, "kind": "transcript_cut", "source_job_id": job_obj["id"]})
 
+    # Visual style presets & model quality tiers (VS-08-012)
+    if path == "/v1/visual-styles":
+        style_row = {
+            "id": "vs1",
+            "slug": "studio-noir",
+            "name": "Studio Noir",
+            "description": "High-contrast noir ink",
+            "prompt_suffix": "chiaroscuro noir ink illustration",
+            "negative_prompt": "pastel",
+            "default_quality_tier": "high",
+            "origin": "tenant",
+            "created_at": "2026-12-13T00:00:00Z",
+            "updated_at": "2026-12-13T00:00:00Z",
+        }
+        if method == "POST":
+            return httpx.Response(201, json=style_row)
+        return httpx.Response(
+            200,
+            json={
+                "default_quality_tier": "standard",
+                "fal_max_usd_per_job": 0.25,
+                "styles": [style_row],
+                "tiers": [
+                    {
+                        "id": "standard",
+                        "name": "Standard",
+                        "description": "Fast models",
+                        "image_model": "fal-ai/flux/schnell",
+                        "video_model": "fal-ai/ltx-video",
+                        "image_price_per_megapixel_usd": 0.003,
+                        "video_price_usd": 0.02,
+                        "max_usd_per_job": 0.25,
+                        "allowed_on_plan": True,
+                    }
+                ],
+            },
+        )
+    if path.startswith("/v1/visual-styles/"):
+        return httpx.Response(
+            200,
+            json={
+                "id": "vs1",
+                "slug": "studio-noir",
+                "name": "Studio Noir",
+                "description": "High-contrast noir ink",
+                "prompt_suffix": "chiaroscuro noir ink illustration",
+                "negative_prompt": "pastel",
+                "default_quality_tier": "high",
+                "origin": "tenant",
+                "created_at": "2026-12-13T00:00:00Z",
+                "updated_at": "2026-12-13T00:00:00Z",
+            },
+        )
+    if path == "/v1/team/workspace":
+        return httpx.Response(
+            200,
+            json={
+                "tenant_id": "t1",
+                "name": "Acme",
+                "plan": "business",
+                "billing_status": "active",
+                "role": "owner",
+                "member_count": 2,
+                "pending_invite_count": 1,
+                "active_session_count": 1,
+                "oidc_configured": True,
+                "oidc_enabled": True,
+                "oidc_slug": "acme",
+            },
+        )
+    if path == "/v1/auth/workspaces":
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "tenant_id": "t1",
+                    "name": "Acme",
+                    "plan": "business",
+                    "billing_status": "active",
+                    "role": "owner",
+                    "current": True,
+                }
+            ],
+        )
+    if path.startswith("/v1/team/members"):
+        member = {
+            "id": "m1",
+            "user_id": "u1",
+            "email": "owner@acme.com",
+            "display_name": "Owner",
+            "role": "owner",
+            "email_verified": True,
+            "created_at": "2026-12-10T00:00:00Z",
+            "updated_at": "2026-12-10T00:00:00Z",
+        }
+        return httpx.Response(200, json=[member] if path == "/v1/team/members" else member)
+    if path.startswith("/v1/team/invites"):
+        invite = {
+            "id": "inv1",
+            "tenant_id": "t1",
+            "email": "dev@acme.com",
+            "role": "editor",
+            "status": "pending",
+            "invited_by_user_id": "u1",
+            "created_at": "2026-12-10T00:00:00Z",
+            "expires_at": "2026-12-17T00:00:00Z",
+            "accepted_at": None,
+            "revoked_at": None,
+        }
+        if method == "POST":
+            return httpx.Response(
+                201,
+                json={
+                    **invite,
+                    "invite_token": "vsi_tok_1234567890123456",
+                    "invite_url": "https://studio.aividio.com/invites/accept?token=vsi_tok_1234567890123456",
+                },
+            )
+        return httpx.Response(200, json=[invite] if path == "/v1/team/invites" else invite)
+    if path == "/v1/auth/invites/accept":
+        return httpx.Response(
+            200,
+            json={
+                "tenant_id": "t1",
+                "name": "Acme",
+                "plan": "business",
+                "status": "active",
+                "billing_status": "active",
+                "active": True,
+                "pricing_url": "https://studio.aividio.com/pricing",
+                "auth_method": "session",
+                "role": "editor",
+                "user_id": "u2",
+                "email": "dev@acme.com",
+                "email_verified": True,
+            },
+        )
+    if path == "/v1/auth/sessions/revoke-all":
+        return httpx.Response(200, json={"ok": True, "revoked": 1})
+    if path.startswith("/v1/auth/sessions"):
+        sess = {
+            "id": "s1",
+            "tenant_id": "t1",
+            "user_id": "u1",
+            "email": "owner@acme.com",
+            "role": "owner",
+            "auth_method": "api_key",
+            "user_agent": "pytest",
+            "ip_address": "127.0.0.1",
+            "created_at": "2026-12-10T00:00:00Z",
+            "last_seen_at": "2026-12-10T00:00:00Z",
+            "expires_at": "2026-12-17T00:00:00Z",
+            "revoked_at": None,
+            "active": True,
+            "current": True,
+        }
+        if method == "POST":
+            return httpx.Response(201, json=sess)
+        return httpx.Response(200, json=[sess] if path == "/v1/auth/sessions" else sess)
+    if path == "/v1/team/sso/oidc":
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(
+            200,
+            json={
+                "id": "oidc1",
+                "tenant_id": "t1",
+                "slug": "acme",
+                "issuer": "https://idp.acme.com",
+                "client_id": "vs-client",
+                "has_client_secret": True,
+                "authorization_endpoint": None,
+                "token_endpoint": None,
+                "jwks_uri": None,
+                "userinfo_endpoint": None,
+                "scopes": "openid email profile",
+                "allowed_domains": ["acme.com"],
+                "default_role": "viewer",
+                "auto_provision": True,
+                "enabled": True,
+                "callback_url": "https://studio.aividio.com/auth/oidc/acme/callback",
+                "created_at": "2026-12-10T00:00:00Z",
+                "updated_at": "2026-12-10T00:00:00Z",
+            },
+        )
+    if path.startswith("/v1/auth/oidc/") and path.endswith("/start"):
+        return httpx.Response(
+            200,
+            json={
+                "authorization_url": "https://idp.acme.com/authorize?state=st1",
+                "state": "st1",
+                "expires_at": "2026-12-10T00:10:00Z",
+                "slug": "acme",
+            },
+        )
+    # General research sources & originality (VS-12-005)
+    research_src = {
+        "id": "11111111-2222-4333-8444-555555555555",
+        "source_id": "web:sweep-1",
+        "channel_profile_id": None,
+        "kind": "web_page",
+        "url": "https://reuters.com/article",
+        "title": "Sweep Article",
+        "content_sha256": "a" * 64,
+        "fetched_at": "2026-12-13T00:00:00Z",
+        "published_at": None,
+        "body_length": 20,
+        "created_at": "2026-12-13T00:00:00Z",
+    }
+    if path == "/v1/research/sources/fetch":
+        return httpx.Response(201, json={"kind": "web_page", "count": 1, "sources": [research_src]})
+    if path == "/v1/research/sources":
+        return httpx.Response(200, json=[research_src])
+    if path.startswith("/v1/research/sources/"):
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json={**research_src, "body": "Sweep article body."})
+    if path == "/v1/research/claims/verify":
+        return httpx.Response(
+            200,
+            json={
+                "passed": True,
+                "verified_count": 1,
+                "rejected_count": 0,
+                "verified_links": [
+                    {
+                        "claim_text": "Fact",
+                        "source_id": "web:sweep-1",
+                        "url": "https://reuters.com/article",
+                        "excerpt": "Sweep article body.",
+                        "content_sha256": "a" * 64,
+                        "retrieved_at": "2026-12-13T00:00:00Z",
+                    }
+                ],
+                "rejected_claims": [],
+            },
+        )
+    if path == "/v1/research/originality/check":
+        return httpx.Response(
+            200,
+            json={
+                "passed": True,
+                "max_script_similarity": 0.0,
+                "max_title_similarity": 0.0,
+                "max_hook_similarity": 0.0,
+                "max_source_containment": 0.0,
+                "overlapping_claims": [],
+                "matched_video_ids": [],
+                "reasons": [],
+                "history_checked_count": 0,
+                "sources_checked_count": 0,
+            },
+        )
+    # Repeatable Playwright demo capture (VS-12-006)
+    if path == "/v1/demo-captures/fixture":
+        return httpx.Response(
+            200,
+            json={
+                "seed": 42,
+                "workspace_name": "Northstar Studio",
+                "operator_email": "demo@synthetic.invalid",
+                "projects": [],
+                "ui_elements": [],
+            },
+        )
+    if path == "/v1/demo-captures/script":
+        return httpx.Response(200, json={"script": "// demo.mjs\n", "script_sha256": "a" * 64})
+    if path == "/v1/demo-captures/plan-crop":
+        return httpx.Response(
+            200,
+            json={
+                "all_controls_in_frame": True,
+                "crop_windows": [
+                    {"crop_x": 0, "crop_y": 0, "scaled_w": 1080, "scaled_h": 1920, "control_in_frame_ratio": 1.0}
+                ],
+            },
+        )
+    if path == "/v1/demo-captures/runs" and method == "POST":
+        return httpx.Response(
+            200,
+            json={"run_id": "demo_run_1", "status": "succeeded", "seed": 42, "title": "Sweep Demo", "artifacts": []},
+        )
+    if path == "/v1/demo-captures/runs" and method == "GET":
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "run_id": "demo_run_1",
+                    "status": "succeeded",
+                    "seed": 42,
+                    "title": "Sweep Demo",
+                    "has_vertical_mp4": True,
+                    "has_landscape_mp4": True,
+                }
+            ],
+        )
+    if path == "/v1/demo-captures/runs/demo_run_1":
+        return httpx.Response(
+            200,
+            json={
+                "run_id": "demo_run_1",
+                "status": "succeeded",
+                "seed": 42,
+                "title": "Sweep Demo",
+                "artifacts": ["demo_vertical_1080x1920.mp4"],
+            },
+        )
+    if path == "/v1/demo-captures/runs/demo_run_1/timeline":
+        return httpx.Response(
+            200, json={"width": 1080, "height": 1920, "fps": 30, "duration_ms": 4000, "assets": [], "items": []}
+        )
+    if path == "/v1/demo-captures/runs/demo_run_1/verify":
+        return httpx.Response(
+            200, json={"ok": True, "run_id": "demo_run_1", "vertical": {"width": 1080, "height": 1920}}
+        )
+    if path.startswith("/v1/demo-captures/runs/demo_run_1/artifacts/"):
+        return httpx.Response(200, content=b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 16)
+
     # Fallback for any other JSON route
     return httpx.Response(200, json={"ok": True, "path": path})
 
@@ -1432,6 +1956,18 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("stats", lambda f: ["stats", "--json"]),
     ("recommend", lambda f: ["recommend", "--json"]),
     ("templates", lambda f: ["templates", "--json"]),
+    ("custom-templates list", lambda f: ["custom-templates", "list", "--json"]),
+    ("custom-templates show", lambda f: ["custom-templates", "show", "solaris", "--json"]),
+    (
+        "custom-templates create",
+        lambda f: ["custom-templates", "create", "solaris", "--name", "Solaris", "--description", "Custom", "--json"],
+    ),
+    ("custom-templates update", lambda f: ["custom-templates", "update", "solaris", "--name", "Solaris2", "--json"]),
+    ("custom-templates delete", lambda f: ["custom-templates", "delete", "solaris", "--yes", "--json"]),
+    (
+        "custom-templates preview",
+        lambda f: ["custom-templates", "preview", "solaris", "--out", str(f["out"] / "tpl.png"), "--json"],
+    ),
     ("transitions", lambda f: ["transitions", "--json"]),
     ("voices", lambda f: ["voices", "--json"]),
     ("caption-styles", lambda f: ["caption-styles", "--json"]),
@@ -1456,6 +1992,10 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("publications cancel", lambda f: ["publications", "cancel", "p1", "--json"]),
     ("publications resolve", lambda f: ["publications", "resolve", "p1", "--confirmed-absent", "--json"]),
     ("social accounts list", lambda f: ["social", "accounts", "list", "--channel", CH_ID, "--json"]),
+    (
+        "social accounts show",
+        lambda f: ["social", "accounts", "show", "--channel", CH_ID, "--platform", "tiktok", "--json"],
+    ),
     (
         "social accounts connect",
         lambda f: [
@@ -1486,6 +2026,33 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     (
         "social post schedule",
         lambda f: ["social", "post", "schedule", "p1", "--at", "2026-11-02T09:00:00-07:00", "--json"],
+    ),
+    ("post-analytics stats", lambda f: ["post-analytics", "stats", "--days", "14", "--json"]),
+    (
+        "post-analytics show",
+        lambda f: ["post-analytics", "show", "33333333-3333-4333-8333-333333333333", "--json"],
+    ),
+    ("post-analytics sync", lambda f: ["post-analytics", "sync", "--dry-run", "--json"]),
+    (
+        "post-analytics bind",
+        lambda f: [
+            "post-analytics",
+            "bind",
+            "44444444-4444-4444-8444-444444444444",
+            "--publication",
+            "33333333-3333-4333-8333-333333333333",
+            "--variant",
+            "A",
+            "--json",
+        ],
+    ),
+    (
+        "post-analytics list-experiment",
+        lambda f: ["post-analytics", "list-experiment", "44444444-4444-4444-8444-444444444444", "--json"],
+    ),
+    (
+        "post-analytics sync-experiment",
+        lambda f: ["post-analytics", "sync-experiment", "44444444-4444-4444-8444-444444444444", "--dry-run", "--json"],
     ),
     ("watch", lambda f: ["watch", "j1", "--json"]),
     ("show", lambda f: ["show", "j1", "--out", str(f["out"]), "--json"]),
@@ -1834,6 +2401,7 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("presets create", lambda f: ["presets", "create", "Bold", "--template", "bold", "--json"]),
     ("presets update", lambda f: ["presets", "update", "pr1", "--name", "Bold2", "--json"]),
     ("presets delete", lambda f: ["presets", "delete", "pr1", "--yes", "--json"]),
+    ("presets save-from-job", lambda f: ["presets", "save-from-job", "j1", "Saved From Job", "--json"]),
     ("scripts create", lambda f: ["scripts", "create", "Ocean tides", "--json"]),
     ("batches show", lambda f: ["batches", "show", "b1", "--json"]),
     ("voicebox show", lambda f: ["voicebox", "show", "--json"]),
@@ -2035,6 +2603,34 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
             "--json",
         ],
     ),
+    # Team workspaces, invites, server-side sessions, OIDC SSO
+    ("team workspace", lambda f: ["team", "workspace", "--json"]),
+    ("team workspaces", lambda f: ["team", "workspaces", "--json"]),
+    ("team members list", lambda f: ["team", "members", "list", "--json"]),
+    ("team members show", lambda f: ["team", "members", "show", "u1", "--json"]),
+    ("team members set-role", lambda f: ["team", "members", "set-role", "u1", "--role", "editor", "--json"]),
+    ("team members remove", lambda f: ["team", "members", "remove", "u1", "--yes", "--json"]),
+    (
+        "team invites create",
+        lambda f: ["team", "invites", "create", "--email", "dev@acme.com", "--role", "editor", "--json"],
+    ),
+    ("team invites list", lambda f: ["team", "invites", "list", "--json"]),
+    ("team invites show", lambda f: ["team", "invites", "show", "inv1", "--json"]),
+    ("team invites revoke", lambda f: ["team", "invites", "revoke", "inv1", "--yes", "--json"]),
+    (
+        "team invites accept",
+        lambda f: [
+            "team",
+            "invites",
+            "accept",
+            "--token",
+            "vsi_tok_1234567890123456",
+            "--password",
+            "secret-pass-123",
+            "--yes",
+            "--json",
+        ],
+    ),
     # Tenant media library
     ("media list", lambda f: ["media", "list", "--json"]),
     (
@@ -2108,6 +2704,116 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
         "brand-kits delete",
         lambda f: ["brand-kits", "delete", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--yes", "--json"],
     ),
+    # Per-job visual style presets & quality tiers (VS-08-012)
+    ("visual-styles list", lambda f: ["visual-styles", "list", "--json"]),
+    ("visual-styles tiers", lambda f: ["visual-styles", "tiers", "--json"]),
+    ("visual-styles show", lambda f: ["visual-styles", "show", "studio-noir", "--json"]),
+    (
+        "visual-styles create",
+        lambda f: [
+            "visual-styles",
+            "create",
+            "studio-noir",
+            "--name",
+            "Studio Noir",
+            "--prompt-suffix",
+            "chiaroscuro noir ink",
+            "--json",
+        ],
+    ),
+    (
+        "sources fetch",
+        lambda f: ["sources", "fetch", "https://reuters.com/article", "--allow-domain", "reuters.com", "--json"],
+    ),
+    ("sources list", lambda f: ["sources", "list", "--json"]),
+    ("sources show", lambda f: ["sources", "show", "web:sweep-1", "--json"]),
+    ("sources delete", lambda f: ["sources", "delete", "web:sweep-1", "--yes", "--json"]),
+    (
+        "sources verify-claims",
+        lambda f: [
+            "sources",
+            "verify-claims",
+            "--claims-json",
+            '[{"claim_text":"Fact","source_id":"web:sweep-1","excerpt":"Sweep article body."}]',
+            "--json",
+        ],
+    ),
+    (
+        "visual-styles update",
+        lambda f: ["visual-styles", "update", "studio-noir", "--name", "Noir Updated", "--json"],
+    ),
+    ("visual-styles delete", lambda f: ["visual-styles", "delete", "studio-noir", "--yes", "--json"]),
+    # Auto B-roll compositor (VS-08-003)
+    ("broll layouts", lambda f: ["broll", "layouts", "--json"]),
+    ("broll plan", lambda f: ["broll", "plan", "11111111-2222-4333-8444-555555555555", "--json"]),
+    ("broll compose", lambda f: ["broll", "compose", "11111111-2222-4333-8444-555555555555", "--json"]),
+    ("broll manifest", lambda f: ["broll", "manifest", "22222222-3333-4444-8555-666666666666", "--json"]),
+    # Scene editor (VS-08-004)
+    ("scene-editor list", lambda f: ["scene-editor", "list", "j1", "--json"]),
+    ("scene-editor reorder", lambda f: ["scene-editor", "reorder", "j1", "--order", "1,0", "--yes", "--json"]),
+    (
+        "scene-editor replace",
+        lambda f: ["scene-editor", "replace", "j1", "--scene", "0", "--upload-id", "u1", "--yes", "--json"],
+    ),
+    (
+        "scene-editor regenerate",
+        lambda f: ["scene-editor", "regenerate", "j1", "--scene", "0", "--prompt", "Sunset waves", "--yes", "--json"],
+    ),
+    (
+        "scene-editor edit",
+        lambda f: ["scene-editor", "edit", "j1", "--ops", '[{"op":"reorder","order":[1,0]}]', "--yes", "--json"],
+    ),
+    ("scene-editor versions", lambda f: ["scene-editor", "versions", "j1", "--json"]),
+    ("team sessions create", lambda f: ["team", "sessions", "create", "--json"]),
+    ("team sessions list", lambda f: ["team", "sessions", "list", "--json"]),
+    ("team sessions revoke", lambda f: ["team", "sessions", "revoke", "s1", "--yes", "--json"]),
+    ("team sessions revoke-all", lambda f: ["team", "sessions", "revoke-all", "--yes", "--json"]),
+    ("team sso show", lambda f: ["team", "sso", "show", "--json"]),
+    (
+        "team sso set",
+        lambda f: [
+            "team",
+            "sso",
+            "set",
+            "--slug",
+            "acme",
+            "--issuer",
+            "https://idp.acme.com",
+            "--client-id",
+            "vs-client",
+            "--allowed-domain",
+            "acme.com",
+            "--json",
+        ],
+    ),
+    ("team sso delete", lambda f: ["team", "sso", "delete", "--yes", "--json"]),
+    ("team sso start", lambda f: ["team", "sso", "start", "--slug", "acme", "--json"]),
+    (
+        "sources check-originality",
+        lambda f: ["sources", "check-originality", "--title", "Fresh", "--script", "Original text.", "--json"],
+    ),
+    # Repeatable Playwright demo capture (VS-12-006)
+    ("demo-capture fixture", lambda f: ["demo-capture", "fixture", "--seed", "42", "--json"]),
+    ("demo-capture script", lambda f: ["demo-capture", "script", "--seed", "42", "--json"]),
+    ("demo-capture plan-crop", lambda f: ["demo-capture", "plan-crop", "--boxes-file", str(f["demo_boxes"]), "--json"]),
+    ("demo-capture run", lambda f: ["demo-capture", "run", "--seed", "42", "--json"]),
+    ("demo-capture list", lambda f: ["demo-capture", "list", "--json"]),
+    ("demo-capture show", lambda f: ["demo-capture", "show", "demo_run_1", "--json"]),
+    ("demo-capture timeline", lambda f: ["demo-capture", "timeline", "demo_run_1", "--json"]),
+    ("demo-capture verify", lambda f: ["demo-capture", "verify", "demo_run_1", "--json"]),
+    (
+        "demo-capture download",
+        lambda f: [
+            "demo-capture",
+            "download",
+            "demo_run_1",
+            "demo_vertical_1080x1920.mp4",
+            "-o",
+            str(f["dl"]),
+            "--yes",
+            "--json",
+        ],
+    ),
 ]
 
 
@@ -2172,6 +2878,8 @@ def sweep_env(monkeypatch, tmp_path):
     template_rows_file.write_text(json.dumps([{"title": "Hi"}]), encoding="utf-8")
     logo_png = tmp_path / "logo.png"
     logo_png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+    demo_boxes = tmp_path / "demo-boxes.json"
+    demo_boxes.write_text(json.dumps([{"x": 100, "y": 100, "width": 200, "height": 48}]), encoding="utf-8")
     out_dir = tmp_path / "out"
     out_dir.mkdir()
     return {
@@ -2195,6 +2903,7 @@ def sweep_env(monkeypatch, tmp_path):
         "preview": tmp_path / "preview.png",
         "dl": tmp_path / "downloaded.bin",
         "token": token,
+        "demo_boxes": demo_boxes,
     }
 
 

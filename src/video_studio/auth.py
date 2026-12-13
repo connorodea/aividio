@@ -15,7 +15,16 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from video_studio.config import Settings
-from video_studio.db import AuthToken, User, UserSession, hash_key, utcnow
+from video_studio.db import (
+    TEAM_ROLES,
+    ApiKey,
+    AuthToken,
+    User,
+    UserSession,
+    WorkspaceMembership,
+    hash_key,
+    utcnow,
+)
 
 log = logging.getLogger(__name__)
 
@@ -87,19 +96,71 @@ def verify_password(password: str, stored_hash: str | None) -> bool:
     return matched if stored_hash is not None else False
 
 
-def create_user_session(db: Session, user: User, ttl_s: int) -> tuple[UserSession, str]:
+def create_user_session(
+    db: Session,
+    user: User | None,
+    ttl_s: int,
+    *,
+    tenant_id: uuid.UUID | None = None,
+    api_key_id: uuid.UUID | None = None,
+    auth_method: str = "password",
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> tuple[UserSession, str]:
+    resolved_tenant_id = tenant_id or (user.tenant_id if user is not None else None)
+    if resolved_tenant_id is None:
+        raise ValueError("tenant_id or user is required to create a session")
     raw = "vss_" + secrets.token_urlsafe(32)
     now = utcnow()
     sess = UserSession(
-        user_id=user.id,
-        tenant_id=user.tenant_id,
+        user_id=user.id if user is not None else None,
+        tenant_id=resolved_tenant_id,
+        api_key_id=api_key_id,
+        auth_method=auth_method,
+        user_agent=(user_agent or "")[:255] or None,
+        ip_address=(ip_address or "")[:64] or None,
         token_hash=hash_key(raw),
         created_at=now,
+        last_seen_at=now,
         expires_at=now + timedelta(seconds=ttl_s),
     )
     db.add(sess)
     db.flush()
     return sess, raw
+
+
+def resolve_session_role(db: Session, sess: UserSession) -> str | None:
+    """Resolve the active workspace role for a server-side session, or None if access was revoked."""
+    if sess.api_key_id is not None:
+        key = db.get(ApiKey, sess.api_key_id)
+        if key is None or key.revoked_at is not None or key.tenant_id != sess.tenant_id:
+            return None
+        role = key.role if key.role in TEAM_ROLES else "owner"
+        if sess.user_id is None:
+            return role
+    if sess.user_id is not None:
+        membership = db.execute(
+            select(WorkspaceMembership).where(
+                WorkspaceMembership.tenant_id == sess.tenant_id,
+                WorkspaceMembership.user_id == sess.user_id,
+            )
+        ).scalar_one_or_none()
+        if membership is not None:
+            return membership.role if membership.role in TEAM_ROLES else "viewer"
+        # Backward compatibility for pre-membership users whose primary tenant matches the session.
+        user = db.get(User, sess.user_id)
+        if user is None:
+            return None
+        has_any_membership = (
+            db.execute(
+                select(WorkspaceMembership.id).where(WorkspaceMembership.user_id == sess.user_id).limit(1)
+            ).scalar_one_or_none()
+            is not None
+        )
+        if not has_any_membership and user.tenant_id == sess.tenant_id:
+            return user.role if user.role in TEAM_ROLES else "owner"
+        return None
+    return None
 
 
 def lookup_active_session(db: Session, raw_token: str) -> UserSession | None:
@@ -118,6 +179,8 @@ def lookup_active_session(db: Session, raw_token: str) -> UserSession | None:
     if expires.tzinfo is None:
         now = now.replace(tzinfo=None)
     if expires <= now:
+        return None
+    if resolve_session_role(db, sess) is None:
         return None
     return sess
 
@@ -246,6 +309,12 @@ def deliver_auth_email(
             body_text = (
                 "Someone tried to create a Video Studio account with this email address. "
                 f"You already have an account — sign in or reset your password here:\n\n{link}\n"
+            )
+        elif kind == "team_invite":
+            subject = "You have been invited to a Video Studio workspace"
+            body_text = (
+                "You were invited to join a Video Studio team workspace. "
+                f"Accept your invitation using this link:\n\n{link}\n"
             )
         else:
             subject = "Reset your Video Studio password"

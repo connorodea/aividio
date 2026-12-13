@@ -207,4 +207,112 @@ def test_the_api_names_the_platform_on_a_post(client, tenants):
     pid = _post(client, h, _job(tenant_a, uuid.UUID(ch)), platform="tiktok").json()["id"]
     with session_scope() as db:
         assert db.get(Publication, uuid.UUID(pid)).platform == "tiktok"
-    assert social.ALL_PLATFORMS >= {"tiktok", "instagram"}
+    assert social.ALL_PLATFORMS >= {"tiktok", "instagram", "x", "linkedin"}
+
+
+# --- X and LinkedIn over HTTP + tenant isolation (VS-09-001) --------------------------------------------------------
+
+LI_ORG = "urn:li:organization:987654321"
+LI_PERSON = "urn:li:person:AbCdEf1234"
+
+
+def test_x_and_linkedin_account_connect_show_list_and_disconnect(client, tenants):
+    _, h, ch = tenants["a"]
+    # X rejects account_id and accepts valid handle
+    bad_x = _connect(client, h, ch, platform="x", account_name="studio_x", account_id="123")
+    assert bad_x.status_code == 422 and TOKEN not in bad_x.text
+    ok_x = _connect(client, h, ch, platform="x", account_name="studio_x")
+    assert ok_x.status_code == 200 and ok_x.json()["platform"] == "x" and TOKEN not in ok_x.text
+
+    # LinkedIn requires valid author URN
+    bad_li = _connect(client, h, ch, platform="linkedin", account_name="acme-video")
+    assert bad_li.status_code == 422 and "author URN" in bad_li.text and TOKEN not in bad_li.text
+    bad_li2 = _connect(client, h, ch, platform="linkedin", account_name="acme-video", account_id="12345")
+    assert bad_li2.status_code == 422 and TOKEN not in bad_li2.text
+    ok_li = _connect(client, h, ch, platform="linkedin", account_name="acme-video", account_id=LI_ORG)
+    assert ok_li.status_code == 200 and ok_li.json()["account_id"] == LI_ORG and TOKEN not in ok_li.text
+
+    # Show + list return both without tokens
+    assert client.get(_account_path(ch, "x"), headers=h).json()["account_name"] == "studio_x"
+    assert client.get(_account_path(ch, "linkedin"), headers=h).json()["account_id"] == LI_ORG
+    listed = client.get(f"/v1/channels/{ch}/platforms", headers=h).json()
+    assert [a["platform"] for a in listed] == ["linkedin", "x"] and TOKEN not in str(listed)
+
+    assert client.delete(_account_path(ch, "x"), headers=h).json()["disconnected"] is True
+    assert client.get(_account_path(ch, "x"), headers=h).status_code == 404
+
+
+def test_x_and_linkedin_posts_draft_privacy_patch_filter_and_approve(client, tenants):
+    tenant_a, h, ch = tenants["a"]
+    _connect(client, h, ch, platform="x", account_name="studio_x")
+    _connect(client, h, ch, platform="linkedin", account_name="acme-video", account_id=LI_PERSON)
+
+    job = _job(tenant_a, uuid.UUID(ch))
+    # Private posts are refused for both X and LinkedIn
+    assert _post(client, h, job, platform="x", privacy="private").status_code == 422
+    assert _post(client, h, job, platform="linkedin", privacy="private").status_code == 422
+
+    x_pub = _post(client, h, job, platform="x", privacy="public", title="Ship day").json()
+    li_pub = _post(client, h, job, platform="linkedin", privacy="public", title="Ship day").json()
+    assert x_pub["platform"] == "x" and x_pub["metadata"]["destination_account"] == "studio_x"
+    assert li_pub["platform"] == "linkedin" and li_pub["metadata"]["destination_account_id"] == LI_PERSON
+
+    # PATCH changing privacy to private is refused
+    assert client.patch(f"/v1/publications/{x_pub['id']}", json={"privacy": "private"}, headers=h).status_code == 409
+    assert client.patch(f"/v1/publications/{li_pub['id']}", json={"privacy": "unlisted"}, headers=h).status_code == 409
+
+    # Platform filters return only matching posts
+    assert [p["id"] for p in client.get("/v1/publications?platform=x", headers=h).json()] == [x_pub["id"]]
+    assert [p["id"] for p in client.get("/v1/publications?platform=linkedin", headers=h).json()] == [li_pub["id"]]
+
+    # Submit + approve both
+    for pub in (x_pub, li_pub):
+        assert client.post(f"/v1/publications/{pub['id']}/submit", headers=h).json()["state"] == "awaiting_review"
+        approved = client.post(
+            f"/v1/publications/{pub['id']}/approve",
+            json={"metadata_version": pub["metadata_version"], "artifact_sha256": pub["artifact_sha256"]},
+            headers=h,
+        )
+        assert approved.status_code == 200 and approved.json()["state"] == "approved"
+
+
+@pytest.mark.parametrize(
+    ("platform", "account_name", "account_id"), [("x", "studio_x", None), ("linkedin", "acme", LI_ORG)]
+)
+def test_another_tenants_key_gets_404_for_x_and_linkedin_resources(client, tenants, platform, account_name, account_id):
+    tenant_a, ha, ch = tenants["a"]
+    tenant_b, hb, _ = tenants["b"]
+    assert (
+        _connect(client, ha, ch, platform=platform, account_name=account_name, account_id=account_id).status_code == 200
+    )
+    job_a = _job(tenant_a, uuid.UUID(ch))
+    pub = _post(client, ha, job_a, platform=platform, privacy="public").json()
+    pid = pub["id"]
+
+    # Account routes -> 404 for tenant B
+    assert client.get(f"/v1/channels/{ch}/platforms", headers=hb).status_code == 404
+    assert client.get(_account_path(ch, platform), headers=hb).status_code == 404
+    assert (
+        _connect(client, hb, ch, platform=platform, account_name=account_name, account_id=account_id).status_code == 404
+    )
+    assert client.delete(_account_path(ch, platform), headers=hb).status_code == 404
+
+    # Publication routes -> 404 (or empty list) for tenant B
+    job_b = _job(tenant_b, None)
+    assert _post(client, hb, job_b, channel_id=ch, platform=platform, privacy="public").status_code == 404
+    assert client.get(f"/v1/publications/{pid}", headers=hb).status_code == 404
+    assert client.patch(f"/v1/publications/{pid}", json={"title": "hijack"}, headers=hb).status_code == 404
+    assert client.post(f"/v1/publications/{pid}/submit", headers=hb).status_code == 404
+    assert (
+        client.post(
+            f"/v1/publications/{pid}/approve",
+            json={"metadata_version": pub["metadata_version"], "artifact_sha256": pub["artifact_sha256"]},
+            headers=hb,
+        ).status_code
+        == 404
+    )
+    assert client.post(f"/v1/publications/{pid}/cancel", headers=hb).status_code == 404
+    assert client.get(f"/v1/publications?platform={platform}", headers=hb).json() == []
+    # Owner's account and post are completely intact
+    assert client.get(_account_path(ch, platform), headers=ha).json()["account_name"] == account_name
+    assert client.get(f"/v1/publications/{pid}", headers=ha).json()["state"] == "draft"

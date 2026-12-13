@@ -4,7 +4,7 @@ import secrets
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import lru_cache
 
 from sqlalchemy import (
@@ -12,6 +12,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Enum,
     Float,
@@ -65,6 +66,9 @@ TERMINAL = {JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED}
 
 
 BILLING_STATUSES = frozenset({"pending_payment", "active", "past_due", "cancelled"})
+TEAM_ROLES = ("owner", "editor", "viewer")
+TEAM_ROLE_RANK = {"viewer": 1, "editor": 2, "owner": 3}
+TEAM_INVITE_STATUSES = frozenset({"pending", "accepted", "revoked"})
 
 
 class Tenant(Base):
@@ -128,7 +132,9 @@ class ApiKey(Base):
     __tablename__ = "api_keys"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    role: Mapped[str] = mapped_column(String(16), default="owner", server_default="owner")
     stage_webhooks: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -141,6 +147,8 @@ class User(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
+    display_name: Mapped[str | None] = mapped_column(String(200))
+    role: Mapped[str] = mapped_column(String(16), default="owner", server_default="owner")
     password_hash: Mapped[str] = mapped_column(Text)
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -152,12 +160,115 @@ class UserSession(Base):
 
     __tablename__ = "user_sessions"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    api_key_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"), index=True)
+    auth_method: Mapped[str] = mapped_column(String(24), default="password", server_default="password")
+    user_agent: Mapped[str | None] = mapped_column(String(255))
+    ip_address: Mapped[str | None] = mapped_column(String(64))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WorkspaceMembership(Base):
+    """Per-tenant team membership assigning a user an owner, editor, or viewer role."""
+
+    __tablename__ = "workspace_memberships"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "user_id", name="uq_workspace_memberships_tenant_user"),
+        CheckConstraint("role IN ('owner', 'editor', 'viewer')", name="valid_role"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(16), default="viewer", server_default="viewer")
+    invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class TeamInvite(Base):
+    """Single-use expiring email invitation to join a tenant workspace with a specific role."""
+
+    __tablename__ = "team_invites"
+    __table_args__ = (
+        CheckConstraint("role IN ('owner', 'editor', 'viewer')", name="valid_role"),
+        CheckConstraint("status IN ('pending', 'accepted', 'revoked')", name="valid_status"),
+        Index("ix_team_invites_tenant_email", "tenant_id", "email"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(320))
+    role: Mapped[str] = mapped_column(String(16), default="editor", server_default="editor")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OidcProvider(Base):
+    """Per-tenant OIDC SSO configuration (business plan only; client_secret is sealed at rest)."""
+
+    __tablename__ = "oidc_providers"
+    __table_args__ = (CheckConstraint("default_role IN ('owner', 'editor', 'viewer')", name="valid_default_role"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), unique=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    issuer: Mapped[str] = mapped_column(String(512))
+    client_id: Mapped[str] = mapped_column(String(255))
+    client_secret_sealed: Mapped[str | None] = mapped_column(Text)
+    authorization_endpoint: Mapped[str | None] = mapped_column(String(512))
+    token_endpoint: Mapped[str | None] = mapped_column(String(512))
+    jwks_uri: Mapped[str | None] = mapped_column(String(512))
+    userinfo_endpoint: Mapped[str | None] = mapped_column(String(512))
+    scopes: Mapped[str] = mapped_column(
+        String(255), default="openid email profile", server_default="openid email profile"
+    )
+    allowed_domains: Mapped[list] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), default=list)
+    default_role: Mapped[str] = mapped_column(String(16), default="viewer", server_default="viewer")
+    auto_provision: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class OidcAuthState(Base):
+    """Short-lived single-use PKCE + state + nonce record for OIDC login callbacks."""
+
+    __tablename__ = "oidc_auth_states"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    state_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    nonce: Mapped[str] = mapped_column(String(128))
+    code_verifier: Mapped[str] = mapped_column(String(128))
+    redirect_uri: Mapped[str] = mapped_column(String(512))
+    return_to: Mapped[str | None] = mapped_column(String(512))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserOidcIdentity(Base):
+    """Binds a tenant + OIDC (issuer, subject) pair to a Video Studio user account."""
+
+    __tablename__ = "user_oidc_identities"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "issuer", "subject", name="uq_user_oidc_identities_tenant_iss_sub"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    issuer: Mapped[str] = mapped_column(String(512))
+    subject: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class AuthToken(Base):
@@ -1357,6 +1468,95 @@ class RenderTemplateBatch(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class VisualStylePreset(Base):
+    """Tenant-owned custom visual style preset mapped to fal.ai image/video prompts (VS-08-012)."""
+
+    __tablename__ = "visual_style_presets"
+    __table_args__ = (UniqueConstraint("tenant_id", "slug", name="uq_visual_style_presets_tenant_slug"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    slug: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    prompt_suffix: Mapped[str] = mapped_column(String(500))
+    negative_prompt: Mapped[str | None] = mapped_column(String(500))
+    default_quality_tier: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PostAnalyticsLink(Base):
+    """Links a tenant's published post to an experiment variant (explicitly or after sync) and records sync status."""
+
+    __tablename__ = "post_analytics_links"
+    __table_args__ = (Index("ix_post_analytics_links_tenant_exp", "tenant_id", "experiment_id"),)
+    publication_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("publications.id", ondelete="CASCADE"), primary_key=True
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    experiment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("experiments.id", ondelete="SET NULL"), index=True
+    )
+    variant_key: Mapped[str | None] = mapped_column(String(1))
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_sync_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PostMetricSnapshot(Base):
+    """Idempotent daily post metrics pulled from YouTube, TikTok, or Instagram (VS-09-002)."""
+
+    __tablename__ = "post_metric_snapshots"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "publication_id", "metric_date", name="uq_post_metric_snapshots_tenant_pub_day"),
+        Index("ix_post_metric_snapshots_tenant_date", "tenant_id", "metric_date"),
+        Index("ix_post_metric_snapshots_tenant_exp", "tenant_id", "experiment_id", "variant_key"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    publication_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("publications.id", ondelete="CASCADE"), index=True)
+    experiment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("experiments.id", ondelete="SET NULL"), index=True
+    )
+    variant_key: Mapped[str | None] = mapped_column(String(1))
+    platform: Mapped[str] = mapped_column(String(32))
+    external_post_id: Mapped[str] = mapped_column(String(128))
+    metric_date: Mapped[date] = mapped_column(Date)
+    views: Mapped[int] = mapped_column(Integer)
+    watch_seconds: Mapped[float] = mapped_column(Float)
+    likes: Mapped[int] = mapped_column(Integer)
+    comments: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    shares: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    impressions: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(16), default="auto_sync", server_default="auto_sync")
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ResearchSource(Base):
+    """Tenant-owned fetched web page or RSS/Atom feed entry with canonical SHA-256 checksum (VS-12-005)."""
+
+    __tablename__ = "research_sources"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "source_id", name="uq_research_sources_tenant_source_id"),
+        Index("ix_research_sources_tenant_created", "tenant_id", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    channel_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("channel_profiles.id", ondelete="SET NULL"), index=True
+    )
+    source_id: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[str] = mapped_column(String(24))
+    url: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    published_at: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 @lru_cache
 def get_engine() -> Engine:
     settings = get_settings()
@@ -1423,10 +1623,18 @@ def create_tenant(db: Session, name: str, plan: str = "free", *, billing_status:
     return tenant, raw
 
 
-def create_api_key(db: Session, tenant_id: uuid.UUID) -> tuple[ApiKey, str]:
+def create_api_key(
+    db: Session,
+    tenant_id: uuid.UUID,
+    *,
+    role: str = "owner",
+    user_id: uuid.UUID | None = None,
+) -> tuple[ApiKey, str]:
     """Add one API key to a tenant. The raw key is returned once; only its SHA-256 is stored."""
+    if role not in TEAM_ROLES:
+        raise ValueError(f"unknown role {role!r}; choose one of {', '.join(TEAM_ROLES)}")
     raw = API_KEY_PREFIX + secrets.token_urlsafe(32)
-    key = ApiKey(tenant_id=tenant_id, key_hash=hash_key(raw))
+    key = ApiKey(tenant_id=tenant_id, user_id=user_id, role=role, key_hash=hash_key(raw))
     db.add(key)
     db.flush()
     return key, raw

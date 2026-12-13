@@ -328,10 +328,11 @@ TRANSITIONS: tuple[str, ...] = ("auto", "none", *PACK_TRANSITIONS, *XFADE_TRANSI
 
 
 class Look(BaseModel, frozen=True):
-    """Per-job look options on top of the template (POST /v1/jobs `transition`, `effects`)."""
+    """Per-job look options on top of the template (POST /v1/jobs `transition`, `effects`, `music`)."""
 
     transition: str = "auto"
     effects: bool = True
+    music: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[a-z0-9][a-z0-9._-]{0,127}$")
 
     @field_validator("transition")
     @classmethod
@@ -354,6 +355,11 @@ def resolve_look(template: Template, look: Look | None = None) -> tuple[EffectsS
     """The effects spec to plan from the pack, and the xfade name for cuts the pack does not cover (None = cut)."""
     look = look or Look()
     spec = template.effects if look.effects else None
+    if look.music == "none":
+        spec = spec.model_copy(update={"music": []}) if spec else None
+    elif look.music is not None and look.effects:
+        base = spec or EffectsSpec()
+        spec = base.model_copy(update={"music": [look.music]})
     if look.transition == "none":
         return (spec.model_copy(update={"transitions": []}) if spec else None), None
     if look.transition in PACK_TRANSITIONS:

@@ -1,13 +1,15 @@
-"""Social publishing (VS-07-010): TikTok and Instagram Reels through their official APIs, on the same publication
-records, approval, deduplication and scheduling queue as YouTube (docs/PUBLICATIONS.md, "Social platforms").
+"""Social publishing (VS-07-010, VS-09-001): TikTok, Instagram Reels, X and LinkedIn through their official APIs, on the
+same publication records, approval, deduplication and scheduling queue as YouTube (docs/PUBLICATIONS.md, "Social
+platforms").
 
 * Credentials: one ``ChannelPlatformAccount`` per (channel profile, platform), its access token sealed with
   tenant_secrets. Every read filters on the tenant, so another tenant's key finds nothing (404 at the API).
 * Scheduling: a social record with ``publish_at`` waits in the queue (``publications._due``) until that time, then the
   worker's publish task claims it once. A worker restart changes nothing: the row is in the database.
-* Outcomes: the platform adapters (``tiktok.py``, ``instagram.py``) classify failures the same way the YouTube uploader
-  does, so retry, reconciliation and failure follow ``publications.run_upload``'s rules.
-* No browser automation: the only network calls are the platform's documented HTTP API.
+* Outcomes: the platform adapters (``tiktok.py``, ``instagram.py``, ``x_publisher.py``, ``linkedin.py``) classify
+  failures the same way the YouTube uploader does, so retry, reconciliation and failure follow
+  ``publications.run_upload``'s rules.
+* No browser automation: the only network calls are each platform's documented official HTTP API.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from video_studio.publisher import PublishError, PublishStatus
 from video_studio.tenant_secrets import SecretError, open_, seal
 
 YOUTUBE = "youtube"
-SOCIAL_PLATFORMS = frozenset({"tiktok", "instagram"})
+SOCIAL_PLATFORMS = frozenset({"tiktok", "instagram", "x", "linkedin"})
 ALL_PLATFORMS = frozenset({YOUTUBE}) | SOCIAL_PLATFORMS
 MAX_ATTEMPTS = 5
 MAX_TOKEN_CHARS = 4096
@@ -38,14 +40,22 @@ MAX_TOKEN_CHARS = 4096
 PRIVACY = {
     "tiktok": {"private": "SELF_ONLY", "public": "PUBLIC_TO_EVERYONE"},
     "instagram": {"public": "public"},
+    "x": {"public": "public"},
+    "linkedin": {"public": "PUBLIC"},
 }
-CAPTION_LIMIT = {"tiktok": 2200, "instagram": 2200}
+CAPTION_LIMIT = {"tiktok": 2200, "instagram": 2200, "x": 280, "linkedin": 3000}
 _ACCOUNT_NAME = {
     "tiktok": re.compile(r"^[A-Za-z0-9._]{2,24}$"),
     "instagram": re.compile(r"^[A-Za-z0-9._]{1,30}$"),
+    "x": re.compile(r"^[A-Za-z0-9_]{1,15}$"),
+    "linkedin": re.compile(r"^[A-Za-z0-9._-]{1,64}$"),
 }
 _ACCOUNT_ID = re.compile(r"^[0-9]{1,32}$")
+_LINKEDIN_AUTHOR_URN = re.compile(r"^urn:li:(person|organization):[A-Za-z0-9_-]{1,40}$")
+_LINKEDIN_POST_URN = re.compile(r"^urn:li:(share|ugcPost):[A-Za-z0-9_-]{1,64}$")
 _TIKTOK_URL = "https://www.tiktok.com/@{handle}/video/{post_id}"
+_X_URL = "https://x.com/{handle}/status/{post_id}"
+_LINKEDIN_URL = "https://www.linkedin.com/feed/update/{post_id}/"
 _POLL_BATCH = 50
 
 
@@ -58,7 +68,7 @@ def label(platform: str) -> str:
 
 
 def validate_account(platform: str, account_name: str, account_id: str | None) -> str | None:
-    """The account id to store (None for TikTok). Raises SocialError for a platform or handle that cannot work."""
+    """The account id to store (None for TikTok and X). Raises SocialError for a platform or handle that cannot work."""
     if platform not in SOCIAL_PLATFORMS:
         raise SocialError(f"unsupported platform: choose one of {', '.join(sorted(SOCIAL_PLATFORMS))}")
     if not isinstance(account_name, str) or not _ACCOUNT_NAME[platform].fullmatch(account_name):
@@ -69,8 +79,14 @@ def validate_account(platform: str, account_name: str, account_id: str | None) -
         if not account_id or not _ACCOUNT_ID.fullmatch(account_id):
             raise SocialError("Instagram needs the numeric business account id (--account-id)")
         return account_id
+    if platform == "linkedin":
+        if not account_id or not _LINKEDIN_AUTHOR_URN.fullmatch(account_id):
+            raise SocialError(
+                "LinkedIn needs the author URN (--account-id, e.g. urn:li:person:... or urn:li:organization:...)"
+            )
+        return account_id
     if account_id:
-        raise SocialError("TikTok does not take an account id; give only the account name")
+        raise SocialError(f"{label(platform)} does not take an account id; give only the account name")
     return None
 
 
@@ -189,7 +205,10 @@ def check_create(
 
 def destination_meta(row: ChannelPlatformAccount) -> dict:
     """What a social record stores about its destination, so a later change of account is caught before upload."""
-    return {"destination_account": row.account_name, "destination_platform": row.platform}
+    meta = {"destination_account": row.account_name, "destination_platform": row.platform}
+    if row.account_id is not None:
+        meta["destination_account_id"] = row.account_id
+    return meta
 
 
 def post_url(platform: str, handle: str, status: PublishStatus) -> str | None:
@@ -197,6 +216,15 @@ def post_url(platform: str, handle: str, status: PublishStatus) -> str | None:
         return status.post_url
     if platform == "tiktok" and status.post_id and _ACCOUNT_NAME["tiktok"].fullmatch(handle):
         return _TIKTOK_URL.format(handle=handle, post_id=status.post_id)
+    if (
+        platform == "x"
+        and status.post_id
+        and _ACCOUNT_ID.fullmatch(status.post_id)
+        and _ACCOUNT_NAME["x"].fullmatch(handle)
+    ):
+        return _X_URL.format(handle=handle, post_id=status.post_id)
+    if platform == "linkedin" and status.post_id and _LINKEDIN_POST_URN.fullmatch(status.post_id):
+        return _LINKEDIN_URL.format(post_id=status.post_id)
     return None
 
 
@@ -220,7 +248,13 @@ def _fail(db: Session, pub: Publication, exc: PublishError, now) -> S:
 
 
 def _account_kwargs(platform: str, row: ChannelPlatformAccount) -> dict:
-    return {"account_id": row.account_id} if platform == "instagram" else {}
+    if platform == "instagram":
+        return {"account_id": row.account_id}
+    if platform == "x":
+        return {"handle": row.account_name}
+    if platform == "linkedin":
+        return {"author_urn": row.account_id}
+    return {}
 
 
 def run_upload(
@@ -243,7 +277,14 @@ def run_upload(
         refusal = None
         if not path.is_file() or sha256_file(path) != pub.approved_artifact_sha256:
             refusal = ("artifact_changed", "the video file changed or disappeared after approval")
-        elif row is None or row.account_name != (pub.meta or {}).get("destination_account"):
+        elif (
+            row is None
+            or row.account_name != (pub.meta or {}).get("destination_account")
+            or (
+                "destination_account_id" in (pub.meta or {})
+                and row.account_id != (pub.meta or {}).get("destination_account_id")
+            )
+        ):
             refusal = ("destination_changed", f"the {label(platform)} account for this channel changed after approval")
         elif blocked := scorecard.publication_block(
             get_settings().data_dir, pub.tenant_id, pub.job_id, pub.approved_artifact_sha256 or ""

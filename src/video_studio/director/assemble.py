@@ -137,6 +137,9 @@ def build_timeline(ctx: Ctx, gain_db: float, caption_box: bool, dropped: list[st
                     url=cand.page,
                     author=cand.author,
                     engine=ctx.settings.openrouter_image_model if generated_images.required(ctx) else None,
+                    model=cand.model,
+                    visual_style=cand.visual_style,
+                    quality_tier=cand.quality_tier,
                 ),
             )
         )

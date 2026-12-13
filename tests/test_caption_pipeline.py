@@ -448,6 +448,14 @@ def test_silence_pace_option_is_validated_and_overrides_the_threshold():
 def test_broll_options_default_off_and_reject_unknown_layouts():
     assert cp.CaptionOptions().broll_frequency == 0
     assert cp.CaptionOptions(broll_frequency=40, broll_layout="pip-tr").broll_layout == "pip-tr"
+    assert cp.CaptionOptions(broll_layout="cover").broll_layout == "full"
+    assert cp.CaptionOptions(broll_layout="split_50_50").broll_layout == "split-50"
+    assert cp.CaptionOptions(broll_layout="pip").broll_layout == "pip-br"
+    assert cp.CaptionOptions(broll_layout_cycle=["cover", "split_50_50", "pip"]).broll_layout_cycle == [
+        "full",
+        "split-50",
+        "pip-br",
+    ]
     with pytest.raises(ValidationError):
         cp.CaptionOptions(broll_layout="spiral")
     with pytest.raises(ValidationError):
@@ -513,6 +521,14 @@ def test_pipeline_inserts_broll_and_records_credits(tmp_path):
     assert asked and summary["broll"] == len(asked)
     saved = json.loads((job / "broll.json").read_text())
     assert saved["credits"][0]["license"] == "Pexels License" and saved["slots"][0]["path"] == str(clip)
+    tl_data = json.loads((job / "timeline.json").read_text())
+    broll_assets = [a for a in tl_data["assets"] if a["id"].startswith("broll_")]
+    assert len(broll_assets) == len(asked)
+    assert broll_assets[0]["provenance"]["source"] == "pexels"
+    assert broll_assets[0]["provenance"]["license"] == "Pexels License"
+    assert broll_assets[0]["provenance"]["author"] == "Ann"
+    manifest = json.loads((job / "broll_manifest.json").read_text())
+    assert manifest["insert_count"] == len(asked)
     info = probe(job / "output.mp4")
     assert any(s["codec_type"] == "audio" for s in info["streams"])
 

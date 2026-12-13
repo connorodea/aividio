@@ -110,8 +110,11 @@ def _build_preset_config(args: argparse.Namespace) -> dict[str, Any] | None:
         ("voice", "voice"),
         ("speed", "speed"),
         ("visuals", "visuals"),
+        ("visual_style", "visual_style"),
+        ("quality_tier", "quality_tier"),
         ("transition", "transition"),
         ("effects", "effects"),
+        ("music", "music"),
         ("caption_style", "caption_style"),
         ("caption_font", "caption_font"),
         ("caption_emoji", "caption_emoji"),
@@ -241,6 +244,7 @@ def _add_preset_config_args(p: argparse.ArgumentParser) -> None:
     cli._add_visuals_arg(p)
     p.add_argument("--transition", help="scene transition id (preset only)")
     p.add_argument("--effects", action=argparse.BooleanOptionalAction, default=None, help="effects pack on/off")
+    p.add_argument("--music", help="music track id or 'none' (preset only)")
     cli._add_caption_args(p)
     p.add_argument("--primary-color", help="primary hex color, e.g. #1a2b3c (brand_kit only)")
     p.add_argument("--accent-color", help="accent hex color, e.g. #ff9900 (brand_kit only)")
@@ -730,6 +734,10 @@ def _estimate(args: argparse.Namespace) -> int:
         extra["effects"] = False
     if args.visuals:
         extra["visuals"] = args.visuals
+    if getattr(args, "visual_style", None):
+        extra["visual_style"] = args.visual_style
+    if getattr(args, "quality_tier", None):
+        extra["quality_tier"] = args.quality_tier
     if args.voiceover_upload_id:
         extra["voiceover_upload_id"] = args.voiceover_upload_id
     if args.source_upload_id:

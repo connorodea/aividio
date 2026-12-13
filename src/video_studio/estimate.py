@@ -22,7 +22,7 @@ from video_studio.providers.offline import DeterministicScriptProvider
 from video_studio.quotas import Plan, Usage, check_admission
 from video_studio.research import unresearched_medical
 from video_studio.script_text import parse_script
-from video_studio.templates import get_template
+from video_studio.templates import Template, get_template
 from video_studio.usage import ESTIMATED_VIDEO_SECONDS
 
 
@@ -73,6 +73,7 @@ def _estimate_duration(
     script: str | None,
     speed: float | None,
     template_id: str,
+    template_obj: Template | None = None,
     plan: Plan,
     settings: Settings,
     use_director: bool,
@@ -88,7 +89,7 @@ def _estimate_duration(
             basis=f"uploaded video ({upload_duration_ms / 1000.0:.2f}s, capped at plan max {plan.max_video_seconds}s)",
         )
 
-    tpl = get_template(template_id)
+    tpl = template_obj if template_obj is not None else get_template(template_id)
     if kind == "voiceover":
         if upload_duration_ms is None:
             return DurationEstimateOut(expected_seconds=None, scenes=None, basis="voiceover duration unavailable")
@@ -167,7 +168,16 @@ def _estimate_tts(kind: str, voice: str | None, settings: Settings) -> Component
     )
 
 
-def _estimate_media(kind: str, visuals_used: str, scenes: int | None, settings: Settings) -> ComponentCostOut:
+def _estimate_media(
+    kind: str,
+    visuals_used: str,
+    scenes: int | None,
+    settings: Settings,
+    *,
+    template_id: str = "bold",
+    visual_style: str | None = None,
+    quality_tier: str | None = None,
+) -> ComponentCostOut:
     if kind == "upload":
         return ComponentCostOut(provider="upload", estimated_usd=0.0, max_usd=0.0)
     if visuals_used == "stock":
@@ -194,7 +204,8 @@ def _estimate_media(kind: str, visuals_used: str, scenes: int | None, settings: 
             ),
         )
 
-    if settings.replicate_api_token:
+    prefer_fal = bool(settings.fal_api_key) and (visual_style is not None or quality_tier is not None)
+    if settings.replicate_api_token and not prefer_fal:
         cap = settings.replicate_max_usd_per_job
         if scenes is None:
             return ComponentCostOut(
@@ -208,12 +219,37 @@ def _estimate_media(kind: str, visuals_used: str, scenes: int | None, settings: 
         return ComponentCostOut(provider="replicate", estimated_usd=round(min(raw, cap), 6), max_usd=cap)
 
     if settings.fal_api_key:
-        return ComponentCostOut(
-            provider="fal",
-            estimated_usd=None,
-            max_usd=settings.fal_max_usd_per_job,
-            reason="no unit pricing configured in settings for fal.ai; capped by VS_FAL_MAX_USD_PER_JOB",
-        )
+        from video_studio.providers.fal import _fit_size
+        from video_studio.visual_styles import resolve_quality_tier
+
+        tier_spec = resolve_quality_tier(settings, quality_tier)
+        cap = tier_spec.max_usd_per_job
+        if scenes is None:
+            return ComponentCostOut(
+                provider="fal",
+                estimated_usd=None,
+                max_usd=cap,
+                reason="scene count is unknown until the script is generated; capped by VS_FAL_MAX_USD_PER_JOB",
+            )
+        video_n = min(scenes, settings.fal_video_scenes)
+        image_n = max(0, scenes - video_n)
+        img_unit = tier_spec.image_price_per_megapixel_usd
+        vid_unit = tier_spec.video_price_usd
+        if (image_n > 0 and img_unit is None) or (video_n > 0 and vid_unit is None):
+            return ComponentCostOut(
+                provider="fal",
+                estimated_usd=None,
+                max_usd=cap,
+                reason=(
+                    f"no unit pricing configured in settings for fal.ai tier {tier_spec.id!r}; "
+                    "capped by VS_FAL_MAX_USD_PER_JOB"
+                ),
+            )
+        tpl = get_template(template_id)
+        rw, rh = _fit_size(*tpl.canvas)
+        mp = (rw * rh) / 1_000_000.0
+        raw = image_n * (img_unit or 0.0) * mp + video_n * (vid_unit or 0.0)
+        return ComponentCostOut(provider="fal", estimated_usd=round(min(raw, cap), 6), max_usd=cap)
 
     return ComponentCostOut(
         provider="stock",
@@ -260,6 +296,9 @@ def estimate_job_plan(
     preset_snapshot: dict | None = None,
     brand_kit_snapshot: dict | None = None,
     channel_snapshot: dict | None = None,
+    template_obj: Template | None = None,
+    visual_style: str | None = None,
+    quality_tier: str | None = None,
 ) -> JobEstimateOut:
     """Compute a dry-run estimate of quota, expected duration, and provider cost."""
     if source_upload_id is not None:
@@ -281,6 +320,7 @@ def estimate_job_plan(
         script=script,
         speed=speed,
         template_id=template,
+        template_obj=template_obj,
         plan=plan,
         settings=settings,
         use_director=use_director,
@@ -352,7 +392,15 @@ def estimate_job_plan(
                 ),
             )
 
-        breakdown["media"] = _estimate_media(kind, visuals_used, duration.scenes, settings)
+        breakdown["media"] = _estimate_media(
+            kind,
+            visuals_used,
+            duration.scenes,
+            settings,
+            template_id=template,
+            visual_style=visual_style,
+            quality_tier=quality_tier,
+        )
         breakdown["tts"] = _estimate_tts(kind, voice, settings)
 
         if (
@@ -389,12 +437,25 @@ def estimate_job_plan(
         else:
             breakdown["research"] = ComponentCostOut(provider="none", estimated_usd=0.0, max_usd=0.0)
 
+    from video_studio.visual_styles import resolve_quality_tier
+
+    tier_spec = resolve_quality_tier(settings, quality_tier, plan_name=plan.name) if kind != "upload" else None
     resolved: dict[str, Any] = {
         "kind": kind,
         "template": template,
         "pipeline": "director" if use_director else "legacy",
         "visuals": visuals_used,
         "visuals_warning": vchoice.warning if vchoice is not None else None,
+        "visual_style": visual_style,
+        "quality_tier": tier_spec.id
+        if (tier_spec is not None and (quality_tier is not None or visual_style is not None or settings.fal_api_key))
+        else quality_tier,
+        "fal_image_model": tier_spec.image_model
+        if (tier_spec is not None and (quality_tier is not None or visual_style is not None or settings.fal_api_key))
+        else None,
+        "fal_video_model": tier_spec.video_model
+        if (tier_spec is not None and (quality_tier is not None or visual_style is not None or settings.fal_api_key))
+        else None,
         "voice": voice,
         "speed": speed,
         "preset": preset_snapshot,

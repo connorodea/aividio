@@ -160,6 +160,8 @@ class Client:
         caption_font: str | None = None,
         caption_emoji: bool | None = None,
         visuals: str | None = None,
+        visual_style: str | None = None,
+        quality_tier: str | None = None,
         webhook_url: str | None = None,
         preset_id: str | None = None,
         brand_kit_id: str | None = None,
@@ -169,6 +171,8 @@ class Client:
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
         options = {
             "visuals": visuals,
+            "visual_style": visual_style,
+            "quality_tier": quality_tier,
             "script": script,
             "voice": voice,
             "speed": speed,
@@ -237,6 +241,8 @@ class Client:
         voice: str | None = None,
         speed: float | None = None,
         visuals: str | None = None,
+        visual_style: str | None = None,
+        quality_tier: str | None = None,
         caption_style: str | None = None,
         caption_font: str | None = None,
         caption_emoji: bool | None = None,
@@ -249,6 +255,8 @@ class Client:
             "voice": voice,
             "speed": speed,
             "visuals": visuals,
+            "visual_style": visual_style,
+            "quality_tier": quality_tier,
             "caption_style": caption_style,
             "caption_font": caption_font,
             "caption_emoji": caption_emoji,
@@ -496,9 +504,23 @@ class Client:
         voice: str | None = None,
         speed: float | None = None,
         visuals: str | None = None,
+        visual_style: str | None = None,
+        quality_tier: str | None = None,
     ) -> dict:
         body = {"name": name, "topics": topics, "template": template}
-        body.update({k: v for k, v in (("voice", voice), ("speed", speed), ("visuals", visuals)) if v is not None})
+        body.update(
+            {
+                k: v
+                for k, v in (
+                    ("voice", voice),
+                    ("speed", speed),
+                    ("visuals", visuals),
+                    ("visual_style", visual_style),
+                    ("quality_tier", quality_tier),
+                )
+                if v is not None
+            }
+        )
         return self._check(self.http.post("/v1/batches", json=body))
 
     def batch(self, batch_id: str) -> dict:
@@ -1004,6 +1026,8 @@ class Client:
         caption_font: str | None = None,
         caption_emoji: bool | None = None,
         visuals: str | None = None,
+        visual_style: str | None = None,
+        quality_tier: str | None = None,
         channel_id: str | None = None,
         webhook_url: str | None = None,
         preset_id: str | None = None,
@@ -1013,6 +1037,8 @@ class Client:
         options = {
             "topic": topic,
             "visuals": visuals,
+            "visual_style": visual_style,
+            "quality_tier": quality_tier,
             "script": script,
             "voice": voice,
             "speed": speed,
@@ -3060,3 +3086,677 @@ class Client:
                 timeout=600,
             )
         )
+
+    # ---------- custom templates, save-preset-from-job, and preset-backed batches (VS-08-008) ----------
+
+    def save_preset_from_job(self, job_id: str, name: str, *, overrides: dict | None = None) -> dict:
+        """Save a tenant-owned video job's settings as a named preset (POST /v1/jobs/{id}/preset)."""
+        body: dict = {"name": name}
+        if overrides:
+            body["overrides"] = overrides
+        return self._check(self.http.post(f"/v1/jobs/{quote(str(job_id), safe='')}/preset", json=body))
+
+    def create_batch_with_preset(
+        self,
+        name: str,
+        topics: list[str],
+        *,
+        preset_id: str | None = None,
+        brand_kit_id: str | None = None,
+        template: str | None = None,
+        voice: str | None = None,
+        speed: float | None = None,
+        visuals: str | None = None,
+        transition: str | None = None,
+        effects: bool | None = None,
+        music: str | None = None,
+        caption_style: str | None = None,
+        caption_font: str | None = None,
+        caption_emoji: bool | None = None,
+        visual_style: str | None = None,
+        quality_tier: str | None = None,
+    ) -> dict:
+        """Create a multi-topic batch reusing a saved preset/brand kit and/or full look/caption options."""
+        body: dict = {"name": name, "topics": topics}
+        for key, value in (
+            ("preset_id", preset_id),
+            ("brand_kit_id", brand_kit_id),
+            ("template", template),
+            ("voice", voice),
+            ("speed", speed),
+            ("visuals", visuals),
+            ("transition", transition),
+            ("effects", effects),
+            ("music", music),
+            ("caption_style", caption_style),
+            ("caption_font", caption_font),
+            ("caption_emoji", caption_emoji),
+            ("visual_style", visual_style),
+            ("quality_tier", quality_tier),
+        ):
+            if value is not None:
+                body[key] = value
+        return self._check(self.http.post("/v1/batches", json=body))
+
+    def create_job_with_options(
+        self,
+        topic: str,
+        *,
+        idempotency_key: str | None = None,
+        template: str = "bold",
+        script: str | None = None,
+        voice: str | None = None,
+        speed: float | None = None,
+        transition: str | None = None,
+        effects: bool | None = None,
+        music: str | None = None,
+        voiceover_upload_id: str | None = None,
+        caption_style: str | None = None,
+        caption_font: str | None = None,
+        caption_emoji: bool | None = None,
+        visuals: str | None = None,
+        webhook_url: str | None = None,
+        preset_id: str | None = None,
+        brand_kit_id: str | None = None,
+        visual_style: str | None = None,
+        quality_tier: str | None = None,
+    ) -> dict:
+        """Queue one video job including optional `music` override (POST /v1/jobs)."""
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
+        options = {
+            "visuals": visuals,
+            "script": script,
+            "voice": voice,
+            "speed": speed,
+            "transition": transition,
+            "effects": effects,
+            "music": music,
+            "voiceover_upload_id": voiceover_upload_id,
+            "caption_style": caption_style,
+            "caption_font": caption_font,
+            "caption_emoji": caption_emoji,
+            "webhook_url": webhook_url,
+            "preset_id": preset_id,
+            "brand_kit_id": brand_kit_id,
+            "visual_style": visual_style,
+            "quality_tier": quality_tier,
+        }
+        body: dict = {"topic": topic, **{k: v for k, v in options.items() if v is not None}}
+        if not ((preset_id or brand_kit_id) and template == "bold"):
+            body["template"] = template
+        return self._check(self.http.post("/v1/jobs", json=body, headers=headers))
+
+    def template(self, template_id: str) -> dict:
+        """Fetch one built-in or tenant custom template with preview metadata (GET /v1/templates/{id})."""
+        return self._check(self._get(f"/v1/templates/{quote(str(template_id), safe='')}"))
+
+    def create_template(self, payload: dict) -> dict:
+        """Create a tenant-owned custom video template (POST /v1/templates)."""
+        return self._check(self.http.post("/v1/templates", json=payload))
+
+    def update_template(self, template_id: str, payload: dict) -> dict:
+        """Update a tenant-owned custom video template (PATCH /v1/templates/{id})."""
+        return self._check(self.http.patch(f"/v1/templates/{quote(str(template_id), safe='')}", json=payload))
+
+    def delete_template(self, template_id: str) -> dict:
+        """Delete a tenant-owned custom video template (DELETE /v1/templates/{id})."""
+        return self._check(self.http.delete(f"/v1/templates/{quote(str(template_id), safe='')}"))
+
+    def template_preview(self, template_id: str, dest: Path) -> Path:
+        """Download the PNG preview frame for a built-in or custom template (GET /v1/templates/{id}/preview.png)."""
+        r = self._get(f"/v1/templates/{quote(str(template_id), safe='')}/preview.png")
+        if r.is_error:
+            self._check(r)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(r.content)
+        return dest
+
+    # ---------- visual style presets & quality tiers (VS-08-012) ----------
+
+    def visual_styles(self, *, origin: str | None = None) -> dict:
+        """List built-in and tenant custom visual styles plus fal.ai quality tiers."""
+        params = {"origin": origin} if origin is not None else None
+        return self._check(self._get("/v1/visual-styles", params=params))
+
+    def visual_style(self, style_id: str) -> dict:
+        """Fetch one built-in or tenant-owned visual style preset by slug or UUID."""
+        return self._check(self._get(f"/v1/visual-styles/{quote(str(style_id), safe='')}"))
+
+    def create_visual_style(
+        self,
+        *,
+        slug: str,
+        name: str,
+        prompt_suffix: str,
+        description: str = "",
+        negative_prompt: str | None = None,
+        default_quality_tier: str | None = None,
+    ) -> dict:
+        """Create a tenant-owned custom visual style preset."""
+        body: dict = {
+            "slug": slug,
+            "name": name,
+            "description": description,
+            "prompt_suffix": prompt_suffix,
+        }
+        if negative_prompt is not None:
+            body["negative_prompt"] = negative_prompt
+        if default_quality_tier is not None:
+            body["default_quality_tier"] = default_quality_tier
+        return self._check(self.http.post("/v1/visual-styles", json=body))
+
+    def update_visual_style(self, style_id: str, **fields) -> dict:
+        """Update a tenant-owned custom visual style preset."""
+        return self._check(self.http.patch(f"/v1/visual-styles/{quote(str(style_id), safe='')}", json=fields))
+
+    def delete_visual_style(self, style_id: str) -> dict:
+        """Delete a tenant-owned custom visual style preset."""
+        return self._check(self.http.delete(f"/v1/visual-styles/{quote(str(style_id), safe='')}"))
+
+    # ---------- Auto B-roll (VS-08-003) ----------
+
+    def broll_layouts(self) -> list[dict]:
+        """List supported B-roll layouts and user-facing aliases (GET /v1/broll/layouts)."""
+        return self._check(self._get("/v1/broll/layouts"))
+
+    def plan_broll(
+        self,
+        upload_id: str,
+        *,
+        frequency: int = 40,
+        default_layout: str = "cover",
+        layout_cycle: list[str] | None = None,
+        slot_ms: int = 2400,
+        manual_inserts: list[dict] | None = None,
+        words: list[dict] | None = None,
+    ) -> dict:
+        """Dry-run B-roll planner (POST /v1/broll/plan)."""
+        body: dict = {
+            "upload_id": str(upload_id),
+            "frequency": frequency,
+            "default_layout": default_layout,
+            "slot_ms": slot_ms,
+        }
+        if layout_cycle is not None:
+            body["layout_cycle"] = layout_cycle
+        if manual_inserts is not None:
+            body["manual_inserts"] = manual_inserts
+        if words is not None:
+            body["words"] = words
+        return self._check(self.http.post("/v1/broll/plan", json=body))
+
+    def create_broll_job(
+        self,
+        upload_id: str,
+        *,
+        frequency: int = 40,
+        default_layout: str = "cover",
+        layout_cycle: list[str] | None = None,
+        slot_ms: int = 2400,
+        manual_inserts: list[dict] | None = None,
+        words: list[dict] | None = None,
+        captions: list[dict] | None = None,
+        burn_captions: bool = True,
+        enable_procedural_fallback: bool = True,
+        width: int = 1080,
+        height: int = 1920,
+        fps: int = 30,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue an uploaded-footage auto/manual B-roll compositing job (POST /v1/broll/jobs)."""
+        body: dict = {
+            "upload_id": str(upload_id),
+            "frequency": frequency,
+            "default_layout": default_layout,
+            "slot_ms": slot_ms,
+            "burn_captions": burn_captions,
+            "enable_procedural_fallback": enable_procedural_fallback,
+            "width": width,
+            "height": height,
+            "fps": fps,
+        }
+        if layout_cycle is not None:
+            body["layout_cycle"] = layout_cycle
+        if manual_inserts is not None:
+            body["manual_inserts"] = manual_inserts
+        if words is not None:
+            body["words"] = words
+        if captions is not None:
+            body["captions"] = captions
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post("/v1/broll/jobs", json=body, headers=headers))
+
+    def broll_manifest(self, job_id: str) -> dict:
+        """Inspect inserted B-roll assets, hashes, and provenance for a finished job."""
+        return self._check(self._get(f"/v1/broll/jobs/{quote(str(job_id), safe='')}/manifest"))
+
+    # ---------- Scene editor (VS-08-004) ----------
+
+    def job_scenes(self, job_id: str) -> dict:
+        """List the ordered visual scenes, assets, timings, and captions of a succeeded video job."""
+        return self._check(self.http.get(f"/v1/jobs/{quote(str(job_id), safe='')}/scenes"))
+
+    def edit_job_scenes(
+        self,
+        job_id: str,
+        ops: list[dict],
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Apply atomic scene-level edits (reorder, replace, regenerate) to produce a child job."""
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(
+            self.http.post(
+                f"/v1/jobs/{quote(str(job_id), safe='')}/scenes",
+                json={"ops": ops},
+                headers=headers,
+            )
+        )
+
+    def job_versions(self, job_id: str) -> dict:
+        """Return the ordered version history for a job and its edited child jobs."""
+        return self._check(self.http.get(f"/v1/jobs/{quote(str(job_id), safe='')}/versions"))
+
+    # ---------- team workspaces, invites, server-side sessions, OIDC SSO ----------
+
+    def team_workspace(self) -> dict:
+        """Fetch current workspace summary (role, member/invite/session counts, OIDC status)."""
+        return self._check(self._get("/v1/team/workspace"))
+
+    def team_members(self) -> list[dict]:
+        """List members of the current workspace."""
+        return self._check(self._get("/v1/team/members"))
+
+    def team_member(self, user_id: str) -> dict:
+        """Fetch one member of the current workspace."""
+        return self._check(self._get(f"/v1/team/members/{quote(str(user_id), safe='')}"))
+
+    def update_team_member(
+        self,
+        user_id: str,
+        *,
+        role: str | None = None,
+        display_name: str | None = None,
+    ) -> dict:
+        """Update a workspace member's role or display name (owner only)."""
+        body: dict = {}
+        if role is not None:
+            body["role"] = role
+        if display_name is not None:
+            body["display_name"] = display_name
+        return self._check(self.http.patch(f"/v1/team/members/{quote(str(user_id), safe='')}", json=body))
+
+    def remove_team_member(self, user_id: str) -> dict:
+        """Remove a member from the current workspace and revoke their sessions (owner only)."""
+        return self._check(self.http.delete(f"/v1/team/members/{quote(str(user_id), safe='')}"))
+
+    def create_team_invite(
+        self,
+        email: str,
+        *,
+        role: str = "editor",
+        expires_in_hours: int = 168,
+    ) -> dict:
+        """Invite a user by email to join the current workspace with a role (owner only)."""
+        body = {"email": email, "role": role, "expires_in_hours": expires_in_hours}
+        return self._check(self.http.post("/v1/team/invites", json=body))
+
+    def team_invites(self, *, status: str | None = None) -> list[dict]:
+        """List workspace email invites (owner only)."""
+        params = {"status": status} if status is not None else None
+        return self._check(self._get("/v1/team/invites", params=params))
+
+    def team_invite(self, invite_id: str) -> dict:
+        """Fetch one workspace invite (owner only)."""
+        return self._check(self._get(f"/v1/team/invites/{quote(str(invite_id), safe='')}"))
+
+    def revoke_team_invite(self, invite_id: str) -> dict:
+        """Revoke a pending workspace invite (owner only)."""
+        return self._check(self.http.delete(f"/v1/team/invites/{quote(str(invite_id), safe='')}"))
+
+    def accept_team_invite(
+        self,
+        token: str,
+        *,
+        password: str | None = None,
+        display_name: str | None = None,
+        mint_api_key: bool = False,
+    ) -> dict:
+        """Accept a workspace email invitation token."""
+        body: dict = {"token": token, "mint_api_key": mint_api_key}
+        if password is not None:
+            body["password"] = password
+        if display_name is not None:
+            body["display_name"] = display_name
+        return self._check(self.http.post("/v1/auth/invites/accept", json=body))
+
+    def create_auth_session(self) -> dict:
+        """Exchange the current Bearer API key or session for a server-side session cookie."""
+        return self._check(self.http.post("/v1/auth/sessions"))
+
+    def auth_sessions(self, *, user_id: str | None = None, include_revoked: bool = False) -> list[dict]:
+        """List server-side sessions in the current workspace."""
+        params: dict[str, str] = {}
+        if user_id is not None:
+            params["user_id"] = str(user_id)
+        if include_revoked:
+            params["include_revoked"] = "true"
+        return self._check(self._get("/v1/auth/sessions", params=params or None))
+
+    def revoke_auth_session(self, session_id: str) -> dict:
+        """Revoke one server-side session by id."""
+        return self._check(self.http.delete(f"/v1/auth/sessions/{quote(str(session_id), safe='')}"))
+
+    def revoke_all_auth_sessions(self, *, user_id: str | None = None, all_tenant: bool = False) -> dict:
+        """Revoke all server-side sessions for the caller, a user, or the whole workspace (owner)."""
+        body: dict = {"all_tenant": all_tenant}
+        if user_id is not None:
+            body["user_id"] = str(user_id)
+        return self._check(self.http.post("/v1/auth/sessions/revoke-all", json=body))
+
+    def auth_workspaces(self) -> list[dict]:
+        """List all workspaces the authenticated user belongs to."""
+        return self._check(self._get("/v1/auth/workspaces"))
+
+    def switch_auth_workspace(self, tenant_id: str) -> dict:
+        """Switch the active workspace for a multi-workspace user session."""
+        return self._check(self.http.post("/v1/auth/sessions/switch", json={"tenant_id": str(tenant_id)}))
+
+    def team_oidc_config(self) -> dict:
+        """Read this workspace's OIDC SSO configuration (owner only; secret is never returned)."""
+        return self._check(self._get("/v1/team/sso/oidc"))
+
+    def set_team_oidc_config(self, body: dict) -> dict:
+        """Create or update this workspace's OIDC SSO configuration (business plan, owner only)."""
+        return self._check(self.http.put("/v1/team/sso/oidc", json=body))
+
+    def delete_team_oidc_config(self) -> None:
+        """Delete this workspace's OIDC SSO configuration (owner only)."""
+        r = self.http.delete("/v1/team/sso/oidc")
+        if r.is_error:
+            self._check(r)
+
+    def start_oidc_login(
+        self,
+        slug: str,
+        *,
+        return_to: str | None = None,
+        redirect_uri: str | None = None,
+    ) -> dict:
+        """Initiate an OIDC PKCE login flow for a business-plan workspace."""
+        body: dict = {}
+        if return_to is not None:
+            body["return_to"] = return_to
+        if redirect_uri is not None:
+            body["redirect_uri"] = redirect_uri
+        return self._check(self.http.post(f"/v1/auth/oidc/{quote(slug, safe='')}/start", json=body))
+
+    def complete_oidc_callback(
+        self,
+        slug: str,
+        *,
+        code: str,
+        state: str,
+        mint_api_key: bool = False,
+    ) -> dict:
+        """Complete an OIDC PKCE callback and mint a server-side session."""
+        body = {"code": code, "state": state, "mint_api_key": mint_api_key}
+        return self._check(self.http.post(f"/v1/auth/oidc/{quote(slug, safe='')}/callback", json=body))
+
+    # ---------- Social publishing additions (VS-09-001) ----------
+
+    def social_account(self, channel_id: str, platform: str) -> dict:
+        """Inspect one connected social platform account on a channel (never returns a token)."""
+        return self._check(
+            self._get(f"/v1/channels/{quote(str(channel_id), safe='')}/platforms/{quote(str(platform), safe='')}")
+        )
+
+    # ---------- Post analytics sync & experiment metrics (VS-09-002) ----------
+
+    def post_analytics(self, *, days: int = 30, platform: str | None = None) -> dict:
+        """Per-post views, watch time, engagement, and honest CTR across YouTube, TikTok, and Instagram."""
+        params: dict[str, object] = {"days": days}
+        if platform is not None:
+            params["platform"] = platform
+        return self._check(self._get("/v1/analytics/posts", params=params))
+
+    def post_analytics_item(self, publication_id: str, *, days: int = 30) -> dict:
+        """Aggregated and daily metrics for one published post owned by this tenant."""
+        return self._check(
+            self._get(f"/v1/analytics/posts/{quote(str(publication_id), safe='')}", params={"days": days})
+        )
+
+    def sync_post_analytics(self, body: dict) -> dict:
+        """Pull daily metrics from YouTube/TikTok/Instagram for this tenant's published posts."""
+        return self._check(self.http.post("/v1/analytics/posts/sync", json=body))
+
+    def experiment_publications(self, experiment_id: str) -> dict:
+        """List published posts linked to an experiment's variants with their synced metrics."""
+        return self._check(self._get(f"/v1/experiments/{quote(str(experiment_id), safe='')}/publications"))
+
+    def bind_experiment_publication(self, experiment_id: str, body: dict) -> dict:
+        """Bind a tenant publication to one variant of an A/B experiment."""
+        return self._check(
+            self.http.post(f"/v1/experiments/{quote(str(experiment_id), safe='')}/publications", json=body)
+        )
+
+    def sync_experiment_analytics(self, experiment_id: str, body: dict) -> dict:
+        """Pull platform analytics for an experiment's published variants into A/B observations."""
+        return self._check(
+            self.http.post(f"/v1/experiments/{quote(str(experiment_id), safe='')}/sync-analytics", json=body)
+        )
+
+    # ---------- Repeatable Playwright demo capture (VS-12-006) ----------
+
+    def demo_capture_fixture(self, *, seed: int = 42) -> dict:
+        """Build a deterministic synthetic demo fixture via POST /v1/demo-captures/fixture."""
+        return self._check(self.http.post("/v1/demo-captures/fixture", json={"seed": seed}))
+
+    def demo_capture_script(
+        self,
+        *,
+        seed: int = 42,
+        plan: dict | None = None,
+        step_duration_ms: int = 2000,
+    ) -> dict:
+        """Generate a repeatable Playwright .mjs capture runner via POST /v1/demo-captures/script."""
+        body: dict[str, object] = {"seed": seed, "step_duration_ms": step_duration_ms}
+        if plan is not None:
+            body["plan"] = plan
+        return self._check(self.http.post("/v1/demo-captures/script", json=body))
+
+    def demo_capture_plan_crop(
+        self,
+        boxes: list[dict],
+        *,
+        src_width: int = 1920,
+        src_height: int = 1080,
+        dst_width: int = 1080,
+        dst_height: int = 1920,
+        safe_margin_px: int = 48,
+    ) -> dict:
+        """Compute control-tracked vertical crop windows via POST /v1/demo-captures/plan-crop."""
+        body: dict[str, object] = {
+            "boxes": list(boxes),
+            "src_width": src_width,
+            "src_height": src_height,
+            "dst_width": dst_width,
+            "dst_height": dst_height,
+            "safe_margin_px": safe_margin_px,
+        }
+        return self._check(self.http.post("/v1/demo-captures/plan-crop", json=body))
+
+    def demo_capture_run(
+        self,
+        *,
+        seed: int = 42,
+        plan: dict | None = None,
+        run_id: str | None = None,
+        step_duration_ms: int = 2000,
+        render_landscape: bool = True,
+        safe_margin_px: int = 48,
+        timeout_s: float = 180.0,
+    ) -> dict:
+        """Execute a repeatable synthetic demo capture pipeline via POST /v1/demo-captures/runs."""
+        body: dict[str, object] = {
+            "seed": seed,
+            "step_duration_ms": step_duration_ms,
+            "render_landscape": render_landscape,
+            "safe_margin_px": safe_margin_px,
+        }
+        if plan is not None:
+            body["plan"] = plan
+        if run_id is not None:
+            body["run_id"] = run_id
+        return self._check(self.http.post("/v1/demo-captures/runs", json=body, timeout=max(timeout_s, 30.0)))
+
+    def demo_capture_runs(self, *, limit: int = 50, offset: int = 0) -> list[dict]:
+        """List owned demo capture runs via GET /v1/demo-captures/runs."""
+        return self._check(self._get("/v1/demo-captures/runs", params={"limit": limit, "offset": offset}))
+
+    def demo_capture_get_run(self, run_id: str) -> dict:
+        """Inspect one owned demo capture run via GET /v1/demo-captures/runs/{run_id}."""
+        return self._check(self._get(f"/v1/demo-captures/runs/{quote(str(run_id), safe='')}"))
+
+    def demo_capture_timeline(self, run_id: str, *, variant: str = "vertical") -> dict:
+        """Read canonical Timeline JSON (with Asset Provenance) via GET /v1/demo-captures/runs/{run_id}/timeline."""
+        return self._check(
+            self._get(
+                f"/v1/demo-captures/runs/{quote(str(run_id), safe='')}/timeline",
+                params={"variant": variant},
+            )
+        )
+
+    def demo_capture_verify(self, run_id: str) -> dict:
+        """Read ffprobe/audio/caption/control verification report via GET /v1/demo-captures/runs/{run_id}/verify."""
+        return self._check(self._get(f"/v1/demo-captures/runs/{quote(str(run_id), safe='')}/verify"))
+
+    def demo_capture_download_artifact(self, run_id: str, artifact_name: str, dest: Path) -> Path:
+        """Download one verified artifact from an owned demo capture run."""
+        url = f"/v1/demo-captures/runs/{quote(str(run_id), safe='')}/artifacts/{quote(str(artifact_name), safe='')}"
+        dest_path = Path(dest)
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.http.stream("GET", url) as r:
+            if r.is_error:
+                r.read()
+                self._check(r)
+            part = dest_path.with_suffix(dest_path.suffix + ".part")
+            with part.open("wb") as handle:
+                for chunk in r.iter_bytes():
+                    handle.write(chunk)
+            part.replace(dest_path)
+        return dest_path
+
+    # ---------- General research sources & originality checks (VS-12-005) ----------
+
+    def fetch_research_sources(
+        self,
+        url: str,
+        *,
+        kind: str = "web_page",
+        allowed_domains: list[str] | None = None,
+        channel_id: str | None = None,
+        source_id: str | None = None,
+        max_bytes: int | None = None,
+        max_redirects: int | None = None,
+        timeout_s: float | None = None,
+        max_entries: int | None = None,
+    ) -> dict:
+        """Fetch an approved web page or RSS/Atom feed via POST /v1/research/sources/fetch."""
+        body: dict[str, object] = {"url": url, "kind": kind}
+        if allowed_domains:
+            body["allowed_domains"] = list(allowed_domains)
+        if channel_id is not None:
+            body["channel_id"] = str(channel_id)
+        if source_id is not None:
+            body["source_id"] = source_id
+        if max_bytes is not None:
+            body["max_bytes"] = max_bytes
+        if max_redirects is not None:
+            body["max_redirects"] = max_redirects
+        if timeout_s is not None:
+            body["timeout_s"] = timeout_s
+        if max_entries is not None:
+            body["max_entries"] = max_entries
+        return self._check(self.http.post("/v1/research/sources/fetch", json=body))
+
+    def list_research_sources(
+        self,
+        *,
+        channel_id: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[dict]:
+        """List stored tenant research sources via GET /v1/research/sources."""
+        params: dict[str, object] = {"limit": limit, "offset": offset}
+        if channel_id is not None:
+            params["channel_id"] = str(channel_id)
+        if kind is not None:
+            params["kind"] = kind
+        return self._check(self._get("/v1/research/sources", params=params))
+
+    def get_research_source(self, source_ref: str) -> dict:
+        """Fetch one stored tenant research source (including body) via GET /v1/research/sources/{ref}."""
+        return self._check(self._get(f"/v1/research/sources/{quote(str(source_ref), safe='')}"))
+
+    def delete_research_source(self, source_ref: str) -> dict:
+        """Delete a stored tenant research source via DELETE /v1/research/sources/{ref}."""
+        r = self.http.delete(f"/v1/research/sources/{quote(str(source_ref), safe='')}")
+        if r.status_code == 204:
+            return {"deleted": True, "source_ref": str(source_ref)}
+        return self._check(r)
+
+    def verify_research_claims(
+        self,
+        claims: list[dict],
+        *,
+        source_ids: list[str] | None = None,
+        sources: list[dict] | None = None,
+        strict: bool = False,
+    ) -> dict:
+        """Verify claim-to-source links (excerpts, checksums, retrieval time) via POST /v1/research/claims/verify."""
+        body: dict[str, object] = {"claims": list(claims), "strict": strict}
+        if source_ids:
+            body["source_ids"] = list(source_ids)
+        if sources:
+            body["sources"] = list(sources)
+        return self._check(self.http.post("/v1/research/claims/verify", json=body))
+
+    def check_research_originality(
+        self,
+        *,
+        title: str,
+        script_body: str,
+        hook: str = "",
+        claims: list[str] | None = None,
+        channel_id: str | None = None,
+        history_limit: int | None = None,
+        history: list[dict] | None = None,
+        source_ids: list[str] | None = None,
+        sources: list[dict] | None = None,
+        thresholds: dict | None = None,
+        strict: bool = False,
+    ) -> dict:
+        """Check script originality vs channel history and source documents via POST /v1/research/originality/check."""
+        body: dict[str, object] = {
+            "title": title,
+            "hook": hook,
+            "script_body": script_body,
+            "strict": strict,
+        }
+        if claims:
+            body["claims"] = list(claims)
+        if channel_id is not None:
+            body["channel_id"] = str(channel_id)
+        if history_limit is not None:
+            body["history_limit"] = history_limit
+        if history:
+            body["history"] = list(history)
+        if source_ids:
+            body["source_ids"] = list(source_ids)
+        if sources:
+            body["sources"] = list(sources)
+        if thresholds:
+            body["thresholds"] = dict(thresholds)
+        return self._check(self.http.post("/v1/research/originality/check", json=body))

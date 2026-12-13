@@ -339,3 +339,63 @@ the model to send that caption's present words.
 | `PUT /v1/brand-kits/{kit_id}/font` | none | Uploading a binary `.ttf`/`.otf` font file for a brand kit stays on the CLI (`brand-kits set-font`) and MCP (`upload_brand_kit_font`). |
 | `PUT /v1/brand-kits/{kit_id}/intro` | none | Uploading a binary intro bumper video clip for a brand kit stays on the CLI (`brand-kits set-intro`) and MCP (`upload_brand_kit_intro`). |
 | `PUT /v1/brand-kits/{kit_id}/outro` | none | Uploading a binary outro bumper video clip for a brand kit stays on the CLI (`brand-kits set-outro`) and MCP (`upload_brand_kit_outro`). |
+| `POST /v1/jobs/{job_id}/preset` | none | Saving a finished job's creative settings as a reusable preset is driven via the CLI (`presets save-from-job`) and MCP (`save_preset_from_job`). |
+| `GET /v1/templates/{template_id}` | none | Inspecting a built-in or tenant custom template is exposed via the CLI (`custom-templates show`) and MCP (`get_template`). |
+| `POST /v1/templates` | none | Creating a tenant-owned custom video template is driven via the CLI (`custom-templates create`) and MCP (`create_custom_template`). |
+| `PATCH /v1/templates/{template_id}` | none | Updating a tenant-owned custom video template is driven via the CLI (`custom-templates update`) and MCP (`update_custom_template`). |
+| `DELETE /v1/templates/{template_id}` | none | Deleting a tenant-owned custom video template is driven via the CLI (`custom-templates delete`) and MCP (`delete_custom_template`). |
+| `GET /v1/templates/{template_id}/preview.png` | none | Binary PNG template preview download stays on the CLI (`custom-templates preview`) and MCP (`download_template_preview`). |
+| `GET /v1/visual-styles` | none | Listing built-in and tenant custom visual styles and quality tiers is exposed via the CLI (`visual-styles list`/`tiers`) and MCP (`list_visual_styles`). |
+| `GET /v1/visual-styles/{style_id}` | none | Inspecting one built-in or tenant custom visual style is exposed via the CLI (`visual-styles show`) and MCP (`get_visual_style`). |
+| `POST /v1/visual-styles` | none | Creating a tenant custom visual style preset is driven via the CLI (`visual-styles create`) and MCP (`create_visual_style`). |
+| `PATCH /v1/visual-styles/{style_id}` | none | Updating a tenant custom visual style preset is driven via the CLI (`visual-styles update`) and MCP (`update_visual_style`). |
+| `DELETE /v1/visual-styles/{style_id}` | none | Deleting a tenant custom visual style preset is driven via the CLI (`visual-styles delete`) and MCP (`delete_visual_style`). |
+| `GET /v1/broll/layouts` | none | Listing supported auto B-roll layouts and aliases is exposed via the CLI (`broll layouts`) and MCP (`list_broll_layouts`). |
+| `POST /v1/broll/plan` | none | Dry-run planning of automatic B-roll cutaways is driven via the CLI (`broll plan`) and MCP (`plan_broll_inserts`). |
+| `POST /v1/broll/jobs` | none | Queuing an asynchronous multi-layout B-roll compositor job is driven via the CLI (`broll compose`) and MCP (`create_broll_job`). |
+| `GET /v1/broll/jobs/{job_id}/manifest` | none | Reading the B-roll manifest and timeline provenance for a finished job is exposed via the CLI (`broll manifest`) and MCP (`get_broll_manifest`). |
+| `GET /v1/jobs/{job_id}/scenes` | none | Listing a finished job's scenes, timings, and assets is exposed via the CLI (`scene-editor list`) and MCP (`list_job_scenes`). |
+| `POST /v1/jobs/{job_id}/scenes` | none | Reordering, replacing, or regenerating scenes into a new child job is driven via the CLI (`scene-editor edit`) and MCP (`edit_job_scenes`). |
+| `GET /v1/jobs/{job_id}/versions` | none | Inspecting a job's scene-edit version lineage is exposed via the CLI (`scene-editor versions`) and MCP (`list_job_versions`). |
+| `GET /v1/team/workspace` | none | Workspace summary and RBAC status are exposed via the CLI (`team workspace`) and MCP (`get_team_workspace`); workspace administration stays outside the editing agent. |
+| `GET /v1/team/members` | none | Listing workspace members is exposed via the CLI (`team members list`) and MCP (`list_team_members`); workspace administration stays outside the editing agent. |
+| `GET /v1/team/members/{user_id}` | none | Inspecting one workspace member is exposed via the CLI (`team members show`) and MCP (`get_team_member`); workspace administration stays outside the editing agent. |
+| `PATCH /v1/team/members/{user_id}` | none | Changing member roles is workspace RBAC administration exposed via the CLI (`team members set-role`) and MCP (`update_team_member_role`). |
+| `DELETE /v1/team/members/{user_id}` | none | Removing workspace members is workspace RBAC administration exposed via the CLI (`team members remove`) and MCP (`remove_team_member`). |
+| `POST /v1/team/invites` | none | Issuing single-use workspace invite tokens is credential/access management kept on the CLI (`team invites create`) and dashboard. |
+| `GET /v1/team/invites` | none | Listing workspace invites is exposed via the CLI (`team invites list`) and MCP (`list_team_invites`). |
+| `GET /v1/team/invites/{invite_id}` | none | Inspecting a workspace invite is exposed via the CLI (`team invites show`) and MCP (`get_team_invite`). |
+| `DELETE /v1/team/invites/{invite_id}` | none | Revoking a workspace invite is exposed via the CLI (`team invites revoke`) and MCP (`revoke_team_invite`). |
+| `POST /v1/auth/invites/accept` | none | Accepting an invite token and minting a session is human onboarding kept on the CLI (`team invites accept`) and web auth flow. |
+| `POST /v1/auth/sessions` | none | Minting server-side `vs_session` cookies is session/credential management kept on the CLI (`team sessions create`) and web auth flow. |
+| `GET /v1/auth/sessions` | none | Listing active workspace sessions is exposed via the CLI (`team sessions list`) and MCP (`list_auth_sessions`). |
+| `DELETE /v1/auth/sessions/{session_id}` | none | Revoking a workspace session is exposed via the CLI (`team sessions revoke`) and MCP (`revoke_auth_session`). |
+| `POST /v1/auth/sessions/revoke-all` | none | Bulk session revocation is credential/security management kept on the CLI (`team sessions revoke-all`) and dashboard. |
+| `POST /v1/auth/sessions/switch` | none | Switching the active browser session workspace is interactive session management kept on the web auth flow and CLI. |
+| `GET /v1/auth/workspaces` | none | Listing memberships across workspaces is account navigation kept on the CLI (`team workspaces`) and dashboard. |
+| `GET /v1/team/sso/oidc` | none | Reading non-secret OIDC SSO configuration is exposed via the CLI (`team sso show`) and MCP (`get_team_oidc_config`). |
+| `PUT /v1/team/sso/oidc` | none | Configuring OIDC SSO client secrets is credential management kept on the CLI (`team sso set`) and dashboard. |
+| `DELETE /v1/team/sso/oidc` | none | Deleting OIDC SSO configuration is security/credential management kept on the CLI (`team sso delete`) and dashboard. |
+| `POST /v1/auth/oidc/{slug}/start` | none | Starting an OIDC PKCE login flow is interactive authentication kept on the CLI (`team sso start`) and browser login. |
+| `POST /v1/auth/oidc/{slug}/callback` | none | Completing an OIDC PKCE callback and minting a session cookie is interactive authentication kept on the browser login flow. |
+| `GET /v1/analytics/posts` | none | Per-post analytics across YouTube, TikTok, and Instagram are exposed via the CLI (`post-analytics stats`) and MCP (`get_post_analytics`). |
+| `GET /v1/analytics/posts/{publication_id}` | none | Single-publication analytics breakdown is exposed via the CLI (`post-analytics show`) and MCP (`get_publication_analytics`). |
+| `POST /v1/analytics/posts/sync` | none | Approval-gated live platform analytics sync is driven via the CLI (`post-analytics sync`) and MCP (`sync_post_analytics`). |
+| `GET /v1/experiments/{experiment_id}/publications` | none | Listing publications bound to an A/B experiment is exposed via the CLI (`post-analytics list-experiment`) and MCP (`list_experiment_publications`). |
+| `POST /v1/experiments/{experiment_id}/publications` | none | Binding a published post to an experiment variant is driven via the CLI (`post-analytics bind`) and MCP (`bind_experiment_publication`). |
+| `POST /v1/experiments/{experiment_id}/sync-analytics` | none | Syncing experiment variant metrics is approval-gated and driven via the CLI (`post-analytics sync-experiment`) and MCP (`sync_experiment_analytics`). |
+| `POST /v1/demo-captures/fixture` | none | Building deterministic synthetic Playwright demo fixtures is exposed via the CLI (`demo-capture fixture`) and MCP (`demo_capture_fixture`). |
+| `POST /v1/demo-captures/script` | none | Generating Playwright `.mjs` demo capture runner scripts is exposed via the CLI (`demo-capture script`) and MCP (`demo_capture_script`). |
+| `POST /v1/demo-captures/plan-crop` | none | Planning control-tracked 9:16 vertical crop windows is exposed via the CLI (`demo-capture plan-crop`). |
+| `POST /v1/demo-captures/runs` | none | Running a repeatable synthetic Playwright demo capture is driven via the CLI (`demo-capture run`) and MCP (`demo_capture_run`). |
+| `GET /v1/demo-captures/runs` | none | Listing tenant demo capture runs is exposed via the CLI (`demo-capture list`) and MCP (`list_demo_capture_runs`). |
+| `GET /v1/demo-captures/runs/{run_id}` | none | Inspecting a demo capture run is exposed via the CLI (`demo-capture show`) and MCP (`get_demo_capture_run`). |
+| `GET /v1/demo-captures/runs/{run_id}/timeline` | none | Reading canonical `Timeline` JSON with `Asset` `Provenance` for a demo run is exposed via the CLI (`demo-capture timeline`) and MCP (`get_demo_capture_timeline`). |
+| `GET /v1/demo-captures/runs/{run_id}/verify` | none | Reading ffprobe/audio/caption/framing verification for a demo run is exposed via the CLI (`demo-capture verify`) and MCP (`get_demo_capture_verify`). |
+| `GET /v1/demo-captures/runs/{run_id}/artifacts/{artifact_name}` | none | Binary artifact download for demo capture runs is served via the CLI (`demo-capture download`). |
+| `POST /v1/research/sources/fetch` | none | Fetching approved public HTTPS web pages and RSS/Atom feeds makes outbound network requests and is driven via the CLI (`sources fetch`) and MCP (`fetch_research_sources`). |
+| `GET /v1/research/sources` | none | Listing stored tenant research sources is exposed via the CLI (`sources list`) and MCP (`list_research_sources`). |
+| `GET /v1/research/sources/{source_ref}` | none | Inspecting a stored research source and its SHA-256 checksum is exposed via the CLI (`sources show`) and MCP (`get_research_source`). |
+| `DELETE /v1/research/sources/{source_ref}` | none | Deleting a stored research source is exposed via the CLI (`sources delete`) and MCP (`delete_research_source`). |
+| `POST /v1/research/claims/verify` | none | Verifying claim-to-source links with excerpts and checksums is exposed via the CLI (`sources verify-claims`) and MCP (`verify_research_claims`). |
+| `POST /v1/research/originality/check` | none | Running channel-history repetition and verbatim source-copy originality checks is exposed via the CLI (`sources check-originality`) and MCP (`check_research_originality`). |

@@ -4,8 +4,8 @@ A publication is the durable record of one intent: put one rendered video file o
 (`docs/CHANNELS.md`). Code: `src/video_studio/publications.py`, table `publications` (migration `0023`).
 
 Status: domain layer, HTTP API (`/v1/publications`, `src/video_studio/publication_api.py`; see docs/API.md
-"Publications"), social platforms (TikTok and Instagram Reels, `src/video_studio/social.py`; see "Social platforms"
-below) and the worker loop (Celery task `video_studio.publish_due` plus the periodic pass), off by default
+"Publications"), social platforms (TikTok, Instagram Reels, X and LinkedIn, `src/video_studio/social.py`; see "Social
+platforms" below) and the worker loop (Celery task `video_studio.publish_due` plus the periodic pass), off by default
 behind `VS_PUBLISHING_ENABLED`, and the `video-studio publications` CLI (below). No live YouTube upload has been made with it (blocked on the
 OAuth client, TASK-0002); every YouTube call in the tests is a fake that raises googleapiclient's real `HttpError`.
 
@@ -112,16 +112,18 @@ Approval refuses with the reason; an upload that finds the scorecard no longer p
 with `last_error_kind` `needs_review`. Batches and schedules create publications the same way, so they meet the same
 gate. See docs/CLI.md "Quality scorecard and publish gate".
 
-## Social platforms (TikTok, Instagram Reels)
+## Social platforms (TikTok, Instagram Reels, X, LinkedIn)
 
-VS-07-010 adds two platforms to the same records, approval and queue. Code: `social.py` (accounts, rules, upload,
-status), `tiktok.py` (TikTok Content Posting API, direct post), `instagram.py` (Instagram Graph API, Reels),
-`social_api.py` (accounts over HTTP), `cli_social.py` (`video-studio social`), `mcp_social.py` (MCP tools).
-Migration `social_publish_01` adds `publications.platform`, `publications.post_url`, and the table
-`channel_platform_accounts`.
+VS-07-010 and VS-09-001 add four platforms to the same records, approval and queue. Code: `social.py` (accounts, rules,
+upload, status), `tiktok.py` (TikTok Content Posting API, direct post), `instagram.py` (Instagram Graph API, Reels),
+`x_publisher.py` (X API v2 chunked media upload + `/2/tweets`), `linkedin.py` (LinkedIn Community Management API
+`/rest/videos` + `/rest/posts`), `social_api.py` (accounts over HTTP), `cli_social.py` (`video-studio social`),
+`mcp_social.py` (MCP tools). Migration `social_publish_01` adds `publications.platform`, `publications.post_url`, and
+the table `channel_platform_accounts`.
 
-Official APIs only (docs/MEDIA_RIGHTS.md): TikTok's Content Posting API and the Instagram Graph API's Reels publishing
-flow. No browser automation, no scraping, no unofficial endpoints.
+Official APIs only (docs/MEDIA_RIGHTS.md): TikTok Content Posting API, Instagram Graph API (Reels), X API v2
+(`https://api.x.com/2/...`), and LinkedIn Community Management API (`https://api.linkedin.com/rest/...`). No legacy
+v1.1/v2 endpoints, no browser automation, no scraping, no unofficial endpoints.
 
 ### Accounts (one per channel and platform)
 
@@ -129,7 +131,11 @@ flow. No browser automation, no scraping, no unofficial endpoints.
 video-studio social accounts connect --channel <profile id> --platform tiktok --name creator --token-file ~/tt-token.txt
 video-studio social accounts connect --channel <profile id> --platform instagram --name reelcreator \
   --account-id 17841400000000001 --token-stdin < ~/ig-token.txt
+video-studio social accounts connect --channel <profile id> --platform x --name studio_handle --token-file ~/x-token.txt
+video-studio social accounts connect --channel <profile id> --platform linkedin --name acme-video \
+  --account-id urn:li:organization:123456789 --token-file ~/li-token.txt
 video-studio social accounts list --channel <profile id>
+video-studio social accounts show --channel <profile id> --platform x
 video-studio social accounts disconnect --channel <profile id> --platform tiktok --yes
 ```
 
@@ -142,27 +148,39 @@ returns it. Connecting does not call the platform: a wrong token shows up at upl
   whatever the record says and TikTok refuses what it does not allow.
 - **Instagram Reels**: needs the numeric business account id (`--account-id`). Instagram Reels have no private mode
   through the API, so the record must be `public`.
+- **X (Twitter)**: `account_name` is the X handle (1-15 ASCII letters, digits, `_`, no `@`). Do not pass `--account-id`.
+  Requires an OAuth 2.0 user-context Bearer token with `tweet.write`, `tweet.read` and `media.write` scopes. X API v2
+  posts are always `public`, and post text is clipped to 280 characters. Post URL: `https://x.com/<handle>/status/<id>`.
+- **LinkedIn**: `account_name` is the public vanity/company slug (1-64 characters: letters, digits, `.`, `_`, `-`), and
+  `--account-id` is required as the author URN (`urn:li:person:<id>` or `urn:li:organization:<id>`). Requires an OAuth
+  2.0 Bearer token with `w_member_social` (member) or `w_organization_social` (organization) under the Community
+  Management API. Only `public` (`PUBLIC`) is accepted through the API (commentary clipped to 3000 characters). Post URL:
+  `https://www.linkedin.com/feed/update/<post_urn>/`.
 
 ### Posts
 
 ```bash
 video-studio social post create <job id> --platform tiktok --privacy private --title "..." --next-slot
 video-studio social post create <job id> --platform instagram --privacy public --publish-at 2026-11-02T09:00:00-07:00
+video-studio social post create <job id> --platform x --privacy public --title "Launch day" --next-slot
+video-studio social post create <job id> --platform linkedin --privacy public --title "Product update" --next-slot
 video-studio social post submit <id>
 video-studio social post approve <id> --yes          # sends the metadata version and video sha256 it read
 video-studio social post schedule <id> --at 2026-11-02T09:00:00-07:00   # a change drops an earlier approval
-video-studio social post list --platform tiktok --state published
+video-studio social post list --platform x --state published
 video-studio social post cancel <id> --yes
 ```
 
-| Platform | Privacy accepted | Maps to |
-|---|---|---|
-| `tiktok` | `private` | `SELF_ONLY` |
-| `tiktok` | `public` | `PUBLIC_TO_EVERYONE` |
-| `instagram` | `public` | Reels (no privacy field is sent) |
+| Platform | Privacy accepted | Maps to | Caption limit |
+|---|---|---|---|
+| `tiktok` | `private`, `public` | `SELF_ONLY`, `PUBLIC_TO_EVERYONE` | 2200 UTF-16 units |
+| `instagram` | `public` | Reels (no privacy field is sent) | 2200 UTF-16 units |
+| `x` | `public` | X API v2 public post | 280 UTF-16 units |
+| `linkedin` | `public` | `PUBLIC` (`MAIN_FEED`) | 3000 UTF-16 units |
 
-`unlisted` is refused for both. Captions are the title, then the description, cut to 2200 UTF-16 units (TikTok's
-count). Tags are not sent as hashtags yet.
+`unlisted` is refused for all social platforms; `private` is refused for Instagram, X and LinkedIn (both at creation
+and on `PATCH`). Captions are the title, then the description, clipped to the platform's limit. Tags are not sent as
+hashtags yet.
 
 ### Scheduling queue
 
@@ -201,14 +219,26 @@ post is `processing` until TikTok reports `PUBLISH_COMPLETE`.
 - **Instagram** (`instagram.py`, Graph API `v23.0`): create a Reels container with `upload_type=resumable`, upload
   the bytes to the Graph upload host (no public video URL needed), wait for `status_code=FINISHED` (bounded), publish
   with `media_publish`, then read `permalink`. Errors name Graph's numeric code, never its message.
+- **X** (`x_publisher.py`, official X API v2): initialize (`/2/media/upload/initialize`), chunked append
+  (`/2/media/upload/{id}/append`, < 5 MiB chunks with transient retries), finalize (`/2/media/upload/{id}/finalize`),
+  bounded `STATUS` poll (`/2/media/upload?command=STATUS&media_id={id}`), create post (`POST /2/tweets`; ambiguous
+  network/5xx answers mark `outcome_unknown`), and status lookup (`GET /2/tweets/{id}`). Never calls legacy v1.1.
+- **LinkedIn** (`linkedin.py`, official LinkedIn Community Management API, `X-Restli-Protocol-Version: 2.0.0`,
+  `Linkedin-Version: 202610`): initialize (`/rest/videos?action=initializeUpload`), PUT byte slices to verified
+  LinkedIn DMS upload URLs collecting `ETag` headers, finalize (`/rest/videos?action=finalizeUpload`), bounded poll
+  (`GET /rest/videos/{urn}` until `AVAILABLE`), create organic post (`POST /rest/posts` reading `x-restli-id`;
+  ambiguous network/5xx answers mark `outcome_unknown`), and status lookup (`GET /rest/posts/{urn}`). Never calls
+  legacy `/v2/ugcPosts` or `/v2/assets`.
 
 ### Live verification: blocked
 
 The acceptance criteria call for a real post on a test account on each platform, recorded as evidence. That needs
 owner-held credentials that this build does not have: a TikTok developer app with the Content Posting API approved
-for `video.publish`, a TikTok test account's token, and an Instagram business account with a token that holds
-`instagram_business_content_publish`. Until a human supplies them and approves a publication, live verification is
-**blocked: needs owner credentials**. Every test here stubs the HTTP.
+for `video.publish`, a TikTok test account's token, an Instagram business account with a token that holds
+`instagram_business_content_publish`, a paid X API v2 tier token with `tweet.write`/`media.write` scopes, and a
+LinkedIn app approved for the Community Management API with `w_member_social`/`w_organization_social`. Until a human
+supplies them and approves a publication, live verification is **blocked: needs owner credentials**. Every test here
+stubs the HTTP.
 
 ## Not done yet
 

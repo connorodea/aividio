@@ -65,7 +65,7 @@ class Publication:
         return from_rest(cls, out, state=out.state.value)
 
 
-_PLATFORMS = ("youtube", "tiktok", "instagram")
+_PLATFORMS = ("youtube", "tiktok", "instagram", "x", "linkedin")
 
 
 @strawberry.type

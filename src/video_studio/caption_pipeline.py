@@ -64,9 +64,14 @@ class ManualBroll(BaseModel):
     end_ms: int = Field(gt=0)
     query: str = Field(min_length=1, max_length=80, description="what to search the asset library and stock for")
     layout: str | None = Field(default=None, description="defaults to broll_layout")
+    asset_upload_id: str | None = Field(
+        default=None, description="optional tenant-owned ready video upload UUID to use directly for this insert"
+    )
 
     @model_validator(mode="after")
     def _window(self) -> ManualBroll:
+        if self.layout is not None:
+            self.layout = broll.normalize_layout(self.layout)
         broll.manual_slots([self.model_dump()], total_ms=self.end_ms)  # one slot: checks query, layout, length
         return self
 
@@ -114,7 +119,15 @@ class CaptionOptions(BaseModel):
         default=0, ge=0, le=100, description="percent of the video covered by transcript-matched stock B-roll; 0 is off"
     )
     aspect: str = Field(default="9:16", description="output frame: 9:16, 4:5, 1:1, 16:9 or original")
-    broll_layout: str = Field(default="full", description="full, rounded, split-50, split-35, pip-tr or pip-br")
+    broll_layout: str = Field(
+        default="full",
+        description="full (cover), rounded, split-50 (split, split_50_50), split-35, pip-tr or pip-br (pip)",
+    )
+    broll_layout_cycle: list[str] | None = Field(
+        default=None,
+        max_length=20,
+        description="optional per-insert layout cycle for automatic B-roll (e.g. ['cover', 'split_50_50', 'pip'])",
+    )
     broll_manual: list[ManualBroll] = Field(
         default_factory=list, max_length=50, description="cutaways placed by hand; they win over automatic ones"
     )
@@ -129,9 +142,16 @@ class CaptionOptions(BaseModel):
     @field_validator("broll_layout")
     @classmethod
     def _known_layout(cls, v: str) -> str:
-        if v not in broll.LAYOUTS:
-            raise ValueError(f"unknown B-roll layout; choose one of {', '.join(broll.LAYOUTS)}")
-        return v
+        return broll.normalize_layout(v)
+
+    @field_validator("broll_layout_cycle")
+    @classmethod
+    def _known_layout_cycle(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        if not v:
+            raise ValueError("broll_layout_cycle must contain at least one layout when provided")
+        return [broll.normalize_layout(item) for item in v]
 
     @field_validator("style")
     @classmethod
@@ -521,10 +541,46 @@ def output_timeline(
     source_sha: str,
     out_name: str = "output.mp4",
     size: tuple[int, int] = (WIDTH, HEIGHT),
+    broll_slots: Sequence[broll.BrollSlot] = (),
+    broll_credits: Sequence[dict] = (),
 ) -> Timeline:
-    """A canonical timeline describing the finished video (one visual track, the caption pages), for clients."""
+    """A canonical timeline describing the finished video (base visual, B-roll provenance assets, captions)."""
     total = edl.duration_ms
+    assets: list[Asset] = [
+        Asset(
+            id="source",
+            kind="video",
+            path=out_name,
+            sha256=source_sha,
+            provenance=Provenance(source="upload", license="customer-owned"),
+        )
+    ]
     items: list = [VisualClip(asset_id="source", start_ms=0, duration_ms=total, motion="none")]
+    for idx, slot in enumerate(broll_slots):
+        if not slot.path:
+            continue
+        start = max(0, min(slot.start_ms, total - 1))
+        end = max(start + 1, min(slot.end_ms, total))
+        credit = broll_credits[idx] if idx < len(broll_credits) else {}
+        clip_path = Path(slot.path)
+        sha = _sha256(clip_path) if clip_path.is_file() else source_sha
+        asset_id = f"broll_{idx:02d}"
+        assets.append(
+            Asset(
+                id=asset_id,
+                kind="video",
+                path=str(slot.path),
+                sha256=sha,
+                provenance=Provenance(
+                    source=str(credit.get("source") or "broll"),
+                    license=str(credit.get("license") or "user-supplied"),
+                    author=credit.get("author"),
+                    url=credit.get("url"),
+                    upload_id=credit.get("upload_id"),
+                ),
+            )
+        )
+        items.append(VisualClip(asset_id=asset_id, start_ms=start, duration_ms=end - start, motion="none"))
     for p in pages:
         start = min(p.start_ms, total - 1)
         end = min(max(p.end_ms, start + 1), total)
@@ -552,15 +608,7 @@ def output_timeline(
         height=size[1],
         fps=FPS,
         duration_ms=total,
-        assets=[
-            Asset(
-                id="source",
-                kind="video",
-                path=out_name,
-                sha256=source_sha,
-                provenance=Provenance(source="upload", license="customer-owned"),
-            )
-        ],
+        assets=assets,
         items=items,
         caption_style=spec.caption_style,
         before_duration_ms=edl.source_duration_ms,
@@ -791,6 +839,7 @@ def run_caption_pipeline(
             },
         )
     broll_slots: list[broll.BrollSlot] = []
+    broll_credits: list[dict] = []
     broll_path = job_dir / "broll.json"
     if (options.broll_frequency or options.broll_manual) and not broll_path.exists():
         fetch = broll_fetch or chain_fetch(library_fetch(asset_dir) if asset_dir else None, broll.stock_fetch(settings))
@@ -800,7 +849,12 @@ def run_caption_pipeline(
             )
             slots, credits = [], []
         else:
+            from dataclasses import replace as _dc_replace
+
             planned = broll.plan_broll(out_words, edl.duration_ms, options.broll_frequency, options.broll_layout)
+            if options.broll_layout_cycle:
+                cycle = options.broll_layout_cycle
+                planned = [_dc_replace(s, layout=cycle[i % len(cycle)]) for i, s in enumerate(planned)]
             planned = broll.merge_manual(
                 planned,
                 broll.manual_slots(
@@ -810,7 +864,9 @@ def run_caption_pipeline(
             slots, credits = broll.fetch_slots(planned, fetch, work / "broll")
         _write_json(broll_path, broll.slots_to_json(slots, credits))
     if broll_path.exists():
-        broll_slots = broll.slots_from_json(json.loads(broll_path.read_text()))
+        broll_data = json.loads(broll_path.read_text())
+        broll_slots = broll.slots_from_json(broll_data)
+        broll_credits = list(broll_data.get("credits") or [])
     plan = json.loads(plan_path.read_text())
     pages = [cs.Page(tuple(eo.Word(**w) for w in p["words"]), p["start_ms"], p["end_ms"]) for p in plan["pages"]]
     zooms = [eo.Zoom(**z) for z in plan["zooms"]]
@@ -836,7 +892,15 @@ def run_caption_pipeline(
 
     checkpoint("render")
     out = job_dir / "output.mp4"
-    tl = output_timeline(edl, pages, spec, source_sha, size=out_size)
+    tl = output_timeline(
+        edl,
+        pages,
+        spec,
+        source_sha,
+        size=out_size,
+        broll_slots=broll_slots,
+        broll_credits=broll_credits,
+    )
     if not out.exists():
         crop = crop_rect(media["width"], media["height"], media.get("subject_center_x", 0.5), options.aspect)
         render_upload(
@@ -855,6 +919,41 @@ def run_caption_pipeline(
             size=out_size,
         )
     _write_json(job_dir / "timeline.json", tl.model_dump(mode="json"))
+    if broll_slots:
+        broll_assets = {a.id: a for a in tl.assets if a.id.startswith("broll_")}
+        manifest_inserts = []
+        for idx, slot in enumerate(broll_slots):
+            aid = f"broll_{idx:02d}"
+            asset = broll_assets.get(aid)
+            if asset is None:
+                continue
+            manifest_inserts.append(
+                {
+                    "index": idx,
+                    "start_ms": slot.start_ms,
+                    "end_ms": slot.end_ms,
+                    "duration_ms": slot.end_ms - slot.start_ms,
+                    "query": slot.query,
+                    "layout": slot.layout,
+                    "requested_layout": slot.layout,
+                    "source_mode": "manual"
+                    if any(m.start_ms == slot.start_ms and m.end_ms == slot.end_ms for m in options.broll_manual)
+                    else "auto",
+                    "asset_id": aid,
+                    "path": asset.path,
+                    "sha256": asset.sha256,
+                    "provenance": asset.provenance.model_dump(exclude_none=True),
+                }
+            )
+        _write_json(
+            job_dir / "broll_manifest.json",
+            {
+                "frequency": options.broll_frequency,
+                "duration_ms": tl.duration_ms,
+                "insert_count": len(manifest_inserts),
+                "inserts": manifest_inserts,
+            },
+        )
     from video_studio.finisher import finish_master
 
     finish = finish_master(settings, out, tl.duration_ms)

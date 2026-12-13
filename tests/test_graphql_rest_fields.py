@@ -17,15 +17,28 @@ from video_studio import (
     agent_schedule_api,
     api,
     asset_api,
+    broll_api,
     channel_api,
     publication_api,
+    research_api,
 )
 from video_studio.db import JobStatus, PublicationState
 from video_studio.gql.agent_runs import AgentConversation, AgentQuery, AgentRun, AgentTurn
-from video_studio.gql.assets import Asset
+from video_studio.gql.assets import Asset, BrollLayout, BrollManifest
 from video_studio.gql.channels import Channel, ChannelQuery, Publication
 from video_studio.gql.jobs import Job
-from video_studio.gql.usage import Account, AgentCosts, AgentNote, UsageQuery
+from video_studio.gql.research import ClaimAudit, OriginalityReport, ResearchSource, ResearchSourceDetail
+from video_studio.gql.usage import (
+    Account,
+    AgentCosts,
+    AgentNote,
+    ExperimentPublicationBinding,
+    ExperimentPublications,
+    PostAnalyticsSummary,
+    PostAnalyticsSyncResult,
+    PublicationAnalyticsDetail,
+    UsageQuery,
+)
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -77,6 +90,22 @@ class FutureScheduleOut(agent_schedule_api.ScheduleOut):
 
 
 class FutureAssetOut(asset_api.AssetOut):
+    future_field: str = "added later"
+
+
+class FutureBrollLayoutOut(broll_api.BrollLayoutOut):
+    future_field: str = "added later"
+
+
+class FutureBrollProvenanceOut(broll_api.BrollProvenanceOut):
+    future_field: str = "added later"
+
+
+class FutureBrollInsertRecordOut(broll_api.BrollInsertRecordOut):
+    future_field: str = "added later"
+
+
+class FutureBrollManifestOut(broll_api.BrollManifestOut):
     future_field: str = "added later"
 
 
@@ -251,6 +280,39 @@ def test_asset_channel_version_and_publication_ignore_extra_rest_fields(monkeypa
     asset = Asset.of(FutureAssetOut(name="clip.mp4", size_bytes=10, tags=["sea"], license="CC0", author="Ana"))
     assert asset.name == "clip.mp4"
 
+    broll_layout = BrollLayout.of(
+        FutureBrollLayoutOut(id="split-50", aliases=["split_50_50"], description="50/50 split")
+    )
+    assert broll_layout.id == "split-50" and broll_layout.aliases == ["split_50_50"]
+
+    broll_manifest = BrollManifest.of(
+        FutureBrollManifestOut(
+            job_id=uuid.uuid4(),
+            source_upload_id=uuid.uuid4(),
+            frequency=60,
+            duration_ms=9000,
+            insert_count=1,
+            inserts=[
+                FutureBrollInsertRecordOut(
+                    index=0,
+                    start_ms=1500,
+                    end_ms=3500,
+                    duration_ms=2000,
+                    query="ocean",
+                    layout="split-50",
+                    requested_layout="split_50_50",
+                    source_mode="auto",
+                    asset_id="broll_00",
+                    path="assets/broll_00.mp4",
+                    container="mov",
+                    sha256="a" * 64,
+                    provenance=FutureBrollProvenanceOut(source="tenant-library", license="CC0", author="Ana"),
+                )
+            ],
+        )
+    )
+    assert broll_manifest.insert_count == 1 and broll_manifest.inserts[0].provenance.source == "tenant-library"
+
     ch_out = FutureChannelOut(
         id=uuid.uuid4(),
         slug="ops",
@@ -362,3 +424,181 @@ def test_account_costs_and_note_ignore_extra_rest_fields(monkeypatch: pytest.Mon
 
     note = AgentNote.of(FutureNoteOut(id=uuid.uuid4(), text="short", source="user", run_id=None, created_at=NOW))
     assert note.text == "short"
+
+
+def test_post_analytics_graphql_types_ignore_extra_rest_fields():
+    totals = {
+        "views": 250,
+        "watch_seconds": 1200.0,
+        "avg_watch_s": 4.8,
+        "likes": 25,
+        "comments": 4,
+        "shares": 2,
+        "impressions": 1000,
+        "ctr": 0.25,
+        "engagement_rate": 0.124,
+        "future_metric": 999,
+    }
+    post = {
+        "publication_id": str(uuid.uuid4()),
+        "platform": "youtube",
+        "external_post_id": "yt_123",
+        "post_url": None,
+        "job_id": str(uuid.uuid4()),
+        "experiment_id": str(uuid.uuid4()),
+        "variant_key": "A",
+        "title": "Hook A",
+        "state": "published",
+        "last_synced_at": NOW.isoformat(),
+        "last_sync_error": None,
+        **totals,
+    }
+    summary = PostAnalyticsSummary.of(
+        {
+            "window_days": 30,
+            "platform": "youtube",
+            "posts": [post],
+            "totals": totals,
+            "by_platform": {"youtube": totals},
+            "daily": [],
+            "future_summary": True,
+        }
+    )
+    assert summary.totals.views == 250 and summary.posts[0].ctr == 0.25
+
+    detail = PublicationAnalyticsDetail.of(
+        {
+            "window_days": 30,
+            "publication_id": post["publication_id"],
+            "platform": "youtube",
+            "external_post_id": "yt_123",
+            "post_url": None,
+            "job_id": post["job_id"],
+            "experiment_id": post["experiment_id"],
+            "variant_key": "A",
+            "title": "Hook A",
+            "state": "published",
+            "last_synced_at": NOW.isoformat(),
+            "last_sync_error": None,
+            "totals": totals,
+            "daily": [],
+            "future_detail": "ok",
+        }
+    )
+    assert detail.totals.impressions == 1000
+
+    exp_pubs = ExperimentPublications.of(
+        {"experiment_id": post["experiment_id"], "publications": [post], "synced_post_totals": totals, "extra": 1}
+    )
+    assert len(exp_pubs.publications) == 1
+
+    binding = ExperimentPublicationBinding.of(
+        {
+            "publication_id": post["publication_id"],
+            "experiment_id": post["experiment_id"],
+            "variant_key": "A",
+            "platform": "youtube",
+            "external_post_id": "yt_123",
+            "post_url": None,
+            "job_id": post["job_id"],
+            "title": "Hook A",
+            "state": "published",
+            "last_synced_at": None,
+            "last_sync_error": None,
+            "extra_bind": True,
+        }
+    )
+    assert binding.variant_key == "A"
+
+    sync_res = PostAnalyticsSyncResult.of(
+        {
+            "dry_run": False,
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-13",
+            "targeted_count": 1,
+            "synced_count": 1,
+            "failed_count": 0,
+            "experiment_id": post["experiment_id"],
+            "targets": [],
+            "outcomes": [
+                {
+                    "publication_id": post["publication_id"],
+                    "platform": "youtube",
+                    "external_post_id": "yt_123",
+                    "experiment_id": post["experiment_id"],
+                    "variant_key": "A",
+                    "ok": True,
+                    "synced_days": 2,
+                    "error": None,
+                    "future_outcome": "x",
+                }
+            ],
+            "experiment": {"id": post["experiment_id"]},
+            "extra_top": 42,
+        }
+    )
+    assert sync_res.synced_count == 1 and sync_res.outcomes[0].synced_days == 2
+
+
+def test_research_graphql_types_ignore_extra_rest_fields():
+    class FutureSourceOut(research_api.ResearchSourceOut):
+        future_field: str = "x"
+
+    class FutureSourceDetailOut(research_api.ResearchSourceDetailOut):
+        future_field: str = "x"
+
+    class FutureClaimAuditOut(research_api.ClaimAuditOut):
+        future_field: str = "x"
+
+    class FutureOriginalityOut(research_api.OriginalityCheckOut):
+        future_field: str = "x"
+
+    src_out = FutureSourceOut(
+        id=uuid.uuid4(),
+        source_id="web:1",
+        channel_profile_id=None,
+        kind="web_page",
+        url="https://example.com/a",
+        title="A",
+        content_sha256="a" * 64,
+        fetched_at=NOW,
+        published_at=None,
+        body_length=4,
+        created_at=NOW,
+    )
+    assert ResearchSource.of(src_out).source_id == "web:1"
+
+    detail_out = FutureSourceDetailOut(**src_out.model_dump(), body="body")
+    assert ResearchSourceDetail.of(detail_out).body == "body"
+
+    audit_out = FutureClaimAuditOut(
+        passed=True,
+        verified_count=1,
+        rejected_count=0,
+        verified_links=[
+            research_api.ClaimSourceLinkOut(
+                claim_text="c",
+                source_id="web:1",
+                url="https://example.com/a",
+                excerpt="body",
+                content_sha256="a" * 64,
+                retrieved_at="2026-01-01T00:00:00Z",
+            )
+        ],
+        rejected_claims=[],
+    )
+    assert ClaimAudit.of(audit_out).verified_links[0].source_id == "web:1"
+
+    orig_out = FutureOriginalityOut(
+        passed=True,
+        max_script_similarity=0.1,
+        max_title_similarity=0.1,
+        max_hook_similarity=0.1,
+        max_source_containment=0.1,
+        overlapping_claims=[],
+        matched_video_ids=[],
+        reasons=[],
+        history_checked_count=1,
+        sources_checked_count=1,
+    )
+    assert OriginalityReport.of(orig_out).passed is True

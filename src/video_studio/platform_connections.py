@@ -16,7 +16,7 @@ from video_studio.db import PlatformConnection, utcnow
 from video_studio.publisher import PublishError
 from video_studio.tenant_secrets import SecretError, open_, seal
 
-_LABELS = {"tiktok": "TikTok"}
+_LABELS = publisher.PLATFORM_LABELS
 _MAX_TOKEN_CHARS = 4096
 
 

@@ -18,8 +18,14 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 # Platforms with an adapter. A tenant can only store a credential for one of these.
-PLATFORMS = frozenset({"tiktok", "instagram"})
-PLATFORM_LABELS = {"youtube": "YouTube", "tiktok": "TikTok", "instagram": "Instagram"}
+PLATFORMS = frozenset({"tiktok", "instagram", "x", "linkedin"})
+PLATFORM_LABELS = {
+    "youtube": "YouTube",
+    "tiktok": "TikTok",
+    "instagram": "Instagram",
+    "x": "X",
+    "linkedin": "LinkedIn",
+}
 
 _TOKEN = re.compile(r"[\x21-\x7e]{1,4096}")
 
@@ -79,4 +85,12 @@ def publisher_for(platform: str, access_token: str, **kwargs) -> Publisher:
         from video_studio.instagram import InstagramPublisher
 
         return InstagramPublisher(access_token, **kwargs)
+    if platform == "x":
+        from video_studio.x_publisher import XPublisher
+
+        return XPublisher(access_token, **kwargs)
+    if platform == "linkedin":
+        from video_studio.linkedin import LinkedInPublisher
+
+        return LinkedInPublisher(access_token, **kwargs)
     raise PublishError(f"unsupported publishing platform {platform!r}", kind="unsupported_platform")

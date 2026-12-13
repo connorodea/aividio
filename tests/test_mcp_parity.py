@@ -721,6 +721,9 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("job_files", {}, "job_id"),
         ("download_job_files", {"dest_dir": str(tmp_path / "mcp-noop")}, "job_id"),
         ("edit_job_captions", {"captions": [{"index": 0, "text": "x"}]}, "job_id"),
+        ("list_job_scenes", {}, "job_id"),
+        ("edit_job_scenes", {"ops": [{"op": "reorder", "order": [1, 0]}]}, "job_id"),
+        ("list_job_versions", {}, "job_id"),
         ("translate_job_captions", {"language": "es"}, "job_id"),
         ("export_job", {"preset": "vertical"}, "job_id"),
         ("get_job_webhook", {}, "job_id"),
@@ -826,6 +829,8 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("get_scorecard", {}, "job_id"),
         ("run_scorecard", {}, "job_id"),
         ("set_scorecard_verdict", {"verdict": "accepted"}, "job_id"),
+        ("list_social_accounts", {}, "channel_id"),
+        ("get_social_account", {"platform": "x"}, "channel_id"),
         ("get_commission", {}, "commission_id"),
         # Single-purpose media tools
         ("tools_run", {"inputs": {"video": valid_uuid}}, "name"),
@@ -900,6 +905,27 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("upload_brand_kit_font", {"file_path": str(tmp_path / "font.ttf")}, "kit_id"),
         ("upload_brand_kit_intro", {"file_path": str(tmp_path / "intro.mp4")}, "kit_id"),
         ("upload_brand_kit_outro", {"file_path": str(tmp_path / "outro.mp4")}, "kit_id"),
+        # Saved presets & preset-backed batches (VS-08-008)
+        ("save_preset_from_job", {"name": "My Style"}, "job_id"),
+        ("create_batch", {"name": "Batch", "topics": ["Why tides rise"]}, "preset_id"),
+        ("create_batch", {"name": "Batch", "topics": ["Why tides rise"]}, "brand_kit_id"),
+        ("create_batch", {"name": "Batch", "topics": ["Why tides rise"]}, "caption_font"),
+        # Auto B-roll compositor (VS-08-003)
+        ("plan_broll_inserts", {}, "upload_id"),
+        ("create_broll_job", {}, "upload_id"),
+        ("get_broll_manifest", {}, "job_id"),
+        # Team workspaces, invites, and server-side sessions
+        ("get_team_member", {}, "user_id"),
+        ("update_team_member_role", {"role": "editor"}, "user_id"),
+        ("remove_team_member", {}, "user_id"),
+        ("get_team_invite", {}, "invite_id"),
+        ("revoke_team_invite", {}, "invite_id"),
+        ("list_auth_sessions", {}, "user_id"),
+        ("revoke_auth_session", {}, "session_id"),
+        # General research sources & originality (VS-12-005)
+        ("fetch_research_sources", {"url": "https://reuters.com/article"}, "channel_id"),
+        ("list_research_sources", {}, "channel_id"),
+        ("check_research_originality", {"title": "Fresh", "script_body": "Original script."}, "channel_id"),
     ]
 
     # Ensure every tool in mcp_server.py that calls project() or any path-parameterized validator is covered.

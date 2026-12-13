@@ -1032,6 +1032,160 @@ def _run_transcript_cut_job(job: Job, settings: Settings, directory: Path, on_pr
     return summary
 
 
+def _words_to_captions(words: list, max_words: int = 4) -> list:
+    from video_studio.timeline import Caption, CaptionWord
+
+    cues: list[Caption] = []
+    for i in range(0, len(words), max_words):
+        chunk = words[i : i + max_words]
+        if not chunk:
+            continue
+        start_ms = int(chunk[0].start_ms)
+        end_ms = max(start_ms + 1, int(chunk[-1].end_ms))
+        text = " ".join(w.text for w in chunk).strip()[:200]
+        if not text:
+            continue
+        cues.append(
+            Caption(
+                text=text,
+                start_ms=start_ms,
+                duration_ms=end_ms - start_ms,
+                words=[
+                    CaptionWord(
+                        text=w.text[:100],
+                        start_ms=int(w.start_ms),
+                        end_ms=max(int(w.start_ms) + 1, int(w.end_ms)),
+                    )
+                    for w in chunk
+                    if w.text.strip()
+                ],
+            )
+        )
+    return cues
+
+
+def _run_broll_compose_job(job: Job, settings: Settings, directory: Path, on_progress) -> dict:
+    """Auto/manual multi-layout B-roll compositing over an uploaded talking-head video (VS-08-003)."""
+    from video_studio import broll
+    from video_studio.broll_compositor import (
+        BrollCompositorError,
+        BrollResourceNotFoundError,
+        BrollValidationError,
+        render_uploaded_footage_with_broll,
+    )
+    from video_studio.captions import Cue, to_srt, to_vtt
+    from video_studio.edit_ops import Word
+    from video_studio.ingest import source_path
+    from video_studio.timeline import Caption
+
+    if job.source_upload_id is None:
+        raise RenderError("broll_compose job requires a source upload")
+
+    opts = job.options or {}
+    frequency = int(opts.get("frequency", 40))
+    default_layout = str(opts.get("default_layout", "cover"))
+    layout_cycle = opts.get("layout_cycle")
+    slot_ms = int(opts.get("slot_ms", 2400))
+    manual_inserts = list(opts.get("manual_inserts") or [])
+    words = [Word(str(w["text"]), int(w["start_ms"]), int(w["end_ms"])) for w in (opts.get("words") or [])]
+    raw_captions = opts.get("captions")
+    burn_captions = bool(opts.get("burn_captions", True))
+    enable_procedural_fallback = bool(opts.get("enable_procedural_fallback", True))
+    width = int(opts.get("width", 1080))
+    height = int(opts.get("height", 1920))
+    fps = int(opts.get("fps", 30))
+
+    # Materialize source and explicit asset uploads from S3 if configured.
+    if settings.storage_backend == "s3":
+        from video_studio.objectstore import from_settings, upload_key
+
+        store = from_settings(settings)
+        uids = [job.source_upload_id]
+        for ins in manual_inserts:
+            if isinstance(ins, dict) and ins.get("asset_upload_id"):
+                uids.append(uuid.UUID(str(ins["asset_upload_id"])))
+        for uid in uids:
+            local = source_path(settings.data_dir, job.tenant_id, uid)
+            if not local.exists():
+                store.get_file(upload_key(job.tenant_id, uid), local)
+
+    _set(job.id, stage="plan")
+    on_progress(0.15, "planning B-roll inserts")
+
+    if not words and frequency > 0:
+        try:
+            from video_studio.caption_pipeline import (
+                extract_audio,
+                load_speech_model,
+                whisper_transcriber,
+            )
+
+            load_speech_model(settings)
+            work_dir = directory / "work"
+            work_dir.mkdir(parents=True, exist_ok=True)
+            src = source_path(settings.data_dir, job.tenant_id, job.source_upload_id)
+            with session_scope() as db:
+                from video_studio.db import Upload
+
+                up = db.get(Upload, job.source_upload_id)
+                container = up.container if up and up.container else "mov"
+                dur_s = (up.duration_ms / 1000.0) if up and up.duration_ms else 600.0
+            wav = extract_audio(src, container, work_dir / "audio.wav", timeout_s=120, limit_s=dur_s)
+            transcribe = whisper_transcriber(settings)
+            words, _lang = transcribe(wav, None, False)
+        except Exception as exc:  # noqa: BLE001 - fall back to manual inserts if present, else fail clearly
+            if not manual_inserts:
+                raise RenderError(
+                    "automatic B-roll requires transcript words or the speech recognition (asr) extra"
+                ) from exc
+            log.warning("job %s: transcription unavailable for auto B-roll; using manual inserts only", job.id)
+
+    captions: list[Caption] | None
+    if raw_captions is not None:
+        captions = [Caption.model_validate(c) for c in raw_captions]
+    elif burn_captions and words:
+        captions = _words_to_captions(words)
+    else:
+        captions = None
+
+    _set(job.id, stage="render")
+    on_progress(0.45, "compositing B-roll layers")
+
+    try:
+        with session_scope() as db:
+            result = render_uploaded_footage_with_broll(
+                storage_root=settings.data_dir,
+                tenant_id=job.tenant_id,
+                job_id=job.id,
+                upload_id=job.source_upload_id,
+                words=words,
+                frequency=frequency,
+                default_layout=default_layout,
+                layout_cycle=layout_cycle,
+                slot_ms=slot_ms,
+                manual_inserts=manual_inserts,
+                captions=captions,
+                session=db,
+                stock_fetcher=broll.stock_fetch(settings),
+                enable_procedural_fallback=enable_procedural_fallback,
+                width=width,
+                height=height,
+                fps=fps,
+            )
+    except (BrollResourceNotFoundError, BrollValidationError, BrollCompositorError) as exc:
+        raise RenderError(str(exc)) from exc
+
+    cues = [Cue(c.text, c.start_ms, c.duration_ms) for c in result.timeline.captions()]
+    (directory / "captions.srt").write_text(to_srt(cues), encoding="utf-8")
+    (directory / "captions.vtt").write_text(to_vtt(cues), encoding="utf-8")
+    on_progress(1.0, "verified")
+    return {
+        **result.verification,
+        "kind": "broll_compose",
+        "broll": len(result.inserts),
+    }
+
+
 def _run_upload_job(job: Job, settings: Settings, directory, on_progress) -> dict:
     """Caption an uploaded video. The source is read from local storage, or fetched from S3 when missing."""
     from video_studio.asset_library import library_dir
@@ -1224,17 +1378,36 @@ def _job_providers(
 ) -> Providers:
     """Providers for a topic job. A Voicebox voice narrates with the tenant's own server, never another voice."""
     from video_studio.pipeline import build_providers
+    from video_studio.visual_styles import resolve_visual_style_from_options
     from video_studio.voicebox import PREFIX, tts_for_job
 
     voice, speed, visuals = opts.get("voice"), opts.get("speed"), opts.get("visuals")
+    visual_style = resolve_visual_style_from_options(opts)
+    quality_tier = opts.get("quality_tier")
     if not (isinstance(voice, str) and voice.startswith(PREFIX)):
         return build_providers(
-            settings, template, voice=voice, speed=speed, visuals=visuals, tenant_id=tenant_id, job_id=job_id
+            settings,
+            template,
+            voice=voice,
+            speed=speed,
+            visuals=visuals,
+            tenant_id=tenant_id,
+            job_id=job_id,
+            visual_style=visual_style,
+            quality_tier=quality_tier,
         )
     from dataclasses import replace
 
     tts = tts_for_job(settings, tenant_id, voice, speed)
-    providers = build_providers(settings, template, visuals=visuals, tenant_id=tenant_id, job_id=job_id)
+    providers = build_providers(
+        settings,
+        template,
+        visuals=visuals,
+        tenant_id=tenant_id,
+        job_id=job_id,
+        visual_style=visual_style,
+        quality_tier=quality_tier,
+    )
     director = providers.director
     if director is not None:
         director = replace(director, tts=lambda _voice, _speed: tts, voice=None)
@@ -1293,9 +1466,20 @@ def _library_media_options(job: Job) -> dict | None:
 def _record_visuals(summary: dict, job: Job, settings: Settings) -> None:
     """The job's visuals choice (asked for and used) in its result, with a warning when "ai" fell back to stock."""
     from video_studio.pipeline import resolve_visuals
+    from video_studio.visual_styles import resolve_quality_tier
 
-    choice = resolve_visuals(settings, (job.options or {}).get("visuals"))
-    summary["visuals"] = choice.provenance()
+    opts = job.options or {}
+    choice = resolve_visuals(settings, opts.get("visuals"))
+    prov = choice.provenance()
+    if opts.get("visual_style") is not None:
+        prov["visual_style"] = opts["visual_style"]
+    if opts.get("quality_tier") is not None:
+        prov["quality_tier"] = opts["quality_tier"]
+        if choice.used == "ai" and settings.fal_api_key:
+            tier_spec = resolve_quality_tier(settings, opts["quality_tier"])
+            prov["fal_image_model"] = tier_spec.image_model
+            prov["fal_video_model"] = tier_spec.video_model
+    summary["visuals"] = prov
     if choice.warning:
         summary["warnings"] = [*summary.get("warnings", []), choice.warning]
         log.warning("job %s: %s", job.id, choice.warning)
@@ -1525,32 +1709,67 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
             dub = job.kind == "dub"
             magic_clip = job.kind == MAGIC_CLIP_KIND
             transcript_cut = job.kind == "transcript_cut"
-            uploaded = (not dub) and (not magic_clip) and (not transcript_cut) and job.source_upload_id is not None
-            studio = job.kind not in ("video", "dub", MAGIC_CLIP_KIND, "transcript_cut")
+            broll_compose = job.kind == "broll_compose"
+            uploaded = (
+                (not dub)
+                and (not magic_clip)
+                and (not transcript_cut)
+                and (not broll_compose)
+                and job.source_upload_id is not None
+            )
+            studio = job.kind not in ("video", "dub", MAGIC_CLIP_KIND, "transcript_cut", "broll_compose")
             sourced = (
                 (not dub)
                 and (not magic_clip)
                 and (not transcript_cut)
+                and (not broll_compose)
                 and (not studio)
                 and (not uploaded)
                 and bool((job.options or {}).get("source"))
             )
             voiceover = None
-            if not uploaded and not studio and not dub and not magic_clip and not transcript_cut and not sourced:
-                template = get_template(job.template)
+            if (
+                not uploaded
+                and not studio
+                and not dub
+                and not magic_clip
+                and not transcript_cut
+                and not broll_compose
+                and not sourced
+            ):
                 opts = job.options or {}
-                look = Look(transition=opts.get("transition", "auto"), effects=opts.get("effects", True))
+                custom_tpl_raw = opts.get("_custom_template")
+                if isinstance(custom_tpl_raw, dict):
+                    from video_studio.templates import Template
+
+                    template = Template.model_validate(custom_tpl_raw)
+                else:
+                    from video_studio.templates import TEMPLATES
+
+                    if job.template in TEMPLATES:
+                        template = get_template(job.template)
+                    else:
+                        from video_studio.custom_presets import store_for_settings
+
+                        template = (
+                            store_for_settings(settings).get_catalog_template(str(job.tenant_id), job.template).template
+                        )
+                look = Look(
+                    transition=opts.get("transition", "auto"),
+                    effects=opts.get("effects", True),
+                    music=opts.get("music"),
+                )
                 providers = providers or _job_providers(settings, template, job.tenant_id, opts, job_id=job.id)
                 if opts.get("script"):
                     providers = _with_custom_script(providers, job.options["script"])
             captions = (
                 None
-                if uploaded or studio or dub or magic_clip or transcript_cut or sourced
+                if uploaded or studio or dub or magic_clip or transcript_cut or broll_compose or sourced
                 else _caption_choice(job, settings)
             )
             library_media = (
                 None
-                if uploaded or studio or dub or magic_clip or transcript_cut or sourced
+                if uploaded or studio or dub or magic_clip or transcript_cut or broll_compose or sourced
                 else _library_media_options(job)
             )
             bk_meta = (job.options or {}).get("brand_kit") or {}
@@ -1561,6 +1780,7 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                 and not dub
                 and not magic_clip
                 and not transcript_cut
+                and not broll_compose
                 and not sourced
                 and bk_meta.get("source") == "brand_kit_store"
                 else None
@@ -1575,7 +1795,15 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                 from dataclasses import replace
 
                 providers = replace(providers, director=None)
-            if not uploaded and not studio and not dub and not magic_clip and not transcript_cut and not sourced:
+            if (
+                not uploaded
+                and not studio
+                and not dub
+                and not magic_clip
+                and not transcript_cut
+                and not broll_compose
+                and not sourced
+            ):
                 voiceover = _voiceover(job, settings)
             if dub:
                 summary = _run_dub_job(job, settings, directory, on_progress)
@@ -1583,6 +1811,8 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                 summary = _run_magic_clip_job(job, settings, directory, on_progress)
             elif transcript_cut:
                 summary = _run_transcript_cut_job(job, settings, directory, on_progress)
+            elif broll_compose:
+                summary = _run_broll_compose_job(job, settings, directory, on_progress)
             elif studio:
                 summary = _run_studio_job(job, settings, directory, on_progress)
             elif uploaded:
@@ -1633,6 +1863,13 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                 _record_visuals(summary, job, settings)
             if (job.options or {}).get("caption_language"):
                 summary["caption_language"] = job.options["caption_language"]
+            if (job.options or {}).get("scene_edit"):
+                summary["scene_edit"] = job.options["scene_edit"]
+                import json as _json
+
+                verify_path = directory / "verify.json"
+                if verify_path.is_file():
+                    verify_path.write_text(_json.dumps(summary, indent=2, sort_keys=True))
             if not studio and not dub and not magic_clip:
                 from video_studio.metadata import write_bundle
 

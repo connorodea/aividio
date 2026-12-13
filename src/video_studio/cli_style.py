@@ -56,18 +56,21 @@ COMMAND_SECTIONS: dict[str, str] = {
     "illustrated": "CREATE",
     "chart": "CREATE",
     "research": "CREATE",
+    "sources": "CREATE",
     "scout": "CREATE",
     "commissioning": "CREATE",
     "production": "CREATE",
     "film": "CREATE",
-    "sources": "CREATE",
+    "demo-capture": "CREATE",
     # EDIT
     "caption": "EDIT",
+    "broll": "EDIT",
     "repurpose": "EDIT",
     "clips": "EDIT",
     "magic-clips": "EDIT",
     "clip-suggest": "EDIT",
     "scenes": "EDIT",
+    "scene-editor": "EDIT",
     "export": "EDIT",
     "exports": "EDIT",
     "reframe": "EDIT",
@@ -106,11 +109,13 @@ COMMAND_SECTIONS: dict[str, str] = {
     "ingest": "ASSETS",
     "serve": "ASSETS",
     "templates": "ASSETS",
+    "custom-templates": "ASSETS",
     "transitions": "ASSETS",
     "voices": "ASSETS",
     "caption-styles": "ASSETS",
     "fonts": "ASSETS",
     "visuals": "ASSETS",
+    "visual-styles": "ASSETS",
     "presets": "ASSETS",
     "brand-kits": "ASSETS",
     "styles": "ASSETS",
@@ -127,10 +132,12 @@ COMMAND_SECTIONS: dict[str, str] = {
     "experiment": "PUBLISH",
     "recommend": "PUBLISH",
     "stats": "PUBLISH",
+    "post-analytics": "PUBLISH",
     # ACCOUNT
     "signup": "ACCOUNT",
     "logout": "ACCOUNT",
     "auth": "ACCOUNT",
+    "team": "ACCOUNT",
     "account": "ACCOUNT",
     "keys": "ACCOUNT",
     "billing": "ACCOUNT",
@@ -154,6 +161,8 @@ _CURATED_EXAMPLES: dict[str, tuple[str, ...]] = {
         "video-studio login                                        # Interactive login prompt",
         "video-studio login --url https://api.example.com --key <k> # Non-interactive login",
     ),
+    "team invites create": ("video-studio team invites create --email dev@acme.com --role editor --json",),
+    "team sso set": ("video-studio team sso set --slug acme --issuer https://idp.acme.com --client-id vs --json",),
     "make": (
         'video-studio make "How ocean tides work"                  # Render, watch, and download',
         'video-studio make "How ocean tides work" --no-wait --json # Queue and return job JSON',
@@ -222,6 +231,51 @@ _CURATED_EXAMPLES: dict[str, tuple[str, ...]] = {
     ),
     "brand-kits set-logo": (
         "video-studio brand-kits set-logo <kit-id> logo.png --position top-right --opacity 0.85 --json",
+    ),
+    "custom-templates list": (
+        "video-studio custom-templates list                        # List built-ins and your custom templates",
+        "video-studio custom-templates list --origin tenant --json # List only your custom templates as JSON",
+    ),
+    "presets save-from-job": (
+        'video-studio presets save-from-job <job-id> "My Style"    # Save a job\'s settings as a reusable preset',
+        'video-studio presets save-from-job <job-id> "My Style" --json',
+    ),
+    "visual-styles": (
+        "video-studio visual-styles list --json                    # List built-in & custom visual styles and tiers",
+        "video-studio visual-styles tiers --json                   # Inspect fal.ai quality tiers and per-job caps",
+        'video-studio make "How tides work" --visual-style anime --quality-tier high --no-wait --json',
+    ),
+    "scene-editor list": (
+        "video-studio scene-editor list <job-id>                   # Inspect scenes, timings, and assets",
+        "video-studio scene-editor list <job-id> --json            # Emit scene inventory as JSON",
+    ),
+    "scene-editor reorder": (
+        "video-studio scene-editor reorder <job-id> --order 2,0,1  # Reorder scenes into a new child job",
+        "video-studio scene-editor reorder <job-id> --order 2,0,1 --wait --json",
+    ),
+    "scene-editor replace": (
+        "video-studio scene-editor replace <job-id> --scene 1 --upload-id <upload-id>",
+        "video-studio scene-editor replace <job-id> --scene 1 --upload-id <upload-id> --motion zoom_out --json",
+    ),
+    "scene-editor regenerate": (
+        'video-studio scene-editor regenerate <job-id> --scene 2 --prompt "Neon skyline"',
+        'video-studio scene-editor regenerate <job-id> --scene 2 --prompt "Neon skyline" --wait --json',
+    ),
+    "scene-editor versions": (
+        "video-studio scene-editor versions <job-id>               # Show verified v1..vK child job lineage",
+        "video-studio scene-editor versions <job-id> --json        # Emit version history as JSON",
+    ),
+    "demo-capture run": (
+        "video-studio demo-capture run --seed 42 --json            # Run synthetic demo capture and print summary",
+        "video-studio demo-capture run --seed 42 -o demo.mp4 --yes # Run capture and download 1080x1920 MP4",
+    ),
+    "sources fetch": (
+        "video-studio sources fetch https://reuters.com/article --allow-domain reuters.com --json",
+        "video-studio sources fetch https://feeds.example.com/rss.xml --kind feed --channel <channel-id> --json",
+    ),
+    "sources verify-claims": ("video-studio sources verify-claims --claims-file claims.json --strict --json",),
+    "sources check-originality": (
+        'video-studio sources check-originality --title "Ocean currents" --script-file s.txt --channel <id> --json',
     ),
 }
 

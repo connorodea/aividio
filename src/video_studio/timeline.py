@@ -32,6 +32,9 @@ class Provenance(BaseModel):
     content_hash: str | None = None
     cached: bool | None = None
     reservation_id: str | None = None
+    # Per-job visual style preset and fal.ai quality tier provenance (VS-08-012).
+    visual_style: str | None = None
+    quality_tier: str | None = None
 
 
 class Asset(BaseModel):

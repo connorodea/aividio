@@ -95,6 +95,14 @@ ROUTE_AUTH_ALLOWLIST: dict[tuple[str, str], AllowlistEntry] = {
         mechanism="public_auth",
         rationale="Self-serve password reset request; IP+email rate-limited with anti-enumeration response.",
     ),
+    ("POST", "/v1/auth/oidc/{slug}/start"): AllowlistEntry(
+        mechanism="public_auth",
+        rationale="Business-plan OIDC PKCE login initiation; IP rate-limited and stores single-use state/nonce.",
+    ),
+    ("POST", "/v1/auth/oidc/{slug}/callback"): AllowlistEntry(
+        mechanism="public_auth",
+        rationale="Business-plan OIDC PKCE callback; single-use state, JWKS ID token verification, IP rate-limited.",
+    ),
     ("GET", "/openapi.json"): AllowlistEntry(
         mechanism="public_probe",
         rationale="FastAPI OpenAPI schema; public API specification with no tenant data.",
@@ -140,6 +148,10 @@ ROUTE_AUTH_ALLOWLIST: dict[tuple[str, str], AllowlistEntry] = {
     ("POST", "/v1/auth/password-reset/confirm"): AllowlistEntry(
         mechanism="signed_token",
         rationale="Single-use hashed password reset token consumed atomically; IP rate-limited and revokes sessions.",
+    ),
+    ("POST", "/v1/auth/invites/accept"): AllowlistEntry(
+        mechanism="signed_token",
+        rationale="Single-use hashed team invite token consumed atomically; IP rate-limited and creates session.",
     ),
     ("PUT", "/v1/studio/import-uploads/{job_id}/{artifact_id}"): AllowlistEntry(
         mechanism="signed_token",

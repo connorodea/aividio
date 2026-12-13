@@ -275,14 +275,28 @@ def build_director(
     visuals: str = "ai",
     *,
     doodle_media: MediaProvider | None = None,
+    visual_style: object | None = None,
+    quality_tier: str | None = None,
 ) -> "DirectorDeps":
     """Configure the director's stock, generated and offline media sources."""
     from video_studio.director.context import DirectorDeps
     from video_studio.providers.offline import ProceduralMediaProvider
     from video_studio.research.llm import OpenRouterChat
+    from video_studio.visual_styles import (
+        BUILTIN_VISUAL_STYLES,
+        VisualStyleSpec,
+        effective_fal_prices,
+        normalize_style_slug,
+        resolve_quality_tier,
+    )
 
     if not settings.openrouter_api_key:
         raise ProviderError("VS_OPENROUTER_API_KEY is not set", retryable=False)
+    style_spec: VisualStyleSpec | None = None
+    if isinstance(visual_style, VisualStyleSpec):
+        style_spec = visual_style
+    elif isinstance(visual_style, str):
+        style_spec = BUILTIN_VISUAL_STYLES.get(normalize_style_slug(visual_style))
     use_doodle = settings.media_provider == "doodle"
     generated_only = visuals == "ai" and settings.media_provider == "openrouter_image"
     stock = None
@@ -294,25 +308,31 @@ def build_director(
     if generated_only:
         ai_images.append(_openrouter_image_media(settings))
     elif visuals == "ai" and settings.media_provider in AI_MEDIA_PROVIDERS:
-        if settings.replicate_api_token:
-            from video_studio.director.media import ReplicateImages
-
-            ai_images.append(
-                ReplicateImages(
-                    _replicate_client(settings), settings.replicate_image_model, settings.replicate_image_price_usd
-                )
-            )
+        fal_img = None
         if settings.fal_api_key:
             from video_studio.director.media import FalImages
             from video_studio.providers.fal import FalClient
 
-            ai_images.append(
-                FalImages(
-                    FalClient(settings.fal_api_key),
-                    settings.fal_image_model,
-                    status_file=settings.data_dir / "fal-status.json",
-                )
+            tier_spec = resolve_quality_tier(settings, quality_tier)
+            img_price, _ = effective_fal_prices(settings, tier_spec)
+            fal_img = FalImages(
+                FalClient(settings.fal_api_key),
+                tier_spec.image_model,
+                img_price,
+                status_file=settings.data_dir / "fal-status.json",
+                style=style_spec,
+                quality_tier=tier_spec.id if (style_spec is not None or quality_tier is not None) else None,
             )
+        rep_img = None
+        if settings.replicate_api_token:
+            from video_studio.director.media import ReplicateImages
+
+            rep_img = ReplicateImages(
+                _replicate_client(settings), settings.replicate_image_model, settings.replicate_image_price_usd
+            )
+        prefer_fal = fal_img is not None and (style_spec is not None or quality_tier is not None)
+        ordered = (fal_img, rep_img) if prefer_fal else (rep_img, fal_img)
+        ai_images.extend(img for img in ordered if img is not None)
     images = ai_images[0] if ai_images else None
     fallback_images = None
     if (
@@ -350,6 +370,8 @@ def build_providers(
     *,
     tenant_id: object | None = None,
     job_id: object | None = None,
+    visual_style: object | None = None,
+    quality_tier: str | None = None,
 ) -> Providers:
     """`voice`, `speed` and `visuals` are a job's choices (POST /v1/jobs); None keeps the server voice, the template
     pace and the server's visuals. `visuals="stock"` never builds a paid media provider."""
@@ -372,7 +394,14 @@ def build_providers(
         media = _openrouter_image_media(settings) if used == "ai" else stock_media(settings)
     elif settings.media_provider in AI_MEDIA_PROVIDERS:
         media = (
-            _ai_media(settings, media_budgets, tenant_id=tenant_id, job_id=job_id)
+            _ai_media(
+                settings,
+                media_budgets,
+                tenant_id=tenant_id,
+                job_id=job_id,
+                visual_style=visual_style,
+                quality_tier=quality_tier,
+            )
             if used == "ai"
             else stock_media(settings)
         )
@@ -411,9 +440,19 @@ def build_providers(
     director = None
     if uses_director(settings):
         if settings.media_provider == "doodle":
-            director = build_director(settings, research, voice, used, doodle_media=media)
+            director = build_director(
+                settings,
+                research,
+                voice,
+                used,
+                doodle_media=media,
+                visual_style=visual_style,
+                quality_tier=quality_tier,
+            )
         else:
-            director = build_director(settings, research, voice, used)
+            director = build_director(
+                settings, research, voice, used, visual_style=visual_style, quality_tier=quality_tier
+            )
     return Providers(
         script=script, media=media, tts=tts, research=research, director=director, media_budgets=tuple(media_budgets)
     )
@@ -514,16 +553,32 @@ def _ai_media(
     *,
     tenant_id: object | None = None,
     job_id: object | None = None,
+    visual_style: object | None = None,
+    quality_tier: str | None = None,
 ) -> MediaProvider:
-    """AI visuals for the one-shot pipeline: Replicate first, then fal, then free stock. Each paid provider has its
-    own per-job USD budget (DB-backed when tenant_id is supplied); a failure or exhausted budget degrades cleanly."""
+    """AI visuals for the one-shot pipeline: Replicate first (or fal first when a per-job visual_style or
+    quality_tier is requested), then free stock. Each paid provider has its own per-job USD budget (DB-backed
+    when tenant_id is supplied); a failure or exhausted budget degrades cleanly."""
     from video_studio.providers.budget import CostBudget, FallbackMediaProvider
     from video_studio.providers.offline import ProceduralMediaProvider
+    from video_studio.visual_styles import (
+        BUILTIN_VISUAL_STYLES,
+        VisualStyleSpec,
+        effective_fal_prices,
+        normalize_style_slug,
+        resolve_quality_tier,
+    )
 
     if not settings.replicate_api_token and not settings.fal_api_key:
         raise ProviderError("VS_REPLICATE_API_TOKEN (or VS_FAL_API_KEY) is not set", retryable=False)
+    style_spec: VisualStyleSpec | None = None
+    if isinstance(visual_style, VisualStyleSpec):
+        style_spec = visual_style
+    elif isinstance(visual_style, str):
+        style_spec = BUILTIN_VISUAL_STYLES.get(normalize_style_slug(visual_style))
     # (image provider, video provider factory taking its fallback) per paid tier, primary first.
-    tiers: list[tuple[MediaProvider, Callable[[MediaProvider], MediaProvider] | None]] = []
+    replicate_tier: tuple[MediaProvider, Callable[[MediaProvider], MediaProvider] | None] | None = None
+    fal_tier: tuple[MediaProvider, Callable[[MediaProvider], MediaProvider] | None] | None = None
     if settings.replicate_api_token:
         from video_studio.providers.replicate import ReplicateImageProvider, ReplicateVideoProvider
 
@@ -556,34 +611,51 @@ def _ai_media(
             if settings.replicate_video_scenes
             else None
         )
-        tiers.append((r_image, r_video))
+        replicate_tier = (r_image, r_video)
     if settings.fal_api_key:
         from video_studio.providers.fal import FalClient, FalImageProvider, FalVideoProvider
 
+        tier_spec = resolve_quality_tier(settings, quality_tier)
+        img_price, vid_price = effective_fal_prices(settings, tier_spec)
         f_client = FalClient(settings.fal_api_key)
         f_budget = CostBudget.for_job(
             settings,
-            settings.fal_max_usd_per_job,
+            tier_spec.max_usd_per_job,
             tenant_id=tenant_id,  # type: ignore[arg-type]
             job_id=job_id,  # type: ignore[arg-type]
             provider="fal",
-            model=settings.fal_image_model,
+            model=tier_spec.image_model,
         )
         if budgets is not None:
             budgets.append(f_budget)
-        f_image = FalImageProvider(f_client, f_budget, settings.fal_image_model)
+        f_image = FalImageProvider(
+            f_client,
+            f_budget,
+            tier_spec.image_model,
+            img_price,
+            style=style_spec,
+            quality_tier=tier_spec.id,
+        )
         f_video = (
             partial(
                 FalVideoProvider,
                 f_client,
                 f_budget,
                 video_scenes=settings.fal_video_scenes,
-                model=settings.fal_video_model,
+                model=tier_spec.video_model,
+                price_per_video=vid_price,
+                style=style_spec,
+                quality_tier=tier_spec.id,
             )
             if settings.fal_video_scenes
             else None
         )
-        tiers.append((f_image, f_video))
+        fal_tier = (f_image, f_video)
+    prefer_fal = fal_tier is not None and (style_spec is not None or quality_tier is not None)
+    ordered = (fal_tier, replicate_tier) if prefer_fal else (replicate_tier, fal_tier)
+    tiers: list[tuple[MediaProvider, Callable[[MediaProvider], MediaProvider] | None]] = [
+        t for t in ordered if t is not None
+    ]
     if settings.pexels_api_key:
         from video_studio.providers.pexels import PexelsMediaProvider
 

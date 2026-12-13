@@ -80,8 +80,21 @@ class CreateJob(_Params):
     voiceover_upload_id: uuid.UUID | None = Field(default=None, description="a ready audio upload to narrate with")
     speed: float | None = Field(default=None, ge=0.7, le=1.3)
     visuals: Literal["ai", "stock"] | None = None
+    visual_style: str | None = Field(
+        default=None, min_length=2, max_length=64, description="built-in visual style slug or custom style id"
+    )
+    quality_tier: Literal["standard", "high", "ultra"] | None = Field(
+        default=None, description="fal.ai model quality tier: standard, high, or ultra"
+    )
     transition: str = Field(default="auto", description="a name from list_transitions")
     effects: bool = True
+    music: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        pattern=r"^[a-z0-9][a-z0-9._-]{0,127}$",
+        description="background music track id or 'none' to disable music",
+    )
     caption_style: str | None = Field(default=None, description="an id from list_caption_styles")
     caption_font: uuid.UUID | None = Field(default=None, description="an id from list_caption_fonts")
     caption_emoji: bool | None = Field(default=None, description="icons on key words; left out, the style decides")
@@ -135,6 +148,12 @@ class RenderDraft(_Params):
     voice: str | None = None
     speed: float | None = Field(default=None, ge=0.7, le=1.3)
     visuals: Literal["ai", "stock"] | None = None
+    visual_style: str | None = Field(
+        default=None, min_length=2, max_length=64, description="built-in visual style slug or custom style id"
+    )
+    quality_tier: Literal["standard", "high", "ultra"] | None = Field(
+        default=None, description="fal.ai model quality tier: standard, high, or ultra"
+    )
     transition: str = "auto"
     effects: bool = True
     caption_style: str | None = None
@@ -205,6 +224,11 @@ class CaptionUpload(_Params):
         default=0, ge=0, le=100, description="percent of the video covered by stock B-roll; 0 is off"
     )
     broll_layout: Literal["full", "rounded", "split-50", "split-35", "pip-tr", "pip-br"] = "full"
+    broll_layout_cycle: list[str] | None = Field(
+        default=None,
+        max_length=20,
+        description="optional per-insert layout cycle for automatic B-roll (e.g. ['cover', 'split_50_50', 'pip'])",
+    )
     broll_manual: list[BrollCutaway] = Field(
         default_factory=list, max_length=50, description="cutaways placed by hand; they win over automatic ones"
     )
@@ -504,7 +528,9 @@ def _create_job(c: Context, p: CreateJob) -> api.JobOut:
 
 
 def _list_templates(c: Context, _p: Nothing) -> list[dict]:
-    return api.templates(c.tenant_id)
+    from video_studio.custom_templates_api import list_templates
+
+    return list_templates(c.tenant_id)
 
 
 def _list_voices(c: Context, _p: Nothing) -> list[dict]:

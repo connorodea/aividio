@@ -1,6 +1,6 @@
-"""`video-studio social accounts list | connect | disconnect` and `video-studio social post create | list | show |
-submit | approve | cancel | schedule` (VS-07-010): TikTok and Instagram Reels posts through their official APIs, over
-/v1/channels/{id}/platforms and /v1/publications. docs/CLI.md, "social".
+"""`video-studio social accounts list | show | connect | disconnect` and `video-studio social post create | list | show
+| submit | approve | cancel | schedule` (VS-07-010, VS-09-001): TikTok, Instagram Reels, X and LinkedIn posts through
+their official APIs, over /v1/channels/{id}/platforms and /v1/publications. docs/CLI.md, "social".
 
 An access token never goes in argv: give it with --token-file (a file holding only the token) or --token-stdin. A
 post is a draft until you submit and approve it; the worker then sends it at its publish time, once.
@@ -12,8 +12,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-PLATFORMS = ("tiktok", "instagram")
-POST_PLATFORMS = ("youtube", "tiktok", "instagram")
+PLATFORMS = ("tiktok", "instagram", "x", "linkedin")
+POST_PLATFORMS = ("youtube", "tiktok", "instagram", "x", "linkedin")
 PRIVACY_CHOICES = ("private", "public", "unlisted")
 
 
@@ -80,6 +80,23 @@ def _accounts_list(args: argparse.Namespace) -> int:
         lambda r: (r["channel_id"], r["platform"], f"@{r['account_name']}", r.get("account_id") or ""),
         title="Social accounts",
         args=args,
+    )
+    return 0
+
+
+def _accounts_show(args: argparse.Namespace) -> int:
+    from video_studio import cli, cli_output
+    from video_studio.client import ClientError
+
+    try:
+        acct = cli._client().social_account(args.channel, args.platform)
+    except ClientError as exc:
+        return _failed(exc, args)
+    cli_output.emit(
+        acct,
+        lambda: cli._console().print_json(json.dumps(acct)),
+        args=args,
+        quiet_value=acct.get("account_name") or args.channel,
     )
     return 0
 
@@ -281,18 +298,37 @@ def _post_schedule(args: argparse.Namespace) -> int:
 def register(sub: argparse._SubParsersAction) -> None:
     from video_studio.cli import subcommands
 
-    g = subcommands(sub, "social", help="TikTok and Instagram Reels: accounts per channel, posts, approval, schedule")
+    g = subcommands(
+        sub,
+        "social",
+        help="TikTok, Instagram Reels, X and LinkedIn: accounts per channel, posts, approval, schedule",
+    )
 
-    acc = g.add_parser("accounts", help="A channel's TikTok or Instagram account: list, connect, disconnect")
+    acc = g.add_parser(
+        "accounts",
+        help="A channel's TikTok, Instagram, X or LinkedIn account: list, show, connect, disconnect",
+    )
     asub = acc.add_subparsers(dest="social_accounts_cmd", required=True, metavar="COMMAND")
     p = asub.add_parser("list", help="The social accounts connected to a channel (no tokens are shown)")
     p.add_argument("--channel", required=True, metavar="PROFILE_ID", help="the channel profile id")
     p.set_defaults(func=_accounts_list)
-    p = asub.add_parser("connect", help="Connect or replace a channel's TikTok or Instagram account")
+    p = asub.add_parser("show", help="Inspect one connected social account on a channel (no token is shown)")
     p.add_argument("--channel", required=True, metavar="PROFILE_ID", help="the channel profile id")
     p.add_argument("--platform", required=True, choices=PLATFORMS)
-    p.add_argument("--name", required=True, help="the public handle, e.g. the TikTok @name or Instagram username")
-    p.add_argument("--account-id", dest="account_id", help="Instagram only: the numeric business account id")
+    p.set_defaults(func=_accounts_show)
+    p = asub.add_parser("connect", help="Connect or replace a channel's TikTok, Instagram, X or LinkedIn account")
+    p.add_argument("--channel", required=True, metavar="PROFILE_ID", help="the channel profile id")
+    p.add_argument("--platform", required=True, choices=PLATFORMS)
+    p.add_argument(
+        "--name",
+        required=True,
+        help="the public handle, e.g. TikTok @name, Instagram username, X handle, or LinkedIn slug",
+    )
+    p.add_argument(
+        "--account-id",
+        dest="account_id",
+        help="Instagram: numeric business id; LinkedIn: author URN (urn:li:person:... or urn:li:organization:...)",
+    )
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--token-file", help="a file holding only the access token (chmod 600)")
     src.add_argument("--token-stdin", action="store_true", help="read the access token from stdin")
@@ -303,14 +339,20 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--yes", action="store_true", help="do not ask to confirm")
     p.set_defaults(func=_accounts_disconnect)
 
-    post = g.add_parser("post", help="Posts to TikTok, Instagram Reels or YouTube: create, review, schedule, cancel")
+    post = g.add_parser(
+        "post",
+        help="Posts to TikTok, Instagram Reels, X, LinkedIn or YouTube: create, review, schedule, cancel",
+    )
     psub = post.add_subparsers(dest="social_post_cmd", required=True, metavar="COMMAND")
     p = psub.add_parser("create", help="Draft a post from a succeeded job's video (docs/PUBLICATIONS.md)")
     p.add_argument("job_id", help="a succeeded job whose files are still kept")
     p.add_argument("--platform", required=True, choices=POST_PLATFORMS)
     p.add_argument("--channel", help="channel profile id (default: the job's channel)")
     p.add_argument(
-        "--privacy", default="private", choices=PRIVACY_CHOICES, help="TikTok: private or public; Instagram: public"
+        "--privacy",
+        default="private",
+        choices=PRIVACY_CHOICES,
+        help="TikTok: private or public; Instagram, X, LinkedIn: public",
     )
     p.add_argument("--title")
     p.add_argument("--description")

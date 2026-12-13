@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -26,9 +26,11 @@ from video_studio.api import (
     DbSession,
     JobCreate,
     JobOut,
+    QualityTier,
     Speed,
     TenantId,
     Visuals,
+    VisualStyleRef,
     VoiceId,
     _unprocessable,
     create_job,
@@ -104,6 +106,8 @@ class DraftRender(BaseModel):
     voice: VoiceId = None
     speed: Speed = None
     visuals: Visuals = None
+    visual_style: VisualStyleRef = Field(default=None, validation_alias=AliasChoices("visual_style", "style"))
+    quality_tier: QualityTier = Field(default=None, validation_alias=AliasChoices("quality_tier", "model_tier"))
     caption_style: str | None = None
     caption_font: uuid.UUID | None = None
     caption_emoji: bool | None = None

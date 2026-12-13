@@ -281,6 +281,10 @@ def edit(
     _require(pub, EDITABLE, "edit")
     new_meta = metadata if metadata is not None else metadata_of(pub)
     new_at = publish_at if set_publish_at else pub.publish_at
+    if pub.platform != YOUTUBE:
+        from video_studio import social
+
+        social.privacy_for(pub.platform, new_meta.privacy)
     _check_schedule(new_meta, new_at, utcnow(), pub.platform)
     changed = new_meta != metadata_of(pub) or new_at != pub.publish_at
     if not changed:

@@ -1,4 +1,5 @@
-"""MCP tools for social posts (VS-07-010): TikTok and Instagram Reels drafts, review, schedule and status.
+"""MCP tools for social posts (VS-07-010, VS-09-001): TikTok, Instagram Reels, X and LinkedIn drafts, review, schedule
+and status.
 
 Connecting or disconnecting a platform account is a credential operation, so it stays on the CLI
 (`video-studio social accounts connect|disconnect`), as docs/MCP.md's excluded routes say. Every tool here is an
@@ -9,7 +10,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-PostPlatform = Literal["youtube", "tiktok", "instagram"]
+AccountPlatform = Literal["tiktok", "instagram", "x", "linkedin"]
+PostPlatform = Literal["youtube", "tiktok", "instagram", "x", "linkedin"]
 Privacy = Literal["private", "public", "unlisted"]
 
 
@@ -18,19 +20,30 @@ def register(server, make_client, validate_uuid) -> None:
     def list_social_accounts(
         channel_id: Annotated[str, Field(description="Channel profile UUID.")],
     ) -> list:
-        """The TikTok and Instagram accounts a channel is connected to (names and ids only, never tokens)."""
+        """The TikTok, Instagram, X and LinkedIn accounts connected to a channel (names and ids only, never tokens)."""
         return make_client().social_accounts(validate_uuid(channel_id, "channel_id"))
+
+    @server.tool()
+    def get_social_account(
+        channel_id: Annotated[str, Field(description="Channel profile UUID.")],
+        platform: Annotated[AccountPlatform, Field(description="'tiktok', 'instagram', 'x' or 'linkedin'.")],
+    ) -> dict:
+        """Inspect one connected TikTok, Instagram, X or LinkedIn account on a channel (never returns a token)."""
+        return make_client().social_account(validate_uuid(channel_id, "channel_id"), platform)
 
     @server.tool()
     def create_social_post(
         job_id: Annotated[str, Field(description="Succeeded job UUID whose video will be posted.")],
-        platform: Annotated[PostPlatform, Field(description="'tiktok', 'instagram' (Reels) or 'youtube'.")],
+        platform: Annotated[
+            PostPlatform,
+            Field(description="'tiktok', 'instagram' (Reels), 'x', 'linkedin' or 'youtube'."),
+        ],
         channel_id: Annotated[
             str | None, Field(description="Channel profile UUID (default: the job's channel).")
         ] = None,
         privacy: Annotated[
             Privacy,
-            Field(description="TikTok: 'private' or 'public'. Instagram: 'public' only. YouTube: any."),
+            Field(description="TikTok: 'private' or 'public'. Instagram, X, LinkedIn: 'public' only. YouTube: any."),
         ] = "private",
         title: Annotated[str | None, Field(min_length=1, max_length=100, description="Caption title.")] = None,
         description: Annotated[str | None, Field(max_length=5000, description="Description or caption body.")] = None,
@@ -42,8 +55,8 @@ def register(server, make_client, validate_uuid) -> None:
             bool, Field(description="Use the channel's next cadence slot instead of publish_at.")
         ] = False,
     ) -> dict:
-        """Draft a TikTok, Instagram Reels or YouTube post from a finished job. It stays a draft until submitted and
-        approved; approval and a scheduled time are required before the queue sends it."""
+        """Draft a TikTok, Instagram Reels, X, LinkedIn or YouTube post from a finished job. It stays a draft until
+        submitted and approved; approval and a scheduled time are required before the queue sends it."""
         body: dict = {"job_id": validate_uuid(job_id, "job_id"), "platform": platform, "privacy": privacy}
         if channel_id:
             body["channel_id"] = validate_uuid(channel_id, "channel_id")

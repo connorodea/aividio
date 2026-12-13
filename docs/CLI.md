@@ -1055,15 +1055,29 @@ All commands below call the HTTP API via `Client`, support `--json` (one JSON do
 
 ### Presets and brand kits (`presets`)
 
-Manage saved production presets and brand kits (`/v1/presets`), then pass `--preset-id` or `--brand-kit-id` to `video-studio make` or `video-studio estimate`:
+Manage saved production presets and brand kits (`/v1/presets` and `POST /v1/jobs/{job_id}/preset`), then pass `--preset-id` or `--brand-kit-id` to `video-studio make`, `video-studio batch`, or `video-studio estimate`:
 
 ```bash
 video-studio presets list [--kind preset|brand_kit] [--json]
 video-studio presets show <preset_id> [--json]
-video-studio presets create "Fast Stock" --template minimal --visuals stock --speed 1.1 [--json]
+video-studio presets create "Fast Stock" --template minimal --visuals stock --music music-dark-meditations --speed 1.1 [--json]
 video-studio presets create "Acme Brand" --kind brand_kit --caption-style neon --primary-color "#112233" --accent-color "#ffaa00" --logo-url "https://cdn.example.com/logo.png" [--json]
+video-studio presets save-from-job <job_id> "Editorial Preset" [--music none] [--overrides @ovr.json] [--json]
 video-studio presets update <preset_id> --name "New Name" --config @preset.json [--json]
 video-studio presets delete <preset_id> --yes [--json]
+```
+
+### Custom templates and preview frames (`custom-templates`)
+
+Manage tenant-owned custom video templates alongside built-in templates (`/v1/templates`), with deterministic `540x960` PNG preview frames:
+
+```bash
+video-studio custom-templates list [--origin builtin|tenant] [--json]
+video-studio custom-templates show <template_id> [--json]
+video-studio custom-templates create solaris-editorial --name "Solaris Editorial" --description "Gold captions on indigo pill" --text-color "#FFD166" --box-color "#1D1E4EE0" --transition wipeleft --motion zoom_in,zoom_out [--json]
+video-studio custom-templates update solaris-editorial --name "Solaris Pro" [--spec @tpl.json] [--json]
+video-studio custom-templates preview solaris-editorial --out solaris.png [--json]
+video-studio custom-templates delete solaris-editorial --yes [--json]
 ```
 
 ### Scripts (`scripts`)
@@ -1338,18 +1352,20 @@ Security notes:
 - `fish-agent session` and `fish-agent preview-session` mask bearer session tokens in terminal table output by default; pass `--show-token` to display the unredacted token (or `--json` for machine output).
 - `fish-agent webhook-inbound` and `fish-agent webhook-events` accept the HMAC signing secret via `--secret-stdin`, `--webhook-secret-env VAR`, or the `VS_FISH_WEBHOOK_SECRET` environment variable (preferred). Passing `--webhook-secret` in argv emits a warning on stderr.
 
-## Social posts: TikTok and Instagram Reels (`social`)
+## Social posts: TikTok, Instagram Reels, X and LinkedIn (`social`)
 
-`video-studio social` connects a channel's TikTok or Instagram account and drafts, reviews, schedules and cancels
-posts to it (VS-07-010). It calls `/v1/channels/{id}/platforms` and `/v1/publications` with your saved login. Rules,
-states and the queue: [PUBLICATIONS.md](PUBLICATIONS.md#social-platforms-tiktok-instagram-reels).
+`video-studio social` connects a channel's TikTok, Instagram, X or LinkedIn account and drafts, reviews, schedules and
+cancels posts to it (VS-07-010, VS-09-001). It calls `/v1/channels/{id}/platforms` and `/v1/publications` with your
+saved login. Rules, states and the queue:
+[PUBLICATIONS.md](PUBLICATIONS.md#social-platforms-tiktok-instagram-reels-x-linkedin).
 
 ```text
 video-studio social accounts list       --channel <profile id> [--json]
-video-studio social accounts connect    --channel <profile id> --platform tiktok|instagram --name <handle>
-                                        [--account-id <numeric id>] (--token-file <file> | --token-stdin)
-video-studio social accounts disconnect --channel <profile id> --platform tiktok|instagram [--yes]
-video-studio social post create         <job id> --platform youtube|tiktok|instagram [--channel <id>]
+video-studio social accounts show       --channel <profile id> --platform tiktok|instagram|x|linkedin [--json]
+video-studio social accounts connect    --channel <profile id> --platform tiktok|instagram|x|linkedin --name <handle>
+                                        [--account-id <id or LinkedIn URN>] (--token-file <file> | --token-stdin)
+video-studio social accounts disconnect --channel <profile id> --platform tiktok|instagram|x|linkedin [--yes]
+video-studio social post create         <job id> --platform youtube|tiktok|instagram|x|linkedin [--channel <id>]
                                         [--privacy private|public|unlisted] [--title ...] [--description ...]
                                         [--tags a,b] [--publish-at <ISO 8601 with offset> | --next-slot]
 video-studio social post list           [--channel <id>] [--platform ...] [--state ...] [--limit 1-500]
@@ -1363,31 +1379,36 @@ video-studio social post cancel         <id> [--yes]
 - **The token never goes in argv.** `--token-file` reads a file holding only the token (a warning prints when the
   file is readable by others; run `chmod 600`). `--token-stdin` reads it from stdin. The token is sent once to the API,
   which seals it, and is never printed.
+- **Platform requirements.** Instagram requires `--account-id <numeric business account id>`. LinkedIn requires
+  `--account-id <urn:li:person:... or urn:li:organization:...>`. TikTok and X take no `--account-id`. Instagram, X and
+  LinkedIn only accept `--privacy public`.
 - **Nothing prompts when it cannot.** `disconnect` and `cancel` need `--yes` on a non-TTY or with `--no-input`.
   `approve` always needs `--yes`: approval sends the metadata version and video sha256 that the record shows, and
   without `--yes` the command prints them and exits non-zero without approving.
 - **A time needs a timezone.** `--publish-at` and `--at` take ISO 8601 with an offset (`2026-11-02T09:00:00-07:00`); a
   naive time is refused before any request.
 - **Exit codes** are the usual ones (docs/CLI.md "Semantic exit codes"): `4` for a record or channel that is not yours
-  (tenant isolation returns 404), `5` for a state conflict, `7` for a refused request such as an Instagram private
-  post. With `--json`, stdout holds exactly one JSON document; errors go to stderr as JSON.
+  (tenant isolation returns 404), `5` for a state conflict, `7` for a refused request such as an Instagram, X or
+  LinkedIn private post. With `--json`, stdout holds exactly one JSON document; errors go to stderr as JSON.
 - **Review, then the queue sends it.** `post create` makes a draft. `submit` and `approve` move it on. With
   `--publish-at` (or `--next-slot`) the worker sends it at that time, once. A `schedule` change after approval drops
   the approval, so approve again.
 
-Example, end to end (a test account; live verification needs owner credentials, see PUBLICATIONS.md):
+Example, end to end (test accounts; live verification needs owner credentials, see PUBLICATIONS.md):
 
 ```bash
-video-studio social accounts connect --channel "$CH" --platform tiktok --name creator --token-file ~/tt.txt
-ID=$(video-studio social post create "$JOB" --platform tiktok --privacy private --next-slot --json | jq -r .id)
+video-studio social accounts connect --channel "$CH" --platform x --name studio_x --token-file ~/x.txt
+video-studio social accounts connect --channel "$CH" --platform linkedin --name acme-video \
+  --account-id urn:li:organization:123456789 --token-file ~/li.txt
+ID=$(video-studio social post create "$JOB" --platform x --privacy public --next-slot --json | jq -r .id)
 video-studio social post submit "$ID"
 video-studio social post approve "$ID" --yes
 video-studio social post show "$ID" --json | jq '{state, post_url, last_error}'
 ```
 
-MCP agents get the same posts through `list_social_accounts`, `create_social_post`, `list_social_posts`,
-`get_social_post`, `submit_social_post`, `approve_social_post`, `cancel_social_post` and `schedule_social_post`.
-Connecting or disconnecting a token is CLI-only on purpose (docs/MCP.md).
+MCP agents get the same posts through `list_social_accounts`, `get_social_account`, `create_social_post`,
+`list_social_posts`, `get_social_post`, `submit_social_post`, `approve_social_post`, `cancel_social_post` and
+`schedule_social_post`. Connecting or disconnecting a token is CLI-only on purpose (docs/MCP.md).
 
 ## Command catalog (`video-studio commands`)
 
@@ -1768,3 +1789,131 @@ video-studio brand-kits delete <kit_id> [--yes] [--json]
 ```
 
 - Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+## Per-job visual style presets & model quality tiers (`video-studio visual-styles`)
+
+Inspect built-in visual styles (`photorealistic`, `anime`, `watercolor`, `claymation`, `cinematic`, `comic`, `3d-render`, `oil-painting`, `minimalist`, `retro-pixel`), manage tenant-owned custom visual style presets, inspect fal.ai quality tiers (`standard`, `high`, `ultra`) with their mapped models and per-job caps, and pass `--visual-style` and `--quality-tier` on `make`, `batch`, `estimate`, `drafts render`, and `presets create|update`:
+
+```bash
+video-studio visual-styles list [--origin builtin|tenant] [--json]
+video-studio visual-styles tiers [--json]
+video-studio visual-styles show <id-or-slug> [--json]
+video-studio visual-styles create studio-noir --name "Studio Noir" --prompt-suffix "high contrast noir ink" --default-quality-tier high --json
+video-studio visual-styles update studio-noir --prompt-suffix "chiaroscuro noir cinema" --json
+video-studio visual-styles delete studio-noir --yes --json
+video-studio make "How tides work" --visuals ai --visual-style anime --quality-tier high --no-wait --json
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` / `--format table|json|jsonl` / `--quiet`, never prompts when `--yes` / `--no-input` / non-TTY is active, and exits non-zero on error.
+- Another tenant's custom visual style ID returns HTTP 404 (exit code `4`).
+## Auto B-roll for uploaded footage (`video-studio broll`)
+
+Plan, composite, and inspect multi-layout auto/manual B-roll (`cover`, `split-50` / `split_50_50`, `pip` / `pip-br`, `pip-tr`, `split-35`, `rounded`) inserted over uploaded talking-head footage with full canonical `timeline.json` provenance over the HTTP API (`/v1/broll/*`):
+
+```bash
+video-studio broll layouts --json
+video-studio broll plan <upload_id> --frequency 60 --layout cover --layout-cycle cover,split_50_50,pip --words-file words.json --json
+video-studio broll compose <upload_id> --frequency 60 --layout cover --layout-cycle cover,split_50_50,pip --manual-file inserts.json --idempotency-key broll-1 --wait --download ./out --json
+video-studio broll manifest <job_id> --json
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts on non-TTY, and exits with semantic non-zero codes (`4` on 404/cross-tenant, `7` on 422, `5` on 409).
+- Upload tenant B-roll library clips first with `video-studio assets upload <clip.mp4> --tags ocean,waves --license CC0` or pin ready video uploads per insert via `asset_upload_id`.
+## Scene editor (`video-studio scene-editor`)
+
+Inspect scenes, reorder scenes, replace one scene's visual with a ready tenant upload, regenerate one scene from a new prompt, apply compound atomic edits, and inspect the verified version history (`v1..vK`) over the HTTP API (`/v1/jobs/{id}/scenes`, `/v1/jobs/{id}/versions`):
+
+```bash
+video-studio scene-editor list <job_id> [--json]
+video-studio scene-editor reorder <job_id> --order 2,0,1 [--wait] [--json]
+video-studio scene-editor replace <job_id> --scene 1 --upload-id <upload_id> [--motion zoom_out] [--wait] [--json]
+video-studio scene-editor regenerate <job_id> --scene 2 --prompt "Neon skyline" [--motion zoom_in] [--wait] [--json]
+video-studio scene-editor edit <job_id> --ops @ops.json [--wait] [--json]
+video-studio scene-editor versions <job_id> [--json]
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (exactly one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / non-TTY is active, and exits with semantic non-zero codes on error.
+- Unchanged visual and audio assets are hardlinked into the child job without regeneration, and `versions` verifies the tamper-evident lineage hash chain across every generation.
+
+## Team workspaces, invites, server-side sessions, and OIDC SSO (`video-studio team`)
+
+Manage workspace membership roles (`owner`, `editor`, `viewer`), email invitations, server-side `vs_session` sessions (replacing raw API-key cookies), multi-workspace listings, and business-plan OIDC SSO over the HTTP API (`/v1/team/*`, `/v1/auth/sessions*`, `/v1/auth/invites/accept`, `/v1/auth/oidc/*`):
+
+```bash
+video-studio team workspace --json                                                    # workspace summary & live counts
+video-studio team workspaces --json                                                   # workspaces the user belongs to
+video-studio team members list --json                                                 # list members & roles
+video-studio team members show <user_id> --json                                       # inspect one member
+video-studio team members set-role <user_id> --role editor --json                     # change member role (owner)
+video-studio team members remove <user_id> --yes --json                               # remove member & revoke sessions
+video-studio team invites create --email dev@example.com --role editor --json            # create email invite (owner)
+video-studio team invites list [--status pending|accepted|revoked|expired] --json     # list invites (owner)
+video-studio team invites show <invite_id> --json                                     # inspect one invite
+video-studio team invites revoke <invite_id> --yes --json                             # revoke pending invite (owner)
+video-studio team invites accept --token <vsi_...> --password <pw> --yes --json       # accept invite token
+video-studio team sessions create --json                                              # exchange credentials for server session
+video-studio team sessions list [--user-id <uuid>] [--include-revoked] --json         # list active server sessions
+video-studio team sessions revoke <session_id> --yes --json                           # revoke one server session
+video-studio team sessions revoke-all [--user-id <uuid>] [--all-tenant] --yes --json  # revoke sessions in bulk
+video-studio team sso show --json                                                     # read OIDC config (no secret)
+video-studio team sso set --slug acme --issuer https://idp.acme.com --client-id vs --allowed-domain acme.com --json
+video-studio team sso start --slug acme [--return-to /] --json                        # start OIDC PKCE login flow
+video-studio team sso delete --yes --json                                             # remove OIDC config (owner)
+```
+
+- Every command calls the live HTTP API via `Client`, emits one valid JSON document on stdout under `--json`, never prompts when `--yes` / `--no-input` / non-TTY is active, and exits with semantic non-zero exit codes on errors (e.g., `3` for `403` role or plan violations, `4` for cross-tenant `404`).
+
+## Post analytics (`video-studio post-analytics`)
+
+Pull published post metrics from YouTube Analytics API v2, TikTok, and Instagram into A/B experiments and per-post stats over the HTTP API (`/v1/analytics/posts*`, `/v1/experiments/{id}/publications`, `/v1/experiments/{id}/sync-analytics`):
+
+```bash
+video-studio post-analytics stats [--days 30] [--platform youtube|tiktok|instagram] [--json]
+video-studio post-analytics show <publication_id> [--days 30] [--json]
+video-studio post-analytics sync --dry-run [--days 30] [--platform youtube] [--json]
+video-studio post-analytics sync --yes [--start-date 2026-12-01 --end-date 2026-12-13] [--publication-id <pub_id>] [--fail-fast] [--json]
+video-studio post-analytics bind <experiment_id> --publication <pub_id> --variant A [--json]
+video-studio post-analytics list-experiment <experiment_id> [--json]
+video-studio post-analytics sync-experiment <experiment_id> --dry-run [--json]
+video-studio post-analytics sync-experiment <experiment_id> --yes [--days 30] [--platform youtube] [--fail-fast] [--json]
+```
+
+- Live pulls (`sync`, `sync-experiment`) require explicit `--yes` to authorize external platform API calls (or `--dry-run` to preview eligible publications without network requests). Missing both exits with code `2` without prompting.
+- Synced metrics update daily snapshots idempotently (`source="auto_sync"`) while leaving manual observations (`video-studio experiment record`) untouched.
+- Honest CTR: `ctr` is computed strictly from real impression-backed platform rows and is `null` (`n/a`) whenever a platform omits impressions.
+- Another tenant's experiment or publication ID always returns HTTP `404` (exit code `4`).
+
+## Repeatable Playwright demo capture (`video-studio demo-capture`)
+
+Capture scripted product workflows against deterministic synthetic fixtures (`@synthetic.invalid` / `@example.test`, zero live credentials), fail visibly with high-contrast red-bannered `diagnostic_frame.png` + `failure_report.json` on broken assertions, keep target controls 100% inside the `1080x1920` vertical frame, sync narration & captions, and record canonical `Timeline` `Asset` `Provenance` over `/v1/demo-captures/*`:
+
+```bash
+video-studio demo-capture fixture --seed 42 --json
+video-studio demo-capture script --seed 42 -o capture_runner.mjs --yes --json
+video-studio demo-capture plan-crop --boxes-file boxes.json --safe-margin 48 --json
+video-studio demo-capture run --seed 42 --download-vertical demo_vertical.mp4 --yes --json
+video-studio demo-capture list --limit 20 --json
+video-studio demo-capture show <run_id> --json
+video-studio demo-capture timeline <run_id> --variant vertical -o timeline.json --yes --json
+video-studio demo-capture verify <run_id> --json
+video-studio demo-capture download <run_id> diagnostic_frame.png -o failure.png --yes --json
+```
+
+- Every command calls the real HTTP API via `Client`, supports `--json` (one JSON document on stdout), never prompts when `--yes` / `--no-input` / non-TTY is active, and exits non-zero on error.
+- Cross-tenant run IDs and traversal/symlink artifact probes always return HTTP `404` (exit code `4`).
+- MCP tools: `demo_capture_fixture`, `demo_capture_script`, `demo_capture_run`, `list_demo_capture_runs`, `get_demo_capture_run`, `get_demo_capture_timeline`, `get_demo_capture_verify`.
+
+## General research sources & originality (`video-studio sources`)
+
+Fetch approved public HTTPS web pages and RSS/Atom feeds with SSRF, size, redirect, and timeout limits, verify claim-to-source links (verbatim excerpts, SHA-256 checksums, retrieval timestamps), and run channel-history repetition and source-copy originality checks over the HTTP API (`/v1/research/sources*`, `/v1/research/claims/verify`, `/v1/research/originality/check`):
+
+```bash
+video-studio sources fetch https://reuters.com/article --allow-domain reuters.com [--channel <channel-id>] [--kind web_page|feed] [--max-bytes 2000000] [--max-redirects 3] [--timeout-s 15] --json
+video-studio sources list [--channel <channel-id>] [--kind web_page|feed_entry] [--limit 50] --json
+video-studio sources show <source-id> --json
+video-studio sources delete <source-id> --yes --json
+video-studio sources verify-claims --claims-file claims.json [--source-id <id>] [--strict] --json
+video-studio sources check-originality --title "Ocean currents" --hook "Deep currents move heat." --script-file script.txt [--channel <channel-id>] [--source-id <id>] [--strict] --json
+```
+
+- Every command calls the real HTTP API via `Client`, supports `--json` (single JSON document on stdout, structured error JSON on stderr), never prompts when `--yes` / `--no-input` / non-TTY is active, and returns semantic non-zero exit codes on error or `--strict` failure.
+- Tenant isolation is enforced on every call: another tenant's `channel_id` or `source_id` returns HTTP `404` (exit code `4`).

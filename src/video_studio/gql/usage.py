@@ -4,8 +4,9 @@ import uuid
 from datetime import date, datetime
 
 import strawberry
+from strawberry.scalars import JSON
 
-from video_studio import agent_cost_api, agent_memory_api, api
+from video_studio import agent_cost_api, agent_memory_api, api, post_analytics_api
 from video_studio.gql.context import Info, body, from_rest, rest
 
 
@@ -112,6 +113,164 @@ class AgentNote:
 
 
 @strawberry.type
+class PostMetricsTotals:
+    views: int
+    watch_seconds: float
+    avg_watch_s: float | None
+    likes: int
+    comments: int
+    shares: int
+    impressions: int | None
+    ctr: float | None
+    engagement_rate: float | None
+
+    @classmethod
+    def of(cls, out: dict) -> "PostMetricsTotals":
+        return from_rest(cls, out)
+
+
+@strawberry.type
+class PostAnalyticsItem:
+    publication_id: str
+    platform: str
+    external_post_id: str | None
+    post_url: str | None
+    job_id: str | None
+    experiment_id: str | None
+    variant_key: str | None
+    title: str
+    state: str
+    last_synced_at: str | None
+    last_sync_error: str | None
+    views: int
+    watch_seconds: float
+    avg_watch_s: float | None
+    likes: int
+    comments: int
+    shares: int
+    impressions: int | None
+    ctr: float | None
+    engagement_rate: float | None
+
+    @classmethod
+    def of(cls, out: dict) -> "PostAnalyticsItem":
+        return from_rest(cls, out)
+
+
+@strawberry.type
+class PostAnalyticsSummary:
+    window_days: int
+    platform: str | None
+    posts: list[PostAnalyticsItem]
+    totals: PostMetricsTotals
+    by_platform: JSON
+    daily: JSON
+
+    @classmethod
+    def of(cls, out: dict) -> "PostAnalyticsSummary":
+        return from_rest(
+            cls,
+            out,
+            posts=[PostAnalyticsItem.of(p) for p in out.get("posts", [])],
+            totals=PostMetricsTotals.of(out["totals"]),
+        )
+
+
+@strawberry.type
+class PublicationAnalyticsDetail:
+    window_days: int
+    publication_id: str
+    platform: str
+    external_post_id: str | None
+    post_url: str | None
+    job_id: str | None
+    experiment_id: str | None
+    variant_key: str | None
+    title: str
+    state: str
+    last_synced_at: str | None
+    last_sync_error: str | None
+    totals: PostMetricsTotals
+    daily: JSON
+
+    @classmethod
+    def of(cls, out: dict) -> "PublicationAnalyticsDetail":
+        return from_rest(cls, out, totals=PostMetricsTotals.of(out["totals"]))
+
+
+@strawberry.type
+class ExperimentPublications:
+    experiment_id: str
+    publications: list[PostAnalyticsItem]
+    synced_post_totals: JSON
+
+    @classmethod
+    def of(cls, out: dict) -> "ExperimentPublications":
+        return from_rest(
+            cls,
+            out,
+            publications=[PostAnalyticsItem.of(p) for p in out.get("publications", [])],
+        )
+
+
+@strawberry.type
+class PostSyncOutcome:
+    publication_id: str
+    platform: str
+    external_post_id: str | None
+    experiment_id: str | None
+    variant_key: str | None
+    ok: bool
+    synced_days: int
+    error: str | None
+
+    @classmethod
+    def of(cls, out: dict) -> "PostSyncOutcome":
+        return from_rest(cls, out)
+
+
+@strawberry.type
+class PostAnalyticsSyncResult:
+    dry_run: bool
+    start_date: str
+    end_date: str
+    targeted_count: int
+    synced_count: int
+    failed_count: int
+    experiment_id: str | None
+    targets: JSON
+    outcomes: list[PostSyncOutcome]
+    experiment: JSON | None
+
+    @classmethod
+    def of(cls, out: dict) -> "PostAnalyticsSyncResult":
+        return from_rest(
+            cls,
+            {**out, "experiment_id": out.get("experiment_id"), "experiment": out.get("experiment")},
+            outcomes=[PostSyncOutcome.of(o) for o in out.get("outcomes", [])],
+        )
+
+
+@strawberry.type
+class ExperimentPublicationBinding:
+    publication_id: str
+    experiment_id: str
+    variant_key: str
+    platform: str
+    external_post_id: str | None
+    post_url: str | None
+    job_id: str | None
+    title: str
+    state: str
+    last_synced_at: str | None
+    last_sync_error: str | None
+
+    @classmethod
+    def of(cls, out: dict) -> "ExperimentPublicationBinding":
+        return from_rest(cls, out)
+
+
+@strawberry.type
 class UsageQuery:
     @strawberry.field
     def account(self, info: Info) -> Account:
@@ -127,6 +286,40 @@ class UsageQuery:
         outs = rest(agent_memory_api.list_notes, info.context.tenant_id, info.context.db)
         return [AgentNote.of(o) for o in outs]
 
+    @strawberry.field
+    def post_analytics(self, info: Info, days: int = 30, platform: str | None = None) -> PostAnalyticsSummary:
+        out = rest(
+            post_analytics_api.get_post_analytics,
+            info.context.tenant_id,
+            info.context.db,
+            days=days,
+            platform=platform,
+        )
+        return PostAnalyticsSummary.of(out)
+
+    @strawberry.field
+    def publication_analytics(
+        self, info: Info, publication_id: uuid.UUID, days: int = 30
+    ) -> PublicationAnalyticsDetail:
+        out = rest(
+            post_analytics_api.get_publication_analytics,
+            publication_id,
+            info.context.tenant_id,
+            info.context.db,
+            days=days,
+        )
+        return PublicationAnalyticsDetail.of(out)
+
+    @strawberry.field
+    def experiment_publications(self, info: Info, experiment_id: uuid.UUID) -> ExperimentPublications:
+        out = rest(
+            post_analytics_api.list_experiment_publications,
+            experiment_id,
+            info.context.tenant_id,
+            info.context.db,
+        )
+        return ExperimentPublications.of(out)
+
 
 @strawberry.type
 class UsageMutation:
@@ -138,6 +331,79 @@ class UsageMutation:
     @strawberry.mutation
     def delete_agent_note(self, info: Info, id: uuid.UUID) -> AgentNote:
         return AgentNote.of(rest(agent_memory_api.delete_note, id, info.context.tenant_id, info.context.db))
+
+    @strawberry.mutation
+    def bind_experiment_publication(
+        self, info: Info, experiment_id: uuid.UUID, publication_id: uuid.UUID, variant: str
+    ) -> ExperimentPublicationBinding:
+        req = body(post_analytics_api.ExperimentPublicationBindIn, publication_id=publication_id, variant=variant)
+        out = rest(
+            post_analytics_api.bind_experiment_publication,
+            experiment_id,
+            req,
+            info.context.tenant_id,
+            info.context.db,
+        )
+        return ExperimentPublicationBinding.of(out)
+
+    @strawberry.mutation
+    def sync_post_analytics(
+        self,
+        info: Info,
+        days: int = 30,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        platform: str | None = None,
+        publication_id: uuid.UUID | None = None,
+        approve_live_pull: bool = False,
+        dry_run: bool = False,
+        partial_ok: bool = True,
+    ) -> PostAnalyticsSyncResult:
+        req = body(
+            post_analytics_api.PostAnalyticsSyncIn,
+            days=days,
+            start_date=start_date,
+            end_date=end_date,
+            platform=platform,
+            publication_id=publication_id,
+            approve_live_pull=approve_live_pull,
+            dry_run=dry_run,
+            partial_ok=partial_ok,
+        )
+        out = rest(post_analytics_api.sync_post_analytics, req, info.context.tenant_id, info.context.db)
+        return PostAnalyticsSyncResult.of(out)
+
+    @strawberry.mutation
+    def sync_experiment_analytics(
+        self,
+        info: Info,
+        experiment_id: uuid.UUID,
+        days: int = 30,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        platform: str | None = None,
+        approve_live_pull: bool = False,
+        dry_run: bool = False,
+        partial_ok: bool = True,
+    ) -> PostAnalyticsSyncResult:
+        req = body(
+            post_analytics_api.ExperimentAnalyticsSyncIn,
+            days=days,
+            start_date=start_date,
+            end_date=end_date,
+            platform=platform,
+            approve_live_pull=approve_live_pull,
+            dry_run=dry_run,
+            partial_ok=partial_ok,
+        )
+        out = rest(
+            post_analytics_api.sync_experiment_analytics,
+            experiment_id,
+            req,
+            info.context.tenant_id,
+            info.context.db,
+        )
+        return PostAnalyticsSyncResult.of(out)
 
 
 QUERY = UsageQuery

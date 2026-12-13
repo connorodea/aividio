@@ -2,7 +2,7 @@
 
 # Video Studio CLI Reference
 
-Auto-generated reference for all **423** `video-studio` commands.
+Auto-generated reference for all **488** `video-studio` commands.
 For live machine-readable discovery, run `video-studio commands --json`.
 To regenerate this file after changing any CLI parser, run `video-studio commands --markdown --write`.
 
@@ -58,6 +58,7 @@ Global flags work both before and after any subcommand.
 | [`batches`](#batches) | 1 | Inspect batch campaigns |
 | [`billing`](#billing) | 4 | Subscription status, plans, Stripe checkout and billing portal |
 | [`brand-kits`](#brand-kits) | 10 | Manage tenant brand kits: logo watermarks, caption colors/fonts, and intro/outro clips |
+| [`broll`](#broll) | 4 | Auto B-roll for uploaded footage: layouts, dry-run plan, compose job, and timeline provenance manifest |
 | [`budget`](#budget) | 4 | Inspect persistent provider budget reservations and reconcile unknown outcomes |
 | [`cancel`](#cancel) | 1 | Cancel a job |
 | [`caption`](#caption) | 1 | Caption your own talking-head video: cuts pauses, zooms, animated captions |
@@ -73,7 +74,9 @@ Global flags work both before and after any subcommand.
 | [`create-key`](#create-key) | 1 | [server] Issue a new API key for a tenant and print it once |
 | [`create-tenant`](#create-tenant) | 1 | [server] Create a tenant and print its API key once |
 | [`creative`](#creative) | 14 | Inspect and render native creative designs |
+| [`custom-templates`](#custom-templates) | 6 | Built-in and tenant custom templates with preview frames: list, show, create, update, delete, preview |
 | [`demo`](#demo) | 1 | Run a full end-to-end product check with PASS/FAIL results |
+| [`demo-capture`](#demo-capture) | 9 | Repeatable Playwright demo capture with synthetic data, provenance timelines, and 9:16 control framing |
 | [`desktop`](#desktop) | 1 | Run a private media task on a trusted desktop |
 | [`destinations`](#destinations) | 8 | Tenant-owned delivery destinations (S3, R2, GCS, Azure, Mux, Vimeo, HTTP push) and delivery receipts |
 | [`dlq`](#dlq) | 3 | Dead-letter queue for quarantined poison-pill jobs: list, show, requeue |
@@ -101,7 +104,8 @@ Global flags work both before and after any subcommand.
 | [`model3d`](#model3d) | 3 | 3D modeling with Sculta (eval) and Three.js camera shots (shot) |
 | [`pilot`](#pilot) | 1 | [server] Render a channel pilot short from a brief and keep a verified package (docs/PILOTS.md) |
 | [`pilot-register`](#pilot-register) | 1 | [server] Register a verified pilot package as a job and a publication awaiting review |
-| [`presets`](#presets) | 5 | Saved presets and brand kits: list, create, show, update, delete |
+| [`post-analytics`](#post-analytics) | 6 | Pull YouTube, TikTok, and Instagram post metrics into A/B experiments and stats |
+| [`presets`](#presets) | 6 | Saved presets and brand kits: list, create, show, update, delete |
 | [`production`](#production) | 6 | Plan a video sequence with AI production agents |
 | [`publications`](#publications) | 9 | YouTube publications (docs/PUBLICATIONS.md): list, show, create, edit, submit, approve, cancel, ... |
 | [`publish`](#publish) | 1 | Upload a finished video to YouTube (Short or regular video) |
@@ -116,6 +120,7 @@ Global flags work both before and after any subcommand.
 | [`repurpose`](#repurpose) | 1 | Cut the best vertical clips out of a long video (needs the asr extra) |
 | [`research`](#research) | 1 | Research a video topic or medical subject via POST /v1/research |
 | [`revoke-key`](#revoke-key) | 1 | [server] Revoke an API key by id (a leaked or lost key) |
+| [`scene-editor`](#scene-editor) | 6 | Edit scenes of a finished job: list, reorder, replace, regenerate, edit, versions |
 | [`scenes`](#scenes) | 1 | List the scenes (shots) of a video file |
 | [`scorecard`](#scorecard) | 3 | Quality scorecard and publish gate for a finished job: show, run, verdict |
 | [`scout`](#scout) | 1 | Rank faceless-channel niche ideas for a topic, each with its evidence |
@@ -123,13 +128,14 @@ Global flags work both before and after any subcommand.
 | [`serve`](#serve) | 4 | Durable Serve asset registry: list, show, inspect render assets, and delete hosted assets |
 | [`show`](#show) | 1 | Download and preview a finished job |
 | [`signup`](#signup) | 1 | Create an account and get the payment URL |
-| [`social`](#social) | 10 | TikTok and Instagram Reels: accounts per channel, posts, approval, schedule |
-| [`sources`](#sources) | 4 | Turn an article URL, PDF, social post, or audio file into a 9:16 video |
+| [`social`](#social) | 11 | TikTok, Instagram Reels, X and LinkedIn: accounts per channel, posts, approval, schedule |
+| [`sources`](#sources) | 10 | Multimodal source-to-video jobs, research sources, claim verification & originality |
 | [`stats`](#stats) | 1 | Usage analytics for your account |
 | [`studio`](#studio) | 46 | Studio editing API: projects, media, transcripts, word edits, renders, clips, cleanup, workflow |
 | [`style-bible`](#style-bible) | 6 | Per-tenant versioned style bibles (create, list, show, edit, use) |
 | [`styles`](#styles) | 3 | Video types and AI models in plain words; make-like writes a prompt to start from |
 | [`subtitles`](#subtitles) | 3 | Validate, optimize, and export subtitles (SRT/VTT/ASS) |
+| [`team`](#team) | 19 | Team workspaces: members, roles, invites, sessions, and OIDC SSO |
 | [`templates`](#templates) | 1 | List video templates |
 | [`tools`](#tools) | 3 | Single-purpose media tools: list, show, run |
 | [`transcript-cuts`](#transcript-cuts) | 4 | Remove filler words/retakes or delete transcript words to cut uploaded videos |
@@ -137,6 +143,7 @@ Global flags work both before and after any subcommand.
 | [`translate`](#translate) | 6 | Translate captions and manage terminology glossaries |
 | [`uploads`](#uploads) | 5 | Your uploaded source and voiceover files: list, show, add, put or delete |
 | [`version`](#version) | 1 | Show CLI version (use --json for machine output) |
+| [`visual-styles`](#visual-styles) | 7 | Per-job visual style presets and fal.ai model quality tiers: list, tiers, show, create, update, delete |
 | [`visuals`](#visuals) | 1 | Show the visuals choices (ai \| stock), the default and what each costs |
 | [`voicebox`](#voicebox) | 4 | Bring-your-own Voicebox server: show, set, delete, test |
 | [`voices`](#voices) | 1 | List narration voices, or save (and play) a voice's preview |
@@ -1065,10 +1072,20 @@ video-studio batch input.mp4 --json
 |---|---|---|---|---|---|
 | `file` | `string` | yes | — | — | — |
 | `--name` | `string` | no | — | — | — |
-| `--template` | `string` | no | `bold` | — | template id, or auto |
+| `--template` | `string` | no | `bold` | — | template id (built-in or custom), or auto |
+| `--preset-id` | `string` | no | — | — | saved preset id from `video-studio presets list` |
+| `--brand-kit-id` | `string` | no | — | — | saved brand kit id from `video-studio presets list --kind brand_kit` |
+| `--transition` | `string` | no | — | — | scene transition id (auto, none, film-burn, xfade, ...) |
+| `--effects`, `--no-effects` | `boolean` | no | — | — | effects pack on/off |
+| `--music` | `string` | no | — | — | music track id or 'none' |
 | `--voice` | `string` | no | — | — | Kokoro voice id from `video-studio voices` (default: the template's voice) |
 | `--speed` | `number` | no | — | — | narration speed 0.7-1.3; 1.0 = natural (default: template pace) |
+| `--caption-style` | `string` | no | — | — | caption style id from `video-studio caption-styles` (default: template's) |
+| `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | icons above key words (default: the style's own setting) |
+| `--caption-font` | `string` | no | — | — | font id from `video-studio fonts list` |
 | `--visuals` | `string` | no | — | `ai`, `stock` | ai = paid AI images and clips; stock = free Pexels/Pixabay (default: the server's, see `visuals`) |
+| `--visual-style` | `string` | no | — | — | visual style preset slug or custom id (e.g. anime, watercolor, claymation, cinematic) |
+| `--quality-tier` | `string` | no | — | `standard`, `high`, `ultra` | fal.ai model quality tier: standard, high, or ultra (see `visual-styles tiers`) |
 | `--download` | `boolean` | no | `false` | — | — |
 | `--out` | `string` | no | `videos` | — | — |
 | `--wait`, `--no-wait` | `boolean` | no | `true` | — | wait for the batch to finish (use --no-wait to return immediately) |
@@ -1309,6 +1326,81 @@ video-studio brand-kits update <kit-id> --json
 | `--clear-font` | `boolean` | no | `false` | — | remove stored custom font |
 | `--clear-intro` | `boolean` | no | `false` | — | remove stored intro clip |
 | `--clear-outro` | `boolean` | no | `false` | — | remove stored outro clip |
+
+
+## broll
+
+Auto B-roll for uploaded footage: layouts, dry-run plan, compose job, and timeline provenance manifest
+
+### `video-studio broll compose`
+
+Queue an uploaded-footage B-roll compositing job (cover, split 50/50, PiP)
+
+```bash
+video-studio broll compose <upload-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `upload_id` | `string` | yes | — | — | ready video upload UUID |
+| `--frequency` | `integer` | no | `40` | — | B-roll coverage target 0-100 (default 40) |
+| `--layout` | `string` | no | `cover` | — | default layout: cover/full, split/split_50_50/split-50, split-35, pip/pip-br, pip-tr, rounded |
+| `--layout-cycle` | `string` | no | — | — | comma-separated per-insert layout cycle (e.g. cover,split_50_50,pip) |
+| `--slot-ms` | `integer` | no | `2400` | — | target auto slot length in ms (1000-4000, default 2400) |
+| `--manual` | `string` | no | — | — | JSON array of manual B-roll insert objects |
+| `--manual-file` | `string` | no | — | — | path to JSON file of manual B-roll insert objects |
+| `--words` | `string` | no | — | — | JSON array of {text, start_ms, end_ms} transcript words |
+| `--words-file` | `string` | no | — | — | path to JSON file of transcript words |
+| `--captions-file` | `string` | no | — | — | path to JSON file of canonical Caption objects |
+| `--no-captions` | `boolean` | no | `false` | — | skip burning word-timed captions over the composite |
+| `--no-procedural-fallback` | `boolean` | no | `false` | — | do not synthesize offline procedural B-roll when library and stock have no match |
+| `--width` | `integer` | no | `1080` | — | output width in pixels (default 1080) |
+| `--height` | `integer` | no | `1920` | — | output height in pixels (default 1920) |
+| `--fps` | `integer` | no | `30` | — | output frame rate (default 30) |
+| `--wait`, `--no-wait` | `boolean` | no | `false` | — | wait for job completion |
+| `--download` | `string` | no | — | — | download output files to DIR when --wait finishes |
+
+### `video-studio broll layouts`
+
+List supported B-roll layouts and aliases (cover, split-50, pip, ...)
+
+```bash
+video-studio broll layouts --json
+```
+
+No command-specific arguments.
+
+### `video-studio broll manifest`
+
+Inspect inserted B-roll assets, hashes, and timeline provenance for a job
+
+```bash
+video-studio broll manifest <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | succeeded job UUID |
+
+### `video-studio broll plan`
+
+Dry-run B-roll planner (0-100% frequency and per-insert layouts) without queuing
+
+```bash
+video-studio broll plan <upload-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `upload_id` | `string` | yes | — | — | ready video upload UUID |
+| `--frequency` | `integer` | no | `40` | — | B-roll coverage target 0-100 (default 40) |
+| `--layout` | `string` | no | `cover` | — | default layout: cover/full, split/split_50_50/split-50, split-35, pip/pip-br, pip-tr, rounded |
+| `--layout-cycle` | `string` | no | — | — | comma-separated per-insert layout cycle (e.g. cover,split_50_50,pip) |
+| `--slot-ms` | `integer` | no | `2400` | — | target auto slot length in ms (1000-4000, default 2400) |
+| `--manual` | `string` | no | — | — | JSON array of manual B-roll insert objects |
+| `--manual-file` | `string` | no | — | — | path to JSON file of manual B-roll insert objects |
+| `--words` | `string` | no | — | — | JSON array of {text, start_ms, end_ms} transcript words |
+| `--words-file` | `string` | no | — | — | path to JSON file of transcript words |
 
 
 ## budget
@@ -2100,6 +2192,119 @@ video-studio creative still <design> --json
 | `--transparent` | `boolean` | no | `false` | — | Keep PNG alpha |
 
 
+## custom-templates
+
+Built-in and tenant custom templates with preview frames: list, show, create, update, delete, preview
+
+### `video-studio custom-templates create`
+
+Create a tenant-owned custom template and generate its preview frame
+
+```bash
+video-studio custom-templates create <template-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `template_id` | `string` | yes | — | — | lowercase hyphenated slug id (must not collide with built-ins) |
+| `--spec` | `string` | no | — | — | JSON object or @FILE with custom template fields |
+| `--name` | `string` | no | — | — | display name (1-64 chars) |
+| `--description` | `string` | no | — | — | short description (1-280 chars) |
+| `--font-size` | `integer` | no | — | — | caption font size in px |
+| `--text-color` | `string` | no | — | — | caption text hex color (e.g. #FFD166) |
+| `--stroke-color` | `string` | no | — | — | caption outline hex color (e.g. #000000) |
+| `--stroke-width` | `integer` | no | — | — | caption outline width in px |
+| `--box-color` | `string` | no | — | — | caption box hex/hexa color (e.g. #1D1E4EE0) |
+| `--no-box` | `boolean` | no | `false` | — | disable caption background box |
+| `--y-ratio` | `number` | no | — | — | vertical caption center ratio (0.1-0.95) |
+| `--motion` | `string` | no | — | — | comma-separated motion pattern (e.g. zoom_in,zoom_out) |
+| `--words-per-caption` | `integer` | no | — | — | words per caption cue (2-6) |
+| `--wpm` | `integer` | no | — | — | narration pacing words per minute (130-200) |
+| `--tail-ms` | `integer` | no | — | — | closing hold per caption in ms (300-1500) |
+| `--transition` | `string` | no | — | — | plain xfade transition name (e.g. fade, wipeleft) |
+| `--voice` | `string` | no | — | — | default Kokoro voice id (e.g. af_heart) |
+| `--effects-spec` | `string` | no | — | — | JSON object or @FILE with EffectsSpec |
+
+### `video-studio custom-templates delete`
+
+Delete a tenant-owned custom template
+
+```bash
+video-studio custom-templates delete <template-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `template_id` | `string` | yes | — | — | tenant custom template slug id |
+| `--yes`, `-y` | `boolean` | no | `false` | — | delete without prompting |
+
+### `video-studio custom-templates list`
+
+List built-in and tenant custom templates with preview metadata
+
+```bash
+video-studio custom-templates list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--origin` | `string` | no | — | `builtin`, `tenant` | filter by template origin |
+
+### `video-studio custom-templates preview`
+
+Download a template's PNG preview frame
+
+```bash
+video-studio custom-templates preview <template-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `template_id` | `string` | yes | — | — | built-in or tenant custom template slug id |
+| `--out` | `string` | no | — | — | output PNG path (default: template-<id>.png) |
+
+### `video-studio custom-templates show`
+
+Show one built-in or tenant custom template
+
+```bash
+video-studio custom-templates show <template-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `template_id` | `string` | yes | — | — | template slug id |
+
+### `video-studio custom-templates update`
+
+Update a tenant-owned custom template and regenerate its preview frame
+
+```bash
+video-studio custom-templates update <template-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `template_id` | `string` | yes | — | — | tenant custom template slug id |
+| `--spec` | `string` | no | — | — | JSON object or @FILE with custom template fields |
+| `--name` | `string` | no | — | — | display name (1-64 chars) |
+| `--description` | `string` | no | — | — | short description (1-280 chars) |
+| `--font-size` | `integer` | no | — | — | caption font size in px |
+| `--text-color` | `string` | no | — | — | caption text hex color (e.g. #FFD166) |
+| `--stroke-color` | `string` | no | — | — | caption outline hex color (e.g. #000000) |
+| `--stroke-width` | `integer` | no | — | — | caption outline width in px |
+| `--box-color` | `string` | no | — | — | caption box hex/hexa color (e.g. #1D1E4EE0) |
+| `--no-box` | `boolean` | no | `false` | — | disable caption background box |
+| `--y-ratio` | `number` | no | — | — | vertical caption center ratio (0.1-0.95) |
+| `--motion` | `string` | no | — | — | comma-separated motion pattern (e.g. zoom_in,zoom_out) |
+| `--words-per-caption` | `integer` | no | — | — | words per caption cue (2-6) |
+| `--wpm` | `integer` | no | — | — | narration pacing words per minute (130-200) |
+| `--tail-ms` | `integer` | no | — | — | closing hold per caption in ms (300-1500) |
+| `--transition` | `string` | no | — | — | plain xfade transition name (e.g. fade, wipeleft) |
+| `--voice` | `string` | no | — | — | default Kokoro voice id (e.g. af_heart) |
+| `--effects-spec` | `string` | no | — | — | JSON object or @FILE with EffectsSpec |
+
+
 ## demo
 
 Run a full end-to-end product check with PASS/FAIL results
@@ -2116,6 +2321,142 @@ video-studio demo --json
 |---|---|---|---|---|---|
 | `--topic` | `string` | no | `How bees make honey` | — | — |
 | `--out` | `string` | no | `videos` | — | — |
+
+
+## demo-capture
+
+Repeatable Playwright demo capture with synthetic data, provenance timelines, and 9:16 control framing
+
+### `video-studio demo-capture download`
+
+Download a run artifact (MP4, diagnostic PNG, .mjs script, SRT, JSON)
+
+```bash
+video-studio demo-capture download <run-id> <artifact> --out output --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | demo capture run ID |
+| `artifact` | `string` | yes | — | — | artifact filename (e.g. demo_vertical_1080x1920.mp4, diagnostic_frame.png) |
+| `-o`, `--out` | `string` | yes | — | — | destination file path |
+| `--yes` | `boolean` | no | `false` | — | overwrite destination file if it exists |
+
+### `video-studio demo-capture fixture`
+
+Build a deterministic synthetic demo fixture for a seed
+
+```bash
+video-studio demo-capture fixture --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--seed` | `integer` | no | `42` | — | deterministic fixture seed (default: 42) |
+
+### `video-studio demo-capture list`
+
+List demo capture runs for the authenticated tenant
+
+```bash
+video-studio demo-capture list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `50` | — | max runs to return (default: 50) |
+| `--offset` | `integer` | no | `0` | — | pagination offset (default: 0) |
+
+### `video-studio demo-capture plan-crop`
+
+Compute control-tracked 1080x1920 vertical crop windows for target boxes
+
+```bash
+video-studio demo-capture plan-crop --boxes-file <boxes-file> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--boxes-file` | `string` | yes | — | — | JSON array of {x, y, width, height} boxes |
+| `--src-width` | `integer` | no | `1920` | — | source capture width (default: 1920) |
+| `--src-height` | `integer` | no | `1080` | — | source capture height (default: 1080) |
+| `--dst-width` | `integer` | no | `1080` | — | vertical output width (default: 1080) |
+| `--dst-height` | `integer` | no | `1920` | — | vertical output height (default: 1920) |
+| `--safe-margin` | `integer` | no | `48` | — | safe horizontal margin in px (default: 48) |
+
+### `video-studio demo-capture run`
+
+Run a synthetic demo capture, verify narration/framing, and render MP4s
+
+```bash
+video-studio demo-capture run --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--seed` | `integer` | no | `42` | — | deterministic fixture seed (default: 42) |
+| `--plan-file` | `string` | no | — | — | optional JSON DemoCapturePlan file |
+| `--run-id` | `string` | no | — | — | optional caller-chosen run slug |
+| `--step-duration-ms` | `integer` | no | `2000` | — | default step duration in ms (default: 2000) |
+| `--no-landscape` | `boolean` | no | `false` | — | render only the 1080x1920 vertical MP4 |
+| `--safe-margin` | `integer` | no | `48` | — | safe horizontal margin in px (default: 48) |
+| `--download-vertical`, `-o` | `string` | no | — | — | download demo_vertical_1080x1920.mp4 to PATH after completion |
+| `--yes` | `boolean` | no | `false` | — | overwrite existing --download-vertical target without prompting |
+
+### `video-studio demo-capture script`
+
+Generate a Playwright .mjs capture runner script from a synthetic plan
+
+```bash
+video-studio demo-capture script --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--seed` | `integer` | no | `42` | — | deterministic fixture seed (default: 42) |
+| `--plan-file` | `string` | no | — | — | optional JSON DemoCapturePlan file |
+| `--step-duration-ms` | `integer` | no | `2000` | — | default step duration in ms (default: 2000) |
+| `-o`, `--out` | `string` | no | — | — | write generated .mjs script to PATH |
+| `--yes` | `boolean` | no | `false` | — | overwrite existing --out file without prompting |
+
+### `video-studio demo-capture show`
+
+Inspect one demo capture run, its artifacts, and verification summary
+
+```bash
+video-studio demo-capture show <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | demo capture run ID |
+
+### `video-studio demo-capture timeline`
+
+Fetch the canonical Timeline JSON (with Asset Provenance) for a run
+
+```bash
+video-studio demo-capture timeline <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | demo capture run ID |
+| `--variant` | `string` | no | `vertical` | `vertical`, `landscape` | timeline variant (default: vertical) |
+| `-o`, `--out` | `string` | no | — | — | write timeline JSON to PATH |
+| `--yes` | `boolean` | no | `false` | — | overwrite existing --out file without prompting |
+
+### `video-studio demo-capture verify`
+
+Inspect the ffprobe, audio, caption, and control-framing verification report
+
+```bash
+video-studio demo-capture verify <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | demo capture run ID |
 
 
 ## desktop
@@ -2398,6 +2739,8 @@ video-studio drafts render <draft-id> --json
 | `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | icons above key words (default: the style's own setting) |
 | `--caption-font` | `string` | no | — | — | font id from `video-studio fonts list` |
 | `--visuals` | `string` | no | — | `ai`, `stock` | ai = paid AI images and clips; stock = free Pexels/Pixabay (default: the server's, see `visuals`) |
+| `--visual-style` | `string` | no | — | — | visual style preset slug or custom id (e.g. anime, watercolor, claymation, cinematic) |
+| `--quality-tier` | `string` | no | — | `standard`, `high`, `ultra` | fal.ai model quality tier: standard, high, or ultra (see `visual-styles tiers`) |
 | `--watch` | `boolean` | no | `false` | — | wait for the render, then download and preview it |
 | `--out` | `string` | no | `videos` | — | with --watch: where to save the files |
 | `--open` | `boolean` | no | `false` | — | with --watch: open the MP4 when done (macOS) |
@@ -2499,6 +2842,8 @@ video-studio estimate "How ocean tides work" --visuals stock --json
 | `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | icons above key words (default: the style's own setting) |
 | `--caption-font` | `string` | no | — | — | font id from `video-studio fonts list` |
 | `--visuals` | `string` | no | — | `ai`, `stock` | ai = paid AI images and clips; stock = free Pexels/Pixabay (default: the server's, see `visuals`) |
+| `--visual-style` | `string` | no | — | — | visual style preset slug or custom id (e.g. anime, watercolor, claymation, cinematic) |
+| `--quality-tier` | `string` | no | — | `standard`, `high`, `ultra` | fal.ai model quality tier: standard, high, or ultra (see `visual-styles tiers`) |
 | `--voiceover-upload-id` | `string` | no | — | — | ready audio upload UUID |
 | `--source-upload-id` | `string` | no | — | — | ready video upload UUID for captioning |
 | `--channel-id` | `string` | no | — | — | channel profile UUID |
@@ -3578,12 +3923,15 @@ video-studio make "How ocean tides work" --no-wait --json
 | `--template` | `string` | no | `bold` | — | bold \| minimal \| karaoke \| calm \| vintage-film \| vhs \| cinematic \| auto (= `recommend` pick) |
 | `--transition` | `string` | no | — | — | scene transition: auto (template default) \| none \| film-burn \| film-gate \| glitch \| an ffmpeg xfade name such as fade, slideup, circleopen (list: `video-studio transitions`) |
 | `--no-effects` | `boolean` | no | `false` | — | no grade, texture, music or SFX from the effects pack |
+| `--music` | `string` | no | — | — | music track id from effects pack, or 'none' to disable music bed |
 | `--voice` | `string` | no | — | — | Kokoro voice id from `video-studio voices` (default: the template's voice) |
 | `--speed` | `number` | no | — | — | narration speed 0.7-1.3; 1.0 = natural (default: template pace) |
 | `--caption-style` | `string` | no | — | — | caption style id from `video-studio caption-styles` (default: template's) |
 | `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | icons above key words (default: the style's own setting) |
 | `--caption-font` | `string` | no | — | — | font id from `video-studio fonts list` |
 | `--visuals` | `string` | no | — | `ai`, `stock` | ai = paid AI images and clips; stock = free Pexels/Pixabay (default: the server's, see `visuals`) |
+| `--visual-style` | `string` | no | — | — | visual style preset slug or custom id (e.g. anime, watercolor, claymation, cinematic) |
+| `--quality-tier` | `string` | no | — | `standard`, `high`, `ultra` | fal.ai model quality tier: standard, high, or ultra (see `visual-styles tiers`) |
 | `--voiceover` | `string` | no | — | — | narrate with your own recording (.wav/.mp3/.m4a/.flac) instead of TTS; captions and scenes follow it |
 | `--preset-id` | `string` | no | — | — | saved preset id from `video-studio presets list` |
 | `--brand-kit-id` | `string` | no | — | — | saved brand kit id from `video-studio presets list --kind brand_kit` |
@@ -3809,6 +4157,101 @@ video-studio pilot-register --tenant <tenant> --channel <channel> --package <pac
 | `--publish-at` | `string` | no | — | — | ISO time with offset; the video stays private until then |
 
 
+## post-analytics
+
+Pull YouTube, TikTok, and Instagram post metrics into A/B experiments and stats
+
+### `video-studio post-analytics bind`
+
+Bind a published post to an A/B experiment variant
+
+```bash
+video-studio post-analytics bind <experiment-id> --publication <publication> --variant A --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `experiment_id` | `string` | yes | — | — | experiment UUID |
+| `--publication` | `string` | yes | — | — | publication UUID |
+| `--variant` | `string` | yes | — | `A`, `B`, `C`, `D` | experiment variant key (A-D) |
+
+### `video-studio post-analytics list-experiment`
+
+List published posts linked to an experiment and their metrics
+
+```bash
+video-studio post-analytics list-experiment <experiment-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `experiment_id` | `string` | yes | — | — | experiment UUID |
+
+### `video-studio post-analytics show`
+
+Show aggregated and daily metrics for one published post
+
+```bash
+video-studio post-analytics show <publication-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `publication_id` | `string` | yes | — | — | publication UUID |
+| `--days` | `integer` | no | `30` | — | lookback window in days (1-365) |
+
+### `video-studio post-analytics stats`
+
+Show per-post views, watch time, engagement, and honest CTR
+
+```bash
+video-studio post-analytics stats --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--days` | `integer` | no | `30` | — | lookback window in days (1-365) |
+| `--platform` | `string` | no | — | `youtube`, `tiktok`, `instagram` | filter to one platform |
+
+### `video-studio post-analytics sync`
+
+Pull daily post metrics from connected platforms (requires --yes or --dry-run)
+
+```bash
+video-studio post-analytics sync --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--days` | `integer` | no | `30` | — | lookback window in days when --start-date is omitted (1-365) |
+| `--start-date` | `string` | no | — | — | inclusive UTC start date (YYYY-MM-DD) |
+| `--end-date` | `string` | no | — | — | inclusive UTC end date (YYYY-MM-DD) |
+| `--platform` | `string` | no | — | `youtube`, `tiktok`, `instagram` | only sync posts on this platform |
+| `--publication-id` | `string` | no | — | — | only sync one publication UUID |
+| `--dry-run` | `boolean` | no | `false` | — | preview sync targets without calling external platform APIs |
+| `--yes` | `boolean` | no | `false` | — | approve live calls to external platform analytics APIs |
+| `--fail-fast` | `boolean` | no | `false` | — | abort immediately on the first platform error |
+
+### `video-studio post-analytics sync-experiment`
+
+Pull platform metrics for an experiment's published variants into A/B observations
+
+```bash
+video-studio post-analytics sync-experiment <experiment-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `experiment_id` | `string` | yes | — | — | experiment UUID |
+| `--days` | `integer` | no | `30` | — | lookback window in days when --start-date is omitted (1-365) |
+| `--start-date` | `string` | no | — | — | inclusive UTC start date (YYYY-MM-DD) |
+| `--end-date` | `string` | no | — | — | inclusive UTC end date (YYYY-MM-DD) |
+| `--platform` | `string` | no | — | `youtube`, `tiktok`, `instagram` | only sync posts on this platform |
+| `--dry-run` | `boolean` | no | `false` | — | preview sync targets without calling external platform APIs |
+| `--yes` | `boolean` | no | `false` | — | approve live calls to external platform analytics APIs |
+| `--fail-fast` | `boolean` | no | `false` | — | abort immediately on the first platform error |
+
+
 ## presets
 
 Saved presets and brand kits: list, create, show, update, delete
@@ -3830,8 +4273,11 @@ video-studio presets create my-item --json
 | `--voice` | `string` | no | — | — | Kokoro voice id from `video-studio voices` (default: the template's voice) |
 | `--speed` | `number` | no | — | — | narration speed 0.7-1.3; 1.0 = natural (default: template pace) |
 | `--visuals` | `string` | no | — | `ai`, `stock` | ai = paid AI images and clips; stock = free Pexels/Pixabay (default: the server's, see `visuals`) |
+| `--visual-style` | `string` | no | — | — | visual style preset slug or custom id (e.g. anime, watercolor, claymation, cinematic) |
+| `--quality-tier` | `string` | no | — | `standard`, `high`, `ultra` | fal.ai model quality tier: standard, high, or ultra (see `visual-styles tiers`) |
 | `--transition` | `string` | no | — | — | scene transition id (preset only) |
 | `--effects`, `--no-effects` | `boolean` | no | — | — | effects pack on/off |
+| `--music` | `string` | no | — | — | music track id or 'none' (preset only) |
 | `--caption-style` | `string` | no | — | — | caption style id from `video-studio caption-styles` (default: template's) |
 | `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | icons above key words (default: the style's own setting) |
 | `--caption-font` | `string` | no | — | — | font id from `video-studio fonts list` |
@@ -3864,6 +4310,36 @@ video-studio presets list --json
 |---|---|---|---|---|---|
 | `--kind` | `string` | no | — | `preset`, `brand_kit` | filter by kind |
 
+### `video-studio presets save-from-job`
+
+Save an existing job's settings as a named preset
+
+```bash
+video-studio presets save-from-job <job-id> my-item --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | source video job UUID |
+| `name` | `string` | yes | — | — | unique preset name |
+| `--overrides` | `string` | no | — | — | JSON object or @FILE with field overrides |
+| `--config` | `string` | no | — | — | JSON object or @FILE with preset/brand_kit config |
+| `--template` | `string` | no | — | — | template id (preset only) |
+| `--voice` | `string` | no | — | — | Kokoro voice id from `video-studio voices` (default: the template's voice) |
+| `--speed` | `number` | no | — | — | narration speed 0.7-1.3; 1.0 = natural (default: template pace) |
+| `--visuals` | `string` | no | — | `ai`, `stock` | ai = paid AI images and clips; stock = free Pexels/Pixabay (default: the server's, see `visuals`) |
+| `--visual-style` | `string` | no | — | — | visual style preset slug or custom id (e.g. anime, watercolor, claymation, cinematic) |
+| `--quality-tier` | `string` | no | — | `standard`, `high`, `ultra` | fal.ai model quality tier: standard, high, or ultra (see `visual-styles tiers`) |
+| `--transition` | `string` | no | — | — | scene transition id (preset only) |
+| `--effects`, `--no-effects` | `boolean` | no | — | — | effects pack on/off |
+| `--music` | `string` | no | — | — | music track id or 'none' (preset only) |
+| `--caption-style` | `string` | no | — | — | caption style id from `video-studio caption-styles` (default: template's) |
+| `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | icons above key words (default: the style's own setting) |
+| `--caption-font` | `string` | no | — | — | font id from `video-studio fonts list` |
+| `--primary-color` | `string` | no | — | — | primary hex color, e.g. #1a2b3c (brand_kit only) |
+| `--accent-color` | `string` | no | — | — | accent hex color, e.g. #ff9900 (brand_kit only) |
+| `--logo-url` | `string` | no | — | — | HTTPS logo URL (brand_kit only) |
+
 ### `video-studio presets show`
 
 Show one preset or brand kit
@@ -3893,8 +4369,11 @@ video-studio presets update <preset-id> --json
 | `--voice` | `string` | no | — | — | Kokoro voice id from `video-studio voices` (default: the template's voice) |
 | `--speed` | `number` | no | — | — | narration speed 0.7-1.3; 1.0 = natural (default: template pace) |
 | `--visuals` | `string` | no | — | `ai`, `stock` | ai = paid AI images and clips; stock = free Pexels/Pixabay (default: the server's, see `visuals`) |
+| `--visual-style` | `string` | no | — | — | visual style preset slug or custom id (e.g. anime, watercolor, claymation, cinematic) |
+| `--quality-tier` | `string` | no | — | `standard`, `high`, `ultra` | fal.ai model quality tier: standard, high, or ultra (see `visual-styles tiers`) |
 | `--transition` | `string` | no | — | — | scene transition id (preset only) |
 | `--effects`, `--no-effects` | `boolean` | no | — | — | effects pack on/off |
+| `--music` | `string` | no | — | — | music track id or 'none' (preset only) |
 | `--caption-style` | `string` | no | — | — | caption style id from `video-studio caption-styles` (default: template's) |
 | `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | icons above key words (default: the style's own setting) |
 | `--caption-font` | `string` | no | — | — | font id from `video-studio fonts list` |
@@ -4730,6 +5209,8 @@ video-studio render "How ocean tides work" --out output --json
 | `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | icons above key words (default: the style's own setting) |
 | `--caption-font-file` | `string` | no | — | — | TTF/OTF font for the captions (you must hold a license for it) |
 | `--visuals` | `string` | no | — | `ai`, `stock` | ai = paid AI images and clips; stock = free Pexels/Pixabay (default: the server's, see `visuals`) |
+| `--visual-style` | `string` | no | — | — | visual style preset slug or custom id (e.g. anime, watercolor, claymation, cinematic) |
+| `--quality-tier` | `string` | no | — | `standard`, `high`, `ultra` | fal.ai model quality tier: standard, high, or ultra (see `visual-styles tiers`) |
 
 
 ## render-templates
@@ -5042,6 +5523,99 @@ video-studio revoke-key <key-id> --json
 | `key_id` | `string` | yes | — | — | — |
 
 
+## scene-editor
+
+Edit scenes of a finished job: list, reorder, replace, regenerate, edit, versions
+
+### `video-studio scene-editor edit`
+
+Apply an atomic batch of scene ops (JSON array or @file) as one child job
+
+```bash
+video-studio scene-editor edit <job-id> --ops <ops> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | succeeded job UUID |
+| `--ops` | `string` | yes | — | — | JSON array of ops or @path/to/ops.json |
+| `--wait` | `boolean` | no | `false` | — | wait until the child render finishes |
+| `--yes` | `boolean` | no | `false` | — | non-interactive confirmation flag |
+
+### `video-studio scene-editor list`
+
+List ordered visual scenes, assets, timings, and captions for a finished job
+
+```bash
+video-studio scene-editor list <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | succeeded job UUID |
+
+### `video-studio scene-editor regenerate`
+
+Regenerate one scene's visual media from a new prompt
+
+```bash
+video-studio scene-editor regenerate <job-id> --scene 1 --prompt "Remove filler words" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | succeeded job UUID |
+| `--scene` | `integer` | yes | — | — | 0-based scene index to regenerate |
+| `--prompt` | `string` | yes | — | — | new visual prompt for this scene |
+| `--motion` | `string` | no | — | `none`, `zoom_in`, `zoom_out`, `push_in`, `pull_out`, `pan_left`, `pan_right`, `parallax` | optional camera motion override |
+| `--wait` | `boolean` | no | `false` | — | wait until the child render finishes |
+| `--yes` | `boolean` | no | `false` | — | non-interactive confirmation flag |
+
+### `video-studio scene-editor reorder`
+
+Reorder scenes into a new permutation as a child job reusing all assets
+
+```bash
+video-studio scene-editor reorder <job-id> --order <order> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | succeeded job UUID |
+| `--order` | `string` | yes | — | — | comma-separated scene permutation (e.g. 2,0,1) |
+| `--wait` | `boolean` | no | `false` | — | wait until the child render finishes |
+| `--yes` | `boolean` | no | `false` | — | non-interactive confirmation flag |
+
+### `video-studio scene-editor replace`
+
+Replace one scene's visual media with a tenant-owned ready upload
+
+```bash
+video-studio scene-editor replace <job-id> --scene 1 --upload-id <upload-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | succeeded job UUID |
+| `--scene` | `integer` | yes | — | — | 0-based scene index to replace |
+| `--upload-id` | `string` | yes | — | — | ready image or video upload UUID |
+| `--motion` | `string` | no | — | `none`, `zoom_in`, `zoom_out`, `push_in`, `pull_out`, `pan_left`, `pan_right`, `parallax` | optional camera motion override |
+| `--wait` | `boolean` | no | `false` | — | wait until the child render finishes |
+| `--yes` | `boolean` | no | `false` | — | non-interactive confirmation flag |
+
+### `video-studio scene-editor versions`
+
+Show the verified version lineage (v1..vK) for a job and its child edits
+
+```bash
+video-studio scene-editor versions <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | any job UUID in the version chain |
+
+
 ## scenes
 
 List the scenes (shots) of a video file
@@ -5243,11 +5817,11 @@ video-studio signup --json
 
 ## social
 
-TikTok and Instagram Reels: accounts per channel, posts, approval, schedule
+TikTok, Instagram Reels, X and LinkedIn: accounts per channel, posts, approval, schedule
 
 ### `video-studio social accounts connect`
 
-Connect or replace a channel's TikTok or Instagram account
+Connect or replace a channel's TikTok, Instagram, X or LinkedIn account
 
 ```bash
 video-studio social accounts connect --channel <channel> --platform tiktok --name my-item --json
@@ -5256,9 +5830,9 @@ video-studio social accounts connect --channel <channel> --platform tiktok --nam
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `--channel` | `string` | yes | — | — | the channel profile id |
-| `--platform` | `string` | yes | — | `tiktok`, `instagram` | — |
-| `--name` | `string` | yes | — | — | the public handle, e.g. the TikTok @name or Instagram username |
-| `--account-id` | `string` | no | — | — | Instagram only: the numeric business account id |
+| `--platform` | `string` | yes | — | `tiktok`, `instagram`, `x`, `linkedin` | — |
+| `--name` | `string` | yes | — | — | the public handle, e.g. TikTok @name, Instagram username, X handle, or LinkedIn slug |
+| `--account-id` | `string` | no | — | — | Instagram: numeric business id; LinkedIn: author URN (urn:li:person:... or urn:li:organization:...) |
 | `--token-file` | `string` | no | — | — | a file holding only the access token (chmod 600) |
 | `--token-stdin` | `boolean` | no | `false` | — | read the access token from stdin |
 
@@ -5273,7 +5847,7 @@ video-studio social accounts disconnect --channel <channel> --platform tiktok --
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `--channel` | `string` | yes | — | — | the channel profile id |
-| `--platform` | `string` | yes | — | `tiktok`, `instagram` | — |
+| `--platform` | `string` | yes | — | `tiktok`, `instagram`, `x`, `linkedin` | — |
 | `--yes` | `boolean` | no | `false` | — | do not ask to confirm |
 
 ### `video-studio social accounts list`
@@ -5287,6 +5861,19 @@ video-studio social accounts list --channel <channel> --json
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `--channel` | `string` | yes | — | — | the channel profile id |
+
+### `video-studio social accounts show`
+
+Inspect one connected social account on a channel (no token is shown)
+
+```bash
+video-studio social accounts show --channel <channel> --platform tiktok --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--channel` | `string` | yes | — | — | the channel profile id |
+| `--platform` | `string` | yes | — | `tiktok`, `instagram`, `x`, `linkedin` | — |
 
 ### `video-studio social post approve`
 
@@ -5325,9 +5912,9 @@ video-studio social post create <job-id> --platform youtube --json
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `job_id` | `string` | yes | — | — | a succeeded job whose files are still kept |
-| `--platform` | `string` | yes | — | `youtube`, `tiktok`, `instagram` | — |
+| `--platform` | `string` | yes | — | `youtube`, `tiktok`, `instagram`, `x`, `linkedin` | — |
 | `--channel` | `string` | no | — | — | channel profile id (default: the job's channel) |
-| `--privacy` | `string` | no | `private` | `private`, `public`, `unlisted` | TikTok: private or public; Instagram: public |
+| `--privacy` | `string` | no | `private` | `private`, `public`, `unlisted` | TikTok: private or public; Instagram, X, LinkedIn: public |
 | `--title` | `string` | no | — | — | — |
 | `--description` | `string` | no | — | — | — |
 | `--tags` | `string` | no | — | — | comma-separated |
@@ -5345,7 +5932,7 @@ video-studio social post list --json
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `--channel` | `string` | no | — | — | — |
-| `--platform` | `string` | no | — | `youtube`, `tiktok`, `instagram` | — |
+| `--platform` | `string` | no | — | `youtube`, `tiktok`, `instagram`, `x`, `linkedin` | — |
 | `--state` | `string` | no | — | — | — |
 | `--limit` | `integer` | no | `100` | — | 1-500 |
 
@@ -5390,7 +5977,7 @@ video-studio social post submit <post-id> --json
 
 ## sources
 
-Turn an article URL, PDF, social post, or audio file into a 9:16 video
+Multimodal source-to-video jobs, research sources, claim verification & originality
 
 ### `video-studio sources audio`
 
@@ -5415,6 +6002,81 @@ video-studio sources audio --json
 | `--download` | `string` | no | — | — | download finished files into DIR (use with --wait) |
 | `--idempotency-key` | `string` | no | — | — | Idempotency-Key header for safe retries |
 
+### `video-studio sources check-originality`
+
+Check a candidate script for channel history repetition and source copying
+
+```bash
+video-studio sources check-originality --title <title> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--title` | `string` | yes | — | — | Candidate video title |
+| `--hook` | `string` | no | `` | — | Candidate opening hook |
+| `--script` | `string` | no | — | — | Inline candidate script body text |
+| `--script-file` | `string` | no | — | — | Path to candidate script text file |
+| `--claim` | `string` | no | `[]` | — | Factual claim in candidate script (repeatable) |
+| `--channel` | `string` | no | — | — | Channel profile UUID to compare against channel job history |
+| `--history-limit` | `integer` | no | — | — | Max historical channel jobs to inspect (1..500) |
+| `--history-file` | `string` | no | — | — | Optional JSON array of ChannelHistoryEntry objects |
+| `--source-id` | `string` | no | `[]` | — | Stored source_id for verbatim copy guard |
+| `--sources-file` | `string` | no | — | — | Optional JSON array of inline source documents |
+| `--max-script-similarity` | `number` | no | — | — | Ceiling for script shingle similarity (0..1) |
+| `--max-title-similarity` | `number` | no | — | — | Ceiling for title similarity (0..1) |
+| `--max-hook-similarity` | `number` | no | — | — | Ceiling for hook similarity (0..1) |
+| `--max-claim-overlap` | `number` | no | — | — | Ceiling for claim overlap ratio (0..1) |
+| `--max-source-containment` | `number` | no | — | — | Ceiling for verbatim source containment (0..1) |
+| `--strict` | `boolean` | no | `false` | — | Reject with HTTP 422 / exit 7 if repetition is detected |
+
+### `video-studio sources delete`
+
+Delete a stored research source
+
+```bash
+video-studio sources delete <source-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `SOURCE_ID` | `string` | yes | — | — | Stored source UUID or source_id |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio sources fetch`
+
+Fetch an approved web page or RSS/Atom feed with SSRF/size/redirect/timeout limits
+
+```bash
+video-studio sources fetch https://example.com/media.mp4 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `url` | `string` | yes | — | — | Public HTTPS URL of the web page or RSS/Atom feed |
+| `--kind` | `string` | no | `web_page` | `web_page`, `feed` | Source type (default: web_page) |
+| `--allow-domain` | `string` | no | `[]` | — | Approved domain or parent domain (repeatable; may also be inherited from --channel) |
+| `--channel` | `string` | no | — | — | Channel profile UUID to inherit research_sources allowlist |
+| `--source-id` | `string` | no | — | — | Custom source_id for a single web_page fetch |
+| `--max-bytes` | `integer` | no | — | — | Maximum response size in bytes (1024..10000000) |
+| `--max-redirects` | `integer` | no | — | — | Maximum redirect hops (0..5) |
+| `--timeout-s` | `number` | no | — | — | Per-request timeout in seconds (0..60) |
+| `--max-entries` | `integer` | no | — | — | Maximum feed entries to import (1..100) |
+
+### `video-studio sources list`
+
+List stored tenant research sources
+
+```bash
+video-studio sources list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--channel` | `string` | no | — | — | Filter by channel profile UUID |
+| `--kind` | `string` | no | — | `web_page`, `feed_entry` | Filter by source kind |
+| `--limit` | `integer` | no | `50` | — | Maximum sources to return (1..200) |
+| `--offset` | `integer` | no | `0` | — | Pagination offset |
+
 ### `video-studio sources pdf`
 
 Upload or reference a PDF document and summarize it into a 9:16 video
@@ -5436,6 +6098,18 @@ video-studio sources pdf --json
 | `--wait-timeout` | `integer` | no | `300` | — | max seconds to wait with --wait (default: 300) |
 | `--download` | `string` | no | — | — | download finished files into DIR (use with --wait) |
 | `--idempotency-key` | `string` | no | — | — | Idempotency-Key header for safe retries |
+
+### `video-studio sources show`
+
+Show a stored research source with checksum, retrieval time, and body
+
+```bash
+video-studio sources show <source-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `SOURCE_ID` | `string` | yes | — | — | Stored source UUID or source_id |
 
 ### `video-studio sources social`
 
@@ -5481,6 +6155,22 @@ video-studio sources url https://example.com/media.mp4 --json
 | `--wait-timeout` | `integer` | no | `300` | — | max seconds to wait with --wait (default: 300) |
 | `--download` | `string` | no | — | — | download finished files into DIR (use with --wait) |
 | `--idempotency-key` | `string` | no | — | — | Idempotency-Key header for safe retries |
+
+### `video-studio sources verify-claims`
+
+Verify claim-to-source links with excerpts, checksums, and retrieval time
+
+```bash
+video-studio sources verify-claims --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--claims-file` | `string` | no | — | — | Path to JSON array of claim inputs (or - for stdin) |
+| `--claims-json` | `string` | no | — | — | Inline JSON array of claim inputs |
+| `--source-id` | `string` | no | `[]` | — | Stored source_id to verify against |
+| `--sources-file` | `string` | no | — | — | Optional JSON array of inline source documents |
+| `--strict` | `boolean` | no | `false` | — | Reject with HTTP 422 / exit 7 if any claim is unsupported |
 
 
 ## stats
@@ -6416,6 +7106,259 @@ video-studio subtitles validate --json
 | `--strict` | `boolean` | no | `false` | — | Exit 1 when validation fails |
 
 
+## team
+
+Team workspaces: members, roles, invites, sessions, and OIDC SSO
+
+### `video-studio team invites accept`
+
+Accept a workspace email invite token
+
+```bash
+video-studio team invites accept --token <token> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--token` | `string` | yes | — | — | One-time invite token (vsi_...) |
+| `--password` | `string` | no | — | — | Account password (required for new accounts) |
+| `--password-stdin` | `boolean` | no | `false` | — | Read password from stdin |
+| `--display-name` | `string` | no | — | — | Optional display name |
+| `--mint-api-key` | `boolean` | no | `false` | — | Mint and save a CLI API key |
+| `--yes` | `boolean` | no | `false` | — | Non-interactive mode |
+
+### `video-studio team invites create`
+
+Invite a user by email with an owner, editor, or viewer role
+
+```bash
+video-studio team invites create --email <email> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--email` | `string` | yes | — | — | Invitee email address |
+| `--role` | `string` | no | `editor` | `owner`, `editor`, `viewer` | Workspace role (default: editor) |
+| `--expires-hours` | `integer` | no | `168` | — | Expiry in hours (1-336) |
+
+### `video-studio team invites list`
+
+List workspace invitations (owner only)
+
+```bash
+video-studio team invites list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--status` | `string` | no | — | `pending`, `accepted`, `revoked`, `expired` | Filter by invite status |
+
+### `video-studio team invites revoke`
+
+Revoke a pending workspace invite (owner only)
+
+```bash
+video-studio team invites revoke <invite-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `invite_id` | `string` | yes | — | — | Invite UUID |
+| `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio team invites show`
+
+Inspect one workspace invite by UUID
+
+```bash
+video-studio team invites show <invite-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `invite_id` | `string` | yes | — | — | Invite UUID |
+
+### `video-studio team members list`
+
+List all members and roles in this workspace
+
+```bash
+video-studio team members list --json
+```
+
+No command-specific arguments.
+
+### `video-studio team members remove`
+
+Remove a member and revoke their sessions (owner only)
+
+```bash
+video-studio team members remove <user-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `user_id` | `string` | yes | — | — | Member user UUID |
+| `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio team members set-role`
+
+Update a member's role or display name (owner only)
+
+```bash
+video-studio team members set-role <user-id> --role owner --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `user_id` | `string` | yes | — | — | Member user UUID |
+| `--role` | `string` | yes | — | `owner`, `editor`, `viewer` | New workspace role |
+| `--display-name` | `string` | no | — | — | Optional display name |
+
+### `video-studio team members show`
+
+Show one workspace member by user UUID
+
+```bash
+video-studio team members show <user-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `user_id` | `string` | yes | — | — | Member user UUID |
+
+### `video-studio team sessions create`
+
+Exchange current credentials for a server-side session
+
+```bash
+video-studio team sessions create --json
+```
+
+No command-specific arguments.
+
+### `video-studio team sessions list`
+
+List server-side sessions in this workspace
+
+```bash
+video-studio team sessions list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--user-id` | `string` | no | — | — | Filter sessions by user UUID (owner only) |
+| `--include-revoked` | `boolean` | no | `false` | — | Include revoked sessions |
+
+### `video-studio team sessions revoke`
+
+Revoke one server-side session by UUID
+
+```bash
+video-studio team sessions revoke <session-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `session_id` | `string` | yes | — | — | Session UUID |
+| `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio team sessions revoke-all`
+
+Revoke all sessions for yourself, a user, or the workspace
+
+```bash
+video-studio team sessions revoke-all --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--user-id` | `string` | no | — | — | Target user UUID (owner only) |
+| `--all-tenant` | `boolean` | no | `false` | — | Revoke all tenant sessions (owner) |
+| `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio team sso delete`
+
+Delete this workspace's OIDC SSO configuration (owner only)
+
+```bash
+video-studio team sso delete --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio team sso set`
+
+Configure OIDC SSO for a business-plan workspace (owner only)
+
+```bash
+video-studio team sso set --slug my-channel --issuer <issuer> --client-id <client-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--slug` | `string` | yes | — | — | Workspace SSO slug (3-64 lowercase chars/digits/hyphens) |
+| `--issuer` | `string` | yes | — | — | Public HTTPS OIDC issuer URL |
+| `--client-id` | `string` | yes | — | — | OIDC client ID |
+| `--client-secret` | `string` | no | — | — | Optional OIDC client secret (sealed at rest) |
+| `--client-secret-stdin` | `boolean` | no | `false` | — | Read secret from stdin |
+| `--scopes` | `string` | no | `openid email profile` | — | Space-separated OIDC scopes |
+| `--allowed-domain` | `string` | no | — | — | Allowed email domain (repeatable) |
+| `--default-role` | `string` | no | `viewer` | `owner`, `editor`, `viewer` | Auto-provisioned role |
+| `--auto-provision`, `--no-auto-provision` | `boolean` | no | `true` | — | Automatically provision workspace members on first OIDC login |
+| `--enabled`, `--no-enabled` | `boolean` | no | `true` | — | Enable or disable OIDC login for this workspace |
+| `--authorization-endpoint` | `string` | no | — | — | Override authorization endpoint |
+| `--token-endpoint` | `string` | no | — | — | Override token endpoint |
+| `--jwks-uri` | `string` | no | — | — | Override JWKS URI |
+| `--userinfo-endpoint` | `string` | no | — | — | Override userinfo endpoint |
+
+### `video-studio team sso show`
+
+Show this workspace's OIDC SSO configuration (owner only)
+
+```bash
+video-studio team sso show --json
+```
+
+No command-specific arguments.
+
+### `video-studio team sso start`
+
+Start an OIDC PKCE login flow and print the authorization URL
+
+```bash
+video-studio team sso start --slug my-channel --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--slug` | `string` | yes | — | — | Workspace SSO slug |
+| `--return-to` | `string` | no | — | — | Relative return path after login (e.g. /) |
+| `--redirect-uri` | `string` | no | — | — | Override public HTTPS redirect URI |
+
+### `video-studio team workspace`
+
+Show workspace summary, member counts, and OIDC status
+
+```bash
+video-studio team workspace --json
+```
+
+No command-specific arguments.
+
+### `video-studio team workspaces`
+
+List all workspaces the authenticated user belongs to
+
+```bash
+video-studio team workspaces --json
+```
+
+No command-specific arguments.
+
+
 ## templates
 
 List video templates
@@ -6759,6 +7702,104 @@ video-studio version --json
 ```
 
 No command-specific arguments.
+
+
+## visual-styles
+
+Per-job visual style presets and fal.ai model quality tiers: list, tiers, show, create, update, delete
+
+### `video-studio visual-styles`
+
+Per-job visual style presets and fal.ai model quality tiers: list, tiers, show, create, update, delete
+
+```bash
+video-studio visual-styles --json
+```
+
+No command-specific arguments.
+
+### `video-studio visual-styles create`
+
+Create a tenant-owned custom visual style preset for fal.ai
+
+```bash
+video-studio visual-styles create my-channel --name my-item --prompt-suffix <prompt-suffix> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `slug` | `string` | yes | — | — | unique lowercase slug, e.g. studio-noir |
+| `--name` | `string` | yes | — | — | display name |
+| `--prompt-suffix` | `string` | yes | — | — | prompt style directives appended for fal.ai |
+| `--description` | `string` | no | `` | — | short description |
+| `--negative-prompt` | `string` | no | — | — | optional negative prompt tokens |
+| `--default-quality-tier` | `string` | no | — | `standard`, `high`, `ultra` | optional default fal.ai quality tier when using this style |
+
+### `video-studio visual-styles delete`
+
+Delete a tenant-owned custom visual style preset
+
+```bash
+video-studio visual-styles delete <id-or-slug> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `ID_OR_SLUG` | `string` | yes | — | — | — |
+| `--yes` | `boolean` | no | `false` | — | delete without prompting |
+
+### `video-studio visual-styles list`
+
+List built-in and custom visual styles plus fal.ai quality tiers
+
+```bash
+video-studio visual-styles list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--origin` | `string` | no | — | `builtin`, `tenant` | filter styles by origin |
+
+### `video-studio visual-styles show`
+
+Inspect one built-in or tenant custom visual style by slug or UUID
+
+```bash
+video-studio visual-styles show <id-or-slug> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `ID_OR_SLUG` | `string` | yes | — | — | — |
+
+### `video-studio visual-styles tiers`
+
+List fal.ai quality tiers, mapped models, per-job caps, and plan access
+
+```bash
+video-studio visual-styles tiers --json
+```
+
+No command-specific arguments.
+
+### `video-studio visual-styles update`
+
+Update a tenant-owned custom visual style preset
+
+```bash
+video-studio visual-styles update <id-or-slug> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `ID_OR_SLUG` | `string` | yes | — | — | — |
+| `--name` | `string` | no | — | — | new display name |
+| `--description` | `string` | no | — | — | new description |
+| `--prompt-suffix` | `string` | no | — | — | new prompt directives |
+| `--negative-prompt` | `string` | no | — | — | new negative prompt tokens |
+| `--clear-negative-prompt` | `boolean` | no | `false` | — | remove negative prompt |
+| `--default-quality-tier` | `string` | no | — | `standard`, `high`, `ultra` | new default quality tier |
+| `--clear-default-quality-tier` | `boolean` | no | `false` | — | remove default quality tier |
 
 
 ## visuals

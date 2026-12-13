@@ -1,7 +1,7 @@
 """Publication records over HTTP (docs/PUBLICATIONS.md).
 
 POST   /v1/publications                  draft from a succeeded job's output.mp4 (409 if this video already has one);
-                                         "platform": youtube (default), tiktok or instagram (docs/PUBLICATIONS.md)
+                                         "platform": youtube (default), tiktok, instagram, x or linkedin
 GET    /v1/publications                  this tenant's records (?channel_id=, ?state=, ?platform=)
 GET    /v1/publications/{id}
 PATCH  /v1/publications/{id}             edit metadata or publish_at; a material edit drops the approval
@@ -43,7 +43,7 @@ class PublicationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_id: uuid.UUID
     # youtube, or a social platform whose account is connected to the channel (social_api.py).
-    platform: Literal["youtube", "tiktok", "instagram"] = "youtube"
+    platform: Literal["youtube", "tiktok", "instagram", "x", "linkedin"] = "youtube"
     # Defaults to the channel the job was made for. A different channel than the job's is refused.
     channel_id: uuid.UUID | None = None
     # Default: the job's metadata.json (title, description, hashtags), else the job's topic.
@@ -231,7 +231,7 @@ def list_publications(
     db: DbSession,
     channel_id: uuid.UUID | None = None,
     state: PublicationState | None = None,
-    platform: Literal["youtube", "tiktok", "instagram"] | None = None,
+    platform: Literal["youtube", "tiktok", "instagram", "x", "linkedin"] | None = None,
     limit: int = Query(default=100, ge=1, le=500),
 ) -> list[PublicationOut]:
     q = select(Publication).where(Publication.tenant_id == tenant_id)

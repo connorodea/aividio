@@ -3,13 +3,26 @@
 import importlib
 
 import strawberry
-from graphql import GraphQLError
-from strawberry.extensions import MaskErrors, MaxAliasesLimiter, QueryDepthLimiter
+from graphql import GraphQLError, OperationType
+from strawberry.extensions import MaskErrors, MaxAliasesLimiter, QueryDepthLimiter, SchemaExtension
 from strawberry.tools import merge_types
 
 from video_studio.gql.context import ArgumentError
 
-SLICES = ("jobs", "agent_runs", "assets", "channels", "usage")
+SLICES = ("jobs", "agent_runs", "assets", "channels", "usage", "visual_styles", "team", "research")
+
+
+class _ViewerMutationGuard(SchemaExtension):
+    """Block GraphQL mutations for read-only viewer credentials."""
+
+    def on_execute(self):
+        ctx = self.execution_context.context
+        if (
+            self.execution_context.operation_type == OperationType.MUTATION
+            and getattr(ctx, "role", "owner") == "viewer"
+        ):
+            raise GraphQLError("viewer role is read-only", extensions={"code": "FORBIDDEN", "status": 403})
+        yield
 
 
 def _modules():
@@ -45,6 +58,7 @@ def build_schema() -> strawberry.Schema:
         extensions=[
             lambda: QueryDepthLimiter(max_depth=8),
             lambda: MaxAliasesLimiter(max_alias_count=20),
+            _ViewerMutationGuard,
             lambda: MaskErrors(should_mask_error=lambda e: not _public(e)),
         ],
     )

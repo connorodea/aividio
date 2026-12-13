@@ -145,6 +145,62 @@ type Asset {
   author: String
 }
 
+type AuthSession {
+  id: UUID!
+  tenantId: UUID!
+  userId: UUID
+  email: String
+  role: String!
+  authMethod: String!
+  userAgent: String
+  ipAddress: String
+  createdAt: DateTime!
+  lastSeenAt: DateTime
+  expiresAt: DateTime!
+  revokedAt: DateTime
+  active: Boolean!
+  current: Boolean!
+}
+
+type BrollInsertRecord {
+  index: Int!
+  startMs: Int!
+  endMs: Int!
+  durationMs: Int!
+  query: String!
+  layout: String!
+  requestedLayout: String!
+  sourceMode: String!
+  assetId: String!
+  path: String!
+  container: String
+  sha256: String!
+  provenance: BrollProvenance!
+}
+
+type BrollLayout {
+  id: String!
+  aliases: [String!]!
+  description: String!
+}
+
+type BrollManifest {
+  jobId: UUID!
+  sourceUploadId: UUID
+  frequency: Int!
+  durationMs: Int!
+  insertCount: Int!
+  inserts: [BrollInsertRecord!]!
+}
+
+type BrollProvenance {
+  source: String!
+  license: String!
+  author: String
+  url: String
+  uploadId: String
+}
+
 type Channel {
   id: UUID!
   slug: String!
@@ -161,6 +217,23 @@ type ChannelVersion {
   version: Int!
   config: JSON!
   createdAt: DateTime!
+}
+
+type ClaimAudit {
+  passed: Boolean!
+  verifiedCount: Int!
+  rejectedCount: Int!
+  verifiedLinks: [ClaimSourceLink!]!
+  rejectedClaims: [RejectedClaim!]!
+}
+
+type ClaimSourceLink {
+  claimText: String!
+  sourceId: String!
+  url: String!
+  excerpt: String!
+  contentSha256: String!
+  retrievedAt: String!
 }
 
 type ClaudeCosts {
@@ -185,6 +258,26 @@ scalar Date
 """Date with time (isoformat)"""
 scalar DateTime
 
+type ExperimentPublicationBinding {
+  publicationId: String!
+  experimentId: String!
+  variantKey: String!
+  platform: String!
+  externalPostId: String
+  postUrl: String
+  jobId: String
+  title: String!
+  state: String!
+  lastSyncedAt: String
+  lastSyncError: String
+}
+
+type ExperimentPublications {
+  experimentId: String!
+  publications: [PostAnalyticsItem!]!
+  syncedPostTotals: JSON!
+}
+
 """
 The `JSON` scalar type represents JSON values as specified by [ECMA-404](https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf).
 """
@@ -207,10 +300,56 @@ type Job {
   startedAt: DateTime
   finishedAt: DateTime
   purgedAt: DateTime
+  visualStyle: String
+  qualityTier: String
+}
+
+type JobScene {
+  index: Int!
+  assetId: String!
+  kind: String!
+  path: String!
+  sha256: String!
+  startMs: Int!
+  durationMs: Int!
+  motion: String!
+  captions: [String!]!
+}
+
+type JobScenes {
+  jobId: UUID!
+  durationMs: Int!
+  width: Int!
+  height: Int!
+  fps: Int!
+  scenes: [JobScene!]!
+}
+
+type JobVersion {
+  versionNumber: Int!
+  jobId: UUID!
+  parentJobId: UUID
+  rootJobId: UUID!
+  status: String!
+  editSummary: [String!]!
+  reusedAssetIds: [String!]!
+  createdAssetIds: [String!]!
+  timelineSha256: String
+  entryHash: String
+  prevEntryHash: String
+  createdAt: String!
+}
+
+type JobVersions {
+  jobId: UUID!
+  rootJobId: UUID!
+  hashChainVerified: Boolean!
+  versions: [JobVersion!]!
 }
 
 type Mutation {
   cancelJob(id: UUID!): Job!
+  editJobScenes(id: UUID!, ops: [SceneEditOpInput!]!): Job!
   createAgentConversation(title: String = null): AgentConversation!
   sendAgentMessage(conversationId: UUID!, text: String!): AgentTurn!
   answerAgentRun(conversationId: UUID!, runId: UUID!, approve: Boolean!): AgentTurn!
@@ -224,6 +363,121 @@ type Mutation {
   schedulePublication(id: UUID!, publishAt: DateTime): Publication!
   addAgentNote(text: String!): AgentNote!
   deleteAgentNote(id: UUID!): AgentNote!
+  bindExperimentPublication(experimentId: UUID!, publicationId: UUID!, variant: String!): ExperimentPublicationBinding!
+  syncPostAnalytics(days: Int! = 30, startDate: Date = null, endDate: Date = null, platform: String = null, publicationId: UUID = null, approveLivePull: Boolean! = false, dryRun: Boolean! = false, partialOk: Boolean! = true): PostAnalyticsSyncResult!
+  syncExperimentAnalytics(experimentId: UUID!, days: Int! = 30, startDate: Date = null, endDate: Date = null, platform: String = null, approveLivePull: Boolean! = false, dryRun: Boolean! = false, partialOk: Boolean! = true): PostAnalyticsSyncResult!
+  createVisualStyle(slug: String!, name: String!, promptSuffix: String!, description: String! = "", negativePrompt: String = null, defaultQualityTier: String = null): VisualStylePreset!
+  updateVisualStyle(id: String!, name: String, description: String, promptSuffix: String, negativePrompt: String, defaultQualityTier: String): VisualStylePreset!
+  deleteVisualStyle(id: String!): VisualStylePreset!
+  updateTeamMemberRole(userId: UUID!, role: String!, displayName: String = null): TeamMember!
+  removeTeamMember(userId: UUID!): TeamMember!
+  revokeTeamInvite(inviteId: UUID!): TeamInvite!
+  revokeAuthSession(sessionId: UUID!): AuthSession!
+  deleteResearchSource(sourceRef: String!): Boolean!
+  verifyResearchClaims(claims: JSON!, sourceIds: [String!], sources: JSON, strict: Boolean! = false): ClaimAudit!
+  checkResearchOriginality(title: String!, scriptBody: String!, hook: String! = "", claims: [String!], channelId: UUID, history: JSON, sourceIds: [String!], sources: JSON, thresholds: JSON, strict: Boolean! = false): OriginalityReport!
+}
+
+type OidcConfig {
+  id: UUID!
+  tenantId: UUID!
+  slug: String!
+  issuer: String!
+  clientId: String!
+  hasClientSecret: Boolean!
+  authorizationEndpoint: String
+  tokenEndpoint: String
+  jwksUri: String
+  userinfoEndpoint: String
+  scopes: String!
+  allowedDomains: [String!]!
+  defaultRole: String!
+  autoProvision: Boolean!
+  enabled: Boolean!
+  callbackUrl: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type OriginalityReport {
+  passed: Boolean!
+  maxScriptSimilarity: Float!
+  maxTitleSimilarity: Float!
+  maxHookSimilarity: Float!
+  maxSourceContainment: Float!
+  overlappingClaims: [String!]!
+  matchedVideoIds: [String!]!
+  reasons: [String!]!
+  historyCheckedCount: Int!
+  sourcesCheckedCount: Int!
+}
+
+type PostAnalyticsItem {
+  publicationId: String!
+  platform: String!
+  externalPostId: String
+  postUrl: String
+  jobId: String
+  experimentId: String
+  variantKey: String
+  title: String!
+  state: String!
+  lastSyncedAt: String
+  lastSyncError: String
+  views: Int!
+  watchSeconds: Float!
+  avgWatchS: Float
+  likes: Int!
+  comments: Int!
+  shares: Int!
+  impressions: Int
+  ctr: Float
+  engagementRate: Float
+}
+
+type PostAnalyticsSummary {
+  windowDays: Int!
+  platform: String
+  posts: [PostAnalyticsItem!]!
+  totals: PostMetricsTotals!
+  byPlatform: JSON!
+  daily: JSON!
+}
+
+type PostAnalyticsSyncResult {
+  dryRun: Boolean!
+  startDate: String!
+  endDate: String!
+  targetedCount: Int!
+  syncedCount: Int!
+  failedCount: Int!
+  experimentId: String
+  targets: JSON!
+  outcomes: [PostSyncOutcome!]!
+  experiment: JSON
+}
+
+type PostMetricsTotals {
+  views: Int!
+  watchSeconds: Float!
+  avgWatchS: Float
+  likes: Int!
+  comments: Int!
+  shares: Int!
+  impressions: Int
+  ctr: Float
+  engagementRate: Float
+}
+
+type PostSyncOutcome {
+  publicationId: String!
+  platform: String!
+  externalPostId: String
+  experimentId: String
+  variantKey: String
+  ok: Boolean!
+  syncedDays: Int!
+  error: String
 }
 
 type ProviderCosts {
@@ -260,9 +514,40 @@ type Publication {
   updatedAt: DateTime!
 }
 
+type PublicationAnalyticsDetail {
+  windowDays: Int!
+  publicationId: String!
+  platform: String!
+  externalPostId: String
+  postUrl: String
+  jobId: String
+  experimentId: String
+  variantKey: String
+  title: String!
+  state: String!
+  lastSyncedAt: String
+  lastSyncError: String
+  totals: PostMetricsTotals!
+  daily: JSON!
+}
+
+type QualityTier {
+  id: String!
+  name: String!
+  description: String!
+  imageModel: String!
+  videoModel: String!
+  imagePricePerMegapixelUsd: Float
+  videoPriceUsd: Float
+  maxUsdPerJob: Float!
+  allowedOnPlan: Boolean!
+}
+
 type Query {
   job(id: UUID!): Job!
   jobs(limit: Int! = 20, before: DateTime = null): [Job!]!
+  jobScenes(id: UUID!): JobScenes!
+  jobVersions(id: UUID!): JobVersions!
   agentStatus: AgentStatus!
   agentTools: [AgentTool!]!
   agentConversations(limit: Int! = 50): [AgentConversation!]!
@@ -272,6 +557,14 @@ type Query {
   agentSchedules(limit: Int! = 50): [AgentSchedule!]!
   agentSchedule(id: UUID!): AgentSchedule!
   assets: [Asset!]!
+
+  """Supported B-roll layouts and user-facing aliases."""
+  brollLayouts: [BrollLayout!]!
+
+  """
+  Inserted B-roll assets, layouts, hashes, and provenance for a finished job.
+  """
+  brollManifest(jobId: UUID!): BrollManifest!
   channels: [Channel!]!
   channel(id: UUID!): Channel!
   channelVersion(id: UUID!, version: Int!): ChannelVersion!
@@ -280,6 +573,121 @@ type Query {
   account: Account!
   agentCosts(month: String = null): AgentCosts!
   agentNotes: [AgentNote!]!
+  postAnalytics(days: Int! = 30, platform: String = null): PostAnalyticsSummary!
+  publicationAnalytics(publicationId: UUID!, days: Int! = 30): PublicationAnalyticsDetail!
+  experimentPublications(experimentId: UUID!): ExperimentPublications!
+  visualStyles(origin: String = null): VisualStylesCatalog!
+  visualStyle(id: String!): VisualStylePreset!
+  teamWorkspace: TeamWorkspace!
+  teamMembers: [TeamMember!]!
+  teamMember(userId: UUID!): TeamMember!
+  teamInvites(status: String = null): [TeamInvite!]!
+  authSessions(userId: UUID = null, includeRevoked: Boolean! = false): [AuthSession!]!
+  teamOidcConfig: OidcConfig!
+  researchSources(channelId: UUID = null, kind: String = null, limit: Int! = 50, offset: Int! = 0): [ResearchSource!]!
+  researchSource(sourceRef: String!): ResearchSourceDetail!
+}
+
+type RejectedClaim {
+  claimText: String!
+  sourceId: String!
+  reason: String!
+}
+
+type ResearchSource {
+  id: UUID!
+  sourceId: String!
+  channelProfileId: UUID
+  kind: String!
+  url: String!
+  title: String!
+  contentSha256: String!
+  fetchedAt: DateTime!
+  publishedAt: String
+  bodyLength: Int!
+  createdAt: DateTime!
+}
+
+type ResearchSourceDetail {
+  id: UUID!
+  sourceId: String!
+  channelProfileId: UUID
+  kind: String!
+  url: String!
+  title: String!
+  body: String!
+  contentSha256: String!
+  fetchedAt: DateTime!
+  publishedAt: String
+  bodyLength: Int!
+  createdAt: DateTime!
+}
+
+input SceneEditOpInput {
+  op: String!
+  order: [Int!] = null
+  sceneIndex: Int = null
+  uploadId: String = null
+  prompt: String = null
+  motion: String = null
+}
+
+type TeamInvite {
+  id: UUID!
+  tenantId: UUID!
+  email: String!
+  role: String!
+  status: String!
+  invitedByUserId: UUID
+  createdAt: DateTime!
+  expiresAt: DateTime!
+  acceptedAt: DateTime
+  revokedAt: DateTime
+}
+
+type TeamMember {
+  id: UUID!
+  userId: UUID!
+  email: String!
+  displayName: String
+  role: String!
+  emailVerified: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type TeamWorkspace {
+  tenantId: UUID!
+  name: String!
+  plan: String!
+  billingStatus: String!
+  role: String!
+  memberCount: Int!
+  pendingInviteCount: Int!
+  activeSessionCount: Int!
+  oidcConfigured: Boolean!
+  oidcEnabled: Boolean!
+  oidcSlug: String
 }
 
 scalar UUID
+
+type VisualStylePreset {
+  id: UUID
+  slug: String!
+  name: String!
+  description: String!
+  promptSuffix: String!
+  negativePrompt: String
+  defaultQualityTier: String
+  origin: String!
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+type VisualStylesCatalog {
+  defaultQualityTier: String!
+  falMaxUsdPerJob: Float!
+  styles: [VisualStylePreset!]!
+  tiers: [QualityTier!]!
+}

@@ -1,5 +1,7 @@
 """Self-serve authentication routes (/v1/auth/*): signup, login, logout, email verification, password reset, me."""
 
+import uuid
+
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -22,9 +24,10 @@ from video_studio.auth import (
     verify_password,
 )
 from video_studio.config import get_settings
-from video_studio.db import Tenant, User, create_api_key, hash_key, utcnow
+from video_studio.db import Tenant, User, WorkspaceMembership, create_api_key, hash_key, utcnow
 from video_studio.observability import audit
 from video_studio.ratelimit import AUTH_LIMITS
+from video_studio.team import ensure_membership, resolve_user_role
 
 router = APIRouter()
 
@@ -83,6 +86,7 @@ class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=1, max_length=128)
     mint_api_key: bool = False
+    tenant_id: uuid.UUID | None = None
 
 
 class VerifyEmailRequest(BaseModel):
@@ -105,9 +109,16 @@ class PasswordResetConfirmIn(BaseModel):
 
 
 def _auth_payload(
-    tenant: Tenant, user: User | None, *, api_key: str | None = None, auth_method: str = "session"
+    tenant: Tenant,
+    user: User | None,
+    *,
+    api_key: str | None = None,
+    auth_method: str = "session",
+    role: str | None = None,
+    session_id: uuid.UUID | None = None,
 ) -> dict:
     settings = get_settings()
+    resolved_role = role or (user.role if user is not None else "owner") or "owner"
     payload: dict = {
         "tenant_id": str(tenant.id),
         "name": tenant.name,
@@ -117,6 +128,7 @@ def _auth_payload(
         "active": tenant.billing_status == "active",
         "pricing_url": f"{settings.web_origin}/pricing",
         "auth_method": auth_method,
+        "role": resolved_role,
     }
     if user is not None:
         payload["user_id"] = str(user.id)
@@ -126,6 +138,8 @@ def _auth_payload(
         payload["user_id"] = None
         payload["email"] = None
         payload["email_verified"] = None
+    if session_id is not None:
+        payload["session_id"] = str(session_id)
     if api_key is not None:
         payload["api_key"] = api_key
     return payload
@@ -178,6 +192,7 @@ def signup(body: SignupRequest, request: Request, background_tasks: BackgroundTa
     user = User(
         tenant_id=tenant.id,
         email=email,
+        role="owner",
         password_hash=hash_password(body.password),
     )
     db.add(user)
@@ -197,6 +212,7 @@ def signup(body: SignupRequest, request: Request, background_tasks: BackgroundTa
             )
         return _signup_generic_payload(email)
 
+    ensure_membership(db, tenant.id, user, role="owner")
     _, verify_token = create_auth_token(db, user.id, "verify_email", settings.auth_token_ttl_s)
     db.commit()
 
@@ -248,12 +264,35 @@ def login(body: LoginRequest, request: Request, response: Response, db: DbSessio
     if not verify_password(body.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid email or password")
 
-    tenant = db.get(Tenant, user.tenant_id)
+    active_tenant_id = body.tenant_id or user.tenant_id
+    role = resolve_user_role(db, active_tenant_id, user.id)
+    if role is None and body.tenant_id is None:
+        first_mem = db.execute(
+            select(WorkspaceMembership)
+            .where(WorkspaceMembership.user_id == user.id)
+            .order_by(WorkspaceMembership.created_at)
+            .limit(1)
+        ).scalar_one_or_none()
+        if first_mem is not None:
+            active_tenant_id = first_mem.tenant_id
+            role = first_mem.role
+    if role is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid email or password")
+
+    tenant = db.get(Tenant, active_tenant_id)
     if tenant is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid email or password")
 
     settings = get_settings()
-    _, raw_session = create_user_session(db, user, settings.auth_session_ttl_s)
+    sess, raw_session = create_user_session(
+        db,
+        user,
+        settings.auth_session_ttl_s,
+        tenant_id=tenant.id,
+        auth_method="password",
+        user_agent=request.headers.get("user-agent"),
+        ip_address=_client_ip(request),
+    )
 
     raw_api_key: str | None = None
     if body.mint_api_key:
@@ -263,12 +302,13 @@ def login(body: LoginRequest, request: Request, response: Response, db: DbSessio
                 status.HTTP_409_CONFLICT,
                 f"at most {MAX_ACTIVE_KEYS} active API keys per tenant; revoke one first",
             )
-        _, raw_api_key = create_api_key(db, tenant.id)
+        _, raw_api_key = create_api_key(db, tenant.id, role=role, user_id=user.id)
 
     db.commit()
     set_session_cookie(response, raw_session, settings)
-    audit("auth.login", tenant=str(tenant.id), user=str(user.id), minted_key=body.mint_api_key)
-    return _auth_payload(tenant, user, api_key=raw_api_key)
+    response.delete_cookie("vs_key", path="/")
+    audit("auth.login", tenant=str(tenant.id), user=str(user.id), role=role, minted_key=body.mint_api_key)
+    return _auth_payload(tenant, user, api_key=raw_api_key, role=role, session_id=sess.id)
 
 
 @router.post("/v1/auth/logout")
@@ -282,6 +322,7 @@ def logout(request: Request, response: Response, db: DbSession) -> dict:
     if revoked:
         db.commit()
     clear_session_cookie(response, settings)
+    response.delete_cookie("vs_key", path="/")
     return {"ok": True}
 
 
@@ -344,5 +385,7 @@ def auth_me(tenant_id: TenantId, request: Request, db: DbSession) -> dict:
     user = db.get(User, user_id) if user_id is not None else None
     if user is None:
         user = db.execute(select(User).where(User.tenant_id == tenant_id).limit(1)).scalar_one_or_none()
-    method = "session" if getattr(request.state, "session_id", None) is not None else "api_key"
-    return _auth_payload(tenant, user, auth_method=method)
+    session_id = getattr(request.state, "session_id", None)
+    method = "session" if session_id is not None else "api_key"
+    role = str(getattr(request.state, "role", "owner"))
+    return _auth_payload(tenant, user, auth_method=method, role=role, session_id=session_id)

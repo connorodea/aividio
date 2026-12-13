@@ -22,12 +22,18 @@ VIDEO_TOOLS = {
     "job_status",
     "job_files",
     "list_templates",
+    "get_template",
+    "create_custom_template",
+    "update_custom_template",
+    "delete_custom_template",
+    "download_template_preview",
     "list_voices",
     "list_presets",
     "get_preset",
     "create_preset",
     "update_preset",
     "delete_preset",
+    "save_preset_from_job",
     "suggest_clips",
     "create_magic_clips",
     "list_magic_clips",
@@ -38,6 +44,9 @@ VIDEO_TOOLS = {
     "purge_job",
     "write_script",
     "edit_job_captions",
+    "list_job_scenes",
+    "edit_job_scenes",
+    "list_job_versions",
     "translate_job_captions",
     "export_job",
     "create_batch",
@@ -49,6 +58,11 @@ VIDEO_TOOLS = {
     "get_account",
     "get_analytics",
     "list_visuals",
+    "list_visual_styles",
+    "get_visual_style",
+    "create_visual_style",
+    "update_visual_style",
+    "delete_visual_style",
     "list_transitions",
     "list_caption_styles",
     "list_caption_fonts",
@@ -147,8 +161,8 @@ INGEST_SERVE_DEST_TOOLS = {
     "retry_destination_delivery",
 }
 SOCIAL_TOOLS = {
-    "list_social_accounts", "create_social_post", "list_social_posts", "get_social_post", "submit_social_post",
-    "approve_social_post", "cancel_social_post", "schedule_social_post",
+    "list_social_accounts", "get_social_account", "create_social_post", "list_social_posts", "get_social_post",
+    "submit_social_post", "approve_social_post", "cancel_social_post", "schedule_social_post",
 }  # fmt: skip
 AUDIO_POLISH_TOOLS = {
     "audio_polish_capabilities",
@@ -180,6 +194,42 @@ BRAND_KIT_TOOLS = {
     "delete_brand_kit", "upload_brand_kit_logo", "upload_brand_kit_font", "upload_brand_kit_intro",
     "upload_brand_kit_outro",
 }  # fmt: skip
+BROLL_TOOLS = {
+    "list_broll_layouts",
+    "plan_broll_inserts",
+    "create_broll_job",
+    "get_broll_manifest",
+}
+TEAM_TOOLS = {
+    "get_team_workspace", "list_team_members", "get_team_member", "update_team_member_role",
+    "remove_team_member", "list_team_invites", "get_team_invite", "revoke_team_invite",
+    "list_auth_sessions", "revoke_auth_session", "get_team_oidc_config",
+}  # fmt: skip
+POST_ANALYTICS_TOOLS = {
+    "get_post_analytics",
+    "get_publication_analytics",
+    "sync_post_analytics",
+    "list_experiment_publications",
+    "bind_experiment_publication",
+    "sync_experiment_analytics",
+}
+DEMO_CAPTURE_TOOLS = {
+    "demo_capture_fixture",
+    "demo_capture_script",
+    "demo_capture_run",
+    "list_demo_capture_runs",
+    "get_demo_capture_run",
+    "get_demo_capture_timeline",
+    "get_demo_capture_verify",
+}
+RESEARCH_SOURCE_TOOLS = {
+    "fetch_research_sources",
+    "list_research_sources",
+    "get_research_source",
+    "delete_research_source",
+    "verify_research_claims",
+    "check_research_originality",
+}
 TOOLS = (
     VIDEO_TOOLS
     | DRAFT_AND_UPLOAD_TOOLS
@@ -201,6 +251,11 @@ TOOLS = (
     | REFRAME_TOOLS
     | TRANSCRIPT_CUT_TOOLS
     | BRAND_KIT_TOOLS
+    | BROLL_TOOLS
+    | TEAM_TOOLS
+    | POST_ANALYTICS_TOOLS
+    | DEMO_CAPTURE_TOOLS
+    | RESEARCH_SOURCE_TOOLS
 )
 
 
@@ -757,3 +812,173 @@ def test_brand_kit_mcp_crud_uploads_and_tenant_isolation(isolated_client, make_t
 
     deleted = _json(_call(owner, "delete_brand_kit", kit_id=kit_id))
     assert deleted == {"deleted": kit_id}
+
+
+def test_broll_mcp_tools_delegate_and_validate_uuids():
+    api = mock.Mock()
+    upload_id = "11111111-2222-4333-8444-555555555555"
+    job_id = "22222222-3333-4444-8555-666666666666"
+    api.broll_layouts.return_value = [{"id": "full", "aliases": ["cover"], "description": "Full cover"}]
+    api.plan_broll.return_value = {"upload_id": upload_id, "insert_count": 2, "planned": []}
+    api.create_broll_job.return_value = {"id": job_id, "status": "queued", "kind": "broll_compose"}
+    api.broll_manifest.return_value = {"job_id": job_id, "insert_count": 2, "inserts": []}
+    server = build_server(lambda: api)
+
+    assert not _call(server, "list_broll_layouts").isError
+    api.broll_layouts.assert_called_once_with()
+
+    planned = _json(
+        _call(
+            server,
+            "plan_broll_inserts",
+            upload_id=upload_id,
+            frequency=60,
+            default_layout="cover",
+            layout_cycle=["cover", "split_50_50", "pip"],
+        )
+    )
+    assert planned["insert_count"] == 2
+    api.plan_broll.assert_called_once()
+
+    queued = _json(
+        _call(
+            server,
+            "create_broll_job",
+            upload_id=upload_id,
+            frequency=60,
+            default_layout="split_50_50",
+            idempotency_key="mcp-broll-1",
+        )
+    )
+    assert queued["id"] == job_id
+    api.create_broll_job.assert_called_once()
+
+    manifest = _json(_call(server, "get_broll_manifest", job_id=job_id))
+    assert manifest["job_id"] == job_id
+    api.broll_manifest.assert_called_once_with(job_id)
+
+    assert _call(server, "plan_broll_inserts", upload_id="not-a-uuid").isError
+    assert _call(server, "get_broll_manifest", job_id="../escape").isError
+
+
+def test_post_analytics_mcp_tools_delegate_and_validate_uuids():
+    exp_id = "11111111-1111-4111-8111-111111111111"
+    pub_id = "22222222-2222-4222-8222-222222222222"
+    api = mock.Mock()
+    api.post_analytics.return_value = {"window_days": 14, "platform": "youtube", "posts": [], "totals": {"views": 100}}
+    api.post_analytics_item.return_value = {"publication_id": pub_id, "platform": "youtube", "totals": {"views": 100}}
+    api.sync_post_analytics.return_value = {"dry_run": True, "targeted_count": 1, "synced_count": 0, "outcomes": []}
+    api.experiment_publications.return_value = {"experiment_id": exp_id, "publications": []}
+    api.bind_experiment_publication.return_value = {
+        "experiment_id": exp_id,
+        "publication_id": pub_id,
+        "variant_key": "A",
+    }
+    api.sync_experiment_analytics.return_value = {"experiment_id": exp_id, "dry_run": False, "synced_count": 1}
+    server = build_server(lambda: api)
+
+    assert _json(_call(server, "get_post_analytics", days=14, platform="youtube"))["window_days"] == 14
+    api.post_analytics.assert_called_once_with(days=14, platform="youtube")
+
+    assert _json(_call(server, "get_publication_analytics", publication_id=pub_id, days=7))["publication_id"] == pub_id
+    api.post_analytics_item.assert_called_once_with(pub_id, days=7)
+
+    assert _json(_call(server, "sync_post_analytics", dry_run=True, platform="youtube"))["dry_run"] is True
+    api.sync_post_analytics.assert_called_once_with(
+        {"days": 30, "approve_live_pull": False, "dry_run": True, "partial_ok": True, "platform": "youtube"}
+    )
+
+    assert _json(_call(server, "list_experiment_publications", experiment_id=exp_id))["experiment_id"] == exp_id
+    api.experiment_publications.assert_called_once_with(exp_id)
+
+    bound = _json(
+        _call(server, "bind_experiment_publication", experiment_id=exp_id, publication_id=pub_id, variant="A")
+    )
+    assert bound["variant_key"] == "A"
+    api.bind_experiment_publication.assert_called_once_with(exp_id, {"publication_id": pub_id, "variant": "A"})
+
+    assert (
+        _json(_call(server, "sync_experiment_analytics", experiment_id=exp_id, approve_live_pull=True))["synced_count"]
+        == 1
+    )
+    api.sync_experiment_analytics.assert_called_once_with(
+        exp_id, {"days": 30, "approve_live_pull": True, "dry_run": False, "partial_ok": True}
+    )
+
+    assert _call(server, "get_publication_analytics", publication_id="not-a-uuid").isError
+    assert _call(server, "bind_experiment_publication", experiment_id="bad", publication_id=pub_id, variant="A").isError
+
+
+def test_demo_capture_mcp_tools_delegate_and_validate_run_id():
+    api = mock.Mock()
+    api.demo_capture_fixture.return_value = {"seed": 42, "workspace_name": "Northstar Studio"}
+    api.demo_capture_script.return_value = {"script": "// mjs", "script_sha256": "abc123"}
+    api.demo_capture_run.return_value = {"run_id": "demo_run_1", "status": "succeeded"}
+    api.demo_capture_runs.return_value = [{"run_id": "demo_run_1", "status": "succeeded"}]
+    api.demo_capture_get_run.return_value = {"run_id": "demo_run_1", "status": "succeeded"}
+    api.demo_capture_timeline.return_value = {"width": 1080, "height": 1920, "assets": []}
+    api.demo_capture_verify.return_value = {"ok": True, "run_id": "demo_run_1"}
+    server = build_server(lambda: api)
+
+    assert _json(_call(server, "demo_capture_fixture", seed=42))["seed"] == 42
+    api.demo_capture_fixture.assert_called_once_with(seed=42)
+
+    assert _json(_call(server, "demo_capture_script", seed=7, step_duration_ms=1500))["script_sha256"] == "abc123"
+    api.demo_capture_script.assert_called_once_with(seed=7, plan=None, step_duration_ms=1500)
+
+    assert _json(_call(server, "demo_capture_run", seed=7, run_id="demo_run_1", render_landscape=False))["run_id"] == (
+        "demo_run_1"
+    )
+    api.demo_capture_run.assert_called_once_with(
+        seed=7,
+        plan=None,
+        run_id="demo_run_1",
+        step_duration_ms=2000,
+        render_landscape=False,
+        safe_margin_px=48,
+    )
+
+    listed = _call(server, "list_demo_capture_runs", limit=10, offset=0)
+    assert not listed.isError
+    api.demo_capture_runs.assert_called_once_with(limit=10, offset=0)
+
+    assert _json(_call(server, "get_demo_capture_run", run_id="demo_run_1"))["status"] == "succeeded"
+    assert _json(_call(server, "get_demo_capture_timeline", run_id="demo_run_1", variant="landscape"))["width"] == 1080
+    api.demo_capture_timeline.assert_called_once_with("demo_run_1", variant="landscape")
+    assert _json(_call(server, "get_demo_capture_verify", run_id="demo_run_1"))["ok"] is True
+
+    bad = _call(server, "get_demo_capture_run", run_id="../escape")
+    assert bad.isError
+
+
+def test_research_source_mcp_tools_delegate_to_client():
+    api = mock.Mock()
+    api.fetch_research_sources.return_value = {"kind": "web_page", "count": 1, "sources": [{"source_id": "s1"}]}
+    api.list_research_sources.return_value = [{"source_id": "s1"}]
+    api.get_research_source.return_value = {"source_id": "s1", "body": "Fact body"}
+    api.delete_research_source.return_value = {"deleted": True, "source_ref": "s1"}
+    api.verify_research_claims.return_value = {"passed": True, "verified_count": 1, "rejected_count": 0}
+    api.check_research_originality.return_value = {"passed": True, "reasons": []}
+    server = build_server(lambda: api)
+
+    fetched = _json(
+        _call(
+            server,
+            "fetch_research_sources",
+            url="https://reuters.com/news/1",
+            allowed_domains=["reuters.com"],
+        )
+    )
+    assert fetched["count"] == 1
+    assert _call(server, "list_research_sources").isError is False
+    assert _json(_call(server, "get_research_source", source_ref="s1"))["source_id"] == "s1"
+    assert (
+        _json(_call(server, "verify_research_claims", claims=[{"claim_text": "c", "source_id": "s1", "excerpt": "e"}]))[
+            "passed"
+        ]
+        is True
+    )
+    assert (
+        _json(_call(server, "check_research_originality", title="Fresh", script_body="Unique text."))["passed"] is True
+    )
+    assert _json(_call(server, "delete_research_source", source_ref="s1"))["deleted"] is True

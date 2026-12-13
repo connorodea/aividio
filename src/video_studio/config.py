@@ -257,12 +257,29 @@ class Settings(BaseSettings):
     replicate_max_usd_per_job: float = Field(default=0.25, gt=0, le=10)
     replicate_timeout_s: float = Field(default=300.0, ge=30, le=1800)
     # fal.ai AI visuals (optional backup to Replicate): FLUX schnell images, plus LTX-Video clips for the first
-    # `fal_video_scenes` scenes.
+    # `fal_video_scenes` scenes. Per-job quality tiers (`standard`, `high`, `ultra`) map to configurable models,
+    # unit prices, optional tighter per-tier caps, and optional per-plan allowlists (VS-08-012).
     fal_api_key: str = Field(default="", repr=False)
     fal_image_model: str = "fal-ai/flux/schnell"
     fal_video_model: str = "fal-ai/ltx-video"
+    fal_image_price_per_megapixel_usd: float = Field(default=0.003, ge=0, le=10)
+    fal_video_price_usd: float = Field(default=0.02, ge=0, le=10)
     fal_video_scenes: int = Field(default=1, ge=0, le=20)
     fal_max_usd_per_job: float = Field(default=0.25, gt=0, le=10)
+    fal_high_image_model: str = "fal-ai/flux/dev"
+    fal_high_video_model: str = "fal-ai/ltx-video-13b-distilled"
+    fal_high_image_price_per_megapixel_usd: float | None = Field(default=None, ge=0, le=10)
+    fal_high_video_price_usd: float | None = Field(default=None, ge=0, le=10)
+    fal_high_max_usd_per_job: float | None = Field(default=None, gt=0, le=10)
+    fal_ultra_image_model: str = "fal-ai/flux-pro/v1.1"
+    fal_ultra_video_model: str = "fal-ai/kling-video/v1.6/standard/text-to-video"
+    fal_ultra_image_price_per_megapixel_usd: float | None = Field(default=None, ge=0, le=10)
+    fal_ultra_video_price_usd: float | None = Field(default=None, ge=0, le=10)
+    fal_ultra_max_usd_per_job: float | None = Field(default=None, gt=0, le=10)
+    # Optional comma-separated fal quality tiers per plan (e.g. "standard", "standard,high"). Unset = all allowed.
+    fal_plan_tiers_free: str | None = None
+    fal_plan_tiers_pro: str | None = None
+    fal_plan_tiers_business: str | None = None
 
     # Sentry error tracking; off unless a DSN is set. See video_studio.telemetry for what is scrubbed.
     sentry_dsn: str = Field(default="", repr=False)
@@ -338,6 +355,15 @@ class Settings(BaseSettings):
         "cpu_ops_free_max",
         "cpu_ops_pro_max",
         "cpu_ops_business_max",
+        "fal_high_image_price_per_megapixel_usd",
+        "fal_high_video_price_usd",
+        "fal_high_max_usd_per_job",
+        "fal_ultra_image_price_per_megapixel_usd",
+        "fal_ultra_video_price_usd",
+        "fal_ultra_max_usd_per_job",
+        "fal_plan_tiers_free",
+        "fal_plan_tiers_pro",
+        "fal_plan_tiers_business",
         mode="before",
     )
     @classmethod

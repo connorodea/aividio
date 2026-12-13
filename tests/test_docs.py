@@ -87,6 +87,7 @@ def test_readme_env_vars_and_cli_commands_exist_in_the_repo():
     # registered command(s) differ from the module suffix map explicitly here.
     group_commands = {
         "style_bible": ("style-bible",),
+        "visual_styles": ("visual-styles",),
         "render_templates": ("render-templates",),
         "publish_adapter": ("publish-adapter",),
         "localize": ("translate", "subtitles", "dub"),
@@ -95,6 +96,9 @@ def test_readme_env_vars_and_cli_commands_exist_in_the_repo():
         "magic_clips": ("magic-clips",),
         "transcript_cuts": ("transcript-cuts",),
         "brand_kits": ("brand-kits",),
+        "scene_editor": ("scene-editor",),
+        "post_analytics": ("post-analytics",),
+        "demo_capture": ("demo-capture",),
     }
     missing_groups = sorted(cmd for g in GROUP_MODULES for cmd in group_commands.get(g, (g,)) if cmd not in subcommands)
     assert missing_groups == [], f"README CLI section omits command groups: {missing_groups}"

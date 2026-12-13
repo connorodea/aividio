@@ -177,6 +177,7 @@ uv run video-studio                                       # interactive app (the
 uv run video-studio login --url http://localhost:8080     # prompts for the key (or --email for password login); saved with mode 600
 uv run video-studio signup --email you@example.com        # create an account and get the Stripe checkout URL
 uv run video-studio auth me --json                        # self-serve auth: me | verify-email | reset-request | reset-confirm (and `logout`)
+uv run video-studio team workspace --json                 # team workspaces: workspace | workspaces | members | invites | sessions | sso
 uv run video-studio account                               # plan, limits and usage (--json for raw JSON)
 uv run video-studio doctor                                # check API, clock, /ready, key, latency, ffmpeg/ffprobe
 uv run video-studio make "How tides work" --open          # live progress, then downloads and preview
@@ -194,13 +195,16 @@ uv run video-studio version --json                        # CLI version (also: v
 uv run video-studio commands --json                       # machine-readable catalog of every command (--markdown --write for docs/CLI_REFERENCE.md)
 uv run video-studio drafts create "How tides work"        # script drafts: create | list | show | edit | render | delete
 uv run video-studio jobs                                  # recent jobs (also: jobs list | edit | translate; batches show)
+uv run video-studio scene-editor list <job_id> --json     # scene editor: list | reorder | replace | regenerate | edit | versions
 uv run video-studio dlq list                              # dead-letter quarantined jobs: list | show | requeue
 uv run video-studio exports create <id> --preset portrait45 --fps 60 --gif --greenscreen-captions --json  # multi-format exports: create | files (4:5, 30/60 fps, VTT, GIF, green-screen)
 uv run video-studio commissioning list                   # video concepts to review and approve (Spectanda)
 uv run video-studio styles                                # video types and AI models; styles show | make-like
+uv run video-studio visual-styles list --json             # per-job visual style presets & fal.ai model tiers: list | tiers | show | create | update | delete
 uv run video-studio watch <id> | show <id> | cancel <id>
 uv run video-studio caption talk.mp4 --style pop --open   # captions for your own video (styles: video-studio caption-styles)
 uv run video-studio magic-clips list --json               # Magic Clips long-video-to-shorts: create | list | show (POST/GET /v1/clips)
+uv run video-studio broll layouts --json                  # auto B-roll for uploaded footage: layouts | plan | compose | manifest
 uv run video-studio uploads list                          # source/voiceover/PDF files: list | show | add | put | delete
 uv run video-studio sources url https://example.com/post --json   # multimodal sources: url | pdf | social | audio -> 9:16 MP4
 uv run video-studio desktop proxy master.mov review.mp4 --host M1Desktop   # encode a review copy on the Mac desktop
@@ -216,6 +220,7 @@ uv run video-studio destinations list --json                  # tenant delivery 
 uv run video-studio render-templates list --json                # parameterized {{merge}} templates: list | create | show | update | delete | preview | render | batch
 uv run video-studio reframe status --json                       # face-tracking 9:16 auto-reframe: status | create | list | show | verify | download
 uv run video-studio transcript-cuts fillers --json              # per-language filler removal & word-deletion video cuts: fillers | show | preview | apply
+uv run video-studio custom-templates list --json                # built-in + tenant custom templates with PNG preview frames: list | show | create | update | delete | preview
 uv run video-studio production plan --help                  # five local agents plan a video sequence
 uv run video-studio budget summary --json                   # provider budget reservations, caps, and reconciliation
 uv run video-studio anim brief --job-dir DIR --topic "How a toilet flushes"   # cartoon plan stages: brief | research | cast | script | shotplan
@@ -224,7 +229,9 @@ uv run video-studio webhooks secret show                  # webhook signing secr
 uv run video-studio channels list                         # channel profiles: list | show | create | edit | version | credential
 uv run video-studio publications list                     # YouTube publications: list | show | create | edit | submit | approve | cancel
 uv run video-studio social accounts list --channel <id>   # TikTok & Instagram Reels publishing: accounts | post (docs/PUBLICATIONS.md)
+uv run video-studio post-analytics stats --json           # post analytics sync (YouTube/TikTok/Instagram) into experiments & stats: stats | show | sync | bind | list-experiment | sync-experiment
 uv run video-studio scorecard show <job_id> --json        # quality scorecard & publish gate: show | run | verdict
+uv run video-studio sources list --json                   # approved web/feed research sources, claim verification & originality checks: fetch | list | show | delete | verify-claims | check-originality
 uv run video-studio illustrated styles --json             # 16:9 illustrated explainers: styles | style | plan | validate | character-check | contact-sheet | render | list | show
 uv run video-studio style-bible list                      # versioned style bibles: create | list | show | edit | use | delete
 uv run video-studio film styles                           # no-voiceover animated films: styles | style-test | ideas | plan | approve | render | export (docs/FILM_WORKFLOW.md)
@@ -233,6 +240,7 @@ uv run video-studio subtitles validate <id>               # Netflix-style subtit
 uv run video-studio dub languages                         # multi-language video dubbing: languages | create | status
 uv run video-studio audio capabilities --json             # audio polish: capabilities | measure | normalize | denoise | waveform | verify | download
 uv run video-studio model3d status                        # 3D modeling: status | eval | shot (Sculta + Three.js camera shots, see docs/3D.md)
+uv run video-studio demo-capture run --seed 42 --json     # repeatable Playwright demo capture: fixture | script | plan-crop | run | list | show | timeline | verify | download
 uv run video-studio demo                                  # end-to-end product check, PASS/FAIL table
 uv run video-studio render "Why sleep matters" --out var/demo   # one job locally, no API (needs ffmpeg, espeak-ng)
 ```

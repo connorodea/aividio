@@ -244,6 +244,9 @@ class Candidate(BaseModel):
     author: str | None = None
     page: str | None = None
     license: str = ""
+    model: str | None = None
+    visual_style: str | None = None
+    quality_tier: str | None = None
 
 
 class CandidateScore(BaseModel):

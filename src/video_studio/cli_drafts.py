@@ -122,6 +122,10 @@ def _render(args: argparse.Namespace) -> int:
         options["effects"] = False
     if args.visuals:
         options["visuals"] = args.visuals
+    if getattr(args, "visual_style", None):
+        options["visual_style"] = args.visual_style
+    if getattr(args, "quality_tier", None):
+        options["quality_tier"] = args.quality_tier
     c = cli._client()
     job = c.render_draft(args.draft_id, **options, **cli._voice_kwargs(args), **cli._caption_kwargs(args))
     if not args.watch:

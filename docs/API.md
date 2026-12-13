@@ -306,6 +306,7 @@ Request body (`application/json`, required) — `JobCreate`:
 | `script` | string | no | Narrate this text instead of a written script; not with `source_upload_id`. 20–5000 characters, at most 40 narration lines after splitting on `. ! ? …` (and CJK/Arabic marks; `2.5` and `1,000` are not breaks) and at each `<break>`. May use [script markup](#script-markup): blank lines for scenes, `[notes]` for visuals, `<break 1s>` for pauses; malformed markup is `422`. The `topic` becomes the title and the footage search term (a scene's `[note]` replaces the search term for that scene). Research and the director pipeline are skipped; a script that reads as medical fails the job (`error` says why) unless the operator set `VS_RESEARCH=off`. Echoed in `JobOut.options.script`; an `Idempotency-Key` replay with a different script is `409` |
 | `transition` | string | no | Scene transition, default `"auto"` (the template's own). `"none"` = hard cuts. `"film-burn"`, `"film-gate"`, `"glitch"` = FilmFusion pack transitions (need `effects: true`; without the pack the template's plain transition is used and `result.warnings` says so). Any other name from `GET /v1/transitions` is a plain ffmpeg xfade (`fade`, `dissolve`, `slideup`, `circleopen`, …) that needs no pack. Unknown name: `422`. Topic jobs only |
 | `effects` | boolean | no | Default `true`: the template's effects preset from the FilmFusion pack (colour grade, film/VHS texture, caption font, SFX, music bed). `false` = none of these; transitions still follow `transition`. When the server has no pack, the video still renders, with plain xfade transitions, and `result.warnings` says so. Topic jobs only |
+| `music` | string | no | Optional music bed track id from the effects pack (e.g. `"music-dark-meditations"`), or `"none"` to disable the template's music bed. Topic jobs only |
 | `webhook_url` | string | no | `https` URL, at most 2048 characters, no username or password, host resolving to public addresses only (`422` otherwise). Needs a signing secret first (`422` without one). Gets one signed `POST` when the job finishes; see [Webhooks](#webhooks). An `Idempotency-Key` replay with a different URL is `409` |
 | `webhook_events` | string[] | no | Opt-in event list for `webhook_url`: `"job.terminal"` and/or `"job.stage"` (requires `webhook_url`, `422` otherwise). When omitted, inherits the authenticating API key's `key_stage_events` and the tenant's `stage_events` setting from `PUT /v1/webhooks/config` (both default off). An `Idempotency-Key` replay with different `webhook_events` is `409` |
 | `voice` | string | no | A voice `id` from `GET /v1/voices`; not with `source_upload_id`. Default: the template's voice (`voice` in `GET /v1/templates`) when it is installed on this server, else the server's voice (`VS_KOKORO_VOICE`); an espeak server ignores template voices. A voice that is not installed is `422`; so is any voice on a server that narrates with espeak (`VS_TTS_PROVIDER=espeak`): espeak voices are not mapped to Kokoro ones, so a job never silently gets a voice the caller did not pick. A `voicebox:<profile id>` voice narrates with the tenant's own Voicebox server (see [Voicebox](#voicebox-bring-your-own-voices)); it needs a saved connection that lists that profile (`422` otherwise, `503` when the Voicebox cannot be reached). Echoed in `JobOut.options.voice` |
@@ -325,6 +326,8 @@ Request body (`application/json`, required) — `JobCreate`:
 | `music_duck` | boolean | no | Sidechain-duck the library music bed under narration (default `true`); requires `music_media_id` (`422` without) |
 | `logo_media_id` | string (uuid) | no | A tenant media library `logo` or `image` item ID from `POST /v1/media` composited as a corner RGBA watermark overlay. Unknown or another tenant's ID is `404`; non-`logo`/`image` category is `422`; not with `source_upload_id` (`422`) |
 | `logo_corner` | string | no | Watermark corner: `top-left`, `top-right` (default), `bottom-left`, or `bottom-right`; non-default values require `logo_media_id` (`422` without) |
+| `visual_style` | string | no | Alias: `style`. Built-in visual style slug (`photorealistic`, `anime`, `watercolor`, `claymation`, `cinematic`, `comic`, `3d-render`, `oil-painting`, `minimalist`, `retro-pixel`) or a tenant-owned custom visual style UUID/slug from `POST /v1/visual-styles` (another tenant's custom style UUID is `404`; unknown slug is `422`). Mapped into fal.ai image and video prompts; recorded in `JobOut.options.visual_style` and timeline asset `provenance.visual_style`. Topic jobs only (`422` with `source_upload_id`) |
+| `quality_tier` | string | no | Alias: `model_tier`. fal.ai model quality tier: `"standard"` (default), `"high"`, or `"ultra"` (see `GET /v1/visual-styles`). Maps to configurable fal.ai image/video models (`VS_FAL_*_MODEL`); per-job fal cost cap (`VS_FAL_MAX_USD_PER_JOB`) always applies. Operators may restrict tiers per plan via `VS_FAL_PLAN_TIERS_<PLAN>` (`403` when disallowed). Recorded in `JobOut.options.quality_tier` and timeline asset `provenance.quality_tier`. Topic jobs only (`422` with `source_upload_id`) |
 
 Caption options are echoed in `JobOut.options` (`caption_style`, `caption_font`, `caption_emoji`) and recorded in
 the job's `timeline.json` (`caption_preset`, and `caption_font` with the font copied into the job directory, so a
@@ -638,7 +641,8 @@ curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/jobs/dead-letter/$JOB_ID"
 
 ### `GET /v1/analytics`
 
-Aggregate usage over the trailing window.
+Aggregate usage and synced per-post engagement over the trailing window. Includes job render totals plus `posts`,
+`post_totals`, `by_platform` (`youtube`, `tiktok`, `instagram`), and `post_daily` from synced platform analytics.
 
 Parameters: `Authorization` header; query `days` (integer, 1–365, default 30).
 
@@ -648,6 +652,39 @@ server-defined); `422` — validation error.
 ```bash
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/analytics?days=7"
 ```
+
+### `GET /v1/analytics/posts`
+
+Per-post views, watch time, average watch duration, likes, comments, shares, engagement rate, and honest CTR
+(computed strictly from real impression-backed rows; `null` when impressions are absent) across YouTube, TikTok,
+and Instagram.
+
+Parameters: `Authorization` header; query `days` (integer, 1–365, default 30), optional `platform`
+(`youtube`, `tiktok`, or `instagram`).
+
+Responses: `200` — `window_days`, `platform`, `posts`, `totals`, `by_platform`, `daily`; `422` — validation error.
+
+### `GET /v1/analytics/posts/{publication_id}`
+
+Aggregated and daily metrics for one published post owned by the caller's tenant. Another tenant's publication
+returns `404`.
+
+Parameters: `Authorization` header; path `publication_id` (UUID); query `days` (integer, 1–365, default 30).
+
+Responses: `200` — publication metadata, `totals`, and `daily` snapshot rows; `404` — publication not found.
+
+### `POST /v1/analytics/posts/sync`
+
+Pull daily post metrics from YouTube Analytics API v2, TikTok, or Instagram using the tenant's own sealed OAuth
+credentials (`ChannelProfile` / `ChannelPlatformAccount`). Idempotently upserts daily snapshots without
+double-counting or modifying manual observations. Requires explicit approval (`approve_live_pull: true`) before
+calling external platform APIs, or `dry_run: true` to preview eligible targets without making network requests.
+
+Body: `{"days": 30, "start_date": "YYYY-MM-DD", "end_date": "YYYY-MM-DD", "platform": "youtube|tiktok|instagram", "publication_id": "<uuid>", "approve_live_pull": true, "dry_run": false, "partial_ok": true}`.
+
+Responses: `200` — sync summary and per-publication `outcomes`; `404` — publication not found (including cross-tenant);
+`422` — missing approval or invalid date window; `501` — platform credentials not configured (when `partial_ok: false`);
+`502` — upstream platform error (when `partial_ok: false`, secrets scrubbed).
 
 ### `GET /v1/account`
 
@@ -746,22 +783,49 @@ curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/clips/$BATCH_ID"
 
 ### `GET /v1/templates`
 
-List the templates usable by job and batch creation. Each entry's identifier is what
-`template` accepts in `POST /v1/jobs` and `POST /v1/batches`.
+List the built-in templates plus the authenticated tenant's own custom templates usable by job, preset, and batch creation. Each entry's `id` is what `template` accepts in `POST /v1/jobs`, `POST /v1/batches`, and `POST /v1/presets`.
 
-Each entry: `id`, `name`, `description`, `caption_style` and `voice` — the Kokoro voice id that fits the
-template's tone (`bold`: `null`, the server voice; `minimal`: `af_sky`; `karaoke`: `af_bella`; `calm`:
-`af_nicole`; `vintage-film`: `bm_george`; `vhs`: `am_puck`; `cinematic`: `am_michael`). A job that names no
-`voice` narrates with it on a Kokoro server; when that voice is not in the server's voices file the server voice
-(`VS_KOKORO_VOICE`) is used instead, so the job never fails for it.
+Each entry: `id`, `name`, `description`, `caption_style`, `voice`, `origin` (`"builtin"` or `"tenant"`), `preview_url` (`/v1/templates/{id}/preview.png`), `preview_sha256` (64-char SHA-256 hex), and `preview_dimensions` (`[540, 960]`). Built-in template voices: `bold`: `null` (server voice); `minimal`: `af_sky`; `karaoke`: `af_bella`; `calm`: `af_nicole`; `vintage-film`: `bm_george`; `vhs`: `am_puck`; `cinematic`: `am_michael`.
 
 Parameters: `Authorization` header.
 
-Responses: `200` — array of template objects; `422` — validation error.
+Responses: `200` — array of template catalog objects; `401` — unauthorized.
 
 ```bash
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/templates"
 ```
+
+### `POST /v1/templates`
+
+Create a tenant-owned custom video template and deterministically render its `540x960` PNG preview frame.
+
+Body (`CustomTemplateCreate`): `id` (lowercase hyphenated slug, 1–96 chars, must not collide with built-in templates), `name` (1–64), `description` (1–280), optional `caption_style` (`CaptionStyle`), `motion_pattern` (1–4 motions), `words_per_caption` (2–6), `tts_words_per_minute` (130–200), `tail_ms` (300–1500), `transition` (`Xfade`), `voice` (Kokoro voice id), `effects` (`EffectsSpec`).
+
+Responses: `201` — template detail object with `origin: "tenant"` and preview metadata; `409` — custom template id already exists for this tenant; `422` — built-in id collision or validation error.
+
+### `GET /v1/templates/{template_id}`
+
+Fetch one built-in or tenant-owned custom template with full configuration and preview metadata. Another tenant's custom template returns `404`.
+
+Responses: `200` — template detail object; `404` — template not found.
+
+### `PATCH /v1/templates/{template_id}`
+
+Update a tenant-owned custom template and regenerate its PNG preview frame. Built-in templates cannot be modified (`422`); another tenant's or unknown custom template returns `404`.
+
+Responses: `200` — updated template detail object; `404` — template not found; `422` — built-in template or invalid update.
+
+### `DELETE /v1/templates/{template_id}`
+
+Delete a tenant-owned custom template and its preview frame. Jobs already queued from it keep their immutable template snapshot. Built-in templates, unknown ids, and another tenant's custom templates return `404`.
+
+Responses: `200` — the deleted template detail object; `404` — template not found.
+
+### `GET /v1/templates/{template_id}/preview.png`
+
+Serve the verified `540x960` PNG preview frame (`image/png`) for a built-in template or the authenticated tenant's own custom template. Another tenant's custom template, a missing template, or a tampered preview returns `404`.
+
+Responses: `200` — `image/png`; `404` — template preview not found.
 
 ### `GET /v1/transitions`
 
@@ -1942,6 +2006,14 @@ Body (all optional): `name`; `config`, the whole config, which replaces the stor
 
 Jobs made from it keep the values they copied. Responses: `200` the deleted `PresetOut`; `404`.
 
+### `POST /v1/jobs/{job_id}/preset`
+
+Save a tenant-owned topic video job's creative settings (`template`, `caption_style`, `caption_font`, `caption_emoji`, `voice`, `speed`, `visuals`, `transition`, `effects`, `music`) as a named preset (`kind: "preset"`), enriching from on-disk `timeline.json` and `narration.json` when rendered.
+
+Body (`JobPresetSave`): `name` (1–100, unique per tenant for presets), optional `overrides` (`PresetConfig` fields overriding extracted job values).
+
+Responses: `201` `PresetOut`; `404` job or referenced custom template not found (including another tenant's); `409` preset name already exists; `422` non-video/upload job or invalid overrides.
+
 ## Quality scorecard (VS-15-007)
 
 `scorecard.json` for each finished job (`video_studio/scorecard.py`, `video_studio/scorecard_api.py`). CLI:
@@ -1975,16 +2047,16 @@ scorecard for another file, `needs_review`, or a rejected verdict. The reason is
 A publication is the reviewed intent to put one finished job's `output.mp4` on one channel profile. Nothing here
 uploads: the worker (`VS_PUBLISHING_ENABLED=true`) claims `approved` rows. CLI: `video-studio publications`. States and recovery rules:
 [docs/PUBLICATIONS.md](PUBLICATIONS.md). All routes are tenant-scoped; another tenant's id is `404`.
-`PublicationOut` has `id`, `channel_id`, `job_id`, `platform` (`youtube`, `tiktok` or `instagram`), `state`, `metadata` (title, description, tags, privacy, kind,
+`PublicationOut` has `id`, `channel_id`, `job_id`, `platform` (`youtube`, `tiktok`, `instagram`, `x` or `linkedin`), `state`, `metadata` (title, description, tags, privacy, kind,
 disclosures, `destination_channel_id`, `channel_version`), `metadata_version`, `artifact_sha256`,
 `approved_metadata_version`, `approved_at`, `publish_at` (UTC), `publish_at_local` (channel time zone),
-`display_timezone`, `external_video_id` (YouTube video id, or the TikTok publish id / Instagram media id), `post_url` (set when a social post is live), `has_upload_session` (the session URI itself is never returned),
+`display_timezone`, `external_video_id` (YouTube video id, or the social post id: TikTok publish id, Instagram media id, X post id, LinkedIn post URN), `post_url` (set when a social post is live), `has_upload_session` (the session URI itself is never returned),
 `attempts`, `next_attempt_at`, `last_error`, `last_error_kind`, `created_at`, `updated_at`.
 
 ### `POST /v1/publications`
 
-Body: `{"job_id": uuid, "platform": "youtube"|"tiktok"|"instagram" (default youtube), "channel_id": uuid?, "title"?, "description"?, "tags"?, "privacy": "private"|"unlisted"|"public" (default private), "publish_at": RFC 3339?, "next_slot": bool?}`.
-A social platform needs its account connected to the channel first (see "Social platforms" below); TikTok takes `private` or `public`, Instagram takes `public` only.
+Body: `{"job_id": uuid, "platform": "youtube"|"tiktok"|"instagram"|"x"|"linkedin" (default youtube), "channel_id": uuid?, "title"?, "description"?, "tags"?, "privacy": "private"|"unlisted"|"public" (default private), "publish_at": RFC 3339?, "next_slot": bool?}`.
+A social platform needs its account connected to the channel first (see "Social platforms" below); TikTok takes `private` or `public`, while Instagram, X and LinkedIn take `public` only.
 `channel_id` defaults to the job's channel. Title, description and tags default to the job's `metadata.json`, else
 the topic; the channel's `description_notice` and synthetic-media setting are applied. `next_slot` schedules at the
 channel's next cadence slot. Responses: `201` draft; `404` job or channel not found; `409` job not succeeded or
@@ -2199,12 +2271,20 @@ Request body (`application/json`, required) — `BatchCreate`:
 |---|---|---|---|
 | `name` | string | yes | 1–200 characters |
 | `topics` | array of strings | yes | 1–50 items |
-| `template` | string | no | Defaults to `"bold"` |
+| `template` | string | no | Defaults to `"bold"`; built-in template, tenant custom template, or `"auto"` |
 | `voice` | string | no | As in `POST /v1/jobs`; applied to every job |
 | `speed` | number | no | 0.7–1.3, as in `POST /v1/jobs`; applied to every job |
 | `visuals` | string | no | `"ai"` or `"stock"`, as in `POST /v1/jobs`; applied to every job (`422` on any other value) |
+| `transition` | string | no | Scene transition id as in `POST /v1/jobs` (default `"auto"`) |
+| `effects` | boolean | no | Effects pack toggle (default `true`) |
+| `music` | string | no | Music bed track id or `"none"` |
+| `caption_style` | string | no | Caption style id from `GET /v1/caption-styles` |
+| `caption_font` | string (uuid) | no | Tenant caption font id from `GET /v1/caption-fonts` (404 cross-tenant) |
+| `caption_emoji` | boolean | no | Keyword icons toggle (requires `caption_style`) |
+| `preset_id` | string (uuid) | no | Saved preset UUID from `POST /v1/presets` or `POST /v1/jobs/{id}/preset` (404 cross-tenant or wrong kind); fills unset batch fields while explicit request fields win |
+| `brand_kit_id` | string (uuid) | no | Saved brand kit UUID (404 cross-tenant or wrong kind); fills caption defaults after `preset_id` |
 
-Responses: `202` — `BatchOut`; `422` — validation error (including an unknown voice); `429` — queue cap or
+Responses: `202` — `BatchOut`; `404` — unknown or cross-tenant `preset_id`, `brand_kit_id`, `caption_font`, or custom `template`; `422` — validation error (including an unknown voice or unknown template); `429` — queue cap or
 monthly budget (`detail` says which).
 
 `BatchOut` fields:
@@ -2286,6 +2366,78 @@ curl -s -X POST "$BASE/v1/jobs/$JOB_ID/edits" \
   -H "Content-Type: application/json" \
   -d '{"captions": [{"index": 0, "text": "Octopuses are escape artists"}],
        "caption_style": {"font_size": 72, "y_ratio": 0.8}}'
+```
+
+### `GET /v1/jobs/{job_id}/scenes`
+
+List the ordered visual scenes, assets, timings, camera motion, provenance, and scene-local
+captions for a succeeded topic/script job.
+
+Parameters: `Authorization` header; path `job_id` (string, uuid).
+
+Responses: `200` — `JobScenesOut` (`job_id`, `duration_ms`, `width`, `height`, `fps`, `scenes[]`);
+`404` — job not found or owned by another tenant; `409` — job has not succeeded, has been purged,
+or is an uploaded-video captioning job.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/jobs/$JOB_ID/scenes"
+```
+
+### `POST /v1/jobs/{job_id}/scenes`
+
+Apply one or more atomic scene-level edits (`reorder`, `replace`, `regenerate`) to a finished job
+and queue a new child job (`source_job_id` points to the parent). Every unchanged asset (visuals,
+narration, stage metadata) is hardlinked into the child job with SHA-256 verification and never
+regenerated. Appends a cryptographically chained entry to the root job's version history.
+
+Parameters: `Authorization` header; path `job_id` (string, uuid).
+
+Request body (`application/json`, required) — `HttpSceneEditRequest`:
+
+| Field | Type | Required | Constraints / default |
+|---|---|---|---|
+| `ops` | array of `HttpSceneEditOp` | yes | 1–100 ops applied sequentially (`reorder`, `replace`, `regenerate`) |
+
+Supported op shapes:
+
+- `{"op": "reorder", "order": [2, 0, 1]}` — permute scenes `0..N-1`, shifting scene-local audio,
+  captions (and word timings), cards, and internal `CutFx` boundaries while keeping full-timeline
+  tracks intact.
+- `{"op": "replace", "scene_index": 1, "upload_id": "<uuid>", "motion": "zoom_out"}` — swap one
+  scene's visual with a tenant-owned `ready` image or video upload (other tenant's or deleted
+  upload returns `404`; non-ready upload returns `409`; audio/unsupported upload returns `422`).
+- `{"op": "regenerate", "scene_index": 2, "prompt": "Neon skyline", "motion": "zoom_in"}` —
+  regenerate only that scene's visual media from the new prompt via the configured media provider.
+
+Responses: `202` — `JobOut` for the queued child job (records `options.scene_edit` and, once
+succeeded, `result.scene_edit`); `404` — job or upload not found or owned by another tenant;
+`409` — job not succeeded, upload not ready, or tampered lineage; `422` — validation error;
+`429` — concurrency limit or quota exceeded; `503` — storage or media provider unavailable.
+
+```bash
+curl -s -X POST "$BASE/v1/jobs/$JOB_ID/scenes" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"ops": [{"op": "reorder", "order": [2, 0, 1]},
+               {"op": "replace", "scene_index": 1, "upload_id": "'"$UPLOAD_ID"'"},
+               {"op": "regenerate", "scene_index": 2, "prompt": "Emerald studio horizon grid"}]}'
+```
+
+### `GET /v1/jobs/{job_id}/versions`
+
+Return the ordered version history (`v1..vK`) for a job and its edited child jobs, verifying the
+tamper-evident `scene_versions.json` hash chain and each version's `timeline.json` SHA-256.
+Calling this endpoint on any job in the lineage chain (root, child, or grandchild) returns the
+complete history for that family.
+
+Parameters: `Authorization` header; path `job_id` (string, uuid).
+
+Responses: `200` — `JobVersionsOut` (`job_id`, `root_job_id`, `hash_chain_verified`, `versions[]`);
+`404` — job not found or owned by another tenant; `409` — version hash chain or timeline digest
+integrity failure.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/jobs/$JOB_ID/versions"
 ```
 
 ### `POST /v1/jobs/{job_id}/translations`
@@ -2436,7 +2588,28 @@ Record performance for one variant: `{"variant": "A"-"D", "impressions", "views"
 
 Variants (template, job id, status) and `results`: per-variant totals, view rate, average watch time, like rate,
 and a `winner` only when every variant has >= 100 impressions and the leader's view rate beats the runner-up with
-a two-proportion z-test p < 0.05 (`z` and `p` are reported); otherwise `winner` is null with a `reason`.
+a two-proportion z-test p < 0.05 (`z` and `p` are reported); otherwise `winner` is null with a `reason`. Combines
+manual observations with impression-backed synced platform metrics (`auto_sync_observation_count`,
+`manual_observation_count`, `synced_post_totals`, and linked `publications`).
+
+### `GET /v1/experiments/{experiment_id}/publications`
+
+List published posts linked to an experiment's variants (auto-matched by variant `job_id` or explicitly bound)
+together with their synced per-post views, watch time, engagement, and honest CTR. Returns `404` for another
+tenant's experiment.
+
+### `POST /v1/experiments/{experiment_id}/publications`
+
+Explicitly bind a tenant-owned publication (`publication_id`) to one variant (`variant`: `A`–`D`) of a tenant-owned
+experiment, backfilling any existing daily snapshots into the experiment. Returns `201` with the binding, `404` if
+either the experiment or publication belongs to another tenant, or `422` for an unknown variant or conflicting binding.
+
+### `POST /v1/experiments/{experiment_id}/sync-analytics`
+
+Pull daily metrics from YouTube Analytics API v2 (and TikTok/Instagram) for all published variants of an experiment,
+updating daily snapshots idempotently while preserving manual observations, and returning the refreshed `experiment`
+summary (including statistical winner convergence). Requires `approve_live_pull: true` (or `dry_run: true` to preview
+targets with zero external calls). Returns `404` for another tenant's experiment.
 
 ### `GET /v1/recommendations`
 
@@ -2537,11 +2710,12 @@ The same endpoint for read-only queries passed as `?query=...` (charged to the `
 bucket). Mutations are refused over GET. Needs the `Authorization` header.
 
 
-## Social platforms (TikTok, Instagram Reels)
+## Social platforms (TikTok, Instagram Reels, X, LinkedIn)
 
-Each channel can hold one TikTok account and one Instagram account (VS-07-010). Posts to them use the same records,
-review, dedupe and worker as YouTube; `platform` on the record says where it goes. Official APIs only: TikTok Content
-Posting API and Instagram Graph API (Reels). No browser automation. See [docs/PUBLICATIONS.md](PUBLICATIONS.md#social-platforms-tiktok-instagram-reels).
+Each channel can hold one account per social platform: TikTok, Instagram, X and LinkedIn (VS-07-010, VS-09-001). Posts
+to them use the same records, review, dedupe and worker as YouTube; `platform` on the record says where it goes.
+Official APIs only: TikTok Content Posting API, Instagram Graph API (Reels), X API v2, and LinkedIn Community
+Management API. No browser automation. See [docs/PUBLICATIONS.md](PUBLICATIONS.md#social-platforms-tiktok-instagram-reels-x-linkedin).
 
 ### `GET /v1/channels/{profile_id}/platforms`
 
@@ -2549,22 +2723,24 @@ List the channel's connected social platform accounts. Never returns a token.
 
 ### `GET /v1/channels/{profile_id}/platforms/{platform}`
 
-Inspect one connected social platform account (`tiktok` or `instagram`); `404` if not connected or cross-tenant.
+Inspect one connected social platform account (`tiktok`, `instagram`, `x` or `linkedin`); `404` if not connected or cross-tenant.
 
 ### `PUT /v1/channels/{profile_id}/platforms/{platform}`
 
 Body: `{"account_name": str, "account_id"?: str, "access_token": str}`. Connects or replaces the channel's social
-platform account. `account_name` is the public handle (TikTok `@name`, 2–24 letters, digits, `.` or `_`; Instagram
-username). `account_id` is required for Instagram (the numeric business account id) and refused for TikTok. The token
-is sealed with the tenant's key; a refusal never echoes it. `422` for a bad handle, id or token.
+platform account. `account_name` is the public handle (TikTok `@name`, 2–24 chars; Instagram username, 1–30 chars;
+X handle, 1–15 ASCII letters/digits/`_`; LinkedIn slug, 1–64 chars). `account_id` is required for Instagram (numeric
+business account id) and LinkedIn (author URN `urn:li:person:...` or `urn:li:organization:...`), and refused for
+TikTok and X. The token is sealed with the tenant's key; a refusal never echoes it. `422` for a bad handle, id or
+token.
 
 ### `DELETE /v1/channels/{profile_id}/platforms/{platform}`
 
 Disconnects the channel's social platform account. Approved posts then fail at upload (`last_error_kind: destination_changed`)
 until you reconnect.
 
-`platform` is `tiktok` or `instagram` on these routes; anything else is `422`. Another tenant's channel is `404` on
-every route, and no route here returns a token.
+`platform` is `tiktok`, `instagram`, `x` or `linkedin` on these routes; anything else is `422`. Another tenant's
+channel is `404` on every route, and no route here returns a token.
 
 Connecting is a credential operation: use the CLI (`video-studio social accounts connect --token-file`), not an agent
 tool. Nothing in this API checks the token with the platform at connect time; a bad token fails at upload (`auth`).
@@ -3560,3 +3736,273 @@ Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant ki
 Upload or replace a brand kit's outro bumper video clip (raw MP4, MOV, WebM, or MKV bytes as the request body; 0.5–15 s, up to 250 MiB, verified via process-isolated `ffprobe`). Query parameter: `filename`.
 
 Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant kit id; `413` — exceeds 250 MiB; `422` — unsupported codec/container or out-of-range duration.
+## Visual style presets & model quality tiers
+
+### `GET /v1/visual-styles`
+
+List all built-in visual style presets (`photorealistic`, `anime`, `watercolor`, `claymation`, `cinematic`, `comic`, `3d-render`, `oil-painting`, `minimalist`, `retro-pixel`), this tenant's custom visual styles (`origin: "tenant"`), and the server's configured fal.ai quality tiers (`standard`, `high`, `ultra`) with mapped models, optional configured unit prices, per-job fal caps, and `allowed_on_plan` computed from the caller's plan. Optional query: `origin=builtin|tenant`.
+
+### `POST /v1/visual-styles`
+
+Create a tenant-owned custom visual style preset (`201 Created`). Body: `slug` (lowercase letters/digits/hyphens; cannot collide with built-in slugs -> `422`; duplicate for this tenant -> `409`), `name`, `prompt_suffix`, optional `description`, `negative_prompt`, and `default_quality_tier` (`standard|high|ultra`).
+
+### `GET /v1/visual-styles/{style_id}`
+
+Inspect one built-in visual style (by slug) or tenant-owned custom visual style (by UUID or slug). Another tenant's custom style returns `404`.
+
+### `PATCH /v1/visual-styles/{style_id}`
+
+Update a tenant-owned custom visual style preset (`name`, `description`, `prompt_suffix`, `negative_prompt`, `default_quality_tier`). Built-in styles return `409`; unknown or cross-tenant styles return `404`.
+
+### `DELETE /v1/visual-styles/{style_id}`
+
+Delete a tenant-owned custom visual style preset (`200` returning the deleted record). Existing jobs retain their copied style prompt snapshot. Built-in styles return `409`; unknown or cross-tenant styles return `404`.
+## Auto B-roll for uploaded footage
+
+### `GET /v1/broll/layouts`
+
+List supported B-roll insert layouts and user-facing aliases (`cover`/`full`, `split`/`split_50_50`/`split-50`, `split-35`, `pip`/`pip-br`, `pip-tr`, `rounded`).
+
+Responses: `200` — array of `BrollLayoutOut` (`id`, `aliases`, `description`).
+
+### `POST /v1/broll/plan`
+
+Dry-run B-roll planning over a `ready` uploaded talking-head video (`upload_id`) with a `0–100` `frequency` slider, `default_layout`, optional `layout_cycle` (e.g. `["cover", "split_50_50", "pip"]`), `slot_ms` (1000–4000), optional transcript `words`, and explicit `manual_inserts` (each optionally pinning a tenant-owned `asset_upload_id`). No job is queued and no quota is charged.
+
+Responses: `200` — `BrollPlanOut` (`upload_id`, `duration_ms`, `frequency`, `default_layout`, `insert_count`, `coverage_ms`, `coverage_pct`, `planned[]`); `404` — unknown, deleted, or cross-tenant `upload_id` or `asset_upload_id`; `409` — upload not `ready`; `422` — invalid frequency, unknown layout, non-video upload, or overlapping/out-of-bounds manual windows.
+
+### `POST /v1/broll/jobs`
+
+Queue an uploaded-footage auto/manual B-roll compositing job (`kind: "broll_compose"`, supports `Idempotency-Key`). Resolves each planned insert across explicit tenant uploads (`asset_upload_id`), the tenant B-roll library (`/v1/assets`), stock footage, and optional offline procedural B-roll (`enable_procedural_fallback`), renders a `1080x1920@30fps` H.264 + untouched AAC MP4 with optional burned-in captions, and records every inserted B-roll clip with verified SHA-256 and `Provenance` in `timeline.json` and `broll_manifest.json`.
+
+Responses: `202` — `JobOut`; `404` — unknown, deleted, or cross-tenant `upload_id` or `asset_upload_id`; `409` — upload not `ready` or idempotency key reused with different options; `422` — validation error; `429` — quota or concurrency limit reached.
+
+### `GET /v1/broll/jobs/{job_id}/manifest`
+
+Inspect every B-roll asset inserted into a succeeded tenant-owned job (`broll_compose` or upload captioning job), including timestamps, normalized and requested layouts, SHA-256 digest, and timeline `provenance` (`source`, `license`, `author`, `url`, `upload_id`).
+
+Responses: `200` — `BrollManifestOut`; `404` — unknown job, cross-tenant job, or job without a B-roll manifest; `409` — job has not succeeded yet.
+
+## Team workspaces, roles, invites, server-side sessions, and OIDC SSO
+
+Workspaces support role-based access control (`owner`, `editor`, `viewer`), single-use email invitations, server-side `vs_session` browser sessions (replacing raw API-key cookies), multi-workspace switching, and OIDC SSO for the `business` plan. Another tenant's member, invite, session, or OIDC configuration always returns `404`.
+
+### `GET /v1/team/workspace`
+
+Return a live summary for the authenticated workspace: `tenant_id`, `name`, `plan`, `billing_status`, caller `role`, `member_count`, `pending_invite_count`, `active_session_count`, `oidc_configured`, `oidc_enabled`, and `oidc_slug`.
+
+Responses: `200` — `TeamWorkspaceOut`.
+
+### `GET /v1/team/members`
+
+List all members of the authenticated workspace with their `role` (`owner`, `editor`, `viewer`), email verification state, and display name. Accessible to `owner`, `editor`, and `viewer`.
+
+Responses: `200` — array of `TeamMemberOut`.
+
+### `GET /v1/team/members/{user_id}`
+
+Fetch one workspace member by user UUID (`404` for unknown or cross-tenant users).
+
+Responses: `200` — `TeamMemberOut`; `404` — member not found.
+
+### `PATCH /v1/team/members/{user_id}`
+
+Update a workspace member's `role` (`owner`, `editor`, `viewer`) and/or `display_name`. Requires `owner` role (`403` otherwise). Refuses demoting the workspace's last owner (`409`).
+
+Responses: `200` — `TeamMemberOut`; `403` — not an owner; `404` — unknown or cross-tenant member; `409` — last owner guard; `422` — validation error.
+
+### `DELETE /v1/team/members/{user_id}`
+
+Remove a member from the workspace and immediately revoke all their server-side sessions and user-scoped API keys in this tenant. Requires `owner` role (`403` otherwise). Refuses removing the workspace's last owner (`409`).
+
+Responses: `200` — removed `TeamMemberOut`; `403` — not an owner; `404` — unknown or cross-tenant member; `409` — last owner guard.
+
+### `POST /v1/team/invites`
+
+Create a single-use, expiring email invitation (`email`, `role` defaulting to `"editor"`, `expires_in_hours` 1–336 defaulting to 168) and send the invite link in the background via Resend when configured. Only the SHA-256 hash of `invite_token` (`vsi_...`) is stored; the raw token is returned once in the `201` response. Requires `owner` role.
+
+Responses: `201` — `TeamInviteCreatedOut`; `403` — not an owner; `409` — user already a member or pending invite already exists; `422` — invalid email/role; `429` — pending invite cap or rate limit reached.
+
+### `GET /v1/team/invites`
+
+List invitations for the authenticated workspace (optional `?status=pending|accepted|revoked|expired`). Never exposes raw tokens or token hashes. Requires `owner` role.
+
+Responses: `200` — array of `TeamInviteOut`; `403` — not an owner.
+
+### `GET /v1/team/invites/{invite_id}`
+
+Inspect one invitation owned by the authenticated workspace (`404` for unknown or cross-tenant invites). Requires `owner` role.
+
+Responses: `200` — `TeamInviteOut`; `403` — not an owner; `404` — invite not found.
+
+### `DELETE /v1/team/invites/{invite_id}`
+
+Revoke a pending invitation owned by the authenticated workspace (`409` if already accepted, `404` if unknown or cross-tenant). Requires `owner` role.
+
+Responses: `200` — revoked `TeamInviteOut`; `403` — not an owner; `404` — invite not found; `409` — invite already accepted.
+
+### `POST /v1/auth/invites/accept`
+
+Unauthenticated single-use signed-token endpoint (IP rate-limited). Atomically consumes `token`, creates or attaches the user's `WorkspaceMembership` with the invite's role, sets an `HttpOnly` server-side `vs_session` cookie (clearing any legacy `vs_key` cookie), and optionally mints a role-scoped CLI API key when `mint_api_key: true`. New accounts require `password` (8–128 chars); existing accounts must prove ownership with their password or active session cookie.
+
+Responses: `200` — auth payload with `role` and `session_id`; `400` — invalid, expired, revoked, or already-used invite token; `401` — missing/wrong password for existing account; `422` — missing/invalid password for new account.
+
+### `POST /v1/auth/sessions`
+
+Exchange an authenticated Bearer API key or existing session for a server-side `vs_session` cookie (stored as SHA-256 hash in `user_sessions`), clearing any legacy `vs_key` cookie. Sessions created from an API key are automatically invalidated if that API key is revoked.
+
+Responses: `201` — `AuthSessionOut` (plus `Set-Cookie: vs_session=...`).
+
+### `GET /v1/auth/sessions`
+
+List server-side sessions for the authenticated workspace (optional `?user_id=<uuid>&include_revoked=false`). Owners see all tenant sessions; editors and viewers see only their own sessions. Never returns raw tokens or hashes.
+
+Responses: `200` — array of `AuthSessionOut`.
+
+### `DELETE /v1/auth/sessions/{session_id}`
+
+Revoke one server-side session in the authenticated workspace (`404` for unknown, cross-tenant, or another user's session when called by a non-owner). Clears the `vs_session` cookie if revoking the calling session.
+
+Responses: `200` — revoked `AuthSessionOut`; `404` — session not found.
+
+### `POST /v1/auth/sessions/revoke-all`
+
+Revoke all active server-side sessions for the calling user, or (for `owner` callers) for a specific `user_id` or the entire workspace (`all_tenant: true`). Clears `vs_session` if the calling session was revoked.
+
+Responses: `200` — `{"ok": true, "revoked": <int>}`; `403` — non-owner requesting tenant-wide or another user's revocation.
+
+### `POST /v1/auth/sessions/switch`
+
+Switch an authenticated multi-workspace user to another tenant workspace (`{"tenant_id": "<uuid>"}`) they belong to, rotating the server-side `vs_session` cookie and updating the active `role`. Returns `404` if the user is not a member of the target tenant.
+
+Responses: `200` — auth payload for the target workspace; `400` — non-user API-key caller; `404` — target workspace not found or not a member.
+
+### `GET /v1/auth/workspaces`
+
+List every workspace the authenticated user belongs to with their role and `current: true` on the active workspace.
+
+Responses: `200` — array of `AuthWorkspaceOut`.
+
+### `GET /v1/team/sso/oidc`
+
+Read the authenticated workspace's OIDC SSO configuration (`404` when unconfigured). Never returns `client_secret`; reports `has_client_secret` and `callback_url`. Requires `owner` role.
+
+Responses: `200` — `OidcConfigOut`; `403` — not an owner; `404` — OIDC SSO not configured.
+
+### `PUT /v1/team/sso/oidc`
+
+Create or update the authenticated workspace's OIDC SSO provider configuration. Requires `owner` role and the `business` plan (`403` on `free` or `pro`). Validates `issuer` and optional endpoints as public HTTPS URLs via `netguard`, seals `client_secret` at rest with `tenant_secrets.seal`, and enforces unique `slug`.
+
+Responses: `200` — `OidcConfigOut`; `403` — not an owner or not on the `business` plan; `409` — slug already in use; `422` — invalid URL/SSRF, slug, scopes, or allowed domains.
+
+### `DELETE /v1/team/sso/oidc`
+
+Delete the authenticated workspace's OIDC SSO configuration (`404` if not configured). Requires `owner` role.
+
+Responses: `204`; `403` — not an owner; `404` — OIDC SSO not configured.
+
+### `POST /v1/auth/oidc/{slug}/start`
+
+Public IP-rate-limited route to initiate an OIDC PKCE (`S256`) authorization-code login flow for an enabled `business`-plan workspace. Performs OIDC discovery when endpoints are not explicitly configured, stores a short-lived single-use `OidcAuthState` (`state_hash`, `nonce`, `code_verifier`), and returns `authorization_url`, `state`, and `expires_at`.
+
+Responses: `200` — `OidcStartOut`; `402` — workspace subscription inactive; `403` — workspace not on `business` plan; `404` — unknown or disabled SSO slug; `502` — discovery error.
+
+### `POST /v1/auth/oidc/{slug}/callback`
+
+Public IP-rate-limited route to complete an OIDC PKCE callback (`code`, `state`, optional `mint_api_key`). Atomically consumes `OidcAuthState`, exchanges `code` + `code_verifier` at the IdP's `token_endpoint`, cryptographically verifies the RS256/384/512 or ES256/384/512 `id_token` signature against the IdP's JWKS and validates `iss`, `aud`/`azp`, `exp`, `nonce`, `email_verified`, and `allowed_domains`, provisions or attaches the workspace member, and sets a server-side `vs_session` cookie.
+
+Responses: `200` — auth payload (`auth_method: "oidc"`); `400` — invalid/expired/replayed state; `401` — invalid token/signature/claims; `402` — inactive subscription; `403` — non-business plan, unverified email, disallowed domain, or `auto_provision: false`; `404` — unknown/disabled SSO slug; `502` — IdP error.
+
+## Demo capture
+
+### `POST /v1/demo-captures/fixture`
+
+Build a deterministic synthetic demo capture fixture for a given integer `seed` (only `synthetic.invalid` / `example.test` emails, zero live credentials).
+
+Responses: `200` — `SyntheticDemoFixture` JSON; `401` — unauthorized; `422` — validation error.
+
+### `POST /v1/demo-captures/script`
+
+Generate a repeatable Playwright `.mjs` runner script (with `page.route` synthetic fixtures, `locator.boundingBox()`, and visible failure hooks) from a `seed` and optional custom `DemoCapturePlan`. Rejects non-synthetic emails or secret-shaped tokens without echoing them.
+
+Responses: `200` — `{plan, fixture, script, script_sha256}`; `401` — unauthorized; `422` — validation or synthetic-data guard error.
+
+### `POST /v1/demo-captures/plan-crop`
+
+Compute control-tracked vertical crop windows (`1080x1920` default) guaranteeing 100% of each step's `target_box` remains inside the safe frame (`control_in_frame_ratio == 1.0`).
+
+Responses: `200` — `{crop_windows, all_controls_in_frame, ...}`; `401` — unauthorized; `422` — box out of viewport or cannot fit within safe margins.
+
+### `POST /v1/demo-captures/runs`
+
+Execute a repeatable synthetic demo capture pipeline for the authenticated tenant in a bounded CPU slot: captures scripted steps with assertions, plans control-tracked `1080x1920` crops, synthesizes synced narration WAVs and captions, builds canonical `Timeline`s with `Asset` `Provenance` (`source="demo-capture"`, `license="synthetic-first-party"`), renders H.264/AAC MP4s, and runs `ffprobe`/volume/caption/highlight verification. On broken UI assertions, persists `diagnostic_frame.png` (vivid red failure banner) and `failure_report.json` under the failed run and returns `422`.
+
+Responses: `201` — sanitized run summary with `artifacts`, `provenance`, and `verification`; `401` — unauthorized; `422` — synthetic-data guard or visible assertion failure (with `run_id`, `diagnostic_artifact`, `report_artifact`); `429` — CPU concurrency limit reached.
+
+### `GET /v1/demo-captures/runs`
+
+List demo capture runs belonging to the authenticated tenant (`limit`, `offset`).
+
+Responses: `200` — array of sanitized run summaries; `401` — unauthorized.
+
+### `GET /v1/demo-captures/runs/{run_id}`
+
+Inspect one owned demo capture run, its available artifacts, error metadata (if failed), and verification summary.
+
+Responses: `200` — sanitized run detail; `401` — unauthorized; `404` — unknown or cross-tenant `run_id`.
+
+### `GET /v1/demo-captures/runs/{run_id}/timeline`
+
+Return the canonical `Timeline` JSON (query param `variant=vertical|landscape`, default `vertical`) with full `Asset` `Provenance` for an owned demo capture run.
+
+Responses: `200` — `Timeline` JSON; `401` — unauthorized; `404` — unknown, missing variant, or cross-tenant `run_id`.
+
+### `GET /v1/demo-captures/runs/{run_id}/verify`
+
+Return the sanitized `verify.json` report (`ffprobe` codec/dimensions/fps/duration, `mean_volume_db`, `caption_word_coverage`, and per-step `control_in_frame_ratio` / `highlight_visible`) for an owned demo capture run.
+
+Responses: `200` — verification report JSON; `401` — unauthorized; `404` — unknown, failed/unverified, or cross-tenant `run_id`.
+
+### `GET /v1/demo-captures/runs/{run_id}/artifacts/{artifact_name}`
+
+Download a verified artifact (`demo_vertical_1080x1920.mp4`, `demo_landscape_1920x1080.mp4`, `timeline.json`, `captions.srt`, `capture_runner.mjs`, `verify.json`, `diagnostic_frame.png`, `failure_report.json`) from an owned demo capture run. Rejects traversal and symlinks with `404`.
+
+Responses: `200` — artifact bytes; `401` — unauthorized; `404` — unknown artifact, traversal/symlink, or cross-tenant `run_id`.
+
+## General research sources & originality
+
+### `POST /v1/research/sources/fetch`
+
+Fetch an approved public HTTPS web page (`kind: "web_page"`) or RSS/Atom feed (`kind: "feed"`) with SSRF validation (blocking loopback, RFC1918, cloud metadata/link-local, CGNAT, non-global IPs, and unapproved domains), per-hop manual redirect validation (`max_redirects`), streaming size cap (`max_bytes`), bounded `timeout_s`, and XML `<!DOCTYPE`/`<!ENTITY` rejection. Approved domains come from `allowed_domains` and/or a tenant-owned `channel_id`'s `config.research_sources`. Persists canonical SHA-256 checksums and UTC `fetched_at` timestamps scoped to the caller's tenant.
+
+Responses: `201` — `ResearchFetchOut`; `404` — unknown or cross-tenant `channel_id`; `422` — SSRF/domain/size/redirect/XML violation or missing allowlist; `502`/`504` — upstream fetch error or timeout.
+
+### `GET /v1/research/sources`
+
+List stored research sources belonging to the authenticated tenant (optional `channel_id`, `kind`, `limit`, `offset` filters).
+
+Responses: `200` — `list[ResearchSourceOut]`; `404` — unknown or cross-tenant `channel_id`.
+
+### `GET /v1/research/sources/{source_ref}`
+
+Retrieve one stored research source by UUID or tenant-scoped `source_id`, including cleaned `body`, `content_sha256`, and `fetched_at`.
+
+Responses: `200` — `ResearchSourceDetailOut`; `404` — missing or cross-tenant source.
+
+### `DELETE /v1/research/sources/{source_ref}`
+
+Delete a stored research source owned by the authenticated tenant.
+
+Responses: `204` — deleted; `404` — missing or cross-tenant source.
+
+### `POST /v1/research/claims/verify`
+
+Deterministically verify claim-to-source links against stored tenant sources (and/or inline `sources`), requiring exact verbatim whitespace-normalized excerpts, matching SHA-256 checksums, and retrieval timestamps. Returns verified links and rejected/unsupported claims; when `strict: true`, rejects requests with any unsupported claim using HTTP `422`.
+
+Responses: `200` — `ClaimAuditOut`; `422` — validation error or unsupported claims under `strict: true`.
+
+### `POST /v1/research/originality/check`
+
+Check a candidate script's title, opening hook, script body, and factual claims for repetition against a tenant-owned channel's job history (`channel_id`), optional inline `history`, and verbatim source-copy containment against tenant-owned `source_ids` and/or inline `sources`. When `strict: true`, rejects repetitive or copied scripts with HTTP `422`.
+
+Responses: `200` — `OriginalityCheckOut`; `404` — unknown or cross-tenant `channel_id` or `source_id`; `422` — validation error or originality failure under `strict: true`.
