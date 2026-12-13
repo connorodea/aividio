@@ -80,6 +80,7 @@ def fake_cap(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_CAP_LOG", str(log))
     monkeypatch.setenv("VS_RECORD_DIR", str(tmp_path / "Cap"))
     monkeypatch.delenv("FAKE_CAP_FAIL", raising=False)
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _prompt="": "")
 
     def calls():
@@ -140,6 +141,7 @@ def test_flags_override_the_defaults(fake_cap, use_client, console):  # noqa: F8
 
 
 def test_missing_cap_is_one_plain_sentence_with_the_link(tmp_path, monkeypatch, console, use_client):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     monkeypatch.delenv("VS_CAP_BIN", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))

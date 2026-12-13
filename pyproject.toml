@@ -55,6 +55,12 @@ localize = [
     "spacy>=3.8,<4",
     "uharfbuzz>=0.40",
 ]
+segment = [
+    "rembg[cpu]>=2.0.65",
+]
+beats = [
+    "librosa>=0.10.2",
+]
 
 [dependency-groups]
 dev = [
@@ -98,6 +104,7 @@ addopts = "-m 'not live'"
 markers = [
     "db: needs PostgreSQL (DATABASE_URL)",
     "render: runs real ffmpeg + espeak-ng renders",
+    "slow: slow integration/media tests skipped by scripts/gate.sh --fast",
     "resolve: drives a local DaVinci Resolve Studio; also needs VS_RESOLVE_LIVE=1",
     "live: calls real external APIs (PubMed, ClinicalTrials.gov, openFDA, OpenRouter, Replicate); opt-in",
 ]

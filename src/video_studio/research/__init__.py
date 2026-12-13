@@ -35,11 +35,12 @@ class Decision:
 
 
 class Researcher:
-    def __init__(self, config: ResearchConfig, chat: OpenRouterChat, http: CachedHttp) -> None:
+    def __init__(self, config: ResearchConfig, chat: OpenRouterChat, http: CachedHttp, *, ledger=None) -> None:
         self.config, self.chat, self.http = config, chat, http
+        self.ledger = ledger
 
     def budget(self, prior_usage: list[dict] | None = None) -> Budget:
-        b = Budget(self.config.max_usd, self.config.max_seconds)
+        b = Budget(self.config.max_usd, self.config.max_seconds, ledger=self.ledger)
         b.usage = [Usage(**u) for u in prior_usage or []]
         self.http._deadline = b.seconds_left  # evidence fetches share the job's time budget
         return b
@@ -88,7 +89,7 @@ def unresearched_medical(texts: list[str]) -> str | None:
     return None
 
 
-def from_settings(settings) -> Researcher | None:
+def from_settings(settings, *, tenant_id=None, job_id=None) -> Researcher | None:
     """None when research is off, or in auto mode with the offline script provider (it makes no claims)."""
     if settings.research == "off":
         return None
@@ -112,8 +113,18 @@ def from_settings(settings) -> Researcher | None:
         contact_email=settings.research_contact_email,
     )
     cache = settings.research_cache_dir or settings.data_dir / "research-cache"
+    from video_studio.providers.budget import CostBudget
+
+    ledger = (
+        CostBudget.for_job(settings, config.max_usd, tenant_id=tenant_id, job_id=job_id, provider="openrouter")
+        if tenant_id is not None
+        else None
+    )
     return Researcher(
-        config, OpenRouterChat(settings.openrouter_api_key), CachedHttp(cache, settings.research_cache_ttl_s)
+        config,
+        OpenRouterChat(settings.openrouter_api_key),
+        CachedHttp(cache, settings.research_cache_ttl_s),
+        ledger=ledger,
     )
 
 

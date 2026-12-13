@@ -18,14 +18,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from video_studio.config import Settings, get_settings
+from video_studio.config import PRODUCTION_PUBLIC_BASE_URL, Settings, get_settings
 from video_studio.providers.base import ProviderError
 from video_studio.templates import TEMPLATES
 
 log = logging.getLogger(__name__)
 
 FISH_API_BASE_URL = "https://api.fish.audio"
-DEFAULT_STUDIO_PUBLIC_URL = "https://studio.medicalrxlab.com"
+DEFAULT_STUDIO_PUBLIC_URL = PRODUCTION_PUBLIC_BASE_URL
 DEFAULT_AGENT_NAME = "FilmFusion Studio Agent"
 DEFAULT_VOICE_ID = "bf322df2096a46f18c579d0baa36f41d"
 DEFAULT_AGENT_TTS_MODEL = "drama-3"
@@ -105,7 +105,7 @@ def resolve_studio_base_url(base_url: str | None = None, settings: Settings | No
 
     Fish Audio rejects localhost and private-network webhook URLs (`422`), so when `VS_PUBLIC_BASE_URL`
     is still set to the local dev default (`http://localhost:8080`), we fall back to
-    `https://studio.medicalrxlab.com` unless an explicit `base_url` was passed.
+    `https://studio.aividio.com` unless an explicit `base_url` was passed.
     """
     cfg = settings or get_settings()
     candidate = (base_url or "").strip()

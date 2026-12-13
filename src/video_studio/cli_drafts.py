@@ -24,7 +24,7 @@ def _show_draft(draft: dict) -> None:
 
 
 def _create(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
     script = cli.read_script_file(args.script_file) if args.script_file else None
     if script is not None:
@@ -34,39 +34,47 @@ def _create(args: argparse.Namespace) -> int:
     else:
         options = {}
     draft = cli._client().create_draft(args.topic, **options)
-    cli._console().print(f"created draft [magenta]{draft['id']}[/]")
-    _show_draft(draft)
+
+    def _render_human() -> None:
+        cli._console().print(f"created draft [magenta]{draft['id']}[/]")
+        _show_draft(draft)
+
+    cli_output.emit(draft, _render_human, args=args, quiet_value=draft["id"])
     return 0
 
 
 def _list(args: argparse.Namespace) -> int:
-    from rich.table import Table
+    from video_studio import cli, cli_output
 
-    from video_studio import cli
-
-    console = cli._console()
     drafts = cli._client().drafts(limit=args.limit)
-    if not drafts:
-        console.print("no drafts yet: `video-studio drafts create TOPIC`")
-        return 0
-    t = Table(title="Drafts")
-    for col in ("id", "title", "style", "provider", "job", "created"):
-        t.add_column(col)
-    for d in drafts:
-        t.add_row(d["id"], d["title"], d.get("style") or "", d["provider"], str(d.get("job_id") or ""), d["created_at"])
-    console.print(t)
+    cli_output.emit_table(
+        drafts,
+        ("id", "title", "style", "provider", "job", "created"),
+        lambda d: (
+            d["id"],
+            d["title"],
+            d.get("style") or "",
+            d["provider"],
+            str(d.get("job_id") or ""),
+            d["created_at"],
+        ),
+        title="Drafts",
+        empty_message="no drafts yet: `video-studio drafts create TOPIC`",
+        args=args,
+    )
     return 0
 
 
 def _show(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
-    _show_draft(cli._client().draft(args.draft_id))
+    draft = cli._client().draft(args.draft_id)
+    cli_output.emit(draft, lambda: _show_draft(draft), args=args, quiet_value=draft["id"])
     return 0
 
 
 def _edit(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
     changes: dict = {}
     if args.title is not None:
@@ -76,23 +84,33 @@ def _edit(args: argparse.Namespace) -> int:
     if not changes:
         raise SystemExit("nothing to change: give --title or --script-file")
     draft = cli._client().update_draft(args.draft_id, **changes)
-    cli._console().print(f"updated draft [magenta]{draft['id']}[/]")
+    cli_output.emit(
+        draft,
+        lambda: cli._console().print(f"updated draft [magenta]{draft['id']}[/]"),
+        args=args,
+        quiet_value=draft["id"],
+    )
     return 0
 
 
 def _delete(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
     console = cli._console()
     if not cli.confirm_delete(console, f"Delete draft {args.draft_id[:8]}? It cannot be recovered.", args.yes):
         return 1
     cli._client().delete_draft(args.draft_id)
-    console.print(f"deleted draft {args.draft_id[:8]}")
+    cli_output.emit(
+        {"id": args.draft_id, "deleted": True},
+        lambda: console.print(f"deleted draft {args.draft_id[:8]}"),
+        args=args,
+        quiet_value=args.draft_id,
+    )
     return 0
 
 
 def _render(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
     console = cli._console()
     options: dict = {}
@@ -106,10 +124,27 @@ def _render(args: argparse.Namespace) -> int:
         options["visuals"] = args.visuals
     c = cli._client()
     job = c.render_draft(args.draft_id, **options, **cli._voice_kwargs(args), **cli._caption_kwargs(args))
-    console.print(f"created job [magenta]{job['id']}[/] from draft {args.draft_id}")
     if not args.watch:
-        console.print(f"follow it with `video-studio watch {job['id']}`")
+
+        def _render_human() -> None:
+            console.print(f"created job [magenta]{job['id']}[/] from draft {args.draft_id}")
+            console.print(f"follow it with `video-studio watch {job['id']}`")
+
+        cli_output.emit(job, _render_human, args=args, quiet_value=job["id"])
         return 0
+    if cli_output.is_json(args) or cli_output.is_quiet(args):
+        job = cli._poll_quiet(c, job["id"])
+        if job["status"] != "succeeded":
+            return cli_output.emit_error(
+                RuntimeError(f"job {job['status']}: {job.get('error') or ''}"),
+                args=args,
+                code="job_failed",
+            )
+        files = cli._download_files(c, job, Path(args.out))
+        payload = {**job, "files": {name: str(path) for name, path in files.items()}}
+        cli_output.emit(payload, args=args, quiet_value=job["id"])
+        return 0
+    console.print(f"created job [magenta]{job['id']}[/] from draft {args.draft_id}")
     return cli.finish_job(c, job["id"], console, Path(args.out), args.open)
 
 

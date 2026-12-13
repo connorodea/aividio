@@ -26,10 +26,26 @@ def utc(*args: int) -> datetime:
 def test_plans_catalog():
     assert PLANS == {
         "free": Plan(
-            "free", 300, 1, 60, max_upload_bytes=250 * MB, max_upload_seconds=120, max_upload_storage_bytes=1024 * MB
+            "free",
+            300,
+            1,
+            60,
+            max_upload_bytes=250 * MB,
+            max_upload_seconds=120,
+            max_upload_storage_bytes=1024 * MB,
+            max_concurrent_cpu_ops=1,
+            monthly_spend_cap_usd=None,
         ),
         "pro": Plan(
-            "pro", 6000, 3, 180, max_upload_bytes=1024 * MB, max_upload_seconds=300, max_upload_storage_bytes=10240 * MB
+            "pro",
+            6000,
+            3,
+            180,
+            max_upload_bytes=1024 * MB,
+            max_upload_seconds=300,
+            max_upload_storage_bytes=10240 * MB,
+            max_concurrent_cpu_ops=2,
+            monthly_spend_cap_usd=None,
         ),
         "business": Plan(
             "business",
@@ -39,6 +55,8 @@ def test_plans_catalog():
             max_upload_bytes=3072 * MB,
             max_upload_seconds=1800,
             max_upload_storage_bytes=30720 * MB,
+            max_concurrent_cpu_ops=4,
+            monthly_spend_cap_usd=None,
         ),
     }
 

@@ -1,12 +1,19 @@
-"""Script detection, bundled OFL Noto font selection, CJK tokenization, and RTL text shaping.
+"""Script detection, OFL Noto font selection, CJK tokenization, and RTL text shaping.
 
 Supports Pillow's libraqm backend when available, optional uharfbuzz glyph inspection, and a
 zero-dependency Arabic contextual shaper + BiDi visual reorderer fallback so Arabic, Persian,
 Urdu, and Hebrew captions render connected and right-to-left even on builds without libraqm.
+
+Small subset fonts (DejaVu Sans, Noto Sans Arabic, Noto Sans Hebrew) are bundled in
+``assets/fonts/``. The 17 MB Noto Sans CJK SC Bold font is pinned by SHA-256 in
+``assets/fonts/manifest.json`` and installed out of git via ``scripts/fetch_fonts.py`` into
+``$VS_FONTS_DIR``, ``$VS_DATA_DIR/fonts``, or ``/usr/share/fonts/aividio``.
 """
 
 from __future__ import annotations
 
+import logging
+import os
 import re
 import unicodedata
 from collections.abc import Callable
@@ -16,11 +23,21 @@ from pathlib import Path
 
 from PIL import features
 
+log = logging.getLogger(__name__)
+
 FONTS_DIR = Path(__file__).resolve().parent / "assets" / "fonts"
+FONT_MANIFEST_PATH = FONTS_DIR / "manifest.json"
+SYSTEM_FONTS_DIR = Path("/usr/share/fonts/aividio")
+CJK_FONT_FILENAME = "NotoSansCJKsc-Bold.otf"
 DEFAULT_FONT_PATH = FONTS_DIR / "DejaVuSans-Bold.ttf"
-CJK_FONT_PATH = FONTS_DIR / "NotoSansCJKsc-Bold.otf"
+CJK_FONT_PATH = FONTS_DIR / CJK_FONT_FILENAME
 ARABIC_FONT_PATH = FONTS_DIR / "NotoSansArabic-Medium.ttf"
 HEBREW_FONT_PATH = FONTS_DIR / "NotoSansHebrew-Medium.ttf"
+
+
+class MissingFontError(FileNotFoundError):
+    """Raised when an external caption font required for a script is not installed."""
+
 
 CJK_LANGUAGES = frozenset({"zh", "ja", "ko"})
 RTL_LANGUAGES = frozenset({"ar", "he", "fa", "ur"})
@@ -169,11 +186,65 @@ def script_of(text: str, language: str | None = None) -> str:
     return "latin"
 
 
-def select_font_path(text: str, language: str | None = None, preferred: Path | None = None) -> Path:
-    """Pick a bundled OFL font that has glyphs for `text`/`language`.
+def font_search_dirs() -> tuple[Path, ...]:
+    """Ordered directories searched for external caption fonts (e.g. NotoSansCJKsc-Bold.otf)."""
+    candidates: list[Path] = []
+    if fonts_dir := os.environ.get("VS_FONTS_DIR", "").strip():
+        candidates.append(Path(fonts_dir))
+    if data_dir := os.environ.get("VS_DATA_DIR", "").strip():
+        candidates.append(Path(data_dir) / "fonts")
+    candidates.append(Path("var/data/fonts"))
+    repo_var_fonts = Path(__file__).resolve().parents[2] / "var" / "data" / "fonts"
+    candidates.append(repo_var_fonts)
+    candidates.append(SYSTEM_FONTS_DIR)
+    candidates.append(FONTS_DIR)
+
+    deduped: list[Path] = []
+    seen: set[str] = set()
+    for d in candidates:
+        key = str(d)
+        if key not in seen:
+            seen.add(key)
+            deduped.append(d)
+    return tuple(deduped)
+
+
+def find_external_font(filename: str) -> Path | None:
+    """Return the first existing copy of `filename` across `font_search_dirs()`, or None."""
+    for directory in font_search_dirs():
+        candidate = directory / filename
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def find_cjk_font_path() -> Path | None:
+    """Locate the installed Noto Sans CJK SC Bold font, or None if not fetched yet."""
+    return find_external_font(CJK_FONT_FILENAME)
+
+
+def cjk_font_missing_message() -> str:
+    """Actionable remediation message when NotoSansCJKsc-Bold.otf is not installed."""
+    searched = ", ".join(str(d) for d in font_search_dirs())
+    return (
+        f"CJK caption font {CJK_FONT_FILENAME!r} is not installed (searched: {searched}). "
+        "Run 'uv run python scripts/fetch_fonts.py' to download and SHA-256-verify it."
+    )
+
+
+def select_font_path(
+    text: str,
+    language: str | None = None,
+    preferred: Path | None = None,
+    *,
+    require_script_font: bool = False,
+) -> Path:
+    """Pick an installed OFL font that has glyphs for `text`/`language`.
 
     A caller-supplied `preferred` font (e.g. a tenant's uploaded font) is respected unless it is
-    missing or is the default DejaVu font on a CJK/RTL script.
+    missing or is the default DejaVu font on a CJK/RTL script. When the external CJK font is not
+    installed, falls back cleanly to `DEFAULT_FONT_PATH` with a clear warning (or raises
+    `MissingFontError` when `require_script_font=True`).
     """
     script = script_of(text, language)
     if preferred is not None and preferred.is_file():
@@ -183,8 +254,14 @@ def select_font_path(text: str, language: str | None = None, preferred: Path | N
         return ARABIC_FONT_PATH
     if script == "hebrew" and HEBREW_FONT_PATH.is_file():
         return HEBREW_FONT_PATH
-    if script == "cjk" and CJK_FONT_PATH.is_file():
-        return CJK_FONT_PATH
+    if script == "cjk":
+        cjk = find_cjk_font_path()
+        if cjk is not None:
+            return cjk
+        msg = cjk_font_missing_message()
+        if require_script_font:
+            raise MissingFontError(msg)
+        log.warning("%s Falling back to %s (CJK glyphs may render as missing boxes).", msg, DEFAULT_FONT_PATH.name)
     return DEFAULT_FONT_PATH
 
 

@@ -25,6 +25,16 @@ PLAN_LOOKUP_KEYS: dict[str, str] = {
 }
 
 
+def stripe_key_is_live(api_key: str) -> bool | None:
+    """Return True for live Stripe keys (sk_live_/rk_live_), False for test keys, or None if unset/unknown."""
+    key = api_key.strip()
+    if key.startswith(("sk_live_", "rk_live_")):
+        return True
+    if key.startswith(("sk_test_", "rk_test_")):
+        return False
+    return None
+
+
 class BillingError(Exception):
     """A billing failure; `status` is the HTTP status to surface to callers."""
 
@@ -130,19 +140,26 @@ class StripeClient:
         cancel_url: str,
         tenant_id: str,
         idempotency_key: str,
+        *,
+        plan: str | None = None,
     ) -> str:
+        data: dict[str, Any] = {
+            "mode": "subscription",
+            "customer": customer_id,
+            "line_items[0][price]": price_id,
+            "line_items[0][quantity]": "1",
+            "success_url": success_url,
+            "cancel_url": cancel_url,
+            "client_reference_id": tenant_id,
+            "metadata[tenant_id]": tenant_id,
+            "subscription_data[metadata][tenant_id]": tenant_id,
+        }
+        if plan:
+            data["metadata[plan]"] = plan
         body = self._request(
             "POST",
             "/checkout/sessions",
-            data={
-                "mode": "subscription",
-                "customer": customer_id,
-                "line_items[0][price]": price_id,
-                "success_url": success_url,
-                "cancel_url": cancel_url,
-                "client_reference_id": tenant_id,
-                "subscription_data[metadata][tenant_id]": tenant_id,
-            },
+            data=data,
             idempotency_key=idempotency_key,
         )
         return str(body["url"])
@@ -243,7 +260,154 @@ def is_terminal_subscription_event(event: Mapping[str, Any]) -> bool:
     return False
 
 
-def plan_change_from_event(event: Mapping[str, Any]) -> tuple[str | str | None, ...] | None:
+def configured_lookup_keys(settings: Any | None = None) -> dict[str, str]:
+    """Map configured Stripe lookup keys -> internal plan name."""
+    mapping = dict(PLAN_LOOKUP_KEYS)
+    if settings is not None:
+        pro_lk = getattr(settings, "stripe_lookup_pro", "").strip()
+        biz_lk = getattr(settings, "stripe_lookup_business", "").strip()
+        if pro_lk:
+            mapping[pro_lk] = "pro"
+        if biz_lk:
+            mapping[biz_lk] = "business"
+    return mapping
+
+
+def configured_price_ids(settings: Any | None = None) -> dict[str, str]:
+    """Map explicitly configured Stripe Price IDs -> internal plan name."""
+    if settings is None:
+        return {}
+    out: dict[str, str] = {}
+    pro_id = getattr(settings, "stripe_price_pro", "").strip()
+    biz_id = getattr(settings, "stripe_price_business", "").strip()
+    if pro_id:
+        out[pro_id] = "pro"
+    if biz_id:
+        out[biz_id] = "business"
+    return out
+
+
+def resolve_plan_price_id(stripe: StripeClient, plan: str, settings: Any) -> str:
+    """Resolve the Stripe price id for `plan` from config (explicit price id first, else lookup key)."""
+    if plan == "pro":
+        explicit = getattr(settings, "stripe_price_pro", "").strip()
+        lookup = getattr(settings, "stripe_lookup_pro", "").strip() or "vs_pro_monthly"
+    elif plan == "business":
+        explicit = getattr(settings, "stripe_price_business", "").strip()
+        lookup = getattr(settings, "stripe_lookup_business", "").strip() or "vs_business_monthly"
+    else:
+        raise BillingError(f"unknown billing plan {plan!r}", status=422)
+    return explicit or stripe.price_for_lookup_key(lookup)
+
+
+def billing_plans_catalog(settings: Any) -> list[dict[str, Any]]:
+    """Build the public subscription plan catalog from config and quota definitions (no hard-coded prices)."""
+    from video_studio.quotas import PLANS
+
+    configured_overrides: dict[str, dict[str, Any]] = {}
+    raw_json = getattr(settings, "stripe_plans_json", "").strip()
+    if raw_json:
+        try:
+            parsed = json.loads(raw_json)
+            if isinstance(parsed, list):
+                for item in parsed:
+                    if isinstance(item, dict) and isinstance(item.get("id"), str):
+                        configured_overrides[item["id"]] = item
+        except ValueError:
+            pass
+
+    checkout_enabled = bool(getattr(settings, "stripe_secret_key", "").strip())
+    entries: list[dict[str, Any]] = []
+    for plan_id, default_name, price_attr, lookup_attr, default_lookup in (
+        ("pro", "Pro", "stripe_price_pro", "stripe_lookup_pro", "vs_pro_monthly"),
+        ("business", "Business", "stripe_price_business", "stripe_lookup_business", "vs_business_monthly"),
+    ):
+        plan_obj = PLANS[plan_id]
+        extra = configured_overrides.get(plan_id, {})
+        entries.append(
+            {
+                "id": plan_id,
+                "name": str(extra.get("name") or default_name),
+                "description": str(extra.get("description") or ""),
+                "price_display": extra.get("price_display"),
+                "interval": str(extra.get("interval") or "month"),
+                "price_id": getattr(settings, price_attr, "").strip() or None,
+                "lookup_key": getattr(settings, lookup_attr, "").strip() or default_lookup,
+                "checkout_enabled": checkout_enabled,
+                "limits": {
+                    "monthly_render_seconds": plan_obj.monthly_render_seconds,
+                    "max_concurrent_jobs": plan_obj.max_concurrent_jobs,
+                    "max_video_seconds": plan_obj.max_video_seconds,
+                    "max_upload_bytes": plan_obj.max_upload_bytes,
+                    "max_upload_seconds": plan_obj.max_upload_seconds,
+                    "max_upload_storage_bytes": plan_obj.max_upload_storage_bytes,
+                },
+            }
+        )
+    return entries
+
+
+def checkout_session_from_event(event: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Extract subscription activation data from a `checkout.session.completed` event, or None if N/A."""
+    if event.get("type") != "checkout.session.completed":
+        return None
+    obj = event_object(event)
+    if not obj or obj.get("mode") != "subscription":
+        return None
+    if obj.get("payment_status") not in ("paid", "no_payment_required"):
+        return None
+    meta = _as_map(obj.get("metadata"))
+    tenant_id = obj.get("client_reference_id") or meta.get("tenant_id")
+    customer = obj.get("customer")
+    subscription = obj.get("subscription")
+    plan = meta.get("plan")
+    return {
+        "tenant_id": tenant_id if isinstance(tenant_id, str) and tenant_id else None,
+        "customer": customer if isinstance(customer, str) and customer else None,
+        "subscription": subscription if isinstance(subscription, str) and subscription else None,
+        "plan": plan if isinstance(plan, str) and plan in ("pro", "business") else None,
+    }
+
+
+def invoice_payment_failed_from_event(event: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Extract tenant/customer/subscription info from an `invoice.payment_failed` event, or None if N/A."""
+    if event.get("type") != "invoice.payment_failed":
+        return None
+    obj = event_object(event)
+    if not obj:
+        return None
+    customer = obj.get("customer")
+    subscription = obj.get("subscription")
+    sub_details_meta = _as_map(_as_map(obj.get("subscription_details")).get("metadata"))
+    meta = _as_map(obj.get("metadata"))
+    tenant_id = sub_details_meta.get("tenant_id") or meta.get("tenant_id")
+    return {
+        "tenant_id": tenant_id if isinstance(tenant_id, str) and tenant_id else None,
+        "customer": customer if isinstance(customer, str) and customer else None,
+        "subscription": subscription if isinstance(subscription, str) and subscription else None,
+    }
+
+
+def billing_status_from_subscription_event(event: Mapping[str, Any]) -> str | None:
+    """Map a Stripe subscription event to the tenant's billing_status (`active` | `past_due` | `cancelled`)."""
+    event_type = event.get("type")
+    if event_type == "customer.subscription.deleted":
+        return "cancelled"
+    if event_type not in ("customer.subscription.created", "customer.subscription.updated"):
+        return None
+    status = event_object(event).get("status")
+    if status in ("active", "trialing"):
+        return "active"
+    if status in ("past_due", "unpaid"):
+        return "past_due"
+    if status in ("canceled", "incomplete_expired"):
+        return "cancelled"
+    return None
+
+
+def plan_change_from_event(
+    event: Mapping[str, Any], *, settings: Any | None = None
+) -> tuple[str | str | None, ...] | None:
     """Map a webhook event to a (tenant_id, plan) change, or None if N/A.
 
     `past_due` subscriptions keep their current plan (no change returned).
@@ -267,10 +431,14 @@ def plan_change_from_event(event: Mapping[str, Any]) -> tuple[str | str | None, 
     items = _as_map(subscription.get("items")).get("data")
     if not isinstance(items, list) or not items:
         return None
-    lookup_key = _as_map(_as_map(items[0]).get("price")).get("lookup_key")
-    if not isinstance(lookup_key, str):
-        return None
-    plan = PLAN_LOOKUP_KEYS.get(lookup_key)
+    price = _as_map(_as_map(items[0]).get("price"))
+    price_id = price.get("id")
+    lookup_key = price.get("lookup_key")
+    plan: str | None = None
+    if isinstance(price_id, str):
+        plan = configured_price_ids(settings).get(price_id)
+    if plan is None and isinstance(lookup_key, str):
+        plan = configured_lookup_keys(settings).get(lookup_key)
     if plan is None:
         return None
     return (tenant_id, plan)

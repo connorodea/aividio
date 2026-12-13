@@ -41,6 +41,7 @@ def test_confirm_delete_yes_does_not_ask(console, monkeypatch):  # noqa: F811
 
 @pytest.mark.parametrize("answer,ok", [("delete", True), ("  DELETE ", True), ("no", False), ("", False)])
 def test_confirm_delete_asks_for_the_typed_word(answer, ok, console, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     prompts = []
     monkeypatch.setattr("builtins.input", lambda prompt="": prompts.append(prompt) or answer)
     assert cli.confirm_delete(console, "draft abc", False) is ok

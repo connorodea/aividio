@@ -1,0 +1,40 @@
+{
+  "id": "replace-thread-unsafe-preexec-fn",
+  "title": "Replace thread-unsafe preexec_fn=cpu_limits with safe subprocess isolation and bounded pipes",
+  "category": "security",
+  "impact": "medium",
+  "effort": "medium",
+  "objective": "Eliminate potential fork-deadlock hazards in multi-threaded API/Celery workers and prevent unbounded stdout/stderr OOM by replacing all 11 preexec_fn=cpu_limits subprocess calls with a single safe subprocess helper.",
+  "context": "Audit finding SEC-04: 11 subprocess calls on main (caption_pipeline.py:145, graphics/motion_worker.py:163, graphics/video_stage.py:118, ingest.py:185, media_library.py:567, production/moneyprinter.py:59, providers/voicebox.py:320, render.py:70,99, studio/jobs.py:582,647, voiceover.py:71) plus dubbing.py:216 on feat/localize-dub pass `preexec_fn=cpu_limits(...)` and `capture_output=True`. Python warns preexec_fn can deadlock multi-threaded processes (Celery worker runs 3 background daemon threads in worker.py:142-170), cpu_limits is a no-op on macOS, and capture_output=True buffers unlimited output.",
+  "source_of_truth": [
+    "src/video_studio/render.py",
+    "src/video_studio/worker.py",
+    "src/video_studio/studio/jobs.py",
+    "docs/audits/2026-12-12-comprehensive-audit.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Follow the thread-safe pattern already validated in feat/sculta-3d (commit b884bdb: start_new_session=True, process-group killpg on timeout, bounded pipe readers, and wrapper/prlimit/ulimit for Linux CPU caps instead of preexec_fn)."
+  ],
+  "execution_steps": [
+    "Create a shared `src/video_studio/proc.py` helper (`run_bounded`) supporting `start_new_session=True`, process-group `killpg` on wall-clock timeout, bounded stdout/stderr byte caps, and optional Linux `prlimit` CPU-seconds wrapper (no `preexec_fn`).",
+    "Migrate all 11 `preexec_fn=cpu_limits(...)` call sites on main to `run_bounded` (retaining `cpu_limits` only as a deprecated compatibility shim if external tests import it).",
+    "Add unit tests in `tests/test_proc.py` verifying process-group reaping on timeout, bounded stdout/stderr truncation/abort, and zero `preexec_fn` occurrences via AST/grep regression test.",
+    "Coordinate follow-up migration for `feat/localize-dub` `dubbing.py:216` when that branch merges."
+  ],
+  "acceptance_criteria": [
+    "`grep -rn 'preexec_fn' src/video_studio/` returns 0 active call sites.",
+    "`uv run pytest -q tests/test_proc.py tests/test_render.py tests/test_ingest.py tests/test_caption_pipeline.py` passes.",
+    "Test confirms a noisy child printing >16 MB to stderr is bounded and terminated without OOM."
+  ],
+  "non_goals": [
+    "Adding Linux kernel namespaces or seccomp profiles for FFmpeg."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "Container base image lacks `prlimit` or POSIX `ulimit` support when verifying Linux CPU-time capping."
+  ],
+  "status": "proposed"
+}

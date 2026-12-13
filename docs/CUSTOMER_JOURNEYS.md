@@ -602,7 +602,7 @@ Complete map of customer and operator journeys derived from the repository sourc
 
 ## J17. Operator Journeys: Deploy, Backup/Restore & Monitoring (`deploy/server/README.md` & `docs/OPERATIONS.md`)
 
-- **Persona**: Production infrastructure / SRE operator managing the Hetzner CAX21 (`arm64`) server (`HetznerVS`, `/opt/video-studio`, `https://studio.medicalrxlab.com` / `https://aividio.com`).
+- **Persona**: Production infrastructure / SRE operator managing the Hetzner CAX21 (`arm64`) server (`HetznerVS`, `/opt/video-studio`, `https://studio.aividio.com` / `https://aividio.com`).
 - **Entry points**:
   - Release & deploy: `scripts/release.sh <X.Y.Z> [--server-only|--app-only|--skip-gate]`, `/opt/video-studio/vs-deploy.sh <tag>`, `scripts/sync_effects.sh [--dry-run]`
   - Backup & restore: `/opt/video-studio/vs-backup.sh` (`vs-backup.timer` at `03:30 UTC`), `pg_restore`, local/Compose `scripts/backup.sh <dest_dir>` and `scripts/restore.sh <backup_dir> --yes`
@@ -624,7 +624,7 @@ Complete map of customer and operator journeys derived from the repository sourc
      - Local/Compose full backup & restore: `scripts/backup.sh <dest_dir>` writes `<UTC>/{db.dump,data.tar.gz,MANIFEST.json}` with SHA-256 checksums and Alembic revision; `scripts/restore.sh <backup_dir> --yes` verifies SHA-256s, stops `api` + `worker`, restores Postgres + `/data`, and restarts `api` + `worker`.
   3. **17C — Monitoring, alerting, request tracing & operator cost reconciliation**:
      - Readiness & metrics: `GET /ready` checks `database`, `redis`, `storage` writability, and `VS_ENV=production` config invariants (`VS_SIGNING_SECRET >= 32` chars, HTTPS non-loopback `VS_PUBLIC_BASE_URL`, `VS_METRICS_TOKEN` set, `VS_STRIPE_WEBHOOK_SECRET` set when Stripe key set); Prometheus scrapes `GET /metrics` with `Bearer <VS_METRICS_TOKEN>`.
-     - Multi-layer alerts: Prometheus + Alertmanager (`deploy/server/monitoring/rules.yml`, `deploy/prometheus/alerts.yml`: `APIDown`, `High5xxRate`, `SlowRequests`, `QueueBacklog`, `JobsFailing`, `NoWorkers`, `BackupStale` > 30 h, `HostDiskSpaceLow`, `RebootPending`) emails via Resend (`studio@medicalrxlab.com`); Alertmanager posts 5-min `Watchdog` heartbeat to Cloudflare Worker `video-studio-uptime` (which also probes `/ready` every 5 min and emails after 2 failed runs or 15 min missing heartbeat); Sentry captures scrubbed exceptions (`VS_SENTRY_DSN`).
+     - Multi-layer alerts: Prometheus + Alertmanager (`deploy/server/monitoring/rules.yml`, `deploy/prometheus/alerts.yml`: `APIDown`, `High5xxRate`, `SlowRequests`, `QueueBacklog`, `JobsFailing`, `NoWorkers`, `BackupStale` > 30 h, `HostDiskSpaceLow`, `RebootPending`) emails via Resend (`studio@aividio.com`); Alertmanager posts 5-min `Watchdog` heartbeat to Cloudflare Worker `video-studio-uptime` (which also probes `/ready` every 5 min and emails after 2 failed runs or 15 min missing heartbeat); Sentry captures scrubbed exceptions (`VS_SENTRY_DSN`).
      - Request tracing: correlate nginx `/var/log/nginx/video-studio.access.log` and `docker logs video-studio-api-1` via shared `X-Request-ID`.
      - Operator Claude spend reconciliation: `docker exec video-studio-api-1 video-studio agent-costs [--month YYYY-MM]` lists total server spend and `to_reconcile` uncertain reservations; `video-studio agent-reconcile <entry_id> --usd <actual> --note "..."` settles an entry.
 - **Success signal**:

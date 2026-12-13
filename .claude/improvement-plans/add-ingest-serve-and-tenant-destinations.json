@@ -1,0 +1,46 @@
+{
+  "id": "add-ingest-serve-and-tenant-destinations",
+  "title": "Add Ingest transforms, durable Serve asset registry, and tenant-owned RenderSpec Destinations",
+  "category": "product-gap",
+  "impact": "high",
+  "effort": "medium",
+  "objective": "Close Shotstack Ingest, Serve, and Destinations API parity so production AI agent pipelines can transcode/normalize ingested sources, reference durable hosted assets, and push finished renders directly to tenant-owned S3/R2/GCS/Azure/Mux/Vimeo/webhook destinations.",
+  "context": "PARITY.md Rank 5 (Matrix S7, S8, S12): Video Studio has uploads, ephemeral per-job signed links (`/v1/jobs/{id}/files`), and server-global S3 (`objectstore.py`), but lacks a standalone Ingest Transform API (CFR proxy/audio extraction/contact-sheet sprites), a durable `/v1/serve/assets` registry with retention policies, and per-render tenant-owned `destinations[]` delivery.",
+  "source_of_truth": [
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/parity-research/PARITY.md",
+    "src/video_studio/tenant_secrets.py",
+    "src/video_studio/providers/netguard.py",
+    "src/video_studio/objectstore.py",
+    "src/video_studio/ingest.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Encrypt all tenant destination credentials using `tenant_secrets.py` (never log or echo secrets in API responses or validation errors).",
+    "Protect every outbound destination push and ingest fetch with `netguard.py` SSRF checks (HTTPS only, public IPs only, redirect re-checking)."
+  ],
+  "execution_steps": [
+    "Implement `src/video_studio/ingest_transforms.py` + `POST /v1/ingest/transforms` to transcode uploaded/imported media into normalized CFR proxies, extracted WAV audio, and thumbnail/contact-sheet sprites.",
+    "Implement `src/video_studio/serve_api.py` (`GET /v1/serve/assets`, `GET /v1/serve/assets/{id}`, `GET /v1/serve/renders/{render_id}`, `DELETE /v1/serve/assets/{id}`) exposing durable metadata (codec, dimensions, bytes, SHA-256, signed/CDN URLs, retention TTL).",
+    "Implement `src/video_studio/destinations.py` & `destinations_api.py` + Alembic migration for encrypted tenant destinations (S3/R2, GCS, Azure Blob, Mux, Vimeo, signed HTTP push) wired into `RenderSpec.output.destinations[]` with retryable delivery receipts.",
+    "Add `src/video_studio/cli_destinations.py` (`video-studio destinations`, `video-studio serve`, `--json`), MCP tools, and moto/mocked delivery + SSRF-rejection + cross-tenant 404 tests."
+  ],
+  "acceptance_criteria": [
+    "SSRF tests prove private-IP/loopback/file:// destination URLs and redirects are rejected with HTTP 422.",
+    "Mocked S3/R2 and signed HTTP push deliveries record durable receipts and retry transient 5xx failures.",
+    "Cross-tenant 404 isolation verified for `/v1/serve/assets/*` and `/v1/destinations/*`.",
+    "`uv run pytest -q tests/test_destinations.py tests/test_ingest_transforms.py tests/test_serve_api.py tests/test_cli_destinations.py` passes."
+  ],
+  "non_goals": [
+    "Social platform publishing (YouTube/TikTok/Instagram/X/LinkedIn \u2014 covered by VS-06-003, VS-07-010, VS-09-001)."
+  ],
+  "dependencies": [
+    "feat/backend-timeline-render",
+    "rechain-branch-alembic-migrations"
+  ],
+  "stop_conditions": [
+    "Adding GCS/Azure SDK dependencies triggers a license check failure in `scripts/license_check.py` (prefer signed REST/S3-compatible HTTP clients if SDKs pull unwanted deps)."
+  ],
+  "status": "proposed"
+}

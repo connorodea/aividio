@@ -26,6 +26,12 @@ class Provenance(BaseModel):
     speed: float | None = None
     # Narration from a voiceover upload (engine "voiceover", source "upload"): that upload's id.
     upload_id: str | None = None
+    # Inline ProviderRef materialization provenance (additive, optional for v1 timelines).
+    provider: str | None = None
+    model: str | None = None
+    content_hash: str | None = None
+    cached: bool | None = None
+    reservation_id: str | None = None
 
 
 class Asset(BaseModel):

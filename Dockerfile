@@ -37,8 +37,18 @@ COPY services/kokoro_tts/synth.py /opt/kokoro/
 ENV VS_KOKORO_COMMAND="/opt/kokoro/.venv/bin/python /opt/kokoro/synth.py" \
     VS_KOKORO_MODEL=/opt/kokoro/models/kokoro-v1.0.onnx \
     VS_KOKORO_VOICES=/opt/kokoro/models/voices-v1.0.bin
+# External caption fonts (e.g. 17 MB NotoSansCJKsc-Bold.otf) stay out of git and are fetched with
+# SHA-256 verification into a cached build layer before copying application source files.
+COPY src/video_studio/assets/fonts/manifest.json /tmp/fonts-manifest.json
+COPY scripts/fetch_fonts.py /tmp/fetch_fonts.py
+RUN python /tmp/fetch_fonts.py --manifest /tmp/fonts-manifest.json --dest /usr/share/fonts/aividio --external-only \
+ && python /tmp/fetch_fonts.py --manifest /tmp/fonts-manifest.json --dest /usr/share/fonts/aividio --external-only --verify \
+ && chmod -R a+rX /usr/share/fonts/aividio \
+ && rm -f /tmp/fonts-manifest.json /tmp/fetch_fonts.py
+ENV VS_FONTS_DIR=/usr/share/fonts/aividio
 COPY . .
-RUN uv sync --frozen --no-dev --extra asr \
+RUN python scripts/fetch_fonts.py --dest /usr/share/fonts/aividio --verify \
+ && uv sync --frozen --no-dev --extra asr \
  && useradd --system --uid 10001 app \
  && mkdir -p /data && chown app /data
 USER app

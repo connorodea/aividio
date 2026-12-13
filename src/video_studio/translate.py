@@ -5,9 +5,10 @@
 tenant/channel terminology glossaries, per-video summarization, two-pass faithful+expressive
 translation, and duration length-fitting.
 
-Bundled OFL fonts in assets/fonts/ cover Latin/Cyrillic/Greek (DejaVu Sans Bold), CJK
-(Noto Sans CJK SC Bold), Arabic/Persian/Urdu (Noto Sans Arabic Medium), and Hebrew
-(Noto Sans Hebrew Medium), paired with text_shaping.py for CJK wrapping and RTL shaping.
+Bundled OFL fonts in assets/fonts/ cover Latin/Cyrillic/Greek (DejaVu Sans Bold),
+Arabic/Persian/Urdu (Noto Sans Arabic Medium), and Hebrew (Noto Sans Hebrew Medium).
+CJK (Noto Sans CJK SC Bold) is pinned in assets/fonts/manifest.json and fetched out of git
+via scripts/fetch_fonts.py, paired with text_shaping.py for CJK wrapping and RTL shaping.
 """
 
 from __future__ import annotations

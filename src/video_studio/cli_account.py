@@ -1,9 +1,10 @@
-"""`video-studio account` and `video-studio doctor` (CLI-09). `account` shows the plan, limits and usage this billing
-period from GET /v1/account. `doctor` runs the same checks as the menu's doctor (menu.logic.run_doctor: /health,
-clock, /ready, API key, latency, ffmpeg/ffprobe) and exits 1 when any fails."""
+"""`video-studio account`, `video-studio account spend`, and `video-studio doctor` (CLI-09). `account` shows the plan,
+limits and usage this billing period from GET /v1/account. `account spend` shows unified monthly USD spend across
+provider, agent, and studio usage vs the plan cap from GET /v1/account/spend. `doctor` runs the same checks as the
+menu's doctor (menu.logic.run_doctor: /health, clock, /ready, API key, latency, ffmpeg/ffprobe) and exits 1 when any
+fails."""
 
 import argparse
-import json
 
 # usage field -> the limit it counts against; any other field prints as-is
 USAGE_LIMITS = {"render_seconds_used": "monthly_render_seconds", "jobs_running": "max_concurrent_jobs"}
@@ -38,16 +39,31 @@ def _fmt(key: str, value) -> str:
 def _account(args: argparse.Namespace) -> int:
     from rich.table import Table
 
-    from video_studio import cli
+    from video_studio import cli, cli_output
+    from video_studio.client import ClientError
 
-    acct = cli._client().account()
+    client = cli._client()
+    try:
+        acct = client.account()
+    except ClientError as exc:
+        if exc.status == 402 and hasattr(client, "billing_status"):
+            acct = client.billing_status()
+        else:
+            raise
     console = cli._console()
-    if args.json:
-        console.print_json(json.dumps(acct))
+    if cli_output.is_json(args):
+        cli_output.emit_json(acct)
         return 0
+    if cli_output.is_quiet(args):
+        return 0
+    status_val = acct.get("status") or acct.get("billing_status")
+    status_part = f"  status [cyan]{status_val}[/]" if status_val else ""
     console.print(
-        f"[bold]{acct.get('name', '')}[/]  plan [magenta]{acct.get('plan', '')}[/]  ({acct.get('tenant_id', '')})"
+        f"[bold]{acct.get('name', '')}[/]  plan [magenta]{acct.get('plan', '')}[/]{status_part}  "
+        f"({acct.get('tenant_id', '')})"
     )
+    if acct.get("active") is False and acct.get("pricing_url"):
+        console.print(f"[yellow]Payment required:[/] complete your subscription at {acct['pricing_url']}")
     for title, key in (("Limits", "limits"), ("Usage this billing period", "usage")):
         t = Table(title=title)
         t.add_column("name")
@@ -62,8 +78,76 @@ def _account(args: argparse.Namespace) -> int:
     return 0
 
 
+def _account_spend(args: argparse.Namespace) -> int:
+    from rich.table import Table
+
+    from video_studio import cli, cli_output
+
+    client = cli._client()
+    data = client.account_spend(month=getattr(args, "month", None))
+    if cli_output.is_json(args):
+        cli_output.emit_json(data)
+        return 0
+    if cli_output.is_quiet(args):
+        return 0
+
+    console = cli._console()
+    cap = data.get("cap") or {}
+    totals = data.get("totals") or {}
+    sources = data.get("sources") or {}
+    compute = data.get("compute_quota") or {}
+
+    cap_usd = cap.get("monthly_usd")
+    cap_label = f"${cap_usd:.4f} USD" if cap_usd is not None else "unconfigured"
+    rem_usd = totals.get("remaining_usd")
+    rem_label = f"${rem_usd:.6f} USD" if rem_usd is not None else "n/a"
+    mode = data.get("enforcement_mode", "warn")
+    status_tag = (
+        "[red]BLOCKED[/]"
+        if totals.get("blocked")
+        else ("[yellow]OVER CAP (warn)[/]" if totals.get("over_cap") else "[green]OK[/]")
+    )
+
+    console.print(
+        f"[bold]Unified spend ({data.get('month', '')})[/]  plan [magenta]{data.get('plan', '')}[/]  "
+        f"mode [cyan]{mode}[/]  status {status_tag}"
+    )
+    console.print(
+        f"  charged: ${totals.get('charged_usd', 0.0):.6f} USD  "
+        f"(settled: ${totals.get('settled_usd', 0.0):.6f}, reserved: ${totals.get('reserved_usd', 0.0):.6f}, "
+        f"uncertain: ${totals.get('uncertain_usd', 0.0):.6f})"
+    )
+    console.print(f"  plan cap: {cap_label}  remaining: {rem_label}")
+    if cap_usd is None and cap.get("reason"):
+        console.print(f"  [dim]{cap['reason']}[/]")
+    if compute:
+        console.print(
+            f"  cpu concurrency: {compute.get('active_cpu_ops', 0)} / {compute.get('max_concurrent_cpu_ops', 1)}"
+        )
+
+    table = Table(title="Spend by source")
+    table.add_column("source")
+    table.add_column("charged_usd")
+    table.add_column("settled_usd")
+    table.add_column("reserved_usd")
+    table.add_column("uncertain_usd")
+    table.add_column("entries")
+    for name in ("provider", "agent", "studio"):
+        bucket = sources.get(name) or {}
+        table.add_row(
+            name,
+            f"${bucket.get('charged_usd', 0.0):.6f}",
+            f"${bucket.get('settled_usd', 0.0):.6f}",
+            f"${bucket.get('reserved_usd', 0.0):.6f}",
+            f"${bucket.get('uncertain_usd', 0.0):.6f}",
+            str(bucket.get("entries", 0)),
+        )
+    console.print(table)
+    return 0
+
+
 def _doctor(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
     from video_studio.client import ClientError
     from video_studio.menu.logic import run_doctor
 
@@ -72,18 +156,34 @@ def _doctor(args: argparse.Namespace) -> int:
     except ClientError:
         client = None  # run_doctor reports "logged in" as a failed check
     checks = run_doctor(client)
-    console = cli._console()
-    for c in checks:
-        mark = "[green]PASS[/]" if c.ok else "[red]FAIL[/]"
-        console.print(f"{mark}  {c.name}  [dim]{c.detail}[/]")
     failed = [c for c in checks if not c.ok]
-    console.print(f"{len(checks) - len(failed)}/{len(checks)} checks passed")
+    if cli_output.is_json(args):
+        cli_output.emit_json(
+            {
+                "ok": not failed,
+                "passed": len(checks) - len(failed),
+                "total": len(checks),
+                "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in checks],
+            }
+        )
+        return 1 if failed else 0
+    if not cli_output.is_quiet(args):
+        console = cli._console()
+        for c in checks:
+            mark = "[green]PASS[/]" if c.ok else "[red]FAIL[/]"
+            console.print(f"{mark}  {c.name}  [dim]{c.detail}[/]")
+        console.print(f"{len(checks) - len(failed)}/{len(checks)} checks passed")
     return 1 if failed else 0
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("account", help="Your plan, limits and usage this billing period")
+    p = sub.add_parser("account", help="Your plan, limits, usage, and unified monthly spend")
     p.add_argument("--json", action="store_true", help="print the raw JSON")
     p.set_defaults(func=_account)
+    acct_sub = p.add_subparsers(dest="account_cmd")
+    sp = acct_sub.add_parser("spend", help="Unified monthly USD spend (provider, agent, studio) vs plan cap")
+    sp.add_argument("--month", default=None, help="UTC month YYYY-MM (default: current month)")
+    sp.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="print the raw JSON")
+    sp.set_defaults(func=_account_spend)
     p = sub.add_parser("doctor", help="Check the API, its dependencies and local tools; exit 1 if any fails")
     p.set_defaults(func=_doctor)

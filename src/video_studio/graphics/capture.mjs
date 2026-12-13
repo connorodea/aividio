@@ -146,6 +146,14 @@ if (first === "--probe") {
 }
 
 const cfg = JSON.parse(fs.readFileSync(first, "utf8"));
+const startFrame = cfg.still ? 0 : (cfg.startFrame ?? 0);
+const frameCount = cfg.still ? 1 : (cfg.frameCount ?? cfg.frames);
+if (!Number.isInteger(startFrame) || startFrame < 0) {
+  fail(`invalid startFrame: ${startFrame}`, 2);
+}
+if (!Number.isInteger(frameCount) || frameCount < 1) {
+  fail(`invalid frameCount: ${frameCount}`, 2);
+}
 if (cfg.still) {
   // Playwright's synchronous exit handler kills its detached Chromium process group, including during launch.
   process.once("SIGTERM", () => process.exit(3));
@@ -246,9 +254,10 @@ try {
   }
   await page.evaluate(() => document.fonts.ready.then(() => true));
 
-  for (let i = 0; i < (cfg.still ? 1 : cfg.frames); i += 1) {
+  for (let offset = 0; offset < frameCount; offset += 1) {
+    const frame = startFrame + offset;
     if (!cfg.still) {
-      await page.evaluate((t) => window.__vsSeekFrame(t), i / cfg.fps);
+      await page.evaluate((t) => window.__vsSeekFrame(t), frame / cfg.fps);
     }
     if (firstPageError !== null) {
       throw new Error(`uncaught page error: ${firstPageError}`);

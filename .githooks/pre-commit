@@ -17,6 +17,30 @@ else
   echo "pre-commit: gitleaks missing (brew install gitleaks); secret scan skipped" >&2
 fi
 
+# Block newly committed binary assets > 1 MB under src/ (externalize via a SHA-256 manifest instead).
+max_binary_bytes=$((1024 * 1024))
+while IFS=$'\t' read -r added deleted path; do
+  [[ -n "${path:-}" ]] || continue
+  is_binary=0
+  if [[ "$added" == "-" && "$deleted" == "-" ]]; then
+    is_binary=1
+  else
+    lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
+    case "$lower" in
+      *.otf|*.ttf|*.ttc|*.woff|*.woff2|*.mp4|*.mov|*.wav|*.mp3|*.m4a|*.png|*.jpg|*.jpeg|*.webp|*.onnx|*.bin|*.zip|*.tar|*.gz)
+        is_binary=1 ;;
+    esac
+  fi
+  if (( is_binary == 1 )); then
+    size="$(git cat-file -s ":0:$path" 2>/dev/null || echo 0)"
+    if (( size > max_binary_bytes )); then
+      echo "pre-commit: binary asset > 1 MB staged under src/: $path ($size bytes)" >&2
+      echo "pre-commit: externalize large binaries via a SHA-256 manifest (see scripts/fetch_fonts.py)" >&2
+      exit 1
+    fi
+  fi
+done < <(git diff --cached --numstat --diff-filter=ACM -- 'src/')
+
 py=()
 while IFS= read -r f; do py+=("$f"); done < <(git diff --cached --name-only --diff-filter=ACMR -- '*.py')
 if (( ${#py[@]} > 0 )); then

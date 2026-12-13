@@ -7,25 +7,29 @@ import argparse
 def _show(args: argparse.Namespace) -> int:
     from rich.table import Table
 
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
     font = cli._client().get_font(args.font_id)
-    t = Table(title=f"Caption font {font['id']}", show_header=False)
-    t.add_column("field", style="bold")
-    t.add_column("value")
-    for key in (
-        "id",
-        "name",
-        "family",
-        "filename",
-        "format",
-        "size_bytes",
-        "sha256",
-        "license_attestation",
-        "created_at",
-    ):
-        t.add_row(key, str(font.get(key, "")))
-    cli._console().print(t)
+
+    def _render_human() -> None:
+        t = Table(title=f"Caption font {font['id']}", show_header=False)
+        t.add_column("field", style="bold")
+        t.add_column("value")
+        for key in (
+            "id",
+            "name",
+            "family",
+            "filename",
+            "format",
+            "size_bytes",
+            "sha256",
+            "license_attestation",
+            "created_at",
+        ):
+            t.add_row(key, str(font.get(key, "")))
+        cli._console().print(t)
+
+    cli_output.emit(font, _render_human, args=args, quiet_value=font["id"])
     return 0
 
 

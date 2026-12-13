@@ -33,6 +33,7 @@ def test_create_first_secret_prints_it_once_without_asking(monkeypatch, console,
 
 
 def test_rotate_declined_makes_no_create_call(monkeypatch, console, use_client):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _p: "n")
     fake = use_client(FakeClient(webhook_secret=HAVE, create_webhook_secret=CREATED))
     assert cli.main(["webhooks", "secret", "create"]) == 1
@@ -42,6 +43,7 @@ def test_rotate_declined_makes_no_create_call(monkeypatch, console, use_client):
 
 
 def test_rotate_empty_answer_declines(monkeypatch, console, use_client):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _p: "")
     fake = use_client(FakeClient(webhook_secret=HAVE, create_webhook_secret=CREATED))
     assert cli.main(["webhooks", "secret", "create"]) == 1
@@ -49,6 +51,7 @@ def test_rotate_empty_answer_declines(monkeypatch, console, use_client):  # noqa
 
 
 def test_rotate_accepted_prints_new_secret(monkeypatch, console, use_client):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     prompts = []
     monkeypatch.setattr("builtins.input", lambda p: prompts.append(p) or "y")
     fake = use_client(FakeClient(webhook_secret=HAVE, create_webhook_secret=CREATED))
@@ -88,10 +91,10 @@ def test_status_prints_table(console, use_client):  # noqa: F811
         assert text in out
 
 
-def test_status_json_prints_raw(console, use_client):  # noqa: F811
+def test_status_json_prints_raw(console, use_client, capsys):  # noqa: F811
     use_client(FakeClient(job_webhook=DELIVERY))
     assert cli.main(["webhooks", "status", "j1", "--json"]) == 0
-    assert json.loads(_out(console)) == DELIVERY
+    assert json.loads(capsys.readouterr().out) == DELIVERY
 
 
 def test_status_client_error_exits_1(capsys, use_client):  # noqa: F811

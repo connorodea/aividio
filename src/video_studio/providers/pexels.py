@@ -42,20 +42,31 @@ class PexelsMediaProvider:
 
     def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
         videos = self._search(query)
-        video = videos[index % len(videos)]
-        video_file = self._select_file(video, height)
-        path = self._download(video["id"], video_file["link"], out_dir)
-        user = video.get("user") or {}
-        return MediaResult(
-            path=path,
-            kind="video",
-            provenance=Provenance(
-                source="pexels",
-                license="Pexels License",
-                url=video.get("url"),
-                author=user.get("name"),
-            ),
-        )
+        start = index % len(videos)
+        candidates = videos[start:] + videos[:start]
+        last_error: ProviderError | None = None
+        for video in candidates:
+            try:
+                video_file = self._select_file(video, height)
+                path = self._download(video["id"], video_file["link"], out_dir)
+            except ProviderError as exc:
+                if exc.retryable:
+                    raise
+                last_error = exc
+                continue
+            user = video.get("user") or {}
+            return MediaResult(
+                path=path,
+                kind="video",
+                provenance=Provenance(
+                    source="pexels",
+                    license="Pexels License",
+                    url=video.get("url"),
+                    author=user.get("name"),
+                ),
+            )
+        assert last_error is not None
+        raise last_error
 
     def _search(self, query: str) -> list[dict[str, Any]]:
         try:

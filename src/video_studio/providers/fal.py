@@ -1,6 +1,9 @@
 """fal.ai queue-API media providers: cheap AI images and short vertical video clips."""
 
+import hashlib
+import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
 from typing import Any
@@ -10,7 +13,7 @@ import httpx
 
 from video_studio.providers import netguard
 from video_studio.providers.base import MediaResult, ProviderError
-from video_studio.providers.budget import CostBudget, FallbackMediaProvider  # noqa: F401  (re-exported)
+from video_studio.providers.budget import CostBudget, FallbackMediaProvider, Reservation  # noqa: F401  (re-exported)
 from video_studio.timeline import Provenance
 
 QUEUE_URL = "https://queue.fal.run"
@@ -77,14 +80,29 @@ class FalClient:
     ) -> None:
         self.close()
 
-    def run(self, model_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def run(
+        self,
+        model_id: str,
+        payload: dict[str, Any],
+        *,
+        idempotency_key: str | None = None,
+        on_submitted: Callable[[dict[str, Any]], None] | None = None,
+        resume: tuple[str, str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Submit to fal queue (or resume polling an existing `(request_id, status_url, response_url)`)."""
         deadline = self._clock() + self._timeout_s
-        submit = self._request_json("POST", f"{QUEUE_URL}/{model_id}", payload, deadline)
-        status_url = submit.get("status_url") if isinstance(submit, dict) else None
-        response_url = submit.get("response_url") if isinstance(submit, dict) else None
-        request_id = submit.get("request_id") if isinstance(submit, dict) else None
-        if not isinstance(status_url, str) or not isinstance(response_url, str) or not isinstance(request_id, str):
-            raise ProviderError("fal submit response missing request_id/status_url/response_url", retryable=False)
+        if resume is not None:
+            request_id, status_url, response_url = resume
+        else:
+            extra_headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+            submit = self._request_json("POST", f"{QUEUE_URL}/{model_id}", payload, deadline, extra_headers)
+            status_url = submit.get("status_url") if isinstance(submit, dict) else None
+            response_url = submit.get("response_url") if isinstance(submit, dict) else None
+            request_id = submit.get("request_id") if isinstance(submit, dict) else None
+            if not isinstance(status_url, str) or not isinstance(response_url, str) or not isinstance(request_id, str):
+                raise ProviderError("fal submit response missing request_id/status_url/response_url", retryable=False)
+            if on_submitted is not None:
+                on_submitted(submit)
 
         while True:
             status = self._request_json("GET", status_url, None, deadline)
@@ -155,10 +173,13 @@ class FalClient:
         url: str,
         payload: dict[str, Any] | None,
         deadline: float,
+        extra_headers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         while True:
             try:
-                response = self._client.request(method, url, json=payload, headers=self._auth(url))
+                response = self._client.request(
+                    method, url, json=payload, headers={**self._auth(url), **(extra_headers or {})}
+                )
             except httpx.HTTPError as exc:
                 raise ProviderError(f"fal {method} {url} failed: {exc}", retryable=True) from exc
             if response.status_code == 429 or response.status_code >= 500:
@@ -184,6 +205,92 @@ class FalClient:
                 raise ProviderError(f"fal {method} {url} returned malformed JSON", retryable=False) from exc
 
 
+def _fal_input_hash(model: str, payload: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps({"model": model, "payload": payload}, sort_keys=True).encode()).hexdigest()
+
+
+def _execute_fal_reserved(
+    client: FalClient,
+    budget: CostBudget,
+    reservation: Reservation,
+    model: str,
+    payload: dict[str, Any],
+    cost_usd: float,
+) -> tuple[dict[str, Any], Reservation]:
+    """Execute or reconcile one reserved fal queue request without double-submitting or double-billing."""
+    meta = reservation.provider_meta or {}
+    if reservation.reused and reservation.state == "settled":
+        cached = meta.get("result")
+        if isinstance(cached, dict):
+            return cached, reservation
+        if reservation.provider_request_id and meta.get("status_url") and meta.get("response_url"):
+            result = client.run(
+                model,
+                payload,
+                resume=(reservation.provider_request_id, str(meta["status_url"]), str(meta["response_url"])),
+            )
+            return result, reservation
+        raise ProviderError("fal reservation already settled without recoverable result", retryable=False)
+
+    if reservation.reused and reservation.provider_request_id:
+        status_url = meta.get("status_url")
+        response_url = meta.get("response_url")
+        if not (isinstance(status_url, str) and isinstance(response_url, str)):
+            raise ProviderError("fal request missing status/response URLs; reconcile before retrying", retryable=False)
+        try:
+            result = client.run(model, payload, resume=(reservation.provider_request_id, status_url, response_url))
+        except ProviderError as exc:
+            if not exc.retryable:
+                budget.release(reservation, f"reconciled failed: {exc}"[:100])
+            else:
+                budget.mark_uncertain(reservation, str(exc)[:100], provider_request_id=reservation.provider_request_id)
+            raise
+        settled = budget.settle(
+            reservation,
+            cost_usd,
+            provider_request_id=reservation.provider_request_id,
+            provider_meta={"result": result},
+            note="reconciled on restart",
+        )
+        return result, settled
+
+    if reservation.reused and reservation.state == "uncertain":
+        raise ProviderError(
+            "fal request has an unknown outcome without a request id; reconcile before retrying",
+            retryable=False,
+        )
+
+    submitted: dict[str, str | None] = {"id": None}
+
+    def on_submitted(sub: dict[str, Any]) -> None:
+        req_id = str(sub["request_id"])
+        submitted["id"] = req_id
+        budget.record_request(
+            reservation,
+            req_id,
+            provider_meta={"status_url": sub.get("status_url"), "response_url": sub.get("response_url")},
+        )
+
+    try:
+        result = client.run(model, payload, idempotency_key=reservation.idempotency_key, on_submitted=on_submitted)
+    except ProviderError as exc:
+        if submitted["id"] is not None:
+            if not exc.retryable:
+                budget.release(reservation, str(exc)[:100])
+            else:
+                budget.mark_uncertain(reservation, str(exc)[:100], provider_request_id=submitted["id"])
+        elif not exc.retryable:
+            budget.release(reservation, str(exc)[:100])
+        raise
+    settled = budget.settle(
+        reservation,
+        cost_usd,
+        provider_request_id=submitted["id"],
+        provider_meta={"result": result},
+    )
+    return result, settled
+
+
 class FalImageProvider:
     name = "fal_image"
 
@@ -202,14 +309,23 @@ class FalImageProvider:
     def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
         request_width, request_height = _fit_size(width, height)
         cost = self._price_per_megapixel * (request_width * request_height) / 1_000_000
-        self._budget.charge(cost, f"fal image {query!r}")
         payload = {
             "prompt": IMAGE_PROMPT.format(query=query),
             "image_size": {"width": request_width, "height": request_height},
             "num_images": 1,
             "enable_safety_checker": True,
         }
-        result = self._client.run(self._model, payload)
+        digest = _fal_input_hash(self._model, payload)
+        key = self._budget.make_key("fal", "image", index, digest[:16])
+        res = self._budget.reserve(
+            cost,
+            f"fal image {query!r}",
+            idempotency_key=key,
+            provider="fal",
+            model=self._model,
+            input_hash=digest,
+        )
+        result, _settled = _execute_fal_reserved(self._client, self._budget, res, self._model, payload, cost)
         image = (result.get("images") or [None])[0] if isinstance(result, dict) else None
         url = image.get("url") if isinstance(image, dict) else None
         if not isinstance(url, str):
@@ -217,7 +333,8 @@ class FalImageProvider:
         content_type = image.get("content_type") if isinstance(image, dict) else None
         extension = IMAGE_EXTENSIONS.get(content_type, "png")
         dest = out_dir / f"fal_image_{index:02d}.{extension}"
-        self._client.download(url, dest, MAX_IMAGE_BYTES)
+        if not dest.exists():
+            self._client.download(url, dest, MAX_IMAGE_BYTES)
         return MediaResult(
             path=dest,
             kind="image",
@@ -252,18 +369,30 @@ class FalVideoProvider:
     def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
         if index >= self._video_scenes:
             return self._fallback.fetch(query, index, out_dir, width, height)
-        self._budget.charge(self._price_per_video, f"fal video {query!r}")
         payload = {
             "prompt": VIDEO_PROMPT.format(query=query),
             "negative_prompt": VIDEO_NEGATIVE_PROMPT,
         }
-        result = self._client.run(self._model, payload)
+        digest = _fal_input_hash(self._model, payload)
+        key = self._budget.make_key("fal", "video", index, digest[:16])
+        res = self._budget.reserve(
+            self._price_per_video,
+            f"fal video {query!r}",
+            idempotency_key=key,
+            provider="fal",
+            model=self._model,
+            input_hash=digest,
+        )
+        result, _settled = _execute_fal_reserved(
+            self._client, self._budget, res, self._model, payload, self._price_per_video
+        )
         video = result.get("video") if isinstance(result, dict) else None
         url = video.get("url") if isinstance(video, dict) else None
         if not isinstance(url, str):
             raise ProviderError("fal video response missing video url", retryable=False)
         dest = out_dir / f"fal_video_{index:02d}.mp4"
-        self._client.download(url, dest, MAX_VIDEO_BYTES)
+        if not dest.exists():
+            self._client.download(url, dest, MAX_VIDEO_BYTES)
         return MediaResult(
             path=dest,
             kind="video",

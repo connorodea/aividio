@@ -1,10 +1,12 @@
-"""`video-studio jobs events <id> [--json] [--from-event-id ID]`: live SSE progress stream for a job, plus the
-SSE-preferred watcher (with polling fallback) shared by `make --wait`, `export --wait`, and `watch`.
+"""`video-studio jobs events <id> [--json] [--quiet] [--from-event-id ID]`: live SSE progress stream for a job, plus
+the SSE-preferred watcher (with polling fallback) shared by `make --wait`, `export --wait`, and `watch`.
 
 Exit codes for `video-studio jobs events`:
-  0   job succeeded
-  1   job failed, stream ended without a terminal state, or request/transport error
-  10  job cancelled
+  0    job succeeded
+  1    job failed or stream ended before reaching a terminal state
+  3-9  semantic HTTP / network / timeout error codes (via `cli_output`)
+  10   job cancelled
+  130  interrupted by user (Ctrl-C)
 """
 
 from __future__ import annotations
@@ -160,7 +162,54 @@ def watch_job(client: Any, job_id: str, console: Any, *, sleep: Any = None) -> d
     return job
 
 
-def _stream_ndjson(client: Any, job_id: str, from_event_id: str | None) -> int:
+def watch_job_quiet(client: Any, job_id: str, *, sleep: Any = None) -> dict[str, Any]:
+    """Watch a job to completion without TUI output, preferring SSE and falling back to polling."""
+    import httpx
+
+    from video_studio import cli
+    from video_studio.client import ClientError
+
+    sleep_fn = cli.time.sleep if sleep is None else sleep
+    job = client.job(job_id)
+    if job["status"] not in cli.TERMINAL:
+        stream_fn = getattr(client, "job_events", None)
+        if callable(stream_fn):
+            events = None
+            try:
+                events = stream_fn(job_id)
+                for event in events:
+                    if not isinstance(event, dict):
+                        continue
+                    job = _apply_event(job, event)
+                    if job["status"] in cli.TERMINAL:
+                        break
+            except ClientError as exc:
+                if exc.status is not None and exc.status not in _SSE_FALLBACK_STATUSES:
+                    raise
+            except httpx.HTTPError:
+                pass
+            finally:
+                _close_iter(events)
+    while job["status"] not in cli.TERMINAL:
+        sleep_fn(0.4)
+        job = client.job(job_id)
+    if job["status"] == "succeeded" and not job.get("result"):
+        job = client.job(job_id)
+    return job
+
+
+def _premature_eof(job_id: str, args: argparse.Namespace) -> int:
+    from video_studio import cli_output
+
+    return cli_output.emit_error(
+        RuntimeError(f"event stream for job {job_id} ended before reaching a terminal state"),
+        args=args,
+        code="stream_ended",
+        retryable=True,
+    )
+
+
+def _stream_ndjson(client: Any, job_id: str, from_event_id: str | None, *, args: argparse.Namespace) -> int:
     events = client.job_events(job_id, last_event_id=from_event_id)
     term: str | None = None
     try:
@@ -175,12 +224,30 @@ def _stream_ndjson(client: Any, job_id: str, from_event_id: str | None) -> int:
     finally:
         _close_iter(events)
     if term is None:
-        print(f"error: event stream for job {job_id} ended before reaching a terminal state", file=sys.stderr)
-        return EXIT_FAILED
+        return _premature_eof(job_id, args)
     return TERMINAL_EXIT_CODES[term]
 
 
-def _stream_human(client: Any, job_id: str, from_event_id: str | None, console: Any) -> int:
+def _stream_quiet(client: Any, job_id: str, from_event_id: str | None, *, args: argparse.Namespace) -> int:
+    events = client.job_events(job_id, last_event_id=from_event_id)
+    term: str | None = None
+    try:
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            term = terminal_status(event)
+            if term is not None:
+                break
+    finally:
+        _close_iter(events)
+    if term is None:
+        return _premature_eof(job_id, args)
+    return TERMINAL_EXIT_CODES[term]
+
+
+def _stream_human(
+    client: Any, job_id: str, from_event_id: str | None, console: Any, *, args: argparse.Namespace
+) -> int:
     from rich.live import Live
 
     started, tick = time.monotonic(), 0
@@ -194,8 +261,7 @@ def _stream_human(client: Any, job_id: str, from_event_id: str | None, console: 
                 first = event
                 break
         if first is None:
-            print(f"error: event stream for job {job_id} ended before reaching a terminal state", file=sys.stderr)
-            return EXIT_FAILED
+            return _premature_eof(job_id, args)
         term = terminal_status(first)
         with Live(format_event_line(job_id, first, started, tick), console=console, refresh_per_second=8) as live:
             if term is None:
@@ -210,29 +276,31 @@ def _stream_human(client: Any, job_id: str, from_event_id: str | None, console: 
     finally:
         _close_iter(events)
     if term is None:
-        print(f"error: event stream for job {job_id} ended before reaching a terminal state", file=sys.stderr)
-        return EXIT_FAILED
+        return _premature_eof(job_id, args)
     return TERMINAL_EXIT_CODES[term]
 
 
 def _events(args: argparse.Namespace) -> int:
     import httpx
 
-    from video_studio import cli
+    from video_studio import cli, cli_output
     from video_studio.client import ClientError
 
+    use_json = cli_output.is_json(args)
+    use_quiet = cli_output.is_quiet(args)
     http_logger = logging.getLogger("httpx")
     previous_level = http_logger.level
-    if args.json:
+    if use_json or use_quiet:
         http_logger.setLevel(max(http_logger.getEffectiveLevel(), logging.WARNING))
     try:
         client = cli._client()
-        if args.json:
-            return _stream_ndjson(client, args.job_id, args.from_event_id)
-        return _stream_human(client, args.job_id, args.from_event_id, cli._console())
-    except (ClientError, httpx.HTTPError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return EXIT_FAILED
+        if use_json:
+            return _stream_ndjson(client, args.job_id, args.from_event_id, args=args)
+        if use_quiet:
+            return _stream_quiet(client, args.job_id, args.from_event_id, args=args)
+        return _stream_human(client, args.job_id, args.from_event_id, cli._console(), args=args)
+    except (ClientError, httpx.HTTPError, TimeoutError) as exc:
+        return cli_output.emit_error(exc, args=args)
     finally:
         http_logger.setLevel(previous_level)
 
@@ -258,6 +326,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument(
         "--json",
         action="store_true",
+        default=argparse.SUPPRESS,
         help="Print NDJSON (one event JSON object per line on stdout)",
     )
     p.add_argument(

@@ -64,7 +64,7 @@ def test_styles_make_like_prints_the_prompt(console):
 
 
 def test_styles_unknown_type_is_a_plain_error(console, capsys):
-    assert cli.main(["styles", "show", "nope"]) == 1
+    assert cli.main(["styles", "show", "nope"]) == 4
     assert "error: No style called 'nope'" in capsys.readouterr().err
-    assert cli.main(["styles", "make-like", "nope"]) == 1
+    assert cli.main(["styles", "make-like", "nope"]) == 4
     assert "error: No style called 'nope'" in capsys.readouterr().err

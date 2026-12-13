@@ -3009,14 +3009,19 @@
       "id": "VS-15-006",
       "title": "Numeric verifier: independently recompute every number shown in a math-explainer",
       "phase": "P12",
-      "status": "Backlog",
+      "status": "In Review",
       "dependencies": [
         "VS-15-005"
       ],
       "todoist_id": "",
       "linear_id": "",
       "needs_decision": false,
-      "evidence": [],
+      "evidence": [
+        "src/video_studio/graphics/math_verify.py: second implementation (complex-exponential kinematics, finite-difference Jacobian, own anchor/easing code; does not import math_model); verify_values recomputes display, readouts, frames, plot, typesets and checks tolerances implied by displayed precision",
+        "src/video_studio/graphics/math_explainer.py: compile_math_explainer verifies the written values.json before returning a SceneSpec (build-time rejection); authored text digit guard re-run inside the verifier so scenes built past pydantic validation are rejected too",
+        "tests/test_graphics_math_verify.py: 18 passed (independence check, model agreement, tampered display/frames/plot/readout/latex/t_ms/extra key/file on disk, mistyped literal bypassing validation, build-time rejection via tampered build, storage tolerance); tests/test_graphics_math_explainer.py: 21 passed + 1 skipped (Chromium render needs web/node_modules)",
+        "docs/MATH_EXPLAINER.md: Numeric verifier section"
+      ],
       "acceptance": [
         "A second implementation (separate code path, not the renderer's) recomputes every displayed value from the scene parameters; any mismatch beyond the tolerance implied by the displayed precision fails the job and names the scene and value",
         "Structural enforcement: a render path that displays a number absent from values.json is rejected at build time of the scene, not caught after the fact",
@@ -3071,6 +3076,151 @@
         "3D shots render GLB PBR materials in the existing sandboxed headless-Chromium renderer (graphics/render.py + vendored MIT three.min.js) for turntable, dolly, orbit and reveal camera moves into deterministic H.264 MP4s",
         "Authenticated API (/v1/model3d/*), CLI (video-studio model3d), and MCP tools (model3d_eval, model3d_shot, model3d_status) with tests for flange eval, shell injection rejection, and 3s 1080x1080 turntable MP4 ffprobe verification; the 3D shot is a square, silent clip (no audio, captions or 9:16 output, see docs/3D.md)"
       ]
+    },
+    {
+      "priority": "P0",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-16-007",
+      "title": "Persistent budget reservations, provider request IDs, and crash reconciliation",
+      "phase": "P0",
+      "status": "In Review",
+      "dependencies": [],
+      "todoist_id": "6j956Rv7qmVqHP3j",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [
+        "2026-12-12 branch feat/p0-budget-recovery (base 6d18db0): extended existing AgentLedgerEntry (migrations/versions/budget_recovery_01.py), CostBudget (src/video_studio/providers/budget.py), Replicate/fal providers, Director/research Budget, pipeline.py, jobs.py; added tenant-scoped /v1/budget/* API (budget_api.py), Client.budget_* methods, and `video-studio budget summary|list|show|reconcile` CLI (cli_budget.py). See docs/BUDGET_RECOVERY.md. Verified: ruff check & ruff format clean; pytest tests/test_budget_recovery_migration.py tests/test_budget_recovery.py tests/test_cli_budget.py tests/test_agent_costs.py tests/test_docs.py (65 passed, 0 failed against PostgreSQL 17.11) and tests/test_cli_groups.py tests/test_replicate.py (34 passed, 0 failed). Full scripts/gate.sh and PR merge remain pending orchestrator review."
+      ],
+      "acceptance": [
+        "Two concurrent workers cannot together exceed an aggregate per-job or per-tenant cap (Postgres advisory + FOR UPDATE locks; no in-memory-only counters)",
+        "A crash after a provider call but before recording is reconciled on restart, not billed twice",
+        "Retries reuse the existing reservation and the same idempotency key without double-counting against caps",
+        "Strict tenant isolation across DB ledger, idempotency keys, caps, reconciliation, and HTTP API",
+        "Alembic migration with upgrade/constraint/downgrade test; no parallel cost system"
+      ]
+    },
+    {
+      "priority": "P2",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-15-008",
+      "title": "Opportunity ranker: outlier score, competition, seasonality, production suitability and ranked-opportunity record",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-09-011"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "Outlier score is video views divided by the median views of comparable videos (same format, age bucket and channel scale); the score, the median and the comparable count n are stored with each candidate",
+        "Competition and seasonality are computed from stored inputs (a demand series and comparable-video counts); the offline provider gives identical output for identical input hashes, asserted by a test",
+        "Production suitability scores each candidate against the declared programmatic and generative cost envelope of its format; a candidate whose format declares no envelope is left unranked, not defaulted",
+        "A ranked opportunity record carries topic, audience, original angle, comparable evidence ids, estimated effort, format, confidence with its basis, and rationale; a record missing any field fails schema validation (positive and negative tests)",
+        "Tenant isolation: another tenant's key gets 404 for every new resource; unit and integration tests, positive and negative"
+      ],
+      "notes": "Implements spec section 3 (outlier score, criteria 4-7, the audience and effort fields and confidence basis). Reuses intel/cohort.py and intel/topic_demand.py rather than adding a second scorer. Criteria 1-3 and 8 are already covered by VS-09-011 and VS-12-005."
+    },
+    {
+      "priority": "P1",
+      "effort": "L",
+      "points": 8,
+      "id": "VS-15-009",
+      "title": "Film manifest: versioned film state with locked character, location, prop and wardrobe references and anchor frames",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-14-001",
+        "VS-01-003"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "FilmManifest is immutable and versioned (tenant_id, brief hash, format version, shot plan, timeline revision, asset references with sha256); each change writes a new version and never mutates an earlier one (test)",
+        "Character sheet, location, prop and wardrobe references are registered with rights metadata and a content hash; a shot cites them by id and version; a shot citing a missing or changed reference fails validation (positive and negative tests)",
+        "Each shot stores a start and an end anchor frame as hashed reference assets; the generation request contract rejects a generative shot without both anchors (test)",
+        "Film state is readable through an API endpoint and a CLI command; a cross-tenant read returns 404 (tests)",
+        "Migration added; docs/product/AIVIDIO_CONTENT_ENGINE.md and docs/product/CONTENT_ENGINE_TRACEABILITY.md updated for the new rows"
+      ],
+      "notes": "Implements spec section 2 Mode B (character sheets, locations, props, wardrobes, anchor references, persistent Film State) and the section 7 guardrail to preserve reference assets. Reuses timeline.py as the only timeline and the VS-14-001 chain output; no second timeline store or jobs database. Blocks the P1 reference-aware generation slice in docs/agent/AIVIDIO_NATIVE_PRODUCTION_PROMPT.md section 7."
+    },
+    {
+      "priority": "P1",
+      "effort": "L",
+      "points": 8,
+      "id": "VS-15-010",
+      "title": "Generation contract: draft and final tiers, budget reservations, provider receipts and reconciliation for paid generative shots",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-15-009",
+        "VS-13-006"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "GenerationRequest stores the exact input hash, provider, model, config, tier (draft or final), client operation key, requested duration and resolution, and the reserved USD amount; a repeated operation key returns the original request and never dispatches a second paid call (test)",
+        "The budget reservation is taken in the same transaction before dispatch, released with a provider receipt on failure, and the per-job and per-tenant caps hold across retries and two concurrent workers (test with two workers)",
+        "A request whose outcome is unknown after dispatch (timeout, lost response) enters reconciliation_required and is not re-submitted until reconciled (test)",
+        "A final-tier output must pass the same QA gate as any render; approval of a draft never marks a final render approved (test)",
+        "Tests use a mocked provider only; cancellation and bounded retries are tested; no paid call is made without owner approval; a Higgsfield adapter, if approved, is one implementation of this contract"
+      ],
+      "notes": "Covers spec section 2 Mode B (validate drafts before production rendering), section 7 separation of draft and final rendering, and the P0 budget/recovery exit gate in docs/agent/AIVIDIO_NATIVE_PRODUCTION_PROMPT.md section 7. Extends the patterns in providers/budget.py and llm_budget.py; does not replace them."
+    },
+    {
+      "priority": "P2",
+      "effort": "S",
+      "points": 3,
+      "id": "VS-15-011",
+      "title": "Retention at timeline events: hook and opening-segment retention mapped to the timeline",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-12-007"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "Each authorized retention point of a published video is stored with its time and mapped to the timeline event (scene or shot id) that covers it; the hook window is a per-format setting in the format spec, not a constant (tests)",
+        "The mapping is deterministic and tested against a fixture timeline with known event times; points beyond the video duration are rejected (positive and negative tests)",
+        "A missing retention curve is stored as unavailable, never as zero; the retrieval time and metric definition are stored with the points (test)",
+        "Tenant isolation: another tenant's key gets 404; tests use offline fixtures and make no live API call"
+      ],
+      "notes": "Implements spec section 6 (hook and opening-segment retention, and audience retention at timeline events). Depends on the VS-12-007 authorized ingestion of retention data."
+    },
+    {
+      "priority": "P1",
+      "effort": "M",
+      "points": 5,
+      "id": "VS-15-012",
+      "title": "Unit economics per production: cost per completed video and per usable minute, joined to authorized revenue and metrics",
+      "phase": "P12",
+      "status": "Backlog",
+      "dependencies": [
+        "VS-12-007",
+        "VS-13-006"
+      ],
+      "todoist_id": "",
+      "linear_id": "",
+      "needs_decision": false,
+      "evidence": [],
+      "acceptance": [
+        "For each published production the total cost is the sum of recorded job, provider and LLM costs, each flagged as estimated or reconciled; cost per completed video and cost per usable minute are stored with their denominators (fixture tests)",
+        "Usable minutes are the measured duration of the delivered MP4 less any defect recorded by the final QA gate; a production with no final QA record has no usable-minute value (positive and negative tests)",
+        "Revenue is stored only when an authenticated analytics source returns it; otherwise it is stored as unavailable; no revenue is estimated or inferred (test)",
+        "Cost, format and platform metrics join on production id and publication receipt id; one offline fixture receipt demonstrates the feedback-loop gate in docs/agent/AIVIDIO_NATIVE_PRODUCTION_PROMPT.md section 7",
+        "Tenant isolation: another tenant's key gets 404 for every new resource; unit and integration tests, positive and negative"
+      ],
+      "notes": "Implements spec section 6 (cost per completed video and per usable minute, revenue when authenticated analytics exist). Blocks the P1 feedback-loop slice in docs/agent/AIVIDIO_NATIVE_PRODUCTION_PROMPT.md section 7. Live metrics stay behind VS-12-007 authorization."
     }
   ],
   "integration": {

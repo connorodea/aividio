@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from rich.console import Console
 
-from video_studio import cli, tui
+from video_studio import cli, cli_output, tui
 from video_studio.client import Client, ClientConfig
 from video_studio.job_events import format_sse
 
@@ -374,15 +374,18 @@ def test_jobs_events_human_mode_shows_live_line_and_maps_exit_codes(
     assert expected_text in out
 
 
-def test_jobs_events_http_error_returns_1_with_clean_stderr_and_empty_stdout(sse_server, capsys):
+def test_jobs_events_http_error_returns_semantic_exit_code_with_structured_stderr_and_empty_stdout(sse_server, capsys):
     sse_server.events_status = 404
     sse_server.events_error_detail = "job not found"
 
     rc = cli.main(["jobs", "events", "missing-id", "--json"])
-    assert rc == 1
+    assert rc == cli_output.EXIT_NOT_FOUND
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "HTTP 404" in captured.err and "job not found" in captured.err
+    err = json.loads(captured.err)["error"]
+    assert err["code"] == "not_found"
+    assert err["status"] == 404
+    assert "job not found" in err["message"]
     assert "Traceback" not in captured.err
 
 
@@ -391,7 +394,7 @@ def test_jobs_events_human_mode_http_error_emits_no_live_noise(sse_server, capsy
     sse_server.events_error_detail = "invalid API key"
 
     rc = cli.main(["jobs", "events", "job-1"])
-    assert rc == 1
+    assert rc == cli_output.EXIT_AUTH
     captured = capsys.readouterr()
     assert "HTTP 401" in captured.err
     assert sse_server.console.export_text() == ""
@@ -404,14 +407,17 @@ def test_jobs_events_premature_eof_returns_1(sse_server, capsys):
     ]
 
     rc = cli.main(["jobs", "events", jid, "--json"])
-    assert rc == 1
+    assert rc == cli_output.EXIT_ERROR
     captured = capsys.readouterr()
     lines = [json.loads(line) for line in captured.out.splitlines()]
     assert len(lines) == 1 and lines[0]["stage"] == "script"
-    assert "ended before reaching a terminal state" in captured.err
+    err = json.loads(captured.err)["error"]
+    assert err["code"] == "stream_ended"
+    assert err["retryable"] is True
+    assert "ended before reaching a terminal state" in err["message"]
 
 
-def test_jobs_events_transport_error_returns_1_with_clean_stderr(monkeypatch, capsys):
+def test_jobs_events_transport_error_returns_network_exit_code_with_structured_stderr(monkeypatch, capsys):
     import httpx
 
     def fail_transport(_request: httpx.Request) -> httpx.Response:
@@ -424,10 +430,13 @@ def test_jobs_events_transport_error_returns_1_with_clean_stderr(monkeypatch, ca
         rc = cli.main(["jobs", "events", "job-1", "--json"])
     finally:
         http.close()
-    assert rc == 1
+    assert rc == cli_output.EXIT_NETWORK
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "connection refused" in captured.err
+    err = json.loads(captured.err)["error"]
+    assert err["code"] == "network_error"
+    assert err["retryable"] is True
+    assert "connection refused" in err["message"]
     assert "Traceback" not in captured.err
 
 
@@ -593,8 +602,64 @@ def test_make_wait_does_not_swallow_auth_401_from_sse(sse_server, capsys):
     sse_server.events_error_detail = "revoked API key"
 
     rc = cli.main(["make", "How tides work", "--wait"])
-    assert rc == 1
+    assert rc == cli_output.EXIT_AUTH
     assert "HTTP 401" in capsys.readouterr().err
+
+
+def test_jobs_events_global_json_flag_before_subcommand(sse_server, capsys):
+    jid = "11111111-aaaa-4000-8000-000000000001"
+    sse_server.sse_chunks = [
+        _sse_event("job.stage", jid, status="running", stage="script", progress=0.3, event_id="500-1"),
+        _sse_event("job.succeeded", jid, status="succeeded", stage="render", progress=1.0, event_id="500-2"),
+    ]
+
+    rc = cli.main(["--json", "jobs", "events", jid])
+    assert rc == cli_output.EXIT_OK
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    events = [json.loads(line) for line in captured.out.splitlines()]
+    assert [e["id"] for e in events] == ["500-1", "500-2"]
+
+
+def test_jobs_events_quiet_mode_suppresses_output_and_returns_exit_code(sse_server, capsys):
+    jid = "11111111-aaaa-4000-8000-000000000001"
+    sse_server.sse_chunks = [
+        _sse_event("job.stage", jid, status="running", stage="script", progress=0.3, event_id="600-1"),
+        _sse_event("job.cancelled", jid, status="cancelled", stage="script", progress=0.3, event_id="600-2"),
+    ]
+
+    rc = cli.main(["jobs", "events", jid, "--quiet"])
+    assert rc == 10
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    assert sse_server.console.export_text() == ""
+
+
+def test_make_and_export_wait_json_prefer_sse_without_polling(sse_server, capsys, tmp_path):
+    jid = "11111111-aaaa-4000-8000-000000000001"
+    sse_server.create_job_response = _job_payload(jid, status="queued", progress=0.0)
+    sse_server.job_polls = [_job_payload(jid, status="queued", progress=0.0)]
+    sse_server.sse_chunks = [
+        _sse_event("job.stage", jid, status="running", stage="render", progress=0.7, event_id="700-1"),
+        _sse_event(
+            "job.succeeded",
+            jid,
+            status="succeeded",
+            stage="render",
+            progress=1.0,
+            result=JOB_RESULT,
+            event_id="700-2",
+        ),
+    ]
+
+    rc = cli.main(["--json", "make", "How tides work", "--wait", "--out", str(tmp_path)])
+    assert rc == cli_output.EXIT_OK
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "succeeded"
+    assert "output.mp4" in payload["files"]
+    assert sse_server.count_requests("GET", f"/v1/jobs/{jid}/events") == 1
+    assert sse_server.count_requests("GET", f"/v1/jobs/{jid}") == 1
 
 
 def test_help_documents_jobs_events_and_wait_flags(capsys):
@@ -622,7 +687,9 @@ def test_jobs_events_json_restores_http_log_level(sse_server, capsys, monkeypatc
     sse_server.events_status = status_code
     sse_server.sse_chunks = [_sse_event("job.succeeded", jid, status="succeeded")]
 
-    assert cli.main(["jobs", "events", jid, "--json"]) == (0 if status_code == 200 else 1)
+    assert cli.main(["jobs", "events", jid, "--json"]) == (
+        cli_output.EXIT_OK if status_code == 200 else cli_output.EXIT_AUTH
+    )
     assert logger.level == logging.INFO
     captured = capsys.readouterr()
     assert "HTTP Request" not in captured.err
@@ -631,4 +698,6 @@ def test_jobs_events_json_restores_http_log_level(sse_server, capsys, monkeypatc
         assert json.loads(captured.out)["status"] == "succeeded"
     else:
         assert captured.out == ""
-        assert captured.err.startswith("error:")
+        err = json.loads(captured.err)["error"]
+        assert err["code"] == "unauthorized"
+        assert err["status"] == 401

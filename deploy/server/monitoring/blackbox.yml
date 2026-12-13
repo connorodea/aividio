@@ -9,7 +9,7 @@ modules:
       valid_status_codes: [307]
       fail_if_header_not_matches:
         - header: Location
-          regexp: "^https://studio\\.medicalrxlab\\.com/login$"
+          regexp: "^https://studio\\.aividio\\.com/login$"
 
   http_2xx:
     prober: http

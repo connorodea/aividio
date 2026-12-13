@@ -153,6 +153,7 @@ def test_client_factory_builds_from_saved_config(monkeypatch):
 
 
 def test_login_prompts_for_key_when_omitted(monkeypatch, tmp_path, console):
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     monkeypatch.setattr("video_studio.client.CONFIG_PATH", tmp_path / "cfg.json")
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt: "  vs_prompted  ")
 
@@ -462,6 +463,7 @@ def test_experiment_show(use_client, console):
 
 
 def test_purge_requires_typed_confirmation(use_client, console, monkeypatch):
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     c = use_client(FakeClient(purge={"id": "11111111-aaaa", "purged_at": "2026-01-02T00:00:00"}))
     monkeypatch.setattr("builtins.input", lambda prompt: "no")
     assert cli.main(["purge", "11111111-aaaa"]) == 1
@@ -469,6 +471,7 @@ def test_purge_requires_typed_confirmation(use_client, console, monkeypatch):
 
 
 def test_purge_confirmed_interactively(use_client, console, monkeypatch):
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     prompts = []
     c = use_client(FakeClient(purge={"id": "11111111-aaaa", "purged_at": "2026-01-02T00:00:00"}))
     monkeypatch.setattr("builtins.input", lambda prompt: prompts.append(prompt) or "  DELETE ")

@@ -46,7 +46,7 @@ scrape_configs:
     scrape_interval: 30s
     static_configs:
       - targets:
-          - https://studio.medicalrxlab.com/
+          - https://studio.aividio.com/
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
@@ -63,8 +63,8 @@ scrape_configs:
     scrape_interval: 30s
     static_configs:
       - targets:
-          - https://studio.medicalrxlab.com/ready
-          - https://studio.medicalrxlab.com/login
+          - https://studio.aividio.com/ready
+          - https://studio.aividio.com/login
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target

@@ -2,8 +2,6 @@
 Captioned videos match these clips against the narration."""
 
 import argparse
-import json
-import sys
 from pathlib import Path
 
 # same as asset_library.VIDEO_SUFFIXES, not imported so the CLI needs no server code
@@ -11,56 +9,62 @@ _SUFFIXES = (".mp4", ".mov", ".webm", ".mkv")
 
 
 def _list(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
     assets = cli._client().assets()
-    console = cli._console()
-    if args.json:
-        console.print_json(json.dumps(assets))
-        return 0
-    if not assets:
-        console.print("no assets yet: add one with `video-studio assets upload FILE`")
-        return 0
-    from rich.table import Table
-
-    t = Table(title="B-roll library")
-    for col in ("name", "size (bytes)", "tags", "license", "author"):
-        t.add_column(col)
-    for a in assets:
-        t.add_row(
+    cli_output.emit_table(
+        assets,
+        ("name", "size (bytes)", "tags", "license", "author"),
+        lambda a: (
             a["name"],
             str(a["size_bytes"]),
             ", ".join(a.get("tags") or []),
             a.get("license") or "",
             a.get("author") or "",
-        )
-    console.print(t)
+        ),
+        title="B-roll library",
+        empty_message="no assets yet: add one with `video-studio assets upload FILE`",
+        id_key="name",
+        args=args,
+    )
     return 0
 
 
 def _upload(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
     path = Path(args.file).expanduser()
     if not path.is_file():
-        print(f"error: file not found: {path}", file=sys.stderr)
-        return 1
+        return cli_output.emit_error(FileNotFoundError(f"file not found: {path}"), args=args, code="file_not_found")
     if path.suffix.lower() not in _SUFFIXES:
-        print(f"error: {path.name} must end in {', '.join(sorted(_SUFFIXES))}", file=sys.stderr)
-        return 1
+        return cli_output.emit_error(
+            ValueError(f"{path.name} must end in {', '.join(sorted(_SUFFIXES))}"),
+            args=args,
+            code="invalid_file",
+        )
     asset = cli._client().upload_asset(path, tags=args.tags, license=args.license, author=args.author)
-    cli._console().print(f"uploaded {asset['name']} ({asset['size_bytes']} bytes)")
+    cli_output.emit(
+        asset,
+        lambda: cli._console().print(f"uploaded {asset['name']} ({asset['size_bytes']} bytes)"),
+        args=args,
+        quiet_value=asset["name"],
+    )
     return 0
 
 
 def _delete(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
     console = cli._console()
     if not cli.confirm_delete(console, f"Delete asset {args.name} from the library? It cannot be recovered.", args.yes):
         return 1
     result = cli._client().delete_asset(args.name)
-    console.print(f"deleted {result['deleted']}")
+    cli_output.emit(
+        result,
+        lambda: console.print(f"deleted {result['deleted']}"),
+        args=args,
+        quiet_value=result["deleted"],
+    )
     return 0
 
 

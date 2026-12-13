@@ -15,11 +15,252 @@ VS_DOWNLOAD_DIR=~/Movies/vs video-studio   # where downloads go (default ./video
 The app reads the same config file as `video-studio login` (`~/.config/video-studio/config.json`, mode 600; the
 `VS_CLI_CONFIG` env var moves it). `VS_API_URL` and `VS_API_KEY` override the file, as for the other commands.
 
+## Agent harness, global flags, and exit codes
+
+Every CLI command supports machine-friendly flags so AI agents and scripts can drive the entire video pipeline without
+interactive prompts or ANSI formatting. Global flags work both before and after any subcommand:
+
+| Flag | Effect |
+|---|---|
+| `--format <table\|json\|jsonl>` | Output format: `table` (default human tables), `json` (exactly one JSON document on stdout), or `jsonl` (newline-delimited JSON objects for lists and live streams such as `watch`, `make`, `ask`, and `agent events`). |
+| `--json` | Alias for `--format json` (one valid JSON document on stdout; no tables, spinners, or ANSI codes). |
+| `--no-input` | Never prompt interactively; fail with exit code `2` instead. Automatically active when stdin is not a TTY. Bare `video-studio` without a TTY prints help instead of opening the TUI menu. |
+| `--url URL` | Override `VS_API_URL` and the saved config URL. |
+| `--api-key KEY` | Override `VS_API_KEY` and the saved config API key. |
+| `--idempotency-key KEY` | Pass `Idempotency-Key: KEY` on POST-creating commands (`make`, `batch`, `export`, `drafts create/render`, `channels create`, `publications create`, `experiment create`, `keys create`, etc.). |
+| `--timeout SECONDS` | Set the HTTP client request timeout in seconds (default `30`). Works before or after any subcommand; for subcommands with their own wait/deadline `--timeout` (`ask`, `studio`, `publish-adapter`, `creative remote`, `desktop proxy`), pass the HTTP request timeout before the subcommand. |
+| `--wait` / `--no-wait` | Supported on `make`, `batch`, and `export` (default `--wait`). `--no-wait` returns immediately after queuing; combined with `--json`, emits the job/batch JSON right away. |
+| `--quiet` | Suppress tables and progress chatter; print minimal IDs where applicable. |
+| `--no-color` | Disable ANSI colors (same as `NO_COLOR=1`; also disabled automatically when not attached to a TTY). |
+| `--llms`, `--llms-full` | Print the machine-readable Markdown command manifest (compact table with `--llms`, full reference with `--llms-full`; pass a group name like `video-studio studio --llms` to scope to one group). |
+
+When `--no-input`, `--json`, or `--format json|jsonl` is set (or stdin is not a TTY), free-text routing to `ask` is disabled so mistyped
+subcommands are never hijacked: they exit `2` with a `Did you mean` hint.
+
+### Structured errors (`--format json` / `--json`)
+
+When `--format json`, `--json`, or `--format jsonl` is active, errors are written as one JSON object to `stderr` (with nothing written to `stdout`). Top-level fields include `code`, `message`, `retryable`, `category`, `exitCode` (mapped from the semantic exit code table), `status`, and `request_id`, alongside the backward-compatible nested `error` envelope:
+
+```json
+{
+  "code": "not_found",
+  "message": "HTTP 404: job not found",
+  "retryable": false,
+  "category": "not_found",
+  "exitCode": 4,
+  "status": 404,
+  "request_id": "req_123",
+  "error": {
+    "code": "not_found",
+    "message": "HTTP 404: job not found",
+    "status": 404,
+    "retryable": false,
+    "request_id": "req_123",
+    "category": "not_found",
+    "exitCode": 4
+  }
+}
+```
+
+In human mode (`--format table`), successes print `✓ ...` and failures print `✗ ...` to `stderr`.
+
+### CLI layout, help, and interactive rails (screenshots as text)
+
+#### Root help (`video-studio --help`)
+
+Commands are organized into UPPERCASE sections with globally aligned descriptions, respecting `NO_COLOR=1` and non-TTY plain text:
+
+```text
+video-studio 0.6.0 — Create, edit, and publish videos from your terminal.
+
+Usage: video-studio <command>
+
+GET STARTED
+  menu             Open the interactive full-screen app (the default with no command)
+  login            Save API URL and key
+  doctor           Check the API, its dependencies and local tools; exit 1 if any fails
+  demo             Run a full end-to-end product check with PASS/FAIL results
+  commands         List every CLI command with arguments, global flags, exit codes, and examples (--json or --markdown)
+  version          Show CLI version (use --json for machine output)
+  completion       Print shell completion script for bash, zsh or fish
+
+CREATE
+  make             Create a video, watch it render, download and preview it
+  batch            Render one video per line of a text file, with a live table
+  drafts           Script drafts: write or store a script, edit it, then render it
+  ...
+
+RENDER
+  jobs             List recent jobs
+  watch            Live progress for a job
+  show             Download and preview a finished job
+  ...
+```
+
+#### Group help (`video-studio keys --help`)
+
+```text
+video-studio keys — List, create, revoke or rotate this tenant's API keys
+
+Usage: video-studio keys <command>
+
+Commands:
+  create  Create a key and print it once (not saved)
+  list    Every key: id, created, active or revoked, and which one is in use
+  revoke  Revoke a key by id; calls made with it fail at once
+  rotate  Create a new key, save it to the CLI config, then revoke the old one
+
+Global Options:
+  --format <table|json|jsonl>  Output format (default: table)
+  --json                       Alias for --format json
+  --no-input                   Never prompt interactively; fail instead (auto on non-TTY)
+  ...
+```
+
+#### Command help (`video-studio publish --help`)
+
+```text
+video-studio publish — Upload a finished video to YouTube (Short or regular video)
+
+Usage: video-studio publish <job-id> [options]
+
+Arguments:
+  job-id
+
+Options:
+  --privacy <private|unlisted|public>  (default: private)
+  --kind <auto|short|video>            (default: auto)
+  --title <title>
+  --description <description>
+  --tag <tag>
+
+Examples:
+  video-studio publish <job-id> --privacy unlisted          # Upload as unlisted YouTube Short/video
+  video-studio publish <job-id> --kind short --json         # Publish and emit JSON receipt
+
+Global Options:
+  --format <table|json|jsonl>  Output format (default: table)
+  ...
+```
+
+#### Interactive rails (TTY only; never emitted under `--json`, `--format json|jsonl`, or `--no-input`)
+
+Interactive prompts, confirmations, and live job progress render clack-style terminal rails:
+
+```text
+│
+◆  API URL
+│  https://api.example.com
+◇  API URL
+│  https://api.example.com
+│
+◇  API key
+│  ••••••••
+◇  Authorized at https://api.example.com
+◇  Saved credentials
+│  ~/.config/video-studio/config.json (mode 600)
+└
+
+✓ logged in to https://api.example.com — saved to ~/.config/video-studio/config.json (mode 600)
+  Run `video-studio --help` to choose what to do next.
+```
+
+Radio selection state (before confirming):
+
+```text
+│
+◆  How do you want to authenticate?
+│  ● API key (Paste an existing Video Studio key)
+│  ○ Browser sign-in
+│  ↑/↓ to navigate • Enter: confirm
+└
+```
+
+Live stage progress (`video-studio make` / `video-studio watch` on a TTY):
+
+```text
+│
+●  Job 11111111 — How ocean tides work (running 50%)
+│
+◇  Research
+◇  Script
+◇  Visuals
+⠋  Narration
+│  narration: line 2/6
+○  Timeline
+○  Render
+└
+```
+
+#### Streaming JSONL (`--format jsonl`)
+
+```bash
+video-studio watch <job-id> --format jsonl
+video-studio jobs --format jsonl
+video-studio agent events <conv-id> --format jsonl
+```
+
+#### LLM command manifest (`--llms` / `--llms-full`)
+
+```bash
+video-studio --llms             # Compact Markdown command table (all commands)
+video-studio --llms-full        # Full Markdown reference with flags, exit codes, and examples
+video-studio studio --llms      # Compact manifest scoped to the `studio` group
+```
+
+### Semantic exit codes
+
+| Exit code | Meaning |
+|---|---|
+| `0` | OK — command succeeded |
+| `1` | Generic / unclassified error |
+| `2` | Usage error — invalid flags, mistyped command, or interactive prompt refused under `--no-input` |
+| `3` | Auth error — HTTP `401` / `403`, or missing credentials |
+| `4` | Not found — HTTP `404` |
+| `5` | Conflict — HTTP `409` (state conflict or idempotency mismatch) |
+| `6` | Rate limited — HTTP `429` (rate limit, concurrency limit, or quota) |
+| `7` | Validation error — HTTP `422` |
+| `8` | Server or network error — HTTP `5xx` (`server_error`) or HTTP connection/transport failure (`network_error`, `retryable: true`) |
+| `9` | Timeout — HTTP request timeout (`timeout`, `retryable: true`) or job wait timeout |
+| `130` | Interrupted — SIGINT / Ctrl-C |
+
+### Version and shell completion
+
+```bash
+video-studio version                 # plain version string
+video-studio version --json          # {"name":"video-studio","version":"...","python":"..."}
+video-studio completion bash         # print bash completion script
+video-studio completion zsh          # print zsh completion script
+video-studio completion fish         # print fish completion script
+```
+
 Screenshots of every screen, recorded by `scripts/cli_tour.py` against a local server with real renders, are in
 [`docs/cli/screenshots/`](cli/screenshots/) (`01-dashboard.svg` … `09-doctor.svg`, then the job view while
 running, succeeded, with storyboard, the caption editor, the purge confirmation, after purge, and help). Open them
 in a browser; some SVG rasterizers (e.g. `rsvg-convert`) collapse leading spaces and misplace chart columns.
 
+
+## Declarative timeline renders (`renders`)
+
+Drive the declarative multi-track render API (`/v1/renders`, see [RENDER_SPEC.md](RENDER_SPEC.md)) directly from the CLI or an agent. Every command supports `--json` (a single JSON document on stdout, nothing else) and returns a non-zero exit code on failure.
+
+```bash
+video-studio renders init --preset vertical [--with-fx] -o spec.json  # starter 9:16 RenderSpec (add --with-fx for v2 FX)
+video-studio renders schema -o render-spec-v1.schema.json           # fetch GET /v1/schemas/render-spec/1
+video-studio renders validate spec.json                             # POST /v1/renders/validate (exits 7 on invalid)
+video-studio renders estimate spec.json                             # POST /v1/renders/estimate (duration, quota, cost)
+video-studio renders create spec.json --idempotency-key r1 --wait --download out.mp4
+video-studio renders show <render_id> [--wait] [--download out.mp4] # GET /v1/renders/{id}
+video-studio renders frame <render_id> --t 1.5 -o frame.png         # GET /v1/renders/{id}/frame?t=1.5
+```
+
+- `renders validate <spec.json>` (or `-` for stdin) prints every schema, semantic, asset, and plan error with its RFC 6901 JSON pointer and exits **7** when `valid` is `false` (both with and without `--json`).
+- `renders estimate <spec.json>` prints duration, frame count, live tenant quota impact, and provider cost breakdown.
+- `renders create <spec.json>` enqueues a deterministic render job. Pass `--idempotency-key` for safe retries, `--wait` (with optional `--timeout SECONDS`) to poll until terminal status, and `--download PATH` (file or directory) to save the finished video. Exits non-zero if the render fails, is cancelled, or times out.
+- `renders show <id>` prints render status, output metadata, result digest, and signed download links.
+- `renders frame <id> --t SECONDS -o out.png` fetches a single-frame PNG preview at timestamp `t` (even while queued or running).
+- `renders schema [-o file]` fetches the published Draft 2020-12 JSON Schema from the server.
+- `renders init [--preset vertical|landscape|square] -o spec.json` writes a self-contained deterministic starter spec with visual, audio, caption, and text tracks plus a fade transition. Refuses to overwrite an existing file unless `--force` or `--yes` is passed.
 
 ## Creative design commands
 
@@ -96,6 +337,102 @@ video-studio ask make a video about tides        # unquoted words also work
 - If the agent is off on the server, the CLI prints one plain sentence with the next step. No traceback.
 - A single bare word is never sent to the agent. `video-studio mkae` gets the usual command error with
   `Did you mean 'make'?`. For a one-word request, use `video-studio ask tides`.
+
+### Headless / scripted `ask`
+
+For scripts and AI agents, run one turn without interactive prompts:
+
+```bash
+video-studio ask --once "write a 30s script about ocean tides"
+video-studio ask --once --json "make a 30s video about ocean tides"
+video-studio ask --once --json --conversation <conv_id> "add karaoke captions"
+video-studio ask --once --json --project-id <project_id> "tighten the intro"
+video-studio ask --once --yes --json "delete my oldest draft"
+```
+
+- `--once` sends one message, follows the run until it finishes, and exits without asking for follow-up input. Non-TTY stdin implies `--once` automatically.
+- `--json` implies `--once` and emits a single JSON document on stdout (`conversation_id`, `run_id`, `status`, `stop_reason`, `reply`, `asks`, `events`, `videos`) with nothing else on stdout; errors go to stderr and exit non-zero.
+- When a run pauses for tool approval (`waiting`) in headless mode, pass `--yes`/`--approve` to approve or `--deny` to refuse without prompting. Without either flag, `ask` exits non-zero and prints the `video-studio agent answer ...` command (or `status: "waiting"` with `asks` in `--json` mode).
+
+### Agent control suite (`video-studio agent`)
+
+Every route in `agent_api.py`, `agent_cost_api.py`, `agent_memory_api.py`, and `agent_schedule_api.py` is available over HTTP under `video-studio agent`. Every subcommand supports `--json` (one JSON document on stdout), never prompts with `--yes` / `--json` / non-TTY, and exits non-zero on error.
+
+For backward compatibility with earlier versions where `agent` was an alias for `ask`, if the first token after `video-studio agent` is not a known `agent` control-suite subcommand (or uses `ask`-only flags such as `--once` or `--conversation`), it routes directly to `ask` with the same flags (for example, `video-studio agent "write a script about tides"` or `video-studio agent --once --json "make a video"`).
+
+```bash
+video-studio agent status --json
+video-studio agent tools --json
+video-studio agent conversations list --limit 20 --json
+video-studio agent conversations create --title "Tides series" --json
+video-studio agent conversations show <conv_id> --json
+video-studio agent send <conv_id> "make a video about tides" --no-wait --json
+video-studio agent events <conv_id> --after 0 --limit 200 --json
+video-studio agent runs list <conv_id> --json
+video-studio agent runs show <conv_id> <run_id> --json
+video-studio agent runs cancel <conv_id> <run_id> --json
+video-studio agent interrupt <conv_id> <run_id> --json
+video-studio agent steer <conv_id> <run_id> "use calm template instead" --json
+video-studio agent answer <conv_id> <run_id> --approve --json
+video-studio agent actions <conv_id> --run-id <run_id> --json
+video-studio agent outcomes list <conv_id> --json
+video-studio agent outcomes cancel <conv_id> <outcome_id> --json
+video-studio agent trace <conv_id> --limit 10 --json
+video-studio agent grants list <conv_id> --json
+video-studio agent grants set <conv_id> cancel_job delete_draft --json
+video-studio agent grants set <conv_id> --clear --json
+video-studio agent tool-modes list <conv_id> --json
+video-studio agent tool-modes set <conv_id> create_job=ask cancel_job=check_first --json
+video-studio agent tool-modes set <conv_id> --clear --json
+video-studio agent memory list --json
+video-studio agent memory add "Keep videos under 30 seconds" --json
+video-studio agent memory delete <note_id> --yes --json
+video-studio agent schedules list --json
+video-studio agent schedules show <schedule_id> --json
+video-studio agent schedules create --name "Morning tides" --prompt "Make a tides video" --cron "0 9 * * 1-5" --time-zone America/Denver --json
+video-studio agent schedules pause <schedule_id> --json
+video-studio agent schedules resume <schedule_id> --json
+video-studio agent schedules delete <schedule_id> --yes --json
+video-studio agent schedules occurrences <schedule_id> --json
+video-studio agent alerts list --unread --json
+video-studio agent alerts read <alert_id> --json
+video-studio agent costs --month 2026-12 --json
+```
+
+#### Agent API route coverage
+
+| HTTP Route | CLI Command |
+|---|---|
+| `GET /v1/agent/status` | `video-studio agent status [--json]` |
+| `POST /v1/agent/conversations` | `video-studio agent conversations create [--title TEXT] [--project-id ID] [--json]`, `video-studio ask` |
+| `GET /v1/agent/conversations` | `video-studio agent conversations list [--limit N] [--json]` |
+| `GET /v1/agent/conversations/{conversation_id}` | `video-studio agent conversations show ID [--json]`, `video-studio agent grants list ID`, `video-studio agent tool-modes list ID` |
+| `POST /v1/agent/conversations/{conversation_id}/messages` | `video-studio ask [--once] [--json]`, `video-studio agent send ID TEXT... [--wait\|--no-wait] [--json]` |
+| `GET /v1/agent/conversations/{conversation_id}/events` | `video-studio agent events ID [--after SEQ] [--limit N] [--json]` |
+| `POST /v1/agent/conversations/{conversation_id}/runs/{run_id}/interrupt` | `video-studio agent interrupt CONV_ID RUN_ID [--json]`, `video-studio agent runs cancel CONV_ID RUN_ID [--json]` |
+| `POST /v1/agent/conversations/{conversation_id}/runs/{run_id}/steer` | `video-studio agent steer CONV_ID RUN_ID TEXT... [--json]` |
+| `POST /v1/agent/conversations/{conversation_id}/runs/{run_id}/answer` | `video-studio agent answer CONV_ID RUN_ID (--approve\|--deny) [--wait\|--no-wait] [--json]` |
+| `GET /v1/agent/conversations/{conversation_id}/outcomes` | `video-studio agent outcomes list ID [--limit N] [--json]` |
+| `POST /v1/agent/conversations/{conversation_id}/outcomes/{outcome_id}/cancel` | `video-studio agent outcomes cancel CONV_ID OUTCOME_ID [--json]` |
+| `GET /v1/agent/conversations/{conversation_id}/runs` | `video-studio agent runs list ID [--limit N] [--json]`, `video-studio agent runs show CONV_ID RUN_ID [--json]` |
+| `GET /v1/agent/conversations/{conversation_id}/actions` | `video-studio agent actions ID [--run-id RUN_ID] [--limit N] [--json]` |
+| `PUT /v1/agent/conversations/{conversation_id}/grants` | `video-studio agent grants set ID [TOOL...] [--clear] [--json]` |
+| `PUT /v1/agent/conversations/{conversation_id}/tool-modes` | `video-studio agent tool-modes set ID [TOOL=MODE...] [--clear] [--json]` |
+| `GET /v1/agent/tools` | `video-studio agent tools [--conversation ID] [--json]` |
+| `GET /v1/agent/costs` | `video-studio agent costs [--month YYYY-MM] [--json]` |
+| `GET /v1/agent/conversations/{conversation_id}/trace` | `video-studio agent trace ID [--limit N] [--json]` |
+| `GET /v1/agent/memory` | `video-studio agent memory list [--json]` |
+| `POST /v1/agent/memory` | `video-studio agent memory add TEXT... [--json]` |
+| `DELETE /v1/agent/memory/{note_id}` | `video-studio agent memory delete NOTE_ID [--yes] [--json]` |
+| `POST /v1/agent/schedules` | `video-studio agent schedules create --name NAME --prompt PROMPT ... [--json]` |
+| `GET /v1/agent/schedules` | `video-studio agent schedules list [--limit N] [--json]` |
+| `GET /v1/agent/schedules/{schedule_id}` | `video-studio agent schedules show ID [--json]` |
+| `POST /v1/agent/schedules/{schedule_id}/pause` | `video-studio agent schedules pause ID [--json]` |
+| `POST /v1/agent/schedules/{schedule_id}/resume` | `video-studio agent schedules resume ID [--json]` |
+| `POST /v1/agent/schedules/{schedule_id}/cancel` | `video-studio agent schedules delete ID [--yes] [--json]` (alias `cancel`) |
+| `GET /v1/agent/schedules/{schedule_id}/occurrences` | `video-studio agent schedules occurrences ID [--limit N] [--json]` |
+| `GET /v1/agent/alerts` | `video-studio agent alerts list [--unread] [--limit N] [--json]` |
+| `POST /v1/agent/alerts/{alert_id}/read` | `video-studio agent alerts read ID [--json]` |
 
 ## Plan a sequence with production agents
 
@@ -254,7 +591,7 @@ position. The recommended template has a ★ and a yellow border.
 ### 9. Account & settings
 
 Shows the server, the API key masked (`vs_ab…wxyz`), account name, plan and config file path. Change the URL
-(**Local** = `http://localhost:8080`, **Production** = `https://studio.medicalrxlab.com`) and/or paste a new key,
+(**Local** = `http://localhost:8080`, **Production** = `https://studio.aividio.com`) and/or paste a new key,
 then **Save & test**: the app calls `/health` and `GET /v1/jobs` with the new values and saves them only if both
 work (so it also works against servers older than `/v1/account`). An empty key field keeps the saved key. **Log out** (with confirmation) removes the key from the config file
 and keeps the URL.
@@ -584,7 +921,7 @@ video-studio film shot render <GATE_ID> --wait --json
 
 ## Media tools
 
-Run single-purpose media operations (`video-trim`, `clip-merge`, `speed-ramp`, `frame-extract`, `extract-audio`, `audio-separate`, `color-correct`, `video-diff`) through the API or locally in-process with `--local`. This `src/video_studio/tools/` media-processing registry is distinct from `src/video_studio/agent/tools.py` (the conversational LLM agent's tool catalog). See [docs/TOOLS.md](TOOLS.md) for the full catalog.
+Run single-purpose media operations across video (`video-trim`, `clip-merge`, `speed-ramp`, `frame-extract`, `color-correct`, `video-diff`, `bg-remove-video`, `video-mask`, `text-behind-subject`, `video-upscale`, `frame-interpolate`, `object-remove-video`, `talking-photo`), image (`social-resize`, `checkerboard`, `color-extract`, `coordinate-find`, `speech-bubble`, `image-board`, `bg-remove-image`, `bg-remove-product`, `depth-map`, `pose-map`, `bg-extend`, `object-remove`), and audio (`extract-audio`, `audio-separate`, `noise-remove`, `stem-split`, `vocal-remove`, `transcribe`, `tts`, `voice-convert`, `sfx-generate`, `beat-analyze`) through the API or locally in-process with `--local`. This `src/video_studio/tools/` media-processing registry is distinct from `src/video_studio/agent/tools.py` (the conversational LLM agent's tool catalog). See [docs/TOOLS.md](TOOLS.md) for the full catalog.
 
 ```bash
 video-studio tools list --json
@@ -592,9 +929,11 @@ video-studio tools show video-trim --json
 video-studio tools run video-trim --in clip.mp4 --param start_s=1 --param duration_s=5 -o trimmed.mp4 --wait --json
 video-studio tools run extract-audio --in clip.mp4 --param format=wav --local -o out.wav --json
 video-studio tools run clip-merge --in a.mp4 --in b.mp4 --param crossfade_s=0.5 --local -o merged.mp4 --json
+video-studio tools run sfx-generate --param preset=whoosh --local -o whoosh.wav --json
+video-studio tools run beat-analyze --in track.wav --local -o beats.json --json
 ```
 
-`--in` accepts local files (uploaded automatically in remote mode), upload UUIDs, tenant asset names, or public `https://` URLs, and may be repeated with or without explicit `KEY=` prefixes (`--in video_a=a.mp4 --in video_b=b.mp4`). `--param KEY=VALUE` parses JSON literals (numbers, booleans, arrays) with string fallback; `--params` accepts a JSON object or `@file.json`. All `tools` subcommands support `--json` for single-document stdout output and exit non-zero on error.
+`--in` accepts local files (uploaded automatically in remote mode), upload UUIDs, tenant asset names, or public `https://` URLs, and may be repeated with or without explicit `KEY=` prefixes (`--in video_a=a.mp4 --in video_b=b.mp4`); tools with no required media inputs (`checkerboard`, `tts`, `sfx-generate`) omit `--in`. `--param KEY=VALUE` parses JSON literals (numbers, booleans, arrays) with string fallback; `--params` accepts a JSON object or `@file.json`. Pass `--consent-who` / `--consent-scope` for consent-gated tools (`voice-convert`, `talking-photo`) and `--rights` for rights-gated tools (`object-remove`, `object-remove-video`). All `tools` subcommands support `--json` for single-document stdout output and exit non-zero on error.
 
 ## 3D modeling and shots (`model3d`)
 
@@ -654,22 +993,388 @@ video-studio dub create <job_id> --lang fr --voice-match \
   --consent-statement "I grant permission to match my voice for French dubbing" --json
 video-studio dub status <dub_job_id> --wait --json
 ```
+
+## Studio commands (`video-studio studio`)
+
+`video-studio studio` exposes the complete HTTP Studio editing API (`src/video_studio/studio_api.py` and
+`src/video_studio/studio_workflow_api.py`, 34 routes). Every command calls the API through `Client`, supports
+`--json` (one valid JSON document on stdout, nothing else), never prompts when `--yes` is set or stdin is not a TTY,
+and exits non-zero on error.
+
+```bash
+video-studio studio media add interview.mp4 --name "Interview" --folder /calls --json
+video-studio studio transcribe <project-id> --model base --wait --json
+video-studio studio transcript show <project-id> --format json --json
+video-studio studio edits apply <project-id> --delete-words 0:8 --remove-fillers --remove-silences --json
+video-studio studio render start <project-id> --aspect 9:16 --caption-style pop --wait --download ./out --json
+video-studio studio timeline export <project-id> --format otio --output edit.otio --json
+```
+
+### Studio API route coverage
+
+| Route | CLI command |
+|---|---|
+| `POST /v1/studio/media` | `video-studio studio media add FILE [--name NAME] [--folder FOLDER]` (alias `upload`) |
+| `POST /v1/studio/media/import` | `video-studio studio media import URL [--filename NAME] [--name NAME] [--folder FOLDER] [--wait]` |
+| `POST /v1/studio/projects` | `video-studio studio projects create (--upload-id ID \| --job-id ID) [--name NAME] [--folder FOLDER]` |
+| `GET /v1/studio/projects` | `video-studio studio projects list [--folder FOLDER] [--recursive] [--query Q] [--limit N] [--before ISO]` (also `studio media list`) |
+| `GET /v1/studio/project-folders/{folder_id}` | `video-studio studio folders show FOLDER_ID [--cursor CURSOR] [--limit N]` |
+| `GET /v1/studio/folders` | `video-studio studio folders list` |
+| `GET /v1/studio/projects/{project_id}` | `video-studio studio projects show PROJECT_ID` |
+| `POST /v1/studio/projects/{project_id}/compositions` | `video-studio studio compositions create PROJECT_ID --name NAME (--graph-json JSON \| --graph-file FILE \| --clip ASSET_ID[:mute]...) [--wait]` |
+| `GET /v1/studio/projects/{project_id}/markers` | `video-studio studio markers list PROJECT_ID` (alias `show`) |
+| `PUT /v1/studio/projects/{project_id}/markers` | `video-studio studio markers set PROJECT_ID (--markers-json JSON \| --file FILE)` (also `markers add`, `markers clear`) |
+| `GET /v1/studio/projects/{project_id}/sources/{asset_id}` | `video-studio studio media source PROJECT_ID ASSET_ID` |
+| `PATCH /v1/studio/projects/{project_id}` | `video-studio studio projects update PROJECT_ID [--name NAME] [--folder FOLDER]` |
+| `DELETE /v1/studio/projects/{project_id}` | `video-studio studio projects delete PROJECT_ID [--yes]` |
+| `POST /v1/studio/projects/{project_id}/transcribe` | `video-studio studio transcribe PROJECT_ID [--model MODEL] [--language LANG] [--reference-text TEXT \| --reference-file FILE] [--wait]` |
+| `GET /v1/studio/projects/{project_id}/transcript` | `video-studio studio transcript show PROJECT_ID [--format json\|txt\|srt\|vtt] [--edited]` and `studio transcript export PROJECT_ID [--output FILE]` |
+| `POST /v1/studio/projects/{project_id}/edits` | `video-studio studio edits apply PROJECT_ID (...)` (also `edits redo`, `cleanup fillers`, `cleanup silence`, `cleanup all`) |
+| `GET /v1/studio/projects/{project_id}/edits` | `video-studio studio edits list PROJECT_ID` (also used by `edits redo`) |
+| `POST /v1/studio/projects/{project_id}/edits/undo` | `video-studio studio edits undo PROJECT_ID` |
+| `POST /v1/studio/projects/{project_id}/render` | `video-studio studio render start PROJECT_ID [--aspect source\|9:16] [--caption-style STYLE] [--wait] [--download DIR]` (plus `render status JOB_ID`, `render download JOB_ID`) |
+| `POST /v1/studio/projects/{project_id}/compositions/{composition_id}/render` | `video-studio studio compositions render PROJECT_ID COMPOSITION_ID [--wait] [--download DIR]` |
+| `GET /v1/studio/audio-effects` | `video-studio studio audio-effects [--kind music\|sfx] [--limit N]` |
+| `POST /v1/studio/projects/{project_id}/clips` | `video-studio studio clips PROJECT_ID [--count N] [--min-seconds N] [--max-seconds N] [--caption-style STYLE \| --no-captions] [--wait] [--download DIR]` |
+| `POST /v1/studio/projects/{project_id}/cleanup` | `video-studio studio cleanup audio PROJECT_ID [--no-denoise] [--no-eq] [--target-lufs FLOAT] [--wait]` |
+| `POST /v1/studio/projects/{project_id}/revoice` | `video-studio studio revoice PROJECT_ID --from-word N --to-word N --text TEXT [--voice VOICE] [--speed FLOAT] [--wait]` |
+| `GET /v1/studio/projects/{project_id}/timeline` | `video-studio studio timeline show PROJECT_ID [--format otio\|fcpxml\|edl]` and `studio timeline export PROJECT_ID [--output FILE]` |
+| `POST /v1/studio/projects/{project_id}/instructions` | `video-studio studio instructions PROJECT_ID INSTRUCTION... [--render]` |
+| `POST /v1/studio/animations` | `video-studio studio animate TOPIC [--format ...] [--aspect 16:9\|9:16] [--name NAME] [--folder FOLDER] [--wait]` |
+| `GET /v1/studio/usage` | `video-studio studio usage [--days N]` |
+| `GET /v1/studio/capabilities` | `video-studio studio capabilities` |
+| `PUT /v1/studio/projects/{project_id}/editing-workflow` | `video-studio studio workflow start PROJECT_ID --brief BRIEF [--expected-revision N]` and `studio workflow reject PROJECT_ID (--reason TEXT \| --brief TEXT)` |
+| `GET /v1/studio/projects/{project_id}/editing-workflow` | `video-studio studio workflow status PROJECT_ID` |
+| `POST /v1/studio/projects/{project_id}/editing-workflow/stages` | `video-studio studio workflow run PROJECT_ID (--stage STAGE ... \| --stage-json JSON \| --stage-file FILE) [--wait]` |
+| `POST /v1/studio/projects/{project_id}/editing-workflow/stages/{stage}/approve` | `video-studio studio workflow approve PROJECT_ID (look\|motion\|qa) --expected-revision N --artifact-sha256 HASH` |
+| `GET /v1/studio/projects/{project_id}/editing-workflow/previews/{stage_hash}/{name}` | `video-studio studio workflow preview PROJECT_ID STAGE_HASH NAME --output FILE` |
+
+## Core API Parity Commands
+
+All commands below call the HTTP API via `Client`, support `--json` (one JSON document on stdout, nothing else), never prompt in non-TTY / `--yes` / `--no-input` mode, and exit non-zero on error.
+
+### Presets and brand kits (`presets`)
+
+Manage saved production presets and brand kits (`/v1/presets`), then pass `--preset-id` or `--brand-kit-id` to `video-studio make` or `video-studio estimate`:
+
+```bash
+video-studio presets list [--kind preset|brand_kit] [--json]
+video-studio presets show <preset_id> [--json]
+video-studio presets create "Fast Stock" --template minimal --visuals stock --speed 1.1 [--json]
+video-studio presets create "Acme Brand" --kind brand_kit --caption-style neon --primary-color "#112233" --accent-color "#ffaa00" --logo-url "https://cdn.example.com/logo.png" [--json]
+video-studio presets update <preset_id> --name "New Name" --config @preset.json [--json]
+video-studio presets delete <preset_id> --yes [--json]
+```
+
+### Scripts (`scripts`)
+
+Generate or normalize narration sentences via `POST /v1/scripts` without starting a job:
+
+```bash
+video-studio scripts create "How tides work" [--json]
+video-studio scripts create "How tides work" --script-file script.txt [--json]
+```
+
+### Job inspection, edits, and translations (`jobs list`, `jobs show`, `jobs edit`, `jobs translate`)
+
+Inspect a job (`GET /v1/jobs/{id}`), or re-render a finished job with edited captions (`POST /v1/jobs/{id}/edits`) or translated captions (`POST /v1/jobs/{id}/translations`):
+
+```bash
+video-studio jobs list --limit 20 [--before ISO] [--json]
+video-studio jobs show <job_id> [--download] [--out videos] [--json]
+video-studio jobs edit <job_id> --caption "0=New opening line" --caption "2=Fixed typo" [--watch] [--json]
+video-studio jobs edit <job_id> --edits-file edits.json [--json]
+video-studio jobs translate <job_id> --language es [--captions-file es.txt] [--hook "Mira esto"] [--watch] [--json]
+```
+
+### Batches (`batches show`)
+
+Inspect a batch campaign and every job in it (`GET /v1/batches/{batch_id}`):
+
+```bash
+video-studio batches show <batch_id> [--json]
+```
+
+### Voicebox (`voicebox`)
+
+Configure, inspect, test, or disconnect a tenant-hosted Voicebox server (`/v1/integrations/voicebox`):
+
+```bash
+video-studio voicebox show [--json]
+video-studio voicebox set https://voicebox.example.com --token-env VOICEBOX_TOKEN [--json]
+video-studio voicebox set https://voicebox.example.com --clear-token [--json]
+video-studio voicebox test [--json]
+video-studio voicebox delete --yes [--json]
+```
+
+### Billing (`billing`)
+
+Create Stripe checkout and customer portal URLs (`/v1/billing/checkout`, `/v1/billing/portal`). Prints the URL and never opens a browser when `--no-input`, `--json`, or non-TTY (pass `--open` in an interactive TTY to open in your browser):
+
+```bash
+video-studio billing checkout --plan pro [--open] [--no-input] [--json]
+video-studio billing portal [--open] [--no-input] [--json]
+```
+
+### Remote clip suggestions (`clips suggest`)
+
+Score clip windows against the HTTP API (`POST /v1/clips/suggest`) from an SRT file, inline SRT text, or JSON segments file:
+
+```bash
+video-studio clips suggest talk.srt --min 20 --max 60 --count 5 [--json]
+video-studio clips suggest --segments-file segments.json --count 3 [--json]
+```
+
+### Dry-run job estimation (`estimate` and `make --dry-run`)
+
+Validate a job request and estimate quota, expected duration, and provider cost (`POST /v1/jobs/estimate`) without creating a job. `make` also accepts `--preset-id`, `--brand-kit-id`, `--webhook-url`, `--dry-run`, and `--json`:
+
+```bash
+video-studio estimate "How tides work" --preset-id <id> --brand-kit-id <id> [--json]
+video-studio make "How tides work" --preset-id <id> --brand-kit-id <id> --webhook-url https://hooks.example.com/done --dry-run [--json]
+```
+
+### Core API route -> CLI coverage
+
+| Method & Route | CLI Command |
+|---|---|
+| `GET /health`, `GET /ready` | `video-studio doctor` |
+| `GET /v1/account` | `video-studio account [--json]` |
+| `GET /v1/analytics` | `video-studio stats [--days N]` |
+| `GET /v1/keys`, `POST /v1/keys`, `POST /v1/keys/{id}/revoke`, `POST /v1/keys/{id}/rotate` | `video-studio keys list\|create\|revoke\|rotate` |
+| `POST /v1/jobs` | `video-studio make` (`--preset-id`, `--brand-kit-id`, `--webhook-url`, `--dry-run`, `--json`), `video-studio caption` |
+| `POST /v1/jobs/estimate` | `video-studio estimate [--json]`, `video-studio make --dry-run [--json]` |
+| `GET /v1/jobs` | `video-studio jobs`, `video-studio jobs list [--json]` |
+| `GET /v1/jobs/{job_id}` | `video-studio jobs show <job_id> [--download] [--json]`, `video-studio watch`, `video-studio show` |
+| `POST /v1/jobs/{job_id}/cancel` | `video-studio cancel` |
+| `POST /v1/jobs/{job_id}/purge` | `video-studio purge` |
+| `GET /v1/jobs/{job_id}/files` | `video-studio show`, `video-studio watch --download` |
+| `POST /v1/jobs/{job_id}/edits` | `video-studio jobs edit <job_id> [--json]` |
+| `POST /v1/jobs/{job_id}/translations` | `video-studio jobs translate <job_id> --language CODE [--json]` |
+| `POST /v1/jobs/{job_id}/exports` | `video-studio export <job_id> --preset ...` |
+| `POST /v1/scripts` | `video-studio scripts create <topic> [--json]` |
+| `POST /v1/batches` | `video-studio batch <file>` |
+| `GET /v1/batches/{batch_id}` | `video-studio batches show <batch_id> [--json]` |
+| `GET /v1/presets` | `video-studio presets list [--kind ...] [--json]` |
+| `POST /v1/presets` | `video-studio presets create <name> [--json]` |
+| `GET /v1/presets/{preset_id}` | `video-studio presets show <preset_id> [--json]` |
+| `PATCH /v1/presets/{preset_id}` | `video-studio presets update <preset_id> [--json]` |
+| `DELETE /v1/presets/{preset_id}` | `video-studio presets delete <preset_id> --yes [--json]` |
+| `POST /v1/clips/suggest` | `video-studio clips suggest <srt> [--json]` |
+| `GET /v1/integrations/voicebox` | `video-studio voicebox show [--json]` |
+| `PUT /v1/integrations/voicebox` | `video-studio voicebox set <url> [--json]` |
+| `DELETE /v1/integrations/voicebox` | `video-studio voicebox delete --yes [--json]` |
+| `POST /v1/integrations/voicebox/test` | `video-studio voicebox test [--json]` |
+| `POST /v1/billing/checkout` | `video-studio billing checkout --plan pro\|business [--json]` |
+| `POST /v1/billing/portal` | `video-studio billing portal [--json]` |
+| `POST /v1/experiments`, `POST /v1/experiments/{id}/observations`, `GET /v1/experiments/{id}` | `video-studio experiment create\|record\|show` |
+| `GET /v1/recommendations` | `video-studio recommend` |
+| `GET /v1/templates`, `GET /v1/transitions`, `GET /v1/visuals`, `GET /v1/voices`, `GET /v1/voices/{id}/preview` | `video-studio templates`, `transitions`, `visuals`, `voices` |
+
+## Creative remote commands (`creative remote`)
+
+Publish immutable element revisions, resolve typed overrides, estimate quota, and queue or wait on creative renders and data-bound batches on the connected Studio server. Every `creative remote` subcommand accepts `--json`.
+
+```bash
+video-studio creative remote upload manifest.json --json
+video-studio creative remote elements --library-id brand --limit 25 --json
+video-studio creative remote element brand card 1 --json
+video-studio creative remote resolve brand card 1 --sha256 <64-hex> --values @values.json --json
+video-studio creative remote estimate render-request.json --json
+video-studio creative remote render render-request.json --idempotency-key r1 --wait --json
+video-studio creative remote batch batch-request.json --idempotency-key b1 --wait --json
+video-studio creative remote batches --limit 20 --json
+video-studio creative remote status <batch-id> --json
+video-studio creative remote cancel <batch-id> --json
+```
+
+With `--wait`, `render` and `batch` poll until terminal state (`--poll-interval` default `2.0` s, `--timeout` default `3600` s). Pass `--json` alongside `--wait` to stream one JSON object per progress update (JSON lines / NDJSON) ending with `{"event": "final", ...}`. Failed, cancelled, or timed-out runs exit non-zero.
+
+### Creative route coverage
+
+| Method & Route | CLI Command |
+|---|---|
+| `POST /v1/creative/elements` | `video-studio creative remote upload <manifest.json> [--json]` |
+| `GET /v1/creative/elements` | `video-studio creative remote elements [--library-id ID] [--offset N] [--limit N] [--json]` |
+| `GET /v1/creative/elements/{library_id}/{design_id}/{revision}` | `video-studio creative remote element <library_id> <design_id> <revision> [--json]` |
+| `POST /v1/creative/elements/{library_id}/{design_id}/{revision}/resolve` | `video-studio creative remote resolve <library_id> <design_id> <revision> (--sha256 HEX [--values JSON_OR_@FILE] \| --request FILE) [--json]` |
+| `POST /v1/creative/renders` | `video-studio creative remote render <request.json> --idempotency-key KEY [--wait] [--poll-interval S] [--timeout S] [--json]` |
+| `POST /v1/creative/renders/estimate` | `video-studio creative remote estimate <request.json> [--json]` |
+| `POST /v1/creative/batches` | `video-studio creative remote batch <request.json> --idempotency-key KEY [--wait] [--poll-interval S] [--timeout S] [--json]` |
+| `GET /v1/creative/batches` | `video-studio creative remote batches [--limit N] [--before ISO] [--json]` |
+| `GET /v1/creative/batches/{batch_id}` | `video-studio creative remote status <batch_id> [--json]` |
+| `POST /v1/creative/batches/{batch_id}/cancel` | `video-studio creative remote cancel <batch_id> [--json]` |
+
+## Uploads (`uploads`)
+
+Manage resumable chunked uploads (`/v1/uploads`) and signed direct PUT transfers (`/v1/studio/import-uploads/...`, `/v1/studio/drive-media/uploads/...`).
+
+```bash
+video-studio uploads list --limit 20 --json
+video-studio uploads show <upload-id> --json
+video-studio uploads add interview.mp4 --json
+video-studio uploads add interview.mp4 --resume <upload-id> --json
+video-studio uploads put "<signed-upload-url>" interview.mp4 --retries 5 --json
+video-studio uploads delete <upload-id> --yes --json
+```
+
+`uploads put` streams the file as `application/octet-stream` with exact `Content-Length`, omits the `Authorization` header (signed URL capability), and retries transient network/5xx/409 interruptions with exponential backoff.
+
+### Uploads route coverage
+
+| Method & Route | CLI Command |
+|---|---|
+| `POST /v1/uploads` | `video-studio uploads add <file> [--json]` |
+| `GET /v1/uploads` | `video-studio uploads list [--limit N] [--json]` |
+| `GET /v1/uploads/{upload_id}` | `video-studio uploads show <upload_id> [--json]` |
+| `PATCH /v1/uploads/{upload_id}` | `video-studio uploads add <file> [--resume <upload_id>] [--json]` |
+| `POST /v1/uploads/{upload_id}/complete` | `video-studio uploads add <file> [--resume <upload_id>] [--json]` |
+| `DELETE /v1/uploads/{upload_id}` | `video-studio uploads delete <upload_id> [--yes] [--json]` |
+| `PUT /v1/studio/import-uploads/{job_id}/{artifact_id}` | `video-studio uploads put <upload_url> <file> [--retries N] [--json]` |
+| `PUT /v1/studio/drive-media/uploads/{job_id}/{artifact_id}` | `video-studio uploads put <upload_url> <file> [--retries N] [--json]` |
+
+## Studio publish & media adapter (`publish-adapter`)
+
+Drive the Studio publish & media compatibility adapter endpoints from the CLI. Wire-level HTTP routes (`/v1/descript/*` and `/v1/studio/*`) are preserved while exposing a neutral AIVIDIO CLI surface. All commands support `--json`; long-running job commands also support `--wait` (streaming JSON lines with `--wait --json`).
+
+```bash
+video-studio publish-adapter status --json
+video-studio publish-adapter projects list --sort updated_at --limit 20 --json
+video-studio publish-adapter projects show <project-id> --json
+video-studio publish-adapter search "interview" --type project --match content --json
+video-studio publish-adapter jobs list --type import/project_media --json
+video-studio publish-adapter jobs show <job-id> --wait --json
+video-studio publish-adapter jobs cancel <job-id> --yes --json
+video-studio publish-adapter import project --project-name "Field study" --file interview.mp4=./interview.mp4 --upload --wait --json
+video-studio publish-adapter import drive --rights customer-owned --file clips/a.mp4=./a.mp4 --upload --wait --json
+video-studio publish-adapter drive folder <folder-id> --json
+video-studio publish-adapter drive import-assets <job-id> --json
+video-studio publish-adapter drive asset <asset-id> --json
+video-studio publish-adapter drive download <asset-id> --out ./a.mp4 --json
+video-studio publish-adapter agent models --json
+video-studio publish-adapter agent run --project-id <project-id> --prompt "Remove filler words" --wait --json
+video-studio publish-adapter export transcript <project-id> --format srt --out transcript.srt --json
+video-studio publish-adapter publish create <project-id> --media-type Video --resolution 1080p --access-level unlisted --wait --json
+video-studio publish-adapter publish private <project-id> --render-job-id <job-id> --json
+video-studio publish-adapter publish show <slug> --json
+video-studio publish-adapter publish shared <slug> --json
+video-studio publish-adapter publish download <slug> --token <token> --out out.mp4 [--shared] [--captions] --json
+video-studio publish-adapter publish playback <slug> <revision> --out out.mp4 [--shared] [--captions] --json
+video-studio publish-adapter handoff issue --partner-drive-id <uuid> --uri https://media.example.com/clip.mp4 --json
+video-studio publish-adapter handoff preview <nonce> --json
+video-studio publish-adapter handoff redeem <nonce> --drive-id <uuid> --folder /inbox --json
+```
+
+### Publish adapter route coverage
+
+| Method & Route | CLI Command |
+|---|---|
+| `GET /v1/descript/status` | `video-studio publish-adapter status [--json]` |
+| `GET /v1/descript/projects` | `video-studio publish-adapter projects list [filters...] [--json]` |
+| `GET /v1/descript/projects/{project_id}` | `video-studio publish-adapter projects show <project_id> [--json]` |
+| `GET /v1/descript/search` | `video-studio publish-adapter search <query> [--type ...] [--match ...] [--json]` |
+| `GET /v1/descript/jobs` | `video-studio publish-adapter jobs list [--project-id ID] [--type TYPE] [--json]` |
+| `GET /v1/descript/jobs/{job_id}` | `video-studio publish-adapter jobs show <job_id> [--wait] [--json]` |
+| `DELETE /v1/descript/jobs/{job_id}` | `video-studio publish-adapter jobs cancel <job_id> [--yes] [--json]` |
+| `POST /v1/descript/jobs/import/project_media` | `video-studio publish-adapter import project [--request FILE \| --url/--file/--composition ...] [--upload] [--wait] [--json]` |
+| `POST /v1/descript/jobs/import/drive_media` | `video-studio publish-adapter import drive --rights RIGHTS [--request FILE \| --url/--file ...] [--upload] [--wait] [--json]` |
+| `GET /v1/studio/drive-media/folders/{folder_id}` | `video-studio publish-adapter drive folder <folder_id> [--json]` |
+| `GET /v1/studio/drive-media/imports/{job_id}/assets` | `video-studio publish-adapter drive import-assets <job_id> [--json]` |
+| `GET /v1/studio/drive-media/assets/{asset_id}` | `video-studio publish-adapter drive asset <asset_id> [--json]` |
+| `GET /v1/studio/drive-media/assets/{asset_id}/content` | `video-studio publish-adapter drive download <asset_id> --out PATH [--json]` |
+| `GET /v1/descript/agent/models` | `video-studio publish-adapter agent models [--json]` |
+| `POST /v1/descript/jobs/agent` | `video-studio publish-adapter agent run --prompt TEXT (--project-id ID \| --project-name NAME) [--wait] [--json]` |
+| `POST /v1/descript/export/transcript` | `video-studio publish-adapter export transcript <project_id> --format FMT [--out PATH] [--json]` |
+| `POST /v1/descript/jobs/publish` | `video-studio publish-adapter publish create <project_id> [--media-type ...] [--resolution ...] [--access-level ...] [--wait] [--json]` |
+| `POST /v1/studio/projects/{project_id}/private-publications` | `video-studio publish-adapter publish private <project_id> --render-job-id JOB_ID [--json]` |
+| `GET /v1/descript/published_projects/{publishedProjectSlug}` | `video-studio publish-adapter publish show <slug> [--json]` |
+| `GET /v1/studio/published/{slug}/media/{token}` | `video-studio publish-adapter publish download <slug> --token TOKEN --out PATH [--captions] [--json]` |
+| `GET /v1/studio/shared/{slug}` | `video-studio publish-adapter publish shared <slug> [--json]` |
+| `GET /v1/studio/shared/{slug}/media/{token}` | `video-studio publish-adapter publish download <slug> --token TOKEN --shared --out PATH [--captions] [--json]` |
+| `GET /v1/studio/shared/{slug}/playback/{revision}` | `video-studio publish-adapter publish playback <slug> <revision> --shared --out PATH [--captions] [--json]` |
+| `GET /v1/studio/published/{slug}/playback/{revision}` | `video-studio publish-adapter publish playback <slug> <revision> --out PATH [--captions] [--json]` |
+| `POST /v1/descript/edit_in_descript/schema` | `video-studio publish-adapter handoff issue [--request FILE \| --partner-drive-id ID --uri URL] [--json]` |
+| `POST /v1/studio/partner-handoffs/preview` | `video-studio publish-adapter handoff preview <nonce> [--json]` |
+| `POST /v1/studio/partner-handoffs/import` | `video-studio publish-adapter handoff redeem <nonce> --drive-id ID [--folder PATH] [--json]` |
+## Misc API
+
+Machine-friendly HTTP CLI commands covering `fish_agent_api.py`, `catalog_api.py`, `clips_api.py`, and `graphql_api.py` (implemented in `src/video_studio/cli_misc_api.py`). Every command calls the live HTTP API through `Client`, supports `--json` (a single JSON document on stdout), never prompts interactively, and exits non-zero on error.
+
+```bash
+video-studio fish-agent api-status --json
+video-studio fish-agent session --timezone America/New_York --json
+video-studio fish-agent action list_jobs --args '{"limit": 5}' --json
+video-studio research "How ocean tides work" --mode auto --json
+video-studio catalog models --wired-only --json
+video-studio catalog types --json
+video-studio catalog show shorts --json
+video-studio catalog make-like shorts --topic "How bees make honey" --json
+video-studio clip-suggest --srt talk.srt --min-seconds 20 --max-seconds 60 --count 5 --json
+video-studio graphql '{ account { plan } }' --json
+```
+
+### Coverage table
+
+| Source module | HTTP route | CLI command | Client method |
+|---|---|---|---|
+| `fish_agent_api.py` | `GET /v1/fish-agent/status` | `video-studio fish-agent api-status [--json]` | `fish_agent_status()` |
+| `fish_agent_api.py` | `POST /v1/fish-agent/session` | `video-studio fish-agent session [--agent-id ID] [--timezone TZ] [--show-token] [--json]` | `fish_agent_session()` |
+| `fish_agent_api.py` | `POST /v1/fish-agent/action` | `video-studio fish-agent action ACTION [--args JSON \| --args-file FILE] [--confirm \| --yes] [--json]` | `fish_agent_action()` |
+| `fish_agent_api.py` | `POST /v1/research` | `video-studio research TOPIC [--mode auto\|general\|medical] [--json]` | `research()` |
+| `fish_agent_api.py` | `POST /v1/fish-agent/webhooks/inbound` | `video-studio fish-agent webhook-inbound [--payload JSON \| --payload-file FILE] [--from-number N] [--to-number N] [--channel CH] [--session-id ID] [--signature SIG \| --secret-stdin \| --webhook-secret-env VAR \| --webhook-secret SECRET] [--json]` | `fish_agent_webhook_inbound()` |
+| `fish_agent_api.py` | `POST /v1/fish-agent/webhooks/events` | `video-studio fish-agent webhook-events [--payload JSON \| --payload-file FILE] [--event-id ID] [--event-type TYPE] [--session-id ID] [--channel CH] [--signature SIG \| --secret-stdin \| --webhook-secret-env VAR \| --webhook-secret SECRET] [--json]` | `fish_agent_webhook_events()` |
+| `fish_agent_api.py` | `GET /fish-agent/preview` | `video-studio fish-agent preview-page [--out FILE] [--json]` | `fish_agent_preview_page()` |
+| `fish_agent_api.py` | `POST /fish-agent/preview/session` | `video-studio fish-agent preview-session [--agent-id ID] [--timezone TZ] [--csrf TOKEN] [--cookie COOKIE] [--show-token] [--json]` | `fish_agent_preview_session()` |
+| `fish_agent_api.py` | `GET /fish-agent/preview/feed` | `video-studio fish-agent preview-feed [--csrf TOKEN] [--cookie COOKIE] [--json]` | `fish_agent_preview_feed()` |
+| `catalog_api.py` | `GET /v1/catalog/models` | `video-studio catalog models [--wired-only] [--json]` | `catalog_models()` |
+| `catalog_api.py` | `GET /v1/catalog/types` | `video-studio catalog types [--json]` | `catalog_types()` |
+| `catalog_api.py` | `GET /v1/catalog/types/{id}` | `video-studio catalog show ID [--json]` | `catalog_type()` |
+| `catalog_api.py` | `POST /v1/catalog/types/{id}/make-like` | `video-studio catalog make-like ID [--topic TEXT] [--json]` | `make_like()` |
+| `clips_api.py` | `POST /v1/clips/suggest` | `video-studio clip-suggest (--srt FILE \| --srt-text TEXT \| --segments-file FILE \| --segments JSON) [--min-seconds 20] [--max-seconds 60] [--count 5] [--json]` | `suggest_clips()` |
+| `graphql_api.py` | `POST /v1/graphql` | `video-studio graphql [QUERY] [--query TEXT \| --query-file FILE] [--variables JSON \| --variables-file FILE] [--operation-name NAME] [--json]` | `graphql()` |
+
+Security notes:
+
+- `fish-agent session` and `fish-agent preview-session` mask bearer session tokens in terminal table output by default; pass `--show-token` to display the unredacted token (or `--json` for machine output).
+- `fish-agent webhook-inbound` and `fish-agent webhook-events` accept the HMAC signing secret via `--secret-stdin`, `--webhook-secret-env VAR`, or the `VS_FISH_WEBHOOK_SECRET` environment variable (preferred). Passing `--webhook-secret` in argv emits a warning on stderr.
+
+## Command catalog (`video-studio commands`)
+
+Agents can discover every CLI command path, argument schema, global flag, semantic exit code, and usage example without parsing `--help` text (implemented in `src/video_studio/cli_catalog.py`). The command introspects the live `argparse` tree locally and requires no API credentials.
+
+```bash
+video-studio commands                         # Rich table of every command
+video-studio commands --json                  # single JSON catalog document on stdout
+video-studio commands --group studio --json   # filter catalog to one top-level group
+video-studio commands --markdown              # print full docs/CLI_REFERENCE.md to stdout
+video-studio commands --markdown --write      # regenerate docs/CLI_REFERENCE.md in place
+video-studio commands --markdown --check      # exit non-zero if docs/CLI_REFERENCE.md is stale
+video-studio commands --json --out cli.json   # save the JSON catalog to a file
+```
+
+The same catalog powers the CLI section of `GET /llms.txt` (`src/video_studio/llms.py`), the `cli_catalog` MCP resource (`video-studio://cli/catalog` in `src/video_studio/mcp_server.py`), and the auto-generated full reference in [`docs/CLI_REFERENCE.md`](CLI_REFERENCE.md).
+
 ## Stream live job events
 
 `video-studio jobs events <job_id>` opens the server's Server-Sent Events stream (`GET /v1/jobs/{id}/events`) and
-follows stage, progress, and terminal transitions without polling.
+follows stage, progress, and terminal transitions without polling. Global flags (`--json`, `--quiet`, `--url`,
+`--api-key`, `--timeout`) work before or after the subcommand.
 
 ```bash
 video-studio jobs events <job_id>                             # live stage/progress line
 video-studio jobs events <job_id> --json                      # NDJSON: one JSON event object per line on stdout
+video-studio --json jobs events <job_id>                      # same, using the global --json flag
+video-studio jobs events <job_id> --quiet                     # wait silently and exit with the terminal status code
 video-studio jobs events <job_id> --from-event-id 1700-0      # resume via Last-Event-ID
 video-studio jobs events <job_id> --json --from-event-id 1700-0 | jq -c '{stage,progress,status}'
 ```
 
 - **Human mode** shows a single live-updating line with status icon, job ID prefix, status, current stage, progress
   percentage, elapsed time, and stage detail or failure reason.
-- **`--json` mode** writes NDJSON (one compact JSON object per line, flushed immediately) to stdout and sends all
-  errors to stderr, skipping SSE `: heartbeat` comments. Successful HTTP requests do not write access logs to stderr.
+- **`--json` mode** writes NDJSON (one compact JSON object per line, flushed immediately) to stdout and structured
+  JSON error envelopes (`{"error":{...}}`) to stderr, skipping SSE `: heartbeat` comments. Successful HTTP requests do
+  not write access logs to stderr.
+- **`--quiet` mode** suppresses the live spinner and exits with the job's terminal status code (or semantic error code).
 - **`--from-event-id ID`** sends the `Last-Event-ID` header so the server replays missed events from its bounded Redis
   stream before switching to live updates.
 
@@ -678,16 +1383,17 @@ video-studio jobs events <job_id> --json --from-event-id 1700-0 | jq -c '{stage,
 | Exit code | Meaning |
 |---|---|
 | `0` | Job reached `succeeded` |
-| `1` | Job reached `failed`, the stream ended before a terminal state, or an HTTP/transport error occurred |
+| `1` | Job reached `failed`, or the stream ended before a terminal state (`code: "stream_ended"`) |
+| `3`–`9` | Standard semantic CLI error codes (auth `3`, not found `4`, conflict `5`, rate limited `6`, validation `7`, server/network `8`, timeout `9`) |
 | `10` | Job reached `cancelled` |
 | `130` | Interrupted by user (`Ctrl-C`) |
 
 ### SSE-preferred waiting on `make` and `export`
 
 `video-studio make --wait` and `video-studio export --wait` (the default; pass `--no-wait` to return immediately after
-queueing) prefer `GET /v1/jobs/{id}/events` when the server supports it and automatically fall back to polling
-`GET /v1/jobs/{id}` when the endpoint is unavailable (`404`, `405`, `406`, `501`, `502`, `503`, `504`) or if the stream
-closes before the job finishes.
+queueing) prefer `GET /v1/jobs/{id}/events` when the server supports it (in both human and `--json`/`--quiet` modes)
+and automatically fall back to polling `GET /v1/jobs/{id}` when the endpoint is unavailable (`404`, `405`, `406`, `501`,
+`502`, `503`, `504`) or if the stream closes before the job finishes.
 
 ## Dead-letter queue (`dlq`)
 
@@ -705,4 +1411,120 @@ video-studio dlq requeue <job_id> [--reason TEXT] [--yes] [--json]
 - `--json` emits one compact JSON document on stdout and nothing else; errors go to stderr with a non-zero exit code.
 - `dlq requeue` never prompts when `--yes`, `--json`, or a non-TTY stdin is used.
 
+## Budget & recovery (`video-studio budget`)
 
+Inspect persistent provider budget reservations, per-job and per-tenant caps, and reconcile unknown outcomes over the HTTP API (`GET /v1/budget/...`, `POST /v1/budget/reservations/{id}/reconcile`). Every subcommand supports `--json` for single-document machine output and never prompts in non-TTY mode or with `--yes`.
+
+```bash
+video-studio budget summary --month 2026-12 --json
+video-studio budget list --state uncertain --provider replicate --json
+video-studio budget show <reservation-id> --json
+video-studio budget reconcile <reservation-id> --usd 0.003 --note "confirmed on provider console" --yes --json
+video-studio budget reconcile <reservation-id> --release --note "confirmed unbilled" --yes --json
+video-studio account spend --json
+video-studio account spend --month 2026-12 --json
+```
+
+Use `video-studio account spend [--month YYYY-MM] [--json]` (`GET /v1/account/spend`) to inspect unified monthly USD spend across provider reservations, conversational agent LLM calls, and priced Studio usage against the plan's configured spend cap (`VS_SPEND_CAP_<PLAN>_MONTHLY_USD`, `VS_SPEND_CAP_MODE=warn|enforce`), alongside active synchronous CPU subprocess concurrency (`max_concurrent_cpu_ops`). Unconfigured plan caps and studio unit prices return `null` with a `reason`.
+
+See [docs/BUDGET_RECOVERY.md](BUDGET_RECOVERY.md) for the reservation lifecycle, concurrency locking, crash recovery, and what existing components were reused.
+
+Budget recovery keeps unknown OpenRouter and Replicate calls charged until the provider result is confirmed.
+A restart does not resend an unknown paid call. Use `budget list --state uncertain --json`, then inspect
+`budget show <reservation-id> --json`. Use `budget reconcile --release` only after confirming no charge.
+See [Budget recovery](BUDGET_RECOVERY.md) for restart limits and estimate-overage alerts.
+
+## Self-serve signup, email login, and billing
+
+Create an account, sign in by email (minting an API key automatically), inspect subscription status, or launch Stripe Checkout from the terminal:
+
+```bash
+video-studio signup --url https://aividio.com --email you@example.com --password-stdin --yes
+video-studio login --url https://aividio.com --email you@example.com --password-stdin --yes
+video-studio account                      # shows plan, billing status, limits, and usage (or payment URL if unpaid)
+video-studio auth me --json
+video-studio auth verify-email --token <token> --json
+video-studio auth reset-request --email you@example.com --json
+video-studio auth reset-confirm --token <token> --password-stdin --yes --json
+video-studio billing plans --json
+video-studio billing status --json
+video-studio billing checkout --plan pro --json
+video-studio billing portal --json
+video-studio logout --yes --json
+```
+
+Every auth and billing command accepts `--json` for single-document machine output on stdout and `--yes` for non-interactive runs (never prompts when `--yes` or non-TTY; pass `--password`, `--password-stdin`, or `VS_PASSWORD`). API-key login (`video-studio login --url <url> --key <key>`) remains available for agents. See [BILLING.md](BILLING.md) for Stripe configuration and webhook details.
+
+## Parallel chunk render benchmark (`renders benchmark`)
+
+`video-studio renders benchmark` calls `POST /v1/creative/renders/benchmark` to compare serial 1-chunk vs parallel
+frame-range chunk Chromium rendering and verify decoded frame-hash parity across chunk seams (see
+[PARALLEL_RENDER.md](PARALLEL_RENDER.md)).
+
+```bash
+video-studio renders benchmark --json
+video-studio renders benchmark --width 1080 --height 1920 --fps 30 --duration 10 --chunk-frames 75 --concurrency 4 --json
+```
+
+- `--json` (or `--format json` / `--format jsonl`) emits machine-readable output on stdout (`serial_elapsed_s`,
+  `parallel_elapsed_s`, `concat_elapsed_s`, `speedup`, `frame_count_match`, `frame_hashes_identical`, `seam_frames`,
+  `seam_hashes_identical`) and writes structured errors to stderr.
+- Never prompts (`--yes` is accepted as a no-op for non-interactive automation); returns semantic non-zero exit codes
+  on API or transport errors.
+
+## Ingest transforms (`video-studio ingest`)
+
+Transcode a tenant-owned ready upload or a public HTTPS URL into durable Serve renditions (CFR proxy MP4, PCM WAV audio, thumbnail, and/or contact-sheet sprite):
+
+```bash
+video-studio ingest transform --upload-id <upload-id> --cfr-proxy --fps 30 --extract-audio --thumbnail --contact-sheet --json
+video-studio ingest transform --url https://media.example.com/clip.mp4 --cfr-proxy --retention-ttl-s 86400 --json
+```
+
+## Durable Serve asset registry (`video-studio serve`)
+
+List, inspect, look up by render ID, and delete durable hosted assets (metadata, codec, dimensions, SHA-256, signed/CDN URLs, and retention TTL):
+
+```bash
+video-studio serve list [--kind render|cfr_proxy|audio|thumbnail|contact_sheet] [--job-id <id>] [--json]
+video-studio serve show <asset-id> --json
+video-studio serve render <render-id> --json
+video-studio serve delete <asset-id> --yes --json
+```
+
+## Tenant delivery destinations (`video-studio destinations`)
+
+Configure tenant-owned encrypted external delivery destinations (`s3`, `r2`, `gcs`, `azure_blob`, `mux`, `vimeo`, `http_push`) referenced in `RenderSpec.output.destinations[]`, inspect durable delivery receipts, and retry transient failures:
+
+```bash
+video-studio destinations create prod-s3 --kind s3 --bucket my-renders --region us-east-1 --credentials '{"access_key_id":"...","secret_access_key":"..."}' --json
+video-studio destinations list [--kind s3] --json
+video-studio destinations show <destination-id> --json
+video-studio destinations update <destination-id> --no-enabled --json
+video-studio destinations deliveries <destination-id> --json
+video-studio destinations delivery <delivery-id> --json
+video-studio destinations retry <delivery-id> --json
+video-studio destinations delete <destination-id> --yes --json
+```
+
+Every `ingest`, `serve`, and `destinations` command supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / non-TTY is active, and exits with semantic non-zero codes on error. See [DESTINATIONS.md](DESTINATIONS.md) for full details.
+
+## Parameterized render templates (`video-studio render-templates`)
+
+Manage tenant-scoped reusable `RenderSpec` blueprints with typed `{{merge}}` variables and stamp single or batch renders over the HTTP API (`/v1/render-templates`):
+
+```bash
+video-studio render-templates list [--limit 50] [--offset 0] [--json]
+video-studio render-templates create blueprint.json --name "Promo Short" [--description TEXT] [--vars-file vars.json] [--json]
+video-studio render-templates show <template_id> [--json]
+video-studio render-templates update <template_id> [--name NAME] [--description TEXT] [--spec blueprint.json] [--vars-file vars.json] [--json]
+video-studio render-templates delete <template_id> [--yes] [--json]
+video-studio render-templates preview <template_id> [--var KEY=VAL ...] [--vars-file vars.json] [--vars-json '{}'] [--json]
+video-studio render-templates render <template_id> [--var KEY=VAL ...] [--idempotency-key KEY] [--wait] [--download out.mp4] [--json]
+video-studio render-templates batch <template_id> rows.json [--format json|csv] [--name TEXT] [--strict] [--idempotency-key KEY] [--json]
+```
+
+- Every command calls the live HTTP API via `Client` and supports `--json` (single JSON document on stdout, non-zero exit on error).
+- `delete` never prompts when `--yes`, `--json`, or non-TTY stdin is used.
+- `preview` exits `7` when the merged `RenderSpec` fails validation.
+- See [docs/RENDER_TEMPLATES.md](RENDER_TEMPLATES.md) and [docs/RENDER_SPEC.md](RENDER_SPEC.md) for variable types (`string`, `integer`, `number`, `boolean`, `color`, `uuid`), idempotency, and v2 FX fields.

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from video_studio.config import Settings
-from video_studio.db import AgentLedgerEntry, session_scope, utcnow
+from video_studio.db import AgentLedgerEntry, Tenant, session_scope, utcnow
 
 _LOCK_KEY = 0x5653_4147  # "VSAG": serializes every reservation in this deployment.
 MICROS = 1_000_000
@@ -30,6 +30,25 @@ class ReconcileRefused(Exception):
 
 class BudgetRefused(Exception):
     """Not enough budget is left for this call. str() is safe to show the tenant."""
+
+
+class TenantSpendCapRefused(BudgetRefused):
+    """Unified monthly USD spend cap for this tenant's plan has been reached."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after_s: int,
+        used_usd: float,
+        cap_usd: float,
+        plan: str,
+    ) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
+        self.used_usd = used_usd
+        self.cap_usd = cap_usd
+        self.plan = plan
 
 
 @dataclass(frozen=True)
@@ -103,14 +122,24 @@ def month_start(now: datetime) -> datetime:
 
 def spent_micros(db: Session, now: datetime, tenant_id: uuid.UUID | None = None) -> int:
     """Charged this calendar month, for the deployment or one tenant, counting open and uncertain reservations."""
-    query = select(_charged()).where(AgentLedgerEntry.created_at >= month_start(now))
+    query = select(_charged()).where(
+        AgentLedgerEntry.entry_kind == "agent",
+        AgentLedgerEntry.created_at >= month_start(now),
+    )
     if tenant_id is not None:
         query = query.where(AgentLedgerEntry.tenant_id == tenant_id)
     return int(db.scalar(query))
 
 
 def run_charged_micros(db: Session, run_id: uuid.UUID) -> int:
-    return int(db.scalar(select(_charged()).where(AgentLedgerEntry.run_id == run_id)))
+    return int(
+        db.scalar(
+            select(_charged()).where(
+                AgentLedgerEntry.entry_kind == "agent",
+                AgentLedgerEntry.run_id == run_id,
+            )
+        )
+    )
 
 
 def reserve(settings: Settings, tenant_id: uuid.UUID, run_id: uuid.UUID, amount: int) -> uuid.UUID:
@@ -118,6 +147,7 @@ def reserve(settings: Settings, tenant_id: uuid.UUID, run_id: uuid.UUID, amount:
     now = utcnow()
     with session_scope() as db:
         db.execute(select(func.pg_advisory_xact_lock(_LOCK_KEY)))
+        db.execute(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update()).scalar_one_or_none()
         if amount and run_charged_micros(db, run_id) + amount > to_micros(settings.agent_max_usd_per_run):
             raise BudgetRefused("this request reached its spending limit")
         if amount and spent_micros(db, now) + amount > to_micros(settings.agent_monthly_budget_usd):
@@ -125,7 +155,29 @@ def reserve(settings: Settings, tenant_id: uuid.UUID, run_id: uuid.UUID, amount:
         tenant_cap = settings.agent_tenant_monthly_budget_usd
         if amount and tenant_cap is not None and spent_micros(db, now, tenant_id) + amount > to_micros(tenant_cap):
             raise BudgetRefused("your account's monthly agent budget is used up")
+        if amount:
+            from video_studio.spend import TenantSpendCapExceeded, check_unified_cap_in_session
+
+            try:
+                check_unified_cap_in_session(
+                    db,
+                    settings,
+                    tenant_id,
+                    requested_micros=amount,
+                    operation="agent.model_call",
+                    now=now,
+                    lock=False,
+                )
+            except TenantSpendCapExceeded as exc:
+                raise TenantSpendCapRefused(
+                    str(exc),
+                    retry_after_s=exc.retry_after_s,
+                    used_usd=exc.used_usd,
+                    cap_usd=exc.cap_usd,
+                    plan=exc.plan,
+                ) from exc
         entry = AgentLedgerEntry(
+            entry_kind="agent",
             tenant_id=tenant_id,
             run_id=run_id,
             model=settings.agent_model_id,
@@ -172,7 +224,10 @@ def unresolved(settings: Settings, db: Session, now: datetime) -> list[AgentLedg
     """Every entry whose charge nobody knows, oldest first. Each keeps counting against the cap until reconciled."""
     entry = AgentLedgerEntry
     query = select(entry).where(
-        or_(entry.state == "uncertain", and_(entry.state == "reserved", entry.created_at < _open_cutoff(settings, now)))
+        entry.entry_kind == "agent",
+        or_(
+            entry.state == "uncertain", and_(entry.state == "reserved", entry.created_at < _open_cutoff(settings, now))
+        ),
     )
     return list(db.execute(query.order_by(entry.created_at)).scalars())
 

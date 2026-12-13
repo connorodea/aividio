@@ -1,0 +1,1838 @@
+"""Parametrized `--json` stdout purity sweep across EVERY Video Studio CLI command,
+plus targeted regressions for `make --voiceover --json`, `caption --json`, `demo --json`,
+`keys rotate --json`, `publish --json`, `youtube login --json`, and `record import --json`.
+
+Contract verified for every command:
+- When invoked with `--json` (with a mocked HTTP Client / local fixture),
+  stdout MUST contain **exactly one** valid JSON document and nothing else
+  (no Rich tables, no progress bars, no status lines, no ANSI escape codes).
+- Any progress/status text MUST go to stderr.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from video_studio import cli
+from video_studio.client import Client, ClientConfig
+
+# Commands that require an interactive terminal, local database, FFmpeg/LLM subprocesses,
+# or direct external Fish Audio SDK calls rather than the Video Studio HTTP Client.
+# Every other leaf command in `build_parser()` MUST appear in `SWEEP_COMMANDS`.
+EXEMPT_NON_HTTP_COMMANDS: frozenset[str] = frozenset(
+    {
+        # Interactive / TUI / external desktop capture
+        "menu",
+        # Server-side DB admin commands (require local Postgres, not HTTP Client)
+        "create-tenant",
+        "create-key",
+        "revoke-key",
+        "agent-costs",
+        "agent-reconcile",
+        "pilot-register",
+        # Local media/LLM/FFmpeg/SSH commands (no HTTP Client)
+        "render",
+        "pilot",
+        "chart",
+        "scenes",
+        "scout",
+        "repurpose",
+        "desktop proxy",
+        "anim brief",
+        "anim research",
+        "anim cast",
+        "anim script",
+        "anim shotplan",
+        "anim voice",
+        "anim timing",
+        "anim bind",
+        "anim validate",
+        "production motion-cuts",
+        "production import-mpt",
+        "production plan",
+        "production costs",
+        "production capture",
+        "creative compositions",
+        "creative batch",
+        "creative render",
+        "creative still",
+        # Direct Fish Audio external SDK commands (non-HTTP-client; covered in test_cli_backfill_fish_agent.py)
+        "fish-agent setup",
+        "fish-agent status",
+        "fish-agent bind-whatsapp",
+        # Local YouTube OAuth / FFmpeg commands (tested explicitly below with dedicated mocks)
+        "youtube login",
+        "publish",
+        "demo",
+    }
+)
+
+
+def assert_single_json_doc(stdout: str) -> Any:
+    """Assert stdout contains exactly one JSON document and no stray text or ANSI escapes."""
+    assert "\x1b[" not in stdout, f"ANSI escape leaked to stdout: {stdout!r}"
+    text = stdout.strip()
+    assert text, "expected one JSON document on stdout, got empty output"
+    decoder = json.JSONDecoder()
+    try:
+        doc, end = decoder.raw_decode(text)
+    except json.JSONDecodeError as exc:
+        pytest.fail(f"stdout is not valid JSON ({exc}):\n{stdout!r}")
+    trailing = text[end:].strip()
+    assert not trailing, f"stdout contained trailing non-JSON or multiple JSON documents: {trailing!r}\nfull={stdout!r}"
+    return doc
+
+
+def _install_http(monkeypatch, handler):
+    real_init = Client.__init__
+    transport = httpx.MockTransport(handler)
+
+    def _patched_init(self, cfg, http=None, **kwargs):
+        if http is None:
+            http = httpx.Client(
+                base_url=cfg.url,
+                headers={"Authorization": f"Bearer {cfg.api_key}"},
+                transport=transport,
+            )
+        real_init(self, cfg, http=http, **kwargs)
+
+    monkeypatch.setattr(Client, "__init__", _patched_init)
+
+    import contextlib
+
+    @contextlib.contextmanager
+    def _patched_stream(method: str, url: str, **kwargs):
+        with httpx.Client(transport=transport) as c, c.stream(method, url, **kwargs) as resp:
+            yield resp
+
+    monkeypatch.setattr(httpx, "stream", _patched_stream)
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda url, **kwargs: httpx.Client(transport=transport).get(url, **kwargs),
+    )
+
+
+def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
+    """Universal mock HTTP API handler returning valid payloads for every Video Studio route."""
+    path = req.url.path
+    method = req.method
+
+    job_obj = {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "progress": 1.0,
+        "topic": "Ocean tides",
+        "template": "bold",
+        "created_at": "2026-12-10T00:00:00Z",
+        "purged_at": "2026-12-10T00:05:00Z",
+        "result": {"duration_ms": 15000, "captions": 2},
+    }
+    upload_obj = {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "kind": "audio",
+        "filename": "voice.wav",
+        "status": "ready",
+        "content_type": "audio/wav",
+        "size_bytes": 44,
+        "received_bytes": 44,
+        "chunk_size": 1048576,
+        "duration_ms": 5200,
+        "width": 1080,
+        "height": 1920,
+        "created_at": "2026-12-10T00:00:00Z",
+    }
+    pub_obj = {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "state": "awaiting_review",
+        "metadata_version": 1,
+        "artifact_sha256": "a" * 64,
+        "metadata": {"title": "Tides", "privacy": "private"},
+        "publish_at_local": None,
+        "external_video_id": None,
+        "last_error": None,
+    }
+    exp_obj = {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "topic": "Tides",
+        "variants": [{"key": "A", "template": "bold", "job_id": job_obj["id"], "status": "succeeded"}],
+        "results": {"winner": "A", "reason": "better", "variants": {"A": {"impressions": 100, "views": 50}}},
+    }
+    ch_obj = {
+        "id": "55555555-5555-4555-8555-555555555555",
+        "slug": "tides",
+        "name": "Tides",
+        "version": 1,
+        "youtube_channel_id": "UC123",
+        "credential": {"connected": True},
+    }
+    draft_obj = {
+        "id": "66666666-6666-4666-8666-666666666666",
+        "topic": "Tides",
+        "title": "Ocean Tides",
+        "style": "story",
+        "provider": "deterministic",
+        "script": "The moon pulls the sea.",
+        "job_id": None,
+        "created_at": "2026-12-10T00:00:00Z",
+        "updated_at": "2026-12-10T00:00:00Z",
+    }
+    preset_obj = {
+        "id": "77777777-7777-4777-8777-777777777777",
+        "kind": "preset",
+        "name": "Default",
+        "config": {"template": "bold"},
+        "created_at": "2026-12-10T00:00:00Z",
+    }
+    batch_obj = {
+        "id": "88888888-8888-4888-8888-888888888888",
+        "name": "Batch 1",
+        "template": "bold",
+        "progress": 1.0,
+        "status": "completed",
+        "counts": {"succeeded": 1, "queued": 0, "running": 0, "failed": 0, "cancelled": 0},
+        "jobs": [job_obj],
+    }
+    studio_proj = {
+        "id": "99999999-9999-4999-8999-999999999999",
+        "name": "Interview",
+        "folder": "/",
+        "status": "ready",
+        "duration_ms": 10000,
+    }
+    workflow_obj = {
+        "project_id": studio_proj["id"],
+        "revision": 1,
+        "brief": "Initial brief",
+        "stages": [],
+    }
+    commission_obj = {
+        "commission_id": "comm-1",
+        "topic_key": "tides",
+        "status": "ready_for_review",
+        "revision": {"revision": 1, "content_hash": "h" * 64},
+    }
+
+    # Signed direct PUT upload URL
+    if method == "PUT" and "/signed-put" in path:
+        return httpx.Response(204)
+
+    # Health & Account
+    if path == "/health":
+        return httpx.Response(200, json={"status": "ok"})
+    if path == "/ready":
+        return httpx.Response(200, json={"status": "ok"})
+    if path == "/v1/account/spend":
+        return httpx.Response(
+            200,
+            json={
+                "tenant_id": "t1",
+                "plan": "pro",
+                "month": "2026-12",
+                "period_start": "2026-12-01T00:00:00+00:00",
+                "period_end": "2027-01-01T00:00:00+00:00",
+                "enforcement_mode": "warn",
+                "cap": {
+                    "monthly_usd": None,
+                    "reason": "not configured",
+                    "provider_cap_usd": None,
+                    "agent_cap_usd": None,
+                },
+                "totals": {
+                    "settled_usd": 0.12,
+                    "reserved_usd": 0.0,
+                    "uncertain_usd": 0.0,
+                    "charged_usd": 0.12,
+                    "remaining_usd": None,
+                    "utilization_pct": None,
+                    "over_cap": False,
+                    "blocked": False,
+                },
+                "sources": {
+                    "provider": {
+                        "settled_usd": 0.1,
+                        "reserved_usd": 0.0,
+                        "uncertain_usd": 0.0,
+                        "charged_usd": 0.1,
+                        "entries": 1,
+                        "unresolved": 0,
+                    },
+                    "agent": {
+                        "settled_usd": 0.02,
+                        "reserved_usd": 0.0,
+                        "uncertain_usd": 0.0,
+                        "charged_usd": 0.02,
+                        "entries": 1,
+                        "unresolved": 0,
+                    },
+                    "studio": {
+                        "settled_usd": 0.0,
+                        "reserved_usd": 0.0,
+                        "uncertain_usd": 0.0,
+                        "charged_usd": 0.0,
+                        "entries": 0,
+                        "unresolved": 0,
+                        "usage": {},
+                        "unpriced_kinds": [],
+                    },
+                },
+                "compute_quota": {"max_concurrent_cpu_ops": 2, "active_cpu_ops": 0},
+            },
+        )
+    if path == "/v1/account":
+        return httpx.Response(
+            200,
+            json={
+                "tenant_id": "t1",
+                "name": "Acme",
+                "plan": "pro",
+                "limits": {"monthly_render_seconds": 3600, "max_concurrent_jobs": 3},
+                "usage": {"render_seconds_used": 60, "jobs_running": 0},
+            },
+        )
+
+    # Media downloads
+    if path.startswith("/v1/media/"):
+        return httpx.Response(200, content=b"fake-media-bytes", headers={"content-type": "application/octet-stream"})
+
+    # Jobs & Batches & Exports & Estimates & Scripts
+    if path == "/v1/jobs/estimate":
+        return httpx.Response(
+            200,
+            json={
+                "resolved": {"template": "bold", "visuals": "stock"},
+                "duration": {"expected_seconds": 20.0, "scenes": 4},
+                "quota": {"allowed": True, "plan": "pro", "render_seconds_used": 0, "render_seconds_remaining": 3600},
+                "cost": {"estimated_usd": 0.0, "max_usd": 0.0, "reason": None, "breakdown": {}},
+            },
+        )
+    if path == "/v1/jobs":
+        return httpx.Response(200, json=[job_obj] if method == "GET" else job_obj)
+    if path.startswith("/v1/jobs/"):
+        if path.endswith("/events"):
+            ev = {
+                "event": "job.succeeded",
+                "job_id": job_obj["id"],
+                "status": "succeeded",
+                "stage": "render",
+                "progress": 1.0,
+            }
+            body = f"id: 1-0\nevent: job.succeeded\ndata: {json.dumps(ev)}\n\n".encode()
+            return httpx.Response(200, content=body, headers={"Content-Type": "text/event-stream"})
+        if path.endswith("/files"):
+            return httpx.Response(200, json={"files": {"output.mp4": "https://api.example/v1/media/out"}})
+        if path.endswith("/webhook"):
+            return httpx.Response(200, json={"url": "https://hook.example", "status": "delivered", "attempts": 1})
+        if path.endswith(("/cancel", "/purge", "/edits", "/exports", "/translate")):
+            return httpx.Response(200, json=job_obj)
+        return httpx.Response(200, json=job_obj)
+    if path == "/v1/batches":
+        return httpx.Response(201, json=batch_obj)
+    if path.startswith("/v1/batches/"):
+        return httpx.Response(200, json=batch_obj)
+    if path == "/v1/scripts":
+        return httpx.Response(200, json={"title": "Tides", "provider": "deterministic", "sentences": ["Line 1."]})
+
+    # Uploads
+    if path == "/v1/uploads":
+        return httpx.Response(200, json=[upload_obj] if method == "GET" else upload_obj)
+    if path.startswith("/v1/uploads/"):
+        if method == "PATCH":
+            return httpx.Response(200, json={**upload_obj, "received_bytes": len(req.content)})
+        if method == "DELETE":
+            return httpx.Response(200, json={"id": upload_obj["id"], "deleted": True})
+        return httpx.Response(200, json=upload_obj)
+
+    # Keys
+    if path == "/v1/keys":
+        if method == "GET":
+            return httpx.Response(
+                200,
+                json=[{"id": "k1", "created_at": "2026-12-10T00:00:00Z", "revoked_at": None, "current": True}],
+            )
+        return httpx.Response(201, json={"id": "k2", "api_key": "vs_new_secret_key"})
+    if path.startswith("/v1/keys/"):
+        return httpx.Response(200, json={"id": "k1", "revoked_at": "2026-12-10T00:01:00Z", "api_key": "vs_rot"})
+
+    # Webhooks
+    if path == "/v1/webhooks/secret":
+        if method == "GET":
+            return httpx.Response(200, json={"configured": True, "created_at": "2026-12-10T00:00:00Z"})
+        return httpx.Response(201, json={"secret": "whsec_new", "created_at": "2026-12-10T00:00:00Z"})
+
+    # Experiments, Analytics, Recommendation, Templates, Transitions, Voices, Caption Styles, Visuals
+    if path == "/v1/experiments" or path.startswith("/v1/experiments/"):
+        return httpx.Response(200, json=exp_obj)
+    if path == "/v1/analytics":
+        return httpx.Response(
+            200,
+            json={
+                "window_days": 30,
+                "jobs_total": 1,
+                "success_rate": 1.0,
+                "rendered_seconds": 15,
+                "median_turnaround_s": 5,
+                "p95_turnaround_s": 8,
+                "retries": 0,
+                "edits": 0,
+                "batch_jobs": 0,
+                "daily": [{"date": "2026-12-10", "created": 1}],
+                "by_template": {"bold": {"jobs": 1, "succeeded": 1, "rendered_seconds": 15}},
+            },
+        )
+    if path == "/v1/recommendations/template":
+        return httpx.Response(
+            200,
+            json={"template": "bold", "confidence": "high", "reason": "wins", "scores": {}},
+        )
+    if path == "/v1/templates":
+        return httpx.Response(200, json=[{"id": "bold", "name": "Bold", "description": "Bold look"}])
+    if path == "/v1/transitions":
+        return httpx.Response(200, json=[{"id": "fade", "kind": "xfade", "name": "Fade"}])
+    if path == "/v1/voices":
+        return httpx.Response(
+            200, json=[{"id": "af_heart", "name": "Heart", "language_name": "English", "gender": "F"}]
+        )
+    if path.startswith("/v1/voices/"):
+        return httpx.Response(200, content=b"RIFF....WAVE")
+    if path == "/v1/caption-styles":
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "pop",
+                    "name": "Pop",
+                    "animation": "pop",
+                    "position": "bottom",
+                    "box": False,
+                    "emoji": True,
+                    "description": "Pop captions",
+                }
+            ],
+        )
+    if path.startswith("/v1/caption-styles/"):
+        return httpx.Response(200, content=b"\x89PNG\r\n\x1a\n")
+    if path == "/v1/visuals":
+        return httpx.Response(
+            200,
+            json={
+                "default": "stock",
+                "options": [{"id": "stock", "name": "Stock", "available": True, "cost_note": "Free"}],
+            },
+        )
+
+    # Fonts
+    if path == "/v1/caption-fonts":
+        font = {
+            "id": "f1",
+            "name": "Inter",
+            "family": "Inter",
+            "filename": "inter.ttf",
+            "format": "ttf",
+            "size_bytes": 100,
+            "sha256": "0" * 64,
+            "license_attestation": "OFL",
+            "created_at": "2026-12-10T00:00:00Z",
+        }
+        return httpx.Response(200, json=[font] if method == "GET" else font)
+    if path.startswith("/v1/caption-fonts/"):
+        return httpx.Response(
+            200,
+            json={
+                "id": "f1",
+                "name": "Inter",
+                "family": "Inter",
+                "filename": "inter.ttf",
+                "format": "ttf",
+                "size_bytes": 100,
+                "sha256": "0" * 64,
+                "license_attestation": "OFL",
+                "created_at": "2026-12-10T00:00:00Z",
+            },
+        )
+
+    # Channels & Publications
+    if path == "/v1/channels":
+        return httpx.Response(200, json=[ch_obj] if method == "GET" else ch_obj)
+    if path.startswith("/v1/channels/"):
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json=ch_obj)
+    if path == "/v1/publications":
+        return httpx.Response(200, json=[pub_obj] if method == "GET" else pub_obj)
+    if path.startswith("/v1/publications/"):
+        if path.endswith("/cancel"):
+            return httpx.Response(200, json={"publication": {**pub_obj, "state": "canceled"}, "note": "canceled"})
+        return httpx.Response(200, json=pub_obj)
+
+    # Assets & Drafts & Presets & Voicebox & Billing
+    if path == "/v1/assets":
+        asset = {"name": "clip.mp4", "size_bytes": 123, "tags": ["ocean"], "license": "CC0", "author": "Me"}
+        return httpx.Response(200, json=[asset] if method == "GET" else asset)
+    if path.startswith("/v1/assets/"):
+        return httpx.Response(200, json={"deleted": "clip.mp4"})
+    if path == "/v1/drafts":
+        return httpx.Response(200, json=[draft_obj] if method == "GET" else draft_obj)
+    if path.startswith("/v1/drafts/"):
+        if path.endswith("/render"):
+            return httpx.Response(202, json=job_obj)
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json=draft_obj)
+    if path == "/v1/presets":
+        return httpx.Response(200, json=[preset_obj] if method == "GET" else preset_obj)
+    if path.startswith("/v1/presets/"):
+        return httpx.Response(200, json=preset_obj)
+    if path == "/v1/voicebox":
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json={"configured": True, "base_url": "https://vb.example", "token_set": True})
+    if path == "/v1/voicebox/test":
+        return httpx.Response(200, json={"ok": True, "host": "vb.example", "profiles": 2})
+    if path in ("/v1/billing/checkout", "/v1/billing/portal"):
+        return httpx.Response(200, json={"url": "https://billing.example/session"})
+
+    # Agent API
+    if path == "/v1/agent/status":
+        return httpx.Response(200, json={"available": True, "reason": None, "model": "haiku", "tenant_month_usd": 0.0})
+    if path == "/v1/agent/tools":
+        return httpx.Response(200, json=[{"name": "list_jobs", "description": "List jobs"}])
+    if path == "/v1/agent/costs":
+        return httpx.Response(200, json={"month": "2026-12", "model": "haiku", "claude": {}, "provider": {}})
+    if path == "/v1/agent/conversations":
+        if method == "GET":
+            return httpx.Response(200, json=[{"id": "c1", "title": "Hi", "created_at": "2026-12-10T00:00:00Z"}])
+        return httpx.Response(201, json={"id": "c1", "title": "Hi"})
+    if path.startswith("/v1/agent/conversations/"):
+        if path.endswith("/messages"):
+            return httpx.Response(202, json={"run": {"id": "r1", "status": "succeeded"}, "reply": "Done!"})
+        if path.endswith("/events"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "seq": 1,
+                        "run_id": "r1",
+                        "kind": "run_finished",
+                        "data": {"status": "succeeded", "stop_reason": "end_turn", "reply": "Done!"},
+                    }
+                ],
+            )
+        if path.endswith("/runs"):
+            return httpx.Response(200, json=[{"id": "r1", "status": "succeeded"}])
+        if path.endswith(("/actions", "/trace", "/outcomes")):
+            return httpx.Response(200, json=[])
+        if path.endswith("/grants"):
+            return httpx.Response(200, json={"tools": ["list_jobs"]})
+        if path.endswith("/tool-modes"):
+            return httpx.Response(200, json={"modes": {"create_job": "ask"}})
+        if path.endswith("/answer"):
+            return httpx.Response(200, json={"run": {"id": "r1", "status": "succeeded"}, "reply": "Approved"})
+        return httpx.Response(200, json={"id": "c1", "status": "succeeded", "messages": [], "grants": []})
+    if path == "/v1/agent/memory":
+        return httpx.Response(
+            200, json=[{"id": "n1", "text": "note"}] if method == "GET" else {"id": "n1", "text": "note"}
+        )
+    if path.startswith("/v1/agent/memory/"):
+        return httpx.Response(200, json={"id": "n1", "deleted": True})
+    if path == "/v1/agent/schedules":
+        sched = {"id": "s1", "name": "Daily", "status": "active", "mode": "cron"}
+        return httpx.Response(200, json=[sched] if method == "GET" else sched)
+    if path.startswith("/v1/agent/schedules/"):
+        if path.endswith("/occurrences"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json={"id": "s1", "name": "Daily", "status": "paused"})
+    if path == "/v1/agent/alerts":
+        return httpx.Response(200, json=[{"id": "a1", "reason": "ok"}])
+    if path.startswith("/v1/agent/alerts/"):
+        return httpx.Response(200, json={"id": "a1", "read_at": "2026-12-10T00:00:00Z"})
+
+    # Commissioning
+    if path == "/v1/commissioning/runs":
+        return httpx.Response(201, json={"run_id": "run-1", "commissions": [commission_obj]})
+    if path == "/v1/commissioning/commissions":
+        return httpx.Response(200, json=[commission_obj])
+    if path.startswith("/v1/commissioning/"):
+        return httpx.Response(200, json=commission_obj)
+
+    # Catalog, Research, Clips suggest, GraphQL, Fish Agent API
+    if path == "/v1/catalog/models":
+        return httpx.Response(
+            200, json=[{"id": "m1", "name": "M1", "vendor": "V", "kind": "ai", "wired": True, "strengths": "fast"}]
+        )
+    if path == "/v1/catalog/types":
+        return httpx.Response(
+            200,
+            json=[{"id": "t1", "name": "T1", "default_template": "bold", "templates": ["bold"], "description": "desc"}],
+        )
+    if path.startswith("/v1/catalog/types/"):
+        if path.endswith("/make-like"):
+            return httpx.Response(200, json={"type": "t1", "template": "bold", "prompt": "Make a video"})
+        return httpx.Response(
+            200,
+            json={
+                "id": "t1",
+                "name": "T1",
+                "description": "desc",
+                "default_template": "bold",
+                "templates": [{"id": "bold", "name": "Bold"}],
+                "references": [],
+                "more_like_this": [],
+            },
+        )
+    if path == "/v1/research":
+        return httpx.Response(200, json={"topic": "tides", "mode_used": "general", "title": "Tides", "summary": "ok"})
+    if path == "/v1/clips/suggest":
+        return httpx.Response(200, json={"clips": [{"start_ms": 0, "end_ms": 25000, "score": 0.9, "title": "Hook"}]})
+    if path == "/v1/graphql":
+        return httpx.Response(200, json={"data": {"health": "ok"}})
+    if path == "/v1/fish-agent/status":
+        return httpx.Response(200, json={"configured": True, "agent_id": "fa1", "actions": []})
+    if path in ("/v1/fish-agent/session", "/fish-agent/preview/session"):
+        return httpx.Response(200, json={"session_id": "sess_1", "token": "eyJhbGciOiJIUzI1NiJ9.secret.1234"})
+    if path == "/v1/fish-agent/action":
+        return httpx.Response(200, json={"ok": True, "action": "list_jobs", "result": {"jobs": []}})
+    if path == "/v1/fish-agent/webhooks/inbound":
+        return httpx.Response(200, json={"dynamic_variables": {"channel": "whatsapp"}})
+    if path == "/v1/fish-agent/webhooks/events":
+        return httpx.Response(200, json={"received": True})
+    if path == "/fish-agent/preview":
+        return httpx.Response(200, text="<html>preview</html>", headers={"content-type": "text/html"})
+    if path == "/fish-agent/preview/feed":
+        return httpx.Response(200, json={"mode": "override", "jobs": [], "drafts": []})
+
+    # Creative remote
+    if path.startswith("/v1/creative/"):
+        if path == "/v1/creative/renders/benchmark":
+            return httpx.Response(
+                200,
+                json={
+                    "width": 1080,
+                    "height": 1920,
+                    "fps": 30,
+                    "frames": 300,
+                    "duration_s": 10.0,
+                    "chunk_frames": 90,
+                    "chunk_count": 4,
+                    "concurrency": 4,
+                    "serial_elapsed_s": 4.0,
+                    "parallel_elapsed_s": 1.5,
+                    "concat_elapsed_s": 0.02,
+                    "speedup": 2.667,
+                    "frame_count_match": True,
+                    "frame_hashes_identical": True,
+                    "seam_frames": [90, 180, 270],
+                    "seam_hashes_identical": True,
+                },
+            )
+        if path == "/v1/creative/elements":
+            return httpx.Response(200, json={"items": [], "total": 0})
+        if path == "/v1/creative/batches":
+            return httpx.Response(200, json={"items": [], "next_before": None})
+        return httpx.Response(200, json={"id": "cr-1", "status": "queued", "items": []})
+
+    # Studio
+    if path == "/v1/studio/capabilities":
+        return httpx.Response(200, json={"transcription": {"available": True}})
+    if path == "/v1/studio/usage":
+        return httpx.Response(200, json={"days": 30, "since": "2026-11-10", "totals": {}})
+    if path == "/v1/studio/audio-effects":
+        return httpx.Response(200, json={"music": [], "sfx": []})
+    if path == "/v1/studio/folders":
+        return httpx.Response(200, json=[{"folder": "/", "projects": 1}])
+    if path.startswith("/v1/studio/project-folders/"):
+        return httpx.Response(200, json={"id": "f1", "path": "/", "folders": [], "projects": []})
+    if path == "/v1/studio/media" or path == "/v1/studio/projects":
+        return httpx.Response(200, json=[studio_proj] if method == "GET" else studio_proj)
+    if path in ("/v1/studio/media/import", "/v1/studio/animations"):
+        return httpx.Response(202, json=job_obj)
+    if path.startswith("/v1/studio/projects/"):
+        if path.endswith("/transcript"):
+            return httpx.Response(200, json={"words": []})
+        if path.endswith("/timeline"):
+            return httpx.Response(200, text='{"OTIO_SCHEMA": "Timeline.1"}')
+        if path.endswith("/edits"):
+            return httpx.Response(
+                200,
+                json=[{"id": "e1", "seq": 1, "undone": True, "ops": [{"op": "remove_fillers"}]}]
+                if method == "GET"
+                else {"edit": {"id": "e1"}, "diff": {}},
+            )
+        if path.endswith(("/edits/undo", "/edits/redo")):
+            return httpx.Response(200, json={"edit": {"id": "e1"}})
+        if path.endswith("/markers"):
+            return httpx.Response(200, json={"revision": 1, "markers": []})
+        if path.endswith("/editing-workflow"):
+            return httpx.Response(200, json=workflow_obj)
+        if "/editing-workflow/previews/" in path:
+            return httpx.Response(200, content=b"\x89PNG\r\n\x1a\n")
+        if "/editing-workflow/stages" in path and path.endswith("/approve"):
+            return httpx.Response(200, json=workflow_obj)
+        if path.endswith("/editing-workflow/stages"):
+            return httpx.Response(202, json=job_obj)
+        if path.endswith("/instructions"):
+            return httpx.Response(200, json={"status": "ok", "reply": "Done", "edits": [], "jobs": []})
+        if path.endswith("/private-publications"):
+            return httpx.Response(200, json={"status": "private"})
+        if path.endswith(("/transcribe", "/render", "/clips", "/cleanup", "/revoice", "/compositions")):
+            return httpx.Response(202, json=job_obj)
+        if "/sources/" in path:
+            return httpx.Response(200, json={"asset_id": "a1", "name": "clip.mp4", "type": "video", "duration": 10.0})
+        return httpx.Response(200, json=studio_proj)
+
+    # Descript adapter
+    if path == "/v1/descript/status":
+        return httpx.Response(200, json={"drive_id": "d1", "drive_name": "Acme", "api_version": "1"})
+    if path == "/v1/descript/projects":
+        return httpx.Response(200, json={"projects": [], "next_cursor": None})
+    if path.startswith("/v1/descript/projects/"):
+        return httpx.Response(200, json={"id": "p1", "name": "Demo", "compositions": []})
+    if path == "/v1/descript/search":
+        return httpx.Response(200, json={"results": []})
+    if path == "/v1/descript/jobs":
+        return httpx.Response(200, json={"jobs": [], "next_cursor": None})
+    if path.startswith("/v1/descript/jobs/import/") or path in (
+        "/v1/descript/jobs/agent",
+        "/v1/descript/jobs/publish",
+    ):
+        return httpx.Response(201, json={"job_id": "dj1", "project_id": "p1", "job_state": "queued"})
+    if path.startswith("/v1/descript/jobs/"):
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json={"job_id": "dj1", "job_state": "completed", "result": {"status": "ok"}})
+    if path == "/v1/descript/agent/models":
+        return httpx.Response(200, json={"models": []})
+    if path == "/v1/descript/export/transcript":
+        return httpx.Response(
+            200, content=b"Hello world", headers={"content-type": "text/plain", "x-composition-id": "c1"}
+        )
+    if path.startswith("/v1/descript/published_projects/"):
+        return httpx.Response(200, json={"slug": "s1", "title": "Demo", "access_level": "unlisted"})
+    if path.startswith("/v1/descript/edit_in_descript/") or path.startswith("/v1/studio/partner-handoffs/"):
+        return httpx.Response(200, json={"nonce": "n1", "url": "https://studio.example/handoff/n1"})
+    if (
+        "/drive/" in path
+        or "/drive-media/" in path
+        or "/shared/" in path
+        or "/publications/" in path
+        or "/playback" in path
+    ):
+        if path.endswith(("/download", "/media", "/playback")) or "media?" in str(req.url):
+            return httpx.Response(200, content=b"media-bytes", headers={"content-type": "video/mp4"})
+        return httpx.Response(200, json={"id": "x1", "items": [], "assets": []})
+
+    # Dead-letter queue (dlq)
+    if path == "/v1/jobs/dead-letter":
+        return httpx.Response(200, json=[{**job_obj, "quarantined": True, "quarantine": {"reason": "worker_lost"}}])
+    if path.startswith("/v1/jobs/dead-letter/"):
+        return httpx.Response(200, json={**job_obj, "quarantined": True, "quarantine": {"reason": "worker_lost"}})
+    if path.endswith("/requeue"):
+        return httpx.Response(200, json={**job_obj, "status": "queued", "quarantined": False})
+
+    # Style bibles
+    if path == "/v1/style-bibles":
+        row = {"id": "sb1", "name": "Night Desk", "version": 1, "style_id": "pixel_art", "active": True, "config": {}}
+        return httpx.Response(200, json=[row] if method == "GET" else row)
+    if path.startswith("/v1/style-bibles/"):
+        row = {"id": "sb1", "name": "Night Desk", "version": 1, "style_id": "pixel_art", "active": True, "config": {}}
+        return httpx.Response(200, json=row)
+
+    # Films & shot gates
+    if path == "/v1/films/styles":
+        return httpx.Response(
+            200,
+            json=[{"id": "pixel_art", "name": "Pixel Art", "renderer": "graphics.render", "description": "Retro"}],
+        )
+    if path in ("/v1/films/style-test", "/v1/films/ideas", "/v1/films/shots/preview"):
+        return httpx.Response(202, json=job_obj)
+    if path.startswith("/v1/films/shots/"):
+        if path.endswith("/render"):
+            return httpx.Response(202, json=job_obj)
+        return httpx.Response(200, json={"id": "gate1", "shot_id": "s1", "status": "approved"})
+    if path == "/v1/films":
+        return httpx.Response(200, json=[{"id": "f1", "title": "Streak", "status": "approved", "style_id": "ink_wash"}])
+    if path == "/v1/films/plan":
+        return httpx.Response(202, json={"film": {"id": "f1", "status": "awaiting_approval"}, "job": job_obj})
+    if path.startswith("/v1/films/"):
+        if path.endswith(("/revise", "/render", "/fix", "/export", "/thumbnails", "/titles")):
+            return httpx.Response(202, json={"film": {"id": "f1", "status": "approved"}, "job": job_obj})
+        return httpx.Response(200, json={"id": "f1", "title": "Streak", "status": "approved", "style_id": "ink_wash"})
+
+    # Media tools
+    if path == "/v1/tools":
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "name": "video-trim",
+                    "category": "video",
+                    "summary": "Trim a clip",
+                    "inputs": {"video": "mp4"},
+                    "params_schema": {},
+                    "available": True,
+                }
+            ],
+        )
+    if path.startswith("/v1/tools/") and path.endswith("/runs"):
+        return httpx.Response(202, json=job_obj)
+    if path.startswith("/v1/tools/"):
+        return httpx.Response(
+            200,
+            json={
+                "name": "video-trim",
+                "category": "video",
+                "summary": "Trim a clip",
+                "inputs": {"video": "mp4"},
+                "params_schema": {},
+                "available": True,
+            },
+        )
+
+    # 3D modeling (Sculta)
+    if path == "/v1/model3d/status":
+        return httpx.Response(
+            200,
+            json={"sculta": {"available": True, "detail": "ok"}, "shot_renderer": {"available": True, "detail": "ok"}},
+        )
+    if path == "/v1/model3d/eval":
+        return httpx.Response(
+            200,
+            json={
+                "ok": True,
+                "runner": "sculta",
+                "artifacts": {},
+                "sizes": {},
+                "sha256": {},
+                "inspect": {},
+                "lint": {},
+            },
+        )
+    if path == "/v1/model3d/shot":
+        import base64
+
+        return httpx.Response(
+            200,
+            json={
+                "ok": True,
+                "mp4_b64": base64.b64encode(b"\x00\x00\x00\x18ftypmp42").decode("ascii"),
+                "move": "turntable",
+                "lighting": "studio",
+                "width": 1080,
+                "height": 1080,
+                "fps": 30,
+                "frames": 180,
+                "duration_s": 6.0,
+                "size_bytes": 12,
+                "sha256": "abc",
+            },
+        )
+
+    # Localization, glossaries, subtitles, dubbing
+    if path == "/v1/localize/languages":
+        return httpx.Response(200, json=[{"code": "es", "name": "Spanish", "script": "Latin", "rtl": False}])
+    if path.startswith("/v1/glossaries"):
+        return httpx.Response(200, json={"terms": [{"src": "K8s", "tgt": "K8s", "note": ""}]})
+    if path == "/v1/subtitles/validate" or path.endswith("/subtitles/validate"):
+        return httpx.Response(200, json={"ok": True, "issues": [], "stats": {"cue_count": 1}})
+    if path.endswith("/subtitles/optimize"):
+        return httpx.Response(200, json={"format": "srt", "content": "1\n00:00:00,000 --> 00:00:02,000\nHi\n"})
+    if path.endswith("/subtitles"):
+        return httpx.Response(200, json={"format": "srt", "content": "1\n00:00:00,000 --> 00:00:02,000\nHi\n"})
+    if path.endswith("/dub"):
+        return httpx.Response(202, json=job_obj)
+
+    # Declarative timeline renders
+    if path == "/v1/schemas/render-spec/1":
+        return httpx.Response(200, json={"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"})
+    if path == "/v1/renders/validate":
+        return httpx.Response(200, json={"valid": True, "schema_version": "1", "errors": [], "warnings": []})
+    if path == "/v1/renders/estimate":
+        return httpx.Response(
+            200,
+            json={
+                "duration_ms": 3000,
+                "frame_count": 90,
+                "quota": {"fits": True, "remaining_seconds": 600},
+                "provider_cost_usd": 0.0,
+            },
+        )
+    if path == "/v1/renders":
+        return httpx.Response(202, json={**job_obj, "id": "r1", "status": "queued"})
+    if path.startswith("/v1/renders/") and path.endswith("/frame"):
+        return httpx.Response(
+            200,
+            content=b"\x89PNG\r\n\x1a\n",
+            headers={"content-type": "image/png", "x-frame-timestamp": "0.0"},
+        )
+    if path.startswith("/v1/renders/"):
+        return httpx.Response(200, json={**job_obj, "id": "r1", "status": "succeeded", "files": {}})
+
+    # Provider budget & recovery
+    if path == "/v1/budget/summary":
+        return httpx.Response(
+            200,
+            json={
+                "month": "2026-12",
+                "job_id": None,
+                "tenant_cap_usd": 100.0,
+                "settled_usd": 1.0,
+                "reserved_usd": 0.0,
+                "uncertain_usd": 0.0,
+                "charged_usd": 1.0,
+                "remaining_tenant_usd": 99.0,
+                "reservations": 1,
+                "settled_count": 1,
+                "reserved_count": 0,
+                "uncertain_count": 0,
+                "released_count": 0,
+                "unresolved_count": 0,
+                "to_reconcile": [],
+            },
+        )
+    if path == "/v1/budget/reservations":
+        return httpx.Response(
+            200,
+            json=[{"id": "res1", "state": "settled", "provider": "replicate", "operation": "img", "charged_usd": 0.01}],
+        )
+    if path.startswith("/v1/budget/reservations/"):
+        return httpx.Response(
+            200,
+            json={"id": "res1", "state": "settled", "provider": "replicate", "operation": "img", "charged_usd": 0.01},
+        )
+
+    # Self-serve auth & billing plans/status
+    if path in ("/v1/auth/signup", "/v1/auth/login"):
+        return httpx.Response(
+            200,
+            json={
+                "ok": True,
+                "email": "user@example.com",
+                "plan": "pro",
+                "status": "active",
+                "active": True,
+                "api_key": "vs_minted_key",
+            },
+        )
+    if path == "/v1/auth/logout":
+        return httpx.Response(200, json={"ok": True})
+    if path == "/v1/auth/me":
+        return httpx.Response(
+            200,
+            json={"tenant_id": "t1", "email": "user@example.com", "plan": "pro", "status": "active", "active": True},
+        )
+    if path == "/v1/auth/verify-email":
+        return httpx.Response(200, json={"verified": True, "email": "user@example.com"})
+    if path in ("/v1/auth/password-reset/request", "/v1/auth/password-reset/confirm"):
+        return httpx.Response(200, json={"ok": True})
+    if path == "/v1/billing/plans":
+        return httpx.Response(200, json=[{"id": "pro", "name": "Pro", "price_display": "$29/mo", "limits": {}}])
+    if path == "/v1/billing/status":
+        return httpx.Response(200, json={"tenant_id": "t1", "plan": "pro", "status": "active", "active": True})
+
+    # Ingest transforms, Serve assets, and tenant destinations
+    if path == "/v1/ingest/transforms":
+        return httpx.Response(
+            201,
+            json={
+                "source": {"upload_id": "u1", "filename": "clip.mp4", "size_bytes": 1000},
+                "assets": [{"id": "sa1", "kind": "cfr_proxy", "filename": "clip_proxy.mp4", "size_bytes": 500}],
+            },
+        )
+    if path == "/v1/serve/assets":
+        return httpx.Response(
+            200,
+            json=[{"id": "sa1", "kind": "render", "filename": "output.mp4", "size_bytes": 1000}],
+        )
+    if path.startswith("/v1/serve/assets/"):
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(
+            200,
+            json={"id": "sa1", "kind": "render", "filename": "output.mp4", "size_bytes": 1000},
+        )
+    if path.startswith("/v1/serve/renders/"):
+        return httpx.Response(
+            200,
+            json={"render_id": "r1", "job_status": "succeeded", "assets": [], "deliveries": []},
+        )
+    if path == "/v1/destinations":
+        if method == "POST":
+            return httpx.Response(
+                201,
+                json={"id": "d1", "name": "prod-s3", "kind": "s3", "config": {"bucket": "b"}, "enabled": True},
+            )
+        return httpx.Response(
+            200,
+            json=[{"id": "d1", "name": "prod-s3", "kind": "s3", "config": {"bucket": "b"}, "enabled": True}],
+        )
+    if path.startswith("/v1/destinations/deliveries/"):
+        return httpx.Response(
+            200,
+            json={"id": "dl1", "destination_id": "d1", "job_id": "j1", "status": "delivered", "attempts": 1},
+        )
+    if path.startswith("/v1/destinations/") and path.endswith("/deliveries"):
+        return httpx.Response(
+            200,
+            json=[{"id": "dl1", "destination_id": "d1", "job_id": "j1", "status": "delivered", "attempts": 1}],
+        )
+    if path.startswith("/v1/destinations/"):
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(
+            200,
+            json={"id": "d1", "name": "prod-s3", "kind": "s3", "config": {"bucket": "b"}, "enabled": True},
+        )
+
+    # Parameterized render templates
+    if path == "/v1/render-templates":
+        tpl = {
+            "id": "tpl1",
+            "name": "Promo Short",
+            "description": "Promo blueprint",
+            "version": 1,
+            "spec_template": {"schema_version": "2", "tracks": []},
+            "variables": [{"name": "title", "type": "string", "required": True}],
+            "created_at": "2026-12-10T00:00:00Z",
+            "updated_at": "2026-12-10T00:00:00Z",
+        }
+        return httpx.Response(200 if method == "GET" else 201, json=[tpl] if method == "GET" else tpl)
+    if path.startswith("/v1/render-templates/"):
+        if path.endswith("/preview"):
+            return httpx.Response(
+                200,
+                json={
+                    "template_id": "tpl1",
+                    "template_version": 1,
+                    "spec": {"schema_version": "2", "tracks": []},
+                    "validation": {"valid": True, "errors": []},
+                },
+            )
+        if path.endswith("/render"):
+            return httpx.Response(202, json=job_obj)
+        if path.endswith("/batch"):
+            return httpx.Response(
+                202,
+                json={
+                    "id": "rtb1",
+                    "template_id": "tpl1",
+                    "name": "Promo Batch",
+                    "queued_count": 1,
+                    "rejected_count": 0,
+                    "rows": [{"row": 0, "status": "queued", "job_id": job_obj["id"], "error": None}],
+                },
+            )
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(
+            200,
+            json={
+                "id": "tpl1",
+                "name": "Promo Short",
+                "description": "Promo blueprint",
+                "version": 2 if method == "PATCH" else 1,
+                "spec_template": {"schema_version": "2", "tracks": []},
+                "variables": [{"name": "title", "type": "string", "required": True}],
+                "created_at": "2026-12-10T00:00:00Z",
+                "updated_at": "2026-12-10T00:00:00Z",
+            },
+        )
+
+    # Fallback for any other JSON route
+    return httpx.Response(200, json={"ok": True, "path": path})
+
+
+def _collect_leaf_commands(parser: argparse.ArgumentParser) -> set[str]:
+    out: set[str] = set()
+    seen_ids: set[int] = set()
+
+    def walk(p: argparse.ArgumentParser, prefix: tuple[str, ...]) -> None:
+        subs = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
+        if not subs:
+            if prefix:
+                out.add(" ".join(prefix))
+            return
+        for s in subs:
+            for choice, subp in s.choices.items():
+                if id(subp) in seen_ids:
+                    continue
+                seen_ids.add(id(subp))
+                walk(subp, (*prefix, choice))
+
+    walk(parser, ())
+    return out
+
+
+# (command_key, argv_builder(fixtures_dict))
+# Every argv runs with `--json` and must emit EXACTLY ONE JSON document on stdout.
+SWEEP_COMMANDS: list[tuple[str, Any]] = [
+    ("login", lambda f: ["login", "--url", "https://api.example", "--key", "vs_test", "--json"]),
+    ("make", lambda f: ["make", "How tides work", "--no-wait", "--json"]),
+    ("caption", lambda f: ["caption", str(f["mp4"]), "--out", str(f["out"]), "--json"]),
+    ("batch", lambda f: ["batch", str(f["topics"]), "--no-wait", "--json"]),
+    ("clips", lambda f: ["clips", str(f["srt"]), "--json"]),
+    ("export", lambda f: ["export", "j1", "--preset", "landscape", "--no-wait", "--json"]),
+    ("experiment create", lambda f: ["experiment", "create", "Tides", "--templates", "bold,minimal", "--json"]),
+    (
+        "experiment record",
+        lambda f: [
+            "experiment",
+            "record",
+            "e1",
+            "--variant",
+            "A",
+            "--impressions",
+            "100",
+            "--views",
+            "50",
+            "--likes",
+            "5",
+            "--watch-seconds",
+            "120",
+            "--json",
+        ],
+    ),
+    ("experiment show", lambda f: ["experiment", "show", "e1", "--json"]),
+    ("stats", lambda f: ["stats", "--json"]),
+    ("recommend", lambda f: ["recommend", "--json"]),
+    ("templates", lambda f: ["templates", "--json"]),
+    ("transitions", lambda f: ["transitions", "--json"]),
+    ("voices", lambda f: ["voices", "--json"]),
+    ("caption-styles", lambda f: ["caption-styles", "--json"]),
+    ("fonts list", lambda f: ["fonts", "list", "--json"]),
+    ("fonts upload", lambda f: ["fonts", "upload", str(f["ttf"]), "--license", "OFL", "--json"]),
+    ("fonts delete", lambda f: ["fonts", "delete", "f1", "--json"]),
+    ("fonts show", lambda f: ["fonts", "show", "f1", "--json"]),
+    ("channels list", lambda f: ["channels", "list", "--json"]),
+    ("channels show", lambda f: ["channels", "show", "c1", "--json"]),
+    ("channels create", lambda f: ["channels", "create", "tides", "--json"]),
+    ("channels edit", lambda f: ["channels", "edit", "c1", "--name", "Tides2", "--json"]),
+    ("channels version", lambda f: ["channels", "version", "c1", "1", "--json"]),
+    ("channels credential set", lambda f: ["channels", "credential", "set", "c1", "--file", str(f["cred"]), "--json"]),
+    ("channels credential remove", lambda f: ["channels", "credential", "remove", "c1", "--yes", "--json"]),
+    ("publications list", lambda f: ["publications", "list", "--json"]),
+    ("publications create", lambda f: ["publications", "create", "j1", "--json"]),
+    ("publications edit", lambda f: ["publications", "edit", "p1", "--title", "New", "--json"]),
+    ("publications show", lambda f: ["publications", "show", "p1", "--json"]),
+    ("publications submit", lambda f: ["publications", "submit", "p1", "--json"]),
+    ("publications reconcile", lambda f: ["publications", "reconcile", "p1", "--json"]),
+    ("publications approve", lambda f: ["publications", "approve", "p1", "--yes", "--json"]),
+    ("publications cancel", lambda f: ["publications", "cancel", "p1", "--json"]),
+    ("publications resolve", lambda f: ["publications", "resolve", "p1", "--confirmed-absent", "--json"]),
+    ("watch", lambda f: ["watch", "j1", "--json"]),
+    ("show", lambda f: ["show", "j1", "--out", str(f["out"]), "--json"]),
+    ("jobs list", lambda f: ["jobs", "list", "--json"]),
+    ("jobs show", lambda f: ["jobs", "show", "j1", "--json"]),
+    ("jobs edit", lambda f: ["jobs", "edit", "j1", "--caption", "0=Updated", "--json"]),
+    ("jobs translate", lambda f: ["jobs", "translate", "j1", "-l", "es", "--json"]),
+    ("jobs events", lambda f: ["jobs", "events", "j1", "--json"]),
+    ("purge", lambda f: ["purge", "j1", "--yes", "--json"]),
+    ("cancel", lambda f: ["cancel", "j1", "--json"]),
+    ("keys list", lambda f: ["keys", "list", "--json"]),
+    ("keys create", lambda f: ["keys", "create", "--json"]),
+    ("keys revoke", lambda f: ["keys", "revoke", "k1", "--yes", "--json"]),
+    ("keys rotate", lambda f: ["keys", "rotate", "--yes", "--json"]),
+    ("visuals", lambda f: ["visuals", "--json"]),
+    ("fish-agent api-status", lambda f: ["fish-agent", "api-status", "--json"]),
+    ("fish-agent session", lambda f: ["fish-agent", "session", "--json"]),
+    ("fish-agent action", lambda f: ["fish-agent", "action", "list_jobs", "--json"]),
+    ("fish-agent webhook-inbound", lambda f: ["fish-agent", "webhook-inbound", "--channel", "whatsapp", "--json"]),
+    ("fish-agent webhook-events", lambda f: ["fish-agent", "webhook-events", "--event-type", "call.ended", "--json"]),
+    ("fish-agent preview-page", lambda f: ["fish-agent", "preview-page", "--json"]),
+    ("fish-agent preview-session", lambda f: ["fish-agent", "preview-session", "--json"]),
+    ("fish-agent preview-feed", lambda f: ["fish-agent", "preview-feed", "--json"]),
+    ("assets list", lambda f: ["assets", "list", "--json"]),
+    ("assets upload", lambda f: ["assets", "upload", str(f["mp4"]), "--json"]),
+    ("assets delete", lambda f: ["assets", "delete", "clip.mp4", "--yes", "--json"]),
+    ("drafts create", lambda f: ["drafts", "create", "Ocean tides", "--json"]),
+    ("drafts list", lambda f: ["drafts", "list", "--json"]),
+    ("drafts show", lambda f: ["drafts", "show", "d1", "--json"]),
+    ("drafts edit", lambda f: ["drafts", "edit", "d1", "--title", "New Title", "--json"]),
+    ("drafts delete", lambda f: ["drafts", "delete", "d1", "--yes", "--json"]),
+    ("drafts render", lambda f: ["drafts", "render", "d1", "--json"]),
+    ("uploads list", lambda f: ["uploads", "list", "--json"]),
+    ("uploads show", lambda f: ["uploads", "show", "u1", "--json"]),
+    ("uploads add", lambda f: ["uploads", "add", str(f["wav"]), "--json"]),
+    ("uploads put", lambda f: ["uploads", "put", "https://api.example/signed-put", str(f["wav"]), "--json"]),
+    ("uploads delete", lambda f: ["uploads", "delete", "u1", "--yes", "--json"]),
+    ("webhooks secret create", lambda f: ["webhooks", "secret", "create", "--yes", "--json"]),
+    ("webhooks secret show", lambda f: ["webhooks", "secret", "show", "--json"]),
+    ("webhooks status", lambda f: ["webhooks", "status", "j1", "--json"]),
+    ("account", lambda f: ["account", "--json"]),
+    ("account spend", lambda f: ["account", "spend", "--json"]),
+    ("doctor", lambda f: ["doctor", "--json"]),
+    ("ask", lambda f: ["ask", "--once", "--json", "say hi"]),
+    ("agent status", lambda f: ["agent", "status", "--json"]),
+    ("agent tools", lambda f: ["agent", "tools", "--json"]),
+    ("agent costs", lambda f: ["agent", "costs", "--json"]),
+    ("agent conversations list", lambda f: ["agent", "conversations", "list", "--json"]),
+    ("agent conversations create", lambda f: ["agent", "conversations", "create", "--json"]),
+    ("agent conversations show", lambda f: ["agent", "conversations", "show", "c1", "--json"]),
+    ("agent send", lambda f: ["agent", "send", "c1", "hello", "--no-wait", "--json"]),
+    ("agent events", lambda f: ["agent", "events", "c1", "--json"]),
+    ("agent actions", lambda f: ["agent", "actions", "c1", "--json"]),
+    ("agent trace", lambda f: ["agent", "trace", "c1", "--json"]),
+    ("agent runs list", lambda f: ["agent", "runs", "list", "c1", "--json"]),
+    ("agent runs show", lambda f: ["agent", "runs", "show", "c1", "r1", "--json"]),
+    ("agent runs cancel", lambda f: ["agent", "runs", "cancel", "c1", "r1", "--json"]),
+    ("agent interrupt", lambda f: ["agent", "interrupt", "c1", "r1", "--json"]),
+    ("agent steer", lambda f: ["agent", "steer", "c1", "r1", "shorter", "--json"]),
+    ("agent answer", lambda f: ["agent", "answer", "c1", "r1", "--approve", "--no-wait", "--json"]),
+    ("agent outcomes list", lambda f: ["agent", "outcomes", "list", "c1", "--json"]),
+    ("agent outcomes cancel", lambda f: ["agent", "outcomes", "cancel", "c1", "o1", "--json"]),
+    ("agent grants list", lambda f: ["agent", "grants", "list", "c1", "--json"]),
+    ("agent grants set", lambda f: ["agent", "grants", "set", "c1", "list_jobs", "--json"]),
+    ("agent tool-modes list", lambda f: ["agent", "tool-modes", "list", "c1", "--json"]),
+    ("agent tool-modes set", lambda f: ["agent", "tool-modes", "set", "c1", "create_job=ask", "--json"]),
+    ("agent memory list", lambda f: ["agent", "memory", "list", "--json"]),
+    ("agent memory add", lambda f: ["agent", "memory", "add", "prefer calm", "--json"]),
+    ("agent memory delete", lambda f: ["agent", "memory", "delete", "n1", "--yes", "--json"]),
+    ("agent schedules list", lambda f: ["agent", "schedules", "list", "--json"]),
+    ("agent schedules show", lambda f: ["agent", "schedules", "show", "s1", "--json"]),
+    (
+        "agent schedules create",
+        lambda f: [
+            "agent",
+            "schedules",
+            "create",
+            "--name",
+            "Daily",
+            "--prompt",
+            "Make video",
+            "--cron",
+            "0 9 * * *",
+            "--json",
+        ],
+    ),
+    ("agent schedules pause", lambda f: ["agent", "schedules", "pause", "s1", "--json"]),
+    ("agent schedules resume", lambda f: ["agent", "schedules", "resume", "s1", "--json"]),
+    ("agent schedules delete", lambda f: ["agent", "schedules", "delete", "s1", "--yes", "--json"]),
+    ("agent schedules occurrences", lambda f: ["agent", "schedules", "occurrences", "s1", "--json"]),
+    ("agent alerts list", lambda f: ["agent", "alerts", "list", "--json"]),
+    ("agent alerts read", lambda f: ["agent", "alerts", "read", "a1", "--json"]),
+    ("commissioning run", lambda f: ["commissioning", "run", "--channel", "c1", "--json"]),
+    ("commissioning list", lambda f: ["commissioning", "list", "--json"]),
+    ("commissioning show", lambda f: ["commissioning", "show", "comm-1", "--json"]),
+    (
+        "commissioning revise",
+        lambda f: [
+            "commissioning",
+            "revise",
+            "comm-1",
+            "--revision",
+            "1",
+            "--hash",
+            "h" * 64,
+            "--title",
+            "New",
+            "--json",
+        ],
+    ),
+    ("commissioning submit", lambda f: ["commissioning", "submit", "comm-1", "--revision", "1", "--json"]),
+    (
+        "commissioning decide",
+        lambda f: ["commissioning", "decide", "approve", "comm-1", "--revision", "1", "--hash", "h" * 64, "--json"],
+    ),
+    (
+        "commissioning approve",
+        lambda f: ["commissioning", "approve", "comm-1", "--revision", "1", "--hash", "h" * 64, "--json"],
+    ),
+    (
+        "commissioning reject",
+        lambda f: ["commissioning", "reject", "comm-1", "--revision", "1", "--hash", "h" * 64, "--json"],
+    ),
+    ("commissioning brief", lambda f: ["commissioning", "brief", "comm-1", "--json"]),
+    (
+        "commissioning dispatch",
+        lambda f: [
+            "commissioning",
+            "dispatch",
+            "comm-1",
+            "--brief-hash",
+            "h" * 64,
+            "--idempotency-key",
+            "ik1",
+            "--json",
+        ],
+    ),
+    ("commissioning receipt", lambda f: ["commissioning", "receipt", "rcpt-1", "--json"]),
+    ("styles show", lambda f: ["styles", "show", "t1", "--json"]),
+    ("styles make-like", lambda f: ["styles", "make-like", "t1", "--topic", "tides", "--json"]),
+    ("record import", lambda f: ["record", "import", str(f["mp4"]), "--json"]),
+    ("production styles", lambda f: ["production", "styles", "--json"]),
+    (
+        "creative remote render",
+        lambda f: ["creative", "remote", "render", str(f["json_obj"]), "--idempotency-key", "ik1", "--json"],
+    ),
+    (
+        "creative remote batch",
+        lambda f: ["creative", "remote", "batch", str(f["json_obj"]), "--idempotency-key", "ik2", "--json"],
+    ),
+    ("creative remote estimate", lambda f: ["creative", "remote", "estimate", str(f["json_obj"]), "--json"]),
+    ("creative remote upload", lambda f: ["creative", "remote", "upload", str(f["json_obj"]), "--json"]),
+    (
+        "creative remote resolve",
+        lambda f: ["creative", "remote", "resolve", "lib1", "des1", "1", "--sha256", "a" * 64, "--json"],
+    ),
+    ("creative remote elements", lambda f: ["creative", "remote", "elements", "--json"]),
+    ("creative remote element", lambda f: ["creative", "remote", "element", "lib1", "des1", "1", "--json"]),
+    ("creative remote batches", lambda f: ["creative", "remote", "batches", "--json"]),
+    ("creative remote status", lambda f: ["creative", "remote", "status", "b1", "--json"]),
+    ("creative remote cancel", lambda f: ["creative", "remote", "cancel", "b1", "--json"]),
+    ("studio projects list", lambda f: ["studio", "projects", "list", "--json"]),
+    (
+        "studio projects create",
+        lambda f: ["studio", "projects", "create", "--upload-id", "u1", "--name", "Demo", "--json"],
+    ),
+    ("studio projects show", lambda f: ["studio", "projects", "show", "p1", "--json"]),
+    ("studio projects update", lambda f: ["studio", "projects", "update", "p1", "--name", "Demo2", "--json"]),
+    ("studio projects delete", lambda f: ["studio", "projects", "delete", "p1", "--yes", "--json"]),
+    ("studio folders list", lambda f: ["studio", "folders", "list", "--json"]),
+    ("studio folders show", lambda f: ["studio", "folders", "show", "f1", "--json"]),
+    ("studio media add", lambda f: ["studio", "media", "add", str(f["mp4"]), "--json"]),
+    ("studio media import", lambda f: ["studio", "media", "import", "https://cdn.example/a.mp4", "--json"]),
+    ("studio media list", lambda f: ["studio", "media", "list", "--json"]),
+    ("studio media source", lambda f: ["studio", "media", "source", "p1", "a1", "--json"]),
+    ("studio transcribe", lambda f: ["studio", "transcribe", "p1", "--json"]),
+    ("studio transcript show", lambda f: ["studio", "transcript", "show", "p1", "--json"]),
+    ("studio transcript export", lambda f: ["studio", "transcript", "export", "p1", "--json"]),
+    ("studio edits apply", lambda f: ["studio", "edits", "apply", "p1", "--remove-fillers", "--json"]),
+    ("studio edits list", lambda f: ["studio", "edits", "list", "p1", "--json"]),
+    ("studio edits undo", lambda f: ["studio", "edits", "undo", "p1", "--json"]),
+    ("studio edits redo", lambda f: ["studio", "edits", "redo", "p1", "--json"]),
+    ("studio render start", lambda f: ["studio", "render", "start", "p1", "--json"]),
+    ("studio render status", lambda f: ["studio", "render", "status", "j1", "--json"]),
+    ("studio render download", lambda f: ["studio", "render", "download", "j1", "--out", str(f["out"]), "--json"]),
+    ("studio clips", lambda f: ["studio", "clips", "p1", "--json"]),
+    ("studio cleanup audio", lambda f: ["studio", "cleanup", "audio", "p1", "--json"]),
+    ("studio cleanup fillers", lambda f: ["studio", "cleanup", "fillers", "p1", "--json"]),
+    ("studio cleanup silence", lambda f: ["studio", "cleanup", "silence", "p1", "--json"]),
+    ("studio cleanup all", lambda f: ["studio", "cleanup", "all", "p1", "--json"]),
+    (
+        "studio revoice",
+        lambda f: ["studio", "revoice", "p1", "--from-word", "0", "--to-word", "2", "--text", "hello", "--json"],
+    ),
+    ("studio timeline show", lambda f: ["studio", "timeline", "show", "p1", "--json"]),
+    ("studio timeline export", lambda f: ["studio", "timeline", "export", "p1", "--json"]),
+    ("studio instructions", lambda f: ["studio", "instructions", "p1", "tighten", "intro", "--json"]),
+    ("studio markers list", lambda f: ["studio", "markers", "list", "p1", "--json"]),
+    ("studio markers set", lambda f: ["studio", "markers", "set", "p1", "--markers-json", "[]", "--json"]),
+    ("studio markers add", lambda f: ["studio", "markers", "add", "p1", "--ms", "1000", "--label", "intro", "--json"]),
+    ("studio markers clear", lambda f: ["studio", "markers", "clear", "p1", "--json"]),
+    (
+        "studio compositions create",
+        lambda f: ["studio", "compositions", "create", "p1", "--name", "Cut", "--clip", "a1", "--json"],
+    ),
+    ("studio compositions render", lambda f: ["studio", "compositions", "render", "p1", "c1", "--json"]),
+    ("studio audio-effects", lambda f: ["studio", "audio-effects", "--json"]),
+    ("studio animate", lambda f: ["studio", "animate", "Why we dream", "--json"]),
+    ("studio usage", lambda f: ["studio", "usage", "--json"]),
+    ("studio capabilities", lambda f: ["studio", "capabilities", "--json"]),
+    ("studio workflow start", lambda f: ["studio", "workflow", "start", "p1", "--brief", "Cut tightly", "--json"]),
+    ("studio workflow status", lambda f: ["studio", "workflow", "status", "p1", "--json"]),
+    (
+        "studio workflow run",
+        lambda f: [
+            "studio",
+            "workflow",
+            "run",
+            "p1",
+            "--stage",
+            "cut",
+            "--expected-revision",
+            "1",
+            "--render-job-id",
+            "j1",
+            "--json",
+        ],
+    ),
+    (
+        "studio workflow approve",
+        lambda f: [
+            "studio",
+            "workflow",
+            "approve",
+            "p1",
+            "look",
+            "--expected-revision",
+            "1",
+            "--artifact-sha256",
+            "a" * 64,
+            "--json",
+        ],
+    ),
+    ("studio workflow reject", lambda f: ["studio", "workflow", "reject", "p1", "--reason", "too fast", "--json"]),
+    (
+        "studio workflow preview",
+        lambda f: ["studio", "workflow", "preview", "p1", "h1", "frame.png", "--output", str(f["preview"]), "--json"],
+    ),
+    ("publish-adapter status", lambda f: ["publish-adapter", "status", "--json"]),
+    ("publish-adapter projects list", lambda f: ["publish-adapter", "projects", "list", "--json"]),
+    ("publish-adapter projects show", lambda f: ["publish-adapter", "projects", "show", "p1", "--json"]),
+    ("publish-adapter search", lambda f: ["publish-adapter", "search", "tides", "--json"]),
+    ("publish-adapter jobs list", lambda f: ["publish-adapter", "jobs", "list", "--json"]),
+    ("publish-adapter jobs show", lambda f: ["publish-adapter", "jobs", "show", "dj1", "--json"]),
+    ("publish-adapter jobs cancel", lambda f: ["publish-adapter", "jobs", "cancel", "dj1", "--json"]),
+    (
+        "publish-adapter import project",
+        lambda f: [
+            "publish-adapter",
+            "import",
+            "project",
+            "--project-name",
+            "Demo",
+            "--url",
+            "a.mp4=https://cdn.example/a.mp4",
+            "--json",
+        ],
+    ),
+    (
+        "publish-adapter import drive",
+        lambda f: [
+            "publish-adapter",
+            "import",
+            "drive",
+            "--rights",
+            "customer-owned",
+            "--url",
+            "a.mp4=https://cdn.example/a.mp4",
+            "--json",
+        ],
+    ),
+    ("publish-adapter drive folder", lambda f: ["publish-adapter", "drive", "folder", "f1", "--json"]),
+    ("publish-adapter drive import-assets", lambda f: ["publish-adapter", "drive", "import-assets", "dj1", "--json"]),
+    ("publish-adapter drive asset", lambda f: ["publish-adapter", "drive", "asset", "a1", "--json"]),
+    (
+        "publish-adapter drive download",
+        lambda f: ["publish-adapter", "drive", "download", "a1", "--out", str(f["dl"]), "--json"],
+    ),
+    ("publish-adapter agent models", lambda f: ["publish-adapter", "agent", "models", "--json"]),
+    (
+        "publish-adapter agent run",
+        lambda f: ["publish-adapter", "agent", "run", "--project-id", "p1", "--prompt", "tighten", "--json"],
+    ),
+    (
+        "publish-adapter export transcript",
+        lambda f: ["publish-adapter", "export", "transcript", "p1", "--format", "txt", "--json"],
+    ),
+    ("publish-adapter publish create", lambda f: ["publish-adapter", "publish", "create", "p1", "--json"]),
+    (
+        "publish-adapter publish private",
+        lambda f: ["publish-adapter", "publish", "private", "p1", "--render-job-id", "j1", "--json"],
+    ),
+    ("publish-adapter publish show", lambda f: ["publish-adapter", "publish", "show", "slug1", "--json"]),
+    ("publish-adapter publish shared", lambda f: ["publish-adapter", "publish", "shared", "slug1", "--json"]),
+    (
+        "publish-adapter publish download",
+        lambda f: [
+            "publish-adapter",
+            "publish",
+            "download",
+            "slug1",
+            "--token",
+            "tok1",
+            "--out",
+            str(f["dl"]),
+            "--json",
+        ],
+    ),
+    (
+        "publish-adapter publish playback",
+        lambda f: ["publish-adapter", "publish", "playback", "slug1", "1", "--out", str(f["dl"]), "--json"],
+    ),
+    (
+        "publish-adapter handoff issue",
+        lambda f: [
+            "publish-adapter",
+            "handoff",
+            "issue",
+            "--partner-drive-id",
+            "d1",
+            "--uri",
+            "https://cdn.example/a.mp4",
+            "--json",
+        ],
+    ),
+    ("publish-adapter handoff preview", lambda f: ["publish-adapter", "handoff", "preview", "n1", "--json"]),
+    (
+        "publish-adapter handoff redeem",
+        lambda f: ["publish-adapter", "handoff", "redeem", "n1", "--drive-id", "d1", "--json"],
+    ),
+    ("version", lambda f: ["version", "--json"]),
+    ("completion", lambda f: ["completion", "bash", "--json"]),
+    ("commands", lambda f: ["commands", "--json"]),
+    ("presets list", lambda f: ["presets", "list", "--json"]),
+    ("presets show", lambda f: ["presets", "show", "pr1", "--json"]),
+    ("presets create", lambda f: ["presets", "create", "Bold", "--template", "bold", "--json"]),
+    ("presets update", lambda f: ["presets", "update", "pr1", "--name", "Bold2", "--json"]),
+    ("presets delete", lambda f: ["presets", "delete", "pr1", "--yes", "--json"]),
+    ("scripts create", lambda f: ["scripts", "create", "Ocean tides", "--json"]),
+    ("batches show", lambda f: ["batches", "show", "b1", "--json"]),
+    ("voicebox show", lambda f: ["voicebox", "show", "--json"]),
+    ("voicebox set", lambda f: ["voicebox", "set", "https://vb.example", "--json"]),
+    ("voicebox delete", lambda f: ["voicebox", "delete", "--yes", "--json"]),
+    ("voicebox test", lambda f: ["voicebox", "test", "--json"]),
+    ("billing checkout", lambda f: ["billing", "checkout", "pro", "--json"]),
+    ("billing portal", lambda f: ["billing", "portal", "--json"]),
+    ("estimate", lambda f: ["estimate", "Ocean tides", "--json"]),
+    ("research", lambda f: ["research", "Ocean tides", "--json"]),
+    ("catalog models", lambda f: ["catalog", "models", "--json"]),
+    ("catalog types", lambda f: ["catalog", "types", "--json"]),
+    ("catalog show", lambda f: ["catalog", "show", "t1", "--json"]),
+    ("catalog make-like", lambda f: ["catalog", "make-like", "t1", "--topic", "tides", "--json"]),
+    (
+        "clip-suggest",
+        lambda f: ["clip-suggest", "--srt-text", "1\n00:00:00,000 --> 00:00:25,000\nHello world\n", "--json"],
+    ),
+    ("graphql", lambda f: ["graphql", "{ health }", "--json"]),
+    # Dead-letter queue (dlq)
+    ("dlq list", lambda f: ["dlq", "list", "--json"]),
+    ("dlq show", lambda f: ["dlq", "show", "j1", "--json"]),
+    ("dlq requeue", lambda f: ["dlq", "requeue", "j1", "--yes", "--json"]),
+    # Style bibles
+    ("style-bible create", lambda f: ["style-bible", "create", "Night Desk", "--style", "pixel_art", "--json"]),
+    ("style-bible list", lambda f: ["style-bible", "list", "--json"]),
+    ("style-bible show", lambda f: ["style-bible", "show", "sb1", "--json"]),
+    ("style-bible edit", lambda f: ["style-bible", "edit", "sb1", "--notes", "Sharper pacing", "--json"]),
+    ("style-bible use", lambda f: ["style-bible", "use", "sb1", "--json"]),
+    ("style-bible delete", lambda f: ["style-bible", "delete", "sb1", "--yes", "--json"]),
+    # Film director
+    ("film styles", lambda f: ["film", "styles", "--json"]),
+    ("film style-test", lambda f: ["film", "style-test", "pixel_art", "--json"]),
+    ("film ideas", lambda f: ["film", "ideas", "--topic", "habits", "--json"]),
+    ("film list", lambda f: ["film", "list", "--json"]),
+    ("film show", lambda f: ["film", "show", "f1", "--json"]),
+    ("film plan", lambda f: ["film", "plan", "A runner builds a streak", "--style", "ink_wash", "--json"]),
+    ("film approve", lambda f: ["film", "approve", "f1", "--json"]),
+    ("film revise", lambda f: ["film", "revise", "f1", "Faster montage", "--json"]),
+    ("film render", lambda f: ["film", "render", "f1", "--json"]),
+    ("film fix", lambda f: ["film", "fix", "f1", "Punchier title", "--json"]),
+    ("film export", lambda f: ["film", "export", "f1", "--json"]),
+    ("film thumbnails", lambda f: ["film", "thumbnails", "f1", "--json"]),
+    ("film titles", lambda f: ["film", "titles", "f1", "--json"]),
+    ("film shot preview", lambda f: ["film", "shot", "preview", "--film", "f1", "--shot-id", "s1", "--json"]),
+    ("film shot show", lambda f: ["film", "shot", "show", "gate1", "--json"]),
+    ("film shot approve", lambda f: ["film", "shot", "approve", "gate1", "--json"]),
+    ("film shot reject", lambda f: ["film", "shot", "reject", "gate1", "--notes", "Too dark", "--json"]),
+    ("film shot render", lambda f: ["film", "shot", "render", "gate1", "--json"]),
+    # Media tools
+    ("tools list", lambda f: ["tools", "list", "--json"]),
+    ("tools show", lambda f: ["tools", "show", "video-trim", "--json"]),
+    ("tools run", lambda f: ["tools", "run", "video-trim", "--in", f"video={f['mp4']}", "--json"]),
+    # 3D modeling
+    ("model3d status", lambda f: ["model3d", "status", "--json"]),
+    ("model3d eval", lambda f: ["model3d", "eval", str(f["pipe"]), "--json"]),
+    ("model3d shot", lambda f: ["model3d", "shot", str(f["glb"]), "-o", str(f["shot_mp4"]), "--yes", "--json"]),
+    # Localization, subtitles, dubbing
+    ("translate languages", lambda f: ["translate", "languages", "--json"]),
+    ("translate job", lambda f: ["translate", "job", "j1", "--lang", "es", "--json"]),
+    ("translate glossary list", lambda f: ["translate", "glossary", "list", "--json"]),
+    ("translate glossary add", lambda f: ["translate", "glossary", "add", "--src", "K8s", "--tgt", "K8s", "--json"]),
+    ("translate glossary set", lambda f: ["translate", "glossary", "set", str(f["glossary"]), "--yes", "--json"]),
+    ("translate glossary remove", lambda f: ["translate", "glossary", "remove", "K8s", "--yes", "--json"]),
+    ("subtitles validate", lambda f: ["subtitles", "validate", "j1", "--json"]),
+    ("subtitles export", lambda f: ["subtitles", "export", "j1", "--json"]),
+    ("subtitles optimize", lambda f: ["subtitles", "optimize", "j1", "--json"]),
+    ("dub languages", lambda f: ["dub", "languages", "--json"]),
+    ("dub create", lambda f: ["dub", "create", "j1", "--lang", "es", "--json"]),
+    ("dub status", lambda f: ["dub", "status", "j1", "--json"]),
+    # Declarative timeline renders
+    ("renders init", lambda f: ["renders", "init", "--preset", "vertical", "--json"]),
+    ("renders schema", lambda f: ["renders", "schema", "--json"]),
+    ("renders validate", lambda f: ["renders", "validate", str(f["render_spec"]), "--json"]),
+    ("renders estimate", lambda f: ["renders", "estimate", str(f["render_spec"]), "--json"]),
+    ("renders create", lambda f: ["renders", "create", str(f["render_spec"]), "--json"]),
+    ("renders show", lambda f: ["renders", "show", "r1", "--json"]),
+    ("renders frame", lambda f: ["renders", "frame", "r1", "-o", str(f["frame_png"]), "--json"]),
+    ("renders benchmark", lambda f: ["renders", "benchmark", "--json"]),
+    # Provider budget & recovery
+    ("budget summary", lambda f: ["budget", "summary", "--json"]),
+    ("budget list", lambda f: ["budget", "list", "--json"]),
+    ("budget show", lambda f: ["budget", "show", "res1", "--json"]),
+    (
+        "budget reconcile",
+        lambda f: ["budget", "reconcile", "res1", "--usd", "0.01", "--note", "confirmed", "--yes", "--json"],
+    ),
+    # Self-serve auth & billing status/plans
+    (
+        "signup",
+        lambda f: [
+            "signup",
+            "--url",
+            "https://api.example",
+            "--email",
+            "user@example.com",
+            "--password",
+            "s3cretpass!",
+            "--yes",
+            "--json",
+        ],
+    ),
+    ("logout", lambda f: ["logout", "--yes", "--json"]),
+    ("auth me", lambda f: ["auth", "me", "--json"]),
+    ("auth verify-email", lambda f: ["auth", "verify-email", "--token", "tok1234567890abcdef", "--json"]),
+    ("auth reset-request", lambda f: ["auth", "reset-request", "--email", "user@example.com", "--json"]),
+    (
+        "auth reset-confirm",
+        lambda f: [
+            "auth",
+            "reset-confirm",
+            "--token",
+            "tok1234567890abcdef",
+            "--password",
+            "n3wsecretpass!",
+            "--yes",
+            "--json",
+        ],
+    ),
+    ("billing status", lambda f: ["billing", "status", "--json"]),
+    ("billing plans", lambda f: ["billing", "plans", "--json"]),
+    # Ingest transforms, Serve asset registry, and tenant destinations
+    ("ingest transform", lambda f: ["ingest", "transform", "--upload-id", "u1", "--cfr-proxy", "--json"]),
+    ("serve list", lambda f: ["serve", "list", "--json"]),
+    ("serve show", lambda f: ["serve", "show", "sa1", "--json"]),
+    ("serve render", lambda f: ["serve", "render", "r1", "--json"]),
+    ("serve delete", lambda f: ["serve", "delete", "sa1", "--yes", "--json"]),
+    ("destinations list", lambda f: ["destinations", "list", "--json"]),
+    (
+        "destinations create",
+        lambda f: [
+            "destinations",
+            "create",
+            "prod-s3",
+            "--kind",
+            "s3",
+            "--bucket",
+            "b",
+            "--credentials",
+            '{"access_key_id":"a","secret_access_key":"b"}',
+            "--json",
+        ],
+    ),
+    ("destinations show", lambda f: ["destinations", "show", "d1", "--json"]),
+    ("destinations update", lambda f: ["destinations", "update", "d1", "--no-enabled", "--json"]),
+    ("destinations delete", lambda f: ["destinations", "delete", "d1", "--yes", "--json"]),
+    ("destinations deliveries", lambda f: ["destinations", "deliveries", "d1", "--json"]),
+    ("destinations delivery", lambda f: ["destinations", "delivery", "dl1", "--json"]),
+    ("destinations retry", lambda f: ["destinations", "retry", "dl1", "--json"]),
+    # Parameterized render templates
+    ("render-templates list", lambda f: ["render-templates", "list", "--json"]),
+    (
+        "render-templates create",
+        lambda f: ["render-templates", "create", str(f["render_spec"]), "--name", "Promo Short", "--json"],
+    ),
+    ("render-templates show", lambda f: ["render-templates", "show", "tpl1", "--json"]),
+    (
+        "render-templates update",
+        lambda f: ["render-templates", "update", "tpl1", "--name", "Promo Updated", "--json"],
+    ),
+    ("render-templates delete", lambda f: ["render-templates", "delete", "tpl1", "--yes", "--json"]),
+    ("render-templates preview", lambda f: ["render-templates", "preview", "tpl1", "--var", "title=Hi", "--json"]),
+    ("render-templates render", lambda f: ["render-templates", "render", "tpl1", "--var", "title=Hi", "--json"]),
+    ("render-templates batch", lambda f: ["render-templates", "batch", "tpl1", str(f["template_rows"]), "--json"]),
+]
+
+
+@pytest.fixture
+def sweep_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("VS_API_URL", "https://api.example")
+    monkeypatch.setenv("VS_API_KEY", "vs_test_key")
+    cfg_path = tmp_path / "config.json"
+    monkeypatch.setattr("video_studio.client.CONFIG_PATH", cfg_path)
+    # keys rotate refuses when VS_API_KEY is set; save config and keep a helper
+    cfg_path.write_text(json.dumps({"url": "https://api.example", "api_key": "vs_test_key"}), encoding="utf-8")
+    _install_http(monkeypatch, _sweep_http_handler)
+    monkeypatch.setattr(
+        "video_studio.cli._client_for",
+        lambda url, key: Client(
+            ClientConfig(url, key),
+            http=httpx.Client(
+                base_url=url,
+                headers={"Authorization": f"Bearer {key}"},
+                transport=httpx.MockTransport(_sweep_http_handler),
+            ),
+        ),
+    )
+    # Stub doctor's local ffmpeg check so doctor returns 0 deterministically in offline sweep
+    from video_studio.menu.logic import Check
+
+    monkeypatch.setattr(
+        "video_studio.menu.logic.run_doctor",
+        lambda _client: [Check("API health", True, "ok")],
+    )
+
+    wav = tmp_path / "voice.wav"
+    wav.write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 28)
+    mp4 = tmp_path / "clip.mp4"
+    mp4.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 16)
+    ttf = tmp_path / "font.ttf"
+    ttf.write_bytes(b"\x00\x01\x00\x00" + b"\x00" * 16)
+    topics = tmp_path / "topics.txt"
+    topics.write_text("Ocean tides\n", encoding="utf-8")
+    srt = tmp_path / "sub.srt"
+    srt.write_text("1\n00:00:00,000 --> 00:00:25,000\nOcean tides move every six hours.\n", encoding="utf-8")
+    cred = tmp_path / "cred.json"
+    cred.write_text(
+        json.dumps({"client_id": "cid", "client_secret": "csec", "refresh_token": "rtok"}),
+        encoding="utf-8",
+    )
+    cred.chmod(0o600)
+    json_obj = tmp_path / "req.json"
+    json_obj.write_text(json.dumps({"design_id": "d1"}), encoding="utf-8")
+    pipe_file = tmp_path / "part.pipe"
+    pipe_file.write_text("box 1 1 1\n", encoding="utf-8")
+    glb_file = tmp_path / "mesh.glb"
+    glb_file.write_bytes(b"glTF\x02\x00\x00\x00" + b"\x00" * 24)
+    glossary_file = tmp_path / "glossary.json"
+    glossary_file.write_text(json.dumps([{"src": "K8s", "tgt": "K8s"}]), encoding="utf-8")
+    render_spec_file = tmp_path / "render-spec.json"
+    render_spec_file.write_text(json.dumps({"schema_version": "1", "tracks": []}), encoding="utf-8")
+    template_rows_file = tmp_path / "template-rows.json"
+    template_rows_file.write_text(json.dumps([{"title": "Hi"}]), encoding="utf-8")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    return {
+        "tmp": tmp_path,
+        "wav": wav,
+        "mp4": mp4,
+        "ttf": ttf,
+        "topics": topics,
+        "srt": srt,
+        "cred": cred,
+        "json_obj": json_obj,
+        "pipe": pipe_file,
+        "glb": glb_file,
+        "shot_mp4": tmp_path / "shot.mp4",
+        "glossary": glossary_file,
+        "render_spec": render_spec_file,
+        "template_rows": template_rows_file,
+        "frame_png": tmp_path / "frame.png",
+        "out": out_dir,
+        "preview": tmp_path / "preview.png",
+        "dl": tmp_path / "downloaded.bin",
+    }
+
+
+def test_json_sweep_covers_every_http_cli_command():
+    """Fail if a new CLI command is registered without being added to SWEEP_COMMANDS (or EXEMPT_NON_HTTP_COMMANDS)."""
+    all_cmds = _collect_leaf_commands(cli.build_parser())
+    covered = {name for name, _ in SWEEP_COMMANDS}
+    missing = sorted(all_cmds - covered - EXEMPT_NON_HTTP_COMMANDS)
+    assert not missing, f"CLI commands missing from --json sweep: {missing}"
+
+
+@pytest.mark.parametrize(("cmd_name", "argv_fn"), SWEEP_COMMANDS, ids=[name for name, _ in SWEEP_COMMANDS])
+def test_every_command_json_emits_exactly_one_json_document(cmd_name, argv_fn, sweep_env, monkeypatch, capsys):
+    if cmd_name == "keys rotate":
+        monkeypatch.delenv("VS_API_KEY", raising=False)
+    rc = cli.main(argv_fn(sweep_env))
+    captured = capsys.readouterr()
+    assert rc == 0, f"{cmd_name} exited {rc}; stderr={captured.err!r} stdout={captured.out!r}"
+    assert_single_json_doc(captured.out)
+
+
+def test_make_json_with_voiceover_writes_status_to_stderr_not_stdout(sweep_env, capsys):
+    """P1 regression: `make --voiceover FILE --json` must write voiceover status to stderr, never stdout."""
+    # --no-wait path
+    rc = cli.main(["make", "Ocean tides", "--voiceover", str(sweep_env["wav"]), "--no-wait", "--json"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    doc = assert_single_json_doc(captured.out)
+    assert doc["id"] == "11111111-1111-4111-8111-111111111111"
+    assert "voiceover" in captured.err
+    assert "ready:" in captured.err
+
+    # --wait (default) path
+    rc = cli.main(
+        ["make", "Ocean tides", "--voiceover", str(sweep_env["wav"]), "--out", str(sweep_env["out"]), "--json"]
+    )
+    captured = capsys.readouterr()
+    assert rc == 0
+    doc = assert_single_json_doc(captured.out)
+    assert doc["status"] == "succeeded"
+    assert "files" in doc
+    assert "voiceover" in captured.err
+
+
+def test_caption_json_writes_status_to_stderr_not_stdout(sweep_env, capsys):
+    rc = cli.main(["caption", str(sweep_env["mp4"]), "--out", str(sweep_env["out"]), "--json"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    doc = assert_single_json_doc(captured.out)
+    assert doc["status"] == "succeeded"
+    assert doc["upload"]["id"] == "22222222-2222-4222-8222-222222222222"
+    assert "upload" in captured.err
+
+
+def test_youtube_login_and_publish_json_emit_single_json_document(sweep_env, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "YT_DIR", sweep_env["tmp"])
+    monkeypatch.setattr("video_studio.youtube.login", lambda *a, **kw: None)
+    secrets_file = sweep_env["tmp"] / "client_secret.json"
+    secrets_file.write_text("{}", encoding="utf-8")
+
+    rc = cli.main(["youtube", "login", "--client-secrets", str(secrets_file), "--no-browser", "--json"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    doc = assert_single_json_doc(captured.out)
+    assert doc["connected"] is True
+
+    monkeypatch.setattr("video_studio.youtube.load_credentials", lambda _p: object())
+    monkeypatch.setattr(
+        "video_studio.render.probe",
+        lambda _p: {"streams": [{"codec_type": "video", "width": 1080, "height": 1920}]},
+    )
+    monkeypatch.setattr("video_studio.youtube.upload", lambda _c, _v, _b, progress=None: "yt_vid_1")
+
+    rc = cli.main(["publish", "11111111-1111-4111-8111-111111111111", "--json"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    doc = assert_single_json_doc(captured.out)
+    assert doc["video_id"] == "yt_vid_1"
+
+
+def test_demo_json_emits_single_json_document(sweep_env, monkeypatch, capsys):
+    monkeypatch.setattr(
+        "video_studio.render.probe",
+        lambda _p: {
+            "streams": [
+                {"codec_type": "video", "width": 1080, "height": 1920, "codec_name": "h264"},
+                {"codec_type": "audio", "codec_name": "aac"},
+            ],
+            "format": {"duration": "15.0"},
+        },
+    )
+    monkeypatch.setattr(
+        "video_studio.cli._download_files",
+        lambda _c, job, out_root: _write_demo_files(out_root),
+    )
+    rc = cli.main(["demo", "--out", str(sweep_env["out"]), "--json"])
+    captured = capsys.readouterr()
+    assert rc in (0, 1)
+    doc = assert_single_json_doc(captured.out)
+    assert "passed" in doc and isinstance(doc["checks"], list)
+
+
+def _write_demo_files(out_root: Path) -> dict[str, Path]:
+    from video_studio.timeline import Timeline
+
+    out_root.mkdir(parents=True, exist_ok=True)
+    mp4 = out_root / "output.mp4"
+    mp4.write_bytes(b"mp4")
+    srt = out_root / "captions.srt"
+    srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nOne\n\n2\n00:00:01,000 --> 00:00:02,000\nTwo\n", encoding="utf-8")
+    tl = out_root / "timeline.json"
+    tl.write_text(Timeline(duration_ms=15000, assets=[], items=[]).model_dump_json(), encoding="utf-8")
+    return {"output.mp4": mp4, "captions.srt": srt, "timeline.json": tl}
+
+
+def test_styles_root_command_json_emits_single_json_document(sweep_env, capsys):
+    rc = cli.main(["styles", "--json"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    doc = assert_single_json_doc(captured.out)
+    assert "types" in doc and "models" in doc

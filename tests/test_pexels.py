@@ -211,3 +211,24 @@ def test_rejects_downloads_over_200mb(tmp_path):
 
     assert excinfo.value.retryable is False
     assert list(tmp_path.iterdir()) == []
+
+
+def test_skips_oversized_candidate_and_uses_next_video(tmp_path):
+    videos = [
+        make_video(9, [make_file(1080, "https://cdn.test/huge.mp4")]),
+        make_video(12, [make_file(1080, "https://cdn.test/good.mp4")]),
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == SEARCH_HOST:
+            return httpx.Response(200, json={"videos": videos})
+        if str(request.url) == "https://cdn.test/huge.mp4":
+            return httpx.Response(200, headers={"Content-Length": str(250 * 1024 * 1024)}, content=b"x")
+        return httpx.Response(200, content=b"good-mp4-bytes")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = PexelsMediaProvider("test-key", client=client)
+        result = provider.fetch("waves", 0, tmp_path, 720, 1080)
+
+    assert result.path == tmp_path / "pexels_12.mp4"
+    assert result.path.read_bytes() == b"good-mp4-bytes"

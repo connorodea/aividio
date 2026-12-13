@@ -9,7 +9,7 @@ evaluated in their own timezone.
 
 import calendar
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from math import ceil
 from typing import Final
 
@@ -30,12 +30,16 @@ class Plan:
     max_upload_bytes: int = 250 * MB
     max_upload_seconds: int = 120
     max_upload_storage_bytes: int = 1024 * MB
+    # Synchronous heavy-subprocess concurrency cap (e.g. POST /v1/model3d/eval, POST /v1/model3d/shot).
+    max_concurrent_cpu_ops: int = 1
+    # Optional unified monthly USD spend cap; None defers to server config (VS_SPEND_CAP_<PLAN>_MONTHLY_USD).
+    monthly_spend_cap_usd: float | None = None
 
 
 PLANS: dict[str, Plan] = {
-    "free": Plan("free", 300, 1, 60, 250 * MB, 120, 1024 * MB),
-    "pro": Plan("pro", 6000, 3, 180, 1024 * MB, 300, 10240 * MB),
-    "business": Plan("business", 60000, 10, 600, 3072 * MB, 1800, 30720 * MB),
+    "free": Plan("free", 300, 1, 60, 250 * MB, 120, 1024 * MB, max_concurrent_cpu_ops=1),
+    "pro": Plan("pro", 6000, 3, 180, 1024 * MB, 300, 10240 * MB, max_concurrent_cpu_ops=2),
+    "business": Plan("business", 60000, 10, 600, 3072 * MB, 1800, 30720 * MB, max_concurrent_cpu_ops=4),
 }
 # Uploads are deleted when unfinished this long after creation, or ready this long after their check with no
 # queued or running job using them (the worker sweeps every tenant; creating an upload sweeps the caller's).
@@ -174,3 +178,53 @@ def check_llm_calls(
         reason=f"this plan's monthly budget of {limit} script and research calls is used up",
         retry_after_s=max(wait, 1),
     )
+
+
+def next_utc_month_start(now: datetime) -> datetime:
+    """First instant (00:00:00 UTC) of the UTC calendar month after `now`."""
+    _require_aware(now)
+    utc_now = now.astimezone(UTC)
+    if utc_now.month == 12:
+        return datetime(utc_now.year + 1, 1, 1, tzinfo=UTC)
+    return datetime(utc_now.year, utc_now.month + 1, 1, tzinfo=UTC)
+
+
+def check_spend_cap(
+    cap_usd: float | None,
+    used_usd: float,
+    now: datetime,
+    *,
+    requested_usd: float = 0.0,
+) -> Decision:
+    """Decide whether a tenant's unified monthly USD spend fits under `cap_usd`.
+
+    When `cap_usd` is None (not configured), admission is allowed. When denied, `retry_after_s`
+    gives the seconds until the next UTC calendar month starts (>= 1).
+    """
+    _require_aware(now)
+    if cap_usd is None:
+        return Decision(allowed=True)
+    if used_usd >= cap_usd or (requested_usd > 0 and used_usd + requested_usd > cap_usd):
+        reset = next_utc_month_start(now)
+        wait = ceil((reset - now.astimezone(UTC)).total_seconds())
+        return Decision(
+            allowed=False,
+            reason=f"monthly spend quota exceeded: ${used_usd:.6f} USD used of ${cap_usd:.4f} USD plan cap",
+            retry_after_s=max(wait, 1),
+        )
+    return Decision(allowed=True)
+
+
+def check_cpu_concurrency(limit: int, active_ops: int) -> Decision:
+    """Decide whether another synchronous CPU-heavy subprocess may start for this tenant."""
+    effective_limit = max(1, int(limit))
+    if active_ops >= effective_limit:
+        return Decision(
+            allowed=False,
+            reason=(
+                f"synchronous compute concurrency limit reached: {active_ops} active "
+                f"(plan allows {effective_limit} concurrent CPU operations)"
+            ),
+            retry_after_s=CONCURRENCY_RETRY_S,
+        )
+    return Decision(allowed=True)

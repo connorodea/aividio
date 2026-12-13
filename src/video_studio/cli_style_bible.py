@@ -15,12 +15,15 @@ from typing import Any
 
 
 def _emit_json(data: object) -> None:
-    print(json.dumps(data, ensure_ascii=False))
+    from video_studio import cli_output
+
+    cli_output.emit_json(data)
 
 
-def _err(message: str) -> int:
-    print(f"error: {message}", file=sys.stderr)
-    return 1
+def _err(exc: Exception | str) -> int:
+    from video_studio import cli_output
+
+    return cli_output.emit_error(exc if isinstance(exc, BaseException) else RuntimeError(str(exc)))
 
 
 def _parse_scalar(raw: str) -> Any:
@@ -85,8 +88,10 @@ def _create(args: argparse.Namespace) -> int:
             activate=args.activate,
         )
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(row)
         return 0
     active_tag = " [active]" if row.get("active") else ""
@@ -103,8 +108,10 @@ def _list(args: argparse.Namespace) -> int:
     try:
         rows = cli._client().style_bibles()
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(rows)
         return 0
     if not rows:
@@ -136,8 +143,10 @@ def _show(args: argparse.Namespace) -> int:
         else:
             row = client.style_bible(args.bible_ref, version=args.version)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(row)
         return 0
     cfg = row.get("config") or {}
@@ -182,8 +191,10 @@ def _edit(args: argparse.Namespace) -> int:
             rewrite_for_style=args.style,
         )
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(row)
         return 0
     cli._console().print(f"Updated style bible [bold]{row['name']}[/] -> v{row['version']} (id {row['id']})")
@@ -197,8 +208,10 @@ def _use(args: argparse.Namespace) -> int:
     try:
         row = cli._client().use_style_bible(args.bible_ref)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(row)
         return 0
     cli._console().print(f"Active style bible set to [bold]{row['name']}[/] (v{row['version']}, id {row['id']})")
@@ -217,8 +230,10 @@ def _delete(args: argparse.Namespace) -> int:
     try:
         row = cli._client().delete_style_bible(args.bible_ref)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(row)
         return 0
     cli._console().print(f"Deleted style bible [bold]{row['name']}[/] (id {row['id']})")

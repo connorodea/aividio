@@ -118,6 +118,7 @@ def read_lines(monkeypatch):
 
     def _script(*lines):
         pending = list(lines)
+        monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
         monkeypatch.setattr("video_studio.cli_agent._read_line", lambda prompt: pending.pop(0) if pending else "")
 
     return _script
@@ -557,7 +558,7 @@ def test_follow_respects_deadline_on_endless_events(use_client, console, read_li
 def test_other_api_errors_are_still_reported(use_client, console, read_lines, capsys):  # noqa: F811
     use_client(FakeAgent(start_error=ClientError("HTTP 500: server error", status=500)))
     read_lines()
-    assert cli.main(["ask", "hi"]) == 1
+    assert cli.main(["ask", "hi"]) == 8
     assert "HTTP 500: server error" in capsys.readouterr().err
 
 

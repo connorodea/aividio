@@ -83,9 +83,15 @@ def test_readme_env_vars_and_cli_commands_exist_in_the_repo():
 
     from video_studio.cli import GROUP_MODULES
 
+    # Most cli_<name>.py modules register a top-level `<name>` command; modules whose
+    # registered command(s) differ from the module suffix map explicitly here.
     group_commands = {
         "style_bible": ("style-bible",),
+        "render_templates": ("render-templates",),
+        "publish_adapter": ("publish-adapter",),
         "localize": ("translate", "subtitles", "dub"),
+        "catalog": ("commands",),
+        "destinations": ("destinations", "serve", "ingest"),
     }
     missing_groups = sorted(cmd for g in GROUP_MODULES for cmd in group_commands.get(g, (g,)) if cmd not in subcommands)
     assert missing_groups == [], f"README CLI section omits command groups: {missing_groups}"

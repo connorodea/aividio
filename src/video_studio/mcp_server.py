@@ -2167,6 +2167,235 @@ def build_server(
         cid = _validate_uuid(channel_id, "channel_id") if channel_id else None
         return make_client().delete_glossary_term(src, channel_id=cid)
 
+    @server.resource(
+        "video-studio://cli/catalog",
+        name="cli_catalog",
+        description=(
+            "Machine-readable JSON catalog of every video-studio CLI command, argument schema, "
+            "global flag, exit code, and example."
+        ),
+        mime_type="application/json",
+    )
+    def cli_catalog() -> str:
+        """JSON catalog of every video-studio CLI command."""
+        from video_studio.cli_catalog import build_catalog
+
+        return json.dumps(build_catalog(), ensure_ascii=False)
+
+    @server.tool()
+    def validate_render_spec(spec: dict) -> dict:
+        """Validate a declarative RenderSpec v1 JSON document and return all errors with RFC 6901 JSON pointers."""
+        return make_client().validate_render(spec)
+
+    @server.tool()
+    def estimate_render_spec(spec: dict) -> dict:
+        """Estimate duration, frame count, quota impact, and provider cost for a RenderSpec v1 without queuing a job."""
+        return make_client().estimate_render(spec)
+
+    @server.tool()
+    def create_render(
+        spec: dict,
+        idempotency_key: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[!-~]+$")] | None = None,
+    ) -> dict:
+        """Validate and enqueue a deterministic RenderSpec render job (POST /v1/renders). Uses workspace quota."""
+        return make_client().submit_render(spec, idempotency_key=idempotency_key)
+
+    @server.tool()
+    def create_ingest_transform(
+        transforms: list[dict],
+        upload_id: Annotated[str | None, Field(description="Ready upload UUID owned by this tenant.")] = None,
+        url: Annotated[str | None, Field(description="Public HTTPS URL to fetch and transform.")] = None,
+        filename: Annotated[str | None, Field(description="Optional source filename override.")] = None,
+        retention_ttl_s: Annotated[int | None, Field(ge=60, le=365 * 86400)] = None,
+    ) -> dict:
+        """Transcode an upload or HTTPS URL into CFR proxy, WAV audio, thumbnail, or sprite Serve assets."""
+        uid = _validate_uuid(upload_id, "upload_id") if upload_id else None
+        return make_client().ingest_transform(
+            transforms=transforms,
+            upload_id=uid,
+            url=url,
+            filename=filename,
+            retention_ttl_s=retention_ttl_s,
+        )
+
+    @server.tool()
+    def list_serve_assets(
+        kind: str | None = None,
+        job_id: str | None = None,
+        include_expired: bool = False,
+        limit: Annotated[int, Field(ge=1, le=200)] = 50,
+    ) -> list[dict]:
+        """List durable Serve assets belonging to this tenant (GET /v1/serve/assets)."""
+        jid = _validate_uuid(job_id, "job_id") if job_id else None
+        return make_client().serve_assets(kind=kind, job_id=jid, include_expired=include_expired, limit=limit)
+
+    @server.tool()
+    def get_serve_asset(asset_id: str) -> dict:
+        """Inspect one durable Serve asset with metadata and signed/CDN URLs (GET /v1/serve/assets/{id})."""
+        return make_client().serve_asset(_validate_uuid(asset_id, "asset_id"))
+
+    @server.tool()
+    def get_serve_render_assets(render_id: str) -> dict:
+        """List durable Serve assets and delivery receipts for one render job (GET /v1/serve/renders/{id})."""
+        return make_client().serve_render(_validate_uuid(render_id, "render_id"))
+
+    @server.tool()
+    def delete_serve_asset(asset_id: str) -> dict:
+        """Delete one durable Serve asset and its stored bytes (DELETE /v1/serve/assets/{id})."""
+        aid = _validate_uuid(asset_id, "asset_id")
+        make_client().delete_serve_asset(aid)
+        return {"id": aid, "deleted": True}
+
+    @server.tool()
+    def list_destinations(
+        kind: str | None = None,
+        limit: Annotated[int, Field(ge=1, le=200)] = 50,
+    ) -> list[dict]:
+        """List this tenant's encrypted delivery destinations (GET /v1/destinations)."""
+        return make_client().destinations(kind=kind, limit=limit)
+
+    @server.tool()
+    def create_destination(
+        name: str,
+        kind: str,
+        config: dict | None = None,
+        credentials: dict | None = None,
+        enabled: bool = True,
+    ) -> dict:
+        """Create an encrypted tenant delivery destination (S3, R2, GCS, Azure Blob, Mux, Vimeo, HTTP push)."""
+        return make_client().create_destination(
+            name,
+            kind,
+            config=config,
+            credentials=credentials,
+            enabled=enabled,
+        )
+
+    @server.tool()
+    def get_destination(destination_id: str) -> dict:
+        """Inspect one tenant delivery destination with redacted credentials (GET /v1/destinations/{id})."""
+        return make_client().destination(_validate_uuid(destination_id, "destination_id"))
+
+    @server.tool()
+    def delete_destination(destination_id: str) -> dict:
+        """Delete a tenant delivery destination (DELETE /v1/destinations/{id})."""
+        did = _validate_uuid(destination_id, "destination_id")
+        make_client().delete_destination(did)
+        return {"id": did, "deleted": True}
+
+    @server.tool()
+    def list_destination_deliveries(
+        destination_id: str,
+        job_id: str | None = None,
+        limit: Annotated[int, Field(ge=1, le=200)] = 50,
+    ) -> list[dict]:
+        """List delivery receipts for a tenant destination (GET /v1/destinations/{id}/deliveries)."""
+        did = _validate_uuid(destination_id, "destination_id")
+        jid = _validate_uuid(job_id, "job_id") if job_id else None
+        return make_client().destination_deliveries(did, job_id=jid, limit=limit)
+
+    @server.tool()
+    def retry_destination_delivery(delivery_id: str) -> dict:
+        """Trigger an immediate retry for a pending or failed destination delivery receipt."""
+        return make_client().retry_destination_delivery(_validate_uuid(delivery_id, "delivery_id"))
+
+    @server.tool()
+    def get_render(
+        render_id: str,
+        wait_s: Annotated[int, Field(ge=0, le=30)] = 0,
+    ) -> dict:
+        """Fetch status, output metadata, and signed download links for one RenderSpec job (GET /v1/renders/{id})."""
+        return make_client().render_job(_validate_uuid(render_id, "render_id"), wait_s=wait_s)
+
+    @server.tool()
+    def list_render_templates(
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> list[dict]:
+        """List this tenant's parameterized RenderSpec {{merge}} templates (GET /v1/render-templates)."""
+        return make_client().list_render_templates(limit=limit, offset=offset)
+
+    @server.tool()
+    def create_render_template(
+        name: Annotated[str, Field(min_length=1, max_length=128)],
+        spec_template: dict,
+        description: Annotated[str, Field(max_length=500)] | None = None,
+        variables: list[dict] | None = None,
+    ) -> dict:
+        """Create a tenant-scoped parameterized RenderSpec {{merge}} template (POST /v1/render-templates)."""
+        return make_client().create_render_template(
+            name=name,
+            spec_template=spec_template,
+            description=description,
+            variables=variables,
+        )
+
+    @server.tool()
+    def get_render_template(template_id: str) -> dict:
+        """Fetch one parameterized RenderSpec template (GET /v1/render-templates/{id})."""
+        return make_client().get_render_template(_validate_uuid(template_id, "template_id"))
+
+    @server.tool()
+    def update_render_template(
+        template_id: str,
+        name: Annotated[str, Field(min_length=1, max_length=128)] | None = None,
+        description: Annotated[str, Field(max_length=500)] | None = None,
+        spec_template: dict | None = None,
+        variables: list[dict] | None = None,
+    ) -> dict:
+        """Update a parameterized RenderSpec template and bump its version (PATCH /v1/render-templates/{id})."""
+        return make_client().update_render_template(
+            _validate_uuid(template_id, "template_id"),
+            name=name,
+            description=description,
+            spec_template=spec_template,
+            variables=variables,
+        )
+
+    @server.tool()
+    def delete_render_template(template_id: str) -> dict:
+        """Delete one parameterized RenderSpec template (DELETE /v1/render-templates/{id})."""
+        tid = _validate_uuid(template_id, "template_id")
+        make_client().delete_render_template(tid)
+        return {"deleted": True, "id": tid}
+
+    @server.tool()
+    def preview_render_template(template_id: str, variables: dict | None = None) -> dict:
+        """Dry-run {{merge}} substitution and validate a render template without queuing a job."""
+        return make_client().preview_render_template(_validate_uuid(template_id, "template_id"), variables=variables)
+
+    @server.tool()
+    def render_from_template(
+        template_id: str,
+        variables: dict | None = None,
+        idempotency_key: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[!-~]+$")] | None = None,
+    ) -> dict:
+        """Merge variables into a render template and enqueue one render job (POST /v1/render-templates/{id}/render)."""
+        return make_client().render_from_template(
+            _validate_uuid(template_id, "template_id"),
+            variables=variables,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def batch_render_from_template(
+        template_id: str,
+        rows: list[dict] | None = None,
+        csv_data: str | None = None,
+        name: Annotated[str, Field(min_length=1, max_length=200)] | None = None,
+        strict: bool = False,
+        idempotency_key: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[!-~]+$")] | None = None,
+    ) -> dict:
+        """Stamp JSON rows or CSV through a render template to enqueue batch renders."""
+        return make_client().batch_render_from_template(
+            _validate_uuid(template_id, "template_id"),
+            rows=rows,
+            csv_data=csv_data,
+            name=name,
+            strict=strict,
+            idempotency_key=idempotency_key,
+        )
+
     return server
 
 

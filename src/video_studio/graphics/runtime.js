@@ -1,6 +1,14 @@
 // Injected into every scene before any page script runs (see render.py). Makes time, randomness, timers and CSS/Web
-// Animations a pure function of the frame index, so the same scene renders the same pixels every run, and locks down
-// browser network, WebRTC and worker APIs as defense in depth behind Chromium/Playwright network isolation.
+// Animations a pure function of the integer frame index, so the same scene renders pixel-identical frames across
+// serial and parallel frame-range chunk workers, and locks down browser network, WebRTC and worker APIs as defense in
+// depth behind Chromium/Playwright network isolation.
+//
+// Chunk-determinism contract:
+//   - Virtual time is derived strictly from integer frame addressing: virtualMs = (frame * 1000) / fps.
+//   - Date.now(), new Date(), and performance.now() read virtualMs relative to EPOCH_MS (never wall-clock time).
+//   - Page-load Math.random() runs from a fixed mulberry32 seed (1) so setup randomness is identical in every chunk.
+//   - Per-frame Math.random() is deterministically re-seeded from the integer frame index on each __vsSeekFrame(frame, fps)
+//     call, and window.__vsRandom(seed) exposes a pure stateless seeded PRNG safe for arbitrary chunk boundaries.
 (() => {
   const EPOCH_MS = 1767225600000; // 2026-01-01T00:00:00Z: fixed so Date output is reproducible
   let virtualMs = 0;
@@ -232,15 +240,41 @@
   }
   Object.defineProperty(window, "Date", { value: VirtualDate, writable: true, configurable: true });
 
-  // mulberry32 with a fixed seed: Math.random is reproducible across runs.
+  // mulberry32 with a fixed seed: Math.random is reproducible across runs and chunks.
+  // Page-load draws start from seed = 1; per-frame seeks re-seed deterministically from integer frame index.
+  const _mulberry32Step = (state) => {
+    let s = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return [s, ((t ^ (t >>> 14)) >>> 0) / 4294967296];
+  };
+
+  const _hashSeed = (input) => {
+    const str = String(input ?? "");
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i += 1) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h | 0;
+  };
+
+  const _frameSeed = (frame) => {
+    let x = ((frame | 0) + 1) | 0;
+    x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) | 0;
+    x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) | 0;
+    return (x ^ (x >>> 16)) | 0;
+  };
+
   let seed = 1;
   Math.random = function () {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    const [nextSeed, value] = _mulberry32Step(seed);
+    seed = nextSeed;
+    return value;
   };
+
+  // Pure stateless seeded PRNG for scenes and compositions (safe across any chunk partition).
+  lockProp(window, "__vsRandom", (seedInput) => _mulberry32Step(_hashSeed(seedInput))[1]);
 
   // Frame callbacks run only when the renderer seeks, never on a wall-clock tick.
   window.requestAnimationFrame = (cb) => {
@@ -377,13 +411,42 @@
     };
   }
 
-  // Called by capture.mjs once per frame with t in seconds.
-  window.__vsSeekFrame = async (tSeconds) => {
-    virtualMs = tSeconds * 1000;
+  // Called by capture.mjs once per frame with tSeconds = frame / fps, or explicitly with (frame, fps).
+  window.__vsCurrentFrame = 0;
+  window.__vsFps = __VS_FPS__;
+  window.__vsSeekFrame = async (frameOrSeconds, fps) => {
+    let frame = null;
+    let tSeconds;
+    if (typeof fps === "number" && Number.isFinite(fps) && fps > 0) {
+      frame = Math.trunc(frameOrSeconds);
+      virtualMs = (frame * 1000) / fps;
+      tSeconds = frame / fps;
+      window.__vsCurrentFrame = frame;
+      window.__vsFps = fps;
+      seed = _frameSeed(frame);
+    } else if (typeof window.__vsFps === "number" && Number.isFinite(window.__vsFps) && window.__vsFps > 0) {
+      const candidate = Math.round(frameOrSeconds * window.__vsFps);
+      if (Math.abs(candidate / window.__vsFps - frameOrSeconds) <= 1e-9) {
+        frame = candidate;
+        virtualMs = (frame * 1000) / window.__vsFps;
+        tSeconds = frame / window.__vsFps;
+        window.__vsCurrentFrame = frame;
+        seed = _frameSeed(frame);
+      } else {
+        tSeconds = frameOrSeconds;
+        virtualMs = tSeconds * 1000;
+      }
+    } else {
+      tSeconds = frameOrSeconds;
+      virtualMs = tSeconds * 1000;
+    }
     const queued = rafQueue;
     rafQueue = [];
     for (const [, cb] of queued) {
       cb(virtualMs);
+    }
+    if (frame !== null && typeof window.__vsRenderFrame === "function") {
+      await window.__vsRenderFrame(frame);
     }
     if (typeof window.__vsSeek === "function") {
       await window.__vsSeek(tSeconds);

@@ -88,11 +88,14 @@ def _given(**options) -> dict:
 
 
 def _emit_json(payload: dict) -> None:
-    print(json.dumps(payload, indent=2, ensure_ascii=False))
+    from video_studio import cli_output
+
+    cli_output.emit_json(payload)
 
 
 def _run(args: argparse.Namespace, name: str, work) -> int:
     """Run one LLM plan stage: `work(job_dir, ask)` returns the stage output, written to DIR/`name`."""
+    from video_studio import cli_output
     from video_studio.providers.base import ProviderError
 
     job_dir = Path(args.job_dir).expanduser()
@@ -100,9 +103,16 @@ def _run(args: argparse.Namespace, name: str, work) -> int:
         director = build_director()
         path = _write(job_dir, name, work(job_dir, director.ask))
     except (Stop, ProviderError) as exc:
+        if cli_output.is_json(args):
+            return cli_output.emit_error(exc, args=args, code="anim_error")
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(f"wrote {path} (model cost ${director.spent:.4f})")
+    cli_output.emit(
+        {"path": str(path), "cost_usd": director.spent},
+        lambda: print(f"wrote {path} (model cost ${director.spent:.4f})"),
+        args=args,
+        quiet_value=str(path),
+    )
     return 0
 
 
@@ -176,6 +186,7 @@ def _shotplan(args: argparse.Namespace) -> int:
 
 
 def _voice(args: argparse.Namespace) -> int:
+    from video_studio import cli_output
     from video_studio.anim.contracts import Cast, DialogueScript
     from video_studio.anim.voice import synthesize_voice
     from video_studio.providers.base import ProviderError
@@ -192,16 +203,21 @@ def _voice(args: argparse.Namespace) -> int:
         )
         path = _write(job_dir, VOICE, manifest)
     except (Stop, ProviderError) as exc:
+        if cli_output.is_json(args):
+            return cli_output.emit_error(exc, args=args, code="anim_error")
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    if args.as_json:
-        _emit_json({"path": str(path), "voice": manifest.to_contract()})
-    else:
-        print(f"wrote {path} ({len(manifest.lines)} line(s) at {manifest.sample_rate_hz} Hz)")
+    cli_output.emit(
+        {"path": str(path), "voice": manifest.to_contract()},
+        lambda: print(f"wrote {path} ({len(manifest.lines)} line(s) at {manifest.sample_rate_hz} Hz)"),
+        args=args,
+        quiet_value=str(path),
+    )
     return 0
 
 
 def _timing(args: argparse.Namespace) -> int:
+    from video_studio import cli_output
     from video_studio.anim.contracts import Episode, VoiceManifest
     from video_studio.anim.timing import measure_timing, resolve_aligner_name
     from video_studio.providers.base import ProviderError
@@ -223,28 +239,31 @@ def _timing(args: argparse.Namespace) -> int:
         timing_path = _write(job_dir, TIMING, timing)
         episode_path = _write(job_dir, EPISODE_TIMED, timed)
     except (Stop, ProviderError) as exc:
+        if cli_output.is_json(args):
+            return cli_output.emit_error(exc, args=args, code="anim_error")
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    if args.as_json:
-        _emit_json(
-            {
-                "timing_path": str(timing_path),
-                "episode_timed_path": str(episode_path),
-                "fps": timing.fps,
-                "duration_frames": timed.duration_frames,
-                "lines": len(timing.lines),
-                "aligner": chosen_aligner,
-            }
-        )
-    else:
-        print(
+    cli_output.emit(
+        {
+            "timing_path": str(timing_path),
+            "episode_timed_path": str(episode_path),
+            "fps": timing.fps,
+            "duration_frames": timed.duration_frames,
+            "lines": len(timing.lines),
+            "aligner": chosen_aligner,
+        },
+        lambda: print(
             f"wrote {timing_path} and {episode_path} "
             f"({timed.duration_frames} frames at {timing.fps} fps, aligner={chosen_aligner})"
-        )
+        ),
+        args=args,
+        quiet_value=str(episode_path),
+    )
     return 0
 
 
 def _bind(args: argparse.Namespace) -> int:
+    from video_studio import cli_output
     from video_studio.anim.bind import bind_episode
     from video_studio.anim.contracts import Episode, Timing, VoiceManifest
     from video_studio.providers.base import ProviderError
@@ -257,16 +276,21 @@ def _bind(args: argparse.Namespace) -> int:
         episode = bind_episode(timed, timing, voice, job_dir)
         path = _write(job_dir, EPISODE_FINAL, episode)
     except (Stop, ProviderError) as exc:
+        if cli_output.is_json(args):
+            return cli_output.emit_error(exc, args=args, code="anim_error")
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    if args.as_json:
-        _emit_json({"path": str(path), "episode": episode.to_contract()})
-    else:
-        print(f"wrote {path} ({len(episode.assets)} asset(s), {len(episode.shots)} shot(s))")
+    cli_output.emit(
+        {"path": str(path), "episode": episode.to_contract()},
+        lambda: print(f"wrote {path} ({len(episode.assets)} asset(s), {len(episode.shots)} shot(s))"),
+        args=args,
+        quiet_value=str(path),
+    )
     return 0
 
 
 def _validate(args: argparse.Namespace) -> int:
+    from video_studio import cli_output
     from video_studio.anim.validate import validate_episode
     from video_studio.providers.base import ProviderError
 
@@ -276,9 +300,11 @@ def _validate(args: argparse.Namespace) -> int:
         report = validate_episode(job_dir, episode_path=ep_override)
         path = _write(job_dir, VALIDATION, report)
     except (Stop, ProviderError) as exc:
+        if cli_output.is_json(args):
+            return cli_output.emit_error(exc, args=args, code="anim_error")
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    if args.as_json:
+    if cli_output.is_json(args):
         _emit_json({"path": str(path), **report.to_contract()})
     elif report.ok:
         print(f"wrote {path} (ok)")
@@ -302,7 +328,7 @@ def register(sub: argparse._SubParsersAction) -> None:
         p = g.add_parser(name, help=text)
         p.add_argument("--job-dir", required=True, metavar="DIR", help="the job's anim directory (files are in it)")
         if with_json:
-            p.add_argument("--json", dest="as_json", action="store_true", help="emit one JSON object on stdout")
+            p.add_argument("--json", action="store_true", help="emit one JSON object on stdout")
         p.set_defaults(func=func)
         return p
 

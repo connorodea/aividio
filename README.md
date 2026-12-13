@@ -30,6 +30,47 @@ docker compose exec api video-studio create-tenant "My team"    # prints the API
 `migrate` (runs `alembic upgrade head` and exits), `api` (127.0.0.1:8080) and `worker`. Postgres and Redis are bound
 to localhost for debugging; only the API is meant to be used. Stop with `docker compose down` (volumes are kept).
 
+### Without Docker (host Postgres + Redis)
+
+When Docker is unavailable, run the API and worker directly against host PostgreSQL (`127.0.0.1:55432`) and host Redis
+(`127.0.0.1:6379`). Prerequisites: `uv`, `ffmpeg`, `ffprobe`, `espeak-ng`, PostgreSQL, and Redis.
+
+```bash
+cp .env.example .env
+uv sync --all-extras
+
+# Point at local host Postgres (:55432) and Redis (:6379) — .env.example defaults Redis to Compose (:56379)
+export VS_DATABASE_URL="postgresql+psycopg://video:video@127.0.0.1:55432/video_studio"
+export VS_REDIS_URL="redis://127.0.0.1:6379/0"
+export VS_SIGNING_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export VS_PUBLIC_BASE_URL="http://127.0.0.1:8080"
+
+# Apply migrations (use --no-sync after `uv sync --all-extras` so optional mcp/asr extras stay installed)
+uv run --no-sync alembic upgrade head
+
+# Option A — API + separate Celery worker (use `-P threads` on macOS)
+uv run --no-sync uvicorn video_studio.api:app --host 127.0.0.1 --port 8080
+uv run --no-sync celery -A video_studio.worker worker --loglevel=INFO -P threads --concurrency=2
+
+# Option B — single-process inline execution (dev and acceptance runs only; never in production)
+VS_CELERY_EAGER=true uv run --no-sync uvicorn video_studio.api:app --host 127.0.0.1 --port 8080
+
+# Provision a tenant + API key (prints JSON once with tenant_id and api_key)
+uv run --no-sync video-studio create-tenant "My team" --plan pro
+```
+
+Run the end-to-end MVP acceptance harness (defaults to offline providers with `$0` paid spend even when `.env` has live
+keys; starts the local stack without Docker, runs the full CLI + Studio + MCP pipeline, verifies the MP4 with `ffprobe`
+and captions, and prints a PASS/FAIL table):
+
+```bash
+scripts/mvp_acceptance.sh
+# Opt into paid providers only with an explicit flag and USD cap:
+# MVP_LIVE=1 scripts/mvp_acceptance.sh --allow-spend --max-spend-usd 0.50
+```
+
+Full walkthrough, provider fallback rules, and troubleshooting: [docs/MVP.md](docs/MVP.md).
+
 Optional FilmFusion effects pack (film and VHS looks, transitions, LUTs, music):
 
 ```bash
@@ -66,8 +107,12 @@ Model routing:
 | Orchestrator (brief, planning) | `z-ai/glm-5.3` (`VS_ORCHESTRATOR_MODEL`) | OpenRouter |
 | Conversational agent | Claude Haiku 5.5 (`agent_model` in `src/video_studio/config.py`) | Anthropic API with `VS_ANTHROPIC_API_KEY`; OpenRouter when only `VS_OPENROUTER_API_KEY` is set |
 
-Outside Docker, `.env.example` ships `VS_REDIS_URL` with a `<VS_REDIS_PASSWORD>` placeholder: replace it with your
-password. `VS_DATABASE_URL` in `.env.example` points at the Compose Postgres on `localhost:55432`.
+Outside Docker, `.env.example` ships `VS_REDIS_URL` with a `<VS_REDIS_PASSWORD>` placeholder on port `56379`: replace it
+with your password for Compose, or set `VS_REDIS_URL=redis://127.0.0.1:6379/0` for a local host Redis without auth.
+`VS_DATABASE_URL` in `.env.example` points at Postgres on `localhost:55432` (when omitted from `.env`, the code default
+is `localhost:5432`, so set `VS_DATABASE_URL` explicitly if your host Postgres listens on `55432`). Always set
+`VS_SIGNING_SECRET` (32+ chars) and match `VS_PUBLIC_BASE_URL` to your `uvicorn` host/port so signed download links
+from `GET /v1/jobs/{id}/files` resolve cleanly.
 
 ### API
 
@@ -83,13 +128,12 @@ curl localhost:8080/v1/jobs/<id> -H "Authorization: Bearer $KEY"       # poll un
 curl localhost:8080/v1/jobs/<id>/files -H "Authorization: Bearer $KEY" # signed download links
 ```
 
-Without Docker for the API (Postgres and Redis still from Compose):
+Without Docker for the API (with host Postgres on `:55432` and host Redis on `:6379`, or `docker compose up -d --wait postgres redis`):
 
 ```bash
 uv sync --all-extras
-docker compose up -d --wait postgres redis
-uv run alembic upgrade head
-uv run uvicorn video_studio.api:app --host 127.0.0.1 --port 8080
+uv run --no-sync alembic upgrade head
+uv run --no-sync uvicorn video_studio.api:app --host 127.0.0.1 --port 8080
 ```
 
 ### Worker
@@ -130,26 +174,43 @@ batches, A/B experiments, analytics, templates, account, doctor). Screens and ke
 
 ```bash
 uv run video-studio                                       # interactive app (the default)
-uv run video-studio login --url http://localhost:8080     # prompts for the key; saved with mode 600
+uv run video-studio login --url http://localhost:8080     # prompts for the key (or --email for password login); saved with mode 600
+uv run video-studio signup --email you@example.com        # create an account and get the Stripe checkout URL
+uv run video-studio auth me --json                        # self-serve auth: me | verify-email | reset-request | reset-confirm (and `logout`)
 uv run video-studio account                               # plan, limits and usage (--json for raw JSON)
 uv run video-studio doctor                                # check API, clock, /ready, key, latency, ffmpeg/ffprobe
 uv run video-studio make "How tides work" --open          # live progress, then downloads and preview
-uv run video-studio ask "How tides work"                  # talk to the agent (or pass quoted free text)
-uv run video-studio agent "How tides work"                # same (`agent` is an alias for `ask`)
+uv run video-studio ask "How tides work"                  # talk to the agent (--once --json for headless)
+uv run video-studio agent status --json                   # agent control suite: status | tools | conversations | runs | memory | schedules | alerts | costs
+uv run video-studio studio projects list --json           # Studio media, transcript, text-based edits, render, clips, timeline, workflow
+uv run video-studio publish-adapter status --json          # Studio publish & media compatibility adapter: projects | search | jobs | import | drive | agent | export | publish | handoff
+uv run video-studio presets list --json                   # saved presets and brand kits: list | show | create | update | delete
+uv run video-studio scripts create "How tides work"       # generate a script without starting a job
+uv run video-studio estimate "How tides work" --json      # dry-run quota, duration and cost estimate
+uv run video-studio voicebox show --json                  # tenant Voicebox server: show | set | test | delete
+uv run video-studio billing portal --no-input --json      # Stripe billing checkout | portal URLs
+uv run video-studio version --json                        # CLI version (also: video-studio completion bash|zsh|fish)
+uv run video-studio commands --json                       # machine-readable catalog of every command (--markdown --write for docs/CLI_REFERENCE.md)
 uv run video-studio drafts create "How tides work"        # script drafts: create | list | show | edit | render | delete
-uv run video-studio jobs                                  # recent jobs
+uv run video-studio jobs                                  # recent jobs (also: jobs list | edit | translate; batches show)
 uv run video-studio dlq list                              # dead-letter quarantined jobs: list | show | requeue
 uv run video-studio commissioning list                   # video concepts to review and approve (Spectanda)
 uv run video-studio styles                                # video types and AI models; styles show | make-like
 uv run video-studio watch <id> | show <id> | cancel <id>
 uv run video-studio caption talk.mp4 --style pop --open   # captions for your own video (styles: video-studio caption-styles)
-uv run video-studio uploads list                          # source/voiceover files: list | add | delete
+uv run video-studio uploads list                          # source/voiceover files: list | show | add | put | delete
 uv run video-studio desktop proxy master.mov review.mp4 --host M1Desktop   # encode a review copy on the Mac desktop
 uv run video-studio record                                  # record yourself with Cap and send it to FilmFusion (import: record import <file>)
 uv run video-studio assets list                           # B-roll clip library: list | upload | delete
 uv run video-studio creative --help                          # inspect and render native design files
 uv run video-studio tools list                               # single-purpose media tools: list | show | run (docs/TOOLS.md)
+uv run video-studio renders init --preset vertical -o spec.json  # declarative renders: init | schema | validate | estimate | create | show | frame
+uv run video-studio ingest transform --upload-id <id> --cfr-proxy --json  # ingest media transforms (docs/DESTINATIONS.md)
+uv run video-studio serve list --json                         # durable Serve asset registry: list | show | render | delete
+uv run video-studio destinations list --json                  # tenant delivery destinations: list | create | show | update | delete | deliveries | delivery | retry
+uv run video-studio render-templates list --json                # parameterized {{merge}} templates: list | create | show | update | delete | preview | render | batch
 uv run video-studio production plan --help                  # five local agents plan a video sequence
+uv run video-studio budget summary --json                   # provider budget reservations, caps, and reconciliation
 uv run video-studio anim brief --job-dir DIR --topic "How a toilet flushes"   # cartoon plan stages: brief | research | cast | script | shotplan
 uv run video-studio fonts list                            # tenant caption fonts: list | upload | show | delete
 uv run video-studio webhooks secret show                  # webhook signing secret (create | show) and status <job_id>
@@ -292,8 +353,10 @@ Steps in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - [CHANGELOG.md](CHANGELOG.md): release notes; `[Unreleased]` is regenerated by `scripts/update_changelog.py`.
 - [CONTRIBUTING.md](CONTRIBUTING.md): workflow, Conventional Commits, gate, releases.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works and which rules the code enforces.
+- [docs/MVP.md](docs/MVP.md): no-Docker local stack, provider fallback, and `scripts/mvp_acceptance.sh` end-to-end verification.
 - [docs/API.md](docs/API.md): public API reference (a test fails if a route is undocumented).
 - [docs/CLI.md](docs/CLI.md): the interactive terminal app.
+- [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md): auto-generated full CLI command reference (`video-studio commands --markdown --write`).
 - [docs/AGENT.md](docs/AGENT.md), [docs/AGENT_API.md](docs/AGENT_API.md): the conversational agent and its API.
 - [docs/VIDEO_EDITING_API.md](docs/VIDEO_EDITING_API.md): editing finished videos through the API.
 - [docs/pipeline/PIPELINE.md](docs/pipeline/PIPELINE.md): the director pipeline.

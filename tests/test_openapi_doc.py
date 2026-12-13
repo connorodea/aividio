@@ -8,6 +8,13 @@ PUBLIC = {
     "/v1/media/{token}",
     "/v1/studio/shared/{slug}",
     "/v1/billing/webhook",
+    "/v1/billing/plans",
+    "/v1/auth/signup",
+    "/v1/auth/login",
+    "/v1/auth/logout",
+    "/v1/auth/verify-email",
+    "/v1/auth/password-reset/request",
+    "/v1/auth/password-reset/confirm",
 }
 
 

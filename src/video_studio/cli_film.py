@@ -25,18 +25,20 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 
 def _emit_json(data: object) -> None:
-    print(json.dumps(data, ensure_ascii=False))
+    from video_studio import cli_output
+
+    cli_output.emit_json(data)
 
 
-def _err(message: str) -> int:
-    print(f"error: {message}", file=sys.stderr)
-    return 1
+def _err(exc: Exception | str) -> int:
+    from video_studio import cli_output
+
+    return cli_output.emit_error(exc if isinstance(exc, BaseException) else RuntimeError(str(exc)))
 
 
 def _maybe_wait(client, job: dict[str, Any], wait: bool, timeout_s: float = 300.0) -> dict[str, Any]:
@@ -58,8 +60,10 @@ def _styles(args: argparse.Namespace) -> int:
     try:
         rows = cli._client().film_styles()
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(rows)
         return 0
     table = Table(title=f"Built-in Animation Styles ({len(rows)})")
@@ -85,8 +89,10 @@ def _style_test(args: argparse.Namespace) -> int:
         )
         job = _maybe_wait(client, job, args.wait, timeout_s=args.timeout)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(job)
         return 1 if _job_failed(job) else 0
     cli._console().print(f"Style test job [bold]{job['id']}[/]: {job['status']}")
@@ -121,8 +127,10 @@ def _ideas(args: argparse.Namespace) -> int:
         )
         job = _maybe_wait(client, job, args.wait, timeout_s=args.timeout)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(job)
         return 1 if _job_failed(job) else 0
     if job.get("error"):
@@ -150,8 +158,10 @@ def _list(args: argparse.Namespace) -> int:
     try:
         rows = cli._client().films(limit=args.limit)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(rows)
         return 0
     if not rows:
@@ -182,8 +192,10 @@ def _show(args: argparse.Namespace) -> int:
     try:
         film = cli._client().film(args.film_id)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(film)
         return 0
     cli._console().print(
@@ -237,8 +249,10 @@ def _plan(args: argparse.Namespace) -> int:
         if args.wait and not _job_failed(job):
             res["film"] = client.film(res["film_id"])
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(res)
         return 1 if _job_failed(res["job"]) else 0
     if res["job"].get("error"):
@@ -258,8 +272,10 @@ def _approve(args: argparse.Namespace) -> int:
     try:
         film = cli._client().film_approve(args.film_id)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(film)
         return 0
     cli._console().print(
@@ -280,8 +296,10 @@ def _revise(args: argparse.Namespace) -> int:
         if args.wait and not _job_failed(job):
             res["film"] = client.film(res["film_id"])
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(res)
         return 1 if _job_failed(res["job"]) else 0
     if res["job"].get("error"):
@@ -304,8 +322,10 @@ def _render(args: argparse.Namespace) -> int:
         if args.wait and not _job_failed(job):
             res["film"] = client.film(res["film_id"])
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(res)
         return 1 if _job_failed(res["job"]) else 0
     if res["job"].get("error"):
@@ -339,8 +359,10 @@ def _fix(args: argparse.Namespace) -> int:
         if args.wait and not _job_failed(job):
             res["film"] = client.film(res["film_id"])
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(res)
         return 1 if _job_failed(res["job"]) else 0
     if res["job"].get("error"):
@@ -361,8 +383,10 @@ def _export(args: argparse.Namespace) -> int:
         if args.wait and not _job_failed(job):
             res["film"] = client.film(res["film_id"])
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(res)
         return 1 if _job_failed(res["job"]) else 0
     if res["job"].get("error"):
@@ -383,8 +407,10 @@ def _thumbnails(args: argparse.Namespace) -> int:
         if args.wait and not _job_failed(job):
             res["film"] = client.film(res["film_id"])
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(res)
         return 1 if _job_failed(res["job"]) else 0
     if res["job"].get("error"):
@@ -410,8 +436,10 @@ def _titles(args: argparse.Namespace) -> int:
         if args.wait and not _job_failed(job):
             res["film"] = client.film(res["film_id"])
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(res)
         return 1 if _job_failed(res["job"]) else 0
     if res["job"].get("error"):
@@ -441,8 +469,10 @@ def _shot_preview(args: argparse.Namespace) -> int:
         )
         job = _maybe_wait(client, job, args.wait, timeout_s=args.timeout)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(job)
         return 1 if _job_failed(job) else 0
     if job.get("error"):
@@ -462,8 +492,10 @@ def _shot_show(args: argparse.Namespace) -> int:
     try:
         gate = cli._client().film_shot_gate(args.gate_id)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(gate)
         return 0
     cli._console().print(
@@ -480,8 +512,10 @@ def _shot_approve(args: argparse.Namespace) -> int:
     try:
         gate = cli._client().film_shot_approve(args.gate_id, notes=args.notes)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(gate)
         return 0
     cli._console().print(f"Approved reference frame gate [bold]{gate['id']}[/] (status={gate['status']})")
@@ -495,8 +529,10 @@ def _shot_reject(args: argparse.Namespace) -> int:
     try:
         gate = cli._client().film_shot_reject(args.gate_id, notes=args.notes)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(gate)
         return 0
     cli._console().print(f"Rejected reference frame gate [bold]{gate['id']}[/] (status={gate['status']})")
@@ -512,8 +548,10 @@ def _shot_render(args: argparse.Namespace) -> int:
         job = client.film_shot_render(args.gate_id, skip_frame_gate=args.skip_frame_gate)
         job = _maybe_wait(client, job, args.wait, timeout_s=args.timeout)
     except ClientError as exc:
-        return _err(str(exc))
-    if args.json:
+        return _err(exc)
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(job)
         return 1 if _job_failed(job) else 0
     if job.get("error"):

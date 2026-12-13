@@ -64,11 +64,15 @@ class JobStatus(enum.StrEnum):
 TERMINAL = {JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED}
 
 
+BILLING_STATUSES = frozenset({"pending_payment", "active", "past_due", "cancelled"})
+
+
 class Tenant(Base):
     __tablename__ = "tenants"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200))
     plan: Mapped[str] = mapped_column(String(32), default="free", server_default="free")
+    billing_status: Mapped[str] = mapped_column(String(24), default="active", server_default="active")
     stripe_customer_id: Mapped[str | None] = mapped_column(String(64), unique=True)
     # The subscription that set `plan`, and the Stripe `created` time of that event: older or
     # foreign subscription events must not overwrite a newer state.
@@ -128,6 +132,45 @@ class ApiKey(Base):
     stage_webhooks: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class User(Base):
+    """Self-serve user account bound to a tenant workspace."""
+
+    __tablename__ = "users"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class UserSession(Base):
+    """Server-side browser session token (only its SHA-256 is stored)."""
+
+    __tablename__ = "user_sessions"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuthToken(Base):
+    """Single-use expiring token for email verification or password reset (SHA-256 stored)."""
+
+    __tablename__ = "auth_tokens"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(32))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class LlmCall(Base):
@@ -730,18 +773,42 @@ class AgentNote(Base):
 
 
 class AgentLedgerEntry(Base):
-    """One model call's charge, in millionths of a dollar. It outlives its tenant and run: the money was spent.
+    """One paid call's reservation and charge, in millionths of a dollar. Outlives its tenant, run, and job.
 
-    reserved: written before the call. settled: the provider's usage is known, or an operator reconciled the charge
-    (the note then starts "reconciled:"). released: the provider refused the
-    call, so nothing was charged. uncertain: the outcome is unknown, so the reservation keeps counting."""
+    Shared by conversational agent calls (`entry_kind="agent"`) and job/director/media provider calls
+    (`entry_kind="provider"`): no parallel cost table.
+
+    reserved: written before the call leaves this process. settled: provider usage/charge is known, or reconciled
+    (operator notes start with "reconciled:"). released: provider refused the call before billing, so 0 was charged.
+    uncertain: outcome is unknown, so reserved_micros keeps counting fail-closed until reconciled."""
 
     __tablename__ = "agent_ledger"
-    __table_args__ = (Index("ix_agent_ledger_created", "created_at"), Index("ix_agent_ledger_run", "run_id"))
+    __table_args__ = (
+        Index("ix_agent_ledger_created", "created_at"),
+        Index("ix_agent_ledger_run", "run_id"),
+        Index("ix_agent_ledger_job", "job_id", "created_at"),
+        Index("ix_agent_ledger_tenant_kind_created", "tenant_id", "entry_kind", "created_at"),
+        Index(
+            "uq_agent_ledger_tenant_idempotency",
+            "tenant_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tenants.id", ondelete="SET NULL"))
     run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_runs.id", ondelete="SET NULL"))
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_agent_ledger_job_id")
+    )
+    entry_kind: Mapped[str] = mapped_column(String(24), default="agent", server_default="agent")
     state: Mapped[str] = mapped_column(String(16), default="reserved", server_default="reserved")
+    provider: Mapped[str | None] = mapped_column(String(48))
+    operation: Mapped[str | None] = mapped_column(String(128))
+    idempotency_key: Mapped[str | None] = mapped_column(String(160))
+    input_hash: Mapped[str | None] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(100))
     price_version: Mapped[str] = mapped_column(String(64))
     reserved_micros: Mapped[int] = mapped_column(BigInteger)
@@ -751,8 +818,12 @@ class AgentLedgerEntry(Base):
     cache_write_tokens: Mapped[int | None] = mapped_column(Integer)
     cache_read_tokens: Mapped[int | None] = mapped_column(Integer)
     provider_message_id: Mapped[str | None] = mapped_column(String(100))
+    provider_request_id: Mapped[str | None] = mapped_column(String(160))
+    provider_meta: Mapped[dict | None] = mapped_column(JSON)
+    attempts: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     note: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -1137,6 +1208,127 @@ class Film(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ServeAsset(Base):
+    """Durable hosted asset registered for a render output or ingest transform rendition."""
+
+    __tablename__ = "serve_assets"
+    __table_args__ = (
+        Index("ix_serve_assets_tenant_created", "tenant_id", "created_at"),
+        Index("ix_serve_assets_tenant_job", "tenant_id", "job_id"),
+        Index("ix_serve_assets_expires_at", "expires_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_serve_assets_job_id")
+    )
+    upload_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("uploads.id", ondelete="SET NULL", name="fk_serve_assets_upload_id")
+    )
+    kind: Mapped[str] = mapped_column(String(32))  # render, cfr_proxy, audio, thumbnail, contact_sheet, artifact
+    filename: Mapped[str] = mapped_column(String(200))
+    content_type: Mapped[str] = mapped_column(String(100))
+    storage_backend: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
+    storage_key: Mapped[str] = mapped_column(String(1024))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    fps: Mapped[float | None] = mapped_column(Float)
+    video_codec: Mapped[str | None] = mapped_column(String(32))
+    audio_codec: Mapped[str | None] = mapped_column(String(32))
+    cdn_url: Mapped[str | None] = mapped_column(String(2048))
+    retention_ttl_s: Mapped[int | None] = mapped_column(Integer)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TenantDestination(Base):
+    """Tenant-owned external delivery destination with credentials sealed by tenant_secrets."""
+
+    __tablename__ = "tenant_destinations"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_tenant_destinations_tenant_name"),
+        Index("ix_tenant_destinations_tenant_created", "tenant_id", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(24))  # s3, r2, gcs, azure_blob, mux, vimeo, http_push
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    credentials_sealed: Mapped[str] = mapped_column(Text)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DestinationDelivery(Base):
+    """Durable, retryable delivery receipt for pushing a finished render to a tenant destination."""
+
+    __tablename__ = "destination_deliveries"
+    __table_args__ = (
+        Index("ix_destination_deliveries_due", "status", "next_attempt_at"),
+        Index("ix_destination_deliveries_tenant_job", "tenant_id", "job_id"),
+        Index("ix_destination_deliveries_dest_created", "destination_id", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    destination_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenant_destinations.id", ondelete="CASCADE"))
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
+    serve_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("serve_assets.id", ondelete="SET NULL", name="fk_destination_deliveries_serve_asset_id")
+    )
+    source_file: Mapped[str] = mapped_column(String(200))
+    remote_key: Mapped[str | None] = mapped_column(String(1024))
+    remote_url: Mapped[str | None] = mapped_column(String(2048))
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_status_code: Mapped[int | None] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(String(300))
+    receipt: Mapped[dict | None] = mapped_column(JSON)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class RenderTemplate(Base):
+    """Tenant-scoped parameterized RenderSpec template with typed ``{{merge}}`` variables."""
+
+    __tablename__ = "render_templates"
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_render_templates_tenant_name"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str | None] = mapped_column(String(500))
+    spec_template: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    variables: Mapped[list] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), default=list)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RenderTemplateBatch(Base):
+    """Idempotent batch render record produced from a ``RenderTemplate``."""
+
+    __tablename__ = "render_template_batches"
+    __table_args__ = (UniqueConstraint("tenant_id", "idempotency_key", name="uq_rt_batches_tenant_idem"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("render_templates.id", ondelete="SET NULL"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
+    request_sha256: Mapped[str] = mapped_column(String(64))
+    row_results: Mapped[list] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 @lru_cache
 def get_engine() -> Engine:
     settings = get_settings()
@@ -1188,13 +1380,15 @@ def hash_key(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def create_tenant(db: Session, name: str, plan: str = "free") -> tuple[Tenant, str]:
+def create_tenant(db: Session, name: str, plan: str = "free", *, billing_status: str = "active") -> tuple[Tenant, str]:
     """Create a tenant with one API key. The raw key is returned once and never stored."""
     from video_studio.quotas import PLANS
 
     if plan not in PLANS:
         raise ValueError(f"unknown plan {plan!r}; choose one of {', '.join(PLANS)}")
-    tenant = Tenant(name=name, plan=plan)
+    if billing_status not in BILLING_STATUSES:
+        raise ValueError(f"unknown billing_status {billing_status!r}")
+    tenant = Tenant(name=name, plan=plan, billing_status=billing_status)
     db.add(tenant)
     db.flush()
     _, raw = create_api_key(db, tenant.id)

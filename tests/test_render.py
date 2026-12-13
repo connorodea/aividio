@@ -228,14 +228,33 @@ def test_template_drives_timeline(tmp_path):
     from video_studio.templates import get_template
     from video_studio.timeline import Timeline
 
+    settings = Settings(
+        _env_file=None,
+        tts_provider="espeak",
+        script_provider="deterministic",
+        media_provider="procedural",
+        pipeline="legacy",
+        research="off",
+        caption_timing="estimate",
+    )
     tpl = get_template("karaoke")
-    providers = build_providers(Settings(), tpl)
+    providers = build_providers(settings, tpl)
+    assert isinstance(providers.tts, EspeakTTS)
     assert providers.tts.wpm == tpl.tts_words_per_minute
-    run_pipeline("Why cats purr", tmp_path, providers, Settings(), template=tpl)
+    run_pipeline("Why cats purr", tmp_path, providers, settings, template=tpl)
     tl = Timeline.model_validate_json((tmp_path / "timeline.json").read_text())
     assert tl.caption_style == tpl.caption_style
     assert max(len(c.text.split()) for c in tl.captions()) <= 3  # 2 per cue, short cues merge
     assert [v.motion for v in tl.visuals()][:3] == ["zoom_in", "zoom_in", "zoom_out"]
+
+
+def test_template_drives_timeline_ignores_env_tts_provider(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text("VS_TTS_PROVIDER=fish_audio\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VS_TTS_PROVIDER", "deepgram")
+    out_dir = tmp_path / "run"
+    out_dir.mkdir()
+    test_template_drives_timeline(out_dir)
 
 
 def test_whisper_caption_timing_uses_aligned_words(tmp_path, monkeypatch):

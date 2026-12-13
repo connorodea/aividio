@@ -109,7 +109,12 @@ def _completion(content: str, cost: float = 0.001) -> dict:
 
 
 def test_structured_records_usage_and_settings():
-    chat, seen = _chat([_completion('{"answer": "x"}', 0.002)])
+    chat, seen = _chat(
+        [
+            _completion('{"answer": "x"}', 0.002),
+            {**_completion('{"answer": "y"}', 0.003), "id": "or-req-1"},
+        ]
+    )
     budget = Budget(1.0, 60)
     assert chat.structured("verify", "m", "sys", "user", Out, budget, temperature=0.0).answer == "x"
     assert seen[0]["temperature"] == 0.0 and seen[0]["usage"] == {"include": True} and "max_tokens" not in seen[0]
@@ -120,7 +125,10 @@ def test_structured_records_usage_and_settings():
         "completion_tokens": 5,
         "cost_usd": 0.002,
         "seconds": 0,
+        "provider_request_id": None,
     }
+    assert chat.structured("verify2", "m", "sys", "user", Out, budget, temperature=0.0).answer == "y"
+    assert budget.report()[1]["provider_request_id"] == "or-req-1"
 
 
 def test_empty_completion_and_5xx_are_retried():

@@ -1,6 +1,6 @@
 # video-studio-uptime
 
-External uptime monitor for `https://studio.medicalrxlab.com`, running on Cloudflare Workers.
+External uptime monitor for `https://studio.aividio.com`, running on Cloudflare Workers.
 Because it runs on Cloudflare's edge (not our server), it detects a full server outage.
 
 Checks `TARGET_URL` every 5 minutes via cron trigger. A run is "failed" when the HTTP status is
@@ -52,7 +52,7 @@ wrangler tail
   First response after deploy: `{"state":"unknown","since":null,"failures":0}` until the first cron run.
 
 - Trigger a real failure: temporarily change `TARGET_URL` in `wrangler.toml` to a path that 404s
-  (e.g. `https://studio.medicalrxlab.com/ready-broken`), `wrangler deploy`, and wait ~10 minutes
+  (e.g. `https://studio.aividio.com/ready-broken`), `wrangler deploy`, and wait ~10 minutes
   (two failed cron runs) to receive the DOWN email. Revert and deploy again to test the
   RECOVERED email (which includes downtime duration).
 

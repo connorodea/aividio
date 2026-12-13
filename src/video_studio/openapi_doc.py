@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 
 from video_studio.api_errors import ErrorResponse
+from video_studio.config import PRODUCTION_PUBLIC_BASE_URL, get_settings
 
 PUBLIC_PATHS = {
     "/health",
@@ -13,6 +14,13 @@ PUBLIC_PATHS = {
     "/v1/media/{token}",
     "/v1/studio/shared/{slug}",
     "/v1/billing/webhook",
+    "/v1/billing/plans",
+    "/v1/auth/signup",
+    "/v1/auth/login",
+    "/v1/auth/logout",
+    "/v1/auth/verify-email",
+    "/v1/auth/password-reset/request",
+    "/v1/auth/password-reset/confirm",
 }
 
 DESCRIPTION = """Tenant-scoped video API. Workspace calls carry `Authorization: Bearer <API key>`.
@@ -96,8 +104,24 @@ def _attach_error_schemas(op: dict, *, is_descript: bool) -> None:
         responses.setdefault(code, response)
 
 
+def _servers() -> list[dict[str, str]]:
+    configured = get_settings().public_base_url.rstrip("/")
+    if configured == PRODUCTION_PUBLIC_BASE_URL:
+        return [{"url": PRODUCTION_PUBLIC_BASE_URL, "description": "Production"}]
+    return [
+        {"url": configured, "description": "Configured server"},
+        {"url": PRODUCTION_PUBLIC_BASE_URL, "description": "Production"},
+    ]
+
+
 def build(app: FastAPI) -> dict:
-    schema = get_openapi(title=app.title, version=app.version, description=DESCRIPTION, routes=app.routes)
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=DESCRIPTION,
+        routes=app.routes,
+        servers=_servers(),
+    )
     _register_error_schemas(schema)
     if "/v1/creative/renders" in schema["paths"]:
         from video_studio.creative_render_job import RenderRequest

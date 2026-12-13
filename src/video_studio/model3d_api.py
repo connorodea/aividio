@@ -11,6 +11,7 @@ import base64
 import binascii
 import hashlib
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any, Literal
 
@@ -20,6 +21,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from video_studio import sculta
 from video_studio.api import TenantId
+from video_studio.compute_quota import (
+    ComputeConcurrencyExceeded,
+    acquire_cpu_slot,
+    raise_cpu_concurrency_http_error,
+)
+from video_studio.config import get_settings
+from video_studio.db import Tenant, session_scope
 from video_studio.graphics.model3d_shot import (
     CAMERA_MOVES,
     LIGHTING_PRESETS,
@@ -32,10 +40,26 @@ from video_studio.graphics.model3d_shot import (
 )
 from video_studio.graphics.render import GraphicsRenderError
 from video_studio.observability import audit
+from video_studio.spend import cpu_ops_limit
 
 router = APIRouter(prefix="/v1/model3d")
 
 _MAX_GLB_B64_CHARS = ((MAX_GLB_BYTES + 2) // 3) * 4 + 1024
+
+
+def _tenant_cpu_limit(tenant_id: uuid.UUID) -> int:
+    """Resolve `max_concurrent_cpu_ops` for `tenant_id` without holding a DB connection during subprocess execution."""
+    settings = get_settings()
+    plan_name = "free"
+    try:
+        with session_scope() as db:
+            tenant = db.get(Tenant, tenant_id)
+            if tenant is not None:
+                plan_name = tenant.plan
+    except Exception:
+        # Standalone route unit tests without a DB default to the free-plan CPU concurrency limit.
+        plan_name = "free"
+    return cpu_ops_limit(settings, plan_name)
 
 
 class _StrictIn(BaseModel):
@@ -117,19 +141,28 @@ async def model3d_status(tenant_id: TenantId) -> dict[str, Any]:
 @router.post("/eval", response_model=Model3DEvalOut)
 async def model3d_eval(tenant_id: TenantId, body: Model3DEvalIn) -> Model3DEvalOut:
     """Evaluate a Sculta-Pipe script in a sandboxed subprocess and return artifacts + inspect/lint JSON."""
+    cpu_limit = await run_in_threadpool(_tenant_cpu_limit, tenant_id)
     try:
-        result = await run_in_threadpool(
-            sculta.eval,
-            body.pipe_source,
-            outputs=body.outputs,
-            strict=body.strict,
-            critique=body.critique,
-            scene=body.scene,
-            view=body.view,
-            size=body.size,
-            unit=body.unit,
-            timeout=body.timeout_s,
-        )
+        with acquire_cpu_slot(
+            tenant_id,
+            cpu_limit,
+            lease_ttl_s=body.timeout_s + 30.0,
+            operation="model3d.eval",
+        ):
+            result = await run_in_threadpool(
+                sculta.eval,
+                body.pipe_source,
+                outputs=body.outputs,
+                strict=body.strict,
+                critique=body.critique,
+                scene=body.scene,
+                view=body.view,
+                size=body.size,
+                unit=body.unit,
+                timeout=body.timeout_s,
+            )
+    except ComputeConcurrencyExceeded as exc:
+        raise_cpu_concurrency_http_error(exc)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     except sculta.ScultaUnavailableError as exc:
@@ -188,8 +221,17 @@ async def model3d_shot(tenant_id: TenantId, body: Model3DShotIn) -> Model3DShotO
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 
+    cpu_limit = await run_in_threadpool(_tenant_cpu_limit, tenant_id)
     try:
-        mp4_bytes, frames = await run_in_threadpool(_render_shot_bytes, glb_bytes, body)
+        with acquire_cpu_slot(
+            tenant_id,
+            cpu_limit,
+            lease_ttl_s=body.timeout_s + 30.0,
+            operation="model3d.shot",
+        ):
+            mp4_bytes, frames = await run_in_threadpool(_render_shot_bytes, glb_bytes, body)
+    except ComputeConcurrencyExceeded as exc:
+        raise_cpu_concurrency_http_error(exc)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     except GraphicsRenderError as exc:

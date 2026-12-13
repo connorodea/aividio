@@ -1,0 +1,45 @@
+{
+  "id": "add-budget-queue-and-worker-observability-alerts",
+  "title": "Add Prometheus metrics and alerts for budget burn, deferred jobs, worker memory, and reaper staleness",
+  "category": "devops",
+  "impact": "medium",
+  "effort": "medium",
+  "objective": "Close production observability blind spots by exposing and alerting on provider budget burn / `uncertain` ledger entries, Celery queue depth & `JobDeferred` starvation, worker container memory headroom, and stale worker supervisor loops.",
+  "context": "Audit finding OPS-02: `deploy/prometheus/alerts.yml` (6 rules) and `deploy/server/monitoring/rules.yml` (14 rules) do not alert on `worker_loop_last_run_timestamp_seconds` (already emitted by `worker.py:70`!), provider USD burn rate, `uncertain` un-reconciled paid calls, Celery per-queue starvation, or worker container RSS approaching `mem_limit: 3500m` (`compose.prod.yaml:112`). Also `opentelemetry-api` sits unused in `uv.lock`.",
+  "source_of_truth": [
+    "src/video_studio/observability.py",
+    "src/video_studio/worker.py",
+    "deploy/prometheus/alerts.yml",
+    "deploy/server/monitoring/rules.yml",
+    "docs/OPERATIONS.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Keep Prometheus label cardinality strictly bounded (never use raw tenant_id, job_id, or URLs as metric labels).",
+    "Validate every Prometheus rule file with `promtool check rules` (or Python YAML/PromQL syntax tests)."
+  ],
+  "execution_steps": [
+    "Add bounded-cardinality metrics in `src/video_studio/observability.py`: `vs_budget_settled_usd_total{provider}`, `vs_budget_uncertain_entries`, `vs_budget_overage_total`, `vs_jobs_deferred_total`, and per-queue queued depth gauges.",
+    "Add alert rules in `deploy/prometheus/alerts.yml` for `WorkerSupervisorStale` (using `worker_loop_last_run_timestamp_seconds` > 5m stale), `BudgetUncertainBacklog`, `BudgetBurnSpike`, and `DeferredJobStarvation`.",
+    "Add a container memory headroom alert (`WorkerMemoryNearLimit` > 85% of 3.5 GB) in `deploy/server/monitoring/rules.yml`.",
+    "Update `docs/OPERATIONS.md` Alerts runbook with triage steps for each new alert and add unit tests in `tests/test_observability_alerts.py` verifying metric exposition and YAML rule validity."
+  ],
+  "acceptance_criteria": [
+    "`GET /metrics` exposes the new budget/queue/supervisor metrics with bounded labels.",
+    "All Prometheus rule files parse cleanly and pass `promtool check rules` (or pytest rule validator when promtool is unavailable).",
+    "`uv run pytest -q tests/test_observability_alerts.py tests/test_observability.py` passes."
+  ],
+  "non_goals": [
+    "Deploying a separate Grafana/Loki/Tempo cluster on the 8 GB HetznerVS host."
+  ],
+  "dependencies": [
+    "feat/p0-budget-recovery",
+    "separate-celery-queues-and-dlq"
+  ],
+  "stop_conditions": [
+    "Container memory metrics require verifying cAdvisor/vs-container-metrics.sh metric names on HetznerVS."
+  ],
+  "status": "proposed"
+}

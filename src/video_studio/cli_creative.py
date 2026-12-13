@@ -77,7 +77,9 @@ def _compositions(args: argparse.Namespace) -> None:
                 "frame_count": composition.frame_count,
             }
         )
-    if args.quiet:
+    from video_studio import cli_output
+
+    if args.quiet and not cli_output.is_json(args):
         print(" ".join(row["reference"]["design_id"] for row in rows))
     else:
         print(json.dumps(rows, ensure_ascii=False))
@@ -235,32 +237,156 @@ def register(sub: argparse._SubParsersAction) -> None:
         command = calls.add_parser(name, help=help_text)
         command.add_argument("request", type=Path, help="JSON request body file")
         command.add_argument("--idempotency-key", required=True, help="Reuse this key to retry the same request")
+        command.add_argument("--wait", action="store_true", help="Poll until finished and report progress")
+        command.add_argument("--poll-interval", type=float, default=2.0, help="Seconds between polls with --wait")
+        command.add_argument("--timeout", type=float, default=3600.0, help="Maximum seconds to wait with --wait")
+        command.add_argument("--json", action="store_true", help="Machine JSON output (JSON lines with --wait)")
         command.set_defaults(func=_submit_remote)
     command = calls.add_parser("estimate", help="Validate render inputs and report dimensions and quota time")
     command.add_argument("request", type=Path, help="JSON render request body file")
+    command.add_argument("--json", action="store_true", help="Machine JSON output")
     command.set_defaults(func=_submit_remote)
+    command = calls.add_parser("upload", help="Publish an immutable creative element revision")
+    command.add_argument("manifest", type=Path, help="ElementManifest JSON file")
+    command.add_argument("--json", action="store_true", help="Machine JSON output")
+    command.set_defaults(func=_upload_remote)
+    command = calls.add_parser("resolve", help="Resolve a saved element revision with typed value overrides")
+    command.add_argument("library_id")
+    command.add_argument("design_id")
+    command.add_argument("revision", type=int)
+    command.add_argument("--request", type=Path, help="ResolveRequest JSON file ({sha256, values})")
+    command.add_argument("--sha256", help="Pinned 64-char hex digest of the design revision")
+    command.add_argument("--values", help="DesignValues JSON overrides or @FILE")
+    command.add_argument("--json", action="store_true", help="Machine JSON output")
+    command.set_defaults(func=_resolve_remote)
     command = calls.add_parser("elements", help="List saved design revisions")
     command.add_argument("--library-id")
     command.add_argument("--offset", type=int, default=0)
     command.add_argument("--limit", type=int, default=25)
+    command.add_argument("--json", action="store_true", help="Machine JSON output")
     command.set_defaults(func=_elements_remote)
     command = calls.add_parser("element", help="Fetch one saved design revision")
     command.add_argument("library_id")
     command.add_argument("design_id")
     command.add_argument("revision", type=int)
+    command.add_argument("--json", action="store_true", help="Machine JSON output")
     command.set_defaults(func=_element_remote)
     command = calls.add_parser("batches", help="List your creative render batches")
     command.add_argument("--limit", type=int, default=20)
     command.add_argument("--before", help="Show batches created before this ISO timestamp")
+    command.add_argument("--json", action="store_true", help="Machine JSON output")
     command.set_defaults(func=_list_remote)
     for name, help_text in (("status", "Show each row and its job status"), ("cancel", "Cancel unfinished batch jobs")):
         command = calls.add_parser(name, help=help_text)
         command.add_argument("batch_id")
+        command.add_argument("--json", action="store_true", help="Machine JSON output")
         command.set_defaults(func=_batch_remote)
 
 
-def _submit_remote(args: argparse.Namespace) -> int:
+def _wait_remote_render(client, initial: dict, *, poll_s: float, timeout_s: float, json_lines: bool) -> int:
     from video_studio import cli
+
+    deadline = cli.time.monotonic() + timeout_s
+    job = initial
+    last_key: tuple | None = None
+    while True:
+        status = job.get("status")
+        stage = job.get("stage")
+        progress = job.get("progress")
+        detail = job.get("detail")
+        key = (status, stage, progress, detail)
+        if status in cli.TERMINAL:
+            if json_lines:
+                print(json.dumps({"event": "final", **job}, ensure_ascii=False), flush=True)
+            else:
+                print(json.dumps(job, ensure_ascii=False), flush=True)
+            if status != "succeeded":
+                reason = job.get("error") or detail or ""
+                print(f"error: creative render {job.get('id')} {status}: {reason}".rstrip(": "), file=sys.stderr)
+                return 1
+            return 0
+        if key != last_key:
+            last_key = key
+            if json_lines:
+                print(json.dumps({"event": "progress", **job}, ensure_ascii=False), flush=True)
+            else:
+                pct = f"{float(progress):.0%}" if isinstance(progress, int | float) else ""
+                stage_part = f" [{stage}]" if stage else ""
+                print(f"render {job.get('id')}: {status} {pct}{stage_part}".strip(), file=sys.stderr, flush=True)
+        if cli.time.monotonic() >= deadline:
+            if json_lines:
+                print(json.dumps({"event": "timeout", **job}, ensure_ascii=False), flush=True)
+            print(f"error: creative render {job.get('id')} timed out after {timeout_s:g}s", file=sys.stderr)
+            return 1
+        cli.time.sleep(poll_s)
+        job = client.job(str(job["id"]))
+
+
+def _wait_remote_batch(client, initial: dict, *, poll_s: float, timeout_s: float, json_lines: bool) -> int:
+    from video_studio import cli
+
+    deadline = cli.time.monotonic() + timeout_s
+    batch = initial
+    last_key: tuple | None = None
+    while True:
+        status = batch.get("status")
+        counts = batch.get("counts") or {}
+        done = status == "completed" or (counts.get("queued", 0) == 0 and counts.get("running", 0) == 0)
+        key = (status, tuple(sorted(counts.items())))
+        if done:
+            if json_lines:
+                print(json.dumps({"event": "final", **batch}, ensure_ascii=False), flush=True)
+            else:
+                print(json.dumps(batch, ensure_ascii=False), flush=True)
+            failed = int(counts.get("failed", 0))
+            cancelled = int(counts.get("cancelled", 0))
+            if failed or cancelled:
+                print(
+                    f"error: creative batch {batch.get('id')} finished with {failed} failed, {cancelled} cancelled",
+                    file=sys.stderr,
+                )
+                return 1
+            return 0
+        if key != last_key:
+            last_key = key
+            if json_lines:
+                event = {
+                    "event": "progress",
+                    "id": batch.get("id"),
+                    "status": status,
+                    "row_count": batch.get("row_count"),
+                    "counts": counts,
+                }
+                print(json.dumps(event, ensure_ascii=False), flush=True)
+            else:
+                summary = " ".join(f"{k}={v}" for k, v in counts.items() if v)
+                print(f"batch {batch.get('id')}: {status} ({summary})", file=sys.stderr, flush=True)
+        if cli.time.monotonic() >= deadline:
+            if json_lines:
+                print(
+                    json.dumps(
+                        {"event": "timeout", "id": batch.get("id"), "status": status, "counts": counts},
+                        ensure_ascii=False,
+                    ),
+                    flush=True,
+                )
+            print(f"error: creative batch {batch.get('id')} timed out after {timeout_s:g}s", file=sys.stderr)
+            return 1
+        cli.time.sleep(poll_s)
+        batch = client.creative_batch(str(batch["id"]))
+
+
+def _fail_remote(message: str) -> int:
+    from video_studio import cli_output
+
+    if cli_output.is_json():
+        return cli_output.emit_error(RuntimeError(message), json_mode=True)
+    print(f"error: {message}", file=sys.stderr)
+    return 1
+
+
+def _submit_remote(args: argparse.Namespace) -> int:
+    from video_studio import cli, cli_output
     from video_studio.graphics.creative_design import MAX_BATCH_BYTES, MAX_RENDER_REQUEST_BYTES, parse_json_object
 
     batch = args.remote_cmd == "batch"
@@ -268,15 +394,66 @@ def _submit_remote(args: argparse.Namespace) -> int:
     try:
         request = parse_json_object(read_bounded_file(args.request, limit, "render request"), limit)
     except (OSError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+        return _fail_remote(str(exc))
     client = cli._client()
     if args.remote_cmd == "estimate":
         result = client.estimate_creative_render(request)
-    else:
-        submit = client.submit_creative_batch if batch else client.submit_creative_render
-        result = submit(request, idempotency_key=args.idempotency_key)
-    print(json.dumps(result, ensure_ascii=False))
+        cli_output.emit_json(result)
+        return 0
+    submit = client.submit_creative_batch if batch else client.submit_creative_render
+    result = submit(request, idempotency_key=args.idempotency_key)
+    if args.wait:
+        if args.poll_interval < 0 or args.timeout <= 0:
+            return _fail_remote("--poll-interval must be >= 0 and --timeout must be > 0")
+        if batch:
+            return _wait_remote_batch(
+                client, result, poll_s=args.poll_interval, timeout_s=args.timeout, json_lines=cli_output.is_json(args)
+            )
+        return _wait_remote_render(
+            client, result, poll_s=args.poll_interval, timeout_s=args.timeout, json_lines=cli_output.is_json(args)
+        )
+    cli_output.emit_json(result)
+    return 0
+
+
+def _upload_remote(args: argparse.Namespace) -> int:
+    from video_studio import cli, cli_output
+    from video_studio.graphics.creative_design import parse_json_object
+    from video_studio.graphics.creative_spec import MAX_SPEC_BYTES
+
+    limit = MAX_SPEC_BYTES + 32 * 1024
+    try:
+        manifest = parse_json_object(read_bounded_file(args.manifest, limit, "element manifest"), limit)
+    except (OSError, ValueError) as exc:
+        return _fail_remote(str(exc))
+    result = cli._client().upload_creative_element(manifest)
+    cli_output.emit_json(result)
+    return 0
+
+
+def _resolve_remote(args: argparse.Namespace) -> int:
+    from video_studio import cli, cli_output
+    from video_studio.graphics.creative_design import MAX_VALUES_BYTES, parse_json_object
+
+    try:
+        if args.request is not None:
+            if args.sha256 is not None or args.values is not None:
+                raise ValueError("use either --request or --sha256/--values, not both")
+            body = parse_json_object(
+                read_bounded_file(args.request, MAX_VALUES_BYTES, "resolve request"), MAX_VALUES_BYTES
+            )
+        else:
+            if not args.sha256:
+                raise ValueError("provide --sha256 or --request FILE")
+            body: dict = {"sha256": args.sha256}
+            if args.values is not None:
+                vfile = _props_file(args.values)
+                raw = read_bounded_file(vfile, MAX_VALUES_BYTES, "values") if vfile is not None else args.values
+                body["values"] = parse_json_object(raw, MAX_VALUES_BYTES)
+    except (OSError, ValueError) as exc:
+        return _fail_remote(str(exc))
+    result = cli._client().resolve_creative_element(args.library_id, args.design_id, args.revision, body)
+    cli_output.emit_json(result)
     return 0
 
 

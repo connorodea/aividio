@@ -82,7 +82,7 @@ class ConsentAttestation(BaseModel):
 class ToolRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    inputs: dict[str, str] = Field(min_length=1, description="input key -> upload id, asset name, or https URL")
+    inputs: dict[str, str] = Field(default_factory=dict, description="input key -> upload id, asset name, or https URL")
     params: dict[str, Any] = Field(default_factory=dict)
     consent_attestation: ConsentAttestation | None = None
     rights_attestation: str | None = Field(default=None, min_length=1, max_length=500)
@@ -391,6 +391,11 @@ def run_tool(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"tool '{name}' requires rights_attestation",
+        )
+    if tool.inputs and not body.inputs:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"tool '{name}' requires inputs: {', '.join(sorted(tool.inputs))}",
         )
     try:
         _validate_params(body.params, tool.params_schema)

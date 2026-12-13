@@ -1,0 +1,45 @@
+{
+  "id": "unify-cost-controls-and-per-tenant-compute-quotas",
+  "title": "Unify studio_usage, agent cost, and provider budget caps plus per-tenant subprocess quotas",
+  "category": "product-gap",
+  "impact": "high",
+  "effort": "medium",
+  "objective": "Close cost-leak gaps by routing Studio usage metering, conversational agent spend, and generative provider reservations through one tenant spend-cap enforcement plane and bounding per-tenant synchronous CPU subprocesses (such as 3D modeling).",
+  "context": "Audit finding COST-01: Cost tracking is fragmented across three disconnected systems (`providers/budget.py`, `agent_cost_api.py`, and `studio_usage` in `db.py:884` which `docs/AGENT_API.md:264` notes is unbilled and uncapped), while `feat/tools-generative` adds a fourth table and `feat/sculta-3d` `model3d_api.py:117-157` allows unbounded per-tenant 300s synchronous CPU subprocess spawns (`review-p0.md:87`).",
+  "source_of_truth": [
+    "src/video_studio/providers/budget.py",
+    "src/video_studio/agent_cost_api.py",
+    "src/video_studio/studio/usage.py",
+    "src/video_studio/quotas.py",
+    "docs/audits/2026-12-12-comprehensive-audit.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Keep backward compatibility for existing `GET /v1/studio/usage` and `GET /v1/agent/costs` responses while exposing a unified tenant spend summary.",
+    "All quota rejections must return HTTP 429 using the uniform `#375` error envelope (`quota_exceeded` or `concurrency_limit_reached`) with `Retry-After`."
+  ],
+  "execution_steps": [
+    "Define per-plan monthly USD spend caps and per-tenant synchronous heavy-subprocess concurrency limits (`max_concurrent_cpu_ops`) in `src/video_studio/quotas.py`.",
+    "Connect `agent/runner.py` LLM spend and `studio/usage.py` paid operations (e.g., paid TTS/image/animation) into `providers/budget.py`'s unified tenant ledger so a single tenant cannot bypass plan spend caps by switching endpoints.",
+    "Add a Redis/DB-backed per-tenant semaphore/quota guard for synchronous CPU-heavy endpoints (starting with `model3d_api.py` once `feat/sculta-3d` lands) returning 429 `concurrency_limit_reached` instead of tying up API worker threads.",
+    "Expose unified `GET /v1/account/spend` (aggregating provider, agent, and studio usage vs plan cap) and add CLI `video-studio account spend --json` + concurrency/cap integration tests."
+  ],
+  "acceptance_criteria": [
+    "A tenant exhausting its unified monthly USD cap via agent or studio paid calls is blocked with HTTP 429 `quota_exceeded` across all paid endpoints.",
+    "Concurrent heavy subprocess requests above `max_concurrent_cpu_ops` from one tenant return HTTP 429 without blocking other tenants.",
+    "`uv run pytest -q tests/test_unified_cost_controls.py tests/test_quota_api.py` passes."
+  ],
+  "non_goals": [
+    "Stripe overage invoicing / usage-based billing webhooks (covered by VS-10-002)."
+  ],
+  "dependencies": [
+    "feat/p0-budget-recovery",
+    "feat/sculta-3d"
+  ],
+  "stop_conditions": [
+    "Plan-tier USD ceilings require Connor's pricing sign-off before turning on hard enforcement in production (ship configurable defaults with soft-warn vs hard-enforce toggle)."
+  ],
+  "status": "proposed"
+}

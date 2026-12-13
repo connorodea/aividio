@@ -485,6 +485,17 @@
       "status": "Done",
       "title": "Agent edit surface: every API create and edit option, or a stated reason",
       "updated": "2026-12-12"
+    },
+    "VS-16-007": {
+      "evidence": "migrations/versions/budget_recovery_01.py, docs/BUDGET_RECOVERY.md; ruff check/format clean; pytest tests/test_budget_recovery_migration.py tests/test_budget_recovery.py tests/test_cli_budget.py tests/test_agent_costs.py tests/test_docs.py (65 passed), tests/test_cli_groups.py tests/test_replicate.py (34 passed)",
+      "linear_id": "",
+      "note": "Extended existing agent_ledger + CostBudget + Replicate/fal/Director/jobs with DB-locked reservations, provider request IDs, restart reconciliation, /v1/budget/* API, and `video-studio budget` CLI. Awaiting PR review and full local-gate.",
+      "phase": "P0",
+      "priority": "P0",
+      "prs": [],
+      "status": "In Review",
+      "title": "Persistent budget reservations, provider request IDs, and crash reconciliation",
+      "updated": "2026-12-12"
     }
   }
 }

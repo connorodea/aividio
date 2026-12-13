@@ -17,12 +17,15 @@ from pathlib import Path
 
 
 def _emit_json(data: object) -> None:
-    print(json.dumps(data, ensure_ascii=False))
+    from video_studio import cli_output
+
+    cli_output.emit_json(data)
 
 
 def _failed(exc: Exception) -> int:
-    print(f"error: {exc}", file=sys.stderr)
-    return 1
+    from video_studio import cli_output
+
+    return cli_output.emit_error(exc)
 
 
 def _confirm(prompt: str, *, yes: bool) -> bool:
@@ -70,7 +73,9 @@ def _translate_languages(args: argparse.Namespace) -> int:
         data = cli._client().localize_languages()
     except ClientError as exc:
         return _failed(exc)
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(data)
         return 0
     table = Table("code", "name", "script", "direction", "font")
@@ -116,7 +121,9 @@ def _translate_job(args: argparse.Namespace) -> int:
     except ClientError as exc:
         return _failed(exc)
 
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(job)
     else:
         cli._console().print(f"translation job {job['id']} ({args.lang}): {job['status']}")
@@ -133,7 +140,9 @@ def _glossary_list(args: argparse.Namespace) -> int:
         data = cli._client().get_glossary(channel_id=args.channel, include_default=not args.channel_only)
     except ClientError as exc:
         return _failed(exc)
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(data)
         return 0
     terms = data.get("terms", [])
@@ -161,7 +170,9 @@ def _glossary_add(args: argparse.Namespace) -> int:
         data = cli._client().add_glossary_terms(terms, channel_id=args.channel)
     except (OSError, ValueError, ClientError) as exc:
         return _failed(exc)
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(data)
     else:
         cli._console().print(f"glossary now has {len(data.get('terms', []))} term(s)")
@@ -183,7 +194,9 @@ def _glossary_set(args: argparse.Namespace) -> int:
         data = cli._client().set_glossary(terms, channel_id=args.channel)
     except ClientError as exc:
         return _failed(exc)
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(data)
     else:
         cli._console().print(f"saved {len(data.get('terms', []))} glossary term(s)")
@@ -201,7 +214,9 @@ def _glossary_remove(args: argparse.Namespace) -> int:
         data = cli._client().delete_glossary_term(args.src, channel_id=args.channel)
     except ClientError as exc:
         return _failed(exc)
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(data)
     else:
         cli._console().print(f"removed glossary term {args.src!r}")
@@ -250,7 +265,9 @@ def _subtitles_validate(args: argparse.Namespace) -> int:
     except (OSError, ClientError) as exc:
         return _failed(exc)
 
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(report)
     else:
         verdict = "PASS" if report.get("ok") else "FAIL"
@@ -285,7 +302,9 @@ def _subtitles_export(args: argparse.Namespace) -> int:
     except (OSError, ClientError) as exc:
         return _failed(exc)
 
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         payload = {**data, **({"written_to": str(args.out)} if args.out else {})}
         _emit_json(payload)
     elif args.out:
@@ -311,7 +330,9 @@ def _subtitles_optimize(args: argparse.Namespace) -> int:
     except (OSError, ClientError) as exc:
         return _failed(exc)
 
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         payload = {**data, **({"written_to": str(args.out)} if args.out else {})}
         _emit_json(payload)
     else:
@@ -377,7 +398,9 @@ def _dub_create(args: argparse.Namespace) -> int:
     except (OSError, ValueError, ClientError) as exc:
         return _failed(exc)
 
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(job)
     else:
         cli._console().print(f"dub job {job['id']} ({args.lang}): {job['status']}")
@@ -393,7 +416,9 @@ def _dub_status(args: argparse.Namespace) -> int:
         job = _wait_job(client, args.job_id) if args.wait else client.job(args.job_id)
     except ClientError as exc:
         return _failed(exc)
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(job)
     else:
         cli._console().print(f"dub job {job['id']}: {job['status']} ({job.get('detail') or ''})".strip())

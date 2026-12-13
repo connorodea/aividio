@@ -15,6 +15,8 @@ from pathlib import Path
 
 DOWNLOADABLE = {
     "output.mp4": "video/mp4",
+    "output.mov": "video/quicktime",
+    "output.webm": "video/webm",
     "output.png": "image/png",
     "output.jpg": "image/jpeg",
     "captions.srt": "application/x-subrip",

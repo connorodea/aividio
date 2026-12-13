@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import sys
 from contextlib import contextmanager
@@ -23,28 +22,31 @@ def _quiet_http(enabled: bool):
 
 
 def _emit_json(data: object) -> None:
-    sys.stdout.write(json.dumps(data, separators=(",", ":"), default=str) + "\n")
-    sys.stdout.flush()
+    from video_studio import cli_output
+
+    cli_output.emit_json(data)
 
 
 def _failed(exc: Exception) -> int:
-    print(f"error: {exc}", file=sys.stderr)
-    return 1
+    from video_studio import cli_output
+
+    return cli_output.emit_error(exc)
 
 
 def _list(args: argparse.Namespace) -> int:
     import httpx
     from rich.table import Table
 
-    from video_studio import cli
+    from video_studio import cli, cli_output
     from video_studio.client import ClientError
 
-    with _quiet_http(args.json):
+    as_json = cli_output.is_json(args)
+    with _quiet_http(as_json):
         try:
             rows = cli._client().dlq_jobs(limit=args.limit, before=args.before)
         except (ClientError, httpx.HTTPError) as exc:
             return _failed(exc)
-    if args.json:
+    if as_json:
         _emit_json(rows)
         return 0
     console = cli._console()
@@ -72,15 +74,16 @@ def _show(args: argparse.Namespace) -> int:
     import httpx
     from rich.table import Table
 
-    from video_studio import cli
+    from video_studio import cli, cli_output
     from video_studio.client import ClientError
 
-    with _quiet_http(args.json):
+    as_json = cli_output.is_json(args)
+    with _quiet_http(as_json):
         try:
             job = cli._client().dlq_job(args.job_id)
         except (ClientError, httpx.HTTPError) as exc:
             return _failed(exc)
-    if args.json:
+    if as_json:
         _emit_json(job)
         return 0
     console = cli._console()
@@ -112,20 +115,21 @@ def _show(args: argparse.Namespace) -> int:
 def _requeue(args: argparse.Namespace) -> int:
     import httpx
 
-    from video_studio import cli
+    from video_studio import cli, cli_output
     from video_studio.client import ClientError
 
-    if not args.yes and not args.json and sys.stdin.isatty():
+    as_json = cli_output.is_json(args)
+    if not args.yes and not as_json and sys.stdin.isatty():
         answer = input(f"Requeue quarantined job {args.job_id}? [y/N]: ")
         if answer.strip().lower() not in {"y", "yes"}:
             print("aborted", file=sys.stderr)
             return 1
-    with _quiet_http(args.json):
+    with _quiet_http(as_json):
         try:
             job = cli._client().requeue_job(args.job_id, reason=args.reason)
         except (ClientError, httpx.HTTPError) as exc:
             return _failed(exc)
-    if args.json:
+    if as_json:
         _emit_json(job)
         return 0
     cli._console().print(

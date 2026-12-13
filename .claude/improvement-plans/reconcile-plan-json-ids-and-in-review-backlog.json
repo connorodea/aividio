@@ -1,0 +1,39 @@
+{
+  "id": "reconcile-plan-json-ids-and-in-review-backlog",
+  "title": "Add plan.json ID uniqueness guard and batch-triage 15 In Review tasks",
+  "category": "tech-debt",
+  "impact": "medium",
+  "effort": "small",
+  "objective": "Prevent cross-branch `plan.json` task ID collisions (`VS-16-001`, `VS-15-008`) with an automated integrity test and produce one consolidated verification checklist to clear the 15 stalled `In Review` tasks.",
+  "context": "Audit finding ARCH-05, review-p0.md:50,84 & OPEN_TASKS.md: Two branches independently claimed already-taken task IDs (`VS-16-001` on `p0-budget-recovery` vs `showrunner-research-tools`; `VS-15-008` on `sculta-3d` vs `content-engine-spec`), 14 feature branches omitted `plan.json` task mappings entirely, and 15 tasks sit in `In Review` (including P0 `VS-12-001` and animation gates `VS-14-002`/`VS-14-003` blocking `VS-14-006`).",
+  "source_of_truth": [
+    "plan.json",
+    "AGENTS.md",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/OPEN_TASKS.md",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/review-p0.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Never mark any `plan.json` task `Done` without runnable evidence (and real playable MP4 verification for video tasks per AGENTS.md)."
+  ],
+  "execution_steps": [
+    "Add `tests/test_plan_integrity.py` asserting unique `id` values across `plan.json`, valid `dependencies` references (no broken IDs), valid `status` enums (normalizing lowercase `in_progress` on `VS-09-011` to `In Progress`), and non-empty `evidence` for every `Done` task.",
+    "Audit all 15 `In Review` tasks (`VS-12-001`, `VS-07-006`, `VS-09-010`, `VS-12-002`, `VS-13-006..014`, `VS-14-002`, `VS-14-003`) into two buckets: (a) machine-verifiable via local tests/evidence, and (b) requiring Connor's single batched human verdict (pose sheets / demo clips / live OAuth).",
+    "Reserve unambiguous next IDs in `plan.json` for unmapped active branches (`tools-image`, `tools-segment`, `tools-enhance`, `domain-aividio`, `p0-budget-recovery`, `sculta-3d`) and link their Todoist task IDs per AGENTS.md."
+  ],
+  "acceptance_criteria": [
+    "`uv run pytest -q tests/test_plan_integrity.py` passes and catches duplicate IDs, invalid status casing, or `Done` tasks lacking evidence.",
+    "A single consolidated human-review digest lists every `In Review` task needing Connor's visual/live sign-off (starting with `VS-14-002`/`VS-14-003`).",
+    "Zero task ID collisions remain across main and queued feature branches."
+  ],
+  "non_goals": [
+    "Implementing Backlog feature tasks themselves."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "Human verdict required from Connor on `VS-14-002`/`VS-14-003` pose sheets and demo clips before marking those two tasks Done."
+  ],
+  "status": "proposed"
+}

@@ -52,7 +52,11 @@ def job_provider_usd(result: Any) -> float | None:
 
 
 def claude_summary(db: Session, start: datetime, end: datetime, tenant_id: uuid.UUID | None = None) -> dict:
-    query = select(AgentLedgerEntry).where(AgentLedgerEntry.created_at >= start, AgentLedgerEntry.created_at < end)
+    query = select(AgentLedgerEntry).where(
+        AgentLedgerEntry.entry_kind == "agent",
+        AgentLedgerEntry.created_at >= start,
+        AgentLedgerEntry.created_at < end,
+    )
     if tenant_id is not None:
         query = query.where(AgentLedgerEntry.tenant_id == tenant_id)
     entries = db.execute(query).scalars().all()

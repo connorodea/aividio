@@ -78,6 +78,7 @@ def supervise(
     import logging
 
     from video_studio.observability import worker_loop_last_run_timestamp_seconds
+    from video_studio.observability_metrics import publish_worker_loop_heartbeat
 
     log = logging.getLogger(__name__)
     done = 0
@@ -86,7 +87,9 @@ def supervise(
             step()
         except Exception:
             log.warning("%s pass failed", name, exc_info=True)
-        worker_loop_last_run_timestamp_seconds.set(time.time(), name)
+        now_ts = time.time()
+        worker_loop_last_run_timestamp_seconds.set(now_ts, name)
+        publish_worker_loop_heartbeat(name, now_ts)
         done += 1
         threading.Event().wait(interval() if callable(interval) else interval)
 
@@ -123,6 +126,15 @@ def periodic_pass() -> None:
         recover_deliveries(get_settings())
     except Exception:
         log.warning("editing job recovery failed", exc_info=True)
+    try:
+        from video_studio.serve_api import expire_serve_assets
+
+        with session_scope() as db:
+            expired_assets = expire_serve_assets(db, get_settings())
+        if expired_assets:
+            log.info("deleted %d expired serve asset(s)", expired_assets)
+    except Exception:
+        log.warning("serve asset expiry pass failed", exc_info=True)
     try:
         publication_pass()
     except Exception:
@@ -164,10 +176,16 @@ def _start_reaper(**_kwargs) -> None:
 @worker_ready.connect
 def _start_webhooks(**_kwargs) -> None:
     """Send due job webhooks every 10 s on their own thread, so a slow receiver never delays the reaper."""
+    from video_studio.destinations import deliver_due_destinations
     from video_studio.webhooks import deliver_due
 
+    def _tick() -> None:
+        s = get_settings()
+        deliver_due(s)
+        deliver_due_destinations(s)
+
     def loop() -> None:
-        supervise("webhook", lambda: deliver_due(get_settings()), 10)
+        supervise("webhook", _tick, 10)
 
     threading.Thread(target=loop, name="webhook-delivery", daemon=True).start()
 

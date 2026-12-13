@@ -51,7 +51,7 @@ MAX_STDERR_BYTES = 32 * 1024
 _VENDOR_SCRIPT = re.compile(r'<script src="vendor/([A-Za-z0-9._-]+\.js)"></script>')
 _VENDOR_STYLE = re.compile(r'<link rel="stylesheet" href="vendor/([A-Za-z0-9._-]+\.css)">')
 _VENDOR_FONT_URL = re.compile(r"url\((katex-fonts/[A-Za-z0-9_.-]+\.woff2)\)")
-_INIT_PLACEHOLDERS = re.compile(r"__VS_PARAMS__|__VS_TRANSPARENT__")
+_INIT_PLACEHOLDERS = re.compile(r"__VS_PARAMS__|__VS_TRANSPARENT__|__VS_FPS__")
 _SANDBOX_CSP = (
     '<meta http-equiv="Content-Security-Policy" content="'
     "connect-src 'none'; worker-src 'none'; child-src 'none'; "
@@ -292,6 +292,76 @@ def _output_format(spec: SceneSpec, out: Path) -> str:
     return suffix
 
 
+def deterministic_timescale(fps: int) -> int:
+    """Exact integer MP4/MOV video track timescale divisible by fps (512 ticks/frame)."""
+    return fps * 512
+
+
+def _chunk_ffmpeg_command(ffmpeg: str, spec: SceneSpec, target: Path, *, timeline_bt709: bool = False) -> list[str]:
+    """Deterministic all-intra CFR encoder command for lossless concat chunk rendering.
+
+    Each frame is encoded independently (all-intra constant QP for H.264, or ProRes 4444
+    for transparent MOV) on a fixed integer timescale (fps * 512) with single-threaded
+    deterministic encoding so 1-chunk and N-chunk renders produce pixel-identical decoded
+    frames across all frames including chunk seams.
+    """
+    timescale = deterministic_timescale(spec.fps)
+    head = [
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "image2pipe",
+        "-framerate",
+        str(spec.fps),
+        "-c:v",
+        "png",
+        "-i",
+        "pipe:0",
+    ]
+    if spec.transparent:
+        codec = [
+            "-c:v",
+            "prores_ks",
+            "-profile:v",
+            "4444",
+            "-pix_fmt",
+            "yuva444p10le",
+            "-threads",
+            "1",
+            "-video_track_timescale",
+            str(timescale),
+        ]
+    else:
+        codec = [
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-qp",
+            "18",
+            "-g",
+            "1",
+            "-bf",
+            "0",
+            "-threads",
+            "1",
+            "-x264-params",
+            "deterministic=1:no-mbtree=1:rc-lookahead=0:aq-mode=0",
+            "-pix_fmt",
+            "yuv420p",
+            "-video_track_timescale",
+            str(timescale),
+            "-movflags",
+            "+faststart",
+        ]
+    if timeline_bt709 and not spec.transparent:
+        codec += ["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709", "-color_range", "tv"]
+    return [*head, *codec, "-r", str(spec.fps), str(target)]
+
+
 def _ffmpeg_command(ffmpeg: str, spec: SceneSpec, target: Path, *, timeline_bt709: bool = False) -> list[str]:
     head = [
         ffmpeg,
@@ -468,6 +538,14 @@ def _inject_sandbox_csp(html: str, *, head_extra: str = "") -> str:
 def _document(spec: SceneSpec) -> str:
     if spec.html is not None:
         raw = spec.html
+    elif spec.template == "filmstyles":
+        from video_studio.graphics.templates import filmstyles
+
+        raw = filmstyles.render_document(spec)
+    elif spec.template == "pixelfx":
+        from video_studio.graphics.templates import pixelfx
+
+        raw = pixelfx.render_document(spec)
     else:
         assert spec.template in TEMPLATE_NAMES
         raw = _inline_vendor((TEMPLATE_DIR / f"{spec.template}.html").read_text(encoding="utf-8"))
@@ -479,6 +557,7 @@ def _init_script(spec: SceneSpec) -> str:
     replacements = {
         "__VS_PARAMS__": json.dumps(spec.params, sort_keys=True).replace("<", "\\u003c"),
         "__VS_TRANSPARENT__": "true" if spec.transparent else "false",
+        "__VS_FPS__": str(spec.fps),
     }
     return _INIT_PLACEHOLDERS.sub(lambda m: replacements[m.group(0)], RUNTIME_JS.read_text(encoding="utf-8"))
 
@@ -572,22 +651,39 @@ def _start_render_processes(
 
 
 def render_scene(
-    spec: SceneSpec, out_path: Path, *, timeout_s: float = DEFAULT_TIMEOUT_S, timeline_bt709: bool = False
+    spec: SceneSpec,
+    out_path: Path,
+    *,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+    timeline_bt709: bool = False,
+    start_frame: int = 0,
+    frame_count: int | None = None,
+    deterministic_chunks: bool = False,
+    skip_probe: bool = False,
 ) -> RenderResult:
-    """Render a scene to video, or a one-frame scene to PNG/JPEG, atomically.
+    """Render a scene (or integer frame range) to video, or a one-frame scene to PNG/JPEG, atomically.
 
     PNG preserves the captured bytes; JPEG requires an opaque capture. All
     formats use the same virtual-time capture loop and process cleanup.
     """
     out = Path(out_path)
+    total_frames = spec.frame_count
+    if type(start_frame) is not int or not 0 <= start_frame < total_frames:
+        raise ValueError(f"start_frame must be an integer in [0, {total_frames})")
+    frames = total_frames - start_frame if frame_count is None else frame_count
+    if type(frames) is not int or not 1 <= frames <= total_frames - start_frame:
+        raise ValueError(f"frame_count must be an integer in [1, {total_frames - start_frame}]")
+    if out.suffix in STILL_FORMATS and (start_frame != 0 or frames != 1):
+        raise ValueError("still output requires exactly one frame")
     output_format = _output_format(spec, out)
     if not 0 < timeout_s <= MAX_TIMEOUT_S:
         raise ValueError(f"timeout_s must be in (0, {MAX_TIMEOUT_S:g}]")
     if output_format not in STILL_FORMATS and shutil.which("ffprobe") is None:
         raise GraphicsRenderError("ffprobe is required to verify encoded scene video")
-    ok, reason = browser_status()
-    if not ok:
-        raise GraphicsRenderError(f"Chromium unavailable: {reason}")
+    if not skip_probe:
+        ok, reason = browser_status()
+        if not ok:
+            raise GraphicsRenderError(f"Chromium unavailable: {reason}")
     node = shutil.which("node")
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None or node is None:
@@ -595,7 +691,6 @@ def render_scene(
 
     # Operator-selected binary is supplied to the existing capture process, not scene data.
     executable = _chromium_executable()
-    frames = spec.frame_count
     out.parent.mkdir(parents=True, exist_ok=True)
     # Unique per-invocation staging file next to output so concurrent renders never collide and rename stays atomic.
     fd, staging_raw = tempfile.mkstemp(prefix=f".{out.stem}.", suffix=f".partial{out.suffix}", dir=out.parent)
@@ -615,6 +710,8 @@ def render_scene(
                     "height": spec.height,
                     "fps": spec.fps,
                     "frames": frames,
+                    "startFrame": start_frame,
+                    "frameCount": frames,
                     "transparent": spec.transparent,
                     "timeoutMs": int(timeout_s * 1000),
                     "playwright": str(_playwright_entry().resolve()),
@@ -624,8 +721,13 @@ def render_scene(
             ),
             encoding="utf-8",
         )
+        encoder_cmd = (
+            _chunk_ffmpeg_command(ffmpeg, spec, staging, timeline_bt709=timeline_bt709)
+            if deterministic_chunks and output_format not in STILL_FORMATS
+            else _ffmpeg_command(ffmpeg, spec, staging, timeline_bt709=timeline_bt709)
+        )
         encoder, capture = _start_render_processes(
-            _ffmpeg_command(ffmpeg, spec, staging, timeline_bt709=timeline_bt709),
+            encoder_cmd,
             [node, str(CAPTURE_JS), str(config)],
             _child_env(child_home),
         )
@@ -691,8 +793,9 @@ def render_scene(
         if output_format in STILL_FORMATS:
             _verify_still(spec, staging)
         else:
+            verify_spec = spec if frames == total_frames else spec.model_copy(update={"duration_s": frames / spec.fps})
             try:
-                verify_scene_video(staging, spec, timeout_s=max(0.0, deadline - time.monotonic()))
+                verify_scene_video(staging, verify_spec, timeout_s=max(0.0, deadline - time.monotonic()))
             except FrameClockError as exc:
                 if isinstance(exc.__cause__, subprocess.TimeoutExpired):
                     raise GraphicsRenderError(f"render exceeded {timeout_s:g}s wall-clock limit") from exc

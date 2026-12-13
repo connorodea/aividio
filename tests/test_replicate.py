@@ -323,6 +323,13 @@ def test_video_that_does_not_fit_the_budget_pays_for_nothing(tmp_path):
     assert router.log == [] and budget.spent_usd == 0
 
 
+def test_video_still_plus_clip_boundary_releases_video_reservation_without_http(tmp_path):
+    router, budget = Router({}), CostBudget(0.052)  # fits $0.05 clip alone, not $0.05 + $0.003 still
+    with pytest.raises(ProviderError, match="budget"):
+        video_provider(router, budget, Fallback()).fetch("x", 0, tmp_path, 1080, 1920)
+    assert router.log == [] and budget.spent_usd == 0
+
+
 # --- wiring ----------------------------------------------------------------------------------------------------
 
 

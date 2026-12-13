@@ -424,6 +424,16 @@ worker_loop_last_run_timestamp_seconds = REGISTRY.gauge(
     "Unix time a worker scheduler loop last finished a pass, failed or not.",
     ("loop",),
 )
+provider_budget_overages_total = REGISTRY.counter(
+    "provider_budget_overages_total",
+    "Provider budget settlements that exceeded a configured cap.",
+    ("scope", "provider"),
+)
+provider_budget_overage_usd_total = REGISTRY.counter(
+    "provider_budget_overage_usd_total",
+    "Cumulative USD by which provider settlements exceeded a configured cap.",
+    ("scope", "provider"),
+)
 
 
 def render_prometheus() -> str:

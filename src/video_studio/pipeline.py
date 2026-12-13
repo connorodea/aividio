@@ -347,6 +347,9 @@ def build_providers(
     voice: str | None = None,
     speed: float | None = None,
     visuals: str | None = None,
+    *,
+    tenant_id: object | None = None,
+    job_id: object | None = None,
 ) -> Providers:
     """`voice`, `speed` and `visuals` are a job's choices (POST /v1/jobs); None keeps the server voice, the template
     pace and the server's visuals. `visuals="stock"` never builds a paid media provider."""
@@ -368,7 +371,11 @@ def build_providers(
     elif settings.media_provider == "openrouter_image":
         media = _openrouter_image_media(settings) if used == "ai" else stock_media(settings)
     elif settings.media_provider in AI_MEDIA_PROVIDERS:
-        media = _ai_media(settings, media_budgets) if used == "ai" else stock_media(settings)
+        media = (
+            _ai_media(settings, media_budgets, tenant_id=tenant_id, job_id=job_id)
+            if used == "ai"
+            else stock_media(settings)
+        )
     elif visuals is not None:  # an explicit choice on a procedural server still gets real stock when a key is set
         media = stock_media(settings)
     else:
@@ -400,7 +407,7 @@ def build_providers(
         tts = EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed) if speed is not None else wpm)
     from video_studio.research import from_settings
 
-    research = from_settings(settings)
+    research = from_settings(settings, tenant_id=tenant_id, job_id=job_id)
     director = None
     if uses_director(settings):
         if settings.media_provider == "doodle":
@@ -501,9 +508,15 @@ def _replicate_client(settings: Settings):
     )
 
 
-def _ai_media(settings: Settings, budgets: list | None = None) -> MediaProvider:
+def _ai_media(
+    settings: Settings,
+    budgets: list | None = None,
+    *,
+    tenant_id: object | None = None,
+    job_id: object | None = None,
+) -> MediaProvider:
     """AI visuals for the one-shot pipeline: Replicate first, then fal, then free stock. Each paid provider has its
-    own per-job USD budget; a failure or an exhausted budget degrades to the next tier instead of failing the job."""
+    own per-job USD budget (DB-backed when tenant_id is supplied); a failure or exhausted budget degrades cleanly."""
     from video_studio.providers.budget import CostBudget, FallbackMediaProvider
     from video_studio.providers.offline import ProceduralMediaProvider
 
@@ -515,7 +528,15 @@ def _ai_media(settings: Settings, budgets: list | None = None) -> MediaProvider:
         from video_studio.providers.replicate import ReplicateImageProvider, ReplicateVideoProvider
 
         # One budget per job: build_providers runs once per pipeline run.
-        r_client, r_budget = _replicate_client(settings), CostBudget(settings.replicate_max_usd_per_job)
+        r_client = _replicate_client(settings)
+        r_budget = CostBudget.for_job(
+            settings,
+            settings.replicate_max_usd_per_job,
+            tenant_id=tenant_id,  # type: ignore[arg-type]
+            job_id=job_id,  # type: ignore[arg-type]
+            provider="replicate",
+            model=settings.replicate_image_model,
+        )
         if budgets is not None:
             budgets.append(r_budget)
         r_image = ReplicateImageProvider(
@@ -539,7 +560,15 @@ def _ai_media(settings: Settings, budgets: list | None = None) -> MediaProvider:
     if settings.fal_api_key:
         from video_studio.providers.fal import FalClient, FalImageProvider, FalVideoProvider
 
-        f_client, f_budget = FalClient(settings.fal_api_key), CostBudget(settings.fal_max_usd_per_job)
+        f_client = FalClient(settings.fal_api_key)
+        f_budget = CostBudget.for_job(
+            settings,
+            settings.fal_max_usd_per_job,
+            tenant_id=tenant_id,  # type: ignore[arg-type]
+            job_id=job_id,  # type: ignore[arg-type]
+            provider="fal",
+            model=settings.fal_image_model,
+        )
         if budgets is not None:
             budgets.append(f_budget)
         f_image = FalImageProvider(f_client, f_budget, settings.fal_image_model)
@@ -916,6 +945,9 @@ def run_pipeline(
     voiceover: "Voiceover | None" = None,
     transcribe: "Transcribe | None" = None,
     style_bible: dict | None = None,
+    *,
+    tenant_id: object | None = None,
+    job_id: object | None = None,
 ) -> dict:
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
     (the job id), so a job keeps its look across retries while different jobs vary. `look` holds the job's
@@ -943,6 +975,8 @@ def run_pipeline(
                 is_cancelled=is_cancelled,
                 on_progress=on_progress,
                 style_bible=style_bible,
+                tenant_id=tenant_id,  # type: ignore[arg-type]
+                job_id=job_id,  # type: ignore[arg-type]
             )
         except DirectorCancelled as exc:
             raise Cancelled(str(exc)) from exc

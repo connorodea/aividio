@@ -75,9 +75,9 @@ def _run_motion_cuts(args: argparse.Namespace) -> int:
 
 
 def _run_import_mpt(args: argparse.Namespace) -> int:
-    from video_studio.production.moneyprinter import _run as run_moneyprinter
+    from video_studio.production.moneyprinter import _run as run_mpt
 
-    return run_moneyprinter(args)
+    return run_mpt(args)
 
 
 def register(sub: argparse._SubParsersAction) -> None:

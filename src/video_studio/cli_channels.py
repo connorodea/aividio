@@ -59,14 +59,15 @@ def _read_credential(path: Path, missing_hint: str) -> dict | None:
 
 
 def _version(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
-    cli._console().print_json(json.dumps(cli._client().channel_version(args.profile_id, args.version)))
+    ver = cli._client().channel_version(args.profile_id, args.version)
+    cli_output.emit(ver, lambda: cli._console().print_json(json.dumps(ver)), args=args)
     return 0
 
 
 def _credential_set(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
     if args.file:
         path = Path(args.file).expanduser()
@@ -78,19 +79,29 @@ def _credential_set(args: argparse.Namespace) -> int:
         return 1
     ch = cli._client().put_channel_credential(args.profile_id, credential)
     state = "connected" if (ch.get("credential") or {}).get("connected") else "saved, but not connected"
-    cli._console().print(f"channel [magenta]{args.profile_id}[/] credential {state}")
+    cli_output.emit(
+        ch,
+        lambda: cli._console().print(f"channel [magenta]{args.profile_id}[/] credential {state}"),
+        args=args,
+        quiet_value=args.profile_id,
+    )
     return 0
 
 
 def _credential_remove(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
     console = cli._console()
     question = f"Disconnect the YouTube credential of channel {args.profile_id}? It cannot publish until you set one."
     if not cli.confirm_delete(console, question, args.yes):
         return 1
     cli._client().delete_channel_credential(args.profile_id)
-    console.print(f"channel [magenta]{args.profile_id}[/] credential disconnected")
+    cli_output.emit(
+        {"profile_id": args.profile_id, "disconnected": True},
+        lambda: console.print(f"channel [magenta]{args.profile_id}[/] credential disconnected"),
+        args=args,
+        quiet_value=args.profile_id,
+    )
     return 0
 
 

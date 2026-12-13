@@ -121,6 +121,8 @@ def _render(ctx: Context, request: RenderRequest, output: Path) -> RenderInputs:
                     resolved_images=images,
                     object_store=store,
                     timeout_s=ctx.timeout,
+                    chunk_frames=request.chunk_frames,
+                    concurrency=request.concurrency,
                 )
             else:
                 scene = compile_scene(

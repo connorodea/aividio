@@ -196,10 +196,124 @@ SOFTWARE.
   - `src/video_studio/dubbing.py` (from `core/_8_1_audio_task.py`, `core/_8_2_dub_chunks.py`, `core/_9_refer_audio.py`, `core/_10_gen_audio.py`, `core/_11_merge_audio.py`, `core/_12_dub_to_vid.py`)
 - Each adapted file names its upstream source files in its module header. Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0); distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.
 
-## Noto Sans CJK, Noto Sans Arabic, and Noto Sans Hebrew (bundled caption fonts)
+## Noto Sans CJK, Noto Sans Arabic, and Noto Sans Hebrew (caption fonts)
 
 - Sources:
-  - Noto Sans CJK SC Bold (`src/video_studio/assets/fonts/NotoSansCJKsc-Bold.otf`): https://github.com/notofonts/noto-cjk, Copyright 2014-2023 Adobe / Google LLC. License: [SIL Open Font License 1.1](src/video_studio/assets/fonts/OFL-NotoSansCJK.txt).
-  - Noto Sans Arabic Medium (`src/video_studio/assets/fonts/NotoSansArabic-Medium.ttf`): derived from https://github.com/google/fonts (`ofl/notosansarabic`, via VideoLingo static instance), Copyright Google LLC. License: [SIL Open Font License 1.1](src/video_studio/assets/fonts/OFL-NotoSansArabic.txt).
-  - Noto Sans Hebrew Medium (`src/video_studio/assets/fonts/NotoSansHebrew-Medium.ttf`): derived from https://github.com/google/fonts (`ofl/notosanshebrew`, via VideoLingo static instance), Copyright Google LLC. License: [SIL Open Font License 1.1](src/video_studio/assets/fonts/OFL-NotoSansHebrew.txt).
-- Use: bundled caption fonts enabling CJK (Chinese, Japanese, Korean) and RTL (Arabic, Persian, Urdu, Hebrew) caption rendering with zero runtime CDN requests.
+  - Noto Sans CJK SC Bold (`NotoSansCJKsc-Bold.otf`, installed out of git via `scripts/fetch_fonts.py` from `src/video_studio/assets/fonts/manifest.json`): https://github.com/notofonts/noto-cjk tag `Sans2.004` (commit `523d033d6cb47f4a80c58a35753646f5c3608a78`), SHA-256 `b5f0d1a190a7f9b43c310a8850630af12553df32c4c050543f9059732d9b4c0a`, Copyright 2014-2023 Adobe / Google LLC. License: [SIL Open Font License 1.1](src/video_studio/assets/fonts/OFL-NotoSansCJK.txt).
+  - Noto Sans Arabic Medium (`src/video_studio/assets/fonts/NotoSansArabic-Medium.ttf`, bundled): derived from https://github.com/google/fonts (`ofl/notosansarabic`, via VideoLingo static instance), Copyright Google LLC. License: [SIL Open Font License 1.1](src/video_studio/assets/fonts/OFL-NotoSansArabic.txt).
+  - Noto Sans Hebrew Medium (`src/video_studio/assets/fonts/NotoSansHebrew-Medium.ttf`, bundled): derived from https://github.com/google/fonts (`ofl/notosanshebrew`, via VideoLingo static instance), Copyright Google LLC. License: [SIL Open Font License 1.1](src/video_studio/assets/fonts/OFL-NotoSansHebrew.txt).
+- Use: caption fonts enabling CJK (Chinese, Japanese, Korean) and RTL (Arabic, Persian, Urdu, Hebrew) caption rendering with zero runtime CDN requests (Noto Sans CJK SC Bold is fetched and SHA-256-verified only at Docker build or dev-setup time).
+
+### Replicate API recovery contract (2026-12-12)
+
+The official Replicate [HTTP API reference](https://replicate.com/docs/reference/http) documents prediction creation
+and lookup by ID (`GET /v1/predictions/{id}`), while Replicate's idempotency docs apply to webhook consumers rather
+than server-side `Idempotency-Key` deduplication on `POST /v1/predictions`. Video Studio does not depend on
+`Idempotency-Key` to prevent a second paid call: pre-prediction-ID timeouts, 5xx responses, malformed/missing-ID 2xx
+responses, and crashes mark the budget reservation `uncertain` (fail-closed) and refuse to re-POST until reconciled;
+known prediction IDs use GET recovery. This audit used public documentation only, with no live paid calls and no
+additional upstream source or assets. See `docs/BUDGET_RECOVERY.md`.
+
+## BiRefNet, Meta SAM 2, rembg, and U²-Net (`video_studio.tools.segment`, hosted / optional local)
+
+No model weights are bundled in this repository. Non-commercial weights (such as BRIA RMBG-2.0) are explicitly refused by `video_studio.tools.segment`.
+
+- **BiRefNet** (`bg-remove-image`, `bg-remove-product`, `bg-remove-video`, `text-behind-subject`) — Source: https://github.com/ZhengPeng7/BiRefNet and https://huggingface.co/ZhengPeng7/BiRefNet, **MIT License** (hosted via `fal-ai/birefnet/v2`, `men1scus/birefnet`, or optional local `rembg`).
+- **Meta SAM 2** (`video-mask`) — Source: https://github.com/facebookresearch/sam2 and https://huggingface.co/facebook/sam2-hiera-large, **Apache License 2.0** (hosted via `fal-ai/sam2/video`, `meta/sam-2-video`, or optional local `sam2`).
+- **rembg** (optional `segment` extra, `uv sync --extra segment`) — Source: https://github.com/danielgatis/rembg, **MIT License**; **U²-Net** (`u2net`/`u2netp`) — Source: https://github.com/xuebinqin/U-2-Net, **Apache License 2.0**.
+
+## Enhancement media-tool models (`video_studio.tools.enhance`, hosted / optional local)
+
+No model weights or upstream source code are bundled in this repository. Non-commercial checkpoints (Depth Anything V2 Base/Large CC-BY-NC-4.0, OpenPose) are explicitly rejected.
+
+- **Real-ESRGAN** (`video-upscale`) — Source: https://github.com/xinntao/Real-ESRGAN, **BSD-3-Clause License**.
+- **RIFE / Practical-RIFE** (`frame-interpolate`) — Sources: https://github.com/megvii-research/ECCV2022-RIFE and https://github.com/hzwer/Practical-RIFE, **MIT License**.
+- **Depth Anything V2 Small** (`depth-map`, Small checkpoint ONLY) — Source: https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf, **Apache-2.0 License**. Base/Large checkpoints carry CC-BY-NC-4.0 and are explicitly refused.
+- **MiDaS** (`depth-map`) — Source: https://github.com/isl-org/MiDaS, **MIT License**.
+- **MediaPipe Pose** (`pose-map`) — Source: https://github.com/google-ai-edge/mediapipe, **Apache-2.0 License**.
+- **RNNoise** (`noise-remove`, via `studio.audio_fx` / FFmpeg `arnndn`) — Source: https://github.com/xiph/rnnoise, **BSD-3-Clause License**.
+- **DeepFilterNet** (`noise-remove`) — Source: https://github.com/Rikorose/DeepFilterNet, dual-licensed under **MIT OR Apache-2.0**.
+
+## Audio AI tool models (`video_studio.tools.audio_ai`, hosted / optional local)
+
+No third-party model weights are vendored into this repository.
+
+- **Demucs v4** (`htdemucs`, `htdemucs_ft`, `mdx_extra`, used by `stem-split` and `vocal-remove`) — Source: https://github.com/facebookresearch/demucs, **MIT License** (Copyright Meta Platforms, Inc. and affiliates). **Training-data caveat (owner confirmation required):** upstream pretrained `htdemucs` checkpoints were trained on MUSDB18-HQ; operators with strict training-data provenance policies can override `VS_DEMUCS_REPLICATE_MODEL` / `VS_DEMUCS_FAL_MODEL` or local weights with custom-trained checkpoints.
+- **OpenVoice v2** (`voice-convert`) — Source: https://github.com/myshell-ai/OpenVoice, **MIT License** (code and v2 checkpoints permit commercial use). Enforces mandatory speaker consent attestation and embedded container AI-disclosure metadata.
+- **faster-whisper / Whisper** (`transcribe`, delegated to `video_studio.align.WhisperAligner`) — Sources: https://github.com/SYSTRAN/faster-whisper and https://github.com/openai/whisper, **MIT License**.
+- **Hosted commercial audio APIs** — Deepgram Nova-3 STT & Aura-2 TTS, Fish Audio TTS, and optional fal.ai ElevenLabs Sound Effects v2 (`fal-ai/elevenlabs/sound-effects/v2`). **Redistribution caveat (owner confirmation required):** ElevenLabs Sound Effects requires a paid commercial tier and prohibits standalone SFX pack redistribution (permitted only mixed into video productions); default offline SFX uses `video_studio.film_sfx` (procedural-original, zero external assets).
+
+## Generative media tool models (`video_studio.tools.generative`, hosted HTTP / optional local)
+
+No third-party model weights are bundled. Non-commercial and InsightFace-dependent checkpoints (ProPainter S-Lab License 1.0, DiffuEraser, FLUX.1 [dev], BRIA RMBG-2.0, LivePortrait, Hallo, MuseTalk, SadTalker, EchoMimic, Wav2Lip, InSwapper) are explicitly refused. Spend is capped and reconciled solely through `video_studio.providers.budget.CostBudget`.
+
+- **FLUX.1 [pro] Fill** (`fal-ai/flux-pro/v1/fill`, `black-forest-labs/flux-fill-pro`) — Black Forest Labs closed-weight hosted commercial API (`bg-extend`, hosted fallback for `object-remove`).
+- **LaMa (Large Mask Inpainting)** (`advimman/lama`, Replicate `allenhooo/lama`, optional local `simple-lama-inpainting`) — **Apache License 2.0** (`object-remove`).
+- **Wan 2.1 VACE 14B** (`Wan-Video/Wan2.1`, `fal-ai/wan-vace-14b/inpainting`, `wan-video/wan-2.1-vace`) — **Apache License 2.0** (`object-remove-video`).
+- **Wan 2.2 S2V 14B** (`Wan-Video/Wan2.2`, `wan-video/wan-2.2-s2v`) — **Apache License 2.0** (`talking-photo`; Wav2Vec2 conditioning, no InsightFace).
+- **VEED Fabric 1.0** (`fal-ai/veed/fabric-1.0`) — Closed hosted commercial API on fal.ai (`talking-photo`).
+
+## librosa (optional dependency, no code included)
+
+- Source: https://github.com/librosa/librosa, **ISC License**. Installed only by the optional `beats` extra (`uv sync --extra beats` / `pip install 'video-studio[beats]'`). Used by `video_studio.tools.beats` (`beat-analyze`) for tempo, beat tracking, onset strength envelopes, and audio section segmentation. `scripts/license_check.py` covers it and its runtime dependencies.
+
+## Lemo-Opuscar (MIT code techniques adapted for `graphics/templates/filmstyles`)
+
+- Source: https://github.com/lemomo-ai/lemo-opuscar at commit `439b98af08b04400f8fd8a8dd19cd773c0c96532`, Copyright (c) 2026 SecondFirst Pty Ltd, trading as LemoLab (**MIT License** for repository code per `LICENSE` rule 4 and `REUSE.toml`).
+- Adapted into: `src/video_studio/graphics/templates/filmstyles/` (`__init__.py`, `styles_part1.py`, `styles_part2.py`) — easing/PRNG helpers from `core/lib.js` and procedural Canvas 2D visual techniques from the MIT demo code of `ascii-crt`, `blueprint`, `swiss-motion`, `bauhaus-shapes`, `dark-keynote`, `hologram-hud`, `risograph`, `pop-art`, `silkscreen-poster`, `halftone-dossier`, `text-flash-cuts`, and `art-deco`. Rendered exclusively through `video_studio.graphics.render`.
+- **Excluded / NOT included:** no Markdown documentation (`*.md`, `STYLE.md`, `DEMO.md`), no image-generation prompts (CC BY-NC 4.0), no Clawd character assets or third-party marks, no demo films/stills, no voice tracks, no fonts, and no third-party media.
+
+```text
+MIT License
+
+Copyright (c) 2026 Lemomo (LemoLab) / SecondFirst Pty Ltd
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## pixelfx (vendored MIT JS, `graphics/templates/pixelfx` scene pack)
+
+- Source: https://github.com/patch-gg/pixelfx at commit `5294518ce7c72e48b6100a744596e0acf57f2826`, **MIT License**. Copyright (c) 2026 Patch, Copyright (c) 2026 Hugo Duprez (Sprite Fusion pixel-art VFX adaptations noted in file headers and `NOTICE.md`).
+- Vendored at `src/video_studio/graphics/vendor/pixelfx/` (`LICENSE`, `NOTICE.md`, and the 39 used MIT JS modules: `core/{actor,color,font,fx,index,math,painter,particles,scene,shapes,sim}.js`, `fx/critters/{_lib,bat,bird,butterfly,ghost,slime,wisp}.js`, `fx/fire/{_lib,campfire}.js`, `fx/pickups/{_lib,coin-spin,gem-spin}.js`, `fx/transitions/{_lib,blinds,burn-away,crt-off,diamond-wipe,glitch-wipe,iris,pixel-dissolve,star-iris}.js`, `fx/ui/confetti.js`, `fx/weather/{_lib,aurora,fireflies,rain,shooting-stars,snow}.js`). Used by `src/video_studio/graphics/templates/pixelfx.py` and rendered exclusively through the sandboxed headless-Chromium renderer (`video_studio.graphics.render`).
+- **Excluded / NOT included:** `gallery/fonts/` (Patch Pixel proprietary font) is never included or distributed.
+
+```text
+MIT License
+
+Copyright (c) 2026 Patch
+Copyright (c) 2026 Hugo Duprez
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

@@ -11,18 +11,27 @@ _CHECKOUT = hashlib.sha1(str(Path(__file__).resolve().parents[1]).encode(), used
 _BASE_DB = os.environ.get(
     "VS_TEST_DATABASE_URL", f"postgresql+psycopg://video:video@localhost:55432/video_studio_test_{_CHECKOUT}"
 )
-os.environ.update(
-    {
-        "VS_DATABASE_URL": _BASE_DB,
-        "VS_DATA_DIR": str(_DATA),
-        "VS_SIGNING_SECRET": "test-signing-secret-not-for-production",
-        "VS_CELERY_EAGER": "true",
-        "VS_SCRIPT_PROVIDER": "deterministic",
-        "VS_MEDIA_PROVIDER": "procedural",
-        "VS_PUBLIC_BASE_URL": "http://testserver",
-        "VS_RATE_LIMIT_BACKEND": "memory",
-    }
-)
+_TEST_ENV = {
+    "VS_DATABASE_URL": _BASE_DB,
+    "VS_DATA_DIR": str(_DATA),
+    "VS_SIGNING_SECRET": "test-signing-secret-not-for-production",
+    "VS_CELERY_EAGER": "true",
+    "VS_SCRIPT_PROVIDER": "deterministic",
+    "VS_MEDIA_PROVIDER": "procedural",
+    "VS_PUBLIC_BASE_URL": "http://testserver",
+    "VS_RATE_LIMIT_BACKEND": "memory",
+}
+if _TEST_REDIS := os.environ.get("VS_TEST_REDIS_URL"):
+    _TEST_ENV["VS_REDIS_URL"] = _TEST_REDIS
+os.environ.update(_TEST_ENV)
+
+# When the gate (or caller) disables .env via VS_ENV_FILE=/dev/null, also clear the class default so tests
+# whose autouse fixtures strip VS_* from os.environ cannot accidentally reload a developer's .env.
+from video_studio.config import Settings as _Settings  # noqa: E402
+from video_studio.config import _env_file_disabled  # noqa: E402
+
+if "VS_ENV_FILE" in os.environ and _env_file_disabled(os.environ["VS_ENV_FILE"]):
+    _Settings.model_config["env_file"] = None
 
 import pytest  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402

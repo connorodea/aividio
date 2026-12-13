@@ -50,6 +50,11 @@ def record(
                 project_id=project_id,
             )
         )
+    if rows:
+        from video_studio.config import get_settings
+        from video_studio.spend import record_studio_ledger_entries
+
+        record_studio_ledger_entries(db, get_settings(), tenant_id, rows, job_id, project_id)
     return len(rows)
 
 

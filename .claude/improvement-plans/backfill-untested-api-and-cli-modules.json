@@ -1,0 +1,43 @@
+{
+  "id": "backfill-untested-api-and-cli-modules",
+  "title": "Add direct unit and mocked-HTTP tests for untested CLI and backend API modules",
+  "category": "missing-tests",
+  "impact": "medium",
+  "effort": "medium",
+  "objective": "Close unit and CLI test coverage gaps across the 39 source modules currently unreferenced in tests/, prioritizing CLI command modules and Descript/Creative/Commissioning API routes.",
+  "context": "Audit finding TST-02: Static cross-reference of 292 modules in `src/video_studio/` against 321 test files found 39 unreferenced modules on main, including `cli_creative.py` (312 LOC), `cli_commissioning.py` (225 LOC), `cli_record.py` (199 LOC), `cli_drafts.py` (158 LOC), `cli_account.py` (89 LOC), `cli_styles.py` (88 LOC), `cli_production.py` (88 LOC), `cli_webhooks.py` (86 LOC), `cli_uploads.py` (77 LOC), `cli_fonts.py` (37 LOC), `descript_agent_jobs.py` (345 LOC), `descript_drive_import.py` (296 LOC), `descript_search.py` (293 LOC), `creative_element_api.py` (256 LOC), and `studio/drive_put.py` (246 LOC).",
+  "source_of_truth": [
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "tests/test_cli_core.py",
+    "src/video_studio/cli_commissioning.py",
+    "src/video_studio/cli_creative.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Wait for or coordinate with feat/cli-wave1-integration so CLI tests added there (`test_cli_creative.py`, `test_cli_descript.py`, `test_cli_studio.py`, `test_cli_json_sweep.py`) are not duplicated.",
+    "Every CLI test must verify `--json` outputs exactly one valid JSON document on stdout, non-TTY safety without prompts, and non-zero exit code on API error."
+  ],
+  "execution_steps": [
+    "Re-run the module coverage scan after `feat/cli-wave1-integration` merges to get the exact residual untested module list.",
+    "Run `uv run pytest --cov=video_studio --cov-report=term-missing` on targeted fast suites to rank lowest-covered backend modules.",
+    "Add mocked-HTTP pytest suites for any remaining uncovered `cli_*.py` modules (`cli_record.py`, `cli_production.py`, `cli_fonts.py`, `cli_account.py`, `cli_styles.py`, `cli_webhooks.py`, `cli_uploads.py`).",
+    "Add direct unit/edge-case tests for `descript_agent_jobs.py`, `descript_drive_import.py`, `descript_search.py`, `studio/drive_put.py`, `creative_element_api.py`, `caption_api.py`, and `commissioning_api.py` focusing on validation errors, idempotency, and tenant isolation."
+  ],
+  "acceptance_criteria": [
+    "Zero `cli_*.py` modules in `src/video_studio/` remain without dedicated CLI `--json` and error-exit tests.",
+    "All newly added test files pass under `uv run pytest -q` and `uv run ruff check tests`.",
+    "Unreferenced module count drops from 39 to <=10 (excluding pure glue/thin wrappers covered via integration tests)."
+  ],
+  "non_goals": [
+    "Chasing 100% synthetic line coverage on third-party vendor JS files."
+  ],
+  "dependencies": [
+    "feat/cli-wave1-integration"
+  ],
+  "stop_conditions": [
+    "Discovering broken production behavior in an untested module that requires a separate bug-fix PR."
+  ],
+  "status": "proposed"
+}

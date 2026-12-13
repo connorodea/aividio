@@ -72,53 +72,81 @@ def _recordings_dir() -> Path:
     return folder
 
 
-def _no_cap(console) -> int:
-    console.print(f"Cap is not installed, so this cannot record yet. Install it from {CAP_LINK} and run this again.")
+def _no_cap(console, *, args: argparse.Namespace | None = None) -> int:
+    from video_studio import cli_output
+
+    msg = f"Cap is not installed, so this cannot record yet. Install it from {CAP_LINK} and run this again."
+    if cli_output.is_json(args):
+        return cli_output.emit_error(RuntimeError(msg), args=args, code="cap_not_installed")
+    console.print(msg)
     return 1
 
 
-def _make_mp4(binary: str, project: Path, console) -> Path | None:
+def _make_mp4(binary: str, project: Path, console, *, args: argparse.Namespace | None = None) -> Path | None:
     """Export a .cap project to an .mp4 next to it. None (after one plain sentence) if Cap could not."""
+    from video_studio import cli_output
+
     out = project.with_suffix(".mp4")
     console.print("Making the video file...")
     proc = _cap(binary, "export", str(project), "-o", str(out), "--json")
     if proc.returncode != 0 or not out.is_file():
-        console.print(
+        msg = (
             "Could not make a video from that recording. Try again with: "
             f"video-studio record import {shlex.quote(str(project))}"
         )
+        if cli_output.is_json(args):
+            cli_output.emit_error(RuntimeError(msg), args=args, code="cap_export_failed")
+        else:
+            console.print(msg)
         return None
     return out
 
 
-def _send(mp4: Path, console) -> int:
+def _send(mp4: Path, console, *, args: argparse.Namespace | None = None) -> int:
     """Upload the MP4 as source footage and say what to do next. Uses the same upload as `caption`."""
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
-    up = cli.upload_with_progress(cli._client(), mp4, console)
+    json_mode = cli_output.is_json(args)
+    client = cli._client()
+    up = (
+        client.upload(mp4)
+        if (json_mode or cli_output.is_quiet(args))
+        else cli.upload_with_progress(client, mp4, console)
+    )
     if up.get("status") != "ready":
         reason = up.get("error") or "the file was not accepted"
-        console.print(
-            f"FilmFusion did not take that video: {reason}. Check the file, then try: video-studio uploads add"
-        )
+        msg = f"FilmFusion did not take that video: {reason}. Check the file, then try: video-studio uploads add"
+        if json_mode:
+            return cli_output.emit_error(RuntimeError(msg), args=args, code="upload_rejected")
+        console.print(msg)
         return 1
-    console.print(f"Your video is ready on FilmFusion (upload {up['id']}).")
-    console.print(f"Next, tidy it up: video-studio caption {shlex.quote(str(mp4))} --open")
+
+    def _render_human() -> None:
+        console.print(f"Your video is ready on FilmFusion (upload {up['id']}).")
+        console.print(f"Next, tidy it up: video-studio caption {shlex.quote(str(mp4))} --open")
+
+    cli_output.emit({"upload": up, "file": str(mp4)}, _render_human, args=args, quiet_value=str(up["id"]))
     return 0
 
 
 def _record(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
-    console = cli._console()
+    console = cli._status_console(args)
+    cli_output.require_interactive(
+        "interactive screen/camera recording requires a TTY (cannot run with --no-input)", args=args
+    )
     binary = cap_binary()
     if binary is None:
-        return _no_cap(console)
+        return _no_cap(console, args=args)
     screen = None if args.no_screen else (args.screen or _default_screen(binary))
     camera = args.camera or _default_camera(binary)
     mic = args.mic or _default_mic(binary)
     if screen is None and camera is None:
-        console.print("Nothing to record: no screen or camera was found. Plug one in and try again.")
+        msg = "Nothing to record: no screen or camera was found. Plug one in and try again."
+        if cli_output.is_json(args):
+            return cli_output.emit_error(RuntimeError(msg), args=args, code="no_capture_device")
+        console.print(msg)
         return 1
 
     for n in range(COUNTDOWN_SECONDS, 0, -1):
@@ -135,10 +163,13 @@ def _record(args: argparse.Namespace) -> int:
         start += ["--mic", mic]
     started = _json(_cap(binary, *start, "--json"))
     if not isinstance(started, dict) or not started.get("recordingId"):
-        console.print(
+        msg = (
             "Could not start the recording. Check that Cap is open and allowed to use the screen and camera, "
             "then try again."
         )
+        if cli_output.is_json(args):
+            return cli_output.emit_error(RuntimeError(msg), args=args, code="cap_start_failed")
+        console.print(msg)
         return 1
     project = Path(started.get("path") or project)
 
@@ -151,38 +182,47 @@ def _record(args: argparse.Namespace) -> int:
         binary, "record", "stop", "--id", str(started["recordingId"]), "--timeout", str(STOP_TIMEOUT_SECONDS), "--json"
     )
     if stopped.returncode != 0:
-        console.print(
+        msg = (
             "Could not stop the recording cleanly. Stop it in Cap, then send it with: "
             f"video-studio record import {shlex.quote(str(project))}"
         )
+        if cli_output.is_json(args):
+            return cli_output.emit_error(RuntimeError(msg), args=args, code="cap_stop_failed")
+        console.print(msg)
         return 1
     console.print("Recording saved.")
 
-    mp4 = _make_mp4(binary, project, console)
+    mp4 = _make_mp4(binary, project, console, args=args)
     if mp4 is None:
         return 1
-    return _send(mp4, console)
+    return _send(mp4, console, args=args)
 
 
 def _import(args: argparse.Namespace) -> int:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
-    console = cli._console()
+    console = cli._status_console(args)
     src = Path(args.file).expanduser()
     if not src.exists():
-        console.print(f"No file at {src}. Check the name and try again.")
+        msg = f"No file at {src}. Check the name and try again."
+        if cli_output.is_json(args):
+            return cli_output.emit_error(FileNotFoundError(msg), args=args, code="file_not_found")
+        console.print(msg)
         return 1
     if src.suffix.lower() in VIDEO_SUFFIXES:
-        return _send(src, console)
+        return _send(src, console, args=args)
     if src.suffix.lower() == ".cap":
         binary = cap_binary()
         if binary is None:
-            return _no_cap(console)
-        mp4 = _make_mp4(binary, src, console)
+            return _no_cap(console, args=args)
+        mp4 = _make_mp4(binary, src, console, args=args)
         if mp4 is None:
             return 1
-        return _send(mp4, console)
-    console.print("That is not a Cap recording (.cap) or an MP4 video. Pick one of those and try again.")
+        return _send(mp4, console, args=args)
+    msg = "That is not a Cap recording (.cap) or an MP4 video. Pick one of those and try again."
+    if cli_output.is_json(args):
+        return cli_output.emit_error(ValueError(msg), args=args, code="invalid_file")
+    console.print(msg)
     return 1
 
 

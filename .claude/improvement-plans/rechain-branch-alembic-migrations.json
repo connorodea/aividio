@@ -1,0 +1,37 @@
+{
+  "id": "rechain-branch-alembic-migrations",
+  "title": "Resolve 4-way Alembic migration head collision and enforce single-head check",
+  "category": "devops",
+  "impact": "high",
+  "effort": "small",
+  "objective": "Re-chain colliding Alembic migrations across pushed feature branches in merge order and enforce an automated single-head verification check so `alembic upgrade head` never breaks on main.",
+  "context": "Audit finding REL-01: Four pushed branches all declare `down_revision = 'studio_named_compositions_01'`: feat/backend-job-events (`job_events_webhooks_01.py`), feat/domain-aividio (none), feat/signup-paywall (`signup_paywall_01.py`), feat/p0-budget-recovery (`budget_recovery_01.py`), and feat/film-director (`film_director_manifest_01.py`). Merging any two produces multiple Alembic heads and fails `scripts/gate.sh:59-60`.",
+  "source_of_truth": [
+    "migrations/versions/",
+    "scripts/gate.sh",
+    "docs/audits/2026-12-12-comprehensive-audit.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Migrations must remain strictly forward-only and backward-compatible with rollback as required by deploy/server/vs-deploy.sh:48."
+  ],
+  "execution_steps": [
+    "Add a fast test `tests/test_migration_heads.py` (no Postgres required) using `alembic.script.ScriptDirectory` to assert `len(script.get_heads()) == 1` and verify no duplicate revision IDs exist.",
+    "Document the exact linear merge chain in `docs/OPERATIONS.md` / merge queue: `studio_named_compositions_01` -> `job_events_webhooks_01` -> `signup_paywall_01` -> `budget_recovery_01` -> `film_director_manifest_01`.",
+    "As each branch rebases onto main before PR merge, update its `down_revision` to the latest main head and verify `uv run alembic heads` returns exactly 1 revision and `uv run alembic upgrade head && uv run alembic check` passes."
+  ],
+  "acceptance_criteria": [
+    "`uv run pytest -q tests/test_migration_heads.py` passes on main and fails immediately if a second head revision is introduced.",
+    "`uv run alembic heads` outputs exactly 1 head after each queued branch merges."
+  ],
+  "non_goals": [
+    "Squashing historical migrations already applied in production."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "Two migrations modify the same table column incompatibly and require schema reconciliation."
+  ],
+  "status": "proposed"
+}

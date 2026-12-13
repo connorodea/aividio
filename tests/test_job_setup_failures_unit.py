@@ -44,7 +44,7 @@ def isolated_job(monkeypatch, tmp_path):
 def test_provider_setup_errors_update_persisted_job(monkeypatch, isolated_job, retryable, final_attempt, expected):
     sessions, job_id, settings, render = isolated_job
 
-    def fail_setup(*_args):
+    def fail_setup(*_args, **_kwargs):
         raise ProviderError("missing provider configuration", retryable=retryable)
 
     monkeypatch.setattr(jobs, "_job_providers", fail_setup)

@@ -75,8 +75,10 @@ def test_tools_show_remote_and_local_and_404(use_client, console, capsys):  # no
     local_info = json.loads(capsys.readouterr().out)
     assert local_info["name"] == "video-trim" and "params_schema" in local_info
 
+    from video_studio import cli_output
+
     use_client(FakeClient(tool_info=ClientError("HTTP 404: unknown tool: nope", 404)))
-    assert cli.main(["tools", "show", "nope"]) == 1
+    assert cli.main(["tools", "show", "nope"]) == cli_output.EXIT_NOT_FOUND
     assert "404" in capsys.readouterr().err
 
 
@@ -227,3 +229,44 @@ def test_client_tools_http_methods():
     assert seen[1][:2] == ("GET", "/v1/tools/video-trim")
     assert seen[2][:2] == ("POST", "/v1/tools/video-trim/runs")
     assert json.loads(seen[2][3]) == {"inputs": {"video": "u1"}, "params": {"duration_s": 1}}
+
+
+def test_tools_list_and_zero_input_sfx_local_json(tmp_path, capsys):
+    rc = cli.main(["tools", "list", "--local", "--json"])
+    assert rc == 0
+    rows = json.loads(capsys.readouterr().out)
+    names = {row["name"] for row in rows}
+    for expected in (
+        "video-trim",
+        "social-resize",
+        "bg-remove-image",
+        "noise-remove",
+        "transcribe",
+        "sfx-generate",
+        "beat-analyze",
+        "bg-extend",
+        "talking-photo",
+    ):
+        assert expected in names
+
+    out_wav = tmp_path / "whoosh.wav"
+    rc = cli.main(
+        [
+            "tools",
+            "run",
+            "sfx-generate",
+            "--param",
+            "preset=whoosh",
+            "--param",
+            "duration_s=0.2",
+            "--local",
+            "-o",
+            str(out_wav),
+            "--json",
+        ]
+    )
+    assert rc == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["tool"] == "sfx-generate"
+    assert doc["data"]["backend"] == "procedural"
+    assert out_wav.is_file() and out_wav.stat().st_size > 100

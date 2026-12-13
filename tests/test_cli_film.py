@@ -219,7 +219,9 @@ def test_film_lifecycle_commands_json_and_errors(mount, capsys):
         assert parsed is not None
         assert fake.calls[-1][0] == expected_call
 
-    # Error propagation -> exit code 1
+    # Error propagation -> semantic conflict exit code
+    from video_studio import cli_output
+
     mount(film_render=ClientError("HTTP 409: film plan is awaiting_approval", status=409))
-    assert cli.main(["film", "render", FILM_ID, "--json"]) == 1
+    assert cli.main(["film", "render", FILM_ID, "--json"]) == cli_output.EXIT_CONFLICT
     assert "409" in capsys.readouterr().err

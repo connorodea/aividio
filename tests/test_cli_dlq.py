@@ -106,8 +106,10 @@ def test_dlq_list_empty_and_error(monkeypatch, capsys):
     assert cli.main(["dlq", "list"]) == 0
     assert "No quarantined jobs" in capsys.readouterr().out
 
+    from video_studio import cli_output
+
     _install_http_client(monkeypatch, lambda _r: httpx.Response(503, json={"detail": "database unavailable"}))
-    assert cli.main(["dlq", "list", "--json"]) == 1
+    assert cli.main(["dlq", "list", "--json"]) == cli_output.EXIT_SERVER
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "503" in captured.err
@@ -133,8 +135,10 @@ def test_dlq_show_and_inspect_alias(monkeypatch, capsys):
 
 
 def test_dlq_show_404_returns_nonzero(monkeypatch, capsys):
+    from video_studio import cli_output
+
     _install_http_client(monkeypatch, lambda _r: httpx.Response(404, json={"detail": "quarantined job not found"}))
-    assert cli.main(["dlq", "show", JOB_ID, "--json"]) == 1
+    assert cli.main(["dlq", "show", JOB_ID, "--json"]) == cli_output.EXIT_NOT_FOUND
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "404" in captured.err
@@ -177,10 +181,12 @@ def test_dlq_requeue_interactive_prompt_confirm_and_abort(monkeypatch, capsys):
 
 
 def test_dlq_requeue_conflict_returns_nonzero(monkeypatch, capsys):
+    from video_studio import cli_output
+
     _install_http_client(
         monkeypatch, lambda _r: httpx.Response(409, json={"detail": "job is not in dead-letter quarantine"})
     )
-    assert cli.main(["dlq", "requeue", JOB_ID, "--yes", "--json"]) == 1
+    assert cli.main(["dlq", "requeue", JOB_ID, "--yes", "--json"]) == cli_output.EXIT_CONFLICT
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "409" in captured.err

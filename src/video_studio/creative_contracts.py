@@ -93,6 +93,8 @@ class RenderRequest(BaseModel):
     frame: Frame | None = None
     transparent: Annotated[bool, Field(strict=True)] = False
     audio: tuple[AudioCue, ...] = Field(default=(), max_length=MAX_AUDIO_TRACKS)
+    chunk_frames: Annotated[int, Field(strict=True, ge=1, le=7200)] | None = None
+    concurrency: Annotated[int, Field(strict=True, ge=1, le=16)] | None = None
 
     @model_validator(mode="after")
     def _check_options(self) -> RenderRequest:
@@ -102,6 +104,8 @@ class RenderRequest(BaseModel):
             raise ValueError("only PNG supports transparency")
         if self.audio and self.format != "mp4":
             raise ValueError("only MP4 supports audio cues")
+        if (self.chunk_frames is not None or self.concurrency is not None) and self.format != "mp4":
+            raise ValueError("chunk_frames and concurrency only apply to MP4 renders")
         return self
 
 

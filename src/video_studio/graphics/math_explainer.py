@@ -352,10 +352,17 @@ def compile_math_explainer(
     fps: int = 30,
     duration_s: float = 6.0,
 ) -> SceneSpec:
-    """Write values.json under ``out_dir`` and bind the template to what that file says."""
+    """Write values.json under ``out_dir`` and bind the template to what that file says.
+
+    The stored document is verified against an independent recomputation before any spec is returned, so a scene
+    whose displayed numbers do not verify is rejected at build time (VS-15-006).
+    """
+    from video_studio.graphics.math_verify import verify_values
+
     values = build_values(scene, words, fps=fps, duration_s=duration_s)
     path = write_values(values, Path(out_dir) / "values.json")
     loaded = json.loads(path.read_text(encoding="utf-8"))
+    verify_values(scene, words, loaded, fps=fps, duration_s=duration_s)
     if len(json.dumps(loaded).encode()) > MAX_PARAMS_BYTES:
         raise ValueError("math-explainer values exceed the scene parameter budget; shorten the scene")
     return SceneSpec(

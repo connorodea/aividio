@@ -24,6 +24,8 @@ def production(**overrides) -> dict:
         "stripe_webhook_secret": "",
         "fish_api_key": "",
         "fish_webhook_secret": "",
+        "resend_api_key": "re_prod_example_key",
+        "auth_email_from": "no-reply@aividio.com",
     }
     base.update(overrides)
     return base
@@ -78,6 +80,8 @@ def test_development_and_staging_do_not_enforce_the_production_checks():
         ({"metrics_token": "   "}, ["VS_METRICS_TOKEN"]),
         ({"stripe_secret_key": "sk_live_example", "stripe_webhook_secret": ""}, ["VS_STRIPE_WEBHOOK_SECRET"]),
         ({"fish_api_key": "fk_live_example", "fish_webhook_secret": ""}, ["VS_FISH_WEBHOOK_SECRET"]),
+        ({"resend_api_key": ""}, ["VS_RESEND_API_KEY"]),
+        ({"auth_email_from": ""}, ["VS_AUTH_EMAIL_FROM"]),
     ],
 )
 def test_each_unsafe_production_setting_refuses_to_start_and_is_named(overrides, names):
@@ -125,6 +129,20 @@ def test_fish_agent_without_a_webhook_secret_is_refused_but_a_disabled_agent_is_
     assert s.fish_webhook_secret == "whsec_fish"
 
 
+@pytest.mark.parametrize("env_name", ["development", "staging"])
+@pytest.mark.parametrize("live_key", ["sk_live_secret123", "rk_live_secret123"])
+def test_live_stripe_key_is_refused_outside_production(env_name, live_key):
+    with pytest.raises(ValidationError) as err:
+        Settings(_env_file=None, vs_env=env_name, stripe_secret_key=live_key)
+    assert "VS_STRIPE_SECRET_KEY" in str(err.value)
+    assert live_key not in str(err.value)
+
+
+def test_test_stripe_key_is_allowed_outside_production():
+    s = Settings(_env_file=None, vs_env="development", stripe_secret_key="sk_test_example")
+    assert s.stripe_secret_key == "sk_test_example"
+
+
 def test_sentry_environment_follows_vs_env_when_not_set():
     assert Settings(_env_file=None, vs_env="staging").sentry_environment == "staging"
     assert Settings(_env_file=None, **production()).sentry_environment == "production"
@@ -168,5 +186,12 @@ def test_env_example_documents_vs_env_and_the_sentry_derivation():
 def test_operations_doc_explains_production_refusal():
     text = OPERATIONS.read_text()
     assert "VS_ENV=production" in text
-    for name in ("VS_SIGNING_SECRET", "VS_PUBLIC_BASE_URL", "VS_METRICS_TOKEN", "VS_STRIPE_WEBHOOK_SECRET"):
+    for name in (
+        "VS_SIGNING_SECRET",
+        "VS_PUBLIC_BASE_URL",
+        "VS_METRICS_TOKEN",
+        "VS_STRIPE_WEBHOOK_SECRET",
+        "VS_RESEND_API_KEY",
+        "VS_AUTH_EMAIL_FROM",
+    ):
         assert name in text

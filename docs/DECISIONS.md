@@ -10,3 +10,4 @@
 | 2026-10-22 | YouTube OAuth client lives in existing GCP project `ai-youtube-441617` | New project blocked by the 25-project quota |
 | 2026-10-22 | YouTube tokens stay on the user's machine (`~/.config/video-studio/youtube_token.json`, 0600); publishing runs from the CLI | No Google tokens stored server-side |
 | 2026-10-22 | Plan prices (Stripe test mode): **Pro $29/month, Business $99/month** (`scripts/stripe_setup.sh --pro-cents 2900 --business-cents 9900`) | Connor chose the recommended entry/team spread; changeable by creating new prices under the same lookup keys |
+| 2026-12-12 | Keep `feat/motion-manim` parked (unmerged); reopen only under `VS-15-005` after `VS-14-006` as a `graphics/templates` scene pack | Owner native-animation gate forbids adding a second subprocess renderer before VS-14-006; programmatic math scenes already belong on the sandboxed headless-Chromium `graphics/render.py` path (`math_explainer`) |

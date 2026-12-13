@@ -13,6 +13,7 @@ from typing import Protocol, TypeVar
 from pydantic import BaseModel
 
 from video_studio.providers.base import ProviderError
+from video_studio.providers.budget import BudgetCapExceeded
 from video_studio.research.llm import Budget, Usage
 
 log = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ class Chat(Protocol):
         budget: Budget,
         temperature: float = 0.2,
         images: list[bytes] | None = None,
+        **kwargs,
     ) -> M: ...
 
 
@@ -107,7 +109,10 @@ class Director:
         return max(ROLE_COST.get(role or "", self.config.reserve_usd), seen, self.config.reserve_usd)
 
     def can_afford(self, role: str | None = None) -> bool:
-        return self.spent + self.expected(role) <= self.config.max_usd
+        expected = self.expected(role)
+        if self.budget.ledger is not None and self.budget.ledger.persistent:
+            return self.budget.ledger.can_afford(expected)
+        return self.spent + expected <= self.config.max_usd
 
     def ask(
         self,
@@ -119,21 +124,51 @@ class Director:
         temperature: float = 0.3,
         images: list[bytes] | None = None,
     ) -> M:
-        if not self.can_afford(role):
+        ledger = self.budget.ledger
+        persistent = ledger is not None and ledger.persistent
+        # Persistent HTTP calls reserve atomically in OpenRouterChat, including corrective retries.
+        # Do not pre-check here: a cached reply remains usable when the cap is fully spent.
+        if not persistent and not self.can_afford(role):
             raise CapReached(
                 f"the per-job cost cap (${self.config.max_usd:.2f}) was reached before {step} (${self.spent:.3f} spent)"
             )
         model = self.config.models[role]
         mark = len(self.budget.usage)
+        kwargs = (
+            {"reserve_usd": self.expected(role), "idempotency_key": ledger.make_key("director", step)}
+            if persistent
+            else {}
+        )
         try:
-            return self.chat.structured(step, model, system, user, schema, self.budget, temperature, images=images)
+            return self.chat.structured(
+                step, model, system, user, schema, self.budget, temperature, images=images, **kwargs
+            )
+        except BudgetCapExceeded as exc:
+            raise CapReached(str(exc)) from exc
         finally:
             cost = sum(u.cost_usd for u in self.budget.usage[mark:])
             self._largest[role] = max(self._largest.get(role, 0.0), cost)
 
-    def charge(self, step: str, model: str, usd: float, seconds: float = 0.0) -> None:
-        """Record non-LLM spend (AI images) against the same cap."""
-        self.budget.usage.append(Usage(step, model, 0, 0, round(usd, 6), round(seconds, 2)))
+    def charge(
+        self,
+        step: str,
+        model: str,
+        usd: float,
+        seconds: float = 0.0,
+        *,
+        provider_request_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """Record non-LLM spend (AI images) against the same cap and persistent ledger."""
+        self.budget.usage.append(
+            Usage(step, model, 0, 0, round(usd, 6), round(seconds, 2), provider_request_id=provider_request_id)
+        )
+        ledger = self.budget.ledger
+        if ledger is not None and ledger.persistent and usd > 0:
+            key = idempotency_key or ledger.make_key("director-media", step, model)
+            res = ledger.reserve(usd, f"director:{step}", idempotency_key=key, provider=model, model=model)
+            if res.state != "settled":
+                ledger.settle(res, usd, provider_request_id=provider_request_id)
 
     def usage_since(self, mark: int) -> list[Usage]:
         return self.budget.usage[mark:]
@@ -146,8 +181,8 @@ class RecordingChat:
         self.inner, self.path = inner, path
         path.parent.mkdir(parents=True, exist_ok=True)
 
-    def structured(self, step, model, system, user, schema, budget, temperature=0.2, images=None):
-        out = self.inner.structured(step, model, system, user, schema, budget, temperature, images=images)
+    def structured(self, step, model, system, user, schema, budget, temperature=0.2, images=None, **kwargs):
+        out = self.inner.structured(step, model, system, user, schema, budget, temperature, images=images, **kwargs)
         with self.path.open("a") as f:
             f.write(json.dumps({"step": step, "reply": out.model_dump(mode="json")}) + "\n")
         return out
@@ -171,7 +206,7 @@ class ReplayChat:
     def from_file(cls, path: Path, **kw) -> "ReplayChat":
         return cls([json.loads(line) for line in path.read_text().splitlines() if line.strip()], **kw)
 
-    def structured(self, step, model, system, user, schema, budget, temperature=0.2, images=None):
+    def structured(self, step, model, system, user, schema, budget, temperature=0.2, images=None, **kwargs):
         budget.check(step)
         self.calls.append(step)
         self.last_user[step] = user

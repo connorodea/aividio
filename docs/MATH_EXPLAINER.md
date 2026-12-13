@@ -16,6 +16,29 @@ the plot is computed.
 - The builder runs `math_model.py` over the timeline and writes `values.json` in the scene's output directory. The
   template receives that document as its only input and draws from it. Formatting uses the declared precision.
 
+## Numeric verifier (VS-15-006)
+
+`src/video_studio/graphics/math_verify.py` is a second implementation that recomputes every value the scene shows and
+compares it with `values.json`. It does not import `math_model` and shares none of its arithmetic:
+
+- Forward kinematics is written with complex exponentials. The Jacobian is a central finite difference of that forward
+  map. Angles convert with an explicit `pi / 180`. Anchors use their own normalisation. Pose easing is `3s^2 - 2s^3`.
+- `compile_math_explainer` runs `verify_values` on the `values.json` it has just written and read back, before any
+  `SceneSpec` is returned. A scene whose values do not verify is rejected at build time with
+  `NumericVerificationError`, which names the scene (its topic) and each value that fails.
+- Tolerance for an on-screen value is half a unit in its declared precision (plus float noise). For example `det` at
+  2 decimals passes within ±0.005. Stored series that are drawn but not printed (arm frames, plot points) pass within
+  `1e-6`, the storage rounding.
+- Structure is checked too: unknown top-level keys are rejected, so an extra key cannot hide a number. The digit guard
+  is re-run on the scene's own fields, so a scene built past pydantic validation still fails. Every number that appears
+  in a LaTeX string must be one of the display values, and must match the authored LaTeX with its placeholders filled.
+- `verify_values_file(scene, words, path, fps=..., duration_s=...)` checks a `values.json` already on disk, for jobs
+  that load a stored document.
+
+What the verifier does not cover: the browser template's own text. The template shows only what `values.json` holds
+(LaTeX strings, tick labels, readouts formatted from `frames`), and the tests check that the data it is given is right.
+A template change that prints a literal number would not be caught by this verifier.
+
 ## Model library
 
 - `src/video_studio/graphics/math_model.py` (Python): `TwoLinkArm` with `forward`, `jacobian`, `determinant`,
@@ -71,5 +94,4 @@ render_scene(spec, out_dir / "math.mp4")
 
 - No CLI or HTTP entry point yet. The scene is built from Python (`compile_math_explainer`).
 - No narration audio or captions: the renderer produces video only. Those come from the timeline composer.
-- The numeric verifier that recomputes every displayed value independently is VS-15-006.
 - Fonts: see the open item in `docs/P0_LICENSE_AUDIT.md`.

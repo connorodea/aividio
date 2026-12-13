@@ -11,6 +11,6 @@ binding = "STATE"
 id = "e0cf1e32de7745079f321273fc2063c1"
 
 [vars]
-TARGET_URL = "https://studio.medicalrxlab.com/ready"
+TARGET_URL = "https://studio.aividio.com/ready"
 ALERT_TO = "cpodea5@gmail.com"
-ALERT_FROM = "Video Studio Uptime <studio@medicalrxlab.com>"
+ALERT_FROM = "Video Studio Uptime <studio@aividio.com>"

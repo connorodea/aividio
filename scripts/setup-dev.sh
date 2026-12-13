@@ -14,5 +14,8 @@ for tool in uv pnpm gitleaks gh wt; do
   command -v "$tool" >/dev/null || { echo "missing $tool: brew install ${tool/wt/worktrunk}" >&2; exit 1; }
 done
 uv sync --all-extras
+if [[ "${VS_SKIP_FONT_FETCH:-0}" != "1" ]]; then
+  uv run python scripts/fetch_fonts.py
+fi
 (cd web && pnpm install --frozen-lockfile)
 echo "dev setup done; hooks active from .githooks"

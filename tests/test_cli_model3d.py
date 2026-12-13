@@ -109,8 +109,10 @@ def test_cli_model3d_status_json(use_client, capsys):  # noqa: F811
 
 
 def test_cli_model3d_status_error_returns_1(capsys, use_client):  # noqa: F811
+    from video_studio import cli_output
+
     use_client(FakeClient(model3d_status=ClientError("HTTP 503: down", status=503)))
-    assert cli.main(["model3d", "status", "--json"]) == 1
+    assert cli.main(["model3d", "status", "--json"]) == cli_output.EXIT_SERVER
     assert "HTTP 503" in capsys.readouterr().err
 
 

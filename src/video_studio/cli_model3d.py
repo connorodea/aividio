@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import json
 import os
 import sys
 import tempfile
@@ -20,12 +19,15 @@ MESH_SUFFIXES = frozenset({"glb", "obj", "stl", "3mf", "step"})
 
 
 def _emit_json(data: object) -> None:
-    print(json.dumps(data, ensure_ascii=False))
+    from video_studio import cli_output
+
+    cli_output.emit_json(data)
 
 
 def _fail(exc: Exception | str) -> int:
-    print(f"error: {exc}", file=sys.stderr)
-    return 1
+    from video_studio import cli_output
+
+    return cli_output.emit_error(exc if isinstance(exc, BaseException) else RuntimeError(str(exc)))
 
 
 def _write_atomic(dest: Path, data: bytes, *, overwrite: bool) -> Path:
@@ -57,7 +59,9 @@ def _status(args: argparse.Namespace) -> int:
         data = cli._client().model3d_status()
     except ClientError as exc:
         return _fail(exc)
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(data)
         return 0
     table = Table("component", "status", "detail")
@@ -144,7 +148,9 @@ def _eval(args: argparse.Namespace) -> int:
         "inspect": res.get("inspect", {}),
         "lint": res.get("lint", {}),
     }
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(summary)
         return 0
     console = cli._console()
@@ -208,7 +214,9 @@ def _shot(args: argparse.Namespace) -> int:
         "size_bytes": res.get("size_bytes"),
         "sha256": res.get("sha256"),
     }
-    if args.json:
+    from video_studio import cli_output
+
+    if cli_output.is_json(args):
         _emit_json(summary)
         return 0
     cli._console().print(

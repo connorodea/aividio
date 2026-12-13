@@ -90,7 +90,7 @@ def test_verify_fish_webhook_rejections(header, secret, now_offset, body, match)
 
 def test_resolve_studio_base_url_validation():
     default_settings = Settings(public_base_url="http://localhost:8080")
-    assert resolve_studio_base_url(None, default_settings) == "https://studio.medicalrxlab.com"
+    assert resolve_studio_base_url(None, default_settings) == "https://studio.aividio.com"
     assert resolve_studio_base_url("https://studio.example.com/", default_settings) == "https://studio.example.com"
 
     with pytest.raises(FishAgentError, match="must use https://"):
@@ -109,7 +109,7 @@ def test_normalize_agent_tts_model():
 
 
 def test_build_tool_specs_and_agent_config():
-    tools = build_tool_specs("https://studio.medicalrxlab.com", studio_api_key="vs_live_token_123")
+    tools = build_tool_specs("https://studio.aividio.com", studio_api_key="vs_live_token_123")
     names = [t["name"] for t in tools]
     assert names == [
         "research_topic",
@@ -126,11 +126,11 @@ def test_build_tool_specs_and_agent_config():
         assert tool["headers"] == [
             {"name": "Authorization", "value": "Bearer vs_live_token_123", "kind": "authorization_bearer"}
         ]
-        assert tool["url"].startswith("https://studio.medicalrxlab.com/v1/")
+        assert tool["url"].startswith("https://studio.aividio.com/v1/")
 
     cfg = build_agent_config(
         tool_ids=["t1", "t2"],
-        studio_base_url="https://studio.medicalrxlab.com",
+        studio_base_url="https://studio.aividio.com",
         voice_id=DEFAULT_VOICE_ID,
         tts_model="drama-3",
         webhook_secret="whsec_xyz",
@@ -399,7 +399,7 @@ def test_fish_agent_client_provisioning_and_whatsapp_binding():
                 "tool_id": "tool_existing_1",
                 "name": "research_topic",
                 "method": "POST",
-                "url": "https://studio.medicalrxlab.com/v1/research",
+                "url": "https://studio.aividio.com/v1/research",
             }
         ],
         "agents": [],
@@ -462,7 +462,7 @@ def test_fish_agent_client_provisioning_and_whatsapp_binding():
     http = httpx.Client(base_url="https://api.fish.audio", transport=transport)
     with FishAgentClient("fish_test_key", http=http) as client:
         out = client.provision_studio_agent(
-            studio_base_url="https://studio.medicalrxlab.com",
+            studio_base_url="https://studio.aividio.com",
             studio_api_key="vs_key_abc",
             webhook_secret="whsec_123",
             settings=Settings(fish_api_key="fish_test_key"),
@@ -477,7 +477,7 @@ def test_fish_agent_client_provisioning_and_whatsapp_binding():
 
         # Second run updates existing agent idempotently
         out2 = client.provision_studio_agent(
-            studio_base_url="https://studio.medicalrxlab.com",
+            studio_base_url="https://studio.aividio.com",
             studio_api_key="vs_key_abc",
             settings=Settings(fish_api_key="fish_test_key"),
         )
@@ -506,7 +506,7 @@ def test_cli_fish_agent_commands(monkeypatch, capsys):
                     "tool_id": "t_1",
                     "name": "research_topic",
                     "method": "POST",
-                    "url": "https://studio.medicalrxlab.com/v1/research",
+                    "url": "https://studio.aividio.com/v1/research",
                     "used_by": 1,
                 }
             ]
@@ -595,7 +595,7 @@ def test_preview_auto_loopback_session_feed_and_tunnel_isolation(api_client, mon
     for bad_headers in (
         {"Cf-Ray": "8a000000-DEN"},
         {"X-Forwarded-For": "203.0.113.10"},
-        {"Host": "fish-preview.medicalrxlab.com"},
+        {"Host": "fish-preview.aividio.com"},
     ):
         r_tun = api_client.get("/fish-agent/preview", headers=bad_headers)
         assert r_tun.status_code == 200

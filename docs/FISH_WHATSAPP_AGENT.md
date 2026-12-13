@@ -43,14 +43,14 @@ numbered version, and bind any connected WhatsApp Business number:
 
 ```bash
 uv run video-studio fish-agent setup \
-  --studio-url https://studio.medicalrxlab.com \
+  --studio-url https://studio.aividio.com \
   --studio-api-key "$VS_API_KEY"
 ```
 
 For local live preview over Connor O'Dea's Cloudflare account (`cpodea5@gmail.com` / `CLOUDFLARE_CO_*`), route a named
-Cloudflare Tunnel (`filmfusion-fish-preview`) on `https://fish-preview.medicalrxlab.com` to `http://127.0.0.1:8000`,
-point `--studio-url https://fish-preview.medicalrxlab.com`, and open `http://127.0.0.1:8000/fish-agent/preview` (or
-`https://fish-preview.medicalrxlab.com/fish-agent/preview`).
+Cloudflare Tunnel (`filmfusion-fish-preview`) on `https://fish-preview.aividio.com` to `http://127.0.0.1:8000`,
+point `--studio-url https://fish-preview.aividio.com`, and open `http://127.0.0.1:8000/fish-agent/preview` (or
+`https://fish-preview.aividio.com/fish-agent/preview`).
 
 Check the current status of the agent, its webhook tools, and connected WhatsApp numbers at any time:
 

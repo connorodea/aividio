@@ -77,3 +77,66 @@ groups:
           summary: "Queued jobs but no running workers"
           description: "Jobs are queued yet nothing is running for 10 minutes; the celery worker may be dead."
           runbook: "1) docker compose ps worker  2) docker compose restart worker  3) docker compose logs worker --tail 200"
+
+      - alert: WorkerSupervisorStale
+        expr: (time() - worker_loop_last_run_timestamp_seconds) > 300
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Worker supervisor loop {{ $labels.loop }} is stale"
+          description: "Worker supervisor loop {{ $labels.loop }} has not completed a pass in more than 5 minutes ({{ $value | humanizeDuration }} since last pass)."
+          runbook: "1) docker compose ps worker worker-fast  2) docker compose logs worker worker-fast --tail 300  3) verify postgres/redis connectivity and restart the stalled worker"
+
+      - alert: DeferredJobStarvation
+        expr: increase(vs_jobs_deferred_total[15m]) > 15
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Jobs repeatedly deferred due to concurrency starvation"
+          description: "More than 15 JobDeferred retries occurred over 15 minutes for at least 10 minutes; queued jobs risk hitting VS_JOB_DEFER_MAX_SECONDS."
+          runbook: "1) inspect running vs queued jobs per tenant in postgres  2) check long-running ffmpeg renders in docker compose logs worker --tail 300  3) verify worker --concurrency and VS_JOB_DEFER_MAX_SECONDS"
+
+      - alert: CeleryQueueStarvation
+        expr: (vs_queue_depth{queue=~"fast|publish"} > 20) or (vs_queue_depth{queue="render"} > 50)
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Celery queue {{ $labels.queue }} is backed up"
+          description: "Celery queue {{ $labels.queue }} has {{ $value }} queued messages for at least 10 minutes; consumers may be stalled or saturated."
+          runbook: "1) docker compose ps worker worker-fast  2) inspect redis LLEN for render/fast/publish  3) check worker logs for OOM kills or stuck tasks and scale workers if healthy"
+
+  - name: video_studio_budget
+    interval: 30s
+    rules:
+      - alert: BudgetUncertainBacklog
+        expr: vs_budget_uncertain_entries > 0
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Un-reconciled uncertain provider budget entries"
+          description: "{{ $value }} ledger entries have remained in state=uncertain for at least 15 minutes; reserved USD holds stay locked fail-closed until reconciled."
+          runbook: "1) video-studio budget list --state uncertain --json  2) check provider dashboard using provider_request_id  3) reconcile with video-studio budget reconcile <id> --actual-usd <usd> or --release"
+
+      - alert: BudgetBurnSpike
+        expr: sum(increase(vs_budget_settled_usd_total[1h])) > 25
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "Provider budget burn rate spike"
+          description: "Settled paid provider spend exceeded $25 over the last 1 hour (current 1h burn: ${{ $value | humanize }})."
+          runbook: "1) inspect per-provider burn via vs_budget_settled_usd_total and agent_ledger  2) check active jobs/agent runs for retry loops  3) lower VS_PROVIDER_MONTHLY_BUDGET_USD or throttle offending tenants"
+
+      - alert: BudgetCapOverage
+        expr: increase(vs_budget_overage_total[15m]) > 0
+        for: 0m
+        labels:
+          severity: page
+        annotations:
+          summary: "Provider budget settlement exceeded configured cap"
+          description: "{{ $value }} provider settlement(s) exceeded their job, tenant, or deployment USD cap in the last 15 minutes."
+          runbook: "1) inspect agent_ledger rows with provider_meta->cap_overage  2) compare provider reservation estimates vs actual billed USD  3) tighten reservation multipliers or per-job caps"

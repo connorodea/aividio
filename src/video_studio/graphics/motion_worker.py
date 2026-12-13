@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from video_studio.graphics.audio_clock import AudioClockError, verify_audio_clock
 from video_studio.graphics.audio_stage import stage_motion_audio
+from video_studio.graphics.chunked_render import DEFAULT_CHUNK_FRAMES, render_scene_chunked
 from video_studio.graphics.creative_spec import CreativeSpec, PixelMagnifier, compile_scene, image_refs
 from video_studio.graphics.image_stage import stage_creative_images
 from video_studio.graphics.motion_audio import AudioCue, attach_motion_audio, build_motion_timeline
@@ -205,6 +206,8 @@ def render_creative_motion(
     footage_timeline: Timeline | None = None,
     object_store: S3ObjectStore | None = None,
     timeout_s: int = 300,
+    chunk_frames: int | None = None,
+    concurrency: int | None = None,
 ) -> Path:
     """Compile, stage, render and verify before replacing a server-owned MP4.
 
@@ -266,7 +269,18 @@ def render_creative_motion(
                 required[clip.asset_id] = max(required.get(clip.asset_id, 0), clip.duration_ms)
             for asset_id, duration_ms in required.items():
                 _verify_audio_prefix(root / audio[asset_id].asset.path, duration_ms, timeout_s=timeout_s)
-            if any(isinstance(layer, PixelMagnifier) for layer in spec.layers) and footage_timeline is None:
+            use_bt709 = any(isinstance(layer, PixelMagnifier) for layer in spec.layers) and footage_timeline is None
+            use_chunked = chunk_frames is not None or (concurrency is not None and concurrency > 1)
+            if use_chunked:
+                render_scene_chunked(
+                    scene,
+                    motion,
+                    chunk_frames=DEFAULT_CHUNK_FRAMES if chunk_frames is None else chunk_frames,
+                    concurrency=concurrency,
+                    timeout_s=timeout_s,
+                    timeline_bt709=use_bt709,
+                )
+            elif use_bt709:
                 render_scene(scene, motion, timeout_s=timeout_s, timeline_bt709=True)
             else:
                 render_scene(scene, motion, timeout_s=timeout_s)

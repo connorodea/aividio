@@ -9,6 +9,7 @@ naming every bad setting in one error:
 - `VS_PUBLIC_BASE_URL` must be https and must not be localhost or a loopback address.
 - `VS_METRICS_TOKEN` must be set.
 - `VS_STRIPE_WEBHOOK_SECRET` must be set when `VS_STRIPE_SECRET_KEY` is set.
+- `VS_RESEND_API_KEY` and `VS_AUTH_EMAIL_FROM` must be set so verification and password-reset emails are delivered instead of suppressed.
 
 The error quotes no values. `GET /ready` runs the same checks on the running settings: it answers 503 with
 `"config": "bad"` and `"config_problems"` naming the settings. `VS_SENTRY_ENVIRONMENT` follows `VS_ENV` unless it is
@@ -69,6 +70,50 @@ worker logs), (2) worker logs for tracebacks, (3) disk space on the `video_data`
 Check (1) `docker compose ps worker`, (2) `docker compose restart worker`, (3) worker logs for
 startup failures (OOM, bad config).
 
+**WorkerSupervisorStale** (page): a worker background supervisor loop (`reaper`, `webhook`, or
+`agent-schedules`) has not finished a pass in over 5 minutes (`time() - worker_loop_last_run_timestamp_seconds > 300`
+for 2m). Stale jobs will stop being reaped and webhooks/schedules will stall. Check (1)
+`docker compose ps worker worker-fast`, (2) `docker compose logs worker worker-fast --tail 300`,
+(3) Postgres/Redis connectivity and restart the stalled worker container.
+
+**DeferredJobStarvation** (ticket): more than 15 `JobDeferred` retries (`vs_jobs_deferred_total`)
+occurred over 15m for 10m — tenants are hitting concurrency caps repeatedly and queued jobs risk
+failing at `VS_JOB_DEFER_MAX_SECONDS`. Check (1) running vs queued jobs per tenant in Postgres,
+(2) worker logs for stuck or unusually slow FFmpeg renders, (3) `VS_JOB_DEFER_MAX_SECONDS` and
+worker `--concurrency`.
+
+**CeleryQueueStarvation** (ticket): per-queue Redis depth (`vs_queue_depth{queue="..."}`) exceeds
+20 on `fast`/`publish` or 50 on `render` for 10m — consumers for that queue are stalled or
+undersized. Check (1) `docker compose ps worker worker-fast`, (2) Redis `LLEN render`, `LLEN fast`,
+`LLEN publish`, (3) worker logs for OOM kills, deadlocks, or crash loops, and scale worker replicas
+if healthy.
+
+**BudgetUncertainBacklog** (ticket): `vs_budget_uncertain_entries > 0` for 15m — one or more paid
+provider ledger entries remain in `state="uncertain"` and keep their reserved USD locked fail-closed
+against caps. Check (1) `video-studio budget list --state uncertain --json`, (2) verify whether the
+external provider billed the call using `provider_request_id` in the provider dashboard, (3) resolve
+with `video-studio budget reconcile <id> --actual-usd <usd> --note "..."` or `--release`.
+
+**BudgetBurnSpike** (page): deployment-wide settled provider spend (`vs_budget_settled_usd_total`)
+exceeded $25 over 1h for 5m. Check (1) break down burn by `provider` label and query recent rows in
+`agent_ledger`, (2) inspect active jobs and agent runs for retry loops or unexpectedly expensive
+templates, (3) lower `VS_PROVIDER_MONTHLY_BUDGET_USD` or throttle offending tenants.
+
+**BudgetCapOverage** (page): `vs_budget_overage_total` increased in the last 15m — a confirmed
+provider settlement exceeded its configured job, tenant, or deployment USD cap. Check (1) query
+`agent_ledger` rows whose `provider_meta` contains `cap_overage`, (2) compare reservation estimates
+against actual billed USD for that provider/model, (3) increase reservation headroom multipliers or
+tighten per-job caps.
+
+**WorkerMemoryNearLimit** (warning, `deploy/server/monitoring/rules.yml`): `worker` (3000m) or
+`worker-fast` (500m; 3500m combined) container memory usage (`vs_container_memory_usage_bytes /
+vs_container_memory_limit_bytes`) exceeds 85% for 5m and risks an OOM kill. Check (1)
+`docker stats --no-stream video-studio-worker-1 video-studio-worker-fast-1`, (2)
+`docker inspect -f '{{.State.OOMKilled}}' video-studio-worker-1`, (3) inspect active concurrent
+renders/effects and either raise `VS_WORKER_MEM_LIMIT` or reduce `--concurrency`. Note: deploy
+the updated `deploy/server/vs-container-metrics.sh` to `/opt/video-studio/vs-container-metrics.sh`
+on `HetznerVS` so `vs_containers.prom` exports the memory gauges.
+
 ## Backup / Restore
 
 Backup the database and data volume:
@@ -87,11 +132,31 @@ scripts/restore.sh /path/to/backup-dir --yes
 
 Before merging anything:
 
+```bash
+scripts/gate.sh                  # ruff, license check, migrations, full sharded pytest suite
+scripts/gate.sh --shards 6       # override local shard count (default: VS_GATE_SHARDS or min(4, max(2, ncpu // 2)))
+scripts/gate.sh --fast           # inner-loop tier: skips @pytest.mark.slow, @pytest.mark.render, and heavy ffmpeg/chromium/whisper files (refuses --post-status)
+scripts/gate.sh --post-status    # full suite on a clean pushed HEAD; posts required GitHub "local-gate" status
+scripts/gate.sh --web            # + dashboard frozen install, lint, typecheck, production build
+scripts/gate.sh --docker         # + build the stack and render one real job end to end (ffprobe-checked)
+scripts/gate.sh --remote         # opt-in Modal execution (VS_GATE_REMOTE defaults to 0; never auto-escalates)
 ```
-scripts/gate.sh          # ruff, dependency license check, full pytest suite
-scripts/gate.sh --web    # + dashboard frozen install, lint, typecheck, production build
-scripts/gate.sh --docker # + build the stack and render one real job end to end (ffprobe-checked)
-```
+
+Isolation and host-service reuse:
+- **Native `.env` isolation:** `scripts/gate.sh` and `scripts/local_sharded_pytest.py` set `VS_ENV_FILE=/dev/null` and scrub ambient `VS_*` / provider-key environment variables for migrations and tests, so a developer's `.env` with live provider keys or `VS_ENV=production` stays on disk untouched and causes zero key-leak failures.
+- **No Docker required when host services are up:** `scripts/gate.sh` probes host Postgres (`127.0.0.1:55432`) and host Redis (`127.0.0.1:6379`, falling back to compose `:56379`) and skips `docker compose up` completely when both are listening. Migration DB resets run via `psycopg` from `.venv` (no host `psql` binary required).
+- **Per-shard isolation:** `scripts/local_sharded_pytest.py` reuses `scripts/gate_shards.py` (`split_shards`, `read_junit`) to run parallel pytest subprocesses, each with its own Postgres database (`video_studio_gate_<checkout>_s<i>`, dropped on exit), its own Redis logical DB (`1..15`, leaving DB `0` untouched), its own `TMPDIR` / `VS_CLI_CONFIG` / `VS_RESOLVE_LOCK_PATH`, and `-p no:cacheprovider`. Any shard failure, error, or `db_skips > 0` fails the gate.
+- **Collection equivalence check:** `uv run python scripts/local_sharded_pytest.py --shards 4 --verify-collection` proves that the union of shard node IDs equals serial collection with zero duplicates, missing tests, or extras.
+
+Benchmark 2026-12-12 (10-core Apple Silicon Mac, worktree on external HFS+ drive `/Volumes/GDriveODEA`, **heavy multi-agent host load 21.4–75.1** across 15+ concurrent lanes, live-key `.env` present on disk, failing `docker` stub on `PATH`, `VS_GATE_REMOTE` unset):
+
+| mode | files | cases | passed / failed / errors / skipped / db_skips | summed shard time | wall time | parallel speedup | notes |
+|---|---:|---:|---|---:|---:|---:|---|
+| Serial baseline (prior Gate #4, quiet host) | 321 | ~6,200+ | 13 `.env` leak failures without wrapper | ~80m | ~80m | 1.0x | Single Python process; blocked by `.env` leaks and Docker/Modal issues |
+| Full sharded `scripts/gate.sh` (`--shards 4`) | 322 | 6,380 | 6,306 / 0 / 0 / 74 / 0 | 7,853.8s (130.9m) | 2,437.6s pytest (40.6m) / 2,588s total (43.1m) | **3.22x** | Exact collection match (`6,380 == 6,380`, 0 dup/missing/extra); 0 Docker calls, 0 Modal escalations, 0 `.env` leaks; load 21.4 -> 75.1 |
+| Fast tier `scripts/gate.sh --fast` (`--shards 4`) | 271 | 4,950 | 4,943 / 2* / 0 / 5 / 0 | 2,615.2s (43.6m) | 1,183.1s pytest (19.7m) | **2.21x** | 3 of 4 shards finished in 434s–525s (7.2–8.8m); *2 timeout flakes occurred at peak load 57–74 (both passed in full run) |
+
+Under an unloaded 10-core SSD developer host (no sibling agent I/O contention), the measured 3.22x parallel speedup scales the ~80m serial baseline into ~15–25m at 4 shards (and under 15m with `--shards 6`–`8`).
 
 ## Load testing
 

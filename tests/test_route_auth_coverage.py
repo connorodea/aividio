@@ -39,7 +39,7 @@ from video_studio.db import get_session
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_PROD = REPO_ROOT / "deploy" / "server" / "compose.prod.yaml"
 
-ALLOWED_MECHANISMS = frozenset({"public_probe", "signed_token", "webhook_hmac", "loopback_preview"})
+ALLOWED_MECHANISMS = frozenset({"public_probe", "public_auth", "signed_token", "webhook_hmac", "loopback_preview"})
 
 # FastAPI dependencies that satisfy tenant/admin authentication.
 AUTH_DEPENDENCY_CALLABLES: frozenset[Callable[..., Any]] = frozenset({current_tenant})
@@ -74,6 +74,27 @@ ROUTE_AUTH_ALLOWLIST: dict[tuple[str, str], AllowlistEntry] = {
         mechanism="public_probe",
         rationale="Static built-in caption style preview image used by dashboard <img> tags; no tenant data.",
     ),
+    ("GET", "/v1/billing/plans"): AllowlistEntry(
+        mechanism="public_probe",
+        rationale="Public subscription plan catalog for pricing page and CLI; no tenant data.",
+    ),
+    # --- Public self-serve authentication bootstrap routes (public_auth) ---
+    ("POST", "/v1/auth/signup"): AllowlistEntry(
+        mechanism="public_auth",
+        rationale="Self-serve account creation; IP+email rate-limited with anti-enumeration 202 response.",
+    ),
+    ("POST", "/v1/auth/login"): AllowlistEntry(
+        mechanism="public_auth",
+        rationale="Email+password login; IP+email rate-limited with constant-time dummy password check.",
+    ),
+    ("POST", "/v1/auth/logout"): AllowlistEntry(
+        mechanism="public_auth",
+        rationale="Browser session revocation; enforces verify_cookie_csrf whenever a session cookie is present.",
+    ),
+    ("POST", "/v1/auth/password-reset/request"): AllowlistEntry(
+        mechanism="public_auth",
+        rationale="Self-serve password reset request; IP+email rate-limited with anti-enumeration response.",
+    ),
     ("GET", "/openapi.json"): AllowlistEntry(
         mechanism="public_probe",
         rationale="FastAPI OpenAPI schema; public API specification with no tenant data.",
@@ -107,6 +128,18 @@ ROUTE_AUTH_ALLOWLIST: dict[tuple[str, str], AllowlistEntry] = {
     ("GET", "/v1/media/{token}"): AllowlistEntry(
         mechanism="signed_token",
         rationale="HMAC-SHA256 signed download token binding tenant, job, filename, and expiry (storage.verify).",
+    ),
+    ("GET", "/v1/serve/media/{token}"): AllowlistEntry(
+        mechanism="signed_token",
+        rationale="HMAC-SHA256 signed serve-asset download token verified by storage.verify(..., kind='serve_asset').",
+    ),
+    ("POST", "/v1/auth/verify-email"): AllowlistEntry(
+        mechanism="signed_token",
+        rationale="Single-use hashed email verification token consumed atomically; IP rate-limited.",
+    ),
+    ("POST", "/v1/auth/password-reset/confirm"): AllowlistEntry(
+        mechanism="signed_token",
+        rationale="Single-use hashed password reset token consumed atomically; IP rate-limited and revokes sessions.",
     ),
     ("PUT", "/v1/studio/import-uploads/{job_id}/{artifact_id}"): AllowlistEntry(
         mechanism="signed_token",

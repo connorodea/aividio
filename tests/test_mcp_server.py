@@ -112,6 +112,16 @@ LOCALIZE_AND_DUB_TOOLS = {
     "export_subtitles", "optimize_subtitles", "get_glossary", "upsert_glossary_terms",
     "delete_glossary_term",
 }  # fmt: skip
+RENDER_SPEC_TOOLS = {"validate_render_spec", "estimate_render_spec", "create_render", "get_render"}
+RENDER_TEMPLATE_TOOLS = {
+    "create_render_template", "list_render_templates", "get_render_template", "update_render_template",
+    "delete_render_template", "preview_render_template", "render_from_template", "batch_render_from_template",
+}  # fmt: skip
+INGEST_SERVE_DESTINATION_TOOLS = {
+    "create_ingest_transform", "list_serve_assets", "get_serve_asset", "get_serve_render_assets",
+    "delete_serve_asset", "create_destination", "list_destinations", "get_destination", "delete_destination",
+    "list_destination_deliveries", "retry_destination_delivery",
+}  # fmt: skip
 TOOLS = (
     VIDEO_TOOLS
     | DRAFT_AND_UPLOAD_TOOLS
@@ -123,6 +133,9 @@ TOOLS = (
     | MEDIA_TOOLS
     | MODEL3D_TOOLS
     | LOCALIZE_AND_DUB_TOOLS
+    | RENDER_SPEC_TOOLS
+    | RENDER_TEMPLATE_TOOLS
+    | INGEST_SERVE_DESTINATION_TOOLS
 )
 
 

@@ -181,6 +181,98 @@ def cleanup_audio(
     return CleanupReport(before=before, after=measure_loudness(dst, timeout), filters=[*filters, "loudnorm"])
 
 
+def _escape_filter_path(path: Path) -> str:
+    """Escape a filesystem path for use inside an FFmpeg filter option value."""
+    text = str(path)
+    return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'").replace(",", "\\,")
+
+
+def denoise_audio(
+    src: Path,
+    dst: Path,
+    *,
+    engine: str = "afftdn",
+    strength: float = 0.85,
+    model_path: Path | None = None,
+    speech_eq: bool = False,
+    normalize: bool = False,
+    target_lufs: float = -16.0,
+    true_peak_db: float = -1.5,
+    timeout: float = 600,
+) -> list[str]:
+    """Canonical denoise + optional speech EQ + optional two-pass EBU R128 loudness normalization.
+
+    Reconciles VS-08-010 and `tools/enhance.py` onto a single FFmpeg filter chain (`afftdn` or RNNoise `arnndn`)
+    plus `cleanup_audio()` for two-pass loudness normalization.
+    """
+    _require_file(src)
+    stream = _audio_stream(src)
+    if not 0.0 <= strength <= 1.0:
+        raise AudioFxError("strength must be between 0.0 and 1.0")
+    suffix = dst.suffix.lower()
+    codec = _AUDIO_CODECS.get(suffix)
+    if codec is None:
+        raise AudioFxError(f"unsupported output format: {dst.suffix or dst.name}")
+
+    if engine == "afftdn" and normalize:
+        report = cleanup_audio(
+            src,
+            dst,
+            denoise=strength > 0.0,
+            eq=speech_eq,
+            target_lufs=target_lufs,
+            true_peak_db=true_peak_db,
+            timeout=timeout,
+        )
+        return report.filters
+
+    filters: list[str] = []
+    if speech_eq:
+        filters.append("highpass=f=80")
+
+    if engine == "arnndn":
+        if model_path is None or not Path(model_path).is_file():
+            raise AudioFxError(f"RNNoise model file not found: {model_path}")
+        escaped = _escape_filter_path(Path(model_path))
+        filters.append(f"aresample=48000,arnndn=m='{escaped}':mix={strength:.4g}")
+    elif engine == "afftdn":
+        if strength > 0.0:
+            nr_db = round(2.0 + 28.0 * strength, 2)
+            filters.append(f"afftdn=nr={nr_db:g}:nf=-30")
+        else:
+            filters.append("anull")
+    else:
+        raise AudioFxError(f"unsupported denoise engine: {engine!r}")
+
+    if speech_eq:
+        filters += ["equalizer=f=250:t=q:w=1:g=-2", "equalizer=f=3000:t=q:w=1:g=2"]
+
+    rate = stream.get("sample_rate")
+    if rate:
+        filters.append(f"aresample={rate}")
+
+    has_video = any(s.get("codec_type") == "video" for s in _streams(src))
+    video = ["-map", "0:v", "-c:v", "copy"] if has_video else ["-vn"]
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if normalize:
+        with tempfile.TemporaryDirectory(prefix="audiofx-denoise-") as tmpname:
+            staged = Path(tmpname) / f"staged{suffix}"
+            _ffmpeg(["-i", str(src), *video, "-map", "0:a:0", "-af", ",".join(filters), *codec, str(staged)], timeout)
+            cleanup_audio(
+                staged,
+                dst,
+                denoise=False,
+                eq=False,
+                target_lufs=target_lufs,
+                true_peak_db=true_peak_db,
+                timeout=timeout,
+            )
+        return [*filters, "loudnorm"]
+
+    _ffmpeg(["-i", str(src), *video, "-map", "0:a:0", "-af", ",".join(filters), *codec, str(dst)], timeout)
+    return filters
+
+
 def shift_after(
     words: Sequence[tuple[str, int, int]], start_ms: int, end_ms: int, delta_ms: int
 ) -> list[tuple[str, int, int]]:

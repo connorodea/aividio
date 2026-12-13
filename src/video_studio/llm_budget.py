@@ -59,5 +59,15 @@ def spend_llm_call(db: Session, tenant_id: uuid.UUID, kind: LlmKind, now: dateti
             decision.reason,
             headers={"Retry-After": str(decision.retry_after_s)},
         )
+    from video_studio.spend import require_spend_capacity
+
+    require_spend_capacity(
+        db,
+        settings,
+        tenant_id,
+        operation=f"llm.{kind}",
+        now=now,
+        rollback_on_deny=True,
+    )
     db.add(LlmCall(tenant_id=tenant_id, kind=kind, created_at=now))
     db.commit()

@@ -21,7 +21,7 @@ done
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must be X.Y.Z" >&2; exit 2; }
 
 SSH_HOST="${VS_SSH_HOST:-HetznerVS}"
-SERVER_URL="${VS_SERVER_URL:-https://studio.medicalrxlab.com}"
+SERVER_URL="${VS_SERVER_URL:-https://studio.aividio.com}"
 RELEASES_REPO="${VS_RELEASES_REPO:-connorodea/video-studio-releases}"
 REMOTE_DIR=/opt/video-studio
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

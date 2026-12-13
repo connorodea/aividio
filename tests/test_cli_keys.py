@@ -61,6 +61,7 @@ def test_keys_create_prints_the_raw_key_once(use_client, console):
 
 
 def test_keys_revoke_needs_typed_confirmation(use_client, console, monkeypatch):
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     c = use_client(FakeClient(revoke_key=SPARE))
     monkeypatch.setattr("builtins.input", lambda prompt: "no")
     assert cli.main(["keys", "revoke", SPARE["id"]]) == 1
@@ -68,6 +69,7 @@ def test_keys_revoke_needs_typed_confirmation(use_client, console, monkeypatch):
 
 
 def test_keys_revoke_confirmed_interactively(use_client, console, monkeypatch):
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     prompts = []
     c = use_client(FakeClient(revoke_key=SPARE))
     monkeypatch.setattr("builtins.input", lambda prompt: prompts.append(prompt) or " REVOKE ")
@@ -115,6 +117,7 @@ def test_keys_rotate_keeps_the_new_key_saved_when_revoke_fails(use_client, conso
 
 
 def test_keys_rotate_needs_typed_confirmation(use_client, console, config_path, monkeypatch):
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     c = use_client(FakeClient(keys=[OLD], create_key=NEW))
     monkeypatch.setattr("builtins.input", lambda prompt: "nope")
     assert cli.main(["keys", "rotate"]) == 1

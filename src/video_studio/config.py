@@ -1,4 +1,5 @@
 import ipaddress
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -12,6 +13,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 DEFAULT_PUBLIC_BASE_URL = "http://localhost:8080"
+PRODUCTION_PUBLIC_BASE_URL = "https://studio.aividio.com"
 # The Next.js web UI on 3100 is where Stripe returns the user in development.
 DEV_BILLING_SUCCESS_URL = "http://localhost:3100/?billing=success"
 DEV_BILLING_CANCEL_URL = "http://localhost:3100/?billing=cancelled"
@@ -21,9 +23,20 @@ LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MIN_SIGNING_SECRET_LENGTH = 32
 
 
+def _env_file_disabled(value: str) -> bool:
+    """True when VS_ENV_FILE disables loading .env (blank, /dev/null, none, off, false)."""
+    return value.strip().lower() in ("", "/dev/null", "none", "off", "false")
+
+
 class Settings(BaseSettings):
     # hide_input_in_errors: a refused VS_DATABASE_URL holds a password, and startup errors go to the logs.
     model_config = SettingsConfigDict(env_prefix="VS_", env_file=".env", extra="ignore", hide_input_in_errors=True)
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        if "_env_file" not in kwargs and "VS_ENV_FILE" in os.environ:
+            raw = os.environ["VS_ENV_FILE"]
+            kwargs["_env_file"] = None if _env_file_disabled(raw) else raw
+        super().__init__(*args, **kwargs)
 
     # The deployment mode. Production refuses to start with unsafe settings (production_problems, UPS-694). The alias
     # keeps the env name VS_ENV: a prefixed field would read VS_VS_ENV.
@@ -50,6 +63,8 @@ class Settings(BaseSettings):
 
     signing_secret: str = Field(default="", repr=False)
     signed_url_ttl_s: int = 900
+    cdn_base_url: str = ""
+    serve_default_retention_ttl_s: int | None = Field(default=None, ge=60, le=365 * 86400)
 
     script_provider: Literal["deterministic", "openrouter", "openai_compatible"] = "deterministic"
     # replicate and fal both mean "AI visuals": Replicate first when its token is set, then fal when its key is set,
@@ -156,6 +171,27 @@ class Settings(BaseSettings):
     # One cap for the whole deployment, per calendar month (UTC); the tenant cap is optional and can only lower it.
     agent_monthly_budget_usd: float = Field(default=50.0, ge=0)
     agent_tenant_monthly_budget_usd: float | None = Field(default=None, ge=0)
+    # Persistent provider spend caps across jobs/director/media (shares agent_ledger with entry_kind="provider").
+    provider_monthly_budget_usd: float | None = Field(default=None, ge=0)
+    provider_tenant_monthly_budget_usd: float | None = Field(default=None, ge=0)
+    provider_reservation_stale_seconds: int = Field(default=600, ge=30, le=86400)
+    # Unified per-plan monthly USD spend caps across provider, agent, and studio ledger entries.
+    # Unset (None) means no hardcoded ceiling; toggle spend_cap_mode between "warn" (soft-warn default)
+    # and "enforce" (hard HTTP 429 rejection across paid endpoints).
+    spend_cap_mode: Literal["warn", "enforce"] = "warn"
+    spend_cap_free_monthly_usd: float | None = Field(default=None, ge=0)
+    spend_cap_pro_monthly_usd: float | None = Field(default=None, ge=0)
+    spend_cap_business_monthly_usd: float | None = Field(default=None, ge=0)
+    # Configurable Studio usage unit prices (USD per unit). Unset (None) reports null + reason (no fixed prices).
+    studio_usd_per_tts_char: float | None = Field(default=None, ge=0)
+    studio_usd_per_image: float | None = Field(default=None, ge=0)
+    studio_usd_per_animated_minute: float | None = Field(default=None, ge=0)
+    studio_usd_per_render: float | None = Field(default=None, ge=0)
+    studio_usd_per_media_minute: float | None = Field(default=None, ge=0)
+    # Optional per-plan overrides for synchronous heavy-subprocess concurrency (defaults in quotas.PLANS).
+    cpu_ops_free_max: int | None = Field(default=None, ge=1, le=64)
+    cpu_ops_pro_max: int | None = Field(default=None, ge=1, le=64)
+    cpu_ops_business_max: int | None = Field(default=None, ge=1, le=64)
     # Paid LLM calls per tenant per billing period for POST /v1/scripts and POST /v1/research (UPS-694). Every
     # attempted call counts, failed ones included; 0 turns that plan's calls off.
     llm_calls_free_monthly: int = Field(default=20, ge=0)
@@ -243,9 +279,22 @@ class Settings(BaseSettings):
 
     stripe_secret_key: str = Field(default="", repr=False)
     stripe_webhook_secret: str = Field(default="", repr=False)
+    # Explicit Stripe Price IDs (price_...) override lookup keys when set; lookup keys remain configurable.
+    stripe_price_pro: str = ""
+    stripe_price_business: str = ""
+    stripe_lookup_pro: str = "vs_pro_monthly"
+    stripe_lookup_business: str = "vs_business_monthly"
+    # Optional JSON array of plan display definitions for /pricing (never hard-coded amounts in source).
+    stripe_plans_json: str = ""
     # Unset, or blank, they follow VS_PUBLIC_BASE_URL (see _derive_billing_urls); an explicit value always wins.
     billing_success_url: str = DEV_BILLING_SUCCESS_URL
     billing_cancel_url: str = DEV_BILLING_CANCEL_URL
+
+    # Self-serve auth sessions and transactional email verification/reset tokens.
+    auth_session_ttl_s: int = Field(default=60 * 60 * 24 * 7, ge=300, le=60 * 60 * 24 * 90)
+    auth_token_ttl_s: int = Field(default=60 * 60 * 24, ge=300, le=60 * 60 * 24 * 7)
+    auth_email_from: str = ""
+    resend_api_key: str = Field(default="", repr=False)
 
     log_level: str = "INFO"
     rate_limit_backend: Literal["redis", "memory", "off"] = "redis"
@@ -273,7 +322,24 @@ class Settings(BaseSettings):
     # Maximum wall-clock seconds a queued job may be deferred at its tenant's concurrency limit before failing cleanly.
     job_defer_max_seconds: int = Field(default=3600, ge=20, le=86400)
 
-    @field_validator("effects_dir", "agent_tenant_monthly_budget_usd", mode="before")
+    @field_validator(
+        "effects_dir",
+        "agent_tenant_monthly_budget_usd",
+        "provider_monthly_budget_usd",
+        "provider_tenant_monthly_budget_usd",
+        "spend_cap_free_monthly_usd",
+        "spend_cap_pro_monthly_usd",
+        "spend_cap_business_monthly_usd",
+        "studio_usd_per_tts_char",
+        "studio_usd_per_image",
+        "studio_usd_per_animated_minute",
+        "studio_usd_per_render",
+        "studio_usd_per_media_minute",
+        "cpu_ops_free_max",
+        "cpu_ops_pro_max",
+        "cpu_ops_business_max",
+        mode="before",
+    )
     @classmethod
     def _empty_is_off(cls, v: object) -> object:
         return None if v in ("", None) else v
@@ -413,6 +479,17 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _enforce_stripe_key_mode(self) -> "Settings":
+        # Live Stripe keys (sk_live_/rk_live_) are only allowed in production so dev/staging stay test-mode-only.
+        key = self.stripe_secret_key.strip()
+        if key and self.vs_env != "production" and key.startswith(("sk_live_", "rk_live_")):
+            raise ValueError(
+                f"VS_STRIPE_SECRET_KEY cannot use a live Stripe key in VS_ENV={self.vs_env}; "
+                "use a test key (sk_test_...) outside production"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _derive_billing_urls(self) -> "Settings":
         # A billing URL the operator set (non-blank) wins. An unset or blank one follows the public origin. A loopback
         # origin is the local API, which has no web UI, so Stripe keeps returning to the dev web UI on 3100.
@@ -444,6 +521,10 @@ def production_problems(settings: Settings) -> list[tuple[str, str]]:
         problems.append(("VS_STRIPE_WEBHOOK_SECRET", "must be set when VS_STRIPE_SECRET_KEY is set"))
     if settings.fish_api_key.strip() and not settings.fish_webhook_secret.strip():
         problems.append(("VS_FISH_WEBHOOK_SECRET", "must be set when VS_FISH_API_KEY is set"))
+    if not settings.resend_api_key.strip():
+        problems.append(("VS_RESEND_API_KEY", "must be set in production so verification and reset emails are sent"))
+    if not settings.auth_email_from.strip():
+        problems.append(("VS_AUTH_EMAIL_FROM", "must be set in production for transactional auth email delivery"))
     return problems
 
 

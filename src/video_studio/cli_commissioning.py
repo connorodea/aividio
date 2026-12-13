@@ -7,21 +7,24 @@ Approval authorizes a production brief only. Nothing here publishes.
 
 import argparse
 import json
-import sys
 
 REVISABLE = ("title", "hook", "angle", "outline", "visual_plan", "production_mode", "target_length_seconds")
 FIXTURES = ("synthetic-sufficient", "synthetic-insufficient")
 
 
 def _emit(data: object) -> None:
-    from video_studio import cli
+    from video_studio import cli, cli_output
 
+    if cli_output.is_json():
+        cli_output.emit_json(data)
+        return
     cli._console().print_json(json.dumps(data))
 
 
 def _failed(exc: Exception) -> int:
-    print(f"error: {exc}", file=sys.stderr)
-    return 1
+    from video_studio import cli_output
+
+    return cli_output.emit_error(exc)
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -37,20 +40,26 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _list(args: argparse.Namespace) -> int:
-    from rich.table import Table
-
-    from video_studio import cli
+    from video_studio import cli, cli_output
     from video_studio.client import ClientError
 
     try:
         rows = cli._client().commissions(run_id=args.run, status=args.status)
     except ClientError as exc:
         return _failed(exc)
-    table = Table("commission", "topic", "revision", "status", "content hash")
-    for row in rows:
-        rev = row["revision"]
-        table.add_row(row["commission_id"], row["topic_key"], str(rev["revision"]), row["status"], rev["content_hash"])
-    cli._console().print(table)
+    cli_output.emit_table(
+        rows,
+        ("commission", "topic", "revision", "status", "content hash"),
+        lambda row: (
+            row["commission_id"],
+            row["topic_key"],
+            str(row["revision"]["revision"]),
+            row["status"],
+            row["revision"]["content_hash"],
+        ),
+        id_key="commission_id",
+        args=args,
+    )
     return 0
 
 

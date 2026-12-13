@@ -293,3 +293,226 @@ def test_render_rejects_invalid_frame_selection(design_file, tmp_path, monkeypat
     captured = capsys.readouterr()
     assert captured.out == "" and error in captured.err
     assert not output.parent.exists()
+
+
+def test_remote_upload_and_resolve(tmp_path, monkeypatch, capsys):
+    calls = []
+
+    def reply(request):
+        calls.append(request)
+        if request.url.path == "/v1/creative/elements":
+            return httpx.Response(201, json={"library_id": "lib1", "reference": {"design_id": "card", "revision": 1}})
+        return httpx.Response(
+            200,
+            json={
+                "reference": {"design_id": "card", "revision": 1, "sha256": "a" * 64},
+                "composition": {"width": 1080, "height": 1920},
+                "text": {"headline": "Hello"},
+                "assets": {},
+            },
+        )
+
+    config = ClientConfig("https://studio.example", "test-key")
+    with httpx.Client(base_url=config.url, transport=httpx.MockTransport(reply)) as http:
+        monkeypatch.setattr("video_studio.cli._client", lambda: Client(config, http=http))
+
+        manifest = tmp_path / "manifest.json"
+        manifest.write_text(json.dumps({"library_id": "lib1", "design": {"design_id": "card", "revision": 1}}))
+        assert main(["creative", "remote", "upload", str(manifest), "--json"]) == 0
+        out = json.loads(capsys.readouterr().out)
+        assert out["library_id"] == "lib1"
+
+        values_file = tmp_path / "values.json"
+        values_file.write_text(json.dumps({"overrides": [{"kind": "text", "name": "headline", "value": "Hello"}]}))
+        assert (
+            main(
+                [
+                    "creative",
+                    "remote",
+                    "resolve",
+                    "lib1",
+                    "card",
+                    "1",
+                    "--sha256",
+                    "a" * 64,
+                    "--values",
+                    f"@{values_file}",
+                    "--json",
+                ]
+            )
+            == 0
+        )
+        out = json.loads(capsys.readouterr().out)
+        assert out["text"] == {"headline": "Hello"}
+        assert json.loads(calls[-1].content) == {
+            "sha256": "a" * 64,
+            "values": {"overrides": [{"kind": "text", "name": "headline", "value": "Hello"}]},
+        }
+
+        req_file = tmp_path / "resolve.json"
+        req_file.write_text(json.dumps({"sha256": "b" * 64, "values": {}}))
+        assert main(["creative", "remote", "resolve", "lib1", "card", "1", "--request", str(req_file)]) == 0
+        assert json.loads(calls[-1].content) == {"sha256": "b" * 64, "values": {}}
+        capsys.readouterr()
+
+        # Validation error: missing both --sha256 and --request
+        assert main(["creative", "remote", "resolve", "lib1", "card", "1"]) == 1
+        assert "provide --sha256 or --request" in capsys.readouterr().err
+
+    assert [(r.method, r.url.path) for r in calls] == [
+        ("POST", "/v1/creative/elements"),
+        ("POST", "/v1/creative/elements/lib1/card/1/resolve"),
+        ("POST", "/v1/creative/elements/lib1/card/1/resolve"),
+    ]
+
+
+def test_remote_render_wait_json_lines_and_failure(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("video_studio.cli.time.sleep", lambda _s: None)
+    polls = [
+        {"id": "job-1", "status": "running", "stage": "render", "progress": 0.5, "detail": "encoding"},
+        {"id": "job-1", "status": "succeeded", "stage": "render", "progress": 1.0, "result": {"duration_ms": 2000}},
+    ]
+
+    def reply(request):
+        if request.method == "POST" and request.url.path == "/v1/creative/renders":
+            return httpx.Response(202, json={"id": "job-1", "status": "queued", "stage": None, "progress": 0.0})
+        if request.method == "GET" and request.url.path == "/v1/jobs/job-1":
+            return httpx.Response(200, json=polls.pop(0))
+        raise AssertionError(f"unexpected {request.method} {request.url}")
+
+    req = tmp_path / "render.json"
+    req.write_text('{"format":"mp4"}')
+    config = ClientConfig("https://studio.example", "test-key")
+    with httpx.Client(base_url=config.url, transport=httpx.MockTransport(reply)) as http:
+        monkeypatch.setattr("video_studio.cli._client", lambda: Client(config, http=http))
+        assert (
+            main(
+                [
+                    "creative",
+                    "remote",
+                    "render",
+                    str(req),
+                    "--idempotency-key",
+                    "k1",
+                    "--wait",
+                    "--poll-interval",
+                    "0",
+                    "--json",
+                ]
+            )
+            == 0
+        )
+    captured = capsys.readouterr()
+    assert "error:" not in captured.err and "render job-1:" not in captured.err
+    lines = [json.loads(line) for line in captured.out.strip().splitlines()]
+    assert [line["event"] for line in lines] == ["progress", "progress", "final"]
+    assert [line["status"] for line in lines] == ["queued", "running", "succeeded"]
+    assert lines[-1]["result"] == {"duration_ms": 2000}
+
+    # Failure exits 1 and prints stderr progress when not --json
+    fail_polls = [{"id": "job-2", "status": "failed", "error": "bad frame", "progress": 0.2}]
+
+    def reply_fail(request):
+        if request.method == "POST":
+            return httpx.Response(202, json={"id": "job-2", "status": "queued", "progress": 0.0})
+        return httpx.Response(200, json=fail_polls.pop(0))
+
+    with httpx.Client(base_url=config.url, transport=httpx.MockTransport(reply_fail)) as http:
+        monkeypatch.setattr("video_studio.cli._client", lambda: Client(config, http=http))
+        assert (
+            main(
+                ["creative", "remote", "render", str(req), "--idempotency-key", "k2", "--wait", "--poll-interval", "0"]
+            )
+            == 1
+        )
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["status"] == "failed"
+    assert "bad frame" in captured.err
+
+
+def test_remote_batch_wait_json_lines_and_partial_failure(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("video_studio.cli.time.sleep", lambda _s: None)
+    polls = [
+        {
+            "id": "batch-1",
+            "name": "Runs",
+            "status": "running",
+            "row_count": 2,
+            "counts": {"queued": 1, "running": 1, "succeeded": 0, "failed": 0, "cancelled": 0, "rejected": 0},
+            "rows": [],
+        },
+        {
+            "id": "batch-1",
+            "name": "Runs",
+            "status": "completed",
+            "row_count": 2,
+            "counts": {"queued": 0, "running": 0, "succeeded": 2, "failed": 0, "cancelled": 0, "rejected": 0},
+            "rows": [{"row": 1, "status": "succeeded"}, {"row": 2, "status": "succeeded"}],
+        },
+    ]
+
+    def reply(request):
+        if request.method == "POST" and request.url.path == "/v1/creative/batches":
+            return httpx.Response(
+                202,
+                json={
+                    "id": "batch-1",
+                    "name": "Runs",
+                    "status": "queued",
+                    "row_count": 2,
+                    "counts": {"queued": 2, "running": 0, "succeeded": 0, "failed": 0, "cancelled": 0, "rejected": 0},
+                    "rows": [],
+                },
+            )
+        if request.method == "GET" and request.url.path == "/v1/creative/batches/batch-1":
+            return httpx.Response(200, json=polls.pop(0))
+        raise AssertionError(f"unexpected {request.method} {request.url}")
+
+    req = tmp_path / "batch.json"
+    req.write_text('{"name":"Runs"}')
+    config = ClientConfig("https://studio.example", "test-key")
+    with httpx.Client(base_url=config.url, transport=httpx.MockTransport(reply)) as http:
+        monkeypatch.setattr("video_studio.cli._client", lambda: Client(config, http=http))
+        assert (
+            main(
+                [
+                    "creative",
+                    "remote",
+                    "batch",
+                    str(req),
+                    "--idempotency-key",
+                    "bk1",
+                    "--wait",
+                    "--poll-interval",
+                    "0",
+                    "--json",
+                ]
+            )
+            == 0
+        )
+    captured = capsys.readouterr()
+    assert "error:" not in captured.err and "batch batch-1:" not in captured.err
+    lines = [json.loads(line) for line in captured.out.strip().splitlines()]
+    assert [line["event"] for line in lines] == ["progress", "progress", "final"]
+    assert lines[-1]["counts"]["succeeded"] == 2
+
+    # Batch with failed row returns exit code 1
+    def reply_failed(request):
+        return httpx.Response(
+            202,
+            json={
+                "id": "batch-2",
+                "name": "Runs",
+                "status": "completed",
+                "row_count": 2,
+                "counts": {"queued": 0, "running": 0, "succeeded": 1, "failed": 1, "cancelled": 0, "rejected": 0},
+                "rows": [],
+            },
+        )
+
+    with httpx.Client(base_url=config.url, transport=httpx.MockTransport(reply_failed)) as http:
+        monkeypatch.setattr("video_studio.cli._client", lambda: Client(config, http=http))
+        assert main(["creative", "remote", "batch", str(req), "--idempotency-key", "bk2", "--wait", "--json"]) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out.strip())["event"] == "final"
+    assert "1 failed" in captured.err

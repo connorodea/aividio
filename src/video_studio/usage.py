@@ -11,6 +11,7 @@ from video_studio.db import Job, JobStatus, Tenant
 from video_studio.quotas import PLANS, Decision, Plan, Usage, billing_period_start, charge, check_admission
 
 CREATIVE_RENDER_KIND = "studio_creative_render"
+TIMELINE_RENDER_KIND = "timeline_render"
 RESERVED_RENDER_MS = "_reserved_render_ms"
 
 
@@ -48,7 +49,7 @@ def current_usage(
             Job.kind,
             case(
                 (
-                    Job.kind.in_((CREATIVE_RENDER_KIND, "owned_composition", "studio_render")),
+                    Job.kind.in_((CREATIVE_RENDER_KIND, TIMELINE_RENDER_KIND, "owned_composition", "studio_render")),
                     Job.options[RESERVED_RENDER_MS].as_integer(),
                 )
             ),
@@ -66,14 +67,19 @@ def current_usage(
     for job_id, status, kind, reserved_ms, result in entries:
         if status == JobStatus.SUCCEEDED:
             summary = result or {}
-            duration_key = "quota_duration_ms" if kind == CREATIVE_RENDER_KIND else "duration_ms"
+            duration_key = (
+                "quota_duration_ms" if kind in (CREATIVE_RENDER_KIND, TIMELINE_RENDER_KIND) else "duration_ms"
+            )
             usage = charge(usage, int(summary.get(duration_key, 0)))
         else:
             running += 1
             if (
                 include_reserved
                 and job_id != exclude_reservation
-                and (kind in (CREATIVE_RENDER_KIND, "owned_composition") or (kind == "studio_render" and reserved_ms))
+                and (
+                    kind in (CREATIVE_RENDER_KIND, TIMELINE_RENDER_KIND, "owned_composition")
+                    or (kind == "studio_render" and reserved_ms)
+                )
             ):
                 usage = charge(usage, reserved_ms or 0)
                 reserved += 1

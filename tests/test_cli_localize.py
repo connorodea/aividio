@@ -275,14 +275,16 @@ def test_dub_create_with_consent_and_status(wire, capsys):
 
 
 def test_http_errors_exit_nonzero(wire, capsys):
+    from video_studio import cli_output
+
     wire(
         {
             "localize_languages": ClientError("server unavailable", status=503),
             "dub_job": ClientError("only succeeded jobs can be dubbed", status=409),
         }
     )
-    assert cli.main(["translate", "languages", "--json"]) == 1
+    assert cli.main(["translate", "languages", "--json"]) == cli_output.EXIT_SERVER
     assert "server unavailable" in capsys.readouterr().err
 
-    assert cli.main(["dub", "create", JOB_ID, "--lang", "fr", "--json"]) == 1
+    assert cli.main(["dub", "create", JOB_ID, "--lang", "fr", "--json"]) == cli_output.EXIT_CONFLICT
     assert "only succeeded jobs can be dubbed" in capsys.readouterr().err

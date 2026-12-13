@@ -4,8 +4,8 @@
 |---|---|
 | Host | `ssh HetznerVS` (alias `HetznerFF`), 167.233.172.188 |
 | Plan | Hetzner CAX21 (4 ARM vCPU, 8 GB, 80 GB), nbg1, HetznerLR hcloud account |
-| URL | https://studio.medicalrxlab.com (Cloudflare DNS, not proxied) |
-| Product domain (examples, templates) | https://aividio.com, www.aividio.com. The URL above is still the live host; the cut-over is separate. |
+| URL | https://studio.aividio.com (Cloudflare DNS, not proxied; legacy https://studio.medicalrxlab.com 301-redirects here) |
+| Apex domain (optional web/marketing) | https://aividio.com, www.aividio.com. See `docs/DOMAIN_CUTOVER_PREFLIGHT.md` (read-only) and `docs/DOMAIN_CUTOVER_LIVE.md` (owner-gated) for DNS, TLS, and cutover steps. |
 | App dir | `/opt/video-studio`: `compose.prod.yaml`, `vs-deploy.sh`, `.env` (mode 600), `CURRENT_TAG` |
 
 ## How updates reach the server
@@ -27,9 +27,12 @@ keeps the newer schema, so every migration must stay backward compatible with th
 2. Docker CE + compose plugin, nginx, certbot, ufw (OpenSSH + Nginx Full), fail2ban, 4 GB swap, SSH password
    login off.
 3. `/opt/video-studio/.env` from `.env.example` plus `POSTGRES_PASSWORD`, `VS_PUBLIC_BASE_URL`; never in git.
-4. `deploy/server/nginx-video-studio.conf` → `/etc/nginx/sites-available/video-studio` (domain filled in), then
-   `certbot --nginx -d studio.medicalrxlab.com`. For the product domain the filled-in `__DOMAIN__` is
-   `aividio.com www.aividio.com` and certbot gets `-d aividio.com -d www.aividio.com`.
+4. `deploy/server/nginx-video-studio.conf` → `/etc/nginx/sites-available/video-studio` (`__DOMAIN__` set to
+   `studio.aividio.com`, with the legacy `studio.medicalrxlab.com` 301 redirect block intact and
+   `/etc/nginx/snippets/vs-security.conf` installed from `deploy/server/nginx/vs-security.conf`), then
+   `certbot --nginx --cert-name studio.aividio.com -d studio.aividio.com -d studio.medicalrxlab.com`. Add
+   `-d aividio.com -d www.aividio.com` if the apex/www hosts are served from this box (see
+   `docs/DOMAIN_CUTOVER_PREFLIGHT.md` and `docs/DOMAIN_CUTOVER_LIVE.md`, and run `scripts/domain_cutover_preflight.sh`).
 
 ## Operations
 
@@ -49,7 +52,7 @@ directory only turns effects off. Details: `docs/EFFECTS.md`.
 | Layer | What | Where |
 |---|---|---|
 | Outside uptime | Cloudflare Worker `video-studio-uptime` checks `/ready` every 5 min; emails on down (2 failed runs) and on recovery | `deploy/uptime-worker`, status at https://video-studio-uptime.connorodea.workers.dev/status |
-| Metrics + alerts | Prometheus (30 d), Alertmanager (email via Resend from studio@medicalrxlab.com), node-exporter, blackbox probes of `/ready` and `/login` + TLS expiry | `/opt/video-studio/monitoring` (`deploy/server/monitoring`), UI at `ssh -L 9090:localhost:9090 HetznerVS` |
+| Metrics + alerts | Prometheus (30 d), Alertmanager (email via Resend from studio@aividio.com), node-exporter, blackbox probes of `/ready` and `/login` + TLS expiry | `/opt/video-studio/monitoring` (`deploy/server/monitoring`), UI at `ssh -L 9090:localhost:9090 HetznerVS` |
 | Container health | `vs-container-metrics.timer` writes running/healthy/restart counts every minute (cAdvisor cannot read Docker 29) | node-exporter textfile collector |
 | App errors | Sentry project `video-studio` (Upscaled Distribution LLC org); bodies, cookies, auth headers and API keys are scrubbed | `VS_SENTRY_DSN` in `.env` |
 

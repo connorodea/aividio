@@ -57,6 +57,7 @@ def sub_event(
     return {
         "id": f"evt_{uuid.uuid4().hex[:8]}",
         "created": now,
+        "livemode": False,
         "type": kind,
         "data": {"object": subscription},
     }

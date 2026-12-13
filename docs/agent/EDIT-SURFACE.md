@@ -30,6 +30,7 @@ the model to send that caption's present words.
 | Route | Tool | Why none |
 |---|---|---|
 | `POST /v1/jobs` | `create_job`, `caption_upload` | |
+| `POST /v1/jobs/estimate` | none | read-only price and quota preview; people and agents use the CLI or MCP estimate before starting a job |
 | `GET /v1/jobs` | `list_jobs` | |
 | `GET /v1/jobs/{job_id}` | `get_job` | |
 | `GET /v1/jobs/{job_id}/events` | none | clients stream progress; the agent reads status with get_job |
@@ -102,6 +103,7 @@ the model to send that caption's present words.
 | `POST /v1/creative/elements/{library_id}/{design_id}/{revision}/resolve` | none | template authoring clients preview bindings through the API |
 | `POST /v1/creative/renders` | `submit_creative_render` | |
 | `POST /v1/creative/renders/estimate` | `estimate_creative_render` | |
+| `POST /v1/creative/renders/benchmark` | none | operator/developer Chromium chunk-render benchmark exposed via `video-studio renders benchmark` |
 | `POST /v1/creative/batches` | `submit_creative_batch` | |
 | `GET /v1/creative/batches` | `list_creative_batches` | |
 | `GET /v1/creative/batches/{batch_id}` | `get_creative_batch` | |
@@ -244,3 +246,45 @@ the model to send that caption's present words.
 | `GET /v1/jobs/{job_id}/subtitles` | none | Job subtitle export is exposed via the CLI and MCP (`export_subtitles`). |
 | `POST /v1/jobs/{job_id}/subtitles/optimize` | none | Job subtitle optimization is exposed via the CLI and MCP (`optimize_subtitles`). |
 | `POST /v1/jobs/{job_id}/dub` | none | Video dubbing (and speaker voice-match consent attestation) is invoked via the CLI and MCP (`dub_job`). |
+| `GET /v1/schemas/render-spec/1` | none | Published JSON Schema for declarative render specs is fetched via the CLI (`renders schema`) and HTTP API. |
+| `POST /v1/renders/validate` | none | Declarative render-spec validation is exposed via the CLI (`renders validate`) and MCP (`validate_render_spec`). |
+| `POST /v1/renders/estimate` | none | Declarative render-spec quota/cost estimation is exposed via the CLI (`renders estimate`) and MCP (`estimate_render_spec`). |
+| `POST /v1/renders` | none | Declarative timeline rendering is invoked via the CLI (`renders create`) and MCP (`create_render`). |
+| `GET /v1/renders/{render_id}` | none | Render job status and signed download URLs are read via the CLI (`renders show`) and HTTP API. |
+| `GET /v1/renders/{render_id}/frame` | none | Binary single-frame PNG preview is fetched via the CLI (`renders frame`) and HTTP API for inspection. |
+| `GET /v1/budget/summary` | none | Provider budget reservation summary is an operator/CLI surface (`budget summary`), outside the chat edit tools. |
+| `GET /v1/budget/reservations` | none | Listing persistent provider budget reservations is an operator/CLI surface (`budget list`). |
+| `GET /v1/budget/reservations/{reservation_id}` | none | Inspecting a single provider budget reservation is an operator/CLI surface (`budget show`). |
+| `POST /v1/budget/reservations/{reservation_id}/reconcile` | none | Reconciling uncertain provider spend requires explicit operator confirmation via the CLI (`budget reconcile`) or HTTP API. |
+| `POST /v1/auth/signup` | none | Account creation is a self-serve human/CLI bootstrap action (`signup`), never called by an in-session chat agent. |
+| `POST /v1/auth/verify-email` | none | Email verification consumes an out-of-band token delivered to the account owner (`auth verify-email`). |
+| `POST /v1/auth/login` | none | Credential login and session/key issuance belong to the account owner (`login --email`), not the chat agent. |
+| `POST /v1/auth/logout` | none | Session revocation belongs to the account owner (`logout`), not the chat agent. |
+| `POST /v1/auth/password-reset/request` | none | Password reset requests belong to the account owner (`auth reset-request`), not the chat agent. |
+| `POST /v1/auth/password-reset/confirm` | none | Password reset confirmation consumes a private out-of-band token (`auth reset-confirm`), not the chat agent. |
+| `GET /v1/auth/me` | none | Account/session identity inspection is an auth/CLI surface (`auth me`), outside the chat edit tools. |
+| `GET /v1/billing/plans` | none | Public subscription plan catalog is a billing/CLI surface (`billing plans`), outside the chat edit tools. |
+| `GET /v1/billing/status` | none | Subscription entitlement status is a billing/CLI surface (`billing status`), outside the chat edit tools. |
+| `GET /v1/account/spend` | none | Unified monthly USD spend and CPU quota breakdown is an account/CLI surface (`account spend`), outside the chat edit tools. |
+| `POST /v1/ingest/transforms` | none | Media ingest transcodes (CFR proxy, WAV audio, thumbnail, contact sheet) are driven via the CLI (`ingest transform`) and MCP (`create_ingest_transform`). |
+| `GET /v1/serve/assets` | none | Durable Serve asset listing is exposed via the CLI (`serve list`) and MCP (`list_serve_assets`). |
+| `GET /v1/serve/assets/{asset_id}` | none | Durable Serve asset inspection is exposed via the CLI (`serve show`) and MCP (`get_serve_asset`). |
+| `DELETE /v1/serve/assets/{asset_id}` | none | Deleting durable Serve assets is driven via the CLI (`serve delete`) and MCP (`delete_serve_asset`). |
+| `GET /v1/serve/renders/{render_id}` | none | Inspecting durable Serve assets and delivery receipts for a render is exposed via the CLI (`serve render`) and MCP (`get_serve_render_assets`). |
+| `GET /v1/serve/media/{token}` | none | A signed Serve media download link works for anyone who holds it. |
+| `GET /v1/destinations` | none | Tenant delivery destination listing is exposed via the CLI (`destinations list`) and MCP (`list_destinations`). |
+| `POST /v1/destinations` | none | Configuring encrypted external delivery destinations holds credentials and is driven via the CLI (`destinations create`) and MCP (`create_destination`). |
+| `GET /v1/destinations/{destination_id}` | none | Tenant delivery destination inspection is exposed via the CLI (`destinations show`) and MCP (`get_destination`). |
+| `PATCH /v1/destinations/{destination_id}` | none | Updating tenant delivery destinations and credentials stays on the CLI (`destinations update`) and HTTP API. |
+| `DELETE /v1/destinations/{destination_id}` | none | Deleting tenant delivery destinations is driven via the CLI (`destinations delete`) and MCP (`delete_destination`). |
+| `GET /v1/destinations/{destination_id}/deliveries` | none | Listing destination delivery receipts is exposed via the CLI (`destinations deliveries`) and MCP (`list_destination_deliveries`). |
+| `GET /v1/destinations/deliveries/{delivery_id}` | none | Inspecting a destination delivery receipt stays on the CLI (`destinations delivery`) and HTTP API. |
+| `POST /v1/destinations/deliveries/{delivery_id}/retry` | none | Retrying a destination delivery is driven via the CLI (`destinations retry`) and MCP (`retry_destination_delivery`). |
+| `POST /v1/render-templates` | none | Creating parameterized RenderSpec merge templates is driven via the CLI (`render-templates create`) and MCP (`create_render_template`). |
+| `GET /v1/render-templates` | none | Listing parameterized RenderSpec merge templates is exposed via the CLI (`render-templates list`) and MCP (`list_render_templates`). |
+| `GET /v1/render-templates/{template_id}` | none | Inspecting one parameterized RenderSpec template is exposed via the CLI (`render-templates show`) and MCP (`get_render_template`). |
+| `PATCH /v1/render-templates/{template_id}` | none | Updating a parameterized RenderSpec template is driven via the CLI (`render-templates update`) and MCP (`update_render_template`). |
+| `DELETE /v1/render-templates/{template_id}` | none | Deleting a parameterized RenderSpec template is driven via the CLI (`render-templates delete`) and MCP (`delete_render_template`). |
+| `POST /v1/render-templates/{template_id}/preview` | none | Dry-run merge preview and RenderSpec validation is driven via the CLI (`render-templates preview`) and MCP (`preview_render_template`). |
+| `POST /v1/render-templates/{template_id}/render` | none | Stamping one deterministic render from a template is driven via the CLI (`render-templates render`) and MCP (`render_from_template`). |
+| `POST /v1/render-templates/{template_id}/batch` | none | Stamping a JSON/CSV batch of renders from a template is driven via the CLI (`render-templates batch`) and MCP (`batch_render_from_template`). |

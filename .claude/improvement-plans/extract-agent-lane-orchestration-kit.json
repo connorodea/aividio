@@ -1,0 +1,40 @@
+{
+  "id": "extract-agent-lane-orchestration-kit",
+  "title": "Extract multi-agent lane runner, model-policy guard, and cold-review harness into agent-lane-kit",
+  "category": "architecture",
+  "impact": "medium",
+  "effort": "medium",
+  "objective": "Turn the proven ad-hoc multi-agent lane scripts from `/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/` (`or-lane`, worktree setup, Gitamesh lock/RESULT.md protocol, cold-review verifier, convergence reviewer) into a reusable, tested `agent-lane-kit` tool for future projects.",
+  "context": "Audit finding FUTURE-02: During the 72h Video Studio loop, the orchestrator repeatedly hand-crafted shell scripts (`or-lane` model allowlist blocking expensive Opus models, `gate-noenv.sh`, `union_resolve.py`, `RESULT.md` contracts, `converge-review.md` AST/collision checks). Packaging these primitives prevents model-cost accidents, worktree clutter, and architectural drift on every future multi-agent build.",
+  "source_of_truth": [
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/STATE.md",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/or-lane",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/union_resolve.py",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/converge-review.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Enforce strict model allowlisting by default (non-zero exit code when an unauthorized/expensive model is requested).",
+    "Write worktrees and lane logs under `/Volumes/GDriveODEA` (fail fast if unmounted rather than filling internal SSD)."
+  ],
+  "execution_steps": [
+    "Extract and generalize four core subcommands: `lane spawn` (creates `/Volumes/GDriveODEA/worktrees/<repo>/<lane>`, registers Gitamesh lock, enforces model allowlist), `lane status` (parses PIDs, logs, RESULT.md), `lane converge-check` (AST parse, file-collision hash matrix, migration-head collision detector, plan-ID collision detector), and `lane cold-review` (launches read-only verifier).",
+    "Add unit tests for model-policy refusal, migration/file/plan-ID collision detection, and RESULT.md schema validation.",
+    "Document integration with Gitamesh MCP and LoopMem checkpoints."
+  ],
+  "acceptance_criteria": [
+    "`lane spawn --model anthropic/claude-opus-4-6` exits non-zero (policy refused) while allowlisted models succeed.",
+    "`lane converge-check` detects the exact 4-way Alembic head collision and multi-branch `cli.py` collisions seen in `video-studio`.",
+    "Automated pytest suite passes for all subcommands."
+  ],
+  "non_goals": [
+    "Replacing the Gitamesh daemon or building an autonomous scheduler (Gitamesh already owns coordination)."
+  ],
+  "dependencies": [],
+  "stop_conditions": [
+    "Owner decision on whether `agent-lane-kit` lives inside `gitamesh` or as a standalone repo."
+  ],
+  "status": "proposed"
+}

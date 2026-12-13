@@ -1,0 +1,41 @@
+{
+  "id": "neutralize-descript-adapter-branding-and-gate-mvp-spend",
+  "title": "Gate paid provider spend in scripts/mvp_acceptance.sh and neutralize competitor-named CLI group",
+  "category": "ux",
+  "impact": "medium",
+  "effort": "small",
+  "objective": "Prevent surprise paid API charges when running `scripts/mvp_acceptance.sh` by defaulting to offline mode (`MVP_LIVE=1` opt-in with spend cap), and rename the competitor-branded `cli_descript.py` CLI surface to a neutral adapter name per owner no-copy policy.",
+  "context": "Audit finding PARITY-DX & converge-review.md:15: `origin/feat/mvp-acceptance:scripts/mvp_acceptance.sh:20` sets `MVP_OFFLINE=0` by default, calling OpenRouter, Fish, Deepgram, and Pexels whenever keys exist in `.env` with no opt-in or budget cap. Additionally, `feat/cli-wave1-integration` / `feat/mvp-acceptance` exposes `cli_descript.py` ('Descript-compatible adapter routes'), which conflicts with the owner no-copy-competitor-branding rule; and `feat/mvp-acceptance` removes 4 exit-code lines in `cli.py` that must be verified.",
+  "source_of_truth": [
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/converge-review.md",
+    "AGENTS.md",
+    "docs/CLI.md"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Keep wire-level compatibility on existing `/v1/descript/*` HTTP routes where already contracted on main, while giving the user-facing CLI group and docs a neutral AIVIDIO name (e.g. `publish-adapter` / `compat-studio`)."
+  ],
+  "execution_steps": [
+    "Update `scripts/mvp_acceptance.sh` to default to offline/local providers (`MVP_LIVE=0` default; require explicit `MVP_LIVE=1` and a low USD cap to call any paid provider).",
+    "Rename `cli_descript.py` / CLI group registration and help text to a neutral adapter name, dropping 'Descript-compatible' marketing copy from CLI help and docs while preserving route calls.",
+    "Audit the 4 removed exit-code lines in `cli.py` on `feat/mvp-acceptance` (`converge-review.md:15`) and add explicit exit-code regression assertions so no existing CLI command changes its return code.",
+    "Run `MVP_LIVE=0 scripts/mvp_acceptance.sh` end-to-end against local Postgres/Redis and verify zero outbound paid API calls."
+  ],
+  "acceptance_criteria": [
+    "`scripts/mvp_acceptance.sh` with live keys present in `.env` makes zero paid provider calls unless `MVP_LIVE=1` is explicitly passed.",
+    "CLI `--help` and `docs/CLI.md` contain no competitor-named top-level command group.",
+    "All existing CLI exit-code tests pass."
+  ],
+  "non_goals": [
+    "Breaking or deleting existing `/v1/descript/*` HTTP routes already tested on main."
+  ],
+  "dependencies": [
+    "feat/cli-wave1-integration"
+  ],
+  "stop_conditions": [
+    "Owner prefers keeping the `descript` CLI subcommand name as a hidden deprecated alias."
+  ],
+  "status": "proposed"
+}

@@ -5,7 +5,7 @@ OpenAPI 3.1 schema (API version 0.6.0). Requests and responses are JSON except `
 (Prometheus text format) and media downloads. Examples use two shell variables:
 
 ```bash
-BASE=https://aividio.com     # the hosted product; a self-hosted deployment uses its own origin
+BASE=https://studio.aividio.com     # the hosted product; a self-hosted deployment uses its own origin
 KEY=your-api-key             # an API key issued to you
 ```
 
@@ -454,6 +454,26 @@ curl -s -X POST "$BASE/v1/jobs" -H "Authorization: Bearer $KEY" -H "Content-Type
   -d "{\"source_upload_id\": \"$UPLOAD_ID\", \"captions\": {\"style\": \"highlight\", \"zoom\": true}}"
 ```
 
+### `POST /v1/jobs/estimate`
+
+Validate a `JobCreate` request (same request body as `POST /v1/jobs`) and return quota availability, expected duration,
+and provider cost estimates without creating a job, charging quota, or calling external providers.
+
+Parameters: `Authorization` header. Request body (`application/json`, required): `JobCreate`.
+
+Responses: `200` — `{resolved, quota, duration, cost}` where:
+- `resolved` reports the resolved `kind`, `template`, `pipeline`, `visuals`, `voice`, `speed`, `preset`, `brand_kit`, and `channel`.
+- `quota` reports `plan`, `allowed`, `reason`, `retry_after_s`, `render_seconds_used`, `monthly_render_seconds`, `render_seconds_remaining`, `jobs_running`, `max_concurrent_jobs`, and `max_video_seconds`.
+- `duration` reports `expected_seconds` (derived from the script word count + template pacing/pauses, upload duration, or plan-clamped `ESTIMATED_VIDEO_SECONDS`), `scenes` (when known), and `basis`.
+- `cost` reports `estimated_usd` (derived from server pricing config; `null` with `reason` whenever unit pricing is not configured or scene count is unknown), `max_usd` (sum of configured caps when bounded), `reason`, and per-component `breakdown`.
+
+Errors: `401` without a valid key; `404` for an unknown or another tenant's preset, brand kit, channel, font, or upload; `409` if a referenced upload is not `ready`; `422` for validation errors.
+
+```bash
+curl -s -X POST "$BASE/v1/jobs/estimate" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"topic": "How tides work", "visuals": "stock"}'
+```
+
 ### `POST /v1/scripts`
 
 The narration a topic job would speak, without starting a job. Nothing is stored. The dashboard's **Voicebox on
@@ -629,6 +649,30 @@ Responses: `200` — `{"tenant_id", "name", "plan", "limits": {"monthly_render_s
 
 ```bash
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/account"
+```
+
+### `GET /v1/account/spend`
+
+Unified monthly USD spend summary for the authenticated tenant, aggregating persistent provider
+reservations (`entry_kind="provider"`), conversational agent LLM calls (`entry_kind="agent"`), and
+priced Studio usage (`entry_kind="studio"` plus raw `studio_usage` quantities) against the plan's
+configured monthly USD spend cap (`VS_SPEND_CAP_<PLAN>_MONTHLY_USD`, controlled by
+`VS_SPEND_CAP_MODE=warn|enforce`), plus synchronous CPU subprocess concurrency
+(`compute_quota.active_cpu_ops` vs `compute_quota.max_concurrent_cpu_ops`). When a plan cap or
+Studio unit rate is not configured on the server, the corresponding USD field is `null` with an
+explanatory `reason`.
+
+Parameters: `Authorization` header; optional query `month` (`YYYY-MM`, UTC; default current month).
+
+Responses: `200` — `{"tenant_id", "plan", "month", "period_start", "period_end", "enforcement_mode",
+"cap", "totals", "sources": {"provider", "agent", "studio"}, "compute_quota"}`; `422` — invalid
+`month`. Paid endpoints reject over-cap requests in `enforce` mode with `429` (`error.code`:
+`"quota_exceeded"`) and `Retry-After`. Synchronous heavy-subprocess endpoints (`POST /v1/model3d/eval`,
+`POST /v1/model3d/shot`) reject requests above `max_concurrent_cpu_ops` with `429` (`error.code`:
+`"concurrency_limit_reached"`) and `Retry-After`.
+
+```bash
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/account/spend"
 ```
 
 ### `POST /v1/clips/suggest`
@@ -2527,7 +2571,7 @@ original job. Reusing its key with different inputs returns `409`.
 | --- | --- | --- |
 | `png` | `frame` selects a zero-based frame and defaults to 0. Set `transparent` to preserve alpha. | `output.png` |
 | `jpeg` | `frame` selects a zero-based opaque frame and defaults to 0. | `output.jpg` |
-| `mp4` | Renders the complete design at 240 pixels or more per side and at least 12 fps. Optional `audio` cues use the existing clock. | `output.mp4`, H.264 with AAC |
+| `mp4` | Renders the complete design at 240 pixels or more per side and at least 12 fps. Optional `audio` cues use the existing clock. Optional `chunk_frames` (`1..7200`, default `90`) and `concurrency` (`1..16`) enable deterministic parallel frame-range chunk rendering with lossless FFmpeg concat. | `output.mp4`, H.264 with AAC |
 
 An audio cue accepts a ready workspace audio upload UUID as `asset_id`,
 its `asset_sha256`, a zero-based `start_frame`, an exclusive `end_frame`,
@@ -2553,13 +2597,25 @@ reserves its composition duration rounded up to a second. A failed or
 cancelled job releases its reservation. A verified success records one
 render charge and returns the artifact's SHA-256, dimensions and size.
 
+### `POST /v1/creative/renders/benchmark`
+
+Benchmark serial 1-chunk vs deterministic parallel N-chunk headless Chromium
+rendering on this server. Accepts optional even `width` (`64..1920`, default
+`1080`), `height` (`64..1920`, default `1920`), `fps` (`1..60`, default `30`),
+`duration_s` (`0..30`, default `10.0`), `chunk_frames` (`1..1800`, default
+`90`), `concurrency` (`1..16`, default `4`), and `verify_hashes` (default
+`true`). Returns serial vs parallel elapsed seconds, lossless concat elapsed
+seconds, speedup factor, and decoded per-frame MD5 parity across all frames
+and chunk seams. Requires a bearer API key; returns `503` if headless Chromium
+or FFmpeg is unavailable. See `docs/PARALLEL_RENDER.md`.
+
 ## End-to-end walkthrough
 
 Create a job, poll it to completion, fetch the signed links, download. Needs `curl`
 and `jq`:
 
 ```bash
-BASE=https://aividio.com
+BASE=https://studio.aividio.com
 KEY=your-api-key
 
 # 1) Create the job. Re-running this script with the same Idempotency-Key
@@ -2878,3 +2934,247 @@ Optimize a succeeded job's subtitles via sentence/meaning splitting and balanced
 ### `POST /v1/jobs/{job_id}/dub`
 
 Queue an asynchronous dubbed child job (`202 Accepted`, returns `JobOut`) that synthesizes target-language TTS, fits segment timings, preserves background audio (`auto`, `demucs`, `duck`, or `off`), and muxes a dubbed MP4 plus isolated `dub_track.wav`. Enabling `voice_match: true` requires an explicit `consent_attestation`.
+
+## Declarative timeline renders
+
+Agents can submit a versioned, multi-track declarative render specification (`schema_version: "1"`) describing `video`, `image`, `audio`, `caption`, `text`, and `motion` tracks with `start_ms`, `in_ms`, and `out_ms` trim points, FFmpeg `xfade` transitions, and output settings (`width`, `height`, `fps`, `format`). Specs adapt `video_studio.timeline.Timeline` and `video_studio.graphics.creative_spec.CreativeSpec` and render deterministically (`-fflags +bitexact`, fixed seeds). Full contract: [docs/RENDER_SPEC.md](RENDER_SPEC.md).
+
+### `GET /v1/schemas/render-spec/1`
+
+Return the published JSON Schema (Draft 2020-12) for declarative render spec version `"1"`.
+
+Parameters: `Authorization` header.
+Responses: `200` — JSON Schema object; `401` — missing or invalid key.
+
+### `POST /v1/renders/validate`
+
+Validate a declarative render specification without queuing a job or spending quota. Collects every structural, semantic, motion-spec, tenant upload/asset, and plan-limit error in one pass and reports each with an RFC 6901 JSON pointer (`{"valid": bool, "schema_version": "1", "errors": [{"pointer", "code", "message"}], "warnings": [...], "summary": {...}}`).
+
+Parameters: `Authorization` header; JSON body (`RenderSpec`).
+Responses: `200` — `ValidationResult`; `413` — body exceeds 256 KiB; `422` — malformed JSON.
+
+### `POST /v1/renders/estimate`
+
+Compute output `duration_ms`, `frame_count`, tenant `quota` impact (from live usage and plan limits), and `provider_cost_usd` dynamically from the spec and server pricing settings. When any clip references a provider whose unit pricing is not configured on the server, `provider_cost_usd` is `null` and `provider_cost_reason` explains why.
+
+Parameters: `Authorization` header; JSON body (`RenderSpec`).
+Responses: `200` — `RenderEstimateOut`; `413` — body exceeds 256 KiB; `422` — invalid render spec (errors include RFC 6901 JSON pointers).
+
+### `POST /v1/renders`
+
+Validate a declarative render specification and enqueue a deterministic FFmpeg render job (`kind: "timeline_render"`). Send an optional `Idempotency-Key` header (1–128 printable ASCII characters) so retries return the original job instead of double-enqueueing; reusing a key with a different spec returns `409`. Missing or cross-tenant uploads/assets answer `404`; pinned digest mismatches answer `409`; quota or concurrency limits answer `429` with `Retry-After`.
+
+Parameters: `Authorization` header; optional `Idempotency-Key` header; JSON body (`RenderSpec`).
+Responses: `202` — `RenderJobOut`; `404` — referenced upload or asset not found; `409` — digest or idempotency conflict; `413` — body exceeds 256 KiB; `422` — validation errors with JSON pointers; `429` — quota/concurrency/rate limit; `503` — storage unavailable.
+
+### `GET /v1/renders/{render_id}`
+
+Fetch status, progress, output metadata, result, and (once succeeded) signed download `files` URLs for a declarative render job owned by the authenticated tenant. Pass `?wait_s=0..30` to long-poll until terminal state.
+
+Parameters: `Authorization` header; path `render_id` (UUID); optional query `wait_s` (0–30).
+Responses: `200` — `RenderJobOut`; `404` — render job not found or belongs to another tenant.
+
+### `GET /v1/renders/{render_id}/frame`
+
+Return a single-frame preview PNG (`image/png`) at timestamp `t` seconds (`?t=0.0`, default `0.0`). For succeeded jobs, extracts the exact frame from the rendered output with `-bitexact`; for queued or running jobs, renders a deterministic preview frame directly from the stored spec.
+
+Parameters: `Authorization` header; path `render_id` (UUID); query `t` (float >= 0, seconds).
+Responses: `200` — `image/png` bytes with `X-Frame-Timestamp` header; `404` — render job not found or belongs to another tenant; `409` — render job failed or was cancelled; `410` — render files were purged; `422` — timestamp `t` exceeds render duration.
+
+### `GET /v1/budget/summary`
+
+Aggregate persistent provider spend for the authenticated tenant in a UTC calendar month (and optionally one job),
+backed by the shared `agent_ledger` table (`entry_kind="provider"`). Open reservations and unknown (`uncertain`)
+outcomes count fail-closed against per-job and per-tenant caps until reconciled.
+
+Query parameters: `month` (`YYYY-MM`, default current UTC month), `job_id` (optional job UUID).
+Responses: `200` — `BudgetSummaryOut` (`month`, `job_id`, `tenant_cap_usd`, `settled_usd`, `reserved_usd`,
+`uncertain_usd`, `charged_usd`, `remaining_tenant_usd`, counts, and `to_reconcile`); `422` — bad month.
+
+### `GET /v1/budget/reservations`
+
+List persistent provider budget reservations owned by the authenticated tenant, newest first.
+
+Query parameters: `job_id` (UUID), `state` (`reserved`, `settled`, `released`, `uncertain`), `provider`,
+`month` (`YYYY-MM`), `limit` (1–200, default 50).
+Responses: `200` — array of `BudgetReservationOut`; `422` — invalid filter.
+
+### `GET /v1/budget/reservations/{reservation_id}`
+
+Inspect one provider budget reservation owned by the authenticated tenant, including its `idempotency_key`,
+`provider_request_id`, attempt count, reserved/actual/charged USD, and timestamps.
+
+Responses: `200` — `BudgetReservationOut`; `404` — unknown reservation or owned by another tenant.
+
+### `POST /v1/budget/reservations/{reservation_id}/reconcile`
+
+Reconcile an `uncertain` or stale `reserved` provider reservation owned by the authenticated tenant so unknown
+outcomes never remain stuck or get billed twice.
+
+Body (`application/json`): `{"actual_usd": 0.05, "note": "..."}` to settle at the confirmed provider charge, or
+`{"release": true, "note": "..."}` to release as `$0` unbilled. Specify exactly one mode.
+
+Responses: `200` — updated `BudgetReservationOut`; `404` — unknown or another tenant's reservation; `409` — already
+settled/released or call may still be running; `422` — invalid body.
+
+## Self-serve authentication and billing
+
+Self-serve signup, email verification, password login/reset, and subscription plan/status endpoints (see [BILLING.md](BILLING.md)).
+
+### `POST /v1/auth/signup`
+
+Create a self-serve user and `pending_payment` workspace without disclosing whether the email already exists (`202 Accepted`). Rate-limited by client IP and email hash.
+
+### `POST /v1/auth/verify-email`
+
+Consume a single-use email verification token atomically (`{"token": "..."}`) and mark the user's email address verified.
+
+### `POST /v1/auth/login`
+
+Authenticate with email and password (`{"email": "...", "password": "...", "mint_api_key": true|false}`), set an `HttpOnly` session cookie, and optionally mint a tenant API key.
+
+### `POST /v1/auth/logout`
+
+Revoke the current browser session (enforcing CSRF checks when a session cookie is present) and clear the session cookie.
+
+### `POST /v1/auth/password-reset/request`
+
+Issue a single-use password reset token and deliver a reset link in the background without revealing whether an account exists.
+
+### `POST /v1/auth/password-reset/confirm`
+
+Consume a single-use password reset token (`{"token": "...", "new_password": "..."}`), update the password hash, and revoke all existing user sessions.
+
+### `GET /v1/auth/me`
+
+Return the currently authenticated workspace, user profile, plan, and `billing_status` (exempt from `402` payment gating).
+
+### `GET /v1/billing/plans`
+
+Return the public catalog of subscription plans, limits, and configured Stripe lookup keys (no authentication required).
+
+### `GET /v1/billing/status`
+
+Return the authenticated workspace's plan, `billing_status`, active entitlement flag, and pricing URL (exempt from `402` payment gating).
+
+## Ingest transforms, Serve asset registry, and tenant destinations
+
+Transcode uploaded or public-HTTPS sources into durable normalized renditions, inspect hosted assets with retention policies, and deliver finished renders to tenant-owned external destinations (see [DESTINATIONS.md](DESTINATIONS.md)).
+
+### `POST /v1/ingest/transforms`
+
+Transcode a tenant-owned ready `upload_id` or a public HTTPS `url` (guarded by `netguard.py` SSRF checks and redirect re-checking) into one or more normalized renditions (`cfr_proxy`, `extract_audio`, `thumbnail`, `contact_sheet`), registering each produced file in the durable Serve asset registry.
+
+Responses: `201` — `IngestTransformOut` (`source` summary + `assets[]`); `404` — unknown or cross-tenant `upload_id`; `422` — SSRF violation (non-HTTPS, private/loopback IP, malicious redirect) or invalid transform options.
+
+### `GET /v1/serve/assets`
+
+List durable hosted Serve assets belonging to the authenticated tenant, newest first. Query parameters: `kind`, `job_id`, `include_expired` (default `false`), `limit` (1–200, default 50).
+
+Responses: `200` — array of `ServeAssetOut`.
+
+### `GET /v1/serve/assets/{asset_id}`
+
+Inspect one durable Serve asset owned by the authenticated tenant (dimensions, codecs, fps, duration, bytes, SHA-256, `signed_url`, optional `cdn_url`, `retention_ttl_s`, `expires_at`).
+
+Responses: `200` — `ServeAssetOut`; `404` — unknown, deleted, or cross-tenant asset.
+
+### `DELETE /v1/serve/assets/{asset_id}`
+
+Delete one tenant-owned durable Serve asset and its stored bytes.
+
+Responses: `204`; `404` — unknown, deleted, or cross-tenant asset.
+
+### `GET /v1/serve/renders/{render_id}`
+
+Look up all durable Serve assets and destination delivery receipts for a tenant-owned render job (auto-registering finished render outputs on first lookup).
+
+Responses: `200` — `ServeRenderOut`; `404` — unknown or cross-tenant render job.
+
+### `GET /v1/serve/media/{token}`
+
+Stream a durable Serve asset file authorized by its HMAC-signed token (no API key required).
+
+Responses: `200` — media bytes; `403` — invalid or expired token; `404` — file not found.
+
+### `POST /v1/destinations`
+
+Create a tenant-owned encrypted delivery destination (`s3`, `r2`, `gcs`, `azure_blob`, `mux`, `vimeo`, `http_push`). Credentials are sealed at rest with `tenant_secrets.py` (never returned or logged); all destination URLs are checked via `netguard.py`.
+
+Responses: `201` — `DestinationOut`; `409` — duplicate destination name; `422` — SSRF violation or invalid config/credentials.
+
+### `GET /v1/destinations`
+
+List this tenant's configured delivery destinations with redacted credentials. Query parameters: `kind`, `limit` (1–200, default 50).
+
+Responses: `200` — array of `DestinationOut`.
+
+### `GET /v1/destinations/{destination_id}`
+
+Inspect one tenant-owned delivery destination (credentials are never returned).
+
+Responses: `200` — `DestinationOut`; `404` — unknown or cross-tenant destination.
+
+### `PATCH /v1/destinations/{destination_id}`
+
+Update a tenant-owned delivery destination's `name`, `config`, `enabled` flag, or rotate encrypted `credentials`.
+
+Responses: `200` — `DestinationOut`; `404` — unknown or cross-tenant destination; `409` — duplicate name; `422` — SSRF violation or invalid config/credentials.
+
+### `DELETE /v1/destinations/{destination_id}`
+
+Soft-delete a tenant-owned delivery destination.
+
+Responses: `204`; `404` — unknown or cross-tenant destination.
+
+### `GET /v1/destinations/{destination_id}/deliveries`
+
+List durable delivery receipts for one tenant-owned destination, newest first. Query parameters: `job_id`, `limit` (1–200, default 50).
+
+Responses: `200` — array of `DestinationDeliveryOut`; `404` — unknown or cross-tenant destination.
+
+### `GET /v1/destinations/deliveries/{delivery_id}`
+
+Inspect one durable destination delivery receipt owned by the authenticated tenant.
+
+Responses: `200` — `DestinationDeliveryOut`; `404` — unknown or cross-tenant delivery.
+
+### `POST /v1/destinations/deliveries/{delivery_id}/retry`
+
+Trigger an immediate delivery retry for a `pending` or `failed` destination delivery.
+
+Responses: `200` — updated `DestinationDeliveryOut`; `404` — unknown or cross-tenant delivery; `409` — delivery already succeeded; `410` — source render file no longer on disk.
+
+## Parameterized render templates
+
+### `POST /v1/render-templates`
+
+Create a tenant-scoped parameterized `RenderSpec` template with typed `{{merge}}` variables (`201 Created`, `409` on duplicate name, `422` on invalid blueprint or undeclared placeholders). See [RENDER_TEMPLATES.md](RENDER_TEMPLATES.md).
+
+### `GET /v1/render-templates`
+
+List this tenant's parameterized render templates, newest first (`?limit=50&offset=0`).
+
+### `GET /v1/render-templates/{template_id}`
+
+Fetch one parameterized render template owned by this tenant (`404` for unknown or cross-tenant IDs).
+
+### `PATCH /v1/render-templates/{template_id}`
+
+Update a render template's metadata, blueprint, or typed variable declarations and increment its `version` (`404` cross-tenant, `409` duplicate name).
+
+### `DELETE /v1/render-templates/{template_id}`
+
+Delete an owned render template (`204 No Content`, `404` cross-tenant). Previously created render jobs remain intact.
+
+### `POST /v1/render-templates/{template_id}/preview`
+
+Dry-run typed `{{merge}}` variable substitution and validate the resulting `RenderSpec` without queuing a render job.
+
+### `POST /v1/render-templates/{template_id}/render`
+
+Merge typed `{{merge}}` variables into an owned template and enqueue one deterministic `timeline_render` job (`202 Accepted`; supports `Idempotency-Key`, `409` on key mismatch, `404` cross-tenant).
+
+### `POST /v1/render-templates/{template_id}/batch`
+
+Stamp JSON `rows[]` or `csv` text (1–100 rows) through an owned render template and enqueue one `timeline_render` job per valid row (`202 Accepted`; supports `Idempotency-Key`, `409` on key mismatch, `429` when batch exceeds quota, `404` cross-tenant).

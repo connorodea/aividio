@@ -317,7 +317,7 @@ def test_tenant_isolation_and_cli_roundtrip(client, make_tenant, monkeypatch, co
         h2 = json.loads(out)["new_revision"]["content_hash"]
 
         rc, _ = run_cli("approve", cid, "--revision", "1", "--hash", h1)  # stale revision: refused
-        assert rc == 1
+        assert rc == 5
 
         rc, out = run_cli("submit", cid, "--revision", "2")
         assert rc == 0, out

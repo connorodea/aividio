@@ -989,9 +989,21 @@ def test_cli_voice_timing_bind_validate_integration_two_characters(tmp_path: Pat
 
 def test_cli_anim_error_paths_exit_nonzero(tmp_path: Path, capsys) -> None:
     for sub in ("voice", "timing", "bind", "validate"):
+        # Under --json, cli_anim emits the unified cli_output structured JSON error payload on stderr.
         assert cli.main(["anim", sub, "--job-dir", str(tmp_path), "--json"]) == 1
-        err = capsys.readouterr().err
-        assert err.startswith("error: ")
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        payload = json.loads(captured.err)
+        assert payload["code"] == "anim_error"
+        assert payload["exitCode"] == 1
+        assert payload["message"]
+        assert payload["error"]["code"] == "anim_error"
+
+        # Without --json, human mode prints a plain `error: ` diagnostic on stderr.
+        assert cli.main(["anim", sub, "--job-dir", str(tmp_path)]) == 1
+        human = capsys.readouterr()
+        assert human.out == ""
+        assert human.err.startswith("error: ")
 
 
 @needs_espeak

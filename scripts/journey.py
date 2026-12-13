@@ -1,6 +1,6 @@
 """A-to-Z user journey against a live Video Studio deployment, with every HTTP call logged.
 
-    uv run python scripts/journey.py --url https://studio.medicalrxlab.com --admin-cmd "<prefix>" --log journey.jsonl
+    uv run python scripts/journey.py --url https://studio.aividio.com --admin-cmd "<prefix>" --log journey.jsonl
 
 The journey walks one new customer through the whole product: account, templates, a job from creation to
 verified MP4/SRT, caption edit, square and landscape exports, a batch, an A/B experiment through to a

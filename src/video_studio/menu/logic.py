@@ -16,9 +16,10 @@ import httpx
 from rich.text import Text
 
 from video_studio.client import ClientError
+from video_studio.config import DEFAULT_PUBLIC_BASE_URL, PRODUCTION_PUBLIC_BASE_URL
 
-LOCAL_URL = "http://localhost:8080"
-PRODUCTION_URL = "https://studio.medicalrxlab.com"
+LOCAL_URL = DEFAULT_PUBLIC_BASE_URL
+PRODUCTION_URL = PRODUCTION_PUBLIC_BASE_URL
 EXAMPLE_TOPICS = [
     "How tides are created by the moon",
     "Why octopuses have three hearts",

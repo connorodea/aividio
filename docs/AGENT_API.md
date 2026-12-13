@@ -260,6 +260,7 @@ For Codex or any client that takes a config file: `{"mcpServers": {"video-studio
 | Account | `get_studio_usage`, `get_studio_capabilities` |
 | Videos from a topic | `create_job`, `job_status`, `job_files`, `list_templates`, `list_voices` |
 | Saved creative designs | `list_creative_elements`, `get_creative_element`, `estimate_creative_render`, `submit_creative_render`, `submit_creative_batch`, `list_creative_batches`, `get_creative_batch`, `cancel_creative_batch` |
+| Declarative timeline renders | `validate_render_spec`, `estimate_render_spec`, `create_render` |
 
 A typical session: `upload_media` -> `transcribe` -> `wait_for_job` -> `get_transcript` -> `edit_transcript` ->
 `render` -> `wait_for_job` -> `download_job_files`. Tool errors carry the API's status and reason.

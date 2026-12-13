@@ -995,7 +995,7 @@ async def test_account_shows_masked_key_and_switches_server(tmp_path):
         current = rendered(app, "#acct-current")
         assert "vs_fa…7890" in current and "vs_fake_key_1234567890" not in current and "pro" in current
         await pilot.click("#acct-prod")
-        assert app.query_one("#acct-url", Input).value == "https://studio.medicalrxlab.com"
+        assert app.query_one("#acct-url", Input).value == "https://studio.aividio.com"
         await pilot.click("#acct-local")
         assert app.query_one("#acct-url", Input).value == "http://localhost:8080"
         app.query_one("#acct-key", Input).value = "vs_new_key_abcdefghij"
@@ -1024,8 +1024,8 @@ async def test_account_save_works_on_a_server_without_account_route(tmp_path):
         app.query_one("#acct-key", Input).value = "vs_prod_key_abcdefghij"
         await pilot.click("#acct-save")
         await settle(pilot)
-        assert json.loads(client_mod.CONFIG_PATH.read_text())["url"] == "https://studio.medicalrxlab.com"
-        assert app.client.cfg.url == "https://studio.medicalrxlab.com"
+        assert json.loads(client_mod.CONFIG_PATH.read_text())["url"] == "https://studio.aividio.com"
+        assert app.client.cfg.url == "https://studio.aividio.com"
 
 
 async def test_account_save_rejects_bad_key_and_unsaved_config(tmp_path, monkeypatch):
@@ -1123,6 +1123,13 @@ async def test_cli_opens_menu_without_command(monkeypatch):
     seen = []
     monkeypatch.setattr(app_mod, "run", lambda no_color=False: seen.append(no_color) or 0)
     monkeypatch.delenv("NO_COLOR", raising=False)
+    from video_studio import cli_output
+
+    # Without a terminal, bare `video-studio` prints help instead of opening the menu (agents and pipes).
+    monkeypatch.setattr(cli_output, "stdin_is_tty", lambda: False)
+    assert cli.main([]) == 0
+    assert seen == []
+    monkeypatch.setattr(cli_output, "stdin_is_tty", lambda: True)
     assert cli.main([]) == 0
     assert cli.main(["menu"]) == 0
     assert cli.main(["--no-color", "menu"]) == 0

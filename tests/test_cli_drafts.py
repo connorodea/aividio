@@ -67,7 +67,7 @@ def test_create_missing_script_file_exits(use_client, tmp_path):  # noqa: F811
 
 def test_create_client_error_is_exit_1(use_client, capsys):  # noqa: F811
     use_client(FakeClient(create_draft=ClientError("HTTP 422: medical", status=422)))
-    assert cli.main(["drafts", "create", "Honey"]) == 1
+    assert cli.main(["drafts", "create", "Honey"]) == 7
     assert "HTTP 422: medical" in capsys.readouterr().err
 
 
@@ -88,7 +88,7 @@ def test_list_default_limit_and_empty(console, use_client):  # noqa: F811
 
 def test_list_client_error(use_client, capsys):  # noqa: F811
     use_client(FakeClient(drafts=ClientError("HTTP 401: bad key", status=401)))
-    assert cli.main(["drafts", "list"]) == 1
+    assert cli.main(["drafts", "list"]) == 3
     assert "HTTP 401" in capsys.readouterr().err
 
 
@@ -103,7 +103,7 @@ def test_show_prints_the_whole_draft(console, use_client):  # noqa: F811
 
 def test_show_unknown_id_is_an_error(use_client, capsys):  # noqa: F811
     use_client(FakeClient(draft=ClientError("HTTP 404: draft not found", status=404)))
-    assert cli.main(["drafts", "show", "nope"]) == 1
+    assert cli.main(["drafts", "show", "nope"]) == 4
     assert "HTTP 404: draft not found" in capsys.readouterr().err
 
 
@@ -144,7 +144,7 @@ def test_edit_with_nothing_to_change_exits(use_client):  # noqa: F811
 
 def test_edit_conflict_is_exit_1(use_client, capsys):  # noqa: F811
     use_client(FakeClient(update_draft=ClientError("HTTP 409: this draft is already a video", status=409)))
-    assert cli.main(["drafts", "edit", DID, "--title", "Abc"]) == 1
+    assert cli.main(["drafts", "edit", DID, "--title", "Abc"]) == 5
     assert "HTTP 409" in capsys.readouterr().err
 
 
@@ -158,6 +158,7 @@ def test_delete_with_yes_skips_the_question(console, use_client, monkeypatch):  
 
 
 def test_delete_asks_and_confirms(console, use_client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     asked = []
     monkeypatch.setattr("builtins.input", lambda prompt="": asked.append(prompt) or "delete")
     c = use_client(FakeClient(delete_draft=None))
@@ -167,6 +168,7 @@ def test_delete_asks_and_confirms(console, use_client, monkeypatch):  # noqa: F8
 
 
 def test_delete_declined_does_nothing(console, use_client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda *_: "no")
     c = use_client(FakeClient(delete_draft=None))
     assert cli.main(["drafts", "delete", DID]) == 1
@@ -176,7 +178,7 @@ def test_delete_declined_does_nothing(console, use_client, monkeypatch):  # noqa
 
 def test_delete_client_error(use_client, capsys):  # noqa: F811
     use_client(FakeClient(delete_draft=ClientError("HTTP 404: draft not found", status=404)))
-    assert cli.main(["drafts", "delete", DID, "--yes"]) == 1
+    assert cli.main(["drafts", "delete", DID, "--yes"]) == 4
     assert "HTTP 404" in capsys.readouterr().err
 
 
@@ -251,7 +253,7 @@ def test_render_watch_failed_job_exits_1(console, use_client, tmp_path):  # noqa
 
 def test_render_already_a_video_is_exit_1(use_client, capsys):  # noqa: F811
     use_client(FakeClient(render_draft=ClientError("HTTP 409: this draft is already a video (job x)", status=409)))
-    assert cli.main(["drafts", "render", DID]) == 1
+    assert cli.main(["drafts", "render", DID]) == 5
     assert "HTTP 409" in capsys.readouterr().err
 
 

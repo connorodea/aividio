@@ -90,6 +90,23 @@ groups:
           description: "vs-container-metrics.timer stopped writing vs_containers.prom."
           runbook: "systemctl status vs-container-metrics.timer; journalctl -u vs-container-metrics.service -n 50"
 
+      - alert: WorkerMemoryNearLimit
+        expr: >-
+          (
+            vs_container_memory_usage_bytes{service=~"worker|worker-fast"}
+            /
+            vs_container_memory_limit_bytes{service=~"worker|worker-fast"}
+          ) > 0.85
+          and
+          vs_container_memory_limit_bytes{service=~"worker|worker-fast"} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker container {{ $labels.service }} memory usage above 85% of its limit"
+          description: "Container video-studio-{{ $labels.service }}-1 is using {{ $value | humanizePercentage }} of its configured mem_limit (3000m worker / 500m worker-fast; 3500m combined) for 5 minutes and risks an OOM kill."
+          runbook: "1) docker stats --no-stream video-studio-worker-1 video-studio-worker-fast-1  2) docker inspect -f '{{.State.OOMKilled}}' video-studio-{{ $labels.service }}-1  3) inspect active concurrent ffmpeg renders and raise VS_WORKER_MEM_LIMIT or reduce --concurrency"
+
       - alert: EndpointDown
         expr: probe_success{job=~"blackbox|blackbox-redirect"} == 0
         for: 3m
@@ -107,7 +124,7 @@ groups:
         annotations:
           summary: "TLS certificate for {{ $labels.instance }} expires soon"
           description: "The certificate served at {{ $labels.instance }} expires at {{ $value | humanizeTimestamp }}, which is less than 14 days away."
-          runbook: "Renew via certbot or the DNS provider, reload nginx, verify with openssl s_client -connect studio.medicalrxlab.com:443 -servername studio.medicalrxlab.com."
+          runbook: "Renew via certbot or the DNS provider, reload nginx, verify with openssl s_client -connect studio.aividio.com:443 -servername studio.aividio.com."
 
       - alert: ScrapeTargetDown
         expr: up == 0

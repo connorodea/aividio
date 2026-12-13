@@ -196,6 +196,7 @@ def test_credential_remove_with_yes(console, use_client):  # noqa: F811
 
 
 def test_credential_remove_confirmed(console, use_client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _prompt: "delete")
     fake = use_client(FakeClient(delete_channel_credential=None))
     assert cli.main(["channels", "credential", "remove", PID]) == 0
@@ -203,6 +204,7 @@ def test_credential_remove_confirmed(console, use_client, monkeypatch):  # noqa:
 
 
 def test_credential_remove_not_confirmed(console, use_client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _prompt: "no")
     fake = use_client(FakeClient(delete_channel_credential=None))
     assert cli.main(["channels", "credential", "remove", PID]) == 1

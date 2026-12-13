@@ -1,0 +1,42 @@
+{
+  "id": "extract-agent-cli-style-kit",
+  "title": "Extract Whop-style agent-first Python CLI framework (agent-cli-kit) from feat/cli-whop-style",
+  "category": "architecture",
+  "impact": "medium",
+  "effort": "small",
+  "objective": "Extract the reusable agent-first CLI presentation and contract layer built on `feat/cli-whop-style` (`--json`, `--format jsonl`, `--llms` manifest, clack rails, non-TTY safe `--yes` confirmation guards, exit codes, httpx transport error mapping) into a standalone `agent-cli-kit` Python library.",
+  "context": "Audit finding FUTURE-03: `feat/cli-whop-style` (`3af4a67`) created clean, domain-agnostic modules (`cli_style.py`, `cli_rails.py`, `cli_output.py`, `cli_catalog.py`) solving every recurring pain point of AI-agent-driven CLIs (clean JSON-only stdout, JSONL streaming, machine-readable `--llms` discovery, non-TTY destructive refusal without `--yes`, friendly httpx timeout/connection error formatting). Extracting this makes every future CLI agent-ready on day one.",
+  "source_of_truth": [
+    "docs/audits/2026-12-12-comprehensive-audit.md",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/STATE.md",
+    "src/video_studio/cli.py"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Zero Video Studio domain coupling inside `agent-cli-kit` (pure Python stdlib + optional httpx adapter).",
+    "Maintain strict `--json` invariant: one JSON document on stdout, diagnostics on stderr only, never prompt in non-TTY."
+  ],
+  "execution_steps": [
+    "Wait for `feat/cli-whop-style` to merge to main and stabilize.",
+    "Identify and decouple any `video_studio`-specific strings or env vars (`VS_API_URL`) into constructor/config parameters (`AppConfig(name, env_prefix, ...)`).",
+    "Package `cli_style`, `cli_rails`, `cli_output`, `cli_catalog`, non-TTY confirmation guard, and httpx error mapper into `agent-cli-kit` with full typing (`py.typed`) and pytest suite.",
+    "Add a smoke example CLI proving `--help`, `--json`, `--format jsonl`, `--llms`, and non-TTY destructive guard work out of the box."
+  ],
+  "acceptance_criteria": [
+    "`agent-cli-kit` installs cleanly with `uv` and passes ruff + mypy + pytest with zero Video Studio imports.",
+    "Non-TTY destructive guard test proves destructive commands fail non-zero unless `--yes` is passed.",
+    "`--llms` outputs a deterministic machine-readable command catalog."
+  ],
+  "non_goals": [
+    "Replacing argparse/Typer/Click \u2014 provide composable helpers that wrap argparse/Typer cleanly."
+  ],
+  "dependencies": [
+    "feat/cli-whop-style"
+  ],
+  "stop_conditions": [
+    "feat/cli-whop-style has not yet merged to main."
+  ],
+  "status": "proposed"
+}

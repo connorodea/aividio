@@ -147,7 +147,9 @@ def test_style_bible_edit_use_delete_and_errors(env, capsys):
     assert cli.main(["style-bible", "edit", "NightDesk"]) == 1
     assert "provide at least one edit" in capsys.readouterr().err
 
-    # API error returns non-zero
+    # API error returns semantic non-zero exit code
+    from video_studio import cli_output
+
     env(style_bible=ClientError("HTTP 404: style bible not found", status=404))
-    assert cli.main(["style-bible", "show", "missing", "--json"]) == 1
+    assert cli.main(["style-bible", "show", "missing", "--json"]) == cli_output.EXIT_NOT_FOUND
     assert "404" in capsys.readouterr().err

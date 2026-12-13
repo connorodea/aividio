@@ -62,15 +62,15 @@ def test_account_unknown_fields_print_as_is(use_client, console):  # noqa: F811
     assert "max_widgets" in out and "7" in out and "gizmos" in out
 
 
-def test_account_json_prints_raw_body(use_client, console):  # noqa: F811
+def test_account_json_prints_raw_body(use_client, console, capsys):  # noqa: F811
     use_client(FakeClient(account=ACCOUNT))
     assert cli.main(["account", "--json"]) == 0
-    assert json.loads(_out(console)) == ACCOUNT
+    assert json.loads(capsys.readouterr().out) == ACCOUNT
 
 
 def test_account_client_error_exits_one(use_client, console, capsys):  # noqa: F811
     use_client(FakeClient(account=ClientError("bad key", 401)))
-    assert cli.main(["account"]) == 1
+    assert cli.main(["account"]) == 3
     assert "bad key" in capsys.readouterr().err
 
 
@@ -132,3 +132,111 @@ def test_doctor_client_error_exits_one(use_client, console, monkeypatch):  # noq
     )
     assert cli.main(["doctor"]) == 1
     assert "FAIL" in _out(console)
+
+
+SPEND_SUMMARY = {
+    "tenant_id": "t-1",
+    "plan": "pro",
+    "month": "2026-12",
+    "period_start": "2026-12-01T00:00:00+00:00",
+    "period_end": "2027-01-01T00:00:00+00:00",
+    "enforcement_mode": "enforce",
+    "cap": {
+        "monthly_usd": 25.0,
+        "reason": None,
+        "provider_cap_usd": None,
+        "agent_cap_usd": None,
+    },
+    "totals": {
+        "settled_usd": 1.25,
+        "reserved_usd": 0.1,
+        "uncertain_usd": 0.0,
+        "charged_usd": 1.35,
+        "remaining_usd": 23.65,
+        "utilization_pct": 5.4,
+        "over_cap": False,
+        "blocked": False,
+    },
+    "sources": {
+        "provider": {
+            "settled_usd": 1.0,
+            "reserved_usd": 0.1,
+            "uncertain_usd": 0.0,
+            "charged_usd": 1.1,
+            "entries": 4,
+            "unresolved": 1,
+        },
+        "agent": {
+            "settled_usd": 0.15,
+            "reserved_usd": 0.0,
+            "uncertain_usd": 0.0,
+            "charged_usd": 0.15,
+            "entries": 2,
+            "unresolved": 0,
+        },
+        "studio": {
+            "settled_usd": 0.1,
+            "reserved_usd": 0.0,
+            "uncertain_usd": 0.0,
+            "charged_usd": 0.1,
+            "entries": 1,
+            "unresolved": 0,
+            "usage": {},
+            "unpriced_kinds": [],
+        },
+    },
+    "compute_quota": {
+        "max_concurrent_cpu_ops": 2,
+        "active_cpu_ops": 1,
+    },
+}
+
+
+def test_account_spend_human_and_json(use_client, console, capsys):  # noqa: F811
+    fake = use_client(FakeClient(account_spend=SPEND_SUMMARY))
+    assert cli.main(["account", "spend", "--month", "2026-12"]) == 0
+    assert fake.calls == [("account_spend", (), {"month": "2026-12"})]
+    out = _out(console)
+    assert "2026-12" in out and "pro" in out and "$25.0000 USD" in out
+    assert "1.350000" in out and "1 / 2" in out
+
+    capsys.readouterr()
+    assert cli.main(["account", "spend", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == SPEND_SUMMARY
+
+
+def test_account_spend_error_exits_nonzero(use_client, capsys):  # noqa: F811
+    use_client(FakeClient(account_spend=ClientError("month must look like 2026-10", 422)))
+    assert cli.main(["account", "spend", "--month", "bad", "--json"]) == 7
+    assert "2026-10" in capsys.readouterr().err
+
+
+def test_client_account_spend_http_roundtrip():
+    import httpx
+
+    from video_studio.client import Client, ClientConfig
+
+    seen: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url)))
+        if request.url.path == "/v1/account/spend":
+            return httpx.Response(200, json=SPEND_SUMMARY)
+        return httpx.Response(404, json={"detail": "not found"})
+
+    c = Client(ClientConfig("http://api.test", "vs_test"))
+    c.http = httpx.Client(
+        base_url="http://api.test",
+        headers={"Authorization": "Bearer vs_test"},
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        assert c.account_spend(month="2026-12") == SPEND_SUMMARY
+        assert c.account_spend() == SPEND_SUMMARY
+    finally:
+        c.http.close()
+
+    assert seen == [
+        ("GET", "http://api.test/v1/account/spend?month=2026-12"),
+        ("GET", "http://api.test/v1/account/spend"),
+    ]

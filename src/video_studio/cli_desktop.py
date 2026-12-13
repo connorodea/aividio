@@ -301,6 +301,8 @@ def _create(args) -> None:
 
 
 def _proxy(args: argparse.Namespace) -> int:
+    from video_studio import cli_output
+
     def interrupted(signum, _frame):
         raise SystemExit(128 + signum)
 
@@ -308,12 +310,19 @@ def _proxy(args: argparse.Namespace) -> int:
     try:
         _create(args)
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        if cli_output.is_json(args):
+            return cli_output.emit_error(exc, args=args, code="proxy_error")
         print(f"Desktop proxy: {exc}", file=sys.stderr)
         return 1
     finally:
         if old is not None:
             signal.signal(signal.SIGTERM, old)
-    print(f"Saved {args.output}")
+    cli_output.emit(
+        {"output": str(args.output)},
+        lambda: print(f"Saved {args.output}"),
+        args=args,
+        quiet_value=str(args.output),
+    )
     return 0
 
 

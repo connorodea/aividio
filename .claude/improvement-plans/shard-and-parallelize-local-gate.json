@@ -1,0 +1,47 @@
+{
+  "id": "shard-and-parallelize-local-gate",
+  "title": "Shard scripts/gate.sh across local CPU workers with native .env isolation and host Redis reuse",
+  "category": "performance",
+  "impact": "high",
+  "effort": "medium",
+  "objective": "Reduce local `scripts/gate.sh` wall time from ~80 minutes to under 15 minutes on multi-core developer hosts while eliminating .env key-leak failures, OrbStack/Docker-down failures, and accidental Modal escalations.",
+  "context": "Audit finding PERF-01: `scripts/gate.sh:62` runs 321 test files (6,200+ cases) serially in one Python process even though `scripts/gate_shards.py` already exists on main for Modal sharding. In addition, `gate.sh:11` hardcodes `DOCKER_CONTEXT=orbstack`, `:51-52` invokes `docker compose up redis` even when host Redis `:6379` is already listening, `:29-34` still auto-escalates to Modal under load despite owner rule `VS_GATE_REMOTE=0`, and missing `.env` isolation caused 13 spurious failures in Gate #4 (STATE.md:49,53).",
+  "source_of_truth": [
+    "scripts/gate.sh",
+    "scripts/gate_shards.py",
+    "tests/conftest.py",
+    "/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/gate-noenv.sh"
+  ],
+  "rules": [
+    "Preserve existing work; do not overwrite unrelated code or touch web/, macapp/, or mobile/ unless explicitly in scope.",
+    "Follow project conventions: work in a feature branch worktree under /Volumes/GDriveODEA/worktrees/video-studio/, conventional commits without Co-Authored-By, uv run ruff check + format, and VS_GATE_REMOTE=0 (no Modal, no GitHub Actions).",
+    "Never mark Done without runnable verification evidence; keep tenant isolation (cross-tenant 404) intact.",
+    "Default `VS_GATE_REMOTE=0` (Modal runs ONLY when caller explicitly passes `--remote` or `VS_GATE_REMOTE=1`).",
+    "`--post-status` must still require the full sharded suite (all tests, 0 failures, 0 errors, 0 `db_skips`), never `--fast`."
+  ],
+  "execution_steps": [
+    "Add native `.env` isolation inside `scripts/gate.sh` (pass `VS_ENV_FILE=/dev/null` or scrub `VS_*` provider key env vars and disable dotenv loading in test config, with safe restore if file-based).",
+    "Change `scripts/gate.sh` default so `VS_GATE_REMOTE` defaults to `0` and never silently escalates to Modal under high load.",
+    "Add a host Redis probe (`nc -z 127.0.0.1 6379`) mirroring the existing Postgres `:55432` check so `gate.sh` skips `docker compose up` completely when both host Postgres and host Redis are already running.",
+    "Build `scripts/local_sharded_pytest.py` reusing `scripts/gate_shards.py:split_shards` and `read_junit` to launch `VS_GATE_SHARDS` (default `min(4, max(2, ncpu // 2))`) parallel pytest subprocesses, each targeting its own isolated Postgres test DB (`video_studio_gate_s{i}`) and JUnit XML file, printing a concise per-shard summary and failing if any shard fails or has `db_skips > 0`.",
+    "Add `--fast` mode (skips `@pytest.mark.slow` / heavy ffmpeg/chromium/whisper suites, refuses `--post-status`) and `--shards N` flag to `scripts/gate.sh`.",
+    "Benchmark full sharded `scripts/gate.sh` vs serial baseline and record exact pass/fail counts and wall time in `docs/OPERATIONS.md`."
+  ],
+  "acceptance_criteria": [
+    "`scripts/gate.sh` runs cleanly with `.env` present containing live provider keys (0 leaked-key failures).",
+    "`scripts/gate.sh` succeeds when Docker/OrbStack is stopped as long as host Postgres `:55432` and host Redis `:6379` are listening.",
+    "Full sharded `scripts/gate.sh` runs all 6,200+ tests with 0 `db_skips`, 0 failures, and finishes at least 3x faster than the ~80-minute serial baseline.",
+    "`scripts/gate.sh --fast --post-status` exits non-zero (guard preventing fast tier from posting `local-gate`)."
+  ],
+  "non_goals": [
+    "Re-enabling GitHub Actions (prohibited by AGENTS.md).",
+    "Changing the Modal gate script (`scripts/modal_gate.py`)."
+  ],
+  "dependencies": [
+    "fix-flaky-cli-desktop-timeouts"
+  ],
+  "stop_conditions": [
+    "Shared filesystem temp paths in existing tests collide when two shards run concurrently (requires isolating `tmp_path` or test workdirs per shard)."
+  ],
+  "status": "proposed"
+}

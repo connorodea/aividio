@@ -117,7 +117,7 @@ def test_fonts_show_prints_one_font(console, use_client):  # noqa: F811
 
 def test_fonts_show_unknown_id_is_an_error(console, use_client, capsys):  # noqa: F811
     use_client(FakeClient(get_font=ClientError("HTTP 404: caption font not found", status=404)))
-    assert cli.main(["fonts", "show", "nope"]) == 1
+    assert cli.main(["fonts", "show", "nope"]) == 4
     assert "HTTP 404: caption font not found" in capsys.readouterr().err
 
 

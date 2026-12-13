@@ -350,6 +350,9 @@ def send_message(
     wait=false answers 202 at once, and GET .../events follows the run."""
     _require_available()
     settings = get_settings()
+    from video_studio.spend import require_spend_capacity
+
+    require_spend_capacity(db, settings, tenant_id, operation="agent.message")
     # The model call runs for up to a couple of minutes, so this request must not sit on an open transaction.
     db.commit()
     if not wait:
@@ -457,6 +460,9 @@ def answer_run(
     this route."""
     _require_available()
     settings = get_settings()
+    from video_studio.spend import require_spend_capacity
+
+    require_spend_capacity(db, settings, tenant_id, operation="agent.answer")
     db.commit()
     if not wait:
         _take_background_slot(settings.agent_max_background_runs)

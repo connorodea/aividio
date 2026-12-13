@@ -15,9 +15,10 @@ from video_studio.config import Settings, get_settings
 from video_studio.db import TERMINAL, Job, JobStatus, session_scope, utcnow
 from video_studio.pipeline import Cancelled, Providers, run_pipeline
 from video_studio.providers.base import ProviderError
+from video_studio.providers.budget import ReconcileOutcome, Reservation
 from video_studio.render import RenderError
 from video_studio.storage import DOWNLOADABLE, available_downloads, job_dir
-from video_studio.usage import CREATIVE_RENDER_KIND
+from video_studio.usage import CREATIVE_RENDER_KIND, TIMELINE_RENDER_KIND
 
 log = logging.getLogger(__name__)
 
@@ -447,6 +448,9 @@ def _claim(job_id: uuid.UUID) -> Job | None:
             audit("job.failed_defer_timeout", **deferred_timeout_audit)
         return None
     if deferred_raise is not None:
+        from video_studio.observability_metrics import record_job_deferred
+
+        record_job_deferred()
         raise JobDeferred(deferred_raise[0], deferred_seconds=deferred_raise[1])
     _emit_update(
         job_id,
@@ -850,7 +854,7 @@ def _run_scoped_studio_job(job: Job, settings: Settings, final_attempt: bool) ->
         if active.attempts != job.attempts or active.status != JobStatus.RUNNING:
             return active.status
         if active.cancel_requested and (
-            job.kind == CREATIVE_RENDER_KIND
+            job.kind in (CREATIVE_RENDER_KIND, TIMELINE_RENDER_KIND)
             or (job.kind == "studio_render" and (job.options or {}).get("named_composition_id"))
         ):
             status, error = JobStatus.CANCELLED, None
@@ -908,18 +912,27 @@ def _partial(directory) -> dict | None:
         return None
 
 
-def _job_providers(settings: Settings, template, tenant_id: uuid.UUID, opts: dict) -> Providers:
+def _job_providers(
+    settings: Settings,
+    template,
+    tenant_id: uuid.UUID,
+    opts: dict,
+    *,
+    job_id: uuid.UUID | None = None,
+) -> Providers:
     """Providers for a topic job. A Voicebox voice narrates with the tenant's own server, never another voice."""
     from video_studio.pipeline import build_providers
     from video_studio.voicebox import PREFIX, tts_for_job
 
     voice, speed, visuals = opts.get("voice"), opts.get("speed"), opts.get("visuals")
     if not (isinstance(voice, str) and voice.startswith(PREFIX)):
-        return build_providers(settings, template, voice=voice, speed=speed, visuals=visuals)
+        return build_providers(
+            settings, template, voice=voice, speed=speed, visuals=visuals, tenant_id=tenant_id, job_id=job_id
+        )
     from dataclasses import replace
 
     tts = tts_for_job(settings, tenant_id, voice, speed)
-    providers = build_providers(settings, template, visuals=visuals)
+    providers = build_providers(settings, template, visuals=visuals, tenant_id=tenant_id, job_id=job_id)
     director = providers.director
     if director is not None:
         director = replace(director, tts=lambda _voice, _speed: tts, voice=None)
@@ -986,6 +999,55 @@ def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, 
         return copy_context().run(_execute, job_id, settings, providers, final_attempt)
 
 
+def _probe_budget(reservation: Reservation, settings: Settings) -> ReconcileOutcome:
+    """Read provider state only. Never create paid work during restart reconciliation."""
+    if not reservation.provider_request_id:
+        return ReconcileOutcome(status="unknown", note="missing provider request id; operator reconciliation required")
+    if reservation.provider == "replicate" and settings.replicate_api_token:
+        from video_studio.pipeline import _replicate_client
+
+        with _replicate_client(settings) as client:
+            return client.probe_prediction(reservation.provider_request_id, price_usd=reservation.reserved_usd)
+    if reservation.provider == "fal" and settings.fal_api_key:
+        from video_studio.providers.fal import FalClient
+
+        meta = reservation.provider_meta or {}
+        if meta.get("status_url") and meta.get("response_url"):
+            try:
+                with FalClient(settings.fal_api_key) as client:
+                    result = client.run(
+                        reservation.model or "",
+                        {},
+                        resume=(reservation.provider_request_id, meta["status_url"], meta["response_url"]),
+                    )
+                return ReconcileOutcome(
+                    status="succeeded", actual_usd=reservation.reserved_usd, provider_meta={"result": result}
+                )
+            except ProviderError:
+                return ReconcileOutcome(
+                    status="unknown", note="fal outcome unconfirmed; operator reconciliation required"
+                )
+    if reservation.provider == "openrouter" and settings.openrouter_api_key:
+        import httpx
+
+        try:
+            with httpx.Client(timeout=15) as client:
+                response = client.get(
+                    "https://openrouter.ai/api/v1/generation",
+                    params={"id": reservation.provider_request_id},
+                    headers={"Authorization": f"Bearer {settings.openrouter_api_key}"},
+                )
+                response.raise_for_status()
+                cost = response.json()["data"]["total_cost"]
+            if cost is not None:
+                return ReconcileOutcome(
+                    status="succeeded", actual_usd=float(cost), note="OpenRouter generation cost recovered"
+                )
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            pass
+    return ReconcileOutcome(status="unknown", note="provider outcome unconfirmed; operator reconciliation required")
+
+
 def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, final_attempt: bool) -> JobStatus:
     job = claim(job_id)
     if job is None:
@@ -1036,7 +1098,7 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
 
     reserved_import = job.kind == "studio_import" and (job.options or {}).get(RESERVATION)
     named_render = job.kind == "studio_render" and (job.options or {}).get("named_composition_id")
-    if job.kind in {"studio_agent_edit", CREATIVE_RENDER_KIND} or reserved_import or named_render:
+    if job.kind in {"studio_agent_edit", CREATIVE_RENDER_KIND, TIMELINE_RENDER_KIND} or reserved_import or named_render:
         with _Heartbeat(job.id, job.attempts):
             return _run_scoped_studio_job(job, settings, final_attempt)
     if job.kind == "studio_drive_import":
@@ -1067,7 +1129,7 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                 template = get_template(job.template)
                 opts = job.options or {}
                 look = Look(transition=opts.get("transition", "auto"), effects=opts.get("effects", True))
-                providers = providers or _job_providers(settings, template, job.tenant_id, opts)
+                providers = providers or _job_providers(settings, template, job.tenant_id, opts, job_id=job.id)
                 if opts.get("script"):
                     providers = _with_custom_script(providers, job.options["script"])
             captions = None if uploaded or studio or dub else _caption_choice(job, settings)
@@ -1085,8 +1147,15 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
             elif uploaded:
                 summary = _run_upload_job(job, settings, directory, on_progress)
             else:
+                from video_studio.providers.budget import reconcile_job_entries
                 from video_studio.style_bible import load_active_bible, load_channel_bible
 
+                reconcile_job_entries(
+                    job.tenant_id,
+                    job.id,
+                    lambda res: _probe_budget(res, settings),
+                    stale_after_s=settings.provider_reservation_stale_seconds,
+                )
                 active_bible = (job.options or {}).get("style_bible")
                 if active_bible is None:
                     with session_scope() as db:
@@ -1110,6 +1179,8 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                     look=look,
                     voiceover=voiceover,
                     style_bible=active_bible,
+                    tenant_id=job.tenant_id,
+                    job_id=job.id,
                     **({"captions": captions} if captions is not None else {}),
                 )
             if not uploaded and not studio and not dub:

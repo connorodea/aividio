@@ -2,12 +2,15 @@
 
 # ruff: noqa: E501
 
+from functools import lru_cache
+
 TEXT = """# Video Studio
 
 > API that turns a topic or script into a narrated, captioned vertical video (1080x1920 MP4), and captions videos you upload.
 
 Base URL: {base}
-Auth: send `Authorization: Bearer <api-key>` on every /v1 request. An unknown key gets 401.
+Auth: send `Authorization: Bearer <api-key>` (or a `vs_session` cookie) on every /v1 request. An unknown key gets 401.
+Billing: unpaid workspaces receive 402 (`payment_required`) on non-auth/billing routes; self-serve signup is POST /v1/auth/signup, login is POST /v1/auth/login, plans are GET /v1/billing/plans, checkout is POST /v1/billing/checkout, and status is GET /v1/billing/status (CLI: `video-studio signup`, `video-studio login --email`, `video-studio account`, `video-studio billing status|checkout|portal`).
 Requests and responses are JSON. A 429 carries Retry-After. Another tenant's resource is 404.
 Every response includes an `X-Request-ID` header (send 8-64 ASCII letters, digits, or `._-` to correlate requests).
 
@@ -19,15 +22,21 @@ Every response includes an `X-Request-ID` header (send 8-64 ASCII letters, digit
 4. Dead-letter queue: jobs quarantined after repeated worker crashes appear in GET /v1/jobs/dead-letter (and GET /v1/jobs/dead-letter/{{id}}) and can be replayed with POST /v1/jobs/{{id}}/requeue or `video-studio dlq list|show|requeue <id> [--json] [--yes]`.
 
 Options: GET /v1/templates, GET /v1/voices, GET /v1/visuals, GET /v1/transitions, GET /v1/caption-styles.
-Review a script first: POST /v1/drafts, PATCH /v1/drafts/{{id}}, POST /v1/drafts/{{id}}/render.
+Dry-run estimate (quota, duration, provider cost): POST /v1/jobs/estimate (or `video-studio estimate` / `video-studio make --dry-run`).
+Presets & brand kits: GET/POST /v1/presets, GET/PATCH/DELETE /v1/presets/{{id}} (`video-studio presets list|create|show|update|delete`).
+Review a script first: POST /v1/scripts (`video-studio scripts create`), or POST /v1/drafts, PATCH /v1/drafts/{{id}}, POST /v1/drafts/{{id}}/render.
+Edit or translate finished captions: POST /v1/jobs/{{id}}/edits (`video-studio jobs edit`), POST /v1/jobs/{{id}}/translations (`video-studio jobs translate`).
 Caption your own video: POST /v1/uploads, then POST /v1/jobs with source_upload_id.
-Creative renders: POST /v1/creative/renders/estimate, POST /v1/creative/renders (requires Idempotency-Key; returns 202), and POST /v1/creative/batches.
+Creative renders: POST /v1/creative/renders/estimate, POST /v1/creative/renders (requires Idempotency-Key; returns 202; supports optional `chunk_frames` and `concurrency` for deterministic parallel chunk rendering), POST /v1/creative/renders/benchmark (`video-studio renders benchmark --json`), and POST /v1/creative/batches.
+Suggest clips from a transcript: POST /v1/clips/suggest (`video-studio clips suggest`).
+Voicebox & billing: `video-studio voicebox show|set|delete|test`, `video-studio billing checkout|portal`, `video-studio batches show`.
 
 ## Edit your own media
 
 POST /v1/studio/media (multipart) or POST /v1/studio/media/import (a public https url) makes a project. POST /v1/studio/projects/<id>/transcribe, then GET /v1/studio/projects/<id>/transcript gives numbered words.
 POST /v1/studio/projects/<id>/edits with a list of ops (delete_words, keep_words, move_words, remove_fillers, remove_silences ...) edits by word number and returns a diff; POST .../edits/undo takes it back. Nothing is rendered until POST .../render (or .../clips, .../cleanup, .../revoice).
 Long work is a job: GET /v1/jobs/<id> with wait_s=25 waits up to 25 s. POST .../instructions with plain words ("tighten the intro") lets the server's agent do the edit; conversational agent run events follow GET /v1/agent/conversations/{{id}}/events?after=0. POST /v1/studio/animations makes a whole animated video from a topic when the operator enabled it. Details: docs/AGENT_API.md.
+CLI: `video-studio studio` wraps every Studio and editing-workflow route (projects, folders, media, transcribe, transcript, edits, render, clips, cleanup, revoice, timeline, instructions, markers, compositions, audio-effects, animate, usage, capabilities, workflow) with `--json` output (docs/CLI.md).
 
 ## Errors
 
@@ -44,6 +53,20 @@ Validate, optimize, and export subtitles (SRT/VTT/ASS) via POST /v1/subtitles/va
 Dub a finished job via POST /v1/jobs/{{id}}/dub (per-segment TTS, duration fitting, Demucs stem split or ducking, optional voice_match requiring consent_attestation; outputs dubbed MP4 + dub_track.wav).
 CLI: `video-studio translate|subtitles|dub ... --json`.
 
+## Declarative timeline renders
+
+Fetch the v1 schema at GET /v1/schemas/render-spec/1. Validate a multi-track JSON spec (schema_version "1" or "2": video, image, audio, caption, text, shape, luma, motion clips with start_ms/in_ms/out_ms, spatial transform x/y/width/height/scale/rotation/anchor/crop/speed, overlay transition_in/transition_out, filters/LUTs, luma_matte, inline ProviderRef materialization via CostBudget, transitions, output, and optional output.destinations[]) with POST /v1/renders/validate (returns all errors with RFC 6901 JSON pointers) and estimate duration, quota and provider cost with POST /v1/renders/estimate.
+Queue a deterministic render with POST /v1/renders (supports Idempotency-Key), poll GET /v1/renders/{{id}} (?wait_s=0..30), and inspect any timestamp with GET /v1/renders/{{id}}/frame?t=<seconds> (returns image/png).
+Parameterized templates: POST/GET/PATCH/DELETE /v1/render-templates, POST /v1/render-templates/{{id}}/preview, POST /v1/render-templates/{{id}}/render, and POST /v1/render-templates/{{id}}/batch (JSON rows or CSV with typed merge variables and Idempotency-Key).
+CLI: `video-studio renders init [--preset vertical|landscape|square] [--with-fx] -o spec.json`, `renders schema [-o file]`, `renders validate <spec.json>` (exits 7 if invalid), `renders estimate <spec.json>`, `renders create <spec.json> [--idempotency-key] [--wait] [--download PATH]`, `renders show <id>`, `renders frame <id> --t SECONDS -o out.png`, and `video-studio render-templates list|create|show|update|delete|preview|render|batch` (all support `--json`).
+
+## Ingest transforms, durable Serve assets, and tenant destinations
+
+Transcode uploaded or public-HTTPS sources into CFR proxies, WAV audio, thumbnails, and contact-sheet sprites via POST /v1/ingest/transforms (protected by SSRF checks; registers durable Serve assets).
+Inspect and manage durable hosted assets (codec, dimensions, bytes, SHA-256, signed/CDN URLs, retention TTL) via GET /v1/serve/assets, GET /v1/serve/assets/{{id}}, GET /v1/serve/renders/{{id}}, and DELETE /v1/serve/assets/{{id}}.
+Configure tenant-owned encrypted delivery destinations (s3, r2, gcs, azure_blob, mux, vimeo, http_push) via POST/GET /v1/destinations, GET/PATCH/DELETE /v1/destinations/{{id}}, GET /v1/destinations/{{id}}/deliveries, GET /v1/destinations/deliveries/{{id}}, and POST /v1/destinations/deliveries/{{id}}/retry, and reference them in `RenderSpec.output.destinations[]`.
+CLI: `video-studio ingest transform`, `video-studio serve list|show|render|delete`, `video-studio destinations list|create|show|update|delete|deliveries|delivery|retry` (all support `--json` and `--yes`). Details: docs/DESTINATIONS.md.
+
 ## Webhooks
 
 POST /v1/webhooks/secret once and store the secret; it is shown one time. A job with webhook_url gets one signed POST when it finishes.
@@ -53,7 +76,7 @@ Delivery state: GET /v1/jobs/{{id}}/webhook.
 
 ## Media tools
 
-GET /v1/tools lists single-purpose media tools (video-trim, clip-merge, speed-ramp, frame-extract, extract-audio, audio-separate, color-correct, video-diff) and their parameter JSON Schemas. GET /v1/tools/<name> inspects one tool. POST /v1/tools/<name>/runs queues an async worker job (202) and persists outputs as tenant assets downloadable via GET /v1/jobs/<id>/files. CLI: `video-studio tools list|show|run [--local] [--json]`. Note: `src/video_studio/tools/` (media-processing tools) is distinct from `src/video_studio/agent/tools.py` (the conversational LLM agent's tool catalog). Details: docs/TOOLS.md.
+GET /v1/tools lists single-purpose media tools across video, image, and audio categories (video-trim, clip-merge, speed-ramp, frame-extract, extract-audio, audio-separate, color-correct, video-diff, social-resize, checkerboard, color-extract, coordinate-find, speech-bubble, image-board, bg-remove-image, bg-remove-product, bg-remove-video, video-mask, text-behind-subject, video-upscale, frame-interpolate, depth-map, pose-map, noise-remove, stem-split, vocal-remove, transcribe, tts, voice-convert, sfx-generate, beat-analyze, bg-extend, object-remove, object-remove-video, talking-photo) and their parameter JSON Schemas. GET /v1/tools/<name> inspects one tool. POST /v1/tools/<name>/runs queues an async worker job (202) and persists outputs as tenant assets downloadable via GET /v1/jobs/<id>/files. CLI: `video-studio tools list|show|run [--local] [--json]`. Paid generative tools reserve and reconcile spend via `providers/budget.py` (`CostBudget`), and declarative HTML/Canvas scene packs (`filmstyles`, `pixelfx`) render through the canonical sandboxed headless-Chromium renderer (`graphics/render.py`). Note: `src/video_studio/tools/` (media-processing tools) is distinct from `src/video_studio/agent/tools.py` (the conversational LLM agent's tool catalog). Details: docs/TOOLS.md.
 
 ## 3D modeling & camera shots (Sculta)
 
@@ -62,15 +85,21 @@ POST /v1/model3d/eval evaluates Sculta-Pipe source into GLB/PNG/SVG artifacts pl
 POST /v1/model3d/shot renders a GLB mesh with Three.js camera moves (turntable, dolly, orbit, reveal) and lighting presets (studio, dramatic, warm, cool, flat) into a deterministic MP4.
 CLI: `video-studio model3d status | eval <file.pipe> --out x.glb --render x.png --draw x.svg | shot <glb> --move turntable --seconds 6 -o shot.mp4` (all support `--json`). Details: docs/3D.md.
 
+## Budget & recovery
+
+Paid provider calls, conversational agent LLM calls, and priced Studio usage share one tenant spend ledger and optional per-plan monthly USD spend cap (`VS_SPEND_CAP_<PLAN>_MONTHLY_USD`, `VS_SPEND_CAP_MODE=warn|enforce`), while synchronous CPU-heavy endpoints (`POST /v1/model3d/eval`, `/v1/model3d/shot`) enforce per-tenant `max_concurrent_cpu_ops` returning 429 `concurrency_limit_reached` + `Retry-After`.
+API: GET /v1/account/spend, GET /v1/budget/summary, GET /v1/budget/reservations, GET /v1/budget/reservations/{{id}}, POST /v1/budget/reservations/{{id}}/reconcile.
+CLI: `video-studio account spend [--month YYYY-MM] --json`, `video-studio budget summary|list|show|reconcile` (every subcommand supports `--json`).
+
 ## CLI
 
 Install the `video-studio` CLI and configure it non-interactively with `VS_API_URL` and `VS_API_KEY` (or `video-studio login`), plus `--no-color` / `NO_COLOR=1`.
-Pass `--yes` to skip confirmation prompts on destructive or state-changing commands (`purge`, `keys revoke`, `keys rotate`, `assets delete`, `drafts delete`, `uploads delete`, `channels credential remove`, `webhooks rotate`, `publications approve`), and `--json` for raw JSON output where supported (`jobs events`, `account`, `assets list`, `clips`, `webhooks status`, `production costs`, `creative compositions/still/render`).
-Core commands: `video-studio make "<topic>"`, `video-studio watch <id>`, `video-studio jobs events <id>`, `video-studio show <id>`, `video-studio jobs`, `video-studio batch <file>`, `video-studio export <id> --preset vertical|square|landscape`, `video-studio ask "<text>"`, and `video-studio creative ...`. See docs/CLI.md.
+Pass `--yes` to skip confirmation prompts on destructive or state-changing commands (`purge`, `keys revoke`, `keys rotate`, `assets delete`, `drafts delete`, `uploads delete`, `channels credential remove`, `webhooks rotate`, `publications approve`), and `--json` for raw JSON output where supported (`jobs events`, `account`, `assets list`, `clips`, `webhooks status`, `production costs`, `creative compositions/still/render`, `renders`).
+Core commands: `video-studio make "<topic>"`, `video-studio watch <id>`, `video-studio jobs events <id>`, `video-studio show <id>`, `video-studio jobs`, `video-studio batch <file>`, `video-studio export <id> --preset vertical|square|landscape`, `video-studio ask "<text>"`, `video-studio renders init|schema|validate|estimate|create|show|frame`, and `video-studio creative ...`. See docs/CLI.md.
 
 ## MCP
 
-The MCP server (`video-studio-mcp`, stdio by default or `--http --port 8765` for Streamable HTTP) exposes tools covering videos (create_job, job_status, job_files, list_templates, list_voices, write_script, create_batch, create_experiment), drafts (create_draft, update_draft, render_draft), uploads (upload_file, list_uploads, create_caption_job), presets, clips (suggest_clips, make_clips), studio editing (upload_media, transcribe, edit_transcript, render, compose_project_sources, start_editing_workflow, wait_for_job), creative elements/renders/batches, conversational agent runs/schedules/memory, channels/publications, film director tools (create_style_bible, use_style_bible, list_film_styles, run_film_style_test, generate_film_ideas, plan_film, approve_film, revise_film, render_film, fix_film, export_film, generate_film_thumbnails, generate_film_titles, preview_shot_frame, approve_shot_frame, render_shot_from_gate), media tools (tools_list, tools_run), 3D modeling (model3d_status, model3d_eval, model3d_shot), and localization/subtitles/glossaries/dubbing (list_localize_languages, translate_job_localized, dub_job, validate_subtitles, export_subtitles, optimize_subtitles, get_glossary, upsert_glossary_terms, delete_glossary_term). Tool errors return structured JSON with `code` and `retryable`.
+The MCP server (`video-studio-mcp`, stdio by default or `--http --port 8765` for Streamable HTTP) exposes tools covering videos (create_job, job_status, job_files, list_templates, list_voices, write_script, create_batch, create_experiment), declarative timeline renders (validate_render_spec, estimate_render_spec, create_render, get_render, list_render_templates, create_render_template, get_render_template, update_render_template, delete_render_template, preview_render_template, render_from_template, batch_render_from_template), drafts (create_draft, update_draft, render_draft), uploads (upload_file, list_uploads, create_caption_job), presets, clips (suggest_clips, make_clips), studio editing (upload_media, transcribe, edit_transcript, render, compose_project_sources, start_editing_workflow, wait_for_job), creative elements/renders/batches, conversational agent runs/schedules/memory, channels/publications, film director tools (create_style_bible, use_style_bible, list_film_styles, run_film_style_test, generate_film_ideas, plan_film, approve_film, revise_film, render_film, fix_film, export_film, generate_film_thumbnails, generate_film_titles, preview_shot_frame, approve_shot_frame, render_shot_from_gate), media tools (tools_list, tools_run), 3D modeling (model3d_status, model3d_eval, model3d_shot), and localization/subtitles/glossaries/dubbing (list_localize_languages, translate_job_localized, dub_job, validate_subtitles, export_subtitles, optimize_subtitles, get_glossary, upsert_glossary_terms, delete_glossary_term). Tool errors return structured JSON with `code` and `retryable`.
 Install the `mcp` extra of the video-studio package, set VS_API_URL and VS_API_KEY, and run `video-studio-mcp`. See docs/MCP.md for the full REST-to-MCP coverage table.
 
 ## Style bibles and no-voiceover animated films
@@ -79,11 +108,26 @@ Manage versioned channel rules: POST/GET/PATCH/DELETE /v1/style-bibles, POST /v1
 List 23 built-in animation styles: GET /v1/films/styles; render side-by-side comparisons: POST /v1/films/style-test (CLI: `video-studio film styles`, `video-studio film style-test`).
 Approval-gated film workflow: POST /v1/films/ideas (with optional reference screenshot), POST /v1/films/plan (starts `awaiting_approval`), POST /v1/films/{{id}}/approve or /revise, POST /v1/films/{{id}}/render (enforces reference-frame gate unless `skip_frame_gate: true`), POST /v1/films/{{id}}/fix, POST /v1/films/{{id}}/export, POST /v1/films/{{id}}/thumbnails (3 at 1280x720, <= 3 words), POST /v1/films/{{id}}/titles (5). Shot frame gates: POST /v1/films/shots/preview, POST /v1/films/shots/<gate_id>/approve|reject|render. CLI: `video-studio film ideas|plan|approve|revise|render|fix|export|thumbnails|titles|shot`. Details: docs/FILM_WORKFLOW.md.
 
+## CLI reference and automation
+
+Agents can drive all commands via `video-studio` with global flags `--format table|json|jsonl` (`--json` is an alias for `--format json`; `jsonl` emits newline-delimited JSON for lists and streams like `watch`, `make`, and `agent events`), `--no-input` (auto when stdin is not a TTY), `--url`, `--api-key`, `--idempotency-key` (forwarded on POST-creating commands), `--timeout` (HTTP request timeout in seconds, default 30), `--quiet`, `--no-color`, `--llms` / `--llms-full` (machine-readable command manifests), and `--wait`/`--no-wait` on `make`, `batch`, and `export`. Under `--format json` / `--json` / `--format jsonl`, errors emit one JSON object to stderr with top-level `code`, `message`, `retryable`, `category`, `exitCode`, `status`, and `request_id` (plus the nested `error` envelope). Semantic exit codes: 0 ok, 1 generic, 2 usage, 3 auth (401/403), 4 not found, 5 conflict (409), 6 rate limited (429), 7 validation (422), 8 server/network (5xx or transport error), 9 timeout, 130 interrupted.
+Command groups include `ask --once --json` and `agent` (status, tools, conversations, send, events, runs, interrupt, steer, answer, actions, outcomes, trace, grants, tool-modes, memory, schedules, alerts, costs), `studio` (all 34 Studio and editing-workflow routes), `publish-adapter` (Studio publish & media compatibility adapter, drive media, publications, handoffs), `creative remote` (elements, resolve, estimate, render, batch), `renders` (init, schema, validate, estimate, create, show, frame), `render-templates` (list, create, show, update, delete, preview, render, batch), `ingest` (transform), `serve` (list, show, render, delete), `destinations` (list, create, show, update, delete, deliveries, delivery, retry), `uploads` (list, show, add --resume, put, delete), `presets`, `scripts`, `jobs list|show|edit|translate|events`, `batches show`, `clips suggest`, `voicebox`, `billing`, `estimate`, `dlq`, `tools`, `model3d`, `style-bible`, `film`, `translate`, `subtitles`, `dub`, `version --json`, and `completion bash|zsh|fish`.
+Run `video-studio --llms` (or `video-studio --llms-full`) for the Markdown command manifest, `video-studio commands --json` for the complete machine-readable catalog of every command path, argument schema, global flag, exit code, and example, or `video-studio commands --markdown` for the full Markdown reference.
+
+{cli_catalog}
+
 ## Docs
 
-Full route reference: docs/API.md. Error catalog: docs/ERRORS.md. Agent editing API: docs/AGENT_API.md. CLI reference: docs/CLI.md. MCP coverage: docs/MCP.md. Ask the operator for a copy.
+Full route reference: docs/API.md. Error catalog: docs/ERRORS.md. Agent editing API: docs/AGENT_API.md. CLI guide: docs/CLI.md. CLI reference: docs/CLI_REFERENCE.md. MCP coverage: docs/MCP.md. Ask the operator for a copy.
 """
 
 
+@lru_cache(maxsize=1)
+def _cli_catalog_section() -> str:
+    from video_studio.cli_catalog import render_llms_section
+
+    return render_llms_section()
+
+
 def render(base_url: str) -> str:
-    return TEXT.format(base=base_url.rstrip("/"))
+    return TEXT.format(base=base_url.rstrip("/"), cli_catalog=_cli_catalog_section())

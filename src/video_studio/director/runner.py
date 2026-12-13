@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import time
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -585,15 +586,32 @@ def run_director(
     config: DirectorConfig | None = None,
     until: str | None = None,
     style_bible: dict | None = None,
+    *,
+    tenant_id: uuid.UUID | None = None,
+    job_id: uuid.UUID | None = None,
 ) -> dict:
     """Run (or resume) every stage. With `until`, stop after that stage's group and return the stage summary
     (a plan-only run: brief to shot list without paying for media or rendering)."""
+    from video_studio.providers.budget import CostBudget
+
     (job_dir / "director").mkdir(parents=True, exist_ok=True)
     state = State(job_dir)
     existing_output = (job_dir / "output.mp4").exists()
     state.failed = None  # a rerun starts clean; it is set again if this run fails
     config = config or config_from(settings)
-    budget = Budget(config.max_usd, config.max_seconds)
+    ledger = (
+        CostBudget.for_job(
+            settings,
+            config.max_usd,
+            tenant_id=tenant_id,
+            job_id=job_id,
+            provider="director",
+            model=config.models.get("writer", "director"),
+        )
+        if tenant_id is not None
+        else None
+    )
+    budget = Budget(config.max_usd, config.max_seconds, ledger=ledger)
     budget.usage = list(state.usage)  # a resumed job keeps what it already spent
     director = Director(deps.chat, config, budget, cost_high_water=state.cost_high_water)
     done_before = {s: sum(WEIGHTS[x] for x in ORDER[: ORDER.index(s)]) for s in ORDER}

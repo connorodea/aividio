@@ -175,6 +175,18 @@ LIMITS = {
     "llm": Limit(10, 0.1),
 }
 
+# Unauthenticated /v1/auth/* buckets (per-IP and per-email) to prevent password brute force and email bombing.
+AUTH_LIMITS: dict[str, Limit] = {
+    "login_ip": Limit(20, 20 / 300.0),
+    "login_email": Limit(8, 8 / 300.0),
+    "signup_ip": Limit(10, 10 / 600.0),
+    "signup_email": Limit(4, 4 / 600.0),
+    "reset_request_ip": Limit(10, 10 / 600.0),
+    "reset_request_email": Limit(3, 3 / 600.0),
+    "reset_confirm_ip": Limit(10, 10 / 300.0),
+    "verify_email_ip": Limit(15, 15 / 300.0),
+}
+
 _EXPORT_PATHS = (
     re.compile(r"^/v1/jobs/[^/]+/(exports|edits|translations|dub)$"),
     re.compile(r"^/v1/drafts/[^/]+/render$"),

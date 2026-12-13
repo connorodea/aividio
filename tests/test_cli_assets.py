@@ -30,10 +30,10 @@ def test_list_empty(console, use_client):  # noqa: F811
     assert "no assets" in _out(console).lower()
 
 
-def test_list_json_prints_raw(console, use_client):  # noqa: F811
+def test_list_json_prints_raw(console, use_client, capsys):  # noqa: F811
     use_client(FakeClient(assets=[CLIP]))
     assert cli.main(["assets", "list", "--json"]) == 0
-    assert json.loads(_out(console)) == [CLIP]
+    assert json.loads(capsys.readouterr().out) == [CLIP]
 
 
 def test_upload_passes_args_through(tmp_path, console, use_client):  # noqa: F811
@@ -79,6 +79,7 @@ def test_delete_with_yes(console, use_client):  # noqa: F811
 
 
 def test_delete_confirmed_by_prompt(monkeypatch, console, use_client):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _p: "delete")
     fake = use_client(FakeClient(delete_asset={"deleted": "x.mp4"}))
     assert cli.main(["assets", "delete", "x.mp4"]) == 0
@@ -86,6 +87,7 @@ def test_delete_confirmed_by_prompt(monkeypatch, console, use_client):  # noqa: 
 
 
 def test_delete_declined_makes_no_call(monkeypatch, console, use_client):  # noqa: F811
+    monkeypatch.setattr("video_studio.cli_output.stdin_is_tty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _p: "no")
     fake = use_client(FakeClient(delete_asset={"deleted": "x.mp4"}))
     assert cli.main(["assets", "delete", "x.mp4"]) == 1
