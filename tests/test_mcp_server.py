@@ -99,6 +99,7 @@ CHANNEL_AND_PUB_TOOLS = {
     "list_publications", "get_publication", "create_publication", "update_publication", "publication_action",
     "list_commissions", "get_commission",
 }  # fmt: skip
+SCORECARD_TOOLS = {"get_scorecard", "run_scorecard", "set_scorecard_verdict"}
 FILM_TOOLS = {
     "list_style_bibles", "get_style_bible", "create_style_bible", "edit_style_bible", "use_style_bible",
     "list_film_styles", "run_film_style_test", "generate_film_ideas", "plan_film", "get_film", "approve_film",
@@ -112,16 +113,55 @@ LOCALIZE_AND_DUB_TOOLS = {
     "export_subtitles", "optimize_subtitles", "get_glossary", "upsert_glossary_terms",
     "delete_glossary_term",
 }  # fmt: skip
-RENDER_SPEC_TOOLS = {"validate_render_spec", "estimate_render_spec", "create_render", "get_render"}
+RENDER_SPEC_TOOLS = {
+    "validate_render_spec",
+    "estimate_render_spec",
+    "create_render",
+    "get_render",
+}
 RENDER_TEMPLATE_TOOLS = {
-    "create_render_template", "list_render_templates", "get_render_template", "update_render_template",
-    "delete_render_template", "preview_render_template", "render_from_template", "batch_render_from_template",
+    "list_render_templates",
+    "create_render_template",
+    "get_render_template",
+    "update_render_template",
+    "delete_render_template",
+    "preview_render_template",
+    "render_from_template",
+    "batch_render_from_template",
+}
+INGEST_SERVE_DEST_TOOLS = {
+    "create_ingest_transform",
+    "list_serve_assets",
+    "get_serve_asset",
+    "get_serve_render_assets",
+    "delete_serve_asset",
+    "list_destinations",
+    "create_destination",
+    "get_destination",
+    "delete_destination",
+    "list_destination_deliveries",
+    "retry_destination_delivery",
+}
+SOCIAL_TOOLS = {
+    "list_social_accounts", "create_social_post", "list_social_posts", "get_social_post", "submit_social_post",
+    "approve_social_post", "cancel_social_post", "schedule_social_post",
 }  # fmt: skip
-INGEST_SERVE_DESTINATION_TOOLS = {
-    "create_ingest_transform", "list_serve_assets", "get_serve_asset", "get_serve_render_assets",
-    "delete_serve_asset", "create_destination", "list_destinations", "get_destination", "delete_destination",
-    "list_destination_deliveries", "retry_destination_delivery",
-}  # fmt: skip
+AUDIO_POLISH_TOOLS = {
+    "audio_polish_capabilities",
+    "audio_polish_measure",
+    "audio_polish_normalize",
+    "audio_polish_denoise",
+    "audio_polish_waveform",
+    "audio_polish_verify",
+}
+MEDIA_LIBRARY_TOOLS = {
+    "list_library_media",
+    "upload_library_media",
+    "get_library_media",
+    "download_library_media",
+    "delete_library_media",
+    "create_job_with_library_media",
+}
 TOOLS = (
     VIDEO_TOOLS
     | DRAFT_AND_UPLOAD_TOOLS
@@ -129,13 +169,17 @@ TOOLS = (
     | CREATIVE_TOOLS
     | AGENT_TOOLS
     | CHANNEL_AND_PUB_TOOLS
+    | SCORECARD_TOOLS
     | FILM_TOOLS
     | MEDIA_TOOLS
     | MODEL3D_TOOLS
     | LOCALIZE_AND_DUB_TOOLS
     | RENDER_SPEC_TOOLS
     | RENDER_TEMPLATE_TOOLS
-    | INGEST_SERVE_DESTINATION_TOOLS
+    | INGEST_SERVE_DEST_TOOLS
+    | SOCIAL_TOOLS
+    | AUDIO_POLISH_TOOLS
+    | MEDIA_LIBRARY_TOOLS
 )
 
 

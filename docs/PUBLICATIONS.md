@@ -4,7 +4,8 @@ A publication is the durable record of one intent: put one rendered video file o
 (`docs/CHANNELS.md`). Code: `src/video_studio/publications.py`, table `publications` (migration `0023`).
 
 Status: domain layer, HTTP API (`/v1/publications`, `src/video_studio/publication_api.py`; see docs/API.md
-"Publications") and the worker loop (Celery task `video_studio.publish_due` plus the periodic pass), off by default
+"Publications"), social platforms (TikTok and Instagram Reels, `src/video_studio/social.py`; see "Social platforms"
+below) and the worker loop (Celery task `video_studio.publish_due` plus the periodic pass), off by default
 behind `VS_PUBLISHING_ENABLED`, and the `video-studio publications` CLI (below). No live YouTube upload has been made with it (blocked on the
 OAuth client, TASK-0002); every YouTube call in the tests is a fake that raises googleapiclient's real `HttpError`.
 
@@ -102,6 +103,112 @@ nothing. Polling costs 1 quota unit per channel per pass while anything is proce
 `youtube.build_metadata(..., publish_at=, contains_synthetic_media=)` adds `status.publishAt` and
 `status.containsSyntheticMedia` (YouTube's altered or synthetic content disclosure). Both are omitted when not set,
 so existing callers send the same body as before.
+
+## Quality gate
+
+A publication can be approved only for a job whose scorecard (`scorecard.json`, VS-15-007) passes for that exact
+file, and no reviewer has rejected it. A video below the bar is `needs_review` and cannot be approved or uploaded.
+Approval refuses with the reason; an upload that finds the scorecard no longer passing goes back to `awaiting_review`
+with `last_error_kind` `needs_review`. Batches and schedules create publications the same way, so they meet the same
+gate. See docs/CLI.md "Quality scorecard and publish gate".
+
+## Social platforms (TikTok, Instagram Reels)
+
+VS-07-010 adds two platforms to the same records, approval and queue. Code: `social.py` (accounts, rules, upload,
+status), `tiktok.py` (TikTok Content Posting API, direct post), `instagram.py` (Instagram Graph API, Reels),
+`social_api.py` (accounts over HTTP), `cli_social.py` (`video-studio social`), `mcp_social.py` (MCP tools).
+Migration `social_publish_01` adds `publications.platform`, `publications.post_url`, and the table
+`channel_platform_accounts`.
+
+Official APIs only (docs/MEDIA_RIGHTS.md): TikTok's Content Posting API and the Instagram Graph API's Reels publishing
+flow. No browser automation, no scraping, no unofficial endpoints.
+
+### Accounts (one per channel and platform)
+
+```bash
+video-studio social accounts connect --channel <profile id> --platform tiktok --name creator --token-file ~/tt-token.txt
+video-studio social accounts connect --channel <profile id> --platform instagram --name reelcreator \
+  --account-id 17841400000000001 --token-stdin < ~/ig-token.txt
+video-studio social accounts list --channel <profile id>
+video-studio social accounts disconnect --channel <profile id> --platform tiktok --yes
+```
+
+The token is read from a file (`chmod 600`) or stdin, never from argv. It is sealed with the tenant's key
+(`tenant_secrets`, tenant id as associated data), so another tenant's key cannot open it, and no API response
+returns it. Connecting does not call the platform: a wrong token shows up at upload time as `auth`.
+
+- **TikTok**: `account_name` is the handle (2-24 letters, digits, `.`, `_`). It builds the post URL
+  `https://www.tiktok.com/@<name>/video/<id>`. Unaudited TikTok apps can only post `SELF_ONLY`; the adapter sends
+  whatever the record says and TikTok refuses what it does not allow.
+- **Instagram Reels**: needs the numeric business account id (`--account-id`). Instagram Reels have no private mode
+  through the API, so the record must be `public`.
+
+### Posts
+
+```bash
+video-studio social post create <job id> --platform tiktok --privacy private --title "..." --next-slot
+video-studio social post create <job id> --platform instagram --privacy public --publish-at 2026-11-02T09:00:00-07:00
+video-studio social post submit <id>
+video-studio social post approve <id> --yes          # sends the metadata version and video sha256 it read
+video-studio social post schedule <id> --at 2026-11-02T09:00:00-07:00   # a change drops an earlier approval
+video-studio social post list --platform tiktok --state published
+video-studio social post cancel <id> --yes
+```
+
+| Platform | Privacy accepted | Maps to |
+|---|---|---|
+| `tiktok` | `private` | `SELF_ONLY` |
+| `tiktok` | `public` | `PUBLIC_TO_EVERYONE` |
+| `instagram` | `public` | Reels (no privacy field is sent) |
+
+`unlisted` is refused for both. Captions are the title, then the description, cut to 2200 UTF-16 units (TikTok's
+count). Tags are not sent as hashtags yet.
+
+### Scheduling queue
+
+A social record with `publish_at` waits in the same queue as YouTube until that time (`_due` in `publications.py`), then
+the worker's publish task claims it once. YouTube's `publish_at` stays YouTube's own schedule. Nothing about the queue
+is in memory, so a worker restart changes nothing: the row is still `approved`, and the next due pass sends it.
+`tests/test_social_publish.py::test_a_scheduled_post_waits_for_its_time_then_publishes_exactly_once` checks this with
+fresh calls standing in for restarted workers.
+
+### States and outcomes
+
+The record moves through the same states as YouTube. A social post goes `uploading` → `processing` when the platform
+accepts it, then the periodic pass (`social.poll`, when `VS_PUBLISHING_ENABLED=true`) asks the platform: `published`
+(with `post_url`) or `failed` (with the platform's reason). A failed status check keeps the record `processing`.
+
+| Platform answer | Record |
+|---|---|
+| Accepted (TikTok `publish_id`, Instagram media id) | `processing` |
+| Retryable (rate limit, network, 5xx before the post is made) | `approved`, retried with backoff, at most 5 attempts |
+| Unknown outcome (the publish call was sent and its answer lost, or a final TikTok chunk failed) | `reconciliation_required`, never retried automatically |
+| Permanent refusal (bad token, scope, invalid media, a rejected post) | `failed` |
+| Account changed or disconnected, or the video file changed, after approval | `awaiting_review` with a reason; nothing is sent |
+
+`resolve` is for YouTube in practice: its route accepts `[A-Za-z0-9_-]` video ids, which a TikTok publish id may not
+match. For a social post found in `reconciliation_required`, check the account by hand. If nothing was posted, resolve
+with `confirmed_absent`. If it was posted, `cancel` the record instead; never resolve it as absent, because the
+record would then be approved and sent again.
+
+Instagram's publish step is one call after the container is ready, so its outcome is known at once. TikTok's
+post is `processing` until TikTok reports `PUBLISH_COMPLETE`.
+
+### Adapters
+
+- **TikTok** (`tiktok.py`): init (`/v2/post/publish/video/init/`), chunked upload to TikTok's upload URL, status
+  (`/v2/post/publish/status/fetch/`). Status reports `publicaly_available_post_id` once complete.
+- **Instagram** (`instagram.py`, Graph API `v23.0`): create a Reels container with `upload_type=resumable`, upload
+  the bytes to the Graph upload host (no public video URL needed), wait for `status_code=FINISHED` (bounded), publish
+  with `media_publish`, then read `permalink`. Errors name Graph's numeric code, never its message.
+
+### Live verification: blocked
+
+The acceptance criteria call for a real post on a test account on each platform, recorded as evidence. That needs
+owner-held credentials that this build does not have: a TikTok developer app with the Content Posting API approved
+for `video.publish`, a TikTok test account's token, and an Instagram business account with a token that holds
+`instagram_business_content_publish`. Until a human supplies them and approves a publication, live verification is
+**blocked: needs owner credentials**. Every test here stubs the HTTP.
 
 ## Not done yet
 

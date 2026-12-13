@@ -239,6 +239,7 @@ type Publication {
   id: UUID!
   channelId: UUID!
   jobId: UUID
+  platform: String!
   state: String!
   metadata: JSON!
   metadataVersion: Int!
@@ -249,6 +250,7 @@ type Publication {
   publishAtLocal: String
   displayTimezone: String!
   externalVideoId: String
+  postUrl: String
   hasUploadSession: Boolean!
   attempts: Int!
   nextAttemptAt: DateTime
@@ -273,7 +275,7 @@ type Query {
   channels: [Channel!]!
   channel(id: UUID!): Channel!
   channelVersion(id: UUID!, version: Int!): ChannelVersion!
-  publications(channelId: UUID = null, state: String = null, limit: Int! = 100): [Publication!]!
+  publications(channelId: UUID = null, state: String = null, platform: String = null, limit: Int! = 100): [Publication!]!
   publication(id: UUID!): Publication!
   account: Account!
   agentCosts(month: String = null): AgentCosts!

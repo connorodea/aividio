@@ -288,3 +288,31 @@ the model to send that caption's present words.
 | `POST /v1/render-templates/{template_id}/preview` | none | Dry-run merge preview and RenderSpec validation is driven via the CLI (`render-templates preview`) and MCP (`preview_render_template`). |
 | `POST /v1/render-templates/{template_id}/render` | none | Stamping one deterministic render from a template is driven via the CLI (`render-templates render`) and MCP (`render_from_template`). |
 | `POST /v1/render-templates/{template_id}/batch` | none | Stamping a JSON/CSV batch of renders from a template is driven via the CLI (`render-templates batch`) and MCP (`batch_render_from_template`). |
+| `GET /v1/illustrated/styles` | none | Illustrated-explainer style profile and shot-vocabulary catalog is driven via the CLI (`illustrated styles`) and HTTP API. |
+| `GET /v1/illustrated/styles/{style_id}` | none | Illustrated-explainer style profile inspection is driven via the CLI (`illustrated style`) and HTTP API. |
+| `POST /v1/illustrated/plan` | none | Reference-profile beat planning for 16:9 illustrated explainers is driven via the CLI (`illustrated plan`) and HTTP API. |
+| `POST /v1/illustrated/validate` | none | Pre-render plan checking (sentence coverage, cue words, shot length bounds, character lock) is driven via the CLI (`illustrated validate`). |
+| `POST /v1/illustrated/character-check` | none | Structural SVG character-sheet lock and calibrated vision check are driven via the CLI (`illustrated character-check`). |
+| `POST /v1/illustrated/contact-sheet` | none | Mid-frame contact sheet preview generation is driven via the CLI (`illustrated contact-sheet`) before full render. |
+| `POST /v1/illustrated/render` | none | Per-shot cached 16:9 illustrated-explainer rendering is driven via the CLI (`illustrated render`) and HTTP API. |
+| `GET /v1/illustrated/episodes` | none | Tenant-scoped illustrated-explainer episode listing is driven via the CLI (`illustrated list`) and HTTP API. |
+| `GET /v1/illustrated/episodes/{episode_id}` | none | Tenant-scoped illustrated-explainer episode inspection is driven via the CLI (`illustrated show`) and HTTP API. |
+| `GET /v1/jobs/{job_id}/scorecard` | none | Reading a finished job's quality scorecard and publish-gate status is driven via the CLI (`scorecard show`) and MCP (`get_scorecard`). |
+| `POST /v1/jobs/{job_id}/scorecard` | none | Computing a finished job's quality scorecard against its reference profile is driven via the CLI (`scorecard run`) and MCP (`run_scorecard`). |
+| `POST /v1/jobs/{job_id}/scorecard/verdict` | none | Recording a human acceptance/rejection verdict on a quality scorecard is driven via the CLI (`scorecard verdict`) and MCP (`set_scorecard_verdict`). |
+| `GET /v1/channels/{profile_id}/platforms` | none | Listing connected social accounts for a channel is exposed via the CLI (`social accounts list`) and MCP (`list_social_accounts`). |
+| `GET /v1/channels/{profile_id}/platforms/{platform}` | none | Inspecting a channel's connected social account is exposed via the CLI (`social accounts list`) and HTTP API. |
+| `PUT /v1/channels/{profile_id}/platforms/{platform}` | none | Connecting a TikTok or Instagram Reels platform token holds credentials and stays on the CLI (`social accounts connect`) and HTTP API. |
+| `DELETE /v1/channels/{profile_id}/platforms/{platform}` | none | Disconnecting a channel's social platform account stays on the CLI (`social accounts disconnect`) and HTTP API. |
+| `GET /v1/audio-polish/capabilities` | none | Audio polish backend availability probe is exposed via the CLI (`audio capabilities`) and MCP (`audio_polish_capabilities`). |
+| `POST /v1/audio-polish/measure` | none | EBU R128 loudness measurement is exposed via the CLI (`audio measure`) and MCP (`audio_polish_measure`). |
+| `POST /v1/audio-polish/normalize` | none | Two-pass EBU R128 loudness normalization is driven via the CLI (`audio normalize`) and MCP (`audio_polish_normalize`). |
+| `POST /v1/audio-polish/denoise` | none | Process-isolated speech noise removal is driven via the CLI (`audio denoise`) and MCP (`audio_polish_denoise`). |
+| `POST /v1/audio-polish/waveform` | none | Audio-led waveform overlay MP4 rendering is driven via the CLI (`audio waveform`) and MCP (`audio_polish_waveform`). |
+| `GET /v1/audio-polish/jobs/{job_id}/verify` | none | Reading audio-polish `verify.json` loudnorm telemetry is exposed via the CLI (`audio verify`) and MCP (`audio_polish_verify`). |
+| `GET /v1/audio-polish/jobs/{job_id}/files/{filename}` | none | Binary audio-polish artifact download stays on the CLI (`audio download`) and HTTP API. |
+| `POST /v1/media` | none | Uploading reusable tenant media library assets requires human rights attestation and file bytes via the CLI (`media upload`) and MCP (`upload_library_media`). |
+| `GET /v1/media` | none | Listing reusable tenant media library assets is exposed via the CLI (`media list`) and MCP (`list_library_media`). |
+| `GET /v1/media/items/{media_id}` | none | Inspecting one reusable tenant media library asset is exposed via the CLI (`media show`) and MCP (`get_library_media`). |
+| `GET /v1/media/items/{media_id}/content` | none | Binary tenant media library download stays on the CLI (`media download`) and MCP (`download_library_media`). |
+| `DELETE /v1/media/items/{media_id}` | none | Deleting reusable tenant media library assets is driven via the CLI (`media delete`) and MCP (`delete_library_media`). |

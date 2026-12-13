@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 # Platforms with an adapter. A tenant can only store a credential for one of these.
-PLATFORMS = frozenset({"tiktok"})
+PLATFORMS = frozenset({"tiktok", "instagram"})
+PLATFORM_LABELS = {"youtube": "YouTube", "tiktok": "TikTok", "instagram": "Instagram"}
 
 _TOKEN = re.compile(r"[\x21-\x7e]{1,4096}")
 
@@ -41,10 +42,13 @@ class PublishError(Exception):
 
 @dataclass(frozen=True)
 class PublishStatus:
-    """``state`` is ``processing``, ``published`` or ``failed``; ``reason`` is a short platform code for a failure."""
+    """``state`` is ``processing``, ``published`` or ``failed``; ``reason`` is a short platform code for a failure.
+    ``post_id`` and ``post_url`` are the platform's own identifiers for a published post, when it reports them."""
 
     state: str
     reason: str | None = None
+    post_id: str | None = None
+    post_url: str | None = None
 
 
 @runtime_checkable
@@ -71,4 +75,8 @@ def publisher_for(platform: str, access_token: str, **kwargs) -> Publisher:
         from video_studio.tiktok import TikTokPublisher
 
         return TikTokPublisher(access_token, **kwargs)
+    if platform == "instagram":
+        from video_studio.instagram import InstagramPublisher
+
+        return InstagramPublisher(access_token, **kwargs)
     raise PublishError(f"unsupported publishing platform {platform!r}", kind="unsupported_platform")

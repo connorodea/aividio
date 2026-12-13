@@ -88,6 +88,14 @@ class CreateJob(_Params):
     channel_id: uuid.UUID | None = Field(default=None, description="a channel profile id; fills options left out")
     preset_id: uuid.UUID | None = Field(default=None, description="a preset id; fills options left out")
     brand_kit_id: uuid.UUID | None = Field(default=None, description="a brand kit id; fills options left out")
+    scene_media_ids: list[uuid.UUID] | None = Field(
+        default=None, min_length=1, max_length=40, description="tenant media library IDs to use as scene visuals"
+    )
+    music_media_id: uuid.UUID | None = Field(default=None, description="tenant media library music track ID")
+    logo_media_id: uuid.UUID | None = Field(default=None, description="tenant media library RGBA logo watermark ID")
+    logo_corner: Literal["top-left", "top-right", "bottom-left", "bottom-right"] = "top-right"
+    music_gain_db: float | None = Field(default=None, ge=-48.0, le=0.0, allow_inf_nan=False)
+    music_duck: bool | None = None
 
 
 class Nothing(_Params):
@@ -200,7 +208,14 @@ class EditJob(_Params):
 
 class ExportJob(_Params):
     job_id: uuid.UUID
-    preset: Literal["vertical", "square", "landscape"]
+    preset: Literal["vertical", "portrait", "portrait45", "square", "landscape"] = "vertical"
+    fps: Literal[30, 60] = 30
+    include_gif: bool = False
+    include_greenscreen_captions: bool = False
+    chroma_hex: str = Field(default="#00FF00", pattern=r"^#[0-9A-Fa-f]{6}$")
+    gif_width: int = Field(default=540, ge=64, le=1920)
+    gif_fps: int = Field(default=15, ge=1, le=30)
+    gif_max_duration_ms: int = Field(default=15_000, gt=0, le=60_000)
 
 
 class PurgeJob(_Params):
@@ -543,7 +558,21 @@ def _edit_job(c: Context, p: EditJob) -> api.JobOut:
 
 
 def _export_job(c: Context, p: ExportJob) -> api.JobOut:
-    return api.export_job(p.job_id, api.ExportRequest(preset=p.preset), c.tenant_id, c.db)
+    return api.export_job(
+        p.job_id,
+        api.ExportRequest(
+            preset=p.preset,
+            fps=p.fps,
+            include_gif=p.include_gif,
+            include_greenscreen_captions=p.include_greenscreen_captions,
+            chroma_hex=p.chroma_hex,
+            gif_width=p.gif_width,
+            gif_fps=p.gif_fps,
+            gif_max_duration_ms=p.gif_max_duration_ms,
+        ),
+        c.tenant_id,
+        c.db,
+    )
 
 
 def _cancel_job(c: Context, p: JobRef) -> api.JobOut:

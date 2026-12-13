@@ -160,7 +160,10 @@ def publication_pass() -> dict:
     for _ in range(started):
         publish_due.delay()
     changed = publications.poll_youtube(session_scope, settings.signing_secret)
-    return {"lost": len(lost), "started": started, "changed": len(changed)}
+    from video_studio import social
+
+    changed_social = social.poll(session_scope, settings.signing_secret)
+    return {"lost": len(lost), "started": started, "changed": len(changed) + len(changed_social)}
 
 
 @worker_ready.connect

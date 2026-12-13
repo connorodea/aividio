@@ -1151,9 +1151,30 @@ def run_timeline_render(ctx: Context) -> dict:
     return run(ctx)
 
 
+def run_audio_polish_normalize(ctx: Context) -> dict:
+    from video_studio.audio_polish_api import run_audio_polish_normalize as _run
+
+    return _run(ctx)
+
+
+def run_audio_polish_denoise(ctx: Context) -> dict:
+    from video_studio.audio_polish_api import run_audio_polish_denoise as _run
+
+    return _run(ctx)
+
+
+def run_audio_polish_waveform(ctx: Context) -> dict:
+    from video_studio.audio_polish_api import run_audio_polish_waveform as _run
+
+    return _run(ctx)
+
+
 RUNNERS = {
     CREATIVE_RENDER_KIND: run_creative,
     TIMELINE_RENDER_KIND: run_timeline_render,
+    "audio_polish_normalize": run_audio_polish_normalize,
+    "audio_polish_denoise": run_audio_polish_denoise,
+    "audio_polish_waveform": run_audio_polish_waveform,
     "studio_publish": run_private_publish,
     "studio_agent_edit": run_agent_edit,
     "studio_import": run_import,

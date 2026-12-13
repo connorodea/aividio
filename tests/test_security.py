@@ -186,10 +186,16 @@ def test_traversal_never_reaches_the_filesystem(client, make_tenant, data_dir):
         assert resp.status_code == 403, name
         assert "top-secret-canary" not in resp.text
 
-    for url in ("/v1/media/..%2f..%2f..%2fcanary.txt", "/v1/media/%2e%2e%2fcanary.txt", "/v1/media/..", "/v1/media/."):
+    for url in ("/v1/media/..%2f..%2f..%2fcanary.txt", "/v1/media/%2e%2e%2fcanary.txt", "/v1/media/.."):
         resp = client.get(url)
         assert resp.status_code in {403, 404}, url
         assert "top-secret-canary" not in resp.text
+
+    # RFC 3986 dot-segment normalization turns `/v1/media/.` into `/v1/media/`, which redirects to the
+    # authenticated tenant media library list endpoint (`GET /v1/media`, VS-08-006) and returns 401 without a key.
+    dot_resp = client.get("/v1/media/.")
+    assert dot_resp.status_code in {401, 403, 404}
+    assert "top-secret-canary" not in dot_resp.text
 
     assert canary.read_text() == "top-secret-canary"
 

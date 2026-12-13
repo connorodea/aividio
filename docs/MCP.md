@@ -85,7 +85,7 @@ If the API returns an explicit structured `code` field, `error.code` preserves t
 
 ## REST-to-MCP Coverage Table
 
-The server registers **196 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
+The server registers **219 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
 
 ### Videos, Jobs, Scripts, Batches & Experiments
 
@@ -294,6 +294,11 @@ The server registers **196 tools** (expanded from the original 46). Every REST r
 | `POST /v1/publications` | `create_publication` | Covered |
 | `PATCH /v1/publications/{pub_id}` | `update_publication` | Covered |
 | `POST /v1/publications/{pub_id}/{submit,approve,cancel,reconcile,resolve}` | `publication_action` | Covered |
+| `GET /v1/jobs/{job_id}/scorecard` | `get_scorecard` | Covered |
+| `POST /v1/jobs/{job_id}/scorecard` | `run_scorecard` | Covered |
+| `POST /v1/jobs/{job_id}/scorecard/verdict` | `set_scorecard_verdict` | Covered |
+| `GET /v1/channels/{profile_id}/platforms` | `list_social_accounts` | Covered (read-only; connect and disconnect stay on the CLI) |
+| `GET /v1/publications?platform=` and `POST /v1/publications/{pub_id}` (TikTok, Instagram Reels) | `create_social_post`, `list_social_posts`, `get_social_post`, `submit_social_post`, `approve_social_post`, `cancel_social_post`, `schedule_social_post` | Covered |
 | `GET /v1/commissioning/commissions` | `list_commissions` | Covered |
 | `GET /v1/commissioning/commissions/{commission_id}` | `get_commission` | Covered |
 | `GET /v1/tools` | `tools_list` | Covered |
@@ -346,10 +351,33 @@ The server registers **196 tools** (expanded from the original 46). Every REST r
 | `POST /v1/glossaries/terms` | `upsert_glossary_terms` | Covered |
 | `DELETE /v1/glossaries/terms/{src}` | `delete_glossary_term` | Covered |
 
+### Audio Polish
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/audio-polish/capabilities` | `audio_polish_capabilities` | Covered |
+| `POST /v1/audio-polish/measure` | `audio_polish_measure` | Covered |
+| `POST /v1/audio-polish/normalize` | `audio_polish_normalize` | Covered |
+| `POST /v1/audio-polish/denoise` | `audio_polish_denoise` | Covered |
+| `POST /v1/audio-polish/waveform` | `audio_polish_waveform` | Covered |
+| `GET /v1/audio-polish/jobs/{job_id}/verify` | `audio_polish_verify` | Covered |
+
+### Tenant Media Library
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/media` | `list_library_media` | Covered |
+| `POST /v1/media` | `upload_library_media` | Covered |
+| `GET /v1/media/items/{media_id}` | `get_library_media` | Covered |
+| `GET /v1/media/items/{media_id}/content` | `download_library_media` | Covered |
+| `DELETE /v1/media/items/{media_id}` | `delete_library_media` | Covered |
+| `POST /v1/jobs` (library media refs) | `create_job_with_library_media` | Covered |
+
 ### Intentionally Excluded Routes
 
 | Route family | Reason excluded from MCP |
 |---|---|
+| `PUT/DELETE /v1/channels/{id}/platforms/{platform}` | Connecting a TikTok or Instagram token is credential management: use `video-studio social accounts connect --token-file` (the token never goes through an agent or argv). |
 | `POST/GET /v1/keys*`, `POST /v1/webhooks/secret`, `PUT/DELETE /v1/channels/{id}/credential`, `GET/PUT/DELETE/POST /v1/integrations/voicebox*` | Credential, secret, and OAuth token management stays on the CLI (`video-studio keys`, `video-studio webhooks`, `video-studio youtube login`) and dashboard so agents cannot mint, rotate, or exfiltrate secrets. |
 | `POST /v1/billing/checkout`, `POST /v1/billing/portal`, `POST /v1/billing/webhook` | Human subscription checkout and Stripe inbound webhook surface. |
 | `GET /v1/media/{token}`, `GET /v1/voices/{id}/preview`, `GET /v1/caption-styles/{id}/preview.png`, `GET /v1/studio/.../previews/...`, `PUT /v1/studio/...` signed direct PUT routes | Binary media streaming and signed upload/download URLs (use `download_job_files`, `upload_media`, or `upload_file` instead). |

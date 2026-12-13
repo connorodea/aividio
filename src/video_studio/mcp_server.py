@@ -425,12 +425,69 @@ def build_server(
     def export_job(
         job_id: Annotated[str, Field(description="Succeeded topic job UUID.")],
         preset: Annotated[
-            Literal["vertical", "square", "landscape"],
-            Field(description="Target aspect ratio preset: 'vertical', 'square', or 'landscape'."),
-        ],
+            Literal["vertical", "portrait", "portrait45", "square", "landscape"],
+            Field(
+                description=(
+                    "Target aspect ratio preset: 'vertical'/'portrait' (9:16), "
+                    "'portrait45' (4:5, 1080x1350), 'square' (1:1), or 'landscape' (16:9)."
+                )
+            ),
+        ] = "vertical",
+        fps: Annotated[
+            Literal[30, 60],
+            Field(description="Output frame rate: 30 or 60 (60 fps requires a paid plan)."),
+        ] = 30,
+        include_gif: Annotated[
+            bool,
+            Field(description="Also export an animated Lanczos palette GIF (preview.gif) downloadable via job_files."),
+        ] = False,
+        include_greenscreen_captions: Annotated[
+            bool,
+            Field(description=("Also export a caption-only chroma-key MP4 (captions_greenscreen.mp4) via job_files.")),
+        ] = False,
+        chroma_hex: Annotated[
+            str,
+            Field(
+                pattern=r"^#[0-9A-Fa-f]{6}$",
+                description="Hex background color for green-screen captions (default #00FF00).",
+            ),
+        ] = "#00FF00",
+        gif_width: Annotated[
+            int,
+            Field(ge=64, le=1920, description="Even pixel width for optional preview.gif (default 540)."),
+        ] = 540,
+        gif_fps: Annotated[
+            int,
+            Field(ge=1, le=30, description="Frame rate for optional preview.gif (default 15)."),
+        ] = 15,
+        gif_max_duration_ms: Annotated[
+            int,
+            Field(gt=0, le=60_000, description="Maximum GIF duration in milliseconds (default 15000)."),
+        ] = 15_000,
     ) -> dict:
-        """Re-render a finished video job at another aspect ratio ('vertical', 'square', or 'landscape')."""
-        return make_client().export(_validate_uuid(job_id, "job_id"), preset)
+        """Re-render a finished job at another aspect ratio/fps, with optional GIF and green-screen captions."""
+        jid = _validate_uuid(job_id, "job_id")
+        if (
+            fps == 30
+            and not include_gif
+            and not include_greenscreen_captions
+            and chroma_hex == "#00FF00"
+            and gif_width == 540
+            and gif_fps == 15
+            and gif_max_duration_ms == 15_000
+        ):
+            return make_client().export(jid, preset)
+        return make_client().export_video(
+            jid,
+            preset,
+            fps=fps,
+            include_gif=include_gif,
+            include_greenscreen_captions=include_greenscreen_captions,
+            chroma_hex=chroma_hex,
+            gif_width=gif_width,
+            gif_fps=gif_fps,
+            gif_max_duration_ms=gif_max_duration_ms,
+        )
 
     @server.tool()
     def create_batch(
@@ -1689,6 +1746,34 @@ def build_server(
         )
 
     @server.tool()
+    def get_scorecard(job_id: Annotated[str, Field(description="Finished job UUID.")]) -> dict:
+        """Read a job's quality scorecard: pacing, rubric, claims, checks, defects and whether publishing is open."""
+        return make_client().scorecard(_validate_uuid(job_id, "job_id"))
+
+    @server.tool()
+    def run_scorecard(
+        job_id: Annotated[str, Field(description="Succeeded job UUID.")],
+        reference_profile_id: Annotated[
+            str | None,
+            Field(min_length=1, max_length=64, description="Reference profile id; defaults to the job's template."),
+        ] = None,
+    ) -> dict:
+        """Score a finished video against its reference profile and save scorecard.json. Failing is needs_review."""
+        return make_client().run_scorecard(_validate_uuid(job_id, "job_id"), reference_profile_id)
+
+    @server.tool()
+    def set_scorecard_verdict(
+        job_id: Annotated[str, Field(description="Finished job UUID with a scorecard.")],
+        verdict: Annotated[
+            Literal["accepted", "rejected", "pending"],
+            Field(description="A reviewer's verdict; rejected closes the publish gate."),
+        ],
+        note: Annotated[str, Field(max_length=500, description="Reason kept with the verdict.")] = "",
+    ) -> dict:
+        """Record a human verdict on a job's scorecard. Publication still needs its own approval."""
+        return make_client().scorecard_verdict(_validate_uuid(job_id, "job_id"), verdict, note)
+
+    @server.tool()
     def list_commissions(
         run_id: Annotated[str | None, Field(description="Optional commissioning run UUID filter.")] = None,
         status: Annotated[str | None, Field(description="Optional commission status filter.")] = None,
@@ -2393,6 +2478,213 @@ def build_server(
             csv_data=csv_data,
             name=name,
             strict=strict,
+            idempotency_key=idempotency_key,
+        )
+
+    from video_studio import mcp_social
+
+    mcp_social.register(server, make_client, _validate_uuid)
+
+    # ---------- Audio polish (VS-08-010) ----------
+
+    @server.tool()
+    def audio_polish_capabilities() -> dict:
+        """Report available audio polish backends (loudnorm, RNNoise, DeepFilterNet, waveform overlay)."""
+        return make_client().audio_polish_capabilities()
+
+    @server.tool()
+    def audio_polish_measure(
+        upload_id: str | None = None,
+        job_id: str | None = None,
+        target_lufs: float = -14.0,
+        true_peak_db: float = -1.5,
+        tolerance_lu: float = 1.0,
+    ) -> dict:
+        """Measure EBU R128 loudness on a tenant-owned upload or finished job (POST /v1/audio-polish/measure)."""
+        uid = _validate_uuid(upload_id, "upload_id") if upload_id else None
+        jid = _validate_uuid(job_id, "job_id") if job_id else None
+        return make_client().audio_polish_measure(
+            upload_id=uid,
+            job_id=jid,
+            target_lufs=target_lufs,
+            true_peak_db=true_peak_db,
+            tolerance_lu=tolerance_lu,
+        )
+
+    @server.tool()
+    def audio_polish_normalize(
+        upload_id: str | None = None,
+        job_id: str | None = None,
+        target_lufs: float = -14.0,
+        true_peak_db: float = -1.5,
+        tolerance_lu: float = 1.0,
+        output_format: Literal["auto", "wav", "mp4", "m4a"] = "auto",
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue two-pass EBU R128 loudness normalization (-14 LUFS +/- 1.0) on an owned upload or job."""
+        uid = _validate_uuid(upload_id, "upload_id") if upload_id else None
+        jid = _validate_uuid(job_id, "job_id") if job_id else None
+        return make_client().audio_polish_normalize(
+            upload_id=uid,
+            job_id=jid,
+            target_lufs=target_lufs,
+            true_peak_db=true_peak_db,
+            tolerance_lu=tolerance_lu,
+            output_format=output_format,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def audio_polish_denoise(
+        upload_id: str | None = None,
+        job_id: str | None = None,
+        backend: Literal["auto", "rnnoise", "deepfilternet", "fft", "nlmeans"] = "auto",
+        noise_floor_db: float = -25.0,
+        mix: float = 1.0,
+        highpass_hz: int = 80,
+        normalize: bool = True,
+        target_lufs: float = -14.0,
+        output_format: Literal["auto", "wav", "mp4", "m4a"] = "auto",
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue process-isolated speech noise removal (RNNoise / DeepFilterNet / FFT) on an owned upload or job."""
+        uid = _validate_uuid(upload_id, "upload_id") if upload_id else None
+        jid = _validate_uuid(job_id, "job_id") if job_id else None
+        return make_client().audio_polish_denoise(
+            upload_id=uid,
+            job_id=jid,
+            backend=backend,
+            noise_floor_db=noise_floor_db,
+            mix=mix,
+            highpass_hz=highpass_hz,
+            normalize=normalize,
+            target_lufs=target_lufs,
+            output_format=output_format,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def audio_polish_waveform(
+        upload_id: str,
+        background_upload_id: str | None = None,
+        background_hex: str = "#0B1020",
+        video_width: int = 1080,
+        video_height: int = 1920,
+        waveform_enabled: bool = True,
+        waveform: dict | None = None,
+        fps: Literal[24, 25, 30, 60] = 30,
+        normalize: bool = True,
+        denoise: bool = False,
+        denoise_backend: Literal["auto", "rnnoise", "deepfilternet", "fft", "nlmeans"] = "auto",
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue an audio-led 9:16 H.264/AAC MP4 render with optional waveform overlay and -14 LUFS norm."""
+        uid = _validate_uuid(upload_id, "upload_id")
+        bg_uid = _validate_uuid(background_upload_id, "background_upload_id") if background_upload_id else None
+        return make_client().audio_polish_waveform(
+            uid,
+            background_upload_id=bg_uid,
+            background_hex=background_hex,
+            video_width=video_width,
+            video_height=video_height,
+            waveform_enabled=waveform_enabled,
+            waveform=waveform,
+            fps=fps,
+            normalize=normalize,
+            denoise=denoise,
+            denoise_backend=denoise_backend,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def audio_polish_verify(job_id: str) -> dict:
+        """Read verify.json (including loudnorm telemetry) for a tenant-owned finished job."""
+        return make_client().audio_polish_verify(_validate_uuid(job_id, "job_id"))
+
+    # ---------- Tenant media library (VS-08-006) ----------
+
+    @server.tool()
+    def list_library_media(
+        category: Literal["image", "clip", "logo", "music"] | None = None,
+        tag: Annotated[str, Field(max_length=64)] | None = None,
+        q: Annotated[str, Field(max_length=200)] | None = None,
+        limit: Annotated[int, Field(ge=1, le=200)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> list[dict]:
+        """List reusable images, clips, RGBA logos, and music in this tenant's media library (GET /v1/media)."""
+        return make_client().media_items(category=category, tag=tag, q=q, limit=limit, offset=offset)
+
+    @server.tool()
+    def upload_library_media(
+        file_path: str,
+        category: Literal["image", "clip", "logo", "music"],
+        rights_attested: bool = True,
+        license_basis: Literal["customer-owned", "cleared-commercial-license", "public-domain"] = "customer-owned",
+        attested_by: Annotated[str, Field(max_length=160)] | None = None,
+        attribution: Annotated[str, Field(max_length=160)] | None = None,
+        tags: list[str] | None = None,
+        filename: Annotated[str, Field(max_length=200)] | None = None,
+    ) -> dict:
+        """Upload an image, clip, logo, or music file to the media library with rights attestation (POST /v1/media)."""
+        src = _existing_file(file_path)
+        return make_client().upload_media_item(
+            src,
+            category=category,
+            rights_attested=rights_attested,
+            license_basis=license_basis,
+            attested_by=attested_by,
+            attribution=attribution,
+            tags=tags,
+            filename=filename,
+        )
+
+    @server.tool()
+    def get_library_media(media_id: str) -> dict:
+        """Inspect one tenant media library asset, including attestation and provenance (GET /v1/media/items/{id})."""
+        return make_client().media_item(_validate_uuid(media_id, "media_id"))
+
+    @server.tool()
+    def download_library_media(media_id: str, save_to: str) -> dict:
+        """Download verified bytes of a tenant media library asset to disk (GET /v1/media/items/{id}/content)."""
+        mid = _validate_uuid(media_id, "media_id")
+        dest = _safe_save_path(save_to)
+        saved = make_client().download_media_item(mid, dest)
+        return {"media_id": mid, "path": str(saved), "size_bytes": saved.stat().st_size}
+
+    @server.tool()
+    def delete_library_media(media_id: str) -> dict:
+        """Delete a tenant media library asset from local cache and object storage (DELETE /v1/media/items/{id})."""
+        return make_client().delete_media_item(_validate_uuid(media_id, "media_id"))
+
+    @server.tool()
+    def create_job_with_library_media(
+        topic: Annotated[str, Field(min_length=3, max_length=500)],
+        template: str = "bold",
+        script: Annotated[str, Field(max_length=5000)] | None = None,
+        scene_media_ids: list[str] | None = None,
+        music_media_id: str | None = None,
+        logo_media_id: str | None = None,
+        logo_corner: Literal["top-left", "top-right", "bottom-left", "bottom-right"] | None = None,
+        music_gain_db: Annotated[float, Field(ge=-48.0, le=0.0)] | None = None,
+        music_duck: bool | None = None,
+        idempotency_key: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[!-~]+$")] | None = None,
+    ) -> dict:
+        """Queue a video job using tenant media library scenes, logo, and/or background music (POST /v1/jobs)."""
+        validated_scenes = (
+            [_validate_uuid(mid, "scene_media_ids") for mid in scene_media_ids] if scene_media_ids else None
+        )
+        validated_music = _validate_uuid(music_media_id, "music_media_id") if music_media_id else None
+        validated_logo = _validate_uuid(logo_media_id, "logo_media_id") if logo_media_id else None
+        return make_client().create_job_with_media(
+            topic,
+            template=template,
+            script=script,
+            scene_media_ids=validated_scenes,
+            music_media_id=validated_music,
+            logo_media_id=validated_logo,
+            logo_corner=logo_corner,
+            music_gain_db=music_gain_db,
+            music_duck=music_duck,
             idempotency_key=idempotency_key,
         )
 

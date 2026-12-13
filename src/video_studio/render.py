@@ -932,6 +932,7 @@ def verify_output(path: Path, tl: Timeline, tolerance_ms: int = 150) -> dict:
     return {
         "width": tl.width,
         "height": tl.height,
+        "fps": tl.fps,
         "duration_ms": duration_ms,
         "video_codec": "h264",
         "audio_codec": "aac",

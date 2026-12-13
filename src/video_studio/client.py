@@ -2339,3 +2339,377 @@ class Client:
                 headers=headers,
             )
         )
+
+    # ---------- illustrated explainer (VS-15-002) ----------
+
+    def illustrated_styles(self) -> dict:
+        """List available illustrated-explainer style profiles, shot kinds, and camera moves."""
+        return self._check(self._get("/v1/illustrated/styles"))
+
+    def illustrated_style(self, style_id: str) -> dict:
+        """Inspect one built-in illustrated-explainer style profile."""
+        return self._check(self._get(f"/v1/illustrated/styles/{quote(style_id, safe='')}"))
+
+    def illustrated_plan(self, body: dict) -> dict:
+        """Plan 16:9 illustrated-explainer beats from chapters and a ReferenceProfile."""
+        return self._check(self.http.post("/v1/illustrated/plan", json=body))
+
+    def illustrated_validate(self, body: dict) -> dict:
+        """Validate an illustrated-explainer plan (sentence coverage, cues, shot bounds, character lock)."""
+        return self._check(self.http.post("/v1/illustrated/validate", json=body))
+
+    def illustrated_character_check(self, body: dict) -> dict:
+        """Run structural SVG character lock and calibrated cross-beat vision consistency check."""
+        return self._check(self.http.post("/v1/illustrated/character-check", json=body, timeout=180))
+
+    def illustrated_contact_sheet(self, body: dict) -> dict:
+        """Render a labeled mid-frame contact sheet preview before the full render."""
+        return self._check(self.http.post("/v1/illustrated/contact-sheet", json=body, timeout=180))
+
+    def illustrated_render(self, body: dict, *, idempotency_key: str | None = None) -> dict:
+        """Render an illustrated-explainer episode with per-shot caching, vision QA, and ffprobe."""
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post("/v1/illustrated/render", json=body, headers=headers, timeout=600))
+
+    def illustrated_episodes(self) -> list[dict]:
+        """List this tenant's illustrated-explainer episodes."""
+        return self._check(self._get("/v1/illustrated/episodes"))
+
+    def illustrated_episode(self, episode_id: str) -> dict:
+        """Fetch one tenant-owned illustrated-explainer episode."""
+        return self._check(self._get(f"/v1/illustrated/episodes/{quote(episode_id, safe='')}"))
+
+    # ---------- quality scorecard (VS-15-007) ----------
+
+    def scorecard(self, job_id: str) -> dict:
+        return self._check(self._get(f"/v1/jobs/{quote(str(job_id), safe='')}/scorecard"))
+
+    def run_scorecard(self, job_id: str, reference_profile_id: str | None = None) -> dict:
+        body = {"reference_profile_id": reference_profile_id} if reference_profile_id else {}
+        return self._check(self.http.post(f"/v1/jobs/{quote(str(job_id), safe='')}/scorecard", json=body, timeout=600))
+
+    def scorecard_verdict(self, job_id: str, verdict: str, note: str = "") -> dict:
+        body = {"verdict": verdict, "note": note}
+        return self._check(self.http.post(f"/v1/jobs/{quote(str(job_id), safe='')}/scorecard/verdict", json=body))
+
+    # ---------- social publishing (VS-07-010) ----------
+
+    def social_accounts(self, channel_id: str) -> list:
+        return self._check(self._get(f"/v1/channels/{channel_id}/platforms"))
+
+    def put_social_account(self, channel_id: str, platform: str, body: dict) -> dict:
+        return self._check(self.http.put(f"/v1/channels/{channel_id}/platforms/{platform}", json=body))
+
+    def delete_social_account(self, channel_id: str, platform: str) -> dict:
+        return self._check(self.http.delete(f"/v1/channels/{channel_id}/platforms/{platform}"))
+
+    def social_posts(
+        self, channel_id: str | None = None, platform: str | None = None, state: str | None = None, limit: int = 100
+    ) -> list:
+        params: dict = {"limit": limit}
+        if channel_id:
+            params["channel_id"] = channel_id
+        if platform:
+            params["platform"] = platform
+        if state:
+            params["state"] = state
+        return self._check(self._get("/v1/publications", params=params))
+
+    # ---------- Audio polish (VS-08-010) ----------
+
+    def audio_polish_capabilities(self) -> dict:
+        """Report available audio polish backends (loudnorm, RNNoise, DeepFilterNet, showwaves)."""
+        return self._check(self.http.get("/v1/audio-polish/capabilities"))
+
+    def audio_polish_measure(
+        self,
+        *,
+        upload_id: str | None = None,
+        job_id: str | None = None,
+        target_lufs: float = -14.0,
+        true_peak_db: float = -1.5,
+        tolerance_lu: float = 1.0,
+    ) -> dict:
+        """Measure EBU R128 loudness on an owned upload or finished job."""
+        body: dict = {
+            "target_lufs": target_lufs,
+            "true_peak_db": true_peak_db,
+            "tolerance_lu": tolerance_lu,
+        }
+        if upload_id is not None:
+            body["upload_id"] = upload_id
+        if job_id is not None:
+            body["job_id"] = job_id
+        return self._check(self.http.post("/v1/audio-polish/measure", json=body))
+
+    def audio_polish_normalize(
+        self,
+        *,
+        upload_id: str | None = None,
+        job_id: str | None = None,
+        target_lufs: float = -14.0,
+        true_peak_db: float = -1.5,
+        tolerance_lu: float = 1.0,
+        output_format: str = "auto",
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue two-pass EBU R128 loudness normalization (-14 LUFS +/- 1.0) on an owned upload or job."""
+        body: dict = {
+            "target_lufs": target_lufs,
+            "true_peak_db": true_peak_db,
+            "tolerance_lu": tolerance_lu,
+            "output_format": output_format,
+        }
+        if upload_id is not None:
+            body["upload_id"] = upload_id
+        if job_id is not None:
+            body["job_id"] = job_id
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post("/v1/audio-polish/normalize", json=body, headers=headers))
+
+    def audio_polish_denoise(
+        self,
+        *,
+        upload_id: str | None = None,
+        job_id: str | None = None,
+        backend: str = "auto",
+        noise_floor_db: float = -25.0,
+        mix: float = 1.0,
+        highpass_hz: int = 80,
+        normalize: bool = True,
+        target_lufs: float = -14.0,
+        true_peak_db: float = -1.5,
+        tolerance_lu: float = 1.0,
+        output_format: str = "auto",
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue process-isolated speech noise removal on an owned upload or job."""
+        body: dict = {
+            "backend": backend,
+            "noise_floor_db": noise_floor_db,
+            "mix": mix,
+            "highpass_hz": highpass_hz,
+            "normalize": normalize,
+            "target_lufs": target_lufs,
+            "true_peak_db": true_peak_db,
+            "tolerance_lu": tolerance_lu,
+            "output_format": output_format,
+        }
+        if upload_id is not None:
+            body["upload_id"] = upload_id
+        if job_id is not None:
+            body["job_id"] = job_id
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post("/v1/audio-polish/denoise", json=body, headers=headers))
+
+    def audio_polish_waveform(
+        self,
+        upload_id: str,
+        *,
+        background_upload_id: str | None = None,
+        background_hex: str = "#0B1020",
+        video_width: int = 1080,
+        video_height: int = 1920,
+        waveform_enabled: bool = True,
+        waveform: dict | None = None,
+        fps: int = 30,
+        normalize: bool = True,
+        denoise: bool = False,
+        denoise_backend: str = "auto",
+        denoise_noise_floor_db: float = -25.0,
+        denoise_mix: float = 1.0,
+        denoise_highpass_hz: int = 80,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue an audio-led MP4 render with optional waveform overlay, denoise, and -14 LUFS loudness norm."""
+        body: dict = {
+            "upload_id": upload_id,
+            "background_hex": background_hex,
+            "video_width": video_width,
+            "video_height": video_height,
+            "waveform_enabled": waveform_enabled,
+            "fps": fps,
+            "normalize": normalize,
+            "denoise": denoise,
+            "denoise_backend": denoise_backend,
+            "denoise_noise_floor_db": denoise_noise_floor_db,
+            "denoise_mix": denoise_mix,
+            "denoise_highpass_hz": denoise_highpass_hz,
+        }
+        if background_upload_id is not None:
+            body["background_upload_id"] = background_upload_id
+        if waveform is not None:
+            body["waveform"] = waveform
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post("/v1/audio-polish/waveform", json=body, headers=headers))
+
+    def audio_polish_verify(self, job_id: str) -> dict:
+        """Read verify.json (including loudnorm telemetry) for a tenant-owned finished job."""
+        return self._check(self.http.get(f"/v1/audio-polish/jobs/{quote(str(job_id), safe='')}/verify"))
+
+    def audio_polish_download_file(self, job_id: str, filename: str, dest: Path) -> Path:
+        """Download one artifact from a tenant-owned finished audio-polish job."""
+        url = f"/v1/audio-polish/jobs/{quote(str(job_id), safe='')}/files/{quote(str(filename), safe='')}"
+        dest_path = Path(dest)
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.http.stream("GET", url) as r:
+            if r.is_error:
+                r.read()
+                self._check(r)
+            part = dest_path.with_suffix(dest_path.suffix + ".part")
+            with part.open("wb") as handle:
+                for chunk in r.iter_bytes():
+                    handle.write(chunk)
+            part.replace(dest_path)
+        return dest_path
+
+    # ---------- tenant media library (/v1/media) ----------
+
+    def media_items(
+        self,
+        *,
+        category: str | None = None,
+        tag: str | None = None,
+        q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[dict]:
+        """List ready assets in the authenticated tenant's media library (GET /v1/media)."""
+        params: dict[str, object] = {"limit": limit, "offset": offset}
+        if category is not None:
+            params["category"] = category
+        if tag is not None:
+            params["tag"] = tag
+        if q is not None:
+            params["q"] = q
+        return self._check(self._get("/v1/media", params=params))
+
+    def upload_media_item(
+        self,
+        path: Path,
+        *,
+        category: str,
+        rights_attested: bool = True,
+        license_basis: str = "customer-owned",
+        attested_by: str | None = None,
+        attested_at: str | None = None,
+        attribution: str | None = None,
+        tags: list[str] | str | None = None,
+        filename: str | None = None,
+    ) -> dict:
+        """Upload a reusable image, clip, RGBA logo, or music file via POST /v1/media."""
+        src = Path(path)
+        data: dict[str, str] = {
+            "category": category,
+            "rights_attested": "true" if rights_attested else "false",
+            "license_basis": license_basis,
+        }
+        if attested_by is not None:
+            data["attested_by"] = attested_by
+        if attested_at is not None:
+            data["attested_at"] = attested_at
+        if attribution is not None:
+            data["attribution"] = attribution
+        if tags is not None:
+            data["tags"] = ",".join(tags) if isinstance(tags, list) else str(tags)
+        if filename is not None:
+            data["filename"] = filename
+        with src.open("rb") as fh:
+            return self._check(
+                self.http.post(
+                    "/v1/media",
+                    data=data,
+                    files={"file": (filename or src.name, fh, "application/octet-stream")},
+                    timeout=300,
+                )
+            )
+
+    def media_item(self, media_id: str) -> dict:
+        """Inspect one tenant media library asset (GET /v1/media/items/{media_id})."""
+        return self._check(self._get(f"/v1/media/items/{quote(str(media_id), safe='')}"))
+
+    def download_media_item(self, media_id: str, dest: Path) -> Path:
+        """Download verified bytes of a tenant media library asset (GET /v1/media/items/{media_id}/content)."""
+        target = Path(dest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with self.http.stream("GET", f"/v1/media/items/{quote(str(media_id), safe='')}/content", timeout=300) as r:
+            if r.is_error:
+                r.read()
+                self._check(r)
+            with target.open("wb") as fh:
+                for chunk in r.iter_bytes():
+                    fh.write(chunk)
+        return target
+
+    def delete_media_item(self, media_id: str) -> dict:
+        """Delete a tenant media library asset (DELETE /v1/media/items/{media_id})."""
+        return self._check(self.http.delete(f"/v1/media/items/{quote(str(media_id), safe='')}"))
+
+    def create_job_with_media(
+        self,
+        topic: str,
+        *,
+        template: str = "bold",
+        script: str | None = None,
+        scene_media_ids: list[str] | None = None,
+        music_media_id: str | None = None,
+        logo_media_id: str | None = None,
+        logo_corner: str | None = None,
+        music_gain_db: float | None = None,
+        music_duck: bool | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue a video job referencing tenant media library scene assets, RGBA logo, and/or music bed."""
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        body: dict[str, object] = {"topic": topic, "template": template}
+        if script is not None:
+            body["script"] = script
+        if scene_media_ids:
+            body["scene_media_ids"] = list(scene_media_ids)
+        if music_media_id is not None:
+            body["music_media_id"] = music_media_id
+        if logo_media_id is not None:
+            body["logo_media_id"] = logo_media_id
+        if logo_corner is not None:
+            body["logo_corner"] = logo_corner
+        if music_gain_db is not None:
+            body["music_gain_db"] = music_gain_db
+        if music_duck is not None:
+            body["music_duck"] = music_duck
+        return self._check(self.http.post("/v1/jobs", json=body, headers=headers))
+
+    # ---------- Multi-format exports (VS-08-009) ----------
+
+    def export_video(
+        self,
+        job_id: str,
+        preset: str = "vertical",
+        *,
+        fps: int = 30,
+        include_gif: bool = False,
+        include_greenscreen_captions: bool = False,
+        chroma_hex: str = "#00FF00",
+        gif_width: int = 540,
+        gif_fps: int = 15,
+        gif_max_duration_ms: int = 15_000,
+    ) -> dict:
+        """Queue a multi-format export of a succeeded job (preset, 30/60 fps, optional GIF & green-screen captions)."""
+        body: dict[str, object] = {
+            "preset": preset,
+            "fps": fps,
+            "include_gif": include_gif,
+            "include_greenscreen_captions": include_greenscreen_captions,
+        }
+        if include_greenscreen_captions or chroma_hex != "#00FF00":
+            body["chroma_hex"] = chroma_hex
+        if include_gif or gif_width != 540:
+            body["gif_width"] = gif_width
+        if include_gif or gif_fps != 15:
+            body["gif_fps"] = gif_fps
+        if include_gif or gif_max_duration_ms != 15_000:
+            body["gif_max_duration_ms"] = gif_max_duration_ms
+        return self._check(self.http.post(f"/v1/jobs/{quote(str(job_id), safe='')}/exports", json=body))
+
+    def export_files(self, job_id: str) -> dict:
+        """Return signed download URLs and TTL for a succeeded job (including captions.vtt, GIF, green-screen)."""
+        return self._check(self._get(f"/v1/jobs/{quote(str(job_id), safe='')}/files"))

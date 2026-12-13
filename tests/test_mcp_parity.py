@@ -823,6 +823,9 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("update_publication", {"title": "New"}, "pub_id"),
         ("publication_action", {"action": "submit"}, "pub_id"),
         ("publication_action", {"pub_id": valid_uuid}, "action"),
+        ("get_scorecard", {}, "job_id"),
+        ("run_scorecard", {}, "job_id"),
+        ("set_scorecard_verdict", {"verdict": "accepted"}, "job_id"),
         ("get_commission", {}, "commission_id"),
         # Single-purpose media tools
         ("tools_run", {"inputs": {"video": valid_uuid}}, "name"),
@@ -856,6 +859,22 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("preview_render_template", {}, "template_id"),
         ("render_from_template", {}, "template_id"),
         ("batch_render_from_template", {"rows": [{"title": "Hi"}]}, "template_id"),
+        # Tenant media library
+        ("get_library_media", {}, "media_id"),
+        ("download_library_media", {"save_to": "out.png"}, "media_id"),
+        ("delete_library_media", {}, "media_id"),
+        ("create_job_with_library_media", {"topic": "Ocean Tides"}, "music_media_id"),
+        ("create_job_with_library_media", {"topic": "Ocean Tides"}, "logo_media_id"),
+        # Audio polish
+        ("audio_polish_measure", {}, "upload_id"),
+        ("audio_polish_measure", {}, "job_id"),
+        ("audio_polish_normalize", {}, "upload_id"),
+        ("audio_polish_normalize", {}, "job_id"),
+        ("audio_polish_denoise", {}, "upload_id"),
+        ("audio_polish_denoise", {}, "job_id"),
+        ("audio_polish_waveform", {}, "upload_id"),
+        ("audio_polish_waveform", {"upload_id": valid_uuid}, "background_upload_id"),
+        ("audio_polish_verify", {}, "job_id"),
     ]
 
     # Ensure every tool in mcp_server.py that calls project() or any path-parameterized validator is covered.

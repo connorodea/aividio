@@ -297,8 +297,8 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
             },
         )
 
-    # Media downloads
-    if path.startswith("/v1/media/"):
+    # Media downloads (signed /v1/media/{token}; tenant library items live under /v1/media/items/)
+    if path.startswith("/v1/media/") and not path.startswith("/v1/media/items/"):
         return httpx.Response(200, content=b"fake-media-bytes", headers={"content-type": "application/octet-stream"})
 
     # Jobs & Batches & Exports & Estimates & Scripts
@@ -458,6 +458,16 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
         )
 
     # Channels & Publications
+    if path.startswith("/v1/channels/") and "/platforms" in path:
+        acct = {
+            "channel_id": ch_obj["id"], "platform": "tiktok", "account_name": "creator", "account_id": None,
+            "connected": True, "created_at": "2026-11-06T10:00:00", "updated_at": "2026-11-06T10:00:00",
+        }  # fmt: skip
+        if method == "DELETE":
+            return httpx.Response(200, json={"channel_id": ch_obj["id"], "platform": "tiktok", "disconnected": True})
+        if path.endswith("/platforms"):
+            return httpx.Response(200, json=[acct])
+        return httpx.Response(200, json=acct)
     if path == "/v1/channels":
         return httpx.Response(200, json=[ch_obj] if method == "GET" else ch_obj)
     if path.startswith("/v1/channels/"):
@@ -833,6 +843,47 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
             },
         )
 
+    # Illustrated explainer (VS-15-002)
+    if path == "/v1/illustrated/styles":
+        return httpx.Response(
+            200,
+            json={
+                "template_id": "illustrated-explainer",
+                "canvas": [1920, 1080],
+                "styles": [{"id": "editorial-ink", "name": "Editorial Ink", "camera_pattern": ["push_in"]}],
+            },
+        )
+    if path.startswith("/v1/illustrated/styles/"):
+        return httpx.Response(200, json={"id": "editorial-ink", "name": "Editorial Ink"})
+    if path == "/v1/illustrated/plan":
+        return httpx.Response(
+            201,
+            json={"episode_id": "ep_1", "plan": {"title": "Demo"}, "plan_check": {"passed": True}},
+        )
+    if path == "/v1/illustrated/validate":
+        return httpx.Response(200, json={"passed": True, "errors": [], "warnings": []})
+    if path == "/v1/illustrated/character-check":
+        return httpx.Response(200, json={"passed": True, "vision_check": {"passed": True}})
+    if path == "/v1/illustrated/contact-sheet":
+        return httpx.Response(201, json={"episode_id": "ep_1", "contact_sheet": {"shot_count": 2}})
+    if path == "/v1/illustrated/render":
+        return httpx.Response(201, json={"episode_id": "ep_1", "receipt": {"output_mp4": "out/output.mp4"}})
+    if path == "/v1/illustrated/episodes":
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "episode_id": "ep_1",
+                    "title": "Demo",
+                    "style_profile_id": "editorial-ink",
+                    "beat_count": 2,
+                    "status": "rendered",
+                }
+            ],
+        )
+    if path.startswith("/v1/illustrated/episodes/"):
+        return httpx.Response(200, json={"episode_id": "ep_1", "metadata": {"chapters": []}})
+
     # Localization, glossaries, subtitles, dubbing
     if path == "/v1/localize/languages":
         return httpx.Response(200, json=[{"code": "es", "name": "Spanish", "script": "Latin", "rtl": False}])
@@ -1043,6 +1094,95 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
             },
         )
 
+    # Audio polish (VS-08-010)
+    if path == "/v1/audio-polish/capabilities":
+        return httpx.Response(
+            200,
+            json={
+                "ffmpeg": True,
+                "ffprobe": True,
+                "loudnorm": {"available": True, "default_target_lufs": -14.0, "default_tolerance_lu": 1.0},
+                "denoise_backends": {"fft": {"available": True, "license": "LGPL-2.1-or-later"}},
+            },
+        )
+    if path == "/v1/audio-polish/measure":
+        return httpx.Response(
+            200,
+            json={
+                "source_kind": "upload",
+                "source_id": "11111111-1111-4111-8111-111111111111",
+                "filename": "voice.wav",
+                "loudness": {"input_i_lufs": -14.1, "within_tolerance": True},
+            },
+        )
+    if path in ("/v1/audio-polish/normalize", "/v1/audio-polish/denoise", "/v1/audio-polish/waveform"):
+        return httpx.Response(202, json=job_obj)
+    if path.startswith("/v1/audio-polish/jobs/") and path.endswith("/verify"):
+        return httpx.Response(
+            200,
+            json={"loudnorm": {"target_lufs": -14.0, "measured_output_i_lufs": -14.02, "within_tolerance": True}},
+        )
+    if path.startswith("/v1/audio-polish/jobs/") and "/files/" in path:
+        return httpx.Response(200, content=b"RIFF-audio")
+
+    # Tenant media library
+    if path == "/v1/media":
+        media_doc = {
+            "media_id": "m1",
+            "tenant_id": "t1",
+            "category": "image",
+            "filename": "hero.png",
+            "object_key": "tenants/t1/media/m1/source",
+            "content_type": "image/png",
+            "canonical_ext": ".png",
+            "container": "png",
+            "size_bytes": 128,
+            "sha256": "a" * 64,
+            "width": 1080,
+            "height": 1920,
+            "duration_ms": None,
+            "has_alpha": False,
+            "video_codec": None,
+            "audio_codec": None,
+            "sample_rate": None,
+            "channels": None,
+            "tags": ["brand"],
+            "attestation": {
+                "rights_attested": True,
+                "attested_by": "Jane Doe",
+                "attested_at": "2026-12-13T00:00:00+00:00",
+                "license_basis": "customer-owned",
+                "attribution": None,
+            },
+            "provenance": {"source": "tenant-media-library", "upload_id": "m1"},
+            "created_at": "2026-12-13T00:00:00+00:00",
+        }
+        return httpx.Response(200 if method == "GET" else 201, json=[media_doc] if method == "GET" else media_doc)
+    if path.startswith("/v1/media/items/"):
+        if path.endswith("/content"):
+            return httpx.Response(200, content=b"\x89PNG\r\n\x1a\n", headers={"Content-Type": "image/png"})
+        if method == "DELETE":
+            return httpx.Response(200, json={"deleted": True, "media_id": "m1"})
+        return httpx.Response(
+            200,
+            json={
+                "media_id": "m1",
+                "tenant_id": "t1",
+                "category": "image",
+                "filename": "hero.png",
+                "object_key": "tenants/t1/media/m1/source",
+                "content_type": "image/png",
+                "canonical_ext": ".png",
+                "container": "png",
+                "size_bytes": 128,
+                "sha256": "a" * 64,
+                "tags": ["brand"],
+                "attestation": {"rights_attested": True, "license_basis": "customer-owned"},
+                "provenance": {"source": "tenant-media-library", "upload_id": "m1"},
+                "created_at": "2026-12-13T00:00:00+00:00",
+            },
+        )
+
     # Fallback for any other JSON route
     return httpx.Response(200, json={"ok": True, "path": path})
 
@@ -1070,6 +1210,7 @@ def _collect_leaf_commands(parser: argparse.ArgumentParser) -> set[str]:
 
 # (command_key, argv_builder(fixtures_dict))
 # Every argv runs with `--json` and must emit EXACTLY ONE JSON document on stdout.
+CH_ID = "55555555-5555-4555-8555-555555555555"
 SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("login", lambda f: ["login", "--url", "https://api.example", "--key", "vs_test", "--json"]),
     ("make", lambda f: ["make", "How tides work", "--no-wait", "--json"]),
@@ -1077,6 +1218,11 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("batch", lambda f: ["batch", str(f["topics"]), "--no-wait", "--json"]),
     ("clips", lambda f: ["clips", str(f["srt"]), "--json"]),
     ("export", lambda f: ["export", "j1", "--preset", "landscape", "--no-wait", "--json"]),
+    (
+        "exports create",
+        lambda f: ["exports", "create", "j1", "--preset", "portrait45", "--fps", "60", "--gif", "--no-wait", "--json"],
+    ),
+    ("exports files", lambda f: ["exports", "files", "j1", "--json"]),
     ("experiment create", lambda f: ["experiment", "create", "Tides", "--templates", "bold,minimal", "--json"]),
     (
         "experiment record",
@@ -1124,6 +1270,38 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("publications approve", lambda f: ["publications", "approve", "p1", "--yes", "--json"]),
     ("publications cancel", lambda f: ["publications", "cancel", "p1", "--json"]),
     ("publications resolve", lambda f: ["publications", "resolve", "p1", "--confirmed-absent", "--json"]),
+    ("social accounts list", lambda f: ["social", "accounts", "list", "--channel", CH_ID, "--json"]),
+    (
+        "social accounts connect",
+        lambda f: [
+            "social",
+            "accounts",
+            "connect",
+            "--channel",
+            CH_ID,
+            "--platform",
+            "tiktok",
+            "--name",
+            "creator",
+            "--token-file",
+            str(f["token"]),
+            "--json",
+        ],  # fmt: skip
+    ),
+    (
+        "social accounts disconnect",
+        lambda f: ["social", "accounts", "disconnect", "--channel", CH_ID, "--platform", "tiktok", "--yes", "--json"],
+    ),
+    ("social post create", lambda f: ["social", "post", "create", "j1", "--platform", "tiktok", "--json"]),
+    ("social post list", lambda f: ["social", "post", "list", "--platform", "tiktok", "--json"]),
+    ("social post show", lambda f: ["social", "post", "show", "p1", "--json"]),
+    ("social post submit", lambda f: ["social", "post", "submit", "p1", "--json"]),
+    ("social post approve", lambda f: ["social", "post", "approve", "p1", "--yes", "--json"]),
+    ("social post cancel", lambda f: ["social", "post", "cancel", "p1", "--yes", "--json"]),
+    (
+        "social post schedule",
+        lambda f: ["social", "post", "schedule", "p1", "--at", "2026-11-02T09:00:00-07:00", "--json"],
+    ),
     ("watch", lambda f: ["watch", "j1", "--json"]),
     ("show", lambda f: ["show", "j1", "--out", str(f["out"]), "--json"]),
     ("jobs list", lambda f: ["jobs", "list", "--json"]),
@@ -1558,6 +1736,10 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
         "budget reconcile",
         lambda f: ["budget", "reconcile", "res1", "--usd", "0.01", "--note", "confirmed", "--yes", "--json"],
     ),
+    # Quality scorecard and publish gate (VS-15-007)
+    ("scorecard show", lambda f: ["scorecard", "show", "j1", "--json"]),
+    ("scorecard run", lambda f: ["scorecard", "run", "j1", "--json"]),
+    ("scorecard verdict", lambda f: ["scorecard", "verdict", "j1", "reject", "--yes", "--json"]),
     # Self-serve auth & billing status/plans
     (
         "signup",
@@ -1635,6 +1817,49 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("render-templates preview", lambda f: ["render-templates", "preview", "tpl1", "--var", "title=Hi", "--json"]),
     ("render-templates render", lambda f: ["render-templates", "render", "tpl1", "--var", "title=Hi", "--json"]),
     ("render-templates batch", lambda f: ["render-templates", "batch", "tpl1", str(f["template_rows"]), "--json"]),
+    # Illustrated explainer
+    ("illustrated styles", lambda f: ["illustrated", "styles", "--json"]),
+    ("illustrated style", lambda f: ["illustrated", "style", "editorial-ink", "--json"]),
+    ("illustrated plan", lambda f: ["illustrated", "plan", str(f["json_obj"]), "--json"]),
+    ("illustrated validate", lambda f: ["illustrated", "validate", str(f["json_obj"]), "--json"]),
+    ("illustrated character-check", lambda f: ["illustrated", "character-check", str(f["json_obj"]), "--json"]),
+    ("illustrated contact-sheet", lambda f: ["illustrated", "contact-sheet", str(f["json_obj"]), "--json"]),
+    ("illustrated render", lambda f: ["illustrated", "render", str(f["json_obj"]), "--json"]),
+    ("illustrated list", lambda f: ["illustrated", "list", "--json"]),
+    ("illustrated show", lambda f: ["illustrated", "show", "ep_1", "--json"]),
+    # Audio polish (VS-08-010)
+    ("audio capabilities", lambda f: ["audio", "capabilities", "--json"]),
+    ("audio measure", lambda f: ["audio", "measure", "--upload-id", "11111111-1111-4111-8111-111111111111", "--json"]),
+    (
+        "audio normalize",
+        lambda f: ["audio", "normalize", "--upload-id", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    ("audio denoise", lambda f: ["audio", "denoise", "--upload-id", "11111111-1111-4111-8111-111111111111", "--json"]),
+    ("audio waveform", lambda f: ["audio", "waveform", "11111111-1111-4111-8111-111111111111", "--json"]),
+    ("audio verify", lambda f: ["audio", "verify", "22222222-2222-4222-8222-222222222222", "--json"]),
+    (
+        "audio download",
+        lambda f: [
+            "audio",
+            "download",
+            "22222222-2222-4222-8222-222222222222",
+            "output.wav",
+            "-o",
+            str(f["dl"]),
+            "--yes",
+            "--json",
+        ],
+    ),
+    # Tenant media library
+    ("media list", lambda f: ["media", "list", "--json"]),
+    (
+        "media upload",
+        lambda f: ["media", "upload", str(f["mp4"]), "--category", "clip", "--rights-attested", "--json"],
+    ),
+    ("media show", lambda f: ["media", "show", "m1", "--json"]),
+    ("media download", lambda f: ["media", "download", "m1", "-o", str(f["dl"]), "--json"]),
+    ("media delete", lambda f: ["media", "delete", "m1", "--yes", "--json"]),
+    ("media render", lambda f: ["media", "render", "Ocean Tides", "--scene-media", "m1", "--json"]),
 ]
 
 
@@ -1682,6 +1907,9 @@ def sweep_env(monkeypatch, tmp_path):
         encoding="utf-8",
     )
     cred.chmod(0o600)
+    token = tmp_path / "social-token.txt"
+    token.write_text("tt-access-token-sweep\n", encoding="utf-8")
+    token.chmod(0o600)
     json_obj = tmp_path / "req.json"
     json_obj.write_text(json.dumps({"design_id": "d1"}), encoding="utf-8")
     pipe_file = tmp_path / "part.pipe"
@@ -1715,6 +1943,7 @@ def sweep_env(monkeypatch, tmp_path):
         "out": out_dir,
         "preview": tmp_path / "preview.png",
         "dl": tmp_path / "downloaded.bin",
+        "token": token,
     }
 
 

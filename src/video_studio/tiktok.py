@@ -181,7 +181,7 @@ class TikTokPublisher:
         data = self._call(STATUS_PATH, {"publish_id": publish_id}, "check the TikTok post")
         state = data.get("status")
         if state == "PUBLISH_COMPLETE":
-            return PublishStatus("published")
+            return PublishStatus("published", post_id=_public_post_id(data))
         if state == "FAILED":
             reason = data.get("fail_reason")
             return PublishStatus("failed", reason if isinstance(reason, str) and _CODE.fullmatch(reason) else None)
@@ -259,6 +259,16 @@ class TikTokPublisher:
             kind="network",
             outcome_unknown=final,
         )
+
+
+def _public_post_id(data: dict) -> str | None:
+    """The first public post id TikTok reports for a completed post, if it is a plain number."""
+    ids = data.get("publicaly_available_post_id")
+    if isinstance(ids, list) and ids:
+        first = str(ids[0])
+        if first.isdigit() and len(first) <= 32:
+            return first
+    return None
 
 
 def _answer(resp: httpx.Response, action: str) -> dict:

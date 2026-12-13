@@ -194,6 +194,7 @@ uv run video-studio commands --json                       # machine-readable cat
 uv run video-studio drafts create "How tides work"        # script drafts: create | list | show | edit | render | delete
 uv run video-studio jobs                                  # recent jobs (also: jobs list | edit | translate; batches show)
 uv run video-studio dlq list                              # dead-letter quarantined jobs: list | show | requeue
+uv run video-studio exports create <id> --preset portrait45 --fps 60 --gif --greenscreen-captions --json  # multi-format exports: create | files (4:5, 30/60 fps, VTT, GIF, green-screen)
 uv run video-studio commissioning list                   # video concepts to review and approve (Spectanda)
 uv run video-studio styles                                # video types and AI models; styles show | make-like
 uv run video-studio watch <id> | show <id> | cancel <id>
@@ -202,6 +203,7 @@ uv run video-studio uploads list                          # source/voiceover fil
 uv run video-studio desktop proxy master.mov review.mp4 --host M1Desktop   # encode a review copy on the Mac desktop
 uv run video-studio record                                  # record yourself with Cap and send it to FilmFusion (import: record import <file>)
 uv run video-studio assets list                           # B-roll clip library: list | upload | delete
+uv run video-studio media list --json                     # tenant media library (images, clips, logos, music): list | upload | show | download | render | delete
 uv run video-studio creative --help                          # inspect and render native design files
 uv run video-studio tools list                               # single-purpose media tools: list | show | run (docs/TOOLS.md)
 uv run video-studio renders init --preset vertical -o spec.json  # declarative renders: init | schema | validate | estimate | create | show | frame
@@ -216,11 +218,15 @@ uv run video-studio fonts list                            # tenant caption fonts
 uv run video-studio webhooks secret show                  # webhook signing secret (create | show) and status <job_id>
 uv run video-studio channels list                         # channel profiles: list | show | create | edit | version | credential
 uv run video-studio publications list                     # YouTube publications: list | show | create | edit | submit | approve | cancel
+uv run video-studio social accounts list --channel <id>   # TikTok & Instagram Reels publishing: accounts | post (docs/PUBLICATIONS.md)
+uv run video-studio scorecard show <job_id> --json        # quality scorecard & publish gate: show | run | verdict
+uv run video-studio illustrated styles --json             # 16:9 illustrated explainers: styles | style | plan | validate | character-check | contact-sheet | render | list | show
 uv run video-studio style-bible list                      # versioned style bibles: create | list | show | edit | use | delete
 uv run video-studio film styles                           # no-voiceover animated films: styles | style-test | ideas | plan | approve | render | export (docs/FILM_WORKFLOW.md)
 uv run video-studio translate languages                   # 26-language caption translation and glossaries: languages | job | glossary
 uv run video-studio subtitles validate <id>               # Netflix-style subtitle QA: validate | export | optimize
 uv run video-studio dub languages                         # multi-language video dubbing: languages | create | status
+uv run video-studio audio capabilities --json             # audio polish: capabilities | measure | normalize | denoise | waveform | verify | download
 uv run video-studio model3d status                        # 3D modeling: status | eval | shot (Sculta + Three.js camera shots, see docs/3D.md)
 uv run video-studio demo                                  # end-to-end product check, PASS/FAIL table
 uv run video-studio render "Why sleep matters" --out var/demo   # one job locally, no API (needs ffmpeg, espeak-ng)

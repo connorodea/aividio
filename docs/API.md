@@ -318,6 +318,12 @@ Request body (`application/json`, required) — `JobCreate`:
 | `preset_id` | string (uuid) | no | A preset `id` from `POST /v1/presets` (`kind` `preset`; another tenant's or a brand kit's is `404`); not with `source_upload_id` (`422`). Its saved `template`, `voice`, `speed`, `visuals`, `transition`, `effects`, `caption_style`, `caption_font` and `caption_emoji` fill in whatever this request leaves out. The job copies the values and records `options.preset` = `{id, name, kind}`; later edits or deletion do not change it. An `Idempotency-Key` replay with a different `preset_id` is `409`. See [Presets and brand kits](#presets-and-brand-kits) |
 | `brand_kit_id` | string (uuid) | no | A brand kit `id` (`kind` `brand_kit`). Fills `caption_style`, `caption_font` and `caption_emoji` after the preset and before the channel; recorded as `options.brand_kit`. Same rules as `preset_id` |
 | `visuals` | string | no | `"ai"` (paid AI images, plus an AI clip for the first scenes) or `"stock"` (free Pexels/Pixabay footage, else procedural; **no paid media call is made**). Default: `"ai"` on a server whose `VS_MEDIA_PROVIDER` is `replicate` or `fal`, else `"stock"` (see `GET /v1/visuals`). Any other value is `422`; not with `source_upload_id` (`422`). `"ai"` on a server without a Replicate or fal key falls back to stock and the job's `result.warnings` says so. With the director pipeline, `"stock"` gives it no image generators. Echoed in `JobOut.options.visuals` |
+| `scene_media_ids` | string[] (uuid) | no | 1–40 tenant media library item IDs (`image`, `clip`, or `logo` from `POST /v1/media`) used in order as scene visuals; their rights attestation is written into each scene asset's timeline `provenance`. Unknown or another tenant's ID is `404`; a `music` item is `422`; not with `source_upload_id` (`422`) |
+| `music_media_id` | string (uuid) | no | A tenant media library `music` item ID from `POST /v1/media` used as the background music bed (sidechain-ducked under narration by default, with rights attestation in `provenance`). Unknown or another tenant's ID is `404`; non-`music` category is `422`; not with `source_upload_id` (`422`) |
+| `music_gain_db` | number | no | `-48`–`0` dB background music level override (default `-18.0`); requires `music_media_id` (`422` without) |
+| `music_duck` | boolean | no | Sidechain-duck the library music bed under narration (default `true`); requires `music_media_id` (`422` without) |
+| `logo_media_id` | string (uuid) | no | A tenant media library `logo` or `image` item ID from `POST /v1/media` composited as a corner RGBA watermark overlay. Unknown or another tenant's ID is `404`; non-`logo`/`image` category is `422`; not with `source_upload_id` (`422`) |
+| `logo_corner` | string | no | Watermark corner: `top-left`, `top-right` (default), `bottom-left`, or `bottom-right`; non-default values require `logo_media_id` (`422` without) |
 
 Caption options are echoed in `JobOut.options` (`caption_style`, `caption_font`, `caption_emoji`) and recorded in
 the job's `timeline.json` (`caption_preset`, and `caption_font` with the font copied into the job directory, so a
@@ -1890,20 +1896,49 @@ Body (all optional): `name`; `config`, the whole config, which replaces the stor
 
 Jobs made from it keep the values they copied. Responses: `200` the deleted `PresetOut`; `404`.
 
+## Quality scorecard (VS-15-007)
+
+`scorecard.json` for each finished job (`video_studio/scorecard.py`, `video_studio/scorecard_api.py`). CLI:
+`video-studio scorecard`. Tenant-scoped: another tenant's job is `404`.
+
+### `GET /v1/jobs/{job_id}/scorecard`
+
+Returns the saved scorecard with `publish_gate` (`open`, `reason`). `404` until one is made.
+
+### `POST /v1/jobs/{job_id}/scorecard`
+
+Body: `{"reference_profile_id": "bold"}` (optional, default the job's template). Measures the succeeded job's
+`output.mp4` against that tenant's reference profile and saves it. `409` for a job that has not succeeded or whose
+file is gone. Returns the scorecard.
+
+### `POST /v1/jobs/{job_id}/scorecard/verdict`
+
+Body: `{"verdict": "accepted" | "rejected" | "pending", "note": "..."}`. Records a person's verdict on the current
+scorecard. `rejected` closes the publish gate. `409` with no scorecard.
+
+A scorecard has `status` (`pass` or `needs_review`), `output_sha256`, `reference`, `bar` (the derived pace band and
+the director thresholds), `measured`, `pacing` (each check with `measured`, `band`, `reference` and `passed`; `passed`
+is `null` when the reference cannot give that check a band), `rubric`, `claims`, `final_qa`, `numeric`, `technical`,
+`defects` (plain-language reasons) and `human_verdict`.
+
+Publication approval (`POST /v1/publications/{id}/approve`) answers `409` while the gate is closed: no scorecard, a
+scorecard for another file, `needs_review`, or a rejected verdict. The reason is in the response detail.
+
 ## Publications
 
 A publication is the reviewed intent to put one finished job's `output.mp4` on one channel profile. Nothing here
 uploads: the worker (`VS_PUBLISHING_ENABLED=true`) claims `approved` rows. CLI: `video-studio publications`. States and recovery rules:
 [docs/PUBLICATIONS.md](PUBLICATIONS.md). All routes are tenant-scoped; another tenant's id is `404`.
-`PublicationOut` has `id`, `channel_id`, `job_id`, `state`, `metadata` (title, description, tags, privacy, kind,
+`PublicationOut` has `id`, `channel_id`, `job_id`, `platform` (`youtube`, `tiktok` or `instagram`), `state`, `metadata` (title, description, tags, privacy, kind,
 disclosures, `destination_channel_id`, `channel_version`), `metadata_version`, `artifact_sha256`,
 `approved_metadata_version`, `approved_at`, `publish_at` (UTC), `publish_at_local` (channel time zone),
-`display_timezone`, `external_video_id`, `has_upload_session` (the session URI itself is never returned),
+`display_timezone`, `external_video_id` (YouTube video id, or the TikTok publish id / Instagram media id), `post_url` (set when a social post is live), `has_upload_session` (the session URI itself is never returned),
 `attempts`, `next_attempt_at`, `last_error`, `last_error_kind`, `created_at`, `updated_at`.
 
 ### `POST /v1/publications`
 
-Body: `{"job_id": uuid, "channel_id": uuid?, "title"?, "description"?, "tags"?, "privacy": "private"|"unlisted"|"public" (default private), "publish_at": RFC 3339?, "next_slot": bool?}`.
+Body: `{"job_id": uuid, "platform": "youtube"|"tiktok"|"instagram" (default youtube), "channel_id": uuid?, "title"?, "description"?, "tags"?, "privacy": "private"|"unlisted"|"public" (default private), "publish_at": RFC 3339?, "next_slot": bool?}`.
+A social platform needs its account connected to the channel first (see "Social platforms" below); TikTok takes `private` or `public`, Instagram takes `public` only.
 `channel_id` defaults to the job's channel. Title, description and tags default to the job's `metadata.json`, else
 the topic; the channel's `description_notice` and synthetic-media setting are applied. `next_slot` schedules at the
 channel's next cadence slot. Responses: `201` draft; `404` job or channel not found; `409` job not succeeded or
@@ -1913,7 +1948,7 @@ on this channel already exists (`detail.existing_id`); `422` no channel, `publis
 
 ### `GET /v1/publications`
 
-Newest first. Query: `channel_id`, `state`, `limit` (1–500, default 100).
+Newest first. Query: `channel_id`, `state`, `platform`, `limit` (1–500, default 100).
 
 ### `GET /v1/publications/{pub_id}`
 
@@ -2241,22 +2276,29 @@ curl -s -X POST "$BASE/v1/jobs/$JOB_ID/translations" \
 
 ### `POST /v1/jobs/{job_id}/exports`
 
-Re-render a **succeeded** job at another aspect ratio as a new child job. The script, visuals and narration are
-reused; visuals are re-cropped and captions keep their style.
+Re-render a **succeeded** job at another aspect ratio and/or frame rate as a new child job, with optional animated GIF preview and chroma-key green-screen captions-only MP4. The script, visuals and narration are reused; visuals are re-cropped and captions keep their style.
 
 Request body:
 
 | field | type | notes |
 |---|---|---|
-| `preset` | string | `vertical` (1080×1920), `square` (1080×1080) or `landscape` (1920×1080) |
+| `preset` | string | `vertical` / `portrait` (1080×1920), `portrait45` (1080×1350, 4:5), `square` (1080×1080) or `landscape` (1920×1080); default `vertical` |
+| `fps` | integer | `30` (default) or `60` (`60` fps requires a paid plan — `pro` or `business`; `free` plan receives `403 Forbidden`) |
+| `include_gif` | boolean | Optional (default `false`): also render an animated Lanczos palette GIF (`preview.gif`) |
+| `gif_width` | integer | Even pixel width for `preview.gif` (`64`–`1920`, default `540`) |
+| `gif_fps` | integer | Frame rate for `preview.gif` (`1`–`30`, default `15`) |
+| `gif_max_duration_ms` | integer | Maximum GIF duration in ms (`1`–`60000`, default `15000`) |
+| `include_greenscreen_captions` | boolean | Optional (default `false`): also render a caption-only chroma-key MP4 (`captions_greenscreen.mp4`) |
+| `chroma_hex` | string | Solid `#RRGGBB` chroma background color for `captions_greenscreen.mp4` (default `#00FF00`) |
 
-Responses: `202` with the child `JobOut` (`source_job_id` = the parent), `404` (not your job), `409` (parent not
-succeeded), `422` (unknown preset), `429` (concurrency limit, quota or rate limit — see
+Responses: `202` with the child `JobOut` (`source_job_id` = the parent), `403` (60 fps requested on `free` plan), `404` (not your job), `409` (parent not
+succeeded), `422` (unknown preset or invalid option), `429` (concurrency limit, quota or rate limit — see
 [Concurrency limit](#concurrency-limit)).
 
 ```bash
 curl -X POST localhost:8080/v1/jobs/$JOB_ID/exports -H "Authorization: Bearer $KEY" \
-     -H 'Content-Type: application/json' -d '{"preset":"square"}'
+     -H 'Content-Type: application/json' \
+     -d '{"preset":"portrait45","fps":60,"include_gif":true,"include_greenscreen_captions":true}'
 ```
 
 ### `POST /v1/jobs/{job_id}/purge`
@@ -2281,7 +2323,9 @@ Responses: `200` — `DownloadLinks`; `422` — validation error.
 | `expires_in` | integer | Seconds the signed links remain valid |
 | `files` | object | Maps a file name to its signed `GET /v1/media/{token}` URL |
 
-Every job has `output.mp4`, `captions.srt` and `timeline.json`. Medical/peptide videos made with the research
+Every job has `output.mp4`, `captions.srt`, `captions.vtt` (WebVTT) and `timeline.json`. Export jobs with
+`include_gif: true` also include `preview.gif` (`image/gif`), and export jobs with `include_greenscreen_captions: true`
+also include `captions_greenscreen.mp4` (`video/mp4`, chroma-key caption-only render). Medical/peptide videos made with the research
 guardrails (docs/research/README.md) also have `research.json` (the fact sheet: claims, sources, evidence levels,
 FDA status), `verification.json` (the verifier report per sentence, and token usage and cost per step) and
 `description.txt` (title, disclaimer, regulatory status and every source with its URL, for a post description).
@@ -2360,6 +2404,61 @@ and `reason` says why), `low` (total weight <= 1), `medium` (<= 2.5) or `high`. 
 
 Parameters: query `half_life_days` (number, > 0, <= 365, default 30).
 
+### `POST /v1/media`
+
+Upload a reusable image (`PNG`, `JPEG`, `WebP`), video clip (`MP4`, `MOV`, `WebM`, `MKV`), RGBA logo (`PNG`, `WebP`), or background music track (`WAV`, `MP3`, `M4A`, `FLAC`) to the authenticated tenant's media library. Files are validated by magic bytes plus Pillow (<= 4096 px, <= 25 MP) or isolated `ffprobe`, stored under the strict UUID-only tenant object key `tenants/<tenant_id>/media/<media_id>/source` (synced to configured S3-compatible object storage), and gated by per-plan file-size (`413`), duration (`422`), item-count (`429`), and total tenant library storage (`429`) limits.
+
+Parameters: `Authorization` header; `multipart/form-data` fields:
+- `file` (file, required): media bytes
+- `category` (string, required): `image`, `clip`, `logo`, or `music`
+- `rights_attested` (boolean, required): must be `true` (`422` otherwise)
+- `license_basis` (string, optional, default `"customer-owned"`): `customer-owned`, `cleared-commercial-license`, or `public-domain`
+- `attested_by` (string, optional): principal attesting rights (defaults to the authenticated API key or user; empty string is `422`)
+- `attested_at` (string, optional): ISO-8601 timezone-aware timestamp (defaults to UTC now; naive timestamp is `422`)
+- `attribution` (string, optional): author/credit string stored in provenance
+- `tags` (string, optional): comma-separated tags for reuse lookup
+- `filename` (string, optional): display filename override
+
+Responses: `201` — `MediaItemOut` (includes `media_id`, `object_key`, `sha256`, media dimensions/duration/codecs, `attestation`, and canonical `provenance`); `413` — exceeds plan file-size limit; `422` — missing/invalid rights attestation or invalid media; `429` — exceeds plan item-count or total storage quota.
+
+```bash
+curl -s -X POST "$BASE/v1/media" -H "Authorization: Bearer $KEY" \
+  -F file=@brand-logo.png -F category=logo -F rights_attested=true \
+  -F license_basis=customer-owned -F attested_by="Jane Doe" -F tags="brand,watermark"
+```
+
+### `GET /v1/media`
+
+List ready items in the authenticated tenant's media library, newest first.
+
+Parameters: `Authorization` header; optional query `category` (`image`, `clip`, `logo`, `music`), `tag`, `q` (filename substring), `limit` (1–200, default 50), `offset` (>= 0, default 0).
+
+Responses: `200` — array of `MediaItemOut`.
+
+### `GET /v1/media/items/{media_id}`
+
+Inspect one owned media library asset, including its `object_key`, `sha256`, `attestation`, and `provenance`.
+
+Parameters: `Authorization` header; path `media_id` (uuid).
+
+Responses: `200` — `MediaItemOut`; `404` — unknown, deleted, or another tenant's asset.
+
+### `GET /v1/media/items/{media_id}/content`
+
+Download the verified original bytes of an owned media library asset (checking stored SHA-256 and recovering from object storage on cold local cache).
+
+Parameters: `Authorization` header; path `media_id` (uuid).
+
+Responses: `200` — media bytes with verified `Content-Type`; `404` — unknown, deleted, tampered, or another tenant's asset.
+
+### `DELETE /v1/media/items/{media_id}`
+
+Soft-delete an owned media library asset, unlink its local cached file, and purge its `tenants/<tenant_id>/media/<media_id>/` prefix from object storage.
+
+Parameters: `Authorization` header; path `media_id` (uuid).
+
+Responses: `200` — `{"deleted": true, "media_id": "<uuid>"}`; `404` — unknown, already deleted, or another tenant's asset.
+
 ### `GET /v1/media/{token}`
 
 Download one artifact. `token` is the signed token at the end of a files URL; no
@@ -2390,6 +2489,39 @@ Responses: `200` — GraphQL result; `401` — missing or invalid key; `429` —
 
 The same endpoint for read-only queries passed as `?query=...` (charged to the `read`
 bucket). Mutations are refused over GET. Needs the `Authorization` header.
+
+
+## Social platforms (TikTok, Instagram Reels)
+
+Each channel can hold one TikTok account and one Instagram account (VS-07-010). Posts to them use the same records,
+review, dedupe and worker as YouTube; `platform` on the record says where it goes. Official APIs only: TikTok Content
+Posting API and Instagram Graph API (Reels). No browser automation. See [docs/PUBLICATIONS.md](PUBLICATIONS.md#social-platforms-tiktok-instagram-reels).
+
+### `GET /v1/channels/{profile_id}/platforms`
+
+List the channel's connected social platform accounts. Never returns a token.
+
+### `GET /v1/channels/{profile_id}/platforms/{platform}`
+
+Inspect one connected social platform account (`tiktok` or `instagram`); `404` if not connected or cross-tenant.
+
+### `PUT /v1/channels/{profile_id}/platforms/{platform}`
+
+Body: `{"account_name": str, "account_id"?: str, "access_token": str}`. Connects or replaces the channel's social
+platform account. `account_name` is the public handle (TikTok `@name`, 2–24 letters, digits, `.` or `_`; Instagram
+username). `account_id` is required for Instagram (the numeric business account id) and refused for TikTok. The token
+is sealed with the tenant's key; a refusal never echoes it. `422` for a bad handle, id or token.
+
+### `DELETE /v1/channels/{profile_id}/platforms/{platform}`
+
+Disconnects the channel's social platform account. Approved posts then fail at upload (`last_error_kind: destination_changed`)
+until you reconnect.
+
+`platform` is `tiktok` or `instagram` on these routes; anything else is `422`. Another tenant's channel is `404` on
+every route, and no route here returns a token.
+
+Connecting is a credential operation: use the CLI (`video-studio social accounts connect --token-file`), not an agent
+tool. Nothing in this API checks the token with the platform at connect time; a bad token fails at upload (`auth`).
 
 ## GraphQL
 
@@ -3178,3 +3310,87 @@ Merge typed `{{merge}}` variables into an owned template and enqueue one determi
 ### `POST /v1/render-templates/{template_id}/batch`
 
 Stamp JSON `rows[]` or `csv` text (1–100 rows) through an owned render template and enqueue one `timeline_render` job per valid row (`202 Accepted`; supports `Idempotency-Key`, `409` on key mismatch, `429` when batch exceeds quota, `404` cross-tenant).
+
+## Illustrated explainer (VS-15-002)
+
+Tenant-scoped 16:9 (1920x1080) hand-drawn illustrated-explainer planning, validation, character consistency check, contact-sheet preview, and per-shot cached rendering. CLI: `video-studio illustrated`. See [docs/illustrate.md](illustrate.md).
+
+### `GET /v1/illustrated/styles`
+
+List available illustrated-explainer style profiles, shot kinds, and camera moves.
+
+### `GET /v1/illustrated/styles/{style_id}`
+
+Inspect one built-in illustrated-explainer style profile (`404` if unknown).
+
+### `POST /v1/illustrated/plan`
+
+Plan 16:9 illustrated-explainer beats from episode chapters and a VS-15-001 `ReferenceProfile`.
+
+### `POST /v1/illustrated/validate`
+
+Validate an illustrated-explainer plan against sentence coverage, cue words, shot length bounds, and character lock.
+
+### `POST /v1/illustrated/character-check`
+
+Run structural SVG character-sheet lock and calibrated cross-beat vision consistency checks.
+
+### `POST /v1/illustrated/contact-sheet`
+
+Render a labeled mid-frame contact sheet preview before committing to a full render.
+
+### `POST /v1/illustrated/render`
+
+Render an illustrated-explainer episode with per-shot immutable caching, vision QA, and ffprobe verification (supports `Idempotency-Key`).
+
+### `GET /v1/illustrated/episodes`
+
+List this tenant's rendered illustrated-explainer episodes.
+
+### `GET /v1/illustrated/episodes/{episode_id}`
+
+Fetch one tenant-owned illustrated-explainer episode (`404` for unknown or cross-tenant IDs).
+
+## Audio polish
+
+### `GET /v1/audio-polish/capabilities`
+
+Report available audio polish engines on this server: FFmpeg/FFprobe availability, EBU R128 loudnorm defaults (`-14.0 LUFS`, `±1.0 LU`, `-1.5 dBTP`), waveform overlay options, and process-isolated speech denoise backends (`rnnoise` BSD-3-Clause, `deepfilternet` MIT/Apache-2.0, `fft` LGPL, `nlmeans` LGPL).
+
+Responses: `200` — capabilities JSON object; `401` — unauthorized.
+
+### `POST /v1/audio-polish/measure`
+
+Measure EBU R128 integrated loudness (`input_i_lufs`, `input_true_peak_dbtp`, `input_lra_lu`, `is_silent`, `within_tolerance`) on a tenant-owned ready upload (`upload_id`) or succeeded job (`job_id`) in a bounded CPU slot.
+
+Responses: `200` — loudness measurement; `404` — unknown or cross-tenant upload/job; `409` — upload not ready or job not succeeded; `422` — validation error or unreadable media; `429` — CPU concurrency limit reached.
+
+### `POST /v1/audio-polish/normalize`
+
+Queue two-pass EBU R128 loudness normalization (default `-14.0 LUFS ± 1.0 LU`, `-1.5 dBTP`) on a tenant-owned ready upload (`upload_id`) or succeeded job (`job_id`). Produces normalized media (`output.wav` / `output.mp4` / `output.m4a`) and `verify.json` containing the FFmpeg `loudnorm` measurement. Supports `Idempotency-Key`.
+
+Responses: `202` — `JobOut`; `404` — unknown or cross-tenant upload/job; `409` — upload not ready, job not succeeded, or idempotency conflict; `422` — validation error.
+
+### `POST /v1/audio-polish/denoise`
+
+Queue process-isolated speech noise removal (`backend`: `auto`, `rnnoise` BSD-3-Clause via FFmpeg `arnndn`, `deepfilternet` MIT/Apache-2.0 via isolated `deepFilter`/`python -I`, `fft` via `afftdn`, or `nlmeans` via `anlmdn`) with optional post-denoise `-14 LUFS` normalization (`normalize: true`) and `verify.json`. Supports `Idempotency-Key`.
+
+Responses: `202` — `JobOut`; `404` — unknown or cross-tenant upload/job; `409` — not ready/succeeded or idempotency conflict; `422` — validation error; `503` — explicitly requested backend unavailable on this server.
+
+### `POST /v1/audio-polish/waveform`
+
+Queue an audio-led H.264/AAC MP4 render (default `1080x1920@30fps`) from a tenant-owned audio upload (`upload_id`), with optional `waveform_enabled` (`showwaves` overlay over solid `background_hex` or tenant-owned image/video `background_upload_id`), optional process-isolated denoise, and `-14 LUFS` loudness normalization recorded in `verify.json`. Supports `Idempotency-Key`.
+
+Responses: `202` — `JobOut`; `404` — unknown or cross-tenant audio/background upload; `409` — upload not ready or idempotency conflict; `422` — validation error (hex color, odd dimensions, waveform larger than frame); `503` — requested denoise backend unavailable.
+
+### `GET /v1/audio-polish/jobs/{job_id}/verify`
+
+Return the parsed `verify.json` (including FFmpeg `loudnorm` telemetry) for a tenant-owned succeeded job.
+
+Responses: `200` — `verify.json` object; `404` — unknown, purged, missing `verify.json`, or cross-tenant job; `409` — job has not succeeded.
+
+### `GET /v1/audio-polish/jobs/{job_id}/files/{filename}`
+
+Download a produced output artifact (`output.mp4`, `output.wav`, `output.m4a`, or `verify.json`) from a tenant-owned succeeded audio-polish job.
+
+Responses: `200` — binary/JSON file; `404` — unknown file, traversal path, unknown/purged job, or cross-tenant job; `409` — job has not succeeded.

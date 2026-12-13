@@ -929,6 +929,143 @@ def _truncated(script: Script, n: int) -> Script:
     )
 
 
+def _library_object_store(settings: Settings):
+    if settings.storage_backend == "s3":
+        from video_studio.objectstore import from_settings
+
+        return from_settings(settings)
+    return None
+
+
+def _stage_library_scenes(
+    settings: Settings,
+    tenant_id: object,
+    job_dir: Path,
+    scene_media_ids: list[str],
+    scene_count: int,
+    report: Callable[[str, float, str], None],
+) -> list[dict]:
+    from video_studio import media_library as ml
+
+    store = _library_object_store(settings)
+    media: list[dict] = []
+    for i in range(scene_count):
+        report("media", i / max(1, scene_count), f"library visual {i + 1}/{scene_count}")
+        mid = scene_media_ids[i % len(scene_media_ids)]
+        try:
+            asset, _clip = ml.stage_library_scene_asset(
+                settings.data_dir,
+                tenant_id=tenant_id,  # type: ignore[arg-type]
+                media_id=mid,
+                job_dir=job_dir,
+                start_ms=0,
+                duration_ms=1000,
+                asset_id=f"visual_{i:02d}",
+                object_store=store,
+            )
+        except ml.MediaLibraryError as exc:
+            raise RenderError(str(exc)) from exc
+        media.append(
+            {
+                "path": asset.path,
+                "kind": asset.kind,
+                "sha256": asset.sha256,
+                "provenance": asset.provenance.model_dump(exclude_none=True),
+            }
+        )
+    return media
+
+
+def _merge_library_effects(
+    effects: Effects | None,
+    settings: Settings,
+    tenant_id: object,
+    job_dir: Path,
+    canvas: tuple[int, int],
+    seed: str,
+    library_media: dict,
+) -> Effects | None:
+    import shutil
+
+    from video_studio import media_library as ml
+
+    logo_id = library_media.get("logo_media_id")
+    music_id = library_media.get("music_media_id")
+    if not logo_id and not music_id:
+        return effects
+
+    store = _library_object_store(settings)
+    fx_assets: list = []
+    overlays: list = []
+    music_fx = effects.music if effects is not None else None
+    replaced_music_id = effects.music.asset_id if (effects is not None and effects.music and music_id) else None
+
+    if effects is not None and settings.effects_dir is not None:
+        pack_root = Path(settings.effects_dir)
+        for existing_asset in effects.assets:
+            if existing_asset.id == replaced_music_id:
+                continue
+            src = pack_root / existing_asset.path
+            dst = job_dir / existing_asset.path
+            if src.is_file() and not src.is_symlink():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if not dst.exists():
+                    shutil.copyfile(src, dst)
+                fx_assets.append(existing_asset)
+        overlays.extend(effects.overlays)
+
+    try:
+        if logo_id:
+            logo_asset, logo_overlay = ml.stage_library_logo_overlay(
+                settings.data_dir,
+                tenant_id=tenant_id,  # type: ignore[arg-type]
+                media_id=logo_id,
+                job_dir=job_dir,
+                canvas_width=canvas[0],
+                canvas_height=canvas[1],
+                corner=library_media.get("logo_corner") or "top-right",
+                object_store=store,
+            )
+            fx_assets.append(logo_asset)
+            overlays.append(logo_overlay)
+        if music_id:
+            music_asset, music_fx = ml.stage_library_music_bed(
+                settings.data_dir,
+                tenant_id=tenant_id,  # type: ignore[arg-type]
+                media_id=music_id,
+                job_dir=job_dir,
+                offset_ms=0,
+                gain_db=float(library_media.get("music_gain_db", -18.0)),
+                duck=bool(library_media.get("music_duck", True)),
+                object_store=store,
+            )
+            fx_assets.append(music_asset)
+    except ml.MediaLibraryError as exc:
+        raise RenderError(str(exc)) from exc
+
+    if effects is not None:
+        return Effects(
+            seed=effects.seed,
+            assets=fx_assets,
+            transitions=list(effects.transitions),
+            overlays=overlays,
+            sfx=list(effects.sfx),
+            music=music_fx,
+            lut=effects.lut,
+            caption_font=effects.caption_font,
+        )
+    return Effects(seed=seed, assets=fx_assets, overlays=overlays, music=music_fx)
+
+
+def _effects_root_for(tl: Timeline, job_dir: Path, settings: Settings) -> Path | None:
+    if tl.effects is not None and any(
+        (a.provenance is not None and a.provenance.source == "tenant-media-library") or (job_dir / a.path).is_file()
+        for a in tl.effects.assets
+    ):
+        return job_dir
+    return settings.effects_dir
+
+
 def run_pipeline(
     topic: str,
     job_dir: Path,
@@ -948,6 +1085,7 @@ def run_pipeline(
     *,
     tenant_id: object | None = None,
     job_id: object | None = None,
+    library_media: dict | None = None,
 ) -> dict:
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
     (the job id), so a job keeps its look across retries while different jobs vary. `look` holds the job's
@@ -1037,19 +1175,23 @@ def run_pipeline(
     media_path = job_dir / "media.json"
     if not media_path.exists():
         queries = scene_media_queries(script)
-        width, height = (template or get_template(DEFAULT_TEMPLATE)).canvas
-        media = []
-        for i, query in enumerate(queries):
-            report("media", i / len(queries), f"visual {i + 1}/{len(queries)}")
-            r = query.fetch(providers.media, i, job_dir / "media", width, height)
-            media.append(
-                {
-                    "path": str(r.path.relative_to(job_dir)),
-                    "kind": r.kind,
-                    "sha256": _sha256(r.path),
-                    "provenance": r.provenance.model_dump(exclude_none=True),
-                }
-            )
+        scene_media_ids = (library_media or {}).get("scene_media_ids")
+        if scene_media_ids and tenant_id is not None:
+            media = _stage_library_scenes(settings, tenant_id, job_dir, list(scene_media_ids), len(queries), report)
+        else:
+            width, height = (template or get_template(DEFAULT_TEMPLATE)).canvas
+            media = []
+            for i, query in enumerate(queries):
+                report("media", i / len(queries), f"visual {i + 1}/{len(queries)}")
+                r = query.fetch(providers.media, i, job_dir / "media", width, height)
+                media.append(
+                    {
+                        "path": str(r.path.relative_to(job_dir)),
+                        "kind": r.kind,
+                        "sha256": _sha256(r.path),
+                        "provenance": r.provenance.model_dump(exclude_none=True),
+                    }
+                )
         _write_json(media_path, media)
     media = json.loads(media_path.read_text())
 
@@ -1117,6 +1259,11 @@ def run_pipeline(
         effects = plan_job_effects(template, settings, seed or job_dir.name, spans, script, look)
         if warning := pack_warning(template, look, effects):
             warnings.append(warning)
+        if library_media and tenant_id is not None:
+            canvas = (template or get_template(DEFAULT_TEMPLATE)).canvas
+            effects = _merge_library_effects(
+                effects, settings, tenant_id, job_dir, canvas, seed or job_dir.name, library_media
+            )
         tl = plan_timeline(
             script,
             media,
@@ -1149,7 +1296,7 @@ def run_pipeline(
                 out,
                 timeout_s=settings.render_timeout_s,
                 progress=lambda f, d: report("render", f, d),
-                effects_root=settings.effects_dir,
+                effects_root=_effects_root_for(tl, job_dir, settings),
             )
 
         try:
@@ -1170,10 +1317,26 @@ def run_pipeline(
     cues = [Cue(c.text, c.start_ms, c.duration_ms) for c in tl.captions()]
     cues += [Cue(c.srt_text(), c.start_ms, c.duration_ms) for c in tl.cards() if c.role == "sources"]
     srt.write_text(to_srt(cues))
+    from video_studio.export_formats import write_captions_vtt
+
+    vtt_items = [
+        *tl.captions(),
+        *(Cue(c.srt_text(), c.start_ms, c.duration_ms) for c in tl.cards() if c.role == "sources"),
+    ]
+    write_captions_vtt(vtt_items, job_dir / "captions.vtt")
     from video_studio.finisher import finish_master
 
     finish = finish_master(settings, out, tl.duration_ms)
+    try:
+        from video_studio.audio_polish import AudioPolishError, loudnorm_verify_dict, polish_final_mix
+
+        loudnorm_result = polish_final_mix(out, timeout_s=min(settings.render_timeout_s, 180))
+    except AudioPolishError as exc:
+        log.warning("audio polish skipped on final mix %s: %s", out.name, exc)
+        loudnorm_result = None
     summary = verify_output(out, tl)
+    if loudnorm_result is not None:
+        summary["loudnorm"] = loudnorm_verify_dict(loudnorm_result)
     summary.update(finish)
     summary.update(
         {"sha256": _sha256(out), "captions": len(tl.captions()), "scenes": len(tl.visuals()), "title": script.title}

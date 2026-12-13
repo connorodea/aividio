@@ -1338,6 +1338,57 @@ Security notes:
 - `fish-agent session` and `fish-agent preview-session` mask bearer session tokens in terminal table output by default; pass `--show-token` to display the unredacted token (or `--json` for machine output).
 - `fish-agent webhook-inbound` and `fish-agent webhook-events` accept the HMAC signing secret via `--secret-stdin`, `--webhook-secret-env VAR`, or the `VS_FISH_WEBHOOK_SECRET` environment variable (preferred). Passing `--webhook-secret` in argv emits a warning on stderr.
 
+## Social posts: TikTok and Instagram Reels (`social`)
+
+`video-studio social` connects a channel's TikTok or Instagram account and drafts, reviews, schedules and cancels
+posts to it (VS-07-010). It calls `/v1/channels/{id}/platforms` and `/v1/publications` with your saved login. Rules,
+states and the queue: [PUBLICATIONS.md](PUBLICATIONS.md#social-platforms-tiktok-instagram-reels).
+
+```text
+video-studio social accounts list       --channel <profile id> [--json]
+video-studio social accounts connect    --channel <profile id> --platform tiktok|instagram --name <handle>
+                                        [--account-id <numeric id>] (--token-file <file> | --token-stdin)
+video-studio social accounts disconnect --channel <profile id> --platform tiktok|instagram [--yes]
+video-studio social post create         <job id> --platform youtube|tiktok|instagram [--channel <id>]
+                                        [--privacy private|public|unlisted] [--title ...] [--description ...]
+                                        [--tags a,b] [--publish-at <ISO 8601 with offset> | --next-slot]
+video-studio social post list           [--channel <id>] [--platform ...] [--state ...] [--limit 1-500]
+video-studio social post show           <id>
+video-studio social post submit         <id>
+video-studio social post approve        <id> --yes
+video-studio social post schedule       <id> --at <ISO 8601 with offset> | --clear
+video-studio social post cancel         <id> [--yes]
+```
+
+- **The token never goes in argv.** `--token-file` reads a file holding only the token (a warning prints when the
+  file is readable by others; run `chmod 600`). `--token-stdin` reads it from stdin. The token is sent once to the API,
+  which seals it, and is never printed.
+- **Nothing prompts when it cannot.** `disconnect` and `cancel` need `--yes` on a non-TTY or with `--no-input`.
+  `approve` always needs `--yes`: approval sends the metadata version and video sha256 that the record shows, and
+  without `--yes` the command prints them and exits non-zero without approving.
+- **A time needs a timezone.** `--publish-at` and `--at` take ISO 8601 with an offset (`2026-11-02T09:00:00-07:00`); a
+  naive time is refused before any request.
+- **Exit codes** are the usual ones (docs/CLI.md "Semantic exit codes"): `4` for a record or channel that is not yours
+  (tenant isolation returns 404), `5` for a state conflict, `7` for a refused request such as an Instagram private
+  post. With `--json`, stdout holds exactly one JSON document; errors go to stderr as JSON.
+- **Review, then the queue sends it.** `post create` makes a draft. `submit` and `approve` move it on. With
+  `--publish-at` (or `--next-slot`) the worker sends it at that time, once. A `schedule` change after approval drops
+  the approval, so approve again.
+
+Example, end to end (a test account; live verification needs owner credentials, see PUBLICATIONS.md):
+
+```bash
+video-studio social accounts connect --channel "$CH" --platform tiktok --name creator --token-file ~/tt.txt
+ID=$(video-studio social post create "$JOB" --platform tiktok --privacy private --next-slot --json | jq -r .id)
+video-studio social post submit "$ID"
+video-studio social post approve "$ID" --yes
+video-studio social post show "$ID" --json | jq '{state, post_url, last_error}'
+```
+
+MCP agents get the same posts through `list_social_accounts`, `create_social_post`, `list_social_posts`,
+`get_social_post`, `submit_social_post`, `approve_social_post`, `cancel_social_post` and `schedule_social_post`.
+Connecting or disconnecting a token is CLI-only on purpose (docs/MCP.md).
+
 ## Command catalog (`video-studio commands`)
 
 Agents can discover every CLI command path, argument schema, global flag, semantic exit code, and usage example without parsing `--help` text (implemented in `src/video_studio/cli_catalog.py`). The command introspects the live `argparse` tree locally and requires no API credentials.
@@ -1528,3 +1579,111 @@ video-studio render-templates batch <template_id> rows.json [--format json|csv] 
 - `delete` never prompts when `--yes`, `--json`, or non-TTY stdin is used.
 - `preview` exits `7` when the merged `RenderSpec` fails validation.
 - See [docs/RENDER_TEMPLATES.md](RENDER_TEMPLATES.md) and [docs/RENDER_SPEC.md](RENDER_SPEC.md) for variable types (`string`, `integer`, `number`, `boolean`, `color`, `uuid`), idempotency, and v2 FX fields.
+
+## Illustrated explainer (`video-studio illustrated`)
+
+Plan, validate, character-check, preview, and render 16:9 (1920x1080) hand-drawn illustrated-explainer episodes over
+`/v1/illustrated` (VS-15-002). Every subcommand calls the real HTTP API via `Client`, supports `--json` for single-document
+stdout output, never prompts when `--yes` or non-TTY, and returns semantic non-zero exit codes on errors (exit `7` when
+`validate` or `character-check` fails).
+
+```bash
+video-studio illustrated styles --json
+video-studio illustrated style editorial-ink --json
+video-studio illustrated plan episode-input.json --profile ref-profile.json --style editorial-ink -o plan.json --yes --json
+video-studio illustrated validate plan.json --profile ref-profile.json --words words.json --json
+video-studio illustrated character-check plan.json --provider procedural --json
+video-studio illustrated contact-sheet plan.json -o contact_sheet.png --yes --json
+video-studio illustrated render plan.json --episode-id ep_01 --narration voice.wav --idempotency-key run-1 --json
+video-studio illustrated list --json
+video-studio illustrated show ep_01 --json
+```
+
+- Beat count and shot lengths come from the measured VS-15-001 `ReferenceProfile` (`--profile` or `reference_profile`).
+- Fixed palette, typography, and slow `push_in` / `pull_out` / `parallax` camera moves come from a reusable `StyleProfile`.
+- Offline `procedural` illustration mode is the default; paid image providers stay opt-in.
+- Per-shot immutable caching lets you edit one beat and re-render only that shot by reusing `--episode-id`.
+- See [docs/illustrate.md](illustrate.md) for the full template contract, shot vocabulary, cue words, and chapter card modes.
+
+## Quality scorecard and publish gate (`scorecard`)
+
+Every finished video is scored against its template's reference profile (VS-15-001, `intel/profile.py`) and the
+director's own gates. The scorecard is saved as `scorecard.json` in the job folder and says whether the video is
+`pass` or `needs_review`. A video that is `needs_review` cannot be published.
+
+```bash
+video-studio scorecard show <job_id> [--json]                       # saved scorecard and whether publishing is open
+video-studio scorecard run <job_id> [--reference PROFILE_ID] [--strict] [--json]
+video-studio scorecard verdict <job_id> accept|reject|pending [--note TEXT] [--yes] [--json]
+```
+
+- `run` measures the file again: pace (median shot length, cuts per minute, words per minute, chapters, resolution)
+  against the reference, the script rubric, claim check and final QA the director recorded for the job, the numeric
+  checks (duration, shape, audio, captions) and the technical checks (loudness, black and frozen picture, audio/video
+  span). `--reference` defaults to the job's template. `--strict` exits `1` when the video is `needs_review`, for
+  pipelines that must stop on a failing video.
+- The bar is derived, not typed. Pace bands come from the reference: the median shot length must fall within its
+  p10 to p90 shot lengths (widened by one reference frame); cuts per minute and words per minute must fall within two
+  standard errors of the reference's own counts. Rubric, claim and final QA thresholds are the ones the director's gates
+  used for that job. No reference profile means no bar, so the video is `needs_review`.
+- A rubric or claim step the judge did not run (degraded, or claims skipped) is not a pass.
+- `verdict reject` closes the publish gate for that video even when it passes; `accept` records that a person read the
+  report. Publication still needs its own approval: `video-studio publications approve`.
+- Publication approval and the upload worker both check the scorecard of the exact file (sha256). A new render, a
+  re-score of a different file, or a rejected verdict makes approval refused (409) and sends an upload back to review.
+- `show` and `run` print `publish_gate` (`open` and the `reason` when closed). Every subcommand talks to the HTTP
+  API (`GET|POST /v1/jobs/{job_id}/scorecard`, `POST /v1/jobs/{job_id}/scorecard/verdict`) with your tenant key; another
+  tenant's job is `404`.
+- `--json` emits one JSON document on stdout. `verdict` never prompts when `--yes`, `--json` or a non-TTY stdin is used.
+- MCP: `get_scorecard`, `run_scorecard`, `set_scorecard_verdict`.
+
+## Audio polish (`video-studio audio`)
+
+Loudness normalization (`-14 LUFS ± 1.0 LU` verified in `verify.json`), process-isolated speech noise removal (`rnnoise` BSD-3-Clause, `deepfilternet` MIT/Apache-2.0, `fft`, `nlmeans`), and optional waveform overlay renders for audio-led 9:16 videos over `/v1/audio-polish/*`:
+
+```bash
+video-studio audio capabilities --json
+video-studio audio measure --upload-id <upload-id> --json
+video-studio audio normalize --upload-id <upload-id> --target-lufs -14.0 --wait --download polished.wav --yes --json
+video-studio audio denoise --upload-id <upload-id> --backend auto --wait --download clean.wav --yes --json
+video-studio audio waveform <upload-id> --background-hex '#0B1020' --wf-color '#38BDF8' --wf-position bottom --denoise --wait --download out.mp4 --yes --json
+video-studio audio waveform <upload-id> --no-waveform --wait --download out.mp4 --yes --json
+video-studio audio verify <job-id> --json
+video-studio audio download <job-id> output.mp4 -o out.mp4 --yes --json
+```
+
+- Every command calls the live HTTP API via `Client` and supports `--json` (single JSON document on stdout) plus global `--idempotency-key`.
+- Never prompts when `--yes` / `--no-input` / non-TTY is active; exits with semantic non-zero codes on API, validation, or overwrite errors.
+
+## Tenant media library (`video-studio media`)
+
+Upload and manage reusable tenant images, clips, RGBA logos, and background music tracks over the HTTP API (`/v1/media`), with mandatory rights attestation stored in asset provenance, per-plan quotas, and strict 404 tenant isolation:
+
+```bash
+video-studio media upload hero.png --category image --rights-attested --license-basis customer-owned --attested-by "Jane Doe" --tags "hero,intro" --json
+video-studio media upload logo.png --category logo --rights-attested --license-basis customer-owned --json
+video-studio media upload bed.wav --category music --rights-attested --license-basis cleared-commercial-license --json
+video-studio media list [--category image|clip|logo|music] [--tag TAG] [--q TEXT] [--limit 50] [--offset 0] [--json]
+video-studio media show <media-id> [--json]
+video-studio media download <media-id> -o ./local-copy.png [--json]
+video-studio media render "How ocean tides work" --scene-media <img-id> --scene-media <clip-id> --logo-media <logo-id> --music-media <music-id> [--wait] [--json]
+video-studio media delete <media-id> [--yes] [--json]
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+- `upload` requires `--rights-attested` and records `license_basis`, `attested_by`, `attested_at`, and optional `attribution` in both the catalog and every `Timeline` asset's `provenance`.
+- `render` queues a job via `POST /v1/jobs` using `scene_media_ids`, `logo_media_id`, and `music_media_id`; cross-tenant IDs return `404` (exit code `4`).
+
+## Multi-format exports (`video-studio exports` & `video-studio export`)
+
+Re-render a succeeded job at another aspect ratio (`vertical` 1080×1920, `portrait45` 1080×1350, `square` 1080×1080, `landscape` 1920×1080) and frame rate (`30` or paid-plan `60` fps), with optional animated palette GIF (`preview.gif`) and chroma-key green-screen caption-only MP4 (`captions_greenscreen.mp4`), and inspect or download signed export artifacts (`output.mp4`, `captions.srt`, `captions.vtt`, `preview.gif`, `captions_greenscreen.mp4`) over the HTTP API:
+
+```bash
+video-studio exports create <job_id> --preset portrait45 --fps 60 --gif --greenscreen-captions [--chroma-hex '#00FF00'] [--gif-width 540] [--gif-fps 15] [--gif-max-duration-ms 15000] [--no-wait] [--out videos] [--json]
+video-studio exports files <job_id> [--name captions.vtt --name preview.gif] [--download ./out] [--json]
+video-studio export <job_id> --preset portrait45 --fps 60 --gif --greenscreen-captions [--no-wait] [--json]
+```
+
+- `60` fps exports require a paid plan (`pro` or `business`); `free` plan tenants receive HTTP `403` (exit code `3`).
+- Another tenant's job ID always returns HTTP `404` (exit code `4`) across both `exports create` and `exports files`.
+- Every `exports` command calls the live HTTP API via `Client`, supports `--json` (single JSON document on stdout, structured error JSON on stderr), never prompts non-interactively, and returns semantic non-zero exit codes on error.

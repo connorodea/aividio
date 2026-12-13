@@ -89,6 +89,8 @@ _ENTITLEMENT_EXEMPT_EXACT = frozenset({"/health", "/ready", "/llms.txt", "/metri
 def _entitlement_exempt(path: str) -> bool:
     if path in _ENTITLEMENT_EXEMPT_EXACT:
         return True
+    if path == "/v1/media/items" or path.startswith("/v1/media/items/"):
+        return False
     for prefix in _ENTITLEMENT_EXEMPT_PREFIXES:
         if path == prefix or path.startswith(prefix if prefix.endswith("/") else f"{prefix}/"):
             return True
@@ -346,6 +348,13 @@ class JobCreate(BaseModel):
     webhook_url: str | None = Field(default=None, max_length=2048)
     # Opt-in webhook event types for this job ("job.terminal", "job.stage"). None inherits key/tenant config.
     webhook_events: list[Literal["job.terminal", "job.stage"]] | None = Field(default=None, min_length=1, max_length=2)
+    # Reusable tenant media library assets (POST /v1/media): scene visuals, corner logo watermark, and music bed.
+    scene_media_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=40)
+    music_media_id: uuid.UUID | None = None
+    logo_media_id: uuid.UUID | None = None
+    logo_corner: Literal["top-left", "top-right", "bottom-left", "bottom-right"] = "top-right"
+    music_gain_db: float | None = Field(default=None, ge=-48.0, le=0.0, allow_inf_nan=False)
+    music_duck: bool | None = None
 
     @field_validator("webhook_url")
     @classmethod
@@ -418,7 +427,30 @@ class JobCreate(BaseModel):
                 raise ValueError("voice and speed do not apply to a job narrated by a voiceover")
         if self.webhook_events is not None and self.webhook_url is None:
             raise ValueError("webhook_events requires webhook_url")
+        has_library_media = bool(self.scene_media_ids or self.music_media_id or self.logo_media_id)
+        if self.source_upload_id is not None and has_library_media:
+            raise ValueError("scene_media_ids, music_media_id and logo_media_id apply only to a job made from a topic")
+        if (self.music_gain_db is not None or self.music_duck is not None) and self.music_media_id is None:
+            raise ValueError("music_gain_db and music_duck require music_media_id")
+        if self.logo_corner != "top-right" and self.logo_media_id is None:
+            raise ValueError("logo_corner requires logo_media_id")
         return self
+
+    def library_media_options(self) -> dict:
+        """The job's stored tenant media library options: only what the caller set."""
+        opts: dict = {}
+        if self.scene_media_ids:
+            opts["scene_media_ids"] = [str(m) for m in self.scene_media_ids]
+        if self.music_media_id is not None:
+            opts["music_media_id"] = str(self.music_media_id)
+            if self.music_gain_db is not None:
+                opts["music_gain_db"] = self.music_gain_db
+            if self.music_duck is not None:
+                opts["music_duck"] = self.music_duck
+        if self.logo_media_id is not None:
+            opts["logo_media_id"] = str(self.logo_media_id)
+            opts["logo_corner"] = self.logo_corner
+        return opts
 
     def look(self):
         from video_studio.templates import Look
@@ -722,6 +754,19 @@ def create_job(
             stored = {k: v for k, v in (existing.options or {}).items() if k.startswith("caption_")}
             if stored != body.caption_options():
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with different caption options")
+            lib_keys = (
+                "scene_media_ids",
+                "music_media_id",
+                "music_gain_db",
+                "music_duck",
+                "logo_media_id",
+                "logo_corner",
+            )
+            stored_lib = {k: (existing.options or {}).get(k) for k in lib_keys if k in (existing.options or {})}
+            if stored_lib != body.library_media_options():
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, "idempotency key reused with different media library assets"
+                )
             # "auto" may resolve differently over time, so only an explicit template can conflict.
             if body.template != AUTO_TEMPLATE and existing.template != body.template:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different template")
@@ -763,7 +808,26 @@ def create_job(
             except HTTPException:
                 db.rollback()
                 raise
-        options = {**body.narration_options(), **body.look_options(), **body.caption_options()}
+        if body.scene_media_ids or body.music_media_id or body.logo_media_id:
+            from video_studio.media_library_api import validate_job_library_media
+
+            try:
+                validate_job_library_media(
+                    get_settings(),
+                    tenant_id,
+                    scene_media_ids=body.scene_media_ids,
+                    music_media_id=body.music_media_id,
+                    logo_media_id=body.logo_media_id,
+                )
+            except HTTPException:
+                db.rollback()
+                raise
+        options = {
+            **body.narration_options(),
+            **body.look_options(),
+            **body.caption_options(),
+            **body.library_media_options(),
+        }
         if channel is not None:
             options["channel"] = channel
         options.update(saved_presets)
@@ -866,6 +930,16 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
             from video_studio.caption_api import owned_font
 
             owned_font(db, tenant_id, body.caption_font)
+        if body.scene_media_ids or body.music_media_id or body.logo_media_id:
+            from video_studio.media_library_api import validate_job_library_media
+
+            validate_job_library_media(
+                get_settings(),
+                tenant_id,
+                scene_media_ids=body.scene_media_ids,
+                music_media_id=body.music_media_id,
+                logo_media_id=body.logo_media_id,
+            )
 
     return estimate_job_plan(
         topic=body.topic,
@@ -1986,11 +2060,24 @@ def translate_job(job_id: uuid.UUID, body: TranslationCreate, tenant_id: TenantI
     )
 
 
-EXPORT_PRESETS = {"vertical": (1080, 1920), "square": (1080, 1080), "landscape": (1920, 1080)}
+EXPORT_PRESETS = {
+    "vertical": (1080, 1920),
+    "portrait": (1080, 1920),
+    "portrait45": (1080, 1350),
+    "square": (1080, 1080),
+    "landscape": (1920, 1080),
+}
 
 
 class ExportRequest(BaseModel):
-    preset: str
+    preset: str = "vertical"
+    fps: int = 30
+    include_gif: bool = False
+    include_greenscreen_captions: bool = False
+    chroma_hex: str = Field(default="#00FF00", pattern=r"^#[0-9A-Fa-f]{6}$")
+    gif_width: int = Field(default=540, ge=64, le=1920)
+    gif_fps: int = Field(default=15, ge=1, le=30)
+    gif_max_duration_ms: int = Field(default=15_000, gt=0, le=60_000)
 
     @field_validator("preset")
     @classmethod
@@ -1999,15 +2086,86 @@ class ExportRequest(BaseModel):
             raise ValueError(f"unknown preset; choose one of {', '.join(EXPORT_PRESETS)}")
         return v
 
+    @field_validator("fps", mode="before")
+    @classmethod
+    def _valid_fps(cls, v: object) -> int:
+        if type(v) is not int or v not in (30, 60):
+            raise ValueError("fps must be 30 or 60")
+        return v
+
+    @field_validator("gif_width", mode="before")
+    @classmethod
+    def _valid_gif_width(cls, v: object) -> int:
+        if type(v) is not int or not (64 <= v <= 1920) or v % 2 != 0:
+            raise ValueError("gif_width must be an even integer within [64, 1920]")
+        return v
+
+    @field_validator("gif_fps", mode="before")
+    @classmethod
+    def _valid_gif_fps(cls, v: object) -> int:
+        if type(v) is not int or not (1 <= v <= 30):
+            raise ValueError("gif_fps must be an integer within [1, 30]")
+        return v
+
+    @field_validator("gif_max_duration_ms", mode="before")
+    @classmethod
+    def _valid_gif_max_duration(cls, v: object) -> int:
+        if type(v) is not int or not (1 <= v <= 60_000):
+            raise ValueError("gif_max_duration_ms must be an integer within [1, 60000]")
+        return v
+
 
 @app.post("/v1/jobs/{job_id}/exports", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut)
 def export_job(job_id: uuid.UUID, body: ExportRequest, tenant_id: TenantId, db: DbSession) -> JobOut:
-    """Re-render a finished job at another aspect ratio. Visuals are re-cropped; captions keep their style."""
+    """Re-render a finished job at another aspect ratio and/or fps, with optional GIF and green-screen captions."""
+    from video_studio.export_formats import ExportOptions, ExportPlanRestrictionError, validate_export_for_plan
+    from video_studio.usage import plan_for
+
     _require_storage()
     parent, tl = _finished_timeline(db, tenant_id, job_id)
-    width, height = EXPORT_PRESETS[body.preset]
-    exported = tl.model_copy(update={"width": width, "height": height})
-    return _derive_job(db, tenant_id, parent, exported, "job.exported", preset=body.preset)
+    tenant = db.get(Tenant, tenant_id)
+    plan = plan_for(tenant)
+    try:
+        export_opts = ExportOptions(
+            preset=body.preset,  # type: ignore[arg-type]
+            fps=body.fps,  # type: ignore[arg-type]
+            include_gif=body.include_gif,
+            include_greenscreen_captions=body.include_greenscreen_captions,
+            chroma_hex=body.chroma_hex,
+            gif_width=body.gif_width,
+            gif_fps=body.gif_fps,
+            gif_max_duration_ms=body.gif_max_duration_ms,
+        )
+        width, height = validate_export_for_plan(export_opts, plan)
+    except ExportPlanRestrictionError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    exported = tl.model_copy(update={"width": width, "height": height, "fps": body.fps})
+    job_options: dict[str, object] = {
+        "export_preset": body.preset,
+        "export_fps": body.fps,
+    }
+    if body.include_gif:
+        job_options["include_gif"] = True
+        job_options["gif_width"] = body.gif_width
+        job_options["gif_fps"] = body.gif_fps
+        job_options["gif_max_duration_ms"] = body.gif_max_duration_ms
+    if body.include_greenscreen_captions:
+        job_options["include_greenscreen_captions"] = True
+        job_options["chroma_hex"] = body.chroma_hex
+    return _derive_job(
+        db,
+        tenant_id,
+        parent,
+        exported,
+        "job.exported",
+        options=job_options,
+        preset=body.preset,
+        fps=body.fps,
+        include_gif=body.include_gif,
+        include_greenscreen_captions=body.include_greenscreen_captions,
+    )
 
 
 class CheckoutRequest(BaseModel):
@@ -2702,6 +2860,7 @@ from video_studio.agent_cost_api import router as _agent_cost_router  # noqa: E4
 from video_studio.agent_memory_api import router as _agent_memory_router  # noqa: E402
 from video_studio.agent_schedule_api import router as _agent_schedule_router  # noqa: E402
 from video_studio.asset_api import router as _asset_router  # noqa: E402
+from video_studio.audio_polish_api import router as _audio_polish_router  # noqa: E402
 from video_studio.auth_api import router as _auth_router  # noqa: E402
 from video_studio.budget_api import router as _budget_router  # noqa: E402
 from video_studio.caption_api import router as _caption_router  # noqa: E402
@@ -2732,15 +2891,19 @@ from video_studio.draft_api import router as _draft_router  # noqa: E402
 from video_studio.film_api import router as _film_router  # noqa: E402
 from video_studio.fish_agent_api import router as _fish_agent_router  # noqa: E402
 from video_studio.graphql_api import router as _graphql_router  # noqa: E402
+from video_studio.illustrated_api import router as _illustrated_router  # noqa: E402
 from video_studio.ingest_transforms import router as _ingest_transforms_router  # noqa: E402
 from video_studio.job_events import build_router as _build_job_events_router  # noqa: E402
 from video_studio.localize_api import build_router as _localize_router  # noqa: E402
+from video_studio.media_library_api import router as _media_library_router  # noqa: E402
 from video_studio.model3d_api import router as _model3d_router  # noqa: E402
 from video_studio.preset_api import router as _preset_router  # noqa: E402
 from video_studio.publication_api import router as _publication_router  # noqa: E402
 from video_studio.render_spec_api import router as _render_spec_router  # noqa: E402
 from video_studio.render_template_api import router as _render_template_router  # noqa: E402
+from video_studio.scorecard_api import router as _scorecard_router  # noqa: E402
 from video_studio.serve_api import router as _serve_router  # noqa: E402
+from video_studio.social_api import router as _social_router  # noqa: E402
 from video_studio.spend_api import router as _spend_router  # noqa: E402
 from video_studio.studio.drive_put import router as _drive_put_router  # noqa: E402
 from video_studio.studio_api import router as _studio_router  # noqa: E402
@@ -2754,6 +2917,7 @@ app.include_router(_agent_memory_router)
 app.include_router(_caption_router)
 app.include_router(_clips_router)
 app.include_router(_asset_router)
+app.include_router(_media_library_router)
 app.include_router(_auth_router)
 app.include_router(_creative_element_router)
 app.include_router(_creative_batch_router)
@@ -2767,6 +2931,8 @@ app.include_router(_channel_router)
 app.include_router(_commissioning_router)
 app.include_router(_preset_router)
 app.include_router(_publication_router)
+app.include_router(_scorecard_router)
+app.include_router(_social_router)
 app.include_router(_direct_upload_router)
 app.include_router(_draft_router)
 app.include_router(_film_router)
@@ -2784,7 +2950,9 @@ app.include_router(_studio_router)
 app.include_router(_studio_workflow_router)
 app.include_router(_tools_router)
 app.include_router(_model3d_router)
+app.include_router(_illustrated_router)
 app.include_router(_localize_router())
+app.include_router(_audio_polish_router)
 
 # Native job representations are already used by Studio clients. The compatibility API has its own base.
 app.add_exception_handler(DescriptHTTPError, descript_http_error)

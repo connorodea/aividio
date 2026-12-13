@@ -800,6 +800,17 @@ def _attempt_conditions(job: Job):
     )
 
 
+def _write_scorecard(job: Job, settings: Settings) -> None:
+    """Score a finished video against its template's reference profile (VS-15-007). A failure is logged and leaves no
+    scorecard, which keeps the publish gate closed; it never fails the job."""
+    from video_studio import scorecard
+
+    try:
+        scorecard.compute_for_job(settings.data_dir, job.tenant_id, job.id, reference_profile_id=job.template)
+    except Exception:
+        log.warning("job %s scorecard failed", job.id, exc_info=True)
+
+
 def _set_attempt(job: Job, **values: object) -> None:
     if not _EVENT_KEYS.intersection(values):
         with session_scope() as db:
@@ -980,6 +991,14 @@ def _caption_choice(job: Job, settings: Settings):
     return replace(choice, font_id=font_id, font_name=name, font_file=path, font_sha256=sha)
 
 
+def _library_media_options(job: Job) -> dict | None:
+    """Tenant media library options stored on a topic job, or None when none were requested."""
+    opts = job.options or {}
+    keys = ("scene_media_ids", "music_media_id", "music_gain_db", "music_duck", "logo_media_id", "logo_corner")
+    picked = {k: opts[k] for k in keys if k in opts and opts[k] is not None}
+    return picked or None
+
+
 def _record_visuals(summary: dict, job: Job, settings: Settings) -> None:
     """The job's visuals choice (asked for and used) in its result, with a warning when "ai" fell back to stock."""
     from video_studio.pipeline import resolve_visuals
@@ -989,6 +1008,97 @@ def _record_visuals(summary: dict, job: Job, settings: Settings) -> None:
     if choice.warning:
         summary["warnings"] = [*summary.get("warnings", []), choice.warning]
         log.warning("job %s: %s", job.id, choice.warning)
+
+
+def _render_optional_exports(job: Job, directory: Path, summary: dict, settings: Settings) -> None:
+    """Produce optional GIF preview and/or green-screen captions MP4 when requested on an export job."""
+    import json
+
+    opts = job.options or {}
+    want_gif = bool(opts.get("include_gif"))
+    want_gs = bool(opts.get("include_greenscreen_captions"))
+    if not want_gif and not want_gs:
+        return
+
+    from video_studio.db import Tenant
+    from video_studio.export_formats import (
+        ExportFormatError,
+        ExportOptions,
+        ExportPlanRestrictionError,
+        render_gif_export,
+        render_greenscreen_captions_mp4,
+    )
+    from video_studio.timeline import Timeline
+    from video_studio.usage import plan_for
+
+    with session_scope() as db:
+        tenant = db.get(Tenant, job.tenant_id)
+        plan = plan_for(tenant)
+
+    exports_meta: dict[str, dict] = {}
+    try:
+        if want_gif:
+            rep = render_gif_export(
+                directory / "output.mp4",
+                directory / "preview.gif",
+                width=int(opts.get("gif_width", 540)),
+                fps=int(opts.get("gif_fps", 15)),
+                max_duration_ms=int(opts.get("gif_max_duration_ms", 15_000)),
+                timeout_s=min(settings.render_timeout_s, 180),
+            )
+            exports_meta["preview.gif"] = {
+                "width": rep.width,
+                "height": rep.height,
+                "video_codec": rep.video_codec,
+                "r_frame_rate": rep.r_frame_rate,
+                "nb_frames": rep.nb_frames,
+                "duration_ms": rep.duration_ms,
+                "size_bytes": rep.size_bytes,
+            }
+        if want_gs:
+            tl = Timeline.model_validate_json((directory / "timeline.json").read_text())
+            audio_path: Path | None = None
+            if tl.audio():
+                cand = directory / tl.asset(tl.audio()[0].asset_id).path
+                if cand.is_file():
+                    audio_path = cand
+            export_opts = ExportOptions(
+                preset=opts.get("export_preset", "vertical"),
+                fps=int(opts.get("export_fps", tl.fps)),
+                include_gif=want_gif,
+                include_greenscreen_captions=True,
+                chroma_hex=str(opts.get("chroma_hex", "#00FF00")),
+                gif_width=int(opts.get("gif_width", 540)),
+                gif_fps=int(opts.get("gif_fps", 15)),
+                gif_max_duration_ms=int(opts.get("gif_max_duration_ms", 15_000)),
+            )
+            rep = render_greenscreen_captions_mp4(
+                tl.captions(),
+                directory / "captions_greenscreen.mp4",
+                duration_ms=tl.duration_ms,
+                options=export_opts,
+                plan=plan,
+                audio_path=audio_path,
+                timeout_s=min(settings.render_timeout_s, 240),
+            )
+            exports_meta["captions_greenscreen.mp4"] = {
+                "width": rep.width,
+                "height": rep.height,
+                "video_codec": rep.video_codec,
+                "audio_codec": rep.audio_codec,
+                "r_frame_rate": rep.r_frame_rate,
+                "nb_frames": rep.nb_frames,
+                "duration_ms": rep.duration_ms,
+                "size_bytes": rep.size_bytes,
+                "chroma_hex": export_opts.chroma_hex,
+            }
+    except (ExportFormatError, ExportPlanRestrictionError, ValueError) as exc:
+        raise RenderError(str(exc)) from exc
+
+    summary["exports"] = exports_meta
+    verify_path = directory / "verify.json"
+    if verify_path.exists():
+        verify_path.write_text(json.dumps(summary, indent=2, default=str))
 
 
 def execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None, final_attempt: bool) -> JobStatus:
@@ -1133,8 +1243,13 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                 if opts.get("script"):
                     providers = _with_custom_script(providers, job.options["script"])
             captions = None if uploaded or studio or dub else _caption_choice(job, settings)
-            if captions is not None and providers is not None and providers.director is not None:
-                # The director renders its own captions; a job that picks its caption look runs the one-shot pipeline.
+            library_media = None if uploaded or studio or dub else _library_media_options(job)
+            if (
+                (captions is not None or library_media is not None)
+                and providers is not None
+                and providers.director is not None
+            ):
+                # Director renders its own captions/visuals; caption look or library media runs one-shot.
                 from dataclasses import replace
 
                 providers = replace(providers, director=None)
@@ -1181,9 +1296,11 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                     style_bible=active_bible,
                     tenant_id=job.tenant_id,
                     job_id=job.id,
+                    library_media=library_media,
                     **({"captions": captions} if captions is not None else {}),
                 )
             if not uploaded and not studio and not dub:
+                _render_optional_exports(job, directory, summary, settings)
                 _record_visuals(summary, job, settings)
             if (job.options or {}).get("caption_language"):
                 summary["caption_language"] = job.options["caption_language"]
@@ -1194,6 +1311,7 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                     summary["metadata"] = write_bundle(directory, settings)
                 except Exception:  # the video is done; a missing title/cover must not fail the job
                     log.warning("job %s metadata bundle failed", job_id, exc_info=True)
+                _write_scorecard(job, settings)
     except Cancelled:
         _set(job_id, status=JobStatus.CANCELLED, finished_at=utcnow())
         return JobStatus.CANCELLED

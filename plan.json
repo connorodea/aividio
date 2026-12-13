@@ -1030,14 +1030,14 @@
       "id": "VS-07-010",
       "phase": "P6",
       "title": "Publish to TikTok and Instagram Reels, plus a scheduling queue",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P1",
       "owner": "",
       "dependencies": [],
       "points": 5,
       "linear_id": "",
       "todoist_id": "6hqcWfVrmVHqVhmC",
-      "evidence": "",
+      "evidence": "Built on branch feat/vs07-010-tiktok-reels-schedule. Adapters: tiktok.py (Content Posting API), instagram.py (Graph API v23.0 Reels, resumable upload, no browser). Accounts sealed per channel+platform (channel_platform_accounts, migration social_publish_01). Scheduling uses the existing publish queue (publish_at gating in publications._due); a scheduled post stays approved in the DB across restarts and is claimed once. Tenant 404s covered by tests. Tests: tests/test_social_publish.py, test_social_api.py, test_instagram.py, test_cli_social.py, test_mcp_social.py (stubbed HTTP, no live calls). Live verification: BLOCKED, needs owner credentials (TikTok app approved for video.publish + test account token; Instagram business account token with instagram_business_content_publish) and a human-approved publication; no post URL exists yet.",
       "acceptance": [
         "Official TikTok Content Posting API and Instagram Graph API only (docs/MEDIA_RIGHTS.md); no browser automation",
         "Schedule a post for a future time; a scheduled post survives a worker restart and publishes once",
@@ -1225,14 +1225,14 @@
       "id": "VS-08-006",
       "phase": "P7",
       "title": "Tenant media library: upload images, clips, logos and music for reuse",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P2",
-      "owner": "",
+      "owner": "p2-vs-08-006",
       "dependencies": [],
       "points": 5,
       "linear_id": "",
       "todoist_id": "6hqcWgG4VFFWgrmC",
-      "evidence": "",
+      "evidence": "Implemented HTTP API (POST/GET /v1/media, GET/DELETE /v1/media/items/{media_id}, GET /v1/media/items/{media_id}/content in src/video_studio/media_library_api.py), job & pipeline reuse (scene_media_ids, logo_media_id, logo_corner, music_media_id, music_gain_db, music_duck in api.py/jobs.py/pipeline.py), Client methods (client.py), CLI group `video-studio media` (list, upload, show, download, delete, render in cli_media.py), and 6 MCP tools (mcp_server.py), reusing src/video_studio/media_library.py (superseding PR #257). Verified by tests/test_media_library.py, tests/test_media_library_api.py, tests/test_cli_media.py, tests/test_docs.py, tests/test_mcp_parity.py, tests/test_auth_paywall_api.py, tests/test_api_errors.py, and tests/test_cli*.py. Real playable MP4 rendered end-to-end through POST /v1/media + POST /v1/jobs + jobs.execute() + GET /v1/jobs/{id}/files (/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/p2-vs-08-006/evidence/output.mp4): ffprobe verified 1080x1920 H.264 (yuv420p) @ 30fps + stereo AAC 44.1kHz (audible mean_volume > -45 dB), 4.750s duration within 150ms of timeline.json, sampled frames pixel-verified for Sapphire image scene + Emerald clip scene + Gold RGBA corner logo, and timeline.json provenance carries RightsAttestation for every library asset.",
       "acceptance": [
         "POST /v1/media uploads to object storage under the tenant prefix; size/type limits per plan",
         "User attests rights on upload; the attestation is stored with the asset's provenance",
@@ -1312,14 +1312,14 @@
       "id": "VS-08-009",
       "phase": "P7",
       "title": "Output options: 4:5 preset, 60 fps, GIF export, VTT and green-screen captions",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P2",
-      "owner": "",
+      "owner": "feat/p2-vs-08-009",
       "dependencies": [],
       "points": 2,
       "linear_id": "",
       "todoist_id": "6hqcWgRvhH96MR6C",
-      "evidence": "",
+      "evidence": "Branch feat/p2-vs-08-009 (supersedes PR #250): ported src/video_studio/export_formats.py (using run_bounded, zero preexec_fn) and wired POST /v1/jobs/{id}/exports (portrait45 1080x1350, fps 30/60 with 403 free-plan gate, include_gif, include_greenscreen_captions), GET /v1/jobs/{id}/files (captions.vtt, preview.gif, captions_greenscreen.mp4), pipeline/worker, agent tools, MCP export_job, Client.export_video/export_files, CLI cli_exports.py (`exports create|files`, extended `export`), docs/API.md, docs/CLI.md, docs/CLI_REFERENCE.md, llms.py. ffprobe evidence (/Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/p2-vs-08-009/evidence/ffprobe_evidence.json): output_portrait45_60fps.mp4 (1080x1350, 60/1, 180f, 3000ms, h264/yuv420p+aac, 2142297B), output_portrait45_30fps.mp4 (1080x1350, 30/1, 90f, 3000ms, h264+aac, 2284958B), preview.gif (540x676, 12/1, 36f, gif/bgra, 1128915B), captions_greenscreen.mp4 (1080x1350, 60/1, 180f, h264+aac, 46550B, corner RGB (0,212,0) with white/black stroked caption glyphs), captions.vtt (valid WEBVTT). Tests (VS_ENV_FILE=/dev/null VS_GATE_REMOTE=0): ruff check + format clean (821 files); pytest test_export_formats + test_cli_exports + test_exports_api + test_cli*.py -> 1200 passed, 0 failed; test_docs + test_edit_api -> 22 passed, 0 failed; test_proc + test_agent_surface + test_mcp_parity -> all passed.",
       "acceptance": [
         "Exports accept portrait45 (1080x1350) and fps 30/60 (60 fps limited to paid plans)",
         "GET /files includes captions.vtt; optional GIF and green-screen caption-only render",
@@ -1341,14 +1341,14 @@
       "id": "VS-08-010",
       "phase": "P7",
       "title": "Audio polish: loudness normalization, noise removal, waveform overlay",
-      "status": "Backlog",
+      "status": "In Review",
       "priority": "P2",
       "owner": "",
       "dependencies": [],
       "points": 5,
       "linear_id": "",
       "todoist_id": "6hqcWghXWWhFJ2Qj",
-      "evidence": "",
+      "evidence": "Branch feat/p2-vs-08-010 (supersedes PR #248): src/video_studio/audio_polish.py (two-pass -14 LUFS loudnorm + verify.json, process-isolated RNNoise BSD-3 / DeepFilterNet MIT/Apache / FFT / NLMeans via proc.run_bounded + scrubbed env, optional showwaves waveform overlay, strict 404 tenant path isolation), wired into pipeline.py & caption_pipeline.py final-mix verify.json; /v1/audio-polish/* API + worker runners (audio_polish_api.py); video-studio audio CLI (cli_audio.py) + 6 MCP tools. Playable 1080x1920@30fps H.264/AAC MP4 evidence at /Volumes/GDriveODEA/lanes/video-studio-cli-loop-24h/p2-vs-08-010/evidence/audio_polish_waveform_1080x1920.mp4 (848,160 B, 5000 ms, 0 ms delta, -36.07 -> -14.01 LUFS within +/-1 LU in verify.json, 50,249 cyan waveform pixels in frame_mid.png). Tests: test_audio_polish.py, test_audio_polish_api.py, test_cli_audio.py, test_route_auth_coverage.py, test_docs.py.",
       "acceptance": [
         "Final mix hits -14 LUFS integrated (+/- 1) measured by ffmpeg loudnorm in verify.json",
         "Noise removal for uploaded audio with RNNoise (BSD) or DeepFilterNet (MIT/Apache), process-isolated",
@@ -2848,16 +2848,18 @@
       "id": "VS-09-011",
       "phase": "P8",
       "title": "Port channel and topic intelligence core package (format_spec, topic_demand, niche_research, cohort)",
-      "status": "in_progress",
+      "status": "Done",
       "priority": "P1",
       "owner": "intel-core",
       "dependencies": [],
       "points": 5,
       "effort": "M",
       "linear_id": "",
-      "todoist_id": "",
+      "todoist_id": "6j987p7GW93PwhhC",
       "needs_decision": false,
-      "evidence": "uv run pytest tests/intel -q --cov=src/video_studio/intel --cov-report=term-missing",
+      "evidence": [
+        "chore/close-vs09-011 @ 875b0126: uv run pytest tests/intel -q --cov=src/video_studio/intel --cov-report=term-missing => 82 passed, 0 failed, 97% line coverage (>=90%); ruff check src/video_studio/intel tests/intel clean; tests/test_docs.py 17 passed; cross-tenant tests in tests/intel/test_providers_and_isolation.py and tests/intel/test_profile.py::TestTenantIsolation; docs/INTEL.md"
+      ],
       "acceptance": [
         "src/video_studio/intel/{__init__,providers,format_spec,topic_demand,niche_research,cohort}.py provide pure, typed functions with no global state or os.environ secret reads",
         "External reference-video, autocomplete, search-demand, and cohort calls sit behind Protocol interfaces with a deterministic OfflineIntelProvider for tests",
@@ -2897,7 +2899,7 @@
       "id": "VS-15-002",
       "title": "illustrated-explainer template: 16:9 hand-drawn illustrated long-form with a locked character",
       "phase": "P12",
-      "status": "Backlog",
+      "status": "In Review",
       "dependencies": [
         "VS-15-001",
         "VS-14-004"
@@ -2914,7 +2916,8 @@
         "2026-11-28 code 280339e8828956664b07c8a70e3259d4e1138cac: isolated Python 3.13.5 pytest, exact GitHub-readback _doodle_media excerpt (FNV-1a 2403653133) with sheet/lock/provider doubles: 10 passed in 0.09 s (seven invalid/missing manifests, two rejected late-scene reports, one identity/reuse case). Five new full-module cases remain unexecuted; checkout still fails DNS, Docker/Ruff absent. No actual sanitizer, raster, full director, or reference-grade verification in this iteration. No status change or paid calls.",
         "2026-11-28 PR #341: bind configured doodle scene bytes, kit and sheet to new director request checkpoints; snapshot mapping and refuse changed/unbound manifests before stage replay. Added eight regression cases; verification pending. No status or plan-limit change.",
         "2026-11-28 code 73b5302d8073b215fd55ab8a9b585b50d29be46f: isolated Python 3.13.5 pytest, exact GitHub-readback provider constructor/digest, _require_same_request and regression excerpts (FNV-1a 1717635563, 1772392009, 934635374), State/CharacterSheet/kit/template/error doubles: 8 passed in 0.18 s. Full repository tests and gate remain unexecuted (direct GitHub DNS failure; Docker/Ruff unavailable). No new render, live providers, status or plan-limit change.",
-        "2026-11-28 PR #341 code d9a90749d93a9e84255cc77221d466f23e8bb669: fixed doodle manifests must pass exact per-shot vision review; no cost-cap bypass, incomplete/duplicate scores, borrowed scenes or substitute queries; rejected fixed scenes are terminal rather than re-billed. 11 isolated pytest cases passed in 0.05 s (Python 3.13.5; exact GitHub-readback helper and doodle gate branch FNV-1a 2351703026 and 1137554590; Pydantic/model and judge doubles). Full-module regressions and revised two-scene Chromium/FFmpeg test remain unexecuted; direct git checkout fails DNS, Docker/Ruff absent. No new media, live provider calls, status, acceptance or commercial changes. Generated scene repair and integrated multi-minute pilot pending."
+        "2026-11-28 PR #341 code d9a90749d93a9e84255cc77221d466f23e8bb669: fixed doodle manifests must pass exact per-shot vision review; no cost-cap bypass, incomplete/duplicate scores, borrowed scenes or substitute queries; rejected fixed scenes are terminal rather than re-billed. 11 isolated pytest cases passed in 0.05 s (Python 3.13.5; exact GitHub-readback helper and doodle gate branch FNV-1a 2351703026 and 1137554590; Pydantic/model and judge doubles). Full-module regressions and revised two-scene Chromium/FFmpeg test remain unexecuted; direct git checkout fails DNS, Docker/Ruff absent. No new media, live provider calls, status, acceptance or commercial changes. Generated scene repair and integrated multi-minute pilot pending.",
+        "2026-12-13 branch feat/vs15-002-illustrated: implemented full VS-15-002 illustrated-explainer 16:9 template on existing illustrate/intel/render stack: StyleProfile presets (src/video_studio/illustrate/style_profile.py), reference-profile beat planner + cue-word resolution + pre-render plan checks + calibrated same-character vision consistency scorer (src/video_studio/illustrate/explainer.py), original procedural illustrator covering all 14 long-form shot kinds (wide, closeup, walk, skyline, crowd, table, map, chart, counter, icon_grid, numbered_list, versus, title_card, polaroid) + doodle SVG kit fragment generator + mid-frame contact sheet builder (src/video_studio/illustrate/scenes.py), per-shot content-hashed parallel cache/resume renderer with untouched voice chapter card modes (overlay & shift), metadata.json chapters and ffprobe verification (src/video_studio/illustrate/pipeline.py), tenant-isolated HTTP API (/v1/illustrated/* in src/video_studio/illustrated_api.py), Client methods (src/video_studio/client.py), and CLI group `video-studio illustrated styles|style|plan|validate|character-check|contact-sheet|render|list|show` (src/video_studio/cli_illustrated.py). Real 1920x1080 h264 yuv420p AAC MP4 rendered offline in tests/test_illustrated_explainer.py and tests/test_illustrated_api.py and verified with ffprobe (duration within 150 ms of narration, chapters present in metadata.json, 100% cache hit on resume, 1-shot re-render on single-beat edit, untouched narration WAV SHA-256). Paid image providers stay opt-in. Docs updated in docs/illustrate.md, docs/CLI.md, docs/agent/EDIT-SURFACE.md, src/video_studio/llms.py."
       ],
       "acceptance": [
         "Template reproduces the format of https://www.youtube.com/watch?v=1ps0SOVIX5M: 16:9 1920x1080 h264, chapters from the script outline, one illustration per beat, slow push/pull and parallax camera moves, hand-lettered section cards, year stamps and icon-grid emphasis",
@@ -3036,7 +3039,7 @@
       "id": "VS-15-007",
       "title": "Quality scorecard and publish gate against the reference profile",
       "phase": "P12",
-      "status": "Backlog",
+      "status": "In Review",
       "dependencies": [
         "VS-15-001"
       ],
@@ -3046,7 +3049,8 @@
       "evidence": [
         "2026-11-28 PR #341 code 41d640debe0473cd46c22ca28b5dd6e655667df4: extended briefs (>75 s) review every rendered clip midpoint in batches of up to 8, at most 180 clips, with exact per-batch coverage and minimum batch score; budget refusal is terminal rather than a partial approval. Existing short-form sample behavior retained. Isolated exact GitHub-readback helper/tests: 17 passed in 0.13 s using extracted existing Pydantic FinalReview/FrameScore and ProviderError definitions; replacing minimum with maximum reproduced the weak-batch test failure. Three repository final-QA boundary cases added but unexecuted. Full checkout DNS failure; no full gate, rendered video, live calls, reference-derived scorecard, or human approval. Partial evidence only; acceptance/status unchanged.",
         "2026-11-28 PR #341 code a1838c62fa17026133c9c2bae9bc00f8f80ed702: cooperative cancellation before/after measurement, transcription, frame extraction and each final QA vision request, including the final or cap-refused request. Isolated exact GitHub-readback run_final_qa function (FNV-1a 618949209) with dependency doubles: 8 passed in 0.06 s; 3 repository boundary regression cases added, unexecuted. Existing runner cancellation exception and accounting retained; in-flight calls are not interrupted, whole-job persistence is not independently verified. No render, full gate, live API or commercial change. Partial evidence only.",
-        "2026-11-28 PR #341 code 5b9c62af251fdcc68388ceafd0a1b63007a65219: offline pilot collector independently requires yuv420p, 30 fps, finite video/audio stream spans starting near zero and ending within 150 ms of container duration. Exact GitHub-readback probe/verify functions, fixture and nine new tests (FNV-1a 4209875264/1842289668/583064964): 9 passed in 1.57 s on Python 3.13.5, including actual FFmpeg 7.1.5 portrait color/tone MP4s with 10 s video and 10 s vs 2 s AAC. Both decode successfully and have 10 s container duration; truncated audio rejected by new check. No original director video, full checkout or full gate (DNS failure). Evidence only; acceptance/status unchanged."
+        "2026-11-28 PR #341 code 5b9c62af251fdcc68388ceafd0a1b63007a65219: offline pilot collector independently requires yuv420p, 30 fps, finite video/audio stream spans starting near zero and ending within 150 ms of container duration. Exact GitHub-readback probe/verify functions, fixture and nine new tests (FNV-1a 4209875264/1842289668/583064964): 9 passed in 1.57 s on Python 3.13.5, including actual FFmpeg 7.1.5 portrait color/tone MP4s with 10 s video and 10 s vs 2 s AAC. Both decode successfully and have 10 s container duration; truncated audio rejected by new check. No original director video, full checkout or full gate (DNS failure). Evidence only; acceptance/status unchanged.",
+        "2026-12-13 branch feat/vs15-007-quality-scorecard commit 5ab2df74de4cf77062ed6c9155279934abe0244a (pushed): scorecard.json per finished job (src/video_studio/scorecard.py, written by jobs._write_scorecard after the metadata bundle) measures pace, cuts/min, wpm, chapters and resolution against the template's reference profile (intel/profile.py, VS-15-001 extractor; the reference bar is derived from its shot-length percentiles, cut and word counts, and aspect, never typed); the director's critic rubric, verify claim check and final_qa gate (thresholds from the director state); agent/grader numeric checks; director/measure technical checks; defects and a human_verdict field. Publish gate: publications.approve and the upload claim (run_upload) refuse unless scorecard.json passes for the exact file sha256 and no reviewer rejected it; needs_review is refused at approval and sent back to awaiting_review at upload. API GET/POST /v1/jobs/{id}/scorecard and POST .../scorecard/verdict (src/video_studio/scorecard_api.py); CLI video-studio scorecard show|run|verdict (cli_scorecard.py); MCP get_scorecard, run_scorecard, set_scorecard_verdict; docs/CLI.md, docs/API.md, docs/PUBLICATIONS.md, docs/MCP.md. Tests: tests/test_scorecard.py 22 passed, tests/test_scorecard_api.py 9 passed, tests/test_cli_scorecard.py 11 passed, tests/test_publications.py and tests/test_publication_api.py updated for the gate (42 + 13 passed); combined run of new/touched tests and tests/test_cli*.py: 1283 passed, 1 failed (tests/test_cli_json_sweep.py missing 'renders benchmark', already failing on the base commit). Open before Done: the scorecard is not shown on the dashboard job page (web/ is out of this lane); the Descript-compatible private publication page is not gated (it is not a YouTube upload); VS-15-001 has no API/CLI to create a reference profile yet (only the server-side build_profile), so real templates need a profile made on the server; no live video run on a deployed server; Todoist task not linked."
       ],
       "acceptance": [
         "Every finished video gets scorecard.json: its measured profile vs the template's reference profile (pace, cuts per minute, chapters, wpm, resolution), script rubric scores, claim-verification result, character or numeric check result",

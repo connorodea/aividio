@@ -40,6 +40,7 @@ class Publication:
     id: uuid.UUID
     channel_id: uuid.UUID
     job_id: uuid.UUID | None
+    platform: str
     state: str
     metadata: JSON
     metadata_version: int
@@ -50,6 +51,7 @@ class Publication:
     publish_at_local: str | None
     display_timezone: str
     external_video_id: str | None
+    post_url: str | None
     has_upload_session: bool
     attempts: int
     next_attempt_at: datetime | None
@@ -61,6 +63,9 @@ class Publication:
     @classmethod
     def of(cls, out: publication_api.PublicationOut) -> "Publication":
         return from_rest(cls, out, state=out.state.value)
+
+
+_PLATFORMS = ("youtube", "tiktok", "instagram")
 
 
 @strawberry.type
@@ -80,7 +85,12 @@ class ChannelQuery:
 
     @strawberry.field
     def publications(
-        self, info: Info, channel_id: uuid.UUID | None = None, state: str | None = None, limit: int = 100
+        self,
+        info: Info,
+        channel_id: uuid.UUID | None = None,
+        state: str | None = None,
+        platform: str | None = None,
+        limit: int = 100,
     ) -> list[Publication]:
         if not 1 <= limit <= 500:
             raise ArgumentError("limit must be between 1 and 500")
@@ -89,12 +99,16 @@ class ChannelQuery:
         except ValueError:
             choices = ", ".join(s.value for s in PublicationState)
             raise ArgumentError(f"unknown publication state; choose one of {choices}") from None
+        if platform is not None and platform not in _PLATFORMS:
+            choices = ", ".join(_PLATFORMS)
+            raise ArgumentError(f"unknown publication platform; choose one of {choices}")
         outs = rest(
             publication_api.list_publications,
             info.context.tenant_id,
             info.context.db,
             channel_id=channel_id,
             state=wanted,
+            platform=platform,
             limit=limit,
         )
         return [Publication.of(o) for o in outs]

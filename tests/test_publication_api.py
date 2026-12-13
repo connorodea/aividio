@@ -1,5 +1,6 @@
 """/v1/publications (VS-12-003 slice 2): create from a job, review flow, duplicates, schedule and isolation."""
 
+import hashlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -28,7 +29,7 @@ def _channel(tenant_id, slug, yt=CH_A, **config):
         return channels.create(db, uuid.UUID(tenant_id), slug, slug.title(), ChannelConfig(**config), yt).id
 
 
-def _job(tenant_id, channel_id=None, status=JobStatus.SUCCEEDED, metadata=None, video=True):
+def _job(tenant_id, channel_id=None, status=JobStatus.SUCCEEDED, metadata=None, video=True, scored=True):
     with session_scope() as db:
         job = Job(
             tenant_id=uuid.UUID(tenant_id),
@@ -45,7 +46,17 @@ def _job(tenant_id, channel_id=None, status=JobStatus.SUCCEEDED, metadata=None, 
         (directory / "output.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + uuid.uuid4().bytes * 64)
     if metadata is not None:
         (directory / "metadata.json").write_text(json.dumps(metadata))
+    if video and scored:
+        _passing_scorecard(directory, tenant_id, job_id)
     return str(job_id)
+
+
+def _passing_scorecard(directory, tenant_id, job_id):
+    """A passing scorecard for this job's current file: the publish gate (VS-15-007) opens for it."""
+    sha = hashlib.sha256((directory / "output.mp4").read_bytes()).hexdigest()
+    card = {"schema": 1, "job_id": str(job_id), "status": "pass", "output_sha256": sha, "defects": []}
+    card["human_verdict"] = {"verdict": "pending", "note": "", "at": None}
+    (directory / "scorecard.json").write_text(json.dumps(card))
 
 
 @pytest.fixture

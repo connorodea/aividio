@@ -275,6 +275,7 @@ def test_asset_channel_version_and_publication_ignore_extra_rest_fields(monkeypa
         id=uuid.uuid4(),
         channel_id=ch_out.id,
         job_id=None,
+        platform="youtube",
         state=PublicationState.DRAFT,
         metadata={"title": "t"},
         metadata_version=1,
@@ -285,6 +286,7 @@ def test_asset_channel_version_and_publication_ignore_extra_rest_fields(monkeypa
         publish_at_local=None,
         display_timezone="UTC",
         external_video_id=None,
+        post_url=None,
         has_upload_session=False,
         attempts=0,
         next_attempt_at=None,
@@ -293,7 +295,8 @@ def test_asset_channel_version_and_publication_ignore_extra_rest_fields(monkeypa
         created_at=NOW,
         updated_at=NOW,
     )
-    assert Publication.of(pub_out).state == "draft"
+    pub = Publication.of(pub_out)
+    assert pub.state == "draft" and pub.platform == "youtube" and pub.post_url is None
 
 
 def test_account_costs_and_note_ignore_extra_rest_fields(monkeypatch: pytest.MonkeyPatch):

@@ -496,6 +496,17 @@
       "status": "In Review",
       "title": "Persistent budget reservations, provider request IDs, and crash reconciliation",
       "updated": "2026-12-12"
+    },
+    "VS-09-011": {
+      "evidence": "chore/close-vs09-011 @ 875b0126: pytest tests/intel (82 passed, 97% line coverage); ruff check src/video_studio/intel tests/intel clean; docs/INTEL.md",
+      "linear_id": "",
+      "note": "Todoist 6j987p7GW93PwhhC. Acceptance checked against code and tests on this branch.",
+      "phase": "P8",
+      "priority": "P1",
+      "prs": [],
+      "status": "Done",
+      "title": "Port channel and topic intelligence core package (format_spec, topic_demand, niche_research, cohort)",
+      "updated": "2026-12-13"
     }
   }
 }

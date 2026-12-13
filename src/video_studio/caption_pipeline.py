@@ -420,7 +420,7 @@ def build_filtergraph(
         parts.append(graph)
     parts.append("[1:v]format=rgba[cap]")
     parts.append(f"[{base}][cap]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]")
-    parts.append("[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100[aout]")
+    parts.append("[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
     return ";\n".join(parts)
 
 
@@ -796,7 +796,16 @@ def run_caption_pipeline(
     from video_studio.finisher import finish_master
 
     finish = finish_master(settings, out, tl.duration_ms)
+    try:
+        from video_studio.audio_polish import AudioPolishError, loudnorm_verify_dict, polish_final_mix
+
+        loudnorm_result = polish_final_mix(out, timeout_s=min(timeout, 180))
+    except AudioPolishError as exc:
+        log.warning("audio polish skipped on caption mix %s: %s", out.name, exc)
+        loudnorm_result = None
     summary = verify_output(out, tl)
+    if loudnorm_result is not None:
+        summary["loudnorm"] = loudnorm_verify_dict(loudnorm_result)
     summary.update(finish)
     summary.update(
         {

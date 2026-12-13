@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import update
 
 from video_studio import channels, publications, tenant_secrets
+from video_studio import scorecard as _scorecard
 from video_studio.channels import ChannelConfig
 from video_studio.db import Publication, session_scope
 from video_studio.db import PublicationState as S
@@ -17,6 +18,7 @@ from video_studio.youtube import PublishError, build_metadata, probe_session
 SECRET = "test-signing-secret-not-for-production"
 CH = "UC" + "p" * 22
 SESSION = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&upload_id=xyz"
+_REAL_GATE = _scorecard.publication_block
 
 
 @pytest.fixture(autouse=True)
@@ -30,6 +32,15 @@ def _no_leftover_claims(request):
                 .where(Publication.state.in_([S.APPROVED, S.UPLOADING, S.PROCESSING, S.SCHEDULED]))
                 .values(state=S.CANCELED)
             )
+
+
+@pytest.fixture(autouse=True)
+def _quality_gate_open(monkeypatch):
+    """These tests cover intents, approval binding and upload recovery. Publications here have no job, so no
+    scorecard; the quality gate (VS-15-007) has its own tests in test_scorecard.py."""
+    from video_studio import scorecard
+
+    monkeypatch.setattr(scorecard, "publication_block", lambda *args, **kwargs: None)
 
 
 @pytest.fixture
@@ -206,6 +217,23 @@ def test_successful_upload_stores_the_real_id_and_sealed_session(channel, video)
         pub = db.get(Publication, pub_id)
         assert pub.external_video_id == "realVideoId1" and pub.claimed_by is None
         assert tenant_secrets.open_(SECRET, pub.tenant_id, pub.upload_session_sealed) == SESSION
+
+
+def test_upload_is_refused_when_the_quality_gate_closes_after_approval(channel, video, monkeypatch):
+    """A scorecard that stops passing after approval sends the publication back for review, never to YouTube."""
+    from video_studio import scorecard
+
+    pub_id = _approved(channel, video)
+    monkeypatch.setattr(scorecard, "publication_block", _REAL_GATE)
+    uploaded = []
+
+    _claim()
+    assert _run(pub_id, lambda *a, **k: uploaded.append(1)) == S.AWAITING_REVIEW
+    assert uploaded == []
+    with session_scope() as db:
+        pub = db.get(Publication, pub_id)
+        assert pub.last_error_kind == "needs_review" and "scorecard" in pub.last_error
+        assert pub.approved_metadata_version is None
 
 
 def test_outcome_unknown_goes_to_reconciliation_not_retry(channel, video):

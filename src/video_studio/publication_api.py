@@ -1,7 +1,8 @@
 """Publication records over HTTP (docs/PUBLICATIONS.md).
 
-POST   /v1/publications                  draft from a succeeded job's output.mp4 (409 if this video already has one)
-GET    /v1/publications                  this tenant's records (?channel_id=, ?state=)
+POST   /v1/publications                  draft from a succeeded job's output.mp4 (409 if this video already has one);
+                                         "platform": youtube (default), tiktok or instagram (docs/PUBLICATIONS.md)
+GET    /v1/publications                  this tenant's records (?channel_id=, ?state=, ?platform=)
 GET    /v1/publications/{id}
 PATCH  /v1/publications/{id}             edit metadata or publish_at; a material edit drops the approval
 POST   /v1/publications/{id}/submit      draft -> awaiting_review
@@ -15,6 +16,7 @@ import json
 import logging
 import uuid
 from datetime import datetime
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -40,6 +42,8 @@ VIDEO_FILE = "output.mp4"
 class PublicationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_id: uuid.UUID
+    # youtube, or a social platform whose account is connected to the channel (social_api.py).
+    platform: Literal["youtube", "tiktok", "instagram"] = "youtube"
     # Defaults to the channel the job was made for. A different channel than the job's is refused.
     channel_id: uuid.UUID | None = None
     # Default: the job's metadata.json (title, description, hashtags), else the job's topic.
@@ -78,6 +82,7 @@ class PublicationOut(BaseModel):
     id: uuid.UUID
     channel_id: uuid.UUID
     job_id: uuid.UUID | None
+    platform: str
     state: PublicationState
     metadata: dict
     metadata_version: int
@@ -89,6 +94,8 @@ class PublicationOut(BaseModel):
     publish_at_local: str | None
     display_timezone: str
     external_video_id: str | None
+    # Where the post is, once the platform says (social posts; YouTube records leave it empty).
+    post_url: str | None
     has_upload_session: bool
     attempts: int
     next_attempt_at: datetime | None
@@ -106,6 +113,7 @@ def _out(pub: Publication) -> PublicationOut:
         id=pub.id,
         channel_id=pub.channel_profile_id,
         job_id=pub.job_id,
+        platform=pub.platform,
         state=pub.state,
         metadata=pub.meta,
         metadata_version=pub.metadata_version,
@@ -116,6 +124,7 @@ def _out(pub: Publication) -> PublicationOut:
         publish_at_local=local,
         display_timezone=pub.display_timezone,
         external_video_id=pub.external_video_id,
+        post_url=pub.post_url,
         has_upload_session=bool(pub.upload_session_sealed),
         attempts=pub.attempts,
         next_attempt_at=pub.next_attempt_at,
@@ -200,7 +209,9 @@ def create_publication(body: PublicationCreate, tenant_id: TenantId, db: DbSessi
             body.tags if body.tags is not None else _hashtags(found),
         )
         meta = publications.Metadata.model_validate({**meta.model_dump(), "privacy": body.privacy})
-        pub = publications.create(db, profile, video, meta, job_id=job.id, publish_at=publish_at)
+        pub = publications.create(
+            db, profile, video, meta, job_id=job.id, publish_at=publish_at, platform=body.platform
+        )
         db.commit()
     except publications.DuplicateIntent as exc:
         db.rollback()
@@ -220,6 +231,7 @@ def list_publications(
     db: DbSession,
     channel_id: uuid.UUID | None = None,
     state: PublicationState | None = None,
+    platform: Literal["youtube", "tiktok", "instagram"] | None = None,
     limit: int = Query(default=100, ge=1, le=500),
 ) -> list[PublicationOut]:
     q = select(Publication).where(Publication.tenant_id == tenant_id)
@@ -227,6 +239,8 @@ def list_publications(
         q = q.where(Publication.channel_profile_id == channel_id)
     if state is not None:
         q = q.where(Publication.state == state)
+    if platform is not None:
+        q = q.where(Publication.platform == platform)
     rows = db.execute(q.order_by(Publication.created_at.desc()).limit(limit)).scalars()
     return [_out(p) for p in rows]
 

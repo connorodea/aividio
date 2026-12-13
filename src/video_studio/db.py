@@ -474,6 +474,28 @@ class PlatformConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ChannelPlatformAccount(Base):
+    """A tenant channel's own account on a social platform (TikTok, Instagram Reels), with its sealed access token.
+
+    One row per (channel profile, platform). tenant_secrets seals the token with the tenant id as associated data, and
+    every read filters on tenant_id, so another tenant's key cannot open it (docs/PUBLICATIONS.md, "Social platforms").
+    """
+
+    __tablename__ = "channel_platform_accounts"
+    channel_profile_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("channel_profiles.id", ondelete="CASCADE"), primary_key=True
+    )
+    platform: Mapped[str] = mapped_column(String(32), primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    # The public handle (TikTok @name, Instagram username); it builds the TikTok post URL.
+    account_name: Mapped[str] = mapped_column(String(64))
+    # Instagram's business account id (the media endpoints need it); TikTok does not use it.
+    account_id: Mapped[str | None] = mapped_column(String(64))
+    token_sealed: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class PublicationState(enum.StrEnum):
     """Lifecycle of one publication (docs/PUBLICATIONS.md)."""
 
@@ -501,6 +523,7 @@ class Publication(Base):
         Index(
             "uq_publications_live_intent",
             "channel_profile_id",
+            "platform",
             "artifact_sha256",
             unique=True,
             postgresql_where=text("state <> 'canceled'"),
@@ -513,6 +536,8 @@ class Publication(Base):
     channel_profile_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("channel_profiles.id", ondelete="RESTRICT", name="fk_publications_channel_profile_id")
     )
+    # "youtube" (the original path) or a social platform from publishing_platforms (social.py).
+    platform: Mapped[str] = mapped_column(String(32), default="youtube", server_default="youtube")
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("jobs.id", ondelete="SET NULL", name="fk_publications_job_id"), index=True
     )
@@ -534,7 +559,10 @@ class Publication(Base):
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Resumable upload session URI, sealed with tenant_secrets: it accepts bytes without OAuth.
     upload_session_sealed: Mapped[str | None] = mapped_column(Text)
-    external_video_id: Mapped[str | None] = mapped_column(String(32))
+    # YouTube's video id, or a social platform's post id (TikTok publish id, Instagram media id).
+    external_video_id: Mapped[str | None] = mapped_column(String(128))
+    # Where the post lives, once the platform says so (YouTube has its own watch URL and leaves this empty).
+    post_url: Mapped[str | None] = mapped_column(String(512))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     claimed_by: Mapped[str | None] = mapped_column(String(128))
