@@ -132,16 +132,6 @@ class CaptionOptions(BaseModel):
     broll_manual: list[ManualBroll] = Field(
         default_factory=list, max_length=50, description="cutaways placed by hand; they win over automatic ones"
     )
-    emojis: bool | None = Field(
-        default=None,
-        description="override caption-style keyword icons (False disables icons on styles such as fire/emoji)",
-    )
-    max_emojis: int | None = Field(
-        default=None,
-        ge=0,
-        le=100,
-        description="cap total keyword icons drawn by the caption pass",
-    )
 
     @field_validator("aspect")
     @classmethod
@@ -726,6 +716,8 @@ def run_caption_pipeline(
     asset_dir: Path | None = None,
     source_provenance: Provenance | None = None,
     provenance_record: dict | None = None,
+    emojis: bool | None = None,
+    max_emojis: int | None = None,
 ) -> dict:
     """Caption `source` into job_dir/output.mp4. `max_output_ms` caps the finished video's length (the plan's
     max_video_seconds for API jobs): whatever is left after the cuts is trimmed from the end."""
@@ -735,10 +727,10 @@ def run_caption_pipeline(
     done_before = {s: sum(STAGE_WEIGHTS[x] for x in STAGES[: STAGES.index(s)]) for s in STAGES}
     spec = cs.get_style(options.style, niche=options.niche)
     spec_updates: dict[str, object] = {}
-    if options.emojis is not None:
-        spec_updates["emoji"] = bool(options.emojis)
-    if options.max_emojis is not None:
-        spec_updates["max_emojis"] = int(options.max_emojis)
+    if emojis is not None:
+        spec_updates["emoji"] = bool(emojis)
+    if max_emojis is not None:
+        spec_updates["max_emojis"] = int(max_emojis)
     if spec_updates:
         spec = spec.model_copy(update=spec_updates)
 

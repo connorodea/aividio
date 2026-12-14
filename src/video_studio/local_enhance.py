@@ -76,7 +76,6 @@ class LocalEnhanceOptions(BaseModel):
         return v
 
     def to_caption_options(self) -> CaptionOptions:
-        disable_caption_emojis = (not self.emojis) or (self.max_emojis <= 0)
         return CaptionOptions(
             style=self.style,
             remove_silences=self.remove_silences,
@@ -88,8 +87,6 @@ class LocalEnhanceOptions(BaseModel):
             hook_text=self.hook_text,
             language=self.language,
             aspect=self.aspect,
-            emojis=False if disable_caption_emojis else None,
-            max_emojis=0 if disable_caption_emojis else self.max_emojis,
         )
 
 
@@ -195,6 +192,7 @@ def run_local_enhance(
         job_dir.mkdir(parents=True, exist_ok=True)
 
     try:
+        disable_caption_emojis = (not opts.emojis) or (opts.max_emojis <= 0)
         pipeline_result = run_caption_pipeline(
             source=src,
             container=container,
@@ -203,6 +201,8 @@ def run_local_enhance(
             settings=cfg,
             options=opts.to_caption_options(),
             transcriber=resolved_transcriber,
+            emojis=False if disable_caption_emojis else None,
+            max_emojis=0 if disable_caption_emojis else opts.max_emojis,
         )
         staged_video = job_dir / "output.mp4"
         out_words = _extract_output_words(job_dir)
