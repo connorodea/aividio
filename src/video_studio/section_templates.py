@@ -664,6 +664,23 @@ def list_section_templates() -> list[dict[str, Any]]:
     ]
 
 
+def _expand_section_specs(
+    tmpl: SectionTemplate,
+    *,
+    extra_content_count: int = 0,
+) -> list[SectionSpec]:
+    """Return ordered section specs with *extra_content_count* repeated ``content`` slots."""
+    base = list(tmpl.sections)
+    if extra_content_count <= 0:
+        return base
+    content_specs = [s for s in base if s.section_type == "content"]
+    if not content_specs:
+        return base
+    last_content_idx = max(i for i, s in enumerate(base) if s.section_type == "content")
+    extras = [content_specs[i % len(content_specs)] for i in range(extra_content_count)]
+    return [*base[: last_content_idx + 1], *extras, *base[last_content_idx + 1 :]]
+
+
 def allocate_section_durations(
     template: SectionTemplate | str,
     *,
@@ -671,33 +688,83 @@ def allocate_section_durations(
 ) -> list[AllocatedSection]:
     """Compute ordered per-section durations within each section's ``[min_duration_s, max_duration_s]`` bounds.
 
-    When ``target_duration_s`` is omitted, uses the midpoint between ``total_min_duration_s`` and
-    ``total_max_duration_s``. When supplied, clamps to ``[total_min_duration_s, total_max_duration_s]``
-    and interpolates linearly between each section's min and max bounds.
+    When ``target_duration_s`` exceeds the single-pass maximum, eligible ``content`` sections are repeated
+    in order before any trailing ``cta``/``outro`` section until the target fits within bounds. Raises
+    ``ValueError`` when ``target_duration_s`` is non-positive, below ``total_min_duration_s``, or otherwise
+    infeasible for the template.
     """
     tmpl = get_section_template(template) if isinstance(template, str) else template
     min_total = tmpl.total_min_duration_s
     max_total = tmpl.total_max_duration_s
+    content_specs = [s for s in tmpl.sections if s.section_type == "content"]
+
     if target_duration_s is None:
-        frac = 0.5
-    elif max_total <= min_total:
-        frac = 0.0
+        midpoint = round((tmpl.target_duration_min_s + tmpl.target_duration_max_s) / 2.0, 2)
+        if midpoint < min_total or (midpoint > max_total and not content_specs):
+            target = round((min_total + max_total) / 2.0, 2)
+        else:
+            target = midpoint
     else:
-        clamped = min(max(float(target_duration_s), min_total), max_total)
-        frac = (clamped - min_total) / (max_total - min_total)
+        target = float(target_duration_s)
+
+    if target <= 0.0:
+        raise ValueError(f"infeasible target_duration_s={target}: duration must be positive")
+    if target < min_total:
+        raise ValueError(f"infeasible target_duration_s={target:.2f}s: minimum for {tmpl.name!r} is {min_total:.2f}s")
+
+    expanded = list(tmpl.sections)
+    cur_min = min_total
+    cur_max = max_total
+    extra_count = 0
+
+    if target > cur_max:
+        if not content_specs:
+            raise ValueError(
+                f"infeasible target_duration_s={target:.2f}s: maximum for {tmpl.name!r} is {cur_max:.2f}s "
+                "and template has no repeatable content sections"
+            )
+        while cur_max < target:
+            extra_count += 1
+            if extra_count > 500:
+                raise ValueError(
+                    f"infeasible target_duration_s={target:.2f}s: exceeds maximum repeatable section count"
+                )
+            prev_max = cur_max
+            nxt = content_specs[(extra_count - 1) % len(content_specs)]
+            cur_min += nxt.min_duration_s
+            cur_max += nxt.max_duration_s
+            if cur_min > target:
+                raise ValueError(
+                    f"infeasible target_duration_s={target:.2f}s: falls in gap between "
+                    f"{prev_max:.2f}s and {cur_min:.2f}s for {tmpl.name!r}"
+                )
+        expanded = _expand_section_specs(tmpl, extra_content_count=extra_count)
+
+    frac = 0.0 if cur_max <= cur_min else (target - cur_min) / (cur_max - cur_min)
+    durations = [round(s.min_duration_s + frac * (s.max_duration_s - s.min_duration_s), 2) for s in expanded]
+
+    # Absorb tiny rounding drift while keeping every section strictly inside [min_duration_s, max_duration_s].
+    residual = round(target - sum(durations), 2)
+    if abs(residual) > 0.0:
+        for i in range(len(expanded) - 1, -1, -1):
+            lo, hi = expanded[i].min_duration_s, expanded[i].max_duration_s
+            candidate = round(durations[i] + residual, 2)
+            if lo <= candidate <= hi:
+                durations[i] = candidate
+                break
 
     return [
         AllocatedSection(
             index=idx,
             section_type=s.section_type,
-            duration_s=round(s.min_duration_s + frac * (s.max_duration_s - s.min_duration_s), 2),
+            duration_s=durations[idx],
             min_duration_s=s.min_duration_s,
             max_duration_s=s.max_duration_s,
             visual_style=s.visual_style,
             caption_style=s.caption_style,
             description=s.description,
         )
-        for idx, s in enumerate(tmpl.sections)
+        for idx, s in enumerate(expanded)
     ]
 
 
@@ -708,19 +775,32 @@ def validate_sections_against_template(
     """Validate ordered script sections against *template*'s section types and duration bounds."""
     tmpl = get_section_template(template) if isinstance(template, str) else template
     violations: list[SectionBoundsViolation] = []
+    has_content = any(s.section_type == "content" for s in tmpl.sections)
 
-    if len(sections) != len(tmpl.sections):
-        violations.append(
-            SectionBoundsViolation(
-                index=-1,
-                code="section_count_mismatch",
-                message=f"expected {len(tmpl.sections)} sections for {tmpl.name!r}, got {len(sections)}",
+    if len(sections) > len(tmpl.sections) and has_content:
+        expected_specs = _expand_section_specs(tmpl, extra_content_count=len(sections) - len(tmpl.sections))
+    else:
+        expected_specs = list(tmpl.sections)
+        if len(sections) != len(tmpl.sections):
+            violations.append(
+                SectionBoundsViolation(
+                    index=-1,
+                    code="section_count_mismatch",
+                    message=f"expected {len(tmpl.sections)} sections for {tmpl.name!r}, got {len(sections)}",
+                )
             )
-        )
 
-    for idx, (spec, actual) in enumerate(zip(tmpl.sections, sections, strict=False)):
+    for idx, (spec, actual) in enumerate(zip(expected_specs, sections, strict=False)):
         actual_type = actual.get("section_type")
-        if actual_type is not None and actual_type != spec.section_type:
+        if not isinstance(actual_type, str) or not actual_type.strip():
+            violations.append(
+                SectionBoundsViolation(
+                    index=idx,
+                    code="missing_section_type",
+                    message=f"section {idx}: missing required section_type (expected {spec.section_type!r})",
+                )
+            )
+        elif actual_type.strip() != spec.section_type:
             violations.append(
                 SectionBoundsViolation(
                     index=idx,
@@ -753,6 +833,98 @@ def validate_sections_against_template(
     return violations
 
 
+def plan_script_sections(
+    template: SectionTemplate | str,
+    topic: str,
+    sentences: Sequence[str],
+    *,
+    target_duration_s: float | None = None,
+) -> tuple[list[str], list[int], list[str], dict[str, Any]]:
+    """Map script sentences onto a template's ordered allocated sections for the pipeline planner.
+
+    Returns ``(planned_sentences, scenes, notes, section_plan_dict)`` where every allocated section
+    receives at least one spoken line, ``scenes`` maps each sentence to its ordered section index,
+    and ``section_plan_dict`` passes ``validate_sections_against_template`` with zero violations.
+    """
+    tmpl = get_section_template(template) if isinstance(template, str) else template
+    allocated = allocate_section_durations(tmpl, target_duration_s=target_duration_s)
+    plan_rows = [
+        {
+            "index": sec.index,
+            "section_type": sec.section_type,
+            "duration_s": sec.duration_s,
+            "min_duration_s": sec.min_duration_s,
+            "max_duration_s": sec.max_duration_s,
+            "visual_style": sec.visual_style,
+            "caption_style": sec.caption_style,
+            "description": sec.description,
+        }
+        for sec in allocated
+    ]
+    violations = validate_sections_against_template(tmpl, plan_rows)
+    if violations:
+        raise ValueError(f"section plan invalid for {tmpl.name!r}: {violations[0].message}")
+
+    clean_sentences = [s.strip() for s in sentences if isinstance(s, str) and s.strip()]
+    n_sections = len(allocated)
+    planned_sentences: list[str] = []
+    scenes: list[int] = []
+
+    if len(clean_sentences) >= n_sections:
+        # Partition sentences across sections proportionally by allocated duration (at least 1 per section).
+        total_dur = sum(s.duration_s for s in allocated)
+        remaining = len(clean_sentences) - n_sections
+        counts = [1] * n_sections
+        if remaining > 0 and total_dur > 0:
+            raw_extra = [(s.duration_s / total_dur) * remaining for s in allocated]
+            floors = [int(x) for x in raw_extra]
+            for i, f in enumerate(floors):
+                counts[i] += f
+            leftover = remaining - sum(floors)
+            order = sorted(range(n_sections), key=lambda i: raw_extra[i] - floors[i], reverse=True)
+            for i in order[:leftover]:
+                counts[i] += 1
+        cursor = 0
+        for sec_idx, count in enumerate(counts):
+            for _ in range(count):
+                planned_sentences.append(clean_sentences[cursor])
+                scenes.append(sec_idx)
+                cursor += 1
+    else:
+        # Fewer input sentences than allocated sections: place available sentences in order and fill remaining slots.
+        content_num = 0
+        for sec_idx, sec in enumerate(allocated):
+            if sec_idx < len(clean_sentences):
+                line = clean_sentences[sec_idx]
+            elif sec.section_type == "hook":
+                line = f"Here is what most people miss about {topic}."
+            elif sec.section_type == "intro":
+                line = f"Let's break down {topic} step by step."
+            elif sec.section_type == "cta":
+                line = f"Follow for more insights on {topic}."
+            elif sec.section_type == "outro":
+                line = f"Keep these {topic} lessons in mind going forward."
+            else:
+                content_num += 1
+                line = f"Key point {content_num} on {topic}: {sec.description or 'core breakdown'}."
+            planned_sentences.append(line)
+            scenes.append(sec_idx)
+
+    notes = [f"[{sec.section_type}] {sec.visual_style}: {sec.description or topic}" for sec in allocated]
+    plan_dict: dict[str, Any] = {
+        "template": tmpl.name,
+        "format": tmpl.format,
+        "pacing": tmpl.pacing,
+        "target_duration_s": round(float(target_duration_s), 2)
+        if target_duration_s is not None
+        else round(sum(s.duration_s for s in allocated), 2),
+        "total_duration_s": round(sum(s.duration_s for s in allocated), 2),
+        "section_count": len(allocated),
+        "sections": plan_rows,
+    }
+    return planned_sentences, scenes, notes, plan_dict
+
+
 __all__ = [
     "SECTION_TEMPLATES",
     "AllocatedSection",
@@ -765,5 +937,6 @@ __all__ = [
     "allocate_section_durations",
     "get_section_template",
     "list_section_templates",
+    "plan_script_sections",
     "validate_sections_against_template",
 ]

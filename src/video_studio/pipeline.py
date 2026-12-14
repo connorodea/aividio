@@ -714,13 +714,20 @@ def plan_timeline(
     effects: Effects | None = None,
     cuts: list[CutFx] | None = None,
     narrator: dict | None = None,
+    *,
+    images_per_scene: int = 1,
+    motion_pattern: tuple[str, ...] | None = None,
+    grade_filter: str | None = None,
 ) -> Timeline:
-    """Pure function: one visual per scene (one sentence per scene unless the script groups them), visuals tile
-    the timeline and cut where a scene starts speaking, captions follow speech (none during a <break>)."""
+    """Pure function: one visual per scene (or `images_per_scene` evenly tiled clips when a whole-video preset sets
+    higher image density), visuals tile the timeline and cut where a scene starts speaking, captions follow speech
+    (none during a <break>)."""
     firsts = scene_starts(script)
-    if len(spans) != len(script.sentences) or len(media) != len(firsts):
+    per_scene = max(1, int(images_per_scene))
+    if len(spans) != len(script.sentences) or len(media) != len(firsts) * per_scene:
         raise ValueError("script, media and narration spans must align")
     template = template or get_template(DEFAULT_TEMPLATE)
+    eff_motions = motion_pattern or template.motion_pattern
     narration_ms = narration_end_ms(script, spans)
     duration = narration_ms + template.tail_ms
     assets = [
@@ -733,19 +740,27 @@ def plan_timeline(
         )
     ]
     items: list = [AudioClip(asset_id="narration", start_ms=0, duration_ms=narration_ms)]
-    for i, (m, first) in enumerate(zip(media, firsts, strict=True)):
-        aid = f"visual_{i:02d}"
-        assets.append(Asset(id=aid, kind=m["kind"], path=m["path"], sha256=m["sha256"], provenance=m["provenance"]))
+    clip_idx = 0
+    for i, first in enumerate(firsts):
         v_start = 0 if i == 0 else spans[first][0]
         v_end = spans[firsts[i + 1]][0] if i + 1 < len(firsts) else duration
-        items.append(
-            VisualClip(
-                asset_id=aid,
-                start_ms=v_start,
-                duration_ms=v_end - v_start,
-                motion=template.motion_pattern[i % len(template.motion_pattern)],
+        total_scene_ms = max(per_scene, v_end - v_start)
+        for sub in range(per_scene):
+            m = media[clip_idx]
+            aid = f"visual_{clip_idx:02d}"
+            assets.append(Asset(id=aid, kind=m["kind"], path=m["path"], sha256=m["sha256"], provenance=m["provenance"]))
+            sub_start = v_start + (total_scene_ms * sub) // per_scene
+            sub_end = v_end if sub == per_scene - 1 else v_start + (total_scene_ms * (sub + 1)) // per_scene
+            sub_dur = max(1, sub_end - sub_start)
+            items.append(
+                VisualClip(
+                    asset_id=aid,
+                    start_ms=sub_start,
+                    duration_ms=sub_dur,
+                    motion=eff_motions[clip_idx % len(eff_motions)],  # type: ignore[arg-type]
+                )
             )
-        )
+            clip_idx += 1
     if cues is None:
         cues = []
         for idx, (sentence, (start, dur)) in enumerate(zip(script.sentences, spans, strict=True)):
@@ -773,6 +788,7 @@ def plan_timeline(
         caption_style=template.caption_style,
         effects=effects,
         cuts=cuts or [],
+        grade_filter=grade_filter,
     )
 
 
@@ -1264,6 +1280,9 @@ def run_pipeline(
     extra_research_sources: tuple = (),
     research_domain: str | None = None,
     research_rubric_threshold: float | None = None,
+    section_template: str | None = None,
+    target_duration_s: float | None = None,
+    video_style: str | None = None,
 ) -> dict:
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
     (the job id), so a job keeps its look across retries while different jobs vary. `look` holds the job's
@@ -1306,6 +1325,17 @@ def run_pipeline(
             raise Cancelled(stage)
         on_stage(stage)
         report(stage, 0.0, "started")
+
+    resolved_video_style = None
+    if video_style is not None:
+        from video_studio.video_style_presets import resolve_video_style
+
+        resolved_video_style = resolve_video_style(video_style)
+    images_per_scene = (
+        resolved_video_style.images_per_section
+        if resolved_video_style is not None and resolved_video_style.images_per_section
+        else 1
+    )
 
     script_path = job_dir / "script.json"
     research_path = job_dir / "research.json"
@@ -1375,11 +1405,56 @@ def run_pipeline(
         description=raw.get("description"),
         show_speaker_labels=bool(raw.get("show_speaker_labels", True)),
     )
+    if section_template is not None and not raw.get("section_plan"):
+        from video_studio.section_templates import plan_script_sections
+
+        planned_sentences, planned_scenes, planned_notes, section_plan = plan_script_sections(
+            section_template,
+            topic,
+            script.sentences,
+            target_duration_s=target_duration_s,
+        )
+        aligned_pauses = None
+        if script.pauses_ms is not None:
+            aligned_pauses = [
+                script.pauses_ms[i] if i < len(script.pauses_ms) else 0 for i in range(len(planned_sentences))
+            ]
+        script = replace(
+            script,
+            sentences=planned_sentences,
+            scenes=planned_scenes,
+            notes=planned_notes,
+            pauses_ms=aligned_pauses,
+        )
+        raw = {
+            **raw,
+            "sentences": script.sentences,
+            "scenes": script.scenes,
+            "notes": script.notes,
+            "pauses_ms": script.pauses_ms,
+            "section_plan": section_plan,
+        }
+        _write_json(script_path, raw)
 
     checkpoint("media")
     media_path = job_dir / "media.json"
     if not media_path.exists():
         queries = scene_media_queries(script)
+        if resolved_video_style is not None:
+            styled_queries: list[SceneMediaQuery] = []
+            for q in queries:
+                base_prompt = resolved_video_style.build_scene_prompt(topic, q.direction)
+                for sub in range(images_per_scene):
+                    if base_prompt:
+                        prompt = (
+                            f"{base_prompt} (frame {sub + 1}/{images_per_scene})"
+                            if images_per_scene > 1
+                            else base_prompt
+                        )
+                        styled_queries.append(SceneMediaQuery(prompt, prompt))
+                    else:
+                        styled_queries.append(q)
+            queries = styled_queries
         scene_media_ids = (library_media or {}).get("scene_media_ids")
         if scene_media_ids and tenant_id is not None:
             media = _stage_library_scenes(settings, tenant_id, job_dir, list(scene_media_ids), len(queries), report)
@@ -1496,7 +1571,7 @@ def run_pipeline(
                     _check_truncated(sheet, script.sentences, raw.get("claims", [])[:i])
                 kept = {k: getattr(script, k) for k in ("sentences", "scenes", "pauses_ms", "notes", "speakers")}
                 _write_json(script_path, {**raw, **kept, "truncated_to_ms": max_duration_ms})
-                media = media[: len(scene_starts(script))]
+                media = media[: len(scene_starts(script)) * images_per_scene]
                 _write_json(media_path, media)
                 break
             parts.append(part)
@@ -1541,6 +1616,9 @@ def run_pipeline(
             effects=effects,
             cuts=plan_cuts(template, look, effects, [spans[i][0] for i in scene_starts(script)[1:]]),
             narrator={k: narr[k] for k in NARRATOR_KEYS if k in narr},
+            images_per_scene=images_per_scene,
+            motion_pattern=resolved_video_style.motion_pattern if resolved_video_style is not None else None,
+            grade_filter=resolved_video_style.grade_filter if resolved_video_style is not None else None,
         )
         if sheet is not None:
             tl = _with_research_cards(tl, job_dir, sheet, script.title, raw.get("claims", [])[: len(script.sentences)])
@@ -1553,6 +1631,12 @@ def run_pipeline(
             tl = add_news_sources_card(tl, parsed_sources)
         if captions is not None:
             tl = with_caption_choice(tl, job_dir, captions)
+        elif (
+            resolved_video_style is not None
+            and resolved_video_style.caption_style is not None
+            and tl.caption_preset is None
+        ):
+            tl = with_caption_choice(tl, job_dir, CaptionChoice(style=resolved_video_style.caption_style))
         if brand_kit_id is not None and tenant_id is not None:
             from video_studio.brand_kit import (
                 BrandKitError,
@@ -1656,6 +1740,10 @@ def run_pipeline(
     )
     if template is not None:
         summary["template"] = template.id
+    if raw.get("section_plan"):
+        summary["section_plan"] = raw["section_plan"]
+    if resolved_video_style is not None:
+        summary["video_style"] = resolved_video_style.model_dump(mode="json")
     if brand_kit_id is not None:
         summary["brand_kit_id"] = str(brand_kit_id)
     if character_id is not None:

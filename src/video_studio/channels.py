@@ -113,6 +113,8 @@ class ChannelConfig(BaseModel):
     brand_kit_id: uuid.UUID | None = None
     visual_style: str = Field(default="", max_length=500)
     style_bible: StyleBible | None = None
+    video_style: str | None = Field(default=None, min_length=2, max_length=64)
+    section_template: str | None = Field(default=None, min_length=2, max_length=64)
     format: Literal["short", "long"] = "short"
     duration_s: int = Field(default=45, ge=10, le=1800)
     target_duration_min_s: int | None = Field(default=None, ge=10, le=1800)
@@ -164,6 +166,24 @@ class ChannelConfig(BaseModel):
             raise ValueError(f"unknown transition; choose one of {', '.join(TRANSITIONS)}")
         return v
 
+    @field_validator("video_style")
+    @classmethod
+    def _video_style(cls, v: str | None) -> str | None:
+        from video_studio.video_style_presets import is_known_video_style
+
+        if v is not None and not is_known_video_style(v):
+            raise ValueError(f"unknown video_style {v!r}")
+        return v
+
+    @field_validator("section_template")
+    @classmethod
+    def _section_template(cls, v: str | None) -> str | None:
+        from video_studio.section_templates import get_section_template
+
+        if v is not None:
+            return get_section_template(v).name
+        return v
+
     @model_validator(mode="after")
     def _limits(self) -> "ChannelConfig":
         s = self.spend
@@ -188,6 +208,8 @@ class ChannelConfig(BaseModel):
             "transition": self.transition,
             "music": self.music,
             "brand_kit_id": self.brand_kit_id,
+            "video_style": self.video_style,
+            "section_template": self.section_template,
         }
         return {k: v for k, v in opts.items() if v is not None}
 

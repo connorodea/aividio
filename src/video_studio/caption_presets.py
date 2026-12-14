@@ -1142,7 +1142,11 @@ def resolve_caption_style(
     else:
         key = _normalize_key(raw)
         aliased = LEGACY_CAPTION_ALIASES.get(key, key)
-        if aliased in STYLES and prefer_studio:
+        if key == "coin_financials":
+            from video_studio.video_style_presets import CoinFinancialsPreset
+
+            spec = CoinFinancialsPreset().to_caption_style_spec()
+        elif aliased in STYLES and prefer_studio:
             spec = STYLES[aliased]
         elif aliased in LEGACY_CAPTION_PRESETS:
             spec = LEGACY_CAPTION_PRESETS[aliased].to_style_spec()

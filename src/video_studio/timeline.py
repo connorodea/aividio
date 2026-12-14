@@ -4,6 +4,7 @@ A render is a pure function of (timeline, referenced asset files). Nothing else.
 """
 
 import math
+import re
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal, get_args
 
@@ -299,6 +300,12 @@ class CaptionPreset(BaseModel):
     emoji: bool | None = None
 
 
+_SAFE_GRADE_FILTER_RE = re.compile(
+    r"^eq=(?:(?:contrast|brightness|saturation|gamma)=-?\d+(?:\.\d+)?(?::(?:contrast|brightness|saturation|gamma)=-?\d+(?:\.\d+)?)*)"
+    r"(?:,vignette=(?:PI/\d+(?:\.\d+)?|\d+(?:\.\d+)?))?$"
+)
+
+
 class Timeline(BaseModel):
     version: Literal["1"] = TIMELINE_VERSION
     width: int = Field(default=VERTICAL_CANVAS[0], ge=240, le=4096)
@@ -310,6 +317,8 @@ class Timeline(BaseModel):
     caption_style: CaptionStyle = CaptionStyle()
     effects: Effects | None = None
     cuts: list[CutFx] = []
+    # Optional whole-video color grade (eq + vignette) applied underneath captions.
+    grade_filter: str | None = None
     # Both None (the default) keep the template's static captions in the bundled or effects-pack font.
     caption_preset: CaptionPreset | None = None
     caption_font: CaptionFont | None = None
@@ -322,6 +331,8 @@ class Timeline(BaseModel):
     @model_validator(mode="after")
     def _check_refs(self) -> "Timeline":
         self.require_renderable()
+        if self.grade_filter is not None and not _SAFE_GRADE_FILTER_RE.fullmatch(self.grade_filter):
+            raise ValueError("grade_filter must be a safe eq/vignette FFmpeg filter expression")
         ids = {a.id for a in self.assets}
         if len(ids) != len(self.assets):
             raise ValueError("duplicate asset id")

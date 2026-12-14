@@ -260,10 +260,14 @@ def apply_video_style_template(
     The input *config* is never mutated.
     """
     tmpl = get_video_style_template(template_slug, **overrides)
+    studio_music = tmpl.music_genre.strip().lower().replace("_", "-") if tmpl.music_genre else None
     updated = config.model_copy(
         update={
             "template": tmpl.studio_template_id,
             "caption_style": tmpl.studio_caption_style,
+            "transition": tmpl.studio_transition,
+            "music": studio_music,
+            "video_style": tmpl.slug,
         }
     )
     treatment = {
@@ -730,6 +734,7 @@ class CoinFinancialsPreset(BaseModel):
     def to_caption_style_spec(self) -> CaptionStyleSpec:
         """Return a Studio ``CaptionStyleSpec`` matching the Coin Financials caption treatment."""
         base = resolve_caption_style("highlight")
+        hi = self.subtitle_highlight_color.upper()
         return base.model_copy(
             update={
                 "id": "coin-financials",
@@ -743,9 +748,12 @@ class CoinFinancialsPreset(BaseModel):
                     box_color=None,
                     y_ratio=0.72,
                 ),
-                "accent_color": self.subtitle_highlight_color.upper(),
+                "accent_color": hi,
+                "highlight_colors": (hi,),
+                "font_name": self.subtitle_font,
                 "words_per_page": self.subtitle_words_per_group,
                 "uppercase": False,
+                "keyword_highlight_mode": "priority_keyword",
             }
         )
 
@@ -775,11 +783,171 @@ def select_highlight_keyword_index(
     return len(words) - 1
 
 
+class ResolvedVideoStyle(BaseModel):
+    """Dedicated resolved treatment for whole-video look styles, video templates, and Coin Financials."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["whole_video", "template", "coin_financials"]
+    id: str
+    slug: str
+    name: str
+    description: str = ""
+    visuals: Literal["ai", "stock"] | None = None
+    visual_style_spec: dict[str, Any] | None = None
+    image_prompt_prefix: str = ""
+    image_prompt_suffix: str = ""
+    grade_filter: str | None = None
+    recommended_voice: str | None = None
+    studio_voice: str | None = None
+    music_mood: str | None = None
+    music: str | None = None
+    caption_style: str | None = None
+    transition: str | None = None
+    studio_template_id: str | None = None
+    thumbnail_style: str | None = None
+    color_accent: str | None = None
+    title_position: TitlePosition | None = None
+    title_font_size: int | None = None
+    images_per_section: int | None = None
+    motion_pattern: tuple[str, ...] | None = None
+    ken_burns_scale: float | None = None
+    clip_duration_s: float | None = None
+    watermark_text: str | None = None
+
+    def build_scene_prompt(self, topic: str, narration_text: str) -> str:
+        """Build a style-directed visual prompt for a scene, or empty string for stock-only styles."""
+        if self.kind == "coin_financials":
+            return CoinFinancialsPreset().build_image_prompt(narration_text, topic)
+        if not self.image_prompt_prefix:
+            return ""
+        return (
+            f"{self.image_prompt_prefix} depicting a scene related to: {narration_text[:100]}. "
+            f"Context: {topic[:50]}. {self.image_prompt_suffix}"
+        )
+
+
+def resolve_video_style(style_ref: str, **overrides: Any) -> ResolvedVideoStyle:
+    """Resolve a whole-video look style, video style template, or ``coin_financials`` without touching
+    built-in or tenant custom ``visual_styles`` slugs.
+    """
+    cleaned = style_ref.strip().lower()
+    if not cleaned:
+        raise ValueError("video_style cannot be blank")
+    us_key = cleaned.replace("-", "_").replace(" ", "_")
+    hy_key = cleaned.replace("_", "-").replace(" ", "-")
+
+    if us_key == "coin_financials":
+        preset = CoinFinancialsPreset(**overrides) if overrides else CoinFinancialsPreset()
+        prompt_suffix = f"{preset.image_style}, high detail, rich textures, museum quality, 16:9 cinematic composition"
+        return ResolvedVideoStyle(
+            kind="coin_financials",
+            id="coin_financials",
+            slug="coin-financials",
+            name="Coin Financials",
+            description="Oil painting visuals, 8 images/section density, Ken Burns push-in, and gold keyword captions.",
+            visual_style_spec={
+                "id": "coin-financials",
+                "name": "Coin Financials",
+                "description": "Impressionist oil-painting illustration treatment.",
+                "prompt_suffix": prompt_suffix,
+                "negative_prompt": "text, watermark, modern smartphone snapshot, digital vector",
+                "origin": "builtin",
+            },
+            image_prompt_prefix=preset.image_style,
+            image_prompt_suffix="High detail, rich textures, museum quality, no text in image, 16:9 aspect ratio",
+            grade_filter=preset.ffmpeg_grade_filter(),
+            recommended_voice=preset.recommended_voice,
+            studio_voice=preset.studio_voice,
+            music_mood="dark_cinematic",
+            music="dark-cinematic",
+            caption_style="coin-financials",
+            transition="fade",
+            thumbnail_style=preset.image_style,
+            color_accent=preset.title_accent,
+            images_per_section=preset.images_per_section,
+            motion_pattern=("push_in",),
+            ken_burns_scale=preset.ken_burns_scale,
+            clip_duration_s=preset.clip_duration_s,
+            watermark_text=preset.watermark_text,
+        )
+
+    if us_key in WHOLE_VIDEO_STYLES or hy_key in _STYLE_SLUG_TO_ID:
+        style = get_whole_video_style(style_ref, **overrides)
+        spec_snapshot: dict[str, Any] | None = None
+        visuals_mode: Literal["ai", "stock"] | None = None
+        if style.id == "stock_footage":
+            visuals_mode = "stock"
+        else:
+            combined_prompt = f"{style.image_prompt_prefix} {style.image_prompt_suffix}".strip()
+            spec_snapshot = {
+                "id": style.slug,
+                "name": style.name,
+                "description": style.description,
+                "prompt_suffix": combined_prompt,
+                "origin": "builtin",
+            }
+        resolved_cap = resolve_caption_style(style.caption_style_id).id
+        return ResolvedVideoStyle(
+            kind="whole_video",
+            id=style.id,
+            slug=style.slug,
+            name=style.name,
+            description=style.description,
+            visuals=visuals_mode,
+            visual_style_spec=spec_snapshot,
+            image_prompt_prefix=style.image_prompt_prefix,
+            image_prompt_suffix=style.image_prompt_suffix,
+            grade_filter=style.ffmpeg_grade_filter(),
+            recommended_voice=style.recommended_voice,
+            studio_voice=style.studio_voice,
+            music_mood=style.music_mood,
+            music=style.music_mood.strip().lower().replace("_", "-"),
+            caption_style=resolved_cap,
+            thumbnail_style=style.image_prompt_prefix.rstrip(", ") or style.description,
+            color_accent=style.title_accent,
+        )
+
+    if hy_key in VIDEO_STYLE_TEMPLATES:
+        tmpl = get_video_style_template(style_ref, **overrides)
+        resolved_cap = resolve_caption_style(tmpl.studio_caption_style).id
+        return ResolvedVideoStyle(
+            kind="template",
+            id=tmpl.slug,
+            slug=tmpl.slug,
+            name=tmpl.name,
+            description=tmpl.description,
+            music_mood=tmpl.music_genre,
+            music=tmpl.music_genre.strip().lower().replace("_", "-"),
+            caption_style=resolved_cap,
+            transition=tmpl.studio_transition,
+            studio_template_id=tmpl.studio_template_id,
+            thumbnail_style=tmpl.thumbnail_style,
+            color_accent=tmpl.color_accent,
+            title_position=tmpl.title_position,
+            title_font_size=tmpl.title_font_size,
+        )
+
+    valid = sorted([*WHOLE_VIDEO_STYLES.keys(), *VIDEO_STYLE_TEMPLATES.keys(), "coin_financials"])
+    raise ValueError(f"Unknown video style {style_ref!r}. Available: {', '.join(valid)}")
+
+
+def is_known_video_style(style_ref: str) -> bool:
+    if not isinstance(style_ref, str) or not style_ref.strip():
+        return False
+    try:
+        resolve_video_style(style_ref)
+        return True
+    except ValueError:
+        return False
+
+
 __all__ = [
     "COIN_FINANCIALS_PRIORITY_KEYWORDS",
     "VIDEO_STYLE_TEMPLATES",
     "WHOLE_VIDEO_STYLES",
     "CoinFinancialsPreset",
+    "ResolvedVideoStyle",
     "VideoStyleTemplate",
     "WholeVideoStyle",
     "apply_video_style_template",
@@ -787,7 +955,9 @@ __all__ = [
     "get_style_ffmpeg_grade",
     "get_video_style_template",
     "get_whole_video_style",
+    "is_known_video_style",
     "list_video_style_templates",
     "list_whole_video_styles",
+    "resolve_video_style",
     "select_highlight_keyword_index",
 ]
