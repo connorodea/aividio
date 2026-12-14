@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from video_studio.caption_styles import DEFAULT_STYLE
 from video_studio.local_enhance import LocalEnhanceOptions, run_local_enhance
 
 
@@ -14,25 +15,24 @@ def _enhance(args: argparse.Namespace) -> int:
     src = Path(args.input).expanduser()
     out = Path(args.output).expanduser() if args.output else src.with_name(f"{src.stem}_enhanced{src.suffix}")
 
-    opts = LocalEnhanceOptions(
-        remove_silences=not args.no_silences,
-        silence_pace=args.silence_mode,
-        remove_fillers=not args.no_fillers,
-        zoom=not args.no_zoom,
-        zoom_style=args.zoom_style,
-        style=args.style,
-        aspect=args.aspect,
-        hook_title=args.hook_title,
-        hook_text=args.hook_text,
-        language=args.language,
-        emojis=not args.no_emojis,
-        sfx=not args.no_sfx,
-        max_emojis=args.max_emojis,
-        max_sfx=args.max_sfx,
-        sfx_volume=args.sfx_volume,
-    )
-
     try:
+        opts = LocalEnhanceOptions(
+            remove_silences=not args.no_silences,
+            silence_pace=args.silence_mode,
+            remove_fillers=not args.no_fillers,
+            zoom=not args.no_zoom,
+            zoom_style=args.zoom_style,
+            style=args.style,
+            aspect=args.aspect,
+            hook_title=args.hook_title,
+            hook_text=args.hook_text,
+            language=args.language,
+            emojis=not args.no_emojis,
+            sfx=not args.no_sfx,
+            max_emojis=args.max_emojis,
+            max_sfx=args.max_sfx,
+            sfx_volume=args.sfx_volume,
+        )
         res = run_local_enhance(
             src,
             out,
@@ -40,7 +40,7 @@ def _enhance(args: argparse.Namespace) -> int:
             timestamps=args.timestamps,
         )
     except Exception as exc:
-        return cli_output.emit_error(exc)
+        return cli_output.emit_error(exc, args=args)
 
     payload = {
         "output": str(res.output_path),
@@ -86,7 +86,11 @@ def register(sub: argparse._SubParsersAction) -> None:
         choices=("smooth", "linear", "expo", "crash", "pulse", "drift"),
         help="Emphasis zoom curve (default: smooth)",
     )
-    p.add_argument("--style", default="bold", help="Caption style or legacy preset/alias (default: bold)")
+    p.add_argument(
+        "--style",
+        default=DEFAULT_STYLE,
+        help=f"Caption style or legacy preset/alias (default: {DEFAULT_STYLE})",
+    )
     p.add_argument(
         "--aspect",
         default="original",

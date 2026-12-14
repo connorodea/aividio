@@ -97,9 +97,11 @@ EMOJI_KEYWORD_MAP: dict[str, tuple[str, str]] = {
     "lol": ("star", "\U0001f602"),
     # Pointing & Direction
     "point": ("star", "\U0001f449"),
+    "this": ("star", "\U0001f446"),
     "look": ("question", "\U0001f440"),
     "watch": ("question", "\U0001f440"),
     "see": ("question", "\U0001f440"),
+    "here": ("star", "\U0001f449"),
     # Status
     "check": ("check", "\u2705"),
     "correct": ("check", "\u2705"),
@@ -109,6 +111,7 @@ EMOJI_KEYWORD_MAP: dict[str, tuple[str, str]] = {
     "done": ("check", "\u2705"),
     "wrong": ("warning", "\u274c"),
     "false": ("warning", "\u274c"),
+    "no": ("warning", "\u274c"),
     "bad": ("warning", "\u274c"),
     "mistake": ("warning", "\u274c"),
     "error": ("warning", "\u274c"),
@@ -166,6 +169,11 @@ EMOJI_KEYWORD_MAP: dict[str, tuple[str, str]] = {
     "software": ("bolt", "\U0001f4bb"),
     "ai": ("bulb", "\U0001f916"),
     "robot": ("bulb", "\U0001f916"),
+    # Food
+    "food": ("heart", "\U0001f354"),
+    "eat": ("heart", "\U0001f37d\ufe0f"),
+    "coffee": ("heart", "\u2615"),
+    "pizza": ("heart", "\U0001f355"),
     # Misc
     "world": ("globe", "\U0001f30d"),
     "earth": ("globe", "\U0001f30d"),
@@ -303,6 +311,33 @@ def normalize_words(words: Sequence[eo.Word | Mapping[str, Any]]) -> list[eo.Wor
     return out
 
 
+_ICON_DEFAULT_EMOJI: dict[str, str] = {
+    "flame": "\U0001f525",
+    "money": "\U0001f4b0",
+    "heart": "\u2764\ufe0f",
+    "bolt": "\u26a1",
+    "star": "\u2b50",
+    "check": "\u2705",
+    "clock": "\u23f0",
+    "up": "\U0001f4c8",
+    "question": "\u2753",
+    "warning": "\u26a0\ufe0f",
+    "bulb": "\U0001f4a1",
+    "globe": "\U0001f30d",
+}
+
+
+def _lookup_emoji_icon(token: str) -> tuple[str, str] | None:
+    """Resolve *token* via the shared Studio icon map plus Aividio emoji triggers."""
+    shared_icon = cs.icon_for(token)
+    entry = EMOJI_KEYWORD_MAP.get(token)
+    if entry is not None:
+        return (shared_icon or entry[0], entry[1])
+    if shared_icon is not None:
+        return (shared_icon, _ICON_DEFAULT_EMOJI.get(shared_icon, "\u2b50"))
+    return None
+
+
 def _clean_token(text: str) -> str:
     return text.lower().strip(_STRIP_CHARS)
 
@@ -335,7 +370,7 @@ def detect_paired_cues(
         if not token:
             continue
 
-        icon_entry = EMOJI_KEYWORD_MAP.get(token) if emojis else None
+        icon_entry = _lookup_emoji_icon(token) if emojis else None
         sfx_name = SFX_KEYWORD_MAP.get(token) if sfx else None
 
         emitted_sfx: str | None = None
@@ -418,7 +453,7 @@ def _build_emoji_concat(
     width: int,
     height: int,
     work_dir: Path,
-) -> Path:
+) -> tuple[Path, int]:
     """Build an FFmpeg ``concat`` overlay image sequence for non-overlapping cue display windows."""
     work_dir.mkdir(parents=True, exist_ok=True)
     blank_png = work_dir / "blank.png"
@@ -427,8 +462,11 @@ def _build_emoji_concat(
     # Sort cues and clamp overlaps so the concat timeline is strictly monotonic.
     ordered = sorted(cues, key=lambda c: c.start_ms)
     segments: list[tuple[Path, float]] = []
+    applied_count = 0
     cursor_ms = 0
     for idx, cue in enumerate(ordered):
+        if cue.start_ms >= duration_ms:
+            continue
         start_ms = max(cursor_ms, min(duration_ms, cue.start_ms))
         end_ms = min(duration_ms, cue.end_ms)
         if idx + 1 < len(ordered):
@@ -440,6 +478,7 @@ def _build_emoji_concat(
         cue_png = render_emoji_overlay_png(cue, width, height, work_dir / f"cue_{idx:03d}.png")
         segments.append((cue_png, (end_ms - start_ms) / 1000.0))
         cursor_ms = end_ms
+        applied_count += 1
     if cursor_ms < duration_ms:
         segments.append((blank_png, (duration_ms - cursor_ms) / 1000.0))
     if not segments:
@@ -455,7 +494,7 @@ def _build_emoji_concat(
     last_escaped = str(segments[-1][0]).replace("'", r"'\''")
     lines.append(f"file '{last_escaped}'")
     concat_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return concat_path
+    return concat_path, applied_count
 
 
 def _probe_video(path: Path) -> tuple[int, int, int, bool]:
@@ -505,8 +544,11 @@ def enhance_video_emoji_sfx(
         sfx_volume=sfx_volume,
     )
 
+    active_emoji_cues = tuple(c for c in plan.emoji_cues if 0 <= c.start_ms < duration_ms and c.end_ms > c.start_ms)
+    active_sfx_cues = tuple(c for c in plan.sfx_cues if 0 <= c.start_ms < duration_ms)
+
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if not plan.emoji_cues and not plan.sfx_cues:
+    if not active_emoji_cues and not active_sfx_cues:
         if src.resolve() != dst.resolve():
             shutil.copy2(src, dst)
         return EmojiSfxResult(
@@ -521,6 +563,8 @@ def enhance_video_emoji_sfx(
             details={"passthrough": True},
         )
 
+    applied_emojis = 0
+    applied_sfx = 0
     with tempfile.TemporaryDirectory(prefix="vs_emoji_sfx_") as tmp:
         work = Path(tmp)
         ffmpeg = _ffmpeg()
@@ -529,19 +573,38 @@ def enhance_video_emoji_sfx(
         emoji_idx: int | None = None
         sfx_idx: int | None = None
 
-        if plan.emoji_cues:
-            concat = _build_emoji_concat(plan.emoji_cues, duration_ms, width, height, work / "overlays")
-            cmd += ["-f", "concat", "-safe", "0", "-i", str(concat)]
-            emoji_idx = next_idx
-            next_idx += 1
+        if active_emoji_cues:
+            concat, applied_emojis = _build_emoji_concat(
+                active_emoji_cues, duration_ms, width, height, work / "overlays"
+            )
+            if applied_emojis > 0:
+                cmd += ["-f", "concat", "-safe", "0", "-i", str(concat)]
+                emoji_idx = next_idx
+                next_idx += 1
 
-        if plan.sfx_cues:
-            events = [(c.start_ms / 1000.0, c.canonical_sfx, c.volume) for c in plan.sfx_cues]
+        if active_sfx_cues:
+            events = [(c.start_ms / 1000.0, c.canonical_sfx, c.volume) for c in active_sfx_cues]
             samples = film_sfx.mix_sfx_events(events, duration_ms / 1000.0)
             sfx_wav = film_sfx.write_wav(samples, work / "sfx_bed.wav")
             cmd += ["-i", str(sfx_wav)]
             sfx_idx = next_idx
             next_idx += 1
+            applied_sfx = len(active_sfx_cues)
+
+        if emoji_idx is None and sfx_idx is None:
+            if src.resolve() != dst.resolve():
+                shutil.copy2(src, dst)
+            return EmojiSfxResult(
+                output_path=dst,
+                plan=plan,
+                width=width,
+                height=height,
+                duration_ms=duration_ms,
+                has_audio=has_audio,
+                applied_emojis=0,
+                applied_sfx=0,
+                details={"passthrough": True},
+            )
 
         filter_parts: list[str] = []
         v_map = "0:v:0"
@@ -592,8 +655,8 @@ def enhance_video_emoji_sfx(
         height=out_h,
         duration_ms=out_dur_ms,
         has_audio=out_audio,
-        applied_emojis=len(plan.emoji_cues),
-        applied_sfx=len(plan.sfx_cues),
+        applied_emojis=applied_emojis,
+        applied_sfx=applied_sfx,
         details={"paired_cues": plan.paired_count},
     )
 

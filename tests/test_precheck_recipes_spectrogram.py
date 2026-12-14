@@ -110,6 +110,38 @@ def test_media_dependency_report_live_and_missing_tool_handling() -> None:
     assert any("ffprobe missing" in c for c in empty_report.missing_capabilities)
 
 
+def test_imagemagick_format_parser_handles_digits_and_skips_help_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    from video_studio import media_precheck
+
+    sample_output = """\
+   Format  Module    Mode  Description
+-------------------------------------------------------------------------------
+      3FR  DNG       r--   Hasselblad CFV/H3D39II Raw Format
+     BMP2* BMP       rw-   Microsoft Windows bitmap image (V2)
+     CALS* CALS      rw-   Continuous Acquisition and Life-cycle Support Type 1
+             Specified in MIL-R-28002 and MIL-PRF-28002
+      PNG* PNG       rw-   Portable Network Graphics (libpng 1.6.58)
+             See http://www.libpng.org/pub/png/ for details about the PNG format.
+    PNG24* PNG       rw-   opaque or binary transparent 24-bit RGB
+    PNG32* PNG       rw-   opaque or transparent 32-bit RGBA
+     PNG8* PNG       rw-   8-bit indexed with optional binary transparency
+     TIFF* TIFF      rw+   Tagged Image File Format (LIBTIFF, Version 4.7.2)
+             Compression options: None, Fax/Group3, Group4, LZW, ZIP
+     WEBP* WEBP      rw+   WebP Image Format
+
+* native blob support
+r read support
+w write support
++ support for multiple images
+"""
+    monkeypatch.setattr(media_precheck, "_run_text", lambda _cmd, timeout_s=10: sample_output)
+    fmts = media_precheck._probe_imagemagick_formats("/usr/bin/magick")
+    for expected in ("3FR", "BMP2", "CALS", "PNG", "PNG8", "PNG24", "PNG32", "TIFF", "WEBP"):
+        assert expected in fmts
+    for bad in ("COMPRESSION", "SPECIFIED", "SEE", "FORMAT", "R", "W"):
+        assert bad not in fmts
+
+
 def test_doctor_media_flag_json_output(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from video_studio.menu.logic import Check
 

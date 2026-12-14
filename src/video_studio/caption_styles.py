@@ -329,7 +329,7 @@ EMOJI_KEYWORDS: dict[str, str] = {}
 for _icon, _words in {
     "flame": "fire hot viral burn burning lit",
     "money": "money dollar dollars cash pay paid price cost rich profit revenue sales",
-    "heart": "love heart loved favorite favourite care",
+    "heart": "love heart loved favorite favourite care passion beautiful food eat coffee pizza",
     "bolt": "fast quick quickly power energy electric speed instantly",
     "star": "best star amazing great awesome incredible perfect top",
     "check": "yes done right correct success win works solved",

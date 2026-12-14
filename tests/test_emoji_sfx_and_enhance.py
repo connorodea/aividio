@@ -67,7 +67,7 @@ def test_aividio_sfx_aliases_and_synthesis() -> None:
 
 def test_detect_paired_cues_independent_switches_and_cooldowns() -> None:
     words = [
-        {"word": "Here", "start": 0.1, "end": 0.3},
+        {"word": "Meet", "start": 0.1, "end": 0.3},
         {"word": "is", "start": 0.3, "end": 0.5},
         {"word": "the", "start": 0.5, "end": 0.7},
         {"word": "money", "start": 0.8, "end": 1.2},  # paired: icon=money + sfx=cash
@@ -204,3 +204,57 @@ def test_local_enhance_pipeline_and_cli(tmp_path: Path) -> None:
     )
     assert rc == 0
     assert out_cli.is_file()
+
+
+def test_enhance_default_style_and_json_validation_error(tmp_path: Path, capsys) -> None:
+    src = _make_sample_mp4(tmp_path / "default_style.mp4", duration_s=2.0, width=540, height=960)
+    ts_file = tmp_path / "words.json"
+    ts_file.write_text(
+        json.dumps([{"word": "Make", "start": 0.1, "end": 0.4}, {"word": "money", "start": 0.5, "end": 1.0}]),
+        encoding="utf-8",
+    )
+
+    # Default LocalEnhanceOptions() and CLI enhance without --style must both succeed
+    out_default = tmp_path / "default_out.mp4"
+    rc = cli.main(["enhance", str(src), "-o", str(out_default), "-t", str(ts_file), "--no-silences"])
+    assert rc == 0
+    assert out_default.is_file()
+
+    # Invalid option under --json must emit structured JSON error, not traceback
+    capsys.readouterr()
+    rc_err = cli.main(["--json", "enhance", str(src), "--max-emojis", "-1"])
+    assert rc_err != 0
+    err_out = capsys.readouterr().err.strip()
+    payload = json.loads(err_out)
+    assert "error" in payload or "code" in payload
+
+
+def test_emoji_missing_aividio_triggers_shared_lookup_and_out_of_bounds_cues(tmp_path: Path) -> None:
+    from video_studio import caption_styles as cs
+
+    # All 7 previously dropped Aividio triggers + shared Studio keywords must resolve
+    missing_words = ["coffee", "pizza", "food", "eat", "this", "here", "no"]
+    words = [{"word": w, "start": i * 3.5, "end": i * 3.5 + 0.4} for i, w in enumerate(missing_words)]
+    plan = detect_paired_cues(words, emojis=True, sfx=False, emoji_cooldown_ms=0)
+    detected = [c.word for c in plan.emoji_cues]
+    for w in missing_words:
+        assert w in detected, f"missing Aividio emoji trigger: {w}"
+    # Shared Studio icon lookup works for food/coffee/pizza as well as existing Studio words
+    for w in ("coffee", "pizza", "food", "dollars", "planet"):
+        assert cs.icon_for(w) is not None
+    # Shared Studio words also trigger cues in emoji_sfx
+    studio_plan = detect_paired_cues(
+        [{"word": "dollars", "start": 0.2, "end": 0.6}, {"word": "planet", "start": 4.0, "end": 4.5}],
+        emojis=True,
+        sfx=False,
+    )
+    assert [c.word for c in studio_plan.emoji_cues] == ["dollars", "planet"]
+
+    # Cues placed after the end of the clip must NOT be counted as applied
+    src = _make_sample_mp4(tmp_path / "short_3s.mp4", duration_s=3.0, width=540, height=960)
+    late_words = [{"word": "money", "start": 6.0, "end": 6.5}]
+    out_late = tmp_path / "out_late.mp4"
+    res = enhance_video_emoji_sfx(src, late_words, out_late, emojis=True, sfx=True)
+    assert out_late.is_file()
+    assert res.applied_emojis == 0
+    assert res.applied_sfx == 0

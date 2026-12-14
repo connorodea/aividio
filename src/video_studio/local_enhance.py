@@ -19,6 +19,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from video_studio import caption_styles as cs
 from video_studio import edit_ops as eo
 from video_studio.caption_pipeline import CaptionOptions, Transcriber, run_caption_pipeline
 from video_studio.config import Settings, get_settings
@@ -47,7 +48,7 @@ class LocalEnhanceOptions(BaseModel):
     remove_fillers: bool = True
     zoom: bool = True
     zoom_style: ZoomStyle = "smooth"
-    style: str = "bold"
+    style: str = cs.DEFAULT_STYLE
     aspect: str = "original"
     hook_title: bool = False
     hook_text: str | None = None

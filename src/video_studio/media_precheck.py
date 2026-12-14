@@ -8,6 +8,7 @@ missing capabilities. Strictly read-only — never installs packages automatical
 
 from __future__ import annotations
 
+import re
 import shutil
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
@@ -141,18 +142,16 @@ def _probe_imagemagick_delegates(magick_path: str) -> tuple[str, ...]:
     return tuple(sorted(set(delegates)))
 
 
+_IM_FORMAT_ROW_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_-]*)\*?\s+[A-Za-z0-9_+-]+\s+[r-][w-][+-](?:\s|$)")
+
+
 def _probe_imagemagick_formats(magick_path: str) -> tuple[str, ...]:
     text = _run_text([magick_path, "-list", "format"], timeout_s=10)
     formats: list[str] = []
     for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("-") or stripped.lower().startswith("format "):
-            continue
-        parts = stripped.split()
-        if len(parts) >= 2:
-            fmt = parts[0].rstrip("*").upper()
-            if fmt.isalpha():
-                formats.append(fmt)
+        m = _IM_FORMAT_ROW_RE.match(line)
+        if m:
+            formats.append(m.group(1).upper())
     return tuple(sorted(set(formats)))
 
 
