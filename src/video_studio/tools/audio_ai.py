@@ -42,10 +42,6 @@ from video_studio.providers.base import ProviderError, TTSProvider
 from video_studio.providers.fal import FalClient
 from video_studio.providers.kokoro_proc import KokoroProcessTTS
 from video_studio.providers.replicate import ReplicateClient
-from video_studio.providers.replicate_whisper import (
-    DEFAULT_REPLICATE_WHISPER_MODEL,
-    ReplicateWhisperAligner,
-)
 from video_studio.render import RenderError, _ffmpeg
 from video_studio.render import probe as render_probe
 from video_studio.studio import transcript as studio_transcript
@@ -757,7 +753,7 @@ class TranscribeTool(Tool):
         "properties": {
             "backend": {
                 "type": "string",
-                "enum": ["auto", "deepgram", "whisper", "replicate"],
+                "enum": ["auto", "deepgram", "whisper"],
                 "default": "auto",
             },
             "formats": {
@@ -775,11 +771,9 @@ class TranscribeTool(Tool):
             },
             "model": {
                 "type": ["string", "null"],
-                "maxLength": 200,
+                "maxLength": 64,
                 "default": None,
-                "description": (
-                    "Model name (e.g. 'nova-3' for Deepgram, 'base'/'small' for Whisper, or Replicate slug)."
-                ),
+                "description": "Model name (e.g. 'nova-3' for Deepgram or 'base'/'small' for Whisper).",
             },
             "diarize": {
                 "type": "boolean",
@@ -792,12 +786,6 @@ class TranscribeTool(Tool):
                 "default": None,
                 "description": "Optional vocabulary/context prompt for Whisper.",
             },
-            "max_cost_usd": {
-                "type": ["number", "null"],
-                "minimum": 0.0,
-                "default": None,
-                "description": "Optional per-call USD spend cap for paid transcription backends.",
-            },
         },
     }
 
@@ -807,12 +795,10 @@ class TranscribeTool(Tool):
         settings: Settings | None = None,
         http_client: httpx.Client | None = None,
         whisper_model_factory=None,
-        budget=None,
     ) -> None:
         self._settings = settings
         self._http_client = http_client
         self._whisper_model_factory = whisper_model_factory
-        self._budget = budget
 
     def available(self) -> tuple[bool, str]:
         settings = _load_settings(self._settings)
@@ -820,14 +806,10 @@ class TranscribeTool(Tool):
             self._http_client is not None
             or self._whisper_model_factory is not None
             or settings.deepgram_api_key
-            or settings.replicate_api_token
             or asr_available()
         ):
             return True, ""
-        return (
-            False,
-            "requires VS_DEEPGRAM_API_KEY, VS_REPLICATE_API_TOKEN, or optional 'asr' extra (faster-whisper)",
-        )
+        return False, "requires VS_DEEPGRAM_API_KEY or optional 'asr' extra (faster-whisper)"
 
     def validate(self, inputs: dict[str, Path], params: dict[str, Any]) -> None:
         errors: list[dict[str, str]] = []
@@ -835,7 +817,7 @@ class TranscribeTool(Tool):
         if not isinstance(params, dict):
             raise ToolInputError([{"path": "params", "message": "must be a JSON object"}])
         _check_unknown_params(params, self.params_schema, errors)
-        _validate_enum(params, "backend", ("auto", "deepgram", "whisper", "replicate"), errors)
+        _validate_enum(params, "backend", ("auto", "deepgram", "whisper"), errors)
         _validate_bool(params, "diarize", errors)
 
         if "formats" in params and params["formats"] is not None:
@@ -862,34 +844,12 @@ class TranscribeTool(Tool):
             errors.append({"path": "params.language", "message": "must be a 2-3 letter lowercase ISO language code"})
 
         model = params.get("model")
-        if model is not None and (not isinstance(model, str) or not model.strip() or len(model) > 200):
-            errors.append({"path": "params.model", "message": "must be a non-empty string up to 200 characters"})
+        if model is not None and (not isinstance(model, str) or not model.strip() or len(model) > 64):
+            errors.append({"path": "params.model", "message": "must be a non-empty string up to 64 characters"})
 
         prompt = params.get("initial_prompt")
         if prompt is not None and (not isinstance(prompt, str) or len(prompt) > 500):
             errors.append({"path": "params.initial_prompt", "message": "must be a string up to 500 characters"})
-
-        max_cost = params.get("max_cost_usd")
-        if max_cost is not None and (
-            isinstance(max_cost, bool) or not isinstance(max_cost, (int, float)) or max_cost < 0
-        ):
-            errors.append({"path": "params.max_cost_usd", "message": "must be a non-negative number"})
-
-        if params.get("backend") == "replicate":
-            if params.get("diarize") is True:
-                errors.append(
-                    {
-                        "path": "params.diarize",
-                        "message": "speaker diarization (diarize=True) is not supported by the replicate backend",
-                    }
-                )
-            if isinstance(prompt, str) and prompt.strip():
-                errors.append(
-                    {
-                        "path": "params.initial_prompt",
-                        "message": "initial_prompt is not supported by the replicate Whisper backend",
-                    }
-                )
 
         if errors:
             raise ToolInputError(errors)
@@ -903,19 +863,13 @@ class TranscribeTool(Tool):
             if self._whisper_model_factory is None and not asr_available():
                 raise ProviderError("transcribe: faster-whisper ('asr' extra) is not installed", retryable=False)
             return "whisper"
-        if requested == "replicate":
-            if not settings.replicate_api_token and self._http_client is None:
-                raise ProviderError("transcribe: VS_REPLICATE_API_TOKEN is not set", retryable=False)
-            return "replicate"
         # auto: prefer Deepgram when configured (or injected HTTP client), else local faster-whisper.
-        # Paid remote audio upload to Replicate is never chosen silently by auto; require explicit backend="replicate".
         if settings.deepgram_api_key or (self._http_client is not None and self._whisper_model_factory is None):
             return "deepgram"
         if self._whisper_model_factory is not None or asr_available():
             return "whisper"
         raise ProviderError(
-            "transcribe: no auto backend available (install the 'asr' extra, set VS_DEEPGRAM_API_KEY, "
-            "or explicitly request backend='replicate' to upload audio to Replicate)",
+            "transcribe: no backend available (set VS_DEEPGRAM_API_KEY or install the 'asr' extra)",
             retryable=False,
         )
 
@@ -1042,7 +996,6 @@ class TranscribeTool(Tool):
         initial_prompt = params.get("initial_prompt")
         src_path = Path(inputs["audio"])
 
-        cost_estimate: dict[str, Any] | None = None
         if backend == "deepgram":
             model = params.get("model") or DEEPGRAM_STT_DEFAULT_MODEL
             transcript = self._transcribe_deepgram(
@@ -1051,144 +1004,6 @@ class TranscribeTool(Tool):
                 model=model,
                 language=language,
                 diarize=diarize,
-            )
-        elif backend == "replicate":
-            from video_studio.providers.budget import BudgetCapExceeded, CostBudget
-
-            if diarize:
-                raise ToolInputError(
-                    [{"path": "params.diarize", "message": "diarize=True is not supported by the replicate backend"}]
-                )
-            if isinstance(initial_prompt, str) and initial_prompt.strip():
-                raise ToolInputError(
-                    [
-                        {
-                            "path": "params.initial_prompt",
-                            "message": "initial_prompt is not supported by the replicate Whisper backend",
-                        }
-                    ]
-                )
-            model = params.get("model") or settings.replicate_whisper_model or DEFAULT_REPLICATE_WHISPER_MODEL
-            duration_ms = _probe_duration_ms(src_path)
-            duration_s = duration_ms / 1000.0 if duration_ms > 0 else None
-            probe_aligner = ReplicateWhisperAligner(settings.replicate_api_token or "test-key", model=model)
-            est_obj = probe_aligner.estimate_cost(duration_s)
-            if est_obj.estimated_usd is None or est_obj.unit_price_usd is None or est_obj.quantity is None:
-                raise ProviderError(
-                    f"transcribe: cannot bound L40S compute cost for Replicate model {model!r}; refusing upload",
-                    retryable=False,
-                )
-            upper_bound_usd = float(est_obj.estimated_usd)
-            upper_bound_compute_s = float(est_obj.quantity)
-            cost_estimate = {
-                **est_obj.to_dict(),
-                "upper_bound_usd": upper_bound_usd,
-                "upper_bound_compute_s": upper_bound_compute_s,
-            }
-            server_cap = float(settings.replicate_max_usd_per_job)
-            request_cap = float(params["max_cost_usd"]) if params.get("max_cost_usd") is not None else None
-            effective_cap = min(server_cap, request_cap) if request_cap is not None else server_cap
-            if self._budget is not None:
-                effective_cap = min(effective_cap, float(self._budget.max_usd))
-            if upper_bound_usd > effective_cap:
-                raise ProviderError(
-                    "transcribe: Replicate budget cap exceeded: Whisper L40S compute upper bound "
-                    f"(${upper_bound_usd:.6f} for {upper_bound_compute_s:g}s at ${est_obj.unit_price_usd:.6f}/s) "
-                    f"exceeds cap ${effective_cap:.6f}; refusing call because limit cannot be enforced",
-                    retryable=False,
-                )
-            budget = self._budget or CostBudget(max_usd=effective_cap, provider="replicate", model=model)
-            try:
-                reservation = budget.reserve(
-                    upper_bound_usd,
-                    what=f"transcribe:replicate:{model}",
-                    provider="replicate",
-                    model=model,
-                )
-            except BudgetCapExceeded as exc:
-                raise ProviderError(f"transcribe: Replicate budget cap exceeded: {exc}", retryable=False) from exc
-
-            rep_client = (
-                ReplicateClient(
-                    settings.replicate_api_token or "test-key",
-                    client=self._http_client,
-                    poll_interval_s=0.0,
-                    timeout_s=upper_bound_compute_s,
-                )
-                if self._http_client is not None
-                else None
-            )
-            aligner = ReplicateWhisperAligner(
-                settings.replicate_api_token or "test-key",
-                model=model,
-                client=rep_client,
-            )
-
-            def _record_prediction_id(pred: dict[str, Any]) -> None:
-                nonlocal reservation
-                pid = pred.get("id") if isinstance(pred, dict) else None
-                if isinstance(pid, str) and pid.strip():
-                    reservation = budget.record_request(reservation, pid.strip())
-
-            try:
-                aligned_words = aligner.words(
-                    src_path,
-                    language=language,
-                    timeout_s=upper_bound_compute_s,
-                    on_prediction_created=_record_prediction_id,
-                )
-            except ProviderError as exc:
-                if not exc.retryable and not aligner.last_prediction_id:
-                    budget.release(reservation, note=str(exc)[:100])
-                else:
-                    budget.mark_uncertain(
-                        reservation,
-                        note=str(exc)[:100],
-                        provider_request_id=aligner.last_prediction_id,
-                    )
-                raise
-
-            pred_id = aligner.last_prediction_id
-            predict_time_s = aligner.last_predict_time_s
-            if predict_time_s is not None:
-                actual_usd = round(predict_time_s * float(est_obj.unit_price_usd), 6)
-                budget.settle(
-                    reservation,
-                    actual_usd,
-                    provider_request_id=pred_id,
-                    provider_meta={
-                        "predict_time_s": predict_time_s,
-                        "unit": "compute_second",
-                        "unit_price_usd": est_obj.unit_price_usd,
-                        "hardware": "nvidia-l40s",
-                        "cost_basis": "measured_predict_time",
-                    },
-                )
-                cost_estimate["actual_usd"] = actual_usd
-                cost_estimate["predict_time_s"] = predict_time_s
-                cost_estimate["cost_basis"] = "measured_predict_time"
-            else:
-                # Replicate did not return `metrics.predict_time`: never settle an audio-length guess as
-                # actual spend; keep the upper-bound reservation held fail-closed with the prediction ID.
-                budget.mark_uncertain(
-                    reservation,
-                    note="replicate prediction missing metrics.predict_time",
-                    provider_request_id=pred_id,
-                    provider_meta={
-                        "upper_bound_usd": upper_bound_usd,
-                        "upper_bound_compute_s": upper_bound_compute_s,
-                        "cost_basis": "estimated_upper_bound",
-                    },
-                )
-                cost_estimate["actual_usd"] = None
-                cost_estimate["cost_basis"] = "estimated_upper_bound"
-            if pred_id:
-                cost_estimate["provider_request_id"] = pred_id
-            transcript = studio_transcript.Transcript(
-                words=tuple(eo.Word(w.text, w.start_ms, w.end_ms) for w in aligned_words),
-                language=aligner.language or language,
-                model=model,
-                speaker_labels=None,
             )
         else:
             model = params.get("model") or settings.upload_whisper_model
@@ -1221,12 +1036,6 @@ class TranscribeTool(Tool):
         ]
         cues_payload = [{"start_ms": a, "end_ms": b, "text": t} for a, b, t in studio_transcript.cues(transcript.words)]
 
-        provider_rights = {
-            "whisper": "MIT (faster-whisper / Whisper weights)",
-            "deepgram": "Commercial API (Deepgram Nova)",
-            "replicate": "Commercial API (Replicate hosted Whisper)",
-        }.get(backend, f"Commercial API ({backend})")
-
         return ToolOutput(
             files=written_files,
             data={
@@ -1241,8 +1050,6 @@ class TranscribeTool(Tool):
                 "cues": cues_payload,
                 "formats": formats,
                 "license": self.license,
-                "provider_license": provider_rights,
-                **({"cost_estimate": cost_estimate} if cost_estimate is not None else {}),
             },
         )
 

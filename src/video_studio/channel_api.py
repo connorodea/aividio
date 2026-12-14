@@ -118,10 +118,9 @@ def _validate_channel_voice(db, tenant_id: uuid.UUID, config: channels.ChannelCo
     if voice is not None:
         if voice.startswith(voice_cloning.CUSTOM_PREFIX):
             uid = voice_cloning.custom_voice_uuid(voice)
-            row = voice_cloning.get_owned_voice(db, tenant_id, uid) if uid is not None else None
-            if row is None:
+            if uid is None or voice_cloning.get_owned_voice(db, tenant_id, uid) is None:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "custom voice not found")
-            eff_provider, _ = voice_cloning.resolve_custom_voice_narration(row, settings)
+            eff_provider = "voice_studio"
         elif voice.startswith("elevenlabs:"):
             problem = check_elevenlabs_voice_allowed(settings, voice)
             if problem is not None:

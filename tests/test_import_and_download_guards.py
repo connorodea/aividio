@@ -20,9 +20,7 @@ from video_studio.providers.base import ProviderError
 from video_studio.providers.hosted_tts import _reference_data_uri
 from video_studio.providers.openai_images import OpenAIImageProvider
 from video_studio.providers.pixabay import PixabayImageProvider
-from video_studio.providers.replicate_whisper import ReplicateWhisperAligner
 from video_studio.rms_mix import RmsMixError, mix_voice_and_music_rms
-from video_studio.voice_cloning import VoicePolicyError, clone_voice_on_provider, delete_voice_on_provider
 
 
 def _make_png(path: Path, size: tuple[int, int] = (32, 32)) -> Path:
@@ -161,49 +159,13 @@ def test_audio_analysis_and_rms_mix_reject_symlinks(tmp_path):
         mix_voice_and_music_rms(real_wav, sym_wav, tmp_path / "out.wav")
 
 
-def test_hosted_tts_and_replicate_whisper_reject_symlinks_and_non_audio(tmp_path):
+def test_hosted_tts_rejects_symlinks(tmp_path):
     wav = _make_wav(tmp_path / "sample.wav")
     sym = tmp_path / "sym.wav"
     sym.symlink_to(wav)
 
     with pytest.raises(ProviderError, match="symlinks"):
         _reference_data_uri(sym)
-
-    aligner = ReplicateWhisperAligner("rep-token")
-    with pytest.raises(ProviderError, match="symlinks"):
-        aligner.words(sym)
-
-    txt = tmp_path / "not_audio.wav"
-    txt.write_text("definitely not audio")
-    with pytest.raises(ProviderError, match="invalid audio"):
-        aligner.words(txt)
-
-
-def test_voice_cloning_sample_symlink_and_scoped_delete(tmp_path):
-    wav = _make_wav(tmp_path / "sample.wav", duration_s=3.5)
-    sym = tmp_path / "sym.wav"
-    sym.symlink_to(wav)
-
-    consent = {"who": "Jane Owner", "when": "2026-11-01T00:00:00Z", "scope": "test", "confirmed": True}
-    with pytest.raises(VoicePolicyError, match="symlinks"):
-        clone_voice_on_provider(
-            "replicate",
-            name="Owner",
-            audio_samples=[sym],
-            consent_attestation=consent,
-            api_key="rep-tok",
-        )
-
-    # Scoped deletion must refuse to delete a directory outside custody_root or with mismatched name.
-    custody = tmp_path / "custody"
-    custody.mkdir()
-    victim = tmp_path / "victim_dir"
-    victim.mkdir()
-    (victim / "keep.txt").write_text("important")
-
-    with pytest.raises(VoicePolicyError, match="outside custody_root|does not match"):
-        delete_voice_on_provider("local", "local_clone_abc", local_dir=victim, custody_root=custody)
-    assert (victim / "keep.txt").is_file()
 
 
 def test_presenter_portraits_rejects_symlink_source(tmp_path):

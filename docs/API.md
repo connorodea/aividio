@@ -5158,15 +5158,15 @@ Responses: `200` — `ConsentPhraseOut`; `422` — public-figure impersonation r
 
 ### `GET /v1/voice-studio/voices`
 
-List this tenant's private cloned and designed custom voices (`custom:<uuid>`). Optional query filters: `kind=cloned|designed`, `provider` (model or external provider filter), `language` (language code prefix), and `search` (case-insensitive substring match against name/description). Tenant-private: never returns another tenant's voices.
+List this tenant's private cloned and designed custom voices (`custom:<uuid>`). Optional query filter: `kind=cloned|designed`. Tenant-private: never returns another tenant's voices.
 
 Responses: `200` — `list[CustomVoiceOut]`.
 
 ### `POST /v1/voice-studio/voices/clone`
 
-Clone the account holder's own voice using a commercial-licensed model. Enforces server-side: `consent_attestation.is_account_holder: true`, `consent_attestation.attested: true`, valid tenant-bound `consent_phrase_id`, a separate ready audio `consent_recording_upload_id` verified for audible non-silent speech, a matching `recorded_transcript`, a ready audio `sample_upload_id`, commercial-only `model_id`, and no impersonation of public figures. Optional `external_provider` (`elevenlabs` | `replicate`) explicitly selects an external cloning engine; omitting `external_provider` keeps the voice sample local and makes zero external provider calls. Selecting an external provider requires explicit destination consent bound to the consent phrase and active server credentials (`VS_ELEVENLABS_API_KEY` or `VS_REPLICATE_API_TOKEN`), and records the actual engine and license on the voice record. Generates a watermarked WAV preview and canonical `provenance.json` + `consent_attestation.json`.
+Clone the account holder's own voice using a commercial-licensed model. Enforces server-side: `consent_attestation.is_account_holder: true`, `consent_attestation.attested: true`, valid tenant-bound `consent_phrase_id`, a separate ready audio `consent_recording_upload_id` verified for audible non-silent speech, a matching `recorded_transcript`, a ready audio `sample_upload_id`, commercial-only `model_id`, and no impersonation of public figures. Generates a watermarked WAV preview and canonical `provenance.json` + `consent_attestation.json`.
 
-Responses: `201` — `CustomVoiceOut`; `404` — unknown or cross-tenant upload; `409` — upload not ready; `422` — consent, destination mismatch, license, impersonation, or audio validation error; `429` — custom voice limit reached; `503` — configured external provider unavailable or missing credentials.
+Responses: `201` — `CustomVoiceOut`; `404` — unknown or cross-tenant upload; `409` — upload not ready; `422` — consent, license, impersonation, or audio validation error; `429` — custom voice limit reached.
 
 ### `POST /v1/voice-studio/voices/design`
 
@@ -5188,15 +5188,9 @@ Responses: `200` — `CustomVoiceOut`; `404` — missing or another tenant's voi
 
 ### `DELETE /v1/voice-studio/voices/{voice_id}`
 
-Permanently delete a tenant-private custom voice from the database and scrub all on-disk files (preview, provenance, consent record, and local reference custody). For remote-managed clones (e.g., ElevenLabs), deletes the remote provider voice and records a durable tenant-scoped cleanup retry entry if remote deletion fails.
+Permanently delete a tenant-private custom voice from the database and scrub all on-disk files (preview, provenance, consent record).
 
 Responses: `204` — deleted; `404` — missing or another tenant's voice.
-
-### `POST /v1/voice-studio/voices/{voice_id}/preview`
-
-Generate a watermarked, AI-disclosure-tagged WAV preview for one tenant-private custom voice. Accepts an optional JSON body (`{"text": "..."}`, 1–500 characters) to preview custom wording without modifying the voice's shared default preview; omitting `text` returns the voice's default preview. Enforces tenant ownership before synthesis.
-
-Responses: `200` — `audio/wav`; `401` — unauthenticated; `404` — missing or another tenant's voice; `422` — invalid or overlong `text`; `503` — TTS provider error.
 
 ### `GET /v1/voice-studio/voices/{voice_id}/preview`
 

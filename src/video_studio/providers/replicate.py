@@ -189,7 +189,6 @@ class ReplicateClient:
         *,
         idempotency_key: str | None = None,
         on_prediction_created: Callable[[dict[str, Any]], None] | None = None,
-        on_prediction_completed: Callable[[dict[str, Any]], None] | None = None,
         resume_prediction_id: str | None = None,
     ) -> Any:
         """Run `model` ("owner/name" for an official model, or "owner/name:version") and return its output.
@@ -226,8 +225,6 @@ class ReplicateClient:
             pid = prediction.get("id", "?")
             status = prediction.get("status")
             if status == "succeeded":
-                if on_prediction_completed is not None:
-                    on_prediction_completed(prediction)
                 return prediction.get("output")
             if status in ("failed", "canceled", "aborted"):
                 error = str(prediction.get("error") or status)[:300]

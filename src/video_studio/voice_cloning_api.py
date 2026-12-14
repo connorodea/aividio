@@ -19,11 +19,8 @@ DELETE /v1/voice-studio/changes/{run_id}        delete a voice-changer run and s
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
-import os
-import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -31,10 +28,9 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from starlette.background import BackgroundTask
 
 from video_studio import ingest, voice_cloning, voicebox
 from video_studio.api import DbSession, TenantId, _unprocessable
@@ -90,7 +86,6 @@ class ConsentPhraseOut(BaseModel):
     phrase_id: str
     phrase_text: str
     speaker_name: str | None = None
-    external_provider: str | None = None
     policy: str
     min_recording_ms: int
     max_recording_ms: int
@@ -105,7 +100,6 @@ class VoiceCloneIn(BaseModel):
     model_id: str | None = Field(default=None, min_length=2, max_length=64)
     sample_upload_id: uuid.UUID
     voicebox_profile_id: str | None = Field(default=None, min_length=1, max_length=64)
-    external_provider: Literal["elevenlabs", "replicate"] | None = None
     consent_attestation: VoiceCloneConsentAttestation
 
     @field_validator("name")
@@ -125,14 +119,6 @@ class VoiceCloneIn(BaseModel):
     @classmethod
     def _clean_lang(cls, v: str) -> str:
         return v.strip().lower()
-
-    @model_validator(mode="after")
-    def _single_clone_destination(self) -> VoiceCloneIn:
-        if self.external_provider is not None and self.voicebox_profile_id is not None:
-            raise ValueError(
-                "external_provider and voicebox_profile_id cannot both be set; choose a single clone destination"
-            )
-        return self
 
 
 class VoiceDesignIn(BaseModel):
@@ -387,17 +373,11 @@ def list_voice_studio_models(
 def get_voice_consent_phrase(
     tenant_id: TenantId,
     speaker_name: Annotated[str | None, Query(max_length=120)] = None,
-    external_provider: Annotated[Literal["elevenlabs", "replicate"] | None, Query()] = None,
 ) -> ConsentPhraseOut:
     """Generate the required account-holder consent phrase to record before cloning a voice."""
     settings = get_settings()
     try:
-        data = voice_cloning.build_consent_phrase(
-            settings.signing_secret,
-            tenant_id,
-            speaker_name,
-            external_provider=external_provider,
-        )
+        data = voice_cloning.build_consent_phrase(settings.signing_secret, tenant_id, speaker_name)
     except VoicePolicyError as exc:
         raise _unprocessable("speaker_name", str(exc)) from exc
     return ConsentPhraseOut(**data)
@@ -408,19 +388,9 @@ def list_custom_voices(
     tenant_id: TenantId,
     db: DbSession,
     kind: Annotated[VoiceKind | None, Query()] = None,
-    provider: Annotated[str | None, Query(max_length=64)] = None,
-    language: Annotated[str | None, Query(max_length=16)] = None,
-    search: Annotated[str | None, Query(max_length=120)] = None,
 ) -> list[CustomVoiceOut]:
-    """List this tenant's private cloned and designed voices with optional filtering."""
-    rows = voice_cloning.list_tenant_voices(
-        db,
-        tenant_id,
-        kind=kind,
-        provider=provider,
-        language=language,
-        search=search,
-    )
+    """List this tenant's private cloned and designed voices."""
+    rows = voice_cloning.list_tenant_voices(db, tenant_id, kind=kind)
     return [_voice_out(r) for r in rows]
 
 
@@ -430,26 +400,8 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
     settings = get_settings()
     _enforce_voice_limit(db, tenant_id)
 
-    ext_req = body.external_provider
-    if ext_req is not None and body.voicebox_profile_id is not None:
-        raise _unprocessable(
-            "voicebox_profile_id",
-            "external_provider and voicebox_profile_id cannot both be set; choose a single clone destination",
-        )
     try:
-        if ext_req is not None:
-            ext_model = voice_cloning.EXTERNAL_CLONE_MODELS[ext_req]
-            if body.model_id is not None:
-                cleaned_mid = body.model_id.strip().lower()
-                allowed_mids = {ext_model.id} | ({"chatterbox-tts"} if ext_req == "replicate" else set())
-                if cleaned_mid not in allowed_mids:
-                    raise VoicePolicyError(
-                        f"external_provider={ext_req!r} cannot be combined with model_id={body.model_id!r}; "
-                        f"omit model_id or use {ext_model.id!r}"
-                    )
-            model = ext_model
-        else:
-            model = voice_cloning.resolve_model(body.model_id, "clone")
+        model = voice_cloning.resolve_model(body.model_id, "clone")
         voice_cloning.check_no_impersonation(body.name, field="name")
         voice_cloning.check_no_impersonation(body.description, field="description")
         voice_cloning.check_no_impersonation(body.consent_attestation.speaker_name, field="speaker_name")
@@ -460,7 +412,6 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
             speaker_name=body.consent_attestation.speaker_name,
             phrase_id=body.consent_attestation.consent_phrase_id,
             recorded_transcript=body.consent_attestation.recorded_transcript,
-            external_provider=ext_req,
         )
     except VoicePolicyError as exc:
         raise _unprocessable("voice_clone", str(exc)) from exc
@@ -534,73 +485,32 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
     )
 
     now = utcnow()
-    ext_clone: dict[str, Any] | None = None
-    if ext_req is not None:
-        vdir_custody = voice_cloning.voice_dir(settings.data_dir, tenant_id, voice_uuid) / "custody"
-        provider_consent = {
-            "who": body.consent_attestation.speaker_name,
-            "when": now.isoformat(),
-            "scope": f"voice_studio:{tenant_id}:{ext_req}",
-            "confirmed": True,
-        }
-        try:
-            ext_clone = voice_cloning.clone_voice_on_provider(
-                ext_req,
-                name=body.name,
-                audio_samples=[sample_path],
-                consent_attestation=provider_consent,
-                description=body.description,
-                api_key=settings.elevenlabs_api_key if ext_req == "elevenlabs" else settings.replicate_api_token,
-                custody_dir=vdir_custody if ext_req == "replicate" else None,
-                allowed_sample_root=settings.data_dir,
-            )
-        except VoicePolicyError as exc:
-            voice_cloning.delete_voice_files(settings.data_dir, tenant_id, voice_uuid)
-            raise _unprocessable("external_provider", str(exc)) from exc
-        except ProviderError as exc:
-            voice_cloning.delete_voice_files(settings.data_dir, tenant_id, voice_uuid)
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
-
+    row = CustomVoice(
+        id=voice_uuid,
+        tenant_id=tenant_id,
+        kind="cloned",
+        name=body.name,
+        description=body.description,
+        language=body.language,
+        model_id=model.id,
+        model_license=model.license,
+        commercial_use_permitted=model.commercial_use,
+        voicebox_profile_id=body.voicebox_profile_id,
+        sample_upload_id=body.sample_upload_id,
+        sample_sha256=sample_info["sha256"],
+        sample_duration_ms=sample_info["duration_ms"],
+        consent_recording_upload_id=body.consent_attestation.consent_recording_upload_id,
+        consent_recording_sha256=consent_info["sha256"],
+        consent_phrase_id=body.consent_attestation.consent_phrase_id,
+        consent_attestation=consent_record,
+        consent_attestation_sha256=consent_sha,
+        design_spec=design_spec,
+        watermark_id=wm_id,
+        provenance=provenance,
+        created_at=now,
+        updated_at=now,
+    )
     try:
-        if ext_clone is not None:
-            provenance = {
-                **provenance,
-                "external_provider": ext_clone["provider"],
-                "external_voice_id": ext_clone["voice_id"],
-                "external_remote_managed": bool(ext_clone.get("remote_managed", False)),
-                "external_sample_sha256s": list(ext_clone.get("sample_sha256s") or []),
-                **(
-                    {"external_reference_audio": ext_clone["reference_audio"]}
-                    if ext_clone.get("reference_audio")
-                    else {}
-                ),
-            }
-
-        row = CustomVoice(
-            id=voice_uuid,
-            tenant_id=tenant_id,
-            kind="cloned",
-            name=body.name,
-            description=body.description,
-            language=body.language,
-            model_id=model.id,
-            model_license=model.license,
-            commercial_use_permitted=model.commercial_use,
-            voicebox_profile_id=body.voicebox_profile_id,
-            sample_upload_id=body.sample_upload_id,
-            sample_sha256=sample_info["sha256"],
-            sample_duration_ms=sample_info["duration_ms"],
-            consent_recording_upload_id=body.consent_attestation.consent_recording_upload_id,
-            consent_recording_sha256=consent_info["sha256"],
-            consent_phrase_id=body.consent_attestation.consent_phrase_id,
-            consent_attestation=consent_record,
-            consent_attestation_sha256=consent_sha,
-            design_spec=design_spec,
-            watermark_id=wm_id,
-            provenance=provenance,
-            created_at=now,
-            updated_at=now,
-        )
         preview_path = voice_cloning.ensure_voice_preview(settings, row, db=db)
         row.preview_object_key = str(preview_path.relative_to(settings.data_dir))
         vdir = voice_cloning.voice_dir(settings.data_dir, tenant_id, voice_uuid)
@@ -608,41 +518,13 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
         (vdir / "consent_attestation.json").write_text(
             json.dumps(consent_record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
-        db.add(row)
-        db.commit()
-        db.refresh(row)
-    except Exception as exc:
-        with contextlib.suppress(Exception):
-            db.rollback()
-        if ext_clone is not None and ext_clone.get("remote_managed"):
-            try:
-                cleanup_res = voice_cloning.delete_voice_on_provider(
-                    ext_clone["provider"],
-                    ext_clone["voice_id"],
-                    api_key=settings.elevenlabs_api_key if ext_clone["provider"] == "elevenlabs" else "",
-                )
-                if not cleanup_res.get("deleted"):
-                    voice_cloning.record_pending_external_cleanup(
-                        settings.data_dir,
-                        tenant_id,
-                        voice_id=voice_uuid,
-                        provider=ext_clone["provider"],
-                        external_voice_id=ext_clone["voice_id"],
-                        reason=f"rollback delete returned status {cleanup_res.get('status_code')}",
-                    )
-            except Exception as cleanup_exc:
-                voice_cloning.record_pending_external_cleanup(
-                    settings.data_dir,
-                    tenant_id,
-                    voice_id=voice_uuid,
-                    provider=ext_clone["provider"],
-                    external_voice_id=ext_clone["voice_id"],
-                    reason=str(cleanup_exc),
-                )
+    except ProviderError as exc:
         voice_cloning.delete_voice_files(settings.data_dir, tenant_id, voice_uuid)
-        if isinstance(exc, ProviderError):
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
-        raise
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+    db.add(row)
+    db.commit()
+    db.refresh(row)
     audit("voice_studio.cloned", voice_id=str(row.id), model_id=model.id, license=model.license)
     return _voice_out(row)
 
@@ -763,108 +645,13 @@ def update_custom_voice(voice_id: str, body: CustomVoicePatchIn, tenant_id: Tena
 
 @router.delete("/v1/voice-studio/voices/{voice_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_custom_voice(voice_id: str, tenant_id: TenantId, db: DbSession) -> None:
-    """Permanently delete a tenant-private custom voice, clean up any remote provider voice, and scrub files."""
+    """Permanently delete a tenant-private custom voice and scrub all on-disk files."""
     row = _owned_voice_or_404(db, tenant_id, voice_id)
     vid = row.id
-    settings = get_settings()
-    prov = row.provenance if isinstance(row.provenance, dict) else {}
-    ext_provider = prov.get("external_provider")
-    ext_voice_id = prov.get("external_voice_id")
-    if isinstance(ext_provider, str) and isinstance(ext_voice_id, str) and ext_provider and ext_voice_id:
-        vdir = voice_cloning.voice_dir(settings.data_dir, tenant_id, vid)
-        custody_root = vdir / "custody"
-        local_dir = custody_root / ext_voice_id if ext_provider in ("replicate", "local") else None
-        try:
-            del_res = voice_cloning.delete_voice_on_provider(
-                ext_provider,
-                ext_voice_id,
-                api_key=settings.elevenlabs_api_key if ext_provider == "elevenlabs" else "",
-                local_dir=local_dir,
-                custody_root=custody_root if local_dir is not None else None,
-            )
-            if not del_res.get("deleted"):
-                voice_cloning.record_pending_external_cleanup(
-                    settings.data_dir,
-                    tenant_id,
-                    voice_id=vid,
-                    provider=ext_provider,
-                    external_voice_id=ext_voice_id,
-                    reason=f"provider delete returned status {del_res.get('status_code')}",
-                )
-                audit(
-                    "voice_studio.external_cleanup_queued",
-                    voice_id=str(vid),
-                    provider=ext_provider,
-                    external_voice_id=ext_voice_id,
-                )
-        except (ProviderError, VoicePolicyError) as exc:
-            voice_cloning.record_pending_external_cleanup(
-                settings.data_dir,
-                tenant_id,
-                voice_id=vid,
-                provider=ext_provider,
-                external_voice_id=ext_voice_id,
-                reason=str(exc),
-            )
-            audit(
-                "voice_studio.external_cleanup_queued",
-                voice_id=str(vid),
-                provider=ext_provider,
-                external_voice_id=ext_voice_id,
-            )
     db.delete(row)
     db.commit()
-    voice_cloning.delete_voice_files(settings.data_dir, tenant_id, vid)
+    voice_cloning.delete_voice_files(get_settings().data_dir, tenant_id, vid)
     audit("voice_studio.deleted", voice_id=str(vid))
-
-
-class VoicePreviewIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    text: str | None = Field(default=None, min_length=1, max_length=500)
-
-
-@router.post("/v1/voice-studio/voices/{voice_id}/preview", response_class=FileResponse)
-def generate_custom_voice_preview(
-    voice_id: str,
-    tenant_id: TenantId,
-    db: DbSession,
-    body: VoicePreviewIn | None = None,
-) -> FileResponse:
-    """Generate a watermarked WAV preview for one tenant-private custom voice without mutating the default preview."""
-    row = _owned_voice_or_404(db, tenant_id, voice_id)
-    settings = get_settings()
-    custom_text = body.text.strip() if body and body.text else None
-    if custom_text:
-        vdir = voice_cloning.voice_dir(settings.data_dir, tenant_id, row.id)
-        fd, tmp_name = tempfile.mkstemp(prefix=f".preview-{row.id}-", suffix=".wav", dir=vdir)
-        os.close(fd)
-        tmp_path = Path(tmp_name)
-        try:
-            voice_cloning.synthesize_custom_voice_to_path(settings, row, custom_text, tmp_path, db=db)
-        except ProviderError as exc:
-            tmp_path.unlink(missing_ok=True)
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
-        except Exception:
-            tmp_path.unlink(missing_ok=True)
-            raise
-        return FileResponse(
-            tmp_path,
-            media_type="audio/wav",
-            filename=f"{row.id}.wav",
-            headers={"Cache-Control": "no-store"},
-            background=BackgroundTask(tmp_path.unlink, missing_ok=True),
-        )
-    try:
-        path = voice_cloning.ensure_voice_preview(settings, row, db=db)
-    except ProviderError as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
-    return FileResponse(
-        path,
-        media_type="audio/wav",
-        filename=f"{row.id}.wav",
-        headers={"Cache-Control": "private, max-age=3600"},
-    )
 
 
 @router.get("/v1/voice-studio/voices/{voice_id}/preview", response_class=FileResponse)

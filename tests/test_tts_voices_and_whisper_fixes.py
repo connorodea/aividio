@@ -21,7 +21,7 @@ from video_studio.providers.base import ProviderError
 from video_studio.providers.budget import CostBudget
 from video_studio.providers.hosted_tts import FalTTS, ReplicateTTS
 from video_studio.providers.replicate import ReplicateClient
-from video_studio.tools.audio_ai import TranscribeTool, TTSTool
+from video_studio.tools.audio_ai import TTSTool
 from video_studio.tools.base import ToolInputError
 
 
@@ -242,89 +242,6 @@ def test_f9_tts_tool_auto_and_director_default_voice(tmp_path: Path):
     assert "OpenAI" in out.data["provider_license"]
 
 
-# ---------------------------------------------------------------------------
-# Finding #16: Replicate Whisper auto refusal, budget cap, and unsupported options
-# ---------------------------------------------------------------------------
-
-
-def test_f16_transcribe_replicate_auto_refusal_options_and_budget(tmp_path: Path, monkeypatch):
-    wav = _make_wav(tmp_path / "speech.wav", duration_s=2.0)
-    monkeypatch.setattr("video_studio.tools.audio_ai.asr_available", lambda: False)
-
-    rep_only = Settings(_env_file=None, replicate_api_token="rep-tok", deepgram_api_key="")
-    tool_auto = TranscribeTool(settings=rep_only)
-
-    # 1. Auto must NOT silently upload audio to paid Replicate when local ASR is absent.
-    with pytest.raises(ProviderError, match="explicitly request backend='replicate'"):
-        tool_auto.run({"audio": wav}, {"backend": "auto"}, tmp_path / "out_auto")
-
-    # 2. Unsupported options (diarize, initial_prompt) must be rejected on replicate backend.
-    with pytest.raises(ToolInputError) as exc_diarize:
-        tool_auto.run({"audio": wav}, {"backend": "replicate", "diarize": True}, tmp_path / "out_d")
-    assert any(e["path"] == "params.diarize" for e in exc_diarize.value.errors)
-
-    with pytest.raises(ToolInputError) as exc_prompt:
-        tool_auto.run({"audio": wav}, {"backend": "replicate", "initial_prompt": "context"}, tmp_path / "out_p")
-    assert any(e["path"] == "params.initial_prompt" for e in exc_prompt.value.errors)
-
-    # 3. Budget cap must deny BEFORE any HTTP request is submitted to Replicate.
-    calls: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(request)
-        return httpx.Response(
-            200,
-            json={
-                "id": "pred_w1",
-                "status": "succeeded",
-                "output": {"chunks": [{"text": "hello", "timestamp": [0.0, 0.5]}]},
-            },
-        )
-
-    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
-        tight_budget = CostBudget(max_usd=0.00001, provider="replicate", model="whisper")
-        tool_denied = TranscribeTool(settings=rep_only, http_client=http, budget=tight_budget)
-        with pytest.raises(ProviderError, match="budget cap exceeded"):
-            tool_denied.run({"audio": wav}, {"backend": "replicate"}, tmp_path / "out_cap")
-        assert calls == []
-
-        # Finding #6: A higher client max_cost_usd MUST NOT override a lower server replicate_max_usd_per_job cap.
-        tight_server_cfg = Settings(
-            _env_file=None,
-            replicate_api_token="rep-tok",
-            replicate_max_usd_per_job=0.0001,
-        )
-        tool_server_cap = TranscribeTool(settings=tight_server_cfg, http_client=http)
-        with pytest.raises(ProviderError, match="budget cap exceeded"):
-            tool_server_cap.run({"audio": wav}, {"backend": "replicate", "max_cost_usd": 0.01}, tmp_path / "out_srvcap")
-        assert calls == []
-
-        # Finding #6: An unrecognized or unpinned model version must be denied BEFORE any HTTP transfer.
-        tool_bad_model = TranscribeTool(settings=rep_only, http_client=http)
-        with pytest.raises(ProviderError, match="unapproved or unpinned model"):
-            tool_bad_model.run(
-                {"audio": wav},
-                {"backend": "replicate", "model": "vaibhavs10/incredibly-fast-whisper:deadbeef"},
-                tmp_path / "out_bad_model",
-            )
-        assert calls == []
-
-        # 4. Within budget: reserves, sends request with verified active pin & OpenAPI schema fields, settles.
-        ok_budget = CostBudget(max_usd=0.50, provider="replicate", model="whisper")
-        tool_ok = TranscribeTool(settings=rep_only, http_client=http, budget=ok_budget)
-        out = tool_ok.run({"audio": wav}, {"backend": "replicate", "language": "en"}, tmp_path / "out_ok")
-        assert len(calls) == 1
-        sent_body = json.loads(calls[0].content)
-        assert sent_body["version"] == "c6433aab18b7318bbae316495f1a097fc067deef7d59dc2f33e45077ae5956c7"
-        assert sent_body["input"]["language"] == "english"
-        assert sent_body["input"]["timestamp"] == "word"
-        assert "transcript_output_format" not in sent_body["input"]
-        assert ok_budget.spent_usd > 0
-        assert out.data["backend"] == "replicate"
-        assert "Replicate" in out.data["provider_license"]
-        assert out.data["license"] == tool_ok.license
-
-
 def test_p0_cross_tenant_private_elevenlabs_voice_cannot_be_listed_or_used(client, make_tenant, monkeypatch, tmp_path):
     """P0 regression (Finding #1): tenant B can neither list nor use tenant A's private ElevenLabs voice."""
     from video_studio.provider_materialize import ProviderRef, materialize_provider_clip
@@ -528,80 +445,6 @@ def test_r3_f7_openai_model_specific_voice_catalog_roundtrip(client, make_tenant
                     OpenAITTS("fixture", voice=bad_id, model=model_name, client=http).synthesize(
                         "Test", tmp_path / f"bad_{bad}.wav"
                     )
-
-
-def test_r3_f8_replicate_whisper_compute_time_billing_cap_refusal_and_reconciliation(tmp_path: Path):
-    """Round 3 Finding #8: Replicate Whisper reserves enforceable L40S compute upper bound ($0.000975/s),
-    refuses unenforceable low caps before HTTP, keeps prediction ID, and reconciles `metrics.predict_time`."""
-    wav = _make_wav(tmp_path / "two.wav", duration_s=2.0)
-
-    # 1. Cap $0.002 cannot cover L40S compute upper bound ($0.0312 for 32s) -> refused with ZERO HTTP calls.
-    calls: list[str] = []
-
-    def handler_measured(req: httpx.Request) -> httpx.Response:
-        calls.append("POST")
-        return httpx.Response(
-            200,
-            json={
-                "id": "prediction-1",
-                "status": "succeeded",
-                "metrics": {"predict_time": 6.0},
-                "output": {"chunks": [{"text": "Hello", "timestamp": [0, 1]}]},
-            },
-        )
-
-    tight_cfg = Settings(_env_file=None, replicate_api_token="fixture", replicate_max_usd_per_job=0.002)
-    tight_budget = CostBudget(max_usd=0.002, provider="replicate", model="whisper")
-    with httpx.Client(transport=httpx.MockTransport(handler_measured)) as http:
-        with pytest.raises(ProviderError, match="budget cap exceeded"):
-            TranscribeTool(settings=tight_cfg, http_client=http, budget=tight_budget).run(
-                {"audio": wav}, {"backend": "replicate"}, tmp_path / "tight_out"
-            )
-    assert calls == []
-
-    # 2. Sufficient cap ($0.10): reserves upper bound, reconciles 6.0s compute -> $0.00585, preserves prediction-1.
-    ok_cfg = Settings(_env_file=None, replicate_api_token="fixture", replicate_max_usd_per_job=0.10)
-    ok_budget = CostBudget(max_usd=0.10, provider="replicate", model="whisper")
-    with httpx.Client(transport=httpx.MockTransport(handler_measured)) as http:
-        out = TranscribeTool(settings=ok_cfg, http_client=http, budget=ok_budget).run(
-            {"audio": wav}, {"backend": "replicate"}, tmp_path / "ok_out"
-        )
-    assert calls == ["POST"]
-    assert out.data["cost_estimate"]["unit"] == "compute_second"
-    assert out.data["cost_estimate"]["unit_price_usd"] == pytest.approx(0.000975)
-    assert out.data["cost_estimate"]["actual_usd"] == pytest.approx(0.00585)
-    assert out.data["cost_estimate"]["provider_request_id"] == "prediction-1"
-    assert ok_budget.confirmed_spent_usd == pytest.approx(0.00585)
-    assert ok_budget.spent_usd == pytest.approx(0.00585)
-    entries = list(ok_budget._mem_entries.values())
-    assert len(entries) == 1
-    assert entries[0].state == "settled"
-    assert entries[0].provider_request_id == "prediction-1"
-
-    # 3. Missing metrics.predict_time -> never settle audio-length guess; hold upper bound as uncertain with ID.
-    def handler_unmeasured(req: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "id": "prediction-2",
-                "status": "succeeded",
-                "output": {"chunks": [{"text": "Hello", "timestamp": [0, 1]}]},
-            },
-        )
-
-    unc_budget = CostBudget(max_usd=0.10, provider="replicate", model="whisper")
-    with httpx.Client(transport=httpx.MockTransport(handler_unmeasured)) as http:
-        out_unc = TranscribeTool(settings=ok_cfg, http_client=http, budget=unc_budget).run(
-            {"audio": wav}, {"backend": "replicate"}, tmp_path / "unc_out"
-        )
-    assert out_unc.data["cost_estimate"]["actual_usd"] is None
-    assert out_unc.data["cost_estimate"]["provider_request_id"] == "prediction-2"
-    assert unc_budget.confirmed_spent_usd == 0.0
-    assert unc_budget.reserved_usd == pytest.approx(32.0 * 0.000975)
-    unc_entries = list(unc_budget._mem_entries.values())
-    assert unc_entries[0].state == "uncertain"
-    assert unc_entries[0].actual_micros is None
-    assert unc_entries[0].provider_request_id == "prediction-2"
 
 
 def test_r3_f11_elevenlabs_speed_bounds_validated_before_queueing_and_transport(

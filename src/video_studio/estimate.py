@@ -159,7 +159,6 @@ def _estimate_tts(
     settings: Settings,
     *,
     script: str | None = None,
-    custom_voice_engine: tuple[str, str | None] | None = None,
 ) -> ComponentCostOut:
     if kind in ("upload", "voiceover"):
         return ComponentCostOut(provider=kind, estimated_usd=0.0, max_usd=0.0)
@@ -168,22 +167,9 @@ def _estimate_tts(
 
     eff_model: str | None = None
     eff_voice: str | None = voice
-    if voice and voice.startswith("custom:"):
-        if custom_voice_engine is None:
-            return ComponentCostOut(
-                provider="voice_studio",
-                estimated_usd=None,
-                max_usd=None,
-                reason="custom voice narration engine could not be resolved",
-            )
-        eff_provider, eff_model = custom_voice_engine
-        eff_voice = None
-        if eff_provider in ("voicebox", "voice_studio", "espeak", "kokoro"):
-            return ComponentCostOut(provider=eff_provider, estimated_usd=0.0, max_usd=0.0)
-    else:
-        eff_provider = settings.tts_provider
-        if eff_provider in ("espeak", "kokoro"):
-            return ComponentCostOut(provider=eff_provider, estimated_usd=0.0, max_usd=0.0)
+    eff_provider = settings.tts_provider
+    if eff_provider in ("espeak", "kokoro"):
+        return ComponentCostOut(provider=eff_provider, estimated_usd=0.0, max_usd=0.0)
 
     from video_studio.provider_materialize import estimate_provider_cost_usd
     from video_studio.render_spec import ProviderRef
@@ -399,7 +385,6 @@ def estimate_job_plan(
     template_obj: Template | None = None,
     visual_style: str | None = None,
     quality_tier: str | None = None,
-    custom_voice_engine: tuple[str, str | None] | None = None,
 ) -> JobEstimateOut:
     """Compute a dry-run estimate of quota, expected duration, and provider cost."""
     if source_upload_id is not None:
@@ -459,7 +444,6 @@ def estimate_job_plan(
             voice,
             settings,
             script=script,
-            custom_voice_engine=custom_voice_engine,
         )
     else:
         if kind == "upload":
@@ -513,7 +497,6 @@ def estimate_job_plan(
             voice,
             settings,
             script=script,
-            custom_voice_engine=custom_voice_engine,
         )
 
         if (

@@ -1206,15 +1206,6 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
             )
         )
 
-    settings = get_settings()
-    custom_voice_engine: tuple[str, str | None] | None = None
-    if body.voice and body.voice.startswith("custom:"):
-        from video_studio import voice_cloning
-
-        custom_voice_engine = voice_cloning.resolve_custom_voice_narration_for_tenant(
-            db, tenant_id, body.voice, settings
-        )
-
     return estimate_job_plan(
         topic=resolved_topic,
         template=template,
@@ -1226,7 +1217,7 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
         voiceover_upload_id=body.voiceover_upload_id,
         captions=body.captions,
         caption_style=body.caption_style,
-        settings=settings,
+        settings=get_settings(),
         plan=plan,
         usage=usage,
         now=now,
@@ -1238,7 +1229,6 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
         template_obj=tpl_obj,
         visual_style=body.visual_style,
         quality_tier=body.quality_tier,
-        custom_voice_engine=custom_voice_engine,
     )
 
 
@@ -1776,13 +1766,8 @@ def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None, *, speed:
     settings = get_settings()
     if voice is not None and voice.startswith(voice_cloning.CUSTOM_PREFIX):
         uid = voice_cloning.custom_voice_uuid(voice)
-        row = voice_cloning.get_owned_voice(db, tenant_id, uid) if uid is not None else None
-        if row is None:
+        if uid is None or voice_cloning.get_owned_voice(db, tenant_id, uid) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "custom voice not found")
-        eff_provider, _ = voice_cloning.resolve_custom_voice_narration(row, settings)
-        speed_problem = check_speed_for_provider(eff_provider, speed)
-        if speed_problem:
-            raise _unprocessable("speed", speed_problem)
         return
     try:
         if voice is not None and voice.startswith(voicebox.PREFIX):
