@@ -972,6 +972,37 @@ def custom_voice_uuid(voice_id: str | None) -> uuid.UUID | None:
         return None
 
 
+def resolve_custom_voice_narration(row: CustomVoice, settings: Settings) -> tuple[str, str | None]:
+    """Return `(provider_name, model_name)` actually used to synthesize `row` at runtime."""
+    if row.voicebox_profile_id:
+        return ("voicebox", None)
+    prov = row.provenance if isinstance(row.provenance, dict) else {}
+    ext_provider = prov.get("external_provider")
+    if ext_provider == "elevenlabs":
+        return ("elevenlabs", settings.elevenlabs_tts_model)
+    if ext_provider == "replicate":
+        return ("replicate", "chatterbox")
+    if ext_provider is not None:
+        return (str(ext_provider), None)
+    return ("voice_studio", None)
+
+
+def resolve_custom_voice_narration_for_tenant(
+    db: Session,
+    tenant_id: uuid.UUID,
+    voice_id: str | None,
+    settings: Settings,
+) -> tuple[str, str | None] | None:
+    """Resolve the runtime TTS `(provider, model)` for a tenant's `custom:<uuid>` voice, or None."""
+    vid = custom_voice_uuid(voice_id)
+    if vid is None:
+        return None
+    row = get_owned_voice(db, tenant_id, vid)
+    if row is None:
+        return None
+    return resolve_custom_voice_narration(row, settings)
+
+
 def get_owned_voice(db: Session, tenant_id: uuid.UUID, voice_uuid: uuid.UUID) -> CustomVoice | None:
     row = db.get(CustomVoice, voice_uuid)
     if row is None or row.tenant_id != tenant_id:

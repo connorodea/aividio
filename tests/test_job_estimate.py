@@ -328,3 +328,152 @@ def test_estimate_endpoint_is_dry_run_and_tenant_isolated(client, make_tenant, m
         headers=h2,
     )
     assert other.status_code == 404
+
+
+def test_r3_f12_supplied_script_is_priced_and_pending_script_stays_unknown():
+    """Round 3 Finding #12: supplied script computes exact TTS cost from spoken lines; topic-only stays unknown."""
+    from video_studio.script_text import parse_script
+
+    cfg = _settings(tts_provider="openai", openai_api_key="fixture", openai_tts_model="tts-1-hd")
+    script = "The river flows from the mountains. It supplies water for the valley."
+    expected_chars = len("".join(parse_script(script).sentences))
+    expected_usd = round(expected_chars * 0.00003, 6)
+
+    known = estimate_job_plan(
+        topic="Local geography",
+        template="bold",
+        script=script,
+        voice="openai:echo",
+        speed=1.0,
+        visuals="stock",
+        source_upload_id=None,
+        voiceover_upload_id=None,
+        captions=None,
+        caption_style=None,
+        settings=cfg,
+        plan=PLANS["pro"],
+        usage=_usage(),
+        now=NOW,
+        anchor_day=1,
+    )
+    assert known.cost.breakdown["tts"].provider == "openai"
+    assert known.cost.breakdown["tts"].estimated_usd == pytest.approx(expected_usd)
+    assert known.cost.breakdown["tts"].max_usd == pytest.approx(expected_usd)
+    assert known.cost.estimated_usd == pytest.approx(expected_usd)
+
+    pending = estimate_job_plan(
+        topic="Local geography",
+        template="bold",
+        script=None,
+        voice="openai:echo",
+        speed=1.0,
+        visuals="stock",
+        source_upload_id=None,
+        voiceover_upload_id=None,
+        captions=None,
+        caption_style=None,
+        settings=cfg,
+        plan=PLANS["pro"],
+        usage=_usage(),
+        now=NOW,
+        anchor_day=1,
+    )
+    assert pending.cost.breakdown["tts"].provider == "openai"
+    assert pending.cost.breakdown["tts"].estimated_usd is None
+    assert pending.cost.breakdown["tts"].max_usd is None
+    assert "unknown" in (pending.cost.breakdown["tts"].reason or "").lower()
+
+
+@pytest.mark.db
+def test_r3_f5_owned_paid_clone_estimate_matches_worker_not_espeak_free(client, make_tenant, monkeypatch, tmp_path):
+    """Round 3 Finding #5: an owned ElevenLabs clone on an espeak server never estimates $0 and matches worker engine."""
+    import uuid
+
+    from tests.test_voice_cloning_and_replicate_whisper import _audible_wav, _upload_ready_audio
+    from video_studio import voice_cloning
+    from video_studio.config import get_settings
+    from video_studio.jobs import _job_providers
+    from video_studio.script_text import parse_script
+
+    tenant_id, owner = make_tenant()
+    cfg = get_settings().model_copy(
+        update={
+            "pipeline": "legacy",
+            "tts_provider": "espeak",
+            "elevenlabs_api_key": "fixture",
+            "elevenlabs_voice_id": "",
+        }
+    )
+    monkeypatch.setattr("video_studio.voice_cloning_api.get_settings", lambda: cfg)
+    monkeypatch.setattr("video_studio.api.get_settings", lambda: cfg)
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda *a, **kw: None)
+
+    sample = _upload_ready_audio(client, owner, _audible_wav(tmp_path / "sample.wav", duration_s=3.5))
+    spoken = _upload_ready_audio(client, owner, _audible_wav(tmp_path / "spoken.wav", duration_s=2.5))
+    phrase = client.get(
+        "/v1/voice-studio/consent-phrase",
+        params={"speaker_name": "Jane Owner", "external_provider": "elevenlabs"},
+        headers=owner,
+    ).json()
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        voice_cloning,
+        "clone_voice_on_provider",
+        lambda *a, **k: (calls.append("clone"), {"provider": "elevenlabs", "voice_id": "mockJane", "remote_managed": True})[1],
+    )
+    monkeypatch.setattr(
+        "video_studio.providers.elevenlabs_tts.ElevenLabsTTS.synthesize",
+        lambda self, text, path: (calls.append("elevenlabs"), _audible_wav(path))[1],
+    )
+
+    row = client.post(
+        "/v1/voice-studio/voices/clone",
+        headers=owner,
+        json={
+            "name": "Jane Project Voice",
+            "external_provider": "elevenlabs",
+            "sample_upload_id": sample,
+            "consent_attestation": {
+                "speaker_name": "Jane Owner",
+                "rights_holder": "Jane Owner",
+                "statement": "I authorize voice cloning for my project.",
+                "is_account_holder": True,
+                "attested": True,
+                "consent_phrase_id": phrase["phrase_id"],
+                "recorded_transcript": phrase["phrase_text"],
+                "consent_recording_upload_id": spoken,
+            },
+        },
+    )
+    assert row.status_code == 201, row.text
+    vid = f"custom:{row.json()['id']}"
+
+    # 1. Pending topic job: must report elevenlabs with unknown (None) cost, NEVER $0 / espeak!
+    topic_payload = {"voice": vid, "topic": "Spring flowers and water"}
+    est_topic = client.post("/v1/jobs/estimate", headers=owner, json=topic_payload)
+    assert est_topic.status_code == 200, est_topic.text
+    tts_topic = est_topic.json()["cost"]["breakdown"]["tts"]
+    assert tts_topic["provider"] == "elevenlabs"
+    assert tts_topic["estimated_usd"] is None
+    assert tts_topic["max_usd"] is None
+    assert est_topic.json()["cost"]["estimated_usd"] is None
+
+    # 2. Supplied script job: must report exact ElevenLabs cost from spoken characters.
+    script = "These plants need water every morning."
+    expected_usd = round(len("".join(parse_script(script).sentences)) * 0.0003, 6)
+    est_script = client.post(
+        "/v1/jobs/estimate",
+        headers=owner,
+        json={"topic": "Spring flowers", "voice": vid, "script": script},
+    )
+    assert est_script.status_code == 200, est_script.text
+    tts_script = est_script.json()["cost"]["breakdown"]["tts"]
+    assert tts_script["provider"] == "elevenlabs"
+    assert tts_script["estimated_usd"] == pytest.approx(expected_usd)
+    assert tts_script["max_usd"] == pytest.approx(expected_usd)
+
+    # 3. Worker actually dispatches to ElevenLabs (matching the estimator).
+    providers = _job_providers(cfg, None, uuid.UUID(tenant_id), topic_payload)
+    providers.tts.synthesize("These plants need water.", tmp_path / "check.wav")
+    assert calls == ["clone", "elevenlabs", "elevenlabs"]

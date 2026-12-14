@@ -1206,6 +1206,15 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
             )
         )
 
+    settings = get_settings()
+    custom_voice_engine: tuple[str, str | None] | None = None
+    if body.voice and body.voice.startswith("custom:"):
+        from video_studio import voice_cloning
+
+        custom_voice_engine = voice_cloning.resolve_custom_voice_narration_for_tenant(
+            db, tenant_id, body.voice, settings
+        )
+
     return estimate_job_plan(
         topic=resolved_topic,
         template=template,
@@ -1217,7 +1226,7 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
         voiceover_upload_id=body.voiceover_upload_id,
         captions=body.captions,
         caption_style=body.caption_style,
-        settings=get_settings(),
+        settings=settings,
         plan=plan,
         usage=usage,
         now=now,
@@ -1229,6 +1238,7 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
         template_obj=tpl_obj,
         visual_style=body.visual_style,
         quality_tier=body.quality_tier,
+        custom_voice_engine=custom_voice_engine,
     )
 
 

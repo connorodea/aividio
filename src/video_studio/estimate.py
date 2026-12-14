@@ -153,38 +153,83 @@ def _estimate_duration(
     )
 
 
-def _estimate_tts(kind: str, voice: str | None, settings: Settings) -> ComponentCostOut:
+def _estimate_tts(
+    kind: str,
+    voice: str | None,
+    settings: Settings,
+    *,
+    script: str | None = None,
+    custom_voice_engine: tuple[str, str | None] | None = None,
+) -> ComponentCostOut:
     if kind in ("upload", "voiceover"):
         return ComponentCostOut(provider=kind, estimated_usd=0.0, max_usd=0.0)
     if voice and voice.startswith("voicebox:"):
         return ComponentCostOut(provider="voicebox", estimated_usd=0.0, max_usd=0.0)
-    if settings.tts_provider in ("espeak", "kokoro"):
-        return ComponentCostOut(provider=settings.tts_provider, estimated_usd=0.0, max_usd=0.0)
+
+    eff_model: str | None = None
+    eff_voice: str | None = voice
+    if voice and voice.startswith("custom:"):
+        if custom_voice_engine is None:
+            return ComponentCostOut(
+                provider="voice_studio",
+                estimated_usd=None,
+                max_usd=None,
+                reason="custom voice narration engine could not be resolved",
+            )
+        eff_provider, eff_model = custom_voice_engine
+        eff_voice = None
+        if eff_provider in ("voicebox", "voice_studio", "espeak", "kokoro"):
+            return ComponentCostOut(provider=eff_provider, estimated_usd=0.0, max_usd=0.0)
+    else:
+        eff_provider = settings.tts_provider
+        if eff_provider in ("espeak", "kokoro"):
+            return ComponentCostOut(provider=eff_provider, estimated_usd=0.0, max_usd=0.0)
+
     from video_studio.provider_materialize import estimate_provider_cost_usd
     from video_studio.render_spec import ProviderRef
 
+    if kind == "script" and script is not None:
+        parsed = parse_script(script)
+        spoken_text = "".join(parsed.sentences)
+        if not spoken_text.strip():
+            return ComponentCostOut(provider=eff_provider, estimated_usd=0.0, max_usd=0.0)
+        est_usd = estimate_provider_cost_usd(
+            "tts",
+            ProviderRef(kind="tts", name=eff_provider, model=eff_model, prompt=spoken_text, voice=eff_voice),
+            settings,
+        )
+        if est_usd is not None:
+            rounded = round(float(est_usd), 6)
+            return ComponentCostOut(provider=eff_provider, estimated_usd=rounded, max_usd=rounded)
+        return ComponentCostOut(
+            provider=eff_provider,
+            estimated_usd=None,
+            max_usd=None,
+            reason=f"no unit pricing configured for TTS provider {eff_provider!r}",
+        )
+
     unit_probe = estimate_provider_cost_usd(
         "tts",
-        ProviderRef(kind="tts", name=settings.tts_provider, prompt="x", voice=voice),
+        ProviderRef(kind="tts", name=eff_provider, model=eff_model, prompt="x", voice=eff_voice),
         settings,
     )
     if unit_probe == 0.0:
-        return ComponentCostOut(provider=settings.tts_provider, estimated_usd=0.0, max_usd=0.0)
+        return ComponentCostOut(provider=eff_provider, estimated_usd=0.0, max_usd=0.0)
     if unit_probe is not None:
         return ComponentCostOut(
-            provider=settings.tts_provider,
+            provider=eff_provider,
             estimated_usd=None,
             max_usd=None,
             reason=(
                 "character count unknown until script is finalized "
-                f"(unit rate ~${unit_probe:.6f}/char for {settings.tts_provider!r})"
+                f"(unit rate ~${unit_probe:.6f}/char for {eff_provider!r})"
             ),
         )
     return ComponentCostOut(
-        provider=settings.tts_provider,
+        provider=eff_provider,
         estimated_usd=None,
         max_usd=None,
-        reason=f"no unit pricing configured for TTS provider {settings.tts_provider!r}",
+        reason=f"no unit pricing configured for TTS provider {eff_provider!r}",
     )
 
 
@@ -354,6 +399,7 @@ def estimate_job_plan(
     template_obj: Template | None = None,
     visual_style: str | None = None,
     quality_tier: str | None = None,
+    custom_voice_engine: tuple[str, str | None] | None = None,
 ) -> JobEstimateOut:
     """Compute a dry-run estimate of quota, expected duration, and provider cost."""
     if source_upload_id is not None:
@@ -408,7 +454,13 @@ def estimate_job_plan(
                 "capped by VS_DIRECTOR_MAX_USD_PER_JOB"
             ),
         )
-        breakdown["tts"] = _estimate_tts(kind, voice, settings)
+        breakdown["tts"] = _estimate_tts(
+            kind,
+            voice,
+            settings,
+            script=script,
+            custom_voice_engine=custom_voice_engine,
+        )
     else:
         if kind == "upload":
             opts = captions or CaptionOptions()
@@ -456,7 +508,13 @@ def estimate_job_plan(
             visual_style=visual_style,
             quality_tier=quality_tier,
         )
-        breakdown["tts"] = _estimate_tts(kind, voice, settings)
+        breakdown["tts"] = _estimate_tts(
+            kind,
+            voice,
+            settings,
+            script=script,
+            custom_voice_engine=custom_voice_engine,
+        )
 
         if (
             kind == "upload"
