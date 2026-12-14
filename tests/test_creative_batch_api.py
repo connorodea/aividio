@@ -47,13 +47,13 @@ def request_body(render, *, data="headline\nFirst\nSecond\n", data_format="csv")
 
 @pytest.mark.db
 @pytest.mark.render
+@pytest.mark.usefixtures("only_own_webhooks")
 def test_partial_batch_renders_retries_and_cleans_up(client, make_tenant, data_dir, chromium, monkeypatch):
     tenant, owner = make_tenant()
     _, other = make_tenant()
     ref = publish(client, owner, portrait=True)
     with session_scope() as db:
         audio_id, digest = _upload_tone(db, data_dir, uuid.UUID(tenant), 440)
-        db.execute(update(WebhookDelivery).values(status="failed"))
     settings = get_settings()
     render = ref | {
         "format": "mp4",

@@ -715,7 +715,8 @@ def test_reap_stale_window_is_configurable_and_requeues_are_reported(make_tenant
         reaped = reap_stale(stale_after_s=120)
     assert stale in reaped and fresh not in reaped
     assert str(stale)[:8] in caplog.text and "re-queued" in caplog.text
-    assert reap_stale(stale_after_s=3600) == []  # nothing is older than the wider window
+    wider = reap_stale(stale_after_s=3600)  # sweeps every tenant; only this test's jobs are asserted
+    assert stale not in wider and fresh not in wider  # neither is older than the wider window
     with session_scope() as db:
         row = db.get(Job, stale)
         assert row.status == JobStatus.QUEUED and row.detail == "worker lost; re-queued"

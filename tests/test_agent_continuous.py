@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import update
 
 from tests.test_agent import _error, agent_on, model, text, tool_use  # noqa: F401
-from tests.test_agent_schedules import _dispatch, _jobs, _occurrences, _schedule
+from tests.test_agent_schedules import _dispatch, _jobs, _occurrences, _recover, _schedule
 from video_studio.agent import schedules
 from video_studio.config import get_settings
 from video_studio.db import AgentLedgerEntry, AgentSchedule, session_scope
@@ -16,8 +16,10 @@ BODY = {"name": "Series", "prompt": "Make the next video", "mode": "continuous",
 
 
 @pytest.fixture(autouse=True)
-def _no_due_schedule_left_behind():
+def _no_due_schedule_left_behind(request):
     """Dispatch reads every tenant's schedules, and a continuous schedule is due as soon as it exists."""
+    if "client" in request.fixturenames:
+        request.getfixturevalue("only_own_schedules")
     yield
     with session_scope() as db:
         db.execute(update(AgentSchedule).values(status="cancelled", next_run_at=None))
@@ -36,7 +38,7 @@ def _due(schedule_id) -> None:
 
 def _run_next(schedule_id) -> str:
     _due(schedule_id)
-    [occurrence_id] = _dispatch()
+    [occurrence_id] = _dispatch(schedule_id)
     return schedules.run_occurrence(get_settings(), occurrence_id)
 
 
@@ -77,22 +79,22 @@ def test_it_runs_at_once_then_waits_the_delay_and_stops_at_max_runs(client, make
     created = _create(client, h, max_runs=2)
     assert created["mode"] == "continuous" and created["cron"] == ""
     # No forced due time: a new schedule is due on the next pass.
-    [first] = _dispatch()
+    [first] = _dispatch(created["id"])
     assert _schedule(created["id"]).next_run_at is None
-    assert _dispatch() == []  # while a run is open there is no next time
+    assert _dispatch(created["id"]) == []  # while a run is open there is no next time
     before = datetime.now(UTC)
     assert schedules.run_occurrence(get_settings(), first) == "succeeded"
     after = datetime.now(UTC)
     row = _schedule(created["id"])
     assert row.runs_done == 1 and row.status == "active"
     assert before + timedelta(seconds=600) <= row.next_run_at <= after + timedelta(seconds=600)
-    assert _dispatch() == []  # the delay has not passed
+    assert _dispatch(created["id"]) == []  # the delay has not passed
     assert _run_next(created["id"]) == "succeeded"
     row = _schedule(created["id"])
     assert (row.status, row.runs_done, row.next_run_at) == ("finished", 2, None)
     assert len(_jobs(client, h)) == 2
     assert len(script.requests) == 4
-    assert _dispatch() == []
+    assert _dispatch(created["id"]) == []
     assert [a["reason"] for a in _alerts(client, h)] == ["it finished all 2 runs"]
 
 
@@ -162,7 +164,7 @@ def test_a_depleted_budget_pauses_at_once_with_no_call_and_an_alert(client, make
 def test_the_agent_off_at_claim_does_not_strand_it_and_does_not_use_a_run(client, make_tenant, agent_on, monkeypatch):  # noqa: F811
     _, h = make_tenant()
     created = _create(client, h)
-    [occurrence_id] = _dispatch()
+    [occurrence_id] = _dispatch(created["id"])
     monkeypatch.setenv("VS_AGENT_ENABLED", "false")
     get_settings.cache_clear()
     assert schedules.run_occurrence(get_settings(), occurrence_id) == "not run"
@@ -174,10 +176,10 @@ def test_the_agent_off_at_claim_does_not_strand_it_and_does_not_use_a_run(client
 def test_a_lost_worker_counts_as_a_run_and_it_goes_on_after_the_wait(client, make_tenant, agent_on):  # noqa: F811
     _, h = make_tenant()
     created = _create(client, h)
-    [occurrence_id] = _dispatch()
+    [occurrence_id] = _dispatch(created["id"])
     assert schedules._claim(get_settings(), occurrence_id)
     later = datetime.now(UTC) + timedelta(days=1)
-    assert schedules.recover(get_settings(), lambda _i: None, later) == 1
+    assert _recover(created["id"], later) == (1, [])
     row = _schedule(created["id"])
     assert row.runs_done == 1 and row.consecutive_failures == 1 and row.next_run_at is not None
     assert _occurrences(created["id"])[0].status == "lost"
@@ -187,13 +189,13 @@ def test_pause_and_resume_during_a_run_keep_one_run_open(client, make_tenant, mo
     model(text("Done."), text("Done."))
     _, h = make_tenant()
     created = _create(client, h)
-    [occurrence_id] = _dispatch()
+    [occurrence_id] = _dispatch(created["id"])
     url = f"/v1/agent/schedules/{created['id']}"
     assert client.post(f"{url}/pause", headers=h).json()["status"] == "paused"
     assert client.post(f"{url}/resume", headers=h).json()["status"] == "active"
     assert _schedule(created["id"]).next_run_at is not None
     _due(created["id"])
-    assert _dispatch() == []  # the queued one is still open: no second, and no noise row
+    assert _dispatch(created["id"]) == []  # the queued one is still open: no second, and no noise row
     assert len(_occurrences(created["id"])) == 1
     assert _schedule(created["id"]).next_run_at is None
     assert schedules.run_occurrence(get_settings(), occurrence_id) == "succeeded"
@@ -204,7 +206,7 @@ def test_paused_at_the_end_of_a_run_stays_paused_until_resumed(client, make_tena
     model(text("Done."))
     _, h = make_tenant()
     created = _create(client, h)
-    [occurrence_id] = _dispatch()
+    [occurrence_id] = _dispatch(created["id"])
     settings = get_settings()
     work = schedules._claim(settings, occurrence_id)
     assert work

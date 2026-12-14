@@ -296,7 +296,11 @@ def test_a_revision_cannot_start_the_count_again(client, make_tenant, model, cli
     with session_scope() as db:
         count = db.scalars(select(AgentOutcome).where(AgentOutcome.conversation_id == uuid.UUID(conversation))).all()
         refused = db.scalar(
-            select(AgentAction).where(AgentAction.tool == "set_outcome", AgentAction.status_code == 409)
+            select(AgentAction).where(
+                AgentAction.conversation_id == uuid.UUID(conversation),
+                AgentAction.tool == "set_outcome",
+                AgentAction.status_code == 409,
+            )
         )
     assert len(count) == 1 and refused is not None
 

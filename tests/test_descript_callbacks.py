@@ -7,7 +7,7 @@ import json
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from tests.test_agent import agent_on, model, text  # noqa: F401
 from tests.test_descript_agent_jobs import project
@@ -23,9 +23,7 @@ JOBS = "/v1/descript/jobs"
 
 
 @pytest.fixture(autouse=True)
-def isolate_sweep(database, monkeypatch):
-    with session_scope() as db:
-        db.execute(update(WebhookDelivery).values(status="failed"))
+def isolate_sweep(only_own_webhooks, monkeypatch):
     monkeypatch.setattr(worker, "enqueue", lambda _: None)
     monkeypatch.setenv("VS_PUBLIC_BASE_URL", "https://testserver")
     monkeypatch.setattr(get_settings(), "public_base_url", "https://testserver")

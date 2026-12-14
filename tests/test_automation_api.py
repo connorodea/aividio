@@ -271,6 +271,7 @@ def test_subscriptions_crud_ssrf_and_strict_404_tenant_isolation(client, make_te
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("only_own_webhooks")
 def test_real_job_fanout_to_n8n_make_zapier_and_status_filter(client, make_tenant, monkeypatch):
     _public_dns_stub(monkeypatch)
     monkeypatch.setattr("video_studio.worker.enqueue", lambda _job_id: None)
