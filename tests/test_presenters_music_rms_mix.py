@@ -208,8 +208,8 @@ def test_g74_rms_relative_mix_scales_music_and_emits_wav_and_m4a(tmp_path: Path)
 # ---------------------------------------------------------------------------
 
 
-def test_f15_registered_talking_photo_missing_consent_and_conflicting_inputs(tmp_path: Path):
-    from video_studio.characters import _char_dir
+def test_f15_registered_talking_photo_missing_consent_and_conflicting_inputs(tmp_path: Path, monkeypatch):
+    from video_studio.characters import _char_dir, add_character_reference, create_character
     from video_studio.config import Settings
     from video_studio.presenter_portraits import _validate_consent
     from video_studio.tools.registry import get_tool
@@ -235,12 +235,92 @@ def test_f15_registered_talking_photo_missing_consent_and_conflicting_inputs(tmp
     with pytest.raises(ToolInputError):
         other_tool.validate({"audio": speech}, {"presenter_id": "alex-reg", "consent_attestation": _consent()})
 
-    # 3. Registered tool also resolves Studio's character store portrait by UUID for the bound tenant.
-    char_id = uuid.uuid4()
-    cdir = _char_dir(settings.data_dir, tenant_id, char_id)
-    cdir.mkdir(parents=True, exist_ok=True)
-    _make_png(cdir / "portrait.png")
-    reg_tool.validate({"audio": speech}, {"presenter_id": str(char_id), "consent_attestation": _consent()})
+    # 3. Finding #13: Registered tool resolves Studio's REAL Character store (`references/<ref_id>.png`)
+    #    with tenant isolation, consent attestation verification, and SHA-256 integrity checking.
+    char = create_character(
+        settings.data_dir,
+        tenant_id,
+        name="Studio Host",
+        kind="photo_reference",
+        depicts_real_person=True,
+        consent_attestation=_consent("Studio Host"),
+    )
+    # Character with no reference yet must be rejected cleanly.
+    with pytest.raises(ToolInputError) as exc_noref:
+        reg_tool.validate(
+            {"audio": speech}, {"presenter_id": str(char.character_id), "consent_attestation": _consent()}
+        )
+    assert any("no stored reference" in e["message"] for e in exc_noref.value.errors)
+
+    char = add_character_reference(
+        settings.data_dir,
+        tenant_id,
+        char.character_id,
+        src.read_bytes(),
+        filename="host.png",
+        label="front",
+    )
+    assert len(char.references) == 1
+    reg_tool.validate({"audio": speech}, {"presenter_id": str(char.character_id), "consent_attestation": _consent()})
+
+    # Cross-tenant character UUID must be rejected.
+    with pytest.raises(ToolInputError):
+        other_tool.validate(
+            {"audio": speech},
+            {"presenter_id": str(char.character_id), "consent_attestation": _consent()},
+        )
+
+    # End-to-end execution with a real Studio character reference through TalkingPhotoTool.
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if request.method == "POST":
+            return httpx.Response(
+                200,
+                json={
+                    "request_id": "req-char-1",
+                    "status_url": "https://queue.fal.run/status/req-char-1",
+                    "response_url": "https://queue.fal.run/resp/req-char-1",
+                },
+            )
+        if url.endswith("/status/req-char-1"):
+            return httpx.Response(200, json={"status": "COMPLETED"})
+        if url.endswith("/resp/req-char-1"):
+            return httpx.Response(200, json={"video": {"url": "https://cdn.fal.media/char.mp4"}})
+        return httpx.Response(200, content=b"fake-char-mp4-bytes")
+
+    monkeypatch.setattr("video_studio.providers.netguard.public_addresses", lambda host, port: ["93.184.216.34"])
+    monkeypatch.setattr(
+        "video_studio.tools.generative._embed_ai_disclosure_mp4",
+        lambda raw, final, _meta: final.write_bytes(raw.read_bytes()),
+    )
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        fal_client = FalClient("fal-key", client=http, poll_interval_s=0.0)
+        run_tool = TalkingPhotoTool(
+            fal_client=fal_client,
+            tenant_id=str(tenant_id),
+            settings=settings,
+        )
+        res = run_tool.run(
+            {"audio": speech},
+            {"presenter_id": str(char.character_id), "consent_attestation": _consent(), "provider": "fal"},
+            tmp_path / "char_talk_out",
+        )
+    assert res.data["presenter_id"] == str(char.character_id)
+    assert res.files[0].is_file()
+
+    # Tampering with stored character reference bytes must fail SHA-256 integrity check.
+    ref = char.references[0]
+    ref_path = (
+        _char_dir(settings.data_dir, tenant_id, char.character_id)
+        / "references"
+        / (f"{ref.reference_id}{ref.canonical_ext}")
+    )
+    ref_path.write_bytes(b"tampered-image-bytes")
+    with pytest.raises(ToolInputError) as exc_tamper:
+        reg_tool.validate(
+            {"audio": speech}, {"presenter_id": str(char.character_id), "consent_attestation": _consent()}
+        )
+    assert any("SHA-256" in e["message"] for e in exc_tamper.value.errors)
 
     # 4. Supplying BOTH inputs.image and params.presenter_id must be rejected.
     with pytest.raises(ToolInputError) as exc_conflict:

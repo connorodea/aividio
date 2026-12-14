@@ -47,6 +47,20 @@ def require_safe_slug(name: str, *, label: str = "name") -> str:
     return cleaned
 
 
+_OS_SYMLINK_ALIASES: frozenset[Path] = frozenset({Path("/var"), Path("/tmp"), Path("/etc")})  # noqa: S108
+
+
+def _ensure_no_unrooted_symlink(target: Path, *, label: str) -> None:
+    """Reject symlinks on `target` or any ancestor component (ignoring standard OS root aliases like /var, /tmp)."""
+    cur = target
+    while True:
+        if cur not in _OS_SYMLINK_ALIASES and cur.is_symlink():
+            raise PathGuardError(f"{label}: symlinks are not allowed")
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+
+
 def _ensure_no_symlink_below(target: Path, stop_at: Path, *, label: str) -> None:
     """Ensure neither `target` nor any intermediate segment below `stop_at` is a symlink."""
     stop_res = stop_at.resolve()
@@ -115,8 +129,7 @@ def require_regular_file(
         except ValueError as exc:
             raise PathGuardError(f"{label}: path escapes allowed root") from exc
     else:
-        if candidate.is_symlink():
-            raise PathGuardError(f"{label}: symlinks are not allowed")
+        _ensure_no_unrooted_symlink(candidate, label=label)
         resolved = candidate.resolve()
 
     try:
@@ -155,6 +168,5 @@ def reject_symlink_target(path: str | Path, *, allowed_root: Path | None = None,
         except ValueError as exc:
             raise PathGuardError(f"{label}: output escapes allowed root") from exc
         return resolved
-    if candidate.is_symlink():
-        raise PathGuardError(f"{label}: symlinks are not allowed")
+    _ensure_no_unrooted_symlink(candidate, label=label)
     return candidate

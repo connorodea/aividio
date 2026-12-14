@@ -264,3 +264,38 @@ def test_presenter_portraits_rejects_symlink_source(tmp_path):
     consent = {"who": "Jane Owner", "when": "2026-11-01T00:00:00Z", "scope": "test", "confirmed": True}
     with pytest.raises(PresenterPortraitError, match="symlinks"):
         store.register_portrait(uuid.uuid4(), sym, name="Jane", consent_attestation=consent)
+
+
+def test_f12_path_guard_unrooted_parent_symlink_and_portrait_manifest_symlink(tmp_path):
+    from video_studio.path_guard import PathGuardError, reject_symlink_target, require_regular_file
+    from video_studio.presenter_portraits import PresenterPortraitNotFoundError
+
+    # Unrooted require_regular_file and reject_symlink_target must reject symlinked parent directories.
+    real_dir = tmp_path / "real_dir"
+    real_dir.mkdir()
+    real_file = _make_png(real_dir / "photo.png")
+    link_dir = tmp_path / "link_dir"
+    link_dir.symlink_to(real_dir)
+
+    with pytest.raises(PathGuardError, match="symlinks"):
+        require_regular_file(link_dir / "photo.png", label="unrooted input")
+    with pytest.raises(PathGuardError, match="symlinks"):
+        reject_symlink_target(link_dir / "out.png", label="unrooted output")
+    # Real non-symlink path still succeeds.
+    assert require_regular_file(real_file, label="unrooted input") == real_file.resolve()
+
+    # PresenterPortraitStore.get_portrait must reject a symlinked manifest.json.
+    store = PresenterPortraitStore(tmp_path / "data")
+    tid = uuid.uuid4()
+    consent = {"who": "Jane Owner", "when": "2026-11-01T00:00:00Z", "scope": "test", "confirmed": True}
+    portrait = store.register_portrait(tid, real_file, name="Jane", consent_attestation=consent, portrait_id="jane-1")
+
+    manifest_path = portrait.image_path.parent / "manifest.json"
+    external_manifest = tmp_path / "external_manifest.json"
+    external_manifest.write_bytes(manifest_path.read_bytes())
+    manifest_path.unlink()
+    manifest_path.symlink_to(external_manifest)
+
+    with pytest.raises(PresenterPortraitNotFoundError):
+        store.get_portrait(tid, "jane-1")
+    assert store.list_portraits(tid) == []

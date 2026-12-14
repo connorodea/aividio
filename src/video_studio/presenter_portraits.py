@@ -23,6 +23,7 @@ from PIL import Image, UnidentifiedImageError
 from video_studio.avatars import _IMPERSONATION_PHRASE_RE, _PUBLIC_FIGURE_RE
 from video_studio.path_guard import (
     PathGuardError,
+    reject_symlink_target,
     require_regular_file,
     require_safe_dir_under,
     require_safe_filename,
@@ -186,9 +187,14 @@ class PresenterPortraitStore:
 
         pdir = self._portrait_dir(tid, pid)
         pdir.mkdir(parents=True, exist_ok=True)
-        dest_img = pdir / f"portrait{ALLOWED_FORMATS[fmt]}"
-        if dest_img.is_symlink():
-            raise PresenterPortraitError("portrait destination must not be a symlink")
+        try:
+            dest_img = reject_symlink_target(
+                pdir / f"portrait{ALLOWED_FORMATS[fmt]}",
+                allowed_root=pdir,
+                label="portrait destination",
+            )
+        except PathGuardError as exc:
+            raise PresenterPortraitError(str(exc)) from exc
         shutil.copyfile(src, dest_img)
         digest = _sha256_file(dest_img)
         created_at = datetime.now(UTC).isoformat()
@@ -205,7 +211,14 @@ class PresenterPortraitStore:
             "consent_attestation": consent,
             "created_at": created_at,
         }
-        manifest_path = pdir / "manifest.json"
+        try:
+            manifest_path = reject_symlink_target(
+                pdir / "manifest.json",
+                allowed_root=pdir,
+                label="presenter portrait manifest",
+            )
+        except PathGuardError as exc:
+            raise PresenterPortraitError(str(exc)) from exc
         fd, tmp_name = tempfile.mkstemp(prefix=".manifest-", suffix=".json", dir=pdir)
         tmp = Path(tmp_name)
         try:
@@ -233,9 +246,15 @@ class PresenterPortraitStore:
         """Load one tenant-owned presenter portrait and verify its SHA-256 digest."""
         tid = str(uuid.UUID(str(tenant_id)))
         pdir = self._portrait_dir(tid, portrait_id)
-        manifest_path = pdir / "manifest.json"
-        if not manifest_path.is_file():
-            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} not found")
+        try:
+            manifest_path = require_regular_file(
+                pdir / "manifest.json",
+                allowed_root=pdir,
+                max_bytes=1024 * 1024,
+                label="presenter portrait manifest",
+            )
+        except PathGuardError as exc:
+            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} not found") from exc
         try:
             data = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
@@ -277,7 +296,7 @@ class PresenterPortraitStore:
             return []
         portraits: list[PresenterPortrait] = []
         for entry in sorted(root.iterdir()):
-            if not entry.is_dir() or not PORTRAIT_ID_RE.fullmatch(entry.name):
+            if entry.is_symlink() or not entry.is_dir() or not PORTRAIT_ID_RE.fullmatch(entry.name):
                 continue
             try:
                 portraits.append(self.get_portrait(tenant_id, entry.name))

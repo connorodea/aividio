@@ -1750,33 +1750,78 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
 
             self._portrait_store = PresenterPortraitStore(self._cfg().data_dir)
 
-    def _lookup_character_portrait(self, presenter_id: str) -> Path | None:
-        """Fall back to Studio's tenant-scoped character portrait store when `presenter_id` is a character UUID."""
+    def _lookup_character_portrait(self, presenter_id: str, errors: list[dict[str, str]]) -> tuple[Path | None, bool]:
+        """Resolve a tenant's active character reference photo through the Character store.
+
+        Returns `(path, matched_character)`: when a character exists but fails consent or digest checks,
+        an explicit error is appended to `errors` and `(None, True)` is returned.
+        """
+        import hashlib as _hashlib
         import uuid as _uuid
 
         if not self._tenant_id:
-            return None
+            return None, False
         try:
             tid = _uuid.UUID(str(self._tenant_id))
             cid = _uuid.UUID(presenter_id)
         except ValueError:
-            return None
-        from video_studio.characters import CharacterNotFoundError, _char_dir
+            return None, False
+        from video_studio.characters import CharacterNotFoundError, _char_dir, get_character
         from video_studio.path_guard import PathGuardError, require_regular_file
 
+        root = self._cfg().data_dir
         try:
-            cdir = _char_dir(self._cfg().data_dir, tid, cid)
+            char = get_character(root, tid, cid)
+            cdir = _char_dir(root, tid, cid)
         except CharacterNotFoundError:
-            return None
-        for candidate_name in ("portrait.png", "portrait.jpg", "portrait.webp", "reference.png", "reference.jpg"):
-            cand = cdir / candidate_name
+            return None, False
+
+        if char.depicts_real_person:
+            att = char.consent_attestation
+            if att is None or getattr(att, "confirmed", False) is not True:
+                errors.append(
+                    {
+                        "path": "params.presenter_id",
+                        "message": "character depicts a real person and lacks verified consent attestation",
+                    }
+                )
+                return None, True
+
+        if not char.references:
+            errors.append(
+                {
+                    "path": "params.presenter_id",
+                    "message": f"character {presenter_id!r} has no stored reference portrait",
+                }
+            )
+            return None, True
+
+        for ref in char.references:
+            cand = cdir / "references" / f"{ref.reference_id}{ref.canonical_ext}"
             try:
-                return require_regular_file(
+                checked = require_regular_file(
                     cand, allowed_root=cdir, max_bytes=MAX_IMAGE_BYTES, label="character portrait"
                 )
             except PathGuardError:
                 continue
-        return None
+            actual_sha = _hashlib.sha256(checked.read_bytes()).hexdigest()
+            if actual_sha != ref.sha256:
+                errors.append(
+                    {
+                        "path": "params.presenter_id",
+                        "message": f"character {presenter_id!r} reference image failed SHA-256 integrity check",
+                    }
+                )
+                return None, True
+            return checked, True
+
+        errors.append(
+            {
+                "path": "params.presenter_id",
+                "message": f"character {presenter_id!r} reference file is missing or invalid",
+            }
+        )
+        return None, True
 
     def _resolve_portrait_image(
         self, inputs: dict[str, Path], params: dict[str, Any], errors: list[dict[str, str]]
@@ -1817,11 +1862,14 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
             _probe_image(portrait.image_path, "image", errors)
             return portrait.image_path
         except PresenterPortraitNotFoundError:
-            char_img = self._lookup_character_portrait(pid)
+            char_img, matched_char = self._lookup_character_portrait(pid, errors)
             if char_img is not None:
                 _probe_image(char_img, "image", errors)
                 return char_img
-            errors.append({"path": "params.presenter_id", "message": f"presenter portrait {presenter_id!r} not found"})
+            if not matched_char:
+                errors.append(
+                    {"path": "params.presenter_id", "message": f"presenter portrait {presenter_id!r} not found"}
+                )
             return None
 
     def available(self) -> tuple[bool, str]:
