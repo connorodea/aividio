@@ -4330,3 +4330,355 @@ Responses: `200` — `ResearchQuota`; `401` — unauthorized.
 Store a tenant-owned YouTube Data API v3 key (sealed at rest with AES-256-GCM bound to the tenant UUID), or pass `{"api_key": null}` to clear it. The key is never returned or logged.
 
 Responses: `204` — stored or cleared; `401` — unauthorized; `422` — invalid key format; `503` — key could not be sealed.
+
+## Free public tools (zero-login search traffic & workspace promotion)
+
+### `GET /tools`
+
+Zero-login public HTML directory page listing the four free search-traffic creator tools (`script-generator`, `hook-generator`, `safe-zone-checker`, `srt-vtt-converter`). Rate-limited per IP (IPv4 `/32`, IPv6 `/64`).
+
+Responses: `200` — `text/html`; `429` — rate limit exceeded (`Retry-After`).
+
+### `GET /tools/{tool_slug}`
+
+Zero-login public HTML page for one free tool (`script-generator`, `hook-generator`, `safe-zone-checker`, or `srt-vtt-converter`). Rate-limited per IP. Platform video downloader/ripper slugs are explicitly rejected per `docs/MEDIA_RIGHTS.md`.
+
+Responses: `200` — `text/html`; `404` — unknown tool slug; `422` — prohibited platform video downloader/scraper slug; `429` — rate limit exceeded (`Retry-After`).
+
+### `GET /v1/public-tools`
+
+Unauthenticated public catalog of the four free search-traffic tools, their per-IP rate limits, supported templates, hook angles, 9:16 platforms, subtitle formats, offline fallback status, and media-rights policy (`platform_video_downloaders_allowed: false`).
+
+Responses: `200` — JSON catalog; `429` — rate limit exceeded (`Retry-After`).
+
+### `POST /v1/public-tools/script`
+
+Generate a structured 9:16 short-form video script (`hook`, `body`, `cta` scenes with `[visual: ...]` cues and duration/word estimates) with no login required. Rate-limited per IP and cost-capped: uses the deterministic `offline_fallback` generator whenever no LLM key is configured (or if an optional LLM hook fails). Rejects third-party platform URLs (YouTube, TikTok, Instagram, X/Twitter, Vimeo, Twitch, Reddit, Facebook) and download/rip/scrape actions per `docs/MEDIA_RIGHTS.md`.
+
+Request body (`application/json`): `topic` (3–300 chars), optional `target_duration_s` (15–180, default `45`), `tone` (default `"bold"`), `template_id`, `audience` (default `"general creators"`), `action`.
+
+Responses: `200` — script JSON (`mode`, `fallback_used`, `template`, `scenes`, `formatted_script`, `word_count`, `estimated_duration_s`, `caption_cue_count`); `422` — validation error or prohibited third-party media source; `429` — rate limit exceeded (`Retry-After`).
+
+### `POST /v1/public-tools/hooks`
+
+Generate 1–10 multi-angle opening hooks (`<= 3.0s` spoken time across `curiosity_gap`, `contrarian`, `quantified_proof`, `mistake_warning`, `story_open`) with no login required. Rate-limited per IP; uses deterministic `offline_fallback` when no LLM key is set. Rejects third-party platform URLs and download/rip actions per `docs/MEDIA_RIGHTS.md`.
+
+Request body (`application/json`): `topic` (3–300 chars), optional `count` (1–10, default `5`), `angles`, `action`.
+
+Responses: `200` — hooks JSON (`mode`, `fallback_used`, `count`, `hooks`); `422` — validation error or prohibited source; `429` — rate limit exceeded (`Retry-After`).
+
+### `POST /v1/public-tools/safe-zone/check`
+
+Audit candidate 9:16 `overlay_boxes` (`label`, `x`, `y`, `width`, `height` on `1080x1920`) and/or a base64-encoded PNG/JPEG frame (`image_base64`, up to 10 MiB) against TikTok, YouTube Shorts, and Instagram Reels UI chrome occlusion zones with no login required. Rate-limited per IP.
+
+Request body (`application/json`): at least one of `overlay_boxes` or `image_base64`; optional `platforms` (`tiktok`, `youtube_shorts`, `instagram_reels`), `pixel_danger_threshold` (default `0.025`), `action`.
+
+Responses: `200` — safe-zone report (`all_platforms_safe`, `universal_safe_rect`, per-platform `safe`, `occluded_ratio`, `image_danger_energy_ratio`, `encroached_zones`, `safe_rect`, `recommended_y_ratio`, `recommended_max_width_ratio`); `413` — image exceeds 10 MiB; `422` — invalid input or prohibited action; `429` — rate limit exceeded (`Retry-After`).
+
+### `POST /v1/public-tools/safe-zone/guide.png`
+
+Render an annotated `1080x1920` 9:16 PNG safe-zone guide highlighting TikTok, YouTube Shorts, and Instagram Reels UI chrome, the universal safe rectangle, and any candidate `overlay_boxes` over an optional `image_base64` frame. No login required; rate-limited per IP.
+
+Responses: `200` — `image/png`; `413` — image exceeds 10 MiB; `422` — invalid input or prohibited action; `429` — rate limit exceeded (`Retry-After`).
+
+### `POST /v1/public-tools/subtitles/convert`
+
+Strictly validate monotonic timestamps and losslessly convert subtitles between SubRip (`.srt`) and WebVTT (`.vtt`) with no login required. Rate-limited per IP; payload capped at 512 KiB. Rejects malformed timestamps, missing `WEBVTT` headers, reversed/overlapping cues, and prohibited third-party platform downloader URLs (`docs/MEDIA_RIGHTS.md`).
+
+Request body (`application/json`): `payload`, `target_format` (`"srt"` or `"vtt"`), optional `source_format` (`"auto"`, `"srt"`, `"vtt"`), `action`.
+
+Responses: `200` — converted subtitles JSON (`source_format`, `target_format`, `cue_count`, `duration_ms`, `content`); `413` — payload exceeds 512 KiB; `422` — malformed/overlapping cues or prohibited source; `429` — rate limit exceeded (`Retry-After`).
+
+### `POST /v1/public-tools/artifacts`
+
+Promote a public-tool output into the authenticated tenant's isolated workspace (`Authorization: Bearer <api-key>`). Rejects third-party platform downloader content (`422`) and returns `404` if an explicit `artifact_id` belongs to another tenant.
+
+Request body (`application/json`): `tool_kind` (`script`, `hooks`, `safe_zone`, `subtitles`), `title` (1–160 chars), `payload` (JSON object), optional `artifact_id`.
+
+Responses: `201` — `PublicArtifactOut`; `401` — unauthorized; `404` — explicit `artifact_id` belongs to another tenant; `422` — invalid input or prohibited media source.
+
+### `GET /v1/public-tools/artifacts`
+
+List this authenticated tenant's saved public-tool artifacts, newest first. Optional query parameter: `tool_kind` (`script`, `hooks`, `safe_zone`, `subtitles`).
+
+Responses: `200` — array of `PublicArtifactOut`; `401` — unauthorized.
+
+### `GET /v1/public-tools/artifacts/{artifact_id}`
+
+Fetch one saved public-tool artifact owned by the authenticated tenant.
+
+Responses: `200` — `PublicArtifactOut`; `401` — unauthorized; `404` — unknown, malformed, or another tenant's `artifact_id`.
+
+### `DELETE /v1/public-tools/artifacts/{artifact_id}`
+
+Delete one saved public-tool artifact owned by the authenticated tenant.
+
+Responses: `200` — `{"artifact_id": "<id>", "deleted": true}`; `401` — unauthorized; `404` — unknown, malformed, or another tenant's `artifact_id`.
+
+## Music videos with beat and lyric sync
+
+Create and render vertical music videos (`VS-10-010`) where scene cuts land on beats detected by `librosa` (ISC) within one frame and lyric captions are timed per word by local ASR (`faster-whisper`). Only rights-attested tenant media library audio (`POST /v1/media` with `category="music"` and validated `RightsAttestation`) or commercially licensed tracks from the configured effects library are accepted. Another tenant's project, audio item, scene visual, or caption font always returns `404`.
+
+### `GET /v1/music-videos/capabilities`
+
+Report `librosa` (ISC) beat detection availability and version, `faster-whisper` ASR availability, supported caption styles, transitions, canvas defaults, and available licensed effects-library tracks.
+
+Responses: `200` — capability JSON object.
+
+### `POST /v1/music-videos`
+
+Create a beat-synced music video project from exactly one of `audio_media_id` (a tenant-owned rights-attested `music` item from `POST /v1/media`) or `licensed_track_id`. Runs `librosa` (ISC) beat and section detection to build contiguous frame-exact `beat_cuts` (every interior cut within one frame of its detected beat). Optional fields: `scene_media_ids` (tenant `image`/`clip`/`logo` IDs cycled across beat cuts), `fps` (`12..60`, default `30`), `width`/`height` (default `1080x1920`), `cut_every_n_beats` (`1..32`, default `1`), `start_beat` (`0..1000`), `transition` (`none` or xfade name), `caption_style` (default `sweep`), `caption_font`, `caption_emoji`, `visuals`, `lyrics_language`, `max_duration_s`, `sync_lyrics` (boolean; if `true`, runs ASR immediately).
+
+Responses: `201` — `MusicVideoOut`; `404` — unknown or cross-tenant audio, scene media, licensed track, or caption font; `422` — validation or missing rights attestation; `429` — per-tenant limit reached; `503` — `librosa` or ASR unavailable.
+
+### `GET /v1/music-videos`
+
+List this tenant's music video projects, newest first. Query: `limit` (`1..100`, default `50`).
+
+Responses: `200` — array of `MusicVideoOut`.
+
+### `GET /v1/music-videos/{music_video_id}`
+
+Fetch one tenant-owned music video project with its `beat_analysis`, `beat_cuts`, `alignment` report, and `lyrics`.
+
+Responses: `200` — `MusicVideoOut`; `404` — unknown or cross-tenant id.
+
+### `PATCH /v1/music-videos/{music_video_id}`
+
+Update `title`, `scene_media_ids`, `fps`, `width`, `height`, `cut_every_n_beats`, `start_beat`, `transition`, `caption_style`, `caption_font`, `caption_emoji`, `visuals`, `lyrics_language`, or `max_duration_s`. Recomputes frame-exact `beat_cuts`.
+
+Responses: `200` — updated `MusicVideoOut`; `404` — unknown or cross-tenant id; `409` — a render job is currently `queued` or `running`; `422` — empty update or invalid fields.
+
+### `DELETE /v1/music-videos/{music_video_id}`
+
+Delete a tenant-owned music video project. Any previously rendered job remains intact.
+
+Responses: `204`; `404` — unknown or cross-tenant id.
+
+### `POST /v1/music-videos/{music_video_id}/analyze`
+
+Re-run `librosa` (ISC) beat and section analysis on the project's audio source and rebuild frame-exact `beat_cuts`. Optional body overrides: `fps`, `cut_every_n_beats`, `start_beat`, `sr` (`8000..48000`), `hop_length` (`64..4096`).
+
+Responses: `200` — updated `MusicVideoOut`; `404` — unknown or cross-tenant id; `409` — active render job; `503` — `librosa` unavailable.
+
+### `POST /v1/music-videos/{music_video_id}/sync-lyrics`
+
+Run local ASR (`faster-whisper`) on the project's audio source to produce per-word timestamps (`words`) and grouped lyric caption cues (`cues`). Optional body: `{"language": "en"}`.
+
+Responses: `200` — updated `MusicVideoOut`; `404` — unknown or cross-tenant id; `409` — active render job; `503` — ASR unavailable.
+
+### `GET /v1/music-videos/{music_video_id}/beats`
+
+Return the project's `beat_analysis`, frame-exact `beat_cuts`, and `alignment` verification report (`max_error_frames`, `max_error_ms`, `within_one_frame`).
+
+Responses: `200` — `MusicVideoBeatsOut`; `404` — unknown or cross-tenant id.
+
+### `GET /v1/music-videos/{music_video_id}/lyrics`
+
+Return the project's ASR-timed lyrics. Query: `format=json|srt|vtt` (default `json`).
+
+Responses: `200` — JSON `LyricsDataOut`, `application/x-subrip` (`srt`), or `text/vtt` (`vtt`); `404` — unknown or cross-tenant id.
+
+### `POST /v1/music-videos/{music_video_id}/render`
+
+Queue a `kind: "music_video"` render job (`202 JobOut`, supports `Idempotency-Key`, enforces tenant concurrency and monthly render quotas). Optional body overrides: `fps`, `cut_every_n_beats`, `start_beat`, `transition`, `caption_style`, `caption_font`, `caption_emoji`, `resync_lyrics`. The worker renders a canonical 1080x1920 H.264 + AAC MP4 with beat-aligned scene cuts, full song audio, and burned-in ASR-timed lyric captions, plus `beats.json`, `lyrics.json`, `captions.srt`, `captions.vtt`, `timeline.json`, and `verify.json`.
+
+Responses: `202` — `JobOut`; `404` — unknown or cross-tenant resource; `409` — active render job or idempotency conflict; `422` — invalid options; `429` — quota or concurrency limit; `503` — storage or queue unavailable.
+
+## Google Drive folder automation (`drive.file` least-privilege)
+
+### `POST /v1/gdrive/oauth/authorize-url`
+
+Build a PKCE `S256` Google OAuth 2.0 authorization URL locked strictly to the least-privilege `https://www.googleapis.com/auth/drive.file` scope (with optional identity scopes `openid`, `email`, `profile`). Sets `include_granted_scopes=false` and rejects any broader Drive scope (`drive`, `drive.readonly`, `drive.metadata*`, `drive.appdata`, `drive.scripts`, etc.) or non-HTTPS `redirect_uri` with `422`.
+
+Responses: `200` — `{"authorize_url": "...", "scopes": [...]}`; `422` — invalid scope, redirect URI, state, or PKCE challenge.
+
+### `POST /v1/gdrive/connections`
+
+Save a tenant-supplied Google Drive OAuth connection after verifying least-privilege `drive.file` scopes (and optionally verifying the token live against Google's `tokeninfo` endpoint when `verify_remote_scopes: true`). Tokens are encrypted at rest with AES-256-GCM bound to the tenant ID and are never returned in responses.
+
+Responses: `201` — `DriveConnectionOut` (metadata only, no tokens); `422` — empty token or disallowed/missing `drive.file` scope; `502` — upstream Google `tokeninfo` error.
+
+### `GET /v1/gdrive/connections`
+
+List this tenant's Google Drive OAuth connections (metadata only; tokens are never returned).
+
+Responses: `200` — array of `DriveConnectionOut`.
+
+### `GET /v1/gdrive/connections/{connection_id}`
+
+Inspect one tenant-owned Google Drive OAuth connection (metadata only).
+
+Responses: `200` — `DriveConnectionOut`; `404` — unknown or cross-tenant connection ID.
+
+### `PATCH /v1/gdrive/connections/{connection_id}`
+
+Rotate OAuth access/refresh tokens for a tenant-owned Google Drive connection and re-verify least-privilege `drive.file` scopes.
+
+Responses: `200` — updated `DriveConnectionOut`; `404` — unknown or cross-tenant connection ID; `422` — invalid token or forbidden scope.
+
+### `DELETE /v1/gdrive/connections/{connection_id}`
+
+Delete a tenant-owned Google Drive OAuth connection and its cascading folder watches.
+
+Responses: `200` — `{"deleted": true, "connection_id": "..."}`; `404` — unknown or cross-tenant connection ID.
+
+### `POST /v1/gdrive/watches`
+
+Create a watched Google Drive input/output folder pair referencing an owned connection. Enforces `input_folder_id != output_folder_id`, Drive ID sanitization, valid `template`, `voice`, and `clips_count` (`1..10`), and derives quota limits from the tenant's active plan.
+
+Responses: `201` — `DriveWatchOut`; `404` — unknown or cross-tenant `connection_id`; `422` — identical input/output folder IDs, invalid Drive ID, or invalid template/voice.
+
+### `GET /v1/gdrive/watches`
+
+List this tenant's watched Google Drive folder pairs.
+
+Responses: `200` — array of `DriveWatchOut`.
+
+### `GET /v1/gdrive/watches/{watch_id}`
+
+Inspect one tenant-owned Google Drive folder watch.
+
+Responses: `200` — `DriveWatchOut`; `404` — unknown or cross-tenant watch ID.
+
+### `PATCH /v1/gdrive/watches/{watch_id}`
+
+Update a watched folder pair's `name`, `template`, `voice` (or `clear_voice: true`), `clips_count`, or `paused` state.
+
+Responses: `200` — updated `DriveWatchOut`; `404` — unknown or cross-tenant watch ID; `422` — no fields supplied or invalid settings.
+
+### `DELETE /v1/gdrive/watches/{watch_id}`
+
+Delete a tenant-owned Google Drive folder watch.
+
+Responses: `200` — `{"deleted": true, "watch_id": "..."}`; `404` — unknown or cross-tenant watch ID.
+
+### `POST /v1/gdrive/watches/{watch_id}/sync`
+
+Poll the watched Drive `input_folder_id` using the tenant's `drive.file` OAuth credentials, skip `studio_generated=true` outputs and previously processed revisions idempotently, stream new videos within the tenant plan's upload cap, validate and catalog them via the tenant media library, and queue render jobs. Requires `rights_attested: true`.
+
+Responses: `200` — `DriveWatchCycleOut`; `404` — unknown or cross-tenant watch ID; `422` — missing rights attestation or disallowed scope; `502` — upstream Google Drive API error.
+
+### `GET /v1/gdrive/items`
+
+List Google Drive sync items for the authenticated tenant, optionally filtered by query parameter `watch_id`.
+
+Responses: `200` — array of `DriveSyncItemOut`; `404` — `watch_id` belongs to another tenant or does not exist.
+
+### `GET /v1/gdrive/items/{item_id}`
+
+Inspect one tenant-owned Google Drive sync item, including its state, associated `job_id`, and any written-back Drive file IDs.
+
+Responses: `200` — `DriveSyncItemOut`; `404` — unknown or cross-tenant item ID.
+
+### `POST /v1/gdrive/items/{item_id}/writeback`
+
+Upload a succeeded job's rendered `output.mp4` (plus optional `captions.srt` and provenance `manifest.json`) into the watch's `output_folder_id` via multipart Drive v3 upload tagged with `appProperties.studio_generated="true"`. Requires explicit approval (`approved: true`).
+
+Responses: `200` — `DriveWritebackOut`; `404` — unknown or cross-tenant sync item or associated job; `409` — associated job is not `succeeded` or `output.mp4` is missing; `422` — `approved` is not `true` or scope check failed; `502` — upstream Google Drive API error.
+
+## Consistent characters & photo-to-effect clips
+
+Train a tenant-owned consistent character once (reusing the native VS-14 SVG rig + pose-sheet stack, VS-15 doodle character-lock sheets, or consented photo references) and reuse it across multiple jobs via `character_id` in `POST /v1/jobs`. Render single-image photo-to-effect MP4 clips through the canonical FFmpeg timeline renderer (`video_studio.render`). Photos depicting real people require an explicit timezone-aware `consent_attestation` (`who`, `when`, `scope`, `confirmed: true`). Cross-tenant lookups return `404`.
+
+### `GET /v1/characters/rigs`
+
+List the built-in commercial-safe VS-14 SVG character rigs (`bobbin`, `stilt`, `tuff`) with part lists, mouth shapes, rights records, and pose-sheet SHA-256 digests.
+
+Responses: `200` — array of `RigSummaryOut`.
+
+### `POST /v1/characters`
+
+Create a tenant-owned consistent character definition (`kind`: `rig`, `doodle`, or `photo_reference`). When `depicts_real_person` is `true` (default for `photo_reference`), `consent_attestation` (`who`, timezone-aware `when`, `scope`, `confirmed: true`) is required. Commercial-license `rights_basis` values only (`original`, `customer-owned`, `cleared-commercial-license`, `public-domain`).
+
+Responses: `201` — `CharacterOut`; `422` — missing/invalid consent, unknown rig, invalid doodle sheet, or disallowed rights basis.
+
+### `GET /v1/characters`
+
+List this tenant's active consistent characters, newest first, including dynamic `jobs_used_count`, `recent_job_ids`, `reference_count`, and `storage_bytes`.
+
+Responses: `200` — array of `CharacterOut`.
+
+### `GET /v1/characters/{character_id}`
+
+Fetch one tenant-owned consistent character by UUID.
+
+Responses: `200` — `CharacterOut`; `404` — unknown, malformed, deleted, or cross-tenant character id.
+
+### `PATCH /v1/characters/{character_id}`
+
+Update mutable metadata (`name`, `description`, `appearance_notes`, `default_voice`) or `consent_attestation` on a tenant-owned character.
+
+Responses: `200` — updated `CharacterOut`; `404` — unknown or cross-tenant character id; `422` — invalid consent or field values.
+
+### `DELETE /v1/characters/{character_id}`
+
+Soft-delete a tenant-owned consistent character and unlink its stored reference photos, custom rig, and pose sheet.
+
+Responses: `200` — `{"deleted": true, "id": "<character_id>"}`; `404` — unknown or cross-tenant character id.
+
+### `PUT /v1/characters/{character_id}/references`
+
+Upload a verified PNG, JPEG, or WebP reference photo (raw image bytes as the request body; up to 25 MiB, <= 25 MP, up to 8 references per character). Query parameters: `filename`, `label`.
+
+Responses: `200` — updated `CharacterOut`; `404` — unknown or cross-tenant character id; `413` — exceeds 25 MiB; `422` — unsupported/corrupt image or missing real-person consent.
+
+### `PUT /v1/characters/{character_id}/rig`
+
+Attach a custom VS-14 layered SVG rig (`svg_text`) and `RigManifest` (`manifest`) validated through `video_studio.anim.rig.check_rig` (refuses DOCTYPE/ENTITY, mismatched viewBox, or missing part/mouth/eye ids).
+
+Responses: `200` — updated `CharacterOut`; `404` — unknown or cross-tenant character id; `422` — `check_rig` validation failure or non-rig character kind.
+
+### `POST /v1/characters/{character_id}/train`
+
+Compile/train a character's immutable SHA-256 identity pack and pose/reference sheet PNG once for cross-job reuse. Body: `{"force": false}`. Calling again with unchanged inputs and `force: false` is idempotent (`retrained: false`, `training_version` unchanged).
+
+Responses: `200` — `{"character": CharacterOut, "retrained": bool}`; `404` — unknown or cross-tenant character id; `422` — missing references/custom rig or missing real-person consent.
+
+### `GET /v1/characters/{character_id}/pose-sheet`
+
+Download the trained character's verified pose/reference sheet PNG (`image/png`).
+
+Responses: `200` — `image/png`; `404` — unknown, untrained, tampered, or cross-tenant character id.
+
+### `GET /v1/photo-effects/presets`
+
+List supported photo-to-effect presets (`ken_burns_zoom_in`, `ken_burns_zoom_out`, `cinematic_push`, `dramatic_pull`, `pan_left`, `pan_right`, `parallax_drift`, `noir_push`, `warm_glow`, `static_portrait`) and their canonical `VisualClip.motion` camera moves.
+
+Responses: `200` — array of `PhotoEffectPresetOut`.
+
+### `POST /v1/photo-effects`
+
+Render a verified H.264 + AAC playable MP4 photo-to-effect clip from one image (`character_id`, `source_media_id`, or `image_base64`) through the canonical `video_studio.render` stack. Enforces `consent_attestation` when `depicts_real_person` is `true` and refuses non-commercial model hints.
+
+Responses: `201` — `PhotoEffectClipOut` (includes `verify` ffprobe measurements and `provenance`); `404` — unknown or cross-tenant `character_id`/`source_media_id`; `422` — invalid effect/duration/aspect/fps, missing consent, or disallowed model/rights.
+
+### `POST /v1/photo-effects/upload`
+
+Render a verified H.264 + AAC playable MP4 photo-to-effect clip directly from a `multipart/form-data` uploaded PNG/JPEG/WebP image (`file`, `effect`, `duration_s`, `aspect`, `fps`, `caption_text`, `depicts_real_person`, `consent_who`, `consent_when`, `consent_scope`, `consent_attested_by`, `rights_basis`).
+
+Responses: `201` — `PhotoEffectClipOut`; `413` — exceeds 25 MiB; `422` — invalid image, missing real-person consent, or invalid parameters.
+
+### `GET /v1/photo-effects`
+
+List this tenant's rendered photo-to-effect clips, newest first.
+
+Responses: `200` — array of `PhotoEffectClipOut`.
+
+### `GET /v1/photo-effects/{clip_id}`
+
+Fetch one tenant-owned photo-to-effect clip including `verify` measurements and `provenance`.
+
+Responses: `200` — `PhotoEffectClipOut`; `404` — unknown, deleted, or cross-tenant clip id.
+
+### `GET /v1/photo-effects/{clip_id}/files/{filename}`
+
+Download `output.mp4` (`video/mp4`, SHA-256 verified) or `verify.json` (`application/json`) for a tenant-owned photo-to-effect clip.
+
+Responses: `200` — artifact bytes; `404` — unknown, tampered, disallowed filename, or cross-tenant clip id.
+
+### `DELETE /v1/photo-effects/{clip_id}`
+
+Soft-delete a tenant-owned photo-to-effect clip and unlink its stored media files.
+
+Responses: `200` — `{"deleted": true, "id": "<clip_id>"}`; `404` — unknown or cross-tenant clip id.

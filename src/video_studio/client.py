@@ -4277,3 +4277,766 @@ class Client:
         r = self.http.put("/v1/intel/youtube-key", json={"api_key": api_key})
         if r.is_error:
             self._check(r)
+
+    # ---------- public tools (VS-09-005) ----------
+
+    def public_tools_catalog(self) -> dict:
+        """Fetch the unauthenticated public tools catalog, rate limits, and media-rights policy."""
+        return self._check(self._get("/v1/public-tools"))
+
+    def public_tool_script(
+        self,
+        topic: str,
+        *,
+        target_duration_s: int = 45,
+        tone: str = "bold",
+        template_id: str | None = None,
+        audience: str = "general creators",
+    ) -> dict:
+        """Generate a structured 9:16 script via POST /v1/public-tools/script."""
+        body: dict = {
+            "topic": topic,
+            "target_duration_s": target_duration_s,
+            "tone": tone,
+            "audience": audience,
+        }
+        if template_id is not None:
+            body["template_id"] = template_id
+        return self._check(self.http.post("/v1/public-tools/script", json=body))
+
+    def public_tool_hooks(
+        self,
+        topic: str,
+        *,
+        count: int = 5,
+        angles: list[str] | None = None,
+    ) -> dict:
+        """Generate 1-10 multi-angle 3-second viral hooks via POST /v1/public-tools/hooks."""
+        body: dict = {"topic": topic, "count": count}
+        if angles is not None:
+            body["angles"] = list(angles)
+        return self._check(self.http.post("/v1/public-tools/hooks", json=body))
+
+    def public_tool_safe_zone_check(
+        self,
+        *,
+        overlay_boxes: list[dict] | None = None,
+        image_path: Path | None = None,
+        image_base64: str | None = None,
+        platforms: list[str] | None = None,
+        pixel_danger_threshold: float = 0.025,
+    ) -> dict:
+        """Check 9:16 overlay boxes and/or a frame image via POST /v1/public-tools/safe-zone/check."""
+        import base64
+
+        body: dict = {"pixel_danger_threshold": pixel_danger_threshold}
+        if overlay_boxes is not None:
+            body["overlay_boxes"] = list(overlay_boxes)
+        if image_path is not None:
+            body["image_base64"] = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+        elif image_base64 is not None:
+            body["image_base64"] = image_base64
+        if platforms is not None:
+            body["platforms"] = list(platforms)
+        return self._check(self.http.post("/v1/public-tools/safe-zone/check", json=body, timeout=60))
+
+    def public_tool_safe_zone_guide(
+        self,
+        out_path: Path,
+        *,
+        overlay_boxes: list[dict] | None = None,
+        image_path: Path | None = None,
+        image_base64: str | None = None,
+        platforms: list[str] | None = None,
+    ) -> dict:
+        """Render and save a 1080x1920 annotated safe-zone guide PNG via POST /v1/public-tools/safe-zone/guide.png."""
+        import base64
+
+        body: dict = {}
+        if overlay_boxes is not None:
+            body["overlay_boxes"] = list(overlay_boxes)
+        if image_path is not None:
+            body["image_base64"] = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+        elif image_base64 is not None:
+            body["image_base64"] = image_base64
+        if platforms is not None:
+            body["platforms"] = list(platforms)
+        resp = self.http.post("/v1/public-tools/safe-zone/guide.png", json=body, timeout=60)
+        if resp.is_error:
+            self._check(resp)
+        dest = Path(out_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(resp.content)
+        return {
+            "path": str(dest),
+            "bytes": len(resp.content),
+            "content_type": resp.headers.get("content-type", "image/png"),
+        }
+
+    def public_tool_convert_subtitles(
+        self,
+        payload: str,
+        *,
+        target_format: str,
+        source_format: str = "auto",
+    ) -> dict:
+        """Convert SRT <-> WebVTT subtitles via POST /v1/public-tools/subtitles/convert."""
+        return self._check(
+            self.http.post(
+                "/v1/public-tools/subtitles/convert",
+                json={
+                    "payload": payload,
+                    "target_format": target_format,
+                    "source_format": source_format,
+                },
+            )
+        )
+
+    def save_public_tool_artifact(
+        self,
+        *,
+        tool_kind: str,
+        title: str,
+        payload: dict,
+        artifact_id: str | None = None,
+    ) -> dict:
+        """Promote a public-tool output into this tenant's workspace via POST /v1/public-tools/artifacts."""
+        body: dict = {"tool_kind": tool_kind, "title": title, "payload": payload}
+        if artifact_id is not None:
+            body["artifact_id"] = artifact_id
+        return self._check(self.http.post("/v1/public-tools/artifacts", json=body))
+
+    def list_public_tool_artifacts(self, *, tool_kind: str | None = None) -> list[dict]:
+        """List this tenant's saved public-tool artifacts via GET /v1/public-tools/artifacts."""
+        params = {"tool_kind": tool_kind} if tool_kind else None
+        return self._check(self._get("/v1/public-tools/artifacts", params=params))
+
+    def get_public_tool_artifact(self, artifact_id: str) -> dict:
+        """Fetch one tenant-owned public-tool artifact via GET /v1/public-tools/artifacts/{id}."""
+        return self._check(self._get(f"/v1/public-tools/artifacts/{quote(str(artifact_id), safe='')}"))
+
+    def delete_public_tool_artifact(self, artifact_id: str) -> dict:
+        """Delete one tenant-owned public-tool artifact via DELETE /v1/public-tools/artifacts/{id}."""
+        return self._check(self.http.delete(f"/v1/public-tools/artifacts/{quote(str(artifact_id), safe='')}"))
+
+    # ---------- Music videos with beat & lyric sync (VS-10-010) ----------
+
+    def music_video_capabilities(self) -> dict:
+        """Inspect librosa beat detection, ASR lyric sync, and licensed track availability."""
+        return self._check(self._get("/v1/music-videos/capabilities"))
+
+    def list_music_videos(self, *, limit: int = 50) -> list[dict]:
+        """List this tenant's music video projects, newest first (GET /v1/music-videos)."""
+        return self._check(self._get("/v1/music-videos", params={"limit": limit}))
+
+    def create_music_video(
+        self,
+        title: str,
+        *,
+        audio_media_id: str | None = None,
+        licensed_track_id: str | None = None,
+        scene_media_ids: list[str] | None = None,
+        fps: int = 30,
+        width: int = 1080,
+        height: int = 1920,
+        cut_every_n_beats: int = 1,
+        start_beat: int = 0,
+        transition: str = "none",
+        caption_style: str = "sweep",
+        caption_font: str | None = None,
+        caption_emoji: bool | None = None,
+        visuals: str = "stock",
+        lyrics_language: str | None = None,
+        max_duration_s: float | None = None,
+        sync_lyrics: bool = False,
+    ) -> dict:
+        """Create a beat-synced music video project (POST /v1/music-videos)."""
+        body: dict[str, object] = {
+            "title": title,
+            "fps": fps,
+            "width": width,
+            "height": height,
+            "cut_every_n_beats": cut_every_n_beats,
+            "start_beat": start_beat,
+            "transition": transition,
+            "caption_style": caption_style,
+            "visuals": visuals,
+            "sync_lyrics": sync_lyrics,
+        }
+        if audio_media_id is not None:
+            body["audio_media_id"] = str(audio_media_id)
+        if licensed_track_id is not None:
+            body["licensed_track_id"] = licensed_track_id
+        if scene_media_ids is not None:
+            body["scene_media_ids"] = [str(x) for x in scene_media_ids]
+        if caption_font is not None:
+            body["caption_font"] = str(caption_font)
+        if caption_emoji is not None:
+            body["caption_emoji"] = caption_emoji
+        if lyrics_language is not None:
+            body["lyrics_language"] = lyrics_language
+        if max_duration_s is not None:
+            body["max_duration_s"] = max_duration_s
+        return self._check(self.http.post("/v1/music-videos", json=body, timeout=180))
+
+    def get_music_video(self, music_video_id: str) -> dict:
+        """Fetch one music video project by UUID (GET /v1/music-videos/{id})."""
+        return self._check(self._get(f"/v1/music-videos/{quote(str(music_video_id), safe='')}"))
+
+    def update_music_video(self, music_video_id: str, **fields: object) -> dict:
+        """Update music video title, beat-cut cadence, caption style, or scene visuals."""
+        body = {k: v for k, v in fields.items() if v is not None}
+        return self._check(self.http.patch(f"/v1/music-videos/{quote(str(music_video_id), safe='')}", json=body))
+
+    def delete_music_video(self, music_video_id: str) -> None:
+        """Delete a music video project (DELETE /v1/music-videos/{id})."""
+        r = self.http.delete(f"/v1/music-videos/{quote(str(music_video_id), safe='')}")
+        if r.is_error:
+            self._check(r)
+
+    def analyze_music_video(
+        self,
+        music_video_id: str,
+        *,
+        fps: int | None = None,
+        cut_every_n_beats: int | None = None,
+        start_beat: int | None = None,
+        sr: int = 22050,
+        hop_length: int = 512,
+    ) -> dict:
+        """Re-run librosa beat detection and rebuild frame-aligned cuts (POST /v1/music-videos/{id}/analyze)."""
+        body: dict[str, object] = {"sr": sr, "hop_length": hop_length}
+        if fps is not None:
+            body["fps"] = fps
+        if cut_every_n_beats is not None:
+            body["cut_every_n_beats"] = cut_every_n_beats
+        if start_beat is not None:
+            body["start_beat"] = start_beat
+        return self._check(
+            self.http.post(
+                f"/v1/music-videos/{quote(str(music_video_id), safe='')}/analyze",
+                json=body,
+                timeout=180,
+            )
+        )
+
+    def sync_music_video_lyrics(self, music_video_id: str, *, language: str | None = None) -> dict:
+        """Run ASR word-level lyric transcription on a music video project (POST /v1/music-videos/{id}/sync-lyrics)."""
+        body: dict[str, object] = {}
+        if language is not None:
+            body["language"] = language
+        return self._check(
+            self.http.post(
+                f"/v1/music-videos/{quote(str(music_video_id), safe='')}/sync-lyrics",
+                json=body,
+                timeout=300,
+            )
+        )
+
+    def music_video_beats(self, music_video_id: str) -> dict:
+        """Fetch librosa beat analysis, beat cuts, and frame-alignment report (GET /v1/music-videos/{id}/beats)."""
+        return self._check(self._get(f"/v1/music-videos/{quote(str(music_video_id), safe='')}/beats"))
+
+    def music_video_lyrics(self, music_video_id: str, *, export_format: str = "json") -> dict | str:
+        """Fetch ASR-timed lyrics as JSON, SRT, or VTT (GET /v1/music-videos/{id}/lyrics)."""
+        resp = self._get(
+            f"/v1/music-videos/{quote(str(music_video_id), safe='')}/lyrics",
+            params={"format": export_format},
+        )
+        if resp.is_error:
+            self._check(resp)
+        if export_format == "json":
+            return resp.json()
+        return resp.text
+
+    def render_music_video(
+        self,
+        music_video_id: str,
+        *,
+        fps: int | None = None,
+        cut_every_n_beats: int | None = None,
+        start_beat: int | None = None,
+        transition: str | None = None,
+        caption_style: str | None = None,
+        caption_font: str | None = None,
+        caption_emoji: bool | None = None,
+        resync_lyrics: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue a beat-synced, ASR-captioned music video render job (POST /v1/music-videos/{id}/render)."""
+        body: dict[str, object] = {"resync_lyrics": resync_lyrics}
+        if fps is not None:
+            body["fps"] = fps
+        if cut_every_n_beats is not None:
+            body["cut_every_n_beats"] = cut_every_n_beats
+        if start_beat is not None:
+            body["start_beat"] = start_beat
+        if transition is not None:
+            body["transition"] = transition
+        if caption_style is not None:
+            body["caption_style"] = caption_style
+        if caption_font is not None:
+            body["caption_font"] = str(caption_font)
+        if caption_emoji is not None:
+            body["caption_emoji"] = caption_emoji
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(
+            self.http.post(
+                f"/v1/music-videos/{quote(str(music_video_id), safe='')}/render",
+                json=body,
+                headers=headers,
+            )
+        )
+
+    # ---------- Google Drive folder automation (VS-09-004) ----------
+
+    def gdrive_authorize_url(
+        self,
+        *,
+        client_id: str,
+        redirect_uri: str,
+        state: str,
+        code_challenge: str,
+        scopes: list[str] | None = None,
+        access_type: str = "offline",
+        prompt: str = "consent",
+    ) -> dict:
+        """Build a PKCE S256 Google OAuth authorize URL locked to drive.file."""
+        body: dict = {
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "state": state,
+            "code_challenge": code_challenge,
+            "access_type": access_type,
+            "prompt": prompt,
+        }
+        if scopes is not None:
+            body["scopes"] = list(scopes)
+        return self._check(self.http.post("/v1/gdrive/oauth/authorize-url", json=body))
+
+    def gdrive_connections(self) -> list[dict]:
+        """List this tenant's Google Drive OAuth connections (no tokens)."""
+        return self._check(self.http.get("/v1/gdrive/connections"))
+
+    def gdrive_connection(self, connection_id: str) -> dict:
+        """Fetch one tenant-owned Google Drive OAuth connection."""
+        return self._check(self.http.get(f"/v1/gdrive/connections/{quote(str(connection_id), safe='')}"))
+
+    def create_gdrive_connection(
+        self,
+        *,
+        access_token: str,
+        granted_scopes: list[str] | None = None,
+        refresh_token: str | None = None,
+        account_email: str | None = None,
+        connection_id: str | None = None,
+        verify_remote_scopes: bool = False,
+    ) -> dict:
+        """Save a tenant-supplied Google Drive OAuth connection (drive.file scope only)."""
+        body: dict = {
+            "access_token": access_token,
+            "verify_remote_scopes": verify_remote_scopes,
+        }
+        if granted_scopes is not None:
+            body["granted_scopes"] = list(granted_scopes)
+        if refresh_token is not None:
+            body["refresh_token"] = refresh_token
+        if account_email is not None:
+            body["account_email"] = account_email
+        if connection_id is not None:
+            body["connection_id"] = connection_id
+        return self._check(self.http.post("/v1/gdrive/connections", json=body))
+
+    def update_gdrive_connection(
+        self,
+        connection_id: str,
+        *,
+        access_token: str,
+        granted_scopes: list[str] | None = None,
+        refresh_token: str | None = None,
+        verify_remote_scopes: bool = False,
+    ) -> dict:
+        """Rotate OAuth tokens for a tenant-owned Google Drive connection."""
+        body: dict = {
+            "access_token": access_token,
+            "verify_remote_scopes": verify_remote_scopes,
+        }
+        if granted_scopes is not None:
+            body["granted_scopes"] = list(granted_scopes)
+        if refresh_token is not None:
+            body["refresh_token"] = refresh_token
+        return self._check(self.http.patch(f"/v1/gdrive/connections/{quote(str(connection_id), safe='')}", json=body))
+
+    def delete_gdrive_connection(self, connection_id: str) -> dict:
+        """Delete a tenant-owned Google Drive connection and cascading watches."""
+        return self._check(self.http.delete(f"/v1/gdrive/connections/{quote(str(connection_id), safe='')}"))
+
+    def gdrive_watches(self) -> list[dict]:
+        """List this tenant's watched Google Drive folder pairs."""
+        return self._check(self.http.get("/v1/gdrive/watches"))
+
+    def gdrive_watch(self, watch_id: str) -> dict:
+        """Fetch one tenant-owned Google Drive folder watch."""
+        return self._check(self.http.get(f"/v1/gdrive/watches/{quote(str(watch_id), safe='')}"))
+
+    def create_gdrive_watch(
+        self,
+        *,
+        connection_id: str,
+        input_folder_id: str,
+        output_folder_id: str,
+        name: str = "Drive Watch",
+        template: str = "bold",
+        voice: str | None = None,
+        clips_count: int = 3,
+    ) -> dict:
+        """Create a watched input/output Google Drive folder pair."""
+        body: dict = {
+            "connection_id": connection_id,
+            "input_folder_id": input_folder_id,
+            "output_folder_id": output_folder_id,
+            "name": name,
+            "template": template,
+            "clips_count": clips_count,
+        }
+        if voice is not None:
+            body["voice"] = voice
+        return self._check(self.http.post("/v1/gdrive/watches", json=body))
+
+    def update_gdrive_watch(
+        self,
+        watch_id: str,
+        *,
+        name: str | None = None,
+        template: str | None = None,
+        voice: str | None = None,
+        clear_voice: bool = False,
+        clips_count: int | None = None,
+        paused: bool | None = None,
+    ) -> dict:
+        """Update settings or paused state on a watched Google Drive folder pair."""
+        body: dict = {}
+        if name is not None:
+            body["name"] = name
+        if template is not None:
+            body["template"] = template
+        if clear_voice:
+            body["clear_voice"] = True
+        elif voice is not None:
+            body["voice"] = voice
+        if clips_count is not None:
+            body["clips_count"] = clips_count
+        if paused is not None:
+            body["paused"] = paused
+        return self._check(self.http.patch(f"/v1/gdrive/watches/{quote(str(watch_id), safe='')}", json=body))
+
+    def delete_gdrive_watch(self, watch_id: str) -> dict:
+        """Delete a tenant-owned Google Drive folder watch."""
+        return self._check(self.http.delete(f"/v1/gdrive/watches/{quote(str(watch_id), safe='')}"))
+
+    def sync_gdrive_watch(
+        self,
+        watch_id: str,
+        *,
+        verify_remote_scopes: bool = False,
+        rights_attested: bool = True,
+        license_basis: str = "customer-owned",
+        attested_by: str | None = None,
+    ) -> dict:
+        """Poll a watched Drive input folder, validate/catalog new videos, and queue jobs."""
+        body: dict = {
+            "verify_remote_scopes": verify_remote_scopes,
+            "rights_attested": rights_attested,
+            "license_basis": license_basis,
+        }
+        if attested_by is not None:
+            body["attested_by"] = attested_by
+        return self._check(
+            self.http.post(
+                f"/v1/gdrive/watches/{quote(str(watch_id), safe='')}/sync",
+                json=body,
+                timeout=300,
+            )
+        )
+
+    def gdrive_items(self, *, watch_id: str | None = None) -> list[dict]:
+        """List Google Drive sync items for this tenant, optionally filtered by watch_id."""
+        params = {"watch_id": watch_id} if watch_id is not None else None
+        return self._check(self.http.get("/v1/gdrive/items", params=params))
+
+    def gdrive_item(self, item_id: str) -> dict:
+        """Fetch one tenant-owned Google Drive sync item."""
+        return self._check(self.http.get(f"/v1/gdrive/items/{quote(str(item_id), safe='')}"))
+
+    def writeback_gdrive_item(
+        self,
+        item_id: str,
+        *,
+        approved: bool = True,
+        include_captions: bool = True,
+        include_manifest_json: bool = False,
+        verify_remote_scopes: bool = False,
+    ) -> dict:
+        """Upload a succeeded job's rendered outputs back into the watched Drive output folder."""
+        body = {
+            "approved": approved,
+            "include_captions": include_captions,
+            "include_manifest_json": include_manifest_json,
+            "verify_remote_scopes": verify_remote_scopes,
+        }
+        return self._check(
+            self.http.post(
+                f"/v1/gdrive/items/{quote(str(item_id), safe='')}/writeback",
+                json=body,
+                timeout=300,
+            )
+        )
+
+    # ---------- consistent characters & photo-to-effect clips (VS-10-008) ----------
+
+    def character_rigs(self) -> list[dict]:
+        """List shipped commercial-safe VS-14 SVG character rigs."""
+        return self._check(self._get("/v1/characters/rigs"))
+
+    def characters(self) -> list[dict]:
+        """List this tenant's active consistent characters."""
+        return self._check(self._get("/v1/characters"))
+
+    def character(self, character_id: str) -> dict:
+        """Fetch one tenant-owned character."""
+        return self._check(self._get(f"/v1/characters/{quote(str(character_id), safe='')}"))
+
+    def create_character(
+        self,
+        name: str,
+        *,
+        kind: str = "rig",
+        slug: str | None = None,
+        description: str | None = None,
+        appearance_notes: str | None = None,
+        rig_id: str | None = None,
+        doodle_sheet: dict | None = None,
+        default_voice: str | None = None,
+        depicts_real_person: bool | None = None,
+        consent_attestation: dict | None = None,
+        rights_basis: str | None = None,
+    ) -> dict:
+        """Create a tenant-owned character definition."""
+        body: dict = {"name": name, "kind": kind}
+        for key, value in (
+            ("slug", slug),
+            ("description", description),
+            ("appearance_notes", appearance_notes),
+            ("rig_id", rig_id),
+            ("doodle_sheet", doodle_sheet),
+            ("default_voice", default_voice),
+            ("depicts_real_person", depicts_real_person),
+            ("consent_attestation", consent_attestation),
+            ("rights_basis", rights_basis),
+        ):
+            if value is not None:
+                body[key] = value
+        return self._check(self.http.post("/v1/characters", json=body))
+
+    def update_character(
+        self,
+        character_id: str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        appearance_notes: str | None = None,
+        default_voice: str | None = None,
+        consent_attestation: dict | None = None,
+    ) -> dict:
+        """Update metadata or consent attestation on a tenant-owned character."""
+        body: dict = {}
+        for key, value in (
+            ("name", name),
+            ("description", description),
+            ("appearance_notes", appearance_notes),
+            ("default_voice", default_voice),
+            ("consent_attestation", consent_attestation),
+        ):
+            if value is not None:
+                body[key] = value
+        return self._check(self.http.patch(f"/v1/characters/{quote(str(character_id), safe='')}", json=body))
+
+    def delete_character(self, character_id: str) -> dict:
+        """Soft-delete a tenant-owned character and unlink its files."""
+        return self._check(self.http.delete(f"/v1/characters/{quote(str(character_id), safe='')}"))
+
+    def upload_character_reference(self, character_id: str, path: Path, *, label: str | None = None) -> dict:
+        """Upload a verified PNG/JPEG/WebP reference photo for a character."""
+        file_path = Path(path)
+        params: dict[str, str] = {"filename": file_path.name}
+        if label is not None:
+            params["label"] = label
+        return self._check(
+            self.http.put(
+                f"/v1/characters/{quote(str(character_id), safe='')}/references",
+                params=params,
+                content=file_path.read_bytes(),
+                timeout=120,
+            )
+        )
+
+    def upload_character_rig(self, character_id: str, svg_text: str, manifest: dict) -> dict:
+        """Upload a custom VS-14 SVG rig + RigManifest for a character."""
+        return self._check(
+            self.http.put(
+                f"/v1/characters/{quote(str(character_id), safe='')}/rig",
+                json={"svg_text": svg_text, "manifest": manifest},
+                timeout=120,
+            )
+        )
+
+    def train_character(self, character_id: str, *, force: bool = False) -> dict:
+        """Train/compile a character's identity pack once for cross-job reuse."""
+        return self._check(
+            self.http.post(
+                f"/v1/characters/{quote(str(character_id), safe='')}/train",
+                json={"force": force},
+                timeout=300,
+            )
+        )
+
+    def download_character_pose_sheet(self, character_id: str, dest: Path) -> Path:
+        """Download a trained character's pose/reference sheet PNG to `dest`."""
+        resp = self.http.get(
+            f"/v1/characters/{quote(str(character_id), safe='')}/pose-sheet",
+            timeout=120,
+        )
+        if resp.is_error:
+            self._check(resp)
+        out = Path(dest)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(resp.content)
+        return out
+
+    def create_character_job(
+        self,
+        character_id: str,
+        topic: str,
+        *,
+        template: str = "bold",
+        script: str | None = None,
+        voice: str | None = None,
+        speed: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue a video job via POST /v1/jobs reusing a trained consistent character."""
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
+        body: dict = {"topic": topic, "template": template, "character_id": str(character_id)}
+        for key, value in (("script", script), ("voice", voice), ("speed", speed)):
+            if value is not None:
+                body[key] = value
+        return self._check(self.http.post("/v1/jobs", json=body, headers=headers))
+
+    def photo_effect_presets(self) -> list[dict]:
+        """List supported photo-to-effect presets and their underlying canonical motion moves."""
+        return self._check(self._get("/v1/photo-effects/presets"))
+
+    def photo_effects(self) -> list[dict]:
+        """List this tenant's rendered photo-to-effect clips."""
+        return self._check(self._get("/v1/photo-effects"))
+
+    def photo_effect(self, clip_id: str) -> dict:
+        """Fetch one tenant-owned photo-to-effect clip."""
+        return self._check(self._get(f"/v1/photo-effects/{quote(str(clip_id), safe='')}"))
+
+    def create_photo_effect(
+        self,
+        *,
+        character_id: str | None = None,
+        source_media_id: str | None = None,
+        image_base64: str | None = None,
+        filename: str = "photo.png",
+        effect: str = "ken_burns_zoom_in",
+        duration_s: float = 4.0,
+        aspect: str = "vertical",
+        fps: int = 30,
+        caption_text: str | None = None,
+        depicts_real_person: bool | None = None,
+        consent_attestation: dict | None = None,
+        rights_basis: str | None = None,
+    ) -> dict:
+        """Render a photo-to-effect MP4 clip via POST /v1/photo-effects."""
+        body: dict = {
+            "effect": effect,
+            "duration_s": duration_s,
+            "aspect": aspect,
+            "fps": fps,
+            "filename": filename,
+        }
+        for key, value in (
+            ("character_id", character_id),
+            ("source_media_id", source_media_id),
+            ("image_base64", image_base64),
+            ("caption_text", caption_text),
+            ("depicts_real_person", depicts_real_person),
+            ("consent_attestation", consent_attestation),
+            ("rights_basis", rights_basis),
+        ):
+            if value is not None:
+                body[key] = value
+        return self._check(self.http.post("/v1/photo-effects", json=body, timeout=300))
+
+    def upload_photo_effect(
+        self,
+        path: Path,
+        *,
+        effect: str = "ken_burns_zoom_in",
+        duration_s: float = 4.0,
+        aspect: str = "vertical",
+        fps: int = 30,
+        caption_text: str | None = None,
+        depicts_real_person: bool = True,
+        consent_attestation: dict | None = None,
+        rights_basis: str = "customer-owned",
+    ) -> dict:
+        """Render a photo-to-effect MP4 clip from a local image file via POST /v1/photo-effects/upload."""
+        file_path = Path(path)
+        form: dict[str, str] = {
+            "effect": effect,
+            "duration_s": str(duration_s),
+            "aspect": aspect,
+            "fps": str(fps),
+            "depicts_real_person": "true" if depicts_real_person else "false",
+            "rights_basis": rights_basis,
+        }
+        if caption_text is not None:
+            form["caption_text"] = caption_text
+        if consent_attestation is not None:
+            if consent_attestation.get("who"):
+                form["consent_who"] = str(consent_attestation["who"])
+            if consent_attestation.get("when"):
+                form["consent_when"] = str(consent_attestation["when"])
+            if consent_attestation.get("scope"):
+                form["consent_scope"] = str(consent_attestation["scope"])
+            if consent_attestation.get("attested_by"):
+                form["consent_attested_by"] = str(consent_attestation["attested_by"])
+        return self._check(
+            self.http.post(
+                "/v1/photo-effects/upload",
+                data=form,
+                files={"file": (file_path.name, file_path.read_bytes(), "application/octet-stream")},
+                timeout=300,
+            )
+        )
+
+    def download_photo_effect_file(self, clip_id: str, filename: str, dest: Path) -> Path:
+        """Download `output.mp4` or `verify.json` from a tenant-owned photo-to-effect clip."""
+        resp = self.http.get(
+            f"/v1/photo-effects/{quote(str(clip_id), safe='')}/files/{quote(filename, safe='')}",
+            timeout=300,
+        )
+        if resp.is_error:
+            self._check(resp)
+        out = Path(dest)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(resp.content)
+        return out
+
+    def delete_photo_effect(self, clip_id: str) -> dict:
+        """Soft-delete a tenant-owned photo-to-effect clip."""
+        return self._check(self.http.delete(f"/v1/photo-effects/{quote(str(clip_id), safe='')}"))

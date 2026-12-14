@@ -104,6 +104,9 @@ class CreateJob(_Params):
     brand_kit: uuid.UUID | Literal["default"] | None = Field(
         default=None, description="a brand kit id or 'default' for the tenant default kit"
     )
+    character_id: uuid.UUID | None = Field(
+        default=None, description="a trained consistent character id to reuse across scenes"
+    )
     scene_media_ids: list[uuid.UUID] | None = Field(
         default=None, min_length=1, max_length=40, description="tenant media library IDs to use as scene visuals"
     )

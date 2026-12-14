@@ -452,3 +452,56 @@ the model to send that caption's present words.
 | `GET /v1/intel/reference` | none | Inspecting a YouTube reference video's metadata and chapters is exposed via the CLI (`intel reference`) and MCP (`inspect_reference_video`). |
 | `GET /v1/intel/quota` | none | Reading daily YouTube Data API quota usage and key source is exposed via the CLI (`intel quota`) and MCP (`get_research_quota`). |
 | `PUT /v1/intel/youtube-key` | none | Storing or clearing a sealed tenant YouTube Data API key is credential management kept on the CLI (`intel youtube-key set` and `intel youtube-key clear`) and dashboard. |
+| `GET /v1/public-tools` | none | Listing zero-login free public tools is exposed via the CLI (`public-tools catalog`) and MCP (`list_public_tools`). |
+| `POST /v1/public-tools/script` | none | Generating a zero-login free script is exposed via the CLI (`public-tools script`) and MCP (`generate_public_script`). |
+| `POST /v1/public-tools/hooks` | none | Generating zero-login free hooks is exposed via the CLI (`public-tools hooks`) and MCP (`generate_public_hooks`). |
+| `POST /v1/public-tools/safe-zone/check` | none | Running the 9:16 safe-zone overlay checker is exposed via the CLI (`public-tools safe-zone`) and MCP (`check_public_safe_zones`). |
+| `POST /v1/public-tools/safe-zone/guide.png` | none | Binary PNG safe-zone guide download stays on the CLI (`public-tools safe-zone-guide`) and HTTP API. |
+| `POST /v1/public-tools/subtitles/convert` | none | Converting SRT/VTT/TXT subtitles is exposed via the CLI (`public-tools subtitles`) and MCP (`convert_public_subtitles`). |
+| `POST /v1/public-tools/artifacts` | none | Promoting a public-tool output into a tenant workspace artifact is exposed via the CLI (`public-tools artifacts save`) and MCP (`save_public_tool_artifact`). |
+| `GET /v1/public-tools/artifacts` | none | Listing saved tenant public-tool artifacts is exposed via the CLI (`public-tools artifacts list`) and MCP (`list_public_tool_artifacts`). |
+| `GET /v1/public-tools/artifacts/{artifact_id}` | none | Inspecting a tenant public-tool artifact is exposed via the CLI (`public-tools artifacts show`) and MCP (`get_public_tool_artifact`). |
+| `DELETE /v1/public-tools/artifacts/{artifact_id}` | none | Deleting a tenant public-tool artifact is exposed via the CLI (`public-tools artifacts delete`) and MCP (`delete_public_tool_artifact`). |
+| `GET /v1/music-videos/capabilities` | none | Inspecting librosa beat-sync and ASR lyric-sync music-video capabilities is exposed via the CLI (`music-videos capabilities`) and MCP (`music_video_capabilities`). |
+| `GET /v1/music-videos` | none | Listing tenant music-video projects is exposed via the CLI (`music-videos list`) and MCP (`list_music_videos`). |
+| `POST /v1/music-videos` | none | Creating a rights-attested beat-synced music-video project is driven via the CLI (`music-videos create`) and MCP (`create_music_video`). |
+| `GET /v1/music-videos/{music_video_id}` | none | Inspecting one tenant music-video project is exposed via the CLI (`music-videos show`) and MCP (`get_music_video`). |
+| `PATCH /v1/music-videos/{music_video_id}` | none | Updating music-video beat/caption options is driven via the CLI (`music-videos update`) and MCP (`update_music_video`). |
+| `DELETE /v1/music-videos/{music_video_id}` | none | Deleting a tenant music-video project is driven via the CLI (`music-videos delete`) and MCP (`delete_music_video`). |
+| `POST /v1/music-videos/{music_video_id}/analyze` | none | Running librosa beat detection and beat-aligned cut planning is driven via the CLI (`music-videos analyze`) and MCP (`analyze_music_video`). |
+| `POST /v1/music-videos/{music_video_id}/sync-lyrics` | none | Running ASR word-level lyric transcription is driven via the CLI (`music-videos sync-lyrics`) and MCP (`sync_music_video_lyrics`). |
+| `GET /v1/music-videos/{music_video_id}/beats` | none | Reading beat timestamps and frame-alignment metrics is exposed via the CLI (`music-videos beats`) and MCP (`get_music_video_beats`). |
+| `GET /v1/music-videos/{music_video_id}/lyrics` | none | Exporting synced lyrics in JSON/SRT/VTT is exposed via the CLI (`music-videos lyrics`) and MCP (`get_music_video_lyrics`). |
+| `POST /v1/music-videos/{music_video_id}/render` | none | Queueing a beat-synced music-video render job is driven via the CLI (`music-videos render`) and MCP (`render_music_video`). |
+| `POST /v1/gdrive/oauth/authorize-url` | none | Building a least-privilege `drive.file` Google OAuth authorize URL is credential management kept on the CLI (`gdrive authorize-url`) and dashboard. |
+| `POST /v1/gdrive/connections` | none | Storing an encrypted Google Drive OAuth connection is credential management kept on the CLI (`gdrive connections create --token-file`) and dashboard. |
+| `GET /v1/gdrive/connections` | none | Listing tenant Google Drive connections is exposed via the CLI (`gdrive connections list`) and MCP (`list_gdrive_connections`). |
+| `GET /v1/gdrive/connections/{connection_id}` | none | Inspecting one Google Drive connection (metadata only) is exposed via the CLI (`gdrive connections show`) and MCP (`get_gdrive_connection`). |
+| `PATCH /v1/gdrive/connections/{connection_id}` | none | Rotating or updating Google Drive OAuth credentials is credential management kept on the CLI (`gdrive connections update`) and dashboard. |
+| `DELETE /v1/gdrive/connections/{connection_id}` | none | Deleting a Google Drive OAuth connection stays on the CLI (`gdrive connections delete`) and dashboard. |
+| `POST /v1/gdrive/watches` | none | Creating a Google Drive watched-folder automation rule is driven via the CLI (`gdrive watches create`) and MCP (`create_gdrive_watch`). |
+| `GET /v1/gdrive/watches` | none | Listing Google Drive watched-folder rules is exposed via the CLI (`gdrive watches list`) and MCP (`list_gdrive_watches`). |
+| `GET /v1/gdrive/watches/{watch_id}` | none | Inspecting one Google Drive watched-folder rule is exposed via the CLI (`gdrive watches show`) and MCP (`get_gdrive_watch`). |
+| `PATCH /v1/gdrive/watches/{watch_id}` | none | Updating or pausing a Google Drive watch is driven via the CLI (`gdrive watches update`) and MCP (`update_gdrive_watch`). |
+| `DELETE /v1/gdrive/watches/{watch_id}` | none | Deleting a Google Drive watch is driven via the CLI (`gdrive watches delete`) and MCP (`delete_gdrive_watch`). |
+| `POST /v1/gdrive/watches/{watch_id}/sync` | none | Polling a watched Drive folder into rights-attested media and render jobs is driven via the CLI (`gdrive watches sync`) and MCP (`sync_gdrive_watch`). |
+| `GET /v1/gdrive/items` | none | Listing Google Drive synced items is exposed via the CLI (`gdrive items list`) and MCP (`list_gdrive_items`). |
+| `GET /v1/gdrive/items/{item_id}` | none | Inspecting one Google Drive synced item is exposed via the CLI (`gdrive items show`) and MCP (`get_gdrive_item`). |
+| `POST /v1/gdrive/items/{item_id}/writeback` | none | Approval-gated multipart upload of rendered outputs back to Drive is driven via the CLI (`gdrive items writeback`) and MCP (`writeback_gdrive_item`). |
+| `GET /v1/characters/rigs` | none | Listing shipped commercial-safe VS-14 SVG character rigs is exposed via the CLI (`characters rigs`) and MCP (`list_character_rigs`). |
+| `POST /v1/characters` | none | Creating a consistent character (rig, doodle, or consented photo) is driven via the CLI (`characters create`) and MCP (`create_character`). |
+| `GET /v1/characters` | none | Listing tenant consistent characters is exposed via the CLI (`characters list`) and MCP (`list_characters`). |
+| `GET /v1/characters/{character_id}` | none | Inspecting one consistent character is exposed via the CLI (`characters show`) and MCP (`get_character`). |
+| `PATCH /v1/characters/{character_id}` | none | Updating a consistent character is driven via the CLI (`characters update`) and MCP (`update_character`). |
+| `DELETE /v1/characters/{character_id}` | none | Deleting a consistent character is driven via the CLI (`characters delete`) and MCP (`delete_character`). |
+| `PUT /v1/characters/{character_id}/references` | none | Uploading a character reference image is driven via the CLI (`characters add-reference`) and MCP (`upload_character_reference`). |
+| `PUT /v1/characters/{character_id}/rig` | none | Uploading a custom SVG character rig and manifest stays on the CLI (`characters set-rig`) and HTTP API. |
+| `POST /v1/characters/{character_id}/train` | none | Training a consistent character pose sheet and identity hash is driven via the CLI (`characters train`) and MCP (`train_character`). |
+| `GET /v1/characters/{character_id}/pose-sheet` | none | Binary PNG character pose-sheet download stays on the CLI (`characters pose-sheet`) and HTTP API. |
+| `GET /v1/photo-effects/presets` | none | Listing photo-to-effect animation presets is exposed via the CLI (`photo-effects presets`) and MCP (`list_photo_effect_presets`). |
+| `POST /v1/photo-effects` | none | Rendering a photo-to-effect clip from a library media item or trained character is driven via the CLI (`photo-effects create`) and MCP (`create_photo_effect`). |
+| `POST /v1/photo-effects/upload` | none | Direct binary image upload for a photo-to-effect clip stays on the CLI (`photo-effects create --file`) and HTTP API. |
+| `GET /v1/photo-effects` | none | Listing tenant photo-to-effect clips is exposed via the CLI (`photo-effects list`) and MCP (`list_photo_effects`). |
+| `GET /v1/photo-effects/{clip_id}` | none | Inspecting one photo-to-effect clip is exposed via the CLI (`photo-effects show`) and MCP (`get_photo_effect`). |
+| `DELETE /v1/photo-effects/{clip_id}` | none | Deleting a photo-to-effect clip is driven via the CLI (`photo-effects delete`) and MCP (`delete_photo_effect`). |
+| `GET /v1/photo-effects/{clip_id}/files/{filename}` | none | Binary MP4/JSON photo-to-effect artifact download stays on the CLI (`photo-effects download`) and HTTP API. |

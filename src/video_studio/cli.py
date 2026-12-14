@@ -74,6 +74,10 @@ GROUP_MODULES: tuple[str, ...] = (
     "gallery",
     "integrations",
     "intel",
+    "public_tools",
+    "music_videos",
+    "gdrive",
+    "characters",
 )
 # fmt: on
 

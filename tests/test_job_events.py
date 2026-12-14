@@ -790,8 +790,11 @@ def test_sse_end_to_end_with_postgres_and_redis_releases_pool_connection(client,
         checked_out_during_stream: list[int] = []
         real_stream = job_events.stream_events
 
+        stream_started = threading.Event()
+
         async def spy_stream(*args, **kwargs):
             checked_out_during_stream.append(get_engine().pool.checkedout())
+            stream_started.set()
             async for chunk in real_stream(*args, **kwargs):
                 checked_out_during_stream.append(get_engine().pool.checkedout())
                 yield chunk
@@ -799,7 +802,9 @@ def test_sse_end_to_end_with_postgres_and_redis_releases_pool_connection(client,
         monkeypatch.setattr(job_events, "stream_events", spy_stream)
 
         def cancel_soon():
-            time.sleep(0.1)
+            # Wait for the SSE stream to be live (not a fixed sleep), so a loaded machine cannot race it.
+            assert stream_started.wait(timeout=30), "SSE stream never started"
+            time.sleep(0.05)
             jobs._set(uuid.UUID(job_id), stage="script")
             time.sleep(0.05)
             r = client.post(f"/v1/jobs/{job_id}/cancel", headers=headers1)
@@ -808,7 +813,7 @@ def test_sse_end_to_end_with_postgres_and_redis_releases_pool_connection(client,
         thread = threading.Thread(target=cancel_soon, daemon=True)
         thread.start()
         r = client.get(f"/v1/jobs/{job_id}/events", headers=headers1)
-        thread.join(timeout=5)
+        thread.join(timeout=30)
 
         assert r.status_code == 200
         assert r.headers["content-type"].startswith("text/event-stream")

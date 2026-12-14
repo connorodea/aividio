@@ -1692,6 +1692,27 @@ video-studio media delete <media-id> [--yes] [--json]
 ```
 
 - Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+
+## Free public tools (`video-studio public-tools`)
+
+Run the four zero-login, per-IP rate-limited search-traffic tools (offline fallback when no LLM key is set; no platform video downloaders per `docs/MEDIA_RIGHTS.md`) and promote outputs into your authenticated tenant workspace (`/v1/public-tools/*`):
+
+```bash
+video-studio public-tools catalog [--json]
+video-studio public-tools script "How deep-sea vents work" [--duration 45] [--tone cinematic] [--template bold] [--audience "science viewers"] [--save "Vent Script"] [--json]
+video-studio public-tools hooks "Vertical video workflows" [--count 5] [--angle curiosity_gap --angle contrarian] [--save "Workflow Hooks"] [--json]
+video-studio public-tools safe-zone --box caption:96:980:760:180 [--boxes-file boxes.json] [--image frame.png] [--platform tiktok --platform youtube_shorts] [--threshold 0.025] [--guide-out guide.png] [--save "Safe Zone Audit"] [--json]
+video-studio public-tools safe-zone-guide -o guide.png [--box caption:96:980:760:180] [--image frame.png] [--platform tiktok] [--json]
+video-studio public-tools subtitles captions.srt --to vtt [--from auto] [-o captions.vtt] [--save "Clean Captions"] [--json]
+video-studio public-tools artifacts list [--kind script|hooks|safe_zone|subtitles] [--json]
+video-studio public-tools artifacts show <artifact_id> [--json]
+video-studio public-tools artifacts save --kind script --title "My Script" --payload-file out.json [--artifact-id pta_custom] [--json]
+video-studio public-tools artifacts delete <artifact_id> [--yes] [--json]
+```
+
+- Unauthenticated public commands (`catalog`, `script`, `hooks`, `safe-zone`, `safe-zone-guide`, `subtitles`) work with only `--url` / `VS_API_URL` (no API key required) or with an authenticated CLI login.
+- Authenticated `artifacts` commands (and `--save`) store outputs under your tenant with strict `404` cross-tenant isolation.
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
 - `upload` requires `--rights-attested` and records `license_basis`, `attested_by`, `attested_at`, and optional `attribution` in both the catalog and every `Timeline` asset's `provenance`.
 - `render` queues a job via `POST /v1/jobs` using `scene_media_ids`, `logo_media_id`, and `music_media_id`; cross-tenant IDs return `404` (exit code `4`).
 
@@ -2022,3 +2043,107 @@ video-studio intel youtube-key clear --yes --json
 - Every command calls the live HTTP API via `Client` (no local DB shortcuts), supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / non-TTY is active, and exits with semantic non-zero codes on error.
 - Every suggested topic includes explicit `source` attribution (`provider`, `license_type`, `video_id`, `video_url`, `channel_title`, `views`, `outlier_score`, `views_per_sub`).
 - Saved trend and outlier reports are strictly tenant-isolated (another tenant's key receives `404` / exit code `4`) and expire after 30 days per YouTube API Services policy.
+
+## Free public tools (`video-studio public-tools`)
+
+Run the four zero-login, per-IP rate-limited search-traffic tools (offline fallback when no LLM key is set; no platform video downloaders per `docs/MEDIA_RIGHTS.md`) and promote outputs into your authenticated tenant workspace (`/v1/public-tools/*`):
+
+```bash
+video-studio public-tools catalog [--json]
+video-studio public-tools script "How deep-sea vents work" [--duration 45] [--tone cinematic] [--template bold] [--audience "science viewers"] [--save "Vent Script"] [--json]
+video-studio public-tools hooks "Vertical video workflows" [--count 5] [--angle curiosity_gap --angle contrarian] [--save "Workflow Hooks"] [--json]
+video-studio public-tools safe-zone --box caption:96:980:760:180 [--boxes-file boxes.json] [--image frame.png] [--platform tiktok --platform youtube_shorts] [--threshold 0.025] [--guide-out guide.png] [--save "Safe Zone Audit"] [--json]
+video-studio public-tools safe-zone-guide -o guide.png [--box caption:96:980:760:180] [--image frame.png] [--platform tiktok] [--json]
+video-studio public-tools subtitles captions.srt --to vtt [--from auto] [-o captions.vtt] [--save "Clean Captions"] [--json]
+video-studio public-tools artifacts list [--kind script|hooks|safe_zone|subtitles] [--json]
+video-studio public-tools artifacts show <artifact_id> [--json]
+video-studio public-tools artifacts save --kind script --title "My Script" --payload-file out.json [--artifact-id pta_custom] [--json]
+video-studio public-tools artifacts delete <artifact_id> [--yes] [--json]
+```
+
+- Unauthenticated public commands (`catalog`, `script`, `hooks`, `safe-zone`, `safe-zone-guide`, `subtitles`) work with only `--url` / `VS_API_URL` (no API key required) or with an authenticated CLI login.
+- Authenticated `artifacts` commands (and `--save`) store outputs under your tenant with strict `404` cross-tenant isolation.
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+
+## Music videos with beat & lyric sync (`video-studio music-videos`)
+
+Create and render beat-synced music videos (`/v1/music-videos`) whose scene cuts land on `librosa` (ISC) detected beats within one frame and whose lyric captions are timed per word by local ASR (`faster-whisper`):
+
+```bash
+video-studio music-videos capabilities --json
+video-studio music-videos list [--limit 50] [--json]
+video-studio music-videos create "Neon Pulse" --audio-media-id <media_id> [--scene-media-id <img1> --scene-media-id <img2>] [--cut-every-n-beats 2] [--fps 30] [--caption-style sweep] [--sync-lyrics] [--json]
+video-studio music-videos create "Licensed Groove" --licensed-track-id <track_id> [--json]
+video-studio music-videos show <music_video_id> [--json]
+video-studio music-videos update <music_video_id> [--cut-every-n-beats 4] [--caption-style pop] [--transition fade] [--json]
+video-studio music-videos analyze <music_video_id> [--cut-every-n-beats 2] [--fps 30] [--json]
+video-studio music-videos sync-lyrics <music_video_id> [--language en] [--json]
+video-studio music-videos beats <music_video_id> [--json]
+video-studio music-videos lyrics <music_video_id> [--export-format json|srt|vtt] [-o lyrics.srt] [--json]
+video-studio music-videos render <music_video_id> [--caption-style sweep] [--resync-lyrics] [--idempotency-key <key>] [--wait] [--download ./out] [--json]
+video-studio music-videos delete <music_video_id> [--yes] [--json]
+```
+
+- Requires rights-attested tenant music (`video-studio media upload song.wav --category music --rights-attested`) or a licensed track from the effects library.
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+
+## Google Drive folder automation (`video-studio gdrive`)
+
+Connect a tenant-owned Google Drive OAuth account restricted strictly to the least-privilege `https://www.googleapis.com/auth/drive.file` scope, watch an input/output folder pair to automatically catalog and queue jobs for new videos, and write finished renders back to the output folder after explicit approval (`/v1/gdrive/*`):
+
+```bash
+video-studio gdrive authorize-url --client-id <id> --redirect-uri https://app.example.com/callback --state <csrf> --code-challenge <pkce> [--json]
+video-studio gdrive connections create --token-file ~/.config/gdrive.tok [--refresh-token-file ~/.config/gdrive.ref] [--email ops@example.com] [--verify-remote-scopes] [--json]
+video-studio gdrive connections list [--json]
+video-studio gdrive connections show <connection_id> [--json]
+video-studio gdrive connections update <connection_id> --token-stdin [--verify-remote-scopes] [--json]
+video-studio gdrive connections delete <connection_id> [--yes] [--json]
+video-studio gdrive watches create --connection-id <conn_id> --input-folder <in_id> --output-folder <out_id> [--name "Daily Intake"] [--template bold] [--clips 3] [--json]
+video-studio gdrive watches list [--json]
+video-studio gdrive watches show <watch_id> [--json]
+video-studio gdrive watches update <watch_id> [--name NAME] [--template bold] [--pause|--resume] [--json]
+video-studio gdrive watches delete <watch_id> [--yes] [--json]
+video-studio gdrive watches sync <watch_id> [--verify-remote-scopes] [--license-basis customer-owned] [--json]
+video-studio gdrive items list [--watch-id <watch_id>] [--json]
+video-studio gdrive items show <item_id> [--json]
+video-studio gdrive items writeback <item_id> --approve [--no-captions] [--include-manifest] [--verify-remote-scopes] [--json]
+```
+
+- OAuth tokens are never passed in argv: supply `--token-file PATH` or `--token-stdin`.
+- Writeback requires explicit approval (`--approve` or `--yes` in non-interactive/JSON mode).
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+
+## Consistent characters (`video-studio characters`)
+
+Create, train once, inspect, and reuse tenant-owned consistent characters across video jobs (`/v1/characters`, backed by VS-14 SVG rigs + pose sheets, VS-15 doodle character-lock sheets, and consented photo reference packs):
+
+```bash
+video-studio characters rigs [--json]
+video-studio characters list [--json]
+video-studio characters show <character_id> [--json]
+video-studio characters create "Captain Bobbin" --kind rig --rig-id bobbin [--appearance-notes "..."] [--default-voice VOICE] [--train] [--json]
+video-studio characters create "Jane Presenter" --kind photo_reference --real-person --consent-who "Jane" --consent-when 2026-12-13T10:00:00Z --consent-scope "Brand videos" --reference front.png [--train] [--json]
+video-studio characters update <character_id> [--name NAME] [--description TEXT] [--appearance-notes TEXT] [--default-voice VOICE] [--json]
+video-studio characters add-reference <character_id> photo.png [--label front] [--json]
+video-studio characters set-rig <character_id> --svg character.svg --manifest rig.json [--json]
+video-studio characters train <character_id> [--force] [--json]
+video-studio characters pose-sheet <character_id> -o pose_sheet.png [--json]
+video-studio characters render-job <character_id> "How clouds form" [--template bold] [--script TEXT] [--voice VOICE] [--idempotency-key KEY] [--json]
+video-studio characters delete <character_id> [--yes] [--json]
+```
+
+## Photo-to-effect clips (`video-studio photo-effects`)
+
+Render verified 1080x1920 (or 4:5, 1:1, 16:9) H.264 + AAC playable MP4 clips from one still photo, media library image, or trained character using the canonical motion renderer (`/v1/photo-effects`):
+
+```bash
+video-studio photo-effects presets [--json]
+video-studio photo-effects create --image portrait.png --effect parallax_drift --duration 4.0 --aspect vertical --caption "Launch Day" --real-person --consent-who "Jane" --consent-when 2026-12-13T10:00:00Z --consent-scope "Promo clip" [--download out.mp4] [--json]
+video-studio photo-effects create --character-id <character_id> --effect noir_push --duration 3.0 [--download out.mp4] [--json]
+video-studio photo-effects list [--json]
+video-studio photo-effects show <clip_id> [--json]
+video-studio photo-effects download <clip_id> [--file output.mp4|verify.json] -o out.mp4 [--json]
+video-studio photo-effects delete <clip_id> [--yes] [--json]
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.

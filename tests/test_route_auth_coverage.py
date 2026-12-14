@@ -78,6 +78,39 @@ ROUTE_AUTH_ALLOWLIST: dict[tuple[str, str], AllowlistEntry] = {
         mechanism="public_probe",
         rationale="Public subscription plan catalog for pricing page and CLI; no tenant data.",
     ),
+    # --- Free zero-login public search-traffic tools (VS-09-005; per-IP rate-limited, no tenant data) ---
+    ("GET", "/tools"): AllowlistEntry(
+        mechanism="public_probe",
+        rationale="Public SEO index page for free zero-login video tools; no tenant data.",
+    ),
+    ("GET", "/tools/{tool_slug}"): AllowlistEntry(
+        mechanism="public_probe",
+        rationale="Public SEO tool landing page for free zero-login video tools; no tenant data.",
+    ),
+    ("GET", "/v1/public-tools"): AllowlistEntry(
+        mechanism="public_probe",
+        rationale="Public catalog of zero-login free tools and per-IP rate limits; no tenant data.",
+    ),
+    ("POST", "/v1/public-tools/script"): AllowlistEntry(
+        mechanism="public_probe",
+        rationale="Zero-login script generator; per-IP rate-limited, offline fallback, no tenant data.",
+    ),
+    ("POST", "/v1/public-tools/hooks"): AllowlistEntry(
+        mechanism="public_probe",
+        rationale="Zero-login hook generator; per-IP rate-limited, offline fallback, no tenant data.",
+    ),
+    ("POST", "/v1/public-tools/safe-zone/check"): AllowlistEntry(
+        mechanism="public_probe",
+        rationale="Zero-login 9:16 safe-zone checker; per-IP rate-limited, stateless, no tenant data.",
+    ),
+    ("POST", "/v1/public-tools/safe-zone/guide.png"): AllowlistEntry(
+        mechanism="public_probe",
+        rationale="Zero-login 9:16 safe-zone PNG guide; per-IP rate-limited, stateless, no tenant data.",
+    ),
+    ("POST", "/v1/public-tools/subtitles/convert"): AllowlistEntry(
+        mechanism="public_probe",
+        rationale="Zero-login SRT/VTT/TXT subtitle converter; per-IP rate-limited, stateless, no tenant data.",
+    ),
     # --- Public self-serve authentication bootstrap routes (public_auth) ---
     ("POST", "/v1/auth/signup"): AllowlistEntry(
         mechanism="public_auth",

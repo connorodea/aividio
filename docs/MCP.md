@@ -85,7 +85,7 @@ If the API returns an explicit structured `code` field, `error.code` preserves t
 
 ## REST-to-MCP Coverage Table
 
-The server registers **338 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
+The server registers **383 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
 
 ### Videos, Jobs, Scripts, Batches & Experiments
 
@@ -551,11 +551,77 @@ The server registers **338 tools** (expanded from the original 46). Every REST r
 | `GET /v1/intel/reference` | `inspect_reference_video` | Covered |
 | `GET /v1/intel/quota` | `get_research_quota` | Covered |
 
+### Free Public Tools & Workspace Promotion
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/public-tools` | `list_public_tools` | Covered |
+| `POST /v1/public-tools/script` | `generate_public_script` | Covered |
+| `POST /v1/public-tools/hooks` | `generate_public_hooks` | Covered |
+| `POST /v1/public-tools/safe-zone/check` | `check_public_safe_zones` | Covered |
+| `POST /v1/public-tools/subtitles/convert` | `convert_public_subtitles` | Covered |
+| `POST /v1/public-tools/artifacts` | `save_public_tool_artifact` | Covered |
+| `GET /v1/public-tools/artifacts` | `list_public_tool_artifacts` | Covered |
+| `GET /v1/public-tools/artifacts/{artifact_id}` | `get_public_tool_artifact` | Covered |
+| `DELETE /v1/public-tools/artifacts/{artifact_id}` | `delete_public_tool_artifact` | Covered |
+
+### Music Videos (Beat & Lyric Sync)
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/music-videos/capabilities` | `music_video_capabilities` | Covered |
+| `GET /v1/music-videos` | `list_music_videos` | Covered |
+| `POST /v1/music-videos` | `create_music_video` | Covered |
+| `GET /v1/music-videos/{music_video_id}` | `get_music_video` | Covered |
+| `PATCH /v1/music-videos/{music_video_id}` | `update_music_video` | Covered |
+| `DELETE /v1/music-videos/{music_video_id}` | `delete_music_video` | Covered |
+| `POST /v1/music-videos/{music_video_id}/analyze` | `analyze_music_video` | Covered |
+| `POST /v1/music-videos/{music_video_id}/sync-lyrics` | `sync_music_video_lyrics` | Covered |
+| `GET /v1/music-videos/{music_video_id}/beats` | `get_music_video_beats` | Covered |
+| `GET /v1/music-videos/{music_video_id}/lyrics` | `get_music_video_lyrics` | Covered |
+| `POST /v1/music-videos/{music_video_id}/render` | `render_music_video` | Covered |
+
+### Google Drive Folder Automation (`drive.file` scope)
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/gdrive/connections` | `list_gdrive_connections` | Covered (metadata only, no tokens) |
+| `GET /v1/gdrive/connections/{connection_id}` | `get_gdrive_connection` | Covered (metadata only, no tokens) |
+| `GET /v1/gdrive/watches` | `list_gdrive_watches` | Covered |
+| `GET /v1/gdrive/watches/{watch_id}` | `get_gdrive_watch` | Covered |
+| `POST /v1/gdrive/watches` | `create_gdrive_watch` | Covered |
+| `PATCH /v1/gdrive/watches/{watch_id}` | `update_gdrive_watch` | Covered |
+| `DELETE /v1/gdrive/watches/{watch_id}` | `delete_gdrive_watch` | Covered |
+| `POST /v1/gdrive/watches/{watch_id}/sync` | `sync_gdrive_watch` | Covered |
+| `GET /v1/gdrive/items` | `list_gdrive_items` | Covered |
+| `GET /v1/gdrive/items/{item_id}` | `get_gdrive_item` | Covered |
+| `POST /v1/gdrive/items/{item_id}/writeback` | `writeback_gdrive_item` | Covered (requires `approved=true`) |
+
+### Consistent Characters & Photo-to-Effect Clips
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/characters/rigs` | `list_character_rigs` | Covered |
+| `GET /v1/characters` | `list_characters` | Covered |
+| `GET /v1/characters/{character_id}` | `get_character` | Covered |
+| `POST /v1/characters` | `create_character` | Covered |
+| `PATCH /v1/characters/{character_id}` | `update_character` | Covered |
+| `DELETE /v1/characters/{character_id}` | `delete_character` | Covered |
+| `PUT /v1/characters/{character_id}/references` | `upload_character_reference` | Covered |
+| `POST /v1/characters/{character_id}/train` | `train_character` | Covered |
+| `POST /v1/jobs` (`character_id`) | `create_character_job` | Covered |
+| `GET /v1/photo-effects/presets` | `list_photo_effect_presets` | Covered |
+| `POST /v1/photo-effects` / `POST /v1/photo-effects/upload` | `create_photo_effect` | Covered |
+| `GET /v1/photo-effects` | `list_photo_effects` | Covered |
+| `GET /v1/photo-effects/{clip_id}` | `get_photo_effect` | Covered |
+| `DELETE /v1/photo-effects/{clip_id}` | `delete_photo_effect` | Covered |
+
 ### Intentionally Excluded Routes
 
 | Route family | Reason excluded from MCP |
 |---|---|
 | `PUT /v1/intel/youtube-key` | Storing or clearing a tenant YouTube Data API key is credential management: use `video-studio intel youtube-key set --key-file` so API keys never pass through an LLM context or argv. |
+| `POST /v1/gdrive/oauth/authorize-url`, `POST/PATCH/DELETE /v1/gdrive/connections*` | OAuth token credential management stays on the CLI (`video-studio gdrive connections create --token-file`) and dashboard so agents never handle raw OAuth tokens. |
 | `PUT/DELETE /v1/channels/{id}/platforms/{platform}` | Connecting a TikTok, Instagram, X or LinkedIn token is credential management: use `video-studio social accounts connect --token-file` (the token never goes through an agent or argv). |
 | `POST/GET /v1/keys*`, `POST /v1/webhooks/secret`, `PUT/DELETE /v1/channels/{id}/credential`, `GET/PUT/DELETE/POST /v1/integrations/voicebox*`, `POST /v1/team/invites`, `POST /v1/auth/invites/accept`, `POST /v1/auth/sessions*`, `PUT/DELETE /v1/team/sso/oidc`, `POST /v1/auth/oidc/{slug}/*` | Credential, secret, invite-token, session-cookie, and OAuth/OIDC client-secret management stays on the CLI (`video-studio keys`, `video-studio team`, `video-studio webhooks`, `video-studio youtube login`) and dashboard so agents cannot mint, rotate, or exfiltrate secrets or session tokens. |
 | `POST /v1/billing/checkout`, `POST /v1/billing/portal`, `POST /v1/billing/webhook` | Human subscription checkout and Stripe inbound webhook surface. |
@@ -563,4 +629,4 @@ The server registers **338 tools** (expanded from the original 46). Every REST r
 | `/v1/descript/*`, `/v1/studio/drive-media/*`, `/v1/studio/project-folders/*`, `/v1/studio/published/*`, `/v1/studio/shared/*` | Descript-compatible adapter and public share-page endpoints; MCP agents use native Studio tools directly. |
 | `/v1/fish-agent/*`, `/fish-agent/*`, `POST /v1/research` | WhatsApp/Fish adapter and preview routes. |
 | `POST /v1/commissioning/runs`, `POST .../decisions`, `POST .../submit`, `GET .../brief`, `POST .../dispatch`, `GET .../receipts/{id}` | Human editorial review/dispatch workflow; read-only inspection is exposed via `list_commissions` and `get_commission` (use `video-studio commissioning` for review decisions). |
-| `GET /health`, `GET /ready`, `GET /metrics`, `GET /llms.txt` | Operational liveness/readiness/Prometheus probes and static documentation. |
+| `GET /health`, `GET /ready`, `GET /metrics`, `GET /llms.txt`, `GET /tools`, `GET /tools/{tool_slug}`, `POST /v1/public-tools/safe-zone/guide.png` | Operational probes, static/SEO HTML pages, and binary PNG guide downloads. |

@@ -952,6 +952,48 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("delete_motion_graphics_scene", {}, "scene_id"),
         ("preview_motion_graphics_scene", {}, "scene_id"),
         ("render_motion_graphics_scene", {}, "scene_id"),
+        # Free public tools workspace artifacts (VS-09-005)
+        (
+            "save_public_tool_artifact",
+            {"tool_kind": "script", "title": "My Script", "payload": {"formatted_script": "Hi"}},
+            "artifact_id",
+        ),
+        ("get_public_tool_artifact", {}, "artifact_id"),
+        ("delete_public_tool_artifact", {}, "artifact_id"),
+        # Music videos with beat & lyric sync (VS-10-010)
+        ("create_music_video", {"title": "Neon Pulse"}, "audio_media_id"),
+        ("get_music_video", {}, "music_video_id"),
+        ("update_music_video", {"title": "Neon Pulse v2"}, "music_video_id"),
+        ("delete_music_video", {}, "music_video_id"),
+        ("analyze_music_video", {}, "music_video_id"),
+        ("sync_music_video_lyrics", {}, "music_video_id"),
+        ("get_music_video_beats", {}, "music_video_id"),
+        ("get_music_video_lyrics", {}, "music_video_id"),
+        ("render_music_video", {}, "music_video_id"),
+        # Google Drive watched-folder automation (VS-09-004)
+        ("get_gdrive_connection", {}, "connection_id"),
+        ("get_gdrive_watch", {}, "watch_id"),
+        (
+            "create_gdrive_watch",
+            {"input_folder_id": "in_folder", "output_folder_id": "out_folder"},
+            "connection_id",
+        ),
+        ("update_gdrive_watch", {"paused": True}, "watch_id"),
+        ("delete_gdrive_watch", {}, "watch_id"),
+        ("sync_gdrive_watch", {}, "watch_id"),
+        ("list_gdrive_items", {}, "watch_id"),
+        ("get_gdrive_item", {}, "item_id"),
+        ("writeback_gdrive_item", {"approved": True}, "item_id"),
+        # Consistent characters & photo-to-effect clips (VS-10-008)
+        ("get_character", {}, "character_id"),
+        ("update_character", {"name": "Updated"}, "character_id"),
+        ("delete_character", {}, "character_id"),
+        ("upload_character_reference", {"file_path": str(tmp_path / "ref.png")}, "character_id"),
+        ("train_character", {}, "character_id"),
+        ("create_character_job", {"topic": "How clouds form"}, "character_id"),
+        ("create_photo_effect", {"effect": "ken_burns_zoom_in"}, "character_id"),
+        ("get_photo_effect", {}, "clip_id"),
+        ("delete_photo_effect", {}, "clip_id"),
     ]
 
     # Ensure every tool in mcp_server.py that calls project() or any path-parameterized validator is covered.
@@ -965,6 +1007,7 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         "_validate_uuid",
         "_validate_slug_id",
         "_validate_identifier",
+        "_validate_artifact_id",
         "_validate_asset_name",
     }
     for node in ast.walk(tree):

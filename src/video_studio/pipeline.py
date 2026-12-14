@@ -1060,6 +1060,40 @@ def _stage_library_scenes(
     return media
 
 
+def _stage_character_scenes(
+    settings: Settings,
+    tenant_id: object,
+    job_dir: Path,
+    character_id: str,
+    scene_count: int,
+    report: Callable[[str, float, str], None],
+) -> list[dict]:
+    from video_studio import characters as ch
+
+    try:
+        staged = ch.stage_character_scenes(
+            ch.characters_root(settings.data_dir),
+            tenant_id,  # type: ignore[arg-type]
+            character_id,
+            job_dir / "media",
+            scene_count,
+        )
+    except ch.CharacterError as exc:
+        raise RenderError(str(exc)) from exc
+    media: list[dict] = []
+    for i, r in enumerate(staged):
+        report("media", i / max(1, len(staged)), f"character visual {i + 1}/{len(staged)}")
+        media.append(
+            {
+                "path": str(r.path.relative_to(job_dir)),
+                "kind": r.kind,
+                "sha256": _sha256(r.path),
+                "provenance": r.provenance.model_dump(exclude_none=True),
+            }
+        )
+    return media
+
+
 def _merge_library_effects(
     effects: Effects | None,
     settings: Settings,
@@ -1172,6 +1206,8 @@ def run_pipeline(
     library_media: dict | None = None,
     brand_kit_id: object | None = None,
     speaker_tts_factory: Callable[[str, float], TTSProvider] | None = None,
+    character_id: object | None = None,
+    character_identity_hash: str | None = None,
 ) -> dict:
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
     (the job id), so a job keeps its look across retries while different jobs vary. `look` holds the job's
@@ -1270,6 +1306,8 @@ def run_pipeline(
         scene_media_ids = (library_media or {}).get("scene_media_ids")
         if scene_media_ids and tenant_id is not None:
             media = _stage_library_scenes(settings, tenant_id, job_dir, list(scene_media_ids), len(queries), report)
+        elif character_id is not None and tenant_id is not None:
+            media = _stage_character_scenes(settings, tenant_id, job_dir, str(character_id), len(queries), report)
         else:
             width, height = (template or get_template(DEFAULT_TEMPLATE)).canvas
             media = []
@@ -1510,6 +1548,10 @@ def run_pipeline(
     )
     if brand_kit_id is not None:
         summary["brand_kit_id"] = str(brand_kit_id)
+    if character_id is not None:
+        summary["character_id"] = str(character_id)
+        if character_identity_hash is not None:
+            summary["character_identity_hash"] = str(character_identity_hash)
     if sheet is not None:
         summary["research"] = _research_summary(job_dir, sheet)
     if script.dialogue_mode is not None:

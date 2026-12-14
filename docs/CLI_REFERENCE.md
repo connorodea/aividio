@@ -2,7 +2,7 @@
 
 # Video Studio CLI Reference
 
-Auto-generated reference for all **542** `video-studio` commands.
+Auto-generated reference for all **595** `video-studio` commands.
 For live machine-readable discovery, run `video-studio commands --json`.
 To regenerate this file after changing any CLI parser, run `video-studio commands --markdown --write`.
 
@@ -65,6 +65,7 @@ Global flags work both before and after any subcommand.
 | [`caption-styles`](#caption-styles) | 1 | List caption styles, or save a style's preview PNG |
 | [`catalog`](#catalog) | 4 | Style & model catalog API: models, types, show, make-like |
 | [`channels`](#channels) | 7 | Your channel profiles (docs/CHANNELS.md): list, show, create, edit, version, credential |
+| [`characters`](#characters) | 11 | Manage consistent characters trained once and reused across jobs |
 | [`chart`](#chart) | 1 | Make a bar chart video from a CSV file (a header row, then label,number rows) |
 | [`clip-suggest`](#clip-suggest) | 1 | Suggest scored highlight clips from a transcript via POST /v1/clips/suggest |
 | [`clips`](#clips) | 1 | Find the best short clips in a long video's SRT transcript |
@@ -92,6 +93,7 @@ Global flags work both before and after any subcommand.
 | [`fish-agent`](#fish-agent) | 11 | Fish Audio WhatsApp Voice Agent (docs/FISH_WHATSAPP_AGENT.md): setup, status, bind-whatsapp |
 | [`fonts`](#fonts) | 4 | Your caption fonts: list, upload (TTF/OTF), show or delete |
 | [`gallery`](#gallery) | 13 | First-party example gallery and remixable sample projects (/v1/gallery) |
+| [`gdrive`](#gdrive) | 15 | Least-privilege Google Drive watched-folder automation (drive.file scope only) |
 | [`graphql`](#graphql) | 1 | Run a GraphQL query or mutation via POST /v1/graphql |
 | [`illustrated`](#illustrated) | 9 | 16:9 illustrated-explainer template: plan, validate, check, render |
 | [`ingest`](#ingest) | 1 | Ingest media transforms: transcode uploads or HTTPS sources into CFR proxies, WAV audio, and sprites |
@@ -107,11 +109,14 @@ Global flags work both before and after any subcommand.
 | [`menu`](#menu) | 1 | Open the interactive full-screen app (the default with no command) |
 | [`model3d`](#model3d) | 3 | 3D modeling with Sculta (eval) and Three.js camera shots (shot) |
 | [`motion-graphics`](#motion-graphics) | 11 | Create, preview, and render animated text & diagram motion-graphics scenes |
+| [`music-videos`](#music-videos) | 11 | Music videos with librosa beat-synced cuts and ASR-timed lyric captions |
+| [`photo-effects`](#photo-effects) | 6 | Render photo-to-effect MP4 clips from a single image or character |
 | [`pilot`](#pilot) | 1 | [server] Render a channel pilot short from a brief and keep a verified package (docs/PILOTS.md) |
 | [`pilot-register`](#pilot-register) | 1 | [server] Register a verified pilot package as a job and a publication awaiting review |
 | [`post-analytics`](#post-analytics) | 6 | Pull YouTube, TikTok, and Instagram post metrics into A/B experiments and stats |
 | [`presets`](#presets) | 6 | Saved presets and brand kits: list, create, show, update, delete |
 | [`production`](#production) | 6 | Plan a video sequence with AI production agents |
+| [`public-tools`](#public-tools) | 10 | Free public tools: script generator, hook generator, 9:16 safe-zone checker, SRT/VTT converter |
 | [`publications`](#publications) | 9 | YouTube publications (docs/PUBLICATIONS.md): list, show, create, edit, submit, approve, cancel, ... |
 | [`publish`](#publish) | 1 | Upload a finished video to YouTube (Short or regular video) |
 | [`publish-adapter`](#publish-adapter) | 25 | Studio publish & media adapter: status, projects, search, jobs, import, drive, agent, export, publish, handoff |
@@ -1683,6 +1688,175 @@ video-studio channels version <profile-id> 1 --json
 |---|---|---|---|---|---|
 | `profile_id` | `string` | yes | — | — | — |
 | `version` | `integer` | yes | — | — | — |
+
+
+## characters
+
+Manage consistent characters trained once and reused across jobs
+
+### `video-studio characters add-reference`
+
+Upload a reference photo (PNG/JPEG/WebP) to a character
+
+```bash
+video-studio characters add-reference <character-id> input.mp4 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `character_id` | `string` | yes | — | — | Character UUID |
+| `file` | `string` | yes | — | — | Path to PNG/JPEG/WebP reference photo |
+| `--label` | `string` | no | — | — | Optional label (e.g. front, profile, smiling) |
+
+### `video-studio characters create`
+
+Create a consistent character (rig, doodle, or photo_reference)
+
+```bash
+video-studio characters create my-item --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `name` | `string` | yes | — | — | Display name for the character |
+| `--kind` | `string` | no | `rig` | `rig`, `doodle`, `photo_reference` | Character backing kind |
+| `--slug` | `string` | no | — | — | Optional URL-safe slug |
+| `--description` | `string` | no | — | — | Character description |
+| `--appearance-notes` | `string` | no | — | — | Consistent wardrobe / visual identity notes |
+| `--rig-id` | `string` | no | — | — | Built-in VS-14 rig id (bobbin, stilt, tuff) or 'custom' |
+| `--default-voice` | `string` | no | — | — | Default TTS voice id for jobs reusing this character |
+| `--rights-basis` | `string` | no | — | `original`, `customer-owned`, `cleared-commercial-license`, `public-domain` | Commercial rights basis |
+| `--real-person` | `boolean` | no | `false` | — | Character depicts a real person (requires consent) |
+| `--not-real-person` | `boolean` | no | `false` | — | Character is fictional/non-human |
+| `--consent-who` | `string` | no | — | — | Name/identifier of the depicted person who gave consent |
+| `--consent-when` | `string` | no | — | — | Timezone-aware ISO-8601 timestamp when consent was recorded |
+| `--consent-scope` | `string` | no | — | — | Permitted scope of likeness usage |
+| `--consent-attested-by` | `string` | no | — | — | Who recorded/verified the consent attestation |
+| `--reference` | `string` | no | — | — | Reference PNG/JPEG/WebP path (repeatable) |
+| `--train` | `boolean` | no | `false` | — | Compile/train immediately after creating |
+
+### `video-studio characters delete`
+
+Delete a character and unlink its files
+
+```bash
+video-studio characters delete <character-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `character_id` | `string` | yes | — | — | Character UUID |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio characters list`
+
+List this tenant's consistent characters
+
+```bash
+video-studio characters list --json
+```
+
+No command-specific arguments.
+
+### `video-studio characters pose-sheet`
+
+Download the trained character's pose/reference sheet PNG
+
+```bash
+video-studio characters pose-sheet <character-id> --output <output> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `character_id` | `string` | yes | — | — | Character UUID |
+| `-o`, `--output` | `string` | yes | — | — | Output PNG file path |
+
+### `video-studio characters render-job`
+
+Queue a video job reusing a trained character
+
+```bash
+video-studio characters render-job <character-id> "How ocean tides work" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `character_id` | `string` | yes | — | — | Trained character UUID |
+| `topic` | `string` | yes | — | — | Video topic |
+| `--template` | `string` | no | `bold` | — | Video template (default: bold) |
+| `--script` | `string` | no | — | — | Optional custom narration script |
+| `--voice` | `string` | no | — | — | Override TTS voice |
+| `--speed` | `number` | no | — | — | Narration speed |
+| `--idempotency-key` | `string` | no | — | — | Optional Idempotency-Key header |
+
+### `video-studio characters rigs`
+
+List built-in commercial-safe VS-14 SVG character rigs
+
+```bash
+video-studio characters rigs --json
+```
+
+No command-specific arguments.
+
+### `video-studio characters set-rig`
+
+Attach a custom VS-14 SVG rig and rig.json manifest
+
+```bash
+video-studio characters set-rig <character-id> --svg <svg> --manifest <manifest> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `character_id` | `string` | yes | — | — | Character UUID |
+| `--svg` | `string` | yes | — | — | Path to layered character.svg |
+| `--manifest` | `string` | yes | — | — | Path to rig.json manifest |
+
+### `video-studio characters show`
+
+Inspect one character
+
+```bash
+video-studio characters show <character-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `character_id` | `string` | yes | — | — | Character UUID |
+
+### `video-studio characters train`
+
+Train/compile a character once into an immutable identity pack
+
+```bash
+video-studio characters train <character-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `character_id` | `string` | yes | — | — | Character UUID |
+| `--force` | `boolean` | no | `false` | — | Force re-compilation even if inputs are unchanged |
+
+### `video-studio characters update`
+
+Update character metadata or consent attestation
+
+```bash
+video-studio characters update <character-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `character_id` | `string` | yes | — | — | Character UUID |
+| `--name` | `string` | no | — | — | New display name |
+| `--description` | `string` | no | — | — | Updated description |
+| `--appearance-notes` | `string` | no | — | — | Updated appearance notes |
+| `--default-voice` | `string` | no | — | — | Updated default TTS voice |
+| `--consent-who` | `string` | no | — | — | Name/identifier of the depicted person who gave consent |
+| `--consent-when` | `string` | no | — | — | Timezone-aware ISO-8601 timestamp when consent was recorded |
+| `--consent-scope` | `string` | no | — | — | Permitted scope of likeness usage |
+| `--consent-attested-by` | `string` | no | — | — | Who recorded/verified the consent attestation |
 
 
 ## chart
@@ -3778,6 +3952,228 @@ video-studio gallery video <sample-id> --out output --json
 | `-o`, `--out` | `string` | yes | — | — | Destination MP4 file path |
 
 
+## gdrive
+
+Least-privilege Google Drive watched-folder automation (drive.file scope only)
+
+### `video-studio gdrive authorize-url`
+
+Build a PKCE S256 Google OAuth authorize URL locked to drive.file
+
+```bash
+video-studio gdrive authorize-url --client-id <client-id> --redirect-uri <redirect-uri> --state <state> --code-challenge <code-challenge> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--client-id` | `string` | yes | — | — | Google OAuth client ID |
+| `--redirect-uri` | `string` | yes | — | — | HTTPS OAuth redirect URI |
+| `--state` | `string` | yes | — | — | CSRF state token |
+| `--code-challenge` | `string` | yes | — | — | PKCE S256 code challenge |
+| `--scope` | `string` | no | — | — | OAuth scope (repeatable; must include drive.file only) |
+| `--access-type` | `string` | no | `offline` | `offline`, `online` | OAuth access_type |
+| `--prompt` | `string` | no | `consent` | — | OAuth prompt parameter |
+
+### `video-studio gdrive connections create`
+
+Save a tenant-supplied Google Drive OAuth connection
+
+```bash
+video-studio gdrive connections create --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--token-file` | `string` | no | — | — | Path to file containing the OAuth access token |
+| `--token-stdin` | `boolean` | no | `false` | — | Read OAuth access token from stdin |
+| `--refresh-token-file` | `string` | no | — | — | Optional path to file containing the refresh token |
+| `--email` | `string` | no | — | — | Optional Google account email for display |
+| `--scope` | `string` | no | — | — | Granted OAuth scope (repeatable; drive.file only) |
+| `--connection-id` | `string` | no | — | — | Optional explicit connection ID |
+| `--verify-remote-scopes` | `boolean` | no | `false` | — | Verify granted scopes live against Google OAuth tokeninfo before saving |
+
+### `video-studio gdrive connections delete`
+
+Delete a Google Drive connection and cascading watches
+
+```bash
+video-studio gdrive connections delete <connection-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `connection_id` | `string` | yes | — | — | Connection ID |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Skip delete confirmation prompt |
+
+### `video-studio gdrive connections list`
+
+List this tenant's Google Drive connections (no tokens)
+
+```bash
+video-studio gdrive connections list --json
+```
+
+No command-specific arguments.
+
+### `video-studio gdrive connections show`
+
+Show one Google Drive connection
+
+```bash
+video-studio gdrive connections show <connection-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `connection_id` | `string` | yes | — | — | Connection ID |
+
+### `video-studio gdrive connections update`
+
+Rotate OAuth tokens for a Google Drive connection
+
+```bash
+video-studio gdrive connections update <connection-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `connection_id` | `string` | yes | — | — | Connection ID |
+| `--token-file` | `string` | no | — | — | Path to file containing the new OAuth access token |
+| `--token-stdin` | `boolean` | no | `false` | — | Read new OAuth access token from stdin |
+| `--refresh-token-file` | `string` | no | — | — | Optional path to file containing a new refresh token |
+| `--scope` | `string` | no | — | — | Granted OAuth scope (repeatable; drive.file only) |
+| `--verify-remote-scopes` | `boolean` | no | `false` | — | Verify granted scopes live against Google OAuth tokeninfo before updating |
+
+### `video-studio gdrive items list`
+
+List Google Drive sync items
+
+```bash
+video-studio gdrive items list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--watch-id` | `string` | no | — | — | Filter items by watch ID |
+
+### `video-studio gdrive items show`
+
+Show one Google Drive sync item
+
+```bash
+video-studio gdrive items show <item-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `item_id` | `string` | yes | — | — | Sync item ID |
+
+### `video-studio gdrive items writeback`
+
+Upload a succeeded job's outputs into the watched Drive output folder
+
+```bash
+video-studio gdrive items writeback <item-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `item_id` | `string` | yes | — | — | Sync item ID |
+| `--approve` | `boolean` | no | `false` | — | Explicitly approve writing outputs to Google Drive |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Non-interactive approval for Drive writeback |
+| `--no-captions` | `boolean` | no | `false` | — | Skip uploading captions.srt alongside output.mp4 |
+| `--include-manifest` | `boolean` | no | `false` | — | Also upload a provenance manifest JSON file |
+| `--verify-remote-scopes` | `boolean` | no | `false` | — | Verify granted scopes live against Google tokeninfo before upload |
+
+### `video-studio gdrive watches create`
+
+Create a watched input/output Google Drive folder pair
+
+```bash
+video-studio gdrive watches create --connection-id <connection-id> --input-folder <input-folder> --output-folder <output-folder> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--connection-id` | `string` | yes | — | — | Owned Drive connection ID |
+| `--input-folder` | `string` | yes | — | — | Input Google Drive folder ID |
+| `--output-folder` | `string` | yes | — | — | Output Google Drive folder ID (must differ from input) |
+| `--name` | `string` | no | `Drive Watch` | — | Display name for the watch |
+| `--template` | `string` | no | `bold` | — | Render template name |
+| `--voice` | `string` | no | — | — | Optional voice ID |
+| `--clips` | `integer` | no | `3` | — | Number of clips per video (1..10) |
+
+### `video-studio gdrive watches delete`
+
+Delete a watched Google Drive folder pair
+
+```bash
+video-studio gdrive watches delete <watch-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `watch_id` | `string` | yes | — | — | Watch ID |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Skip delete confirmation prompt |
+
+### `video-studio gdrive watches list`
+
+List this tenant's watched Google Drive folder pairs
+
+```bash
+video-studio gdrive watches list --json
+```
+
+No command-specific arguments.
+
+### `video-studio gdrive watches show`
+
+Show one watched Google Drive folder pair
+
+```bash
+video-studio gdrive watches show <watch-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `watch_id` | `string` | yes | — | — | Watch ID |
+
+### `video-studio gdrive watches sync`
+
+Poll a watched Drive input folder and queue jobs for new videos
+
+```bash
+video-studio gdrive watches sync <watch-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `watch_id` | `string` | yes | — | — | Watch ID |
+| `--verify-remote-scopes` | `boolean` | no | `false` | — | Verify granted scopes live against Google tokeninfo before polling |
+| `--license-basis` | `string` | no | `customer-owned` | `customer-owned`, `cleared-commercial-license`, `public-domain` | Rights basis attested for ingested videos |
+| `--attested-by` | `string` | no | — | — | Human or principal attesting rights |
+| `--no-rights-attestation` | `boolean` | no | `false` | — | Send rights_attested=false (rejected by the server with 422) |
+
+### `video-studio gdrive watches update`
+
+Update settings or paused state on a folder watch
+
+```bash
+video-studio gdrive watches update <watch-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `watch_id` | `string` | yes | — | — | Watch ID |
+| `--name` | `string` | no | — | — | New watch display name |
+| `--template` | `string` | no | — | — | New render template name |
+| `--voice` | `string` | no | — | — | New voice ID |
+| `--clear-voice` | `boolean` | no | `false` | — | Reset voice to default |
+| `--clips` | `integer` | no | — | — | New clip count (1..10) |
+| `--pause` | `boolean` | no | — | — | Pause polling |
+| `--resume` | `boolean` | no | `true` | — | Resume polling |
+
+
 ## graphql
 
 Run a GraphQL query or mutation via POST /v1/graphql
@@ -4867,6 +5263,281 @@ video-studio motion-graphics validate <spec> --json
 | `spec` | `string` | yes | — | — | Path to spec JSON file, inline JSON object, or '-' for stdin |
 
 
+## music-videos
+
+Music videos with librosa beat-synced cuts and ASR-timed lyric captions
+
+### `video-studio music-videos analyze`
+
+Re-run librosa beat detection and rebuild frame-aligned cuts
+
+```bash
+video-studio music-videos analyze <id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `id` | `string` | yes | — | — | Music video UUID |
+| `--fps` | `integer` | no | — | — | Override frame rate |
+| `--cut-every-n-beats` | `integer` | no | — | — | Override cut cadence |
+| `--start-beat` | `integer` | no | — | — | Override start beat |
+| `--sr` | `integer` | no | `22050` | — | Analysis sample rate in Hz (default 22050) |
+| `--hop-length` | `integer` | no | `512` | — | STFT hop length in samples (default 512) |
+
+### `video-studio music-videos beats`
+
+Show detected beats, frame-exact cuts, and alignment metrics
+
+```bash
+video-studio music-videos beats <id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `id` | `string` | yes | — | — | Music video UUID |
+
+### `video-studio music-videos capabilities`
+
+Check librosa beat detection, ASR lyric sync, and licensed track availability
+
+```bash
+video-studio music-videos capabilities --json
+```
+
+No command-specific arguments.
+
+### `video-studio music-videos create`
+
+Create a beat-synced music video project from rights-attested or licensed audio
+
+```bash
+video-studio music-videos create <title> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `title` | `string` | yes | — | — | Project title (2-500 characters) |
+| `--audio-media-id` | `string` | no | — | — | Rights-attested music item UUID from `video-studio media` |
+| `--licensed-track-id` | `string` | no | — | — | Licensed track ID from `music-videos capabilities` |
+| `--scene-media-id` | `string` | no | — | — | Tenant media library image/clip UUID to cycle across beat cuts (repeatable) |
+| `--fps` | `integer` | no | `30` | — | Output frame rate (12-60, default 30) |
+| `--width` | `integer` | no | `1080` | — | Canvas width (default 1080) |
+| `--height` | `integer` | no | `1920` | — | Canvas height (default 1920) |
+| `--cut-every-n-beats` | `integer` | no | `1` | — | Place a scene cut every N detected beats (1-32) |
+| `--start-beat` | `integer` | no | `0` | — | Zero-based index of the first beat to cut on |
+| `--transition` | `string` | no | `none` | — | Scene cut transition ('none' or xfade name, default 'none') |
+| `--caption-style` | `string` | no | `sweep` | — | Lyric caption style (default 'sweep') |
+| `--caption-font` | `string` | no | — | — | Uploaded caption font UUID |
+| `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | Enable/disable caption emoji |
+| `--visuals` | `string` | no | `stock` | `stock`, `ai`, `procedural` | Fallback visuals mode |
+| `--lyrics-language` | `string` | no | — | — | ISO language code for ASR lyrics (auto-detect if omitted) |
+| `--max-duration-s` | `number` | no | — | — | Optional maximum duration in seconds (1-600) |
+| `--sync-lyrics` | `boolean` | no | `false` | — | Run ASR lyric transcription immediately on creation |
+
+### `video-studio music-videos delete`
+
+Delete a music video project
+
+```bash
+video-studio music-videos delete <id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `id` | `string` | yes | — | — | Music video UUID |
+| `-y`, `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio music-videos list`
+
+List your music video projects
+
+```bash
+video-studio music-videos list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `50` | — | Maximum items to return (1-100, default 50) |
+
+### `video-studio music-videos lyrics`
+
+Inspect or export ASR-timed lyric captions (json, srt, or vtt)
+
+```bash
+video-studio music-videos lyrics <id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `id` | `string` | yes | — | — | Music video UUID |
+| `--export-format` | `string` | no | `json` | `json`, `srt`, `vtt` | Lyrics output format (default json) |
+| `-o`, `--out` | `string` | no | — | — | Write exported lyrics to this file |
+
+### `video-studio music-videos render`
+
+Queue a beat-synced, ASR-captioned music video render job
+
+```bash
+video-studio music-videos render <id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `id` | `string` | yes | — | — | Music video UUID |
+| `--fps` | `integer` | no | — | — | Override output frame rate |
+| `--cut-every-n-beats` | `integer` | no | — | — | Override cut cadence |
+| `--start-beat` | `integer` | no | — | — | Override start beat |
+| `--transition` | `string` | no | — | — | Override cut transition |
+| `--caption-style` | `string` | no | — | — | Override lyric caption style |
+| `--caption-font` | `string` | no | — | — | Override caption font UUID |
+| `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | Caption emoji toggle |
+| `--resync-lyrics` | `boolean` | no | `false` | — | Force fresh ASR transcription during render |
+| `--wait`, `--no-wait` | `boolean` | no | `false` | — | Wait for render job to finish |
+| `--download` | `string` | no | — | — | Directory to download rendered files into (requires --wait) |
+
+### `video-studio music-videos show`
+
+Show one music video project
+
+```bash
+video-studio music-videos show <id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `id` | `string` | yes | — | — | Music video UUID |
+
+### `video-studio music-videos sync-lyrics`
+
+Transcribe song audio with ASR for word-timed lyric captions
+
+```bash
+video-studio music-videos sync-lyrics <id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `id` | `string` | yes | — | — | Music video UUID |
+| `--language` | `string` | no | — | — | Optional ISO language hint |
+
+### `video-studio music-videos update`
+
+Update music video beat cadence, visuals, or caption options
+
+```bash
+video-studio music-videos update <id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `id` | `string` | yes | — | — | Music video UUID |
+| `--title` | `string` | no | — | — | New project title |
+| `--scene-media-id` | `string` | no | — | — | Replace scene media UUIDs (repeatable) |
+| `--fps` | `integer` | no | — | — | Output frame rate (12-60) |
+| `--width` | `integer` | no | — | — | Canvas width |
+| `--height` | `integer` | no | — | — | Canvas height |
+| `--cut-every-n-beats` | `integer` | no | — | — | Cut every N detected beats (1-32) |
+| `--start-beat` | `integer` | no | — | — | First beat index |
+| `--transition` | `string` | no | — | — | Transition name ('none' or xfade) |
+| `--caption-style` | `string` | no | — | — | Lyric caption style |
+| `--caption-font` | `string` | no | — | — | Caption font UUID |
+| `--caption-emoji`, `--no-caption-emoji` | `boolean` | no | — | — | Caption emoji toggle |
+| `--visuals` | `string` | no | — | `stock`, `ai`, `procedural` | Fallback visuals mode |
+| `--lyrics-language` | `string` | no | — | — | ASR language code |
+| `--max-duration-s` | `number` | no | — | — | Max duration in seconds |
+
+
+## photo-effects
+
+Render photo-to-effect MP4 clips from a single image or character
+
+### `video-studio photo-effects create`
+
+Render a photo-to-effect clip from one image, media item, or character
+
+```bash
+video-studio photo-effects create --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--image` | `string` | no | — | — | Path to a local PNG/JPEG/WebP image |
+| `--character-id` | `string` | no | — | — | Trained character UUID to animate |
+| `--media-id` | `string` | no | — | — | Tenant media library image UUID |
+| `--effect` | `string` | no | `ken_burns_zoom_in` | `ken_burns_zoom_in`, `ken_burns_zoom_out`, `cinematic_push`, `dramatic_pull`, `pan_left`, `pan_right`, `parallax_drift`, `noir_push`, `warm_glow`, `static_portrait` | Effect preset |
+| `--duration` | `number` | no | `4.0` | — | Clip duration in seconds (2..15) |
+| `--aspect` | `string` | no | `vertical` | `vertical`, `portrait45`, `square`, `landscape` | Output aspect ratio |
+| `--fps` | `integer` | no | `30` | `24`, `30` | Output framerate |
+| `--caption` | `string` | no | — | — | Optional burned-in caption text |
+| `--rights-basis` | `string` | no | — | `original`, `customer-owned`, `cleared-commercial-license`, `public-domain` | Commercial rights basis |
+| `--real-person` | `boolean` | no | `false` | — | Photo depicts a real person (requires consent) |
+| `--not-real-person` | `boolean` | no | `false` | — | Photo does not depict a real person |
+| `--consent-who` | `string` | no | — | — | Name/identifier of the depicted person who gave consent |
+| `--consent-when` | `string` | no | — | — | Timezone-aware ISO-8601 timestamp when consent was recorded |
+| `--consent-scope` | `string` | no | — | — | Permitted scope of likeness usage |
+| `--consent-attested-by` | `string` | no | — | — | Who recorded/verified the consent attestation |
+| `--download` | `string` | no | — | — | Download the rendered output.mp4 to this path |
+
+### `video-studio photo-effects delete`
+
+Delete a photo-to-effect clip and unlink its files
+
+```bash
+video-studio photo-effects delete <clip-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `clip_id` | `string` | yes | — | — | Photo-effect clip UUID |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio photo-effects download`
+
+Download output.mp4 or verify.json for a photo-to-effect clip
+
+```bash
+video-studio photo-effects download <clip-id> --output <output> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `clip_id` | `string` | yes | — | — | Photo-effect clip UUID |
+| `--file` | `string` | no | `output.mp4` | `output.mp4`, `verify.json` | Artifact to download |
+| `-o`, `--output` | `string` | yes | — | — | Destination file path |
+
+### `video-studio photo-effects list`
+
+List this tenant's photo-to-effect clips
+
+```bash
+video-studio photo-effects list --json
+```
+
+No command-specific arguments.
+
+### `video-studio photo-effects presets`
+
+List supported photo-to-effect presets and motions
+
+```bash
+video-studio photo-effects presets --json
+```
+
+No command-specific arguments.
+
+### `video-studio photo-effects show`
+
+Inspect one photo-to-effect clip and its ffprobe verification
+
+```bash
+video-studio photo-effects show <clip-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `clip_id` | `string` | yes | — | — | Photo-effect clip UUID |
+
+
 ## pilot
 
 [server] Render a channel pilot short from a brief and keep a verified package (docs/PILOTS.md)
@@ -5223,6 +5894,156 @@ video-studio production styles --json
 ```
 
 No command-specific arguments.
+
+
+## public-tools
+
+Free public tools: script generator, hook generator, 9:16 safe-zone checker, SRT/VTT converter
+
+### `video-studio public-tools artifacts delete`
+
+Delete one tenant-saved public-tool artifact
+
+```bash
+video-studio public-tools artifacts delete <artifact-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `artifact_id` | `string` | yes | — | — | artifact id |
+| `--yes`, `-y` | `boolean` | no | `false` | — | skip interactive confirmation |
+
+### `video-studio public-tools artifacts list`
+
+List saved public-tool artifacts for this tenant
+
+```bash
+video-studio public-tools artifacts list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--kind` | `string` | no | — | `script`, `hooks`, `safe_zone`, `subtitles` | filter by tool kind |
+
+### `video-studio public-tools artifacts save`
+
+Save a public-tool JSON payload into this tenant's workspace
+
+```bash
+video-studio public-tools artifacts save --kind script --title <title> --payload-file <payload-file> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--kind` | `string` | yes | — | `script`, `hooks`, `safe_zone`, `subtitles` | tool kind |
+| `--title` | `string` | yes | — | — | artifact title (1-160 chars) |
+| `--payload-file` | `string` | yes | — | — | JSON file containing the tool output object |
+| `--artifact-id` | `string` | no | — | — | optional explicit artifact id |
+
+### `video-studio public-tools artifacts show`
+
+Show one tenant-saved public-tool artifact
+
+```bash
+video-studio public-tools artifacts show <artifact-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `artifact_id` | `string` | yes | — | — | artifact id (e.g. pta_...) |
+
+### `video-studio public-tools catalog`
+
+List available free public tools, rate limits, and options
+
+```bash
+video-studio public-tools catalog --json
+```
+
+No command-specific arguments.
+
+### `video-studio public-tools hooks`
+
+Generate 1-10 multi-angle <=3s viral hooks
+
+```bash
+video-studio public-tools hooks "How ocean tides work" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `topic` | `string` | yes | — | — | topic to generate opening hooks for |
+| `--count` | `integer` | no | `5` | — | number of hooks to generate (1-10) |
+| `--angle` | `string` | no | — | `curiosity_gap`, `contrarian`, `quantified_proof`, `mistake_warning`, `story_open` | restrict to hook angle(s); repeatable |
+| `--save` | `string` | no | — | — | save output to authenticated tenant workspace under TITLE |
+
+### `video-studio public-tools safe-zone`
+
+Check 9:16 overlay boxes and/or frame pixels against platform UI chrome
+
+```bash
+video-studio public-tools safe-zone --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--box` | `string` | no | — | — | candidate overlay box on 1080x1920 canvas (repeatable) |
+| `--boxes-file` | `string` | no | — | — | JSON file containing an array of overlay box objects |
+| `--image` | `string` | no | — | — | local PNG/JPEG frame image to scan for danger-zone edge energy |
+| `--platform` | `string` | no | — | `tiktok`, `youtube_shorts`, `instagram_reels` | platform(s) to check; repeatable |
+| `--threshold` | `number` | no | `0.025` | — | pixel edge-energy danger threshold (0..1) |
+| `--guide-out` | `string` | no | — | — | also render and save a 1080x1920 annotated guide PNG |
+| `--save` | `string` | no | — | — | save report to authenticated tenant workspace under TITLE |
+
+### `video-studio public-tools safe-zone-guide`
+
+Render an annotated 1080x1920 9:16 safe-zone guide PNG
+
+```bash
+video-studio public-tools safe-zone-guide --out output --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `-o`, `--out` | `string` | yes | — | — | output PNG file path |
+| `--box` | `string` | no | — | — | overlay box on 1080x1920 canvas |
+| `--boxes-file` | `string` | no | — | — | JSON file containing an array of overlay box objects |
+| `--image` | `string` | no | — | — | optional background PNG/JPEG frame image |
+| `--platform` | `string` | no | — | `tiktok`, `youtube_shorts`, `instagram_reels` | platform(s) to draw; repeatable |
+
+### `video-studio public-tools script`
+
+Generate a structured 9:16 short-form script (offline fallback ready)
+
+```bash
+video-studio public-tools script "How ocean tides work" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `topic` | `string` | yes | — | — | topic for the short-form video script (3-300 chars) |
+| `--duration` | `integer` | no | `45` | — | target duration in seconds (15-180) |
+| `--tone` | `string` | no | `bold` | — | script tone (bold, cinematic, minimal, calm, ...) |
+| `--template` | `string` | no | — | — | explicit template id override (bold, cinematic, minimal, ...) |
+| `--audience` | `string` | no | `general creators` | — | intended audience description |
+| `--save` | `string` | no | — | — | save output to authenticated tenant workspace under TITLE |
+
+### `video-studio public-tools subtitles`
+
+Validate and losslessly convert subtitles between SRT and WebVTT
+
+```bash
+video-studio public-tools subtitles --to srt --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `file` | `string` | no | — | — | input .srt or .vtt file path (or '-' for stdin) |
+| `--text` | `string` | no | — | — | inline subtitle text instead of reading a file |
+| `--to` | `string` | yes | — | `srt`, `vtt` | target subtitle format (srt or vtt) |
+| `--from` | `string` | no | `auto` | `auto`, `srt`, `vtt` | source format (default: auto) |
+| `-o`, `--out` | `string` | no | — | — | optional output file path for converted subtitles |
+| `--save` | `string` | no | — | — | save result to authenticated tenant workspace under TITLE |
 
 
 ## publications

@@ -287,6 +287,41 @@ INTEL_TOOLS = {
     "inspect_reference_video",
     "get_research_quota",
 }
+PUBLIC_TOOLS = {
+    "list_public_tools",
+    "generate_public_script",
+    "generate_public_hooks",
+    "check_public_safe_zones",
+    "convert_public_subtitles",
+    "save_public_tool_artifact",
+    "list_public_tool_artifacts",
+    "get_public_tool_artifact",
+    "delete_public_tool_artifact",
+}
+MUSIC_VIDEO_TOOLS = {
+    "music_video_capabilities",
+    "list_music_videos",
+    "create_music_video",
+    "get_music_video",
+    "update_music_video",
+    "delete_music_video",
+    "analyze_music_video",
+    "sync_music_video_lyrics",
+    "get_music_video_beats",
+    "get_music_video_lyrics",
+    "render_music_video",
+}
+GDRIVE_TOOLS = {
+    "list_gdrive_connections", "get_gdrive_connection", "list_gdrive_watches", "get_gdrive_watch",
+    "create_gdrive_watch", "update_gdrive_watch", "delete_gdrive_watch", "sync_gdrive_watch",
+    "list_gdrive_items", "get_gdrive_item", "writeback_gdrive_item",
+}  # fmt: skip
+CHARACTER_TOOLS = {
+    "list_character_rigs", "list_characters", "get_character", "create_character", "update_character",
+    "delete_character", "upload_character_reference", "train_character", "create_character_job",
+    "list_photo_effect_presets", "create_photo_effect", "list_photo_effects", "get_photo_effect",
+    "delete_photo_effect",
+}  # fmt: skip
 TOOLS = (
     VIDEO_TOOLS
     | DRAFT_AND_UPLOAD_TOOLS
@@ -318,6 +353,10 @@ TOOLS = (
     | GALLERY_TOOLS
     | INTEGRATION_TOOLS
     | INTEL_TOOLS
+    | PUBLIC_TOOLS
+    | MUSIC_VIDEO_TOOLS
+    | GDRIVE_TOOLS
+    | CHARACTER_TOOLS
 )
 
 
@@ -1171,3 +1210,119 @@ def test_integration_connectors_and_subscriptions_mcp_tools():
 
     bad = _call(server, "get_webhook_subscription", subscription_id="../escape")
     assert bad.isError
+
+
+def test_public_tools_mcp_end_to_end_and_tenant_isolation(isolated_client, make_tenant):
+    from video_studio import public_tools_api
+
+    public_tools_api.reset_public_limiter()
+    _, owner_h = make_tenant("mcp-pt-owner")
+    _, other_h = make_tenant("mcp-pt-other")
+    owner = _server(isolated_client, owner_h)
+    other = _server(isolated_client, other_h)
+
+    catalog = _json(_call(owner, "list_public_tools"))
+    assert catalog["auth_required"] is False
+    assert catalog["platform_video_downloaders_allowed"] is False
+
+    script = _json(_call(owner, "generate_public_script", topic="How tidal turbines generate electricity"))
+    assert script["mode"] == "offline_fallback"
+
+    hooks = _json(_call(owner, "generate_public_hooks", topic="How tidal turbines generate electricity", count=3))
+    assert len(hooks["hooks"]) == 3
+
+    sz = _json(
+        _call(
+            owner,
+            "check_public_safe_zones",
+            overlay_boxes=[{"label": "caption", "x": 96, "y": 980, "width": 760, "height": 180}],
+        )
+    )
+    assert sz["all_platforms_safe"] is True
+
+    sub = _json(
+        _call(
+            owner,
+            "convert_public_subtitles",
+            payload="1\n00:00:00,200 --> 00:00:02,000\nClean captions.\n",
+            target_format="vtt",
+        )
+    )
+    assert sub["content"].startswith("WEBVTT\n\n")
+
+    saved = _json(
+        _call(
+            owner,
+            "save_public_tool_artifact",
+            tool_kind="script",
+            title="Tidal Script",
+            payload=script,
+        )
+    )
+    aid = saved["artifact_id"]
+    assert _json(_call(owner, "get_public_tool_artifact", artifact_id=aid))["title"] == "Tidal Script"
+    assert len(_call(owner, "list_public_tool_artifacts").content) == 1
+
+    # Strict 404 cross-tenant isolation
+    cross_get = _call(other, "get_public_tool_artifact", artifact_id=aid)
+    assert cross_get.isError and "404" in cross_get.content[0].text
+    cross_del = _call(other, "delete_public_tool_artifact", artifact_id=aid)
+    assert cross_del.isError and "404" in cross_del.content[0].text
+
+    deleted = _json(_call(owner, "delete_public_tool_artifact", artifact_id=aid))
+    assert deleted == {"artifact_id": aid, "deleted": True}
+
+
+@pytest.mark.db
+def test_characters_and_photo_effects_mcp_end_to_end_and_isolation(isolated_client, make_tenant, monkeypatch, tmp_path):
+    from tests.test_characters import VALID_CONSENT, _make_sample_png
+
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda job_id: None)
+    _, owner_h = make_tenant("mcp-char-owner")
+    _, other_h = make_tenant("mcp-char-other")
+    owner = _server(isolated_client, owner_h)
+    other = _server(isolated_client, other_h)
+
+    rigs = _call(owner, "list_character_rigs")
+    assert not rigs.isError and len(rigs.content) >= 3
+
+    created = _json(
+        _call(
+            owner,
+            "create_character",
+            name="MCP Hero",
+            kind="photo_reference",
+            consent_attestation=VALID_CONSENT,
+        )
+    )
+    cid = created["id"]
+    ref_path = tmp_path / "hero.png"
+    ref_path.write_bytes(_make_sample_png())
+    with_ref = _json(
+        _call(owner, "upload_character_reference", character_id=cid, file_path=str(ref_path), label="front")
+    )
+    assert with_ref["reference_count"] == 1
+
+    trained = _json(_call(owner, "train_character", character_id=cid))
+    assert trained["retrained"] is True and trained["character"]["training_status"] == "ready"
+    assert _json(_call(owner, "get_character", character_id=cid))["id"] == cid
+
+    job = _json(_call(owner, "create_character_job", character_id=cid, topic="MCP consistent character test"))
+    assert job["options"]["character"]["id"] == cid
+
+    presets = _call(owner, "list_photo_effect_presets")
+    assert not presets.isError and len(presets.content) >= 5
+
+    clip = _json(_call(owner, "create_photo_effect", character_id=cid, effect="cinematic_push", duration_s=2.5))
+    clip_id = clip["id"]
+    assert clip["width"] == 1080 and clip["height"] == 1920
+    assert _json(_call(owner, "get_photo_effect", clip_id=clip_id))["id"] == clip_id
+
+    # Cross-tenant isolation -> 404
+    assert _call(other, "get_character", character_id=cid).isError
+    assert _call(other, "get_photo_effect", clip_id=clip_id).isError
+    assert _call(other, "delete_character", character_id=cid).isError
+    assert _call(other, "delete_photo_effect", clip_id=clip_id).isError
+
+    assert _json(_call(owner, "delete_photo_effect", clip_id=clip_id))["deleted"] is True
+    assert _json(_call(owner, "delete_character", character_id=cid))["deleted"] is True

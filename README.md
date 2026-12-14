@@ -187,7 +187,12 @@ uv run video-studio studio projects list --json           # Studio media, transc
 uv run video-studio publish-adapter status --json          # Studio publish & media compatibility adapter: projects | search | jobs | import | drive | agent | export | publish | handoff
 uv run video-studio presets list --json                   # saved presets and brand kits: list | show | create | update | delete
 uv run video-studio brand-kits list --json                # tenant brand kits: logo watermark, colors, custom font, intro/outro clips
+uv run video-studio music-videos list --json              # beat-synced & ASR lyric-captioned music videos: capabilities | list | create | analyze | sync-lyrics | beats | lyrics | render | delete
+uv run video-studio gdrive watches list --json            # Google Drive watched-folder automation (drive.file scope only): authorize-url | connections | watches | items
+uv run video-studio characters list --json                # consistent characters: train once and reuse across jobs (VS-14 rigs, doodle, consented photos)
+uv run video-studio photo-effects presets --json          # photo-to-effect clips from one image or character (Ken Burns, push/pull, pan, parallax, noir)
 uv run video-studio scripts create "How tides work"       # generate a script without starting a job
+uv run video-studio public-tools catalog --json           # free public tools: script, hooks, 9:16 safe-zone, SRT/VTT converter & saved artifacts
 uv run video-studio estimate "How tides work" --json      # dry-run quota, duration and cost estimate
 uv run video-studio voicebox show --json                  # tenant Voicebox server: show | set | test | delete
 uv run video-studio billing portal --no-input --json      # Stripe billing checkout | portal URLs

@@ -1603,6 +1603,30 @@ class ResearchSource(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class MusicVideo(Base):
+    """Beat-synced and ASR lyric-captioned music video project (VS-10-010)."""
+
+    __tablename__ = "music_videos"
+    __table_args__ = (Index("ix_music_videos_tenant_created", "tenant_id", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(500))
+    audio_source_kind: Mapped[str] = mapped_column(String(24), default="media_library", server_default="media_library")
+    audio_media_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    licensed_track_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    audio_provenance: Mapped[dict] = mapped_column(JSON, default=dict)
+    beat_analysis: Mapped[dict] = mapped_column(JSON, default=dict)
+    beat_cuts: Mapped[list] = mapped_column(JSON, default=list)
+    lyrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    options: Mapped[dict] = mapped_column(JSON, default=dict)
+    render_attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_music_videos_job_id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 @lru_cache
 def get_engine() -> Engine:
     settings = get_settings()

@@ -1458,6 +1458,106 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
             json={"id": "d1", "name": "prod-s3", "kind": "s3", "config": {"bucket": "b"}, "enabled": True},
         )
 
+    if path == "/v1/characters/rigs":
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "rig_id": "bobbin",
+                    "version": 1,
+                    "parts": ["body", "head", "arm_l"],
+                    "mouth_shapes": ["A", "B", "X"],
+                    "rights_basis": "original",
+                    "rights_record_id": "rig-spike-vs-14-002-bobbin",
+                    "pose_sheet_sha256": "a" * 64,
+                }
+            ],
+        )
+    if path == "/v1/characters" or path.startswith("/v1/characters/"):
+        char = {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Captain Bobbin",
+            "slug": "captain-bobbin",
+            "kind": "rig",
+            "description": None,
+            "appearance_notes": None,
+            "rig_id": "bobbin",
+            "doodle_sheet": None,
+            "default_voice": None,
+            "depicts_real_person": False,
+            "consent_attestation": None,
+            "rights_basis": "original",
+            "training_status": "ready",
+            "training_version": 1,
+            "identity_hash": "a" * 64,
+            "pose_sheet_sha256": "b" * 64,
+            "pose_sheet_size_bytes": 1024,
+            "references": [],
+            "reference_count": 0,
+            "jobs_used_count": 0,
+            "recent_job_ids": [],
+            "storage_bytes": 2048,
+            "trained_at": "2026-12-13T00:00:00Z",
+            "created_at": "2026-12-13T00:00:00Z",
+            "updated_at": "2026-12-13T00:00:00Z",
+        }
+        if path == "/v1/characters":
+            return httpx.Response(200 if method == "GET" else 201, json=[char] if method == "GET" else char)
+        if path.endswith("/pose-sheet"):
+            return httpx.Response(200, content=b"\x89PNG\r\n\x1a\nFAKEPNG", headers={"content-type": "image/png"})
+        if path.endswith("/train"):
+            return httpx.Response(200, json={"character": char, "retrained": True})
+        if method == "DELETE":
+            return httpx.Response(200, json={"deleted": True, "id": char["id"]})
+        return httpx.Response(200, json=char)
+
+    if path == "/v1/photo-effects/presets":
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "ken_burns_zoom_in",
+                    "label": "Ken Burns Zoom In",
+                    "description": "Smooth zoom-in",
+                    "motion": "zoom_in",
+                    "look": "natural",
+                    "vignette": 0.0,
+                }
+            ],
+        )
+    if path in ("/v1/photo-effects", "/v1/photo-effects/upload") or path.startswith("/v1/photo-effects/"):
+        clip = {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "effect": "ken_burns_zoom_in",
+            "motion": "zoom_in",
+            "aspect": "vertical",
+            "width": 1080,
+            "height": 1920,
+            "fps": 30,
+            "duration_ms": 3000,
+            "caption_text": None,
+            "character_id": "11111111-1111-4111-8111-111111111111",
+            "source_media_id": None,
+            "source_sha256": "c" * 64,
+            "output_sha256": "d" * 64,
+            "output_size_bytes": 4096,
+            "depicts_real_person": False,
+            "consent_attestation": None,
+            "rights_basis": "original",
+            "verify": {"width": 1080, "height": 1920},
+            "provenance": {"generator": "video-studio:photo-effects"},
+            "created_at": "2026-12-13T00:00:00Z",
+        }
+        if path == "/v1/photo-effects":
+            return httpx.Response(200 if method == "GET" else 201, json=[clip] if method == "GET" else clip)
+        if path == "/v1/photo-effects/upload":
+            return httpx.Response(201, json=clip)
+        if "/files/" in path:
+            return httpx.Response(200, content=b"\x00\x00\x00\x18ftypmp42", headers={"content-type": "video/mp4"})
+        if method == "DELETE":
+            return httpx.Response(200, json={"deleted": True, "id": clip["id"]})
+        return httpx.Response(200, json=clip)
+
     if path == "/v1/brand-kits":
         bk = {
             "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -1506,6 +1606,289 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
                 "outro_clip": None,
                 "created_at": "2026-12-10T00:00:00Z",
                 "updated_at": "2026-12-10T00:00:00Z",
+            },
+        )
+
+    # Public tools (VS-09-005)
+    if path == "/v1/public-tools":
+        return httpx.Response(
+            200,
+            json={
+                "auth_required": False,
+                "offline_fallback_enabled": True,
+                "platform_video_downloaders_allowed": False,
+                "tools": [
+                    {
+                        "slug": "script-generator",
+                        "tool_kind": "script",
+                        "page_path": "/tools/script-generator",
+                        "api_path": "/v1/public-tools/script",
+                        "rate_limit": {"capacity": 15, "refill_per_s": 0.25, "scope": "per_ip"},
+                    }
+                ],
+            },
+        )
+    if path == "/v1/public-tools/script":
+        return httpx.Response(
+            200,
+            json={
+                "tool": "script_generator",
+                "mode": "offline_fallback",
+                "fallback_used": False,
+                "fallback_reason": None,
+                "topic": "Ocean tides",
+                "template": "bold",
+                "target_duration_s": 45,
+                "estimated_duration_s": 38.0,
+                "word_count": 90,
+                "scenes": [
+                    {
+                        "scene_index": 0,
+                        "role": "hook",
+                        "spoken_text": "Look closely.",
+                        "visual_cue": "[visual: ocean]",
+                        "word_count": 2,
+                        "duration_s": 2.0,
+                    }
+                ],
+                "formatted_script": "[visual: ocean]\nLook closely.",
+                "caption_cue_count": 1,
+            },
+        )
+    if path == "/v1/public-tools/hooks":
+        return httpx.Response(
+            200,
+            json={
+                "tool": "hook_generator",
+                "mode": "offline_fallback",
+                "fallback_used": False,
+                "fallback_reason": None,
+                "topic": "Ocean tides",
+                "count": 1,
+                "hooks": [
+                    {
+                        "index": 1,
+                        "angle": "curiosity_gap",
+                        "hook_text": "Nobody notices how tides work.",
+                        "word_count": 5,
+                        "char_count": 30,
+                        "estimated_spoken_s": 1.82,
+                        "visual_suggestion": "Close-up ocean wave",
+                    }
+                ],
+            },
+        )
+    if path == "/v1/public-tools/safe-zone/check":
+        return httpx.Response(
+            200,
+            json={
+                "tool": "safe_zone_checker",
+                "canvas": {"width": 1080, "height": 1920, "aspect_ratio": "9:16"},
+                "all_platforms_safe": True,
+                "universal_safe_rect": {"x": 48, "y": 220, "width": 852, "height": 1260},
+                "platforms": {
+                    "tiktok": {
+                        "platform": "tiktok",
+                        "safe": True,
+                        "occluded_ratio": 0.0,
+                        "image_danger_energy_ratio": 0.0,
+                        "encroached_zones": [],
+                    }
+                },
+            },
+        )
+    if path == "/v1/public-tools/safe-zone/guide.png":
+        return httpx.Response(200, content=b"\x89PNG\r\n\x1a\n", headers={"content-type": "image/png"})
+    if path == "/v1/public-tools/subtitles/convert":
+        return httpx.Response(
+            200,
+            json={
+                "tool": "subtitle_converter",
+                "source_format": "srt",
+                "target_format": "vtt",
+                "cue_count": 1,
+                "duration_ms": 2000,
+                "content": "WEBVTT\n\n1\n00:00:00.000 --> 00:00:02.000\nHello.\n",
+            },
+        )
+    if path == "/v1/public-tools/artifacts":
+        art = {
+            "artifact_id": "pta_1234567890abcdef",
+            "tenant_id": "t1",
+            "tool_kind": "script",
+            "title": "Saved Script",
+            "payload": {"formatted_script": "Hi"},
+            "created_at": "2026-12-10T00:00:00Z",
+        }
+        return httpx.Response(200 if method == "GET" else 201, json=[art] if method == "GET" else art)
+    if path.startswith("/v1/public-tools/artifacts/"):
+        if method == "DELETE":
+            return httpx.Response(200, json={"artifact_id": "pta_1234567890abcdef", "deleted": True})
+        return httpx.Response(
+            200,
+            json={
+                "artifact_id": "pta_1234567890abcdef",
+                "tenant_id": "t1",
+                "tool_kind": "script",
+                "title": "Saved Script",
+                "payload": {"formatted_script": "Hi"},
+                "created_at": "2026-12-10T00:00:00Z",
+            },
+        )
+
+    # Google Drive folder automation (VS-09-004)
+    if path == "/v1/gdrive/oauth/authorize-url":
+        return httpx.Response(
+            200,
+            json={
+                "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth?scope=drive.file",
+                "scopes": ["https://www.googleapis.com/auth/drive.file"],
+            },
+        )
+    if path == "/v1/gdrive/connections":
+        gconn = {
+            "connection_id": "gconn_1234567890abcdef",
+            "tenant_id": "11111111-1111-4111-8111-111111111111",
+            "account_email": "ops@example.com",
+            "granted_scopes": ["https://www.googleapis.com/auth/drive.file"],
+            "has_refresh_token": False,
+            "created_at": "2026-12-13T00:00:00Z",
+            "updated_at": "2026-12-13T00:00:00Z",
+        }
+        return httpx.Response(200 if method == "GET" else 201, json=[gconn] if method == "GET" else gconn)
+    if path.startswith("/v1/gdrive/connections/"):
+        if method == "DELETE":
+            return httpx.Response(200, json={"deleted": True, "connection_id": "gconn_1234567890abcdef"})
+        return httpx.Response(
+            200,
+            json={
+                "connection_id": "gconn_1234567890abcdef",
+                "tenant_id": "11111111-1111-4111-8111-111111111111",
+                "account_email": "ops@example.com",
+                "granted_scopes": ["https://www.googleapis.com/auth/drive.file"],
+                "has_refresh_token": False,
+                "created_at": "2026-12-13T00:00:00Z",
+                "updated_at": "2026-12-13T00:00:00Z",
+            },
+        )
+    if path == "/v1/gdrive/watches":
+        gwatch = {
+            "watch_id": "gwatch_1234567890abcdef",
+            "tenant_id": "11111111-1111-4111-8111-111111111111",
+            "connection_id": "gconn_1234567890abcdef",
+            "name": "Daily Intake",
+            "input_folder_id": "folder_in_001",
+            "output_folder_id": "folder_out_002",
+            "template": "bold",
+            "voice": None,
+            "clips_count": 3,
+            "plan_name": "pro",
+            "paused": False,
+            "last_polled_at": None,
+            "created_at": "2026-12-13T00:00:00Z",
+            "updated_at": "2026-12-13T00:00:00Z",
+        }
+        return httpx.Response(200 if method == "GET" else 201, json=[gwatch] if method == "GET" else gwatch)
+    if path.startswith("/v1/gdrive/watches/") and path.endswith("/sync"):
+        return httpx.Response(
+            200,
+            json={
+                "watch_id": "gwatch_1234567890abcdef",
+                "skipped_paused": False,
+                "discovered_count": 1,
+                "downloaded_count": 1,
+                "jobs_created_count": 1,
+                "duplicates_skipped": 0,
+                "failed_count": 0,
+                "created_job_ids": ["j1"],
+            },
+        )
+    if path.startswith("/v1/gdrive/watches/"):
+        if method == "DELETE":
+            return httpx.Response(200, json={"deleted": True, "watch_id": "gwatch_1234567890abcdef"})
+        return httpx.Response(
+            200,
+            json={
+                "watch_id": "gwatch_1234567890abcdef",
+                "tenant_id": "11111111-1111-4111-8111-111111111111",
+                "connection_id": "gconn_1234567890abcdef",
+                "name": "Daily Intake",
+                "input_folder_id": "folder_in_001",
+                "output_folder_id": "folder_out_002",
+                "template": "bold",
+                "voice": None,
+                "clips_count": 3,
+                "plan_name": "pro",
+                "paused": True,
+                "last_polled_at": None,
+                "created_at": "2026-12-13T00:00:00Z",
+                "updated_at": "2026-12-13T00:00:00Z",
+            },
+        )
+    if path == "/v1/gdrive/items":
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "item_id": "gitem_1234567890abcdef",
+                    "tenant_id": "11111111-1111-4111-8111-111111111111",
+                    "watch_id": "gwatch_1234567890abcdef",
+                    "drive_file_id": "drv_src_001",
+                    "drive_file_name": "clip.mp4",
+                    "mime_type": "video/mp4",
+                    "content_fingerprint": "md5:abc",
+                    "source_size_bytes": 4096,
+                    "source_md5": "abc",
+                    "source_sha256": "a" * 64,
+                    "state": "job_created",
+                    "job_id": "j1",
+                    "output_drive_file_id": None,
+                    "caption_drive_file_id": None,
+                    "manifest_drive_file_id": None,
+                    "output_sha256": None,
+                    "error_message": None,
+                    "created_at": "2026-12-13T00:00:00Z",
+                    "updated_at": "2026-12-13T00:00:00Z",
+                }
+            ],
+        )
+    if path.startswith("/v1/gdrive/items/") and path.endswith("/writeback"):
+        return httpx.Response(
+            200,
+            json={
+                "item_id": "gitem_1234567890abcdef",
+                "watch_id": "gwatch_1234567890abcdef",
+                "job_id": "j1",
+                "output_drive_file_id": "drv_out_001",
+                "caption_drive_file_id": None,
+                "manifest_drive_file_id": None,
+                "output_sha256": "b" * 64,
+                "web_view_link": "https://drive.google.com/file/d/drv_out_001/view",
+            },
+        )
+    if path.startswith("/v1/gdrive/items/"):
+        return httpx.Response(
+            200,
+            json={
+                "item_id": "gitem_1234567890abcdef",
+                "tenant_id": "11111111-1111-4111-8111-111111111111",
+                "watch_id": "gwatch_1234567890abcdef",
+                "drive_file_id": "drv_src_001",
+                "drive_file_name": "clip.mp4",
+                "mime_type": "video/mp4",
+                "content_fingerprint": "md5:abc",
+                "source_size_bytes": 4096,
+                "source_md5": "abc",
+                "source_sha256": "a" * 64,
+                "state": "job_created",
+                "job_id": "j1",
+                "output_drive_file_id": None,
+                "caption_drive_file_id": None,
+                "manifest_drive_file_id": None,
+                "output_sha256": None,
+                "error_message": None,
+                "created_at": "2026-12-13T00:00:00Z",
+                "updated_at": "2026-12-13T00:00:00Z",
             },
         )
 
@@ -1564,6 +1947,121 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
         )
 
     # Audio polish (VS-08-010)
+    if path == "/v1/music-videos/capabilities":
+        return httpx.Response(
+            200,
+            json={
+                "beat_detection": {"engine": "librosa", "license": "ISC", "available": True, "version": "1.0.1"},
+                "lyric_asr": {"engine": "faster-whisper", "available": True, "model": "base"},
+                "audio_sources": ["media_library", "licensed_track"],
+                "licensed_tracks": [],
+                "caption_styles": ["sweep", "pop"],
+                "default_caption_style": "sweep",
+                "transitions": ["none", "fade"],
+                "default_fps": 30,
+            },
+        )
+    if path == "/v1/music-videos" or path.startswith("/v1/music-videos/"):
+        mv_obj = {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "title": "Neon Pulse",
+            "audio_source_kind": "media_library",
+            "audio_media_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "licensed_track_id": None,
+            "audio_provenance": {"source": "tenant-media-library", "license": "customer-owned"},
+            "beat_analysis": {
+                "engine": "librosa",
+                "license": "ISC",
+                "librosa_version": "1.0.1",
+                "duration_s": 4.0,
+                "sample_rate": 22050,
+                "tempo_bpm": 120.0,
+                "beat_count": 4,
+                "beat_times": [0.5, 1.0, 1.5, 2.0],
+                "onset_strength_mean": 0.25,
+                "onset_strength_max": 1.0,
+                "sections": [],
+            },
+            "beat_cuts": [
+                {
+                    "index": 0,
+                    "start_frame": 0,
+                    "end_frame": 15,
+                    "start_ms": 0,
+                    "end_ms": 500,
+                    "duration_ms": 500,
+                    "beat_time_s": None,
+                    "beat_delta_frames": None,
+                    "beat_delta_ms": None,
+                    "scene_media_id": None,
+                    "motion": "zoom_in",
+                    "transition": "none",
+                }
+            ],
+            "alignment": {
+                "fps": 30,
+                "frame_duration_ms": 33.333,
+                "beat_count": 4,
+                "cut_count": 1,
+                "interior_cut_count": 0,
+                "max_error_frames": 0.0,
+                "max_error_ms": 0.0,
+                "within_one_frame": True,
+            },
+            "lyrics": {
+                "synced": True,
+                "timing_source": "asr",
+                "language": "en",
+                "word_count": 2,
+                "cue_count": 1,
+                "words": [
+                    {"text": "Rise", "start_ms": 100, "end_ms": 300},
+                    {"text": "up", "start_ms": 310, "end_ms": 500},
+                ],
+                "cues": [
+                    {
+                        "index": 0,
+                        "text": "Rise up",
+                        "start_ms": 100,
+                        "end_ms": 500,
+                        "duration_ms": 400,
+                        "words": [
+                            {"text": "Rise", "start_ms": 100, "end_ms": 300},
+                            {"text": "up", "start_ms": 310, "end_ms": 500},
+                        ],
+                    }
+                ],
+            },
+            "options": {"fps": 30, "caption_style": "sweep"},
+            "job_id": None,
+            "created_at": "2026-12-13T00:00:00Z",
+            "updated_at": "2026-12-13T00:00:00Z",
+        }
+        if path == "/v1/music-videos":
+            return httpx.Response(200 if method == "GET" else 201, json=[mv_obj] if method == "GET" else mv_obj)
+        if path.endswith("/beats"):
+            return httpx.Response(
+                200,
+                json={
+                    "music_video_id": mv_obj["id"],
+                    "beat_analysis": mv_obj["beat_analysis"],
+                    "beat_cuts": mv_obj["beat_cuts"],
+                    "alignment": mv_obj["alignment"],
+                },
+            )
+        if path.endswith("/lyrics"):
+            fmt = req.url.params.get("format", "json")
+            if fmt == "srt":
+                return httpx.Response(200, text="1\n00:00:00,100 --> 00:00:00,500\nRise up\n")
+            if fmt == "vtt":
+                return httpx.Response(200, text="WEBVTT\n\n00:00:00.100 --> 00:00:00.500\nRise up\n")
+            return httpx.Response(200, json=mv_obj["lyrics"])
+        if path.endswith("/render"):
+            return httpx.Response(202, json=job_obj)
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json=mv_obj)
+
     if path == "/v1/audio-polish/capabilities":
         return httpx.Response(
             200,
@@ -3352,6 +3850,237 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("intel quota", lambda _f: ["intel", "quota", "--json"]),
     ("intel youtube-key set", lambda f: ["intel", "youtube-key", "set", "--key-file", str(f["token"]), "--json"]),
     ("intel youtube-key clear", lambda _f: ["intel", "youtube-key", "clear", "--yes", "--json"]),
+    # Free public tools (VS-09-005)
+    ("public-tools catalog", lambda f: ["public-tools", "catalog", "--json"]),
+    ("public-tools script", lambda f: ["public-tools", "script", "How ocean tides work", "--json"]),
+    ("public-tools hooks", lambda f: ["public-tools", "hooks", "How ocean tides work", "--count", "3", "--json"]),
+    (
+        "public-tools safe-zone",
+        lambda f: ["public-tools", "safe-zone", "--box", "caption:96:980:760:180", "--json"],
+    ),
+    (
+        "public-tools safe-zone-guide",
+        lambda f: ["public-tools", "safe-zone-guide", "-o", str(f["tmp"] / "guide.png"), "--json"],
+    ),
+    ("public-tools subtitles", lambda f: ["public-tools", "subtitles", str(f["srt"]), "--to", "vtt", "--json"]),
+    ("public-tools artifacts list", lambda f: ["public-tools", "artifacts", "list", "--json"]),
+    (
+        "public-tools artifacts show",
+        lambda f: ["public-tools", "artifacts", "show", "pta_1234567890abcdef", "--json"],
+    ),
+    (
+        "public-tools artifacts save",
+        lambda f: [
+            "public-tools",
+            "artifacts",
+            "save",
+            "--kind",
+            "script",
+            "--title",
+            "Saved Script",
+            "--payload-file",
+            str(f["json_obj"]),
+            "--json",
+        ],
+    ),
+    (
+        "public-tools artifacts delete",
+        lambda f: ["public-tools", "artifacts", "delete", "pta_1234567890abcdef", "--yes", "--json"],
+    ),
+    # Music videos with beat & lyric sync (VS-10-010)
+    ("music-videos capabilities", lambda f: ["music-videos", "capabilities", "--json"]),
+    ("music-videos list", lambda f: ["music-videos", "list", "--json"]),
+    (
+        "music-videos create",
+        lambda f: [
+            "music-videos",
+            "create",
+            "Neon Pulse",
+            "--audio-media-id",
+            "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "--json",
+        ],
+    ),
+    ("music-videos show", lambda f: ["music-videos", "show", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--json"]),
+    (
+        "music-videos update",
+        lambda f: [
+            "music-videos",
+            "update",
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "--cut-every-n-beats",
+            "2",
+            "--json",
+        ],
+    ),
+    ("music-videos analyze", lambda f: ["music-videos", "analyze", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--json"]),
+    (
+        "music-videos sync-lyrics",
+        lambda f: ["music-videos", "sync-lyrics", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--json"],
+    ),
+    ("music-videos beats", lambda f: ["music-videos", "beats", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--json"]),
+    ("music-videos lyrics", lambda f: ["music-videos", "lyrics", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--json"]),
+    (
+        "music-videos render",
+        lambda f: ["music-videos", "render", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--no-wait", "--json"],
+    ),
+    (
+        "music-videos delete",
+        lambda f: ["music-videos", "delete", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "--yes", "--json"],
+    ),
+    # Google Drive folder automation (VS-09-004)
+    (
+        "gdrive authorize-url",
+        lambda f: [
+            "gdrive",
+            "authorize-url",
+            "--client-id",
+            "cid-1",
+            "--redirect-uri",
+            "https://studio.example.com/cb",
+            "--state",
+            "csrf-1234",
+            "--code-challenge",
+            "challenge-1234",
+            "--json",
+        ],
+    ),
+    ("gdrive connections list", lambda f: ["gdrive", "connections", "list", "--json"]),
+    ("gdrive connections show", lambda f: ["gdrive", "connections", "show", "gconn_1234567890abcdef", "--json"]),
+    (
+        "gdrive connections create",
+        lambda f: ["gdrive", "connections", "create", "--token-file", str(f["token"]), "--json"],
+    ),
+    (
+        "gdrive connections update",
+        lambda f: [
+            "gdrive",
+            "connections",
+            "update",
+            "gconn_1234567890abcdef",
+            "--token-file",
+            str(f["token"]),
+            "--json",
+        ],
+    ),
+    (
+        "gdrive connections delete",
+        lambda f: ["gdrive", "connections", "delete", "gconn_1234567890abcdef", "--yes", "--json"],
+    ),
+    ("gdrive watches list", lambda f: ["gdrive", "watches", "list", "--json"]),
+    ("gdrive watches show", lambda f: ["gdrive", "watches", "show", "gwatch_1234567890abcdef", "--json"]),
+    (
+        "gdrive watches create",
+        lambda f: [
+            "gdrive",
+            "watches",
+            "create",
+            "--connection-id",
+            "gconn_1234567890abcdef",
+            "--input-folder",
+            "folder_in_001",
+            "--output-folder",
+            "folder_out_002",
+            "--json",
+        ],
+    ),
+    (
+        "gdrive watches update",
+        lambda f: ["gdrive", "watches", "update", "gwatch_1234567890abcdef", "--pause", "--json"],
+    ),
+    (
+        "gdrive watches delete",
+        lambda f: ["gdrive", "watches", "delete", "gwatch_1234567890abcdef", "--yes", "--json"],
+    ),
+    ("gdrive watches sync", lambda f: ["gdrive", "watches", "sync", "gwatch_1234567890abcdef", "--json"]),
+    ("gdrive items list", lambda f: ["gdrive", "items", "list", "--json"]),
+    ("gdrive items show", lambda f: ["gdrive", "items", "show", "gitem_1234567890abcdef", "--json"]),
+    (
+        "gdrive items writeback",
+        lambda f: ["gdrive", "items", "writeback", "gitem_1234567890abcdef", "--approve", "--json"],
+    ),
+    # Consistent characters & photo-to-effect clips (VS-10-008)
+    ("characters rigs", lambda f: ["characters", "rigs", "--json"]),
+    ("characters list", lambda f: ["characters", "list", "--json"]),
+    ("characters show", lambda f: ["characters", "show", "11111111-1111-4111-8111-111111111111", "--json"]),
+    ("characters create", lambda f: ["characters", "create", "Captain Bobbin", "--kind", "rig", "--json"]),
+    (
+        "characters update",
+        lambda f: ["characters", "update", "11111111-1111-4111-8111-111111111111", "--name", "Bobbin v2", "--json"],
+    ),
+    (
+        "characters add-reference",
+        lambda f: [
+            "characters",
+            "add-reference",
+            "11111111-1111-4111-8111-111111111111",
+            str(f["logo_png"]),
+            "--json",
+        ],
+    ),
+    (
+        "characters set-rig",
+        lambda f: [
+            "characters",
+            "set-rig",
+            "11111111-1111-4111-8111-111111111111",
+            "--svg",
+            str(f["svg_file"]),
+            "--manifest",
+            str(f["json_obj"]),
+            "--json",
+        ],
+    ),
+    ("characters train", lambda f: ["characters", "train", "11111111-1111-4111-8111-111111111111", "--json"]),
+    (
+        "characters pose-sheet",
+        lambda f: [
+            "characters",
+            "pose-sheet",
+            "11111111-1111-4111-8111-111111111111",
+            "-o",
+            str(f["tmp"] / "pose_sheet.png"),
+            "--json",
+        ],
+    ),
+    (
+        "characters render-job",
+        lambda f: ["characters", "render-job", "11111111-1111-4111-8111-111111111111", "How clouds form", "--json"],
+    ),
+    (
+        "characters delete",
+        lambda f: ["characters", "delete", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    ("photo-effects presets", lambda f: ["photo-effects", "presets", "--json"]),
+    (
+        "photo-effects create",
+        lambda f: [
+            "photo-effects",
+            "create",
+            "--character-id",
+            "11111111-1111-4111-8111-111111111111",
+            "--effect",
+            "ken_burns_zoom_in",
+            "--json",
+        ],
+    ),
+    ("photo-effects list", lambda f: ["photo-effects", "list", "--json"]),
+    ("photo-effects show", lambda f: ["photo-effects", "show", "22222222-2222-4222-8222-222222222222", "--json"]),
+    (
+        "photo-effects download",
+        lambda f: [
+            "photo-effects",
+            "download",
+            "22222222-2222-4222-8222-222222222222",
+            "-o",
+            str(f["tmp"] / "pe.mp4"),
+            "--json",
+        ],
+    ),
+    (
+        "photo-effects delete",
+        lambda f: ["photo-effects", "delete", "22222222-2222-4222-8222-222222222222", "--yes", "--json"],
+    ),
 ]
 
 
@@ -3416,6 +4145,8 @@ def sweep_env(monkeypatch, tmp_path):
     template_rows_file.write_text(json.dumps([{"title": "Hi"}]), encoding="utf-8")
     logo_png = tmp_path / "logo.png"
     logo_png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+    svg_file = tmp_path / "character.svg"
+    svg_file.write_text('<svg viewBox="0 0 100 100"/>', encoding="utf-8")
     demo_boxes = tmp_path / "demo-boxes.json"
     demo_boxes.write_text(json.dumps([{"x": 100, "y": 100, "width": 200, "height": 48}]), encoding="utf-8")
     out_dir = tmp_path / "out"
@@ -3426,6 +4157,7 @@ def sweep_env(monkeypatch, tmp_path):
         "mp4": mp4,
         "ttf": ttf,
         "logo_png": logo_png,
+        "svg_file": svg_file,
         "topics": topics,
         "srt": srt,
         "cred": cred,

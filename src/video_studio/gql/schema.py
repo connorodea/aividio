@@ -21,6 +21,8 @@ SLICES = (
     "dialogues",
     "motion_graphics",
     "intel",
+    "music_videos",
+    "characters",
 )
 
 

@@ -164,6 +164,54 @@ type AuthSession {
   current: Boolean!
 }
 
+type BeatAlignment {
+  fps: Int!
+  frameDurationMs: Float!
+  beatCount: Int!
+  cutCount: Int!
+  interiorCutCount: Int!
+  maxErrorFrames: Float!
+  maxErrorMs: Float!
+  withinOneFrame: Boolean!
+}
+
+type BeatAnalysis {
+  engine: String!
+  license: String!
+  librosaVersion: String
+  durationS: Float!
+  sampleRate: Int!
+  tempoBpm: Float!
+  beatCount: Int!
+  beatTimes: [Float!]!
+  onsetStrengthMean: Float!
+  onsetStrengthMax: Float!
+  sections: [BeatSection!]!
+}
+
+type BeatCut {
+  index: Int!
+  startFrame: Int!
+  endFrame: Int!
+  startMs: Int!
+  endMs: Int!
+  durationMs: Int!
+  beatTimeS: Float
+  beatDeltaFrames: Float
+  beatDeltaMs: Float
+  sceneMediaId: String
+  motion: String!
+  transition: String!
+}
+
+type BeatSection {
+  index: Int!
+  startS: Float!
+  endS: Float!
+  durationS: Float!
+  meanEnergy: Float!
+}
+
 type BrollInsertRecord {
   index: Int!
   startMs: Int!
@@ -221,6 +269,46 @@ type ChannelVersion {
   createdAt: DateTime!
 }
 
+type Character {
+  id: UUID!
+  name: String!
+  slug: String!
+  kind: String!
+  description: String
+  appearanceNotes: String
+  rigId: String
+  doodleSheet: JSON
+  defaultVoice: String
+  depictsRealPerson: Boolean!
+  consentAttestation: ConsentAttestation
+  rightsBasis: String!
+  trainingStatus: String!
+  trainingVersion: Int!
+  identityHash: String
+  poseSheetSha256: String
+  poseSheetSizeBytes: Int
+  references: [CharacterReference!]!
+  referenceCount: Int!
+  jobsUsedCount: Int!
+  recentJobIds: [String!]!
+  storageBytes: Int!
+  trainedAt: DateTime
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type CharacterReference {
+  referenceId: String!
+  filename: String!
+  canonicalExt: String!
+  sha256: String!
+  sizeBytes: Int!
+  width: Int!
+  height: Int!
+  label: String
+  createdAt: String!
+}
+
 type ClaimAudit {
   passed: Boolean!
   verifiedCount: Int!
@@ -252,6 +340,14 @@ type ClaudeCosts {
   outputTokens: Int!
   cacheWriteTokens: Int!
   cacheReadTokens: Int!
+}
+
+type ConsentAttestation {
+  who: String!
+  when: String!
+  scope: String!
+  confirmed: Boolean!
+  attestedBy: String
 }
 
 """Date (isoformat)"""
@@ -403,6 +499,31 @@ type JobVersions {
   versions: [JobVersion!]!
 }
 
+type LyricCue {
+  index: Int!
+  text: String!
+  startMs: Int!
+  endMs: Int!
+  durationMs: Int!
+  words: [LyricWord!]!
+}
+
+type LyricWord {
+  text: String!
+  startMs: Int!
+  endMs: Int!
+}
+
+type LyricsData {
+  synced: Boolean!
+  timingSource: String!
+  language: String
+  wordCount: Int!
+  cueCount: Int!
+  words: [LyricWord!]!
+  cues: [LyricCue!]!
+}
+
 type MotionGraphicsScene {
   id: UUID!
   name: String!
@@ -424,6 +545,23 @@ type MotionGraphicsTemplate {
   chromiumAvailable: Boolean!
   license: String!
   example: JSON!
+}
+
+type MusicVideoProject {
+  id: UUID!
+  title: String!
+  audioSourceKind: String!
+  audioMediaId: UUID
+  licensedTrackId: String
+  audioProvenance: JSON!
+  beatAnalysis: BeatAnalysis!
+  beatCuts: [BeatCut!]!
+  alignment: BeatAlignment!
+  lyrics: LyricsData!
+  options: JSON!
+  jobId: UUID
+  createdAt: DateTime!
+  updatedAt: DateTime!
 }
 
 type Mutation {
@@ -465,6 +603,13 @@ type Mutation {
   deleteTrendReport(id: UUID!): Boolean!
   discoverOutliers(queries: [String!]!, perQuery: Int! = 25, minViews: Int! = 100000, shorts: String! = "include"): OutlierReport!
   deleteOutlierReport(id: UUID!): Boolean!
+  deleteMusicVideo(id: UUID!): Boolean!
+
+  """Delete a tenant-owned character; returns the deleted UUID."""
+  deleteCharacter(id: UUID!): UUID!
+
+  """Delete a tenant-owned photo-to-effect clip; returns the deleted UUID."""
+  deletePhotoEffect(id: UUID!): UUID!
 }
 
 type OidcConfig {
@@ -532,6 +677,29 @@ type OutlierReportSummary {
   queries: [String!]!
   candidateCount: Int!
   quotaUnitsUsed: Int!
+}
+
+type PhotoEffectClip {
+  id: UUID!
+  effect: String!
+  motion: String!
+  aspect: String!
+  width: Int!
+  height: Int!
+  fps: Int!
+  durationMs: Int!
+  captionText: String
+  characterId: UUID
+  sourceMediaId: String
+  sourceSha256: String!
+  outputSha256: String!
+  outputSizeBytes: Int!
+  depictsRealPerson: Boolean!
+  consentAttestation: ConsentAttestation
+  rightsBasis: String!
+  verify: JSON!
+  provenance: JSON!
+  createdAt: DateTime!
 }
 
 type PostAnalyticsItem {
@@ -723,6 +891,12 @@ type Query {
   outlierReport(id: UUID!): OutlierReport!
   referenceVideo(url: String!): ReferenceMetadata!
   researchQuota: ResearchQuota!
+  musicVideo(id: UUID!): MusicVideoProject!
+  musicVideos(limit: Int! = 50): [MusicVideoProject!]!
+  characters: [Character!]!
+  character(id: UUID!): Character!
+  photoEffects: [PhotoEffectClip!]!
+  photoEffect(id: UUID!): PhotoEffectClip!
 }
 
 type ReferenceMetadata {

@@ -32,6 +32,8 @@ DOWNLOADABLE = {
     "dub_track.wav": "audio/wav",
     "dub_report.json": "application/json",
     "transcript.json": "application/json",
+    "beats.json": "application/json",
+    "lyrics.json": "application/json",
     "timeline.json": "application/json",
     "broll_manifest.json": "application/json",
     # Written only for researched (medical) videos: fact sheet, verifier report, description with sources.
