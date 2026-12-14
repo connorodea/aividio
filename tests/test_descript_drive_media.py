@@ -9,12 +9,13 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from tests.upload_fixtures import needs_ffmpeg
 from video_studio import worker
 from video_studio.config import get_settings
 from video_studio.db import Job, JobStatus, StudioProject, StudioUsage, session_scope, utcnow
+from video_studio.direct_upload import TTL
 from video_studio.jobs import RetryableJobError, claim, execute, requeue_lost
 from video_studio.providers import netguard
 from video_studio.studio import drive_import, jobs
@@ -275,6 +276,19 @@ def test_mixed_signed_put_integrity_and_expiry(client, setup, monkeypatch):
     # The sweep closes only the missing artifact; accepted files and URL sources still complete.
     with session_scope() as db:
         db.get_one(Job, jid).created_at = utcnow() - timedelta(hours=4)
+        # requeue_lost expires 100 waiting Drive jobs of every tenant per pass, and the shard database is shared: make
+        # earlier tests' waiting jobs too young to be picked, so this job stays inside the batch.
+        db.execute(
+            update(Job)
+            .where(
+                Job.kind == drive_import.KIND,
+                Job.status == JobStatus.QUEUED,
+                Job.stage == drive_import.WAIT,
+                Job.created_at <= utcnow() - TTL,
+                Job.id != jid,
+            )
+            .values(created_at=utcnow())
+        )
     assert jid in requeue_lost(lost_after_s=0)
     assert run(jid) == JobStatus.SUCCEEDED
     result = client.get(f"{JOBS}/{jid}", headers=auth).json()["result"]
@@ -380,6 +394,7 @@ def test_oversize_direct_upload_rejected_before_reserving(make_tenant, client, m
     assert client.post(POST, headers=auth | RIGHTS, json=body).status_code == 429
 
 
+@pytest.mark.usefixtures("only_own_webhooks")
 def test_signed_callback_on_cancel_matches_status_and_replays(client, setup, monkeypatch):
     import json
 

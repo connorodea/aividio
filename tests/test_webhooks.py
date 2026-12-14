@@ -80,10 +80,8 @@ def _make_due(job_id: str) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _only_this_tests_rows(database):
+def _only_this_tests_rows(only_own_webhooks):
     """deliver_due sweeps the whole table; other tests' rows must not be sent to this test's receiver."""
-    with session_scope() as db:
-        db.execute(update(WebhookDelivery).values(status="failed"))
 
 
 def test_finished_job_gets_one_signed_post(client, tenant, receiver):
@@ -199,7 +197,11 @@ def test_unreadable_secret_never_sends_unsigned(client, tenant, receiver):
     job = _job(client, tenant.headers)
     _finish(job["id"])
     with session_scope() as db:
-        db.execute(update(WebhookSecret).values(sealed="v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))
+        db.execute(
+            update(WebhookSecret)
+            .where(WebhookSecret.tenant_id == uuid.UUID(tenant.id))
+            .values(sealed="v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+        )
     webhooks.deliver_due(get_settings())
     assert receiver.calls == []
     row = _delivery(job["id"])
@@ -253,7 +255,10 @@ def test_internal_host_is_422_and_makes_no_job(client, tenant, monkeypatch, addr
     r = client.post("/v1/jobs", json={"topic": "An internal target", "webhook_url": URL}, headers=tenant.headers)
     assert r.status_code == 422 and "public" in r.text and address not in r.text
     with session_scope() as db:
-        assert db.scalar(select(Job).where(Job.topic == "An internal target")) is None
+        assert (
+            db.scalar(select(Job).where(Job.tenant_id == uuid.UUID(tenant.id), Job.topic == "An internal target"))
+            is None
+        )
 
 
 def test_unresolvable_host_is_422(client, tenant, monkeypatch):

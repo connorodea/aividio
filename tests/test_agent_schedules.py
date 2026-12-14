@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from tests.test_agent import agent_on, model, text, tool_use  # noqa: F401
 from video_studio.agent import schedules
@@ -18,6 +18,13 @@ DAILY = {"name": "Daily", "prompt": "Make a video about tides", "cron": "0 9 * *
 
 def _utc(*parts) -> datetime:
     return datetime(*parts, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _only_own_schedules(request):
+    """Dispatch and recover read every tenant's rows; tests that make schedules start with no one else's in reach."""
+    if "client" in request.fixturenames:
+        request.getfixturevalue("only_own_schedules")
 
 
 def _create(client, h, **changes) -> dict:
@@ -56,14 +63,41 @@ def _jobs(client, h) -> list:
     return client.get("/v1/jobs", headers=h).json()
 
 
-def _dispatch(schedule_id: str | None = None) -> list[uuid.UUID]:
-    """Due occurrences sent this call; with a schedule id, only that schedule's (the shard DB is shared)."""
+def _own(schedule_id, ids) -> list[uuid.UUID]:
+    """Only this schedule's occurrences: dispatch_due and recover sweep every tenant, and the shard DB is shared. Every
+    id sent, whoever owns it, must name an occurrence that is still queued (dispatch and resend only send those)."""
+    with session_scope() as db:
+        queued = set(
+            db.scalars(
+                select(AgentOccurrence.id).where(AgentOccurrence.id.in_(ids), AgentOccurrence.status == "queued")
+            )
+        )
+    assert set(ids) <= queued, f"sent ids that are not queued occurrences: {set(ids) - queued}"
+    own = {o.id for o in _occurrences(schedule_id)}
+    return [i for i in ids if i in own]
+
+
+def _dispatch(schedule_id) -> list[uuid.UUID]:
+    """This schedule's due occurrences sent this call."""
     sent: list[uuid.UUID] = []
     schedules.dispatch_due(get_settings(), sent.append)
-    if schedule_id is None:
-        return sent
-    own = {o.id for o in _occurrences(schedule_id)}
-    return [occurrence for occurrence in sent if occurrence in own]
+    return _own(schedule_id, sent)
+
+
+def _all_lost() -> int:
+    with session_scope() as db:
+        return db.scalar(select(func.count()).select_from(AgentOccurrence).where(AgentOccurrence.status == "lost"))
+
+
+def _recover(schedule_id, now: datetime | None = None) -> tuple[int, list[uuid.UUID]]:
+    """This schedule's occurrences closed as lost, and its occurrences sent again, by one recover() pass. The pass's own
+    return value must equal every occurrence it closed, whoever owns them."""
+    lost_before, all_before = sum(o.status == "lost" for o in _occurrences(schedule_id)), _all_lost()
+    sent: list[uuid.UUID] = []
+    closed = schedules.recover(get_settings(), sent.append, now)
+    assert closed == _all_lost() - all_before
+    lost = sum(o.status == "lost" for o in _occurrences(schedule_id)) - lost_before
+    return lost, _own(schedule_id, sent)
 
 
 # Times
@@ -214,7 +248,7 @@ def test_competing_dispatchers_make_one_occurrence(client, make_tenant, agent_on
     for t in threads:
         t.join()
     assert len(_occurrences(created["id"])) == 1
-    assert sent == [_occurrences(created["id"])[0].id]
+    assert _own(created["id"], sent) == [_occurrences(created["id"])[0].id]
     assert _schedule(created["id"]).next_run_at > datetime.now(UTC)
 
 
@@ -222,7 +256,7 @@ def test_one_time_can_only_ever_have_one_occurrence(client, make_tenant, agent_o
     _, h = make_tenant()
     created = _create(client, h)
     when = _make_due(created["id"])
-    assert len(_dispatch()) == 1
+    assert len(_dispatch(created["id"])) == 1
     with session_scope() as db:
         db.get(AgentSchedule, uuid.UUID(created["id"])).next_run_at = when
         db.execute(
@@ -230,7 +264,7 @@ def test_one_time_can_only_ever_have_one_occurrence(client, make_tenant, agent_o
             .where(AgentOccurrence.schedule_id == uuid.UUID(created["id"]))
             .values(status="succeeded")
         )
-    assert _dispatch() == []  # the same time again: the key refuses it
+    assert _dispatch(created["id"]) == []  # the same time again: the key refuses it
     assert len(_occurrences(created["id"])) == 1
 
 
@@ -245,14 +279,14 @@ def test_a_run_makes_a_real_job_in_a_new_conversation_with_the_schedules_grants(
     created = _create(client, h, granted_tools=["cancel_job"])
     settings = get_settings()
     first = _make_due(created["id"])
-    [occurrence_id] = _dispatch()
+    [occurrence_id] = _dispatch(created["id"])
     assert schedules.run_occurrence(settings, occurrence_id) == "succeeded"
     assert _occurrences(created["id"])[0].status == "succeeded"
     assert _occurrences(created["id"])[0].scheduled_for == first
     # Each time starts clean, so a schedule's prompt cannot grow into a costlier one.
     with session_scope() as db:
         db.get(AgentSchedule, uuid.UUID(created["id"])).next_run_at = datetime.now(UTC) - timedelta(seconds=5)
-    [second_id] = _dispatch()
+    [second_id] = _dispatch(created["id"])
     schedules.run_occurrence(settings, second_id)
     assert len(script.requests[2]["messages"]) == 1
     conversations = {o.conversation_id for o in _occurrences(created["id"])}
@@ -285,9 +319,9 @@ def test_a_previous_occurrence_still_open_skips_this_one(client, make_tenant, mo
     _, h = make_tenant()
     created = _create(client, h)
     _make_due(created["id"], 20)
-    assert len(_dispatch()) == 1
+    assert len(_dispatch(created["id"])) == 1
     _make_due(created["id"], 5)
-    assert _dispatch() == []
+    assert _dispatch(created["id"]) == []
     assert [o.status for o in _occurrences(created["id"])] == ["queued", "skipped"]
     assert script.requests == []
 
@@ -296,7 +330,7 @@ def test_missed_time_with_skip_makes_no_run(client, make_tenant, agent_on):  # n
     _, h = make_tenant()
     created = _create(client, h)
     _make_due(created["id"], 7200)
-    assert _dispatch() == []
+    assert _dispatch(created["id"]) == []
     [occurrence] = _occurrences(created["id"])
     assert occurrence.status == "missed"
     assert _schedule(created["id"]).next_run_at > datetime.now(UTC)
@@ -306,8 +340,8 @@ def test_missed_times_with_run_once_make_one_run(client, make_tenant, agent_on):
     _, h = make_tenant()
     created = _create(client, h, missed_policy="run_once")
     _make_due(created["id"], 7 * 86400)
-    assert len(_dispatch()) == 1
-    assert _dispatch() == []
+    assert len(_dispatch(created["id"])) == 1
+    assert _dispatch(created["id"]) == []
     [occurrence] = _occurrences(created["id"])
     assert occurrence.status == "queued"
     assert "late" in occurrence.detail
@@ -322,14 +356,14 @@ def test_pause_and_cancel_stop_dispatch_and_what_is_queued(client, make_tenant, 
     _, h = make_tenant()
     created = _create(client, h)
     _make_due(created["id"])
-    [queued] = _dispatch()
+    [queued] = _dispatch(created["id"])
     assert client.post(f"/v1/agent/schedules/{created['id']}/{action}", headers=h).status_code == 200
     assert schedules.run_occurrence(get_settings(), queued) == "not run"
     assert _occurrences(created["id"])[0].status == "cancelled"
     assert script.requests == []
     with session_scope() as db:
         db.get(AgentSchedule, uuid.UUID(created["id"])).next_run_at = datetime.now(UTC) - timedelta(seconds=5)
-    assert _dispatch() == []
+    assert _dispatch(created["id"]) == []
     assert len(_occurrences(created["id"])) == 1
 
 
@@ -341,7 +375,7 @@ def test_resume_starts_from_the_next_time_and_makes_nothing_up(client, make_tena
     resumed = client.post(f"/v1/agent/schedules/{created['id']}/resume", headers=h).json()
     assert resumed["status"] == "active"
     assert datetime.fromisoformat(resumed["next_run_at"]) > datetime.now(UTC)
-    assert _dispatch() == []
+    assert _dispatch(created["id"]) == []
 
 
 def test_a_cancelled_schedule_stays_cancelled(client, make_tenant, agent_on):  # noqa: F811
@@ -368,18 +402,13 @@ def test_a_lost_message_is_sent_again_then_given_up_on(client, make_tenant, agen
     _, h = make_tenant()
     created = _create(client, h)
     _make_due(created["id"])
-    [queued] = _dispatch()
-    settings = get_settings()
+    [queued] = _dispatch(created["id"])
     for expected_sends in (2, 3):
         _age_lease(created["id"])
-        sent: list[uuid.UUID] = []
-        assert schedules.recover(settings, sent.append) == 0
-        assert sent == [queued]
+        assert _recover(created["id"]) == (0, [queued])
         assert _occurrences(created["id"])[0].sends == expected_sends
     _age_lease(created["id"])
-    sent = []
-    assert schedules.recover(settings, sent.append) == 1
-    assert sent == []
+    assert _recover(created["id"]) == (1, [])
     [occurrence] = _occurrences(created["id"])
     assert occurrence.status == "lost"
     assert "no worker" in occurrence.detail
@@ -391,16 +420,16 @@ def test_a_run_that_lost_its_worker_is_closed_and_never_run_again(client, make_t
     tenant, h = make_tenant()
     created = _create(client, h)
     _make_due(created["id"])
-    [queued] = _dispatch()
+    [queued] = _dispatch(created["id"])
     settings = get_settings()
     # The worker dies after starting the run, before any answer.
     work = schedules._claim(settings, queued)
     run_id = schedules.runner.start_run(settings, uuid.UUID(tenant), work["conversation_id"], work["prompt"])
     with session_scope() as db:
         db.get(AgentOccurrence, queued).run_id = run_id
-    assert schedules.recover(settings, lambda _id: pytest.fail("a started run must not be sent again")) == 0  # lease ok
+    assert _recover(created["id"]) == (0, [])  # lease ok; a started run must not be sent again
     _age_lease(created["id"])
-    assert schedules.recover(settings, lambda _id: pytest.fail("a started run must not be sent again")) == 1
+    assert _recover(created["id"]) == (1, [])
     [occurrence] = _occurrences(created["id"])
     assert occurrence.status == "lost"
     assert "may have started paid work" in occurrence.detail
@@ -418,12 +447,12 @@ def test_the_schedule_goes_on_after_a_lost_run(client, make_tenant, model):  # n
     _, h = make_tenant()
     created = _create(client, h)
     _make_due(created["id"], 30)
-    [queued] = _dispatch()
+    [queued] = _dispatch(created["id"])
     schedules._claim(get_settings(), queued)
     _age_lease(created["id"])
-    schedules.recover(get_settings(), lambda _id: None)
+    _recover(created["id"])
     _make_due(created["id"], 5)
-    [following] = _dispatch()
+    [following] = _dispatch(created["id"])
     assert schedules.run_occurrence(get_settings(), following) == "succeeded"
     assert _schedule(created["id"]).consecutive_failures == 0
 
@@ -438,7 +467,7 @@ def test_an_empty_budget_pauses_the_schedule_with_its_reason_and_makes_no_call(c
     _, h = make_tenant()
     created = _create(client, h)
     _make_due(created["id"])
-    [queued] = _dispatch()
+    [queued] = _dispatch(created["id"])
     assert schedules.run_occurrence(get_settings(), queued) == "stopped"
     assert script.requests == []
     row = client.get(f"/v1/agent/schedules/{created['id']}", headers=h).json()
@@ -459,7 +488,7 @@ def test_repeated_failures_pause_the_schedule(client, make_tenant, model):  # no
     for i in range(3):
         assert _schedule(created["id"]).status == "active", i
         _make_due(created["id"], 5 + (3 - i))
-        [queued] = _dispatch()
+        [queued] = _dispatch(created["id"])
         assert schedules.run_occurrence(get_settings(), queued) == "failed"
     row = _schedule(created["id"])
     assert row.status == "paused"
@@ -471,7 +500,7 @@ def test_a_schedules_limits_only_lower_the_servers(client, make_tenant, model): 
     _, h = make_tenant()
     created = _create(client, h, max_paid_actions=0, max_usd_per_run=999)
     _make_due(created["id"])
-    [queued] = _dispatch()
+    [queued] = _dispatch(created["id"])
     settings = get_settings()
     capped = schedules._capped(settings, 999, 999)
     assert capped.agent_max_usd_per_run == settings.agent_max_usd_per_run
@@ -485,7 +514,7 @@ def test_a_low_spending_limit_stops_the_run_before_a_call(client, make_tenant, m
     tenant, h = make_tenant()
     created = _create(client, h, max_usd_per_run=0.000001)
     _make_due(created["id"])
-    [queued] = _dispatch()
+    [queued] = _dispatch(created["id"])
     assert schedules.run_occurrence(get_settings(), queued) == "stopped"
     assert script.requests == []
     with session_scope() as db:
