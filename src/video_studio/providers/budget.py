@@ -1732,4 +1732,18 @@ class FallbackMediaProvider:
                 exc,
                 self._secondary.name,
             )
-            return attempt(self._secondary)
+            result = attempt(self._secondary)
+            prov = getattr(result, "provenance", None)
+            if prov is not None and prov.fallback_from is None:
+                from dataclasses import replace as _dc_replace
+
+                result = _dc_replace(
+                    result,
+                    provenance=prov.model_copy(
+                        update={
+                            "fallback_from": self._primary.name,
+                            "fallback_reason": str(exc)[:300],
+                        }
+                    ),
+                )
+            return result

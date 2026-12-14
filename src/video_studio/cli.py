@@ -50,6 +50,7 @@ GROUP_MODULES: tuple[str, ...] = (
     "catalog",
     "renders",
     "render_templates",
+    "storyboard",
     "budget",
     "auth",
     "team",
@@ -84,7 +85,12 @@ GROUP_MODULES: tuple[str, ...] = (
     "avatars",
     "voice_studio",
     "self_avatars",
+    "music",
+    "link_imports",
+    "channel_studio",
+    "colab",
     "researched_scripts",
+    "director",
 )
 # fmt: on
 
@@ -2368,7 +2374,9 @@ def _register_groups(sub: argparse._SubParsersAction) -> None:
         importlib.import_module(f"video_studio.cli_{name}").register(sub)
     importlib.import_module("video_studio.cli_output").register(sub)
     importlib.import_module("video_studio.cli_core_extra").register(sub)
+    importlib.import_module("video_studio.cli_clip_sourcing").register(sub)
     importlib.import_module("video_studio.cli_custom_templates").register(sub)
+    importlib.import_module("video_studio.cli_style_from_url").register(sub)
     importlib.import_module("video_studio.cli_job_events").register(sub)
     importlib.import_module("video_studio.cli_chunk_bench").register(sub)
     importlib.import_module("video_studio.cli_opportunities").register(sub)

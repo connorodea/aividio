@@ -85,7 +85,7 @@ If the API returns an explicit structured `code` field, `error.code` preserves t
 
 ## REST-to-MCP Coverage Table
 
-The server registers **469 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
+The server registers **543 tools** (expanded from the original 46). Every REST route family in `src/video_studio/api.py` and `src/video_studio/*_api.py` is mapped below.
 
 ### Videos, Jobs, Scripts, Batches & Experiments
 
@@ -721,6 +721,115 @@ The server registers **469 tools** (expanded from the original 46). Every REST r
 | `GET /v1/intel/opportunities` | `list_opportunity_reports` | Covered |
 | `GET /v1/intel/opportunities/{report_id}` | `get_opportunity_report` | Covered |
 | `DELETE /v1/intel/opportunities/{report_id}` | `delete_opportunity_report` | Covered |
+
+### AI Music Generation (Commercial-Licensed)
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/music/models` | `list_music_models` | Covered |
+| `POST /v1/music/estimate` | `estimate_music` | Covered |
+| `POST /v1/music/tracks` | `generate_music_track` | Covered |
+| `GET /v1/music/tracks` | `list_music_tracks` | Covered |
+| `GET /v1/music/tracks/{track_id}` | `get_music_track` | Covered |
+| `GET /v1/music/tracks/{track_id}/audio` | `download_music_track` | Covered |
+| `POST /v1/music/tracks/{track_id}/save-to-library` | `save_music_track_to_library` | Covered |
+| `POST /v1/music/tracks/{track_id}/render` | `render_video_with_music_track` | Covered |
+| `DELETE /v1/music/tracks/{track_id}` | `delete_music_track` | Covered |
+
+### Owner-Attested YouTube & Social Link Imports
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/link-imports/platforms` | `list_link_import_platforms` | Covered |
+| `POST /v1/link-imports/inspect` | `inspect_link_import` | Covered |
+| `POST /v1/link-imports` | `create_link_import` | Covered |
+| `GET /v1/link-imports` | `list_link_imports` | Covered |
+| `GET /v1/link-imports/{import_id}` | `get_link_import` | Covered |
+| `GET /v1/link-imports/{import_id}/provenance` | `get_link_import_provenance` | Covered |
+| `POST /v1/link-imports/{import_id}/caption` | `caption_link_import` | Covered |
+| `DELETE /v1/link-imports/{import_id}` | `delete_link_import` | Covered |
+
+### Storyboard / Production Timeline
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `GET /v1/schemas/storyboard/1` | `get_storyboard_schema` | Covered |
+| `POST /v1/storyboards` | `create_storyboard` | Covered |
+| `POST /v1/storyboards/draft` | `draft_storyboard` | Covered |
+| `POST /v1/storyboards/import` | `import_storyboard` | Covered |
+| `GET /v1/storyboards` | `list_storyboards` | Covered |
+| `GET /v1/storyboards/{storyboard_id}` | `get_storyboard` | Covered |
+| `PATCH /v1/storyboards/{storyboard_id}` | `update_storyboard` | Covered |
+| `DELETE /v1/storyboards/{storyboard_id}` | `delete_storyboard` | Covered |
+| `POST /v1/storyboards/validate`, `POST /v1/storyboards/{storyboard_id}/validate` | `validate_storyboard` | Covered |
+| `POST /v1/storyboards/{storyboard_id}/approve` | `approve_storyboard` | Covered |
+| `POST /v1/storyboards/{storyboard_id}/compile` | `compile_storyboard` | Covered |
+| `POST /v1/storyboards/{storyboard_id}/render` | `render_storyboard` | Covered |
+| `GET /v1/storyboards/{storyboard_id}/export` | `export_storyboard` | Covered |
+
+### Internet Clip Sourcing & Fair-Use Guardrails
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `POST /v1/clips/sources/search` | `clip_sources_search` | Covered |
+| `POST /v1/clips/sources/fetch` | `clip_sources_fetch` | Covered |
+| `GET /v1/clips/sources` | `clip_sources_list` | Covered |
+| `GET /v1/clips/sources/{clip_id}` | `clip_source_get` | Covered |
+| `POST /v1/clips/sources/takedown` | `clip_sources_takedown` | Covered |
+| `GET /v1/clips/policy` | `clip_policy_get` | Covered |
+| `PUT /v1/clips/policy` | `clip_policy_update` | Covered |
+| `POST /v1/clips/validate` | `clip_guardrails_validate` | Covered |
+| `POST /v1/clips/plans` | `clip_plan_create` | Covered |
+| `POST /v1/clips/plans/realtime` | `clip_plan_realtime` | Covered |
+| `POST /v1/clips/plans/{plan_id}/approve` | `clip_plan_approve` | Covered |
+
+### Style from URL (Custom Templates from Reference Video URLs)
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `POST /v1/templates/from-url` | `create_template_from_url` | Covered |
+| `GET /v1/templates/from-url` | `list_templates_from_url` | Covered |
+| `GET /v1/templates/from-url/{style_job_id}` | `get_template_from_url` | Covered |
+| `GET /v1/templates/from-url/{style_job_id}/events` | `get_template_from_url_events` | Covered |
+| `GET /v1/templates/from-url/{style_job_id}/report` | `get_template_from_url_report` | Covered |
+| `PATCH /v1/templates/from-url/{style_job_id}` | `update_template_from_url` | Covered |
+| `POST /v1/templates/from-url/{style_job_id}/save` | `save_template_from_url` | Covered |
+| `POST /v1/templates/from-url/{style_job_id}/rerun` | `rerun_template_from_url` | Covered |
+| `DELETE /v1/templates/from-url/{style_job_id}` | `delete_template_from_url` | Covered |
+
+### Channel Studio & Owner-Only Colab GPU Compute
+
+| API route | MCP tool | Status |
+|---|---|---|
+| `POST /v1/channel-studio/wizard/research-niches` | `channel_studio_research_niches` | Covered |
+| `POST /v1/channel-studio/wizard/style-frame` | `channel_studio_style_frame` | Covered |
+| `POST /v1/channel-studio/wizard/voice-samples` | `channel_studio_voice_samples` | Covered |
+| `GET /v1/channel-studio/channels` | `list_channel_studios` | Covered |
+| `POST /v1/channel-studio/channels` | `create_channel_studio` | Covered |
+| `GET /v1/channel-studio/channels/{channel_id}` | `get_channel_studio` | Covered |
+| `POST /v1/channel-studio/channels/{channel_id}/art` | `generate_channel_studio_art` | Covered |
+| `POST /v1/channel-studio/channels/{channel_id}/episodes` | `create_channel_studio_episode` | Covered |
+| `POST /v1/channel-studio/channels/{channel_id}/batches` | `create_channel_studio_batch` | Covered |
+| `GET /v1/channel-studio/episodes` | `list_channel_studio_episodes` | Covered |
+| `POST /v1/channel-studio/episodes/{episode_id}/approve` | `approve_channel_studio_episode` | Covered |
+| `POST /v1/channel-studio/episodes/{episode_id}/packaging` | `generate_channel_studio_packaging` | Covered |
+| `POST /v1/channel-studio/episodes/{episode_id}/packaging/edit-region` | `edit_channel_studio_thumbnail_region` | Covered |
+| `GET /v1/colab/status` | `colab_status` | Covered |
+| `GET /v1/colab/models` | `list_colab_models` | Covered |
+| `POST /v1/colab/jobs/comfyui-image` | `run_colab_comfyui_image` | Covered (owner-only `VS_COLAB_ENABLED`) |
+| `GET /v1/colab/usage` | `colab_usage` | Covered |
+| `POST /v1/colab/sessions/{session_id}/disconnect` | `colab_disconnect_session` | Covered |
+
+### Agentic Director
+
+| REST Route | MCP Tool | Status |
+|---|---|---|
+| `POST /v1/director/runs` | `director_run` | Covered |
+| `GET /v1/director/runs` | `list_director_runs` | Covered |
+| `GET /v1/director/runs/{run_id}` | `director_status` | Covered |
+| `GET /v1/director/runs/{run_id}/events` | `director_events` | Covered |
+| `GET /v1/director/runs/{run_id}/log` | `director_log` | Covered |
+| `POST /v1/director/runs/{run_id}/approve` | `director_approve` | Covered |
 
 ### Intentionally Excluded Routes
 

@@ -130,9 +130,10 @@ def periodic_pass() -> None:
     except Exception:
         log.warning("upload expiry pass failed", exc_info=True)
     try:
-        from video_studio import reference_service
+        from video_studio import reference_service, style_from_url
 
         reference_service.sweep(get_settings())
+        style_from_url.sweep_expired_scratch(get_settings())
     except Exception:
         log.warning("reference media expiry pass failed", exc_info=True)
     try:

@@ -675,6 +675,104 @@ type JobVersions {
   versions: [JobVersion!]!
 }
 
+type LinkImportCaptionJob {
+  id: UUID!
+  topic: String!
+  template: String!
+  status: String!
+  progress: Float!
+  sourceUploadId: UUID
+  createdAt: DateTime!
+}
+
+type LinkImportInspectResult {
+  url: String!
+  platform: String!
+  downloader: String!
+  externalVideoId: String
+  ssrfChecked: Boolean!
+  rightsAttestationRequired: Boolean!
+  drmCircumventionAllowed: Boolean!
+  limits: LinkImportLimits!
+}
+
+type LinkImportLimits {
+  plan: String!
+  maxVideoBytes: Int!
+  maxVideoSeconds: Int!
+}
+
+type LinkImportPlatform {
+  id: String!
+  label: String!
+  hosts: [String!]!
+  downloader: String!
+  requiresRightsAttestation: Boolean!
+  drmCircumventionAllowed: Boolean!
+  notes: String!
+}
+
+type LinkImportPlatforms {
+  platforms: [LinkImportPlatform!]!
+  licenseBases: [String!]!
+  rightsAttestationRequired: Boolean!
+  drmCircumventionAllowed: Boolean!
+  ssrfGuardEnabled: Boolean!
+  limits: LinkImportLimits!
+}
+
+type LinkImportProvenance {
+  linkImportId: UUID!
+  uploadId: UUID
+  platform: String!
+  sourceUrl: String!
+  externalVideoId: String
+  sourceTitle: String
+  sourceAuthor: String
+  downloader: String!
+  drmChecked: Boolean!
+  rightsAttested: Boolean!
+  rightsStatement: String!
+  licenseBasis: String!
+  attestedBy: String!
+  attestedAt: DateTime!
+  attribution: String
+  sha256: String
+  sizeBytes: Int
+  durationMs: Int
+  provenance: JSON!
+}
+
+type LinkImportRecord {
+  id: UUID!
+  jobId: UUID
+  uploadId: UUID
+  projectId: UUID
+  platform: String!
+  sourceUrl: String!
+  externalVideoId: String
+  sourceTitle: String
+  sourceAuthor: String
+  filename: String
+  downloader: String!
+  rightsAttested: Boolean!
+  rightsStatement: String!
+  licenseBasis: String!
+  attestedBy: String!
+  attestedAt: DateTime!
+  attribution: String
+  provenance: JSON!
+  status: String!
+  error: String
+  sizeBytes: Int
+  durationMs: Int
+  width: Int
+  height: Int
+  sha256: String
+  createdAt: DateTime!
+  completedAt: DateTime
+}
+
 type LongformJob {
   id: UUID!
   topic: String!
@@ -793,6 +891,106 @@ type MotionGraphicsTemplate {
   example: JSON!
 }
 
+type MusicDeleteResult {
+  deleted: Boolean!
+  trackId: String!
+}
+
+type MusicEstimate {
+  modelId: String!
+  provider: String!
+  upstreamModel: String!
+  commercialUsePermitted: Boolean!
+  licenseId: String!
+  licenseSummary: String!
+  licenseDoc: String!
+  prompt: String!
+  mood: String!
+  genre: String!
+  bpm: Int!
+  durationS: Int!
+  instrumental: Boolean!
+  paid: Boolean!
+  requiresApproval: Boolean!
+  configured: Boolean!
+  configReason: String
+  unitPriceUsd: Float
+  estimatedUsd: Float
+  priceReason: String
+  maxUsdPerTrack: Float!
+  plan: String!
+  monthlyTracksUsed: Int!
+  monthlyTracksLimit: Int!
+  remainingTracks: Int!
+}
+
+type MusicModel {
+  id: String!
+  name: String!
+  provider: String!
+  upstreamModel: String!
+  commercialUsePermitted: Boolean!
+  licenseId: String!
+  licenseSummary: String!
+  licenseDoc: String!
+  paid: Boolean!
+  unit: String!
+  unitPriceUsd: Float
+  priceEnvVar: String
+  priceReason: String
+  configured: Boolean!
+  configReason: String
+  minDurationS: Int!
+  maxDurationS: Int!
+  instrumentalOnly: Boolean!
+  supportsSeed: Boolean!
+  supportsBpm: Boolean!
+  description: String!
+}
+
+type MusicModelsCatalog {
+  models: [MusicModel!]!
+  blockedNonCommercialModels: [String!]!
+  licenseDoc: String!
+  copyrightPolicy: String!
+  plan: String!
+  maxDurationS: Int!
+  monthlyTracksUsed: Int!
+  monthlyTracksLimit: Int!
+  remainingTracks: Int!
+}
+
+type MusicTrack {
+  id: String!
+  tenantId: String!
+  title: String!
+  prompt: String!
+  modelId: String!
+  provider: String!
+  upstreamModel: String!
+  mood: String!
+  genre: String!
+  bpm: Int!
+  seed: Int!
+  instrumental: Boolean!
+  durationMs: Int!
+  sampleRate: Int!
+  channels: Int!
+  audioCodec: String!
+  contentType: String!
+  sizeBytes: Int!
+  sha256: String!
+  objectKey: String!
+  commercialUsePermitted: Boolean!
+  licenseId: String!
+  licenseSummary: String!
+  provenance: JSON!
+  costUsd: Float!
+  reservationId: String
+  mediaId: String
+  createdAt: String!
+}
+
 type MusicVideoProject {
   id: UUID!
   title: String!
@@ -886,6 +1084,23 @@ type Mutation {
   deleteVoiceChangeRun(runId: UUID!): Boolean!
   deleteSelfAvatar(id: UUID!): SelfAvatarDeletionReceipt!
   deleteSelfAvatarRender(avatarId: UUID!, renderId: UUID!): SelfAvatarRenderDeletionReceipt!
+
+  """Dry-run estimate for an AI music generation request."""
+  estimateMusic(prompt: String!, modelId: String! = "procedural-music-v1", durationS: Int! = 15, mood: String! = "upbeat", genre: String! = "electronic", bpm: Int = null, instrumental: Boolean! = true): MusicEstimate!
+
+  """Generate a commercial-licensed original instrumental AI music track."""
+  generateMusicTrack(prompt: String!, title: String = null, modelId: String! = "procedural-music-v1", durationS: Int! = 15, mood: String! = "upbeat", genre: String! = "electronic", bpm: Int = null, seed: Int = null, instrumental: Boolean! = true, approvePaid: Boolean! = false, saveToLibrary: Boolean! = true, idempotencyKey: String = null): MusicTrack!
+
+  """Delete an owned AI music track and its stored bytes."""
+  deleteMusicTrack(trackId: UUID!): MusicDeleteResult!
+  inspectLinkImport(url: String!): LinkImportInspectResult!
+  createLinkImport(url: String!, rightsAttested: Boolean!, rightsStatement: String!, attestedBy: String!, licenseBasis: String! = "owner", attestedAt: DateTime = null, attribution: String = null, filename: String = null, createProject: Boolean! = false, name: String = null, folder: String! = "/", idempotencyKey: String = null): LinkImportRecord!
+  captionLinkImport(id: UUID!, style: String = null, aspect: String = null, idempotencyKey: String = null): LinkImportCaptionJob!
+  deleteLinkImport(id: UUID!): Boolean!
+  draftStoryboard(title: String!, brief: String = null, script: String = null, captionStyle: String! = "bounce"): StoryboardGql!
+  approveStoryboard(id: UUID!, notes: String! = "", contentHash: String = null): StoryboardGql!
+  compileStoryboard(id: UUID!, seed: Int! = 0): StoryboardCompileGql!
+  deleteStoryboard(id: UUID!): Boolean!
   upsertRetentionFormatSpec(formatKey: String!, hookWindowS: Float!, openingSegmentWindowS: Float = null, description: String! = "", specMetadata: JSON = null): RetentionFormatSpecRecord!
   deleteRetentionFormatSpec(formatKey: String!): Boolean!
   mapRetentionTimeline(input: JSON!): RetentionTimelineSnapshot!
@@ -1270,6 +1485,21 @@ type Query {
   selfAvatarConsent(avatarId: UUID!): SelfAvatarConsent!
   selfAvatarRenders(avatarId: UUID!, limit: Int! = 50): [SelfAvatarRenderItem!]!
   selfAvatarRender(avatarId: UUID!, renderId: UUID!): SelfAvatarRenderItem!
+
+  """List verified commercial-use AI music models and tenant quota state."""
+  musicModels: MusicModelsCatalog!
+
+  """List generated AI music tracks for the authenticated tenant."""
+  musicTracks(modelId: String = null, mood: String = null, genre: String = null, q: String = null, limit: Int! = 50, offset: Int! = 0): [MusicTrack!]!
+
+  """Inspect one owned AI music track (404 for another tenant's track)."""
+  musicTrack(trackId: UUID!): MusicTrack!
+  linkImportPlatforms: LinkImportPlatforms!
+  linkImports(status: String = null, platform: String = null, limit: Int! = 50): [LinkImportRecord!]!
+  linkImport(id: UUID!): LinkImportRecord!
+  linkImportProvenance(id: UUID!): LinkImportProvenance!
+  storyboard(id: UUID!): StoryboardGql!
+  storyboards(limit: Int! = 50): [StoryboardGql!]!
   retentionTimelineDefinitions: RetentionTimelineDefinitionsResult!
   retentionFormatSpecs: RetentionFormatSpecListResult!
   retentionFormatSpec(formatKey: String!): RetentionFormatSpecRecord!
@@ -1728,6 +1958,34 @@ type StockAvatar {
   isRealPerson: Boolean!
   requiresConsent: Boolean!
   palette: JSON!
+}
+
+type StoryboardCompileGql {
+  storyboardId: UUID!
+  revision: Int!
+  contentHash: String!
+  renderSpec: JSON!
+  renderSpecValid: Boolean!
+  warnings: [String!]!
+}
+
+type StoryboardGql {
+  id: UUID!
+  title: String!
+  schemaVersion: String!
+  status: String!
+  revision: Int!
+  contentHash: String!
+  approved: Boolean!
+  approvedContentHash: String
+  approvedAt: DateTime
+  approvedBy: String
+  approvalNotes: String
+  latestRenderJobId: UUID
+  storyboard: JSON!
+  compiledRenderSpec: JSON
+  createdAt: DateTime!
+  updatedAt: DateTime!
 }
 
 type StructureRubric {

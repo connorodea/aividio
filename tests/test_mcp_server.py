@@ -420,6 +420,83 @@ SELF_AVATAR_TOOLS = {
     "get_opportunity_report",
     "delete_opportunity_report",
 }
+MUSIC_GEN_TOOLS = {
+    "list_music_models",
+    "estimate_music",
+    "generate_music_track",
+    "list_music_tracks",
+    "get_music_track",
+    "download_music_track",
+    "save_music_track_to_library",
+    "render_video_with_music_track",
+    "delete_music_track",
+}
+LINK_IMPORT_TOOLS = {
+    "list_link_import_platforms",
+    "inspect_link_import",
+    "create_link_import",
+    "list_link_imports",
+    "get_link_import",
+    "get_link_import_provenance",
+    "caption_link_import",
+    "delete_link_import",
+}
+STORYBOARD_TOOLS = {
+    "get_storyboard_schema",
+    "create_storyboard",
+    "draft_storyboard",
+    "import_storyboard",
+    "list_storyboards",
+    "get_storyboard",
+    "update_storyboard",
+    "delete_storyboard",
+    "validate_storyboard",
+    "approve_storyboard",
+    "compile_storyboard",
+    "render_storyboard",
+    "export_storyboard",
+}
+CLIP_SOURCING_TOOLS = {
+    "clip_sources_search",
+    "clip_sources_fetch",
+    "clip_sources_list",
+    "clip_source_get",
+    "clip_sources_takedown",
+    "clip_policy_get",
+    "clip_policy_update",
+    "clip_guardrails_validate",
+    "clip_plan_create",
+    "clip_plan_realtime",
+    "clip_plan_approve",
+}
+STYLE_FROM_URL_TOOLS = {
+    "create_template_from_url",
+    "list_templates_from_url",
+    "get_template_from_url",
+    "get_template_from_url_events",
+    "get_template_from_url_report",
+    "update_template_from_url",
+    "save_template_from_url",
+    "rerun_template_from_url",
+    "delete_template_from_url",
+}
+CHANNEL_STUDIO_TOOLS = {
+    "channel_studio_research_niches", "channel_studio_style_frame", "channel_studio_voice_samples",
+    "list_channel_studios", "create_channel_studio", "get_channel_studio", "generate_channel_studio_art",
+    "create_channel_studio_episode", "create_channel_studio_batch", "list_channel_studio_episodes",
+    "approve_channel_studio_episode", "generate_channel_studio_packaging", "edit_channel_studio_thumbnail_region",
+}  # fmt: skip
+COLAB_TOOLS = {
+    "colab_status", "list_colab_models", "run_colab_comfyui_image", "colab_usage", "colab_disconnect_session",
+}  # fmt: skip
+DIRECTOR_TOOLS = {
+    "director_run",
+    "list_director_runs",
+    "director_status",
+    "director_events",
+    "director_log",
+    "director_approve",
+}
 TOOLS = (
     VIDEO_TOOLS
     | DRAFT_AND_UPLOAD_TOOLS
@@ -461,6 +538,14 @@ TOOLS = (
     | AVATAR_TOOLS
     | VOICE_STUDIO_TOOLS
     | SELF_AVATAR_TOOLS
+    | MUSIC_GEN_TOOLS
+    | LINK_IMPORT_TOOLS
+    | STORYBOARD_TOOLS
+    | CLIP_SOURCING_TOOLS
+    | STYLE_FROM_URL_TOOLS
+    | CHANNEL_STUDIO_TOOLS
+    | COLAB_TOOLS
+    | DIRECTOR_TOOLS
 )
 
 

@@ -193,13 +193,162 @@ def match_reference(reference: Sequence[str], recognised: Sequence[str]) -> dict
     }
 
 
-def align_cues(
+def _distribute_span(tokens: Sequence[str], start_ms: int, end_ms: int) -> list[tuple[str, int, int]]:
+    """Distribute `[start_ms, end_ms]` across `tokens` proportionally by alphanumeric character weight."""
+    if not tokens:
+        return []
+    span = max(len(tokens), end_ms - start_ms)
+    weights = [max(1, len(_word_key(tok))) for tok in tokens]
+    total = sum(weights)
+    out: list[tuple[str, int, int]] = []
+    acc = 0
+    cursor = start_ms
+    for idx, (tok, weight) in enumerate(zip(tokens, weights, strict=True)):
+        acc += weight
+        if idx == len(tokens) - 1:
+            nxt = max(cursor + 1, start_ms + span)
+        else:
+            remaining = len(tokens) - idx - 1
+            raw_end = start_ms + round(span * acc / total)
+            nxt = max(cursor + 1, min(start_ms + span - remaining, raw_end))
+        out.append((tok, cursor, nxt))
+        cursor = nxt
+    return out
+
+
+def forced_align_words(
+    reference: Sequence[str],
+    recognised: Sequence[Word],
+    span_start: int,
+    span_end: int,
+) -> list[tuple[str, int, int]]:
+    """Forced-align ASR word timestamps onto ground-truth script tokens.
+
+    Preserves 100% of ground-truth spelling, numbers, and punctuation (`"open truss"`, `"In 1940"`,
+    `"42 mph"`) while anchoring timings to Whisper's recognized word boundaries.
+    """
+    ref = list(reference)
+    if not ref:
+        return []
+    if not recognised:
+        return _distribute_span(ref, span_start, max(span_start + len(ref), span_end))
+
+    ref_keys = [_word_key(w) for w in ref]
+    asr_keys = [_word_key(w.text) for w in recognised]
+    matcher = SequenceMatcher(None, ref_keys, asr_keys, autojunk=False)
+    opcodes = matcher.get_opcodes()
+
+    # Map each reference token index to (start_ms, end_ms) or None when deleted by ASR.
+    slots: list[tuple[int, int] | None] = [None] * len(ref)
+    for tag, i1, i2, j1, j2 in opcodes:
+        if tag == "equal":
+            for offset in range(i2 - i1):
+                w = recognised[j1 + offset]
+                slots[i1 + offset] = (w.start_ms, w.end_ms)
+        elif tag == "replace":
+            seg_start = recognised[j1].start_ms
+            seg_end = recognised[j2 - 1].end_ms
+            distributed = _distribute_span(ref[i1:i2], seg_start, max(seg_start + (i2 - i1), seg_end))
+            for offset, (_, s_ms, e_ms) in enumerate(distributed):
+                slots[i1 + offset] = (s_ms, e_ms)
+
+    # Interpolate any ASR-dropped reference tokens cleanly between neighboring anchors.
+    idx = 0
+    while idx < len(ref):
+        if slots[idx] is not None:
+            idx += 1
+            continue
+        run_start = idx
+        while idx < len(ref) and slots[idx] is None:
+            idx += 1
+        run_end = idx
+        run_tokens = ref[run_start:run_end]
+        left_ms = slots[run_start - 1][1] if run_start > 0 and slots[run_start - 1] is not None else span_start
+        right_ms = slots[run_end][0] if run_end < len(ref) and slots[run_end] is not None else span_end
+
+        if right_ms - left_ms < len(run_tokens) * 30:
+            # Tight gap (e.g. dropped leading word "In" right at span_start): carve proportional time from neighbor.
+            if run_end < len(ref) and slots[run_end] is not None:
+                nxt_start, nxt_end = slots[run_end]
+                avail = max(len(run_tokens) + 1, nxt_end - left_ms)
+                combined = _distribute_span([*run_tokens, ref[run_end]], left_ms, left_ms + avail)
+                for off, (_, s_ms, e_ms) in enumerate(combined[:-1]):
+                    slots[run_start + off] = (s_ms, e_ms)
+                slots[run_end] = (combined[-1][1], combined[-1][2])
+                continue
+            if run_start > 0 and slots[run_start - 1] is not None:
+                prev_start, _prev_end = slots[run_start - 1]
+                avail = max(len(run_tokens) + 1, max(right_ms, span_end) - prev_start)
+                combined = _distribute_span([ref[run_start - 1], *run_tokens], prev_start, prev_start + avail)
+                slots[run_start - 1] = (combined[0][1], combined[0][2])
+                for off, (_, s_ms, e_ms) in enumerate(combined[1:]):
+                    slots[run_start + off] = (s_ms, e_ms)
+                continue
+
+        distributed = _distribute_span(run_tokens, left_ms, max(left_ms + len(run_tokens), right_ms))
+        for off, (_, s_ms, e_ms) in enumerate(distributed):
+            slots[run_start + off] = (s_ms, e_ms)
+
+    # Clamp monotonically into [span_start, span_end].
+    clamped: list[tuple[str, int, int]] = []
+    cursor = span_start
+    total_tokens = len(ref)
+    for pos, (tok, slot) in enumerate(zip(ref, slots, strict=True)):
+        assert slot is not None
+        remaining = total_tokens - pos - 1
+        max_start = max(cursor, span_end - remaining - 1)
+        s_ms = min(max(slot[0], cursor, span_start), max_start)
+        e_ms = min(max(slot[1], s_ms + 1), max(s_ms + 1, span_end - remaining))
+        clamped.append((tok, s_ms, e_ms))
+        cursor = e_ms
+    return clamped
+
+
+def forced_align_cues(
     sentences: list[str],
     spans: list[tuple[int, int]],
     words: list[Word],
     max_words: int,
 ) -> list[Cue]:
-    """Use speech timestamps and text, with reference spelling for verified matches."""
+    """Build word-timed cues using ground-truth script spelling aligned to ASR word timestamps."""
+    if len(sentences) != len(spans):
+        raise ValueError("sentences and spans must have equal length")
+    if max_words < 1:
+        raise ValueError("max_words must be >= 1")
+
+    cues: list[Cue] = []
+    prev_end = 0
+    for sentence, (span_start, span_end) in zip(sentences, spans, strict=True):
+        ref = reference_words(sentence)
+        if not ref:
+            continue
+        recognised = [word for word in words if 2 * span_start <= word.start_ms + word.end_ms < 2 * span_end]
+        aligned = forced_align_words(ref, recognised, max(span_start, prev_end), span_end)
+        timed: list[tuple[str, int, int]] = []
+        for text, start, end in aligned:
+            start = max(start, span_start, prev_end)
+            end = min(max(end, start + 1), max(start + 1, span_end))
+            if timed and (len(timed) == max_words or start - prev_end >= CAPTION_GAP_MS):
+                cues.append(_timed_cue(timed))
+                timed.clear()
+            timed.append((text, start, end))
+            prev_end = end
+        if timed:
+            cues.append(_timed_cue(timed))
+    return cues
+
+
+def align_cues(
+    sentences: list[str],
+    spans: list[tuple[int, int]],
+    words: list[Word],
+    max_words: int,
+    *,
+    force_reference: bool = False,
+) -> list[Cue]:
+    """Use speech timestamps and text, with reference spelling for verified matches (or forced alignment)."""
+    if force_reference:
+        return forced_align_cues(sentences, spans, words, max_words)
     if len(sentences) != len(spans):
         raise ValueError("sentences and spans must have equal length")
     if max_words < 1:

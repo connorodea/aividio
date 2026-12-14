@@ -933,6 +933,15 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("get_gallery_remix", {}, "remix_id"),
         ("update_gallery_remix", {"title": "Updated"}, "remix_id"),
         ("delete_gallery_remix", {}, "remix_id"),
+        # Style from URL
+        ("get_template_from_url", {}, "style_job_id"),
+        ("get_template_from_url_events", {}, "style_job_id"),
+        ("get_template_from_url_report", {}, "style_job_id"),
+        ("update_template_from_url", {"updates": {"name": "Updated"}}, "style_job_id"),
+        ("save_template_from_url", {}, "style_job_id"),
+        ("save_template_from_url", {"style_job_id": valid_uuid}, "template_id"),
+        ("rerun_template_from_url", {}, "style_job_id"),
+        ("delete_template_from_url", {}, "style_job_id"),
         ("render_gallery_remix", {}, "remix_id"),
         ("get_gallery_remix_verify", {}, "remix_id"),
         # Trend & idea research (Intel)
@@ -941,6 +950,11 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("delete_trend_report", {}, "report_id"),
         ("get_outlier_report", {}, "report_id"),
         ("delete_outlier_report", {}, "report_id"),
+        ("profile_reference", {}, "upload_id"),
+        ("get_reference_profile", {}, "profile_id"),
+        ("delete_reference_profile", {}, "profile_id"),
+        ("analyze_reference_format", {}, "reference_profile_id"),
+        ("get_format_profile", {}, "profile_id"),
         (
             "rank_opportunities",
             {
@@ -1074,9 +1088,55 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ),
         ("get_voice_change", {}, "run_id"),
         ("delete_voice_change", {}, "run_id"),
+        # Owner-attested YouTube & social link imports (VS-09-007)
+        ("get_link_import", {}, "import_id"),
+        ("get_link_import_provenance", {}, "import_id"),
+        ("caption_link_import", {}, "import_id"),
+        ("delete_link_import", {}, "import_id"),
+        # Storyboard / Production Timeline (VS-13-015)
+        ("get_storyboard", {}, "storyboard_id"),
+        ("update_storyboard", {"patch": {"title": "Updated"}}, "storyboard_id"),
+        ("delete_storyboard", {}, "storyboard_id"),
+        ("validate_storyboard", {}, "storyboard_id"),
+        ("approve_storyboard", {"notes": "ok"}, "storyboard_id"),
+        ("compile_storyboard", {}, "storyboard_id"),
+        ("render_storyboard", {}, "storyboard_id"),
+        ("export_storyboard", {"fmt": "md"}, "storyboard_id"),
+        # Internet clip sourcing & fair-use guardrails
+        ("clip_source_get", {}, "clip_id"),
+        ("clip_sources_takedown", {"reason": "Rights request"}, "clip_id"),
+        ("clip_plan_realtime", {}, "trend_report_id"),
+        ("clip_plan_approve", {"content_hash": valid_sha}, "plan_id"),
+        # Channel Studio & owner-only Colab GPU compute
+        (
+            "create_channel_studio",
+            {"slug": "animal-facts", "name": "Animal Facts", "niche": "animal facts"},
+            "style_frame_id",
+        ),
+        ("get_channel_studio", {}, "channel_id"),
+        ("generate_channel_studio_art", {}, "channel_id"),
+        ("create_channel_studio_episode", {"topic": "Axolotl"}, "channel_id"),
+        ("create_channel_studio_batch", {"topics": ["Axolotl"]}, "channel_id"),
+        ("list_channel_studio_episodes", {}, "channel_id"),
+        ("approve_channel_studio_episode", {}, "episode_id"),
+        ("generate_channel_studio_packaging", {}, "episode_id"),
+        ("edit_channel_studio_thumbnail_region", {"instruction": "brighten leg"}, "episode_id"),
+        ("colab_disconnect_session", {}, "session_id"),
         ("get_researched_script", {}, "run_id"),
         ("delete_researched_script", {}, "run_id"),
         ("render_researched_script", {}, "run_id"),
+        # AI music generation (VS-10-007)
+        ("get_music_track", {}, "track_id"),
+        ("download_music_track", {"dest_path": str(tmp_path / "music.wav")}, "track_id"),
+        ("save_music_track_to_library", {}, "track_id"),
+        ("render_video_with_music_track", {"topic": "Ocean tides"}, "track_id"),
+        ("delete_music_track", {}, "track_id"),
+        # Agentic Director (VS-16-008)
+        ("director_run", {"brief": "Why the U.S. House has 435 seats"}, "channel_id"),
+        ("director_status", {}, "run_id"),
+        ("director_events", {}, "run_id"),
+        ("director_log", {}, "run_id"),
+        ("director_approve", {"decision": "approve"}, "run_id"),
     ]
 
     # Ensure every tool in mcp_server.py that calls project() or any path-parameterized validator is covered.
@@ -1232,3 +1292,26 @@ def test_model3d_eval_out_dir_saves_only_fixed_artifact_names(tmp_path):
     body = _json(_call(server, "model3d_eval", pipe_source="a = box(1,1,1)", out_dir=str(out_dir)))
     assert body["saved"] == {"glb": str(out_dir.resolve() / "model.glb")}
     assert (out_dir / "model.glb").read_bytes() == b"glTF"
+
+
+def test_agentic_director_mcp_tools_parity():
+    rid = "11111111-1111-4111-8111-111111111111"
+    api = mock.Mock()
+    api.director_run_create.return_value = {"id": rid, "status": "awaiting_approval"}
+    api.director_runs.return_value = [{"id": rid, "status": "awaiting_approval"}]
+    api.director_run_status.return_value = {"id": rid, "status": "awaiting_approval"}
+    api.director_run_events.return_value = [{"id": 1, "event_type": "director.started"}]
+    api.director_run_log.return_value = {"run_id": rid, "total_cost_usd": 0.1}
+    api.director_run_approve.return_value = {"id": rid, "status": "approved"}
+
+    server = build_server(lambda: api)
+    assert (
+        _json(_call(server, "director_run", brief="Why the House is frozen at 435 seats", format="16:9"))["id"] == rid
+    )
+    assert _json_list(_call(server, "list_director_runs"))[0]["id"] == rid
+    assert _json(_call(server, "director_status", run_id=rid))["status"] == "awaiting_approval"
+    assert _json_list(_call(server, "director_events", run_id=rid))[0]["event_type"] == "director.started"
+    assert _json(_call(server, "director_log", run_id=rid))["total_cost_usd"] == 0.1
+    assert _json(_call(server, "director_approve", run_id=rid, decision="approve", note="Ship"))["status"] == "approved"
+    # Invalid format rejected before HTTP
+    assert _err(_call(server, "director_run", brief="Test brief", format="4:3"))["code"] == "invalid_input"

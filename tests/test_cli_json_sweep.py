@@ -790,6 +790,60 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
             200,
             json={"template": "bold", "confidence": "high", "reason": "wins", "scores": {}},
         )
+    if path == "/v1/templates/from-url":
+        style_row = {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "platform": "youtube",
+            "status": "succeeded",
+            "completeness": "full",
+            "current_stage": "preview",
+            "progress": 1.0,
+            "stages": {},
+            "template_draft": {"id": "from-url-draft", "name": "From URL Draft"},
+            "saved_template_id": None,
+        }
+        return httpx.Response(200 if method == "GET" else 202, json=[style_row] if method == "GET" else style_row)
+    if path.startswith("/v1/templates/from-url/"):
+        if path.endswith("/preview.png"):
+            return httpx.Response(200, content=b"\x89PNG\r\n\x1a\n", headers={"content-type": "image/png"})
+        if path.endswith("/sample.mp4"):
+            return httpx.Response(200, content=b"\x00\x00\x00\x18ftypmp42", headers={"content-type": "video/mp4"})
+        if path.endswith("/events"):
+            return httpx.Response(
+                200,
+                json={"id": "11111111-1111-4111-8111-111111111111", "status": "succeeded", "events": []},
+            )
+        if path.endswith("/report"):
+            return httpx.Response(
+                200,
+                json={
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "completeness": "full",
+                    "report_markdown": "# Style Report\n",
+                    "field_citations": [],
+                },
+            )
+        if path.endswith("/save"):
+            return httpx.Response(
+                201,
+                json={
+                    "style_job_id": "11111111-1111-4111-8111-111111111111",
+                    "saved_template_id": "my-look",
+                    "template": {"id": "my-look"},
+                },
+            )
+        return httpx.Response(
+            202 if path.endswith("/rerun") else 200,
+            json={
+                "id": "11111111-1111-4111-8111-111111111111",
+                "job_id": "22222222-2222-4222-8222-222222222222",
+                "status": "succeeded",
+                "completeness": "full",
+                "template_draft": {"id": "from-url-draft", "name": "From URL Draft"},
+            },
+        )
     if path == "/v1/templates":
         tpl = {
             "id": "bold",
@@ -1800,6 +1854,145 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json={"deleted": True, "id": clip["id"]})
         return httpx.Response(200, json=clip)
 
+    if path.startswith("/v1/channel-studio/"):
+        ch = {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "slug": "animal-facts",
+            "name": "Animal Facts",
+            "niche": "animal facts",
+            "narrator_voice": "af_bella",
+            "aspect": "vertical",
+        }
+        ep = {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "channel_id": ch["id"],
+            "episode_number": 1,
+            "topic": "Axolotl",
+            "title": "Axolotl",
+            "status": "awaiting_approval",
+            "approval_status": "pending",
+            "publish_authorized": False,
+        }
+        bat = {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "channel_id": ch["id"],
+            "name": "Batch 1",
+            "topics": ["Axolotl"],
+            "episode_ids": [ep["id"]],
+            "episode_count": 1,
+            "status": "completed",
+        }
+        if path == "/v1/channel-studio/wizard/research-niches":
+            return httpx.Response(200, json={"recommended_niche": "animal facts", "candidates": []})
+        if path == "/v1/channel-studio/wizard/style-frame":
+            return httpx.Response(201, json={"style_frame_id": "44444444-4444-4444-8444-444444444444"})
+        if path == "/v1/channel-studio/wizard/voice-samples":
+            return httpx.Response(201, json={"niche": "animal facts", "samples": []})
+        if path == "/v1/channel-studio/channels":
+            return httpx.Response(200 if method == "GET" else 201, json=[ch] if method == "GET" else ch)
+        if path.endswith("/art"):
+            return httpx.Response(
+                201, json={"channel_id": ch["id"], "profile": {"width": 800}, "banner": {"width": 2560}}
+            )
+        if path.endswith("/episodes") and method == "POST":
+            return httpx.Response(201, json=ep)
+        if path == "/v1/channel-studio/episodes":
+            return httpx.Response(200, json=[ep])
+        if "/files/" in path:
+            return httpx.Response(200, content=b"\x00\x00\x00\x18ftypmp42", headers={"content-type": "video/mp4"})
+        if path.endswith("/approve") or path.endswith("/reject"):
+            return httpx.Response(200, json=ep)
+        if path.endswith("/packaging"):
+            return httpx.Response(201, json={"recommended_thumbnail_index": 0, "thumbnails": []})
+        if path.endswith("/edit-region"):
+            return httpx.Response(200, json={"episode_id": ep["id"], "edit": {"outside_untouched": True}})
+        if path == "/v1/channel-studio/thumbnails/legibility":
+            return httpx.Response(200, json={"overall_score": 82.0, "passed": True})
+        if path.endswith("/batches") and method == "POST":
+            return httpx.Response(201, json={**bat, "episodes": [ep]})
+        if path == "/v1/channel-studio/batches":
+            return httpx.Response(200, json=[bat])
+        if path.startswith("/v1/channel-studio/batches/"):
+            return httpx.Response(200, json=bat)
+        if path.startswith("/v1/channel-studio/episodes/"):
+            return httpx.Response(200, json=ep)
+        if method == "DELETE":
+            return httpx.Response(200, json={"id": ch["id"], "deleted": True})
+        return httpx.Response(200, json=ch)
+
+    if path.startswith("/v1/colab/"):
+        cjob = {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "kind": "comfyui_image",
+            "model_id": "flux.1-schnell",
+            "model_license": "Apache-2.0",
+            "gpu_tier": "L4",
+            "session_id": "colab-l4-abc123",
+            "status": "succeeded",
+            "runtime_disconnected": True,
+            "compute_units_used": 0.016,
+        }
+        if path == "/v1/colab/status":
+            return httpx.Response(200, json={"enabled": True, "intended_use": "owner_internal_rd_only"})
+        if path == "/v1/colab/models":
+            return httpx.Response(200, json={"models": [{"id": "flux.1-schnell", "spdx_license": "Apache-2.0"}]})
+        if path == "/v1/colab/usage":
+            return httpx.Response(200, json={"total_jobs": 1, "total_compute_units": 0.016})
+        if path == "/v1/colab/jobs":
+            return httpx.Response(200, json=[cjob])
+        if path.endswith("/disconnect"):
+            return httpx.Response(200, json={"session_id": "colab-l4-abc123", "disconnected": True})
+        return httpx.Response(201 if method == "POST" else 200, json=cjob)
+
+    if path == "/v1/director/runs" or path.startswith("/v1/director/runs/"):
+        run_id = "11111111-1111-4111-8111-111111111111"
+        run = {
+            "id": run_id,
+            "brief": "Why the U.S. House has been frozen at 435 seats since 1929",
+            "format": "16:9",
+            "target_duration_s": 300,
+            "channel_id": None,
+            "model": "anthropic/claude-opus-5.5",
+            "budget_usd": 10.0,
+            "spent_usd": 0.15,
+            "status": "awaiting_approval",
+            "stage": "approval",
+            "progress": 0.95,
+            "task_list": [],
+            "style_frame": {"name": "Editorial Engraving"},
+            "artifact_manifest": {"SOURCES.md": f"/v1/director/runs/{run_id}/files/SOURCES.md"},
+            "approval_note": None,
+            "approved_at": None,
+            "error": None,
+            "created_at": "2026-12-13T00:00:00Z",
+            "started_at": "2026-12-13T00:00:01Z",
+            "finished_at": None,
+            "updated_at": "2026-12-13T00:05:00Z",
+        }
+        if path == "/v1/director/runs":
+            return httpx.Response(200 if method == "GET" else 201, json=[run] if method == "GET" else run)
+        if path.endswith("/events"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 1,
+                        "run_id": run_id,
+                        "event_type": "director.started",
+                        "stage": "plan",
+                        "payload": {},
+                        "created_at": "2026-12-13T00:00:01Z",
+                    }
+                ],
+            )
+        if path.endswith("/log"):
+            return httpx.Response(200, json={"run_id": run_id, "cost_log": [], "not_verified": []})
+        if path.endswith("/approve"):
+            return httpx.Response(200, json={**run, "status": "approved"})
+        if "/files/" in path:
+            return httpx.Response(200, content=b"# Sources\n", headers={"content-type": "text/markdown"})
+        return httpx.Response(200, json=run)
+
     if path == "/v1/brand-kits":
         bk = {
             "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -1850,6 +2043,131 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
                 "updated_at": "2026-12-10T00:00:00Z",
             },
         )
+    if path == "/v1/music/models":
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "id": "procedural-music-v1",
+                        "name": "Procedural Synth v1",
+                        "provider": "procedural",
+                        "upstream_model": "video-studio/procedural-music-v1",
+                        "commercial_use_permitted": True,
+                        "license_id": "video-studio-original-commercial-royalty-free",
+                        "license_summary": "Original commercial synth",
+                        "license_doc": "docs/licenses/AI_MUSIC_MODELS.md",
+                        "paid": False,
+                        "unit": "free",
+                        "unit_price_usd": 0.0,
+                        "price_env_var": None,
+                        "price_reason": None,
+                        "configured": True,
+                        "config_reason": None,
+                        "min_duration_s": 5,
+                        "max_duration_s": 300,
+                        "instrumental_only": True,
+                        "supports_seed": True,
+                        "supports_bpm": True,
+                        "description": "Deterministic synth",
+                    }
+                ],
+                "blocked_non_commercial_models": ["facebook/musicgen"],
+                "license_doc": "docs/licenses/AI_MUSIC_MODELS.md",
+                "copyright_policy": "original-only-no-copyrighted-lyrics",
+                "plan": "free",
+                "max_duration_s": 30,
+                "monthly_tracks_used": 0,
+                "monthly_tracks_limit": 10,
+                "remaining_tracks": 10,
+            },
+        )
+    if path == "/v1/music/estimate":
+        return httpx.Response(
+            200,
+            json={
+                "model_id": "procedural-music-v1",
+                "provider": "procedural",
+                "upstream_model": "video-studio/procedural-music-v1",
+                "commercial_use_permitted": True,
+                "license_id": "video-studio-original-commercial-royalty-free",
+                "license_summary": "Original commercial synth",
+                "license_doc": "docs/licenses/AI_MUSIC_MODELS.md",
+                "prompt": "uplifting synthwave",
+                "mood": "upbeat",
+                "genre": "electronic",
+                "bpm": 122,
+                "duration_s": 15,
+                "instrumental": True,
+                "paid": False,
+                "requires_approval": False,
+                "configured": True,
+                "config_reason": None,
+                "unit_price_usd": 0.0,
+                "estimated_usd": 0.0,
+                "price_reason": None,
+                "max_usd_per_track": 0.5,
+                "plan": "free",
+                "monthly_tracks_used": 0,
+                "monthly_tracks_limit": 10,
+                "remaining_tracks": 10,
+            },
+        )
+    _music_track = {
+        "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "tenant_id": "11111111-1111-4111-8111-111111111111",
+        "title": "Synth Pulse",
+        "prompt": "uplifting synthwave",
+        "model_id": "procedural-music-v1",
+        "provider": "procedural",
+        "upstream_model": "video-studio/procedural-music-v1",
+        "mood": "upbeat",
+        "genre": "electronic",
+        "bpm": 122,
+        "seed": 42,
+        "instrumental": True,
+        "duration_ms": 15000,
+        "sample_rate": 44100,
+        "channels": 2,
+        "audio_codec": "pcm_s16le",
+        "content_type": "audio/wav",
+        "size_bytes": 128,
+        "sha256": "a" * 64,
+        "object_key": (
+            "tenants/11111111-1111-4111-8111-111111111111/music/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/track.wav"
+        ),
+        "commercial_use_permitted": True,
+        "license_id": "video-studio-original-commercial-royalty-free",
+        "license_summary": "Original commercial synth",
+        "provenance": {"commercial_use_permitted": True},
+        "cost_usd": 0.0,
+        "reservation_id": None,
+        "media_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        "created_at": "2026-12-13T00:00:00+00:00",
+    }
+    if path == "/v1/music/tracks":
+        return httpx.Response(200 if method == "GET" else 201, json=[_music_track] if method == "GET" else _music_track)
+    if path.startswith("/v1/music/tracks/"):
+        if path.endswith("/audio"):
+            return httpx.Response(200, content=b"RIFF\x00\x00\x00\x00WAVEfmt ", headers={"Content-Type": "audio/wav"})
+        if path.endswith("/save-to-library"):
+            return httpx.Response(
+                200,
+                json={"track": _music_track, "media_item": {"media_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc"}},
+            )
+        if path.endswith("/render"):
+            return httpx.Response(
+                202,
+                json={
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "topic": "Ocean tides",
+                    "template": "bold",
+                    "status": "queued",
+                },
+            )
+        if method == "DELETE":
+            return httpx.Response(200, json={"deleted": True, "track_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"})
+        return httpx.Response(200, json=_music_track)
 
     # Public tools (VS-09-005)
     if path == "/v1/public-tools":
@@ -3245,6 +3563,178 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
             },
         )
 
+    if path == "/v1/link-imports" or path.startswith("/v1/link-imports/"):
+        li_item = {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "job_id": "22222222-2222-4222-8222-222222222222",
+            "upload_id": "33333333-3333-4333-8333-333333333333",
+            "project_id": None,
+            "platform": "youtube",
+            "source_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "external_video_id": "dQw4w9WgXcQ",
+            "source_title": "Owner Demo",
+            "source_author": "Creator",
+            "filename": "youtube_dQw4w9WgXcQ.mp4",
+            "downloader": "yt-dlp",
+            "rights_attested": True,
+            "rights_statement": "I own the copyright to this video and authorize Video Studio to import it.",
+            "license_basis": "owner",
+            "attested_by": "creator@example.com",
+            "attested_at": "2026-12-13T00:00:00Z",
+            "attribution": None,
+            "provenance": {"source": "link_import:youtube", "rights_attested": True},
+            "status": "succeeded",
+            "error": None,
+            "size_bytes": 12345,
+            "duration_ms": 4000,
+            "width": 1080,
+            "height": 1920,
+            "sha256": "a" * 64,
+            "created_at": "2026-12-13T00:00:00Z",
+            "completed_at": "2026-12-13T00:00:05Z",
+        }
+        if path == "/v1/link-imports/platforms":
+            return httpx.Response(
+                200,
+                json={
+                    "platforms": [
+                        {
+                            "id": "youtube",
+                            "label": "YouTube",
+                            "hosts": ["youtube.com"],
+                            "downloader": "yt-dlp",
+                            "requires_rights_attestation": True,
+                            "drm_circumvention_allowed": False,
+                            "notes": "ok",
+                        }
+                    ],
+                    "license_bases": ["owner", "authorized-license", "public-domain", "creative-commons"],
+                    "rights_attestation_required": True,
+                    "drm_circumvention_allowed": False,
+                    "ssrf_guard_enabled": True,
+                    "limits": {"plan": "pro", "max_video_bytes": 536870912, "max_video_seconds": 600},
+                },
+            )
+        if path == "/v1/link-imports/inspect":
+            return httpx.Response(
+                200,
+                json={
+                    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                    "platform": "youtube",
+                    "downloader": "yt-dlp",
+                    "external_video_id": "dQw4w9WgXcQ",
+                    "ssrf_checked": True,
+                    "rights_attestation_required": True,
+                    "drm_circumvention_allowed": False,
+                    "limits": {"plan": "pro", "max_video_bytes": 536870912, "max_video_seconds": 600},
+                },
+            )
+        if path == "/v1/link-imports":
+            return httpx.Response(202 if method == "POST" else 200, json=li_item if method == "POST" else [li_item])
+        if path.endswith("/provenance"):
+            return httpx.Response(
+                200,
+                json={
+                    "link_import_id": li_item["id"],
+                    "upload_id": li_item["upload_id"],
+                    "platform": "youtube",
+                    "source_url": li_item["source_url"],
+                    "external_video_id": "dQw4w9WgXcQ",
+                    "source_title": "Owner Demo",
+                    "source_author": "Creator",
+                    "downloader": "yt-dlp",
+                    "drm_checked": True,
+                    "rights_attested": True,
+                    "rights_statement": li_item["rights_statement"],
+                    "license_basis": "owner",
+                    "attested_by": "creator@example.com",
+                    "attested_at": "2026-12-13T00:00:00Z",
+                    "attribution": None,
+                    "sha256": "a" * 64,
+                    "size_bytes": 12345,
+                    "duration_ms": 4000,
+                    "provenance": li_item["provenance"],
+                },
+            )
+        if path.endswith("/caption"):
+            return httpx.Response(
+                202,
+                json={
+                    "id": "44444444-4444-4444-8444-444444444444",
+                    "topic": "Uploaded video",
+                    "template": "bold",
+                    "status": "queued",
+                    "progress": 0.0,
+                    "source_upload_id": li_item["upload_id"],
+                },
+            )
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json=li_item)
+
+    if path == "/v1/schemas/storyboard/1":
+        return httpx.Response(
+            200, json={"$schema": "https://json-schema.org/draft/2020-12/schema", "schema_version": "1"}
+        )
+
+    if path == "/v1/storyboards" or path.startswith("/v1/storyboards/"):
+        sb_id = "11111111-1111-4111-8111-111111111111"
+        sb_obj = {
+            "id": sb_id,
+            "title": "Solis Mini Launch",
+            "schema_version": "1",
+            "status": "approved",
+            "revision": 1,
+            "content_hash": "a" * 64,
+            "approved": True,
+            "approved_content_hash": "a" * 64,
+            "approved_at": "2026-12-13T00:00:00Z",
+            "approved_by": "tenant",
+            "approval_notes": "ok",
+            "latest_render_job_id": None,
+            "storyboard": {
+                "schema_version": "1",
+                "title": "Solis Mini Launch",
+                "canvas": [1080, 1920],
+                "fps": 30,
+                "target_duration_ms": 4000,
+                "scenes": [],
+            },
+            "compiled_render_spec": None,
+            "created_at": "2026-12-13T00:00:00Z",
+            "updated_at": "2026-12-13T00:00:00Z",
+        }
+        if path == "/v1/storyboards":
+            return httpx.Response(201 if method == "POST" else 200, json=sb_obj if method == "POST" else [sb_obj])
+        if path in ("/v1/storyboards/draft", "/v1/storyboards/import"):
+            return httpx.Response(201, json=sb_obj)
+        if path == "/v1/storyboards/validate" or path.endswith("/validate"):
+            return httpx.Response(200, json={"valid": True, "schema_version": "1", "errors": [], "warnings": []})
+        if path.endswith("/approve"):
+            return httpx.Response(200, json=sb_obj)
+        if path.endswith("/compile"):
+            return httpx.Response(
+                200,
+                json={
+                    "storyboard_id": sb_id,
+                    "revision": 1,
+                    "content_hash": "a" * 64,
+                    "render_spec": {"schema_version": "1", "tracks": []},
+                    "render_spec_valid": True,
+                    "warnings": [],
+                },
+            )
+        if path.endswith("/render"):
+            return httpx.Response(
+                202,
+                json={"storyboard_id": sb_id, "revision": 1, "content_hash": "a" * 64, "render_job": job_obj},
+            )
+        if path.endswith("/export"):
+            return httpx.Response(200, text="# Solis Mini Launch\n\n| Scene ID | Timecode |\n| --- | --- |\n")
+        if method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json=sb_obj)
+
     # Researched script mode (VS-15-004)
     if path.startswith("/v1/researched-scripts"):
         run_id = "11111111-1111-4111-8111-111111111111"
@@ -3637,6 +4127,46 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ("stats", lambda f: ["stats", "--json"]),
     ("recommend", lambda f: ["recommend", "--json"]),
     ("templates", lambda f: ["templates", "--json"]),
+    (
+        "templates from-url",
+        lambda f: ["templates", "from-url", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "--json"],
+    ),
+    ("templates from-url-list", lambda f: ["templates", "from-url-list", "--json"]),
+    (
+        "templates from-url-status",
+        lambda f: ["templates", "from-url-status", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "templates from-url-report",
+        lambda f: ["templates", "from-url-report", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "templates from-url-edit",
+        lambda f: ["templates", "from-url-edit", "11111111-1111-4111-8111-111111111111", "--name", "New", "--json"],
+    ),
+    (
+        "templates from-url-save",
+        lambda f: ["templates", "from-url-save", "11111111-1111-4111-8111-111111111111", "--id", "my-look", "--json"],
+    ),
+    (
+        "templates from-url-rerun",
+        lambda f: ["templates", "from-url-rerun", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "templates from-url-preview",
+        lambda f: [
+            "templates",
+            "from-url-preview",
+            "11111111-1111-4111-8111-111111111111",
+            "--out",
+            str(f["out"] / "style-preview.png"),
+            "--json",
+        ],
+    ),
+    (
+        "templates from-url-delete",
+        lambda f: ["templates", "from-url-delete", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
     ("custom-templates list", lambda f: ["custom-templates", "list", "--json"]),
     ("custom-templates show", lambda f: ["custom-templates", "show", "solaris", "--json"]),
     (
@@ -5300,6 +5830,244 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
             "--json",
         ],
     ),
+    ("music models", lambda f: ["music", "models", "--json"]),
+    ("music estimate", lambda f: ["music", "estimate", "uplifting synthwave", "--json"]),
+    ("music generate", lambda f: ["music", "generate", "uplifting synthwave", "--json"]),
+    ("music list", lambda f: ["music", "list", "--json"]),
+    ("music show", lambda f: ["music", "show", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "--json"]),
+    (
+        "music download",
+        lambda f: ["music", "download", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "-o", str(f["dl"]), "--json"],
+    ),
+    (
+        "music save-to-library",
+        lambda f: ["music", "save-to-library", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "--json"],
+    ),
+    (
+        "music render",
+        lambda f: ["music", "render", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Ocean tides", "--json"],
+    ),
+    (
+        "music delete",
+        lambda f: ["music", "delete", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "--yes", "--json"],
+    ),
+    ("link-imports platforms", lambda _f: ["link-imports", "platforms", "--json"]),
+    (
+        "link-imports inspect",
+        lambda _f: ["link-imports", "inspect", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "--json"],
+    ),
+    (
+        "link-imports create",
+        lambda _f: [
+            "link-imports",
+            "create",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "--rights-attested",
+            "--rights-statement",
+            "I own the copyright to this video and authorize Video Studio to import it.",
+            "--attested-by",
+            "creator@example.com",
+            "--json",
+        ],
+    ),
+    ("link-imports list", lambda _f: ["link-imports", "list", "--json"]),
+    (
+        "link-imports show",
+        lambda _f: ["link-imports", "show", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "link-imports provenance",
+        lambda _f: ["link-imports", "provenance", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "link-imports caption",
+        lambda _f: ["link-imports", "caption", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "link-imports delete",
+        lambda _f: ["link-imports", "delete", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    ("storyboard create", lambda f: ["storyboard", "create", str(f["json_obj"]), "--json"]),
+    (
+        "storyboard draft",
+        lambda _f: [
+            "storyboard",
+            "draft",
+            "--title",
+            "Solis Mini",
+            "--brief",
+            "Compact solar lantern launch.",
+            "--json",
+        ],
+    ),
+    ("storyboard import", lambda f: ["storyboard", "import", str(f["topics"]), "--json"]),
+    ("storyboard list", lambda _f: ["storyboard", "list", "--json"]),
+    ("storyboard show", lambda _f: ["storyboard", "show", "11111111-1111-4111-8111-111111111111", "--json"]),
+    ("storyboard validate", lambda _f: ["storyboard", "validate", "11111111-1111-4111-8111-111111111111", "--json"]),
+    (
+        "storyboard approve",
+        lambda _f: ["storyboard", "approve", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    ("storyboard compile", lambda _f: ["storyboard", "compile", "11111111-1111-4111-8111-111111111111", "--json"]),
+    (
+        "storyboard render",
+        lambda _f: ["storyboard", "render", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    ("storyboard export", lambda _f: ["storyboard", "export", "11111111-1111-4111-8111-111111111111", "--json"]),
+    (
+        "storyboard delete",
+        lambda _f: ["storyboard", "delete", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    ("storyboard schema", lambda _f: ["storyboard", "schema", "--json"]),
+    (
+        "channel-studio wizard research",
+        lambda f: ["channel-studio", "wizard", "research", "animal facts", "--json"],
+    ),
+    (
+        "channel-studio wizard style-frame",
+        lambda f: [
+            "channel-studio",
+            "wizard",
+            "style-frame",
+            "--niche",
+            "animal facts",
+            "--look",
+            "3d animated",
+            "--json",
+        ],
+    ),
+    (
+        "channel-studio wizard voice-samples",
+        lambda f: ["channel-studio", "wizard", "voice-samples", "--niche", "animal facts", "--json"],
+    ),
+    ("channel-studio list", lambda f: ["channel-studio", "list", "--json"]),
+    (
+        "channel-studio create",
+        lambda f: [
+            "channel-studio",
+            "create",
+            "--slug",
+            "animal-facts",
+            "--name",
+            "Animal Facts",
+            "--niche",
+            "animal facts",
+            "--json",
+        ],
+    ),
+    (
+        "channel-studio show",
+        lambda f: ["channel-studio", "show", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "channel-studio update",
+        lambda f: ["channel-studio", "update", "11111111-1111-4111-8111-111111111111", "--name", "Animals", "--json"],
+    ),
+    (
+        "channel-studio delete",
+        lambda f: ["channel-studio", "delete", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    (
+        "channel-studio art",
+        lambda f: ["channel-studio", "art", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "channel-studio episode create",
+        lambda f: [
+            "channel-studio",
+            "episode",
+            "create",
+            "11111111-1111-4111-8111-111111111111",
+            "--topic",
+            "Axolotl",
+            "--no-render",
+            "--json",
+        ],
+    ),
+    ("channel-studio episode list", lambda f: ["channel-studio", "episode", "list", "--json"]),
+    (
+        "channel-studio episode show",
+        lambda f: ["channel-studio", "episode", "show", "22222222-2222-4222-8222-222222222222", "--json"],
+    ),
+    (
+        "channel-studio episode approve",
+        lambda f: ["channel-studio", "episode", "approve", "22222222-2222-4222-8222-222222222222", "--json"],
+    ),
+    (
+        "channel-studio episode reject",
+        lambda f: ["channel-studio", "episode", "reject", "22222222-2222-4222-8222-222222222222", "--json"],
+    ),
+    (
+        "channel-studio episode download",
+        lambda f: [
+            "channel-studio",
+            "episode",
+            "download",
+            "22222222-2222-4222-8222-222222222222",
+            "output.mp4",
+            "-o",
+            str(f["tmp"] / "cs_ep.mp4"),
+            "--json",
+        ],
+    ),
+    (
+        "channel-studio batch create",
+        lambda f: [
+            "channel-studio",
+            "batch",
+            "create",
+            "11111111-1111-4111-8111-111111111111",
+            "--topics",
+            "Axolotl",
+            "--json",
+        ],
+    ),
+    ("channel-studio batch list", lambda f: ["channel-studio", "batch", "list", "--json"]),
+    (
+        "channel-studio batch show",
+        lambda f: ["channel-studio", "batch", "show", "33333333-3333-4333-8333-333333333333", "--json"],
+    ),
+    (
+        "channel-studio packaging generate",
+        lambda f: ["channel-studio", "packaging", "generate", "22222222-2222-4222-8222-222222222222", "--json"],
+    ),
+    (
+        "channel-studio packaging legibility",
+        lambda f: ["channel-studio", "packaging", "legibility", str(f["logo_png"]), "--json"],
+    ),
+    (
+        "channel-studio packaging edit-region",
+        lambda f: [
+            "channel-studio",
+            "packaging",
+            "edit-region",
+            "22222222-2222-4222-8222-222222222222",
+            "--instruction",
+            "brighten leg",
+            "--json",
+        ],
+    ),
+    ("colab status", lambda f: ["colab", "status", "--json"]),
+    ("colab models", lambda f: ["colab", "models", "--json"]),
+    ("colab usage", lambda f: ["colab", "usage", "--json"]),
+    ("colab jobs list", lambda f: ["colab", "jobs", "list", "--json"]),
+    (
+        "colab jobs show",
+        lambda f: ["colab", "jobs", "show", "55555555-5555-4555-8555-555555555555", "--json"],
+    ),
+    (
+        "colab comfyui-image",
+        lambda f: ["colab", "comfyui-image", "--prompt", "curious axolotl", "--json"],
+    ),
+    (
+        "colab comfyui-video",
+        lambda f: ["colab", "comfyui-video", "--prompt", "orbit", "--json"],
+    ),
+    (
+        "colab blender-render",
+        lambda f: ["colab", "blender-render", "--script", str(f["pipe"]), "--json"],
+    ),
+    ("colab disconnect", lambda f: ["colab", "disconnect", "colab-l4-abc123", "--json"]),
     # Researched script mode (VS-15-004)
     (
         "researched-scripts generate",
@@ -5362,6 +6130,35 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     (
         "opportunities delete",
         lambda _f: ["opportunities", "delete", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    (
+        "director run",
+        lambda f: ["director", "run", "Why the House is frozen at 435 seats", "--format", "16:9", "--json"],
+    ),
+    ("director list", lambda f: ["director", "list", "--json"]),
+    (
+        "director status",
+        lambda f: ["director", "status", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "director log",
+        lambda f: ["director", "log", "11111111-1111-4111-8111-111111111111", "--json"],
+    ),
+    (
+        "director approve",
+        lambda f: ["director", "approve", "11111111-1111-4111-8111-111111111111", "--yes", "--json"],
+    ),
+    (
+        "director download",
+        lambda f: [
+            "director",
+            "download",
+            "11111111-1111-4111-8111-111111111111",
+            "SOURCES.md",
+            "-o",
+            str(f["dl"]),
+            "--json",
+        ],
     ),
 ]
 

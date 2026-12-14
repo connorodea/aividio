@@ -32,7 +32,13 @@ from video_studio.director.models import (
     Voice,
 )
 from video_studio.director.review_batches import review_scene_batches
-from video_studio.effects import EffectsSpec, load_library, plan_effects
+from video_studio.effects import (
+    EffectsSpec,
+    load_library,
+    plan_bundled_audio_effects,
+    plan_effects,
+    supplement_missing_audio_effects,
+)
 from video_studio.providers.base import ProviderError
 from video_studio.render import RenderError, render, verify_output
 from video_studio.timeline import Asset, AudioClip, Caption, Card, Provenance, Timeline, VisualClip
@@ -140,6 +146,10 @@ def build_timeline(ctx: Ctx, gain_db: float, caption_box: bool, dropped: list[st
                     model=cand.model,
                     visual_style=cand.visual_style,
                     quality_tier=cand.quality_tier,
+                    fallback_from=cand.fallback_from,
+                    fallback_reason=cand.fallback_reason,
+                    qa_score=c.score if c.score is not None else cand.qa_score,
+                    qa_method="director_vision" if c.score is not None else cand.qa_method,
                 ),
             )
         )
@@ -178,13 +188,30 @@ def build_timeline(ctx: Ctx, gain_db: float, caption_box: bool, dropped: list[st
         style = style.model_copy(update={"box_color": "#000000A0"})
     effects = None
     spec = effects_spec(ctx)
-    if spec is not None and ctx.settings.effects_dir is not None:
-        effects = plan_effects(
-            spec,
-            load_library(ctx.settings.effects_dir),
-            ctx.seed,
-            [t.start_ms for t in timing.shots[1:]],
-            timing.duration_ms,
+    if ctx.look is not None:
+        from video_studio.templates import resolve_look
+
+        spec, _ = resolve_look(ctx.template, ctx.look)
+    cuts_ms = [t.start_ms for t in timing.shots[1:]]
+    if spec is not None:
+        if ctx.settings.director_music == "off" and (ctx.look is None or ctx.look.music is None):
+            spec = spec.model_copy(update={"music": []})
+        if ctx.settings.effects_dir is not None:
+            effects = plan_effects(
+                spec,
+                load_library(ctx.settings.effects_dir),
+                ctx.seed,
+                cuts_ms,
+                timing.duration_ms,
+            )
+            effects = supplement_missing_audio_effects(effects, spec, ctx.seed, cuts_ms, timing.duration_ms)
+        else:
+            effects = plan_bundled_audio_effects(spec, ctx.seed, cuts_ms, timing.duration_ms)
+    if ctx.library_media and ctx.tenant_id is not None:
+        from video_studio.pipeline import _merge_library_effects
+
+        effects = _merge_library_effects(
+            effects, ctx.settings, ctx.tenant_id, ctx.job_dir, ctx.template.canvas, ctx.seed, ctx.library_media
         )
     width, height = ctx.template.canvas
     tl = Timeline(
@@ -208,6 +235,23 @@ def build_timeline(ctx: Ctx, gain_db: float, caption_box: bool, dropped: list[st
         sources = cited_sources(ctx.sheet, [line.claims for line in script.lines])
         (ctx.job_dir / "description.txt").write_text(description(script.title, ctx.sheet, sources))
         tl = add_research_cards(tl, sources)
+    if ctx.captions is not None:
+        from video_studio.pipeline import with_caption_choice
+
+        tl = with_caption_choice(tl, ctx.job_dir, ctx.captions)
+    if ctx.brand_kit_id is not None and ctx.tenant_id is not None:
+        from video_studio.brand_kit import BrandKitError, apply_brand_kit_to_timeline, brand_kit_root
+
+        try:
+            tl = apply_brand_kit_to_timeline(
+                brand_kit_root(ctx.settings.data_dir),
+                tenant_id=str(ctx.tenant_id),
+                timeline=tl,
+                job_dir=ctx.job_dir,
+                kit_id=str(ctx.brand_kit_id),
+            )
+        except BrandKitError as exc:
+            raise RenderError(str(exc)) from exc
     check_length(ctx, tl.duration_ms)
     return tl
 
@@ -242,6 +286,8 @@ def run_assembly(ctx: Ctx, feedback: str) -> Assembly:
     out.unlink(missing_ok=True)
 
     def go(t: Timeline) -> None:
+        from video_studio.pipeline import _effects_root_for
+
         render(
             t,
             ctx.job_dir,
@@ -249,7 +295,7 @@ def run_assembly(ctx: Ctx, feedback: str) -> Assembly:
             out,
             timeout_s=ctx.settings.render_timeout_s,
             progress=lambda f, d: ctx.note("assembly", f, d),
-            effects_root=ctx.settings.effects_dir,
+            effects_root=_effects_root_for(t, ctx.job_dir, ctx.settings),
         )
 
     try:

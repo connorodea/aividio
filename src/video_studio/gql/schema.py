@@ -27,6 +27,9 @@ SLICES = (
     "avatars",
     "voice_cloning",
     "self_avatars",
+    "music",
+    "link_imports",
+    "storyboards",
     "retention_timeline",
 )
 

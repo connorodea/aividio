@@ -294,7 +294,11 @@ def test_max_duration_truncates_script_media_and_narration(tmp_path):
     script = json.loads((tmp_path / "script.json").read_text())
     assert script["truncated_to_ms"] == 8000 and 1 <= len(script["sentences"]) < 6
     tl = Timeline.model_validate_json((tmp_path / "timeline.json").read_text())
-    assert len(tl.visuals()) == len(script["sentences"]) == len(json.loads((tmp_path / "media.json").read_text()))
+    assert (
+        len({v.asset_id for v in tl.visuals()})
+        == len(script["sentences"])
+        == len(json.loads((tmp_path / "media.json").read_text()))
+    )
 
 
 def test_max_duration_keeps_at_least_one_sentence(tmp_path):

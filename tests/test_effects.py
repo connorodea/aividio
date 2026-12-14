@@ -437,13 +437,29 @@ def test_missing_pack_renders_plain_video(tmp_path, caplog):
             Settings(effects_dir=tmp_path / "nope"),
             template=_pipeline_template(SPEC),
         )
-    assert Timeline.model_validate_json((tmp_path / "timeline.json").read_text()).effects is None
+    tl = Timeline.model_validate_json((tmp_path / "timeline.json").read_text())
+    # Visual film effects are absent, while bundled CC0 music + transition SFX provide ducked fallback audio.
+    assert tl.effects is not None
+    assert not tl.effects.transitions and not tl.effects.overlays and tl.effects.lut is None
+    assert tl.effects.music is not None and tl.effects.music.duck is True
+    assert all(a.provenance.source == fx.BUNDLED_AUDIO_SOURCE for a in tl.effects.assets)
     assert "no pack manifest" in caplog.text
 
 
 def test_effects_off_by_default_leaves_the_timeline_unchanged():
     from video_studio.pipeline import plan_job_effects
-    from video_studio.templates import get_template
+    from video_studio.templates import Look, get_template
 
-    assert plan_job_effects(get_template("vintage-film"), Settings(), "j", [(0, 1000), (1250, 1000)]) is None
+    # Explicitly disabling effects leaves timeline effects None.
+    assert (
+        plan_job_effects(
+            get_template("vintage-film"), Settings(), "j", [(0, 1000), (1250, 1000)], look=Look(effects=False)
+        )
+        is None
+    )
+    # Without VS_EFFECTS_DIR, templates with music/SFX fall back to bundled CC0 audio (no visual pack effects).
+    fallback = plan_job_effects(get_template("vintage-film"), Settings(), "j", [(0, 1000), (1250, 1000)])
+    assert fallback is not None and fallback.music is not None and fallback.music.duck is True
+    assert not fallback.transitions and not fallback.overlays and fallback.lut is None
+    # A missing pack with a single scene and no music/intro SFX produces no bundled effects.
     assert plan_job_effects(get_template("bold"), Settings(effects_dir=Path("/x")), "j", [(0, 1000)]) is None

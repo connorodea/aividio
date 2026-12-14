@@ -343,12 +343,38 @@ TEMPLATES: dict[str, Template] = {
                 music=_MUSIC,
                 music_gain_db=-18.0,
             ),
-            transition="fadeblack",
+            transition="dissolve",
         ),
     )
 }
 
 DEFAULT_TEMPLATE = "bold"
+SHORT_GAP_MS = 100
+LONG_FORM_GAP_MS = 250
+CINEMATIC_SHORT_SPEED = 1.08
+
+
+def is_short_form(template: Template) -> bool:
+    """True for vertical (9:16) short-form templates without an extended narration ceiling."""
+    canvas = getattr(template, "canvas", None)
+    if not canvas:
+        return False
+    return canvas[1] > canvas[0] and getattr(template, "director_max_narration_s", None) is None
+
+
+def narration_speed(template: Template, *, speed_override: float | None = None) -> float:
+    """TTS speed multiplier for neural engines: brisk (~150-165 wpm) for 9:16 cinematic shorts, slower for long-form."""
+    if speed_override is not None:
+        return float(speed_override)
+    if template.id == "cinematic" and is_short_form(template):
+        return CINEMATIC_SHORT_SPEED
+    return round(template.tts_words_per_minute / 165, 3)
+
+
+def narration_gap_ms(template: Template | None) -> int:
+    """Inter-sentence silence gap: crisp 100 ms for 9:16 shorts, relaxed 250 ms for long-form."""
+    tpl = template or get_template(DEFAULT_TEMPLATE)
+    return SHORT_GAP_MS if is_short_form(tpl) else LONG_FORM_GAP_MS
 
 
 def get_template(template_id: str) -> Template:
@@ -437,9 +463,15 @@ def catalog() -> list[dict]:
 
 
 __all__ = [
+    "CINEMATIC_SHORT_SPEED",
+    "LONG_FORM_GAP_MS",
     "Look",
     "PACK_TRANSITIONS",
+    "SHORT_GAP_MS",
     "TRANSITIONS",
+    "is_short_form",
+    "narration_gap_ms",
+    "narration_speed",
     "resolve_look",
     "transition_catalog",
     "Motion",

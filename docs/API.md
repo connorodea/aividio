@@ -5323,6 +5323,496 @@ Responses: `200` — file download; `401` — unauthorized; `404` — unknown or
 Permanently delete one self-avatar render record and its artifact directory on disk.
 
 Responses: `200` — `SelfAvatarRenderDeletionReceiptOut`; `401` — unauthorized; `404` — unknown or cross-tenant.
+
+### `GET /v1/music/models`
+
+List verified commercial-use AI music models (`commercial_use_permitted: true`), their license identifiers and summaries (backed by `docs/licenses/AI_MUSIC_MODELS.md`), operator-configured per-second pricing (or `null` with `price_reason` when unconfigured), server availability, the explicitly blocked non-commercial model list (e.g., Meta MusicGen CC-BY-NC-4.0), and the authenticated tenant's plan duration cap and monthly track quota usage.
+
+Responses: `200` — `MusicModelsResponseOut`.
+
+### `POST /v1/music/estimate`
+
+Dry-run validation and cost/quota estimate for an AI music generation request (`prompt`, `model_id`, `duration_s`, `mood`, `genre`, optional `bpm`, `instrumental`). Rejects non-commercial or unknown models, copyrighted lyrics/cover requests, or out-of-plan durations with `422`.
+
+Responses: `200` — `MusicEstimateOut`; `422` — non-commercial/unknown model, copyrighted content request, or invalid duration/mood/genre.
+
+### `POST /v1/music/tracks`
+
+Generate a commercial-licensed original instrumental AI music track (`prompt`, optional `title`, `model_id` default `procedural-music-v1`, `duration_s`, `mood`, `genre`, optional `bpm`, optional `seed`, `instrumental: true`, `approve_paid`, `save_to_library`). Supports `Idempotency-Key` (replays return the existing track; mismatched parameters return `409`). Paid hosted models (`fal`, `replicate`, `elevenlabs`) require `approve_paid: true`, configured credentials, and operator-configured per-second pricing, and reserve/settle spend in the shared `agent_ledger` via `providers/budget.py` (`CostBudget`) plus unified `spend.py` caps.
+
+Responses: `201` — `MusicTrackOut`; `409` — idempotency conflict; `422` — non-commercial/unknown model, missing `approve_paid`, unconfigured paid unit price, or invalid input; `429` — monthly track quota or spend budget cap exceeded (`Retry-After`); `503` — paid provider unconfigured or unavailable.
+
+### `GET /v1/music/tracks`
+
+List generated AI music tracks owned by the authenticated tenant. Optional query filters: `model_id`, `mood`, `genre`, `q` (title/prompt substring), `limit` (`1..200`), `offset`.
+
+Responses: `200` — array of `MusicTrackOut`.
+
+### `GET /v1/music/tracks/{track_id}`
+
+Inspect metadata, commercial license fields, and provenance for one owned AI music track.
+
+Responses: `200` — `MusicTrackOut`; `404` — unknown or cross-tenant track id.
+
+### `GET /v1/music/tracks/{track_id}/audio`
+
+Download the SHA-256 verified WAV audio bytes of an owned AI music track (`audio/wav`, with `X-Music-SHA256` and `X-Music-License` response headers).
+
+Responses: `200` — `audio/wav` binary stream; `404` — unknown, tampered, or cross-tenant track id.
+
+### `POST /v1/music/tracks/{track_id}/save-to-library`
+
+Register an owned AI music track in the Tenant Media Library (`category=music`, `license_basis=cleared-commercial-license`) so it can be reused via `music_media_id` in `POST /v1/jobs`. Idempotent when already linked.
+
+Responses: `200` — `MusicLibraryLinkOut` (`track` + `media_item`); `404` — unknown or cross-tenant track id.
+
+### `POST /v1/music/tracks/{track_id}/render`
+
+Queue a 9:16 video render job (`POST /v1/jobs` semantics, supports `Idempotency-Key`) using this commercial-licensed AI music track as its ducked background music bed (`topic`, optional `template`, `script`, `voice`, `visuals`, `music_gain_db`, `music_duck`).
+
+Responses: `202` — `JobOut`; `404` — unknown or cross-tenant track id; `409` — idempotency conflict; `429` — job concurrency or render quota exceeded.
+
+### `DELETE /v1/music/tracks/{track_id}`
+
+Delete an owned AI music track from the database, local cache, and configured object store.
+
+Responses: `200` — `{"deleted": true, "track_id": "<uuid>"}`; `404` — unknown or cross-tenant track id.
+
+## Owner-attested YouTube and social link imports (VS-09-007)
+
+Import video from a YouTube, TikTok, Instagram, X, Vimeo, LinkedIn, Reddit, Twitch, Facebook, or direct HTTPS media link **only** for content the tenant states they own or hold rights to import and process. Every import enforces server-side rights attestation (`rights_attested: true`, `rights_statement` 10–1000 chars, `attested_by`, `license_basis`), an HTTPS public-IP SSRF guard (`netguard.public_addresses`), dynamic per-plan size and duration limits, and a strict no-DRM circumvention rule. The attestation statement is persisted in PostgreSQL (`link_imports`), returned via `/provenance`, written to `provenance.json`, and propagated into `timeline.json` when the imported video is captioned. Another tenant's key always receives `404`.
+
+### `GET /v1/link-imports/platforms`
+
+List supported platforms, URL hosts, downloader modes (`yt-dlp` for owner-attested social platforms, pinned-IP `http` for direct HTTPS media links), policy flags (`rights_attestation_required: true`, `drm_circumvention_allowed: false`, `ssrf_guard_enabled: true`), and the authenticated tenant's dynamic plan limits (`max_video_bytes`, `max_video_seconds`).
+
+Responses: `200` — `LinkImportPlatformsOut`; `401` — unauthorized.
+
+### `POST /v1/link-imports/inspect`
+
+Validate a link against HTTPS, SSRF public-IP DNS resolution, and single-video platform rules without downloading media.
+
+Request body (`application/json`, required): `url` (public HTTPS URL, max 2048 chars).
+
+Responses: `200` — `LinkImportInspectOut`; `401` — unauthorized; `422` — invalid URL, plain HTTP, embedded credentials, playlist URL, or private/loopback/link-local SSRF address.
+
+### `POST /v1/link-imports`
+
+Queue a rights-attested video link import job (`kind: "link_import"`). Supports `Idempotency-Key` (replaying with a different request returns `409`).
+
+Request body (`application/json`, required): `url` (public HTTPS URL), `rights_attested` (must be explicitly `true`), `rights_statement` (10–1000 chars stating ownership or rights, stored as immutable provenance), `attested_by` (non-empty string, max 160 chars), optional `license_basis` (`owner` | `authorized-license` | `public-domain` | `creative-commons`, default `owner`), optional timezone-aware `attested_at`, `attribution`, `filename`, `create_project` (boolean), `name`, and `folder`.
+
+Responses: `202` — `LinkImportOut`; `401` — unauthorized; `409` — idempotency conflict; `422` — missing/false rights attestation, invalid statement, SSRF violation, or bad URL; `429` — quota or concurrency limit reached.
+
+### `GET /v1/link-imports`
+
+List this tenant's link imports, newest first.
+
+Parameters: optional query `status` (`queued` | `running` | `succeeded` | `failed` | `cancelled`), `platform`, `limit` (1–100, default `50`).
+
+Responses: `200` — array of `LinkImportOut`; `401` — unauthorized; `422` — invalid filter.
+
+### `GET /v1/link-imports/{import_id}`
+
+Inspect one tenant-owned link import, including its status, `job_id`, `upload_id`, `project_id`, verified media metadata, and stored provenance.
+
+Responses: `200` — `LinkImportOut`; `401` — unauthorized; `404` — unknown, deleted, or cross-tenant import.
+
+### `GET /v1/link-imports/{import_id}/provenance`
+
+Inspect the recorded rights attestation statement (`rights_attested`, `rights_statement`, `license_basis`, `attested_by`, `attested_at`, `attribution`), DRM check status (`drm_checked`), source URL/platform, and verified SHA-256 digest.
+
+Responses: `200` — `LinkImportProvenanceOut`; `401` — unauthorized; `404` — unknown, deleted, or cross-tenant import.
+
+### `POST /v1/link-imports/{import_id}/caption`
+
+Queue a 9:16 captioned render job (`POST /v1/jobs` with `source_upload_id`) from a succeeded link import. The render pipeline embeds the link import's recorded rights attestation statement in `timeline.json` and writes `provenance.json` alongside `output.mp4`. Supports `Idempotency-Key`.
+
+Request body (`application/json`, optional fields): `captions` (`CaptionOptions`), `webhook_url`, `webhook_events`.
+
+Responses: `202` — `JobOut`; `401` — unauthorized; `404` — unknown, deleted, or cross-tenant import; `409` — link import has not succeeded yet or idempotency conflict; `422` — invalid caption options; `429` — quota or concurrency limit reached.
+
+### `DELETE /v1/link-imports/{import_id}`
+
+Soft-delete a tenant-owned link import once it is no longer queued or running.
+
+Responses: `204` — deleted; `401` — unauthorized; `404` — unknown, deleted, or cross-tenant import; `409` — link import is still queued or running.
+
+### `GET /v1/schemas/storyboard/1`
+
+Return the published Draft 2020-12 JSON Schema for Storyboard v1 (`schema_version: "1"`).
+
+Responses: `200` — JSON Schema object; `401` — unauthorized.
+
+### `POST /v1/storyboards/validate`
+
+Statelessly validate an untrusted Storyboard v1 JSON payload against schema, scene continuity, target duration, safe zones, speaker consistency, real-person consent attestation, and tenant asset/rights checks, returning every error with an RFC 6901 JSON pointer.
+
+Responses: `200` — `StoryboardValidationResult`; `401` — unauthorized; `413` — payload exceeds 256 KiB.
+
+### `POST /v1/storyboards/draft`
+
+Draft a scene-by-scene Storyboard v1 from a `brief` or `script` using deterministic offline planning (zero paid model calls). Created in `awaiting_approval` status.
+
+Responses: `201` — `StoryboardOut`; `401` — unauthorized; `422` — invalid input; `429` — tenant storyboard limit reached.
+
+### `POST /v1/storyboards/import`
+
+Parse a 7-column Markdown (`md`) or CSV (`csv`) production table into a validated Storyboard v1 (supports `dry_run: true`).
+
+Responses: `201` — `StoryboardOut` (or dry-run preview); `401` — unauthorized; `422` — malformed table or validation error.
+
+### `POST /v1/storyboards`
+
+Create a validated Storyboard v1 planning document owned by the authenticated tenant (starts `awaiting_approval`).
+
+Responses: `201` — `StoryboardOut`; `401` — unauthorized; `404` — referenced upload/asset/media not found; `409` — digest mismatch; `422` — validation error; `429` — tenant storyboard limit reached.
+
+### `GET /v1/storyboards`
+
+List this tenant's saved storyboards, newest first (`limit` 1..100, default 50).
+
+Responses: `200` — array of `StoryboardOut`; `401` — unauthorized.
+
+### `GET /v1/storyboards/{storyboard_id}`
+
+Inspect one owned storyboard, its approval state, scenes, and compiled `RenderSpec v1` if present.
+
+Responses: `200` — `StoryboardOut`; `401` — unauthorized; `404` — unknown or cross-tenant storyboard.
+
+### `PATCH /v1/storyboards/{storyboard_id}`
+
+Update an owned storyboard; any content change increments `revision` and resets approval to `awaiting_approval`.
+
+Responses: `200` — `StoryboardOut`; `401` — unauthorized; `404` — unknown or cross-tenant storyboard; `422` — validation error.
+
+### `DELETE /v1/storyboards/{storyboard_id}`
+
+Delete an owned storyboard.
+
+Responses: `204` — deleted; `401` — unauthorized; `404` — unknown or cross-tenant storyboard.
+
+### `POST /v1/storyboards/{storyboard_id}/validate`
+
+Validate a stored storyboard against schema, semantics, safe zones, speaker/consent rules, and live tenant assets.
+
+Responses: `200` — `StoryboardValidationResult`; `401` — unauthorized; `404` — unknown or cross-tenant storyboard.
+
+### `POST /v1/storyboards/{storyboard_id}/approve`
+
+Approve the current storyboard revision (optionally bound to `content_hash`), unlocking compile and render.
+
+Responses: `200` — `StoryboardOut`; `401` — unauthorized; `404` — unknown or cross-tenant storyboard; `409` — `content_hash` mismatch; `422` — storyboard currently fails validation.
+
+### `POST /v1/storyboards/{storyboard_id}/compile`
+
+Deterministically compile an approved storyboard into a validated `RenderSpec v1`.
+
+Responses: `200` — `StoryboardCompileOut`; `401` — unauthorized; `404` — unknown or cross-tenant storyboard; `409` — storyboard not approved for current revision; `422` — compilation or `RenderSpec` validation error.
+
+### `POST /v1/storyboards/{storyboard_id}/render`
+
+Compile an approved storyboard into `RenderSpec v1` and enqueue a deterministic `timeline_render` job (supports `Idempotency-Key`).
+
+Responses: `202` — `StoryboardRenderOut`; `401` — unauthorized; `404` — unknown or cross-tenant storyboard; `409` — not approved or idempotency conflict; `422` — validation error; `503` — storage unavailable.
+
+### `GET /v1/storyboards/{storyboard_id}/export`
+
+Export an owned storyboard as the 7-column Markdown table (`?format=md`), CSV (`?format=csv`), or JSON (`?format=json`).
+
+Responses: `200` — `text/markdown`, `text/csv`, or `application/json`; `401` — unauthorized; `404` — unknown or cross-tenant storyboard.
+
+### `POST /v1/templates/from-url`
+
+Queue a resumable Style-from-URL analysis job (`fetch -> analyze -> synthesize -> preview`) that inspects a public YouTube, TikTok, Instagram, or direct HTTPS video URL (analysis-only provenance with TTL scratch deletion) and produces an editable VS-08-008 custom template draft, storyboard skeleton, measurement-cited style report, PNG preview frame, and 10–15 s placeholder sample MP4 (see `docs/STYLE_FROM_URL.md`).
+
+Parameters: optional `Idempotency-Key` header (max 128 chars). Request body (`application/json`, required): `url` (public HTTP/HTTPS platform URL or SSRF-checked HTTPS media URL), optional `name` (1–64 chars), optional `render_sample` (default `true`).
+
+Responses: `202` — `StyleFromUrlJob` payload; `401` — unauthorized; `409` — idempotency key conflict; `422` — invalid or SSRF-blocked URL; `429` — daily draft-tier analysis quota or concurrency limit reached (`Retry-After` set); `503` — storage or signing secret unavailable.
+
+### `GET /v1/templates/from-url`
+
+List Style-from-URL analysis jobs owned by the authenticated tenant, newest first.
+
+Parameters: query `limit` (`1..100`, default `20`).
+
+Responses: `200` — array of Style-from-URL job summaries; `401` — unauthorized.
+
+### `GET /v1/templates/from-url/{style_job_id}`
+
+Inspect stage status, progress, completeness (`full` or `partial`), editable template draft, field citations, storyboard skeleton, and preview links for a tenant-owned Style-from-URL job.
+
+Parameters: query `wait_s` (`0..30`, default `0`) for server-side long-polling.
+
+Responses: `200` — Style-from-URL job object; `401` — unauthorized; `404` — unknown or cross-tenant job.
+
+### `GET /v1/templates/from-url/{style_job_id}/events`
+
+Return ordered stage and parallel-agent progress events for a tenant-owned Style-from-URL job.
+
+Responses: `200` — `{id, job_id, status, current_stage, progress, stages, events}`; `401` — unauthorized; `404` — unknown or cross-tenant job.
+
+### `GET /v1/templates/from-url/{style_job_id}/report`
+
+Return the measured video profile, `field_citations`, `unmeasured_defaults`, `storyboard_skeleton`, `format_profile`, and human-readable `report_markdown` for a completed Style-from-URL job.
+
+Responses: `200` — Style-from-URL report object; `401` — unauthorized; `404` — unknown or cross-tenant job; `409` — report not ready yet.
+
+### `PATCH /v1/templates/from-url/{style_job_id}`
+
+Edit or rename any field on the synthesized template draft or storyboard skeleton and immediately regenerate the deterministic preview PNG.
+
+Request body (`application/json`, required): one or more of `id`, `name`, `description`, `caption_style`, `motion_pattern`, `words_per_caption`, `tts_words_per_minute`, `tail_ms`, `transition`, `voice`, `effects`, `storyboard_skeleton`.
+
+Responses: `200` — updated Style-from-URL job object; `401` — unauthorized; `404` — unknown or cross-tenant job; `409` — draft not ready; `422` — validation error or built-in template id collision.
+
+### `POST /v1/templates/from-url/{style_job_id}/save`
+
+Save the reviewed/edited draft into the tenant's VS-08-008 custom template catalog (`GET /v1/templates`).
+
+Request body (`application/json`, optional): optional `id`, `name`, `description`, `overwrite` (default `false`).
+
+Responses: `201` — `{style_job_id, saved_template_id, template}`; `401` — unauthorized; `404` — unknown or cross-tenant job; `409` — draft not ready or template id conflict when `overwrite` is false; `422` — validation error.
+
+### `POST /v1/templates/from-url/{style_job_id}/rerun`
+
+Re-run analysis from any resumable stage (`fetch`, `analyze`, `synthesize`, or `preview`), reusing cached stage artifacts for earlier stages when available.
+
+Request body (`application/json`, optional): `from_stage` (default `"fetch"`), `render_sample` (default `true`).
+
+Responses: `202` — re-queued Style-from-URL job object; `401` — unauthorized; `404` — unknown or cross-tenant job; `409` — job already queued or running; `429` — daily quota or concurrency limit reached; `503` — storage or signing secret unavailable.
+
+### `GET /v1/templates/from-url/{style_job_id}/preview.png`
+
+Download the deterministic 540×960 PNG preview frame rendered for the synthesized template draft.
+
+Responses: `200` — `image/png`; `401` — unauthorized; `404` — unknown job, cross-tenant job, or preview not generated yet.
+
+### `GET /v1/templates/from-url/{style_job_id}/sample.mp4`
+
+Download the playable 10–15 s 1080×1920 placeholder sample MP4 rendered from the synthesized template and storyboard skeleton (uses original procedural placeholder cards and synthesized audio only; never reference footage).
+
+Responses: `200` — `video/mp4`; `401` — unauthorized; `404` — unknown job, cross-tenant job, or sample not generated yet.
+
+### `DELETE /v1/templates/from-url/{style_job_id}`
+
+Delete a Style-from-URL job and purge its cached stage, preview, and scratch artifacts.
+
+Responses: `200` — deleted Style-from-URL job summary; `401` — unauthorized; `404` — unknown or cross-tenant job.
+
+
+## Channel Studio (faceless channel factory)
+
+Tenant-scoped faceless YouTube channel factory extending `ChannelProfile` and `StyleBible` with a persistent Channel Brain (style frame + perceptual fingerprint, narrator voice, consistent character, 5-beat script template, packaging rules), setup wizard, autonomous episode pipeline with style-drift QA and self-review, multi-topic batches, phone-size thumbnail legibility checks, region-targeted edits, and channel art. Cross-tenant lookups always return `404`.
+
+### `POST /v1/channel-studio/wizard/research-niches`
+
+Rank 1–10 candidate faceless channel niches by outlier multiplier, search volume estimate, demand trend, and evergreen suitability, returning episode ideas for each.
+
+Responses: `200` — ranked candidate niches and `recommended_niche`; `422` — invalid input.
+
+### `POST /v1/channel-studio/wizard/style-frame`
+
+Generate a canonical PNG style frame image from a look prompt and derive its `StyleBible` and perceptual fingerprint for style-drift QA.
+
+Responses: `201` — style frame metadata (`style_frame_id`, `sha256`, `style_bible`, `style_features`, `download_url`); `422` — invalid input.
+
+### `GET /v1/channel-studio/wizard/style-frames/{frame_id}`
+
+Download a tenant-staged wizard style frame PNG.
+
+Responses: `200` — `image/png`; `404` — unknown or cross-tenant frame id.
+
+### `POST /v1/channel-studio/wizard/voice-samples`
+
+Generate 2 contrasting narrator voice samples (default `calm` and `playful`) as playable WAVs for auditioning.
+
+Responses: `201` — two sample descriptors with `sample_id`, `voice_id`, `style`, `duration_ms`, and `download_url`.
+
+### `GET /v1/channel-studio/wizard/voice-samples/{sample_id}`
+
+Download a tenant-staged wizard narrator voice sample WAV.
+
+Responses: `200` — `audio/wav`; `404` — unknown or cross-tenant sample id.
+
+### `POST /v1/channel-studio/channels`
+
+Create a tenant-scoped Channel Studio brain (and sync a versioned `ChannelProfile` + `StyleBible`). Multiple independent channels per tenant are supported.
+
+Responses: `201` — channel brain object; `404` — unknown `style_frame_id` or `character_id`; `409` — duplicate slug; `422` — invalid fields.
+
+### `GET /v1/channel-studio/channels`
+
+List this tenant's Channel Studio brains, newest first.
+
+Responses: `200` — array of channel brain objects.
+
+### `GET /v1/channel-studio/channels/{channel_id}`
+
+Fetch one tenant-owned Channel Studio brain.
+
+Responses: `200` — channel brain object; `404` — unknown or cross-tenant channel id.
+
+### `PATCH /v1/channel-studio/channels/{channel_id}`
+
+Update a Channel Studio brain's look, voice, script template, packaging rules, cadence, or drift-QA thresholds.
+
+Responses: `200` — updated channel brain; `404` — unknown or cross-tenant channel id.
+
+### `DELETE /v1/channel-studio/channels/{channel_id}`
+
+Delete a tenant-owned Channel Studio brain and its stored channel assets.
+
+Responses: `200` — `{"id": "<channel_id>", "deleted": true}`; `404` — unknown or cross-tenant channel id.
+
+### `GET /v1/channel-studio/channels/{channel_id}/style-frame`
+
+Download the channel's canonical style frame PNG.
+
+Responses: `200` — `image/png`; `404` — unknown or cross-tenant channel id.
+
+### `POST /v1/channel-studio/channels/{channel_id}/art`
+
+Generate a channel profile picture (`800x800`) and YouTube channel banner (`2560x1440` with `1546x423` safe zone) in the channel's style.
+
+Responses: `201` — profile and banner art metadata and download URLs; `404` — unknown or cross-tenant channel id.
+
+### `GET /v1/channel-studio/channels/{channel_id}/art/{kind}`
+
+Download generated channel art (`kind` = `profile` or `banner`).
+
+Responses: `200` — `image/png`; `404` — unknown channel or art not generated yet.
+
+### `POST /v1/channel-studio/channels/{channel_id}/episodes`
+
+Produce one episode inheriting the Channel Brain: writes a 9-stage agent task list, generates a beat-structured script (default 5 beats), renders scene frames, runs style-drift QA with bounded budget-ledgered regeneration, runs a self-review redo of one weakest scene, synthesizes narration + SRT/VTT captions, stitches a verified playable MP4 via `video_studio.render`, and pauses at the human approval gate (`publish_authorized=false`).
+
+Responses: `201` — episode object including `task_list`, `qa_report`, `self_review`, `budget_ledger`, and `render_verify`; `404` — unknown channel id.
+
+### `POST /v1/channel-studio/channels/{channel_id}/batches`
+
+Produce 1–25 episodes from a topic list in one request, all inheriting the channel brain.
+
+Responses: `201` — batch object with created `episodes`; `404` — unknown channel id; `422` — invalid topic count.
+
+### `GET /v1/channel-studio/episodes`
+
+List this tenant's Channel Studio episodes (optional `channel_id` filter).
+
+Responses: `200` — array of episode objects.
+
+### `GET /v1/channel-studio/episodes/{episode_id}`
+
+Fetch one tenant-owned episode with its full task list, QA report, self-review, budget ledger, and packaging.
+
+Responses: `200` — episode object; `404` — unknown or cross-tenant episode id.
+
+### `GET /v1/channel-studio/episodes/{episode_id}/files/{filename}`
+
+Download an episode artifact (`output.mp4`, `captions.srt`, `captions.vtt`, `verify.json`, `qa_report.json`, `scene_01.png`, `thumb_0.png`, etc.).
+
+Responses: `200` — artifact bytes; `404` — unknown or cross-tenant episode or file.
+
+### `POST /v1/channel-studio/episodes/{episode_id}/approve`
+
+Human approval gate before publishing: sets `approval_status="approved"` and `publish_authorized=true`.
+
+Responses: `200` — updated episode; `404` — unknown or cross-tenant episode id.
+
+### `POST /v1/channel-studio/episodes/{episode_id}/reject`
+
+Reject an episode before publishing: sets `approval_status="rejected"` and `publish_authorized=false`.
+
+Responses: `200` — updated episode; `404` — unknown or cross-tenant episode id.
+
+### `POST /v1/channel-studio/episodes/{episode_id}/packaging`
+
+Generate 3 distinct character-consistent thumbnail concepts (`1280x720`), 4 title ideas, phone-size previews (`168x94` and `320x180`), and phone-size legibility scores.
+
+Responses: `201` — packaging bundle with `recommended_thumbnail_index` and per-thumbnail `legibility` scores; `404` — unknown episode id.
+
+### `POST /v1/channel-studio/episodes/{episode_id}/packaging/edit-region`
+
+Apply a region-targeted mask/inpaint edit (`brighten`, `darken`, `saturate`, `glow`, or `inpaint`) to one episode thumbnail while leaving pixels outside the mask untouched, and re-score legibility.
+
+Responses: `200` — edit receipt (`outside_mask_max_diff`, `legibility_before`, `legibility_after`) and updated thumbnail; `404` — unknown episode id; `422` — invalid region or index.
+
+### `POST /v1/channel-studio/thumbnails/legibility`
+
+Score any base64-encoded PNG/JPEG thumbnail at phone sizes (`168x94` and `320x180`) for contrast, text size, and subject prominence.
+
+Responses: `200` — legibility score report (`overall_score`, `passed`, `at_168x94`, `at_320x180`, `issues`); `422` — invalid image payload.
+
+### `GET /v1/channel-studio/batches`
+
+List this tenant's Channel Studio batches (optional `channel_id` filter).
+
+Responses: `200` — array of batch objects.
+
+### `GET /v1/channel-studio/batches/{batch_id}`
+
+Fetch one tenant-owned Channel Studio batch.
+
+Responses: `200` — batch object; `404` — unknown or cross-tenant batch id.
+
+## Colab GPU Compute (owner/internal use only)
+
+Owner-only compute backend for heavy ComfyUI open-model generation and headless Blender Cycles OptiX 3D rendering on the owner's Google Colab GPU (`googlecolab/colab-mcp`). Hard-gated behind `VS_COLAB_ENABLED` (default `false`) and optional `VS_COLAB_OWNER_TENANT_IDS`. Consumer Colab is strictly for owner production/R&D and must never serve paying customers.
+
+### `GET /v1/colab/status`
+
+Report whether `VS_COLAB_ENABLED` is active, owner authorization status, policy notice, default GPU tier, and session hygiene defaults.
+
+Responses: `200` — Colab status object.
+
+### `GET /v1/colab/models`
+
+List verified commercially-licensed open models permitted on Colab (`flux.1-schnell`, `wan-2.1-*`, `wan-2.2-ti2v-5b`, `ltx-video-2b`, `real-esrgan-x4`, `blender-cycles-optix`) with SPDX license metadata and forbidden non-commercial examples.
+
+Responses: `200` — commercial model catalog.
+
+### `GET /v1/colab/usage`
+
+Summarize Colab GPU compute units burned, approximate USD equivalent, job counts by GPU tier, and active undisconnected session count.
+
+Responses: `200` — usage summary.
+
+### `GET /v1/colab/jobs`
+
+List this tenant's Colab GPU compute jobs, newest first.
+
+Responses: `200` — array of Colab job records.
+
+### `GET /v1/colab/jobs/{job_id}`
+
+Fetch one tenant-owned Colab GPU compute job including license receipt and session hygiene status.
+
+Responses: `200` — Colab job record; `404` — unknown or cross-tenant job id.
+
+### `POST /v1/colab/jobs/comfyui-image`
+
+Run a verified commercial open-model ComfyUI image workflow (default `flux.1-schnell`, Apache-2.0) on owner Colab GPU with automatic runtime disconnect/delete after execution.
+
+Responses: `201` — completed job record; `403` — non-owner tenant; `422` — non-commercial or unverified model/node rejected; `503` — `VS_COLAB_ENABLED` is off.
+
+### `POST /v1/colab/jobs/comfyui-video`
+
+Run a verified commercial open-model ComfyUI video workflow (default `wan-2.2-ti2v-5b`, Apache-2.0) on owner Colab GPU with automatic runtime disconnect/delete.
+
+Responses: `201` — completed job record; `403` — non-owner tenant; `422` — non-commercial or unverified model/node rejected; `503` — `VS_COLAB_ENABLED` is off.
+
+### `POST /v1/colab/jobs/blender-render`
+
+Run a reproducible headless Blender Cycles OptiX 3D scene script on owner Colab GPU with staged checkpoints and automatic runtime disconnect/delete.
+
+Responses: `201` — completed job record; `403` — non-owner tenant; `422` — invalid script; `503` — `VS_COLAB_ENABLED` is off.
+
+### `POST /v1/colab/sessions/{session_id}/disconnect`
+
+Manually disconnect and delete a Colab GPU runtime session and mark matching jobs cleaned.
+
+Responses: `200` — disconnect confirmation; `403` — non-owner tenant; `422` — invalid session id; `503` — `VS_COLAB_ENABLED` is off.
+
 ### `PUT /v1/intel/format-envelopes/{format_name}`
 
 Declare or update the programmatic and generative cost envelope for one production format (`programmatic_min_usd`, `programmatic_max_usd`, `generative_min_usd`, `generative_max_usd`, optional `preferred_mode`, optional `max_budget_usd`), scoped strictly to the authenticated tenant.
@@ -5370,3 +5860,167 @@ Responses: `200` — `OpportunityReportOut`; `401` — unauthorized; `404` — r
 Delete one saved opportunity ranking report belonging to the authenticated tenant.
 
 Responses: `204` — deleted; `401` — unauthorized; `404` — report not found or belongs to another tenant; `422` — invalid UUID.
+
+## Internet clip sourcing & fair-use guardrails
+
+Search official APIs (YouTube CC/standard, Wikimedia Commons, NASA/gov public domain, Internet Archive, stock libraries) and SSRF-guarded web video pages, fetch bounded segments under DRM/blocked-source checks into the tenant media library with full provenance, enforce tenant-configurable transformative-commentary guardrails, process takedowns, and build approval-gated commentary storyboard plans (see `docs/CLIP_SOURCING.md`). Cross-tenant lookups always return `404`.
+
+### `POST /v1/clips/sources/search`
+
+Search configured official APIs first (then optional web video fallback) and return ranked candidate internet video clips with license detection and blocked-source filtering.
+
+Responses: `200` — search results with ranked candidates; `401` — unauthorized; `422` — validation error.
+
+### `POST /v1/clips/sources/fetch`
+
+Fetch a bounded video segment (`start_s`, `end_s`) under SSRF, DRM, and blocked-source checks and register it in the tenant media library with full provenance and SHA-256.
+
+Responses: `201` — `SourcedClipOut`; `401` — unauthorized; `403`/`422` — blocked source, DRM-protected, SSRF violation, or invalid segment bounds.
+
+### `GET /v1/clips/sources`
+
+List sourced internet clips owned by the authenticated tenant (optionally filtered by `platform`, `use_mode`, or `include_taken_down`).
+
+Responses: `200` — list of `SourcedClipOut`; `401` — unauthorized.
+
+### `GET /v1/clips/sources/{clip_id}`
+
+Inspect one tenant-owned sourced clip and its stored provenance metadata.
+
+Responses: `200` — `SourcedClipOut`; `401` — unauthorized; `404` — unknown or cross-tenant clip.
+
+### `POST /v1/clips/sources/takedown`
+
+Record a takedown for a clip ID, URL, domain, or channel/owner, optionally block future sourcing, disable matching sourced clips, and flag affected jobs and publications.
+
+Responses: `201` — `ClipTakedownOut`; `401` — unauthorized; `404` — unknown or cross-tenant clip ID; `422` — validation error.
+
+### `GET /v1/clips/takedowns`
+
+List per-tenant clip takedown records.
+
+Responses: `200` — list of `ClipTakedownOut`; `401` — unauthorized.
+
+### `GET /v1/clips/blocked-sources`
+
+List per-tenant blocked URLs, domains, and channels/owners.
+
+Responses: `200` — list of `ClipBlockedSourceOut`; `401` — unauthorized.
+
+### `POST /v1/clips/blocked-sources`
+
+Add a URL, domain, or channel/owner to the tenant's blocked-sources list.
+
+Responses: `201` — `ClipBlockedSourceOut`; `401` — unauthorized; `422` — validation error.
+
+### `DELETE /v1/clips/blocked-sources/{block_id}`
+
+Remove one blocked-source entry owned by the authenticated tenant.
+
+Responses: `200` — `{"deleted": true, "block_id": "<uuid>"}`; `401` — unauthorized; `404` — unknown or cross-tenant block ID.
+
+### `GET /v1/clips/policy`
+
+Return the authenticated tenant's effective fair-use guardrail policy (`max_excerpt_seconds`, `max_unlicensed_ratio`, `max_source_coverage_ratio`, commentary/attribution requirements, repost/music blocks).
+
+Responses: `200` — `ClipPolicyOut`; `401` — unauthorized.
+
+### `PUT /v1/clips/policy`
+
+Update the authenticated tenant's fair-use guardrail policy and append an immutable audit record (`changed_by`, `reason`, `before`, `after`).
+
+Responses: `200` — updated `ClipPolicyOut`; `401` — unauthorized; `422` — validation error.
+
+### `GET /v1/clips/policy/audit`
+
+List the immutable audit trail of guardrail policy changes for the authenticated tenant.
+
+Responses: `200` — list of `ClipPolicyAuditOut`; `401` — unauthorized.
+
+### `POST /v1/clips/validate`
+
+Dry-run validate a storyboard draft or `RenderSpec v1` payload against the tenant's fair-use guardrails, takedowns, blocked sources, and real-person likeness/voice consent rules, returning RFC 6901 JSON-pointer violations.
+
+Responses: `200` — `ClipGuardrailValidationOut`; `401` — unauthorized; `422` — validation error.
+
+### `POST /v1/clips/plans`
+
+Create an approval-gated clip-sourced commentary storyboard draft (`status: "awaiting_approval"`) from a topic/brief and sourced clips, validated against tenant fair-use guardrails.
+
+Responses: `201` — `ClipPlanOut`; `401` — unauthorized; `422` — validation error.
+
+### `POST /v1/clips/plans/realtime`
+
+Trigger a real-time trend-driven clip-sourced commentary storyboard draft from a saved trend report (`trend_report_id`) or breaking topic.
+
+Responses: `201` — `ClipPlanOut`; `401` — unauthorized; `404` — unknown or cross-tenant trend report; `422` — validation error.
+
+### `GET /v1/clips/plans`
+
+List clip-sourced storyboard drafts owned by the authenticated tenant.
+
+Responses: `200` — list of `ClipPlanOut`; `401` — unauthorized.
+
+### `GET /v1/clips/plans/{plan_id}`
+
+Inspect one clip-sourced storyboard draft, its scenes, validation outcome, and approval status.
+
+Responses: `200` — `ClipPlanOut`; `401` — unauthorized; `404` — unknown or cross-tenant plan.
+
+### `POST /v1/clips/plans/{plan_id}/approve`
+
+Approve a clip-sourced storyboard draft bound to its current `content_hash` (refuses stale hash or guardrail violations with `409`/`422`).
+
+Responses: `200` — approved `ClipPlanOut`; `401` — unauthorized; `404` — unknown or cross-tenant plan; `409` — hash mismatch or already decided.
+
+### `POST /v1/clips/plans/{plan_id}/reject`
+
+Reject a clip-sourced storyboard draft at the human review gate with reviewer notes.
+
+Responses: `200` — rejected `ClipPlanOut`; `401` — unauthorized; `404` — unknown or cross-tenant plan; `409` — already decided.
+
+## Agentic Director
+
+Open-loop frontier-model production mode (`docs/AGENTIC_DIRECTOR.md`) supporting 16:9 long-form (up to 720 s) and 9:16 shorts (up to 90 s) with topic/cutoff gate, pre-narration independent fact-check, canonical storyboard generation, sandboxed HTML5 Canvas motion graphics (never Remotion), swappable commercial-licensed providers, shared EBU R128 loudness & multi-act ducked mix, pixel vision critic, TV-range `yuv420p` `bt709` publish kit, and human approval gate.
+
+### `POST /v1/director/runs`
+
+Start an Agentic Director production run under the tenant's plan USD spend cap and pause at `awaiting_approval` for human review.
+
+Responses: `201` — `DirectorRunOut`; `401` — unauthorized; `402`/`422` — budget or validation error.
+
+### `GET /v1/director/runs`
+
+List Agentic Director production runs owned by the authenticated tenant (optional `status` and `limit` query filters).
+
+Responses: `200` — list of `DirectorRunOut`; `401` — unauthorized.
+
+### `GET /v1/director/runs/{run_id}`
+
+Inspect one Agentic Director run's status, dynamic task list, style frame, spend, and publish-kit artifact manifest.
+
+Responses: `200` — `DirectorRunOut`; `401` — unauthorized; `404` — unknown or cross-tenant run.
+
+### `GET /v1/director/runs/{run_id}/events`
+
+Read append-only live production events for a run as JSON (`?after=<seq>&limit=<n>`) or Server-Sent Events (`?stream=true`).
+
+Responses: `200` — event list or `text/event-stream`; `401` — unauthorized; `404` — unknown or cross-tenant run.
+
+### `GET /v1/director/runs/{run_id}/log`
+
+Fetch the full structured production log (`topic_gate`, `factcheck`, `canonical_storyboard`, `audio_qc`, `vision_passes`, `publish_kit`, `cost_log`, `not_verified`).
+
+Responses: `200` — JSON production log object; `401` — unauthorized; `404` — unknown or cross-tenant run.
+
+### `POST /v1/director/runs/{run_id}/approve`
+
+Record a human review decision (`approve`, `reject`, or `revise` with optional `note` and `revision_instructions`) for a run paused at `awaiting_approval`.
+
+Responses: `200` — updated `DirectorRunOut`; `401` — unauthorized; `404` — unknown or cross-tenant run; `409` — invalid status transition; `422` — validation error.
+
+### `GET /v1/director/runs/{run_id}/files/{filename}`
+
+Download a single publish-kit artifact (`output.mp4`, `thumbnail.png`, `captions.srt`, `SOURCES.md`, `storyboard.json`, etc.) for a tenant-owned run.
+
+Responses: `200` — binary file stream; `401` — unauthorized; `404` — unknown run, cross-tenant run, or missing artifact.

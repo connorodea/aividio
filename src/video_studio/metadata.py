@@ -517,7 +517,7 @@ def _sentences(text: str) -> list[str]:
     return [s.strip() for s in _SENTENCE_END.split(" ".join(text.split())) if s.strip()]
 
 
-def source_for(job_dir: Path, tl: Timeline) -> Source:
+def source_for(job_dir: Path, tl: Timeline, *, preserve_captions: bool = False) -> Source:
     """The text of a finished job: its script, or for an uploaded video the spoken words from its captions."""
     from video_studio.research import unresearched_medical
 
@@ -541,7 +541,36 @@ def source_for(job_dir: Path, tl: Timeline) -> Source:
         # Drop its first line: description() / news description repeats the title there.
         research_description = description_txt.read_text(encoding="utf-8").split("\n", 1)[-1].strip() or None
     # The timed words of the finished video: chapters and tags are computed from these.
+    # On an unedited scripted job (no user-edited captions / reused metadata.json), prefer ground-truth
+    # script spelling over raw ASR text so chapter titles never carry ASR typos (e.g. "Open Trust").
+    # Edited or translated child jobs always preserve the user's edited timeline captions.
     segments = tuple((c.start_ms, c.start_ms + c.duration_ms, c.text) for c in tl.captions())
+    narration_path = job_dir / "narration.json"
+    if (
+        not preserve_captions
+        and not (job_dir / "metadata.json").is_file()
+        and script_path.is_file()
+        and segments
+        and narration_path.is_file()
+    ):
+        try:
+            narr_raw = json.loads(narration_path.read_text())
+            narr_spans = narr_raw.get("spans")
+            if (
+                narr_raw.get("engine") != "voiceover"
+                and isinstance(narr_spans, list)
+                and len(narr_spans) == len(sentences)
+                and all(isinstance(s, list) and len(s) == 2 for s in narr_spans)
+            ):
+                script_segments = tuple(
+                    (int(start), int(start) + int(dur), text)
+                    for (start, dur), text in zip(narr_spans, sentences, strict=True)
+                    if str(text).strip() and int(dur) > 0
+                )
+                if script_segments:
+                    segments = script_segments
+        except (OSError, ValueError, TypeError):
+            pass
     medical = researched or bool(unresearched_medical([title, *sentences, *terms, *(t for _, _, t in segments)]))
     return Source(title, sentences, list(terms), medical, research_description, segments, tl.duration_ms)
 
@@ -646,13 +675,19 @@ def render_cover(
     }
 
 
-def write_bundle(job_dir: Path, settings: Settings, client: httpx.Client | None = None) -> dict:
+def write_bundle(
+    job_dir: Path,
+    settings: Settings,
+    client: httpx.Client | None = None,
+    *,
+    preserve_captions: bool = False,
+) -> dict:
     """Write metadata.json and cover.jpg for a finished job (resumable: a retry never repeats the LLM call)."""
     from video_studio.effects import font_path
 
     tl = Timeline.model_validate_json((job_dir / "timeline.json").read_text())
-    src = source_for(job_dir, tl)
     meta_path, cover_path = job_dir / "metadata.json", job_dir / "cover.jpg"
+    src = source_for(job_dir, tl, preserve_captions=preserve_captions or meta_path.is_file())
     if meta_path.is_file():
         meta = json.loads(meta_path.read_text())
         units = [t for _, _, t in src.segments]

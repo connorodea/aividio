@@ -59,6 +59,11 @@ class Provenance(BaseModel):
     watermark_id: str | None = None
     consent_attestation_sha256: str | None = None
     model_id: str | None = None
+    # Fallback & stock Vision QA provenance (additive, optional for v1 timelines).
+    fallback_from: str | None = None
+    fallback_reason: str | None = None
+    qa_score: float | None = None
+    qa_method: str | None = None
 
     def require_renderable(self) -> None:
         if REFERENCE_ANALYSIS_ONLY in (self.source, self.license):

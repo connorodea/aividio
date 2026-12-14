@@ -67,6 +67,24 @@ MEDICAL_TOPIC = re.compile(
     r"treatment|therapy|disease|clinical|prescriptions?)(?![\w+])",
     re.I,
 )
+# Human clinical / medical-advice intent: required for non-substance LLM medical classifications so ordinary
+# animal biology/zoology words ("hearts", "blood", "neurons" in octopuses) do not trigger PubMed clinical research.
+HUMAN_MEDICAL_INTENT = re.compile(
+    r"\b(medical advice|health advice|should i take|how to (?:treat|cure|heal|prevent|lower|manage|diagnose|fix)|"
+    r"side effects?|symptoms?(?:\s+of)?|blood pressure|blood sugar|cholesterol|heart (?:attack|disease|failure)|"
+    r"mental health|depression|anxiety|insomnia|adhd|alzheimer'?s?|parkinson'?s?|arthritis|asthma|autoimmune|"
+    r"antibiotics?|antidepressants?|chemotherapy|surgery|mri|ct scan|blood test|patients?|doctors?|physicians?|"
+    r"pharmac\w*|fda|clinical trials?|overdose|deficienc(?:y|ies)|immune system|weight loss|fat loss|"
+    r"protocol|stacking|biohack\w*|human health|medical condition)\b",
+    re.I,
+)
+NON_HUMAN_BIOLOGY = re.compile(
+    r"\b(octopus(?:es)?|squids?|cuttlefish|horseshoe crabs?|sharks?|whales?|dolphins?|elephants?|giraffes?|"
+    r"cheetahs?|birds?|owls?|eagles?|penguins?|bees?|ants?|spiders?|insects?|frogs?|lizards?|snakes?|turtles?|"
+    r"dinosaurs?|fish|corals?|jellyfish|crabs?|lobsters?|wolves?|bears?|lions?|tigers?|cephalopods?|"
+    r"invertebrates?|reptiles?|amphibians?|mammals?|animals?|wildlife|zoology|marine biology)\b",
+    re.I,
+)
 
 
 class Subject(BaseModel):
@@ -189,8 +207,10 @@ ENTITY_PROMPT = (
     "name), at most 4, no guesses; a synonym must be the SAME molecule - never a drug class (not 'GLP-1 "
     "receptor agonist'), a parent protein or a fragment (TB-500 is a fragment of thymosin beta-4, not a synonym). "
     "focus_terms: at most 3 short PubMed search phrases for the angle of the topic "
-    '(e.g. "tendon healing", "weight loss"). is_medical: true if the topic concerns health, medicine, drugs, '
-    "peptides, supplements, or the body. JSON only."
+    '(e.g. "tendon healing", "weight loss"). is_medical: true ONLY if the topic concerns human clinical health, '
+    "medical advice, diagnosis, treatment, diseases/conditions, clinical procedures, drugs, peptides, supplements, "
+    "or dosing. Set is_medical: false for general science, zoology, animal anatomy/biology (e.g. octopus hearts "
+    "or blue copper blood, shark teeth, whale diving), physics, history, or engineering. JSON only."
 )
 
 GENERAL_ENTITY_PROMPT = (
@@ -204,6 +224,20 @@ GENERAL_ENTITY_PROMPT = (
     '(e.g. "decision making", "memory recall", "behavioral economics"). Set is_medical=true ONLY if the topic '
     "concerns clinical medicine, drugs, peptides, supplements, medical treatments, or diseases. JSON only."
 )
+
+
+def classify_medical_intent(topic: str, result: EntityResult) -> bool:
+    """Require regulated substance, clinical keyword, or human medical-advice intent (never bare biology words)."""
+    regulated = any(s.kind in REGULATED_KINDS for s in result.subjects)
+    if regulated or bool(MEDICAL_TOPIC.search(topic)) or bool(SUBSTANCE.search(topic)):
+        return True
+    if not result.is_medical:
+        return False
+    if HUMAN_MEDICAL_INTENT.search(topic):
+        return True
+    if NON_HUMAN_BIOLOGY.search(topic):
+        return False
+    return any(s.kind in {"condition", "procedure"} for s in result.subjects)
 
 
 def identify(
@@ -222,11 +256,11 @@ def identify(
         else s
         for s in result.subjects
     ]
-    regulated = any(s.kind in REGULATED_KINDS for s in subjects)
-    is_medical = result.is_medical or regulated or bool(MEDICAL_TOPIC.search(topic))
+    updated = result.model_copy(update={"subjects": subjects})
+    is_medical = classify_medical_intent(topic, updated)
     if not subjects and domain == "general" and not is_medical:
         subjects = [Subject(name=topic.strip()[:80], kind="concept")]
-    return result.model_copy(update={"subjects": subjects, "is_medical": is_medical})
+    return updated.model_copy(update={"subjects": subjects, "is_medical": is_medical})
 
 
 # ---------- step b: evidence (no LLM) ----------
