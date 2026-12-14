@@ -1,0 +1,267 @@
+"""Reusable tenant-private presenter portrait store with consent and integrity checks (G71).
+
+Connects saved, authorized presenter photos by ID to `TalkingPhotoTool` while enforcing
+tenant isolation, anti-impersonation screening, recorded consent, and SHA-256 integrity.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, UnidentifiedImageError
+
+from video_studio.avatars import _IMPERSONATION_PHRASE_RE, _PUBLIC_FIGURE_RE
+
+PORTRAIT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,63}$")
+MAX_PORTRAIT_BYTES = 25 * 1024 * 1024
+MAX_PORTRAIT_PIXELS = 25_000_000
+ALLOWED_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
+
+
+class PresenterPortraitError(ValueError):
+    """Raised when a presenter portrait fails consent, impersonation, or image validation."""
+
+
+class PresenterPortraitNotFoundError(LookupError):
+    """Raised with 404 semantics when a portrait is missing, cross-tenant, or tampered."""
+
+
+@dataclass(frozen=True)
+class PresenterPortrait:
+    portrait_id: str
+    tenant_id: str
+    name: str
+    description: str
+    image_path: Path
+    sha256: str
+    width: int
+    height: int
+    consent_attestation: dict[str, Any]
+    created_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "portrait_id": self.portrait_id,
+            "tenant_id": self.tenant_id,
+            "name": self.name,
+            "description": self.description,
+            "image_path": str(self.image_path),
+            "sha256": self.sha256,
+            "width": self.width,
+            "height": self.height,
+            "consent_attestation": dict(self.consent_attestation),
+            "created_at": self.created_at,
+        }
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _check_not_impersonation(text: str, field: str) -> None:
+    if _PUBLIC_FIGURE_RE.search(text) or _IMPERSONATION_PHRASE_RE.search(text):
+        raise PresenterPortraitError(f"{field} references a blocked public figure or impersonation phrase")
+
+
+def _validate_consent(consent: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(consent, dict):
+        raise PresenterPortraitError("consent_attestation (who, when, scope, confirmed=True) is required")
+    if consent.get("confirmed", True) is not True:
+        raise PresenterPortraitError("consent_attestation.confirmed must be True")
+    cleaned: dict[str, Any] = {"confirmed": True}
+    for key in ("who", "when", "scope"):
+        val = consent.get(key)
+        if not isinstance(val, str) or not val.strip():
+            raise PresenterPortraitError(f"consent_attestation.{key} is required")
+        cleaned[key] = val.strip()
+    raw_when = cleaned["when"]
+    if raw_when.endswith("Z"):
+        raw_when = f"{raw_when[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw_when)
+    except ValueError as exc:
+        raise PresenterPortraitError("consent_attestation.when must be a valid ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None:
+        raise PresenterPortraitError("consent_attestation.when must be timezone-aware")
+    _check_not_impersonation(cleaned["who"], "consent_attestation.who")
+    if isinstance(consent.get("attested_by"), str) and consent["attested_by"].strip():
+        cleaned["attested_by"] = consent["attested_by"].strip()
+    return cleaned
+
+
+class PresenterPortraitStore:
+    """Tenant-isolated file store for reusable consented presenter portraits."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self._data_dir = Path(data_dir)
+
+    def _tenant_root(self, tenant_id: str | uuid.UUID) -> Path:
+        tid = str(uuid.UUID(str(tenant_id)))
+        return self._data_dir / "tenants" / tid / "presenters"
+
+    def _portrait_dir(self, tenant_id: str | uuid.UUID, portrait_id: str) -> Path:
+        if not isinstance(portrait_id, str) or not PORTRAIT_ID_RE.fullmatch(portrait_id):
+            raise PresenterPortraitNotFoundError(f"unknown presenter portrait {portrait_id!r}")
+        root = self._tenant_root(tenant_id).resolve()
+        target = (root / portrait_id).resolve()
+        if target.parent != root:
+            raise PresenterPortraitNotFoundError(f"unknown presenter portrait {portrait_id!r}")
+        return target
+
+    def register_portrait(
+        self,
+        tenant_id: str | uuid.UUID,
+        image_path: Path,
+        *,
+        name: str,
+        consent_attestation: dict[str, Any] | None,
+        description: str = "",
+        portrait_id: str | None = None,
+    ) -> PresenterPortrait:
+        """Validate, screen, and store a reusable consented presenter portrait for `tenant_id`."""
+        tid = str(uuid.UUID(str(tenant_id)))
+        cleaned_name = " ".join((name or "").split())[:120]
+        if not cleaned_name:
+            raise PresenterPortraitError("name must not be blank")
+        _check_not_impersonation(cleaned_name, "name")
+        cleaned_desc = " ".join((description or "").split())[:500]
+        if cleaned_desc:
+            _check_not_impersonation(cleaned_desc, "description")
+        consent = _validate_consent(consent_attestation)
+
+        src = Path(image_path)
+        if not src.is_file():
+            raise PresenterPortraitError(f"portrait image not found: {src}")
+        size = src.stat().st_size
+        if size == 0 or size > MAX_PORTRAIT_BYTES:
+            raise PresenterPortraitError(f"portrait image must be between 1 byte and {MAX_PORTRAIT_BYTES} bytes")
+
+        try:
+            with Image.open(src) as img:
+                fmt = img.format
+                if fmt not in ALLOWED_FORMATS:
+                    raise PresenterPortraitError(f"unsupported portrait image format {fmt!r}; use PNG, JPEG, or WEBP")
+                w, h = img.size
+                if w <= 0 or h <= 0 or w * h > MAX_PORTRAIT_PIXELS:
+                    raise PresenterPortraitError("portrait image dimensions exceed allowed limits")
+                img.load()
+        except (UnidentifiedImageError, OSError) as exc:
+            raise PresenterPortraitError(f"unreadable portrait image: {exc}") from exc
+
+        pid = portrait_id.strip().lower() if portrait_id else f"presenter_{uuid.uuid4().hex[:12]}"
+        if not PORTRAIT_ID_RE.fullmatch(pid):
+            raise PresenterPortraitError(f"invalid portrait_id {pid!r}")
+
+        pdir = self._tenant_root(tid) / pid
+        pdir.mkdir(parents=True, exist_ok=True)
+        dest_img = pdir / f"portrait{ALLOWED_FORMATS[fmt]}"
+        shutil.copyfile(src, dest_img)
+        digest = _sha256_file(dest_img)
+        created_at = datetime.now(UTC).isoformat()
+
+        manifest = {
+            "portrait_id": pid,
+            "tenant_id": tid,
+            "name": cleaned_name,
+            "description": cleaned_desc,
+            "image_filename": dest_img.name,
+            "sha256": digest,
+            "width": w,
+            "height": h,
+            "consent_attestation": consent,
+            "created_at": created_at,
+        }
+        manifest_path = pdir / "manifest.json"
+        fd, tmp_name = tempfile.mkstemp(prefix=".manifest-", suffix=".json", dir=pdir)
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(manifest, fh, indent=2, sort_keys=True)
+                fh.write("\n")
+            os.replace(tmp, manifest_path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+        return PresenterPortrait(
+            portrait_id=pid,
+            tenant_id=tid,
+            name=cleaned_name,
+            description=cleaned_desc,
+            image_path=dest_img,
+            sha256=digest,
+            width=w,
+            height=h,
+            consent_attestation=consent,
+            created_at=created_at,
+        )
+
+    def get_portrait(self, tenant_id: str | uuid.UUID, portrait_id: str) -> PresenterPortrait:
+        """Load one tenant-owned presenter portrait and verify its SHA-256 digest."""
+        tid = str(uuid.UUID(str(tenant_id)))
+        pdir = self._portrait_dir(tid, portrait_id)
+        manifest_path = pdir / "manifest.json"
+        if not manifest_path.is_file():
+            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} not found")
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} is unreadable") from exc
+        if data.get("tenant_id") != tid:
+            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} not found")
+        img_name = data.get("image_filename")
+        if not isinstance(img_name, str) or "/" in img_name or "\\" in img_name:
+            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} is invalid")
+        img_path = pdir / img_name
+        if not img_path.is_file() or img_path.is_symlink():
+            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} image missing")
+        if _sha256_file(img_path) != data.get("sha256"):
+            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} failed integrity check")
+        return PresenterPortrait(
+            portrait_id=data["portrait_id"],
+            tenant_id=tid,
+            name=data["name"],
+            description=data.get("description", ""),
+            image_path=img_path,
+            sha256=data["sha256"],
+            width=int(data["width"]),
+            height=int(data["height"]),
+            consent_attestation=dict(data["consent_attestation"]),
+            created_at=str(data["created_at"]),
+        )
+
+    def list_portraits(self, tenant_id: str | uuid.UUID) -> list[PresenterPortrait]:
+        """List all valid authorized presenter portraits owned by `tenant_id`."""
+        root = self._tenant_root(tenant_id)
+        if not root.is_dir():
+            return []
+        portraits: list[PresenterPortrait] = []
+        for entry in sorted(root.iterdir()):
+            if not entry.is_dir() or not PORTRAIT_ID_RE.fullmatch(entry.name):
+                continue
+            try:
+                portraits.append(self.get_portrait(tenant_id, entry.name))
+            except PresenterPortraitNotFoundError:
+                continue
+        return portraits
+
+    def delete_portrait(self, tenant_id: str | uuid.UUID, portrait_id: str) -> bool:
+        """Delete a tenant-owned presenter portrait and scrub its files."""
+        pdir = self._portrait_dir(tenant_id, portrait_id)
+        if not pdir.is_dir():
+            return False
+        shutil.rmtree(pdir, ignore_errors=True)
+        return True

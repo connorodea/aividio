@@ -1677,7 +1677,10 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
         "Generate a lip-synced video from a consented portrait photo plus speech audio or text, "
         "with embedded AI disclosure metadata."
     )
-    inputs: ClassVar[dict[str, str]] = {"image": "image/*", "audio": "audio/* (optional)"}
+    inputs: ClassVar[dict[str, str]] = {
+        "image": "image/* (or omit when presenter_id is set)",
+        "audio": "audio/* (optional)",
+    }
     license: ClassVar[str] = "Apache-2.0"
     needs_consent: ClassVar[bool] = True
     needs_rights: ClassVar[bool] = False
@@ -1687,6 +1690,12 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
         "required": ["consent_attestation"],
         "properties": {
             "consent_attestation": CONSENT_ATTESTATION_SCHEMA,
+            "presenter_id": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 64,
+                "description": "Optional saved authorized presenter portrait ID (resolves portrait without re-upload).",
+            },
             "text": {
                 "type": "string",
                 "minLength": 1,
@@ -1717,6 +1726,8 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
         settings: Settings | None = None,
         budget: CostBudget | None = None,
         pricing_overrides: Mapping[str, dict[str, Any] | None] | None = None,
+        portrait_store: Any = None,
+        tenant_id: str | None = None,
     ) -> None:
         super().__init__(
             fal_client=fal_client,
@@ -1726,6 +1737,40 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
             pricing_overrides=pricing_overrides,
         )
         self._tts_provider = tts_provider
+        self._portrait_store = portrait_store
+        self._tenant_id = tenant_id
+
+    def _resolve_portrait_image(
+        self, inputs: dict[str, Path], params: dict[str, Any], errors: list[dict[str, str]]
+    ) -> Path | None:
+        raw_image = inputs.get("image")
+        presenter_id = params.get("presenter_id")
+        if raw_image is not None:
+            _probe_image(raw_image, "image", errors)
+            return raw_image
+        if presenter_id is None:
+            _probe_image(None, "image", errors)
+            return None
+        if not isinstance(presenter_id, str) or not presenter_id.strip():
+            errors.append({"path": "params.presenter_id", "message": "presenter_id must be a non-empty string"})
+            return None
+        if self._portrait_store is None or not self._tenant_id:
+            errors.append(
+                {
+                    "path": "params.presenter_id",
+                    "message": "presenter_id requires a configured portrait_store and tenant_id",
+                }
+            )
+            return None
+        from video_studio.presenter_portraits import PresenterPortraitNotFoundError
+
+        try:
+            portrait = self._portrait_store.get_portrait(self._tenant_id, presenter_id.strip())
+        except PresenterPortraitNotFoundError:
+            errors.append({"path": "params.presenter_id", "message": f"presenter portrait {presenter_id!r} not found"})
+            return None
+        _probe_image(portrait.image_path, "image", errors)
+        return portrait.image_path
 
     def available(self) -> tuple[bool, str]:
         prov, _model, reason = _resolve_hosted_provider(
@@ -1741,7 +1786,7 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
 
     def validate(self, inputs: dict[str, Path], params: dict[str, Any]) -> None:
         errors: list[dict[str, str]] = []
-        _probe_image(inputs.get("image"), "image", errors)
+        self._resolve_portrait_image(inputs, params, errors)
         _validate_consent_attestation(params, errors)
 
         audio_path = inputs.get("audio")
@@ -1841,7 +1886,10 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
             resolution=resolution,
         )
 
-        image_uri = _file_to_data_uri(inputs["image"], _mime_for_path(inputs["image"], "image/png"), MAX_IMAGE_BYTES)
+        portrait_errors: list[dict[str, str]] = []
+        portrait_image = self._resolve_portrait_image(inputs, params, portrait_errors)
+        assert portrait_image is not None
+        image_uri = _file_to_data_uri(portrait_image, _mime_for_path(portrait_image, "image/png"), MAX_IMAGE_BYTES)
         audio_uri = _file_to_data_uri(audio_path, _mime_for_path(audio_path, "audio/wav"), MAX_AUDIO_UPLOAD_BYTES)
         prompt = str(
             params.get("prompt")
@@ -1918,6 +1966,7 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
             files=[final_mp4],
             data={
                 "audio_source": audio_source,
+                **({"presenter_id": params["presenter_id"]} if params.get("presenter_id") else {}),
                 "duration_s": round(duration_s, 3) if duration_s is not None else None,
                 "resolution": resolution,
                 "provider": prov,
