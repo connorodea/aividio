@@ -19,6 +19,7 @@ DELETE /v1/voice-studio/changes/{run_id}        delete a voice-changer run and s
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -611,10 +612,8 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
         db.commit()
         db.refresh(row)
     except Exception as exc:
-        try:
+        with contextlib.suppress(Exception):
             db.rollback()
-        except Exception:
-            pass
         if ext_clone is not None and ext_clone.get("remote_managed"):
             try:
                 cleanup_res = voice_cloning.delete_voice_on_provider(

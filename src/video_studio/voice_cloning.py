@@ -1410,11 +1410,7 @@ def synthesize_custom_voice_to_path(
                 )
             from video_studio.providers.elevenlabs_tts import MAX_SPEED, MIN_SPEED, ElevenLabsTTS
 
-            el_speed = (
-                float(speed)
-                if speed is not None
-                else max(MIN_SPEED, min(MAX_SPEED, effective_speed))
-            )
+            el_speed = float(speed) if speed is not None else max(MIN_SPEED, min(MAX_SPEED, effective_speed))
             el_tts = ElevenLabsTTS(
                 settings.elevenlabs_api_key,
                 voice_id=ext_voice_id,

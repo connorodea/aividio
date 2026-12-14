@@ -386,7 +386,7 @@ def test_r3_f12_supplied_script_is_priced_and_pending_script_stays_unknown():
 
 @pytest.mark.db
 def test_r3_f5_owned_paid_clone_estimate_matches_worker_not_espeak_free(client, make_tenant, monkeypatch, tmp_path):
-    """Round 3 Finding #5: an owned ElevenLabs clone on an espeak server never estimates $0 and matches worker engine."""
+    """Round 3 Finding #5: an owned ElevenLabs clone on an espeak server never estimates $0 and matches the worker."""
     import uuid
 
     from tests.test_voice_cloning_and_replicate_whisper import _audible_wav, _upload_ready_audio
@@ -417,11 +417,12 @@ def test_r3_f5_owned_paid_clone_estimate_matches_worker_not_espeak_free(client, 
     ).json()
 
     calls: list[str] = []
-    monkeypatch.setattr(
-        voice_cloning,
-        "clone_voice_on_provider",
-        lambda *a, **k: (calls.append("clone"), {"provider": "elevenlabs", "voice_id": "mockJane", "remote_managed": True})[1],
-    )
+
+    def _mock_clone(*_a, **_k):
+        calls.append("clone")
+        return {"provider": "elevenlabs", "voice_id": "mockJane", "remote_managed": True}
+
+    monkeypatch.setattr(voice_cloning, "clone_voice_on_provider", _mock_clone)
     monkeypatch.setattr(
         "video_studio.providers.elevenlabs_tts.ElevenLabsTTS.synthesize",
         lambda self, text, path: (calls.append("elevenlabs"), _audible_wav(path))[1],

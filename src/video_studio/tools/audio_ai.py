@@ -1075,7 +1075,7 @@ class TranscribeTool(Tool):
             est_obj = probe_aligner.estimate_cost(duration_s)
             if est_obj.estimated_usd is None or est_obj.unit_price_usd is None or est_obj.quantity is None:
                 raise ProviderError(
-                    f"transcribe: cannot bound L40S compute cost for Replicate model {model!r}; refusing unpriced upload",
+                    f"transcribe: cannot bound L40S compute cost for Replicate model {model!r}; refusing upload",
                     retryable=False,
                 )
             upper_bound_usd = float(est_obj.estimated_usd)

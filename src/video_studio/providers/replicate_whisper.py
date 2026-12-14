@@ -37,6 +37,7 @@ def compute_upper_bound_seconds(audio_duration_s: float | None) -> float | None:
         return None
     return min(MAX_COMPUTE_UPPER_BOUND_S, max(MIN_COMPUTE_UPPER_BOUND_S, float(math.ceil(audio_duration_s)) + 30.0))
 
+
 _ISO_TO_WHISPER_LANGUAGE: dict[str, str] = {
     "en": "english",
     "es": "spanish",
@@ -200,7 +201,7 @@ class ReplicateWhisperAligner:
         *,
         pricing_overrides: Mapping[str, dict[str, Any] | None] | None = None,
     ) -> CostEstimate:
-        """Estimate worst-case Replicate Whisper L40S compute cost from `MODEL_PRICING` keyed by exact pinned version."""
+        """Estimate worst-case Replicate Whisper L40S compute cost from pinned `MODEL_PRICING`."""
         upper_bound_s = compute_upper_bound_seconds(duration_s)
         return estimate_model_cost(
             "replicate",
