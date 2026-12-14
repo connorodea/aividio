@@ -98,9 +98,11 @@ class Providers:
 
 
 def ai_visuals_available(settings: Settings) -> bool:
-    """True when this server is set up for AI visuals: an AI media provider and a Replicate or fal key."""
+    """True when this server is set up for AI visuals: an AI media provider and its required API key."""
     if settings.media_provider == "openrouter_image":
         return bool(settings.openrouter_api_key)
+    if settings.media_provider == "dalle":
+        return bool(settings.openai_api_key)
     return settings.media_provider in AI_MEDIA_PROVIDERS and bool(settings.replicate_api_token or settings.fal_api_key)
 
 
@@ -127,6 +129,16 @@ def _ai_cost_note(settings: Settings) -> str:
     """The paid side of "ai", from this server's own price settings (Replicate first when its token is set)."""
     if settings.media_provider == "openrouter_image":
         return f"OpenRouter Images, capped at ${settings.openrouter_image_max_usd_per_job:.2f} per video"
+    if settings.media_provider == "dalle":
+        from video_studio.providers.openai_images import OpenAIImageProvider
+
+        est = OpenAIImageProvider(
+            "pricing",
+            model=settings.openai_image_model,
+            quality=settings.openai_image_quality,
+        ).estimate_cost("1080x1920")
+        unit = f"${est.estimated_usd:.3f}/image" if est.estimated_usd is not None else "model-dependent"
+        return f"paid: OpenAI {settings.openai_image_model} ({settings.openai_image_quality}), ~{unit}"
     if settings.replicate_api_token:
         image, clip = settings.replicate_image_price_usd, settings.replicate_video_price_usd
         scenes, cap = settings.replicate_video_scenes, settings.replicate_max_usd_per_job
@@ -152,7 +164,11 @@ def visuals_catalog(settings: Settings) -> dict:
                 else (
                     "OpenRouter image key required"
                     if settings.media_provider == "openrouter_image"
-                    else "not configured here; jobs that ask for it use stock"
+                    else (
+                        "OpenAI API key required"
+                        if settings.media_provider == "dalle"
+                        else "not configured here; jobs that ask for it use stock"
+                    )
                 ),
             },
             {
@@ -377,6 +393,18 @@ def build_director(
     ai_images: list = []
     if generated_only:
         ai_images.append(_openrouter_image_media(settings))
+    elif visuals == "ai" and settings.media_provider == "dalle":
+        if not settings.openai_api_key:
+            raise ProviderError("VS_OPENAI_API_KEY is not set", retryable=False)
+        from video_studio.director.media import OpenAIImages
+
+        ai_images.append(
+            OpenAIImages(
+                settings.openai_api_key,
+                model=settings.openai_image_model,
+                quality=settings.openai_image_quality,
+            )
+        )
     elif visuals == "ai" and settings.media_provider in AI_MEDIA_PROVIDERS:
         fal_img = None
         if settings.fal_api_key:
@@ -461,19 +489,18 @@ def build_providers(
             raise ProviderError("VS_PEXELS_API_KEY is not set", retryable=False)
         media = PexelsMediaProvider(settings.pexels_api_key)
     elif settings.media_provider == "dalle":
-        from video_studio.providers.openai_images import OpenAIImageProvider
+        if used == "ai":
+            from video_studio.providers.openai_images import OpenAIImageProvider
 
-        if not settings.openai_api_key:
-            raise ProviderError("VS_OPENAI_API_KEY is not set", retryable=False)
-        media = (
-            OpenAIImageProvider(
+            if not settings.openai_api_key:
+                raise ProviderError("VS_OPENAI_API_KEY is not set", retryable=False)
+            media = OpenAIImageProvider(
                 settings.openai_api_key,
                 model=settings.openai_image_model,
                 quality=settings.openai_image_quality,
             )
-            if used == "ai"
-            else stock_media(settings)
-        )
+        else:
+            media = stock_media(settings)
     elif settings.media_provider == "openrouter_image":
         media = _openrouter_image_media(settings) if used == "ai" else stock_media(settings)
     elif settings.media_provider in AI_MEDIA_PROVIDERS:

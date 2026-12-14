@@ -204,6 +204,40 @@ def _estimate_media(
             ),
         )
 
+    if settings.media_provider == "dalle":
+        if not settings.openai_api_key:
+            return ComponentCostOut(
+                provider="dalle",
+                estimated_usd=None,
+                max_usd=None,
+                reason="VS_OPENAI_API_KEY is not configured; per-image price is unavailable",
+            )
+        from video_studio.providers.openai_images import OpenAIImageProvider
+
+        tpl = get_template(template_id)
+        w, h = tpl.canvas
+        est = OpenAIImageProvider(
+            "pricing",
+            model=settings.openai_image_model,
+            quality=settings.openai_image_quality,
+        ).estimate_cost(f"{w}x{h}")
+        if est.estimated_usd is None:
+            return ComponentCostOut(
+                provider="dalle",
+                estimated_usd=None,
+                max_usd=None,
+                reason=est.reason or f"no unit pricing configured for OpenAI image model {settings.openai_image_model!r}",
+            )
+        if scenes is None:
+            return ComponentCostOut(
+                provider="dalle",
+                estimated_usd=None,
+                max_usd=None,
+                reason="scene count is unknown until the script is generated",
+            )
+        raw = round(scenes * est.estimated_usd, 6)
+        return ComponentCostOut(provider="dalle", estimated_usd=raw, max_usd=raw)
+
     prefer_fal = bool(settings.fal_api_key) and (visual_style is not None or quality_tier is not None)
     if settings.replicate_api_token and not prefer_fal:
         cap = settings.replicate_max_usd_per_job

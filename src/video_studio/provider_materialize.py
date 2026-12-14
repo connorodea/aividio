@@ -24,7 +24,7 @@ from typing import Any, Literal
 from video_studio.config import Settings, get_settings
 from video_studio.effects import load_library
 from video_studio.providers.base import ProviderError
-from video_studio.providers.budget import BudgetCapExceeded, CostBudget, Reservation
+from video_studio.providers.budget import BudgetCapExceeded, CostBudget, Reservation, estimate_model_cost
 from video_studio.providers.offline import EspeakTTS, ProceduralMediaProvider
 from video_studio.render import RenderError, _ffmpeg, _run
 from video_studio.render_spec import ProviderRef
@@ -162,16 +162,34 @@ def estimate_provider_cost_usd(
     provider_kind: ProviderKind,
     ref: ProviderRef,
     settings: Settings,
-) -> float:
-    """Return conservative worst-case USD reservation cost for one provider materialization call."""
+    *,
+    width: int = 1080,
+    height: int = 1920,
+) -> float | None:
+    """Return model- and input-aware USD estimate for one provider call, or `None` when rates are unknown."""
     name = ref.name
     if name in FREE_PROVIDERS:
         return 0.0
+    if name == "dalle" and provider_kind == "image":
+        from video_studio.providers.openai_images import OpenAIImageProvider
+
+        model = ref.model or settings.openai_image_model
+        raw_quality = (ref.params or {}).get("quality")
+        quality = str(raw_quality) if raw_quality else settings.openai_image_quality
+        try:
+            est = OpenAIImageProvider("pricing", model=model, quality=quality).estimate_cost(f"{width}x{height}")
+        except ProviderError:
+            return None
+        return est.estimated_usd
     if name == "replicate":
         if provider_kind == "image":
             return float(settings.replicate_image_price_usd)
         if provider_kind == "video":
             return float(settings.replicate_video_price_usd)
+        if provider_kind == "tts":
+            model = (ref.model or settings.replicate_tts_model).strip().lower()
+            chars = max(1, len(ref.prompt or ""))
+            return estimate_model_cost("replicate", model, quantity=float(chars), expected_unit="character").estimated_usd
     if name == "openrouter_image" and provider_kind == "image":
         return float(settings.openrouter_image_max_usd_per_image)
     if name == "fal":
@@ -179,17 +197,27 @@ def estimate_provider_cost_usd(
             return min(float(settings.fal_max_usd_per_job), float(settings.replicate_image_price_usd))
         if provider_kind == "video":
             return min(float(settings.fal_max_usd_per_job), float(settings.replicate_video_price_usd))
+        if provider_kind == "tts":
+            model = (ref.model or settings.fal_tts_model).strip().lower()
+            chars = max(1, len(ref.prompt or ""))
+            return estimate_model_cost("fal", model, quantity=float(chars), expected_unit="character").estimated_usd
     if name == "deepgram" and provider_kind == "tts":
         chars = max(1, len(ref.prompt or ""))
-        return round(max(0.001, chars * 0.000015), 6)
+        return estimate_model_cost("deepgram", "aura-2", quantity=float(chars), expected_unit="character").estimated_usd
     if name == "fish_audio" and provider_kind == "tts":
-        model = ref.model or settings.fish_audio_tts_model
-        if model == "s2.1-pro-free":
-            return 0.0
+        model = (ref.model or settings.fish_audio_tts_model).strip().lower()
         chars = max(1, len(ref.prompt or ""))
-        return round(max(0.001, chars * 0.000015), 6)
-    # Conservative fallback for custom paid stubs/providers so budget caps always engage.
-    return 0.01
+        return estimate_model_cost("fish_audio", model, quantity=float(chars), expected_unit="character").estimated_usd
+    if name == "openai" and provider_kind == "tts":
+        model = (ref.model or settings.openai_tts_model).strip().lower()
+        chars = max(1, len(ref.prompt or ""))
+        return estimate_model_cost("openai", model, quantity=float(chars), expected_unit="character").estimated_usd
+    if name == "elevenlabs" and provider_kind == "tts":
+        model = (ref.model or settings.elevenlabs_tts_model).strip().lower()
+        chars = max(1, len(ref.prompt or ""))
+        return estimate_model_cost("elevenlabs", model, quantity=float(chars), expected_unit="character").estimated_usd
+    # Unknown rate: never fabricate a fixed fallback dollar amount.
+    return None
 
 
 def _cache_dir_for_tenant(base_cache_dir: Path, tenant_id: uuid.UUID | None) -> Path:
@@ -474,6 +502,42 @@ def _dispatch_builtin_provider(
             ) as prov:
                 res = prov.fetch(prompt, seed % 100, work_dir, width, height)
             return ProviderDispatchResult(path=res.path, kind="image", provenance=res.provenance)
+        if name == "dalle":
+            if not settings.openai_api_key:
+                raise ProviderError("dalle: VS_OPENAI_API_KEY is not configured", retryable=False)
+            from video_studio.providers.openai_images import OpenAIImageProvider
+
+            model = ref.model or settings.openai_image_model
+            raw_quality = (ref.params or {}).get("quality")
+            quality = str(raw_quality) if raw_quality else settings.openai_image_quality
+            prov = OpenAIImageProvider(settings.openai_api_key, model=model, quality=quality)
+            res = prov.fetch(prompt, seed % 100, work_dir, width, height)
+            est = prov.estimate_cost(f"{width}x{height}")
+            return ProviderDispatchResult(
+                path=res.path,
+                kind="image",
+                provenance=res.provenance,
+                actual_usd=est.estimated_usd,
+                provider_request_id=f"openai:{prov.model}:{seed % 100}",
+                provider_meta={"model": prov.model, "quality": prov.quality},
+            )
+        if name == "pixabay":
+            if not settings.pixabay_api_key:
+                raise ProviderError("pixabay: VS_PIXABAY_API_KEY is not configured", retryable=False)
+            from video_studio.providers.pixabay import PixabayImageProvider
+
+            with PixabayImageProvider(settings.pixabay_api_key) as prov:
+                res = prov.fetch(prompt, seed % 100, work_dir, width, height)
+            stem = res.path.stem
+            source_id = stem.removeprefix("pixabay_img_") if stem.startswith("pixabay_img_") else stem
+            return ProviderDispatchResult(
+                path=res.path,
+                kind="image",
+                provenance=res.provenance,
+                actual_usd=0.0,
+                provider_request_id=f"pixabay:{source_id}",
+                provider_meta={"source_id": source_id},
+            )
 
     if provider_kind == "video":
         if name == "procedural":
@@ -591,6 +655,102 @@ def _dispatch_builtin_provider(
                     source="fish_audio", license="generated", engine="fish_audio", voice=voice or model, speed=speed
                 ),
             )
+        if name == "openai":
+            if not settings.openai_api_key:
+                raise ProviderError("openai: VS_OPENAI_API_KEY is not configured", retryable=False)
+            from video_studio.providers.openai_tts import OpenAITTS
+
+            model = ref.model or settings.openai_tts_model
+            voice = ref.voice or settings.openai_tts_voice
+            tts = OpenAITTS(settings.openai_api_key, voice=voice, model=model, speed=speed)
+            out_wav = tts.synthesize(prompt, wav_out)
+            cost = estimate_provider_cost_usd("tts", ref, settings)
+            return ProviderDispatchResult(
+                path=out_wav,
+                kind="audio",
+                provenance=Provenance(
+                    source="openai",
+                    license=f"Commercial API (OpenAI {model})",
+                    engine="openai",
+                    voice=voice,
+                    speed=speed,
+                ),
+                actual_usd=cost,
+                provider_request_id=f"openai-tts:{model}:{voice}",
+                provider_meta={"model": model, "voice": voice},
+            )
+        if name == "elevenlabs":
+            if not settings.elevenlabs_api_key:
+                raise ProviderError("elevenlabs: VS_ELEVENLABS_API_KEY is not configured", retryable=False)
+            from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
+
+            model = ref.model or settings.elevenlabs_tts_model
+            voice = ref.voice or settings.elevenlabs_voice_id
+            if not voice:
+                raise ProviderError("elevenlabs: voice_id or VS_ELEVENLABS_VOICE_ID is required", retryable=False)
+            tts = ElevenLabsTTS(settings.elevenlabs_api_key, voice_id=voice, model=model, speed=speed)
+            out_wav = tts.synthesize(prompt, wav_out)
+            cost = estimate_provider_cost_usd("tts", ref, settings)
+            return ProviderDispatchResult(
+                path=out_wav,
+                kind="audio",
+                provenance=Provenance(
+                    source="elevenlabs",
+                    license=f"Commercial API (ElevenLabs {model})",
+                    engine="elevenlabs",
+                    voice=tts.voice,
+                    speed=speed,
+                ),
+                actual_usd=cost,
+                provider_request_id=f"elevenlabs:{tts.voice}",
+                provider_meta={"model": model, "voice_id": tts.voice},
+            )
+        if name == "fal":
+            if not settings.fal_api_key:
+                raise ProviderError("fal: VS_FAL_API_KEY is not configured", retryable=False)
+            from video_studio.providers.hosted_tts import FalTTS
+
+            model = ref.model or settings.fal_tts_model
+            tts = FalTTS(settings.fal_api_key, model=model, voice=ref.voice, speed=speed)
+            out_wav = tts.synthesize(prompt, wav_out)
+            cost = estimate_provider_cost_usd("tts", ref, settings)
+            return ProviderDispatchResult(
+                path=out_wav,
+                kind="audio",
+                provenance=Provenance(
+                    source="fal",
+                    license=f"Commercial API (fal.ai; {tts.spec.license})",
+                    engine="fal",
+                    voice=ref.voice or tts.spec.key,
+                    speed=speed,
+                ),
+                actual_usd=cost,
+                provider_request_id=f"fal-tts:{tts.spec.model_id}",
+                provider_meta={"model_id": tts.spec.model_id},
+            )
+        if name == "replicate":
+            if not settings.replicate_api_token:
+                raise ProviderError("replicate: VS_REPLICATE_API_TOKEN is not configured", retryable=False)
+            from video_studio.providers.hosted_tts import ReplicateTTS
+
+            model = ref.model or settings.replicate_tts_model
+            tts = ReplicateTTS(settings.replicate_api_token, model=model, voice=ref.voice, speed=speed)
+            out_wav = tts.synthesize(prompt, wav_out)
+            cost = estimate_provider_cost_usd("tts", ref, settings)
+            return ProviderDispatchResult(
+                path=out_wav,
+                kind="audio",
+                provenance=Provenance(
+                    source="replicate",
+                    license=f"Commercial API (Replicate; {tts.spec.license})",
+                    engine="replicate",
+                    voice=ref.voice or tts.spec.key,
+                    speed=speed,
+                ),
+                actual_usd=cost,
+                provider_request_id=f"replicate-tts:{tts.spec.model_id}",
+                provider_meta={"model_id": tts.spec.model_id},
+            )
 
     if provider_kind == "music":
         if name == "procedural":
@@ -663,7 +823,15 @@ def materialize_provider_clip(
         return hit
 
     # 2. Enforce persistent/in-memory CostBudget reservation BEFORE any provider call leaves the process.
-    est_usd = estimate_provider_cost_usd(pkind, ref, cfg)
+    est_usd = estimate_provider_cost_usd(pkind, ref, cfg, width=width, height=height)
+    if est_usd is None:
+        if override is None:
+            raise RenderError(
+                f"cannot estimate cost for {pkind}:{ref.name} (model={ref.model!r}); refusing unpriced provider call"
+            )
+        reserve_usd = 0.0
+    else:
+        reserve_usd = est_usd
     active_budget = budget
     if active_budget is None:
         default_cap = max(float(cfg.replicate_max_usd_per_job), float(cfg.openrouter_image_max_usd_per_job), 1.0)
@@ -679,7 +847,7 @@ def materialize_provider_clip(
     idem_key = active_budget.make_key("materialize", pkind, ref.name, content_hash[:24])
     try:
         reservation = active_budget.reserve(
-            est_usd,
+            reserve_usd,
             what=f"render_spec:{pkind}:{ref.name}",
             idempotency_key=idem_key,
             provider=ref.name,
@@ -753,7 +921,7 @@ def materialize_provider_clip(
         shutil.copyfile(result.path, staged)
         digest = _sha256_file(staged)
 
-        actual_usd = est_usd if result.actual_usd is None else float(result.actual_usd)
+        actual_usd = reserve_usd if result.actual_usd is None else float(result.actual_usd)
         settled = active_budget.settle(
             reservation,
             actual_usd,

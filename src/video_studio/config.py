@@ -86,8 +86,8 @@ class Settings(BaseSettings):
     openai_api_key: str = Field(default="", repr=False)
     openai_tts_model: str = "tts-1-hd"
     openai_tts_voice: str = "nova"
-    openai_image_model: str = "dall-e-3"
-    openai_image_quality: Literal["standard", "hd"] = "hd"
+    openai_image_model: str = "gpt-image-1"
+    openai_image_quality: Literal["auto", "low", "medium", "high", "standard", "hd"] = "medium"
     elevenlabs_api_key: str = Field(default="", repr=False)
     elevenlabs_tts_model: str = "eleven_multilingual_v2"
     elevenlabs_voice_id: str = ""

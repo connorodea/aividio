@@ -1086,6 +1086,12 @@ class TranscribeTool(Tool):
         ]
         cues_payload = [{"start_ms": a, "end_ms": b, "text": t} for a, b, t in studio_transcript.cues(transcript.words)]
 
+        provider_rights = {
+            "whisper": "MIT (faster-whisper / Whisper weights)",
+            "deepgram": "Commercial API (Deepgram Nova)",
+            "replicate": "Commercial API (Replicate hosted Whisper)",
+        }.get(backend, f"Commercial API ({backend})")
+
         return ToolOutput(
             files=written_files,
             data={
@@ -1100,6 +1106,7 @@ class TranscribeTool(Tool):
                 "cues": cues_payload,
                 "formats": formats,
                 "license": self.license,
+                "provider_license": provider_rights,
                 **({"cost_estimate": cost_estimate} if cost_estimate is not None else {}),
             },
         )
@@ -1392,11 +1399,26 @@ class TTSTool(Tool):
                 _convert_audio(wav_path, final_path, output_format)
 
         active = getattr(provider, "active", provider)
+        resolved_provider = getattr(active, "name", provider_name)
+        spec_obj = getattr(active, "spec", None)
+        provider_rights = {
+            "espeak": "GPL-3.0 (subprocess CLI)",
+            "kokoro": "Apache-2.0 (Kokoro-82M)",
+            "fish_audio": "Commercial API (Fish Audio)",
+            "deepgram": "Commercial API (Deepgram Aura)",
+            "openai": "Commercial API (OpenAI TTS)",
+            "elevenlabs": "Commercial API (ElevenLabs)",
+        }.get(
+            resolved_provider,
+            f"Commercial API ({resolved_provider}; {spec_obj.license})"
+            if spec_obj is not None
+            else f"Commercial API ({resolved_provider})",
+        )
         return ToolOutput(
             files=[final_path],
             data={
                 "tool": self.name,
-                "provider": getattr(active, "name", provider_name),
+                "provider": resolved_provider,
                 "voice": getattr(active, "voice", params.get("voice")),
                 "model": getattr(active, "model", params.get("model")),
                 "speed": speed,
@@ -1404,6 +1426,7 @@ class TTSTool(Tool):
                 "characters": len(text),
                 "format": output_format,
                 "license": self.license,
+                "provider_license": provider_rights,
             },
         )
 

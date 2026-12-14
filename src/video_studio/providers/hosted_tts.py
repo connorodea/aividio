@@ -356,6 +356,7 @@ class FalTTS:
     ) -> None:
         self._api_key = api_key
         self._spec = resolve_legacy_tts_preset(model, provider="fal", allow_replacement=allow_legacy_replacement)
+        self.spec = self._spec
         self.model = self._spec.model_id
         self.voice = voice
         self.speed = speed
@@ -448,6 +449,7 @@ class ReplicateTTS:
     ) -> None:
         self._api_token = api_token
         self._spec = resolve_legacy_tts_preset(model, provider="replicate", allow_replacement=allow_legacy_replacement)
+        self.spec = self._spec
         self.model = self._spec.model_id
         self.voice = voice
         self.speed = speed

@@ -72,6 +72,8 @@ def test_openai_image_rejects_redirect_to_private_host(monkeypatch, tmp_path):
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen_hosts.append(request.url.host or "")
+        if request.method == "GET" and request.url.path == "/v1/models/gpt-image-1":
+            return httpx.Response(200, json={"id": "gpt-image-1"})
         if request.url.path == "/v1/images/generations":
             return httpx.Response(200, json={"data": [{"url": "https://cdn.example.com/img.png"}]})
         if request.url.host == "cdn.example.com":
@@ -79,7 +81,7 @@ def test_openai_image_rejects_redirect_to_private_host(monkeypatch, tmp_path):
         raise AssertionError(f"must never contact redirected private host {request.url}")
 
     with httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True) as http:
-        prov = OpenAIImageProvider("test-key", model="dall-e-3", client=http)
+        prov = OpenAIImageProvider("test-key", model="gpt-image-1", client=http)
         with pytest.raises(ProviderError, match="non-public address"):
             prov.generate("sunset", output_path=tmp_path / "out.png")
 
