@@ -1813,6 +1813,8 @@ def run_pipeline(
             tl = add_news_sources_card(tl, parsed_sources)
         if captions is not None:
             tl = with_caption_choice(tl, job_dir, captions)
+        if lower_thirds and (brand_kit_id is None or tenant_id is None):
+            raise RenderError("lower_thirds requires a resolved tenant brand kit")
         if brand_kit_id is not None and tenant_id is not None:
             from video_studio.brand_kit import (
                 BrandKitError,

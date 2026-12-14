@@ -945,7 +945,7 @@ def _run_transcript_cut_job(job: Job, settings: Settings, directory: Path, on_pr
     _set(job.id, stage="render")
     on_progress(0.45, "render: cutting video and audio at frame boundaries")
     style_id = req_raw.get("style")
-    cap_style = cs.get_style(style_id).caption_style if style_id and style_id in cs.STYLES else None
+    cap_style = cs.get_style(style_id).caption_style if style_id and cs.is_known_style(style_id) else None
     out = directory / "output.mp4"
     try:
         report = render_transcript_cut_video(

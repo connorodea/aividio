@@ -988,8 +988,7 @@ def create_job(
             return _out(existing)
     saved_presets = _apply_presets(db, tenant_id, body)
     channel = _apply_channel(db, tenant_id, body, saved_presets=saved_presets) if body.channel_id is not None else None
-    if body.lower_thirds and body.brand_kit_id is None and body.brand_kit is None and "brand_kit" not in saved_presets:
-        raise _unprocessable("lower_thirds", "lower_thirds requires a brand_kit_id or brand_kit")
+    _require_lower_thirds_brand_kit(body, saved_presets)
     resolved_tpl_pair = None
     if body.source_upload_id is None:
         resolved_tpl_pair = _resolve_template_obj(db, tenant_id, body.template)
@@ -1144,8 +1143,7 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
 
     saved_presets = _apply_presets(db, tenant_id, body)
     channel = _apply_channel(db, tenant_id, body, saved_presets=saved_presets) if body.channel_id is not None else None
-    if body.lower_thirds and body.brand_kit_id is None and body.brand_kit is None and "brand_kit" not in saved_presets:
-        raise _unprocessable("lower_thirds", "lower_thirds requires a brand_kit_id or brand_kit")
+    _require_lower_thirds_brand_kit(body, saved_presets)
     resolved_tpl_pair = None
     if body.source_upload_id is None:
         resolved_tpl_pair = _resolve_template_obj(db, tenant_id, body.template)
@@ -1475,6 +1473,18 @@ def _apply_channel(
     if body.caption_emoji is not None and body.caption_style is None:
         raise _unprocessable("caption_emoji", "caption_emoji needs a caption_style (none set here or on the channel)")
     return channels.job_snapshot(profile, row)
+
+
+def _require_lower_thirds_brand_kit(body: JobCreate, saved_presets: dict) -> None:
+    """Require the same resolved brand_kit_store snapshot that the worker needs to render lower thirds."""
+    if not body.lower_thirds:
+        return
+    bk_meta = saved_presets.get("brand_kit")
+    if not isinstance(bk_meta, dict) or bk_meta.get("source") != "brand_kit_store" or not bk_meta.get("id"):
+        raise _unprocessable(
+            "lower_thirds",
+            "lower_thirds requires an existing tenant brand kit from /v1/brand-kits",
+        )
 
 
 def _unprocessable(field: str, msg: str) -> HTTPException:

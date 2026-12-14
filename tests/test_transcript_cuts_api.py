@@ -449,3 +449,80 @@ def test_topic_job_without_word_transcript_returns_409(client, make_tenant, monk
         client.post(f"/v1/jobs/{jid}/transcript/cuts", json={"remove_fillers": True}, headers=headers).status_code
         == 409
     )
+
+
+def test_transcript_cuts_apply_legacy_caption_styles_to_timeline_and_frames(
+    client, make_tenant, monkeypatch, tmp_path: Path
+) -> None:
+    """Round-3 Finding 2: transcript cuts resolve legacy caption styles through cs.get_style."""
+    import subprocess
+
+    from video_studio import caption_styles as cs
+
+    monkeypatch.setattr("video_studio.worker.enqueue", mock.Mock())
+    monkeypatch.setattr(cp, "load_speech_model", lambda _settings: None)
+    monkeypatch.setattr(
+        cp,
+        "whisper_transcriber",
+        lambda _settings, deadline=None: lambda wav, language, keep: (THREE_PART_WORDS, "en"),
+    )
+
+    _, headers = make_tenant("r3-legacy-cut-styles", plan="pro")
+    src = _synthesize_three_part_source_mp4(tmp_path / "three_legacy.mp4", fps=30)
+    uid = _upload_video(client, headers, src)
+    parent = client.post(
+        "/v1/jobs",
+        headers=headers,
+        json={
+            "source_upload_id": uid,
+            "captions": {
+                "style": "pop",
+                "remove_silences": False,
+                "remove_fillers": False,
+                "remove_bad_takes": False,
+                "zoom": False,
+                "hook_title": False,
+            },
+        },
+    )
+    assert parent.status_code == 202, parent.text
+    parent_id = uuid.UUID(parent.json()["id"])
+    assert execute(parent_id, get_settings(), None, final_attempt=True) == JobStatus.SUCCEEDED
+
+    frame_hashes: dict[str, str] = {}
+    for style_id in ("finance-serious", "wave-text"):
+        res = client.post(
+            f"/v1/jobs/{parent_id}/transcript/cuts",
+            headers=headers,
+            json={
+                "style": style_id,
+                "deleted_word_indices": [4, 5, 6],
+                "remove_fillers": True,
+                "fps": 30,
+                "max_caption_words": 4,
+                "burn_captions": True,
+            },
+        )
+        assert res.status_code == 202, res.text
+        jid = uuid.UUID(res.json()["id"])
+        assert execute(jid, get_settings(), None, final_attempt=True) == JobStatus.SUCCEEDED
+        files = client.get(f"/v1/jobs/{jid}/files", headers=headers).json()["files"]
+        timeline = client.get(files["timeline.json"].removeprefix("http://testserver")).json()
+        expected_style = cs.get_style(style_id).caption_style.model_dump()
+        assert timeline.get("caption_style") == expected_style, (
+            f"style {style_id}: expected {expected_style}, got {timeline.get('caption_style')}"
+        )
+        out_mp4 = tmp_path / f"cut_{style_id}.mp4"
+        out_mp4.write_bytes(client.get(files["output.mp4"].removeprefix("http://testserver")).content)
+        frame_hash = (
+            subprocess.check_output(
+                ["ffmpeg", "-v", "error", "-i", str(out_mp4), "-map", "0:v:0", "-f", "hash", "-hash", "sha256", "-"]
+            )
+            .decode()
+            .strip()
+        )
+        frame_hashes[style_id] = frame_hash
+
+    assert frame_hashes["finance-serious"] != frame_hashes["wave-text"], (
+        "distinct legacy caption styles rendered identical video frames"
+    )

@@ -816,3 +816,76 @@ def test_lower_third_uses_own_font_and_wraps_long_names_without_clipping(tmp_pat
     sha_lt_mont = tl1.effects.assets[0].sha256
     sha_lt_dejavu = tl2.effects.assets[0].sha256
     assert sha_lt_mont != sha_lt_dejavu, "lower third ignored its own font_name in favor of staged caption font"
+
+
+@pytest.mark.db
+def test_lower_thirds_requires_resolved_brand_kit_store_snapshot_and_exports_overlay(client, make_tenant) -> None:
+    """Round-3 Finding 1: reject preset/deleted kits before queueing; valid kits export overlays."""
+    _, headers = make_tenant("lt-r3-admission")
+    base_body = {
+        "topic": "Guest interview on the coast",
+        "script": "Winds build waves. Waves reach shore.",
+        "lower_thirds": [{"text": "Rachel Wong", "start_ms": 300, "duration_ms": 1400}],
+    }
+
+    # 1. Settings-only /v1/presets brand kit is incompatible -> 422 on both estimate and create
+    r_preset = client.post(
+        "/v1/presets",
+        headers=headers,
+        json={"kind": "brand_kit", "name": "Settings Only Brand", "config": {"colors": {"primary": "#ffc300"}}},
+    )
+    assert r_preset.status_code == 201, r_preset.text
+    preset_body = {**base_body, "brand_kit_id": r_preset.json()["id"]}
+    for path in ("/v1/jobs/estimate", "/v1/jobs"):
+        r = client.post(path, headers=headers, json=preset_body)
+        assert r.status_code == 422, f"{path} accepted settings-only preset brand kit: {r.status_code} {r.text}"
+
+    # 2. Imported channel whose linked /v1/brand-kits kit was deleted -> 422 on both estimate and create
+    r_del_chan = client.post(
+        "/v1/channels/presets/default/import",
+        headers=headers,
+        json={"slug": "deleted-kit-chan", "name": "Deleted Kit Channel"},
+    )
+    assert r_del_chan.status_code == 201, r_del_chan.text
+    del_kit_id = r_del_chan.json()["config"]["brand_kit_id"]
+    r_del = client.delete(f"/v1/brand-kits/{del_kit_id}", headers=headers)
+    assert r_del.status_code in (200, 204), r_del.text
+    missing_body = {**base_body, "channel_id": r_del_chan.json()["id"]}
+    for path in ("/v1/jobs/estimate", "/v1/jobs"):
+        r = client.post(path, headers=headers, json=missing_body)
+        assert r.status_code == 422, f"{path} accepted deleted channel brand kit: {r.status_code} {r.text}"
+
+    # 3. Intact imported channel with linked brand kit -> 200 estimate, 202 create, 1 timed overlay in exported timeline
+    r_ok_chan = client.post(
+        "/v1/channels/presets/default/import",
+        headers=headers,
+        json={"slug": "intact-kit-chan", "name": "Intact Kit Channel"},
+    )
+    assert r_ok_chan.status_code == 201, r_ok_chan.text
+    valid_chan_body = {**base_body, "channel_id": r_ok_chan.json()["id"]}
+    r_est_chan = client.post("/v1/jobs/estimate", headers=headers, json=valid_chan_body)
+    assert r_est_chan.status_code == 200, r_est_chan.text
+    r_job_chan = client.post("/v1/jobs", headers=headers, json=valid_chan_body)
+    assert r_job_chan.status_code == 202, r_job_chan.text
+    job_chan = client.get(f"/v1/jobs/{r_job_chan.json()['id']}", headers=headers).json()
+    assert job_chan["status"] == "succeeded", job_chan
+    links_chan = client.get(f"/v1/jobs/{r_job_chan.json()['id']}/files", headers=headers).json()["files"]
+    tl_chan = client.get(links_chan["timeline.json"].removeprefix("http://testserver")).json()
+    ovs_chan = [o for o in (tl_chan.get("effects") or {}).get("overlays", []) if o.get("start_ms") is not None]
+    assert len(ovs_chan) == 1, f"expected 1 timed overlay from channel kit, got {ovs_chan}"
+    assert client.get(links_chan["output.mp4"].removeprefix("http://testserver")).content[:8]
+
+    # 4. Direct /v1/brand-kits kit -> 200 estimate, 202 create, 1 timed overlay in exported timeline
+    direct_kit_id = r_ok_chan.json()["config"]["brand_kit_id"]
+    valid_direct_body = {**base_body, "brand_kit_id": direct_kit_id}
+    r_est_direct = client.post("/v1/jobs/estimate", headers=headers, json=valid_direct_body)
+    assert r_est_direct.status_code == 200, r_est_direct.text
+    r_job_direct = client.post("/v1/jobs", headers=headers, json=valid_direct_body)
+    assert r_job_direct.status_code == 202, r_job_direct.text
+    job_direct = client.get(f"/v1/jobs/{r_job_direct.json()['id']}", headers=headers).json()
+    assert job_direct["status"] == "succeeded", job_direct
+    links_direct = client.get(f"/v1/jobs/{r_job_direct.json()['id']}/files", headers=headers).json()["files"]
+    tl_direct = client.get(links_direct["timeline.json"].removeprefix("http://testserver")).json()
+    ovs_direct = [o for o in (tl_direct.get("effects") or {}).get("overlays", []) if o.get("start_ms") is not None]
+    assert len(ovs_direct) == 1, f"expected 1 timed overlay from direct brand kit, got {ovs_direct}"
+    assert client.get(links_direct["output.mp4"].removeprefix("http://testserver")).content[:8]
