@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from video_studio import channels
@@ -545,7 +545,14 @@ def import_channel_preset(
     """
     preset = get_channel_preset(preset_key)
     target_slug = slug if slug is not None else preset.slug
-    target_name = name if name is not None else preset.name
+    if name is not None:
+        target_name = name.strip()
+        if not target_name:
+            raise ValueError("channel name must not be blank")
+        if len(target_name) > 200:
+            raise ValueError("channel name must be at most 200 characters")
+    else:
+        target_name = preset.name
 
     existing_id = db.scalar(
         select(ChannelProfile.id).where(
@@ -559,6 +566,27 @@ def import_channel_preset(
     config = preset.config
     created_kit: BrandKit | None = None
     bk_root: Path | None = None
+    cleaned = False
+
+    def _cleanup_new_kit() -> None:
+        nonlocal cleaned
+        if cleaned or created_kit is None or bk_root is None:
+            return
+        cleaned = True
+        try:
+            delete_brand_kit(bk_root, tenant_id, created_kit.kit_id)
+        except Exception:
+            log.warning("failed to clean up brand kit %s after channel preset import rollback", created_kit.kit_id)
+
+    def _on_after_commit(_session: Session) -> None:
+        if event.contains(db, "after_rollback", _on_after_rollback):
+            event.remove(db, "after_rollback", _on_after_rollback)
+
+    def _on_after_rollback(_session: Session) -> None:
+        if event.contains(db, "after_commit", _on_after_commit):
+            event.remove(db, "after_commit", _on_after_commit)
+        _cleanup_new_kit()
+
     if preset.brand_kit_yaml:
         bk_root = storage_root if storage_root is not None else brand_kit_root(get_settings().data_dir)
         created_kit = import_brand_kit_from_yaml(
@@ -571,6 +599,8 @@ def import_channel_preset(
             allow_local_assets=False,
         )
         config = config.model_copy(update={"brand_kit_id": created_kit.kit_id})
+        event.listen(db, "after_commit", _on_after_commit, once=True)
+        event.listen(db, "after_rollback", _on_after_rollback, once=True)
 
     try:
         profile = channels.create(
@@ -584,10 +614,8 @@ def import_channel_preset(
         db.flush()
     except Exception:
         if created_kit is not None and bk_root is not None:
-            try:
-                delete_brand_kit(bk_root, tenant_id, created_kit.kit_id)
-            except Exception:
-                log.warning("failed to clean up brand kit %s after channel preset import failure", created_kit.kit_id)
+            db.rollback()
+            _cleanup_new_kit()
         raise
     return profile
 

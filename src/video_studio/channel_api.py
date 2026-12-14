@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -130,6 +130,16 @@ class ChannelPresetImportIn(BaseModel):
     slug: str | None = Field(default=None, pattern=channels.SLUG)
     name: str | None = Field(default=None, min_length=1, max_length=200)
 
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("name must not be blank")
+        return cleaned
+
 
 class ChannelPresetOut(BaseModel):
     key: str
@@ -180,9 +190,15 @@ def import_channel_preset_endpoint(
     except channel_presets.ChannelPresetError as exc:
         db.rollback()
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "a channel with that slug already exists") from exc
+    except Exception:
+        db.rollback()
+        raise
     audit("channel.preset_imported", channel_id=str(profile.id), preset=preset_key)
     return _out(db, profile)
 

@@ -205,3 +205,78 @@ def test_channel_preset_imports_work_on_default_server_and_reject_duplicates_cle
             json={"slug": "default-fail-cleanup", "name": "Will Fail"},
         )
     assert len(list_brand_kits(bk_root, tenant_id)) == kits_before_fail
+
+
+@pytest.mark.db
+def test_channel_preset_import_commit_failure_rolls_back_only_new_kit_and_retry_succeeds(
+    client, make_tenant, monkeypatch
+) -> None:
+    """Round-3 Finding 6: commit failure + confirmed rollback deletes only the new kit; retry leaves 1 kit."""
+    from sqlalchemy import event
+    from sqlalchemy.exc import IntegrityError
+
+    from video_studio import channel_presets
+
+    _, headers = make_tenant("preset-commit-r3")
+
+    # Pre-create one unrelated tenant kit to prove rollback removes ONLY the newly created preset kit
+    r_pre = client.post("/v1/brand-kits", headers=headers, json={"name": "Existing Studio Kit"})
+    assert r_pre.status_code == 201, r_pre.text
+    existing_kit_id = r_pre.json()["id"]
+
+    assert len(client.get("/v1/channels", headers=headers).json()) == 0
+    assert len(client.get("/v1/brand-kits", headers=headers).json()) == 1
+
+    original = channel_presets.import_channel_preset
+
+    def _fail_before_commit(_session):
+        raise IntegrityError("simulated commit conflict", {}, Exception("simulated commit conflict"))
+
+    def _wrapped(db, *args, **kwargs):
+        row = original(db, *args, **kwargs)
+        event.listen(db, "before_commit", _fail_before_commit, once=True)
+        return row
+
+    with monkeypatch.context() as patch:
+        patch.setattr(channel_presets, "import_channel_preset", _wrapped)
+        r_fail = client.post("/v1/channels/presets/default/import", headers=headers, json={})
+    assert r_fail.status_code == 409, r_fail.text
+
+    # After confirmed rollback: 0 profiles, and ONLY the pre-existing kit remains (no leaked preset kit)
+    assert len(client.get("/v1/channels", headers=headers).json()) == 0
+    kits_after_rb = client.get("/v1/brand-kits", headers=headers).json()
+    assert [k["id"] for k in kits_after_rb] == [existing_kit_id]
+
+    # Retrying succeeds (201) and leaves 1 profile + 2 kits (1 pre-existing + 1 new)
+    r_retry = client.post("/v1/channels/presets/default/import", headers=headers, json={})
+    assert r_retry.status_code == 201, r_retry.text
+    assert len(client.get("/v1/channels", headers=headers).json()) == 1
+    assert len(client.get("/v1/brand-kits", headers=headers).json()) == 2
+
+    # Duplicate import still returns 409 without adding another kit
+    r_dup = client.post("/v1/channels/presets/default/import", headers=headers, json={})
+    assert r_dup.status_code == 409
+    assert len(client.get("/v1/brand-kits", headers=headers).json()) == 2
+
+
+@pytest.mark.db
+def test_channel_preset_import_rejects_blank_names_with_422_for_all_presets(client, make_tenant) -> None:
+    """Round-3 Finding 7: whitespace-only names return 422 for all three presets without writing any records."""
+    _, headers = make_tenant("preset-blank-name-r3")
+
+    for key in ("default", "spiritrising", "podcastclippings"):
+        r = client.post(f"/v1/channels/presets/{key}/import", headers=headers, json={"name": "  "})
+        assert r.status_code == 422, f"{key}: expected 422 for blank name, got {r.status_code} {r.text}"
+
+    # No profiles or brand kits may have been written
+    assert client.get("/v1/channels", headers=headers).json() == []
+    assert client.get("/v1/brand-kits", headers=headers).json() == []
+
+    # Leading/trailing spaces around a valid name are stripped cleanly
+    r_ok = client.post(
+        "/v1/channels/presets/podcastclippings/import",
+        headers=headers,
+        json={"name": "  Clip Desk  "},
+    )
+    assert r_ok.status_code == 201, r_ok.text
+    assert r_ok.json()["name"] == "Clip Desk"
