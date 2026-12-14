@@ -271,10 +271,7 @@ def test_f4_unified_visual_selection_and_pricing_with_and_without_openai_key(mon
     assert est_no_key.provider == "dalle" and est_no_key.estimated_usd is None
 
 
-def test_f3_and_f22_materialize_all_six_builtin_adapters_and_dynamic_pricing(tmp_path: Path, monkeypatch):
-    import struct
-    import wave
-
+def test_f3_and_f22_materialize_media_adapters_and_dynamic_pricing(tmp_path: Path, monkeypatch):
     from video_studio.provider_materialize import (
         estimate_provider_cost_usd,
         materialize_provider_clip,
@@ -287,15 +284,6 @@ def test_f3_and_f22_materialize_all_six_builtin_adapters_and_dynamic_pricing(tmp
     monkeypatch.setattr("video_studio.providers.netguard.public_addresses", lambda host, port: ["93.184.216.34"])
 
     png = _png_bytes(64, 64)
-    # Build tiny valid PCM WAV bytes.
-    wav_path = tmp_path / "sample.wav"
-    with wave.open(str(wav_path), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(24000)
-        wf.writeframes(struct.pack("<2400h", *([500] * 2400)))
-    wav_bytes = wav_path.read_bytes()
-    pcm_bytes = struct.pack("<2400h", *([500] * 2400))
 
     def mock_handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
@@ -321,32 +309,6 @@ def test_f3_and_f22_materialize_all_six_builtin_adapters_and_dynamic_pricing(tmp
             )
         if url == "https://cdn.pixabay.com/909.png":
             return httpx.Response(200, content=png)
-        if request.url.path == "/v1/audio/speech":
-            return httpx.Response(200, content=wav_bytes)
-        if request.url.host == "api.elevenlabs.io":
-            return httpx.Response(200, content=pcm_bytes)
-        if request.url.host == "queue.fal.run":
-            if request.method == "POST":
-                return httpx.Response(
-                    200,
-                    json={
-                        "request_id": "fal_req_1",
-                        "status_url": "https://queue.fal.run/fal-ai/kokoro/requests/fal_req_1/status",
-                        "response_url": "https://queue.fal.run/fal-ai/kokoro/requests/fal_req_1",
-                    },
-                )
-            if request.url.path.endswith("/status"):
-                return httpx.Response(200, json={"status": "COMPLETED"})
-            return httpx.Response(200, json={"audio": {"url": "https://cdn.fal.media/out.wav"}})
-        if url == "https://cdn.fal.media/out.wav":
-            return httpx.Response(200, content=wav_bytes)
-        if request.url.host == "api.replicate.com":
-            return httpx.Response(
-                200,
-                json={"id": "pred_1", "status": "succeeded", "output": "https://replicate.delivery/out.wav"},
-            )
-        if url == "https://replicate.delivery/out.wav":
-            return httpx.Response(200, content=wav_bytes)
         raise AssertionError(f"Unhandled mock URL: {request.method} {url}")
 
     real_client_cls = httpx.Client
@@ -363,19 +325,9 @@ def test_f3_and_f22_materialize_all_six_builtin_adapters_and_dynamic_pricing(tmp
         data_dir=tmp_path / "data",
         openai_api_key="oa-key",
         pixabay_api_key="px-key",
-        elevenlabs_api_key="el-key",
-        elevenlabs_voice_id="el_voice_1",
-        fal_api_key="fal-key",
-        replicate_api_token="rep-key",
     )
 
-    # Finding #22: estimates vary by length, image size, and model, and unknown returns None.
-    short_tts = estimate_provider_cost_usd("tts", ProviderRef(kind="tts", name="openai", prompt="Hi"), settings)
-    long_tts = estimate_provider_cost_usd(
-        "tts", ProviderRef(kind="tts", name="openai", prompt="Hello " * 120), settings
-    )
-    assert short_tts is not None and long_tts is not None and long_tts > short_tts
-
+    # Dynamic image estimates vary by size and model, and unpriced providers return None.
     sq_img = estimate_provider_cost_usd(
         "image", ProviderRef(kind="image", name="dalle", prompt="x"), settings, width=1024, height=1024
     )
@@ -393,19 +345,15 @@ def test_f3_and_f22_materialize_all_six_builtin_adapters_and_dynamic_pricing(tmp
     assert port_img > sq_img > mini_img
     assert (
         estimate_provider_cost_usd(
-            "tts", ProviderRef(kind="tts", name="openai", model="unknown-model", prompt="Hi"), settings
+            "image", ProviderRef(kind="image", name="dalle", model="unknown-model", prompt="x"), settings
         )
         is None
     )
 
-    # Finding #3: materialize all 6 previously unimplemented builtin adapters through CostBudget.
+    # Materialize image adapters (`dalle` when approved, `pixabay` free stock) through CostBudget.
     cases = [
         ("image", ProviderRef(kind="image", name="dalle", prompt="sunrise"), True),
         ("image", ProviderRef(kind="image", name="pixabay", prompt="ocean"), False),
-        ("audio", ProviderRef(kind="tts", name="openai", prompt="Hello OpenAI narration"), True),
-        ("audio", ProviderRef(kind="tts", name="elevenlabs", prompt="Hello ElevenLabs narration"), True),
-        ("audio", ProviderRef(kind="tts", name="fal", prompt="Hello fal narration"), True),
-        ("audio", ProviderRef(kind="tts", name="replicate", prompt="Hello replicate narration"), True),
     ]
     for idx, (clip_kind, ref, paid) in enumerate(cases):
         budget = CostBudget(max_usd=1.0, provider=ref.name, model=ref.model or "default")
@@ -422,7 +370,7 @@ def test_f3_and_f22_materialize_all_six_builtin_adapters_and_dynamic_pricing(tmp
             cache_dir=tmp_path / "cache",
         )
         assert mat.path.is_file() and mat.path.stat().st_size > 0
-        assert mat.provenance.source in {"openai", "pixabay", "elevenlabs", "fal", "replicate"}
+        assert mat.provenance.source in {"openai", "pixabay"}
         if paid:
             assert mat.cost_usd > 0
             assert budget.spent_usd > 0
@@ -431,8 +379,8 @@ def test_f3_and_f22_materialize_all_six_builtin_adapters_and_dynamic_pricing(tmp
 
 
 def test_f16_and_f18_cache_key_resolves_defaults_and_public_estimator_matches_materialize(tmp_path: Path, monkeypatch):
-    """Findings #16 & #18: cache hash resolves effective defaults (voice, model, quality, seed),
-    and public RenderSpec estimator shares the exact same pricing logic as materialize without fake receipts."""
+    """Cache hash resolves effective defaults (voice, model, quality, seed), and public RenderSpec
+    estimator shares the exact same pricing logic as materialize."""
     import struct
     import wave
     from types import SimpleNamespace
@@ -443,11 +391,11 @@ def test_f16_and_f18_cache_key_resolves_defaults_and_public_estimator_matches_ma
         materialize_provider_clip,
     )
     from video_studio.providers.budget import CostBudget
-    from video_studio.providers.openai_tts import OpenAITTS
+    from video_studio.providers.fish_audio_tts import FishAudioTTS
     from video_studio.render_spec import ProviderRef, _clip_provider_cost
 
-    # 1. Finding #16: Changing default settings.openai_tts_voice from nova -> echo must invalidate cache.
-    synth_calls: list[str] = []
+    # 1. Changing default settings.fish_audio_voice invalidates the content-hash cache.
+    synth_calls: list[str | None] = []
 
     def fake_synth(self, text: str, out: Path) -> Path:
         synth_calls.append(self.voice)
@@ -459,78 +407,84 @@ def test_f16_and_f18_cache_key_resolves_defaults_and_public_estimator_matches_ma
             wf.writeframes(struct.pack("<1200h", *([400] * 1200)))
         return out
 
-    monkeypatch.setattr(OpenAITTS, "synthesize", fake_synth)
-    ref = ProviderRef(kind="tts", name="openai", prompt="Project words.")
+    monkeypatch.setattr(FishAudioTTS, "synthesize", fake_synth)
+    ref = ProviderRef(kind="tts", name="fish_audio", model="s3-pro-free", prompt="Project words.")
     cache_dir = tmp_path / "cache"
 
-    cfg_nova = Settings(_env_file=None, openai_api_key="fixture", openai_tts_voice="nova")
-    cfg_echo = Settings(_env_file=None, openai_api_key="fixture", openai_tts_voice="echo")
-    cfg_hd = Settings(_env_file=None, openai_api_key="fixture", openai_tts_voice="echo", openai_tts_model="tts-1")
+    cfg_a = Settings(_env_file=None, fish_api_key="fixture", fish_audio_voice="fish:ref_alpha")
+    cfg_b = Settings(_env_file=None, fish_api_key="fixture", fish_audio_voice="fish:ref_beta")
+    cfg_alt = Settings(
+        _env_file=None,
+        fish_api_key="fixture",
+        fish_audio_voice="fish:ref_beta",
+        fish_audio_tts_model="s2.1-pro-free",
+    )
 
     m1 = materialize_provider_clip(
         ref,
         clip_kind="audio",
-        dest_dir=tmp_path / "nova",
+        dest_dir=tmp_path / "alpha",
         dest_stem="narration",
         width=1080,
         height=1920,
         duration_ms=1000,
-        settings=cfg_nova,
+        settings=cfg_a,
         budget=CostBudget(max_usd=1.0),
         cache_dir=cache_dir,
     )
     m2 = materialize_provider_clip(
         ref,
         clip_kind="audio",
-        dest_dir=tmp_path / "echo",
+        dest_dir=tmp_path / "beta",
         dest_stem="narration",
         width=1080,
         height=1920,
         duration_ms=1000,
-        settings=cfg_echo,
+        settings=cfg_b,
         budget=CostBudget(max_usd=1.0),
         cache_dir=cache_dir,
     )
-    # Repeat echo unchanged -> cache hit (no 3rd synthesis!).
+    # Repeat beta unchanged -> cache hit (no 3rd synthesis!).
     m3 = materialize_provider_clip(
         ref,
         clip_kind="audio",
-        dest_dir=tmp_path / "echo2",
+        dest_dir=tmp_path / "beta2",
         dest_stem="narration",
         width=1080,
         height=1920,
         duration_ms=1000,
-        settings=cfg_echo,
+        settings=cfg_b,
         budget=CostBudget(max_usd=1.0),
         cache_dir=cache_dir,
     )
-    assert m1.provenance.voice == "nova" and not m1.cached
-    assert m2.provenance.voice == "echo" and not m2.cached
-    assert m3.provenance.voice == "echo" and m3.cached
-    assert synth_calls == ["nova", "echo"]
+    assert m1.provenance.voice == "ref_alpha" and not m1.cached and m1.cost_usd == 0.0
+    assert m2.provenance.voice == "ref_beta" and not m2.cached and m2.cost_usd == 0.0
+    assert m3.provenance.voice == "ref_beta" and m3.cached
+    assert synth_calls == ["ref_alpha", "ref_beta"]
 
-    # Changing default TTS model or image quality or selection seed changes the content hash.
-    h_echo = compute_content_hash(
-        ref,
+    # Changing default model, image quality, or selection seed changes the content hash.
+    ref_default_model = ProviderRef(kind="tts", name="fish_audio", prompt="Project words.")
+    h_b = compute_content_hash(
+        ref_default_model,
         tenant_id=None,
         clip_kind="audio",
         provider_kind="tts",
         width=1080,
         height=1920,
         duration_ms=1000,
-        settings=cfg_echo,
+        settings=Settings(_env_file=None, fish_audio_voice="ref_beta", fish_audio_tts_model="s3-pro-free"),
     )
-    h_model = compute_content_hash(
-        ref,
+    h_alt = compute_content_hash(
+        ref_default_model,
         tenant_id=None,
         clip_kind="audio",
         provider_kind="tts",
         width=1080,
         height=1920,
         duration_ms=1000,
-        settings=cfg_hd,
+        settings=cfg_alt,
     )
-    assert h_echo != h_model
+    assert h_b != h_alt
 
     img_ref = ProviderRef(kind="image", name="dalle", prompt="ocean")
     h_med = compute_content_hash(
@@ -568,18 +522,14 @@ def test_f16_and_f18_cache_key_resolves_defaults_and_public_estimator_matches_ma
     )
     assert len({h_med, h_high, h_seed2}) == 3
 
-    # 2. Finding #18: Public RenderSpec estimator matches materialize_provider_clip estimator identically.
+    # 2. Public RenderSpec estimator matches materialize_provider_clip estimator identically.
     for pkind, name, clip_kind in [
-        ("tts", "openai", "audio"),
-        ("tts", "fal", "audio"),
-        ("tts", "replicate", "audio"),
-        ("tts", "elevenlabs", "audio"),
         ("tts", "fish_audio", "audio"),
         ("image", "dalle", "image"),
         ("image", "pixabay", "image"),
     ]:
         pref = ProviderRef(kind=pkind, name=name, prompt="ambient")
         clip_ns = SimpleNamespace(provider=pref, kind=clip_kind)
-        pub = _clip_provider_cost("/probe", clip_ns, cfg_nova)
-        mat_est = estimate_provider_cost_usd(pkind, pref, cfg_nova)
+        pub = _clip_provider_cost("/probe", clip_ns, cfg_a)
+        mat_est = estimate_provider_cost_usd(pkind, pref, cfg_a)
         assert pub.cost_usd == (round(mat_est, 6) if mat_est is not None else None)

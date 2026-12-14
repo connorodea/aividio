@@ -1587,7 +1587,6 @@ def _job_providers(
             job_id=job_id,
             visual_style=visual_style,
             quality_tier=quality_tier,
-            tts_override=tts,
         )
         director = providers.director
         if director is not None:

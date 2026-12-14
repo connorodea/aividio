@@ -37,10 +37,16 @@ from video_studio.audio import wav_duration_ms
 from video_studio.config import Settings
 from video_studio.diarize import supported_wav_labels
 from video_studio.film_sfx import SFX_DEFAULT_DURATION_S, SFX_DEFAULT_PITCH_HZ, SFX_PRESETS
+from video_studio.pipeline import ESPEAK_BASE_WPM
 from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.providers.base import ProviderError, TTSProvider
+from video_studio.providers.deepgram_tts import DEFAULT_MODEL as DEEPGRAM_TTS_DEFAULT_MODEL
+from video_studio.providers.deepgram_tts import DeepgramTTS
 from video_studio.providers.fal import FalClient
+from video_studio.providers.fish_audio_tts import MODELS as FISH_TTS_MODELS
+from video_studio.providers.fish_audio_tts import FishAudioTTS
 from video_studio.providers.kokoro_proc import KokoroProcessTTS
+from video_studio.providers.offline import EspeakTTS
 from video_studio.providers.replicate import ReplicateClient
 from video_studio.render import RenderError, _ffmpeg
 from video_studio.render import probe as render_probe
@@ -1085,17 +1091,7 @@ class TTSTool(Tool):
             },
             "provider": {
                 "type": "string",
-                "enum": [
-                    "auto",
-                    "espeak",
-                    "kokoro",
-                    "fish_audio",
-                    "deepgram",
-                    "openai",
-                    "elevenlabs",
-                    "fal",
-                    "replicate",
-                ],
+                "enum": ["auto", "espeak", "kokoro", "fish_audio", "deepgram"],
                 "default": "auto",
             },
             "voice": {
@@ -1144,17 +1140,13 @@ class TTSTool(Tool):
             self._tts_provider is not None
             or settings.deepgram_api_key
             or settings.fish_api_key
-            or settings.openai_api_key
-            or bool(settings.elevenlabs_api_key and settings.elevenlabs_voice_id)
-            or settings.fal_api_key
-            or settings.replicate_api_token
             or self._kokoro_ready(settings)
             or shutil.which("espeak-ng") is not None
         ):
             return True, ""
         return (
             False,
-            "requires a configured TTS key (Deepgram, Fish, OpenAI, ElevenLabs, fal, Replicate), Kokoro, or espeak-ng",
+            "requires VS_DEEPGRAM_API_KEY, VS_FISH_API_KEY, installed Kokoro weights, or espeak-ng binary",
         )
 
     def validate(self, inputs: dict[str, Path], params: dict[str, Any]) -> None:
@@ -1167,22 +1159,9 @@ class TTSTool(Tool):
             errors.append({"path": "params.text", "message": "must be a non-empty string"})
         elif len(text) > 5000:
             errors.append({"path": "params.text", "message": "must be at most 5000 characters"})
-        _validate_enum(
-            params,
-            "provider",
-            ("auto", "espeak", "kokoro", "fish_audio", "deepgram", "openai", "elevenlabs", "fal", "replicate"),
-            errors,
-        )
+        _validate_enum(params, "provider", ("auto", "espeak", "kokoro", "fish_audio", "deepgram"), errors)
         _validate_enum(params, "output_format", SPEECH_OUTPUT_FORMATS, errors)
         _validate_number(params, "speed", 0.5, 2.0, errors)
-        if params.get("provider") == "elevenlabs" and "speed" in params:
-            from video_studio.voices import check_speed_for_provider
-
-            raw_speed = params["speed"]
-            if isinstance(raw_speed, (int, float)) and not isinstance(raw_speed, bool):
-                sp_err = check_speed_for_provider("elevenlabs", float(raw_speed))
-                if sp_err:
-                    errors.append({"path": "params.speed", "message": sp_err})
 
         voice = params.get("voice")
         if voice is not None and (not isinstance(voice, str) or not voice.strip() or len(voice) > 128):
@@ -1207,34 +1186,51 @@ class TTSTool(Tool):
 
         provider_name = requested
         if provider_name == "auto":
-            configured_ready = {
-                "deepgram": bool(settings.deepgram_api_key),
-                "fish_audio": bool(settings.fish_api_key),
-                "openai": bool(settings.openai_api_key),
-                "elevenlabs": bool(settings.elevenlabs_api_key and (voice or settings.elevenlabs_voice_id)),
-                "fal": bool(settings.fal_api_key),
-                "replicate": bool(settings.replicate_api_token),
-                "kokoro": self._kokoro_ready(settings),
-                "espeak": shutil.which("espeak-ng") is not None,
-            }
-            if configured_ready.get(settings.tts_provider):
-                provider_name = settings.tts_provider
+            if settings.tts_provider == "deepgram" and settings.deepgram_api_key:
+                provider_name = "deepgram"
+            elif settings.tts_provider == "fish_audio" and settings.fish_api_key:
+                provider_name = "fish_audio"
+            elif settings.tts_provider == "kokoro" and self._kokoro_ready(settings):
+                provider_name = "kokoro"
+            elif settings.tts_provider == "espeak" and shutil.which("espeak-ng"):
+                provider_name = "espeak"
+            elif settings.deepgram_api_key:
+                provider_name = "deepgram"
+            elif settings.fish_api_key:
+                provider_name = "fish_audio"
+            elif self._kokoro_ready(settings):
+                provider_name = "kokoro"
+            elif shutil.which("espeak-ng"):
+                provider_name = "espeak"
             else:
-                for candidate in (
-                    "deepgram",
-                    "fish_audio",
-                    "openai",
-                    "elevenlabs",
-                    "fal",
-                    "replicate",
-                    "kokoro",
-                    "espeak",
-                ):
-                    if configured_ready[candidate]:
-                        provider_name = candidate
-                        break
-                else:
-                    raise ProviderError("tts: no configured or local TTS provider is available", retryable=False)
+                raise ProviderError("tts: no configured or local TTS provider is available", retryable=False)
+
+        if provider_name == "deepgram":
+            dg_model = model or voice or settings.deepgram_tts_model or DEEPGRAM_TTS_DEFAULT_MODEL
+            api_key = settings.deepgram_api_key
+            if not api_key and self._http_client is None:
+                raise ProviderError("tts: VS_DEEPGRAM_API_KEY is not set", retryable=False)
+            return "deepgram", DeepgramTTS(
+                api_key or "test-key",
+                model=dg_model,
+                speed=speed,
+                client=self._http_client,
+            )
+
+        if provider_name == "fish_audio":
+            fish_model = model or settings.fish_audio_tts_model
+            if fish_model not in FISH_TTS_MODELS:
+                raise ProviderError(f"tts: unsupported Fish Audio model {fish_model!r}", retryable=False)
+            api_key = settings.fish_api_key
+            if not api_key and self._http_client is None:
+                raise ProviderError("tts: VS_FISH_API_KEY is not set", retryable=False)
+            return "fish_audio", FishAudioTTS(
+                api_key or "test-key",
+                voice=voice or settings.fish_audio_voice or None,
+                model=fish_model,
+                speed=speed,
+                client=self._http_client,
+            )
 
         if provider_name == "kokoro":
             chosen_voice = voice or settings.kokoro_voice
@@ -1247,27 +1243,8 @@ class TTSTool(Tool):
                 lang=kokoro_language_for(chosen_voice),
             )
 
-        if provider_name == "elevenlabs":
-            from video_studio.voices import check_elevenlabs_voice_allowed, check_speed_for_provider
-
-            speed_problem = check_speed_for_provider("elevenlabs", speed)
-            if speed_problem is not None:
-                raise ToolInputError([{"path": "params.speed", "message": speed_problem}])
-            if voice is not None:
-                problem = check_elevenlabs_voice_allowed(settings, voice)
-                if problem is not None:
-                    raise ProviderError(f"tts: {problem}", retryable=False)
-
-        from video_studio.pipeline import build_tts_provider
-
-        return build_tts_provider(
-            settings,
-            provider=provider_name,
-            voice=voice,
-            model=model,
-            speed=speed,
-            http_client=self._http_client,
-        )
+        wpm = max(80, min(450, round(ESPEAK_BASE_WPM * speed)))
+        return "espeak", EspeakTTS(voice=voice or "en-us", words_per_minute=wpm)
 
     def run(self, inputs: dict[str, Path], params: dict[str, Any], out_dir: Path) -> ToolOutput:
         self.validate(inputs, params)
@@ -1296,26 +1273,11 @@ class TTSTool(Tool):
                 _convert_audio(wav_path, final_path, output_format)
 
         active = getattr(provider, "active", provider)
-        resolved_provider = getattr(active, "name", provider_name)
-        spec_obj = getattr(active, "spec", None)
-        provider_rights = {
-            "espeak": "GPL-3.0 (subprocess CLI)",
-            "kokoro": "Apache-2.0 (Kokoro-82M)",
-            "fish_audio": "Commercial API (Fish Audio)",
-            "deepgram": "Commercial API (Deepgram Aura)",
-            "openai": "Commercial API (OpenAI TTS)",
-            "elevenlabs": "Commercial API (ElevenLabs)",
-        }.get(
-            resolved_provider,
-            f"Commercial API ({resolved_provider}; {spec_obj.license})"
-            if spec_obj is not None
-            else f"Commercial API ({resolved_provider})",
-        )
         return ToolOutput(
             files=[final_path],
             data={
                 "tool": self.name,
-                "provider": resolved_provider,
+                "provider": getattr(active, "name", provider_name),
                 "voice": getattr(active, "voice", params.get("voice")),
                 "model": getattr(active, "model", params.get("model")),
                 "speed": speed,
@@ -1323,7 +1285,6 @@ class TTSTool(Tool):
                 "characters": len(text),
                 "format": output_format,
                 "license": self.license,
-                "provider_license": provider_rights,
             },
         )
 

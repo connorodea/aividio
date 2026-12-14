@@ -17,7 +17,6 @@ from video_studio.audio_analysis import detect_silence_gaps
 from video_studio.presenter_portraits import PresenterPortraitError, PresenterPortraitStore
 from video_studio.providers import netguard
 from video_studio.providers.base import ProviderError
-from video_studio.providers.hosted_tts import _reference_data_uri
 from video_studio.providers.openai_images import OpenAIImageProvider
 from video_studio.providers.pixabay import PixabayImageProvider
 from video_studio.rms_mix import RmsMixError, mix_voice_and_music_rms
@@ -157,15 +156,6 @@ def test_audio_analysis_and_rms_mix_reject_symlinks(tmp_path):
         mix_voice_and_music_rms(sym_wav, real_wav, tmp_path / "out.wav")
     with pytest.raises(RmsMixError, match="symlinks"):
         mix_voice_and_music_rms(real_wav, sym_wav, tmp_path / "out.wav")
-
-
-def test_hosted_tts_rejects_symlinks(tmp_path):
-    wav = _make_wav(tmp_path / "sample.wav")
-    sym = tmp_path / "sym.wav"
-    sym.symlink_to(wav)
-
-    with pytest.raises(ProviderError, match="symlinks"):
-        _reference_data_uri(sym)
 
 
 def test_presenter_portraits_rejects_symlink_source(tmp_path):

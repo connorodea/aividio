@@ -24,7 +24,7 @@ from typing import Any, Literal
 from video_studio.config import Settings, get_settings
 from video_studio.effects import load_library
 from video_studio.providers.base import ProviderError
-from video_studio.providers.budget import BudgetCapExceeded, CostBudget, Reservation, estimate_model_cost
+from video_studio.providers.budget import BudgetCapExceeded, CostBudget, Reservation
 from video_studio.providers.offline import EspeakTTS, ProceduralMediaProvider
 from video_studio.render import RenderError, _ffmpeg, _run
 from video_studio.render_spec import ProviderRef
@@ -35,7 +35,7 @@ ProviderKind = Literal["tts", "image", "video", "music"]
 SUPPORTED_PROVIDERS: dict[ProviderKind, frozenset[str]] = {
     "image": frozenset({"procedural", "openrouter_image", "replicate", "fal", "pexels", "pixabay", "dalle"}),
     "video": frozenset({"procedural", "pexels", "pixabay", "replicate", "fal"}),
-    "tts": frozenset({"espeak", "kokoro", "fish_audio", "deepgram", "openai", "elevenlabs", "fal", "replicate"}),
+    "tts": frozenset({"espeak", "kokoro", "fish_audio", "deepgram"}),
     "music": frozenset({"procedural", "effects_pack", "local"}),
 }
 
@@ -74,10 +74,6 @@ class MaterializedAsset:
     cached: bool
     cost_usd: float
     reservation_id: str | None = None
-    cost_basis: Literal["confirmed", "estimated", "free", "cached"] = "free"
-    actual_cost_usd: float | None = None
-    estimated_cost_usd: float = 0.0
-    provider_request_id: str | None = None
 
 
 ProviderHandler = Callable[..., ProviderDispatchResult]
@@ -150,14 +146,7 @@ def _resolve_effective_ref_settings(
         if provider_kind == "tts":
             if speed is None:
                 speed = 1.0
-            if ref.name == "openai":
-                model = model or settings.openai_tts_model
-                voice = (voice or settings.openai_tts_voice).strip().removeprefix("openai:")
-            elif ref.name == "elevenlabs":
-                model = model or settings.elevenlabs_tts_model
-                raw_v = (voice or settings.elevenlabs_voice_id).strip().removeprefix("elevenlabs:")
-                voice = raw_v or None
-            elif ref.name == "fish_audio":
+            if ref.name == "fish_audio":
                 from video_studio.providers.fish_audio_tts import resolve_fish_voice
 
                 model = model or settings.fish_audio_tts_model
@@ -165,24 +154,6 @@ def _resolve_effective_ref_settings(
             elif ref.name == "deepgram":
                 model = model or voice or settings.deepgram_tts_model
                 voice = model
-            elif ref.name == "fal":
-                from video_studio.providers.hosted_tts import resolve_hosted_tts_target
-
-                model, voice = resolve_hosted_tts_target(
-                    "fal",
-                    model=model,
-                    voice=voice,
-                    default_model=settings.fal_tts_model,
-                )
-            elif ref.name == "replicate":
-                from video_studio.providers.hosted_tts import resolve_hosted_tts_target
-
-                model, voice = resolve_hosted_tts_target(
-                    "replicate",
-                    model=model,
-                    voice=voice,
-                    default_model=settings.replicate_tts_model,
-                )
             elif ref.name == "kokoro":
                 voice = voice or settings.kokoro_voice
             elif ref.name == "espeak":
@@ -279,59 +250,25 @@ def estimate_provider_cost_usd(
             return float(settings.replicate_image_price_usd)
         if provider_kind == "video":
             return float(settings.replicate_video_price_usd)
-        if provider_kind == "tts":
-            from video_studio.providers.hosted_tts import resolve_hosted_tts_target
-
-            chosen_model, _ = resolve_hosted_tts_target(
-                "replicate",
-                model=ref.model,
-                voice=ref.voice,
-                default_model=settings.replicate_tts_model,
-            )
-            model = chosen_model.strip().lower()
-            prompt_text = ref.prompt or ""
-            qty = float(len(prompt_text)) if prompt_text.strip() else None
-            return estimate_model_cost("replicate", model, quantity=qty, expected_unit="character").estimated_usd
     if name == "openrouter_image" and provider_kind == "image":
         return float(settings.openrouter_image_max_usd_per_image)
-    if name == "fal":
-        if provider_kind in ("image", "video"):
-            return None
-        if provider_kind == "tts":
-            from video_studio.providers.hosted_tts import resolve_hosted_tts_target
-
-            chosen_model, _ = resolve_hosted_tts_target(
-                "fal",
-                model=ref.model,
-                voice=ref.voice,
-                default_model=settings.fal_tts_model,
-            )
-            model = chosen_model.strip().lower()
-            prompt_text = ref.prompt or ""
-            qty = float(len(prompt_text)) if prompt_text.strip() else None
-            return estimate_model_cost("fal", model, quantity=qty, expected_unit="character").estimated_usd
+    if name == "fal" and provider_kind in ("image", "video"):
+        return None
     if name == "deepgram" and provider_kind == "tts":
         prompt_text = ref.prompt or ""
-        qty = float(len(prompt_text)) if prompt_text.strip() else None
-        return estimate_model_cost("deepgram", "aura-2", quantity=qty, expected_unit="character").estimated_usd
+        if not prompt_text.strip():
+            return None
+        chars = max(1, len(prompt_text))
+        return round(max(0.001, chars * 0.000015), 6)
     if name == "fish_audio" and provider_kind == "tts":
         model = (ref.model or settings.fish_audio_tts_model).strip().lower()
+        if model in ("s2.1-pro-free", "s3-pro-free"):
+            return 0.0
         prompt_text = ref.prompt or ""
         if not prompt_text.strip():
-            probe = estimate_model_cost("fish_audio", model, quantity=1.0, expected_unit="character")
-            return 0.0 if probe.estimated_usd == 0.0 else None
-        utf8_bytes = float(len(prompt_text.encode("utf-8")))
-        return estimate_model_cost("fish_audio", model, quantity=utf8_bytes, expected_unit="character").estimated_usd
-    if name == "openai" and provider_kind == "tts":
-        model = (ref.model or settings.openai_tts_model).strip().lower()
-        prompt_text = ref.prompt or ""
-        qty = float(len(prompt_text)) if prompt_text.strip() else None
-        return estimate_model_cost("openai", model, quantity=qty, expected_unit="character").estimated_usd
-    if name == "elevenlabs" and provider_kind == "tts":
-        model = (ref.model or settings.elevenlabs_tts_model).strip().lower()
-        prompt_text = ref.prompt or ""
-        qty = float(len(prompt_text)) if prompt_text.strip() else None
-        return estimate_model_cost("elevenlabs", model, quantity=qty, expected_unit="character").estimated_usd
+            return None
+        chars = max(1, len(prompt_text))
+        return round(max(0.001, chars * 0.000015), 6)
     # Unknown rate: never fabricate a fixed fallback dollar amount.
     return None
 
@@ -388,9 +325,6 @@ def _read_cache_hit(
         cached=True,
         cost_usd=0.0,
         reservation_id=meta.get("reservation_id"),
-        cost_basis="cached",
-        actual_cost_usd=0.0,
-        estimated_cost_usd=0.0,
     )
 
 
@@ -760,10 +694,10 @@ def _dispatch_builtin_provider(
         if name == "fish_audio":
             if not settings.fish_api_key:
                 raise ProviderError("fish_audio: VS_FISH_API_KEY is not configured", retryable=False)
-            from video_studio.providers.fish_audio_tts import FishAudioTTS
+            from video_studio.providers.fish_audio_tts import FishAudioTTS, resolve_fish_voice
 
             model = ref.model or settings.fish_audio_tts_model
-            voice = ref.voice or (settings.fish_audio_voice or None)
+            voice = resolve_fish_voice(ref.voice, settings.fish_audio_voice)
             tts = FishAudioTTS(settings.fish_api_key, voice=voice, model=model, speed=speed)
             out_wav = tts.synthesize(prompt, wav_out)
             return ProviderDispatchResult(
@@ -773,115 +707,6 @@ def _dispatch_builtin_provider(
                     source="fish_audio", license="generated", engine="fish_audio", voice=voice or model, speed=speed
                 ),
                 actual_usd=0.0 if model.endswith("-free") else None,
-                provider_request_id=tts.last_request_id,
-                provider_meta={"model": model, "voice": voice or model},
-            )
-        if name == "openai":
-            if not settings.openai_api_key:
-                raise ProviderError("openai: VS_OPENAI_API_KEY is not configured", retryable=False)
-            from video_studio.providers.openai_tts import OpenAITTS
-
-            model = ref.model or settings.openai_tts_model
-            voice = ref.voice or settings.openai_tts_voice
-            tts = OpenAITTS(settings.openai_api_key, voice=voice, model=model, speed=speed)
-            out_wav = tts.synthesize(prompt, wav_out)
-            return ProviderDispatchResult(
-                path=out_wav,
-                kind="audio",
-                provenance=Provenance(
-                    source="openai",
-                    license=f"Commercial API (OpenAI {model})",
-                    engine="openai",
-                    voice=voice,
-                    speed=speed,
-                ),
-                actual_usd=None,
-                provider_request_id=tts.last_request_id,
-                provider_meta={"model": model, "voice": voice, "cost_basis": "estimated"},
-            )
-        if name == "elevenlabs":
-            if not settings.elevenlabs_api_key:
-                raise ProviderError("elevenlabs: VS_ELEVENLABS_API_KEY is not configured", retryable=False)
-            from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
-            from video_studio.voices import check_elevenlabs_voice_allowed
-
-            if ref.voice is not None:
-                problem = check_elevenlabs_voice_allowed(settings, ref.voice)
-                if problem is not None:
-                    raise ProviderError(f"elevenlabs: {problem}", retryable=False)
-            model = ref.model or settings.elevenlabs_tts_model
-            voice = ref.voice or settings.elevenlabs_voice_id
-            if not voice:
-                raise ProviderError("elevenlabs: VS_ELEVENLABS_VOICE_ID is required", retryable=False)
-            tts = ElevenLabsTTS(settings.elevenlabs_api_key, voice_id=voice, model=model, speed=speed)
-            out_wav = tts.synthesize(prompt, wav_out)
-            return ProviderDispatchResult(
-                path=out_wav,
-                kind="audio",
-                provenance=Provenance(
-                    source="elevenlabs",
-                    license=f"Commercial API (ElevenLabs {model})",
-                    engine="elevenlabs",
-                    voice=tts.voice,
-                    speed=speed,
-                ),
-                actual_usd=None,
-                provider_request_id=tts.last_request_id,
-                provider_meta={"model": model, "voice_id": tts.voice, "cost_basis": "estimated"},
-            )
-        if name == "fal":
-            if not settings.fal_api_key:
-                raise ProviderError("fal: VS_FAL_API_KEY is not configured", retryable=False)
-            from video_studio.providers.hosted_tts import FalTTS, resolve_hosted_tts_target
-
-            chosen_model, chosen_voice = resolve_hosted_tts_target(
-                "fal",
-                model=ref.model,
-                voice=ref.voice,
-                default_model=settings.fal_tts_model,
-            )
-            tts = FalTTS(settings.fal_api_key, model=chosen_model, voice=chosen_voice, speed=speed)
-            out_wav = tts.synthesize(prompt, wav_out)
-            return ProviderDispatchResult(
-                path=out_wav,
-                kind="audio",
-                provenance=Provenance(
-                    source="fal",
-                    license=f"Commercial API (fal.ai; {tts.spec.license})",
-                    engine="fal",
-                    voice=chosen_voice or tts.spec.key,
-                    speed=speed,
-                ),
-                actual_usd=None,
-                provider_request_id=tts.last_request_id,
-                provider_meta={"model": tts.spec.key, "model_id": tts.spec.model_id, "cost_basis": "estimated"},
-            )
-        if name == "replicate":
-            if not settings.replicate_api_token:
-                raise ProviderError("replicate: VS_REPLICATE_API_TOKEN is not configured", retryable=False)
-            from video_studio.providers.hosted_tts import ReplicateTTS, resolve_hosted_tts_target
-
-            chosen_model, chosen_voice = resolve_hosted_tts_target(
-                "replicate",
-                model=ref.model,
-                voice=ref.voice,
-                default_model=settings.replicate_tts_model,
-            )
-            tts = ReplicateTTS(settings.replicate_api_token, model=chosen_model, voice=chosen_voice, speed=speed)
-            out_wav = tts.synthesize(prompt, wav_out)
-            return ProviderDispatchResult(
-                path=out_wav,
-                kind="audio",
-                provenance=Provenance(
-                    source="replicate",
-                    license=f"Commercial API (Replicate; {tts.spec.license})",
-                    engine="replicate",
-                    voice=chosen_voice or tts.spec.key,
-                    speed=speed,
-                ),
-                actual_usd=None,
-                provider_request_id=tts.last_request_id,
-                provider_meta={"model": tts.spec.key, "model_id": tts.spec.model_id, "cost_basis": "estimated"},
             )
 
     if provider_kind == "music":
@@ -934,13 +759,6 @@ def materialize_provider_clip(
     problem = validate_provider_ref(clip_kind, ref, allow_custom_providers=override is not None)
     if problem is not None:
         raise RenderError(problem)
-
-    if pkind == "tts" and ref.name == "elevenlabs" and ref.voice is not None and override is None:
-        from video_studio.voices import check_elevenlabs_voice_allowed
-
-        el_problem = check_elevenlabs_voice_allowed(cfg, ref.voice)
-        if el_problem is not None:
-            raise RenderError(el_problem)
 
     content_hash = compute_content_hash(
         ref,
@@ -1067,45 +885,14 @@ def materialize_provider_clip(
         shutil.copyfile(result.path, staged)
         digest = _sha256_file(staged)
 
-        meta = {**(result.provider_meta or {}), "content_hash": content_hash, "sha256": digest}
-        if result.actual_usd is not None:
-            confirmed_usd = float(result.actual_usd)
-            cost_basis: Literal["confirmed", "estimated", "free", "cached"] = (
-                "free" if (confirmed_usd == 0.0 and reserve_usd == 0.0) else "confirmed"
-            )
-            final_res = active_budget.settle(
-                reservation,
-                confirmed_usd,
-                provider_request_id=result.provider_request_id,
-                provider_meta={**meta, "cost_basis": cost_basis},
-            )
-            reported_cost_usd = confirmed_usd
-            actual_cost_usd: float | None = confirmed_usd
-        elif reserve_usd == 0.0:
-            final_res = active_budget.settle(
-                reservation,
-                0.0,
-                provider_request_id=result.provider_request_id,
-                provider_meta={**meta, "cost_basis": "free"},
-            )
-            cost_basis = "free"
-            reported_cost_usd = 0.0
-            actual_cost_usd = 0.0
-        else:
-            # Paid call with no provider billing receipt: keep the reservation fail-closed as an
-            # estimated commitment (`state="uncertain"`, `actual_micros=None`) rather than recording
-            # an estimate as confirmed settled spend.
-            final_res = active_budget.mark_uncertain(
-                reservation,
-                note="estimated commitment; no provider billing receipt",
-                provider_request_id=result.provider_request_id,
-                provider_meta={**meta, "cost_basis": "estimated", "estimated_usd": reserve_usd},
-            )
-            cost_basis = "estimated"
-            reported_cost_usd = reserve_usd
-            actual_cost_usd = None
-
-        res_id = str(final_res.entry_id) if final_res.entry_id is not None else final_res.idempotency_key
+        actual_usd = reserve_usd if result.actual_usd is None else float(result.actual_usd)
+        settled = active_budget.settle(
+            reservation,
+            actual_usd,
+            provider_request_id=result.provider_request_id,
+            provider_meta={**(result.provider_meta or {}), "content_hash": content_hash, "sha256": digest},
+        )
+        res_id = str(settled.entry_id) if settled.entry_id is not None else settled.idempotency_key
         enriched_prov = result.provenance.model_copy(
             update={
                 "provider": ref.name,
@@ -1134,10 +921,6 @@ def materialize_provider_clip(
             provenance=enriched_prov,
             content_hash=content_hash,
             cached=False,
-            cost_usd=reported_cost_usd,
+            cost_usd=actual_usd,
             reservation_id=res_id,
-            cost_basis=cost_basis,
-            actual_cost_usd=actual_cost_usd,
-            estimated_cost_usd=reserve_usd,
-            provider_request_id=result.provider_request_id,
         )

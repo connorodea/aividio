@@ -75,24 +75,15 @@ class Settings(BaseSettings):
     doodle_scenes_file: Path | None = None  # operator-provided JSON object mapping scene IDs to SVG fragments
     # fish_audio narrates with Deepgram as the backup when its key is set (pipeline._fish_audio). deepgram alone is
     # also a choice. espeak and kokoro are never used as a fallback.
-    tts_provider: Literal["espeak", "kokoro", "fish_audio", "deepgram", "openai", "elevenlabs", "fal", "replicate"] = (
-        "espeak"
-    )
+    tts_provider: Literal["espeak", "kokoro", "fish_audio", "deepgram"] = "espeak"
     fish_api_key: str = Field(default="", repr=False)
     fish_audio_tts_model: str = "s2.1-pro-free"
     fish_audio_voice: str = ""
     deepgram_api_key: str = Field(default="", repr=False)
     deepgram_tts_model: str = "aura-2-thalia-en"
     openai_api_key: str = Field(default="", repr=False)
-    openai_tts_model: str = "tts-1-hd"
-    openai_tts_voice: str = "nova"
     openai_image_model: str = "gpt-image-1"
     openai_image_quality: Literal["auto", "low", "medium", "high", "standard", "hd"] = "medium"
-    elevenlabs_api_key: str = Field(default="", repr=False)
-    elevenlabs_tts_model: str = "eleven_multilingual_v2"
-    elevenlabs_voice_id: str = ""
-    fal_tts_model: str = "kokoro"
-    replicate_tts_model: str = "kokoro"
     fish_agent_id: str = ""
     fish_webhook_secret: str = Field(default="", repr=False)
     kokoro_command: str = "uv run -q --project services/kokoro_tts python services/kokoro_tts/synth.py"

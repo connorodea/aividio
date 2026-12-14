@@ -351,10 +351,9 @@ def rotate_key(tenant_id: TenantId, key_id: uuid.UUID, request: Request, db: DbS
 # Resolved at creation time to the tenant's recommended template (GET /v1/recommendations).
 AUTO_TEMPLATE = "auto"
 
-# A voice id from GET /v1/voices: a Kokoro voice ("bf_emma"), provider voice ("fish:<ref>", "openai:nova",
-# "elevenlabs:<id>", "fal:<key>", "replicate:<key>"), a profile on the tenant's own Voicebox
-# ("voicebox:<profile id>"), or a tenant-private cloned/designed voice ("custom:<uuid>").
-# Whether it exists is checked per request (see _check_voice).
+# A voice id from GET /v1/voices: a Kokoro voice ("bf_emma"), a Fish Audio reference ("fish:<ref>"),
+# a profile on the tenant's own Voicebox ("voicebox:<profile id>"), or a tenant-private cloned/designed voice
+# ("custom:<uuid>"). Whether it exists is checked per request (see _check_voice).
 VoiceId = Annotated[
     str | None,
     Field(
@@ -979,7 +978,7 @@ def create_job(
             except LongformPlanRestrictionError as exc:
                 raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
     character_snapshot = _resolve_character(tenant_id, body) if body.character_id is not None else None
-    _check_voice(db, tenant_id, body.voice, speed=body.speed)
+    _check_voice(db, tenant_id, body.voice)
     style_snapshot = _resolve_job_visual_style_and_tier(db, tenant_id, body)
     if body.webhook_url is not None:
         from video_studio.webhooks import target_problem
@@ -1130,7 +1129,7 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
                 raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
     if body.character_id is not None:
         _resolve_character(tenant_id, body)
-    _check_voice(db, tenant_id, body.voice, speed=body.speed)
+    _check_voice(db, tenant_id, body.voice)
     _resolve_job_visual_style_and_tier(db, tenant_id, body)
     if body.webhook_url is not None:
         from video_studio.webhooks import target_problem
@@ -1758,12 +1757,11 @@ def _voice_problem(problem: str, voice: str | None) -> HTTPException:
     return _unprocessable("voice", problem)
 
 
-def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None, *, speed: float | None = None) -> None:
+def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None) -> None:
     from video_studio import voice_cloning, voicebox
     from video_studio.providers.base import ProviderError
-    from video_studio.voices import check_choice, check_speed_for_provider
+    from video_studio.voices import check_choice
 
-    settings = get_settings()
     if voice is not None and voice.startswith(voice_cloning.CUSTOM_PREFIX):
         uid = voice_cloning.custom_voice_uuid(voice)
         if uid is None or voice_cloning.get_owned_voice(db, tenant_id, uid) is None:
@@ -1771,37 +1769,30 @@ def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None, *, speed:
         return
     try:
         if voice is not None and voice.startswith(voicebox.PREFIX):
-            problem = voicebox.check_choice(settings, db, tenant_id, voice)
+            problem = voicebox.check_choice(get_settings(), db, tenant_id, voice)
         else:
-            problem = check_choice(settings, voice)
+            problem = check_choice(get_settings(), voice)
     except ProviderError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     if problem:
         raise _voice_problem(problem, voice)
-    if not (voice is not None and voice.startswith(voicebox.PREFIX)):
-        speed_problem = check_speed_for_provider(settings.tts_provider, speed)
-        if speed_problem:
-            raise _unprocessable("speed", speed_problem)
 
 
 @app.get("/v1/voices")
 def list_voices(tenant_id: TenantId, db: DbSession) -> JSONResponse:
-    """Shared built-in voices for this server's configured TTS provider (Kokoro, OpenAI, fal, Replicate), then the
-    profiles on the tenant's own Voicebox when connected, plus this tenant's private custom cloned/designed voices.
-    Never lists remote account-level voices (such as ElevenLabs cloned voices) across tenants."""
+    """Kokoro voices installed on this server (empty when it narrates with espeak), then the profiles on the
+    tenant's own Voicebox when one is connected, plus this tenant's private custom cloned/designed voices. A Voicebox
+    that cannot be listed is reported in X-Voicebox-Error; the Kokoro and custom voices are still returned."""
     from video_studio import voice_cloning, voicebox
     from video_studio.providers.base import ProviderError
-    from video_studio.voices import provider_voices
+    from video_studio.voices import installed
 
     settings = get_settings()
-    headers: dict[str, str] = {}
     try:
-        out, tts_err = provider_voices(settings)
+        out = [{**v.to_dict(), "provider": "kokoro"} for v in installed(settings)]
     except ProviderError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
-    if tts_err:
-        log.info("tts provider voices unavailable: %s", tts_err)
-        headers["X-TTS-Voices-Error"] = tts_err[:300].encode("ascii", "replace").decode()
+    headers = {}
     conn = voicebox.get_connection(db, tenant_id)
     if conn is not None:
         try:
@@ -1856,16 +1847,6 @@ def voice_preview(
     try:
         voice = find(settings, voice_id)
         if voice is None:
-            from video_studio.voices import provider_voices
-
-            listed, _ = provider_voices(settings)
-            match = next((v for v in listed if v.get("id") == voice_id), None)
-            if match is not None and match.get("preview_available") is False:
-                raise HTTPException(
-                    status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    "voice preview is not available for remote provider voices; "
-                    "check preview_available in GET /v1/voices",
-                )
             raise HTTPException(status.HTTP_404_NOT_FOUND, "voice not found")
         path = preview(settings, voice)
     except ProviderError as exc:
@@ -2289,7 +2270,7 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
     _require_storage()
     saved_presets = _apply_presets(db, tenant_id, body)
     template, tpl_obj = _resolve_template_obj(db, tenant_id, body.template)
-    _check_voice(db, tenant_id, body.voice, speed=body.speed)
+    _check_voice(db, tenant_id, body.voice)
     if body.caption_font is not None:
         from video_studio.caption_api import owned_font
 
