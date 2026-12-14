@@ -11,6 +11,7 @@ Ported from Aividio's ``EmojiSFXEngine`` onto Video Studio's native building blo
 
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -512,6 +513,33 @@ def _probe_video(path: Path) -> tuple[int, int, int, bool]:
     return width, height, duration_ms, astream is not None
 
 
+SUPPORTED_OUTPUT_CONTAINERS: frozenset[str] = frozenset({".mp4", ".mov", ".m4v"})
+
+
+def validate_output_container(output_path: Path | str) -> Path:
+    """Validate that *output_path* uses an MP4-compatible container for H.264/AAC output."""
+    dst = Path(output_path)
+    suffix = dst.suffix.lower()
+    if suffix not in SUPPORTED_OUTPUT_CONTAINERS:
+        allowed = ", ".join(sorted(SUPPORTED_OUTPUT_CONTAINERS))
+        raise ValueError(f"unsupported output container {dst.suffix or '(none)'!r}; use one of {allowed}")
+    return dst
+
+
+def _atomic_publish(staged: Path, dst: Path) -> None:
+    """Publish *staged* to *dst* via a sibling temporary file so failed runs never leave partial output."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dst.stem}_", suffix=dst.suffix, dir=str(dst.parent))
+    os.close(fd)
+    tmp_dst = Path(tmp_name)
+    try:
+        shutil.copy2(staged, tmp_dst)
+        os.replace(tmp_dst, dst)
+    except BaseException:
+        tmp_dst.unlink(missing_ok=True)
+        raise
+
+
 def enhance_video_emoji_sfx(
     video_path: Path | str,
     words: Sequence[eo.Word | Mapping[str, Any]],
@@ -528,7 +556,7 @@ def enhance_video_emoji_sfx(
 ) -> EmojiSfxResult:
     """Detect and apply paired emoji overlays and procedural SFX cues to an existing video."""
     src = Path(video_path)
-    dst = Path(output_path)
+    dst = validate_output_container(output_path)
     if not src.is_file():
         raise FileNotFoundError(f"Video file not found: {src}")
 
@@ -547,10 +575,9 @@ def enhance_video_emoji_sfx(
     active_emoji_cues = tuple(c for c in plan.emoji_cues if 0 <= c.start_ms < duration_ms and c.end_ms > c.start_ms)
     active_sfx_cues = tuple(c for c in plan.sfx_cues if 0 <= c.start_ms < duration_ms)
 
-    dst.parent.mkdir(parents=True, exist_ok=True)
     if not active_emoji_cues and not active_sfx_cues:
         if src.resolve() != dst.resolve():
-            shutil.copy2(src, dst)
+            _atomic_publish(src, dst)
         return EmojiSfxResult(
             output_path=dst,
             plan=plan,
@@ -593,7 +620,7 @@ def enhance_video_emoji_sfx(
 
         if emoji_idx is None and sfx_idx is None:
             if src.resolve() != dst.resolve():
-                shutil.copy2(src, dst)
+                _atomic_publish(src, dst)
             return EmojiSfxResult(
                 output_path=dst,
                 plan=plan,
@@ -642,12 +669,14 @@ def enhance_video_emoji_sfx(
         else:
             cmd += ["-an"]
 
-        cmd += [*_threads(), "-movflags", "+faststart", "-shortest", str(dst)]
+        staged_out = work / f"enhanced{dst.suffix.lower()}"
+        cmd += [*_threads(), "-movflags", "+faststart", "-shortest", str(staged_out)]
         res = run_bounded(cmd, timeout=timeout_s)
         if res.returncode != 0:
             raise RenderError(f"emoji/sfx render failed: {res.stderr.decode(errors='replace')[-400:]}")
+        out_w, out_h, out_dur_ms, out_audio = _probe_video(staged_out)
+        _atomic_publish(staged_out, dst)
 
-    out_w, out_h, out_dur_ms, out_audio = _probe_video(dst)
     return EmojiSfxResult(
         output_path=dst,
         plan=plan,

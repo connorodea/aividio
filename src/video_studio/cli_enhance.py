@@ -13,7 +13,7 @@ def _enhance(args: argparse.Namespace) -> int:
     from video_studio import cli, cli_output
 
     src = Path(args.input).expanduser()
-    out = Path(args.output).expanduser() if args.output else src.with_name(f"{src.stem}_enhanced{src.suffix}")
+    out = Path(args.output).expanduser() if args.output else src.with_name(f"{src.stem}_enhanced.mp4")
 
     try:
         opts = LocalEnhanceOptions(
@@ -48,7 +48,7 @@ def _enhance(args: argparse.Namespace) -> int:
         "height": res.height,
         "duration_ms": res.duration_ms,
         "has_audio": res.has_audio,
-        "applied_emojis": res.emoji_sfx_result.applied_emojis if res.emoji_sfx_result else 0,
+        "applied_emojis": res.total_applied_emojis,
         "applied_sfx": res.emoji_sfx_result.applied_sfx if res.emoji_sfx_result else 0,
     }
 

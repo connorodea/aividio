@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Literal
 
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from video_studio.edit_ops import EMPHASIS_WORDS, Word
 from video_studio.text_shaping import is_rtl_text, select_font_path, shape_text, wrap_text_lines
@@ -59,10 +59,20 @@ class CaptionStyleSpec(BaseModel, frozen=True):
     word_gap_ms: int = Field(default=0, ge=0, le=2000)
     # "priority_keyword" highlights one priority keyword per page (Coin Financials treatment) across all frames.
     keyword_highlight_mode: Literal["default", "priority_keyword"] = "default"
+    # Optional cap on total keyword icons drawn by the caption pass (None = unlimited, 0 = none).
+    max_emojis: int | None = Field(default=None, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def _default_emoji_for_emoji_animation(self) -> CaptionStyleSpec:
+        if self.animation == "emoji" and "emoji" not in self.model_fields_set:
+            object.__setattr__(self, "emoji", True)
+        return self
 
     @property
     def shows_emoji(self) -> bool:
-        return self.emoji or self.animation == "emoji"
+        if self.max_emojis is not None and self.max_emojis <= 0:
+            return False
+        return self.emoji
 
     @property
     def position(self) -> Literal["upper", "middle", "lower"]:
@@ -109,6 +119,7 @@ STYLES: dict[str, CaptionStyleSpec] = {
             caption_style=CaptionStyle(font_size=90, stroke_width=10, box_color=None, y_ratio=0.7),
             accent_color="#FF6B5A",
             words_per_page=3,
+            emoji=True,
         ),
         CaptionStyleSpec(
             id="boxed",
@@ -733,6 +744,7 @@ def draw_page(
     width: int,
     height: int,
     font_path: Path | None = None,
+    allowed_emoji_indices: frozenset[int] | None = None,
 ) -> Image.Image:
     """Draw `page` as it looks at output time `t_ms` onto `img` (transparent, full frame)."""
     anim = spec.animation
@@ -815,7 +827,11 @@ def draw_page(
                 if region[2] > 0:
                     img.alpha_composite(layer.crop(region), (0, 0))
     if spec.shows_emoji:
-        hits = [i for i in started if icon_for(page.words[i].text)]
+        hits = [
+            i
+            for i in started
+            if icon_for(page.words[i].text) and (allowed_emoji_indices is None or i in allowed_emoji_indices)
+        ]
         if hits:
             i = hits[-1]
             icon_size = round(size * 1.7)
@@ -935,14 +951,48 @@ def draw_hook(img: Image.Image, hook: Hook, spec: CaptionStyleSpec, t_ms: float,
 # ---------- rasterize a whole caption track ----------
 
 
-def _breakpoints(pages: Sequence[Page], spec: CaptionStyleSpec, hook: Hook | None, total_ms: int) -> list[int]:
-    times: set[float] = {0, total_ms}
+def _allowed_emoji_hits(
+    pages: Sequence[Page],
+    spec: CaptionStyleSpec,
+) -> tuple[list[frozenset[int] | None], int]:
+    """Select which word indices per page may render a caption-pass icon, honoring ``spec.max_emojis``."""
+    if not spec.shows_emoji:
+        return [frozenset() for _ in pages], 0
+    if spec.max_emojis is None:
+        total = sum(1 for page in pages for w in page.words if icon_for(w.text))
+        return [None for _ in pages], total
+    remaining = max(0, int(spec.max_emojis))
+    per_page: list[frozenset[int] | None] = []
+    applied = 0
     for page in pages:
+        allowed: list[int] = []
+        for idx, word in enumerate(page.words):
+            if remaining <= 0:
+                break
+            if icon_for(word.text):
+                allowed.append(idx)
+                remaining -= 1
+                applied += 1
+        per_page.append(frozenset(allowed))
+    return per_page, applied
+
+
+def _breakpoints(
+    pages: Sequence[Page],
+    spec: CaptionStyleSpec,
+    hook: Hook | None,
+    total_ms: int,
+    allowed_emoji_per_page: Sequence[frozenset[int] | None] | None = None,
+) -> list[int]:
+    times: set[float] = {0, total_ms}
+    for p_idx, page in enumerate(pages):
         times.update((page.start_ms, page.end_ms))
         word_starts = _word_starts(page, spec)
-        for w, ws in zip(page.words, word_starts, strict=True):
+        allowed = allowed_emoji_per_page[p_idx] if allowed_emoji_per_page is not None else None
+        for w_idx, (w, ws) in enumerate(zip(page.words, word_starts, strict=True)):
             times.add(ws)
-            if spec.animation not in ("static", "highlight", "sweep") or spec.shows_emoji:
+            has_icon = spec.shows_emoji and bool(icon_for(w.text)) and (allowed is None or w_idx in allowed)
+            if spec.animation not in ("static", "highlight", "sweep") or has_icon:
                 times.update(ws + k * FRAME_MS for k in range(1, len(BOUNCE_CURVE) + 1))
             if spec.animation == "sweep":
                 span = max(1, w.end_ms - w.start_ms)
@@ -959,6 +1009,7 @@ class Raster:
     concat_file: Path
     frames: int  # entries in the concat list
     images: int  # distinct PNG files written
+    applied_emojis: int = 0
 
 
 def rasterize(
@@ -974,7 +1025,8 @@ def rasterize(
 ) -> Raster:
     """Write the caption track as PNGs plus an ffmpeg concat list (`captions.txt`) covering [0, total_ms]."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    times = _breakpoints(pages, spec, hook, total_ms)
+    allowed_per_page, applied_emojis = _allowed_emoji_hits(pages, spec)
+    times = _breakpoints(pages, spec, hook, total_ms, allowed_emoji_per_page=allowed_per_page)
     by_hash: dict[str, str] = {}
     entries: list[tuple[str, int]] = []
     page_i = 0
@@ -985,7 +1037,16 @@ def rasterize(
             page_i += 1
         img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         if page_i < len(pages) and pages[page_i].start_ms <= t0:
-            draw_page(img, pages[page_i], spec, t0, width, height, font_path)
+            draw_page(
+                img,
+                pages[page_i],
+                spec,
+                t0,
+                width,
+                height,
+                font_path,
+                allowed_emoji_indices=allowed_per_page[page_i],
+            )
         if hook:
             draw_hook(img, hook, spec, t0, width, height)
         digest = hashlib.blake2b(img.tobytes(), digest_size=16).hexdigest()
@@ -1011,7 +1072,7 @@ def rasterize(
     concat = out_dir / "captions.txt"
     concat.write_text("\n".join(lines) + "\n")
     progress(1.0)
-    return Raster(concat, len(entries), len(by_hash))
+    return Raster(concat, len(entries), len(by_hash), applied_emojis=applied_emojis)
 
 
 def _backdrop(width: int, height: int) -> Image.Image:

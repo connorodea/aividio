@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -23,7 +22,13 @@ from video_studio import caption_styles as cs
 from video_studio import edit_ops as eo
 from video_studio.caption_pipeline import CaptionOptions, Transcriber, run_caption_pipeline
 from video_studio.config import Settings, get_settings
-from video_studio.emoji_sfx import EmojiSfxResult, enhance_video_emoji_sfx, normalize_words
+from video_studio.emoji_sfx import (
+    EmojiSfxResult,
+    _atomic_publish,
+    enhance_video_emoji_sfx,
+    normalize_words,
+    validate_output_container,
+)
 from video_studio.ingest import FAMILY_DEMUXERS, sniff
 
 SilencePace = Literal["natural", "fast", "extra_fast"]
@@ -71,6 +76,7 @@ class LocalEnhanceOptions(BaseModel):
         return v
 
     def to_caption_options(self) -> CaptionOptions:
+        disable_caption_emojis = (not self.emojis) or (self.max_emojis <= 0)
         return CaptionOptions(
             style=self.style,
             remove_silences=self.remove_silences,
@@ -82,6 +88,8 @@ class LocalEnhanceOptions(BaseModel):
             hook_text=self.hook_text,
             language=self.language,
             aspect=self.aspect,
+            emojis=False if disable_caption_emojis else None,
+            max_emojis=0 if disable_caption_emojis else self.max_emojis,
         )
 
 
@@ -96,6 +104,12 @@ class LocalEnhanceResult:
     height: int
     duration_ms: int
     has_audio: bool
+    applied_caption_emojis: int = 0
+
+    @property
+    def total_applied_emojis(self) -> int:
+        overlay_emojis = self.emoji_sfx_result.applied_emojis if self.emoji_sfx_result else 0
+        return self.applied_caption_emojis + overlay_emojis
 
 
 def load_timestamps_file(path: Path | str) -> list[eo.Word]:
@@ -146,7 +160,7 @@ def run_local_enhance(
 ) -> LocalEnhanceResult:
     """Run local cleanup (silence/filler trim + zoom + captions) + paired emoji/SFX in one call."""
     src = Path(input_video)
-    dst = Path(output_path)
+    dst = validate_output_container(output_path)
     if not src.is_file():
         raise FileNotFoundError(f"Video file not found: {src}")
 
@@ -192,17 +206,19 @@ def run_local_enhance(
         )
         staged_video = job_dir / "output.mp4"
         out_words = _extract_output_words(job_dir)
-        dst.parent.mkdir(parents=True, exist_ok=True)
+        caption_emojis = int(pipeline_result.get("applied_caption_emojis") or 0)
+        remaining_emojis = max(0, opts.max_emojis - caption_emojis) if opts.emojis else 0
+        run_overlay_emojis = opts.emojis and remaining_emojis > 0
 
         emoji_sfx_result: EmojiSfxResult | None = None
-        if (opts.emojis or opts.sfx) and out_words:
+        if (run_overlay_emojis or opts.sfx) and out_words:
             emoji_sfx_result = enhance_video_emoji_sfx(
                 staged_video,
                 out_words,
                 dst,
-                emojis=opts.emojis,
+                emojis=run_overlay_emojis,
                 sfx=opts.sfx,
-                max_emojis=opts.max_emojis,
+                max_emojis=remaining_emojis,
                 max_sfx=opts.max_sfx,
                 sfx_volume=opts.sfx_volume,
                 timeout_s=cfg.render_timeout_s,
@@ -212,7 +228,7 @@ def run_local_enhance(
             duration_ms = emoji_sfx_result.duration_ms
             has_audio = emoji_sfx_result.has_audio
         else:
-            shutil.copy2(staged_video, dst)
+            _atomic_publish(staged_video, dst)
             width = int(pipeline_result.get("width") or 0)
             height = int(pipeline_result.get("height") or 0)
             duration_ms = int(pipeline_result.get("duration_ms") or 0)
@@ -226,6 +242,7 @@ def run_local_enhance(
             height=height,
             duration_ms=duration_ms,
             has_audio=has_audio,
+            applied_caption_emojis=caption_emojis,
         )
     finally:
         if managed_tmp is not None:
