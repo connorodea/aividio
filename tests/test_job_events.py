@@ -718,6 +718,7 @@ def test_webhook_config_routes_unit(monkeypatch):
 
 
 @pytest.mark.db
+@pytest.mark.usefixtures("only_own_webhooks")
 def test_stage_webhooks_end_to_end_with_postgres(client, make_tenant, monkeypatch):
     monkeypatch.setattr("video_studio.worker.enqueue", mock.Mock())
     calls: list[httpx.Request] = []

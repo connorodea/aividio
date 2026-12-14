@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from tests.test_descript_import import NAME, POST, _asr, _wav
 from tests.upload_fixtures import needs_ffmpeg
@@ -163,7 +163,25 @@ def test_cancellation_and_three_hour_expiration_release_native_capacity(client, 
         assert client.put(url, headers=OCTETS, content=b"").status_code == 400
         monkeypatch.setattr(direct, "utcnow", lambda: created + timedelta(hours=3))
         if mode == "expired-sweep":
+            with session_scope() as db:
+                # The sweep expires 100 waiting uploads of every tenant per pass, and the shard database is shared:
+                # make earlier tests' waiting jobs too young to be picked, so this job stays inside the batch.
+                db.execute(
+                    update(Job)
+                    .where(
+                        Job.kind == "studio_import",
+                        Job.status == JobStatus.QUEUED,
+                        Job.stage.in_(direct.WAIT_STAGES),
+                        Job.created_at <= created,
+                        Job.options["_direct_artifact"].as_string().is_not(None),
+                        Job.id != jid,
+                    )
+                    .values(created_at=created + timedelta(hours=1))
+                )
             assert jid not in requeue_lost(-1)
+            with session_scope() as db:  # the sweep itself expired it, before any PUT could
+                assert db.get_one(Job, jid).status == JobStatus.FAILED
+                assert db.get_one(Upload, asset).status == UploadStatus.DELETED
         code, state = 403, JobStatus.FAILED
     assert client.put(url, headers=OCTETS, content=b"x").status_code == code
     with session_scope() as db:

@@ -141,6 +141,40 @@ def make_tenant(database):
     return _make
 
 
+@pytest.fixture
+def only_own_webhooks(database, monkeypatch, tmp_path):
+    """webhooks.deliver_due sweeps every tenant's due deliveries (terminal, job.stage and REST Hook subscriptions), and
+    the shard database and data dir are shared: close what earlier tests left pending and give this test its own
+    subscription store, so its exact counts and receiver calls are its own rows only."""
+    from sqlalchemy import update
+
+    from video_studio import automation_connectors
+    from video_studio.db import WebhookDelivery, WebhookEventDelivery, session_scope
+
+    store = tmp_path / "automation_connectors.sqlite3"
+    monkeypatch.setattr(automation_connectors, "default_store_path", lambda _data_dir: store)
+    with session_scope() as db:
+        db.execute(update(WebhookDelivery).where(WebhookDelivery.status == "pending").values(status="failed"))
+        db.execute(update(WebhookEventDelivery).where(WebhookEventDelivery.status == "pending").values(status="failed"))
+
+
+@pytest.fixture
+def only_own_schedules(database):
+    """schedules.dispatch_due and recover sweep every tenant in batches of 50, and the shard database is shared: stop
+    what earlier tests left due or leased, so this test's rows cannot fall outside the batch or be counted with it."""
+    from sqlalchemy import update
+
+    from video_studio.db import AgentOccurrence, AgentSchedule, session_scope
+
+    with session_scope() as db:
+        db.execute(
+            update(AgentSchedule).where(AgentSchedule.status == "active").values(status="cancelled", next_run_at=None)
+        )
+        db.execute(
+            update(AgentOccurrence).where(AgentOccurrence.status.in_(("queued", "running"))).values(status="lost")
+        )
+
+
 @pytest.fixture(autouse=True)
 def _default_settings_per_test(monkeypatch):
     """Every test starts and ends with the default settings. A cached Settings from a test that turned DaVinci

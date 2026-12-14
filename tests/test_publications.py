@@ -281,8 +281,9 @@ def test_crashed_worker_lease_expiry_requires_reconciliation(channel, video):
     pub_id = _approved(channel, video)
     _claim()
     with session_scope() as db:
-        assert publications.expire_leases(db, datetime.now(UTC)) == []
-        assert publications.expire_leases(db, datetime.now(UTC) + timedelta(hours=1)) == [pub_id]
+        # expire_leases sweeps every tenant: assert on this publication only.
+        assert pub_id not in publications.expire_leases(db, datetime.now(UTC))
+        assert publications.expire_leases(db, datetime.now(UTC) + timedelta(hours=1)).count(pub_id) == 1
     assert _state(pub_id) == S.RECONCILIATION_REQUIRED
     assert _claim() is None
 
