@@ -2,7 +2,7 @@
 
 # Video Studio CLI Reference
 
-Auto-generated reference for all **689** `video-studio` commands.
+Auto-generated reference for all **691** `video-studio` commands.
 For live machine-readable discovery, run `video-studio commands --json`.
 To regenerate this file after changing any CLI parser, run `video-studio commands --markdown --write`.
 
@@ -118,7 +118,7 @@ Global flags work both before and after any subcommand.
 | [`pilot-register`](#pilot-register) | 1 | [server] Register a verified pilot package as a job and a publication awaiting review |
 | [`post-analytics`](#post-analytics) | 6 | Pull YouTube, TikTok, and Instagram post metrics into A/B experiments and stats |
 | [`presets`](#presets) | 6 | Saved presets and brand kits: list, create, show, update, delete |
-| [`production`](#production) | 6 | Plan a video sequence with AI production agents |
+| [`production`](#production) | 8 | Plan a video sequence with AI production agents |
 | [`public-tools`](#public-tools) | 10 | Free public tools: script generator, hook generator, 9:16 safe-zone checker, SRT/VTT converter |
 | [`publications`](#publications) | 9 | YouTube publications (docs/PUBLICATIONS.md): list, show, create, edit, submit, approve, cancel, ... |
 | [`publish`](#publish) | 1 | Upload a finished video to YouTube (Short or regular video) |
@@ -6435,6 +6435,21 @@ video-studio presets update <preset-id> --json
 
 Plan a video sequence with AI production agents
 
+### `video-studio production analyze-audio`
+
+Transcribe and analyze an audio file into reviewable JSON plans
+
+```bash
+video-studio production analyze-audio <audio-path> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `audio_path` | `path` | yes | — | — | Path to the input narration audio file |
+| `--output-dir` | `path` | no | — | — | Directory to write transcript.json, visual_plan.json, and analysis_summary.json |
+| `--silence-threshold-db` | `number` | no | `-40.0` | — | Silence threshold in dBFS |
+| `--min-silence-s` | `number` | no | `0.5` | — | Minimum silence gap duration in seconds |
+
 ### `video-studio production capture`
 
 Collect search suggestions and reference observations
@@ -6512,6 +6527,25 @@ video-studio production plan <brief> <observations> <run-dir> --json
 | `--endpoint` | `string` | no | — | — | Local Ollama HTTP endpoint |
 | `--retry-stage` | `string` | no | — | `research`, `keywords`, `script`, `storyboard`, `image_prompts` | Retry an interrupted or failed role |
 | `--feedback` | `string` | no | `` | — | Editorial guidance for the retried role |
+
+### `video-studio production stages`
+
+Run or resume checkpointed production stages locally
+
+```bash
+video-studio production stages <work-dir> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `work_dir` | `path` | yes | — | — | Job directory holding stage_checkpoint.json and stage artifacts |
+| `--job-id` | `string` | no | `local-stage-job` | — | Job identifier bound to the checkpoint |
+| `--topic` | `string` | no | `` | — | Topic for script generation |
+| `--job-type` | `string` | no | `script_only` | `full_pipeline`, `script_only`, `tts_only`, `video_only`, `thumbnail_only`, `upload_only`, `clip_from_source` | Stage plan to run |
+| `--stage` | `string` | no | — | — | Execute one named stage instead of a full plan |
+| `--start-from` | `string` | no | — | — | Start a plan from this named stage |
+| `--resume` | `boolean` | no | `false` | — | Resume from saved stage_checkpoint.json |
+| `--upload-approved` | `boolean` | no | `false` | — | Explicitly approve release/upload stages |
 
 ### `video-studio production styles`
 

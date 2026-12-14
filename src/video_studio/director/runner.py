@@ -188,6 +188,24 @@ def artifact_path(job_dir: Path, stage: str) -> Path:
     return job_dir / "director" / f"{ORDER.index(stage) + 1:02d}_{stage}.json"
 
 
+def resolve_director_job_type(
+    job_type: str,
+    *,
+    upload_approved: bool = False,
+) -> tuple[str | None, tuple[str, ...]]:
+    """Map a legacy or Studio `job_type` to Director's `(until_stage, director_stages)` while enforcing upload approval."""
+    from video_studio.stage_runner import StageApprovalError, resolve_job_type_plan
+
+    plan = resolve_job_type_plan(job_type)
+    if plan.requires_approval and not upload_approved:
+        raise StageApprovalError(
+            f"director job_type {plan.job_type!r} requires explicit release approval (upload_approved=True)"
+        )
+    valid_stages = tuple(s for s in plan.director_stages if s in ORDER)
+    until = None if (plan.job_type == "full_pipeline" or not valid_stages) else valid_stages[-1]
+    return until, valid_stages
+
+
 class State:
     def __init__(self, job_dir: Path) -> None:
         self.path = job_dir / "director" / "state.json"

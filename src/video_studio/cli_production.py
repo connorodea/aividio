@@ -80,6 +80,75 @@ def _run_import_mpt(args: argparse.Namespace) -> int:
     return run_mpt(args)
 
 
+def _run_stages(args: argparse.Namespace) -> int:
+    import json
+
+    from video_studio.config import get_settings
+    from video_studio.stage_runner import (
+        StageApprovalError,
+        StageCheckpointError,
+        StageContext,
+        StageExecutionError,
+        StageRunner,
+    )
+
+    settings = get_settings()
+    runner = StageRunner.for_settings(settings)
+    ctx = StageContext(
+        job_id=args.job_id,
+        work_dir=args.work_dir,
+        topic=args.topic or "",
+        upload_approved=bool(args.upload_approved),
+    )
+    try:
+        if args.stage:
+            summary = runner.run_stage(args.stage, ctx, restore_first=bool(args.resume))
+        else:
+            summary = runner.run_plan(
+                args.job_type,
+                ctx,
+                start_from=args.start_from,
+                resume=bool(args.resume),
+            )
+    except (StageApprovalError, StageCheckpointError, StageExecutionError, ValueError, OSError) as exc:
+        print(f"production stages: {exc}", file=sys.stderr)
+        return 1
+    payload = {
+        "job_id": summary.job_id,
+        "job_type": summary.job_type,
+        "executed_stages": list(summary.executed_stages),
+        "skipped_stages": list(summary.skipped_stages),
+        "completed_stages": list(summary.completed_stages),
+        "durations_s": summary.durations_s,
+        "checkpoint_path": str(summary.checkpoint_path),
+    }
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
+def _run_analyze_audio(args: argparse.Namespace) -> int:
+    import json
+
+    from video_studio.audio_analysis import analyze_audio_export
+    from video_studio.config import get_settings
+    from video_studio.path_guard import PathGuardError
+    from video_studio.providers.base import ProviderError
+
+    try:
+        result = analyze_audio_export(
+            args.audio_path,
+            output_dir=args.output_dir,
+            silence_threshold_db=args.silence_threshold_db,
+            min_silence_duration_s=args.min_silence_s,
+            settings=get_settings(),
+        )
+    except (PathGuardError, ProviderError, FileNotFoundError, RuntimeError, ValueError, OSError) as exc:
+        print(f"production analyze-audio: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result.to_dict(), indent=2))
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     group = subcommands(sub, "production", help="Plan a video sequence with AI production agents")
     motion = group.add_parser("motion-cuts", help="Apply Claude Motion cue windows between scenes")
@@ -94,6 +163,27 @@ def register(sub: argparse._SubParsersAction) -> None:
     mpt.add_argument("--variant", type=int, default=1, help="Combined video number, starting at 1")
     mpt.add_argument("--render", action="store_true", help="Render and verify the imported timeline as output.mp4")
     mpt.set_defaults(func=_run_import_mpt)
+    stages = group.add_parser("stages", help="Run or resume checkpointed production stages locally")
+    stages.add_argument("work_dir", type=Path, help="Job directory holding stage_checkpoint.json and stage artifacts")
+    stages.add_argument("--job-id", default="local-stage-job", help="Job identifier bound to the checkpoint")
+    stages.add_argument("--topic", default="", help="Topic for script generation")
+    stages.add_argument(
+        "--job-type",
+        default="script_only",
+        choices=("full_pipeline", "script_only", "tts_only", "video_only", "thumbnail_only", "upload_only", "clip_from_source"),
+        help="Stage plan to run",
+    )
+    stages.add_argument("--stage", help="Execute one named stage instead of a full plan")
+    stages.add_argument("--start-from", help="Start a plan from this named stage")
+    stages.add_argument("--resume", action="store_true", help="Resume from saved stage_checkpoint.json")
+    stages.add_argument("--upload-approved", action="store_true", help="Explicitly approve release/upload stages")
+    stages.set_defaults(func=_run_stages)
+    analyze = group.add_parser("analyze-audio", help="Transcribe and analyze an audio file into reviewable JSON plans")
+    analyze.add_argument("audio_path", type=Path, help="Path to the input narration audio file")
+    analyze.add_argument("--output-dir", type=Path, help="Directory to write transcript.json, visual_plan.json, and analysis_summary.json")
+    analyze.add_argument("--silence-threshold-db", type=float, default=-40.0, help="Silence threshold in dBFS")
+    analyze.add_argument("--min-silence-s", type=float, default=0.5, help="Minimum silence gap duration in seconds")
+    analyze.set_defaults(func=_run_analyze_audio)
     plan = group.add_parser("plan", help="Research, write and storyboard a sequence with one image style")
     configure_plan(plan)
     plan.set_defaults(func=_run)

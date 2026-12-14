@@ -6,6 +6,7 @@ execution (`run_bounded`) with zero hardcoded machine paths, API keys, or fixed 
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import subprocess
 import tempfile
@@ -17,9 +18,9 @@ from typing import Any
 from video_studio.path_guard import PathGuardError, require_regular_file
 from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.providers.base import MediaProvider, ProviderError
-from video_studio.render import _ffmpeg
+from video_studio.render import _ffmpeg, _still_camera_filter
 from video_studio.render_filters import ClipFilterSpec, build_single_filter_expr
-from video_studio.timeline import Provenance
+from video_studio.timeline import Asset, Provenance, Timeline, VisualClip
 
 log = logging.getLogger(__name__)
 
@@ -177,6 +178,11 @@ def normalize_and_grade_clip(
     return output_path
 
 
+def _sha256_file(path: Path) -> str:
+    with path.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
 def animate_still_ken_burns(
     image_path: Path,
     output_path: Path,
@@ -187,38 +193,39 @@ def animate_still_ken_burns(
     motion: str = "zoom_in",
     grade_filter: str | None = None,
 ) -> Path:
-    """Convert a still image into a normalized, graded Ken Burns motion MP4 clip."""
+    """Convert a still image into a normalized, graded Ken Burns MP4 reusing Studio's `_still_camera_filter`."""
     w, h = canvas
-    total_frames = max(1, int(round(max(0.5, duration_s) * fps)))
-    up_w, up_h = w * 2, h * 2
-    tail = f":d={total_frames}:s={w}x{h}:fps={fps}"
-    if motion == "zoom_out":
-        zp = f"zoompan=z='max(1.0,1.15-0.15*on/{total_frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'{tail}"
-    elif motion == "pan_left":
-        zp = f"zoompan=z='1.12':x='(iw-iw/zoom)*(1-on/{total_frames})':y='ih/2-(ih/zoom/2)'{tail}"
-    elif motion == "pan_right":
-        zp = f"zoompan=z='1.12':x='(iw-iw/zoom)*(on/{total_frames})':y='ih/2-(ih/zoom/2)'{tail}"
-    else:
-        zp = f"zoompan=z='min(zoom+0.0015,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'{tail}"
-
-    filters = [
-        f"scale={up_w}:{up_h}:force_original_aspect_ratio=increase",
-        f"crop={up_w}:{up_h}",
-        zp,
-        "setsar=1",
-    ]
+    dur = max(0.5, float(duration_s))
+    total_frames = max(2, int(round(dur * fps)))
+    valid_motion = motion if motion in MOTION_PRESETS else "zoom_in"
+    dummy_prov = Provenance(source="expand_shots", license="generated")
+    dummy_tl = Timeline(
+        width=max(240, w),
+        height=max(240, h),
+        fps=max(12, min(60, fps)),
+        duration_ms=max(500, int(round(dur * 1000))),
+        assets=[Asset(id="img0", kind="image", path="still.png", sha256="0" * 64, provenance=dummy_prov)],
+        items=[VisualClip(asset_id="img0", start_ms=0, duration_ms=max(500, int(round(dur * 1000))), motion=valid_motion)],  # type: ignore[arg-type]
+    )
+    clip = dummy_tl.items[0]
+    assert isinstance(clip, VisualClip)
+    camera = _still_camera_filter(dummy_tl, clip, total_frames)
+    # Match requested canvas exactly if caller asked for smaller test dimensions (<240px).
+    if w != dummy_tl.width or h != dummy_tl.height:
+        camera = f"{camera},scale={w}:{h}:flags=lanczos,setsar=1"
+    filters = [camera]
     if grade_filter:
         filters.append(grade_filter)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     _run_ffmpeg(
         [
-            "-loop",
-            "1",
             "-i",
             str(image_path),
             "-vf",
             ",".join(filters),
+            "-r",
+            str(fps),
             "-c:v",
             "libx264",
             "-preset",
@@ -228,7 +235,7 @@ def animate_still_ken_burns(
             "-pix_fmt",
             "yuv420p",
             "-t",
-            f"{max(0.5, float(duration_s)):.3f}",
+            f"{dur:.3f}",
             "-an",
             str(output_path),
         ]
@@ -242,8 +249,9 @@ def expand_section_shots(
     *,
     stock_provider: MediaProvider | None = None,
     image_provider: MediaProvider | None = None,
+    seen_identities: set[str] | None = None,
 ) -> SectionExpansionResult:
-    """Run an extra-shot expansion pass for one section, producing normalized graded clips."""
+    """Run an extra-shot expansion pass for one section, deduplicating by content digest and candidate identity."""
     out_dir = Path(work_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     w, h = spec.canvas
@@ -252,8 +260,18 @@ def expand_section_shots(
     stock_clips: list[ExpandedShot] = []
     still_clips: list[ExpandedShot] = []
     errors: list[str] = []
-    seen_paths: set[str] = set()
+    seen: set[str] = seen_identities if seen_identities is not None else set()
     shot_idx = 0
+
+    def _claim_unique(checked_file: Path, prov: Provenance) -> bool:
+        digest_key = f"sha256:{_sha256_file(checked_file)}"
+        url_key = f"url:{prov.url}" if prov.url else None
+        if digest_key in seen or (url_key is not None and url_key in seen):
+            return False
+        seen.add(digest_key)
+        if url_key is not None:
+            seen.add(url_key)
+        return True
 
     with tempfile.TemporaryDirectory(prefix=f"vs-expand-s{spec.section_index}-") as scratch:
         scratch_dir = Path(scratch)
@@ -283,9 +301,8 @@ def expand_section_shots(
                 except PathGuardError as exc:
                     errors.append(f"stock clip rejected for {query!r}: {exc}")
                     continue
-                if str(checked_media) in seen_paths:
+                if not _claim_unique(checked_media, media.provenance):
                     continue
-                seen_paths.add(str(checked_media))
 
                 final_path = out_dir / f"extra_{spec.section_index}_{shot_idx}.mp4"
                 try:
@@ -343,6 +360,8 @@ def expand_section_shots(
                 except PathGuardError as exc:
                     errors.append(f"generated still rejected for prompt {idx}: {exc}")
                     continue
+                if not _claim_unique(checked_still, media.provenance):
+                    continue
                 final_path = out_dir / f"extra_{spec.section_index}_{shot_idx}.mp4"
                 try:
                     animate_still_ken_burns(
@@ -378,6 +397,70 @@ def expand_section_shots(
     )
 
 
+def expand_director_shot(
+    ctx: Any,
+    shot: Any,
+    style: Any,
+    work_dir: Path,
+    *,
+    seen_identities: set[str] | None = None,
+    duration_s: float = 4.0,
+) -> SectionExpansionResult:
+    """Director caller that selects candidates via `director.media.candidates_for` and expands/animates them."""
+    from video_studio.director.media import candidates_for
+
+    notes: list[str] = []
+    exclude: set[str] = set()
+    cands = candidates_for(ctx, shot, style, shot.query, getattr(shot, "prompt", "") or shot.query, 1, exclude, notes)
+    seen = seen_identities if seen_identities is not None else set()
+    clips: list[ExpandedShot] = []
+    errors: list[str] = list(notes)
+    out_dir = Path(work_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for idx, cand in enumerate(cands):
+        raw_path = cand.path or cand.thumb
+        if not raw_path:
+            continue
+        full = Path(raw_path)
+        if not full.is_absolute():
+            full = Path(ctx.job_dir) / full
+        try:
+            checked = require_regular_file(full, allowed_root=ctx.job_dir, max_bytes=DEFAULT_MAX_FILE_BYTES, label="director candidate")
+        except PathGuardError as exc:
+            errors.append(str(exc))
+            continue
+        identity_key = f"cand:{cand.id}"
+        digest_key = f"sha256:{_sha256_file(checked)}"
+        if identity_key in seen or digest_key in seen:
+            continue
+        seen.add(identity_key)
+        seen.add(digest_key)
+        dest = out_dir / f"director_{shot.id}_{idx}.mp4"
+        if cand.kind == "image":
+            animate_still_ken_burns(checked, dest, duration_s=duration_s, canvas=ctx.template.canvas, fps=30)
+            source_kind = "animated_still"
+        else:
+            normalize_and_grade_clip(checked, dest, canvas=ctx.template.canvas, fps=30, max_duration_s=duration_s)
+            source_kind = "stock_video"
+        clips.append(
+            ExpandedShot(
+                path=dest,
+                section_index=idx,
+                shot_index=idx,
+                source_kind=source_kind,
+                query=shot.query,
+                provenance=Provenance(source=cand.source, license=cand.license, url=cand.page, author=cand.author),
+            )
+        )
+    return SectionExpansionResult(
+        section_index=0,
+        topic=shot.query,
+        stock_clips=tuple(c for c in clips if c.source_kind == "stock_video"),
+        animated_still_clips=tuple(c for c in clips if c.source_kind == "animated_still"),
+        skipped_errors=tuple(errors),
+    )
+
+
 def expand_sections(
     specs: Sequence[SectionExpansionSpec],
     work_dir: Path,
@@ -385,13 +468,15 @@ def expand_sections(
     stock_provider: MediaProvider | None = None,
     image_provider: MediaProvider | None = None,
 ) -> list[SectionExpansionResult]:
-    """Run the extra-shot expansion pass for every section in `specs`."""
+    """Run the extra-shot expansion pass for every section in `specs`, deduplicating across sections."""
+    shared_seen: set[str] = set()
     return [
         expand_section_shots(
             spec,
             work_dir,
             stock_provider=stock_provider,
             image_provider=image_provider,
+            seen_identities=shared_seen,
         )
         for spec in specs
     ]

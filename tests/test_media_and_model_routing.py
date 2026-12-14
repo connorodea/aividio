@@ -443,7 +443,10 @@ def test_g68_generate_batch_falls_back_to_local_and_enforces_budget(tmp_path: Pa
     assert len(result["clips"]) == 2
     assert result["clips"][0]["source"] == "local/local"
     assert len(result["clips"][0]["fallbacks"]) >= 1
-    assert result["actual_cost_usd"] == 0.0
+    # Winning local clips cost $0.00; failed uncertain fal 503 attempts are accounted fail-closed in actual_cost_usd.
+    assert result["settled_cost_usd"] == 0.0
+    assert result["budget_uncertain_usd"] > 0.0
+    assert result["actual_cost_usd"] == pytest.approx(result["budget_uncertain_usd"])
     assert "kling-2.1" in called
     assert "local" in called
     assert "wan-2.2" in MODEL_REGISTRY

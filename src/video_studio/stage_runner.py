@@ -36,6 +36,10 @@ class StageCheckpointError(ValueError):
     """Raised when a saved checkpoint is missing, tampered, or belongs to a different job/channel."""
 
 
+class StageApprovalError(PermissionError):
+    """Raised when an upload/release stage is invoked without explicit release approval."""
+
+
 @dataclass(frozen=True)
 class StagePlan:
     job_type: str
@@ -157,6 +161,8 @@ class StageContext:
     current_stage: str = ""
     failed_stage: str | None = None
     error_detail: str | None = None
+    upload_approved: bool = False
+    upload_privacy: str = "private"
 
     def checkpoint_path(self) -> Path:
         return Path(self.work_dir) / CHECKPOINT_FILENAME
@@ -289,6 +295,22 @@ class StageRunner:
             if path is None or not path.is_file():
                 raise StageCheckpointError(f"stage {stage!r} requires saved artifact {req!r}, which is missing")
 
+    def _check_upload_policy(
+        self,
+        stage_name: str,
+        context: StageContext,
+        plan: StagePlan | None = None,
+    ) -> None:
+        needs_approval = stage_name == "upload" or (plan is not None and plan.requires_approval)
+        if needs_approval and not context.upload_approved:
+            raise StageApprovalError(
+                f"stage {stage_name!r} requires explicit release approval (set upload_approved=True)"
+            )
+        if stage_name == "upload" and plan is not None and plan.private_only and context.upload_privacy != "private":
+            raise StageApprovalError(
+                f"job_type {plan.job_type!r} enforces private_only uploads (got upload_privacy={context.upload_privacy!r})"
+            )
+
     def run_stage(
         self,
         stage_name: str,
@@ -303,6 +325,7 @@ class StageRunner:
         Path(context.work_dir).mkdir(parents=True, exist_ok=True)
         if restore_first and context.checkpoint_path().is_file():
             context.restore(verify_digests=True)
+        self._check_upload_policy(stage_name, context)
         if check_prerequisites:
             self._check_prerequisites(stage_name, context)
 
@@ -369,6 +392,7 @@ class StageRunner:
         durations: dict[str, float] = {}
 
         for stage_name in stages[start_idx:]:
+            self._check_upload_policy(stage_name, context, plan=plan)
             if stage_name not in self._handlers:
                 raise ValueError(f"no handler registered for stage {stage_name!r}")
             self._check_prerequisites(stage_name, context)
@@ -399,3 +423,201 @@ class StageRunner:
             durations_s=durations,
             checkpoint_path=ckpt,
         )
+
+    @classmethod
+    def for_settings(
+        cls,
+        settings: Any = None,
+        *,
+        uploader: StageHandler | None = None,
+    ) -> StageRunner:
+        """Create a StageRunner bound to Video Studio's real production stage handlers."""
+        return cls(build_studio_stage_handlers(settings, uploader=uploader))
+
+
+def build_studio_stage_handlers(
+    settings: Any = None,
+    *,
+    uploader: StageHandler | None = None,
+) -> dict[str, StageHandler]:
+    """Bind Video Studio's real script, narration, captions, music, media, timeline, render, thumbnail, and upload stages."""
+    from video_studio.audio import wav_duration_ms
+    from video_studio.captions import cues_for_sentence, to_srt
+    from video_studio.config import get_settings
+    from video_studio.music_selector import MusicSelector
+    from video_studio.pipeline import build_providers, build_script_provider
+    from video_studio.render import render
+    from video_studio.timeline import Asset, AudioClip, Caption, Provenance, Timeline, VisualClip
+
+    cfg = settings if settings is not None else get_settings()
+
+    def _run_script(ctx: StageContext) -> None:
+        topic = ctx.topic.strip() or "Untitled Video"
+        script = build_script_provider(cfg).generate(topic)
+        queries = list(getattr(script, "search_terms", None) or script.sentences)
+        out = Path(ctx.work_dir) / "script.json"
+        out.write_text(
+            json.dumps(
+                {
+                    "title": script.title,
+                    "sentences": list(script.sentences),
+                    "visual_queries": queries,
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        ctx.record_artifact("script_path", out)
+
+    def _run_narration(ctx: StageContext) -> None:
+        script_path = ctx.artifact_path("script_path")
+        assert script_path is not None
+        data = json.loads(script_path.read_text(encoding="utf-8"))
+        text = " ".join(data.get("sentences") or [ctx.topic or "Narration"])
+        provs = build_providers(cfg)
+        out = Path(ctx.work_dir) / "narration.wav"
+        provs.tts.synthesize(text, out)
+        ctx.record_artifact("narration_path", out)
+
+    def _run_captions(ctx: StageContext) -> None:
+        narration = ctx.artifact_path("narration_path")
+        assert narration is not None
+        script_path = ctx.artifact_path("script_path")
+        sentences = (
+            json.loads(script_path.read_text(encoding="utf-8")).get("sentences")
+            if script_path and script_path.is_file()
+            else [ctx.topic or "Caption"]
+        )
+        total_ms = max(1000, wav_duration_ms(narration))
+        per_ms = max(300, total_ms // max(1, len(sentences)))
+        cues = []
+        cursor = 0
+        for sentence in sentences:
+            cues.extend(cues_for_sentence(sentence, cursor, per_ms))
+            cursor += per_ms
+        out = Path(ctx.work_dir) / "captions.srt"
+        out.write_text(to_srt(cues), encoding="utf-8")
+        ctx.record_artifact("captions_path", out)
+
+    def _run_music(ctx: StageContext) -> None:
+        genre = str(ctx.metadata.get("music_genre") or "ambient")
+        selector = MusicSelector(cfg.data_dir / "music-cache")
+        selected = selector.select(
+            genre,
+            work_dir=Path(ctx.work_dir),
+            seed=ctx.job_id,
+            allow_download=False,
+            allow_procedural_fallback=True,
+            duration_s=5.0,
+        )
+        if selected is None:
+            raise RuntimeError(f"music stage produced no track for genre {genre!r}")
+        ctx.record_artifact("music_path", selected.path)
+
+    def _run_media(ctx: StageContext) -> None:
+        script_path = ctx.artifact_path("script_path")
+        assert script_path is not None
+        data = json.loads(script_path.read_text(encoding="utf-8"))
+        queries = data.get("visual_queries") or data.get("sentences") or [ctx.topic or "scene"]
+        provs = build_providers(cfg)
+        media_dir = Path(ctx.work_dir) / "media"
+        media_dir.mkdir(parents=True, exist_ok=True)
+        items: list[dict[str, Any]] = []
+        for idx, query in enumerate(queries):
+            res = provs.media.fetch(str(query), idx, media_dir, 1080, 1920)
+            rel = str(res.path.resolve().relative_to(Path(ctx.work_dir).resolve()))
+            items.append(
+                {
+                    "id": f"v{idx}",
+                    "kind": res.kind,
+                    "path": rel,
+                    "sha256": _sha256_file(res.path),
+                    "provenance": res.provenance.model_dump(mode="json"),
+                }
+            )
+        manifest = Path(ctx.work_dir) / "media_manifest.json"
+        manifest.write_text(json.dumps({"items": items}, indent=2) + "\n", encoding="utf-8")
+        ctx.record_artifact("media_manifest_path", manifest)
+
+    def _run_timeline(ctx: StageContext) -> None:
+        narration = ctx.artifact_path("narration_path")
+        assert narration is not None
+        duration_ms = max(1000, wav_duration_ms(narration))
+        manifest_path = ctx.artifact_path("media_manifest_path")
+        if manifest_path is None:
+            _run_media(ctx)
+            manifest_path = ctx.artifact_path("media_manifest_path")
+        assert manifest_path is not None
+        media_items = json.loads(manifest_path.read_text(encoding="utf-8")).get("items") or []
+        assets = [
+            Asset(
+                id=m["id"],
+                kind=m["kind"],
+                path=m["path"],
+                sha256=m["sha256"],
+                provenance=Provenance.model_validate(m["provenance"]),
+            )
+            for m in media_items
+        ]
+        nar_rel = str(narration.resolve().relative_to(Path(ctx.work_dir).resolve()))
+        assets.append(
+            Asset(
+                id="narration",
+                kind="audio",
+                path=nar_rel,
+                sha256=_sha256_file(narration),
+                provenance=Provenance(source="tts", license="generated"),
+            )
+        )
+        seg_ms = max(250, duration_ms // max(1, len(media_items)))
+        clips: list[Any] = []
+        cursor = 0
+        for idx, m in enumerate(media_items):
+            d = duration_ms - cursor if idx == len(media_items) - 1 else seg_ms
+            clips.append(VisualClip(asset_id=m["id"], start_ms=cursor, duration_ms=max(100, d)))
+            cursor += d
+        clips.append(AudioClip(asset_id="narration", start_ms=0, duration_ms=duration_ms))
+        script_path = ctx.artifact_path("script_path")
+        if script_path and script_path.is_file():
+            sents = json.loads(script_path.read_text(encoding="utf-8")).get("sentences") or []
+            if sents:
+                clips.append(Caption(text=str(sents[0])[:180], start_ms=0, duration_ms=min(duration_ms, 2000)))
+        tl = Timeline(width=1080, height=1920, fps=30, duration_ms=duration_ms, assets=assets, items=clips)
+        out = Path(ctx.work_dir) / "timeline.json"
+        out.write_text(tl.model_dump_json(indent=2) + "\n", encoding="utf-8")
+        ctx.record_artifact("timeline_path", out)
+
+    def _run_render(ctx: StageContext) -> None:
+        tl_path = ctx.artifact_path("timeline_path")
+        assert tl_path is not None
+        tl = Timeline.model_validate_json(tl_path.read_text(encoding="utf-8"))
+        out = Path(ctx.work_dir) / "output.mp4"
+        render(tl, Path(ctx.work_dir), Path(ctx.work_dir) / "work", out)
+        ctx.record_artifact("video_path", out)
+
+    def _run_thumbnail(ctx: StageContext) -> None:
+        from video_studio.providers.offline import ProceduralMediaProvider
+
+        thumb_dir = Path(ctx.work_dir) / "thumbnail"
+        res = ProceduralMediaProvider().fetch(ctx.topic or "thumbnail", 0, thumb_dir, 1280, 720)
+        ctx.record_artifact("thumbnail_path", res.path)
+
+    def _run_upload(ctx: StageContext) -> None:
+        if not ctx.upload_approved:
+            raise StageApprovalError("upload stage requires explicit release approval (upload_approved=True)")
+        if uploader is None:
+            raise StageApprovalError("no upload target configured for release stage")
+        uploader(ctx)
+
+    return {
+        "script": _run_script,
+        "narration": _run_narration,
+        "captions": _run_captions,
+        "music": _run_music,
+        "media": _run_media,
+        "timeline": _run_timeline,
+        "render": _run_render,
+        "thumbnail": _run_thumbnail,
+        "upload": _run_upload,
+    }

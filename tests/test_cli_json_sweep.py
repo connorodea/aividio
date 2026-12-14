@@ -58,6 +58,8 @@ EXEMPT_NON_HTTP_COMMANDS: frozenset[str] = frozenset(
         "production plan",
         "production costs",
         "production capture",
+        "production stages",
+        "production analyze-audio",
         "creative compositions",
         "creative batch",
         "creative render",

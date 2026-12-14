@@ -335,3 +335,327 @@ def test_g131_expand_section_shots_normalizes_stock_and_animates_stills(tmp_path
     assert len(res.all_clips) == 3
     for shot in res.all_clips:
         assert shot.path.is_file() and shot.path.stat().st_size > 0
+
+
+# ---------------------------------------------------------------------------
+# Findings #6 & #7: ModelRouter budget reservations, empty provider list, IDs, real executors
+# ---------------------------------------------------------------------------
+
+
+def test_f6_model_router_budget_per_attempt_empty_providers_and_parallel_cap(tmp_path: Path):
+    from video_studio.director.model_router import ModelExecutionReceipt, SectionModelRouter
+    from video_studio.providers.base import ProviderError
+
+    # 1. Explicit empty available_providers=[] must NOT enable Replicate.
+    empty_router = SectionModelRouter(available_providers=[])
+    assert empty_router.select_model("nature").provider == "local"
+
+    # 2. Nature section (first choice $0.04, fallback luma-ray $0.07) under $0.05 cap must refuse $0.07 fallback.
+    called: list[str] = []
+
+    def luma_spy(spec, prompt, duration, out, img):
+        called.append(spec.alias)
+        out.write_text("luma")
+        return out
+
+    def local_exec(spec, prompt, duration, out, img):
+        called.append(spec.alias)
+        out.write_text("local")
+        return ModelExecutionReceipt(path=out, actual_usd=0.0)
+
+    router = SectionModelRouter()
+    res = router.generate_batch(
+        [{"visual_type": "nature", "duration": 1.0, "prompt": "forest"}],
+        tmp_path / "cap_run",
+        executors={"luma-ray": luma_spy, "local": local_exec},
+        max_cost_usd=0.05,
+        parallel=False,
+    )
+    assert "luma-ray" not in called
+    assert res["clips"][0]["source"] == "local/local"
+    assert res["actual_cost_usd"] == 0.0
+
+    # 3. Parallel fallback at cap + failed uncertain attempt counted in actual_cost_usd + receipt settlement.
+    paid_calls: list[str] = []
+
+    def flaky_hunyuan(spec, prompt, duration, out, img):
+        paid_calls.append(f"{spec.alias}:{prompt}")
+        if prompt == "fail_me":
+            raise ProviderError("upstream timeout", retryable=True)
+        out.write_text(f"paid:{prompt}")
+        return ModelExecutionReceipt(path=out, actual_usd=0.035, provider_request_id="req-h1")
+
+    res_par = router.generate_batch(
+        [
+            {"visual_type": "nature", "duration": 1.0, "prompt": "ok_one"},
+            {"visual_type": "nature", "duration": 1.0, "prompt": "ok_two"},
+        ],
+        tmp_path / "par_cap",
+        executors={"hunyuan-video": flaky_hunyuan, "local": local_exec},
+        max_cost_usd=0.08,
+        parallel=True,
+        max_workers=2,
+    )
+    assert len(res_par["clips"]) == 2
+    assert res_par["actual_cost_usd"] == pytest.approx(0.07, abs=1e-4)
+
+    # Failed retryable attempt leaves fail-closed uncertain cost accounted in actual_cost_usd.
+    res_fail = router.generate_batch(
+        [{"visual_type": "nature", "duration": 1.0, "prompt": "fail_me"}],
+        tmp_path / "fail_cap",
+        executors={"hunyuan-video": flaky_hunyuan, "local": local_exec},
+        max_cost_usd=0.10,
+        parallel=False,
+    )
+    assert res_fail["clips"][0]["source"] == "local/local"
+    assert res_fail["budget_uncertain_usd"] > 0
+    assert res_fail["actual_cost_usd"] >= res_fail["budget_uncertain_usd"]
+
+
+def test_f7_model_router_assigns_distinct_ids_rejects_dupes_and_has_default_executors(tmp_path: Path):
+    from video_studio.config import Settings
+    from video_studio.director.model_router import SectionModelRouter, build_director_executors
+    from video_studio.render import probe
+
+    def write_prompt(spec, prompt, duration, out, img):
+        out.write_text(prompt)
+        return out
+
+    router = SectionModelRouter(available_providers=[])
+    for parallel in (False, True):
+        out_dir = tmp_path / f"unnumbered_{parallel}"
+        res = router.generate_batch(
+            [{"prompt": "first"}, {"prompt": "second"}],
+            out_dir,
+            executors={"local": write_prompt},
+            parallel=parallel,
+        )
+        got = [(c["section_index"], Path(c["path"]).name, Path(c["path"]).read_text()) for c in res["clips"]]
+        assert got == [(0, "section_000.mp4", "first"), (1, "section_001.mp4", "second")]
+
+    # Duplicate section_number must be rejected before scheduling.
+    with pytest.raises(ValueError, match="duplicate section_number"):
+        router.generate_batch(
+            [{"section_number": 2, "prompt": "a"}, {"section_number": 2, "prompt": "b"}],
+            tmp_path / "dupes",
+            executors={"local": write_prompt},
+        )
+
+    # Real default director local executor works without injected test executor.
+    executors = build_director_executors(Settings(_env_file=None), canvas=(240, 240), fps=15)
+    assert "local" in executors
+    real_res = router.generate_batch(
+        [{"prompt": "real local clip", "duration": 0.6}],
+        tmp_path / "real_local",
+        executors=executors,
+        parallel=False,
+    )
+    clip_path = Path(real_res["clips"][0]["path"])
+    assert clip_path.is_file()
+    info = probe(clip_path)
+    vstream = next(s for s in info["streams"] if s.get("codec_type") == "video")
+    assert int(vstream["width"]) == 240 and int(vstream["height"]) == 240
+
+
+# ---------------------------------------------------------------------------
+# Finding #12: Real stage runner handlers, resume after failure, upload approval gate, CLI
+# ---------------------------------------------------------------------------
+
+
+def test_f12_stage_runner_real_stages_resume_and_upload_approval_refusal(tmp_path: Path, monkeypatch):
+    from unittest.mock import Mock
+
+    from video_studio.cli import main as cli_main
+    from video_studio.config import Settings
+    from video_studio.director.runner import resolve_director_job_type
+    from video_studio.stage_runner import (
+        StageApprovalError,
+        StageContext,
+        StageExecutionError,
+        StageRunner,
+        build_studio_stage_handlers,
+    )
+
+    # 1. Director job_type mapping refuses unapproved upload_only and maps script_only.
+    with pytest.raises(StageApprovalError):
+        resolve_director_job_type("upload_only", upload_approved=False)
+    until, stages = resolve_director_job_type("script_only")
+    assert until == "verify" and "script" in stages
+
+    # 2. Unapproved upload_only plan MUST refuse BEFORE calling upload spy.
+    work_u = tmp_path / "upload_test"
+    work_u.mkdir()
+    vid = work_u / "output.mp4"
+    vid.write_bytes(b"fake-video")
+    ctx_u = StageContext("job-u", work_u)
+    ctx_u.record_artifact("video_path", vid)
+    upload_spy = Mock()
+    with pytest.raises(StageApprovalError):
+        StageRunner({"upload": upload_spy}).run_plan("upload_only", ctx_u)
+    assert upload_spy.call_count == 0
+
+    # With explicit approval, private upload runs once.
+    ctx_u.upload_approved = True
+    StageRunner({"upload": upload_spy}).run_plan("upload_only", ctx_u)
+    assert upload_spy.call_count == 1
+
+    # 3. Real Studio stage handlers run real script stage, fail on narration, and resume cleanly.
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data")
+    handlers = build_studio_stage_handlers(settings)
+    real_narration = handlers["narration"]
+    fail_once = {"failed": False}
+
+    def flaky_narration(c: StageContext) -> None:
+        if not fail_once["failed"]:
+            fail_once["failed"] = True
+            raise RuntimeError("transient tts glitch")
+        real_narration(c)
+
+    work_r = tmp_path / "resume_real"
+    runner = StageRunner({**handlers, "narration": flaky_narration})
+    ctx_r = StageContext("job-real", work_r, topic="How tides work")
+    runner.run_stage("script", ctx_r)
+    assert (work_r / "script.json").is_file()
+    with pytest.raises(StageExecutionError):
+        runner.run_stage("narration", ctx_r)
+    assert ctx_r.failed_stage == "narration"
+
+    # Resume from saved checkpoint -> narration succeeds without re-running script.
+    ctx_resumed = StageContext("job-real", work_r, topic="How tides work")
+    summary = runner.run_stage("narration", ctx_resumed, restore_first=True)
+    assert summary.executed_stages == ("narration",)
+    assert "script" in summary.completed_stages and "narration" in summary.completed_stages
+    assert (work_r / "narration.wav").is_file()
+
+    # 4. Production CLI `production stages` executes real stage and refuses unapproved upload_only.
+    monkeypatch.setattr("video_studio.config.get_settings", lambda: settings)
+    rc_ok = cli_main(["production", "stages", str(tmp_path / "cli_run"), "--job-type", "script_only", "--topic", "Stars"])
+    assert rc_ok == 0
+    assert (tmp_path / "cli_run" / "script.json").is_file()
+    rc_denied = cli_main(["production", "stages", str(tmp_path / "cli_run"), "--job-type", "upload_only"])
+    assert rc_denied == 1
+
+
+# ---------------------------------------------------------------------------
+# Finding #18: Audio-only analysis transcribes file & preserves actual overlay words
+# ---------------------------------------------------------------------------
+
+
+def test_f18_audio_analysis_transcribes_file_only_and_preserves_overlay_words(tmp_path: Path, monkeypatch):
+    from video_studio.align import Word
+    from video_studio.audio_analysis import analyze_audio_export, plan_segment_visuals, segment_by_transcript
+    from video_studio.cli import main as cli_main
+
+    # 1. "Up 45%" must preserve actual words, never emit synthetic "Section 1".
+    segs = segment_by_transcript([{"word": "Up", "start": 0.0, "end": 0.2}, {"word": "45%", "start": 0.25, "end": 0.6}])
+    plans = plan_segment_visuals(segs)
+    assert plans[0].text_overlay == "Up 45%"
+    assert "Section" not in plans[0].text_overlay
+
+    # 2. File-only analyze_audio_export calls voiceover.whisper_transcribe and exports 3 JSON files.
+    wav = _make_gapped_wav(tmp_path / "narration.wav")
+    mock_words = [
+        Word("Solar", 100, 400),
+        Word("output", 420, 750),
+        Word("jumped", 780, 1100),
+        Word("45%", 1120, 1500),
+    ]
+    monkeypatch.setattr(
+        "video_studio.voiceover.whisper_transcribe",
+        lambda settings, duration_ms: (lambda path: mock_words),
+    )
+
+    out_dir = tmp_path / "analysis_out"
+    res = analyze_audio_export(wav, output_dir=out_dir)
+    assert res.word_count == 4
+    assert "Solar output jumped 45%" in res.full_transcript
+    assert Path(res.exported_files["transcript"]).is_file()
+    assert Path(res.exported_files["visual_plan"]).is_file()
+    assert Path(res.exported_files["summary"]).is_file()
+    assert res.visual_plan[0].text_overlay == "Solar output jumped 45%"
+
+    # 3. CLI `production analyze-audio` runs end-to-end.
+    rc = cli_main(["production", "analyze-audio", str(wav), "--output-dir", str(tmp_path / "cli_analysis")])
+    assert rc == 0
+    assert (tmp_path / "cli_analysis" / "analysis_summary.json").is_file()
+
+
+# ---------------------------------------------------------------------------
+# Finding #21: Dedupe by content digest across sections & probe real frame properties
+# ---------------------------------------------------------------------------
+
+
+def test_f21_expand_shots_dedupes_by_digest_across_sections_and_probes_frames(tmp_path: Path):
+    from video_studio.render import probe
+
+    src_mp4 = _make_test_mp4(tmp_path / "fixtures" / "dup.mp4", duration_s=0.8, color="red")
+    src_img = tmp_path / "fixtures" / "still.png"
+    Image.new("RGB", (320, 240), (60, 140, 200)).save(src_img, format="PNG")
+
+    class _RepeatingStock:
+        name = "repeating_stock"
+        calls = 0
+
+        def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            self.calls += 1
+            # Same video bytes written to DIFFERENT paths on every call.
+            dst = out_dir / f"copy_{self.calls}.mp4"
+            dst.write_bytes(src_mp4.read_bytes())
+            return MediaResult(
+                path=dst,
+                kind="video",
+                provenance=Provenance(source="pexels", license="Pexels License"),
+            )
+
+    class _StillProvider:
+        name = "still_prov"
+
+        def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            dst = out_dir / f"still_{index}.png"
+            dst.write_bytes(src_img.read_bytes())
+            return MediaResult(
+                path=dst,
+                kind="image",
+                provenance=Provenance(source="openai", license="AI-generated"),
+            )
+
+    specs = [
+        SectionExpansionSpec(
+            section_index=0,
+            topic="Intro",
+            stock_queries=("solar",),
+            image_prompts=("dawn panels",),
+            target_stock_clips=2,
+            target_generated_stills=1,
+            still_duration_s=0.6,
+            canvas=(320, 180),
+            fps=24,
+        ),
+        SectionExpansionSpec(
+            section_index=1,
+            topic="Body",
+            stock_queries=("solar",),
+            image_prompts=("dawn panels",),
+            target_stock_clips=1,
+            target_generated_stills=1,
+            still_duration_s=0.6,
+            canvas=(320, 180),
+            fps=24,
+        ),
+    ]
+    results = expand_sections(specs, tmp_path / "dedup_out", stock_provider=_RepeatingStock(), image_provider=_StillProvider())
+    total_stock = sum(len(r.stock_clips) for r in results)
+    total_stills = sum(len(r.animated_still_clips) for r in results)
+    # Identical bytes at different paths across sections must only be emitted once!
+    assert total_stock == 1
+    assert total_stills == 1
+
+    # Verify real frame properties on both outputs using ffprobe.
+    for clip in (*results[0].stock_clips, *results[0].animated_still_clips):
+        info = probe(clip.path)
+        vstream = next(s for s in info["streams"] if s.get("codec_type") == "video")
+        assert int(vstream["width"]) == 320 and int(vstream["height"]) == 180
+        assert vstream["codec_name"] == "h264"
+        assert float(info["format"]["duration"]) >= 0.5

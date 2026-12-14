@@ -467,7 +467,12 @@ def plan_segment_visuals(
             else ""
         )
         has_number = bool(re.search(r"\b\d+(?:\.\d+)?%?\b", seg.text))
-        overlay = seg.topic if has_number else ""
+        cleaned_text = " ".join(seg.text.split())
+        if has_number and cleaned_text:
+            # Preserve the project's actual words (never substitute synthetic "Section N" labels).
+            overlay = cleaned_text if len(cleaned_text) <= 48 else " ".join(cleaned_text.split()[:6])
+        else:
+            overlay = ""
         transition = "cut" if seg.energy_level == "high" else "crossfade"
         plans.append(
             SegmentVisualPlan(
@@ -512,21 +517,59 @@ def analyze_audio_export(
     min_silence_duration_s: float = DEFAULT_MIN_SILENCE_S,
     min_segment_duration_s: float = DEFAULT_MIN_SEGMENT_S,
     llm_visual_planner: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
+    settings: Any = None,
+    allowed_root: Path | None = None,
+    allow_no_transcript: bool = False,
 ) -> AudioAnalysisExport:
-    """Run analysis-only inspection of an audio recording and optionally export JSON artifacts."""
-    src = Path(audio_path)
+    """Run analysis-only inspection of an audio recording and optionally export JSON artifacts.
+
+    When neither `words` nor `transcribe` is passed, uses Studio's `voiceover.whisper_transcribe`
+    and `caption_pipeline.detect_silences` to transcribe and analyze the audio file directly.
+    """
+    src = require_regular_file(audio_path, allowed_root=allowed_root, label="audio file")
     silence_segments, silence_gaps, total_duration_s, speech_ratio = detect_silence_gaps(
         src,
         silence_threshold_db=silence_threshold_db,
         min_silence_duration_s=min_silence_duration_s,
         min_segment_duration_s=min_segment_duration_s,
+        allowed_root=allowed_root,
     )
+    if not silence_gaps and total_duration_s > 0.0:
+        from video_studio.caption_pipeline import detect_silences as ffmpeg_detect_silences
+
+        try:
+            ff_silences = ffmpeg_detect_silences(
+                src,
+                int(round(total_duration_s * 1000)),
+                timeout=60,
+                noise_db=int(round(silence_threshold_db)),
+                min_s=min_silence_duration_s,
+            )
+            silence_gaps = [
+                SilenceGap(start_seconds=a / 1000.0, end_seconds=b / 1000.0, duration_seconds=(b - a) / 1000.0)
+                for a, b in ff_silences
+                if b > a
+            ]
+        except Exception:  # noqa: BLE001
+            pass
 
     resolved_words: list[dict[str, Any]] = []
     if words is not None:
         resolved_words = _normalize_words(words)
     elif transcribe is not None:
         resolved_words = _normalize_words(transcribe(src))
+    else:
+        from video_studio.config import get_settings
+        from video_studio.providers.base import ProviderError
+        from video_studio.voiceover import whisper_transcribe
+
+        cfg = settings if settings is not None else get_settings()
+        try:
+            asr_fn = whisper_transcribe(cfg, max(1000, int(round(total_duration_s * 1000))))
+            resolved_words = _normalize_words(asr_fn(src))
+        except ProviderError:
+            if not allow_no_transcript:
+                raise
 
     full_transcript = " ".join(w["word"] for w in resolved_words)
     if resolved_words:
