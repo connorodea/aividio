@@ -17,11 +17,14 @@ from video_studio.providers.base import MediaResult, ProviderError
 from video_studio.timeline import Provenance
 
 SEARCH_URL = "https://pixabay.com/api/videos/"
+IMAGE_SEARCH_URL = "https://pixabay.com/api/"
 PER_PAGE = 50
 MAX_QUERY_CHARS = 100  # Pixabay rejects longer `q` values
 MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
+MAX_IMAGE_DOWNLOAD_BYTES = 50 * 1024 * 1024
 # Largest first; Pixabay names its renditions by size, not by orientation.
 RENDITIONS = ("large", "medium", "small", "tiny")
+IMAGE_EXTENSIONS = frozenset({"jpg", "jpeg", "png", "webp"})
 
 
 class PixabayMediaProvider:
@@ -163,3 +166,143 @@ class PixabayMediaProvider:
             part.unlink(missing_ok=True)
             raise
         return target
+
+    # --- still images (G65) ----------------------------------------------------------------------------------
+
+    def search_images(
+        self,
+        query: str,
+        *,
+        count: int = 5,
+        orientation: str = "all",
+        image_type: str = "photo",
+    ) -> list[dict[str, Any]]:
+        """Search Pixabay's still-image endpoint, keeping source IDs and attribution."""
+        q = " ".join(query.split())[:MAX_QUERY_CHARS]
+        if not q:
+            raise ProviderError("empty search term", retryable=False)
+        per_page = max(3, min(PER_PAGE, int(count)))
+        params = {
+            "key": self._api_key,
+            "q": q,
+            "image_type": image_type,
+            "orientation": orientation,
+            "safesearch": "true",
+            "per_page": per_page,
+        }
+        try:
+            response = self._client.get(IMAGE_SEARCH_URL, params=params)
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"pixabay image search failed: {self._redact(str(exc))}", retryable=True) from exc
+        self._check_status(response, "image search")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ProviderError("pixabay image search returned malformed JSON", retryable=True) from exc
+        hits = payload.get("hits") if isinstance(payload, dict) else None
+        if not isinstance(hits, list):
+            raise ProviderError("pixabay image search returned an unsupported response", retryable=True)
+
+        results: list[dict[str, Any]] = []
+        for hit in hits:
+            if not isinstance(hit, dict) or not isinstance(hit.get("id"), int):
+                continue
+            download_url = hit.get("largeImageURL") or hit.get("webformatURL") or ""
+            if not isinstance(download_url, str) or not download_url:
+                continue
+            user = hit.get("user") if isinstance(hit.get("user"), str) and hit.get("user") else "Unknown"
+            page_url = hit.get("pageURL") if isinstance(hit.get("pageURL"), str) else ""
+            results.append(
+                {
+                    "id": str(hit["id"]),
+                    "source_id": hit["id"],
+                    "url": page_url,
+                    "download_url": download_url,
+                    "width": int(hit.get("imageWidth") or hit.get("webformatWidth") or 0),
+                    "height": int(hit.get("imageHeight") or hit.get("webformatHeight") or 0),
+                    "source": "pixabay",
+                    "author": user,
+                    "attribution": f"Image by {user} on Pixabay",
+                    "license": "Pixabay Content License",
+                }
+            )
+            if len(results) >= count:
+                break
+        return results
+
+    def fetch_image(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
+        """Search Pixabay still photos, rank for the target frame aspect, download, and return provenance."""
+        orientation = "vertical" if height > width else ("horizontal" if width > height else "all")
+        hits = self.search_images(query, count=PER_PAGE, orientation=orientation)
+        if not hits and orientation != "all":
+            hits = self.search_images(query, count=PER_PAGE, orientation="all")
+        if not hits:
+            raise ProviderError("no image results", retryable=False)
+
+        want_portrait = height >= width
+        ranked = sorted(
+            hits,
+            key=lambda item: (
+                not (
+                    (item["height"] >= item["width"]) == want_portrait
+                    and item["width"] >= width
+                    and item["height"] >= height
+                ),
+                -(item["width"] * item["height"]),
+                item["source_id"],
+            ),
+        )
+        chosen = ranked[index % len(ranked)]
+        path = self._download_image(chosen["source_id"], chosen["download_url"], out_dir)
+        page = chosen["url"]
+        return MediaResult(
+            path=path,
+            kind="image",
+            provenance=Provenance(
+                source="pixabay",
+                license="Pixabay Content License",
+                url=page if isinstance(page, str) and page.startswith("https://") else None,
+                author=chosen["author"] if chosen["author"] != "Unknown" else None,
+            ),
+        )
+
+    def _download_image(self, image_id: int, link: str, out_dir: Path) -> Path:
+        from urllib.parse import urlsplit
+
+        netguard.require_public_https(link)
+        suffix = Path(urlsplit(link).path).suffix.lstrip(".").lower()
+        ext = "jpg" if suffix == "jpeg" else (suffix if suffix in IMAGE_EXTENSIONS else "jpg")
+        target = out_dir / f"pixabay_img_{image_id}.{ext}"
+        part = out_dir / f"{target.name}.part"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        too_big = f"pixabay image download for {image_id} exceeds {MAX_IMAGE_DOWNLOAD_BYTES} bytes"
+        try:
+            with self._client.stream("GET", link) as response:
+                self._check_status(response, "image download")
+                declared = response.headers.get("Content-Length", "")
+                if declared.isdigit() and int(declared) > MAX_IMAGE_DOWNLOAD_BYTES:
+                    raise ProviderError(too_big, retryable=False)
+                written = 0
+                with part.open("wb") as handle:
+                    for chunk in response.iter_bytes():
+                        written += len(chunk)
+                        if written > MAX_IMAGE_DOWNLOAD_BYTES:
+                            raise ProviderError(too_big, retryable=False)
+                        handle.write(chunk)
+            part.replace(target)
+        except httpx.HTTPError as exc:
+            part.unlink(missing_ok=True)
+            raise ProviderError(f"pixabay image download failed: {self._redact(str(exc))}", retryable=True) from exc
+        except Exception:
+            part.unlink(missing_ok=True)
+            raise
+        return target
+
+
+class PixabayImageProvider(PixabayMediaProvider):
+    """MediaProvider adapter that fetches still photos from Pixabay."""
+
+    name = "pixabay_image"
+
+    def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
+        return self.fetch_image(query, index, out_dir, width, height)
