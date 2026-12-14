@@ -657,3 +657,204 @@ def test_f2_f3_explicit_destination_consent_no_silent_external_send_and_strict_c
     )
     assert synth_tampered.status_code == 503
     assert len(external_calls) == calls_before
+
+
+def test_r3_f2_f3_clone_write_and_commit_failure_recovery_and_conflicting_destination_rejected(
+    client, make_tenant, monkeypatch, tmp_path: Path
+):
+    """Round 3 Findings #2 & #3: reject dual external_provider + voicebox_profile_id before any engine call,
+    and clean up remote clones + local files on provenance write and DB commit failures."""
+    from types import SimpleNamespace
+
+    from sqlalchemy.orm import Session
+
+    from video_studio import voice_cloning, voicebox
+    from video_studio.config import get_settings
+
+    tenant_id, owner = make_tenant()
+    cfg = get_settings().model_copy(update={"elevenlabs_api_key": "fixture"})
+    monkeypatch.setattr("video_studio.voice_cloning_api.get_settings", lambda: cfg)
+
+    sample = _upload_ready_audio(client, owner, _audible_wav(tmp_path / "sample.wav", duration_s=3.5))
+    spoken = _upload_ready_audio(client, owner, _audible_wav(tmp_path / "spoken.wav", duration_s=2.5))
+    phrase = client.get(
+        "/v1/voice-studio/consent-phrase",
+        params={"speaker_name": "Jane Owner", "external_provider": "elevenlabs"},
+        headers=owner,
+    ).json()
+
+    base_body = {
+        "name": "Jane Project Voice",
+        "external_provider": "elevenlabs",
+        "sample_upload_id": sample,
+        "consent_attestation": {
+            "speaker_name": "Jane Owner",
+            "rights_holder": "Jane Owner",
+            "statement": "I authorize voice cloning for my project.",
+            "is_account_holder": True,
+            "attested": True,
+            "consent_phrase_id": phrase["phrase_id"],
+            "recorded_transcript": phrase["phrase_text"],
+            "consent_recording_upload_id": spoken,
+        },
+    }
+
+    calls: list[str] = []
+    delete_behavior = {"ok": True}
+
+    def fake_clone(*args, **kwargs):
+        calls.append("clone")
+        return {"provider": "elevenlabs", "voice_id": f"mockJane-{len(calls)}", "remote_managed": True}
+
+    def fake_delete(provider, external_voice_id, **kwargs):
+        calls.append(f"delete:{external_voice_id}")
+        if not delete_behavior["ok"]:
+            raise ProviderError("remote delete network failure", retryable=True)
+        return {"deleted": True}
+
+    def fake_synth(kind, text, path):
+        calls.append(kind)
+        return _audible_wav(path)
+
+    monkeypatch.setattr(voice_cloning, "clone_voice_on_provider", fake_clone)
+    monkeypatch.setattr(voice_cloning, "delete_voice_on_provider", fake_delete)
+    monkeypatch.setattr(
+        "video_studio.providers.elevenlabs_tts.ElevenLabsTTS.synthesize",
+        lambda self, t, p: fake_synth("elevenlabs", t, p),
+    )
+    monkeypatch.setattr(voicebox, "check_choice", lambda *a: None)
+    monkeypatch.setattr(voicebox, "get_connection", lambda *a: object())
+    monkeypatch.setattr(
+        voicebox,
+        "tts_for_job",
+        lambda *a, **k: SimpleNamespace(synthesize=lambda t, p: fake_synth("voicebox", t, p)),
+    )
+
+    # 1. Finding #3: Both external_provider and voicebox_profile_id -> 422 and zero engine calls.
+    both_res = client.post(
+        "/v1/voice-studio/voices/clone",
+        headers=owner,
+        json={**base_body, "voicebox_profile_id": "myprofile"},
+    )
+    assert both_res.status_code == 422
+    assert calls == []
+
+    # 2. Finding #2a: Provenance write OSError -> remote voice deleted and local files scrubbed.
+    orig_write_text = Path.write_text
+
+    def fail_provenance(self, *args, **kwargs):
+        if self.name == "provenance.json":
+            raise OSError("mock provenance write failed")
+        return orig_write_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", fail_provenance)
+    with pytest.raises(OSError, match="mock provenance write failed"):
+        client.post("/v1/voice-studio/voices/clone", headers=owner, json=base_body)
+    assert "clone" in calls
+    assert any(c.startswith("delete:mockJane-") for c in calls)
+    assert client.get("/v1/voice-studio/voices", headers=owner).json() == []
+
+    # 3. Finding #2b: Provenance write OSError when remote delete ALSO fails -> pending cleanup recorded.
+    calls.clear()
+    delete_behavior["ok"] = False
+    with pytest.raises(OSError, match="mock provenance write failed"):
+        client.post("/v1/voice-studio/voices/clone", headers=owner, json=base_body)
+    pending = voice_cloning.list_pending_external_cleanups(cfg.data_dir, tenant_id)
+    assert len(pending) == 1
+    assert pending[0]["provider"] == "elevenlabs"
+    assert pending[0]["external_voice_id"].startswith("mockJane-")
+
+    # 4. Finding #2c: DB commit failure -> rollback, remote delete called, no DB row left behind.
+    monkeypatch.setattr(Path, "write_text", orig_write_text)
+    calls.clear()
+    delete_behavior["ok"] = True
+    orig_commit = Session.commit
+    fail_once = {"armed": True}
+
+    def fail_commit(self):
+        if fail_once["armed"] and any(getattr(obj, "__tablename__", "") == "custom_voices" for obj in self.new):
+            fail_once["armed"] = False
+            raise RuntimeError("mock db commit failed")
+        return orig_commit(self)
+
+    monkeypatch.setattr(Session, "commit", fail_commit)
+    with pytest.raises(RuntimeError, match="mock db commit failed"):
+        client.post("/v1/voice-studio/voices/clone", headers=owner, json=base_body)
+    assert "clone" in calls
+    assert any(c.startswith("delete:mockJane-") for c in calls)
+    assert client.get("/v1/voice-studio/voices", headers=owner).json() == []
+
+
+def test_r3_f4_owner_clone_job_runs_without_shared_elevenlabs_default_voice(
+    client, make_tenant, monkeypatch, tmp_path: Path
+):
+    """Round 3 Finding #4: an owner can run a job with their custom ElevenLabs clone even when
+    VS_TTS_PROVIDER=elevenlabs and no shared VS_ELEVENLABS_VOICE_ID default is configured."""
+    import uuid
+
+    from video_studio import voice_cloning
+    from video_studio.config import get_settings
+    from video_studio.jobs import _job_providers
+
+    tenant_id, owner = make_tenant()
+    cfg = get_settings().model_copy(
+        update={
+            "pipeline": "legacy",
+            "tts_provider": "elevenlabs",
+            "elevenlabs_api_key": "fixture",
+            "elevenlabs_voice_id": "",
+        }
+    )
+    monkeypatch.setattr("video_studio.voice_cloning_api.get_settings", lambda: cfg)
+    monkeypatch.setattr("video_studio.api.get_settings", lambda: cfg)
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda *a, **kw: None)
+
+    sample = _upload_ready_audio(client, owner, _audible_wav(tmp_path / "sample.wav", duration_s=3.5))
+    spoken = _upload_ready_audio(client, owner, _audible_wav(tmp_path / "spoken.wav", duration_s=2.5))
+    phrase = client.get(
+        "/v1/voice-studio/consent-phrase",
+        params={"speaker_name": "Jane Owner", "external_provider": "elevenlabs"},
+        headers=owner,
+    ).json()
+
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        voice_cloning,
+        "clone_voice_on_provider",
+        lambda *a, **k: {"provider": "elevenlabs", "voice_id": "mockJaneVoice", "remote_managed": True},
+    )
+    monkeypatch.setattr(
+        "video_studio.providers.elevenlabs_tts.ElevenLabsTTS.synthesize",
+        lambda self, text, path: (calls.append((self.voice, text)), _audible_wav(path))[1],
+    )
+
+    row = client.post(
+        "/v1/voice-studio/voices/clone",
+        headers=owner,
+        json={
+            "name": "Jane Project Voice",
+            "external_provider": "elevenlabs",
+            "sample_upload_id": sample,
+            "consent_attestation": {
+                "speaker_name": "Jane Owner",
+                "rights_holder": "Jane Owner",
+                "statement": "I authorize voice cloning for my project.",
+                "is_account_holder": True,
+                "attested": True,
+                "consent_phrase_id": phrase["phrase_id"],
+                "recorded_transcript": phrase["phrase_text"],
+                "consent_recording_upload_id": spoken,
+            },
+        },
+    )
+    assert row.status_code == 201, row.text
+    vid = f"custom:{row.json()['id']}"
+
+    payload = {"voice": vid, "topic": "Spring flowers and water"}
+    job = client.post("/v1/jobs", headers=owner, json=payload)
+    assert job.status_code == 202, job.text
+
+    providers = _job_providers(cfg, None, uuid.UUID(tenant_id), payload)
+    out_wav = providers.tts.synthesize("These plants need water.", tmp_path / "check.wav")
+    assert out_wav.is_file()
+    assert calls[-1] == ("mockJaneVoice", "These plants need water.")

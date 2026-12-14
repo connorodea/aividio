@@ -716,6 +716,7 @@ def build_providers(
     job_id: object | None = None,
     visual_style: object | None = None,
     quality_tier: str | None = None,
+    tts_override: TTSProvider | None = None,
 ) -> Providers:
     """`voice`, `speed` and `visuals` are a job's choices (POST /v1/jobs); None keeps the server voice, the template
     pace and the server's visuals. `visuals="stock"` never builds a paid media provider."""
@@ -775,12 +776,14 @@ def build_providers(
     tpl = template or get_template(DEFAULT_TEMPLATE)
     wpm = tpl.tts_words_per_minute
     resolved_speed = narration_speed(tpl, speed_override=speed)
-    if settings.tts_provider == "kokoro":
+    if tts_override is not None:
+        tts: TTSProvider = tts_override
+    elif settings.tts_provider == "kokoro":
         # Kokoro's natural pace is about 165 wpm; templates express pace in wpm. A job's speed replaces it.
         from video_studio.voices import template_voice
 
         # No voice asked for: the template's voice (when installed here), else the server voice.
-        tts: TTSProvider = _kokoro(
+        tts = _kokoro(
             settings,
             voice or template_voice(settings, template),
             resolved_speed,
