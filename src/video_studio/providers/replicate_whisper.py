@@ -8,7 +8,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from video_studio import ingest
 from video_studio.align import Word
+from video_studio.path_guard import PathGuardError, require_regular_file
 from video_studio.providers.base import ProviderError
 from video_studio.providers.budget import CostEstimate, estimate_model_cost
 from video_studio.providers.replicate import ReplicateClient
@@ -152,22 +154,31 @@ class ReplicateWhisperAligner:
         *,
         language: str | None = None,
         task: str = "transcribe",
+        allowed_root: Path | None = None,
     ) -> list[Word]:
-        path = Path(audio_path)
-        if not path.is_file():
-            raise ProviderError(f"replicate whisper: audio file not found: {path}", retryable=False)
-        size = path.stat().st_size
-        if size == 0:
-            raise ProviderError(f"replicate whisper: audio file is empty: {path}", retryable=False)
-        if size > MAX_AUDIO_INPUT_BYTES:
-            raise ProviderError(
-                f"replicate whisper: audio file exceeds {MAX_AUDIO_INPUT_BYTES} byte limit",
-                retryable=False,
+        try:
+            path = require_regular_file(
+                audio_path,
+                allowed_root=allowed_root,
+                max_bytes=MAX_AUDIO_INPUT_BYTES,
+                label="replicate whisper audio",
             )
+        except PathGuardError as exc:
+            raise ProviderError(f"replicate whisper: {exc}", retryable=False) from exc
+        try:
+            family = ingest.sniff_audio(path)
+        except ingest.UploadRejected as exc:
+            raise ProviderError(f"replicate whisper: invalid audio file: {exc}", retryable=False) from exc
         if not self._api_token and self._client is None:
             raise ProviderError("replicate whisper: VS_REPLICATE_API_TOKEN is not set", retryable=False)
 
-        mime = _MIME_BY_SUFFIX.get(path.suffix.lower(), "application/octet-stream")
+        mime = {
+            "wav": "audio/wav",
+            "mp3": "audio/mpeg",
+            "mov": "audio/mp4",
+            "flac": "audio/flac",
+            "ogg": "audio/ogg",
+        }.get(family, _MIME_BY_SUFFIX.get(path.suffix.lower(), "application/octet-stream"))
         audio_uri = f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
         payload: dict[str, Any] = {
             "audio": audio_uri,

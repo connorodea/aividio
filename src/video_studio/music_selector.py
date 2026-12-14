@@ -19,6 +19,14 @@ import httpx
 
 from video_studio import ingest
 from video_studio.audio import SAMPLE_RATE
+from video_studio.path_guard import (
+    PathGuardError,
+    reject_symlink_target,
+    require_regular_file,
+    require_safe_dir_under,
+    require_safe_filename,
+    require_safe_slug,
+)
 from video_studio.providers import netguard
 from video_studio.providers.base import ProviderError
 from video_studio.timeline import Provenance
@@ -163,21 +171,36 @@ class MusicSelector:
         general: list[Path] = []
         for raw_dir in local_dirs:
             base = Path(raw_dir)
-            if not base.is_dir():
+            if base.is_symlink() or not base.is_dir():
                 continue
+            base_res = base.resolve()
             # Prefer a genre subdirectory first (e.g., music/lofi/*.mp3).
             sub = base / genre
-            if sub.is_dir():
-                for item in sorted(sub.iterdir()):
-                    if item.is_file() and item.suffix.lower() in MUSIC_EXTENSIONS and item.stat().st_size > 0:
-                        genre_matches.append(item)
-            for item in sorted(base.iterdir()):
-                if not item.is_file() or item.suffix.lower() not in MUSIC_EXTENSIONS or item.stat().st_size == 0:
+            if not sub.is_symlink() and sub.is_dir():
+                try:
+                    sub_res = require_safe_dir_under(base_res, sub, label="music genre directory")
+                except PathGuardError:
+                    sub_res = None
+                if sub_res is not None:
+                    for item in sorted(sub_res.iterdir()):
+                        if item.suffix.lower() not in MUSIC_EXTENSIONS:
+                            continue
+                        try:
+                            checked = require_regular_file(item, allowed_root=base_res, label="local music track")
+                        except PathGuardError:
+                            continue
+                        genre_matches.append(checked)
+            for item in sorted(base_res.iterdir()):
+                if item.suffix.lower() not in MUSIC_EXTENSIONS:
                     continue
-                if genre in item.stem.lower():
-                    genre_matches.append(item)
+                try:
+                    checked = require_regular_file(item, allowed_root=base_res, label="local music track")
+                except PathGuardError:
+                    continue
+                if genre in checked.stem.lower():
+                    genre_matches.append(checked)
                 else:
-                    general.append(item)
+                    general.append(checked)
         return genre_matches or general
 
     def select(
@@ -192,7 +215,8 @@ class MusicSelector:
         duration_s: float = 15.0,
     ) -> SelectedMusic | None:
         """Select a background music track: local -> cache -> rights-checked catalog -> procedural."""
-        norm_genre = (genre or DEFAULT_GENRE).strip().lower() or DEFAULT_GENRE
+        raw_genre = DEFAULT_GENRE if genre is None or not str(genre).strip() else str(genre)
+        norm_genre = require_safe_slug(raw_genre, label="music genre")
         rng = self._rng(seed)
 
         # 1. Local directory tracks.
@@ -216,30 +240,55 @@ class MusicSelector:
             rng.shuffle(licensed_tracks)
             # First check cache across all candidate tracks in this genre.
             for track in licensed_tracks:
+                try:
+                    safe_name = require_safe_filename(track.filename, label="music cache filename")
+                except PathGuardError:
+                    continue
                 for root in (self._cache_dir, (Path(work_dir) / "music") if work_dir else None):
-                    if root is None:
+                    if root is None or root.is_symlink() or not root.is_dir():
                         continue
-                    cached = root / track.filename
-                    if cached.is_file() and cached.stat().st_size > 0:
-                        return SelectedMusic(
-                            path=cached,
-                            source="cache",
-                            genre=track.genre,
-                            track_name=track.name,
-                            license=track.license,
-                            cached=True,
-                            provenance=Provenance(
-                                source="pixabay",
-                                license=track.license,
-                                url=track.url,
-                                author=track.attribution,
-                            ),
+                    try:
+                        cached = require_regular_file(
+                            root / safe_name,
+                            allowed_root=root,
+                            max_bytes=MAX_MUSIC_DOWNLOAD_BYTES,
+                            label="cached music track",
                         )
+                    except PathGuardError:
+                        continue
+                    try:
+                        ingest.sniff_audio(cached)
+                    except ingest.UploadRejected:
+                        continue
+                    return SelectedMusic(
+                        path=cached,
+                        source="cache",
+                        genre=track.genre,
+                        track_name=track.name,
+                        license=track.license,
+                        cached=True,
+                        provenance=Provenance(
+                            source="pixabay",
+                            license=track.license,
+                            url=track.url,
+                            author=track.attribution,
+                        ),
+                    )
             # Download on cache miss when permitted.
             if allow_download:
+                if self._cache_dir.is_symlink():
+                    raise PathGuardError("music cache_dir must not be a symlink")
                 self._cache_dir.mkdir(parents=True, exist_ok=True)
                 for track in licensed_tracks:
-                    dest = self._cache_dir / track.filename
+                    try:
+                        safe_name = require_safe_filename(track.filename, label="music cache filename")
+                        dest = reject_symlink_target(
+                            self._cache_dir / safe_name,
+                            allowed_root=self._cache_dir,
+                            label="music cache destination",
+                        )
+                    except PathGuardError:
+                        continue
                     downloaded = self._download_track(track, dest)
                     if downloaded is not None:
                         return SelectedMusic(
@@ -260,9 +309,15 @@ class MusicSelector:
         # 3. Deterministic procedural fallback bed.
         if allow_procedural_fallback:
             dest_root = Path(work_dir) / "music" if work_dir is not None else self._cache_dir
-            bed = _synthesize_ambient_bed(
-                dest_root / f"procedural_{norm_genre}.wav", genre=norm_genre, duration_s=duration_s
+            if dest_root.is_symlink():
+                raise PathGuardError("music output directory must not be a symlink")
+            dest_root.mkdir(parents=True, exist_ok=True)
+            bed_target = reject_symlink_target(
+                dest_root / f"procedural_{norm_genre}.wav",
+                allowed_root=dest_root,
+                label="procedural music bed",
             )
+            bed = _synthesize_ambient_bed(bed_target, genre=norm_genre, duration_s=duration_s)
             return SelectedMusic(
                 path=bed,
                 source="procedural",
@@ -278,41 +333,26 @@ class MusicSelector:
         if not track.commercial_use:
             log.warning("music_selector: skipping non-commercial track %s", track.name)
             return None
-        try:
-            netguard.require_public_https(track.url)
-        except ProviderError as exc:
-            log.warning("music_selector: refused URL for %s: %s", track.name, exc)
-            return None
 
-        owns = self._client is None
-        http = self._client or httpx.Client(timeout=httpx.Timeout(120.0, connect=10.0), follow_redirects=True)
-        fd, tmp_name = tempfile.mkstemp(prefix=".music-", suffix=dest.suffix or ".bin", dir=dest.parent)
-        os.close(fd)
-        tmp = Path(tmp_name)
-        try:
-            with http.stream("GET", track.url) as response:
-                if response.status_code != 200:
-                    log.warning("music_selector: download %s returned HTTP %s", track.name, response.status_code)
-                    return None
-                written = 0
-                with tmp.open("wb") as handle:
-                    for chunk in response.iter_bytes(chunk_size=16384):
-                        written += len(chunk)
-                        if written > MAX_MUSIC_DOWNLOAD_BYTES:
-                            log.warning("music_selector: download %s exceeded size cap", track.name)
-                            return None
-                        handle.write(chunk)
+        def _validate_audio(tmp: Path) -> None:
             try:
                 ingest.sniff_audio(tmp)
             except ingest.UploadRejected as exc:
-                log.warning("music_selector: downloaded %s failed audio magic check: %s", track.name, exc)
-                return None
-            os.replace(tmp, dest)
-            return dest
-        except httpx.HTTPError as exc:
-            log.warning("music_selector: download %s failed: %s", track.name, exc)
+                raise ProviderError(
+                    f"music_selector: downloaded {track.name} failed audio magic check: {exc}",
+                    retryable=False,
+                ) from exc
+
+        try:
+            return netguard.download_public_https_to_file(
+                track.url,
+                dest,
+                max_bytes=MAX_MUSIC_DOWNLOAD_BYTES,
+                client=self._client,
+                timeout=httpx.Timeout(120.0, connect=10.0),
+                label=f"music download ({track.name})",
+                validator=_validate_audio,
+            )
+        except ProviderError as exc:
+            log.warning("music_selector: %s", exc)
             return None
-        finally:
-            tmp.unlink(missing_ok=True)
-            if owns:
-                http.close()

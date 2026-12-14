@@ -21,6 +21,7 @@ from typing import Any
 
 from video_studio import ingest
 from video_studio.audio import SAMPLE_RATE as CANONICAL_WAV_RATE
+from video_studio.path_guard import PathGuardError, require_regular_file
 from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.providers.base import ProviderError
 from video_studio.providers.fal import FalClient
@@ -260,16 +261,16 @@ def _require_consent(consent_attestation: dict[str, Any] | None) -> dict[str, An
     return dict(consent_attestation)
 
 
-def _reference_data_uri(reference_audio: Path) -> str:
-    path = Path(reference_audio)
-    if not path.is_file():
-        raise ProviderError(f"hosted tts: reference audio not found: {path}", retryable=False)
-    size = path.stat().st_size
-    if size == 0 or size > MAX_REF_AUDIO_BYTES:
-        raise ProviderError(
-            f"hosted tts: reference audio must be between 1 byte and {MAX_REF_AUDIO_BYTES} bytes",
-            retryable=False,
+def _reference_data_uri(reference_audio: Path, *, allowed_root: Path | None = None) -> str:
+    try:
+        path = require_regular_file(
+            reference_audio,
+            allowed_root=allowed_root,
+            max_bytes=MAX_REF_AUDIO_BYTES,
+            label="hosted tts reference audio",
         )
+    except PathGuardError as exc:
+        raise ProviderError(f"hosted tts: {exc}", retryable=False) from exc
     try:
         family = ingest.sniff_audio(path)
     except ingest.UploadRejected as exc:

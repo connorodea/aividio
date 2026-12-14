@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from video_studio.path_guard import PathGuardError, require_regular_file
+
 log = logging.getLogger(__name__)
 
 
@@ -313,6 +315,7 @@ class SectionModelRouter:
         output_dir: Path,
         *,
         executors: Mapping[str, ModelExecutor],
+        allowed_source_root: Path | None = None,
     ) -> dict[str, Any]:
         """Generate a clip for one section, falling back across candidate models on failure."""
         category = resolve_category(section)
@@ -321,7 +324,14 @@ class SectionModelRouter:
         prompt = str(section.get("visual_query") or section.get("prompt") or section.get("narration") or "")
         duration_s = max(0.5, float(section.get("duration", 5.0)))
         raw_img = section.get("source_image_path")
-        source_image = Path(raw_img) if raw_img and Path(raw_img).is_file() else None
+        source_image: Path | None = None
+        if raw_img is not None and str(raw_img).strip():
+            try:
+                source_image = require_regular_file(
+                    raw_img, allowed_root=allowed_source_root, label="source_image_path"
+                )
+            except PathGuardError as exc:
+                raise ValueError(f"invalid source_image_path for section {section_idx}: {exc}") from exc
 
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)

@@ -34,7 +34,7 @@ class PixabayMediaProvider:
         self._api_key = api_key
         self._owns_client = client is None
         if client is None:
-            client = httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0))
+            client = httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=False)
         self._client = client
 
     def close(self) -> None:
@@ -140,32 +140,15 @@ class PixabayMediaProvider:
         raise ProviderError(f"pixabay {stage} failed with HTTP {status}", retryable=retryable)
 
     def _download(self, video_id: int, link: str, out_dir: Path) -> Path:
-        netguard.require_public_https(link)
         target = out_dir / f"pixabay_{video_id}.mp4"
-        part = out_dir / f"{target.name}.part"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        too_big = f"pixabay download for video {video_id} exceeds {MAX_DOWNLOAD_BYTES} bytes"
-        try:
-            with self._client.stream("GET", link) as response:
-                self._check_status(response, "download")
-                declared = response.headers.get("Content-Length", "")
-                if declared.isdigit() and int(declared) > MAX_DOWNLOAD_BYTES:
-                    raise ProviderError(too_big, retryable=False)
-                written = 0
-                with part.open("wb") as handle:
-                    for chunk in response.iter_bytes():
-                        written += len(chunk)
-                        if written > MAX_DOWNLOAD_BYTES:
-                            raise ProviderError(too_big, retryable=False)
-                        handle.write(chunk)
-            part.replace(target)
-        except httpx.HTTPError as exc:
-            part.unlink(missing_ok=True)
-            raise ProviderError(f"pixabay download failed: {self._redact(str(exc))}", retryable=True) from exc
-        except Exception:
-            part.unlink(missing_ok=True)
-            raise
-        return target
+        return netguard.download_public_https_to_file(
+            link,
+            target,
+            max_bytes=MAX_DOWNLOAD_BYTES,
+            client=self._client,
+            label=f"pixabay download for video {video_id}",
+            redact=self._redact,
+        )
 
     # --- still images (G65) ----------------------------------------------------------------------------------
 
@@ -269,34 +252,22 @@ class PixabayMediaProvider:
     def _download_image(self, image_id: int, link: str, out_dir: Path) -> Path:
         from urllib.parse import urlsplit
 
-        netguard.require_public_https(link)
         suffix = Path(urlsplit(link).path).suffix.lstrip(".").lower()
         ext = "jpg" if suffix == "jpeg" else (suffix if suffix in IMAGE_EXTENSIONS else "jpg")
         target = out_dir / f"pixabay_img_{image_id}.{ext}"
-        part = out_dir / f"{target.name}.part"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        too_big = f"pixabay image download for {image_id} exceeds {MAX_IMAGE_DOWNLOAD_BYTES} bytes"
-        try:
-            with self._client.stream("GET", link) as response:
-                self._check_status(response, "image download")
-                declared = response.headers.get("Content-Length", "")
-                if declared.isdigit() and int(declared) > MAX_IMAGE_DOWNLOAD_BYTES:
-                    raise ProviderError(too_big, retryable=False)
-                written = 0
-                with part.open("wb") as handle:
-                    for chunk in response.iter_bytes():
-                        written += len(chunk)
-                        if written > MAX_IMAGE_DOWNLOAD_BYTES:
-                            raise ProviderError(too_big, retryable=False)
-                        handle.write(chunk)
-            part.replace(target)
-        except httpx.HTTPError as exc:
-            part.unlink(missing_ok=True)
-            raise ProviderError(f"pixabay image download failed: {self._redact(str(exc))}", retryable=True) from exc
-        except Exception:
-            part.unlink(missing_ok=True)
-            raise
-        return target
+
+        def _verify_image(tmp_path: Path) -> None:
+            netguard.verify_image_bytes(tmp_path.read_bytes(), label=f"pixabay image {image_id}")
+
+        return netguard.download_public_https_to_file(
+            link,
+            target,
+            max_bytes=MAX_IMAGE_DOWNLOAD_BYTES,
+            client=self._client,
+            label=f"pixabay image download for {image_id}",
+            redact=self._redact,
+            validator=_verify_image,
+        )
 
 
 class PixabayImageProvider(PixabayMediaProvider):

@@ -15,6 +15,8 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+
+from video_studio.path_guard import PathGuardError, require_regular_file, require_safe_slug
 from pathlib import Path
 from typing import Any
 
@@ -160,16 +162,24 @@ class StageContext:
         return Path(self.work_dir) / CHECKPOINT_FILENAME
 
     def record_artifact(self, key: str, path: Path) -> Path:
-        resolved = Path(path)
-        if not resolved.is_file():
-            raise StageCheckpointError(f"artifact {key!r} does not exist at {resolved}")
-        self.artifacts[key] = str(resolved)
-        self.artifact_digests[key] = _sha256_file(resolved)
+        try:
+            safe_key = require_safe_slug(key, label="artifact key")
+            resolved = require_regular_file(path, allowed_root=self.work_dir, allow_empty=True, label=f"artifact {safe_key!r}")
+        except PathGuardError as exc:
+            raise StageCheckpointError(str(exc)) from exc
+        rel = str(resolved.relative_to(Path(self.work_dir).resolve()))
+        self.artifacts[safe_key] = rel
+        self.artifact_digests[safe_key] = _sha256_file(resolved)
         return resolved
 
     def artifact_path(self, key: str) -> Path | None:
         raw = self.artifacts.get(key)
-        return Path(raw) if raw else None
+        if not raw:
+            return None
+        p = Path(raw)
+        if not p.is_absolute():
+            return Path(self.work_dir).resolve() / p
+        return p
 
     def save(self) -> Path:
         target = self.checkpoint_path()
@@ -201,10 +211,14 @@ class StageContext:
     def restore(self, *, verify_digests: bool = True) -> None:
         """Load saved checkpoint progress, rejecting cross-job, cross-channel, or tampered files."""
         target = self.checkpoint_path()
-        if not target.is_file():
-            raise StageCheckpointError(f"no saved checkpoint found at {target}")
         try:
-            data = json.loads(target.read_text(encoding="utf-8"))
+            checked_target = require_regular_file(
+                target, allowed_root=self.work_dir, label="stage checkpoint"
+            )
+        except PathGuardError as exc:
+            raise StageCheckpointError(f"no valid saved checkpoint found at {target}: {exc}") from exc
+        try:
+            data = json.loads(checked_target.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise StageCheckpointError(f"checkpoint at {target} is unreadable") from exc
 
@@ -215,17 +229,33 @@ class StageContext:
 
         saved_artifacts = data.get("artifacts") or {}
         saved_digests = data.get("artifact_digests") or {}
-        if verify_digests:
-            for key, raw_path in saved_artifacts.items():
-                p = Path(raw_path)
-                if not p.is_file():
-                    raise StageCheckpointError(f"saved artifact {key!r} is missing at {p}")
-                expected = saved_digests.get(key)
-                if expected and _sha256_file(p) != expected:
+        if not isinstance(saved_artifacts, dict) or not isinstance(saved_digests, dict):
+            raise StageCheckpointError("checkpoint artifacts metadata is malformed")
+        work_root = Path(self.work_dir).resolve()
+        normalized_artifacts: dict[str, str] = {}
+        normalized_digests: dict[str, str] = {}
+        for key, raw_path in saved_artifacts.items():
+            if not isinstance(key, str) or not isinstance(raw_path, str):
+                raise StageCheckpointError("checkpoint artifact entry must map string key to path")
+            try:
+                safe_key = require_safe_slug(key, label="artifact key")
+                resolved = require_regular_file(
+                    raw_path, allowed_root=work_root, allow_empty=True, label=f"saved artifact {safe_key!r}"
+                )
+            except PathGuardError as exc:
+                raise StageCheckpointError(f"saved artifact {key!r} rejected: {exc}") from exc
+            expected = saved_digests.get(key)
+            if verify_digests:
+                if not isinstance(expected, str) or len(expected) != 64:
+                    raise StageCheckpointError(f"saved artifact {key!r} is missing a SHA-256 digest")
+                if _sha256_file(resolved) != expected:
                     raise StageCheckpointError(f"saved artifact {key!r} failed SHA-256 verification")
+            normalized_artifacts[safe_key] = str(resolved.relative_to(work_root))
+            if isinstance(expected, str):
+                normalized_digests[safe_key] = expected
 
-        self.artifacts = dict(saved_artifacts)
-        self.artifact_digests = dict(saved_digests)
+        self.artifacts = normalized_artifacts
+        self.artifact_digests = normalized_digests
         self.metadata = dict(data.get("metadata") or {})
         self.completed_stages = list(data.get("completed_stages") or [])
         self.current_stage = str(data.get("current_stage") or "")

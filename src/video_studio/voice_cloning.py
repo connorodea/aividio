@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session
 
 from video_studio import ingest, voicebox
 from video_studio.audio import SAMPLE_RATE, wav_duration_ms
+from video_studio.path_guard import PathGuardError, require_regular_file, require_safe_dir_under, require_safe_slug
 from video_studio.config import Settings
 from video_studio.db import CustomVoice
 from video_studio.dubbing import ConsentAttestation
@@ -970,6 +971,7 @@ def clone_voice_on_provider(
     api_key: str = "",
     client: Any = None,
     custody_dir: Path | None = None,
+    allowed_sample_root: Path | None = None,
 ) -> dict[str, Any]:
     """Clone a voice from validated samples with recorded consent and sample custody.
 
@@ -996,7 +998,14 @@ def clone_voice_on_provider(
     _consent_record, consent_sha = _require_provider_clone_consent(consent_attestation)
     validated_samples: list[tuple[Path, dict[str, Any]]] = []
     for sample in audio_samples[:MAX_SAMPLES_ELEVENLABS]:
-        sample_path = Path(sample)
+        try:
+            sample_path = require_regular_file(
+                sample,
+                allowed_root=allowed_sample_root,
+                label="voice sample",
+            )
+        except PathGuardError as exc:
+            raise VoicePolicyError(str(exc)) from exc
         info = inspect_audio_upload(
             sample_path,
             label=f"voice sample ({sample_path.name})",
@@ -1012,10 +1021,21 @@ def clone_voice_on_provider(
         voice_id = f"{cleaned_provider}_clone_{uuid.uuid4().hex[:12]}"
         stored_refs: list[str] = []
         if custody_dir is not None:
-            dest_dir = Path(custody_dir) / voice_id
+            try:
+                base_custody = Path(custody_dir)
+                if base_custody.is_symlink():
+                    raise VoicePolicyError("custody_dir must not be a symlink")
+                base_custody.mkdir(parents=True, exist_ok=True)
+                dest_dir = require_safe_dir_under(base_custody, base_custody / voice_id, label="voice custody dir")
+            except PathGuardError as exc:
+                raise VoicePolicyError(str(exc)) from exc
             dest_dir.mkdir(parents=True, exist_ok=True)
-            for idx, (sample_path, _) in enumerate(validated_samples):
-                target = dest_dir / f"sample_{idx:02d}{sample_path.suffix or '.wav'}"
+            for idx, (sample_path, info) in enumerate(validated_samples):
+                family = str(info.get("family") or "wav")
+                ext = {"wav": ".wav", "mp3": ".mp3", "mov": ".m4a", "flac": ".flac", "ogg": ".ogg"}.get(family, ".wav")
+                target = dest_dir / f"sample_{idx:02d}{ext}"
+                if target.is_symlink():
+                    raise VoicePolicyError("voice sample destination must not be a symlink")
                 shutil.copyfile(sample_path, target)
                 stored_refs.append(str(target))
         else:
@@ -1085,11 +1105,15 @@ def delete_voice_on_provider(
     api_key: str = "",
     client: Any = None,
     local_dir: Path | None = None,
+    custody_root: Path | None = None,
 ) -> dict[str, Any]:
     """Delete a cloned voice from its upstream provider (or scrub local reference custody)."""
     import httpx
 
     cleaned_provider = (provider or "").strip().lower()
+    safe_vid = require_safe_slug(voice_id, label="voice_id") if cleaned_provider != "elevenlabs" else voice_id.strip()
+    if not safe_vid or "/" in safe_vid or "\\" in safe_vid or ".." in safe_vid:
+        raise VoicePolicyError("invalid voice_id for provider deletion")
     if cleaned_provider == "elevenlabs":
         if not api_key and client is None:
             raise ProviderError("voice delete: VS_ELEVENLABS_API_KEY is not set", retryable=False)
@@ -1097,7 +1121,7 @@ def delete_voice_on_provider(
         http = client or httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=False)
         try:
             response = http.delete(
-                f"{ELEVENLABS_VOICES_URL}/{voice_id}",
+                f"{ELEVENLABS_VOICES_URL}/{safe_vid}",
                 headers={"xi-api-key": api_key.strip()},
                 follow_redirects=False,
             )
@@ -1110,18 +1134,32 @@ def delete_voice_on_provider(
         return {
             "deleted": deleted,
             "provider": "elevenlabs",
-            "voice_id": voice_id,
+            "voice_id": safe_vid,
             "remote_deleted": response.status_code in (200, 204),
             "status_code": response.status_code,
         }
 
-    # Replicate / local / Voice Studio references are stored locally.
-    if local_dir is not None and Path(local_dir).exists():
-        shutil.rmtree(local_dir, ignore_errors=True)
+    # Replicate / local / Voice Studio references are stored locally: scope cleanup strictly to the owned record.
+    if local_dir is not None:
+        target = Path(local_dir)
+        if target.is_symlink():
+            raise VoicePolicyError("local_dir must not be a symlink")
+        if custody_root is not None:
+            try:
+                scoped = require_safe_dir_under(custody_root, target, label="voice custody dir")
+            except PathGuardError as exc:
+                raise VoicePolicyError(f"refusing to delete directory outside custody_root: {exc}") from exc
+            if scoped.name != safe_vid:
+                raise VoicePolicyError("refusing to delete directory that does not match voice_id")
+            target = scoped
+        elif target.name != safe_vid:
+            raise VoicePolicyError("refusing to delete local_dir whose name does not match voice_id")
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
     return {
         "deleted": True,
         "provider": cleaned_provider or "local",
-        "voice_id": voice_id,
+        "voice_id": safe_vid,
         "remote_deleted": False,
         "local_only": True,
     }

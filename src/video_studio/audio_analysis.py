@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from video_studio.align import Word
+from video_studio.path_guard import PathGuardError, require_regular_file
 from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.render import _ffmpeg
 from video_studio.voiceover import STOPWORDS, search_term
@@ -132,10 +133,11 @@ class AudioAnalysisExport:
         }
 
 
-def _ensure_pcm_wav(audio_path: Path, scratch_dir: Path) -> Path:
-    path = Path(audio_path)
-    if not path.is_file():
-        raise FileNotFoundError(f"Audio file not found: {path}")
+def _ensure_pcm_wav(audio_path: Path, scratch_dir: Path, *, allowed_root: Path | None = None) -> Path:
+    try:
+        path = require_regular_file(audio_path, allowed_root=allowed_root, label="audio file")
+    except PathGuardError as exc:
+        raise FileNotFoundError(str(exc)) from exc
     if path.suffix.lower() == ".wav":
         try:
             with wave.open(str(path), "rb") as wf:
@@ -205,10 +207,11 @@ def detect_silence_gaps(
     silence_threshold_db: float = DEFAULT_SILENCE_THRESHOLD_DB,
     min_silence_duration_s: float = DEFAULT_MIN_SILENCE_S,
     min_segment_duration_s: float = DEFAULT_MIN_SEGMENT_S,
+    allowed_root: Path | None = None,
 ) -> tuple[list[AudioSegmentPlan], list[SilenceGap], float, float]:
     """Detect silence gaps and speech segments directly from PCM amplitude in dBFS."""
     with tempfile.TemporaryDirectory(prefix="vs-audio-analyze-") as scratch:
-        wav_path = _ensure_pcm_wav(Path(audio_path), Path(scratch))
+        wav_path = _ensure_pcm_wav(Path(audio_path), Path(scratch), allowed_root=allowed_root)
         rate, samples = _read_mono_pcm(wav_path)
 
     total_duration_s = len(samples) / float(rate) if rate > 0 else 0.0

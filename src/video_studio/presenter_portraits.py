@@ -21,6 +21,12 @@ from typing import Any
 from PIL import Image, UnidentifiedImageError
 
 from video_studio.avatars import _IMPERSONATION_PHRASE_RE, _PUBLIC_FIGURE_RE
+from video_studio.path_guard import (
+    PathGuardError,
+    require_regular_file,
+    require_safe_dir_under,
+    require_safe_filename,
+)
 
 PORTRAIT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,63}$")
 MAX_PORTRAIT_BYTES = 25 * 1024 * 1024
@@ -111,13 +117,21 @@ class PresenterPortraitStore:
 
     def _tenant_root(self, tenant_id: str | uuid.UUID) -> Path:
         tid = str(uuid.UUID(str(tenant_id)))
-        return self._data_dir / "tenants" / tid / "presenters"
+        base = self._data_dir.resolve()
+        root = base / "tenants" / tid / "presenters"
+        try:
+            return require_safe_dir_under(base, root, label="presenter tenant root")
+        except PathGuardError as exc:
+            raise PresenterPortraitNotFoundError("presenter portrait not found") from exc
 
     def _portrait_dir(self, tenant_id: str | uuid.UUID, portrait_id: str) -> Path:
         if not isinstance(portrait_id, str) or not PORTRAIT_ID_RE.fullmatch(portrait_id):
             raise PresenterPortraitNotFoundError(f"unknown presenter portrait {portrait_id!r}")
-        root = self._tenant_root(tenant_id).resolve()
-        target = (root / portrait_id).resolve()
+        root = self._tenant_root(tenant_id)
+        try:
+            target = require_safe_dir_under(root, root / portrait_id, label="presenter portrait dir")
+        except PathGuardError as exc:
+            raise PresenterPortraitNotFoundError(f"unknown presenter portrait {portrait_id!r}") from exc
         if target.parent != root:
             raise PresenterPortraitNotFoundError(f"unknown presenter portrait {portrait_id!r}")
         return target
@@ -131,6 +145,7 @@ class PresenterPortraitStore:
         consent_attestation: dict[str, Any] | None,
         description: str = "",
         portrait_id: str | None = None,
+        allowed_root: Path | None = None,
     ) -> PresenterPortrait:
         """Validate, screen, and store a reusable consented presenter portrait for `tenant_id`."""
         tid = str(uuid.UUID(str(tenant_id)))
@@ -143,12 +158,15 @@ class PresenterPortraitStore:
             _check_not_impersonation(cleaned_desc, "description")
         consent = _validate_consent(consent_attestation)
 
-        src = Path(image_path)
-        if not src.is_file():
-            raise PresenterPortraitError(f"portrait image not found: {src}")
-        size = src.stat().st_size
-        if size == 0 or size > MAX_PORTRAIT_BYTES:
-            raise PresenterPortraitError(f"portrait image must be between 1 byte and {MAX_PORTRAIT_BYTES} bytes")
+        try:
+            src = require_regular_file(
+                image_path,
+                allowed_root=allowed_root,
+                max_bytes=MAX_PORTRAIT_BYTES,
+                label="portrait image",
+            )
+        except PathGuardError as exc:
+            raise PresenterPortraitError(str(exc)) from exc
 
         try:
             with Image.open(src) as img:
@@ -166,9 +184,11 @@ class PresenterPortraitStore:
         if not PORTRAIT_ID_RE.fullmatch(pid):
             raise PresenterPortraitError(f"invalid portrait_id {pid!r}")
 
-        pdir = self._tenant_root(tid) / pid
+        pdir = self._portrait_dir(tid, pid)
         pdir.mkdir(parents=True, exist_ok=True)
         dest_img = pdir / f"portrait{ALLOWED_FORMATS[fmt]}"
+        if dest_img.is_symlink():
+            raise PresenterPortraitError("portrait destination must not be a symlink")
         shutil.copyfile(src, dest_img)
         digest = _sha256_file(dest_img)
         created_at = datetime.now(UTC).isoformat()
@@ -223,11 +243,16 @@ class PresenterPortraitStore:
         if data.get("tenant_id") != tid:
             raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} not found")
         img_name = data.get("image_filename")
-        if not isinstance(img_name, str) or "/" in img_name or "\\" in img_name:
+        try:
+            safe_img_name = require_safe_filename(img_name, label="portrait image filename") if isinstance(img_name, str) else ""
+        except PathGuardError as exc:
+            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} is invalid") from exc
+        if not safe_img_name:
             raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} is invalid")
-        img_path = pdir / img_name
-        if not img_path.is_file() or img_path.is_symlink():
-            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} image missing")
+        try:
+            img_path = require_regular_file(pdir / safe_img_name, allowed_root=pdir, label="portrait image")
+        except PathGuardError as exc:
+            raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} image missing") from exc
         if _sha256_file(img_path) != data.get("sha256"):
             raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} failed integrity check")
         return PresenterPortrait(
@@ -261,7 +286,7 @@ class PresenterPortraitStore:
     def delete_portrait(self, tenant_id: str | uuid.UUID, portrait_id: str) -> bool:
         """Delete a tenant-owned presenter portrait and scrub its files."""
         pdir = self._portrait_dir(tenant_id, portrait_id)
-        if not pdir.is_dir():
+        if pdir.is_symlink() or not pdir.is_dir():
             return False
         shutil.rmtree(pdir, ignore_errors=True)
         return True

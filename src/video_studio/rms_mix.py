@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from video_studio.path_guard import PathGuardError, reject_symlink_target, require_regular_file
 from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.render import _ffmpeg
 
@@ -198,18 +199,21 @@ def mix_voice_and_music_rms(
     analysis_window_s: float = DEFAULT_ANALYSIS_WINDOW_S,
     max_scale: float = DEFAULT_MAX_SCALE,
     aac_bitrate: str = "192k",
+    allowed_root: Path | None = None,
 ) -> RmsMixResult:
     """Mix voiceover and music with music scaled relative to measured active voice RMS.
 
     Specify either `music_ratio` (linear ratio, e.g. `0.05` for 5% of active voice RMS) or
     `relative_db` (e.g. `-26.0` dB relative to voice RMS). Defaults to `music_ratio=0.05`.
     """
-    voice_src = Path(voice_path)
-    music_src = Path(music_path)
-    if not voice_src.is_file():
-        raise RmsMixError(f"voiceover file not found: {voice_src}")
-    if not music_src.is_file():
-        raise RmsMixError(f"music file not found: {music_src}")
+    try:
+        voice_src = require_regular_file(voice_path, allowed_root=allowed_root, label="voiceover file")
+        music_src = require_regular_file(music_path, allowed_root=allowed_root, label="music file")
+        out_wav = reject_symlink_target(out_wav, allowed_root=allowed_root, label="out_wav")
+        if out_m4a is not None:
+            out_m4a = reject_symlink_target(out_m4a, allowed_root=allowed_root, label="out_m4a")
+    except PathGuardError as exc:
+        raise RmsMixError(str(exc)) from exc
     if music_ratio is not None and relative_db is not None:
         raise ValueError("specify either music_ratio or relative_db, not both")
     if relative_db is not None:

@@ -166,12 +166,8 @@ class OpenAIImageProvider:
             if owns:
                 http.close()
 
-        # Verify valid raster image before writing to disk.
-        try:
-            with Image.open(io.BytesIO(img_bytes)) as img:
-                img.verify()
-        except (UnidentifiedImageError, OSError, ValueError) as exc:
-            raise ProviderError("openai image: provider returned invalid image bytes", retryable=False) from exc
+        # Verify valid raster image (format, dimensions, full decode) before writing to disk.
+        netguard.verify_image_bytes(img_bytes, label="openai image")
 
         if output_path is None:
             digest = hashlib.sha256(f"{self.model}:{resolved_size}:{prompt}".encode()).hexdigest()[:12]
@@ -250,19 +246,9 @@ class OpenAIImageProvider:
         url = first.get("url")
         if not isinstance(url, str) or not url:
             raise ProviderError("openai image: response missing both b64_json and url", retryable=False)
-        netguard.require_public_https(url)
-        buf = bytearray()
-        try:
-            with http.stream("GET", url, follow_redirects=True) as resp:
-                if resp.status_code != 200:
-                    raise ProviderError(
-                        f"openai image: download failed with HTTP {resp.status_code}",
-                        retryable=resp.status_code >= 500,
-                    )
-                for chunk in resp.iter_bytes():
-                    buf.extend(chunk)
-                    if len(buf) > MAX_IMAGE_BYTES:
-                        raise ProviderError("openai image: downloaded image exceeds size limit", retryable=False)
-        except httpx.HTTPError as exc:
-            raise ProviderError("openai image: download failed", retryable=True) from exc
-        return bytes(buf)
+        return netguard.download_public_https_bytes(
+            url,
+            max_bytes=MAX_IMAGE_BYTES,
+            client=http,
+            label="openai image download",
+        )

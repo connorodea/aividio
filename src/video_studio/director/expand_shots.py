@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from video_studio.path_guard import PathGuardError, require_regular_file
 from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.providers.base import MediaProvider, ProviderError
 from video_studio.render import _ffmpeg
@@ -272,21 +273,25 @@ def expand_section_shots(
                 except (ProviderError, RuntimeError, OSError) as exc:
                     errors.append(f"stock fetch failed for {query!r}: {exc}")
                     continue
-                if not media.path.is_file():
-                    errors.append(f"stock provider returned missing path for {query!r}")
+                try:
+                    checked_media = require_regular_file(
+                        media.path,
+                        allowed_root=scratch_dir,
+                        max_bytes=spec.max_file_bytes,
+                        label="stock clip",
+                    )
+                except PathGuardError as exc:
+                    errors.append(f"stock clip rejected for {query!r}: {exc}")
                     continue
-                if media.path.stat().st_size > spec.max_file_bytes:
-                    errors.append(f"stock clip {media.path.name} exceeds max_file_bytes")
+                if str(checked_media) in seen_paths:
                     continue
-                if str(media.path) in seen_paths:
-                    continue
-                seen_paths.add(str(media.path))
+                seen_paths.add(str(checked_media))
 
                 final_path = out_dir / f"extra_{spec.section_index}_{shot_idx}.mp4"
                 try:
                     if media.kind == "image":
                         animate_still_ken_burns(
-                            media.path,
+                            checked_media,
                             final_path,
                             duration_s=spec.still_duration_s,
                             canvas=spec.canvas,
@@ -296,7 +301,7 @@ def expand_section_shots(
                         )
                     else:
                         normalize_and_grade_clip(
-                            media.path,
+                            checked_media,
                             final_path,
                             canvas=spec.canvas,
                             fps=spec.fps,
@@ -328,10 +333,20 @@ def expand_section_shots(
                 except (ProviderError, RuntimeError, OSError) as exc:
                     errors.append(f"image generation failed for prompt {idx}: {exc}")
                     continue
+                try:
+                    checked_still = require_regular_file(
+                        media.path,
+                        allowed_root=scratch_dir,
+                        max_bytes=spec.max_file_bytes,
+                        label="generated still",
+                    )
+                except PathGuardError as exc:
+                    errors.append(f"generated still rejected for prompt {idx}: {exc}")
+                    continue
                 final_path = out_dir / f"extra_{spec.section_index}_{shot_idx}.mp4"
                 try:
                     animate_still_ken_burns(
-                        media.path,
+                        checked_still,
                         final_path,
                         duration_s=spec.still_duration_s,
                         canvas=spec.canvas,
