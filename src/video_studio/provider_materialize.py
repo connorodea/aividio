@@ -208,8 +208,10 @@ def estimate_provider_cost_usd(
         return estimate_model_cost("deepgram", "aura-2", quantity=float(chars), expected_unit="character").estimated_usd
     if name == "fish_audio" and provider_kind == "tts":
         model = (ref.model or settings.fish_audio_tts_model).strip().lower()
-        chars = max(1, len(ref.prompt or ""))
-        return estimate_model_cost("fish_audio", model, quantity=float(chars), expected_unit="character").estimated_usd
+        utf8_bytes = max(1, len((ref.prompt or "").encode("utf-8")))
+        return estimate_model_cost(
+            "fish_audio", model, quantity=float(utf8_bytes), expected_unit="character"
+        ).estimated_usd
     if name == "openai" and provider_kind == "tts":
         model = (ref.model or settings.openai_tts_model).strip().lower()
         chars = max(1, len(ref.prompt or ""))

@@ -74,7 +74,10 @@ MODEL_PRICING: dict[str, dict[str, Any]] = {
         "by_resolution": {"480p": 0.08, "720p": 0.15},
     },
     "replicate:wan-video/wan-2.2-s2v": {"unit": "second", "unit_price_usd": 0.10},
-    "replicate:vaibhavs10/incredibly-fast-whisper": {"unit": "second", "unit_price_usd": 0.0005},
+    "replicate:vaibhavs10/incredibly-fast-whisper:c6433aab18b7318bbae316495f1a097fc067deef7d59dc2f33e45077ae5956c7": {
+        "unit": "second",
+        "unit_price_usd": 0.0005,
+    },
     "openai:dall-e-3": {
         "unit": "image",
         "unit_price_usd": 0.08,
@@ -140,6 +143,11 @@ MODEL_PRICING: dict[str, dict[str, Any]] = {
     "elevenlabs:eleven_turbo_v2_5": {"unit": "character", "unit_price_usd": 0.00015},
     "deepgram:aura-2": {"unit": "character", "unit_price_usd": 0.000015},
     "fish_audio:s2.1-pro-free": {"unit": "character", "unit_price_usd": 0.0},
+    "fish_audio:s3-pro-free": {"unit": "character", "unit_price_usd": 0.0},
+    "fish_audio:s3-pro": {"unit": "character", "unit_price_usd": 0.000015},
+    "fish_audio:s2-pro": {"unit": "character", "unit_price_usd": 0.000015},
+    "fish_audio:s2.1-pro": {"unit": "character", "unit_price_usd": 0.000015},
+    "fish_audio:drama-3": {"unit": "character", "unit_price_usd": 0.00005},
     "fish_audio:s1": {"unit": "character", "unit_price_usd": 0.000015},
     "fish_audio:speech-1.6": {"unit": "character", "unit_price_usd": 0.000015},
     "fish_audio:speech-1.5": {"unit": "character", "unit_price_usd": 0.000015},

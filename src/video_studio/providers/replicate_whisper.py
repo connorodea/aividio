@@ -16,9 +16,56 @@ from video_studio.providers.budget import CostEstimate, estimate_model_cost
 from video_studio.providers.replicate import ReplicateClient
 
 DEFAULT_REPLICATE_WHISPER_MODEL = (
-    "vaibhavs10/incredibly-fast-whisper:3ab86df6c8f54c11309d4d1f930ac292bad43ace52d10c80d87eb258b3c9f79c"
+    "vaibhavs10/incredibly-fast-whisper:c6433aab18b7318bbae316495f1a097fc067deef7d59dc2f33e45077ae5956c7"
 )
+APPROVED_REPLICATE_WHISPER_MODELS: frozenset[str] = frozenset({DEFAULT_REPLICATE_WHISPER_MODEL})
 MAX_AUDIO_INPUT_BYTES = 50 * 1024 * 1024
+
+_ISO_TO_WHISPER_LANGUAGE: dict[str, str] = {
+    "en": "english",
+    "es": "spanish",
+    "fr": "french",
+    "de": "german",
+    "it": "italian",
+    "pt": "portuguese",
+    "nl": "dutch",
+    "pl": "polish",
+    "ru": "russian",
+    "ja": "japanese",
+    "ko": "korean",
+    "zh": "chinese",
+    "hi": "hindi",
+    "ar": "arabic",
+    "tr": "turkish",
+    "sv": "swedish",
+    "da": "danish",
+    "no": "norwegian",
+    "fi": "finnish",
+    "uk": "ukrainian",
+    "vi": "vietnamese",
+}
+
+
+def validate_replicate_whisper_model(model: str) -> str:
+    """Require an approved, pinned Replicate Whisper model version."""
+    cleaned = (model or "").strip()
+    if cleaned not in APPROVED_REPLICATE_WHISPER_MODELS:
+        approved = ", ".join(sorted(APPROVED_REPLICATE_WHISPER_MODELS))
+        raise ProviderError(
+            f"replicate whisper: unapproved or unpinned model {model!r}; approved versions: {approved}",
+            retryable=False,
+        )
+    return cleaned
+
+
+def _normalize_whisper_language(language: str | None) -> str | None:
+    if not language:
+        return None
+    cleaned = language.strip().lower()
+    if not cleaned or cleaned == "none":
+        return None
+    base = cleaned.split("-", 1)[0]
+    return _ISO_TO_WHISPER_LANGUAGE.get(base, cleaned)
 
 _MIME_BY_SUFFIX: dict[str, str] = {
     ".wav": "audio/wav",
@@ -31,11 +78,6 @@ _MIME_BY_SUFFIX: dict[str, str] = {
     ".mp4": "video/mp4",
     ".webm": "video/webm",
 }
-
-
-def _pricing_model_key(model: str) -> str:
-    """Strip pinned Replicate version hash when looking up per-model pricing."""
-    return model.split(":", 1)[0]
 
 
 def parse_replicate_whisper_output(output: Any) -> list[Word]:
@@ -124,11 +166,11 @@ class ReplicateWhisperAligner:
         api_token: str,
         *,
         model: str = DEFAULT_REPLICATE_WHISPER_MODEL,
-        batch_size: int = 64,
+        batch_size: int = 24,
         client: ReplicateClient | None = None,
     ) -> None:
         self._api_token = api_token
-        self.model = model or DEFAULT_REPLICATE_WHISPER_MODEL
+        self.model = validate_replicate_whisper_model(model or DEFAULT_REPLICATE_WHISPER_MODEL)
         self.batch_size = batch_size
         self._client = client
         self.language: str | None = None
@@ -139,10 +181,10 @@ class ReplicateWhisperAligner:
         *,
         pricing_overrides: Mapping[str, dict[str, Any] | None] | None = None,
     ) -> CostEstimate:
-        """Estimate Replicate Whisper cost from canonical `MODEL_PRICING`."""
+        """Estimate Replicate Whisper cost from canonical `MODEL_PRICING` keyed by exact pinned version."""
         return estimate_model_cost(
             "replicate",
-            _pricing_model_key(self.model),
+            self.model,
             quantity=duration_s,
             expected_unit="second",
             pricing_overrides=pricing_overrides,
@@ -184,11 +226,11 @@ class ReplicateWhisperAligner:
             "audio": audio_uri,
             "task": task,
             "timestamp": "word",
-            "transcript_output_format": "words_only",
             "batch_size": self.batch_size,
         }
-        if language:
-            payload["language"] = language
+        norm_lang = _normalize_whisper_language(language)
+        if norm_lang:
+            payload["language"] = norm_lang
 
         owns = self._client is None
         client = self._client or ReplicateClient(self._api_token)

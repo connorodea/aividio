@@ -1091,12 +1091,15 @@ class TranscribeTool(Tool):
                     retryable=False,
                 )
             cost_estimate = est_obj.to_dict()
-            cap = (
-                float(params["max_cost_usd"])
-                if params.get("max_cost_usd") is not None
-                else float(settings.replicate_max_usd_per_job)
-            )
-            budget = self._budget or CostBudget(max_usd=cap, provider="replicate", model=model)
+            server_cap = float(settings.replicate_max_usd_per_job)
+            request_cap = float(params["max_cost_usd"]) if params.get("max_cost_usd") is not None else None
+            effective_cap = min(server_cap, request_cap) if request_cap is not None else server_cap
+            if est_obj.estimated_usd > effective_cap:
+                raise ProviderError(
+                    f"transcribe: Replicate budget cap exceeded (${est_obj.estimated_usd:.6f} > ${effective_cap:.6f})",
+                    retryable=False,
+                )
+            budget = self._budget or CostBudget(max_usd=effective_cap, provider="replicate", model=model)
             try:
                 reservation = budget.reserve(
                     est_obj.estimated_usd,
@@ -1269,7 +1272,7 @@ class TTSTool(Tool):
             or settings.deepgram_api_key
             or settings.fish_api_key
             or settings.openai_api_key
-            or settings.elevenlabs_api_key
+            or bool(settings.elevenlabs_api_key and settings.elevenlabs_voice_id)
             or settings.fal_api_key
             or settings.replicate_api_token
             or self._kokoro_ready(settings)
@@ -1327,7 +1330,7 @@ class TTSTool(Tool):
                 "deepgram": bool(settings.deepgram_api_key),
                 "fish_audio": bool(settings.fish_api_key),
                 "openai": bool(settings.openai_api_key),
-                "elevenlabs": bool(settings.elevenlabs_api_key),
+                "elevenlabs": bool(settings.elevenlabs_api_key and (voice or settings.elevenlabs_voice_id)),
                 "fal": bool(settings.fal_api_key),
                 "replicate": bool(settings.replicate_api_token),
                 "kokoro": self._kokoro_ready(settings),
@@ -1380,9 +1383,6 @@ class TTSTool(Tool):
             speed=speed,
             http_client=self._http_client,
         )
-
-        wpm = max(80, min(450, round(ESPEAK_BASE_WPM * speed)))
-        return "espeak", EspeakTTS(voice=voice or "en-us", words_per_minute=wpm)
 
     def run(self, inputs: dict[str, Path], params: dict[str, Any], out_dir: Path) -> ToolOutput:
         self.validate(inputs, params)

@@ -188,6 +188,35 @@ def test_f9_tts_tool_auto_and_director_default_voice(tmp_path: Path):
         chosen_name, _prov = tool._build_provider("auto", voice=None, model=None, speed=1.0, settings=settings)
         assert chosen_name == name
 
+    # Finding #17: ElevenLabs key alone without VS_ELEVENLABS_VOICE_ID is NOT ready for auto selection;
+    # explicit espeak voice and speed must be preserved.
+    el_no_voice = Settings(_env_file=None, tts_provider="elevenlabs", elevenlabs_api_key="fixture", elevenlabs_voice_id="")
+    el_tool = TTSTool(settings=el_no_voice)
+    auto_name, _auto_prov = el_tool._build_provider("auto", voice=None, model=None, speed=1.0, settings=el_no_voice)
+    assert auto_name != "elevenlabs"
+
+    espeak_name, espeak_prov = el_tool._build_provider("espeak", voice="en-gb", model=None, speed=1.2, settings=el_no_voice)
+    assert espeak_name == "espeak"
+    assert espeak_prov.voice == "en-gb"
+    assert espeak_prov.wpm == round(172 * 1.2)
+
+    # Finding #15: Every advertised Fish Audio model has a verified rate in MODEL_PRICING / RenderSpec.
+    from video_studio.provider_materialize import ProviderRef, estimate_provider_cost_usd
+    from video_studio.providers.fish_audio_tts import MODELS as FISH_MODELS
+
+    fish_cfg = Settings(_env_file=None, fish_api_key="fish-key")
+    for fish_model in sorted(FISH_MODELS):
+        est = estimate_provider_cost_usd(
+            "tts",
+            ProviderRef(kind="tts", name="fish_audio", model=fish_model, prompt="Project speech."),
+            fish_cfg,
+        )
+        assert est is not None, f"Fish Audio model {fish_model!r} missing pricing"
+        if fish_model.endswith("-free"):
+            assert est == 0.0
+        else:
+            assert est > 0.0
+
     # Director path with OpenAI must resolve "nova", never Kokoro's "af_heart".
     oa_settings = Settings(_env_file=None, tts_provider="openai", openai_api_key="fixture")
     resolved_voice = voices.template_voice(oa_settings, None)
@@ -255,14 +284,37 @@ def test_f16_transcribe_replicate_auto_refusal_options_and_budget(tmp_path: Path
             tool_denied.run({"audio": wav}, {"backend": "replicate"}, tmp_path / "out_cap")
         assert calls == []
 
-        # 4. Within budget: reserves, sends request with expected fields, settles, and reports provider_license.
+        # Finding #6: A higher client max_cost_usd MUST NOT override a lower server replicate_max_usd_per_job cap.
+        tight_server_cfg = Settings(
+            _env_file=None,
+            replicate_api_token="rep-tok",
+            replicate_max_usd_per_job=0.0001,
+        )
+        tool_server_cap = TranscribeTool(settings=tight_server_cfg, http_client=http)
+        with pytest.raises(ProviderError, match="budget cap exceeded"):
+            tool_server_cap.run({"audio": wav}, {"backend": "replicate", "max_cost_usd": 0.01}, tmp_path / "out_srvcap")
+        assert calls == []
+
+        # Finding #6: An unrecognized or unpinned model version must be denied BEFORE any HTTP transfer.
+        tool_bad_model = TranscribeTool(settings=rep_only, http_client=http)
+        with pytest.raises(ProviderError, match="unapproved or unpinned model"):
+            tool_bad_model.run(
+                {"audio": wav},
+                {"backend": "replicate", "model": "vaibhavs10/incredibly-fast-whisper:deadbeef"},
+                tmp_path / "out_bad_model",
+            )
+        assert calls == []
+
+        # 4. Within budget: reserves, sends request with verified active pin & OpenAPI schema fields, settles.
         ok_budget = CostBudget(max_usd=0.50, provider="replicate", model="whisper")
         tool_ok = TranscribeTool(settings=rep_only, http_client=http, budget=ok_budget)
         out = tool_ok.run({"audio": wav}, {"backend": "replicate", "language": "en"}, tmp_path / "out_ok")
         assert len(calls) == 1
         sent_body = json.loads(calls[0].content)
-        assert sent_body["input"]["language"] == "en"
+        assert sent_body["version"] == "c6433aab18b7318bbae316495f1a097fc067deef7d59dc2f33e45077ae5956c7"
+        assert sent_body["input"]["language"] == "english"
         assert sent_body["input"]["timestamp"] == "word"
+        assert "transcript_output_format" not in sent_body["input"]
         assert ok_budget.spent_usd > 0
         assert out.data["backend"] == "replicate"
         assert "Replicate" in out.data["provider_license"]

@@ -363,7 +363,8 @@ def build_tts_provider(
         return "fal", _fal_tts(settings, voice, speed, model=model, http_client=http_client)
     if chosen_provider == "replicate":
         return "replicate", _replicate_tts(settings, voice, speed, model=model, http_client=http_client)
-    return "espeak", EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed))
+    wpm = max(80, min(450, round(ESPEAK_BASE_WPM * speed)))
+    return "espeak", EspeakTTS(voice=voice or "en-us", words_per_minute=wpm)
 
 
 def _tts_factory(settings: Settings):
