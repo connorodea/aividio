@@ -2079,11 +2079,11 @@ Forget the credential. Responses: `204`; `404`.
 
 ### `GET /v1/channels/presets`
 
-List built-in starter channel presets (`default`, `podcastclippings`, `spiritrising`) with their default voice, caption style, transition, music genre, and duration range. Presets are never bound to any external YouTube channel or schedule. Responses: `200` list of preset summaries.
+List built-in starter channel presets (`default`, `podcastclippings`, `spiritrising`) with their paused `ChannelConfig` defaults (`niche`, `audience`, `tone`, `template`, `caption_style`, `speed`, `format`, `duration_s`) and advisory legacy `production_defaults`. Presets are never bound to any external YouTube channel or schedule. Responses: `200` list of preset summaries.
 
 ### `POST /v1/channels/presets/{preset_key}/import`
 
-Import one built-in starter channel preset into the authenticated tenant as a paused, unbound `ChannelProfile` (`youtube_channel_id: null`, empty cadence), optionally creating and linking a matching tenant brand kit (with no bundled logo; upload your own via `PUT /v1/brand-kits/{kit_id}/logo`). Optional body: `name`, `description`. Responses: `201` `ChannelOut`; `404` unknown preset key.
+Import one built-in starter channel preset into the authenticated tenant as a paused, unbound `ChannelProfile` (`youtube_channel_id: null`, empty cadence), optionally creating and linking a matching tenant brand kit (with no bundled logo; upload your own via `PUT /v1/brand-kits/{kit_id}/logo`). Optional body: `slug`, `name`. Responses: `201` `ChannelOut`; `404` unknown preset key; `409` duplicate channel slug.
 
 ## Commissioning
 
@@ -2933,11 +2933,11 @@ Responses: `200` — `{"deleted": true, "media_id": "<uuid>"}`; `404` — unknow
 
 ### `GET /v1/media/resolve`
 
-Resolve the newest owned media library asset matching optional filters (`name`, `kind`, `tag`, `asset_id`). Returns `404` when no matching asset belongs to the authenticated tenant.
+Resolve the newest owned media library asset matching a required `category` and optional `name` or `tag` filter. Returns `404` when no matching asset belongs to the authenticated tenant.
 
-Parameters: `Authorization` header; query `name` (optional), `kind` (`video|image|audio|logo|watermark`, optional), `tag` (optional), `asset_id` (uuid, optional).
+Parameters: `Authorization` header; query `category` (`image|clip|logo|music|transition|overlay|sound_effect|intro|outro|watermark`, required), `name` (optional), `tag` (optional).
 
-Responses: `200` — resolved `MediaItemOut`; `404` — no matching owned asset; `422` — no lookup filter provided.
+Responses: `200` — resolved `MediaItemOut`; `404` — no matching owned asset; `422` — missing or invalid `category`.
 
 ### `GET /v1/media/{token}`
 
@@ -4024,7 +4024,7 @@ Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant ki
 
 ### `POST /v1/brand-kits/import-yaml`
 
-Import a brand kit from inline YAML configuration (colors, bundled font names, caption styling, and watermark placement) into the authenticated tenant's brand kit store. Local filesystem asset paths in inline HTTP YAML payloads are rejected for SSRF/path-traversal safety; upload binary logos/watermarks separately. Body: `yaml_text`, optional `name`, `set_default`, `rights_attestation`.
+Import a brand kit from inline YAML configuration (colors, bundled font names, caption styling, and lower-third defaults) into the authenticated tenant's brand kit store. Local filesystem asset paths in inline HTTP YAML payloads are rejected for SSRF/path-traversal safety; upload binary logos/watermarks separately. Body: `yaml` (required string), optional `name`, `slug`, `is_default`.
 
 Responses: `201` — created `BrandKitOut`; `422` — invalid YAML, unsupported asset path, or validation error.
 ## Visual style presets & model quality tiers

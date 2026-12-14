@@ -306,3 +306,75 @@ def test_llms_txt_documents_error_envelope_cli_and_live_routes():
     assert cited_paths, "expected /v1/ routes in llms.txt"
     missing_routes = sorted(p for p in set(cited_paths) if "*" not in p and _norm(p.rstrip(".,;:")) not in live_paths)
     assert missing_routes == [], f"llms.txt cites routes missing from live OpenAPI schema: {missing_routes}"
+
+
+@pytest.mark.db
+def test_api_doc_preset_media_resolve_and_yaml_import_requests_succeed(client, make_tenant):
+    """Finding 20: documented field names in docs/API.md match live handlers and succeed without 422."""
+    import io
+
+    from PIL import Image
+
+    doc_text = DOC.read_text(encoding="utf-8")
+
+    # Verify docs/API.md names the live fields for each of the three routes
+    ch_sec = doc_text.split("### `POST /v1/channels/presets/{preset_key}/import`", 1)[1].split("\n##", 1)[0]
+    assert "`slug`" in ch_sec and "`name`" in ch_sec and "`description`" not in ch_sec
+
+    media_sec = doc_text.split("### `GET /v1/media/resolve`", 1)[1].split("\n### ", 1)[0]
+    assert "`category`" in media_sec and "`name`" in media_sec and "`tag`" in media_sec
+    assert "`kind`" not in media_sec and "`asset_id`" not in media_sec
+
+    yaml_sec = doc_text.split("### `POST /v1/brand-kits/import-yaml`", 1)[1].split("\n##", 1)[0]
+    assert "`yaml`" in yaml_sec and "`is_default`" in yaml_sec
+    assert "`yaml_text`" not in yaml_sec and "`set_default`" not in yaml_sec
+
+    _, headers = make_tenant("doc-requests")
+
+    # 1. POST /v1/channels/presets/{preset_key}/import with documented slug & name
+    r_ch = client.post(
+        "/v1/channels/presets/default/import",
+        headers=headers,
+        json={"slug": "doc-default", "name": "Doc Default"},
+    )
+    assert r_ch.status_code == 201, r_ch.text
+
+    # 2. POST /v1/brand-kits/import-yaml with documented yaml, name, slug, is_default
+    r_yaml = client.post(
+        "/v1/brand-kits/import-yaml",
+        headers=headers,
+        json={"yaml": "name: Doc Kit\n", "name": "Doc Kit", "slug": "doc-kit", "is_default": True},
+    )
+    assert r_yaml.status_code == 201, r_yaml.text
+    kit_id = r_yaml.json()["id"]
+
+    # 3. PUT /v1/brand-kits/{kit_id}/watermark
+    buf = io.BytesIO()
+    Image.new("RGBA", (32, 32), (255, 255, 255, 200)).save(buf, format="PNG")
+    r_wm = client.put(
+        f"/v1/brand-kits/{kit_id}/watermark",
+        headers={**headers, "Content-Type": "image/png"},
+        params={"filename": "mark.png", "position": "bottom-right", "opacity": 0.4},
+        content=buf.getvalue(),
+    )
+    assert r_wm.status_code == 200, r_wm.text
+
+    # 4. GET /v1/media/resolve with documented category, name, tag
+    r_up = client.post(
+        "/v1/media",
+        headers=headers,
+        files={"file": ("logo_mark.png", buf.getvalue(), "image/png")},
+        data={
+            "category": "watermark",
+            "tags": "brand",
+            "rights_attested": "true",
+            "license_basis": "customer-owned",
+        },
+    )
+    assert r_up.status_code == 201, r_up.text
+    r_res = client.get(
+        "/v1/media/resolve",
+        headers=headers,
+        params={"category": "watermark", "name": "logo_mark", "tag": "brand"},
+    )
+    assert r_res.status_code == 200, r_res.text
