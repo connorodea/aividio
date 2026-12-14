@@ -263,38 +263,41 @@ def estimate_provider_cost_usd(
             return float(settings.replicate_video_price_usd)
         if provider_kind == "tts":
             model = (ref.model or settings.replicate_tts_model).strip().lower()
-            chars = max(1, len(ref.prompt or ""))
-            return estimate_model_cost(
-                "replicate", model, quantity=float(chars), expected_unit="character"
-            ).estimated_usd
+            prompt_text = ref.prompt or ""
+            qty = float(len(prompt_text)) if prompt_text.strip() else None
+            return estimate_model_cost("replicate", model, quantity=qty, expected_unit="character").estimated_usd
     if name == "openrouter_image" and provider_kind == "image":
         return float(settings.openrouter_image_max_usd_per_image)
     if name == "fal":
-        if provider_kind == "image":
-            return min(float(settings.fal_max_usd_per_job), float(settings.replicate_image_price_usd))
-        if provider_kind == "video":
-            return min(float(settings.fal_max_usd_per_job), float(settings.replicate_video_price_usd))
+        if provider_kind in ("image", "video"):
+            return None
         if provider_kind == "tts":
             model = (ref.model or settings.fal_tts_model).strip().lower()
-            chars = max(1, len(ref.prompt or ""))
-            return estimate_model_cost("fal", model, quantity=float(chars), expected_unit="character").estimated_usd
+            prompt_text = ref.prompt or ""
+            qty = float(len(prompt_text)) if prompt_text.strip() else None
+            return estimate_model_cost("fal", model, quantity=qty, expected_unit="character").estimated_usd
     if name == "deepgram" and provider_kind == "tts":
-        chars = max(1, len(ref.prompt or ""))
-        return estimate_model_cost("deepgram", "aura-2", quantity=float(chars), expected_unit="character").estimated_usd
+        prompt_text = ref.prompt or ""
+        qty = float(len(prompt_text)) if prompt_text.strip() else None
+        return estimate_model_cost("deepgram", "aura-2", quantity=qty, expected_unit="character").estimated_usd
     if name == "fish_audio" and provider_kind == "tts":
         model = (ref.model or settings.fish_audio_tts_model).strip().lower()
-        utf8_bytes = max(1, len((ref.prompt or "").encode("utf-8")))
-        return estimate_model_cost(
-            "fish_audio", model, quantity=float(utf8_bytes), expected_unit="character"
-        ).estimated_usd
+        prompt_text = ref.prompt or ""
+        if not prompt_text.strip():
+            probe = estimate_model_cost("fish_audio", model, quantity=1.0, expected_unit="character")
+            return 0.0 if probe.estimated_usd == 0.0 else None
+        utf8_bytes = float(len(prompt_text.encode("utf-8")))
+        return estimate_model_cost("fish_audio", model, quantity=utf8_bytes, expected_unit="character").estimated_usd
     if name == "openai" and provider_kind == "tts":
         model = (ref.model or settings.openai_tts_model).strip().lower()
-        chars = max(1, len(ref.prompt or ""))
-        return estimate_model_cost("openai", model, quantity=float(chars), expected_unit="character").estimated_usd
+        prompt_text = ref.prompt or ""
+        qty = float(len(prompt_text)) if prompt_text.strip() else None
+        return estimate_model_cost("openai", model, quantity=qty, expected_unit="character").estimated_usd
     if name == "elevenlabs" and provider_kind == "tts":
         model = (ref.model or settings.elevenlabs_tts_model).strip().lower()
-        chars = max(1, len(ref.prompt or ""))
-        return estimate_model_cost("elevenlabs", model, quantity=float(chars), expected_unit="character").estimated_usd
+        prompt_text = ref.prompt or ""
+        qty = float(len(prompt_text)) if prompt_text.strip() else None
+        return estimate_model_cost("elevenlabs", model, quantity=qty, expected_unit="character").estimated_usd
     # Unknown rate: never fabricate a fixed fallback dollar amount.
     return None
 

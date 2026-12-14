@@ -1189,8 +1189,8 @@ def estimate_render_spec(
                     json_pointer("tracks", ti, "clips", ci),
                     clip,
                     cfg,
-                    width=spec.canvas.width,
-                    height=spec.canvas.height,
+                    width=spec.output.width,
+                    height=spec.output.height,
                 )
             )
 
