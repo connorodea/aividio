@@ -123,15 +123,15 @@ def _sepia_filter(strength: float) -> str:
 
 
 def letterbox_filter_expr(ratio: float) -> str:
-    """Build an aspect-aware FFmpeg drawbox letterbox filter that skips zero-height bars safely.
+    """Build an aspect-aware FFmpeg drawbox letterbox filter that skips sub-pixel bars safely.
 
     FFmpeg's ``drawbox`` interprets ``h=0`` as full frame height (painting the entire frame black).
-    When the frame is already equal to or wider than ``ratio`` (``ih - iw/ratio <= 1``), the box is
-    moved off-screen (``y=ih+1, h=1``) so the visible picture is untouched.
+    We compute one integer bar height ``floor((ih - iw/ratio)/2)`` and only activate the boxes when
+    that integer bar height is at least 1 pixel; otherwise the boxes are placed off-screen.
     """
     r = float(ratio)
-    bar = f"(ih-iw/{r:.4f})/2"
-    active = f"gt(ih-iw/{r:.4f}\\,1)"
+    bar = f"floor((ih-iw/{r:.6f})/2)"
+    active = f"gte({bar}\\,1)"
     return (
         f"drawbox=x=0:y=if({active}\\,0\\,ih+1):w=iw:h=if({active}\\,{bar}\\,1):color=black:t=fill,"
         f"drawbox=x=0:y=if({active}\\,ih-{bar}\\,ih+1):w=iw:h=if({active}\\,{bar}\\,1):color=black:t=fill"

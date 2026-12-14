@@ -272,3 +272,97 @@ def test_post_recipe_keyframes_files_downloadable_via_http(client, make_tenant, 
         dl_direct = client.get(f"/v1/tools/runs/{job_id}/files/{fname}", headers=headers)
         assert dl_direct.status_code == 200, f"tool file endpoint 404 for {fname}"
         assert dl_direct.content[:4] == b"\x89PNG"
+
+
+@pytest.mark.db
+def test_post_title_card_and_lower_third_every_advertised_style_succeeds_and_rejects_invalid(
+    client, make_tenant, tmp_path
+):
+    """Finding 7: every advertised style runs through the worker and downloads; invalid styles/durations 422."""
+    from video_studio.render import probe
+
+    _, headers = make_tenant("post-card-styles")
+
+    # Fetch advertised schemas from GET /v1/tools
+    tools_by_name = {t["name"]: t for t in client.get("/v1/tools", headers=headers).json()}
+    title_styles = tools_by_name["post-title-card"]["params_schema"]["properties"]["style"]["enum"]
+    lt_styles = tools_by_name["post-lower-third"]["params_schema"]["properties"]["style"]["enum"]
+    assert title_styles == ["cinematic", "modern", "minimal"]
+    assert lt_styles == ["modern", "classic"]
+
+    # Rejected invalid styles and sub-minimum duration (< 0.6s) return 422 BEFORE HTTP 202
+    assert (
+        client.post(
+            "/v1/tools/post-title-card/runs",
+            headers=headers,
+            json={"inputs": {}, "params": {"title": "Ava", "style": "bold", "duration_s": 0.8}},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/v1/tools/post-title-card/runs",
+            headers=headers,
+            json={"inputs": {}, "params": {"title": "Ava", "style": "cinematic", "duration_s": 0.3}},
+        ).status_code
+        == 422
+    )
+    for bad_lt_style in ("news", "minimal"):
+        assert (
+            client.post(
+                "/v1/tools/post-lower-third/runs",
+                headers=headers,
+                json={"inputs": {}, "params": {"name": "Ava", "style": bad_lt_style, "duration_s": 0.8}},
+            ).status_code
+            == 422
+        )
+    assert (
+        client.post(
+            "/v1/tools/post-lower-third/runs",
+            headers=headers,
+            json={"inputs": {}, "params": {"name": "Ava", "style": "modern", "duration_s": 0.3}},
+        ).status_code
+        == 422
+    )
+
+    # Every advertised title-card style succeeds and produces downloadable MP4 with matching duration
+    for style in title_styles:
+        r_run = client.post(
+            "/v1/tools/post-title-card/runs",
+            headers=headers,
+            json={
+                "inputs": {},
+                "params": {"title": "Ava", "style": style, "duration_s": 0.8, "width": 320, "height": 180},
+            },
+        )
+        assert r_run.status_code == 202, f"title-card {style}: {r_run.text}"
+        jid = r_run.json()["id"]
+        done = client.get(f"/v1/jobs/{jid}", headers=headers).json()
+        assert done["status"] == "succeeded", f"title-card {style}: {done}"
+        dl = client.get(f"/v1/tools/runs/{jid}/files/title_card.mp4", headers=headers)
+        assert dl.status_code == 200
+        out_p = tmp_path / f"tc_{style}.mp4"
+        out_p.write_bytes(dl.content)
+        dur = float(probe(out_p)["format"]["duration"])
+        assert abs(dur - 0.8) < 0.15, f"title-card {style} duration={dur}"
+
+    # Every advertised lower-third style succeeds and produces downloadable MP4 with matching duration
+    for style in lt_styles:
+        r_run = client.post(
+            "/v1/tools/post-lower-third/runs",
+            headers=headers,
+            json={
+                "inputs": {},
+                "params": {"name": "Ava", "style": style, "duration_s": 0.8, "width": 320, "height": 180},
+            },
+        )
+        assert r_run.status_code == 202, f"lower-third {style}: {r_run.text}"
+        jid = r_run.json()["id"]
+        done = client.get(f"/v1/jobs/{jid}", headers=headers).json()
+        assert done["status"] == "succeeded", f"lower-third {style}: {done}"
+        dl = client.get(f"/v1/tools/runs/{jid}/files/lower_third.mp4", headers=headers)
+        assert dl.status_code == 200
+        out_p = tmp_path / f"lt_{style}.mp4"
+        out_p.write_bytes(dl.content)
+        dur = float(probe(out_p)["format"]["duration"])
+        assert abs(dur - 0.8) < 0.15, f"lower-third {style} duration={dur}"

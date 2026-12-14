@@ -324,9 +324,21 @@ def test_letterbox_filter_preserves_picture_at_equal_narrow_and_wide_ratios(tmp_
         timeout=30,
     )
 
-    for ratio, expect_bars in ((16 / 9, False), (1.5, False), (2.35, True)):
+    # Finding 6: test both sides of the 1-pixel bar boundary on 640x360 through BOTH filter and recipe paths.
+    # For 640x360: floor((360 - 640/r)/2) is 0 for r in (16/9, 1.5, 1.783, 1.785, 1.786, 1.787) and >=1 for 1.788, 2.35.
+    cases = (
+        (16 / 9, False),
+        (1.5, False),
+        (1.783, False),
+        (1.785, False),
+        (1.786, False),
+        (1.787, False),
+        (1.788, True),
+        (2.35, True),
+    )
+    for ratio, expect_bars in cases:
         expr = build_single_filter_expr(ClipFilterSpec(name="letterbox", aspect_ratio=ratio))
-        out_png = tmp_path / f"lb_{ratio:.2f}.png"
+        out_png = tmp_path / f"lb_{ratio:.4f}.png"
         subprocess.run(
             [ffmpeg, "-hide_banner", "-y", "-i", str(white_src), "-vf", expr, "-frames:v", "1", str(out_png)],
             check=True,
@@ -336,12 +348,31 @@ def test_letterbox_filter_preserves_picture_at_equal_narrow_and_wide_ratios(tmp_
         with Image.open(out_png) as img:
             rgb = img.convert("RGB")
             center = rgb.getpixel((320, 180))
-            top_bar = rgb.getpixel((320, 8))
-            assert all(c > 220 for c in center), f"ratio={ratio} erased center picture: {center}"
+            top_px = rgb.getpixel((320, 0))
+            assert all(c > 220 for c in center), f"filter ratio={ratio} erased center picture: {center}"
             if expect_bars:
-                assert all(c < 25 for c in top_bar), f"ratio={ratio} missing top black bar: {top_bar}"
+                assert all(c < 25 for c in top_px), f"filter ratio={ratio} missing top black bar: {top_px}"
             else:
-                assert all(c > 220 for c in top_bar), f"ratio={ratio} unexpectedly painted top bar: {top_bar}"
+                assert all(c > 220 for c in top_px), f"filter ratio={ratio} unexpectedly painted top bar: {top_px}"
+
+        # Also exercise post_recipes.add_letterbox on the exact same ratios
+        rec_mp4 = post_recipes.add_letterbox(white_src, tmp_path / f"rec_{ratio:.4f}.mp4", ratio=ratio)
+        rec_png = tmp_path / f"rec_{ratio:.4f}.png"
+        subprocess.run(
+            [ffmpeg, "-hide_banner", "-y", "-i", str(rec_mp4), "-frames:v", "1", str(rec_png)],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        with Image.open(rec_png) as img:
+            rgb = img.convert("RGB")
+            center = rgb.getpixel((320, 180))
+            top_px = rgb.getpixel((320, 0))
+            assert all(c > 220 for c in center), f"recipe ratio={ratio} erased center picture: {center}"
+            if expect_bars:
+                assert all(c < 25 for c in top_px), f"recipe ratio={ratio} missing top black bar: {top_px}"
+            else:
+                assert all(c > 220 for c in top_px), f"recipe ratio={ratio} unexpectedly painted top bar: {top_px}"
 
 
 def test_transition_recipe_preserves_audio_when_one_clip_is_silent(tmp_path: Path) -> None:

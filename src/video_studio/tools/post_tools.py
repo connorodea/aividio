@@ -163,8 +163,13 @@ class PostTitleCardTool(Tool):
         "properties": {
             "title": {"type": "string", "minLength": 1, "maxLength": 160},
             "subtitle": {"type": "string", "maxLength": 200, "default": ""},
-            "duration_s": {"type": "number", "minimum": 0.3, "maximum": 15.0, "default": 2.5},
-            "style": {"type": "string", "enum": ["cinematic", "minimal", "bold"], "default": "cinematic"},
+            "duration_s": {
+                "type": "number",
+                "minimum": post_recipes.MIN_CARD_DURATION_S,
+                "maximum": 15.0,
+                "default": 2.5,
+            },
+            "style": {"type": "string", "enum": list(post_recipes.TITLE_CARD_STYLES), "default": "cinematic"},
             "width": {"type": "integer", "minimum": 160, "maximum": 3840, "default": 1920},
             "height": {"type": "integer", "minimum": 160, "maximum": 3840, "default": 1080},
         },
@@ -178,8 +183,18 @@ class PostTitleCardTool(Tool):
         if not str(params.get("title") or "").strip():
             errors.append({"path": "params.title", "message": "title is required"})
         style = params.get("style", "cinematic")
-        if style not in ("cinematic", "minimal", "bold"):
-            errors.append({"path": "params.style", "message": "style must be 'cinematic', 'minimal', or 'bold'"})
+        if style not in post_recipes.TITLE_CARD_STYLES:
+            errors.append(
+                {"path": "params.style", "message": f"style must be one of {', '.join(post_recipes.TITLE_CARD_STYLES)}"}
+            )
+        dur = float(params.get("duration_s", 2.5))
+        if dur < post_recipes.MIN_CARD_DURATION_S:
+            errors.append(
+                {
+                    "path": "params.duration_s",
+                    "message": f"duration_s must be at least {post_recipes.MIN_CARD_DURATION_S}",
+                }
+            )
         if errors:
             raise ToolInputError(errors)
 
@@ -208,8 +223,13 @@ class PostLowerThirdTool(Tool):
         "properties": {
             "name": {"type": "string", "minLength": 1, "maxLength": 120},
             "subtitle": {"type": "string", "maxLength": 160, "default": ""},
-            "duration_s": {"type": "number", "minimum": 0.3, "maximum": 15.0, "default": 3.0},
-            "style": {"type": "string", "enum": ["modern", "minimal", "news"], "default": "modern"},
+            "duration_s": {
+                "type": "number",
+                "minimum": post_recipes.MIN_CARD_DURATION_S,
+                "maximum": 15.0,
+                "default": 3.0,
+            },
+            "style": {"type": "string", "enum": list(post_recipes.LOWER_THIRD_RECIPE_STYLES), "default": "modern"},
             "width": {"type": "integer", "minimum": 160, "maximum": 3840, "default": 1920},
             "height": {"type": "integer", "minimum": 160, "maximum": 3840, "default": 1080},
         },
@@ -223,8 +243,21 @@ class PostLowerThirdTool(Tool):
         if not str(params.get("name") or "").strip():
             errors.append({"path": "params.name", "message": "name is required"})
         style = params.get("style", "modern")
-        if style not in ("modern", "minimal", "news"):
-            errors.append({"path": "params.style", "message": "style must be 'modern', 'minimal', or 'news'"})
+        if style not in post_recipes.LOWER_THIRD_RECIPE_STYLES:
+            errors.append(
+                {
+                    "path": "params.style",
+                    "message": f"style must be one of {', '.join(post_recipes.LOWER_THIRD_RECIPE_STYLES)}",
+                }
+            )
+        dur = float(params.get("duration_s", 3.0))
+        if dur < post_recipes.MIN_CARD_DURATION_S:
+            errors.append(
+                {
+                    "path": "params.duration_s",
+                    "message": f"duration_s must be at least {post_recipes.MIN_CARD_DURATION_S}",
+                }
+            )
         if errors:
             raise ToolInputError(errors)
 

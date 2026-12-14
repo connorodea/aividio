@@ -32,6 +32,9 @@ LowerThirdRecipeStyle = Literal["modern", "classic"]
 SoundscapeMood = Literal["ambient", "dark", "upbeat"]
 
 GRADE_PRESETS: tuple[GradePreset, ...] = ("cinematic", "vintage", "dark_moody")
+TITLE_CARD_STYLES: tuple[TitleCardStyle, ...] = ("cinematic", "modern", "minimal")
+LOWER_THIRD_RECIPE_STYLES: tuple[LowerThirdRecipeStyle, ...] = ("modern", "classic")
+MIN_CARD_DURATION_S: float = 0.6
 TRANSITION_XFADE_MAP: dict[TransitionKind, str] = {
     "glitch": "pixelize",
     "zoom": "zoomin",
@@ -225,10 +228,9 @@ def add_letterbox(
         raise FileNotFoundError(f"Video not found: {src}")
     target_ratio = _parse_ratio(ratio)
     width, height, _, _ = _probe_dims_dur(src)
-    visible_h = int(round(width / target_ratio))
-    bar_h = max(0, (height - visible_h) // 2)
+    bar_h = max(0, math.floor((height - width / target_ratio) / 2.0))
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if bar_h == 0:
+    if bar_h < 1:
         shutil.copy2(src, dst)
         return dst
     from video_studio.render_filters import letterbox_filter_expr
@@ -501,9 +503,11 @@ def create_title_card_recipe(
     """Render an animated fade-in/fade-out title card MP4 using Pillow + FFmpeg."""
     if not title.strip():
         raise ValueError("title must be non-empty")
-    if style not in ("cinematic", "modern", "minimal"):
-        raise ValueError("style must be 'cinematic', 'modern', or 'minimal'")
-    dur = max(0.6, float(duration_s))
+    if style not in TITLE_CARD_STYLES:
+        raise ValueError(f"style must be one of {', '.join(TITLE_CARD_STYLES)}")
+    dur = float(duration_s)
+    if dur < MIN_CARD_DURATION_S:
+        raise ValueError(f"duration_s must be at least {MIN_CARD_DURATION_S}")
     w, h = int(width) & ~1, int(height) & ~1
     dst = Path(output_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -576,9 +580,11 @@ def create_lower_third_recipe(
     """Render a lower-third clip (ProRes 4444 with alpha for ``.mov``, or H.264 for ``.mp4``)."""
     if not title.strip():
         raise ValueError("title must be non-empty")
-    if style not in ("modern", "classic"):
-        raise ValueError("style must be 'modern' or 'classic'")
-    dur = max(0.6, float(duration_s))
+    if style not in LOWER_THIRD_RECIPE_STYLES:
+        raise ValueError(f"style must be one of {', '.join(LOWER_THIRD_RECIPE_STYLES)}")
+    dur = float(duration_s)
+    if dur < MIN_CARD_DURATION_S:
+        raise ValueError(f"duration_s must be at least {MIN_CARD_DURATION_S}")
     w, h = int(width) & ~1, int(height) & ~1
     dst = Path(output_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -799,6 +805,9 @@ def extract_keyframe_report(
 
 __all__ = [
     "GRADE_PRESETS",
+    "LOWER_THIRD_RECIPE_STYLES",
+    "MIN_CARD_DURATION_S",
+    "TITLE_CARD_STYLES",
     "TRANSITION_XFADE_MAP",
     "GradePreset",
     "KeyframeEntry",
