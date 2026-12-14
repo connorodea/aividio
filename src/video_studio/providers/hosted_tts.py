@@ -110,11 +110,11 @@ REPLICATE_TTS_MODELS: dict[str, HostedTTSModelSpec] = {
     "parler-tts": HostedTTSModelSpec(
         key="parler-tts",
         provider="replicate",
-        model_id="cjwbw/parler-tts:ea40e856f3561e6d0e0a3b8b3e2dbee8ae07df9e48e7627ab1a2b95c37e131e0",
+        model_id="cjwbw/parler-tts:bf38249a8cc143b97b5108570d1c81b8321881dd91fe7837877e7dfa3a0fad27",
         license="Apache-2.0",
         commercial_use=True,
         supports_reference_audio=False,
-        notes="Apache-2.0 Parler-TTS with free-form voice descriptions (pinned community version).",
+        notes="Apache-2.0 Parler-TTS with free-form voice descriptions (pinned documented Replicate version).",
     ),
     "speech-02-turbo": HostedTTSModelSpec(
         key="speech-02-turbo",
@@ -268,7 +268,12 @@ def _require_consent(consent_attestation: dict[str, Any] | None) -> dict[str, An
     return dict(consent_attestation)
 
 
-def _reference_data_uri(reference_audio: Path, *, allowed_root: Path | None = None) -> str:
+def _reference_data_uri(
+    reference_audio: Path,
+    *,
+    allowed_root: Path | None = None,
+    expected_sha256: str | None = None,
+) -> str:
     try:
         path = require_regular_file(
             reference_audio,
@@ -278,6 +283,13 @@ def _reference_data_uri(reference_audio: Path, *, allowed_root: Path | None = No
         )
     except PathGuardError as exc:
         raise ProviderError(f"hosted tts: {exc}", retryable=False) from exc
+    raw_bytes = path.read_bytes()
+    if expected_sha256 is not None:
+        import hashlib
+
+        actual = hashlib.sha256(raw_bytes).hexdigest()
+        if actual != expected_sha256:
+            raise ProviderError("hosted tts: reference audio failed SHA-256 integrity check", retryable=False)
     try:
         family = ingest.sniff_audio(path)
     except ingest.UploadRejected as exc:
@@ -285,7 +297,7 @@ def _reference_data_uri(reference_audio: Path, *, allowed_root: Path | None = No
     mime = {"wav": "audio/wav", "mp3": "audio/mpeg", "mov": "audio/mp4", "flac": "audio/flac"}.get(
         family, "application/octet-stream"
     )
-    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+    return f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('ascii')}"
 
 
 def _normalize_downloaded_audio(raw_path: Path, out_path: Path, label: str, *, rate: int = HOSTED_SAMPLE_RATE) -> Path:
@@ -519,6 +531,8 @@ class ReplicateTTS:
         *,
         consent_attestation: dict[str, Any] | None,
         language: str = "en",
+        allowed_root: Path | None = None,
+        expected_sha256: str | None = None,
     ) -> Path:
         """Speak text matching a consented reference sample using an approved commercial Replicate model."""
         self._check_common(text)
@@ -526,7 +540,11 @@ class ReplicateTTS:
         spec = self._spec
         if not spec.supports_reference_audio:
             spec = REPLICATE_TTS_MODELS["chatterbox"]
-        ref_uri = _reference_data_uri(reference_audio)
+        ref_uri = _reference_data_uri(
+            reference_audio,
+            allowed_root=allowed_root,
+            expected_sha256=expected_sha256,
+        )
         payload = {"prompt": text, "audio_prompt": ref_uri, "language": language}
         return self._run_and_save(spec.model_id, payload, out_path)
 

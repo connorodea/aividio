@@ -89,6 +89,7 @@ class ConsentPhraseOut(BaseModel):
     phrase_id: str
     phrase_text: str
     speaker_name: str | None = None
+    external_provider: str | None = None
     policy: str
     min_recording_ms: int
     max_recording_ms: int
@@ -103,7 +104,7 @@ class VoiceCloneIn(BaseModel):
     model_id: str | None = Field(default=None, min_length=2, max_length=64)
     sample_upload_id: uuid.UUID
     voicebox_profile_id: str | None = Field(default=None, min_length=1, max_length=64)
-    external_provider: Literal["elevenlabs", "replicate", "local"] | None = None
+    external_provider: Literal["elevenlabs", "replicate"] | None = None
     consent_attestation: VoiceCloneConsentAttestation
 
     @field_validator("name")
@@ -377,11 +378,17 @@ def list_voice_studio_models(
 def get_voice_consent_phrase(
     tenant_id: TenantId,
     speaker_name: Annotated[str | None, Query(max_length=120)] = None,
+    external_provider: Annotated[Literal["elevenlabs", "replicate"] | None, Query()] = None,
 ) -> ConsentPhraseOut:
     """Generate the required account-holder consent phrase to record before cloning a voice."""
     settings = get_settings()
     try:
-        data = voice_cloning.build_consent_phrase(settings.signing_secret, tenant_id, speaker_name)
+        data = voice_cloning.build_consent_phrase(
+            settings.signing_secret,
+            tenant_id,
+            speaker_name,
+            external_provider=external_provider,
+        )
     except VoicePolicyError as exc:
         raise _unprocessable("speaker_name", str(exc)) from exc
     return ConsentPhraseOut(**data)
@@ -414,8 +421,21 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
     settings = get_settings()
     _enforce_voice_limit(db, tenant_id)
 
+    ext_req = body.external_provider
     try:
-        model = voice_cloning.resolve_model(body.model_id, "clone")
+        if ext_req is not None:
+            ext_model = voice_cloning.EXTERNAL_CLONE_MODELS[ext_req]
+            if body.model_id is not None:
+                cleaned_mid = body.model_id.strip().lower()
+                allowed_mids = {ext_model.id} | ({"chatterbox-tts"} if ext_req == "replicate" else set())
+                if cleaned_mid not in allowed_mids:
+                    raise VoicePolicyError(
+                        f"external_provider={ext_req!r} cannot be combined with model_id={body.model_id!r}; "
+                        f"omit model_id or use {ext_model.id!r}"
+                    )
+            model = ext_model
+        else:
+            model = voice_cloning.resolve_model(body.model_id, "clone")
         voice_cloning.check_no_impersonation(body.name, field="name")
         voice_cloning.check_no_impersonation(body.description, field="description")
         voice_cloning.check_no_impersonation(body.consent_attestation.speaker_name, field="speaker_name")
@@ -426,6 +446,7 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
             speaker_name=body.consent_attestation.speaker_name,
             phrase_id=body.consent_attestation.consent_phrase_id,
             recorded_transcript=body.consent_attestation.recorded_transcript,
+            external_provider=ext_req,
         )
     except VoicePolicyError as exc:
         raise _unprocessable("voice_clone", str(exc)) from exc
@@ -499,16 +520,13 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
     )
 
     now = utcnow()
-    ext_req = body.external_provider
-    if ext_req is None and settings.tts_provider == "elevenlabs" and settings.elevenlabs_api_key:
-        ext_req = "elevenlabs"
     ext_clone: dict[str, Any] | None = None
     if ext_req is not None:
         vdir_custody = voice_cloning.voice_dir(settings.data_dir, tenant_id, voice_uuid) / "custody"
         provider_consent = {
             "who": body.consent_attestation.speaker_name,
             "when": now.isoformat(),
-            "scope": f"voice_studio:{tenant_id}",
+            "scope": f"voice_studio:{tenant_id}:{ext_req}",
             "confirmed": True,
         }
         try:
@@ -518,8 +536,8 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
                 audio_samples=[sample_path],
                 consent_attestation=provider_consent,
                 description=body.description,
-                api_key=settings.elevenlabs_api_key if ext_req == "elevenlabs" else "",
-                custody_dir=vdir_custody if ext_req in ("replicate", "local") else None,
+                api_key=settings.elevenlabs_api_key if ext_req == "elevenlabs" else settings.replicate_api_token,
+                custody_dir=vdir_custody if ext_req == "replicate" else None,
                 allowed_sample_root=settings.data_dir,
             )
         except VoicePolicyError as exc:
@@ -533,6 +551,7 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
             "external_provider": ext_clone["provider"],
             "external_voice_id": ext_clone["voice_id"],
             "external_remote_managed": bool(ext_clone.get("remote_managed", False)),
+            "external_sample_sha256s": list(ext_clone.get("sample_sha256s") or []),
             **({"external_reference_audio": ext_clone["reference_audio"]} if ext_clone.get("reference_audio") else {}),
         }
 

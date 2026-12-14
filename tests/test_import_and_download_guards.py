@@ -232,7 +232,13 @@ def test_voice_cloning_sample_symlink_and_scoped_delete(tmp_path):
 
     consent = {"who": "Jane Owner", "when": "2026-11-01T00:00:00Z", "scope": "test", "confirmed": True}
     with pytest.raises(VoicePolicyError, match="symlinks"):
-        clone_voice_on_provider("local", name="Owner", audio_samples=[sym], consent_attestation=consent)
+        clone_voice_on_provider(
+            "replicate",
+            name="Owner",
+            audio_samples=[sym],
+            consent_attestation=consent,
+            api_key="rep-tok",
+        )
 
     # Scoped deletion must refuse to delete a directory outside custody_root or with mismatched name.
     custody = tmp_path / "custody"

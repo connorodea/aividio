@@ -75,9 +75,8 @@ def test_f10_replicate_kokoro_and_parler_use_pinned_predictions_endpoint(tmp_pat
     assert post_calls[0][1]["input"] == {"text": "Hello pinned kokoro", "speed": 1.1, "voice": "af_heart"}
 
     assert post_calls[1][0] == "/v1/predictions"
-    assert post_calls[1][1]["version"] == "ea40e856f3561e6d0e0a3b8b3e2dbee8ae07df9e48e7627ab1a2b95c37e131e0"
-    assert post_calls[1][1]["input"]["prompt"] == "Hello pinned parler"
-    assert post_calls[1][1]["input"]["description"] == "calm narrator"
+    assert post_calls[1][1]["version"] == "bf38249a8cc143b97b5108570d1c81b8321881dd91fe7837877e7dfa3a0fad27"
+    assert post_calls[1][1]["input"] == {"prompt": "Hello pinned parler", "description": "calm narrator"}
 
 
 def test_f10_fal_rejects_replicate_only_parler_model():

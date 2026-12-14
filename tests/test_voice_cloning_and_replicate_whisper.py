@@ -102,11 +102,23 @@ def test_g61_clone_voice_local_replicate_custody_and_scrub(tmp_path: Path):
     sample = _audible_wav(tmp_path / "ref.wav")
     custody = tmp_path / "custody"
 
+    # Finding #3: Replicate creation must fail before writing custody files when token is absent.
+    with pytest.raises(ProviderError, match="VS_REPLICATE_API_TOKEN"):
+        clone_voice_on_provider(
+            "replicate",
+            name="No Token Narrator",
+            audio_samples=[sample],
+            consent_attestation=_consent(),
+            custody_dir=custody,
+        )
+    assert not custody.exists()
+
     created = clone_voice_on_provider(
         "replicate",
         name="Local Narrator",
         audio_samples=[sample],
         consent_attestation=_consent(),
+        api_key="rep-token",
         custody_dir=custody,
     )
     assert created["remote_managed"] is False
@@ -123,15 +135,21 @@ def test_g61_clone_voice_local_replicate_custody_and_scrub(tmp_path: Path):
 def test_g61_clone_voice_enforces_consent_and_impersonation(tmp_path: Path):
     sample = _audible_wav(tmp_path / "ref.wav")
 
+    with pytest.raises(VoicePolicyError, match="unsupported external voice cloning provider"):
+        clone_voice_on_provider("local", name="Local Engine", audio_samples=[sample], consent_attestation=_consent())
+
     with pytest.raises(VoicePolicyError, match="consent_attestation"):
-        clone_voice_on_provider("local", name="No Consent", audio_samples=[sample], consent_attestation=None)
+        clone_voice_on_provider(
+            "replicate", name="No Consent", audio_samples=[sample], consent_attestation=None, api_key="rep-tok"
+        )
 
     with pytest.raises(VoicePolicyError):
         clone_voice_on_provider(
-            "local",
+            "replicate",
             name="Elon Musk",
             audio_samples=[sample],
             consent_attestation=_consent("Jordan Speaker"),
+            api_key="rep-tok",
         )
 
 
@@ -323,11 +341,12 @@ def test_f11_clone_route_lifecycle_provider_create_synthesize_and_delete_cleanup
 
         phrase_res = client.get(
             "/v1/voice-studio/consent-phrase",
-            params={"speaker_name": "Jane Owner"},
+            params={"speaker_name": "Jane Owner", "external_provider": "elevenlabs"},
             headers=owner,
         )
         assert phrase_res.status_code == 200, phrase_res.text
         phrase = phrase_res.json()
+        assert "ElevenLabs" in phrase["phrase_text"]
 
         clone_res = client.post(
             "/v1/voice-studio/voices/clone",
@@ -339,7 +358,7 @@ def test_f11_clone_route_lifecycle_provider_create_synthesize_and_delete_cleanup
                 "consent_attestation": {
                     "speaker_name": "Jane Owner",
                     "rights_holder": "Jane Owner",
-                    "statement": "I am Jane Owner and I consent to cloning my own voice.",
+                    "statement": "I am Jane Owner and I consent to cloning my own voice on ElevenLabs.",
                     "is_account_holder": True,
                     "attested": True,
                     "consent_phrase_id": phrase["phrase_id"],
@@ -351,6 +370,8 @@ def test_f11_clone_route_lifecycle_provider_create_synthesize_and_delete_cleanup
         )
         assert clone_res.status_code == 201, clone_res.text
         body = clone_res.json()
+        assert body["model_id"] == "elevenlabs-ivc"
+        assert body["model_license"] == "Commercial API (ElevenLabs)"
         assert body["provenance"]["external_provider"] == "elevenlabs"
         assert body["provenance"]["external_voice_id"] == "el_remote_voice_1"
         return body["id"]
@@ -432,3 +453,207 @@ def test_f19_custom_post_preview_keeps_default_get_unchanged_and_enforces_tenant
     vdir = voice_dir(data_dir, uuid.UUID(tenant_a), uuid.UUID(vid))
     stray = list(vdir.glob(".preview-*.wav"))
     assert stray == []
+
+
+def test_f2_f3_explicit_destination_consent_no_silent_external_send_and_strict_custody_reuse(
+    client, make_tenant, data_dir, monkeypatch, tmp_path: Path
+):
+    """Findings #2 and #3: omitting external_provider never calls ElevenLabs; destination consent is bound;
+    missing credentials or tampered custody sample bytes fail clearly instead of falling back to base speech."""
+    from video_studio.config import get_settings
+
+    _, owner = make_tenant()
+    base = get_settings()
+    el_server_cfg = base.model_copy(
+        update={"tts_provider": "elevenlabs", "elevenlabs_api_key": "el-secret-key", "elevenlabs_voice_id": "el_def"}
+    )
+    monkeypatch.setattr("video_studio.voice_cloning_api.get_settings", lambda: el_server_cfg)
+    monkeypatch.setattr("video_studio.providers.netguard.public_addresses", lambda host, port: ["93.184.216.34"])
+
+    external_calls: list[str] = []
+    wav_bytes = _audible_wav(tmp_path / "rep_reply.wav", duration_s=1.0).read_bytes()
+
+    def spy_handler(request: httpx.Request) -> httpx.Response:
+        external_calls.append(f"{request.method} {request.url}")
+        if request.url.host == "api.replicate.com":
+            return httpx.Response(
+                200,
+                json={"id": "pred_clone", "status": "succeeded", "output": "https://replicate.delivery/cloned.wav"},
+            )
+        if str(request.url) == "https://replicate.delivery/cloned.wav":
+            return httpx.Response(200, content=wav_bytes)
+        raise AssertionError(f"Unexpected external call: {request.method} {request.url}")
+
+    real_client_cls = httpx.Client
+
+    class _MockClient(real_client_cls):
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault("transport", httpx.MockTransport(spy_handler))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", _MockClient)
+
+    sample = _audible_wav(tmp_path / "sample.wav", duration_s=3.5)
+    consent_audio = _audible_wav(tmp_path / "consent.wav", duration_s=2.5)
+    sample_id = _upload_ready_audio(client, owner, sample)
+    consent_id = _upload_ready_audio(client, owner, consent_audio)
+
+    # 1. Local consent phrase with omitted external_provider on an ElevenLabs server makes ZERO external calls.
+    local_phrase = client.get(
+        "/v1/voice-studio/consent-phrase", params={"speaker_name": "Sam Owner"}, headers=owner
+    ).json()
+    res_local = client.post(
+        "/v1/voice-studio/voices/clone",
+        json={
+            "name": "Local Only Voice",
+            "sample_upload_id": sample_id,
+            "model_id": "openvoice-v2",
+            "consent_attestation": {
+                "speaker_name": "Sam Owner",
+                "rights_holder": "Sam Owner",
+                "statement": "I authorize local workspace voice cloning.",
+                "is_account_holder": True,
+                "attested": True,
+                "consent_phrase_id": local_phrase["phrase_id"],
+                "recorded_transcript": local_phrase["phrase_text"],
+                "consent_recording_upload_id": consent_id,
+            },
+        },
+        headers=owner,
+    )
+    assert res_local.status_code == 201, res_local.text
+    assert external_calls == []
+    assert "external_provider" not in res_local.json()["provenance"]
+    assert res_local.json()["model_id"] == "openvoice-v2"
+
+    # 2. Local consent phrase cannot be reused for external_provider="elevenlabs" (422), and local model_id is refused.
+    res_mismatch_consent = client.post(
+        "/v1/voice-studio/voices/clone",
+        json={
+            "name": "Bad Consent External",
+            "sample_upload_id": sample_id,
+            "external_provider": "elevenlabs",
+            "consent_attestation": {
+                "speaker_name": "Sam Owner",
+                "rights_holder": "Sam Owner",
+                "statement": "I authorize cloning.",
+                "is_account_holder": True,
+                "attested": True,
+                "consent_phrase_id": local_phrase["phrase_id"],
+                "recorded_transcript": local_phrase["phrase_text"],
+                "consent_recording_upload_id": consent_id,
+            },
+        },
+        headers=owner,
+    )
+    assert res_mismatch_consent.status_code == 422
+    assert external_calls == []
+
+    el_phrase = client.get(
+        "/v1/voice-studio/consent-phrase",
+        params={"speaker_name": "Sam Owner", "external_provider": "elevenlabs"},
+        headers=owner,
+    ).json()
+    res_bad_model = client.post(
+        "/v1/voice-studio/voices/clone",
+        json={
+            "name": "Bad Model External",
+            "sample_upload_id": sample_id,
+            "model_id": "openvoice-v2",
+            "external_provider": "elevenlabs",
+            "consent_attestation": {
+                "speaker_name": "Sam Owner",
+                "rights_holder": "Sam Owner",
+                "statement": "I authorize ElevenLabs cloning.",
+                "is_account_holder": True,
+                "attested": True,
+                "consent_phrase_id": el_phrase["phrase_id"],
+                "recorded_transcript": el_phrase["phrase_text"],
+                "consent_recording_upload_id": consent_id,
+            },
+        },
+        headers=owner,
+    )
+    assert res_bad_model.status_code == 422
+    assert external_calls == []
+
+    # 3. Replicate clone creation fails (503) without VS_REPLICATE_API_TOKEN.
+    rep_phrase = client.get(
+        "/v1/voice-studio/consent-phrase",
+        params={"speaker_name": "Sam Owner", "external_provider": "replicate"},
+        headers=owner,
+    ).json()
+    assert "Replicate" in rep_phrase["phrase_text"]
+    no_rep_cfg = base.model_copy(update={"replicate_api_token": ""})
+    monkeypatch.setattr("video_studio.voice_cloning_api.get_settings", lambda: no_rep_cfg)
+    res_no_tok = client.post(
+        "/v1/voice-studio/voices/clone",
+        json={
+            "name": "Rep No Token",
+            "sample_upload_id": sample_id,
+            "external_provider": "replicate",
+            "consent_attestation": {
+                "speaker_name": "Sam Owner",
+                "rights_holder": "Sam Owner",
+                "statement": "I authorize Replicate cloning.",
+                "is_account_holder": True,
+                "attested": True,
+                "consent_phrase_id": rep_phrase["phrase_id"],
+                "recorded_transcript": rep_phrase["phrase_text"],
+                "consent_recording_upload_id": consent_id,
+            },
+        },
+        headers=owner,
+    )
+    assert res_no_tok.status_code == 503
+
+    # 4. With token, Replicate clone succeeds and records actual engine/license; removing token or altering bytes fails clearly.
+    rep_cfg = base.model_copy(update={"replicate_api_token": "rep-secret"})
+    monkeypatch.setattr("video_studio.voice_cloning_api.get_settings", lambda: rep_cfg)
+    res_rep = client.post(
+        "/v1/voice-studio/voices/clone",
+        json={
+            "name": "Rep Voice",
+            "sample_upload_id": sample_id,
+            "external_provider": "replicate",
+            "consent_attestation": {
+                "speaker_name": "Sam Owner",
+                "rights_holder": "Sam Owner",
+                "statement": "I authorize Replicate cloning.",
+                "is_account_holder": True,
+                "attested": True,
+                "consent_phrase_id": rep_phrase["phrase_id"],
+                "recorded_transcript": rep_phrase["phrase_text"],
+                "consent_recording_upload_id": consent_id,
+            },
+        },
+        headers=owner,
+    )
+    assert res_rep.status_code == 201, res_rep.text
+    rep_body = res_rep.json()
+    assert rep_body["model_id"] == "replicate-chatterbox"
+    assert rep_body["model_license"] == "Commercial API (Replicate; MIT)"
+    rep_vid = rep_body["id"]
+    ref_audio_path = Path(rep_body["provenance"]["external_reference_audio"])
+    assert ref_audio_path.is_file()
+
+    # Removing credentials must fail clearly (503), NEVER silently substitute base speech!
+    monkeypatch.setattr("video_studio.voice_cloning_api.get_settings", lambda: no_rep_cfg)
+    synth_no_tok = client.post(
+        f"/v1/voice-studio/voices/{rep_vid}/synthesize",
+        json={"text": "Should fail without token."},
+        headers=owner,
+    )
+    assert synth_no_tok.status_code == 503
+
+    # Restoring token but tampering with saved custody sample bytes must fail SHA-256 check (503) before any HTTP call.
+    monkeypatch.setattr("video_studio.voice_cloning_api.get_settings", lambda: rep_cfg)
+    calls_before = len(external_calls)
+    ref_audio_path.write_bytes(ref_audio_path.read_bytes() + b"\x00\x01")
+    synth_tampered = client.post(
+        f"/v1/voice-studio/voices/{rep_vid}/synthesize",
+        json={"text": "Should fail on tampered bytes."},
+        headers=owner,
+    )
+    assert synth_tampered.status_code == 503
+    assert len(external_calls) == calls_before

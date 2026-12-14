@@ -187,6 +187,29 @@ BLOCKED_NON_COMMERCIAL_MODELS: dict[str, str] = {
     "tortoise-nc": "Non-commercial license — commercial use prohibited",
 }
 
+EXTERNAL_CLONE_MODELS: dict[str, VoiceModelSpec] = {
+    "elevenlabs": VoiceModelSpec(
+        id="elevenlabs-ivc",
+        name="ElevenLabs Instant Voice Cloning",
+        capabilities=("clone",),
+        license="Commercial API (ElevenLabs)",
+        commercial_use=True,
+        upstream="https://elevenlabs.io/docs/api-reference/voices/add",
+        provider="elevenlabs",
+        notes="Commercial ElevenLabs Instant Voice Cloning API bound to a tenant-private Voice Studio record.",
+    ),
+    "replicate": VoiceModelSpec(
+        id="replicate-chatterbox",
+        name="Replicate Chatterbox Voice Cloning",
+        capabilities=("clone",),
+        license="Commercial API (Replicate; MIT)",
+        commercial_use=True,
+        upstream="https://replicate.com/resemble-ai/chatterbox",
+        provider="replicate",
+        notes="Commercial Replicate API running MIT-licensed Resemble AI Chatterbox with reference-audio custody.",
+    ),
+}
+
 DEFAULT_MODEL_BY_CAPABILITY: dict[VoiceCapability, str] = {
     "clone": "openvoice-v2",
     "design": "kokoro-design",
@@ -234,6 +257,18 @@ CONSENT_PHRASE_TEMPLATE = (
 GENERIC_CONSENT_PHRASE = (
     "I am the account holder and I authorize Video Studio to clone my voice for my private workspace."
 )
+EXTERNAL_CONSENT_PHRASE_TEMPLATE = (
+    "I, {speaker_name}, am the account holder and I authorize Video Studio to send my voice sample to {provider_label} "
+    "and clone my voice for my private workspace."
+)
+GENERIC_EXTERNAL_CONSENT_PHRASE = (
+    "I am the account holder and I authorize Video Studio to send my voice sample to {provider_label} "
+    "and clone my voice for my private workspace."
+)
+_EXTERNAL_PROVIDER_LABELS: dict[str, str] = {
+    "elevenlabs": "ElevenLabs",
+    "replicate": "Replicate",
+}
 _PHRASE_ID_RE = re.compile(r"^vc-consent-[0-9a-f]{16}$")
 
 
@@ -241,23 +276,51 @@ def _normalize_words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
-def build_consent_phrase(signing_secret: str, tenant_id: uuid.UUID, speaker_name: str | None = None) -> dict[str, Any]:
-    """Generate a deterministic, verifiable account-holder consent phrase for `tenant_id`."""
+def build_consent_phrase(
+    signing_secret: str,
+    tenant_id: uuid.UUID,
+    speaker_name: str | None = None,
+    *,
+    external_provider: str | None = None,
+) -> dict[str, Any]:
+    """Generate a deterministic, verifiable account-holder consent phrase for `tenant_id`.
+
+    When `external_provider` (`"elevenlabs"` or `"replicate"`) is specified, the phrase explicitly names the
+    external destination and binds the HMAC challenge ID to that destination.
+    """
+    cleaned_ext = (external_provider or "").strip().lower() or None
+    if cleaned_ext is not None and cleaned_ext not in _EXTERNAL_PROVIDER_LABELS:
+        raise VoicePolicyError(
+            f"unsupported external_provider {external_provider!r}; use 'elevenlabs' or 'replicate'"
+        )
     cleaned_name = " ".join((speaker_name or "").split())[:120]
     if cleaned_name:
         check_no_impersonation(cleaned_name, field="speaker_name")
-        phrase = CONSENT_PHRASE_TEMPLATE.format(speaker_name=cleaned_name)
+        if cleaned_ext is not None:
+            phrase = EXTERNAL_CONSENT_PHRASE_TEMPLATE.format(
+                speaker_name=cleaned_name,
+                provider_label=_EXTERNAL_PROVIDER_LABELS[cleaned_ext],
+            )
+        else:
+            phrase = CONSENT_PHRASE_TEMPLATE.format(speaker_name=cleaned_name)
     else:
-        phrase = GENERIC_CONSENT_PHRASE
+        if cleaned_ext is not None:
+            phrase = GENERIC_EXTERNAL_CONSENT_PHRASE.format(
+                provider_label=_EXTERNAL_PROVIDER_LABELS[cleaned_ext],
+            )
+        else:
+            phrase = GENERIC_CONSENT_PHRASE
+    hmac_payload = f"{tenant_id}:{cleaned_ext}:{phrase.lower()}" if cleaned_ext else f"{tenant_id}:{phrase.lower()}"
     digest = hmac.new(
         (signing_secret or "video-studio-consent").encode("utf-8"),
-        f"{tenant_id}:{phrase.lower()}".encode(),
+        hmac_payload.encode(),
         hashlib.sha256,
     ).hexdigest()[:16]
     return {
         "phrase_id": f"vc-consent-{digest}",
         "phrase_text": phrase,
         "speaker_name": cleaned_name or None,
+        "external_provider": cleaned_ext,
         "policy": (
             "Self-only cloning: only the account holder may clone their own voice. Record yourself speaking "
             "this exact consent phrase, upload the audio via POST /v1/uploads, and pass its upload_id and "
@@ -275,17 +338,24 @@ def verify_consent_phrase_match(
     speaker_name: str,
     phrase_id: str,
     recorded_transcript: str,
+    external_provider: str | None = None,
 ) -> dict[str, Any]:
-    """Verify that `phrase_id` matches this tenant's consent phrase and `recorded_transcript` speaks it."""
+    """Verify that `phrase_id` matches this tenant's consent phrase (and external destination) and was spoken."""
     if not _PHRASE_ID_RE.fullmatch(phrase_id.strip()):
         raise VoicePolicyError("invalid consent_phrase_id; fetch one from GET /v1/voice-studio/consent-phrase first")
-    named = build_consent_phrase(signing_secret, tenant_id, speaker_name)
-    generic = build_consent_phrase(signing_secret, tenant_id, None)
+    cleaned_ext = (external_provider or "").strip().lower() or None
+    named = build_consent_phrase(signing_secret, tenant_id, speaker_name, external_provider=cleaned_ext)
+    generic = build_consent_phrase(signing_secret, tenant_id, None, external_provider=cleaned_ext)
     if phrase_id == named["phrase_id"]:
         expected_phrase = named["phrase_text"]
     elif phrase_id == generic["phrase_id"]:
         expected_phrase = generic["phrase_text"]
     else:
+        if cleaned_ext is not None:
+            raise VoicePolicyError(
+                f"consent_phrase_id is not bound to external_provider={cleaned_ext!r}; "
+                f"request a destination-specific phrase from GET /v1/voice-studio/consent-phrase?external_provider={cleaned_ext}"
+            )
         raise VoicePolicyError(
             "consent_phrase_id does not match this account's issued consent phrase; "
             "request a fresh phrase from GET /v1/voice-studio/consent-phrase"
@@ -294,6 +364,8 @@ def verify_consent_phrase_match(
     expected_words = set(_normalize_words(expected_phrase))
     spoken_words = set(_normalize_words(recorded_transcript))
     required_keywords = {"account", "holder", "authorize", "clone", "voice"}
+    if cleaned_ext is not None:
+        required_keywords.add(cleaned_ext)
     missing_keywords = sorted(required_keywords - spoken_words)
     overlap = len(expected_words & spoken_words) / max(1, len(expected_words))
     if missing_keywords or overlap < 0.70:
@@ -306,6 +378,7 @@ def verify_consent_phrase_match(
         "expected_phrase": expected_phrase,
         "recorded_transcript": " ".join(recorded_transcript.split()),
         "match_ratio": round(overlap, 4),
+        "external_provider": cleaned_ext,
     }
 
 
@@ -982,9 +1055,9 @@ def clone_voice_on_provider(
     import httpx
 
     cleaned_provider = (provider or "").strip().lower()
-    if cleaned_provider not in ("elevenlabs", "replicate", "local"):
+    if cleaned_provider not in ("elevenlabs", "replicate"):
         raise VoicePolicyError(
-            f"unsupported voice cloning provider {provider!r}; use 'elevenlabs', 'replicate', or 'local'"
+            f"unsupported external voice cloning provider {provider!r}; use 'elevenlabs' or 'replicate'"
         )
     cleaned_name = " ".join((name or "").split())[:120]
     if not cleaned_name:
@@ -1017,8 +1090,10 @@ def clone_voice_on_provider(
 
     sample_hashes = [info["sha256"] for _, info in validated_samples]
 
-    if cleaned_provider in ("replicate", "local"):
-        voice_id = f"{cleaned_provider}_clone_{uuid.uuid4().hex[:12]}"
+    if cleaned_provider == "replicate":
+        if not (api_key and api_key.strip()) and client is None:
+            raise ProviderError("voice cloning: VS_REPLICATE_API_TOKEN is not set", retryable=False)
+        voice_id = f"replicate_clone_{uuid.uuid4().hex[:12]}"
         stored_refs: list[str] = []
         if custody_dir is not None:
             try:
@@ -1044,7 +1119,7 @@ def clone_voice_on_provider(
             "voice_id": voice_id,
             "name": cleaned_name,
             "description": description,
-            "provider": cleaned_provider,
+            "provider": "replicate",
             "remote_managed": False,
             "reference_audio": stored_refs[0],
             "reference_samples": stored_refs,
@@ -1257,7 +1332,11 @@ def synthesize_custom_voice_to_path(
     """Synthesize `text` into a watermarked, metadata-tagged WAV for `row`."""
     if not text.strip():
         raise ProviderError("voice-studio: refusing to synthesize empty text", retryable=False)
-    model = COMMERCIAL_MODELS.get(row.model_id) or COMMERCIAL_MODELS[DEFAULT_MODEL_BY_CAPABILITY["design"]]
+    model = (
+        COMMERCIAL_MODELS.get(row.model_id)
+        or next((m for m in EXTERNAL_CLONE_MODELS.values() if m.id == row.model_id), None)
+        or COMMERCIAL_MODELS[DEFAULT_MODEL_BY_CAPABILITY["design"]]
+    )
     spec = row.design_spec or {}
     pitch_semitones = float(spec.get("pitch_semitones", 0.0))
     base_pace = float(spec.get("pace", 1.0))
@@ -1274,46 +1353,106 @@ def synthesize_custom_voice_to_path(
         ext_provider = prov.get("external_provider")
         ext_voice_id = prov.get("external_voice_id")
 
-        if row.voicebox_profile_id and db is not None:
+        if row.voicebox_profile_id:
+            if db is None:
+                raise ProviderError("voice-studio: voicebox connection requires database session", retryable=False)
             conn = voicebox.get_connection(db, row.tenant_id)
-            if conn is not None:
-                vb_tts = voicebox.tts_for_job(
-                    settings, row.tenant_id, f"{voicebox.PREFIX}{row.voicebox_profile_id}", effective_speed
+            if conn is None:
+                raise ProviderError(
+                    "voice-studio: tenant Voicebox connection is not configured for this voice",
+                    retryable=False,
                 )
-                vb_tts.synthesize(text, raw_wav)
-                used_external_engine = True
-        if not used_external_engine and ext_provider == "elevenlabs" and isinstance(ext_voice_id, str) and ext_voice_id:
-            if settings.elevenlabs_api_key:
-                from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
-
-                el_tts = ElevenLabsTTS(
-                    settings.elevenlabs_api_key,
-                    voice_id=ext_voice_id,
-                    model=settings.elevenlabs_tts_model,
-                    speed=effective_speed,
+            vb_tts = voicebox.tts_for_job(
+                settings, row.tenant_id, f"{voicebox.PREFIX}{row.voicebox_profile_id}", effective_speed
+            )
+            vb_tts.synthesize(text, raw_wav)
+            used_external_engine = True
+        elif ext_provider == "elevenlabs":
+            if not isinstance(ext_voice_id, str) or not ext_voice_id.strip():
+                raise ProviderError(
+                    "voice-studio: cloned ElevenLabs voice record is missing external_voice_id",
+                    retryable=False,
                 )
-                el_tts.synthesize(text, raw_wav)
-                used_external_engine = True
-        if (
-            not used_external_engine
-            and ext_provider == "replicate"
-            and isinstance(prov.get("external_reference_audio"), str)
-            and settings.replicate_api_token
-        ):
-            ref_audio = Path(prov["external_reference_audio"])
-            if ref_audio.is_file() and not ref_audio.is_symlink():
-                from video_studio.providers.hosted_tts import ReplicateTTS
+            if not settings.elevenlabs_api_key:
+                raise ProviderError(
+                    "voice-studio: VS_ELEVENLABS_API_KEY is not configured for this cloned voice",
+                    retryable=False,
+                )
+            from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
 
-                consent_meta = row.consent_attestation if isinstance(row.consent_attestation, dict) else {}
-                rep_consent = {
-                    "who": str(consent_meta.get("speaker_name") or row.name),
-                    "when": str(consent_meta.get("attested_at") or datetime.now(UTC).isoformat()),
-                    "scope": f"voice_studio:{row.tenant_id}",
-                    "confirmed": True,
-                }
-                rep_tts = ReplicateTTS(settings.replicate_api_token, model="chatterbox", speed=effective_speed)
-                rep_tts.clone_and_speak(text, ref_audio, raw_wav, consent_attestation=rep_consent)
-                used_external_engine = True
+            el_tts = ElevenLabsTTS(
+                settings.elevenlabs_api_key,
+                voice_id=ext_voice_id,
+                model=settings.elevenlabs_tts_model,
+                speed=effective_speed,
+            )
+            el_tts.synthesize(text, raw_wav)
+            used_external_engine = True
+        elif ext_provider == "replicate":
+            if not settings.replicate_api_token:
+                raise ProviderError(
+                    "voice-studio: VS_REPLICATE_API_TOKEN is not configured for this cloned voice",
+                    retryable=False,
+                )
+            raw_ref = prov.get("external_reference_audio")
+            if not isinstance(raw_ref, str) or not raw_ref.strip():
+                raise ProviderError(
+                    "voice-studio: cloned Replicate voice record is missing external_reference_audio",
+                    retryable=False,
+                )
+            custody_root = voice_dir(settings.data_dir, row.tenant_id, row.id) / "custody"
+            saved_hashes = prov.get("external_sample_sha256s")
+            expected_sha = (
+                str(saved_hashes[0])
+                if isinstance(saved_hashes, list) and saved_hashes and isinstance(saved_hashes[0], str)
+                else (row.sample_sha256 or None)
+            )
+            if not expected_sha:
+                raise ProviderError(
+                    "voice-studio: cloned Replicate voice record is missing expected sample digest",
+                    retryable=False,
+                )
+            try:
+                ref_audio = require_regular_file(
+                    raw_ref,
+                    allowed_root=custody_root,
+                    label="cloned voice reference audio",
+                )
+            except PathGuardError as exc:
+                raise ProviderError(
+                    f"voice-studio: cloned voice reference sample failed custody check: {exc}",
+                    retryable=False,
+                ) from exc
+            actual_sha = hashlib.sha256(ref_audio.read_bytes()).hexdigest()
+            if actual_sha != expected_sha:
+                raise ProviderError(
+                    "voice-studio: cloned voice reference sample failed SHA-256 integrity check",
+                    retryable=False,
+                )
+            from video_studio.providers.hosted_tts import ReplicateTTS
+
+            consent_meta = row.consent_attestation if isinstance(row.consent_attestation, dict) else {}
+            rep_consent = {
+                "who": str(consent_meta.get("speaker_name") or row.name),
+                "when": str(consent_meta.get("attested_at") or datetime.now(UTC).isoformat()),
+                "scope": f"voice_studio:{row.tenant_id}",
+                "confirmed": True,
+            }
+            rep_tts = ReplicateTTS(settings.replicate_api_token, model="chatterbox", speed=effective_speed)
+            rep_tts.clone_and_speak(
+                text,
+                ref_audio,
+                raw_wav,
+                consent_attestation=rep_consent,
+                allowed_root=custody_root,
+                expected_sha256=expected_sha,
+            )
+            used_external_engine = True
+        elif ext_provider is not None:
+            raise ProviderError(
+                f"voice-studio: unsupported external_provider {ext_provider!r} on custom voice record",
+                retryable=False,
+            )
         if not used_external_engine:
             _synthesize_base_speech_wav(text, raw_wav, language=row.language, speed=1.0)
         shape_and_watermark_wav(
