@@ -1,0 +1,206 @@
+"""Tests for G80 (paired emoji + SFX detection & mixing) and G81 (one-command local enhance)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+from video_studio import cli, film_sfx
+from video_studio.emoji_sfx import (
+    detect_paired_cues,
+    enhance_video_emoji_sfx,
+    render_emoji_overlay_png,
+)
+from video_studio.local_enhance import LocalEnhanceOptions, run_local_enhance
+from video_studio.render import probe
+
+
+def _make_sample_mp4(
+    path: Path,
+    *,
+    duration_s: float = 3.0,
+    width: int = 1080,
+    height: int = 1920,
+    with_audio: bool = True,
+) -> Path:
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+    cmd = [
+        ffmpeg,
+        "-hide_banner",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        f"color=c=0x162447:s={width}x{height}:r=30:d={duration_s}",
+    ]
+    if with_audio:
+        cmd += [
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:sample_rate=44100:duration={duration_s}",
+        ]
+    cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+    if with_audio:
+        cmd += ["-c:a", "aac", "-b:a", "128k"]
+    else:
+        cmd += ["-an"]
+    cmd += ["-f", "mp4", str(path)]
+    subprocess.run(cmd, check=True, capture_output=True, timeout=30)
+    return path
+
+
+def test_aividio_sfx_aliases_and_synthesis() -> None:
+    assert film_sfx.normalize_sfx_name("emphasis") == "ding"
+    assert film_sfx.normalize_sfx_name("transition") == "whoosh"
+    assert film_sfx.normalize_sfx_name("reveal") == "riser"
+    assert film_sfx.normalize_sfx_name("typing") == "typewriter"
+    assert film_sfx.normalize_sfx_name("cash_register") == "cash"
+    for cue in ("ding", "success", "fail", "cash"):
+        samples = film_sfx.synthesize_sfx(cue)
+        assert len(samples) > 1000
+        assert float(abs(samples).max()) > 0.25
+
+
+def test_detect_paired_cues_independent_switches_and_cooldowns() -> None:
+    words = [
+        {"word": "Here", "start": 0.1, "end": 0.3},
+        {"word": "is", "start": 0.3, "end": 0.5},
+        {"word": "the", "start": 0.5, "end": 0.7},
+        {"word": "money", "start": 0.8, "end": 1.2},  # paired: icon=money + sfx=cash
+        {"word": "money", "start": 1.5, "end": 1.8},  # within cooldown -> skipped for both
+        {"word": "secret", "start": 2.0, "end": 2.4},  # paired: icon=question + sfx=reveal
+        {"word": "however", "start": 2.6, "end": 3.0},  # sfx-only: transition
+        {"word": "fire!", "start": 3.2, "end": 3.6},  # emoji-only: flame
+        {"word": "money", "start": 5.2, "end": 5.6},  # past both cooldowns -> fires again
+    ]
+
+    both = detect_paired_cues(words, emojis=True, sfx=True)
+    assert len(both.emoji_cues) == 4
+    assert len(both.sfx_cues) == 4
+    assert both.paired_count >= 3
+    assert [c.position for c in both.emoji_cues[:3]] == ["top-right", "top-left", "center"]
+
+    emoji_only = detect_paired_cues(words, emojis=True, sfx=False)
+    assert len(emoji_only.emoji_cues) == 4
+    assert len(emoji_only.sfx_cues) == 0
+
+    sfx_only = detect_paired_cues(words, emojis=False, sfx=True)
+    assert len(sfx_only.emoji_cues) == 0
+    assert len(sfx_only.sfx_cues) == 4
+
+    neither = detect_paired_cues(words, emojis=False, sfx=False)
+    assert len(neither.emoji_cues) == 0 and len(neither.sfx_cues) == 0
+
+    capped = detect_paired_cues(words, emojis=True, sfx=True, max_emojis=1, max_sfx=2)
+    assert len(capped.emoji_cues) == 1
+    assert len(capped.sfx_cues) == 2
+
+
+def test_enhance_video_emoji_sfx_renders_verified_9x16_mp4(tmp_path: Path) -> None:
+    src = _make_sample_mp4(tmp_path / "source_9x16.mp4", duration_s=3.0, width=1080, height=1920)
+    words = [
+        {"word": "Make", "start": 0.2, "end": 0.5},
+        {"word": "money", "start": 0.6, "end": 1.0},
+        {"word": "fast", "start": 1.4, "end": 1.8},
+        {"word": "win", "start": 2.0, "end": 2.4},
+    ]
+
+    # Single badge PNG check
+    plan = detect_paired_cues(words)
+    badge_png = render_emoji_overlay_png(plan.emoji_cues[0], 1080, 1920, tmp_path / "badge.png")
+    assert badge_png.is_file()
+
+    # Full paired emojis + SFX render
+    out_both = tmp_path / "out_both.mp4"
+    res = enhance_video_emoji_sfx(src, words, out_both, emojis=True, sfx=True)
+    assert out_both.is_file()
+    assert res.width == 1080
+    assert res.height == 1920
+    assert res.has_audio is True
+    assert res.applied_emojis >= 2
+    assert res.applied_sfx >= 2
+    assert res.duration_ms >= 2600
+
+    # Verify via ffprobe directly
+    info = probe(out_both)
+    vstream = next(s for s in info["streams"] if s["codec_type"] == "video")
+    astream = next(s for s in info["streams"] if s["codec_type"] == "audio")
+    assert int(vstream["width"]) == 1080
+    assert int(vstream["height"]) == 1920
+    assert astream["codec_name"] == "aac"
+
+    # SFX-only switch works independently (stream-copies video, mixes audio)
+    out_sfx = tmp_path / "out_sfx_only.mp4"
+    res_sfx = enhance_video_emoji_sfx(src, words, out_sfx, emojis=False, sfx=True)
+    assert out_sfx.is_file()
+    assert res_sfx.applied_emojis == 0
+    assert res_sfx.applied_sfx >= 2
+
+
+def test_local_enhance_pipeline_and_cli(tmp_path: Path) -> None:
+    src = _make_sample_mp4(tmp_path / "talk_9x16.mp4", duration_s=3.0, width=1080, height=1920)
+    ts_file = tmp_path / "words.json"
+    ts_file.write_text(
+        json.dumps(
+            {
+                "words": [
+                    {"word": "Um", "start": 0.1, "end": 0.35},
+                    {"word": "this", "start": 0.4, "end": 0.7},
+                    {"word": "money", "start": 0.8, "end": 1.3},
+                    {"word": "secret", "start": 1.4, "end": 1.9},
+                    {"word": "works", "start": 2.0, "end": 2.6},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    out_direct = tmp_path / "enhanced_direct.mp4"
+    res = run_local_enhance(
+        src,
+        out_direct,
+        options=LocalEnhanceOptions(
+            silence_pace="normal",
+            remove_silences=False,
+            remove_fillers=True,
+            zoom=True,
+            zoom_style="smooth",
+            style="tiktok",
+            aspect="9:16",
+            emojis=True,
+            sfx=True,
+        ),
+        timestamps=ts_file,
+    )
+    assert out_direct.is_file()
+    assert res.width == 1080
+    assert res.height == 1920
+    assert res.has_audio is True
+    assert res.duration_ms >= 1500
+    assert res.emoji_sfx_result is not None
+    assert res.emoji_sfx_result.applied_emojis >= 1
+    assert res.emoji_sfx_result.applied_sfx >= 1
+
+    # Exercise CLI entrypoint `video-studio enhance`
+    out_cli = tmp_path / "enhanced_cli.mp4"
+    rc = cli.main(
+        [
+            "enhance",
+            str(src),
+            "-o",
+            str(out_cli),
+            "-t",
+            str(ts_file),
+            "--no-silences",
+            "--aspect",
+            "9:16",
+            "--style",
+            "bold_centered",
+        ]
+    )
+    assert rc == 0
+    assert out_cli.is_file()
