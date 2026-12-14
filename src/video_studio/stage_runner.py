@@ -1,0 +1,371 @@
+"""Single-stage execution, legacy job-type mapping, and file-verified pipeline resume (G21).
+
+Maps legacy Aividio job types (`script_only`, `tts_only`, `video_only`, `thumbnail_only`,
+`upload_only`, `clip_from_source`, `full_pipeline`) to explicit Video Studio production stages,
+persists atomic checkpoints with SHA-256 artifact digests after every stage, and resumes
+failed runs safely without repeating completed work or crossing job/channel boundaries.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import tempfile
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+CHECKPOINT_FILENAME = "stage_checkpoint.json"
+
+
+class StageExecutionError(RuntimeError):
+    """Raised when a production stage fails; carries the stage name and underlying error."""
+
+    def __init__(self, stage: str, original: Exception) -> None:
+        self.stage = stage
+        self.original = original
+        super().__init__(f"Production stage {stage!r} failed: {original}")
+
+
+class StageCheckpointError(ValueError):
+    """Raised when a saved checkpoint is missing, tampered, or belongs to a different job/channel."""
+
+
+@dataclass(frozen=True)
+class StagePlan:
+    job_type: str
+    stages: tuple[str, ...]
+    director_stages: tuple[str, ...]
+    description: str
+    upload_only: bool = False
+    requires_approval: bool = False
+    private_only: bool = False
+
+
+# Explicit mapping from legacy Aividio JobType values to Video Studio stage sequences.
+LEGACY_JOB_TYPE_MAP: dict[str, StagePlan] = {
+    "full_pipeline": StagePlan(
+        job_type="full_pipeline",
+        stages=("script", "narration", "captions", "music", "media", "timeline", "render", "thumbnail"),
+        director_stages=(
+            "brief",
+            "research",
+            "angle",
+            "outline",
+            "script",
+            "critic",
+            "verify",
+            "shots",
+            "assets",
+            "vision",
+            "voice",
+            "timing",
+            "assembly",
+            "final_qa",
+            "publish",
+        ),
+        description="Full topic-to-video render without automatic public upload.",
+    ),
+    "script_only": StagePlan(
+        job_type="script_only",
+        stages=("script",),
+        director_stages=("brief", "research", "angle", "outline", "script", "critic", "verify"),
+        description="Generate and validate the script artifact only.",
+    ),
+    "tts_only": StagePlan(
+        job_type="tts_only",
+        stages=("narration",),
+        director_stages=("voice",),
+        description="Synthesize narration audio from an existing saved script.",
+    ),
+    "video_only": StagePlan(
+        job_type="video_only",
+        stages=("media", "timeline", "render"),
+        director_stages=("shots", "assets", "vision", "assembly", "final_qa"),
+        description="Source visuals, build timeline, and render MP4 from saved script and narration.",
+    ),
+    "thumbnail_only": StagePlan(
+        job_type="thumbnail_only",
+        stages=("thumbnail",),
+        director_stages=("publish",),
+        description="Generate thumbnail artwork from saved script/render metadata.",
+    ),
+    "upload_only": StagePlan(
+        job_type="upload_only",
+        stages=("upload",),
+        director_stages=("publish",),
+        description="Upload an existing verified render (private by default, explicit release approval required).",
+        upload_only=True,
+        requires_approval=True,
+        private_only=True,
+    ),
+    "clip_from_source": StagePlan(
+        job_type="clip_from_source",
+        stages=("clip_source",),
+        director_stages=(),
+        description="Extract highlight Shorts clips from an existing owned source video.",
+    ),
+}
+
+# Prerequisite artifact keys required before running a downstream stage standalone or on resume.
+STAGE_PREREQUISITES: dict[str, tuple[str, ...]] = {
+    "narration": ("script_path",),
+    "captions": ("narration_path",),
+    "media": ("script_path",),
+    "timeline": ("script_path", "narration_path"),
+    "render": ("timeline_path",),
+    "upload": ("video_path",),
+    "clip_source": ("clip_source_path",),
+}
+
+
+def resolve_job_type_plan(job_type: str) -> StagePlan:
+    """Resolve a legacy Aividio or Video Studio job type to an explicit `StagePlan`."""
+    key = (job_type or "").strip().lower()
+    plan = LEGACY_JOB_TYPE_MAP.get(key)
+    if plan is None:
+        valid = ", ".join(sorted(LEGACY_JOB_TYPE_MAP))
+        raise ValueError(f"unknown job_type {job_type!r}; supported: {valid}")
+    return plan
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+@dataclass
+class StageContext:
+    """Mutable stage execution state persisted atomically after every stage."""
+
+    job_id: str
+    work_dir: Path
+    topic: str = ""
+    channel_id: str | None = None
+    artifacts: dict[str, str] = field(default_factory=dict)  # artifact_key -> relative or absolute path
+    artifact_digests: dict[str, str] = field(default_factory=dict)  # artifact_key -> sha256
+    metadata: dict[str, Any] = field(default_factory=dict)
+    completed_stages: list[str] = field(default_factory=list)
+    current_stage: str = ""
+    failed_stage: str | None = None
+    error_detail: str | None = None
+
+    def checkpoint_path(self) -> Path:
+        return Path(self.work_dir) / CHECKPOINT_FILENAME
+
+    def record_artifact(self, key: str, path: Path) -> Path:
+        resolved = Path(path)
+        if not resolved.is_file():
+            raise StageCheckpointError(f"artifact {key!r} does not exist at {resolved}")
+        self.artifacts[key] = str(resolved)
+        self.artifact_digests[key] = _sha256_file(resolved)
+        return resolved
+
+    def artifact_path(self, key: str) -> Path | None:
+        raw = self.artifacts.get(key)
+        return Path(raw) if raw else None
+
+    def save(self) -> Path:
+        target = self.checkpoint_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "version": 1,
+            "job_id": self.job_id,
+            "channel_id": self.channel_id,
+            "topic": self.topic,
+            "artifacts": dict(self.artifacts),
+            "artifact_digests": dict(self.artifact_digests),
+            "metadata": dict(self.metadata),
+            "completed_stages": list(self.completed_stages),
+            "current_stage": self.current_stage,
+            "failed_stage": self.failed_stage,
+            "error_detail": self.error_detail,
+        }
+        fd, tmp_name = tempfile.mkstemp(prefix=".stage-ckpt-", suffix=".json", dir=target.parent)
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2, sort_keys=True)
+                fh.write("\n")
+            os.replace(tmp, target)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return target
+
+    def restore(self, *, verify_digests: bool = True) -> None:
+        """Load saved checkpoint progress, rejecting cross-job, cross-channel, or tampered files."""
+        target = self.checkpoint_path()
+        if not target.is_file():
+            raise StageCheckpointError(f"no saved checkpoint found at {target}")
+        try:
+            data = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise StageCheckpointError(f"checkpoint at {target} is unreadable") from exc
+
+        if data.get("job_id") != self.job_id:
+            raise StageCheckpointError("checkpoint belongs to a different job_id")
+        if data.get("channel_id") not in (None, self.channel_id):
+            raise StageCheckpointError("checkpoint belongs to a different channel_id")
+
+        saved_artifacts = data.get("artifacts") or {}
+        saved_digests = data.get("artifact_digests") or {}
+        if verify_digests:
+            for key, raw_path in saved_artifacts.items():
+                p = Path(raw_path)
+                if not p.is_file():
+                    raise StageCheckpointError(f"saved artifact {key!r} is missing at {p}")
+                expected = saved_digests.get(key)
+                if expected and _sha256_file(p) != expected:
+                    raise StageCheckpointError(f"saved artifact {key!r} failed SHA-256 verification")
+
+        self.artifacts = dict(saved_artifacts)
+        self.artifact_digests = dict(saved_digests)
+        self.metadata = dict(data.get("metadata") or {})
+        self.completed_stages = list(data.get("completed_stages") or [])
+        self.current_stage = str(data.get("current_stage") or "")
+        self.failed_stage = data.get("failed_stage")
+        self.error_detail = data.get("error_detail")
+
+
+StageHandler = Callable[[StageContext], None]
+
+
+@dataclass(frozen=True)
+class StageRunSummary:
+    job_id: str
+    job_type: str
+    executed_stages: tuple[str, ...]
+    skipped_stages: tuple[str, ...]
+    completed_stages: tuple[str, ...]
+    durations_s: dict[str, float]
+    checkpoint_path: Path
+
+
+class StageRunner:
+    """Runs one named production stage or a full/resumed job-type plan with checkpoint recovery."""
+
+    def __init__(self, handlers: Mapping[str, StageHandler]) -> None:
+        self._handlers = dict(handlers)
+
+    def _check_prerequisites(self, stage: str, context: StageContext) -> None:
+        for req in STAGE_PREREQUISITES.get(stage, ()):
+            path = context.artifact_path(req)
+            if path is None or not path.is_file():
+                raise StageCheckpointError(f"stage {stage!r} requires saved artifact {req!r}, which is missing")
+
+    def run_stage(
+        self,
+        stage_name: str,
+        context: StageContext,
+        *,
+        restore_first: bool = False,
+        check_prerequisites: bool = True,
+    ) -> StageRunSummary:
+        """Execute exactly one named production stage and persist the checkpoint."""
+        if stage_name not in self._handlers:
+            raise ValueError(f"unknown production stage {stage_name!r}; registered: {sorted(self._handlers)}")
+        Path(context.work_dir).mkdir(parents=True, exist_ok=True)
+        if restore_first and context.checkpoint_path().is_file():
+            context.restore(verify_digests=True)
+        if check_prerequisites:
+            self._check_prerequisites(stage_name, context)
+
+        context.current_stage = stage_name
+        context.failed_stage = None
+        context.error_detail = None
+        t0 = time.monotonic()
+        try:
+            self._handlers[stage_name](context)
+        except Exception as exc:
+            context.failed_stage = stage_name
+            context.error_detail = str(exc)
+            context.save()
+            raise StageExecutionError(stage_name, exc) from exc
+
+        elapsed = round(time.monotonic() - t0, 4)
+        if stage_name not in context.completed_stages:
+            context.completed_stages.append(stage_name)
+        ckpt = context.save()
+        return StageRunSummary(
+            job_id=context.job_id,
+            job_type=f"stage:{stage_name}",
+            executed_stages=(stage_name,),
+            skipped_stages=(),
+            completed_stages=tuple(context.completed_stages),
+            durations_s={stage_name: elapsed},
+            checkpoint_path=ckpt,
+        )
+
+    def run_plan(
+        self,
+        job_type: str,
+        context: StageContext,
+        *,
+        start_from: str | None = None,
+        resume: bool = False,
+    ) -> StageRunSummary:
+        """Execute a job-type plan, optionally resuming from `start_from` or saved failure checkpoint."""
+        plan = resolve_job_type_plan(job_type)
+        stages = list(plan.stages)
+        Path(context.work_dir).mkdir(parents=True, exist_ok=True)
+
+        if resume or start_from is not None:
+            if context.checkpoint_path().is_file():
+                context.restore(verify_digests=True)
+            elif start_from is not None and start_from != stages[0]:
+                # Allow caller-provided pre-populated artifacts in context even without a prior checkpoint file.
+                pass
+
+        if start_from is not None:
+            if start_from not in stages:
+                raise ValueError(f"stage {start_from!r} is not part of job_type {job_type!r} ({stages})")
+            start_idx = stages.index(start_from)
+        elif resume and context.failed_stage in stages:
+            start_idx = stages.index(context.failed_stage)
+        elif resume:
+            remaining = [i for i, s in enumerate(stages) if s not in context.completed_stages]
+            start_idx = remaining[0] if remaining else len(stages)
+        else:
+            start_idx = 0
+
+        skipped: list[str] = list(stages[:start_idx])
+        executed: list[str] = []
+        durations: dict[str, float] = {}
+
+        for stage_name in stages[start_idx:]:
+            if stage_name not in self._handlers:
+                raise ValueError(f"no handler registered for stage {stage_name!r}")
+            self._check_prerequisites(stage_name, context)
+            context.current_stage = stage_name
+            context.failed_stage = None
+            context.error_detail = None
+            t0 = time.monotonic()
+            try:
+                self._handlers[stage_name](context)
+            except Exception as exc:
+                context.failed_stage = stage_name
+                context.error_detail = str(exc)
+                context.save()
+                raise StageExecutionError(stage_name, exc) from exc
+            durations[stage_name] = round(time.monotonic() - t0, 4)
+            executed.append(stage_name)
+            if stage_name not in context.completed_stages:
+                context.completed_stages.append(stage_name)
+            context.save()
+
+        ckpt = context.save()
+        return StageRunSummary(
+            job_id=context.job_id,
+            job_type=plan.job_type,
+            executed_stages=tuple(executed),
+            skipped_stages=tuple(skipped),
+            completed_stages=tuple(context.completed_stages),
+            durations_s=durations,
+            checkpoint_path=ckpt,
+        )
