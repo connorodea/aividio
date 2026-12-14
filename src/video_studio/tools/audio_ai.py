@@ -42,12 +42,19 @@ from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.providers.base import ProviderError, TTSProvider
 from video_studio.providers.deepgram_tts import DEFAULT_MODEL as DEEPGRAM_TTS_DEFAULT_MODEL
 from video_studio.providers.deepgram_tts import DeepgramTTS
+from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
 from video_studio.providers.fal import FalClient
 from video_studio.providers.fish_audio_tts import MODELS as FISH_TTS_MODELS
-from video_studio.providers.fish_audio_tts import FishAudioTTS
+from video_studio.providers.fish_audio_tts import FishAudioTTS, resolve_fish_voice
+from video_studio.providers.hosted_tts import FalTTS, ReplicateTTS
 from video_studio.providers.kokoro_proc import KokoroProcessTTS
 from video_studio.providers.offline import EspeakTTS
+from video_studio.providers.openai_tts import OpenAITTS
 from video_studio.providers.replicate import ReplicateClient
+from video_studio.providers.replicate_whisper import (
+    DEFAULT_REPLICATE_WHISPER_MODEL,
+    ReplicateWhisperAligner,
+)
 from video_studio.render import RenderError, _ffmpeg
 from video_studio.render import probe as render_probe
 from video_studio.studio import transcript as studio_transcript
@@ -759,7 +766,7 @@ class TranscribeTool(Tool):
         "properties": {
             "backend": {
                 "type": "string",
-                "enum": ["auto", "deepgram", "whisper"],
+                "enum": ["auto", "deepgram", "whisper", "replicate"],
                 "default": "auto",
             },
             "formats": {
@@ -777,9 +784,11 @@ class TranscribeTool(Tool):
             },
             "model": {
                 "type": ["string", "null"],
-                "maxLength": 64,
+                "maxLength": 200,
                 "default": None,
-                "description": "Model name (e.g. 'nova-3' for Deepgram or 'base'/'small' for Whisper).",
+                "description": (
+                    "Model name (e.g. 'nova-3' for Deepgram, 'base'/'small' for Whisper, or Replicate slug)."
+                ),
             },
             "diarize": {
                 "type": "boolean",
@@ -812,10 +821,14 @@ class TranscribeTool(Tool):
             self._http_client is not None
             or self._whisper_model_factory is not None
             or settings.deepgram_api_key
+            or settings.replicate_api_token
             or asr_available()
         ):
             return True, ""
-        return False, "requires VS_DEEPGRAM_API_KEY or optional 'asr' extra (faster-whisper)"
+        return (
+            False,
+            "requires VS_DEEPGRAM_API_KEY, VS_REPLICATE_API_TOKEN, or optional 'asr' extra (faster-whisper)",
+        )
 
     def validate(self, inputs: dict[str, Path], params: dict[str, Any]) -> None:
         errors: list[dict[str, str]] = []
@@ -823,7 +836,7 @@ class TranscribeTool(Tool):
         if not isinstance(params, dict):
             raise ToolInputError([{"path": "params", "message": "must be a JSON object"}])
         _check_unknown_params(params, self.params_schema, errors)
-        _validate_enum(params, "backend", ("auto", "deepgram", "whisper"), errors)
+        _validate_enum(params, "backend", ("auto", "deepgram", "whisper", "replicate"), errors)
         _validate_bool(params, "diarize", errors)
 
         if "formats" in params and params["formats"] is not None:
@@ -850,8 +863,8 @@ class TranscribeTool(Tool):
             errors.append({"path": "params.language", "message": "must be a 2-3 letter lowercase ISO language code"})
 
         model = params.get("model")
-        if model is not None and (not isinstance(model, str) or not model.strip() or len(model) > 64):
-            errors.append({"path": "params.model", "message": "must be a non-empty string up to 64 characters"})
+        if model is not None and (not isinstance(model, str) or not model.strip() or len(model) > 200):
+            errors.append({"path": "params.model", "message": "must be a non-empty string up to 200 characters"})
 
         prompt = params.get("initial_prompt")
         if prompt is not None and (not isinstance(prompt, str) or len(prompt) > 500):
@@ -869,13 +882,20 @@ class TranscribeTool(Tool):
             if self._whisper_model_factory is None and not asr_available():
                 raise ProviderError("transcribe: faster-whisper ('asr' extra) is not installed", retryable=False)
             return "whisper"
-        # auto: prefer Deepgram when configured (or injected HTTP client), else local faster-whisper.
+        if requested == "replicate":
+            if not settings.replicate_api_token and self._http_client is None:
+                raise ProviderError("transcribe: VS_REPLICATE_API_TOKEN is not set", retryable=False)
+            return "replicate"
+        # auto: prefer Deepgram when configured (or injected HTTP client), else local faster-whisper, else Replicate.
         if settings.deepgram_api_key or (self._http_client is not None and self._whisper_model_factory is None):
             return "deepgram"
         if self._whisper_model_factory is not None or asr_available():
             return "whisper"
+        if settings.replicate_api_token:
+            return "replicate"
         raise ProviderError(
-            "transcribe: no backend available (set VS_DEEPGRAM_API_KEY or install the 'asr' extra)",
+            "transcribe: no backend available (set VS_DEEPGRAM_API_KEY, VS_REPLICATE_API_TOKEN, "
+            "or install the 'asr' extra)",
             retryable=False,
         )
 
@@ -1002,6 +1022,7 @@ class TranscribeTool(Tool):
         initial_prompt = params.get("initial_prompt")
         src_path = Path(inputs["audio"])
 
+        cost_estimate: dict[str, Any] | None = None
         if backend == "deepgram":
             model = params.get("model") or DEEPGRAM_STT_DEFAULT_MODEL
             transcript = self._transcribe_deepgram(
@@ -1010,6 +1031,29 @@ class TranscribeTool(Tool):
                 model=model,
                 language=language,
                 diarize=diarize,
+            )
+        elif backend == "replicate":
+            model = params.get("model") or settings.replicate_whisper_model or DEFAULT_REPLICATE_WHISPER_MODEL
+            rep_client = (
+                ReplicateClient(
+                    settings.replicate_api_token or "test-key", client=self._http_client, poll_interval_s=0.0
+                )
+                if self._http_client is not None
+                else None
+            )
+            aligner = ReplicateWhisperAligner(
+                settings.replicate_api_token or "test-key",
+                model=model,
+                client=rep_client,
+            )
+            duration_ms = _probe_duration_ms(src_path)
+            cost_estimate = aligner.estimate_cost(duration_ms / 1000.0 if duration_ms > 0 else None).to_dict()
+            aligned_words = aligner.words(src_path, language=language)
+            transcript = studio_transcript.Transcript(
+                words=tuple(eo.Word(w.text, w.start_ms, w.end_ms) for w in aligned_words),
+                language=aligner.language or language,
+                model=model,
+                speaker_labels=None,
             )
         else:
             model = params.get("model") or settings.upload_whisper_model
@@ -1056,6 +1100,7 @@ class TranscribeTool(Tool):
                 "cues": cues_payload,
                 "formats": formats,
                 "license": self.license,
+                **({"cost_estimate": cost_estimate} if cost_estimate is not None else {}),
             },
         )
 
@@ -1091,7 +1136,17 @@ class TTSTool(Tool):
             },
             "provider": {
                 "type": "string",
-                "enum": ["auto", "espeak", "kokoro", "fish_audio", "deepgram"],
+                "enum": [
+                    "auto",
+                    "espeak",
+                    "kokoro",
+                    "fish_audio",
+                    "deepgram",
+                    "openai",
+                    "elevenlabs",
+                    "fal",
+                    "replicate",
+                ],
                 "default": "auto",
             },
             "voice": {
@@ -1140,13 +1195,17 @@ class TTSTool(Tool):
             self._tts_provider is not None
             or settings.deepgram_api_key
             or settings.fish_api_key
+            or settings.openai_api_key
+            or settings.elevenlabs_api_key
+            or settings.fal_api_key
+            or settings.replicate_api_token
             or self._kokoro_ready(settings)
             or shutil.which("espeak-ng") is not None
         ):
             return True, ""
         return (
             False,
-            "requires VS_DEEPGRAM_API_KEY, VS_FISH_API_KEY, installed Kokoro weights, or espeak-ng binary",
+            "requires a configured TTS key (Deepgram, Fish, OpenAI, ElevenLabs, fal, Replicate), Kokoro, or espeak-ng",
         )
 
     def validate(self, inputs: dict[str, Path], params: dict[str, Any]) -> None:
@@ -1159,7 +1218,12 @@ class TTSTool(Tool):
             errors.append({"path": "params.text", "message": "must be a non-empty string"})
         elif len(text) > 5000:
             errors.append({"path": "params.text", "message": "must be at most 5000 characters"})
-        _validate_enum(params, "provider", ("auto", "espeak", "kokoro", "fish_audio", "deepgram"), errors)
+        _validate_enum(
+            params,
+            "provider",
+            ("auto", "espeak", "kokoro", "fish_audio", "deepgram", "openai", "elevenlabs", "fal", "replicate"),
+            errors,
+        )
         _validate_enum(params, "output_format", SPEECH_OUTPUT_FORMATS, errors)
         _validate_number(params, "speed", 0.5, 2.0, errors)
 
@@ -1226,10 +1290,65 @@ class TTSTool(Tool):
                 raise ProviderError("tts: VS_FISH_API_KEY is not set", retryable=False)
             return "fish_audio", FishAudioTTS(
                 api_key or "test-key",
-                voice=voice or settings.fish_audio_voice or None,
+                voice=resolve_fish_voice(voice, settings.fish_audio_voice),
                 model=fish_model,
                 speed=speed,
                 client=self._http_client,
+            )
+
+        if provider_name == "openai":
+            api_key = settings.openai_api_key
+            if not api_key and self._http_client is None:
+                raise ProviderError("tts: VS_OPENAI_API_KEY is not set", retryable=False)
+            return "openai", OpenAITTS(
+                api_key or "test-key",
+                voice=voice or settings.openai_tts_voice,
+                model=model or settings.openai_tts_model,
+                speed=speed,
+                client=self._http_client,
+            )
+
+        if provider_name == "elevenlabs":
+            api_key = settings.elevenlabs_api_key
+            if not api_key and self._http_client is None:
+                raise ProviderError("tts: VS_ELEVENLABS_API_KEY is not set", retryable=False)
+            chosen_voice = voice or settings.elevenlabs_voice_id
+            if not chosen_voice:
+                raise ProviderError("tts: voice (ElevenLabs voice_id) is required", retryable=False)
+            return "elevenlabs", ElevenLabsTTS(
+                api_key or "test-key",
+                voice_id=chosen_voice,
+                model=model or settings.elevenlabs_tts_model,
+                speed=speed,
+                client=self._http_client,
+            )
+
+        if provider_name == "fal":
+            api_key = settings.fal_api_key
+            if not api_key and self._http_client is None:
+                raise ProviderError("tts: VS_FAL_API_KEY is not set", retryable=False)
+            fal_client = FalClient(api_key or "test-key", client=self._http_client) if self._http_client else None
+            return "fal", FalTTS(
+                api_key or "test-key",
+                model=model or settings.fal_tts_model,
+                voice=voice,
+                speed=speed,
+                client=fal_client,
+            )
+
+        if provider_name == "replicate":
+            api_token = settings.replicate_api_token
+            if not api_token and self._http_client is None:
+                raise ProviderError("tts: VS_REPLICATE_API_TOKEN is not set", retryable=False)
+            rep_client = (
+                ReplicateClient(api_token or "test-key", client=self._http_client) if self._http_client else None
+            )
+            return "replicate", ReplicateTTS(
+                api_token or "test-key",
+                model=model or settings.replicate_tts_model,
+                voice=voice,
+                speed=speed,
+                client=rep_client,
             )
 
         if provider_name == "kokoro":

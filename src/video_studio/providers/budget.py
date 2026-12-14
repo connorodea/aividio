@@ -74,6 +74,13 @@ MODEL_PRICING: dict[str, dict[str, Any]] = {
         "by_resolution": {"480p": 0.08, "720p": 0.15},
     },
     "replicate:wan-video/wan-2.2-s2v": {"unit": "second", "unit_price_usd": 0.10},
+    "replicate:vaibhavs10/incredibly-fast-whisper": {"unit": "second", "unit_price_usd": 0.0005},
+    "openai:dall-e-3": {
+        "unit": "image",
+        "unit_price_usd": 0.08,
+        "by_resolution": {"1024x1024": 0.04, "1792x1024": 0.08, "1024x1792": 0.08},
+    },
+    "openai:gpt-image-1": {"unit": "image", "unit_price_usd": 0.04},
 }
 
 

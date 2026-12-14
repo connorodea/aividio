@@ -33,9 +33,9 @@ from video_studio.timeline import Provenance
 ProviderKind = Literal["tts", "image", "video", "music"]
 
 SUPPORTED_PROVIDERS: dict[ProviderKind, frozenset[str]] = {
-    "image": frozenset({"procedural", "openrouter_image", "replicate", "fal", "pexels", "pixabay"}),
+    "image": frozenset({"procedural", "openrouter_image", "replicate", "fal", "pexels", "pixabay", "dalle"}),
     "video": frozenset({"procedural", "pexels", "pixabay", "replicate", "fal"}),
-    "tts": frozenset({"espeak", "kokoro", "fish_audio", "deepgram"}),
+    "tts": frozenset({"espeak", "kokoro", "fish_audio", "deepgram", "openai", "elevenlabs", "fal", "replicate"}),
     "music": frozenset({"procedural", "effects_pack", "local"}),
 }
 

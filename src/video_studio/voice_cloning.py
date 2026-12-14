@@ -906,12 +906,225 @@ def get_owned_voice(db: Session, tenant_id: uuid.UUID, voice_uuid: uuid.UUID) ->
     return row
 
 
-def list_tenant_voices(db: Session, tenant_id: uuid.UUID, *, kind: VoiceKind | None = None) -> list[CustomVoice]:
+def list_tenant_voices(
+    db: Session,
+    tenant_id: uuid.UUID,
+    *,
+    kind: VoiceKind | None = None,
+    provider: str | None = None,
+    language: str | None = None,
+    search: str | None = None,
+) -> list[CustomVoice]:
     stmt = select(CustomVoice).where(CustomVoice.tenant_id == tenant_id)
     if kind is not None:
         stmt = stmt.where(CustomVoice.kind == kind)
     stmt = stmt.order_by(CustomVoice.created_at.desc())
-    return list(db.scalars(stmt).all())
+    rows = list(db.scalars(stmt).all())
+    if provider:
+        wanted_prov = provider.strip().lower()
+        filtered: list[CustomVoice] = []
+        for row in rows:
+            spec = COMMERCIAL_MODELS.get(row.model_id)
+            row_provider = (spec.provider if spec is not None else row.model_id).lower()
+            ext_provider = str((row.provenance or {}).get("external_provider") or "").lower()
+            if wanted_prov in (row_provider, row.model_id.lower(), ext_provider):
+                filtered.append(row)
+        rows = filtered
+    if language:
+        wanted_lang = language.strip().lower()
+        rows = [
+            row
+            for row in rows
+            if row.language.lower() == wanted_lang or row.language.lower().startswith(f"{wanted_lang}-")
+        ]
+    if search:
+        needle = search.strip().lower()
+        rows = [row for row in rows if needle in row.name.lower() or needle in (row.description or "").lower()]
+    return rows
+
+
+MAX_SAMPLES_ELEVENLABS = 25
+ELEVENLABS_VOICES_URL = "https://api.elevenlabs.io/v1/voices"
+
+
+def _require_provider_clone_consent(consent_attestation: dict[str, Any] | None) -> tuple[dict[str, Any], str]:
+    if not isinstance(consent_attestation, dict):
+        raise VoicePolicyError("consent_attestation is required for voice cloning")
+    if consent_attestation.get("confirmed") is not True and consent_attestation.get("attested") is not True:
+        raise VoicePolicyError("consent_attestation must affirm consent (confirmed=True or attested=True)")
+    speaker = consent_attestation.get("speaker_name") or consent_attestation.get("who") or ""
+    if not isinstance(speaker, str) or not speaker.strip():
+        raise VoicePolicyError("consent_attestation must identify the consenting speaker")
+    check_no_impersonation(speaker, field="speaker_name")
+    digest = hashlib.sha256(json.dumps(consent_attestation, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    return dict(consent_attestation), digest
+
+
+def clone_voice_on_provider(
+    provider: str,
+    *,
+    name: str,
+    audio_samples: list[Path],
+    consent_attestation: dict[str, Any] | None,
+    description: str = "",
+    api_key: str = "",
+    client: Any = None,
+    custody_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Clone a voice from validated samples with recorded consent and sample custody.
+
+    - ``"elevenlabs"``: creates a remote cloned voice via ``POST /v1/voices/add`` (up to 25 samples).
+    - ``"replicate"`` / ``"local"``: keeps validated reference sample(s) under local custody for
+      inference-time commercial cloning (no unconsented remote upload).
+    """
+    import httpx
+
+    cleaned_provider = (provider or "").strip().lower()
+    if cleaned_provider not in ("elevenlabs", "replicate", "local"):
+        raise VoicePolicyError(
+            f"unsupported voice cloning provider {provider!r}; use 'elevenlabs', 'replicate', or 'local'"
+        )
+    cleaned_name = " ".join((name or "").split())[:120]
+    if not cleaned_name:
+        raise VoicePolicyError("voice name must not be blank")
+    check_no_impersonation(cleaned_name, field="name")
+    if description:
+        check_no_impersonation(description, field="description")
+    if not audio_samples:
+        raise VoicePolicyError("at least one audio sample is required for voice cloning")
+
+    _consent_record, consent_sha = _require_provider_clone_consent(consent_attestation)
+    validated_samples: list[tuple[Path, dict[str, Any]]] = []
+    for sample in audio_samples[:MAX_SAMPLES_ELEVENLABS]:
+        sample_path = Path(sample)
+        info = inspect_audio_upload(
+            sample_path,
+            label=f"voice sample ({sample_path.name})",
+            min_ms=MIN_SAMPLE_DURATION_MS,
+            max_ms=MAX_SAMPLE_DURATION_MS,
+            require_audible=True,
+        )
+        validated_samples.append((sample_path, info))
+
+    sample_hashes = [info["sha256"] for _, info in validated_samples]
+
+    if cleaned_provider in ("replicate", "local"):
+        voice_id = f"{cleaned_provider}_clone_{uuid.uuid4().hex[:12]}"
+        stored_refs: list[str] = []
+        if custody_dir is not None:
+            dest_dir = Path(custody_dir) / voice_id
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            for idx, (sample_path, _) in enumerate(validated_samples):
+                target = dest_dir / f"sample_{idx:02d}{sample_path.suffix or '.wav'}"
+                shutil.copyfile(sample_path, target)
+                stored_refs.append(str(target))
+        else:
+            stored_refs = [str(p) for p, _ in validated_samples]
+        return {
+            "voice_id": voice_id,
+            "name": cleaned_name,
+            "description": description,
+            "provider": cleaned_provider,
+            "remote_managed": False,
+            "reference_audio": stored_refs[0],
+            "reference_samples": stored_refs,
+            "sample_sha256s": sample_hashes,
+            "consent_attestation_sha256": consent_sha,
+        }
+
+    # ElevenLabs instant voice cloning (commercial API).
+    if not api_key and client is None:
+        raise ProviderError("voice cloning: VS_ELEVENLABS_API_KEY is not set", retryable=False)
+    owns_client = client is None
+    http = client or httpx.Client(timeout=httpx.Timeout(90.0, connect=10.0), follow_redirects=False)
+    try:
+        files = [
+            ("files", (sample_path.name, sample_path.read_bytes(), "application/octet-stream"))
+            for sample_path, _ in validated_samples
+        ]
+        response = http.post(
+            f"{ELEVENLABS_VOICES_URL}/add",
+            headers={"xi-api-key": api_key.strip()},
+            data={"name": cleaned_name, "description": description or f"Cloned voice: {cleaned_name}"},
+            files=files,
+            follow_redirects=False,
+        )
+    except httpx.HTTPError as exc:
+        raise ProviderError("elevenlabs voice clone request failed", retryable=True) from exc
+    finally:
+        if owns_client:
+            http.close()
+
+    if response.status_code not in (200, 201):
+        retryable = response.status_code == 429 or response.status_code >= 500
+        raise ProviderError(f"elevenlabs voice clone failed: HTTP {response.status_code}", retryable=retryable)
+    try:
+        payload = response.json()
+        remote_voice_id = str(payload["voice_id"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ProviderError("elevenlabs voice clone returned malformed response", retryable=False) from exc
+    if not remote_voice_id:
+        raise ProviderError("elevenlabs voice clone returned empty voice_id", retryable=False)
+
+    return {
+        "voice_id": remote_voice_id,
+        "name": cleaned_name,
+        "description": description,
+        "provider": "elevenlabs",
+        "remote_managed": True,
+        "preview_url": payload.get("preview_url"),
+        "sample_sha256s": sample_hashes,
+        "consent_attestation_sha256": consent_sha,
+    }
+
+
+def delete_voice_on_provider(
+    provider: str,
+    voice_id: str,
+    *,
+    api_key: str = "",
+    client: Any = None,
+    local_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Delete a cloned voice from its upstream provider (or scrub local reference custody)."""
+    import httpx
+
+    cleaned_provider = (provider or "").strip().lower()
+    if cleaned_provider == "elevenlabs":
+        if not api_key and client is None:
+            raise ProviderError("voice delete: VS_ELEVENLABS_API_KEY is not set", retryable=False)
+        owns_client = client is None
+        http = client or httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=False)
+        try:
+            response = http.delete(
+                f"{ELEVENLABS_VOICES_URL}/{voice_id}",
+                headers={"xi-api-key": api_key.strip()},
+                follow_redirects=False,
+            )
+        except httpx.HTTPError as exc:
+            raise ProviderError("elevenlabs voice delete request failed", retryable=True) from exc
+        finally:
+            if owns_client:
+                http.close()
+        deleted = response.status_code in (200, 204, 404)
+        return {
+            "deleted": deleted,
+            "provider": "elevenlabs",
+            "voice_id": voice_id,
+            "remote_deleted": response.status_code in (200, 204),
+            "status_code": response.status_code,
+        }
+
+    # Replicate / local / Voice Studio references are stored locally.
+    if local_dir is not None and Path(local_dir).exists():
+        shutil.rmtree(local_dir, ignore_errors=True)
+    return {
+        "deleted": True,
+        "provider": cleaned_provider or "local",
+        "voice_id": voice_id,
+        "remote_deleted": False,
+        "local_only": True,
+    }
 
 
 def voice_entry(row: CustomVoice) -> dict[str, Any]:

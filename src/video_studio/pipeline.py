@@ -57,7 +57,7 @@ NARRATOR_KEYS = (
     "consent_attestation_sha256",
 )
 # Media providers that mean "AI visuals"; both use Replicate first when its token is set (see Settings).
-AI_MEDIA_PROVIDERS = ("replicate", "fal", "openrouter_image")
+AI_MEDIA_PROVIDERS = ("replicate", "fal", "openrouter_image", "dalle")
 # A job's visuals (POST /v1/jobs "visuals"): paid AI images/clips, or free stock (Pexels/Pixabay, else procedural).
 VISUALS = ("ai", "stock")
 STAGES = ("research", "script", "media", "narration", "timeline", "render")
@@ -185,17 +185,71 @@ def uses_director(settings: Settings) -> bool:
 
 def _tts_factory(settings: Settings):
     def make(voice: str | None, speed: float) -> TTSProvider:
+        from video_studio.providers.fish_audio_tts import resolve_fish_voice
         from video_studio.providers.offline import EspeakTTS
 
         if settings.tts_provider == "kokoro":
             return _kokoro(settings, voice, speed)
         if settings.tts_provider == "fish_audio":
-            return _fish_audio(settings, voice or settings.fish_audio_voice or None, speed)
+            return _fish_audio(settings, resolve_fish_voice(voice, settings.fish_audio_voice), speed)
         if settings.tts_provider == "deepgram":
             return _deepgram(settings, speed)
+        if settings.tts_provider == "openai":
+            return _openai_tts(settings, voice, speed)
+        if settings.tts_provider == "elevenlabs":
+            return _elevenlabs_tts(settings, voice, speed)
+        if settings.tts_provider == "fal":
+            return _fal_tts(settings, voice, speed)
+        if settings.tts_provider == "replicate":
+            return _replicate_tts(settings, voice, speed)
         return EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed))
 
     return make
+
+
+def _openai_tts(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
+    from video_studio.providers.openai_tts import OpenAITTS
+
+    if not settings.openai_api_key:
+        raise ProviderError("VS_OPENAI_API_KEY is not set", retryable=False)
+    return OpenAITTS(
+        settings.openai_api_key,
+        voice=voice or settings.openai_tts_voice,
+        model=settings.openai_tts_model,
+        speed=speed,
+    )
+
+
+def _elevenlabs_tts(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
+    from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
+
+    if not settings.elevenlabs_api_key:
+        raise ProviderError("VS_ELEVENLABS_API_KEY is not set", retryable=False)
+    chosen = voice or settings.elevenlabs_voice_id
+    if not chosen:
+        raise ProviderError("VS_ELEVENLABS_VOICE_ID or explicit voice is required for elevenlabs TTS", retryable=False)
+    return ElevenLabsTTS(
+        settings.elevenlabs_api_key,
+        voice_id=chosen,
+        model=settings.elevenlabs_tts_model,
+        speed=speed,
+    )
+
+
+def _fal_tts(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
+    from video_studio.providers.hosted_tts import FalTTS
+
+    if not settings.fal_api_key:
+        raise ProviderError("VS_FAL_API_KEY is not set", retryable=False)
+    return FalTTS(settings.fal_api_key, model=settings.fal_tts_model, voice=voice, speed=speed)
+
+
+def _replicate_tts(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
+    from video_studio.providers.hosted_tts import ReplicateTTS
+
+    if not settings.replicate_api_token:
+        raise ProviderError("VS_REPLICATE_API_TOKEN is not set", retryable=False)
+    return ReplicateTTS(settings.replicate_api_token, model=settings.replicate_tts_model, voice=voice, speed=speed)
 
 
 # espeak's words per minute at what Kokoro calls speed 1.0, so a job's speed means the same pace on both engines.
@@ -406,6 +460,20 @@ def build_providers(
         if not settings.pexels_api_key:
             raise ProviderError("VS_PEXELS_API_KEY is not set", retryable=False)
         media = PexelsMediaProvider(settings.pexels_api_key)
+    elif settings.media_provider == "dalle":
+        from video_studio.providers.openai_images import OpenAIImageProvider
+
+        if not settings.openai_api_key:
+            raise ProviderError("VS_OPENAI_API_KEY is not set", retryable=False)
+        media = (
+            OpenAIImageProvider(
+                settings.openai_api_key,
+                model=settings.openai_image_model,
+                quality=settings.openai_image_quality,
+            )
+            if used == "ai"
+            else stock_media(settings)
+        )
     elif settings.media_provider == "openrouter_image":
         media = _openrouter_image_media(settings) if used == "ai" else stock_media(settings)
     elif settings.media_provider in AI_MEDIA_PROVIDERS:
@@ -437,15 +505,25 @@ def build_providers(
             speed if speed is not None else round(wpm / 165, 3),
         )
     elif settings.tts_provider == "fish_audio":
+        from video_studio.providers.fish_audio_tts import resolve_fish_voice
+
         tts = _fish_audio(
             settings,
-            voice or settings.fish_audio_voice or None,
+            resolve_fish_voice(voice, settings.fish_audio_voice),
             speed if speed is not None else round(wpm / 165, 3),
         )
     elif settings.tts_provider == "deepgram":
         if voice is not None:  # Deepgram voices are Aura model names, not the caller's voice ids
             log.warning("voice %s ignored: the server narrates with deepgram", voice)
         tts = _deepgram(settings, speed if speed is not None else round(wpm / 165, 3))
+    elif settings.tts_provider == "openai":
+        tts = _openai_tts(settings, voice, speed if speed is not None else round(wpm / 165, 3))
+    elif settings.tts_provider == "elevenlabs":
+        tts = _elevenlabs_tts(settings, voice, speed if speed is not None else round(wpm / 165, 3))
+    elif settings.tts_provider == "fal":
+        tts = _fal_tts(settings, voice, speed if speed is not None else round(wpm / 165, 3))
+    elif settings.tts_provider == "replicate":
+        tts = _replicate_tts(settings, voice, speed if speed is not None else round(wpm / 165, 3))
     else:
         if voice is not None:  # the API refuses this; a server switched to espeak after the job was queued gets here
             log.warning("voice %s ignored: the server narrates with %s", voice, settings.tts_provider)
