@@ -76,6 +76,7 @@ class OpenAITTS:
         self.speed = speed
         self.instructions = instructions
         self._client = client
+        self.last_request_id: str | None = None
 
     @staticmethod
     def _resolve_voice(voice: str | None) -> str:
@@ -132,6 +133,7 @@ class OpenAITTS:
         return save_wav_response(data, out_path, "openai tts", rate=SAMPLE_RATE)
 
     def _post_with_retry(self, client: httpx.Client, body: dict[str, Any]) -> bytearray:
+        self.last_request_id = None
         for attempt in range(2):
             data = bytearray()
             try:
@@ -149,6 +151,9 @@ class OpenAITTS:
                         raise ProviderError(f"openai tts: HTTP {status}", retryable=True)
                     if status != 200:
                         raise ProviderError(f"openai tts: HTTP {status}", retryable=False)
+                    req_id = response.headers.get("x-request-id") or response.headers.get("request-id")
+                    if req_id and req_id.strip():
+                        self.last_request_id = req_id.strip()
                     for chunk in response.iter_bytes(chunk_size=65536):
                         if len(data) + len(chunk) > MAX_AUDIO_BYTES:
                             raise ProviderError("openai tts: audio response too large", retryable=False)

@@ -445,16 +445,17 @@ def _fal_tts(
     http_client=None,
 ) -> TTSProvider:
     from video_studio.providers.fal import FalClient
-    from video_studio.providers.hosted_tts import FAL_TTS_MODELS, FalTTS
+    from video_studio.providers.hosted_tts import FalTTS, resolve_hosted_tts_target
 
     api_key = settings.fal_api_key
     if not api_key and http_client is None:
         raise ProviderError("VS_FAL_API_KEY is not set", retryable=False)
-    cleaned_voice = voice[len("fal:") :] if isinstance(voice, str) and voice.startswith("fal:") else voice
-    chosen_model = model or settings.fal_tts_model
-    if model is None and cleaned_voice in FAL_TTS_MODELS:
-        chosen_model = cleaned_voice
-        cleaned_voice = None
+    chosen_model, cleaned_voice = resolve_hosted_tts_target(
+        "fal",
+        model=model,
+        voice=voice,
+        default_model=settings.fal_tts_model,
+    )
     fal_client = FalClient(api_key or "test-key", client=http_client) if http_client is not None else None
     return FalTTS(api_key or "test-key", model=chosen_model, voice=cleaned_voice, speed=speed, client=fal_client)
 
@@ -467,17 +468,18 @@ def _replicate_tts(
     model: str | None = None,
     http_client=None,
 ) -> TTSProvider:
-    from video_studio.providers.hosted_tts import REPLICATE_TTS_MODELS, ReplicateTTS
+    from video_studio.providers.hosted_tts import ReplicateTTS, resolve_hosted_tts_target
     from video_studio.providers.replicate import ReplicateClient
 
     api_token = settings.replicate_api_token
     if not api_token and http_client is None:
         raise ProviderError("VS_REPLICATE_API_TOKEN is not set", retryable=False)
-    cleaned_voice = voice[len("replicate:") :] if isinstance(voice, str) and voice.startswith("replicate:") else voice
-    chosen_model = model or settings.replicate_tts_model
-    if model is None and cleaned_voice in REPLICATE_TTS_MODELS:
-        chosen_model = cleaned_voice
-        cleaned_voice = None
+    chosen_model, cleaned_voice = resolve_hosted_tts_target(
+        "replicate",
+        model=model,
+        voice=voice,
+        default_model=settings.replicate_tts_model,
+    )
     rep_client = ReplicateClient(api_token or "test-key", client=http_client) if http_client is not None else None
     return ReplicateTTS(
         api_token or "test-key", model=chosen_model, voice=cleaned_voice, speed=speed, client=rep_client

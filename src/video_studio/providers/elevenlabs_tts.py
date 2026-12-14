@@ -133,6 +133,7 @@ class ElevenLabsTTS:
         self.use_speaker_boost = use_speaker_boost
         self.speed = speed
         self._client = client
+        self.last_request_id: str | None = None
 
     def list_voices(self) -> list[dict[str, Any]]:
         """List all voices accessible to the configured ElevenLabs key."""
@@ -192,6 +193,7 @@ class ElevenLabsTTS:
         return save_wav_response(wav_bytes, out_path, "elevenlabs tts", rate=SAMPLE_RATE)
 
     def _post_with_retry(self, client: httpx.Client, body: dict[str, Any]) -> bytearray:
+        self.last_request_id = None
         url = f"{API_BASE}/text-to-speech/{self.voice}"
         for attempt in range(2):
             data = bytearray()
@@ -211,6 +213,9 @@ class ElevenLabsTTS:
                         raise ProviderError(f"elevenlabs tts: HTTP {status}", retryable=True)
                     if status != 200:
                         raise ProviderError(f"elevenlabs tts: HTTP {status}", retryable=False)
+                    req_id = response.headers.get("request-id") or response.headers.get("x-request-id")
+                    if req_id and req_id.strip():
+                        self.last_request_id = req_id.strip()
                     for chunk in response.iter_bytes(chunk_size=65536):
                         if len(data) + len(chunk) > MAX_AUDIO_BYTES:
                             raise ProviderError("elevenlabs tts: audio response too large", retryable=False)

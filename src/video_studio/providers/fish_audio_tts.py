@@ -136,6 +136,7 @@ class FishAudioTTS:
         self._client = client
         self.backup = backup
         self._on_backup = False
+        self.last_request_id: str | None = None
 
     def list_voices(self, *, page_size: int = 50, licensed: bool = True) -> list[dict[str, object]]:
         """List licensed voice models from Fish Audio's public catalog."""
@@ -211,6 +212,7 @@ class FishAudioTTS:
             raise ProviderError("fish audio: speed must be between 0.5 and 2.0", retryable=False)
 
     def _speak(self, text: str, out_path: Path) -> Path:
+        self.last_request_id = None
         body = {"text": text, "format": "wav", "sample_rate": 24000, "prosody": {"speed": self.speed}}
         if self.voice is not None:
             body["reference_id"] = self.voice
@@ -228,6 +230,9 @@ class FishAudioTTS:
                     if response.status_code >= 500 or response.status_code == 429:
                         raise FishBusyError(response.status_code)
                     raise ProviderError(f"fish audio: HTTP {response.status_code}", retryable=False)
+                req_id = response.headers.get("x-request-id") or response.headers.get("request-id")
+                if req_id and req_id.strip():
+                    self.last_request_id = req_id.strip()
                 for chunk in response.iter_bytes(chunk_size=65536):
                     if len(data) + len(chunk) > MAX_AUDIO_BYTES:
                         raise ProviderError("fish audio: audio response too large", retryable=False)

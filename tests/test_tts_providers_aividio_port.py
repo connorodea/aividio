@@ -344,3 +344,193 @@ def test_g60_replicate_tts_synthesize_and_consented_clone_and_speak(tmp_path: Pa
     assert posts[0][1]["input"]["description"] == "Warm documentary voice"
     assert posts[1][0].endswith("/models/resemble-ai/chatterbox/predictions")
     assert posts[1][1]["input"]["audio_prompt"].startswith("data:audio/wav;base64,")
+
+
+def test_r3_f6_all_hosted_tts_catalog_presets_resolve_identically_in_jobs_and_renderspec(tmp_path: Path, monkeypatch):
+    """Round 3 Finding #6: every fal and Replicate TTS catalog preset resolves identically across
+    jobs (`build_tts_provider`) and RenderSpec (`estimate_provider_cost_usd` + `materialize_provider_clip`)."""
+    from video_studio.config import Settings
+    from video_studio.pipeline import build_tts_provider
+    from video_studio.provider_materialize import estimate_provider_cost_usd, materialize_provider_clip
+    from video_studio.providers.budget import CostBudget, estimate_model_cost
+    from video_studio.providers.hosted_tts import FAL_TTS_MODELS, REPLICATE_TTS_MODELS
+    from video_studio.render_spec import ProviderRef
+
+    cfg = Settings(_env_file=None, fal_api_key="fixture", replicate_api_token="fixture")
+    wav_bytes = _wav_bytes()
+    dispatches: list[tuple[str, str | None, dict]] = []
+
+    def fake_synth(self, text: str, out_path: Path) -> Path:
+        dispatches.append((self.spec.key, self.voice, self._build_payload(text)))
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(wav_bytes)
+        return out_path
+
+    monkeypatch.setattr(FalTTS, "synthesize", fake_synth)
+    monkeypatch.setattr(ReplicateTTS, "synthesize", fake_synth)
+
+    prompt = "Project"
+    all_presets = [
+        *[("fal", f"fal:{k}", k) for k in sorted(FAL_TTS_MODELS)],
+        *[("replicate", f"replicate:{k}", k) for k in sorted(REPLICATE_TTS_MODELS)],
+    ]
+    for idx, (provider, voice_id, expected_key) in enumerate(all_presets):
+        _, job_prov = build_tts_provider(cfg, provider=provider, voice=voice_id)
+        assert job_prov.spec.key == expected_key
+        assert job_prov.voice is None
+
+        ref = ProviderRef(kind="tts", name=provider, voice=voice_id, prompt=prompt)
+        expected_usd = estimate_model_cost(
+            provider, expected_key, quantity=float(len(prompt)), expected_unit="character"
+        ).estimated_usd
+        est_usd = estimate_provider_cost_usd("tts", ref, cfg)
+        assert est_usd == pytest.approx(expected_usd)
+
+        budget = CostBudget(max_usd=1.0)
+        mat = materialize_provider_clip(
+            ref,
+            clip_kind="audio",
+            dest_dir=tmp_path / f"out_{idx}",
+            dest_stem=f"{provider}_{expected_key}",
+            width=1080,
+            height=1920,
+            duration_ms=3000,
+            settings=cfg,
+            budget=budget,
+            cache_dir=tmp_path / "cache",
+        )
+        assert dispatches[-1][0] == expected_key
+        assert dispatches[-1][1] is None
+        assert dispatches[-1][2] == job_prov._build_payload(prompt)
+        assert mat.provenance.model == expected_key
+        assert mat.estimated_cost_usd == pytest.approx(expected_usd)
+
+
+def test_r3_f10_fal_minimax_nests_voice_id_and_speed_under_voice_setting(tmp_path: Path):
+    """Round 3 Finding #10: fal MiniMax speech-02-turbo nests `voice_id` and `speed` inside `voice_setting`."""
+    wav = _wav_bytes()
+    submitted_bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            submitted_bodies.append(json.loads(request.content))
+            return httpx.Response(
+                200,
+                json={
+                    "request_id": "fal-mm-req-1",
+                    "status_url": "https://queue.fal.run/fal-ai/minimax/requests/fal-mm-req-1/status",
+                    "response_url": "https://queue.fal.run/fal-ai/minimax/requests/fal-mm-req-1",
+                },
+            )
+        if request.url.path.endswith("/status"):
+            return httpx.Response(200, json={"status": "COMPLETED"})
+        if request.url.host == "queue.fal.run":
+            return httpx.Response(200, json={"audio": {"url": "https://fal.media/files/mm.wav"}})
+        if request.url.host == "fal.media":
+            return httpx.Response(200, content=wav)
+        raise AssertionError(f"Unexpected {request.method} {request.url}")
+
+    obj = FalTTS("fixture", model="minimax-speech", voice="Wise_Woman", speed=1.25)
+    assert obj._build_payload("Project") == {
+        "text": "Project",
+        "voice_setting": {"voice_id": "Wise_Woman", "speed": 1.25},
+    }
+    assert "voice_id" not in obj._build_payload("Project")
+    assert "speed" not in obj._build_payload("Project")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        fal_client = FalClient("fixture", client=http, poll_interval_s=0.0)
+        tts = FalTTS("fixture", model="minimax-speech", voice="Wise_Woman", speed=1.25, client=fal_client)
+        out = tts.synthesize("Project", tmp_path / "mm.wav")
+
+    assert out.is_file()
+    assert tts.last_request_id == "fal-mm-req-1"
+    assert submitted_bodies == [
+        {"text": "Project", "voice_setting": {"voice_id": "Wise_Woman", "speed": 1.25}},
+    ]
+
+
+def test_r3_f9_renderspec_separates_estimated_commitments_from_confirmed_spend_and_preserves_request_ids(
+    tmp_path: Path, monkeypatch
+):
+    """Round 3 Finding #9: RenderSpec never settles unconfirmed estimates as actual spend; it keeps
+    them visible as `uncertain` commitments with `actual_micros=None` and preserves provider request IDs."""
+    from unittest.mock import patch
+
+    from video_studio.config import Settings
+    from video_studio.provider_materialize import materialize_provider_clip
+    from video_studio.providers.budget import CostBudget
+    from video_studio.providers.fish_audio_tts import FishAudioTTS
+    from video_studio.render_spec import ProviderRef
+
+    cfg = Settings(_env_file=None, openai_api_key="fixture", fish_api_key="fixture")
+    wav_bytes = _wav_bytes()
+
+    def fake_openai_synth(self, text: str, out_path: Path) -> Path:
+        self.last_request_id = "req_openai_abc123"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(wav_bytes)
+        return out_path
+
+    def fake_fish_synth(self, text: str, out_path: Path) -> Path:
+        self.last_request_id = "req_fish_free_1"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(wav_bytes)
+        return out_path
+
+    monkeypatch.setattr(OpenAITTS, "synthesize", fake_openai_synth)
+    monkeypatch.setattr(FishAudioTTS, "synthesize", fake_fish_synth)
+
+    # 1. Paid OpenAI call (7 chars * $0.00003 = $0.00021) with no billing receipt -> NOT settled as actual spend!
+    budget = CostBudget(max_usd=1.0)
+    ref = ProviderRef(kind="tts", name="openai", voice="openai:nova", prompt="Project")
+    with patch.object(budget, "settle", wraps=budget.settle) as settle_spy:
+        mat = materialize_provider_clip(
+            ref,
+            clip_kind="audio",
+            dest_dir=tmp_path / "oa",
+            dest_stem="openai",
+            width=1080,
+            height=1920,
+            duration_ms=3000,
+            settings=cfg,
+            budget=budget,
+            cache_dir=tmp_path / "cache",
+        )
+    assert settle_spy.call_count == 0
+    assert mat.cost_basis == "estimated"
+    assert mat.actual_cost_usd is None
+    assert mat.estimated_cost_usd == pytest.approx(0.00021)
+    assert mat.provider_request_id == "req_openai_abc123"
+    assert budget.confirmed_spent_usd == 0.0
+    assert budget.reserved_usd == pytest.approx(0.00021)
+    entries = list(budget._mem_entries.values())
+    assert len(entries) == 1
+    assert entries[0].state == "uncertain"
+    assert entries[0].actual_micros is None
+    assert entries[0].provider_request_id == "req_openai_abc123"
+    assert entries[0].provider_meta["cost_basis"] == "estimated"
+
+    # 2. Free Fish Audio model settles cleanly at $0.00 confirmed.
+    free_budget = CostBudget(max_usd=1.0)
+    free_ref = ProviderRef(kind="tts", name="fish_audio", model="s2.1-pro-free", prompt="Project")
+    mat_free = materialize_provider_clip(
+        free_ref,
+        clip_kind="audio",
+        dest_dir=tmp_path / "fish_free",
+        dest_stem="fish",
+        width=1080,
+        height=1920,
+        duration_ms=3000,
+        settings=cfg,
+        budget=free_budget,
+        cache_dir=tmp_path / "cache",
+    )
+    assert mat_free.cost_basis == "free"
+    assert mat_free.actual_cost_usd == 0.0
+    assert free_budget.confirmed_spent_usd == 0.0
+    assert free_budget.reserved_usd == 0.0
+    free_entries = list(free_budget._mem_entries.values())
+    assert free_entries[0].state == "settled"
+    assert free_entries[0].actual_micros == 0
+    assert free_entries[0].provider_request_id == "req_fish_free_1"

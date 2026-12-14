@@ -74,6 +74,10 @@ class MaterializedAsset:
     cached: bool
     cost_usd: float
     reservation_id: str | None = None
+    cost_basis: Literal["confirmed", "estimated", "free", "cached"] = "free"
+    actual_cost_usd: float | None = None
+    estimated_cost_usd: float = 0.0
+    provider_request_id: str | None = None
 
 
 ProviderHandler = Callable[..., ProviderDispatchResult]
@@ -162,9 +166,23 @@ def _resolve_effective_ref_settings(
                 model = model or voice or settings.deepgram_tts_model
                 voice = model
             elif ref.name == "fal":
-                model = model or settings.fal_tts_model
+                from video_studio.providers.hosted_tts import resolve_hosted_tts_target
+
+                model, voice = resolve_hosted_tts_target(
+                    "fal",
+                    model=model,
+                    voice=voice,
+                    default_model=settings.fal_tts_model,
+                )
             elif ref.name == "replicate":
-                model = model or settings.replicate_tts_model
+                from video_studio.providers.hosted_tts import resolve_hosted_tts_target
+
+                model, voice = resolve_hosted_tts_target(
+                    "replicate",
+                    model=model,
+                    voice=voice,
+                    default_model=settings.replicate_tts_model,
+                )
             elif ref.name == "kokoro":
                 voice = voice or settings.kokoro_voice
             elif ref.name == "espeak":
@@ -262,7 +280,15 @@ def estimate_provider_cost_usd(
         if provider_kind == "video":
             return float(settings.replicate_video_price_usd)
         if provider_kind == "tts":
-            model = (ref.model or settings.replicate_tts_model).strip().lower()
+            from video_studio.providers.hosted_tts import resolve_hosted_tts_target
+
+            chosen_model, _ = resolve_hosted_tts_target(
+                "replicate",
+                model=ref.model,
+                voice=ref.voice,
+                default_model=settings.replicate_tts_model,
+            )
+            model = chosen_model.strip().lower()
             prompt_text = ref.prompt or ""
             qty = float(len(prompt_text)) if prompt_text.strip() else None
             return estimate_model_cost("replicate", model, quantity=qty, expected_unit="character").estimated_usd
@@ -272,7 +298,15 @@ def estimate_provider_cost_usd(
         if provider_kind in ("image", "video"):
             return None
         if provider_kind == "tts":
-            model = (ref.model or settings.fal_tts_model).strip().lower()
+            from video_studio.providers.hosted_tts import resolve_hosted_tts_target
+
+            chosen_model, _ = resolve_hosted_tts_target(
+                "fal",
+                model=ref.model,
+                voice=ref.voice,
+                default_model=settings.fal_tts_model,
+            )
+            model = chosen_model.strip().lower()
             prompt_text = ref.prompt or ""
             qty = float(len(prompt_text)) if prompt_text.strip() else None
             return estimate_model_cost("fal", model, quantity=qty, expected_unit="character").estimated_usd
@@ -354,6 +388,9 @@ def _read_cache_hit(
         cached=True,
         cost_usd=0.0,
         reservation_id=meta.get("reservation_id"),
+        cost_basis="cached",
+        actual_cost_usd=0.0,
+        estimated_cost_usd=0.0,
     )
 
 
@@ -735,6 +772,9 @@ def _dispatch_builtin_provider(
                 provenance=Provenance(
                     source="fish_audio", license="generated", engine="fish_audio", voice=voice or model, speed=speed
                 ),
+                actual_usd=0.0 if model.endswith("-free") else None,
+                provider_request_id=tts.last_request_id,
+                provider_meta={"model": model, "voice": voice or model},
             )
         if name == "openai":
             if not settings.openai_api_key:
@@ -756,7 +796,7 @@ def _dispatch_builtin_provider(
                     speed=speed,
                 ),
                 actual_usd=None,
-                provider_request_id=None,
+                provider_request_id=tts.last_request_id,
                 provider_meta={"model": model, "voice": voice, "cost_basis": "estimated"},
             )
         if name == "elevenlabs":
@@ -786,16 +826,21 @@ def _dispatch_builtin_provider(
                     speed=speed,
                 ),
                 actual_usd=None,
-                provider_request_id=None,
+                provider_request_id=tts.last_request_id,
                 provider_meta={"model": model, "voice_id": tts.voice, "cost_basis": "estimated"},
             )
         if name == "fal":
             if not settings.fal_api_key:
                 raise ProviderError("fal: VS_FAL_API_KEY is not configured", retryable=False)
-            from video_studio.providers.hosted_tts import FalTTS
+            from video_studio.providers.hosted_tts import FalTTS, resolve_hosted_tts_target
 
-            model = ref.model or settings.fal_tts_model
-            tts = FalTTS(settings.fal_api_key, model=model, voice=ref.voice, speed=speed)
+            chosen_model, chosen_voice = resolve_hosted_tts_target(
+                "fal",
+                model=ref.model,
+                voice=ref.voice,
+                default_model=settings.fal_tts_model,
+            )
+            tts = FalTTS(settings.fal_api_key, model=chosen_model, voice=chosen_voice, speed=speed)
             out_wav = tts.synthesize(prompt, wav_out)
             return ProviderDispatchResult(
                 path=out_wav,
@@ -804,20 +849,25 @@ def _dispatch_builtin_provider(
                     source="fal",
                     license=f"Commercial API (fal.ai; {tts.spec.license})",
                     engine="fal",
-                    voice=ref.voice or tts.spec.key,
+                    voice=chosen_voice or tts.spec.key,
                     speed=speed,
                 ),
                 actual_usd=None,
-                provider_request_id=None,
-                provider_meta={"model_id": tts.spec.model_id, "cost_basis": "estimated"},
+                provider_request_id=tts.last_request_id,
+                provider_meta={"model": tts.spec.key, "model_id": tts.spec.model_id, "cost_basis": "estimated"},
             )
         if name == "replicate":
             if not settings.replicate_api_token:
                 raise ProviderError("replicate: VS_REPLICATE_API_TOKEN is not configured", retryable=False)
-            from video_studio.providers.hosted_tts import ReplicateTTS
+            from video_studio.providers.hosted_tts import ReplicateTTS, resolve_hosted_tts_target
 
-            model = ref.model or settings.replicate_tts_model
-            tts = ReplicateTTS(settings.replicate_api_token, model=model, voice=ref.voice, speed=speed)
+            chosen_model, chosen_voice = resolve_hosted_tts_target(
+                "replicate",
+                model=ref.model,
+                voice=ref.voice,
+                default_model=settings.replicate_tts_model,
+            )
+            tts = ReplicateTTS(settings.replicate_api_token, model=chosen_model, voice=chosen_voice, speed=speed)
             out_wav = tts.synthesize(prompt, wav_out)
             return ProviderDispatchResult(
                 path=out_wav,
@@ -826,12 +876,12 @@ def _dispatch_builtin_provider(
                     source="replicate",
                     license=f"Commercial API (Replicate; {tts.spec.license})",
                     engine="replicate",
-                    voice=ref.voice or tts.spec.key,
+                    voice=chosen_voice or tts.spec.key,
                     speed=speed,
                 ),
                 actual_usd=None,
-                provider_request_id=None,
-                provider_meta={"model_id": tts.spec.model_id, "cost_basis": "estimated"},
+                provider_request_id=tts.last_request_id,
+                provider_meta={"model": tts.spec.key, "model_id": tts.spec.model_id, "cost_basis": "estimated"},
             )
 
     if provider_kind == "music":
@@ -922,6 +972,12 @@ def materialize_provider_clip(
         reserve_usd = 0.0
     else:
         reserve_usd = est_usd
+    eff_model, _eff_voice, _eff_speed, _eff_params, _eff_seed = _resolve_effective_ref_settings(
+        ref,
+        provider_kind=pkind,
+        settings=cfg,
+        seed=seed,
+    )
     active_budget = budget
     if active_budget is None:
         default_cap = max(float(cfg.replicate_max_usd_per_job), float(cfg.openrouter_image_max_usd_per_job), 1.0)
@@ -931,7 +987,7 @@ def materialize_provider_clip(
             tenant_id=tenant_id,
             job_id=job_id,
             provider=ref.name,
-            model=ref.model or "default",
+            model=eff_model or ref.model or "default",
         )
 
     idem_key = active_budget.make_key("materialize", pkind, ref.name, content_hash[:24])
@@ -941,7 +997,7 @@ def materialize_provider_clip(
             what=f"render_spec:{pkind}:{ref.name}",
             idempotency_key=idem_key,
             provider=ref.name,
-            model=ref.model or "default",
+            model=eff_model or ref.model or "default",
             input_hash=content_hash,
         )
     except BudgetCapExceeded as exc:
@@ -1011,18 +1067,49 @@ def materialize_provider_clip(
         shutil.copyfile(result.path, staged)
         digest = _sha256_file(staged)
 
-        actual_usd = reserve_usd if result.actual_usd is None else float(result.actual_usd)
-        settled = active_budget.settle(
-            reservation,
-            actual_usd,
-            provider_request_id=result.provider_request_id,
-            provider_meta={**(result.provider_meta or {}), "content_hash": content_hash, "sha256": digest},
-        )
-        res_id = str(settled.entry_id) if settled.entry_id is not None else settled.idempotency_key
+        meta = {**(result.provider_meta or {}), "content_hash": content_hash, "sha256": digest}
+        if result.actual_usd is not None:
+            confirmed_usd = float(result.actual_usd)
+            cost_basis: Literal["confirmed", "estimated", "free", "cached"] = (
+                "free" if (confirmed_usd == 0.0 and reserve_usd == 0.0) else "confirmed"
+            )
+            final_res = active_budget.settle(
+                reservation,
+                confirmed_usd,
+                provider_request_id=result.provider_request_id,
+                provider_meta={**meta, "cost_basis": cost_basis},
+            )
+            reported_cost_usd = confirmed_usd
+            actual_cost_usd: float | None = confirmed_usd
+        elif reserve_usd == 0.0:
+            final_res = active_budget.settle(
+                reservation,
+                0.0,
+                provider_request_id=result.provider_request_id,
+                provider_meta={**meta, "cost_basis": "free"},
+            )
+            cost_basis = "free"
+            reported_cost_usd = 0.0
+            actual_cost_usd = 0.0
+        else:
+            # Paid call with no provider billing receipt: keep the reservation fail-closed as an
+            # estimated commitment (`state="uncertain"`, `actual_micros=None`) rather than recording
+            # an estimate as confirmed settled spend.
+            final_res = active_budget.mark_uncertain(
+                reservation,
+                note="estimated commitment; no provider billing receipt",
+                provider_request_id=result.provider_request_id,
+                provider_meta={**meta, "cost_basis": "estimated", "estimated_usd": reserve_usd},
+            )
+            cost_basis = "estimated"
+            reported_cost_usd = reserve_usd
+            actual_cost_usd = None
+
+        res_id = str(final_res.entry_id) if final_res.entry_id is not None else final_res.idempotency_key
         enriched_prov = result.provenance.model_copy(
             update={
                 "provider": ref.name,
-                "model": ref.model or result.provenance.model,
+                "model": eff_model or ref.model or result.provenance.model,
                 "content_hash": content_hash,
                 "cached": False,
                 "reservation_id": res_id,
@@ -1047,6 +1134,10 @@ def materialize_provider_clip(
             provenance=enriched_prov,
             content_hash=content_hash,
             cached=False,
-            cost_usd=actual_usd,
+            cost_usd=reported_cost_usd,
             reservation_id=res_id,
+            cost_basis=cost_basis,
+            actual_cost_usd=actual_cost_usd,
+            estimated_cost_usd=reserve_usd,
+            provider_request_id=result.provider_request_id,
         )

@@ -200,6 +200,34 @@ LEGACY_TTS_PRESETS: dict[str, LegacyPresetMapping] = {
 _BLOCKED_SUBSTRINGS = ("xtts", "coqui", "f5-tts", "f5_tts", "tortoise")
 
 
+def resolve_hosted_tts_target(
+    provider: str,
+    *,
+    model: str | None,
+    voice: str | None,
+    default_model: str,
+) -> tuple[str, str | None]:
+    """Resolve `(model_key_or_id, effective_voice)` once for pricing, hashing, and dispatch.
+
+    Catalog preset identifiers such as `fal:chatterbox` or `replicate:parler-tts` select that
+    hosted model preset and clear `voice` so preset IDs are never forwarded as speaker names.
+    """
+    prefix = f"{provider}:"
+    cleaned_voice = voice.strip() if isinstance(voice, str) else None
+    if cleaned_voice == "":
+        cleaned_voice = None
+    if cleaned_voice is not None and cleaned_voice.startswith(prefix):
+        cleaned_voice = cleaned_voice[len(prefix) :] or None
+    catalog = FAL_TTS_MODELS if provider == "fal" else REPLICATE_TTS_MODELS
+    cleaned_model = model.strip() if isinstance(model, str) and model.strip() else None
+    if cleaned_model is None and cleaned_voice is not None and cleaned_voice.lower() in catalog:
+        return cleaned_voice.lower(), None
+    chosen_model = cleaned_model or default_model
+    if cleaned_voice is not None and cleaned_voice.lower() == chosen_model.lower() and cleaned_voice.lower() in catalog:
+        cleaned_voice = None
+    return chosen_model, cleaned_voice
+
+
 def resolve_legacy_tts_preset(
     preset: str,
     *,
@@ -385,6 +413,7 @@ class FalTTS:
         self.voice = voice
         self.speed = speed
         self._client = client
+        self.last_request_id: str | None = None
 
     def list_voices(self) -> list[dict[str, Any]]:
         """List approved commercial fal.ai TTS models."""
@@ -414,6 +443,11 @@ class FalTTS:
             if self.voice:
                 payload["voice"] = self.voice
             return payload
+        if self._spec.key == "minimax-speech":
+            voice_setting: dict[str, Any] = {"speed": float(self.speed)}
+            if self.voice:
+                voice_setting["voice_id"] = self.voice
+            return {"text": text, "voice_setting": voice_setting}
         payload = {"text": text, "speed": float(self.speed)}
         if self.voice:
             payload["voice_id"] = self.voice
@@ -442,10 +476,24 @@ class FalTTS:
         return self._run_and_save(spec.model_id, payload, out_path)
 
     def _run_and_save(self, model_id: str, payload: dict[str, Any], out_path: Path) -> Path:
+        self.last_request_id = None
         owns = self._client is None
         client = self._client or FalClient(self._api_key)
+
+        def _capture_submit(submit: dict[str, Any]) -> None:
+            rid = submit.get("request_id") if isinstance(submit, dict) else None
+            if isinstance(rid, str) and rid.strip():
+                self.last_request_id = rid.strip()
+
         try:
-            result = client.run(model_id, payload)
+            try:
+                result = client.run(model_id, payload, on_submitted=_capture_submit)
+            except TypeError:
+                result = client.run(model_id, payload)
+            if self.last_request_id is None and isinstance(result, dict):
+                rid = result.get("request_id")
+                if isinstance(rid, str) and rid.strip():
+                    self.last_request_id = rid.strip()
             audio_url = _extract_fal_audio_url(result)
             with tempfile.TemporaryDirectory(prefix="vs-fal-tts-") as scratch:
                 raw_path = Path(scratch) / "raw.bin"
@@ -483,6 +531,7 @@ class ReplicateTTS:
         self.voice = voice
         self.speed = speed
         self._client = client
+        self.last_request_id: str | None = None
 
     def list_voices(self) -> list[dict[str, Any]]:
         """List approved commercial Replicate TTS models."""
@@ -549,10 +598,20 @@ class ReplicateTTS:
         return self._run_and_save(spec.model_id, payload, out_path)
 
     def _run_and_save(self, model_id: str, payload: dict[str, Any], out_path: Path) -> Path:
+        self.last_request_id = None
         owns = self._client is None
         client = self._client or ReplicateClient(self._api_token)
+
+        def _capture_prediction(pred: dict[str, Any]) -> None:
+            pid = pred.get("id") if isinstance(pred, dict) else None
+            if isinstance(pid, str) and pid.strip():
+                self.last_request_id = pid.strip()
+
         try:
-            output = client.run(model_id, payload)
+            try:
+                output = client.run(model_id, payload, on_prediction_created=_capture_prediction)
+            except TypeError:
+                output = client.run(model_id, payload)
             urls = output_urls(output)
             if not urls:
                 raise ProviderError("replicate tts: returned no audio URL", retryable=False)

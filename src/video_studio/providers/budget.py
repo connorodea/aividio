@@ -729,6 +729,38 @@ class CostBudget:
         return round(micros / MICROS, 6)
 
     @property
+    def confirmed_spent_usd(self) -> float:
+        """Confirmed settled spend only (excludes un-reconciled `reserved`/`uncertain` estimates)."""
+        if self._use_file_ledger:
+            settled = sum(
+                req.settled_usd
+                for req in self._requests.values()
+                if req.status == "settled" and req.settled_usd is not None
+            )
+            return self._direct_spent_usd + settled
+        if not self.persistent:
+            with self._mem_lock:
+                total = Decimal(0)
+                for key, res in self._mem_entries.items():
+                    if res.state == "settled":
+                        total += self._mem_exact.get(key, Decimal(res.actual_micros or 0) / Decimal(MICROS))
+                return float(total)
+        assert self._tenant_id is not None
+        with self._session_factory() as db:
+            stmt = select(func.coalesce(func.sum(AgentLedgerEntry.actual_micros), 0)).where(
+                AgentLedgerEntry.entry_kind == PROVIDER_ENTRY_KIND,
+                AgentLedgerEntry.tenant_id == self._tenant_id,
+                AgentLedgerEntry.state == "settled",
+            )
+            if self._job_id is not None:
+                stmt = stmt.where(AgentLedgerEntry.job_id == self._job_id)
+            else:
+                start, end = agent_costs.month_range(self._clock().strftime("%Y-%m"), self._clock())
+                stmt = stmt.where(AgentLedgerEntry.created_at >= start, AgentLedgerEntry.created_at < end)
+            micros = int(db.scalar(stmt) or 0)
+        return round(micros / MICROS, 6)
+
+    @property
     def reserved_usd(self) -> float:
         """Outstanding funds held by active (`reserved`) or un-reconciled (`uncertain`) requests."""
         if self._use_file_ledger:
@@ -738,7 +770,20 @@ class CostBudget:
                 return sum(
                     res.reserved_usd for res in self._mem_entries.values() if res.state in ("reserved", "uncertain")
                 )
-        return 0.0
+        assert self._tenant_id is not None
+        with self._session_factory() as db:
+            stmt = select(func.coalesce(func.sum(AgentLedgerEntry.reserved_micros), 0)).where(
+                AgentLedgerEntry.entry_kind == PROVIDER_ENTRY_KIND,
+                AgentLedgerEntry.tenant_id == self._tenant_id,
+                AgentLedgerEntry.state.in_(("reserved", "uncertain")),
+            )
+            if self._job_id is not None:
+                stmt = stmt.where(AgentLedgerEntry.job_id == self._job_id)
+            else:
+                start, end = agent_costs.month_range(self._clock().strftime("%Y-%m"), self._clock())
+                stmt = stmt.where(AgentLedgerEntry.created_at >= start, AgentLedgerEntry.created_at < end)
+            micros = int(db.scalar(stmt) or 0)
+        return round(micros / MICROS, 6)
 
     @property
     def committed_usd(self) -> float:
