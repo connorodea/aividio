@@ -111,19 +111,39 @@ def _probe_dims_dur(video: Path) -> tuple[int, int, float, bool]:
     return int(v["width"]), int(v["height"]), max(0.1, dur), a is not None
 
 
-def _parse_ratio(ratio: str | float) -> float:
+def parse_letterbox_ratio(ratio: str | float) -> float:
+    """Parse and range-check a letterbox aspect ratio (e.g. ``'2.35:1'``, ``'16:9'``, or ``2.35``)."""
+    if isinstance(ratio, bool):
+        raise ValueError(f"invalid aspect ratio {ratio!r}")
     if isinstance(ratio, int | float):
         val = float(ratio)
     else:
         raw = str(ratio).strip()
+        if not raw:
+            raise ValueError(f"invalid aspect ratio {ratio!r}")
         if ":" in raw:
-            num, den = raw.split(":", 1)
-            val = float(num) / float(den)
+            parts = raw.split(":")
+            if len(parts) != 2:
+                raise ValueError(f"invalid aspect ratio {ratio!r}")
+            try:
+                num = float(parts[0].strip())
+                den = float(parts[1].strip())
+            except ValueError as exc:
+                raise ValueError(f"invalid aspect ratio {ratio!r}") from exc
+            if not math.isfinite(num) or not math.isfinite(den) or num <= 0.0 or den <= 0.0:
+                raise ValueError(f"invalid aspect ratio {ratio!r}: numerator and denominator must be positive")
+            val = num / den
         else:
-            val = float(raw)
+            try:
+                val = float(raw)
+            except ValueError as exc:
+                raise ValueError(f"invalid aspect ratio {ratio!r}") from exc
     if not math.isfinite(val) or val <= 0.2 or val > 10.0:
-        raise ValueError(f"invalid aspect ratio {ratio!r}")
+        raise ValueError(f"invalid aspect ratio {ratio!r}: must be between 0.2 and 10.0")
     return val
+
+
+_parse_ratio = parse_letterbox_ratio
 
 
 # ---------------------------------------------------------------------------
@@ -488,6 +508,138 @@ def _draw_vertical_gradient(
     return Image.fromarray(arr, mode="RGB")
 
 
+@dataclass(frozen=True)
+class TitleCardLayout:
+    title_lines: tuple[str, ...]
+    subtitle_lines: tuple[str, ...]
+    title_size: int
+    sub_size: int
+    title_line_height: int
+    sub_line_height: int
+    block_gap: int
+    total_height: int
+
+
+def _wrap_text_lines(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    max_width: int,
+) -> list[str]:
+    """Wrap *text* to fit within *max_width* pixels, splitting overlong tokens by character."""
+
+    def _measure_w(s: str) -> int:
+        if not s:
+            return 0
+        x0, _y0, x1, _y1 = draw.textbbox((0, 0), s, font=font)
+        return int(x1 - x0)
+
+    lines: list[str] = []
+    for paragraph in text.splitlines() or [""]:
+        words = paragraph.split()
+        if not words:
+            continue
+        cur = ""
+        for word in words:
+            candidate = f"{cur} {word}" if cur else word
+            if _measure_w(candidate) <= max_width:
+                cur = candidate
+                continue
+            if cur:
+                lines.append(cur)
+                cur = ""
+            if _measure_w(word) <= max_width:
+                cur = word
+                continue
+            # Single token wider than max_width: split by character so nothing clips off-canvas
+            chunk = ""
+            for ch in word:
+                nxt = chunk + ch
+                if chunk and _measure_w(nxt) > max_width:
+                    lines.append(chunk)
+                    chunk = ch
+                else:
+                    chunk = nxt
+            if chunk:
+                cur = chunk
+        if cur:
+            lines.append(cur)
+    return lines
+
+
+def layout_title_card_text(
+    title: str,
+    subtitle: str = "",
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    style: TitleCardStyle = "cinematic",
+) -> TitleCardLayout:
+    """Measure, wrap, and auto-fit title and subtitle text to the canvas, or raise ValueError if it cannot fit."""
+    title_clean = title.strip()
+    if not title_clean:
+        raise ValueError("title must be non-empty")
+    sub_clean = subtitle.strip()
+    w, h = int(width) & ~1, int(height) & ~1
+    pad_x = max(12, int(round(w * 0.08)))
+    pad_y = max(12, int(round(h * 0.08)))
+    max_w = max(40, w - 2 * pad_x)
+    max_h = max(40, h - 2 * pad_y)
+
+    base_title = max(16, int(round(min(w, h) * (0.072 if style == "cinematic" else 0.085))))
+    min_title = 12
+    min_sub = 10
+    probe_img = Image.new("RGB", (max(2, w), max(2, h)), (0, 0, 0))
+    draw = ImageDraw.Draw(probe_img)
+
+    sizes: list[int] = []
+    sz = base_title
+    while sz > min_title:
+        sizes.append(sz)
+        sz = max(min_title, min(sz - 2, int(round(sz * 0.9))))
+    sizes.append(min_title)
+
+    for title_size in sizes:
+        sub_size = max(min_sub, int(round(title_size * 0.45)))
+        title_font = ImageFont.truetype(str(FONT_PATH), title_size)
+        sub_font = ImageFont.truetype(str(FONT_PATH), sub_size)
+        title_lines = _wrap_text_lines(draw, title_clean, title_font, max_w)
+        sub_lines = _wrap_text_lines(draw, sub_clean, sub_font, max_w) if sub_clean else []
+        if not title_lines:
+            continue
+
+        title_widths = [
+            int(draw.textbbox((0, 0), ln, font=title_font)[2] - draw.textbbox((0, 0), ln, font=title_font)[0])
+            for ln in title_lines
+        ]
+        sub_widths = [
+            int(draw.textbbox((0, 0), ln, font=sub_font)[2] - draw.textbbox((0, 0), ln, font=sub_font)[0])
+            for ln in sub_lines
+        ]
+        if max(title_widths, default=0) > max_w or max(sub_widths, default=0) > max_w:
+            continue
+
+        t_ascent, t_descent = title_font.getmetrics()
+        s_ascent, s_descent = sub_font.getmetrics()
+        title_lh = max(title_size + 4, int(round((t_ascent + t_descent) * 1.18)))
+        sub_lh = max(sub_size + 3, int(round((s_ascent + s_descent) * 1.18)))
+        block_gap = max(8, int(round(title_size * 0.45))) if sub_lines else 0
+        total_h = len(title_lines) * title_lh + block_gap + len(sub_lines) * sub_lh
+        if total_h <= max_h:
+            return TitleCardLayout(
+                title_lines=tuple(title_lines),
+                subtitle_lines=tuple(sub_lines),
+                title_size=title_size,
+                sub_size=sub_size,
+                title_line_height=title_lh,
+                sub_line_height=sub_lh,
+                block_gap=block_gap,
+                total_height=total_h,
+            )
+
+    raise ValueError(f"title/subtitle text does not fit within {w}x{h} title card canvas without clipping")
+
+
 def create_title_card_recipe(
     title: str,
     output_path: Path | str,
@@ -509,6 +661,7 @@ def create_title_card_recipe(
     if dur < MIN_CARD_DURATION_S:
         raise ValueError(f"duration_s must be at least {MIN_CARD_DURATION_S}")
     w, h = int(width) & ~1, int(height) & ~1
+    layout = layout_title_card_text(title, subtitle, width=w, height=h, style=style)
     dst = Path(output_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
 
@@ -520,15 +673,22 @@ def create_title_card_recipe(
         bg = Image.new("RGB", (w, h), (0, 0, 0))
 
     draw = ImageDraw.Draw(bg)
-    title_size = max(32, int(round(min(w, h) * (0.072 if style == "cinematic" else 0.085))))
-    sub_size = max(20, int(round(title_size * 0.45)))
-    title_font = ImageFont.truetype(str(FONT_PATH), title_size)
-    sub_font = ImageFont.truetype(str(FONT_PATH), sub_size)
+    title_font = ImageFont.truetype(str(FONT_PATH), layout.title_size)
+    sub_font = ImageFont.truetype(str(FONT_PATH), layout.sub_size)
 
-    cy = h // 2 - (sub_size if subtitle else 0)
-    draw.text((w // 2, cy), title.strip(), font=title_font, fill=(255, 255, 255), anchor="mm")
-    if subtitle.strip():
-        draw.text((w // 2, cy + title_size + 12), subtitle.strip(), font=sub_font, fill=(220, 224, 235), anchor="mm")
+    y_cur = (h - layout.total_height) // 2
+    for line in layout.title_lines:
+        draw.text(
+            (w // 2, y_cur + layout.title_line_height // 2), line, font=title_font, fill=(255, 255, 255), anchor="mm"
+        )
+        y_cur += layout.title_line_height
+    if layout.subtitle_lines:
+        y_cur += layout.block_gap
+        for line in layout.subtitle_lines:
+            draw.text(
+                (w // 2, y_cur + layout.sub_line_height // 2), line, font=sub_font, fill=(220, 224, 235), anchor="mm"
+            )
+            y_cur += layout.sub_line_height
 
     fade_d = min(0.5, dur / 3.0)
     with tempfile.TemporaryDirectory(prefix="vs_title_card_") as tmp:

@@ -450,3 +450,72 @@ def test_grade_strength_scales_and_all_post_tools_registered(tmp_path: Path) -> 
 
     snd_out = get_tool("post-soundscape").run({}, {"mood": "ambient", "duration_s": 1.0}, tmp_path / "t_snd")
     assert len(snd_out.files) == 1 and snd_out.files[0].is_file()
+
+
+def test_title_card_wraps_and_fits_long_text_without_clipping_last_word(tmp_path: Path) -> None:
+    """Round-3 Finding 3: title & subtitle wrap to fit canvas so the last word is never clipped."""
+    import hashlib
+
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+
+    def _frame_hash(mp4: Path) -> str:
+        raw = subprocess.check_output(
+            [ffmpeg, "-v", "error", "-i", str(mp4), "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+        )
+        return hashlib.sha256(raw).hexdigest()
+
+    # Exact verifier repro: 360x640 modern card with 2025 vs 2026 at end of title
+    card_2025 = post_recipes.create_title_card_recipe(
+        "The annual guide to coastal bird migration in 2025",
+        tmp_path / "card_2025.mp4",
+        duration_s=1.0,
+        style="modern",
+        width=360,
+        height=640,
+    )
+    card_2026 = post_recipes.create_title_card_recipe(
+        "The annual guide to coastal bird migration in 2026",
+        tmp_path / "card_2026.mp4",
+        duration_s=1.0,
+        style="modern",
+        width=360,
+        height=640,
+    )
+    assert _frame_hash(card_2025) != _frame_hash(card_2026), "title card clipped the last word of the title"
+
+    # Max-length subtitle test on 360x640: last word of subtitle must also appear on canvas
+    sub_base = "Detailed regional field notes covering Pacific flyway stopovers, estuary counts, and tide windows "
+    sub_a = (sub_base + "recorded during autumn survey alpha")[:200]
+    sub_b = (sub_base + "recorded during autumn survey omega")[:200]
+    card_sub_a = post_recipes.create_title_card_recipe(
+        "Coastal Bird Migration Guide",
+        tmp_path / "card_sub_a.mp4",
+        subtitle=sub_a,
+        duration_s=0.8,
+        style="cinematic",
+        width=360,
+        height=640,
+    )
+    card_sub_b = post_recipes.create_title_card_recipe(
+        "Coastal Bird Migration Guide",
+        tmp_path / "card_sub_b.mp4",
+        subtitle=sub_b,
+        duration_s=0.8,
+        style="cinematic",
+        width=360,
+        height=640,
+    )
+    assert _frame_hash(card_sub_a) != _frame_hash(card_sub_b), "title card clipped the last word of the subtitle"
+
+    # Overflowing tiny 160x160 canvas with 160-char title + 200-char subtitle must reject cleanly
+    with pytest.raises(ValueError, match="fit"):
+        post_recipes.create_title_card_recipe(
+            "W" * 160,
+            tmp_path / "card_tiny.mp4",
+            subtitle="S" * 200,
+            duration_s=0.8,
+            style="modern",
+            width=160,
+            height=160,
+        )

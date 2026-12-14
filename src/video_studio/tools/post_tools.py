@@ -28,13 +28,27 @@ class PostRecipeTool(Tool):
     }
     license = "LGPL-2.1-or-later"
 
+    def validate_params(self, params: dict[str, Any]) -> None:
+        errors: list[dict[str, str]] = []
+        recipe = params.get("recipe", "cinematic")
+        if recipe not in _VIDEO_RECIPES:
+            errors.append({"path": "params.recipe", "message": f"choose one of {', '.join(_VIDEO_RECIPES)}"})
+        if recipe == "letterbox" or "ratio" in params:
+            try:
+                post_recipes.parse_letterbox_ratio(params.get("ratio", "2.35:1"))
+            except ValueError as exc:
+                errors.append({"path": "params.ratio", "message": str(exc)})
+        if errors:
+            raise ToolInputError(errors)
+
     def validate(self, inputs: dict[str, Path], params: dict[str, Any]) -> None:
         errors: list[dict[str, str]] = []
         if "video" not in inputs or not inputs["video"].is_file():
             errors.append({"path": "inputs.video", "message": "input video file is required"})
-        recipe = params.get("recipe", "cinematic")
-        if recipe not in _VIDEO_RECIPES:
-            errors.append({"path": "params.recipe", "message": f"choose one of {', '.join(_VIDEO_RECIPES)}"})
+        try:
+            self.validate_params(params)
+        except ToolInputError as exc:
+            errors.extend(exc.errors)
         if errors:
             raise ToolInputError(errors)
 
@@ -177,10 +191,10 @@ class PostTitleCardTool(Tool):
     }
     license = "LGPL-2.1-or-later"
 
-    def validate(self, inputs: dict[str, Path], params: dict[str, Any]) -> None:
-        _ = inputs
+    def validate_params(self, params: dict[str, Any]) -> None:
         errors: list[dict[str, str]] = []
-        if not str(params.get("title") or "").strip():
+        title = str(params.get("title") or "")
+        if not title.strip():
             errors.append({"path": "params.title", "message": "title is required"})
         style = params.get("style", "cinematic")
         if style not in post_recipes.TITLE_CARD_STYLES:
@@ -195,8 +209,23 @@ class PostTitleCardTool(Tool):
                     "message": f"duration_s must be at least {post_recipes.MIN_CARD_DURATION_S}",
                 }
             )
+        if not errors:
+            try:
+                post_recipes.layout_title_card_text(
+                    title,
+                    str(params.get("subtitle") or ""),
+                    width=int(params.get("width", 1920)),
+                    height=int(params.get("height", 1080)),
+                    style=str(style),  # type: ignore[arg-type]
+                )
+            except ValueError as exc:
+                errors.append({"path": "params.title", "message": str(exc)})
         if errors:
             raise ToolInputError(errors)
+
+    def validate(self, inputs: dict[str, Path], params: dict[str, Any]) -> None:
+        _ = inputs
+        self.validate_params(params)
 
     def run(self, inputs: dict[str, Path], params: dict[str, Any], out_dir: Path) -> ToolOutput:
         self.validate(inputs, params)

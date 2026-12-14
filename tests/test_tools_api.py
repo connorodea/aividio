@@ -366,3 +366,52 @@ def test_post_title_card_and_lower_third_every_advertised_style_succeeds_and_rej
         out_p.write_bytes(dl.content)
         dur = float(probe(out_p)["format"]["duration"])
         assert abs(dur - 0.8) < 0.15, f"lower-third {style} duration={dur}"
+
+
+@pytest.mark.db
+def test_post_recipe_letterbox_rejects_invalid_ratios_before_queueing_and_title_card_overflow(
+    client, make_tenant, tmp_path: Path
+):
+    """Round-3 Findings 3 & 8: invalid letterbox ratios and un-fittable title cards 422 before queueing."""
+    _, headers = make_tenant("post-r3-validation")
+    vid_path = _make_mp4(tmp_path / "in.mp4")
+    upload_id = _upload_video(client, headers, vid_path)
+
+    # Finding 8: invalid ratios must return field-specific 422 before queueing
+    for bad_ratio in ("16:0", "wide", "-16:9", "16:9:1", "0.05", "99:1", ""):
+        r_bad = client.post(
+            "/v1/tools/post-recipe/runs",
+            headers=headers,
+            json={"inputs": {"video": upload_id}, "params": {"recipe": "letterbox", "ratio": bad_ratio}},
+        )
+        assert r_bad.status_code == 422, f"ratio={bad_ratio!r} returned {r_bad.status_code}: {r_bad.text}"
+        assert "ratio" in r_bad.text.lower(), f"ratio={bad_ratio!r} missing field name in 422: {r_bad.text}"
+
+    # Valid ratio 16:9 still queues (202) and succeeds
+    r_ok = client.post(
+        "/v1/tools/post-recipe/runs",
+        headers=headers,
+        json={"inputs": {"video": upload_id}, "params": {"recipe": "letterbox", "ratio": "16:9"}},
+    )
+    assert r_ok.status_code == 202, r_ok.text
+    done = client.get(f"/v1/jobs/{r_ok.json()['id']}", headers=headers).json()
+    assert done["status"] == "succeeded", done
+
+    # Finding 3: text that cannot fit a 160x160 canvas is rejected with 422 before queueing
+    r_overflow = client.post(
+        "/v1/tools/post-title-card/runs",
+        headers=headers,
+        json={
+            "inputs": {},
+            "params": {
+                "title": "W" * 160,
+                "subtitle": "S" * 200,
+                "duration_s": 0.8,
+                "style": "modern",
+                "width": 160,
+                "height": 160,
+            },
+        },
+    )
+    assert r_overflow.status_code == 422, f"overflowing title card returned {r_overflow.status_code}: {r_overflow.text}"
+    assert "title" in r_overflow.text.lower()
