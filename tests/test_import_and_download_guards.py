@@ -62,6 +62,9 @@ def _fake_dns(host: str, port: int, **_: object):
 
 
 def test_openai_image_rejects_redirect_to_private_host(monkeypatch, tmp_path):
+    from video_studio.providers import openai_images
+
+    monkeypatch.setattr(openai_images, "APPROVED_MODELS", frozenset({"gpt-image-1"}))
     monkeypatch.setattr(netguard, "_resolve", _fake_dns)
     seen_hosts: list[str] = []
 

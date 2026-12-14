@@ -19,9 +19,29 @@ from video_studio.timeline import Provenance
 IMAGES_URL = "https://api.openai.com/v1/images/generations"
 MODELS_URL = "https://api.openai.com/v1/models"
 DEFAULT_MODEL = "gpt-image-1"
-APPROVED_MODELS = frozenset({"gpt-image-1", "gpt-image-1-mini"})
-RETIRED_MODELS = frozenset({"dall-e-3"})
+# All legacy OpenAI image models (dall-e-3, gpt-image-1, gpt-image-1-mini, gpt-image-1.5) were retired in 2026.
+# Keep APPROVED_MODELS empty until an approved replacement model and verified pricing contract are added.
+APPROVED_MODELS: frozenset[str] = frozenset()
+RETIRED_MODELS: frozenset[str] = frozenset({"dall-e-3", "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5"})
 MODELS = APPROVED_MODELS | RETIRED_MODELS
+
+
+def is_model_supported(model: str | None) -> bool:
+    """True only when `model` is an approved, non-retired OpenAI image model."""
+    return (model or "").strip() in APPROVED_MODELS
+
+
+def retired_model_reason(model: str | None) -> str:
+    """Human-readable unavailability reason for a retired or unapproved OpenAI image model."""
+    cleaned = (model or "").strip() or DEFAULT_MODEL
+    if cleaned in RETIRED_MODELS:
+        return (
+            f"openai image: model {cleaned!r} is retired and unavailable; "
+            "use free stock or another configured AI image provider"
+        )
+    return f"openai image: model {cleaned!r} is not in the approved supported model list"
+
+
 QUALITIES = frozenset({"auto", "low", "medium", "high", "standard", "hd"})
 GPT_IMAGE_QUALITIES = frozenset({"auto", "low", "medium", "high"})
 DALLE3_QUALITIES = frozenset({"standard", "hd"})
@@ -115,9 +135,12 @@ class OpenAIImageProvider:
         client: httpx.Client | None = None,
     ) -> None:
         self._api_key = api_key
-        if model not in MODELS:
+        if model not in (APPROVED_MODELS | RETIRED_MODELS):
+            supported_str = (
+                ", ".join(sorted(APPROVED_MODELS)) if APPROVED_MODELS else "none (all legacy models retired)"
+            )
             raise ProviderError(
-                f"openai image: unsupported model {model!r}; supported: {', '.join(sorted(APPROVED_MODELS))}",
+                f"openai image: unsupported model {model!r}; supported: {supported_str}",
                 retryable=False,
             )
         normalized_quality = resolve_image_quality(quality, model=model)
@@ -130,6 +153,16 @@ class OpenAIImageProvider:
         self._model_available: bool | None = None
 
     def estimate_cost(self, size: str = "1280x720", *, quality: str | None = None) -> CostEstimate:
+        if not is_model_supported(self.model):
+            return CostEstimate(
+                estimated_usd=None,
+                provider="openai",
+                model=self.model,
+                unit="image",
+                quantity=1.0,
+                unit_price_usd=None,
+                reason=retired_model_reason(self.model),
+            )
         resolved = resolve_image_size(size, model=self.model)
         eff_quality = resolve_image_quality(quality or self.quality, model=self.model)
         return estimate_model_cost(
@@ -142,6 +175,9 @@ class OpenAIImageProvider:
 
     def verify_model_available(self, *, force: bool = False) -> bool:
         """Check whether the configured OpenAI image model is accessible to the API key before spending."""
+        if not is_model_supported(self.model):
+            self._model_available = False
+            return False
         if not force and self._model_available is not None:
             return self._model_available
         if not self._api_key or not self._api_key.strip():
@@ -187,6 +223,8 @@ class OpenAIImageProvider:
         eff_style = style or self.style
         if eff_style not in STYLES:
             raise ProviderError(f"openai image: style must be one of {sorted(STYLES)}", retryable=False)
+        if not is_model_supported(self.model):
+            raise ProviderError(retired_model_reason(self.model), retryable=False)
         if verify_model and not self.verify_model_available():
             raise ProviderError(
                 f"openai image: model {self.model!r} is not available on this account",

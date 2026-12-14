@@ -160,11 +160,31 @@ def _estimate_tts(kind: str, voice: str | None, settings: Settings) -> Component
         return ComponentCostOut(provider="voicebox", estimated_usd=0.0, max_usd=0.0)
     if settings.tts_provider in ("espeak", "kokoro"):
         return ComponentCostOut(provider=settings.tts_provider, estimated_usd=0.0, max_usd=0.0)
+    from video_studio.provider_materialize import estimate_provider_cost_usd
+    from video_studio.render_spec import ProviderRef
+
+    unit_probe = estimate_provider_cost_usd(
+        "tts",
+        ProviderRef(kind="tts", name=settings.tts_provider, prompt="x", voice=voice),
+        settings,
+    )
+    if unit_probe == 0.0:
+        return ComponentCostOut(provider=settings.tts_provider, estimated_usd=0.0, max_usd=0.0)
+    if unit_probe is not None:
+        return ComponentCostOut(
+            provider=settings.tts_provider,
+            estimated_usd=None,
+            max_usd=None,
+            reason=(
+                "character count unknown until script is finalized "
+                f"(unit rate ~${unit_probe:.6f}/char for {settings.tts_provider!r})"
+            ),
+        )
     return ComponentCostOut(
         provider=settings.tts_provider,
         estimated_usd=None,
         max_usd=None,
-        reason=f"no unit pricing configured in settings for TTS provider {settings.tts_provider!r}",
+        reason=f"no unit pricing configured for TTS provider {settings.tts_provider!r}",
     )
 
 

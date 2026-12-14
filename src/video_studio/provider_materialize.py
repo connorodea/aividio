@@ -126,6 +126,74 @@ def validate_provider_ref(
     return None
 
 
+def _resolve_effective_ref_settings(
+    ref: ProviderRef,
+    *,
+    provider_kind: ProviderKind,
+    settings: Settings | None,
+    seed: int,
+) -> tuple[str | None, str | None, float | None, dict[str, Any] | None, int | None]:
+    """Resolve all effective model, voice, speed, quality/params, and seed values before cache hashing."""
+    model = ref.model
+    voice = ref.voice
+    speed = ref.speed
+    params = dict(ref.params) if ref.params else {}
+    effective_seed: int | None = (
+        seed if (ref.name == "procedural" or provider_kind in ("image", "video", "music")) else None
+    )
+
+    if settings is not None:
+        if provider_kind == "tts":
+            if speed is None:
+                speed = 1.0
+            if ref.name == "openai":
+                model = model or settings.openai_tts_model
+                voice = (voice or settings.openai_tts_voice).strip().removeprefix("openai:")
+            elif ref.name == "elevenlabs":
+                model = model or settings.elevenlabs_tts_model
+                raw_v = (voice or settings.elevenlabs_voice_id).strip().removeprefix("elevenlabs:")
+                voice = raw_v or None
+            elif ref.name == "fish_audio":
+                from video_studio.providers.fish_audio_tts import resolve_fish_voice
+
+                model = model or settings.fish_audio_tts_model
+                voice = resolve_fish_voice(voice, settings.fish_audio_voice)
+            elif ref.name == "deepgram":
+                model = model or voice or settings.deepgram_tts_model
+                voice = model
+            elif ref.name == "fal":
+                model = model or settings.fal_tts_model
+            elif ref.name == "replicate":
+                model = model or settings.replicate_tts_model
+            elif ref.name == "kokoro":
+                voice = voice or settings.kokoro_voice
+            elif ref.name == "espeak":
+                voice = voice or "en-us"
+        elif provider_kind == "image":
+            if ref.name == "dalle":
+                from video_studio.providers.openai_images import resolve_image_quality
+
+                model = model or settings.openai_image_model
+                raw_q = params.get("quality") or settings.openai_image_quality
+                try:
+                    params["quality"] = resolve_image_quality(str(raw_q), model=model)
+                except ProviderError:
+                    params["quality"] = str(raw_q)
+            elif ref.name == "openrouter_image":
+                model = model or settings.openrouter_image_model
+            elif ref.name == "replicate":
+                model = model or settings.replicate_image_model
+            elif ref.name == "fal":
+                model = model or settings.fal_image_model
+        elif provider_kind == "video":
+            if ref.name == "replicate":
+                model = model or settings.replicate_video_model
+            elif ref.name == "fal":
+                model = model or settings.fal_video_model
+
+    return model, voice, speed, (params or None), effective_seed
+
+
 def compute_content_hash(
     ref: ProviderRef,
     *,
@@ -136,23 +204,30 @@ def compute_content_hash(
     height: int,
     duration_ms: int,
     seed: int = 0,
+    settings: Settings | None = None,
 ) -> str:
     """Compute a tenant-scoped deterministic SHA-256 content hash for cache keying and budget idempotency."""
+    eff_model, eff_voice, eff_speed, eff_params, eff_seed = _resolve_effective_ref_settings(
+        ref,
+        provider_kind=provider_kind,
+        settings=settings,
+        seed=seed,
+    )
     payload = {
-        "v": 1,
+        "v": 2,
         "tenant": str(tenant_id) if tenant_id is not None else "local",
         "clip_kind": clip_kind,
         "provider_kind": provider_kind,
         "name": ref.name,
-        "model": ref.model,
+        "model": eff_model,
         "prompt": ref.prompt,
-        "voice": ref.voice,
-        "speed": ref.speed,
-        "params": ref.params,
+        "voice": eff_voice,
+        "speed": eff_speed,
+        "params": eff_params,
         "width": width if provider_kind in ("image", "video") else None,
         "height": height if provider_kind in ("image", "video") else None,
         "duration_ms": duration_ms if provider_kind in ("video", "music") else None,
-        "seed": seed if ref.name == "procedural" else None,
+        "seed": eff_seed,
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -516,14 +591,13 @@ def _dispatch_builtin_provider(
             quality = str(raw_quality) if raw_quality else settings.openai_image_quality
             prov = OpenAIImageProvider(settings.openai_api_key, model=model, quality=quality)
             res = prov.fetch(prompt, seed % 100, work_dir, width, height)
-            est = prov.estimate_cost(f"{width}x{height}")
             return ProviderDispatchResult(
                 path=res.path,
                 kind="image",
                 provenance=res.provenance,
-                actual_usd=est.estimated_usd,
-                provider_request_id=f"openai:{prov.model}:{seed % 100}",
-                provider_meta={"model": prov.model, "quality": prov.quality},
+                actual_usd=None,
+                provider_request_id=None,
+                provider_meta={"model": prov.model, "quality": prov.quality, "cost_basis": "estimated"},
             )
         if name == "pixabay":
             if not settings.pixabay_api_key:
@@ -668,7 +742,6 @@ def _dispatch_builtin_provider(
             voice = ref.voice or settings.openai_tts_voice
             tts = OpenAITTS(settings.openai_api_key, voice=voice, model=model, speed=speed)
             out_wav = tts.synthesize(prompt, wav_out)
-            cost = estimate_provider_cost_usd("tts", ref, settings)
             return ProviderDispatchResult(
                 path=out_wav,
                 kind="audio",
@@ -679,9 +752,9 @@ def _dispatch_builtin_provider(
                     voice=voice,
                     speed=speed,
                 ),
-                actual_usd=cost,
-                provider_request_id=f"openai-tts:{model}:{voice}",
-                provider_meta={"model": model, "voice": voice},
+                actual_usd=None,
+                provider_request_id=None,
+                provider_meta={"model": model, "voice": voice, "cost_basis": "estimated"},
             )
         if name == "elevenlabs":
             if not settings.elevenlabs_api_key:
@@ -699,7 +772,6 @@ def _dispatch_builtin_provider(
                 raise ProviderError("elevenlabs: VS_ELEVENLABS_VOICE_ID is required", retryable=False)
             tts = ElevenLabsTTS(settings.elevenlabs_api_key, voice_id=voice, model=model, speed=speed)
             out_wav = tts.synthesize(prompt, wav_out)
-            cost = estimate_provider_cost_usd("tts", ref, settings)
             return ProviderDispatchResult(
                 path=out_wav,
                 kind="audio",
@@ -710,9 +782,9 @@ def _dispatch_builtin_provider(
                     voice=tts.voice,
                     speed=speed,
                 ),
-                actual_usd=cost,
-                provider_request_id=f"elevenlabs:{tts.voice}",
-                provider_meta={"model": model, "voice_id": tts.voice},
+                actual_usd=None,
+                provider_request_id=None,
+                provider_meta={"model": model, "voice_id": tts.voice, "cost_basis": "estimated"},
             )
         if name == "fal":
             if not settings.fal_api_key:
@@ -722,7 +794,6 @@ def _dispatch_builtin_provider(
             model = ref.model or settings.fal_tts_model
             tts = FalTTS(settings.fal_api_key, model=model, voice=ref.voice, speed=speed)
             out_wav = tts.synthesize(prompt, wav_out)
-            cost = estimate_provider_cost_usd("tts", ref, settings)
             return ProviderDispatchResult(
                 path=out_wav,
                 kind="audio",
@@ -733,9 +804,9 @@ def _dispatch_builtin_provider(
                     voice=ref.voice or tts.spec.key,
                     speed=speed,
                 ),
-                actual_usd=cost,
-                provider_request_id=f"fal-tts:{tts.spec.model_id}",
-                provider_meta={"model_id": tts.spec.model_id},
+                actual_usd=None,
+                provider_request_id=None,
+                provider_meta={"model_id": tts.spec.model_id, "cost_basis": "estimated"},
             )
         if name == "replicate":
             if not settings.replicate_api_token:
@@ -745,7 +816,6 @@ def _dispatch_builtin_provider(
             model = ref.model or settings.replicate_tts_model
             tts = ReplicateTTS(settings.replicate_api_token, model=model, voice=ref.voice, speed=speed)
             out_wav = tts.synthesize(prompt, wav_out)
-            cost = estimate_provider_cost_usd("tts", ref, settings)
             return ProviderDispatchResult(
                 path=out_wav,
                 kind="audio",
@@ -756,9 +826,9 @@ def _dispatch_builtin_provider(
                     voice=ref.voice or tts.spec.key,
                     speed=speed,
                 ),
-                actual_usd=cost,
-                provider_request_id=f"replicate-tts:{tts.spec.model_id}",
-                provider_meta={"model_id": tts.spec.model_id},
+                actual_usd=None,
+                provider_request_id=None,
+                provider_meta={"model_id": tts.spec.model_id, "cost_basis": "estimated"},
             )
 
     if provider_kind == "music":
@@ -828,6 +898,7 @@ def materialize_provider_clip(
         height=height,
         duration_ms=duration_ms,
         seed=seed,
+        settings=cfg,
     )
 
     base_cache = cache_dir if cache_dir is not None else (cfg.data_dir / "provider-cache")

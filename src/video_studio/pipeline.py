@@ -116,13 +116,17 @@ def ai_visuals_available(settings: Settings) -> bool:
     if settings.media_provider == "openrouter_image":
         return bool(settings.openrouter_api_key)
     if settings.media_provider == "dalle":
-        return bool(settings.openai_api_key)
+        from video_studio.providers.openai_images import is_model_supported
+
+        return bool(settings.openai_api_key) and is_model_supported(settings.openai_image_model)
     return settings.media_provider in AI_MEDIA_PROVIDERS and bool(settings.replicate_api_token or settings.fal_api_key)
 
 
 def default_visuals(settings: Settings) -> str:
     """What a job that does not choose gets: AI on a server set to an AI media provider, so behaviour is unchanged
     (a server set to AI without a key still fails such jobs with a config error, as before)."""
+    if settings.media_provider == "dalle" and not ai_visuals_available(settings):
+        return "stock"
     return "ai" if settings.media_provider in AI_MEDIA_PROVIDERS else "stock"
 
 
@@ -179,7 +183,14 @@ def visuals_catalog(settings: Settings) -> dict:
                     "OpenRouter image key required"
                     if settings.media_provider == "openrouter_image"
                     else (
-                        "OpenAI API key required"
+                        (
+                            "OpenAI API key required"
+                            if not settings.openai_api_key
+                            else (
+                                f"OpenAI image model {settings.openai_image_model!r} is retired/unavailable; "
+                                "use free stock or another AI provider"
+                            )
+                        )
                         if settings.media_provider == "dalle"
                         else "not configured here; jobs that ask for it use stock"
                     )
@@ -625,8 +636,12 @@ def build_director(
     if generated_only:
         ai_images.append(_openrouter_image_media(settings))
     elif visuals == "ai" and settings.media_provider == "dalle":
+        from video_studio.providers.openai_images import is_model_supported, retired_model_reason
+
         if not settings.openai_api_key:
             raise ProviderError("VS_OPENAI_API_KEY is not set", retryable=False)
+        if not is_model_supported(settings.openai_image_model):
+            raise ProviderError(retired_model_reason(settings.openai_image_model), retryable=False)
         from video_studio.director.media import OpenAIImages
 
         ai_images.append(
@@ -667,7 +682,7 @@ def build_director(
     if (
         visuals == "ai"
         and settings.director_image_model
-        and settings.media_provider not in {"procedural", "doodle", "openrouter_image"}
+        and settings.media_provider not in {"procedural", "doodle", "openrouter_image", "dalle"}
     ):
         from video_studio.director.media import OpenRouterImages
 
@@ -721,10 +736,16 @@ def build_providers(
         media = PexelsMediaProvider(settings.pexels_api_key, vision_scorer=_stock_vision_scorer(settings))
     elif settings.media_provider == "dalle":
         if used == "ai":
-            from video_studio.providers.openai_images import OpenAIImageProvider
+            from video_studio.providers.openai_images import (
+                OpenAIImageProvider,
+                is_model_supported,
+                retired_model_reason,
+            )
 
             if not settings.openai_api_key:
                 raise ProviderError("VS_OPENAI_API_KEY is not set", retryable=False)
+            if not is_model_supported(settings.openai_image_model):
+                raise ProviderError(retired_model_reason(settings.openai_image_model), retryable=False)
             media = OpenAIImageProvider(
                 settings.openai_api_key,
                 model=settings.openai_image_model,
