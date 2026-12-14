@@ -232,8 +232,30 @@ BUILTIN_VISUAL_STYLES: dict[str, VisualStyleSpec] = {
 }
 
 
+LEGACY_VISUAL_STYLE_ALIASES: dict[str, str] = {
+    "oil_painting": "oil-painting",
+    "cinematic_realism": "cinematic",
+    "cinematic-realism": "cinematic",
+    "anime_illustration": "anime",
+    "anime-illustration": "anime",
+    "dark_noir": "cinematic",
+    "dark-noir": "cinematic",
+    "retro_vintage": "cinematic",
+    "retro-vintage": "cinematic",
+    "corporate_clean": "minimalist",
+    "corporate-clean": "minimalist",
+    "sci_fi_futuristic": "3d-render",
+    "sci-fi-futuristic": "3d-render",
+    "nature_documentary": "photorealistic",
+    "nature-documentary": "photorealistic",
+    "coin_financials": "oil-painting",
+    "coin-financials": "oil-painting",
+}
+
+
 def normalize_style_slug(raw: str) -> str:
-    return raw.strip().lower()
+    cleaned = raw.strip().lower()
+    return LEGACY_VISUAL_STYLE_ALIASES.get(cleaned, cleaned)
 
 
 def validate_quality_tier(tier: str | None) -> QualityTier | None:
