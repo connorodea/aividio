@@ -560,6 +560,7 @@ the model to send that caption's present words.
 | `POST /v1/voice-studio/voices/design` | none | Creating a synthetic commercial-licensed designed voice is driven via the CLI (`voice-studio design`) and MCP (`design_voice`). |
 | `PATCH /v1/voice-studio/voices/{voice_id}` | none | Updating metadata on a tenant-private custom voice is driven via the CLI (`voice-studio update`) and MCP (`update_custom_voice`). |
 | `DELETE /v1/voice-studio/voices/{voice_id}` | none | Permanently deleting a custom voice and scrubbing its files is driven via the CLI (`voice-studio delete`) and MCP (`delete_custom_voice`). |
+| `POST /v1/voice-studio/voices/{voice_id}/preview` | none | Binary WAV preview generation (with optional custom text) for a custom voice stays on the CLI (`voice-studio preview`) and HTTP API. |
 | `GET /v1/voice-studio/voices/{voice_id}/preview` | none | Binary WAV preview download for a custom voice stays on the CLI (`voice-studio preview`) and HTTP API. |
 | `POST /v1/voice-studio/voices/{voice_id}/synthesize` | none | Synthesizing watermarked speech from a custom voice is driven via the CLI (`voice-studio synthesize`) and MCP (`synthesize_custom_voice`). |
 | `POST /v1/voice-studio/change` | none | Running a consented voice-changer conversion on uploaded media is driven via the CLI (`voice-studio change`) and MCP (`change_voice`). |

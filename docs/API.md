@@ -5195,6 +5195,12 @@ Permanently delete a tenant-private custom voice from the database and scrub all
 
 Responses: `204` — deleted; `404` — missing or another tenant's voice.
 
+### `POST /v1/voice-studio/voices/{voice_id}/preview`
+
+Generate a watermarked, AI-disclosure-tagged WAV preview for one tenant-private custom voice. Accepts an optional JSON body (`{"text": "..."}`, 1–500 characters) to preview custom wording without modifying the voice's shared default preview; omitting `text` returns the voice's default preview. Enforces tenant ownership before synthesis.
+
+Responses: `200` — `audio/wav`; `401` — unauthenticated; `404` — missing or another tenant's voice; `422` — invalid or overlong `text`; `503` — TTS provider error.
+
 ### `GET /v1/voice-studio/voices/{voice_id}/preview`
 
 Download the watermarked, AI-disclosure-tagged WAV preview for one tenant-private custom voice.
