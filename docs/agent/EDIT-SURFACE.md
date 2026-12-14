@@ -586,6 +586,20 @@ the model to send that caption's present words.
 | `GET /v1/self-avatars/{avatar_id}/renders/{render_id}/provenance` | none | Reading AI-generated disclosure and provenance metadata for a self-avatar render is exposed via the CLI (`self-avatars provenance`) and MCP (`get_self_avatar_render_provenance`). |
 | `GET /v1/self-avatars/{avatar_id}/renders/{render_id}/artifacts/{filename}` | none | Binary artifact download for a custom self-avatar render stays on the CLI (`self-avatars download`) and HTTP API. |
 | `DELETE /v1/self-avatars/{avatar_id}/renders/{render_id}` | none | Deleting one custom self-avatar render and its artifacts is driven via the CLI (`self-avatars render-delete`) and MCP (`delete_self_avatar_render`). |
+| `GET /v1/schemas/storyboard/1` | none | Published JSON Schema for Storyboard v1; exposed via CLI (`storyboard schema`) and MCP (`get_storyboard_schema`). |
+| `POST /v1/storyboards/validate` | none | Stateless storyboard validation is exposed via CLI (`storyboard validate --file`) and MCP (`validate_storyboard`). |
+| `POST /v1/storyboards/draft` | `draft_storyboard` | |
+| `POST /v1/storyboards/import` | none | Importing a 7-column Markdown or CSV table is exposed via CLI (`storyboard import`) and MCP (`import_storyboard`). |
+| `POST /v1/storyboards` | none | Direct raw storyboard JSON creation is exposed via CLI (`storyboard create`) and MCP (`create_storyboard`); conversational agents use `draft_storyboard`. |
+| `GET /v1/storyboards` | `list_storyboards` | |
+| `GET /v1/storyboards/{storyboard_id}` | `get_storyboard` | |
+| `PATCH /v1/storyboards/{storyboard_id}` | none | Editing raw storyboard specs is exposed via CLI and MCP (`update_storyboard`). |
+| `DELETE /v1/storyboards/{storyboard_id}` | none | Deleting a storyboard stays on the CLI (`storyboard delete`) and MCP (`delete_storyboard`). |
+| `POST /v1/storyboards/{storyboard_id}/validate` | `validate_storyboard` | |
+| `POST /v1/storyboards/{storyboard_id}/approve` | none | Human editorial approval stays with the user via CLI (`storyboard approve`) or API so agents cannot self-approve storyboards. |
+| `POST /v1/storyboards/{storyboard_id}/compile` | `compile_storyboard` | |
+| `POST /v1/storyboards/{storyboard_id}/render` | `render_storyboard` | |
+| `GET /v1/storyboards/{storyboard_id}/export` | none | Exporting 7-column Markdown/CSV/JSON tables is exposed via CLI (`storyboard export`) and MCP (`export_storyboard`). |
 | `GET /v1/analytics/retention/definitions` | `get_retention_timeline_definitions` | |
 | `GET /v1/analytics/retention/format-specs` | `list_retention_format_specs` | |
 | `GET /v1/analytics/retention/format-specs/{format_key}` | `get_retention_format_spec` | |
@@ -609,3 +623,91 @@ the model to send that caption's present words.
 | `GET /v1/intel/opportunities` | none | Listing saved opportunity ranking reports is exposed via the CLI (`opportunities list`), GraphQL, and MCP (`list_opportunity_reports`). |
 | `GET /v1/intel/opportunities/{report_id}` | none | Inspecting one opportunity ranking report is exposed via the CLI (`opportunities show`), GraphQL, and MCP (`get_opportunity_report`). |
 | `DELETE /v1/intel/opportunities/{report_id}` | none | Deleting a saved opportunity ranking report is driven via the CLI (`opportunities delete --yes`), GraphQL, and MCP (`delete_opportunity_report`). |
+| `GET /v1/music/models` | none | Listing commercial-licensed AI music models, license summaries, and quotas is exposed via the CLI (`music models`), GraphQL, and MCP (`list_music_models`). |
+| `POST /v1/music/estimate` | none | Estimating AI music generation spend is exposed via the CLI (`music estimate`), GraphQL, and MCP (`estimate_music`). |
+| `POST /v1/music/tracks` | none | Generating an original AI music track is driven via the CLI (`music generate`), GraphQL, and MCP (`generate_music_track`). |
+| `GET /v1/music/tracks` | none | Listing tenant-owned AI music tracks is exposed via the CLI (`music list`), GraphQL, and MCP (`list_music_tracks`). |
+| `GET /v1/music/tracks/{track_id}` | none | Inspecting one AI music track is exposed via the CLI (`music show`), GraphQL, and MCP (`get_music_track`). |
+| `GET /v1/music/tracks/{track_id}/audio` | none | Binary WAV download for an AI music track stays on the CLI (`music download`) and HTTP API. |
+| `POST /v1/music/tracks/{track_id}/save-to-library` | none | Promoting a generated music track to the tenant media library is exposed via the CLI (`music save-to-library`) and MCP (`save_music_track_to_library`). |
+| `POST /v1/music/tracks/{track_id}/render` | none | Rendering a video with a generated AI music soundtrack is driven via the CLI (`music render`) and MCP (`render_video_with_music_track`). |
+| `DELETE /v1/music/tracks/{track_id}` | none | Deleting an owned AI music track is driven via the CLI (`music delete --yes`), GraphQL, and MCP (`delete_music_track`). |
+| `GET /v1/link-imports/platforms` | none | Listing supported link-import platforms and policy limits is exposed via the CLI (`link-imports platforms`), GraphQL, and MCP (`list_link_import_platforms`). |
+| `POST /v1/link-imports/inspect` | none | Inspecting a candidate link before attested import is exposed via the CLI (`link-imports inspect`), GraphQL, and MCP (`inspect_link_import`). |
+| `POST /v1/link-imports` | none | Creating an owner-attested link import requires explicit human rights attestation via the CLI (`link-imports create`), GraphQL, or MCP (`create_link_import`). |
+| `GET /v1/link-imports` | none | Listing tenant link imports is exposed via the CLI (`link-imports list`), GraphQL, and MCP (`list_link_imports`). |
+| `GET /v1/link-imports/{import_id}` | none | Inspecting one link import is exposed via the CLI (`link-imports show`), GraphQL, and MCP (`get_link_import`). |
+| `GET /v1/link-imports/{import_id}/provenance` | none | Reading stored rights attestation provenance for a link import is exposed via the CLI (`link-imports provenance`), GraphQL, and MCP (`get_link_import_provenance`). |
+| `POST /v1/link-imports/{import_id}/caption` | none | Queueing a 9:16 captioned render of an imported link is driven via the CLI (`link-imports caption`), GraphQL, and MCP (`caption_link_import`). |
+| `DELETE /v1/link-imports/{import_id}` | none | Soft-deleting an owned link import is driven via the CLI (`link-imports delete --yes`), GraphQL, and MCP (`delete_link_import`). |
+| `POST /v1/clips/sources/search` | `clip_source_search` | |
+| `POST /v1/clips/sources/fetch` | `clip_source_fetch` | |
+| `GET /v1/clips/sources` | `clip_source_list` | |
+| `GET /v1/clips/sources/{clip_id}` | none | Inspecting one sourced clip record is exposed via the CLI (`clips list` / `show`) and MCP (`clip_source_get`). |
+| `POST /v1/clips/sources/takedown` | `clip_source_takedown` | |
+| `GET /v1/clips/takedowns` | none | Listing per-tenant takedown records is exposed via the CLI (`clips takedown list`) and MCP (`clip_takedowns_list`). |
+| `GET /v1/clips/blocked-sources` | none | Listing blocked sources is exposed via the CLI (`clips takedown blocked`) and MCP (`clip_blocked_sources_list`). |
+| `POST /v1/clips/blocked-sources` | none | Blocking a URL, domain, or channel is driven via the CLI (`clips takedown block`) and MCP (`clip_blocked_sources_add`). |
+| `DELETE /v1/clips/blocked-sources/{block_id}` | none | Removing a blocked-source rule is driven via the CLI (`clips takedown unblock --yes`) and MCP (`clip_blocked_sources_delete`). |
+| `GET /v1/clips/policy` | none | Reading tenant fair-use guardrail policy is exposed via the CLI (`clips policy show`) and MCP (`clip_policy_get`). |
+| `PUT /v1/clips/policy` | none | Updating tenant fair-use guardrail policy is a tenant governance change kept on the CLI (`clips policy set`) and MCP (`clip_policy_update`). |
+| `GET /v1/clips/policy/audit` | none | Reading the immutable guardrail policy audit trail is exposed via the CLI (`clips policy audit`) and MCP (`clip_policy_audit`). |
+| `POST /v1/clips/validate` | none | Dry-run fair-use validation of a storyboard or RenderSpec is exposed via the CLI (`clips plan validate`) and MCP (`clip_guardrails_validate`). |
+| `POST /v1/clips/plans` | `clip_source_plan` | |
+| `POST /v1/clips/plans/realtime` | `clip_source_realtime` | |
+| `GET /v1/clips/plans` | none | Listing clip-sourced storyboard drafts is exposed via the CLI (`clips plan list`). |
+| `GET /v1/clips/plans/{plan_id}` | none | Inspecting one clip-sourced storyboard draft is exposed via the CLI (`clips plan show`). |
+| `POST /v1/clips/plans/{plan_id}/approve` | none | Human approval of a clip-sourced commentary plan stays with the user via the CLI (`clips plan approve`) and MCP (`clip_plan_approve`) so agents cannot self-approve. |
+| `POST /v1/clips/plans/{plan_id}/reject` | none | Rejecting a clip-sourced commentary plan stays with the human reviewer via the CLI (`clips plan reject`). |
+| `POST /v1/templates/from-url` | none | Queueing a Style-from-URL extraction job is exposed via the CLI (`templates from-url`), web UI, and MCP (`create_template_from_url`). |
+| `GET /v1/templates/from-url` | none | Listing Style-from-URL extraction jobs is exposed via the CLI (`templates from-url-list`) and MCP (`list_templates_from_url`). |
+| `GET /v1/templates/from-url/{style_job_id}` | none | Inspecting one Style-from-URL job is exposed via the CLI (`templates from-url-show`) and MCP (`get_template_from_url`). |
+| `GET /v1/templates/from-url/{style_job_id}/events` | none | Reading resumable stage progress events is exposed via the CLI (`templates from-url-events`) and MCP (`get_template_from_url_events`). |
+| `GET /v1/templates/from-url/{style_job_id}/report` | none | Reading the measurement-cited style report is exposed via the CLI (`templates from-url-report`) and MCP (`get_template_from_url_report`). |
+| `GET /v1/templates/from-url/{style_job_id}/preview.png` | none | Binary PNG preview download stays on the CLI (`templates from-url-download`) and HTTP API. |
+| `GET /v1/templates/from-url/{style_job_id}/sample.mp4` | none | Binary placeholder sample MP4 download stays on the CLI (`templates from-url-download --sample`) and HTTP API. |
+| `PATCH /v1/templates/from-url/{style_job_id}` | none | Editing a Style-from-URL draft before saving is exposed via the CLI (`templates from-url-edit`) and MCP (`update_template_from_url`). |
+| `POST /v1/templates/from-url/{style_job_id}/save` | none | Saving an edited draft as a VS-08-008 custom template is exposed via the CLI (`templates from-url-save`) and MCP (`save_template_from_url`). |
+| `POST /v1/templates/from-url/{style_job_id}/rerun` | none | Re-running a Style-from-URL job from a specific stage is exposed via the CLI (`templates from-url-rerun`) and MCP (`rerun_template_from_url`). |
+| `DELETE /v1/templates/from-url/{style_job_id}` | none | Deleting a Style-from-URL job and cached artifacts is driven via the CLI (`templates from-url-delete --yes`) and MCP (`delete_template_from_url`). |
+| `POST /v1/channel-studio/wizard/research-niches` | none | Evaluating candidate faceless channel niches is exposed via the CLI (`channel-studio wizard research`) and MCP (`channel_studio_research_niches`). |
+| `POST /v1/channel-studio/wizard/style-frame` | none | Generating a Channel Studio candidate style frame is exposed via the CLI (`channel-studio wizard style-frame`) and MCP (`channel_studio_style_frame`). |
+| `GET /v1/channel-studio/wizard/style-frames/{frame_id}` | none | Binary style-frame image download stays on the CLI and HTTP API. |
+| `POST /v1/channel-studio/wizard/voice-samples` | none | Generating Channel Studio narrator voice samples is exposed via the CLI (`channel-studio wizard voice-samples`) and MCP (`channel_studio_voice_samples`). |
+| `GET /v1/channel-studio/wizard/voice-samples/{sample_id}` | none | Binary voice-sample WAV download stays on the CLI and HTTP API. |
+| `POST /v1/channel-studio/channels` | none | Creating a persistent Channel Studio channel brain is exposed via the CLI (`channel-studio create`) and MCP (`create_channel_studio`). |
+| `GET /v1/channel-studio/channels` | none | Listing Channel Studio channels is exposed via the CLI (`channel-studio list`) and MCP (`list_channel_studios`). |
+| `GET /v1/channel-studio/channels/{channel_id}` | none | Inspecting one Channel Studio channel brain is exposed via the CLI (`channel-studio show`) and MCP (`get_channel_studio`). |
+| `PATCH /v1/channel-studio/channels/{channel_id}` | none | Updating a Channel Studio channel brain is exposed via the CLI (`channel-studio update`). |
+| `DELETE /v1/channel-studio/channels/{channel_id}` | none | Deleting a Channel Studio channel is driven via the CLI (`channel-studio delete --yes`). |
+| `GET /v1/channel-studio/channels/{channel_id}/style-frame` | none | Binary channel style-frame image download stays on the CLI and HTTP API. |
+| `POST /v1/channel-studio/channels/{channel_id}/art` | none | Generating Channel Studio profile and banner art is exposed via the CLI (`channel-studio art`) and MCP (`generate_channel_studio_art`). |
+| `GET /v1/channel-studio/channels/{channel_id}/art/{kind}` | none | Binary channel art download stays on the CLI and HTTP API. |
+| `POST /v1/channel-studio/channels/{channel_id}/episodes` | none | Producing one Channel Studio episode is exposed via the CLI (`channel-studio episode create`) and MCP (`create_channel_studio_episode`). |
+| `GET /v1/channel-studio/episodes` | none | Listing Channel Studio episodes is exposed via the CLI (`channel-studio episode list`) and MCP (`list_channel_studio_episodes`). |
+| `GET /v1/channel-studio/episodes/{episode_id}` | none | Inspecting one Channel Studio episode is exposed via the CLI (`channel-studio episode show`). |
+| `GET /v1/channel-studio/episodes/{episode_id}/files/{filename}` | none | Binary episode artifact download stays on the CLI (`channel-studio episode download`) and HTTP API. |
+| `POST /v1/channel-studio/episodes/{episode_id}/approve` | none | Human editorial approval of a Channel Studio episode stays with the user via the CLI (`channel-studio episode approve`) and MCP (`approve_channel_studio_episode`). |
+| `POST /v1/channel-studio/episodes/{episode_id}/reject` | none | Human rejection of a Channel Studio episode stays with the user via the CLI (`channel-studio episode reject`). |
+| `POST /v1/channel-studio/episodes/{episode_id}/packaging` | none | Generating episode titles, descriptions, and phone-legible thumbnails is exposed via the CLI (`channel-studio episode packaging`) and MCP (`generate_channel_studio_packaging`). |
+| `POST /v1/channel-studio/episodes/{episode_id}/packaging/edit-region` | none | Applying a region-targeted thumbnail edit is exposed via the CLI (`channel-studio episode edit-region`) and MCP (`edit_channel_studio_thumbnail_region`). |
+| `POST /v1/channel-studio/channels/{channel_id}/batches` | none | Producing a batch of Channel Studio episodes is exposed via the CLI (`channel-studio batch create`) and MCP (`create_channel_studio_batch`). |
+| `GET /v1/channel-studio/batches` | none | Listing Channel Studio batches is exposed via the CLI (`channel-studio batch list`). |
+| `GET /v1/channel-studio/batches/{batch_id}` | none | Inspecting one Channel Studio batch is exposed via the CLI (`channel-studio batch show`). |
+| `POST /v1/channel-studio/thumbnails/legibility` | none | Running the phone-size thumbnail legibility check is exposed via the CLI (`channel-studio legibility`). |
+| `GET /v1/colab/status` | none | Inspecting owner-only Colab GPU compute status is exposed via the CLI (`colab status`) and MCP (`colab_status`). |
+| `GET /v1/colab/models` | none | Listing commercially licensed Colab GPU models is exposed via the CLI (`colab models`) and MCP (`list_colab_models`). |
+| `GET /v1/colab/usage` | none | Inspecting Colab compute-unit ledger usage is exposed via the CLI (`colab usage`) and MCP (`colab_usage`). |
+| `GET /v1/colab/jobs` | none | Listing owner-only Colab GPU jobs is exposed via the CLI (`colab jobs`). |
+| `GET /v1/colab/jobs/{job_id}` | none | Inspecting one owner-only Colab GPU job is exposed via the CLI (`colab job`). |
+| `POST /v1/colab/jobs/comfyui-image` | none | Running a ComfyUI image job on owner-only Colab GPU compute is exposed via the CLI (`colab comfyui-image`) and MCP (`run_colab_comfyui_image`). |
+| `POST /v1/colab/jobs/comfyui-video` | none | Running a ComfyUI video job on owner-only Colab GPU compute is exposed via the CLI (`colab comfyui-video`). |
+| `POST /v1/colab/jobs/blender-render` | none | Running a Blender render job on owner-only Colab GPU compute is exposed via the CLI (`colab blender-render`). |
+| `POST /v1/colab/sessions/{session_id}/disconnect` | none | Disconnecting and deleting a Colab GPU session is exposed via the CLI (`colab disconnect`) and MCP (`colab_disconnect_session`). |
+| `POST /v1/director/runs` | none | Starting an Agentic Director production run with per-plan spend cap is exposed via the CLI (`director run`) and MCP (`director_run`). |
+| `GET /v1/director/runs` | none | Listing tenant Agentic Director runs is exposed via the CLI (`director list`) and MCP (`list_director_runs`). |
+| `GET /v1/director/runs/{run_id}` | none | Inspecting one Agentic Director run's status, task list, and budget is exposed via the CLI (`director status`) and MCP (`director_status`). |
+| `GET /v1/director/runs/{run_id}/events` | none | Streaming or cursor-polling Agentic Director run events is exposed via the CLI (`director status --events`) and MCP (`director_events`). |
+| `GET /v1/director/runs/{run_id}/log` | none | Inspecting one Agentic Director run's full production log (factcheck, critiques, costs, not_verified) is exposed via the CLI (`director log`) and MCP (`director_log`). |
+| `POST /v1/director/runs/{run_id}/approve` | none | Human editorial approval, rejection, or revision of an Agentic Director run stays with the user via the CLI (`director approve`) and MCP (`director_approve`). |
+| `GET /v1/director/runs/{run_id}/files/{filename}` | none | Binary publish-kit artifact download stays on the CLI (`director download`) and HTTP API. |

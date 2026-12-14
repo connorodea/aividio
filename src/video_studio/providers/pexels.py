@@ -8,6 +8,12 @@ import httpx
 
 from video_studio.providers import netguard
 from video_studio.providers.base import MediaResult, ProviderError
+from video_studio.stock_qa import (
+    VisionScoreFn,
+    extract_stock_query,
+    pexels_slug_text,
+    score_stock_candidate,
+)
 from video_studio.timeline import Provenance
 
 SEARCH_URL = "https://api.pexels.com/videos/search"
@@ -18,12 +24,24 @@ MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
 class PexelsMediaProvider:
     name = "pexels"
 
-    def __init__(self, api_key: str, client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        client: httpx.Client | None = None,
+        *,
+        vision_scorer: VisionScoreFn | None = None,
+        min_qa_score: float | None = None,
+        strict_qa: bool = False,
+    ) -> None:
         self._api_key = api_key
         self._owns_client = client is None
         if client is None:
             client = httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0))
         self._client = client
+        self._vision_scorer = vision_scorer
+        self._min_qa_score = min_qa_score
+        self._strict_qa = strict_qa
+        self.last_qa_rejected: list[dict[str, Any]] = []
 
     def close(self) -> None:
         if self._owns_client:
@@ -40,12 +58,62 @@ class PexelsMediaProvider:
     ) -> None:
         self.close()
 
-    def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
-        videos = self._search(query)
+    def _fetch_thumbnail(self, video: dict[str, Any]) -> bytes | None:
+        image_url = video.get("image")
+        if not isinstance(image_url, str) or not image_url.startswith("https://"):
+            return None
+        try:
+            netguard.require_public_https(image_url)
+            resp = self._client.get(image_url)
+            if resp.status_code < 300 and resp.content:
+                return resp.content
+        except Exception:
+            return None
+        return None
+
+    def fetch(
+        self,
+        query: str,
+        index: int,
+        out_dir: Path,
+        width: int,
+        height: int,
+        *,
+        description: str | None = None,
+    ) -> MediaResult:
+        scene_desc = description or query
+        search_query = extract_stock_query(query) if len(query.split()) > 6 else query
+        videos = self._search(search_query or query)
         start = index % len(videos)
         candidates = videos[start:] + videos[:start]
         last_error: ProviderError | None = None
+        rejected: list[dict[str, Any]] = []
+        best_rejected: tuple[float, dict[str, Any], str] | None = None
+
         for video in candidates:
+            label = pexels_slug_text(video.get("url"))
+            thumb_bytes = self._fetch_thumbnail(video) if self._vision_scorer is not None else None
+            qa = score_stock_candidate(
+                scene_desc,
+                label,
+                image_bytes=thumb_bytes,
+                vision_scorer=self._vision_scorer,
+                min_score=self._min_qa_score,
+            )
+            if not qa.passed:
+                rejected.append(
+                    {
+                        "id": video.get("id"),
+                        "url": video.get("url"),
+                        "label": qa.candidate_label,
+                        "score": qa.score,
+                        "method": qa.method,
+                        "reason": qa.reason,
+                    }
+                )
+                if best_rejected is None or qa.score > best_rejected[0]:
+                    best_rejected = (qa.score, video, qa.method)
+                continue
             try:
                 video_file = self._select_file(video, height)
                 path = self._download(video["id"], video_file["link"], out_dir)
@@ -54,6 +122,7 @@ class PexelsMediaProvider:
                     raise
                 last_error = exc
                 continue
+            self.last_qa_rejected = rejected
             user = video.get("user") or {}
             return MediaResult(
                 path=path,
@@ -63,10 +132,33 @@ class PexelsMediaProvider:
                     license="Pexels License",
                     url=video.get("url"),
                     author=user.get("name"),
+                    qa_score=qa.score if qa.method != "unverified" else None,
+                    qa_method=qa.method if qa.method != "unverified" else None,
                 ),
             )
-        assert last_error is not None
-        raise last_error
+
+        self.last_qa_rejected = rejected
+        if best_rejected is not None and not self._strict_qa:
+            # All candidates failed QA; fall back to the highest-scoring one only when non-strict, recording its score.
+            score_val, video, method = best_rejected
+            video_file = self._select_file(video, height)
+            path = self._download(video["id"], video_file["link"], out_dir)
+            user = video.get("user") or {}
+            return MediaResult(
+                path=path,
+                kind="video",
+                provenance=Provenance(
+                    source="pexels",
+                    license="Pexels License",
+                    url=video.get("url"),
+                    author=user.get("name"),
+                    qa_score=score_val,
+                    qa_method=method,
+                ),
+            )
+        if last_error is not None:
+            raise last_error
+        raise ProviderError("pexels stock QA rejected all candidates", retryable=False)
 
     def _search(self, query: str) -> list[dict[str, Any]]:
         try:

@@ -111,6 +111,10 @@ class Settings(BaseSettings):
     reference_max_seconds: int = Field(default=3600, ge=1)
     reference_daily_downloads: int = Field(default=20, ge=0)
     reference_max_bytes: int = Field(default=250 * 1024 * 1024, ge=1)
+    style_from_url_daily_quota_free: int = Field(default=5, ge=0)
+    style_from_url_daily_quota_pro: int = Field(default=30, ge=0)
+    style_from_url_daily_quota_business: int = Field(default=100, ge=0)
+    style_from_url_media_ttl_s: int = Field(default=1800, ge=60, le=86400)
     intel_provider: Literal["off", "http"] = "off"
     intel_api_base_url: str = ""
     intel_api_key: str = Field(default="", repr=False)
@@ -150,6 +154,20 @@ class Settings(BaseSettings):
     director_max_retries: int = Field(default=2, ge=0, le=4)
     director_music: Literal["auto", "off"] = "auto"  # auto: a ducked music bed when the template has none
     director_align: Literal["auto", "off"] = "auto"  # auto: Whisper word timing when the asr extra is installed
+    # Agentic Director production mode (docs/AGENTIC_DIRECTOR.md): open agentic loop on a frontier model
+    # (defaults to anthropic/claude-opus-5.5 via OpenRouter), swappable premium generators, pixel vision critic,
+    # and human approval gate.
+    agentic_director_model: str = "anthropic/claude-opus-5.5"
+    agentic_director_vision_model: str = "anthropic/claude-opus-5.5"
+    agentic_director_max_usd_free: float = Field(default=1.00, ge=0, le=50)
+    agentic_director_max_usd_pro: float = Field(default=15.00, ge=0, le=200)
+    agentic_director_max_usd_business: float = Field(default=50.00, ge=0, le=1000)
+    agentic_director_max_review_passes: int = Field(default=3, ge=1, le=5)
+    agentic_director_local_tmp_dir: Path | None = None
+    # Swappable premium media providers for Agentic Director (commercial-licensed models only).
+    higgsfield_api_key_id: str = Field(default="", repr=False)
+    higgsfield_api_key_secret: str = Field(default="", repr=False)
+    gemini_api_key: str = Field(default="", repr=False)
     # Unset selects private headless Resolve for full-length composed masters.
     resolve_enabled: bool | None = Field(default=None, validation_alias=AliasChoices("VS_RESOLVE", "vs_resolve"))
     # Conversational agent (docs/AGENT.md). Off unless VS_AGENT_ENABLED=true and a key is set; both are the operator's
@@ -298,6 +316,16 @@ class Settings(BaseSettings):
     fal_plan_tiers_free: str | None = None
     fal_plan_tiers_pro: str | None = None
     fal_plan_tiers_business: str | None = None
+    # AI music generation (VS-10-007): commercial-use models only (docs/licenses/AI_MUSIC_MODELS.md).
+    # Unit prices are operator-configured (never hard-coded); unset reports null + reason and blocks paid calls.
+    elevenlabs_api_key: str = Field(default="", repr=False)
+    music_max_usd_per_track: float = Field(default=0.50, ge=0, le=50)
+    music_fal_usd_per_second: float | None = Field(default=None, ge=0, le=5)
+    music_replicate_usd_per_second: float | None = Field(default=None, ge=0, le=5)
+    music_elevenlabs_usd_per_second: float | None = Field(default=None, ge=0, le=5)
+    music_tracks_free_monthly: int = Field(default=10, ge=0)
+    music_tracks_pro_monthly: int = Field(default=200, ge=0)
+    music_tracks_business_monthly: int = Field(default=2000, ge=0)
 
     # Sentry error tracking; off unless a DSN is set. See video_studio.telemetry for what is scrubbed.
     sentry_dsn: str = Field(default="", repr=False)
@@ -372,6 +400,17 @@ class Settings(BaseSettings):
     studio_animation_timeout_s: int = Field(default=3600, ge=60, le=14400)
     studio_whisper_model: str = ""  # empty = upload_whisper_model; a request may choose another size
     studio_max_clips: int = Field(default=10, ge=1, le=10)
+    # Channel Studio (faceless channel factory): style-drift QA defaults.
+    channel_studio_default_drift_threshold: float = Field(default=0.72, ge=0.0, le=1.0)
+    channel_studio_max_scene_retries: int = Field(default=2, ge=0, le=5)
+    # Owner/internal-only Google Colab GPU compute backend (NEVER a multi-tenant serving backend for paying customers).
+    colab_enabled: bool = False
+    colab_owner_tenant_ids: frozenset[UUID] = Field(default_factory=frozenset)
+    colab_endpoint_url: str = ""
+    colab_mcp_url: str = ""
+    colab_default_gpu: Literal["T4", "L4", "A100", "H100"] = "L4"
+    colab_max_compute_units_per_job: float = Field(default=50.0, gt=0, le=1000.0)
+    colab_auto_disconnect: bool = True
     render_timeout_s: int = 900
     render_threads: int = 2
     max_retries: int = 3
@@ -380,6 +419,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "effects_dir",
+        "agentic_director_local_tmp_dir",
         "agent_tenant_monthly_budget_usd",
         "provider_monthly_budget_usd",
         "provider_tenant_monthly_budget_usd",

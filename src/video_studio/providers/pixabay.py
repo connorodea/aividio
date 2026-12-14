@@ -14,6 +14,7 @@ import httpx
 
 from video_studio.providers import netguard
 from video_studio.providers.base import MediaResult, ProviderError
+from video_studio.stock_qa import VisionScoreFn, extract_stock_query, score_stock_candidate
 from video_studio.timeline import Provenance
 
 SEARCH_URL = "https://pixabay.com/api/videos/"
@@ -27,12 +28,24 @@ RENDITIONS = ("large", "medium", "small", "tiny")
 class PixabayMediaProvider:
     name = "pixabay"
 
-    def __init__(self, api_key: str, client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        client: httpx.Client | None = None,
+        *,
+        vision_scorer: VisionScoreFn | None = None,
+        min_qa_score: float | None = None,
+        strict_qa: bool = False,
+    ) -> None:
         self._api_key = api_key
         self._owns_client = client is None
         if client is None:
             client = httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0))
         self._client = client
+        self._vision_scorer = vision_scorer
+        self._min_qa_score = min_qa_score
+        self._strict_qa = strict_qa
+        self.last_qa_rejected: list[dict[str, Any]] = []
 
     def close(self) -> None:
         if self._owns_client:
@@ -49,21 +62,78 @@ class PixabayMediaProvider:
     ) -> None:
         self.close()
 
-    def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
-        candidates = self._search(query, width, height)
-        hit, rendition = candidates[index % len(candidates)]
-        path = self._download(hit["id"], rendition["url"], out_dir)
-        page = hit.get("pageURL")
-        return MediaResult(
-            path=path,
-            kind="video",
-            provenance=Provenance(
-                source="pixabay",
-                license="Pixabay Content License",
-                url=page if isinstance(page, str) and page.startswith("https://") else None,
-                author=hit.get("user") if isinstance(hit.get("user"), str) else None,
-            ),
-        )
+    def fetch(
+        self,
+        query: str,
+        index: int,
+        out_dir: Path,
+        width: int,
+        height: int,
+        *,
+        description: str | None = None,
+    ) -> MediaResult:
+        scene_desc = description or query
+        search_query = extract_stock_query(query) if len(query.split()) > 6 else query
+        candidates = self._search(search_query or query, width, height)
+        start = index % len(candidates)
+        ordered = candidates[start:] + candidates[:start]
+        rejected: list[dict[str, Any]] = []
+        best_rejected: tuple[float, dict[str, Any], dict[str, Any], str] | None = None
+        for hit, rendition in ordered:
+            tags = str(hit.get("tags") or "")
+            qa = score_stock_candidate(
+                scene_desc,
+                tags,
+                vision_scorer=self._vision_scorer,
+                min_score=self._min_qa_score,
+            )
+            if not qa.passed:
+                rejected.append(
+                    {
+                        "id": hit.get("id"),
+                        "url": hit.get("pageURL"),
+                        "label": qa.candidate_label,
+                        "score": qa.score,
+                        "method": qa.method,
+                        "reason": qa.reason,
+                    }
+                )
+                if best_rejected is None or qa.score > best_rejected[0]:
+                    best_rejected = (qa.score, hit, rendition, qa.method)
+                continue
+            self.last_qa_rejected = rejected
+            path = self._download(hit["id"], rendition["url"], out_dir)
+            page = hit.get("pageURL")
+            return MediaResult(
+                path=path,
+                kind="video",
+                provenance=Provenance(
+                    source="pixabay",
+                    license="Pixabay Content License",
+                    url=page if isinstance(page, str) and page.startswith("https://") else None,
+                    author=hit.get("user") if isinstance(hit.get("user"), str) else None,
+                    qa_score=qa.score if qa.method != "unverified" else None,
+                    qa_method=qa.method if qa.method != "unverified" else None,
+                ),
+            )
+        self.last_qa_rejected = rejected
+        if best_rejected is not None and not self._strict_qa:
+            score_val, hit, rendition, method = best_rejected
+            path = self._download(hit["id"], rendition["url"], out_dir)
+            page = hit.get("pageURL")
+            return MediaResult(
+                path=path,
+                kind="video",
+                provenance=Provenance(
+                    source="pixabay",
+                    license="Pixabay Content License",
+                    url=page if isinstance(page, str) and page.startswith("https://") else None,
+                    author=hit.get("user") if isinstance(hit.get("user"), str) else None,
+                    qa_score=score_val,
+                    qa_method=method,
+                ),
+            )
+        raise ProviderError("pixabay stock QA rejected all candidates", retryable=False)
 
     def _redact(self, text: str) -> str:
         return text.replace(self._api_key, "***") if self._api_key else text

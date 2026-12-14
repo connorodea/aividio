@@ -3942,8 +3942,11 @@ from video_studio.budget_api import router as _budget_router  # noqa: E402
 from video_studio.caption_api import router as _caption_router  # noqa: E402
 from video_studio.catalog_api import router as _catalog_router  # noqa: E402
 from video_studio.channel_api import router as _channel_router  # noqa: E402
+from video_studio.channel_studio_api import router as _channel_studio_router  # noqa: E402
 from video_studio.characters_api import router as _characters_router  # noqa: E402
+from video_studio.clip_sourcing_api import router as _clip_sourcing_router  # noqa: E402
 from video_studio.clips_api import router as _clips_router  # noqa: E402
+from video_studio.colab_compute_api import router as _colab_compute_router  # noqa: E402
 from video_studio.commissioning_api import router as _commissioning_router  # noqa: E402
 from video_studio.creative_batch_api import router as _creative_batch_router  # noqa: E402
 from video_studio.creative_element_api import router as _creative_element_router  # noqa: E402
@@ -3967,6 +3970,7 @@ from video_studio.descript_search import router as _descript_search_router  # no
 from video_studio.destinations_api import router as _destinations_router  # noqa: E402
 from video_studio.dialogue_api import router as _dialogue_router  # noqa: E402
 from video_studio.direct_upload import router as _direct_upload_router  # noqa: E402
+from video_studio.director_api import router as _director_router  # noqa: E402
 from video_studio.draft_api import router as _draft_router  # noqa: E402
 from video_studio.film_api import router as _film_router  # noqa: E402
 from video_studio.fish_agent_api import router as _fish_agent_router  # noqa: E402
@@ -3977,11 +3981,13 @@ from video_studio.illustrated_api import router as _illustrated_router  # noqa: 
 from video_studio.ingest_transforms import router as _ingest_transforms_router  # noqa: E402
 from video_studio.intel_api import router as _intel_router  # noqa: E402
 from video_studio.job_events import build_router as _build_job_events_router  # noqa: E402
+from video_studio.link_import_api import router as _link_import_router  # noqa: E402
 from video_studio.localize_api import build_router as _localize_router  # noqa: E402
 from video_studio.longform_api import router as _longform_router  # noqa: E402
 from video_studio.media_library_api import router as _media_library_router  # noqa: E402
 from video_studio.model3d_api import router as _model3d_router  # noqa: E402
 from video_studio.motion_graphics_api import router as _motion_graphics_router  # noqa: E402
+from video_studio.music_api import router as _music_router  # noqa: E402
 from video_studio.music_video_api import router as _music_video_router  # noqa: E402
 from video_studio.post_analytics_api import router as _post_analytics_router  # noqa: E402
 from video_studio.preset_api import router as _preset_router  # noqa: E402
@@ -3999,9 +4005,11 @@ from video_studio.self_avatars_api import router as _self_avatars_router  # noqa
 from video_studio.serve_api import router as _serve_router  # noqa: E402
 from video_studio.social_api import router as _social_router  # noqa: E402
 from video_studio.spend_api import router as _spend_router  # noqa: E402
+from video_studio.storyboard_api import router as _storyboard_router  # noqa: E402
 from video_studio.studio.drive_put import router as _drive_put_router  # noqa: E402
 from video_studio.studio_api import router as _studio_router  # noqa: E402
 from video_studio.studio_workflow_api import router as _studio_workflow_router  # noqa: E402
+from video_studio.style_from_url_api import router as _style_from_url_router  # noqa: E402
 from video_studio.team_api import router as _team_router  # noqa: E402
 from video_studio.tools_api import router as _tools_router  # noqa: E402
 from video_studio.transcript_cuts_api import build_router as _transcript_cuts_router  # noqa: E402
@@ -4017,6 +4025,7 @@ app.include_router(_youtube_analytics_router)
 app.include_router(_retention_timeline_router)
 app.include_router(_agent_memory_router)
 app.include_router(_caption_router)
+app.include_router(_clip_sourcing_router)
 app.include_router(_clips_router)
 app.include_router(_asset_router)
 app.include_router(_avatars_router)
@@ -4055,9 +4064,11 @@ app.include_router(_characters_router)
 app.include_router(_creative_element_router)
 app.include_router(_creative_batch_router)
 app.include_router(_creative_render_router)
+app.include_router(_style_from_url_router)
 app.include_router(_custom_templates_router)
 app.include_router(_render_spec_router)
 app.include_router(_render_template_router)
+app.include_router(_storyboard_router)
 app.include_router(_scene_editor_router)
 app.include_router(_serve_router)
 app.include_router(_ingest_transforms_router)
@@ -4073,6 +4084,7 @@ app.include_router(_researched_scripts_router)
 app.include_router(_scorecard_router)
 app.include_router(_social_router)
 app.include_router(_direct_upload_router)
+app.include_router(_director_router)
 app.include_router(_dialogue_router)
 app.include_router(_draft_router)
 app.include_router(_film_router)
@@ -4097,13 +4109,17 @@ app.include_router(_music_video_router)
 app.include_router(_illustrated_router)
 app.include_router(_localize_router())
 app.include_router(_audio_polish_router)
+app.include_router(_music_router)
 app.include_router(_transcript_cuts_router())
 app.include_router(_demo_capture_router)
 app.include_router(_gallery_router)
 app.include_router(_intel_router)
+app.include_router(_channel_studio_router)
+app.include_router(_colab_compute_router)
 app.include_router(_public_tools_router())
 app.include_router(_longform_router)
 app.include_router(_self_avatars_router)
+app.include_router(_link_import_router)
 
 # Native job representations are already used by Studio clients. The compatibility API has its own base.
 app.add_exception_handler(DescriptHTTPError, descript_http_error)

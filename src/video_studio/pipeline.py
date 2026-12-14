@@ -17,11 +17,25 @@ from typing import TYPE_CHECKING
 from video_studio.audio import GAP_MS, concat_wavs, wav_duration_ms
 from video_studio.captions import Cue, cues_for_sentence, merge_short, to_srt
 from video_studio.config import Settings
-from video_studio.effects import load_library, plan_effects
+from video_studio.effects import (
+    BUNDLED_AUDIO_SOURCE,
+    load_library,
+    plan_bundled_audio_effects,
+    plan_effects,
+    supplement_missing_audio_effects,
+)
 from video_studio.providers.base import MediaProvider, MediaResult, ProviderError, Script, ScriptProvider, TTSProvider
 from video_studio.providers.budget import FallbackMediaProvider
 from video_studio.render import RenderCancelled, RenderError, render, verify_output
-from video_studio.templates import DEFAULT_TEMPLATE, Look, Template, get_template, resolve_look
+from video_studio.templates import (
+    DEFAULT_TEMPLATE,
+    Look,
+    Template,
+    get_template,
+    narration_gap_ms,
+    narration_speed,
+    resolve_look,
+)
 from video_studio.timeline import (
     Asset,
     AudioClip,
@@ -176,6 +190,119 @@ def resolve_visuals(settings: Settings, requested: str | None) -> VisualsChoice:
             "ai", "stock", "AI visuals are not configured on this server; free stock visuals were used instead"
         )
     return VisualsChoice(requested, requested)
+
+
+_AI_MEDIA_SOURCES = frozenset(
+    {
+        "replicate",
+        "replicate_image",
+        "replicate_video",
+        "fal",
+        "fal_image",
+        "fal_video",
+        "openrouter_image",
+        "ai",
+        "doodle",
+        "doodle-kit",
+    }
+)
+_STOCK_MEDIA_SOURCES = frozenset({"pexels", "pexels_video", "pexels_photo", "pixabay", "procedural", "stock"})
+
+
+def _classify_visual_source(source: str) -> str:
+    s = (source or "").strip().lower()
+    if s in _AI_MEDIA_SOURCES or s.startswith(("replicate", "fal", "openrouter_image")):
+        return "ai"
+    if s in _STOCK_MEDIA_SOURCES or s.startswith(("pexels", "pixabay")):
+        return "stock"
+    return s or "unknown"
+
+
+def _load_media_provenance(job_dir: Path | None) -> list[dict]:
+    if job_dir is None:
+        return []
+    media_path = job_dir / "media.json"
+    if media_path.is_file():
+        try:
+            raw = json.loads(media_path.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                return [item for item in raw if isinstance(item, dict)]
+        except (OSError, ValueError):
+            pass
+    tl_path = job_dir / "timeline.json"
+    if tl_path.is_file():
+        try:
+            tl = Timeline.model_validate_json(tl_path.read_text(encoding="utf-8"))
+            return [
+                {
+                    "kind": a.kind,
+                    "path": a.path,
+                    "provenance": a.provenance.model_dump(exclude_none=True),
+                }
+                for a in tl.assets
+                if a.id.startswith("visual_")
+            ]
+        except (OSError, ValueError):
+            pass
+    return []
+
+
+def summarize_visuals_provenance(job_dir: Path | None, choice: VisualsChoice) -> tuple[dict, str | None]:
+    """Derive honest `job.result['visuals']` from actual rendered media provenance (media.json / timeline.json)."""
+    prov = choice.provenance()
+    warning = choice.warning
+    items = _load_media_provenance(job_dir)
+    if not items:
+        return prov, warning
+
+    scenes: list[dict] = []
+    ai_count = 0
+    stock_count = 0
+    fallback_reasons: list[str] = []
+    for idx, item in enumerate(items):
+        p = item.get("provenance") if isinstance(item.get("provenance"), dict) else {}
+        src = str(p.get("source") or "unknown")
+        bucket = _classify_visual_source(src)
+        if bucket == "ai":
+            ai_count += 1
+        elif bucket == "stock":
+            stock_count += 1
+        scene_entry: dict = {"index": idx, "source": src}
+        if item.get("kind"):
+            scene_entry["kind"] = item["kind"]
+        if p.get("fallback_from"):
+            scene_entry["fallback_from"] = p["fallback_from"]
+        if p.get("fallback_reason"):
+            reason = str(p["fallback_reason"])
+            scene_entry["fallback_reason"] = reason
+            if reason not in fallback_reasons:
+                fallback_reasons.append(reason)
+        if p.get("qa_score") is not None:
+            scene_entry["qa_score"] = p["qa_score"]
+        if p.get("qa_method"):
+            scene_entry["qa_method"] = p["qa_method"]
+        scenes.append(scene_entry)
+
+    if ai_count > 0 and stock_count == 0:
+        actual_used = "ai"
+    elif stock_count > 0 and ai_count == 0:
+        actual_used = "stock"
+    elif ai_count > 0 and stock_count > 0:
+        actual_used = "hybrid"
+    else:
+        actual_used = choice.used
+
+    prov["used"] = actual_used
+    prov["scenes"] = scenes
+    if fallback_reasons:
+        prov["fallback_reasons"] = fallback_reasons
+    if (choice.requested == "ai" or choice.used == "ai") and actual_used != "ai":
+        prov["degraded"] = True
+        if warning is None:
+            detail = f" ({fallback_reasons[0]})" if fallback_reasons else ""
+            warning = f"AI visuals fell back to {actual_used} for {stock_count}/{len(scenes)} scene(s){detail}."
+            prov["warning"] = warning
+    return prov, warning
 
 
 def uses_director(settings: Settings) -> bool:
@@ -405,7 +532,7 @@ def build_providers(
 
         if not settings.pexels_api_key:
             raise ProviderError("VS_PEXELS_API_KEY is not set", retryable=False)
-        media = PexelsMediaProvider(settings.pexels_api_key)
+        media = PexelsMediaProvider(settings.pexels_api_key, vision_scorer=_stock_vision_scorer(settings))
     elif settings.media_provider == "openrouter_image":
         media = _openrouter_image_media(settings) if used == "ai" else stock_media(settings)
     elif settings.media_provider in AI_MEDIA_PROVIDERS:
@@ -425,7 +552,9 @@ def build_providers(
         media = stock_media(settings)
     else:
         media = ProceduralMediaProvider()
-    wpm = (template or get_template(DEFAULT_TEMPLATE)).tts_words_per_minute
+    tpl = template or get_template(DEFAULT_TEMPLATE)
+    wpm = tpl.tts_words_per_minute
+    resolved_speed = narration_speed(tpl, speed_override=speed)
     if settings.tts_provider == "kokoro":
         # Kokoro's natural pace is about 165 wpm; templates express pace in wpm. A job's speed replaces it.
         from video_studio.voices import template_voice
@@ -434,18 +563,18 @@ def build_providers(
         tts: TTSProvider = _kokoro(
             settings,
             voice or template_voice(settings, template),
-            speed if speed is not None else round(wpm / 165, 3),
+            resolved_speed,
         )
     elif settings.tts_provider == "fish_audio":
         tts = _fish_audio(
             settings,
             voice or settings.fish_audio_voice or None,
-            speed if speed is not None else round(wpm / 165, 3),
+            resolved_speed,
         )
     elif settings.tts_provider == "deepgram":
         if voice is not None:  # Deepgram voices are Aura model names, not the caller's voice ids
             log.warning("voice %s ignored: the server narrates with deepgram", voice)
-        tts = _deepgram(settings, speed if speed is not None else round(wpm / 165, 3))
+        tts = _deepgram(settings, resolved_speed)
     else:
         if voice is not None:  # the API refuses this; a server switched to espeak after the job was queued gets here
             log.warning("voice %s ignored: the server narrates with %s", voice, settings.tts_provider)
@@ -525,18 +654,29 @@ def _doodle_media(settings: Settings) -> MediaProvider:
     return SvgKitMediaProvider(scenes, sheet=sheet)
 
 
+def _stock_vision_scorer(settings: Settings):
+    """Build a Vision QA scorer over the existing OpenRouter vision model when configured (no new provider)."""
+    if not settings.openrouter_api_key or not settings.director_vision_model:
+        return None
+    from video_studio.research.llm import OpenRouterChat
+    from video_studio.stock_qa import make_openrouter_vision_scorer
+
+    return make_openrouter_vision_scorer(OpenRouterChat(settings.openrouter_api_key), settings.director_vision_model)
+
+
 def _pixabay_media(settings: Settings) -> MediaProvider:
     """Pixabay stock video; a miss falls back to Pexels when that key is set too."""
     from video_studio.providers.pixabay import PixabayMediaProvider
 
     if not settings.pixabay_api_key:
         raise ProviderError("VS_PIXABAY_API_KEY is not set", retryable=False)
-    media: MediaProvider = PixabayMediaProvider(settings.pixabay_api_key)
+    scorer = _stock_vision_scorer(settings)
+    media: MediaProvider = PixabayMediaProvider(settings.pixabay_api_key, vision_scorer=scorer)
     if settings.pexels_api_key:
         from video_studio.providers.budget import FallbackMediaProvider
         from video_studio.providers.pexels import PexelsMediaProvider
 
-        media = FallbackMediaProvider(media, PexelsMediaProvider(settings.pexels_api_key))
+        media = FallbackMediaProvider(media, PexelsMediaProvider(settings.pexels_api_key, vision_scorer=scorer))
     return media
 
 
@@ -549,7 +689,7 @@ def stock_media(settings: Settings) -> MediaProvider:
     if settings.pexels_api_key:
         from video_studio.providers.pexels import PexelsMediaProvider
 
-        return PexelsMediaProvider(settings.pexels_api_key)
+        return PexelsMediaProvider(settings.pexels_api_key, vision_scorer=_stock_vision_scorer(settings))
     return ProceduralMediaProvider()
 
 
@@ -675,7 +815,9 @@ def _ai_media(
     if settings.pexels_api_key:
         from video_studio.providers.pexels import PexelsMediaProvider
 
-        images: MediaProvider = PexelsMediaProvider(settings.pexels_api_key)
+        images: MediaProvider = PexelsMediaProvider(
+            settings.pexels_api_key, vision_scorer=_stock_vision_scorer(settings)
+        )
     else:
         images = ProceduralMediaProvider()
     for image, _video in reversed(tiers):
@@ -701,6 +843,59 @@ def _write_json(path: Path, data: object) -> None:
     os.replace(tmp, path)
 
 
+SHORT_MAX_SHOT_MS = 3500
+SHORT_TARGET_SHOT_MS = 2700
+SHORT_MIN_SHOT_MS = 1500
+_SHORT_SUBSHOT_MOTIONS = ("zoom_in", "push_in", "zoom_out", "pan_right", "pull_out", "pan_left")
+
+
+def _split_scene_for_shorts(
+    asset_id: str,
+    start_ms: int,
+    duration_ms: int,
+    base_motion: str,
+    scene_index: int,
+) -> list[VisualClip]:
+    """Split a long (>3.5 s) vertical-short scene into 2.0-3.5 s sub-shots with alternating dynamic motion."""
+    if duration_ms <= SHORT_MAX_SHOT_MS:
+        return [VisualClip(asset_id=asset_id, start_ms=start_ms, duration_ms=duration_ms, motion=base_motion)]
+    n_sub = max(2, round(duration_ms / SHORT_TARGET_SHOT_MS))
+    while duration_ms / n_sub > SHORT_MAX_SHOT_MS:
+        n_sub += 1
+    while n_sub > 1 and duration_ms / n_sub < SHORT_MIN_SHOT_MS:
+        n_sub -= 1
+    if n_sub <= 1:
+        return [VisualClip(asset_id=asset_id, start_ms=start_ms, duration_ms=duration_ms, motion=base_motion)]
+
+    clips: list[VisualClip] = []
+    prev_motion: str | None = None
+    for k in range(n_sub):
+        seg_start = start_ms + (duration_ms * k) // n_sub
+        seg_end = start_ms + (duration_ms * (k + 1)) // n_sub if k + 1 < n_sub else start_ms + duration_ms
+        if k == 0 and base_motion != "none":
+            motion = base_motion
+        else:
+            motion = _SHORT_SUBSHOT_MOTIONS[(scene_index + k) % len(_SHORT_SUBSHOT_MOTIONS)]
+            if motion == prev_motion:
+                motion = _SHORT_SUBSHOT_MOTIONS[(scene_index + k + 1) % len(_SHORT_SUBSHOT_MOTIONS)]
+        clips.append(VisualClip(asset_id=asset_id, start_ms=seg_start, duration_ms=seg_end - seg_start, motion=motion))
+        prev_motion = motion
+    return clips
+
+
+def _preserves_authored_scenes(script: Script, narrator: dict | None = None) -> bool:
+    """True when the user authored scene boundaries, markup notes/breaks, or uploaded a voiceover.
+
+    SOTA short-form pacing (sub-shot splitting and brisk inter-sentence gaps) applies only where the
+    pipeline chooses visuals and pacing itself, never re-splitting user-authored structure.
+    """
+    if script.user_authored:
+        return True
+    if narrator and narrator.get("engine") == "voiceover":
+        return True
+    return script.notes is not None or script.pauses_ms is not None or script.lead_ms > 0
+
+
 def plan_timeline(
     script: Script,
     media: list[dict],
@@ -715,12 +910,20 @@ def plan_timeline(
     cuts: list[CutFx] | None = None,
     narrator: dict | None = None,
 ) -> Timeline:
-    """Pure function: one visual per scene (one sentence per scene unless the script groups them), visuals tile
-    the timeline and cut where a scene starts speaking, captions follow speech (none during a <break>)."""
+    """Pure function: one visual per scene (auto-generated 9:16 shorts split long scenes into 2-3.5 s sub-shots,
+    while user-authored scripts and uploaded voiceovers keep exact scene boundaries), visuals tile the timeline
+    and cut where a scene starts speaking, captions follow speech (none during a <break>)."""
     firsts = scene_starts(script)
     if len(spans) != len(script.sentences) or len(media) != len(firsts):
         raise ValueError("script, media and narration spans must align")
     template = template or get_template(DEFAULT_TEMPLATE)
+    tl_width = template.canvas[0] if width is None else width
+    tl_height = template.canvas[1] if height is None else height
+    short_form = (
+        tl_height > tl_width
+        and template.director_max_narration_s is None
+        and not _preserves_authored_scenes(script, narrator)
+    )
     narration_ms = narration_end_ms(script, spans)
     duration = narration_ms + template.tail_ms
     assets = [
@@ -738,14 +941,11 @@ def plan_timeline(
         assets.append(Asset(id=aid, kind=m["kind"], path=m["path"], sha256=m["sha256"], provenance=m["provenance"]))
         v_start = 0 if i == 0 else spans[first][0]
         v_end = spans[firsts[i + 1]][0] if i + 1 < len(firsts) else duration
-        items.append(
-            VisualClip(
-                asset_id=aid,
-                start_ms=v_start,
-                duration_ms=v_end - v_start,
-                motion=template.motion_pattern[i % len(template.motion_pattern)],
-            )
-        )
+        base_motion = template.motion_pattern[i % len(template.motion_pattern)]
+        if short_form:
+            items.extend(_split_scene_for_shorts(aid, v_start, v_end - v_start, base_motion, i))
+        else:
+            items.append(VisualClip(asset_id=aid, start_ms=v_start, duration_ms=v_end - v_start, motion=base_motion))
     if cues is None:
         cues = []
         for idx, (sentence, (start, dur)) in enumerate(zip(script.sentences, spans, strict=True)):
@@ -811,6 +1011,9 @@ class SceneMediaQuery:
     search: str
 
     def fetch(self, provider: MediaProvider, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
+        from video_studio.providers.pexels import PexelsMediaProvider
+        from video_studio.providers.pixabay import PixabayMediaProvider
+
         def request(leaf: MediaProvider) -> MediaResult:
             generated = leaf.name in {
                 "fal_image",
@@ -819,13 +1022,17 @@ class SceneMediaQuery:
                 "replicate_video",
                 "openrouter_image",
             }
+            if isinstance(leaf, (PexelsMediaProvider, PixabayMediaProvider)):
+                return leaf.fetch(self.search, index, out_dir, width, height, description=self.direction)
             return leaf.fetch(self.direction if generated else self.search, index, out_dir, width, height)
 
         return provider.fetch_with(request) if isinstance(provider, FallbackMediaProvider) else request(provider)
 
 
 def scene_media_queries(script: Script) -> list[SceneMediaQuery]:
-    """Keep each scene's generation direction alongside the short search terms used by stock providers."""
+    """Keep each scene's generation direction alongside concise search terms used by stock providers."""
+    from video_studio.stock_qa import extract_stock_query
+
     starts = scene_starts(script)
     if not starts:
         return []
@@ -836,7 +1043,8 @@ def scene_media_queries(script: Script) -> list[SceneMediaQuery]:
     for index, (start, end) in enumerate(zip(starts, ends, strict=True)):
         note = notes[index] if index < len(notes) and notes[index].strip() else ""
         direction = note or " ".join(script.sentences[start:end])
-        queries.append(SceneMediaQuery(direction, note or terms[index % len(terms)]))
+        stock_search = extract_stock_query(note) if note else terms[index % len(terms)]
+        queries.append(SceneMediaQuery(direction, stock_search or terms[index % len(terms)]))
     return queries
 
 
@@ -852,23 +1060,28 @@ def plan_job_effects(
     spans: list[tuple[int, int]],
     script: Script | None = None,
     look: Look | None = None,
+    *,
+    cuts_ms: list[int] | None = None,
 ) -> Effects | None:
-    """The template's effects (adjusted by the job's `look`) for this job, or None when effects are off, the
-    template has none, or the pack is missing (warned: the video then gets plain xfade transitions, see plan_cuts).
+    """The template's effects (adjusted by the job's `look`) for this job.
 
-    Scene cuts sit where each scene after the first starts speaking (see plan_timeline)."""
+    When VS_EFFECTS_DIR or pack audio assets are missing, falls back to the bundled CC0 music bed and transition
+    SFX (with ducking under narration) instead of a dry voice-only mix. Plain xfade transitions still cover scene
+    cuts when pack visual transitions are absent (see plan_cuts).
+    """
     template = template or get_template(DEFAULT_TEMPLATE)
     spec, _ = resolve_look(template, look)
     if spec is None:
         return None
-    if settings.effects_dir is None:
-        log.warning("effects: VS_EFFECTS_DIR is not set; rendering %s with plain transitions", template.id)
-        return None
-    library = load_library(settings.effects_dir)
     script = script or Script(title="", sentences=[""] * len(spans))
     duration = narration_end_ms(script, spans) + template.tail_ms
-    cuts = [spans[i][0] for i in scene_starts(script)[1:]]
-    return plan_effects(spec, library, seed, cuts, duration)
+    cuts = list(cuts_ms) if cuts_ms is not None else [spans[i][0] for i in scene_starts(script)[1:]]
+    if settings.effects_dir is None:
+        log.warning("effects: VS_EFFECTS_DIR is not set; rendering %s with plain transitions", template.id)
+        return plan_bundled_audio_effects(spec, seed, cuts, duration)
+    library = load_library(settings.effects_dir)
+    planned = plan_effects(spec, library, seed, cuts, duration)
+    return supplement_missing_audio_effects(planned, spec, seed, cuts, duration)
 
 
 def plan_cuts(template: Template | None, look: Look | None, effects: Effects | None, cuts_ms: list[int]) -> list[CutFx]:
@@ -883,10 +1096,14 @@ def plan_cuts(template: Template | None, look: Look | None, effects: Effects | N
 
 
 def pack_warning(template: Template | None, look: Look | None, effects: Effects | None) -> str | None:
-    """A user-facing warning when the job asked for the effects pack and got none of it."""
+    """A user-facing warning when the job asked for the effects pack and got none of it (or only bundled audio)."""
     spec, _ = resolve_look(template or get_template(DEFAULT_TEMPLATE), look)
-    if spec is None or effects is not None:
+    if spec is None:
         return None
+    if effects is not None:
+        bundled_only = bool(effects.assets) and all(a.provenance.source == BUNDLED_AUDIO_SOURCE for a in effects.assets)
+        if not bundled_only:
+            return None
     return "The effects pack was not available, so this video has plain transitions and no film effects."
 
 
@@ -894,9 +1111,20 @@ _ALIGNERS: dict[str, object] = {}
 
 
 def _aligned_cues(
-    job_dir: Path, narration: Path, script: Script, spans: list, settings: Settings, template: Template | None
+    job_dir: Path,
+    narration: Path,
+    script: Script,
+    spans: list,
+    settings: Settings,
+    template: Template | None,
+    *,
+    force_reference: bool = True,
 ) -> list[Cue]:
-    """Word-timed cues from the narration audio; recognised words are cached in words.json for resumes."""
+    """Word-timed cues from the narration audio; recognised words are cached in words.json for resumes.
+
+    For scripted TTS narration (`force_reference=True`), ASR word timestamps are forced-aligned onto the
+    ground-truth script tokens so captions never carry ASR spelling errors (e.g. "open -trust" vs "open truss").
+    """
     from video_studio.align import WhisperAligner, Word, align_cues
 
     words_path = job_dir / "words.json"
@@ -904,11 +1132,14 @@ def _aligned_cues(
         words = [Word(**w) for w in json.loads(words_path.read_text())]
     else:
         aligner = _ALIGNERS.setdefault(settings.whisper_model, WhisperAligner(model_size=settings.whisper_model))
-        words = aligner.words(narration)
+        if force_reference and isinstance(aligner, WhisperAligner):
+            words = aligner.words(narration, initial_prompt=" ".join(script.sentences)[:400])
+        else:
+            words = aligner.words(narration)
         _write_json(words_path, [w.__dict__ for w in words])
     bounds = [(start, start + dur) for start, dur in spans]
     max_words = (template or get_template(DEFAULT_TEMPLATE)).words_per_caption
-    return align_cues(script.sentences, bounds, words, max_words)
+    return align_cues(script.sentences, bounds, words, max_words, force_reference=force_reference)
 
 
 # Scripts the research stage can never fact-check: the user's own text, and LLMs other than OpenRouter (research
@@ -1169,18 +1400,22 @@ def _merge_library_effects(
     music_fx = effects.music if effects is not None else None
     replaced_music_id = effects.music.asset_id if (effects is not None and effects.music and music_id) else None
 
-    if effects is not None and settings.effects_dir is not None:
-        pack_root = Path(settings.effects_dir)
+    if effects is not None:
+        pack_root = Path(settings.effects_dir) if settings.effects_dir is not None else None
         for existing_asset in effects.assets:
             if existing_asset.id == replaced_music_id:
                 continue
-            src = pack_root / existing_asset.path
-            dst = job_dir / existing_asset.path
-            if src.is_file() and not src.is_symlink():
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                if not dst.exists():
-                    shutil.copyfile(src, dst)
+            if existing_asset.provenance.source == BUNDLED_AUDIO_SOURCE:
                 fx_assets.append(existing_asset)
+                continue
+            if pack_root is not None:
+                src = pack_root / existing_asset.path
+                dst = job_dir / existing_asset.path
+                if src.is_file() and not src.is_symlink():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    if not dst.exists():
+                        shutil.copyfile(src, dst)
+                    fx_assets.append(existing_asset)
         overlays.extend(effects.overlays)
 
     try:
@@ -1293,6 +1528,12 @@ def run_pipeline(
                 style_bible=style_bible,
                 tenant_id=tenant_id,  # type: ignore[arg-type]
                 job_id=job_id,  # type: ignore[arg-type]
+                look=look,
+                captions=captions,
+                library_media=library_media,
+                brand_kit_id=brand_kit_id,
+                character_id=character_id,
+                character_identity_hash=character_identity_hash,
             )
         except DirectorCancelled as exc:
             raise Cancelled(str(exc)) from exc
@@ -1374,6 +1615,7 @@ def run_pipeline(
         dialogue_mode=raw.get("dialogue_mode"),
         description=raw.get("description"),
         show_speaker_labels=bool(raw.get("show_speaker_labels", True)),
+        user_authored=bool(raw.get("user_authored") or raw.get("provider") in {"custom", "voiceover"}),
     )
 
     checkpoint("media")
@@ -1444,6 +1686,7 @@ def run_pipeline(
             )
         parts: list[Path] = []
         pauses = script.pauses()
+        line_gap_ms = GAP_MS if _preserves_authored_scenes(script) else narration_gap_ms(template)
         total = script.lead_ms
         speaker_tts_cache: dict[tuple[str, float], TTSProvider] = {}
         used_speakers: dict[str, dict] = {}
@@ -1488,7 +1731,7 @@ def run_pipeline(
                         sample_rate=first_wav_params[2],
                     )
                     dur = wav_duration_ms(part)
-            projected = total + (GAP_MS + pauses[i - 1] if parts else 0) + dur
+            projected = total + (line_gap_ms + pauses[i - 1] if parts else 0) + dur
             # Always keep the first sentence; stop before a sentence that would push past the plan's length.
             if max_duration_ms is not None and parts and projected + tail > max_duration_ms:
                 script = _truncated(script, i)
@@ -1503,7 +1746,9 @@ def run_pipeline(
             if spk_id is not None:
                 line_speakers.append(spk_id)
             total = projected
-        spans = concat_wavs(parts, narration, pauses_ms=pauses[: len(parts)], lead_ms=script.lead_ms)
+        spans = concat_wavs(
+            parts, narration, gap_ms=line_gap_ms, pauses_ms=pauses[: len(parts)], lead_ms=script.lead_ms
+        )
         narrator = tts_provenance(providers.tts)
         extra_narr: dict = {}
         if used_speakers:
@@ -1521,14 +1766,14 @@ def run_pipeline(
         spans = [tuple(s) for s in narr["spans"]]
         cues = None
         if settings.caption_timing == "whisper" or narr.get("engine") == "voiceover":
-            cues = _aligned_cues(job_dir, narration, script, spans, settings, template)
-        effects = plan_job_effects(template, settings, seed or job_dir.name, spans, script, look)
-        if warning := pack_warning(template, look, effects):
-            warnings.append(warning)
-        if library_media and tenant_id is not None:
-            canvas = (template or get_template(DEFAULT_TEMPLATE)).canvas
-            effects = _merge_library_effects(
-                effects, settings, tenant_id, job_dir, canvas, seed or job_dir.name, library_media
+            cues = _aligned_cues(
+                job_dir,
+                narration,
+                script,
+                spans,
+                settings,
+                template,
+                force_reference=narr.get("engine") != "voiceover",
             )
         tl = plan_timeline(
             script,
@@ -1538,9 +1783,24 @@ def run_pipeline(
             spans,
             template=template,
             cues=cues,
-            effects=effects,
-            cuts=plan_cuts(template, look, effects, [spans[i][0] for i in scene_starts(script)[1:]]),
+            effects=None,
+            cuts=None,
             narrator={k: narr[k] for k in NARRATOR_KEYS if k in narr},
+        )
+        visual_cuts = [v.start_ms for v in tl.visuals()[1:]]
+        effects = plan_job_effects(template, settings, seed or job_dir.name, spans, script, look, cuts_ms=visual_cuts)
+        if warning := pack_warning(template, look, effects):
+            warnings.append(warning)
+        if library_media and tenant_id is not None:
+            canvas = (template or get_template(DEFAULT_TEMPLATE)).canvas
+            effects = _merge_library_effects(
+                effects, settings, tenant_id, job_dir, canvas, seed or job_dir.name, library_media
+            )
+        tl = tl.model_copy(
+            update={
+                "effects": effects,
+                "cuts": plan_cuts(template, look, effects, visual_cuts),
+            }
         )
         if sheet is not None:
             tl = _with_research_cards(tl, job_dir, sheet, script.title, raw.get("claims", [])[: len(script.sentences)])

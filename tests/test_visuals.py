@@ -178,7 +178,9 @@ def test_stock_job_on_an_ai_server_renders_with_zero_paid_media_calls(make_tenan
     status, result, error = _finished(job_id)
     assert status == "succeeded", error
     assert paid_guard == []
-    assert result["visuals"] == {"requested": "stock", "used": "stock"}
+    assert result["visuals"]["requested"] == "stock"
+    assert result["visuals"]["used"] == "stock"
+    assert result["visuals"]["scenes"] and all(s["source"] == "procedural" for s in result["visuals"]["scenes"])
     # The test server has no effects pack, which warns about plain transitions; nothing may warn about visuals.
     assert [w for w in result.get("warnings", []) if "plain transitions" not in w] == []
     media = (jobs.job_dir(ai_server.data_dir, *_ids(job_id)) / "media.json").read_text()

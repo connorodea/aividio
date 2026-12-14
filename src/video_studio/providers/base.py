@@ -24,6 +24,8 @@ class Script:
     dialogue_mode: str | None = None  # "dialogue" | "news"
     description: str | None = None  # pre-built description citing sources
     show_speaker_labels: bool = True
+    # True for user-authored custom scripts and uploaded voiceovers whose scene boundaries/timing must be preserved.
+    user_authored: bool = False
 
     def scene_of(self) -> list[int]:
         return self.scenes if self.scenes is not None else list(range(len(self.sentences)))

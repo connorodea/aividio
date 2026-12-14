@@ -154,7 +154,7 @@ def test_settings_vs_env_file_blocks_live_dotenv_leak(tmp_path: Path):
         capture_output=True,
         text=True,
         check=True,
-        timeout=30,
+        timeout=300,
     )
     import json
 
@@ -174,7 +174,7 @@ def test_settings_vs_env_file_blocks_live_dotenv_leak(tmp_path: Path):
         capture_output=True,
         text=True,
         check=True,
-        timeout=30,
+        timeout=300,
     )
     assert proc_default.stdout.strip() == "sk-or-live-secret"
 

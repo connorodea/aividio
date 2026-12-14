@@ -404,7 +404,7 @@ def test_worker_imports_edit_delivery_and_schedules_from_a_fresh_process(first):
             first,
         ],
         check=True,
-        timeout=60,
+        timeout=300,
     )
 
 

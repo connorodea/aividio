@@ -29,6 +29,7 @@ MIN_CAPTION_MS = 300
 MIN_SHOT_MS = 1000
 MAX_SHOT_MS = 7000
 SPLIT_MS = 5000
+SHORT_SPLIT_MS = 3500
 SNAP_MS = 400
 # Whisper's word timestamps are themselves off by 100-300 ms; the one-shot pipeline drifted 700-3000 ms.
 MAX_DRIFT_MS = 400
@@ -305,7 +306,16 @@ def run_timing(ctx: Ctx, feedback: str) -> Timing:
         folded.append(t)
     clip = {c.shot: c.candidate.id for c in assets.choices if c.candidate is not None}
     if not generated_images.required(ctx):
-        folded = split_long(folded, [s.id for s in shots.shots if s.id in usable], starts, clip)
+        from video_studio.templates import is_short_form
+
+        target_ms = SHORT_SPLIT_MS if is_short_form(ctx.template) else SPLIT_MS
+        folded = split_long(
+            folded,
+            [s.id for s in shots.shots if s.id in usable],
+            starts,
+            clip,
+            target_hold_ms=target_ms,
+        )
     drift = None
     if method == "whisper" and words:
         drift = max((min((abs(c.start_ms - s) for s in starts), default=0) for c in captions), default=0)
@@ -313,14 +323,21 @@ def run_timing(ctx: Ctx, feedback: str) -> Timing:
 
 
 def split_long(
-    timed: list[TimedShot], order: list[str], starts: list[int], clip: dict[str, str] | None = None
+    timed: list[TimedShot],
+    order: list[str],
+    starts: list[int],
+    clip: dict[str, str] | None = None,
+    *,
+    max_hold_ms: int = SPLIT_MS,
+    target_hold_ms: int | None = None,
 ) -> list[TimedShot]:
-    """A hold longer than SPLIT_MS (its line's other shots were dropped) is cut into parts that alternate with the
-    nearest usable shot showing a different clip, so the picture still changes; cuts land on word starts."""
+    """A hold longer than `max_hold_ms` is cut into parts of at most `target_hold_ms` (default `max_hold_ms`)
+    that alternate with the nearest usable shot showing a different clip; cuts land on word starts."""
     clip = clip or {}
+    part_ms = target_hold_ms or max_hold_ms
     out: list[TimedShot] = []
     for t in timed:
-        if t.duration_ms <= SPLIT_MS or len(order) < 2:
+        if t.duration_ms <= max_hold_ms or len(order) < 2:
             out.append(t)
             continue
         i = order.index(t.shot)
@@ -330,7 +347,7 @@ def split_long(
             out.append(t)
             continue
         other = order[different[0]]
-        parts = -(-t.duration_ms // SPLIT_MS)
+        parts = -(-t.duration_ms // part_ms)
         bounds = [t.start_ms]
         for k in range(1, parts):
             bounds.append(

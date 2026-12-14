@@ -2314,6 +2314,156 @@ video-studio self-avatars delete <avatar_id> --yes --json
 - Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error (`4` for `404`, `7` for `422`, `3` for `401`).
 - Self-only consent enforcement: `create` requires both a recorded video (video+audio) and a distinct audible consent recording plus `--confirm-self` and a first-person `--spoken-statement`; public figures, third parties, and non-commercial lip-sync models (`wav2lip`, `sadtalker`, `roop`) are rejected with HTTP `422`. Custom `voicebox:` voices reuse the VS-10-011 `--voice-consent` attestation check.
 - `delete` permanently removes the avatar record, all render records, source video, consent recording, portrait, and rendered MP4s on disk and returns a JSON deletion receipt. Another tenant's ID always returns `404` (exit code `4`).
+
+## AI music generation (`video-studio music`)
+
+Generate commercial-licensed original instrumental AI music tracks (`/v1/music/*`), inspect commercial model licenses and quotas, estimate spend, download verified WAV audio, save tracks to the Tenant Media Library, and render 9:16 videos with a generated track mixed as the ducked background soundtrack:
+
+```bash
+video-studio music models [--json]
+video-studio music estimate "uplifting electronic pulse for a tech explainer" [--model procedural-music-v1] [--duration-s 15] [--mood upbeat] [--genre electronic] [--bpm 122] [--json]
+video-studio music generate "uplifting electronic pulse for a tech explainer" [--title "Tech Pulse"] [--model procedural-music-v1] [--duration-s 15] [--mood upbeat] [--genre electronic] [--bpm 122] [--seed 42] [--approve-paid] [--no-save-to-library] [--idempotency-key KEY] [-o track.wav] [--json]
+video-studio music list [--model MODEL] [--mood MOOD] [--genre GENRE] [--q TEXT] [--limit 50] [--offset 0] [--json]
+video-studio music show <track_id> [--json]
+video-studio music download <track_id> -o track.wav [--json]
+video-studio music save-to-library <track_id> [--json]
+video-studio music render <track_id> "How ocean tides work" [--template bold] [--script TEXT|--script-file FILE] [--music-gain-db -18] [--no-music-duck] [--wait] [-o ./out] [--json]
+video-studio music delete <track_id> [--yes] [--json]
+```
+
+- Only commercial-use models listed in `docs/licenses/AI_MUSIC_MODELS.md` are accepted (non-commercial weights such as Meta MusicGen CC-BY-NC-4.0 are rejected with `422`).
+- Paid hosted models require `--approve-paid`, server provider credentials, and operator-configured per-second pricing (`VS_MUSIC_*_USD_PER_SECOND`), and reserve/settle through the shared `agent_ledger`.
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+
+## Owner-attested YouTube & social link imports (`video-studio link-imports`)
+
+Import videos from YouTube, TikTok, Instagram, X, Vimeo, LinkedIn, Reddit, Twitch, Facebook, or direct HTTPS links **only** when you explicitly attest ownership or licensed rights, with SSRF protection, no-DRM enforcement, dynamic plan limits, stored provenance, and 9:16 captioned rendering over `/v1/link-imports*`:
+
+```bash
+video-studio link-imports platforms --json
+video-studio link-imports inspect "https://www.youtube.com/watch?v=dQw4w9WgXcQ" --json
+video-studio link-imports create "https://www.youtube.com/watch?v=dQw4w9WgXcQ" \
+  --rights-attested \
+  --rights-statement "I own the copyright to this video and authorize Video Studio to import and process it." \
+  --attested-by "creator@example.com" \
+  --license-basis owner [--create-project] [--wait] --json
+video-studio link-imports list [--status succeeded] [--platform youtube] [--limit 50] --json
+video-studio link-imports show <import_id> --json
+video-studio link-imports provenance <import_id> --json
+video-studio link-imports caption <import_id> [--style pop] [--aspect 9:16] [--wait] [--download ./out] --json
+video-studio link-imports delete <import_id> --yes --json
+```
+
+- Every command calls the live HTTP API via `Client` (no local DB shortcuts), supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+- `create` requires `--rights-attested`, `--rights-statement` (10–1000 chars), and `--attested-by`; server-side validation rejects missing/false attestations (`422`), private/loopback/link-local SSRF URLs (`422`), and DRM-protected media.
+- `caption` queues a 9:16 captioned render job whose `timeline.json` and `provenance.json` preserve the exact stored rights attestation statement. Another tenant's key always receives `404` (exit code `4`).
+
+## Storyboard / Production Timeline (`video-studio storyboard`)
+
+Plan every component of a video before rendering (scenes, timecodes, speaker-attributed dialogue, visual assets/layout/crop/motion, typed overlays, caption style, music bed ducking & absolute-timed SFX, and transitions), import/export the 7-column Markdown or CSV scene table, validate with RFC 6901 JSON pointers, approve revisions bound to `content_hash`, and deterministically compile or render via `RenderSpec v1` over `/v1/storyboards`:
+
+```bash
+video-studio storyboard schema [-o storyboard-schema.json] --json
+video-studio storyboard create ./storyboard.json --json
+video-studio storyboard draft --title "Solis Mini Launch" --brief "Pocket solar lantern for dark trails." --json
+video-studio storyboard import ./storyboard.md [-f md|csv] [--dry-run] --json
+video-studio storyboard list [--limit 50] --json
+video-studio storyboard show <storyboard_id> --json
+video-studio storyboard validate <storyboard_id> --json
+video-studio storyboard validate --file ./storyboard.json --json
+video-studio storyboard approve <storyboard_id> [--hash <sha256>] [--notes "LGTM"] --yes --json
+video-studio storyboard compile <storyboard_id> [--seed 0] [-o render-spec.json] --json
+video-studio storyboard render <storyboard_id> [--seed 0] --yes --json
+video-studio storyboard export <storyboard_id> [-f md|csv|json] [-o storyboard.md] --json
+video-studio storyboard delete <storyboard_id> --yes --json
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits non-zero on error (`validate` exits `7` when invalid).
+- `compile` and `render` require prior human approval on the current `content_hash` (`409` otherwise). Cross-tenant IDs always return `404` (exit code `4`). Details: [docs/STORYBOARD.md](STORYBOARD.md).
+
+## Internet clip sourcing & fair-use guardrails (`video-studio clips search|fetch|list|takedown|policy|plan`)
+
+Search official APIs (YouTube Creative Commons & standard, Wikimedia Commons, NASA/gov public domain, Internet Archive, stock libraries) and optional web video pages, fetch bounded segments under SSRF/DRM/fair-use guardrails into the media library with full provenance, manage takedowns and tenant guardrail policies, and build approval-gated commentary storyboard drafts over `/v1/clips/*` (see [docs/CLIP_SOURCING.md](CLIP_SOURCING.md)):
+
+```bash
+video-studio clips search "Artemis rocket launch" [--sources youtube_cc,wikimedia,public_domain,internet_archive] [--cc-only] [--limit 15] [--json]
+video-studio clips fetch "https://www.youtube.com/watch?v=..." --in-s 2 --out-s 8 [--channel "NewsDesk"] [--title "Launch Clip"] [--license standard] [--yes] [--json]
+video-studio clips list [--use-mode licensed|fair_use_excerpt] [--platform youtube] [--include-taken-down] [--limit 50] [--json]
+video-studio clips takedown (--clip-id <uuid> | --url <url> | --domain <domain> | --channel <name>) --reason "Rights holder request" [--claimant "..."] [--no-block-future] [--yes] [--json]
+video-studio clips policy [show | set --max-excerpt-seconds 8 --max-unlicensed-ratio 0.25 --reason "Editorial rule" | audit --limit 50] [--yes] [--json]
+video-studio clips plan create "Breaking Topic" --brief "Editorial analysis" [--clip-id <uuid>] [--trend-report-id <uuid>] [--realtime] [--json]
+video-studio clips plan list [--limit 50] [--json]
+video-studio clips plan approve <plan_id> --hash <content_hash> [--queue-render] [--yes] [--json]
+```
+
+- Preserves existing `video-studio clips <srt>` (local transcript scan) and `video-studio clips suggest` (`POST /v1/clips/suggest`).
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / non-TTY is active, and returns semantic non-zero exit codes on error.
+- Defaults enforce transformative-commentary guardrails (`<= 10 s` per unlicensed excerpt, `<= 30%` total unlicensed runtime, original commentary + on-screen attribution required, no full reposts, no music-only clips). Policy changes are logged in an immutable audit trail; another tenant's clip, blocked source, or plan returns `404` (exit code `4`).
+
+
+## Style from URL (`video-studio templates from-url*`)
+
+Extract a reusable VS-08-008 custom template, storyboard skeleton, measurement-cited style report, and 10–15 s placeholder sample from any public video URL (see `docs/STYLE_FROM_URL.md`). Bare `video-studio templates [--json]` continues to list built-in and tenant custom templates.
+
+```bash
+video-studio templates from-url "https://www.youtube.com/watch?v=dQw4w9WgXcQ" --name "Explainer Look" --wait --json
+video-studio templates from-url-list [--limit 20] --json
+video-studio templates from-url-status <style_job_id> [--events] [--wait-s 20] --json
+video-studio templates from-url-report <style_job_id> [--markdown] --json
+video-studio templates from-url-edit <style_job_id> --name "Renamed Look" --text-color "#FFE600" --wpm 170 --json
+video-studio templates from-url-save <style_job_id> [--id my-look] [--name "My Look"] [--overwrite] --json
+video-studio templates from-url-rerun <style_job_id> --from-stage synthesize --wait --json
+video-studio templates from-url-preview <style_job_id> [--sample] [--out preview.png] --json
+video-studio templates from-url-delete <style_job_id> --yes --json
+```
+
+- Staged resumable pipeline (`fetch` -> `analyze` -> `synthesize` -> `preview`), draft-tier quota with zero paid model calls, analysis-only temporary downloads deleted after TTL, and strict `404` tenant isolation.
+
+
+## Channel Studio (`video-studio channel-studio`)
+
+Faceless YouTube channel factory with setup wizard, persistent Channel Brain (style frame + `StyleBible`, narrator voice, 5-beat script template, consistent character), autonomous episode pipeline with style-drift QA and self-review, batch topics, phone-size thumbnail legibility checks, region-targeted edits, and channel art (`/v1/channel-studio`):
+
+```bash
+video-studio channel-studio wizard research "animal facts" "stoic philosophy" "science what ifs" [--json]
+video-studio channel-studio wizard style-frame --niche "animal facts" --look "stylized 3D animated axolotl in warm underwater light" [--aspect vertical] [--json]
+video-studio channel-studio wizard voice-samples --niche "animal facts" --styles calm,playful [--json]
+video-studio channel-studio create --slug animal-facts --name "Animal Facts" --niche "animal facts" --style-frame-id <uuid> --voice af_bella --voice-style playful [--character-id <uuid>] [--json]
+video-studio channel-studio list [--json]
+video-studio channel-studio show <channel_id> [--json]
+video-studio channel-studio update <channel_id> [--drift-threshold 0.75] [--max-retries 3] [--json]
+video-studio channel-studio delete <channel_id> [--yes] [--json]
+video-studio channel-studio art <channel_id> [--cast "Axolotl,Tardigrade,Mantis Shrimp,Wood Frog"] [--json]
+video-studio channel-studio episode create <channel_id> --topic "The axolotl can regrow its own legs and heart" [--no-render] [--json]
+video-studio channel-studio episode list [--channel-id <channel_id>] [--json]
+video-studio channel-studio episode show <episode_id> [--json]
+video-studio channel-studio episode approve <episode_id> [--notes "Ready to publish"] [--json]
+video-studio channel-studio episode reject <episode_id> [--notes "Redo intro"] [--json]
+video-studio channel-studio episode download <episode_id> output.mp4 -o episode1.mp4 [--json]
+video-studio channel-studio batch create <channel_id> --topics "Tardigrade in space" "Mantis shrimp punch" "Wood frog freezes" [--render] [--json]
+video-studio channel-studio batch list [--channel-id <channel_id>] [--json]
+video-studio channel-studio batch show <batch_id> [--json]
+video-studio channel-studio packaging generate <episode_id> [--json]
+video-studio channel-studio packaging legibility thumb.png --text "IT GREW BACK!" [--json]
+video-studio channel-studio packaging edit-region <episode_id> --thumbnail-index 1 --instruction "brighten only the glowing leg" --region bottom_right --operation brighten --strength 1.5 [--json]
+```
+
+## Colab GPU compute (`video-studio colab`)
+
+Owner/internal-only Google Colab GPU compute backend (`googlecolab/colab-mcp`) gated behind `VS_COLAB_ENABLED=true`. Consumer Colab is strictly for owner production and R&D (never for serving paying customers). Only audited commercially-licensed open models (`flux.1-schnell`, `wan-2.2-ti2v-5b`, `ltx-video-2b`, etc.) and headless Blender Cycles OptiX are allowed; runtimes auto-disconnect and delete after each job:
+
+```bash
+video-studio colab status [--json]
+video-studio colab models [--json]
+video-studio colab usage [--json]
+video-studio colab jobs list [--json]
+video-studio colab jobs show <job_id> [--json]
+video-studio colab comfyui-image --model flux.1-schnell --prompt "curious axolotl on smooth stone, warm underwater light" --gpu L4 [--json]
+video-studio colab comfyui-video --model wan-2.2-ti2v-5b --prompt "slow orbit around glowing axolotl" --gpu L4 [--json]
+video-studio colab blender-render --script scene.py --gpu L4 --samples 144 [--json]
+video-studio colab disconnect <session_id> [--json]
+```
+
 ## Researched scripts (`video-studio researched-scripts`)
 
 Generate, verify, rubric-check, inspect, delete, and render cited researched scripts for general science/psychology (or medical) topics over the HTTP API (`/v1/researched-scripts/*`):
@@ -2353,3 +2503,19 @@ video-studio opportunities delete <report_id> --yes --json
 - Every command calls the live HTTP API via `Client` (no local DB shortcuts), supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / non-TTY is active, and exits non-zero on error.
 - Candidates whose format declares no cost envelope are returned under `unranked` with `reason: "format declares no cost envelope"`, never defaulted.
 - All format envelopes and opportunity ranking reports are strictly tenant-isolated (`404` / exit code `4` across tenants).
+
+## Agentic Director (`video-studio director`)
+
+Run the frontier-model Agentic Director production mode (`/v1/director/runs`) with open task planning, evergreen/cutoff topic gate, pre-narration independent fact-check, code-drawn sandboxed HTML5 Canvas motion graphics (never Remotion), swappable premium generators (Higgsfield, fal.ai, Gemini, owner-only Colab GPU), per-scene audio QC + multi-act ducked mix, pixel vision critic with bounded retries, publish-grade TV-range `yuv420p` `bt709` master kit, and human approval gate:
+
+```bash
+video-studio director run "Why the U.S. House has been frozen at 435 seats since 1929" --format 16:9 --duration 300 --style "Editorial Engraving" --budget 10 [--provider fal --provider higgsfield] [--voice Charon] [--offline-fixture] [--json]
+video-studio director list [--status awaiting_approval] [--limit 50] [--json]
+video-studio director status <run_id> [--events] [--after 0] [--json]
+video-studio director log <run_id> [--section all|topic_gate|factcheck|critiques|costs|audio|publish|not_verified] [--json]
+video-studio director approve <run_id> [--decision approve|reject|revise] [--note "Verified frames & citations"] [--instructions TEXT] [--yes] [--json]
+video-studio director download <run_id> output.mp4 -o ./final.mp4 [--json]
+```
+
+- Supports both 16:9 long-form (`1920x1080`, up to 720 s) and 9:16 shorts (`1080x1920`, up to 90 s).
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error. Details: `docs/AGENTIC_DIRECTOR.md`.

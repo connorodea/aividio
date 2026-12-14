@@ -73,6 +73,10 @@ COMMAND_SECTIONS: dict[str, str] = {
     "avatars": "CREATE",
     "self-avatars": "CREATE",
     "longform": "CREATE",
+    "music": "CREATE",
+    "storyboard": "CREATE",
+    "channel-studio": "CREATE",
+    "director": "CREATE",
     # EDIT
     "caption": "EDIT",
     "enhance": "EDIT",
@@ -118,6 +122,7 @@ COMMAND_SECTIONS: dict[str, str] = {
     "assets": "ASSETS",
     "media": "ASSETS",
     "uploads": "ASSETS",
+    "link-imports": "ASSETS",
     "ingest": "ASSETS",
     "serve": "ASSETS",
     "templates": "ASSETS",
@@ -164,6 +169,7 @@ COMMAND_SECTIONS: dict[str, str] = {
     "integrations": "ACCOUNT",
     # ADVANCED
     "desktop": "ADVANCED",
+    "colab": "ADVANCED",
     "graphql": "ADVANCED",
     "pilot": "ADVANCED",
     "pilot-register": "ADVANCED",

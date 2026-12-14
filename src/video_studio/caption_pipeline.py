@@ -550,6 +550,7 @@ def output_timeline(
     size: tuple[int, int] = (WIDTH, HEIGHT),
     broll_slots: Sequence[broll.BrollSlot] = (),
     broll_credits: Sequence[dict] = (),
+    source_provenance: Provenance | None = None,
 ) -> Timeline:
     """A canonical timeline describing the finished video (base visual, B-roll provenance assets, captions)."""
     total = edl.duration_ms
@@ -559,7 +560,7 @@ def output_timeline(
             kind="video",
             path=out_name,
             sha256=source_sha,
-            provenance=Provenance(source="upload", license="customer-owned"),
+            provenance=source_provenance or Provenance(source="upload", license="customer-owned"),
         )
     ]
     items: list = [VisualClip(asset_id="source", start_ms=0, duration_ms=total, motion="none")]
@@ -713,6 +714,8 @@ def run_caption_pipeline(
     max_output_ms: int | None = None,
     broll_fetch: broll.Fetch | None = None,
     asset_dir: Path | None = None,
+    source_provenance: Provenance | None = None,
+    provenance_record: dict | None = None,
 ) -> dict:
     """Caption `source` into job_dir/output.mp4. `max_output_ms` caps the finished video's length (the plan's
     max_video_seconds for API jobs): whatever is left after the cuts is trimmed from the end."""
@@ -907,6 +910,7 @@ def run_caption_pipeline(
         size=out_size,
         broll_slots=broll_slots,
         broll_credits=broll_credits,
+        source_provenance=source_provenance,
     )
     if not out.exists():
         crop = crop_rect(media["width"], media["height"], media.get("subject_center_x", 0.5), options.aspect)
@@ -926,6 +930,8 @@ def run_caption_pipeline(
             size=out_size,
         )
     _write_json(job_dir / "timeline.json", tl.model_dump(mode="json"))
+    if provenance_record is not None:
+        _write_json(job_dir / "provenance.json", provenance_record)
     if broll_slots:
         broll_assets = {a.id: a for a in tl.assets if a.id.startswith("broll_")}
         manifest_inserts = []

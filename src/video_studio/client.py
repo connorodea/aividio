@@ -5738,6 +5738,958 @@ class Client:
             )
         )
 
+    # ---------- AI music generation (/v1/music/*, VS-10-007) ----------
+
+    def music_models(self) -> dict:
+        """List verified commercial-use AI music models, license terms, and tenant quota status."""
+        return self._check(self.http.get("/v1/music/models"))
+
+    def estimate_music(
+        self,
+        prompt: str,
+        *,
+        model_id: str = "procedural-music-v1",
+        duration_s: int = 15,
+        mood: str = "upbeat",
+        genre: str = "electronic",
+        bpm: int | None = None,
+        instrumental: bool = True,
+    ) -> dict:
+        """Dry-run validation and cost/quota estimate for AI music generation."""
+        body: dict = {
+            "prompt": prompt,
+            "model_id": model_id,
+            "duration_s": duration_s,
+            "mood": mood,
+            "genre": genre,
+            "instrumental": instrumental,
+        }
+        if bpm is not None:
+            body["bpm"] = bpm
+        return self._check(self.http.post("/v1/music/estimate", json=body))
+
+    def generate_music_track(
+        self,
+        prompt: str,
+        *,
+        title: str | None = None,
+        model_id: str = "procedural-music-v1",
+        duration_s: int = 15,
+        mood: str = "upbeat",
+        genre: str = "electronic",
+        bpm: int | None = None,
+        seed: int | None = None,
+        instrumental: bool = True,
+        approve_paid: bool = False,
+        save_to_library: bool = True,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Generate a commercial-licensed original instrumental AI music track."""
+        body: dict = {
+            "prompt": prompt,
+            "model_id": model_id,
+            "duration_s": duration_s,
+            "mood": mood,
+            "genre": genre,
+            "instrumental": instrumental,
+            "approve_paid": approve_paid,
+            "save_to_library": save_to_library,
+        }
+        if title is not None:
+            body["title"] = title
+        if bpm is not None:
+            body["bpm"] = bpm
+        if seed is not None:
+            body["seed"] = seed
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post("/v1/music/tracks", json=body, headers=headers, timeout=300))
+
+    def music_tracks(
+        self,
+        *,
+        model_id: str | None = None,
+        mood: str | None = None,
+        genre: str | None = None,
+        q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[dict]:
+        """List generated AI music tracks belonging to the authenticated tenant."""
+        params: dict = {"limit": limit, "offset": offset}
+        if model_id is not None:
+            params["model_id"] = model_id
+        if mood is not None:
+            params["mood"] = mood
+        if genre is not None:
+            params["genre"] = genre
+        if q is not None:
+            params["q"] = q
+        return self._check(self.http.get("/v1/music/tracks", params=params))
+
+    def music_track(self, track_id: str) -> dict:
+        """Inspect one owned AI music track (metadata, commercial license, provenance)."""
+        return self._check(self.http.get(f"/v1/music/tracks/{quote(str(track_id), safe='')}"))
+
+    def download_music_track(self, track_id: str, dest: Path) -> Path:
+        """Download the verified WAV audio bytes for an owned AI music track to `dest`."""
+        dest_path = Path(dest)
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.http.stream("GET", f"/v1/music/tracks/{quote(str(track_id), safe='')}/audio", timeout=120) as resp:
+            if resp.status_code >= 400:
+                resp.read()
+                self._check(resp)
+            with dest_path.open("wb") as fh:
+                for chunk in resp.iter_bytes():
+                    fh.write(chunk)
+        return dest_path
+
+    def save_music_track_to_library(self, track_id: str) -> dict:
+        """Register an owned AI music track in the Tenant Media Library for job reuse."""
+        return self._check(self.http.post(f"/v1/music/tracks/{quote(str(track_id), safe='')}/save-to-library"))
+
+    def render_music_track(
+        self,
+        track_id: str,
+        topic: str,
+        *,
+        template: str | None = None,
+        script: str | None = None,
+        voice: str | None = None,
+        visuals: str | None = None,
+        music_gain_db: float | None = -18.0,
+        music_duck: bool = True,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue a 9:16 video render job using this AI music track as its ducked background bed."""
+        body: dict = {"topic": topic, "music_duck": music_duck}
+        if template is not None:
+            body["template"] = template
+        if script is not None:
+            body["script"] = script
+        if voice is not None:
+            body["voice"] = voice
+        if visuals is not None:
+            body["visuals"] = visuals
+        if music_gain_db is not None:
+            body["music_gain_db"] = music_gain_db
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(
+            self.http.post(f"/v1/music/tracks/{quote(str(track_id), safe='')}/render", json=body, headers=headers)
+        )
+
+    def delete_music_track(self, track_id: str) -> dict:
+        """Delete an owned AI music track and its stored audio bytes."""
+        return self._check(self.http.delete(f"/v1/music/tracks/{quote(str(track_id), safe='')}"))
+
+    # ---------- owner-attested YouTube & social link imports (VS-09-007) ----------
+
+    def link_import_platforms(self) -> dict:
+        """List supported link-import platforms, policy rules, and plan limits (GET /v1/link-imports/platforms)."""
+        return self._check(self._get("/v1/link-imports/platforms"))
+
+    def link_import_inspect(self, url: str) -> dict:
+        """Validate a video link against HTTPS, SSRF, and platform policy (POST /v1/link-imports/inspect)."""
+        return self._check(self.http.post("/v1/link-imports/inspect", json={"url": url}))
+
+    def link_import_create(
+        self,
+        url: str,
+        *,
+        rights_attested: bool,
+        rights_statement: str,
+        attested_by: str,
+        license_basis: str = "owner",
+        attested_at: str | None = None,
+        attribution: str | None = None,
+        filename: str | None = None,
+        create_project: bool = False,
+        name: str | None = None,
+        folder: str = "/",
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue a rights-attested YouTube or social video link import (POST /v1/link-imports)."""
+        body: dict[str, object] = {
+            "url": url,
+            "rights_attested": rights_attested,
+            "rights_statement": rights_statement,
+            "attested_by": attested_by,
+            "license_basis": license_basis,
+            "create_project": create_project,
+            "folder": folder,
+        }
+        if attested_at is not None:
+            body["attested_at"] = attested_at
+        if attribution is not None:
+            body["attribution"] = attribution
+        if filename is not None:
+            body["filename"] = filename
+        if name is not None:
+            body["name"] = name
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post("/v1/link-imports", json=body, headers=headers))
+
+    def link_imports(
+        self,
+        *,
+        status: str | None = None,
+        platform: str | None = None,
+        limit: int = 50,
+    ) -> list[dict]:
+        """List this tenant's link imports (GET /v1/link-imports)."""
+        params: dict[str, object] = {"limit": limit}
+        if status is not None:
+            params["status"] = status
+        if platform is not None:
+            params["platform"] = platform
+        return self._check(self._get("/v1/link-imports", params=params))
+
+    def link_import(self, import_id: str) -> dict:
+        """Inspect one tenant-owned link import (GET /v1/link-imports/{import_id})."""
+        return self._check(self._get(f"/v1/link-imports/{quote(str(import_id), safe='')}"))
+
+    def link_import_provenance(self, import_id: str) -> dict:
+        """Inspect rights attestation and provenance for a link import (GET /v1/link-imports/{id}/provenance)."""
+        return self._check(self._get(f"/v1/link-imports/{quote(str(import_id), safe='')}/provenance"))
+
+    def link_import_caption(
+        self,
+        import_id: str,
+        *,
+        captions: dict | None = None,
+        webhook_url: str | None = None,
+        webhook_events: list[str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue a 9:16 captioned render job from a succeeded link import (POST /v1/link-imports/{id}/caption)."""
+        body: dict[str, object] = {}
+        if captions is not None:
+            body["captions"] = captions
+        if webhook_url is not None:
+            body["webhook_url"] = webhook_url
+        if webhook_events is not None:
+            body["webhook_events"] = webhook_events
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(
+            self.http.post(
+                f"/v1/link-imports/{quote(str(import_id), safe='')}/caption",
+                json=body,
+                headers=headers,
+            )
+        )
+
+    def link_import_delete(self, import_id: str) -> None:
+        """Soft-delete a tenant-owned link import (DELETE /v1/link-imports/{import_id})."""
+        r = self.http.delete(f"/v1/link-imports/{quote(str(import_id), safe='')}")
+        if r.is_error:
+            self._check(r)
+
+    # ---------- Storyboard / Production Timeline ----------
+
+    def storyboard_schema(self) -> dict:
+        """Fetch the published Draft 2020-12 JSON Schema for Storyboard v1 (GET /v1/schemas/storyboard/1)."""
+        return self._check(self._get("/v1/schemas/storyboard/1"))
+
+    def storyboard_validate_payload(self, spec: dict) -> dict:
+        """Validate an arbitrary storyboard payload with JSON-pointer errors (POST /v1/storyboards/validate)."""
+        return self._check(self.http.post("/v1/storyboards/validate", json=spec))
+
+    def storyboard_create(self, spec: dict) -> dict:
+        """Create a stored storyboard (POST /v1/storyboards)."""
+        return self._check(self.http.post("/v1/storyboards", json=spec))
+
+    def storyboard_draft(
+        self,
+        *,
+        title: str,
+        brief: str | None = None,
+        script: str | None = None,
+        canvas: tuple[int, int] | list[int] | None = None,
+        fps: int = 30,
+        target_duration_ms: int | None = None,
+        speaker: str = "Narrator",
+        caption_style: str = "bounce",
+        music_bpm: float = 116.0,
+        duck_to_pct: float = 25.0,
+    ) -> dict:
+        """Draft a storyboard from a brief or script (POST /v1/storyboards/draft)."""
+        body: dict[str, object] = {
+            "title": title,
+            "fps": fps,
+            "speaker": speaker,
+            "caption_style": caption_style,
+            "music_bpm": music_bpm,
+            "duck_to_pct": duck_to_pct,
+        }
+        if brief is not None:
+            body["brief"] = brief
+        if script is not None:
+            body["script"] = script
+        if canvas is not None:
+            body["canvas"] = list(canvas)
+        if target_duration_ms is not None:
+            body["target_duration_ms"] = target_duration_ms
+        return self._check(self.http.post("/v1/storyboards/draft", json=body))
+
+    def storyboard_import(
+        self,
+        content: str,
+        *,
+        fmt: str = "md",
+        title: str | None = None,
+        canvas: tuple[int, int] | list[int] | None = None,
+        fps: int = 30,
+        dry_run: bool = False,
+    ) -> dict:
+        """Import a 7-column Markdown or CSV production table into a storyboard (POST /v1/storyboards/import)."""
+        body: dict[str, object] = {
+            "format": fmt,
+            "content": content,
+            "fps": fps,
+            "dry_run": dry_run,
+        }
+        if title is not None:
+            body["title"] = title
+        if canvas is not None:
+            body["canvas"] = list(canvas)
+        return self._check(self.http.post("/v1/storyboards/import", json=body))
+
+    def storyboard_list(self, *, limit: int = 50) -> list[dict]:
+        """List this tenant's storyboards (GET /v1/storyboards)."""
+        return self._check(self._get("/v1/storyboards", params={"limit": limit}))
+
+    def storyboard_get(self, storyboard_id: str) -> dict:
+        """Fetch one storyboard by ID (GET /v1/storyboards/{storyboard_id})."""
+        return self._check(self._get(f"/v1/storyboards/{quote(str(storyboard_id), safe='')}"))
+
+    def storyboard_update(self, storyboard_id: str, patch: dict) -> dict:
+        """Update an owned storyboard (PATCH /v1/storyboards/{storyboard_id})."""
+        return self._check(self.http.patch(f"/v1/storyboards/{quote(str(storyboard_id), safe='')}", json=patch))
+
+    def storyboard_delete(self, storyboard_id: str) -> None:
+        """Delete an owned storyboard (DELETE /v1/storyboards/{storyboard_id})."""
+        r = self.http.delete(f"/v1/storyboards/{quote(str(storyboard_id), safe='')}")
+        if r.is_error:
+            self._check(r)
+
+    def storyboard_validate(self, storyboard_id: str) -> dict:
+        """Validate a stored storyboard (POST /v1/storyboards/{storyboard_id}/validate)."""
+        return self._check(self.http.post(f"/v1/storyboards/{quote(str(storyboard_id), safe='')}/validate"))
+
+    def storyboard_approve(
+        self,
+        storyboard_id: str,
+        *,
+        notes: str = "",
+        content_hash: str | None = None,
+        approver: str | None = None,
+    ) -> dict:
+        """Approve a storyboard revision (POST /v1/storyboards/{storyboard_id}/approve)."""
+        body: dict[str, object] = {"notes": notes}
+        if content_hash is not None:
+            body["content_hash"] = content_hash
+        if approver is not None:
+            body["approver"] = approver
+        return self._check(self.http.post(f"/v1/storyboards/{quote(str(storyboard_id), safe='')}/approve", json=body))
+
+    def storyboard_compile(
+        self,
+        storyboard_id: str,
+        *,
+        seed: int = 0,
+        narration_mode: str = "espeak",
+    ) -> dict:
+        """Compile an approved storyboard into RenderSpec v1 (POST /v1/storyboards/{storyboard_id}/compile)."""
+        body = {"seed": seed, "narration_mode": narration_mode}
+        return self._check(self.http.post(f"/v1/storyboards/{quote(str(storyboard_id), safe='')}/compile", json=body))
+
+    def storyboard_render(
+        self,
+        storyboard_id: str,
+        *,
+        seed: int = 0,
+        narration_mode: str = "espeak",
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Compile an approved storyboard and queue a RenderSpec v1 job (POST /v1/storyboards/{id}/render)."""
+        body = {"seed": seed, "narration_mode": narration_mode}
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
+        return self._check(
+            self.http.post(
+                f"/v1/storyboards/{quote(str(storyboard_id), safe='')}/render",
+                json=body,
+                headers=headers,
+            )
+        )
+
+    def storyboard_export(self, storyboard_id: str, *, fmt: str = "md") -> str:
+        """Export a storyboard as Markdown, CSV, or JSON text (GET /v1/storyboards/{storyboard_id}/export)."""
+        r = self._get(f"/v1/storyboards/{quote(str(storyboard_id), safe='')}/export", params={"format": fmt})
+        if r.is_error:
+            self._check(r)
+        return r.text
+
+    # ---------- Clip Sourcing & Fair-Use Guardrails ----------
+
+    def clip_sources_search(
+        self,
+        query: str,
+        *,
+        sources: list[str] | None = None,
+        web_urls: list[str] | None = None,
+        cc_only: bool = False,
+        limit: int = 15,
+        include_blocked: bool = False,
+    ) -> dict:
+        """Search official APIs and web sources for ranked clip candidates (POST /v1/clips/sources/search)."""
+        body: dict[str, object] = {
+            "query": query,
+            "cc_only": cc_only,
+            "limit": limit,
+            "include_blocked": include_blocked,
+        }
+        if sources is not None:
+            body["sources"] = list(sources)
+        if web_urls:
+            body["web_urls"] = list(web_urls)
+        return self._check(self.http.post("/v1/clips/sources/search", json=body))
+
+    def clip_sources_fetch(
+        self,
+        source_url: str,
+        *,
+        segment_in_ms: int = 0,
+        segment_out_ms: int = 8000,
+        platform: str | None = None,
+        channel_owner: str | None = None,
+        title: str | None = None,
+        license_detected: str | None = None,
+        source_duration_ms: int | None = None,
+        is_music_only: bool = False,
+        has_real_person: bool = False,
+    ) -> dict:
+        """Fetch a bounded clip segment under SSRF/DRM/fair-use guardrails (POST /v1/clips/sources/fetch)."""
+        body: dict[str, object] = {
+            "source_url": source_url,
+            "segment_in_ms": segment_in_ms,
+            "segment_out_ms": segment_out_ms,
+            "is_music_only": is_music_only,
+            "has_real_person": has_real_person,
+        }
+        if platform is not None:
+            body["platform"] = platform
+        if channel_owner is not None:
+            body["channel_owner"] = channel_owner
+        if title is not None:
+            body["title"] = title
+        if license_detected is not None:
+            body["license_detected"] = license_detected
+        if source_duration_ms is not None:
+            body["source_duration_ms"] = source_duration_ms
+        return self._check(self.http.post("/v1/clips/sources/fetch", json=body))
+
+    def clip_sources_list(
+        self,
+        *,
+        use_mode: str | None = None,
+        platform: str | None = None,
+        include_taken_down: bool = False,
+        limit: int = 50,
+    ) -> dict:
+        """List tenant sourced internet clips with provenance (GET /v1/clips/sources)."""
+        params: dict[str, object] = {"limit": limit, "include_taken_down": include_taken_down}
+        if use_mode:
+            params["use_mode"] = use_mode
+        if platform:
+            params["platform"] = platform
+        return self._check(self._get("/v1/clips/sources", params=params))
+
+    def clip_source_get(self, clip_id: str) -> dict:
+        """Inspect one sourced clip with provenance (GET /v1/clips/sources/{clip_id})."""
+        return self._check(self._get(f"/v1/clips/sources/{quote(str(clip_id), safe='')}"))
+
+    def clip_sources_takedown(
+        self,
+        *,
+        reason: str,
+        clip_id: str | None = None,
+        source_url: str | None = None,
+        domain: str | None = None,
+        channel_owner: str | None = None,
+        claimant: str | None = None,
+        block_future: bool = True,
+    ) -> dict:
+        """Record a takedown, block source, and flag affected jobs/publications (POST /v1/clips/sources/takedown)."""
+        body: dict[str, object] = {"reason": reason, "block_future": block_future}
+        if clip_id is not None:
+            body["clip_id"] = clip_id
+        if source_url is not None:
+            body["source_url"] = source_url
+        if domain is not None:
+            body["domain"] = domain
+        if channel_owner is not None:
+            body["channel_owner"] = channel_owner
+        if claimant is not None:
+            body["claimant"] = claimant
+        return self._check(self.http.post("/v1/clips/sources/takedown", json=body))
+
+    def clip_takedowns_list(self, *, limit: int = 50) -> dict:
+        """List tenant takedown records (GET /v1/clips/takedowns)."""
+        return self._check(self._get("/v1/clips/takedowns", params={"limit": limit}))
+
+    def clip_blocked_sources_list(self) -> dict:
+        """List tenant blocked clip sources (GET /v1/clips/blocked-sources)."""
+        return self._check(self._get("/v1/clips/blocked-sources"))
+
+    def clip_blocked_sources_add(self, *, match_kind: str, value: str, reason: str = "") -> dict:
+        """Add a blocked clip source rule (POST /v1/clips/blocked-sources)."""
+        return self._check(
+            self.http.post(
+                "/v1/clips/blocked-sources",
+                json={"match_kind": match_kind, "value": value, "reason": reason},
+            )
+        )
+
+    def clip_blocked_sources_delete(self, block_id: str) -> dict:
+        """Remove a blocked clip source rule (DELETE /v1/clips/blocked-sources/{block_id})."""
+        return self._check(self.http.delete(f"/v1/clips/blocked-sources/{quote(str(block_id), safe='')}"))
+
+    def clip_policy_get(self) -> dict:
+        """Read tenant clip-sourcing fair-use guardrail policy (GET /v1/clips/policy)."""
+        return self._check(self._get("/v1/clips/policy"))
+
+    def clip_policy_update(self, patch: dict[str, object]) -> dict:
+        """Update tenant clip-sourcing guardrail policy with audit log (PUT /v1/clips/policy)."""
+        return self._check(self.http.put("/v1/clips/policy", json=patch))
+
+    def clip_policy_audit(self, *, limit: int = 50) -> dict:
+        """Read tenant clip-sourcing policy audit trail (GET /v1/clips/policy/audit)."""
+        return self._check(self._get("/v1/clips/policy/audit", params={"limit": limit}))
+
+    def clip_validate(
+        self,
+        *,
+        storyboard: dict | None = None,
+        render_spec: dict | None = None,
+    ) -> dict:
+        """Validate a storyboard or RenderSpec against clip-sourcing guardrails (POST /v1/clips/validate)."""
+        body: dict[str, object] = {}
+        if storyboard is not None:
+            body["storyboard"] = storyboard
+        if render_spec is not None:
+            body["render_spec"] = render_spec
+        return self._check(self.http.post("/v1/clips/validate", json=body))
+
+    def clip_plan_create(
+        self,
+        *,
+        topic: str,
+        brief: str,
+        clip_ids: list[str] | None = None,
+        search_sources: list[str] | None = None,
+        research_source_ids: list[str] | None = None,
+        target_duration_ms: int = 30_000,
+    ) -> dict:
+        """Build a clip-sourced storyboard draft awaiting human approval (POST /v1/clips/plans)."""
+        body: dict[str, object] = {
+            "topic": topic,
+            "brief": brief,
+            "target_duration_ms": target_duration_ms,
+        }
+        if clip_ids:
+            body["clip_ids"] = list(clip_ids)
+        if search_sources is not None:
+            body["search_sources"] = list(search_sources)
+        if research_source_ids:
+            body["research_source_ids"] = list(research_source_ids)
+        return self._check(self.http.post("/v1/clips/plans", json=body))
+
+    def clip_plan_realtime(
+        self,
+        *,
+        trend_report_id: str | None = None,
+        breaking_topic: str | None = None,
+        suggestion_index: int = 0,
+        clip_ids: list[str] | None = None,
+        search_sources: list[str] | None = None,
+    ) -> dict:
+        """Trigger a real-time trend clip-sourcing storyboard draft (POST /v1/clips/plans/realtime)."""
+        body: dict[str, object] = {"suggestion_index": suggestion_index}
+        if trend_report_id is not None:
+            body["trend_report_id"] = trend_report_id
+        if breaking_topic is not None:
+            body["breaking_topic"] = breaking_topic
+        if clip_ids:
+            body["clip_ids"] = list(clip_ids)
+        if search_sources is not None:
+            body["search_sources"] = list(search_sources)
+        return self._check(self.http.post("/v1/clips/plans/realtime", json=body))
+
+    def clip_plans_list(self, *, limit: int = 50) -> dict:
+        """List clip-sourcing storyboard plans (GET /v1/clips/plans)."""
+        return self._check(self._get("/v1/clips/plans", params={"limit": limit}))
+
+    def clip_plan_get(self, plan_id: str) -> dict:
+        """Inspect one clip-sourcing storyboard plan (GET /v1/clips/plans/{plan_id})."""
+        return self._check(self._get(f"/v1/clips/plans/{quote(str(plan_id), safe='')}"))
+
+    def clip_plan_approve(
+        self,
+        plan_id: str,
+        *,
+        content_hash: str,
+        notes: str = "",
+        queue_render: bool = False,
+    ) -> dict:
+        """Approve a storyboard draft at the human gate (POST /v1/clips/plans/{plan_id}/approve)."""
+        return self._check(
+            self.http.post(
+                f"/v1/clips/plans/{quote(str(plan_id), safe='')}/approve",
+                json={"content_hash": content_hash, "notes": notes, "queue_render": queue_render},
+            )
+        )
+
+    def clip_plan_reject(self, plan_id: str, *, notes: str = "") -> dict:
+        """Reject a storyboard draft at the human gate (POST /v1/clips/plans/{plan_id}/reject)."""
+        return self._check(
+            self.http.post(
+                f"/v1/clips/plans/{quote(str(plan_id), safe='')}/reject",
+                json={"notes": notes},
+            )
+        )
+
+    # ---------- Style from URL (VS-15-014) ----------
+
+    def create_template_from_url(
+        self,
+        url: str,
+        *,
+        name: str | None = None,
+        render_sample: bool = True,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue a staged Style-from-URL job (POST /v1/templates/from-url)."""
+        body: dict[str, object] = {"url": url, "render_sample": render_sample}
+        if name is not None:
+            body["name"] = name
+        headers = {"Idempotency-Key": idempotency_key} if idempotency_key else None
+        return self._check(self.http.post("/v1/templates/from-url", json=body, headers=headers))
+
+    def list_templates_from_url(self, limit: int = 20) -> list[dict]:
+        """List Style-from-URL jobs for this tenant (GET /v1/templates/from-url)."""
+        return self._check(self._get("/v1/templates/from-url", params={"limit": limit}))
+
+    def get_template_from_url(self, style_job_id: str, *, wait_s: int = 0) -> dict:
+        """Inspect a Style-from-URL job status, stages, and draft template (GET /v1/templates/from-url/{id})."""
+        params = {"wait_s": wait_s} if wait_s > 0 else None
+        timeout = max(35.0, float(wait_s) + 10.0) if wait_s > 0 else None
+        kwargs = {"params": params}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        return self._check(self._get(f"/v1/templates/from-url/{quote(str(style_job_id), safe='')}", **kwargs))
+
+    def template_from_url_events(self, style_job_id: str) -> dict:
+        """Fetch stage progress events for a Style-from-URL job (GET /v1/templates/from-url/{id}/events)."""
+        return self._check(self._get(f"/v1/templates/from-url/{quote(str(style_job_id), safe='')}/events"))
+
+    def template_from_url_report(self, style_job_id: str) -> dict:
+        """Fetch measured profile, citations, storyboard, and report (GET /v1/templates/from-url/{id}/report)."""
+        return self._check(self._get(f"/v1/templates/from-url/{quote(str(style_job_id), safe='')}/report"))
+
+    def update_template_from_url(self, style_job_id: str, payload: dict[str, object]) -> dict:
+        """Edit or rename fields on a Style-from-URL template draft (PATCH /v1/templates/from-url/{id})."""
+        return self._check(self.http.patch(f"/v1/templates/from-url/{quote(str(style_job_id), safe='')}", json=payload))
+
+    def save_template_from_url(
+        self,
+        style_job_id: str,
+        *,
+        template_id: str | None = None,
+        name: str | None = None,
+        description: str | None = None,
+        overwrite: bool = False,
+    ) -> dict:
+        """Save a Style-from-URL draft as a tenant VS-08-008 custom template (POST /v1/templates/from-url/{id}/save)."""
+        body: dict[str, object] = {"overwrite": overwrite}
+        if template_id is not None:
+            body["id"] = template_id
+        if name is not None:
+            body["name"] = name
+        if description is not None:
+            body["description"] = description
+        return self._check(
+            self.http.post(f"/v1/templates/from-url/{quote(str(style_job_id), safe='')}/save", json=body)
+        )
+
+    def rerun_template_from_url(
+        self,
+        style_job_id: str,
+        *,
+        from_stage: str = "fetch",
+        render_sample: bool = True,
+    ) -> dict:
+        """Re-run a Style-from-URL job from a resumable stage (POST /v1/templates/from-url/{id}/rerun)."""
+        return self._check(
+            self.http.post(
+                f"/v1/templates/from-url/{quote(str(style_job_id), safe='')}/rerun",
+                json={"from_stage": from_stage, "render_sample": render_sample},
+            )
+        )
+
+    def delete_template_from_url(self, style_job_id: str) -> dict:
+        """Delete a Style-from-URL job and its cached scratch artifacts (DELETE /v1/templates/from-url/{id})."""
+        return self._check(self.http.delete(f"/v1/templates/from-url/{quote(str(style_job_id), safe='')}"))
+
+    def download_template_from_url_preview(self, style_job_id: str, dest: Path, *, sample: bool = False) -> Path:
+        """Download the PNG preview frame or 10-15s sample MP4 for a Style-from-URL draft."""
+        suffix = "sample.mp4" if sample else "preview.png"
+        path = f"/v1/templates/from-url/{quote(str(style_job_id), safe='')}/{suffix}"
+        dest = Path(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with self.http.stream("GET", path) as r:
+            if r.is_error:
+                r.read()
+                self._check(r)
+            with dest.open("wb") as fh:
+                for chunk in r.iter_bytes():
+                    fh.write(chunk)
+        return dest
+
+    # ---------- Channel Studio (faceless channel factory) ----------
+
+    def channel_studio_research_niches(self, niches: list[str], *, use_live_youtube: bool = False) -> dict:
+        """Wizard step 1: evaluate candidate faceless channel niches."""
+        return self._check(
+            self.http.post(
+                "/v1/channel-studio/wizard/research-niches",
+                json={"niches": niches, "use_live_youtube": use_live_youtube},
+            )
+        )
+
+    def channel_studio_style_frame(
+        self,
+        *,
+        niche: str,
+        look_prompt: str,
+        style_id: str | None = None,
+        palette: list[str] | None = None,
+        aspect: str = "vertical",
+    ) -> dict:
+        """Wizard step 2: generate a channel style frame and derive its StyleBible."""
+        body: dict = {"niche": niche, "look_prompt": look_prompt, "aspect": aspect}
+        if style_id is not None:
+            body["style_id"] = style_id
+        if palette is not None:
+            body["palette"] = palette
+        return self._check(self.http.post("/v1/channel-studio/wizard/style-frame", json=body))
+
+    def channel_studio_voice_samples(
+        self,
+        *,
+        niche: str,
+        sample_text: str | None = None,
+        styles: list[str] | None = None,
+        voice_ids: list[str] | None = None,
+    ) -> dict:
+        """Wizard step 3: generate 2 narrator voice samples for auditioning."""
+        body: dict = {"niche": niche}
+        if sample_text is not None:
+            body["sample_text"] = sample_text
+        if styles is not None:
+            body["styles"] = styles
+        if voice_ids is not None:
+            body["voice_ids"] = voice_ids
+        return self._check(self.http.post("/v1/channel-studio/wizard/voice-samples", json=body))
+
+    def channel_studio_channels(self) -> list[dict]:
+        """List this tenant's Channel Studio brains."""
+        return self._check(self.http.get("/v1/channel-studio/channels"))
+
+    def channel_studio_channel(self, channel_id: str) -> dict:
+        """Get one Channel Studio brain."""
+        return self._check(self.http.get(f"/v1/channel-studio/channels/{quote(str(channel_id), safe='')}"))
+
+    def create_channel_studio(self, body: dict) -> dict:
+        """Create a tenant-scoped Channel Studio brain."""
+        return self._check(self.http.post("/v1/channel-studio/channels", json=body))
+
+    def update_channel_studio(self, channel_id: str, body: dict) -> dict:
+        """Update a tenant-scoped Channel Studio brain."""
+        return self._check(self.http.patch(f"/v1/channel-studio/channels/{quote(str(channel_id), safe='')}", json=body))
+
+    def delete_channel_studio(self, channel_id: str) -> dict:
+        """Delete a tenant-scoped Channel Studio brain."""
+        return self._check(self.http.delete(f"/v1/channel-studio/channels/{quote(str(channel_id), safe='')}"))
+
+    def generate_channel_studio_art(self, channel_id: str, *, cast_labels: list[str] | None = None) -> dict:
+        """Generate profile picture (800x800) and banner (2560x1440) in the channel style."""
+        body: dict = {}
+        if cast_labels is not None:
+            body["cast_labels"] = cast_labels
+        return self._check(
+            self.http.post(f"/v1/channel-studio/channels/{quote(str(channel_id), safe='')}/art", json=body)
+        )
+
+    def create_channel_studio_episode(self, channel_id: str, body: dict) -> dict:
+        """Produce one episode through a Channel Studio brain (with style-drift QA & self-review)."""
+        return self._check(
+            self.http.post(
+                f"/v1/channel-studio/channels/{quote(str(channel_id), safe='')}/episodes",
+                json=body,
+                timeout=300,
+            )
+        )
+
+    def channel_studio_episodes(self, *, channel_id: str | None = None) -> list[dict]:
+        """List Channel Studio episodes for this tenant."""
+        params = {"channel_id": str(channel_id)} if channel_id else {}
+        return self._check(self.http.get("/v1/channel-studio/episodes", params=params))
+
+    def channel_studio_episode(self, episode_id: str) -> dict:
+        """Inspect one Channel Studio episode."""
+        return self._check(self.http.get(f"/v1/channel-studio/episodes/{quote(str(episode_id), safe='')}"))
+
+    def approve_channel_studio_episode(self, episode_id: str, *, notes: str = "") -> dict:
+        """Approve a Channel Studio episode for publishing."""
+        return self._check(
+            self.http.post(
+                f"/v1/channel-studio/episodes/{quote(str(episode_id), safe='')}/approve",
+                json={"notes": notes},
+            )
+        )
+
+    def reject_channel_studio_episode(self, episode_id: str, *, notes: str = "") -> dict:
+        """Reject a Channel Studio episode."""
+        return self._check(
+            self.http.post(
+                f"/v1/channel-studio/episodes/{quote(str(episode_id), safe='')}/reject",
+                json={"notes": notes},
+            )
+        )
+
+    def download_channel_studio_episode_file(self, episode_id: str, filename: str, dest: Path) -> Path:
+        """Download an artifact from a Channel Studio episode."""
+        resp = self.http.get(
+            f"/v1/channel-studio/episodes/{quote(str(episode_id), safe='')}/files/{quote(filename, safe='')}",
+            timeout=300,
+        )
+        if resp.is_error:
+            self._check(resp)
+        out = Path(dest)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(resp.content)
+        return out
+
+    def create_channel_studio_batch(self, channel_id: str, body: dict) -> dict:
+        """Produce N episodes in one request inheriting the channel brain."""
+        return self._check(
+            self.http.post(
+                f"/v1/channel-studio/channels/{quote(str(channel_id), safe='')}/batches",
+                json=body,
+                timeout=300,
+            )
+        )
+
+    def channel_studio_batches(self, *, channel_id: str | None = None) -> list[dict]:
+        """List Channel Studio batches."""
+        params = {"channel_id": str(channel_id)} if channel_id else {}
+        return self._check(self.http.get("/v1/channel-studio/batches", params=params))
+
+    def channel_studio_batch(self, batch_id: str) -> dict:
+        """Inspect one Channel Studio batch."""
+        return self._check(self.http.get(f"/v1/channel-studio/batches/{quote(str(batch_id), safe='')}"))
+
+    def generate_channel_studio_packaging(self, episode_id: str, *, concepts: list[str] | None = None) -> dict:
+        """Generate 3 thumbnail concepts + titles + phone-size legibility check for an episode."""
+        body: dict = {}
+        if concepts is not None:
+            body["concepts"] = concepts
+        return self._check(
+            self.http.post(
+                f"/v1/channel-studio/episodes/{quote(str(episode_id), safe='')}/packaging",
+                json=body,
+            )
+        )
+
+    def edit_channel_studio_thumbnail_region(
+        self,
+        episode_id: str,
+        *,
+        thumbnail_index: int = 0,
+        instruction: str,
+        region: str | dict[str, float] = "subject",
+        operation: str = "brighten",
+        strength: float = 1.45,
+    ) -> dict:
+        """Apply a region-targeted edit ('brighten only X') to one episode thumbnail."""
+        return self._check(
+            self.http.post(
+                f"/v1/channel-studio/episodes/{quote(str(episode_id), safe='')}/packaging/edit-region",
+                json={
+                    "thumbnail_index": thumbnail_index,
+                    "instruction": instruction,
+                    "region": region,
+                    "operation": operation,
+                    "strength": strength,
+                },
+            )
+        )
+
+    def check_channel_studio_thumbnail_legibility(
+        self,
+        image_b64: str,
+        *,
+        text_overlay: str = "",
+        text_height_ratio: float | None = None,
+        min_score: float = 60.0,
+    ) -> dict:
+        """Score phone-size legibility (168x94 and 320x180) of a thumbnail image."""
+        body: dict = {
+            "image_b64": image_b64,
+            "text_overlay": text_overlay,
+            "min_score": min_score,
+        }
+        if text_height_ratio is not None:
+            body["text_height_ratio"] = text_height_ratio
+        return self._check(self.http.post("/v1/channel-studio/thumbnails/legibility", json=body))
+
+    # ---------- Colab GPU compute backend (owner/internal use only) ----------
+
+    def colab_status(self) -> dict:
+        """Check owner-only Colab GPU compute backend status."""
+        return self._check(self.http.get("/v1/colab/status"))
+
+    def colab_models(self) -> dict:
+        """List verified commercially-licensed open models allowed on Colab GPU."""
+        return self._check(self.http.get("/v1/colab/models"))
+
+    def colab_usage(self) -> dict:
+        """Get Colab GPU compute unit and approximate USD usage summary."""
+        return self._check(self.http.get("/v1/colab/usage"))
+
+    def colab_jobs(self) -> list[dict]:
+        """List Colab GPU compute jobs for this tenant."""
+        return self._check(self.http.get("/v1/colab/jobs"))
+
+    def colab_job(self, job_id: str) -> dict:
+        """Inspect one Colab GPU compute job."""
+        return self._check(self.http.get(f"/v1/colab/jobs/{quote(str(job_id), safe='')}"))
+
+    def colab_comfyui_image(self, body: dict) -> dict:
+        """Submit a verified-license ComfyUI image job on owner Colab GPU."""
+        return self._check(self.http.post("/v1/colab/jobs/comfyui-image", json=body, timeout=300))
+
+    def colab_comfyui_video(self, body: dict) -> dict:
+        """Submit a verified-license ComfyUI video job on owner Colab GPU."""
+        return self._check(self.http.post("/v1/colab/jobs/comfyui-video", json=body, timeout=300))
+
+    def colab_blender_render(self, body: dict) -> dict:
+        """Submit a headless Blender Cycles OptiX 3D render job on owner Colab GPU."""
+        return self._check(self.http.post("/v1/colab/jobs/blender-render", json=body, timeout=300))
+
+    def colab_disconnect_session(self, session_id: str) -> dict:
+        """Disconnect and delete a Colab GPU runtime session (session hygiene)."""
+        return self._check(self.http.post(f"/v1/colab/sessions/{quote(str(session_id), safe='')}/disconnect"))
+
     # ---------- Researched script mode (VS-15-004) ----------
 
     def generate_researched_script(
@@ -6071,3 +7023,60 @@ class Client:
         r = self.http.delete(f"/v1/intel/opportunities/{quote(str(report_id), safe='')}")
         if r.is_error:
             self._check(r)
+
+    # ---------- Agentic Director (/v1/director/runs) ----------
+
+    def director_run_create(self, body: dict) -> dict:
+        """Start an Agentic Director production run via POST /v1/director/runs."""
+        return self._check(self.http.post("/v1/director/runs", json=body, timeout=600))
+
+    def director_runs(self, *, status: str | None = None, limit: int = 50) -> list[dict]:
+        """List this tenant's Agentic Director runs via GET /v1/director/runs."""
+        params: dict[str, object] = {"limit": limit}
+        if status:
+            params["status"] = status
+        return self._check(self.http.get("/v1/director/runs", params=params))
+
+    def director_run_status(self, run_id: str) -> dict:
+        """Fetch one Agentic Director run's status, tasks, budget, and artifacts via GET /v1/director/runs/{id}."""
+        return self._check(self.http.get(f"/v1/director/runs/{quote(str(run_id), safe='')}"))
+
+    def director_run_events(self, run_id: str, *, after: int = 0, limit: int = 200) -> list[dict]:
+        """Fetch live events for an Agentic Director run via GET /v1/director/runs/{id}/events."""
+        return self._check(
+            self.http.get(
+                f"/v1/director/runs/{quote(str(run_id), safe='')}/events",
+                params={"after": after, "limit": limit},
+            )
+        )
+
+    def director_run_log(self, run_id: str) -> dict:
+        """Fetch the full production log for an Agentic Director run via GET /v1/director/runs/{id}/log."""
+        return self._check(self.http.get(f"/v1/director/runs/{quote(str(run_id), safe='')}/log"))
+
+    def director_run_approve(
+        self,
+        run_id: str,
+        *,
+        decision: str = "approve",
+        note: str = "",
+        revision_instructions: str | None = None,
+    ) -> dict:
+        """Approve, reject, or request revision for an Agentic Director run via POST /v1/director/runs/{id}/approve."""
+        body: dict[str, object] = {"decision": decision, "note": note}
+        if revision_instructions is not None:
+            body["revision_instructions"] = revision_instructions
+        return self._check(self.http.post(f"/v1/director/runs/{quote(str(run_id), safe='')}/approve", json=body))
+
+    def director_run_download(self, run_id: str, filename: str, dest: Path) -> Path:
+        """Download a publish-kit artifact via GET /v1/director/runs/{id}/files/{filename}."""
+        resp = self.http.get(
+            f"/v1/director/runs/{quote(str(run_id), safe='')}/files/{quote(filename, safe='')}",
+            timeout=300,
+        )
+        if resp.is_error:
+            self._check(resp)
+        out = Path(dest)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(resp.content)
+        return out

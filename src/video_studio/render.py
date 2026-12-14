@@ -388,7 +388,25 @@ def _segment_cmd(
     if kind == "image":
         vf = _still_camera_filter(tl, clip, frames)
         return [_ffmpeg(), "-hide_banner", "-y", *local, "-framerate", str(fps), "-i", str(src), "-vf", vf, *common_out]
-    vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps},setsar=1,{BT709}"
+    if not strict_source and clip.motion in {"push_in", "zoom_in"}:
+        sw, sh = (int(w * 1.08) // 2) * 2, (int(h * 1.08) // 2) * 2
+        vf = (
+            f"scale={sw}:{sh}:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h}:(iw-{w})/2:(ih-{h})/2,fps={fps},setsar=1,{BT709}"
+        )
+    elif not strict_source and clip.motion == "pan_left":
+        sw, sh = (int(w * 1.08) // 2) * 2, (int(h * 1.08) // 2) * 2
+        vf = (
+            f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={w}:{h}:0:(ih-{h})/2,fps={fps},setsar=1,{BT709}"
+        )
+    elif not strict_source and clip.motion == "pan_right":
+        sw, sh = (int(w * 1.08) // 2) * 2, (int(h * 1.08) // 2) * 2
+        vf = (
+            f"scale={sw}:{sh}:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h}:iw-{w}:(ih-{h})/2,fps={fps},setsar=1,{BT709}"
+        )
+    else:
+        vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps},setsar=1,{BT709}"
     if strict_source:
         # Staging already proved the source prefix. Do not loop it to conceal an
         # insufficient resampled segment, including the outgoing transition tail.

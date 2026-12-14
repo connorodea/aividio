@@ -649,11 +649,13 @@ def candidates_for(
             ):
                 ctx.director.charge(step, source.name, float(cost), time.monotonic() - started)
         return [c.model_copy(update={"thumb": _rel(ctx, c.thumb), "path": _rel(ctx, c.path or "")}) for c in found]
+    ai_failure: tuple[str, str] | None = None
     if shot.source == "ai_image" and not ctx.director.degraded:
         for source in ai_sources(ctx):
             # Replicate and fal draw several images per request for under a cent each; OpenRouter models get one.
             count = min(n, getattr(source, "max_batch", 1))
             if not ctx.director.can_afford("image"):
+                ai_failure = ai_failure or (source.name, "director budget cap reached")
                 break
             try:
                 t0 = time.monotonic()
@@ -667,10 +669,15 @@ def candidates_for(
                         for c in found
                     ]
             except ProviderError as exc:
+                ai_failure = ai_failure or (source.name, str(exc)[:300])
                 notes.append(f"{shot.id}: {source.name} failed ({str(exc)[:120]})")
                 log.warning("director: %s failed for %s: %s", source.name, shot.id, exc)
+    fb_update = {"fallback_from": ai_failure[0], "fallback_reason": ai_failure[1]} if ai_failure is not None else {}
     if ctx.deps.stock is not None:
-        return [c.model_copy(update={"thumb": _rel(ctx, c.thumb)}) for c in _stock(ctx, shot, query, page, exclude, n)]
+        return [
+            c.model_copy(update={"thumb": _rel(ctx, c.thumb), **fb_update})
+            for c in _stock(ctx, shot, query, page, exclude, n)
+        ]
     if ctx.deps.fallback_media is not None:  # offline: one image per shot
         provider = ctx.deps.fallback_media
         r = provider.fetch(query, int(shot.id[1:]) + 97 * page, work, *canvas)
@@ -685,13 +692,97 @@ def candidates_for(
                 thumb=_rel(ctx, thumb),
                 path=_rel(ctx, r.path),
                 license=r.provenance.license,
+                **fb_update,
             )
         ]
     return []
 
 
+def _user_staged_candidates(ctx: Ctx, shots: ShotList) -> dict[str, list[Candidate]] | None:
+    """When library scene media or a consistent character is attached, stage them for Director shots."""
+    scene_media_ids = (ctx.library_media or {}).get("scene_media_ids") if ctx.library_media else None
+    if scene_media_ids and ctx.tenant_id is not None:
+        from video_studio import media_library as ml
+        from video_studio.pipeline import _library_object_store
+
+        store = _library_object_store(ctx.settings)
+        out: dict[str, list[Candidate]] = {}
+        thumbs = ctx.job_dir / "director" / "candidates" / "thumbs"
+        for i, shot in enumerate(shots.shots):
+            mid = scene_media_ids[i % len(scene_media_ids)]
+            try:
+                asset, _clip = ml.stage_library_scene_asset(
+                    ctx.settings.data_dir,
+                    tenant_id=ctx.tenant_id,  # type: ignore[arg-type]
+                    media_id=mid,
+                    job_dir=ctx.job_dir,
+                    start_ms=0,
+                    duration_ms=1000,
+                    asset_id=f"visual_{i:02d}",
+                    object_store=store,
+                )
+            except ml.MediaLibraryError as exc:
+                raise ProviderError(str(exc), retryable=False) from exc
+            src_path = ctx.job_dir / asset.path
+            thumb_rel = asset.path
+            if asset.kind == "image":
+                thumb = save_thumb(src_path.read_bytes(), thumbs / f"lib-{shot.id}.jpg", ctx.template.canvas)
+                thumb_rel = _rel(ctx, thumb)
+            out[shot.id] = [
+                Candidate(
+                    id=f"lib-{shot.id}-{mid}",
+                    source=asset.provenance.source,
+                    kind=asset.kind,  # type: ignore[arg-type]
+                    thumb=thumb_rel,
+                    path=asset.path,
+                    license=asset.provenance.license,
+                    author=asset.provenance.author,
+                    url=asset.provenance.url,
+                )
+            ]
+        return out
+    if ctx.character_id is not None and ctx.tenant_id is not None:
+        from video_studio import characters as ch
+
+        try:
+            staged = ch.stage_character_scenes(
+                ch.characters_root(ctx.settings.data_dir),
+                ctx.tenant_id,  # type: ignore[arg-type]
+                str(ctx.character_id),
+                ctx.job_dir / "media",
+                len(shots.shots),
+            )
+        except ch.CharacterError as exc:
+            raise ProviderError(str(exc), retryable=False) from exc
+        out = {}
+        thumbs = ctx.job_dir / "director" / "candidates" / "thumbs"
+        for shot, res in zip(shots.shots, staged, strict=True):
+            rel_path = _rel(ctx, res.path)
+            thumb_rel = rel_path
+            if res.kind == "image":
+                thumb = save_thumb(res.path.read_bytes(), thumbs / f"char-{shot.id}.jpg", ctx.template.canvas)
+                thumb_rel = _rel(ctx, thumb)
+            out[shot.id] = [
+                Candidate(
+                    id=f"char-{shot.id}-{ctx.character_id}",
+                    source=res.provenance.source,
+                    kind=res.kind,  # type: ignore[arg-type]
+                    thumb=thumb_rel,
+                    path=rel_path,
+                    license=res.provenance.license,
+                    author=res.provenance.author,
+                    url=res.provenance.url,
+                )
+            ]
+        return out
+    return None
+
+
 def run_assets(ctx: Ctx, feedback: str) -> CandidatePool:
     shots: ShotList = ctx.artifacts["shots"]  # type: ignore[assignment]
+    staged = _user_staged_candidates(ctx, shots)
+    if staged is not None:
+        return CandidatePool(shots=staged, notes=[])
     previous: CandidatePool | None = ctx.artifacts.get("assets")  # type: ignore[assignment]
     failed: set[str] = set()
     prior = ctx.artifacts.get("vision")
@@ -809,7 +900,10 @@ def _judge_shot(ctx: Ctx, shot: Shot, line: str, style, pool: list[Candidate]) -
         j.attempts = attempt
         if generated_images.required(ctx) and (len(cands) != 1 or not owns_candidate(shot.id, cands[0])):
             raise ProviderError(f"{shot.id}: a review requires exactly one image owned by the shot", retryable=False)
-        if cands and (cands[0].source == "procedural" or not ctx.director.can_afford("vision")):
+        if cands and (
+            cands[0].source in {"procedural", "tenant-media-library", "character"}
+            or not ctx.director.can_afford("vision")
+        ):
             if generated_images.required(ctx):
                 raise CapReached(f"{shot.id}: insufficient budget for mandatory image review")
             j.unjudged = cands[0]

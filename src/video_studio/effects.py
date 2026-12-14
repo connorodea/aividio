@@ -43,6 +43,11 @@ BEAT_SNAP_S = 0.25
 
 MANIFEST_NAME = "effects-manifest.json"
 SOURCE = "filmfusion-2024"
+BUNDLED_AUDIO_SOURCE = "video-studio-bundled-audio"
+BUNDLED_AUDIO_DIR = Path(__file__).resolve().parent / "assets" / "bundled_audio"
+BUNDLED_MUSIC_ID = "music-bundled-ambient-pulse"
+BUNDLED_WHOOSH_ID = "sfx-bundled-whoosh"
+BUNDLED_INTRO_ID = "sfx-bundled-intro"
 Kind = Literal["transition", "overlay", "sfx", "music", "lut", "font"]
 NEUTRAL = {"screen": "black", "multiply": "white", "overlay": "0x808080"}
 
@@ -186,14 +191,141 @@ def _rng(seed: str) -> random.Random:
     return random.Random(int.from_bytes(hashlib.sha256(seed.encode()).digest()[:8], "big"))  # noqa: S311
 
 
-def _fx_asset(a: PackAsset) -> EffectAsset:
+def load_bundled_audio_library() -> Library | None:
+    """Load the shipped CC0 fallback audio pack (music bed + transition SFX) when present and intact."""
+    if not (BUNDLED_AUDIO_DIR / MANIFEST_NAME).is_file():
+        return None
+    return load_library(BUNDLED_AUDIO_DIR)
+
+
+def _fx_asset(a: PackAsset, *, source_override: str | None = None) -> EffectAsset:
     return EffectAsset(
         id=a.id,
         kind=a.kind,
         path=a.path,
         sha256=a.sha256,
         duration_ms=a.duration_ms,
-        provenance=Provenance(source=SOURCE, license=a.license, url=None, author=None),
+        provenance=Provenance(
+            source=source_override or (a.source if a.source == BUNDLED_AUDIO_SOURCE else SOURCE),
+            license=a.license,
+            url=None,
+            author=None,
+        ),
+    )
+
+
+def plan_bundled_audio_effects(
+    spec: EffectsSpec | None,
+    seed: str,
+    cuts_ms: list[int],
+    duration_ms: int,
+    *,
+    min_sfx_gap_ms: int = 600,
+) -> Effects | None:
+    """Fallback audio plan using the bundled CC0 music bed + transition SFX with ducking under narration."""
+    if spec is None or not (spec.music or spec.transition_sfx or spec.intro_sfx):
+        return None
+    library = load_bundled_audio_library()
+    if library is None:
+        return None
+    rng = _rng(f"bundled:{seed}")
+    used: dict[str, PackAsset] = {}
+    sfx: list[SfxFx] = []
+
+    if spec.intro_sfx:
+        intro = library.usable(BUNDLED_INTRO_ID, "sfx") or library.usable(BUNDLED_WHOOSH_ID, "sfx")
+        if intro and intro.duration_ms:
+            used[intro.id] = intro
+            sfx.append(
+                SfxFx(
+                    asset_id=intro.id,
+                    start_ms=0,
+                    duration_ms=min(intro.duration_ms, max(1, duration_ms)),
+                    gain_db=spec.sfx_gain_db,
+                )
+            )
+
+    if spec.transition_sfx and cuts_ms:
+        whoosh = library.usable(BUNDLED_WHOOSH_ID, "sfx")
+        if whoosh and whoosh.duration_ms:
+            last_sfx_start = -min_sfx_gap_ms
+            for cut in cuts_ms:
+                if cut <= 0 or cut >= duration_ms:
+                    continue
+                dur = min(whoosh.duration_ms, duration_ms - cut)
+                start = max(0, cut - dur // 2)
+                if start - last_sfx_start < min_sfx_gap_ms:
+                    continue
+                used[whoosh.id] = whoosh
+                sfx.append(
+                    SfxFx(
+                        asset_id=whoosh.id,
+                        start_ms=start,
+                        duration_ms=min(whoosh.duration_ms, max(1, duration_ms - start)),
+                        gain_db=spec.sfx_gain_db,
+                    )
+                )
+                last_sfx_start = start
+
+    music: MusicFx | None = None
+    if spec.music:
+        bed = library.usable(BUNDLED_MUSIC_ID, "music")
+        if bed and bed.duration_ms:
+            used[bed.id] = bed
+            room = max(bed.duration_ms - duration_ms - 1000, 0) // 1000
+            music = MusicFx(
+                asset_id=bed.id,
+                offset_ms=rng.randint(0, room) * 1000,
+                gain_db=spec.music_gain_db,
+                duck=spec.duck,
+            )
+
+    if not (sfx or music):
+        return None
+    return Effects(
+        seed=seed,
+        assets=[_fx_asset(used[i], source_override=BUNDLED_AUDIO_SOURCE) for i in sorted(used)],
+        sfx=sfx,
+        music=music,
+    )
+
+
+def supplement_missing_audio_effects(
+    effects: Effects | None,
+    spec: EffectsSpec | None,
+    seed: str,
+    cuts_ms: list[int],
+    duration_ms: int,
+) -> Effects | None:
+    """Fill in bundled CC0 music/SFX when a pack lacked requested audio assets (or when the pack was missing)."""
+    if spec is None:
+        return effects
+    if effects is None:
+        return plan_bundled_audio_effects(spec, seed, cuts_ms, duration_ms)
+    need_music = bool(spec.music) and effects.music is None
+    need_sfx = bool(spec.transition_sfx or spec.intro_sfx) and not effects.sfx
+    if not (need_music or need_sfx):
+        return effects
+    partial_spec = EffectsSpec(
+        music=spec.music if need_music else [],
+        music_gain_db=spec.music_gain_db,
+        duck=spec.duck,
+        transition_sfx=spec.transition_sfx if need_sfx else [],
+        intro_sfx=spec.intro_sfx if need_sfx else [],
+        sfx_gain_db=spec.sfx_gain_db,
+    )
+    fallback = plan_bundled_audio_effects(partial_spec, seed, cuts_ms, duration_ms)
+    if fallback is None:
+        return effects
+    assets_by_id = {a.id: a for a in effects.assets}
+    for a in fallback.assets:
+        assets_by_id.setdefault(a.id, a)
+    return effects.model_copy(
+        update={
+            "assets": list(assets_by_id.values()),
+            "music": effects.music or fallback.music,
+            "sfx": list(effects.sfx) if effects.sfx else list(fallback.sfx),
+        }
     )
 
 
@@ -300,8 +432,8 @@ def plan_effects(
 
 
 def _resolve_effect_path(rel_path: str, root: Path | None, fallback_root: Path | None = None) -> Path | None:
-    """Locate an effect asset under `root` first, falling back to `fallback_root` (e.g. a job directory)."""
-    for base in (root, fallback_root):
+    """Locate an effect asset under `root`, then `fallback_root`, then the bundled CC0 audio pack."""
+    for base in (root, fallback_root, BUNDLED_AUDIO_DIR if BUNDLED_AUDIO_DIR.is_dir() else None):
         if base is None:
             continue
         candidate = base / rel_path
@@ -314,10 +446,11 @@ def _resolve_effect_path(rel_path: str, root: Path | None, fallback_root: Path |
 
 
 def usable_effects(effects: Effects | None, root: Path | None, fallback_root: Path | None = None) -> Effects | None:
-    """Drop missing or corrupt effects under `root` (or `fallback_root`); return None when nothing is left."""
+    """Drop missing or corrupt effects under `root` (or `fallback_root` / bundled audio); return None if none left."""
     if effects is None:
         return None
-    if root is None and fallback_root is None:
+    has_bundled = any(a.provenance.source == BUNDLED_AUDIO_SOURCE for a in effects.assets)
+    if root is None and fallback_root is None and not has_bundled:
         log.warning("effects: timeline has effects but VS_EFFECTS_DIR is not set; rendering without them")
         return None
     present = set()
@@ -506,7 +639,15 @@ def audio_graph(
         labels.append(f"[sx{i}]")
     if music:
         path = str(_asset_file(fx, music.asset_id, root, fallback_root))
-        idx = first_input + graph.add_input("-ss", f"{music.offset_ms / 1000:.3f}", "-t", f"{total_s:.3f}", "-i", path)
+        music_asset = fx.asset(music.asset_id)
+        loop_args = (
+            ["-stream_loop", "-1"]
+            if music_asset.duration_ms is not None and music_asset.duration_ms < tl.duration_ms + music.offset_ms
+            else []
+        )
+        idx = first_input + graph.add_input(
+            *loop_args, "-ss", f"{music.offset_ms / 1000:.3f}", "-t", f"{total_s:.3f}", "-i", path
+        )
         fade_out = max(total_s - 1.5, 0)
         f.append(f"[{idx}:a]{fmt},volume={music.gain_db}dB,afade=t=in:d=0.6,afade=t=out:st={fade_out:.3f}:d=1.5[mus]")
         if duck:
