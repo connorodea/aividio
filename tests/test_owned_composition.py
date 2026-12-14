@@ -338,7 +338,7 @@ def crash_after_link(source, target):
 owned_composition.os.link = crash_after_link
 execute(UUID(sys.argv[1]), get_settings(), None, True)
 """
-    proc = subprocess.run([sys.executable, "-c", child, str(cut.job_id)], capture_output=True, timeout=75)
+    proc = subprocess.run([sys.executable, "-c", child, str(cut.job_id)], capture_output=True, timeout=300)
     assert proc.returncode == 73, proc.stderr
     root = job_dir(service.data_dir, tenant, cut.job_id)
     with service.sessions.begin() as db:

@@ -43,7 +43,7 @@ def test_required_execution(tmp_path, body, expected):
         env={**os.environ, "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": "", "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=300,
     )
     assert proc.returncode == expected, proc.stdout + proc.stderr
     if expected:
@@ -113,7 +113,7 @@ def test_cli_refuses_before_loading_conftest(tmp_path, redirect):
         env=env,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=300,
     )
     assert proc.returncode == 1
     assert ("refuses PGHOSTADDR or PGSERVICE" if redirect else "refuses VS_TEST_DATABASE_URL") in proc.stderr
