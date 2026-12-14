@@ -260,3 +260,175 @@ def test_g63_replicate_whisper_requires_token_and_existing_file(tmp_path: Path):
     audio = _audible_wav(tmp_path / "ok.wav")
     with pytest.raises(ProviderError, match="VS_REPLICATE_API_TOKEN"):
         ReplicateWhisperAligner("").words(audio)
+
+
+def _upload_ready_audio(client, headers, path: Path) -> str:
+    data = path.read_bytes()
+    r = client.post("/v1/uploads", json={"filename": path.name, "size_bytes": len(data)}, headers=headers)
+    assert r.status_code == 201, r.text
+    uid = r.json()["id"]
+    p = client.patch(
+        f"/v1/uploads/{uid}",
+        content=data,
+        headers={**headers, "Upload-Offset": "0", "Content-Type": "application/octet-stream"},
+    )
+    assert p.status_code == 200, p.text
+    c = client.post(f"/v1/uploads/{uid}/complete", headers=headers)
+    assert c.status_code == 200, c.text
+    assert c.json()["status"] == "ready"
+    return uid
+
+
+def test_f11_clone_route_lifecycle_provider_create_synthesize_and_delete_cleanup(
+    client, make_tenant, data_dir, monkeypatch, tmp_path: Path
+):
+    import uuid
+
+    from video_studio.config import get_settings
+    from video_studio.voice_cloning import list_pending_external_cleanups, voice_dir
+
+    tenant_id, owner = make_tenant()
+    base = get_settings()
+    cfg = base.model_copy(update={"elevenlabs_api_key": "el-secret-key"})
+    monkeypatch.setattr("video_studio.voice_cloning_api.get_settings", lambda: cfg)
+
+    pcm_bytes = struct.pack("<2400h", *([600] * 2400))
+    remote_calls: list[tuple[str, str]] = []
+    delete_status = {"code": 200}
+
+    def el_handler(request: httpx.Request) -> httpx.Response:
+        remote_calls.append((request.method, request.url.path))
+        if request.method == "POST" and request.url.path == "/v1/voices/add":
+            return httpx.Response(200, json={"voice_id": "el_remote_voice_1"})
+        if request.method == "POST" and request.url.path.startswith("/v1/text-to-speech/el_remote_voice_1"):
+            return httpx.Response(200, content=pcm_bytes)
+        if request.method == "DELETE" and request.url.path == "/v1/voices/el_remote_voice_1":
+            return httpx.Response(delete_status["code"], json={"status": "ok"})
+        raise AssertionError(f"Unexpected ElevenLabs call: {request.method} {request.url}")
+
+    real_client_cls = httpx.Client
+
+    class _MockClient(real_client_cls):
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault("transport", httpx.MockTransport(el_handler))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", _MockClient)
+
+    def _clone_once(suffix: str) -> str:
+        sample = _audible_wav(tmp_path / f"sample_{suffix}.wav", duration_s=3.5)
+        consent_audio = _audible_wav(tmp_path / f"consent_{suffix}.wav", duration_s=2.5)
+        sample_id = _upload_ready_audio(client, owner, sample)
+        consent_id = _upload_ready_audio(client, owner, consent_audio)
+
+        phrase_res = client.get(
+            "/v1/voice-studio/consent-phrase",
+            params={"speaker_name": "Jane Owner"},
+            headers=owner,
+        )
+        assert phrase_res.status_code == 200, phrase_res.text
+        phrase = phrase_res.json()
+
+        clone_res = client.post(
+            "/v1/voice-studio/voices/clone",
+            json={
+                "name": f"Owner Remote {suffix}",
+                "description": "My own consented voice",
+                "sample_upload_id": sample_id,
+                "external_provider": "elevenlabs",
+                "consent_attestation": {
+                    "speaker_name": "Jane Owner",
+                    "rights_holder": "Jane Owner",
+                    "statement": "I am Jane Owner and I consent to cloning my own voice.",
+                    "is_account_holder": True,
+                    "attested": True,
+                    "consent_phrase_id": phrase["phrase_id"],
+                    "recorded_transcript": phrase["phrase_text"],
+                    "consent_recording_upload_id": consent_id,
+                },
+            },
+            headers=owner,
+        )
+        assert clone_res.status_code == 201, clone_res.text
+        body = clone_res.json()
+        assert body["provenance"]["external_provider"] == "elevenlabs"
+        assert body["provenance"]["external_voice_id"] == "el_remote_voice_1"
+        return body["id"]
+
+    # 1. Creation -> synthesize (hits remote ElevenLabs TTS) -> successful deletion (no cleanup queued).
+    vid_ok = _clone_once("ok")
+    synth_res = client.post(
+        f"/v1/voice-studio/voices/{vid_ok}/synthesize",
+        json={"text": "Hello from my remote cloned voice."},
+        headers=owner,
+    )
+    assert synth_res.status_code == 200, synth_res.text
+    assert any(m == "POST" and p == "/v1/voices/add" for m, p in remote_calls)
+    assert any(m == "POST" and p.startswith("/v1/text-to-speech/el_remote_voice_1") for m, p in remote_calls)
+
+    del_ok = client.delete(f"/v1/voice-studio/voices/{vid_ok}", headers=owner)
+    assert del_ok.status_code == 204
+    assert any(m == "DELETE" and p == "/v1/voices/el_remote_voice_1" for m, p in remote_calls)
+    assert list_pending_external_cleanups(data_dir, uuid.UUID(tenant_id)) == []
+    assert not voice_dir(data_dir, uuid.UUID(tenant_id), uuid.UUID(vid_ok)).exists()
+
+    # 2. Remote delete failure (HTTP 500) must retain a durable cleanup task rather than discarding the failure.
+    vid_fail = _clone_once("fail")
+    delete_status["code"] = 500
+    del_fail = client.delete(f"/v1/voice-studio/voices/{vid_fail}", headers=owner)
+    assert del_fail.status_code == 204
+    pending = list_pending_external_cleanups(data_dir, uuid.UUID(tenant_id))
+    assert len(pending) == 1
+    assert pending[0]["voice_id"] == vid_fail
+    assert pending[0]["provider"] == "elevenlabs"
+    assert pending[0]["external_voice_id"] == "el_remote_voice_1"
+
+
+def test_f19_custom_post_preview_keeps_default_get_unchanged_and_enforces_tenant_isolation(
+    client, make_tenant, data_dir
+):
+    import uuid
+
+    from video_studio.voice_cloning import voice_dir
+
+    tenant_a, owner_a = make_tenant()
+    _, owner_b = make_tenant()
+
+    created = client.post(
+        "/v1/voice-studio/voices/design",
+        json={"name": "Stable Preview Voice", "description": "Warm calm narrator voice for preview test"},
+        headers=owner_a,
+    )
+    assert created.status_code == 201, created.text
+    vid = created.json()["id"]
+
+    # 1. Fetch default GET preview.
+    get_before = client.get(f"/v1/voice-studio/voices/{vid}/preview", headers=owner_a)
+    assert get_before.status_code == 200
+    default_bytes = get_before.content
+    assert len(default_bytes) > 44
+
+    # 2. Tenant B cannot POST preview (404).
+    other_post = client.post(
+        f"/v1/voice-studio/voices/{vid}/preview",
+        json={"text": "Cross tenant attempt"},
+        headers=owner_b,
+    )
+    assert other_post.status_code == 404
+
+    # 3. Owner POSTs custom preview -> returns custom WAV, leaves default GET untouched, cleans up temp file.
+    post_custom = client.post(
+        f"/v1/voice-studio/voices/{vid}/preview",
+        json={"text": "One two three four five six seven eight nine ten custom text."},
+        headers=owner_a,
+    )
+    assert post_custom.status_code == 200
+    assert post_custom.content != default_bytes
+
+    get_after = client.get(f"/v1/voice-studio/voices/{vid}/preview", headers=owner_a)
+    assert get_after.status_code == 200
+    assert get_after.content == default_bytes
+
+    vdir = voice_dir(data_dir, uuid.UUID(tenant_a), uuid.UUID(vid))
+    stray = list(vdir.glob(".preview-*.wav"))
+    assert stray == []

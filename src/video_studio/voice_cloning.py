@@ -1165,6 +1165,67 @@ def delete_voice_on_provider(
     }
 
 
+def pending_external_cleanup_dir(data_dir: Path, tenant_id: uuid.UUID) -> Path:
+    """Tenant-scoped durable cleanup queue directory for failed remote voice deletions."""
+    base = Path(data_dir).resolve()
+    target = require_safe_dir_under(
+        base,
+        base / "tenants" / str(tenant_id) / "voice_studio_cleanup_queue",
+        label="voice cleanup queue",
+    )
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def record_pending_external_cleanup(
+    data_dir: Path,
+    tenant_id: uuid.UUID,
+    *,
+    voice_id: uuid.UUID,
+    provider: str,
+    external_voice_id: str,
+    reason: str,
+) -> Path:
+    """Persist a durable cleanup task when external provider voice deletion fails."""
+    qdir = pending_external_cleanup_dir(data_dir, tenant_id)
+    dest = qdir / f"{voice_id}.json"
+    payload = {
+        "voice_id": str(voice_id),
+        "tenant_id": str(tenant_id),
+        "provider": provider,
+        "external_voice_id": external_voice_id,
+        "reason": reason[:500],
+        "queued_at": datetime.now(UTC).isoformat(),
+    }
+    fd, tmp_name = tempfile.mkstemp(prefix=".cleanup-", suffix=".json", dir=qdir)
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return dest
+
+
+def list_pending_external_cleanups(data_dir: Path, tenant_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Return pending external cleanup tasks queued for `tenant_id`."""
+    base = Path(data_dir).resolve()
+    qdir = base / "tenants" / str(tenant_id) / "voice_studio_cleanup_queue"
+    if qdir.is_symlink() or not qdir.is_dir():
+        return []
+    out: list[dict[str, Any]] = []
+    for entry in sorted(qdir.glob("*.json")):
+        if entry.is_symlink() or not entry.is_file():
+            continue
+        try:
+            out.append(json.loads(entry.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
 def voice_entry(row: CustomVoice) -> dict[str, Any]:
     """Shape compatible with `GET /v1/voices`."""
     vid = f"{CUSTOM_PREFIX}{row.id}"
@@ -1208,7 +1269,11 @@ def synthesize_custom_voice_to_path(
 
     with tempfile.TemporaryDirectory(prefix="vs-custom-tts-") as scratch:
         raw_wav = Path(scratch) / "raw.wav"
-        used_voicebox = False
+        used_external_engine = False
+        prov = row.provenance if isinstance(row.provenance, dict) else {}
+        ext_provider = prov.get("external_provider")
+        ext_voice_id = prov.get("external_voice_id")
+
         if row.voicebox_profile_id and db is not None:
             conn = voicebox.get_connection(db, row.tenant_id)
             if conn is not None:
@@ -1216,8 +1281,40 @@ def synthesize_custom_voice_to_path(
                     settings, row.tenant_id, f"{voicebox.PREFIX}{row.voicebox_profile_id}", effective_speed
                 )
                 vb_tts.synthesize(text, raw_wav)
-                used_voicebox = True
-        if not used_voicebox:
+                used_external_engine = True
+        if not used_external_engine and ext_provider == "elevenlabs" and isinstance(ext_voice_id, str) and ext_voice_id:
+            if settings.elevenlabs_api_key:
+                from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
+
+                el_tts = ElevenLabsTTS(
+                    settings.elevenlabs_api_key,
+                    voice_id=ext_voice_id,
+                    model=settings.elevenlabs_tts_model,
+                    speed=effective_speed,
+                )
+                el_tts.synthesize(text, raw_wav)
+                used_external_engine = True
+        if (
+            not used_external_engine
+            and ext_provider == "replicate"
+            and isinstance(prov.get("external_reference_audio"), str)
+            and settings.replicate_api_token
+        ):
+            ref_audio = Path(prov["external_reference_audio"])
+            if ref_audio.is_file() and not ref_audio.is_symlink():
+                from video_studio.providers.hosted_tts import ReplicateTTS
+
+                consent_meta = row.consent_attestation if isinstance(row.consent_attestation, dict) else {}
+                rep_consent = {
+                    "who": str(consent_meta.get("speaker_name") or row.name),
+                    "when": str(consent_meta.get("attested_at") or datetime.now(UTC).isoformat()),
+                    "scope": f"voice_studio:{row.tenant_id}",
+                    "confirmed": True,
+                }
+                rep_tts = ReplicateTTS(settings.replicate_api_token, model="chatterbox", speed=effective_speed)
+                rep_tts.clone_and_speak(text, ref_audio, raw_wav, consent_attestation=rep_consent)
+                used_external_engine = True
+        if not used_external_engine:
             _synthesize_base_speech_wav(text, raw_wav, language=row.language, speed=1.0)
         shape_and_watermark_wav(
             raw_wav,
@@ -1228,9 +1325,9 @@ def synthesize_custom_voice_to_path(
             disclosure=disclosure,
             c2pa_action="c2pa.synthesized",
             provenance_sha256=prov_sha,
-            pitch_semitones=0.0 if used_voicebox else pitch_semitones,
-            pace=1.0 if used_voicebox else effective_speed,
-            warmth=0.5 if used_voicebox else warmth,
+            pitch_semitones=0.0 if used_external_engine else pitch_semitones,
+            pace=1.0 if used_external_engine else effective_speed,
+            warmth=0.5 if used_external_engine else warmth,
         )
     return out_wav
 

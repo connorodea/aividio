@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +33,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from video_studio import ingest, voice_cloning, voicebox
 from video_studio.api import DbSession, TenantId, _unprocessable
@@ -100,6 +103,7 @@ class VoiceCloneIn(BaseModel):
     model_id: str | None = Field(default=None, min_length=2, max_length=64)
     sample_upload_id: uuid.UUID
     voicebox_profile_id: str | None = Field(default=None, min_length=1, max_length=64)
+    external_provider: Literal["elevenlabs", "replicate", "local"] | None = None
     consent_attestation: VoiceCloneConsentAttestation
 
     @field_validator("name")
@@ -495,6 +499,43 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
     )
 
     now = utcnow()
+    ext_req = body.external_provider
+    if ext_req is None and settings.tts_provider == "elevenlabs" and settings.elevenlabs_api_key:
+        ext_req = "elevenlabs"
+    ext_clone: dict[str, Any] | None = None
+    if ext_req is not None:
+        vdir_custody = voice_cloning.voice_dir(settings.data_dir, tenant_id, voice_uuid) / "custody"
+        provider_consent = {
+            "who": body.consent_attestation.speaker_name,
+            "when": now.isoformat(),
+            "scope": f"voice_studio:{tenant_id}",
+            "confirmed": True,
+        }
+        try:
+            ext_clone = voice_cloning.clone_voice_on_provider(
+                ext_req,
+                name=body.name,
+                audio_samples=[sample_path],
+                consent_attestation=provider_consent,
+                description=body.description,
+                api_key=settings.elevenlabs_api_key if ext_req == "elevenlabs" else "",
+                custody_dir=vdir_custody if ext_req in ("replicate", "local") else None,
+                allowed_sample_root=settings.data_dir,
+            )
+        except VoicePolicyError as exc:
+            voice_cloning.delete_voice_files(settings.data_dir, tenant_id, voice_uuid)
+            raise _unprocessable("external_provider", str(exc)) from exc
+        except ProviderError as exc:
+            voice_cloning.delete_voice_files(settings.data_dir, tenant_id, voice_uuid)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+        provenance = {
+            **provenance,
+            "external_provider": ext_clone["provider"],
+            "external_voice_id": ext_clone["voice_id"],
+            "external_remote_managed": bool(ext_clone.get("remote_managed", False)),
+            **({"external_reference_audio": ext_clone["reference_audio"]} if ext_clone.get("reference_audio") else {}),
+        }
+
     row = CustomVoice(
         id=voice_uuid,
         tenant_id=tenant_id,
@@ -529,6 +570,31 @@ def clone_voice(body: VoiceCloneIn, tenant_id: TenantId, db: DbSession) -> Custo
             json.dumps(consent_record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
     except ProviderError as exc:
+        if ext_clone is not None and ext_clone.get("remote_managed"):
+            try:
+                cleanup_res = voice_cloning.delete_voice_on_provider(
+                    ext_clone["provider"],
+                    ext_clone["voice_id"],
+                    api_key=settings.elevenlabs_api_key if ext_clone["provider"] == "elevenlabs" else "",
+                )
+                if not cleanup_res.get("deleted"):
+                    voice_cloning.record_pending_external_cleanup(
+                        settings.data_dir,
+                        tenant_id,
+                        voice_id=voice_uuid,
+                        provider=ext_clone["provider"],
+                        external_voice_id=ext_clone["voice_id"],
+                        reason=f"rollback delete returned status {cleanup_res.get('status_code')}",
+                    )
+            except ProviderError as cleanup_exc:
+                voice_cloning.record_pending_external_cleanup(
+                    settings.data_dir,
+                    tenant_id,
+                    voice_id=voice_uuid,
+                    provider=ext_clone["provider"],
+                    external_voice_id=ext_clone["voice_id"],
+                    reason=str(cleanup_exc),
+                )
         voice_cloning.delete_voice_files(settings.data_dir, tenant_id, voice_uuid)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
@@ -663,14 +729,47 @@ def delete_custom_voice(voice_id: str, tenant_id: TenantId, db: DbSession) -> No
     ext_provider = prov.get("external_provider")
     ext_voice_id = prov.get("external_voice_id")
     if isinstance(ext_provider, str) and isinstance(ext_voice_id, str) and ext_provider and ext_voice_id:
+        vdir = voice_cloning.voice_dir(settings.data_dir, tenant_id, vid)
+        custody_root = vdir / "custody"
+        local_dir = custody_root / ext_voice_id if ext_provider in ("replicate", "local") else None
         try:
-            voice_cloning.delete_voice_on_provider(
+            del_res = voice_cloning.delete_voice_on_provider(
                 ext_provider,
                 ext_voice_id,
                 api_key=settings.elevenlabs_api_key if ext_provider == "elevenlabs" else "",
+                local_dir=local_dir,
+                custody_root=custody_root if local_dir is not None else None,
             )
-        except ProviderError:
-            pass  # Best-effort external cleanup; never block tenant local deletion.
+            if not del_res.get("deleted"):
+                voice_cloning.record_pending_external_cleanup(
+                    settings.data_dir,
+                    tenant_id,
+                    voice_id=vid,
+                    provider=ext_provider,
+                    external_voice_id=ext_voice_id,
+                    reason=f"provider delete returned status {del_res.get('status_code')}",
+                )
+                audit(
+                    "voice_studio.external_cleanup_queued",
+                    voice_id=str(vid),
+                    provider=ext_provider,
+                    external_voice_id=ext_voice_id,
+                )
+        except (ProviderError, VoicePolicyError) as exc:
+            voice_cloning.record_pending_external_cleanup(
+                settings.data_dir,
+                tenant_id,
+                voice_id=vid,
+                provider=ext_provider,
+                external_voice_id=ext_voice_id,
+                reason=str(exc),
+            )
+            audit(
+                "voice_studio.external_cleanup_queued",
+                voice_id=str(vid),
+                provider=ext_provider,
+                external_voice_id=ext_voice_id,
+            )
     db.delete(row)
     db.commit()
     voice_cloning.delete_voice_files(settings.data_dir, tenant_id, vid)
@@ -690,18 +789,32 @@ def generate_custom_voice_preview(
     db: DbSession,
     body: VoicePreviewIn | None = None,
 ) -> FileResponse:
-    """Generate (or regenerate) a watermarked WAV preview for one tenant-private custom voice."""
+    """Generate a watermarked WAV preview for one tenant-private custom voice without mutating the default preview."""
     row = _owned_voice_or_404(db, tenant_id, voice_id)
     settings = get_settings()
     custom_text = body.text.strip() if body and body.text else None
+    if custom_text:
+        vdir = voice_cloning.voice_dir(settings.data_dir, tenant_id, row.id)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".preview-{row.id}-", suffix=".wav", dir=vdir)
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            voice_cloning.synthesize_custom_voice_to_path(settings, row, custom_text, tmp_path, db=db)
+        except ProviderError as exc:
+            tmp_path.unlink(missing_ok=True)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        return FileResponse(
+            tmp_path,
+            media_type="audio/wav",
+            filename=f"{row.id}.wav",
+            headers={"Cache-Control": "no-store"},
+            background=BackgroundTask(tmp_path.unlink, missing_ok=True),
+        )
     try:
-        if custom_text:
-            vdir = voice_cloning.voice_dir(settings.data_dir, tenant_id, row.id)
-            out = vdir / "preview.wav"
-            voice_cloning.synthesize_custom_voice_to_path(settings, row, custom_text, out, db=db)
-            path = out
-        else:
-            path = voice_cloning.ensure_voice_preview(settings, row, db=db)
+        path = voice_cloning.ensure_voice_preview(settings, row, db=db)
     except ProviderError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     return FileResponse(
