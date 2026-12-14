@@ -206,16 +206,22 @@ def script_problems(ctx: Ctx, script: DirectorScript) -> list[str]:
     if ctx.sheet is not None:
         from video_studio.research.rules import SENTENCE_RULES, check_script
 
+        attributions = {c.id: ctx.sheet.claim_attribution(c.id) for c in ctx.sheet.claims}
         violations = check_script(
-            [(line.text, line.claims) for line in script.lines], ctx.sheet.claim_map(), ctx.sheet.required_claims()
+            [(line.text, line.claims) for line in script.lines],
+            ctx.sheet.claim_map(),
+            ctx.sheet.required_claims(),
+            domain=ctx.sheet.domain,
+            claim_attributions=attributions,
         )
         problems += [v.describe() for v in violations]
         problems += title_problems(ctx, script)
-        for i, line in enumerate(script.lines):
-            if line.say.strip():
-                problems += [
-                    f"line {i} 'say' breaks {name}" for name, p in SENTENCE_RULES.items() if p.search(line.say)
-                ]
+        if ctx.sheet.domain == "medical":
+            for i, line in enumerate(script.lines):
+                if line.say.strip():
+                    problems += [
+                        f"line {i} 'say' breaks {name}" for name, p in SENTENCE_RULES.items() if p.search(line.say)
+                    ]
     return problems
 
 
@@ -370,8 +376,13 @@ def gate_verify(ctx: Ctx, v: Verification) -> GateResult:
         removed = [
             f"removed by fact-checker: {r['text']!r} ({r['reason']})" for r in v.rows if r["action"] == "removed"
         ]
+        attributions = {c.id: ctx.sheet.claim_attribution(c.id) for c in ctx.sheet.claims}
         violations = check_script(
-            [(line.text, line.claims) for line in v.script.lines], ctx.sheet.claim_map(), ctx.sheet.required_claims()
+            [(line.text, line.claims) for line in v.script.lines],
+            ctx.sheet.claim_map(),
+            ctx.sheet.required_claims(),
+            domain=ctx.sheet.domain,
+            claim_attributions=attributions,
         )
         problems += [x.describe() for x in violations]
         problems += title_problems(ctx, v.script)

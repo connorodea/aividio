@@ -1,8 +1,10 @@
 """Timeline -> MP4. The renderer reads only the timeline and the files it references."""
 
 import contextlib
+import hashlib
 import json
 import logging
+import os
 import shutil
 import subprocess
 import threading
@@ -89,6 +91,59 @@ class RenderError(RuntimeError):
     pass
 
 
+class RenderCancelled(RenderError):
+    """Raised when a render is stopped by a cancellation signal."""
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _segment_fingerprint(
+    tl: Timeline,
+    clip: VisualClip,
+    asset_sha256: str,
+    asset_kind: str,
+    frames: int,
+    *,
+    strict_source: bool,
+    deterministic: bool,
+) -> str:
+    payload = {
+        "w": tl.width,
+        "h": tl.height,
+        "fps": tl.fps,
+        "asset_id": clip.asset_id,
+        "asset_sha256": asset_sha256,
+        "asset_kind": asset_kind,
+        "motion": clip.motion,
+        "frames": frames,
+        "strict_source": strict_source,
+        "deterministic": deterministic,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _is_cached_segment_valid(seg: Path, meta_path: Path, expected_fp: str) -> bool:
+    if not seg.is_file() or not meta_path.is_file():
+        return False
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        return meta.get("fingerprint") == expected_fp and meta.get("sha256") == _file_sha256(seg)
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _write_segment_meta(meta_path: Path, fingerprint: str, sha256_hex: str) -> None:
+    tmp = meta_path.with_suffix(meta_path.suffix + ".tmp")
+    tmp.write_text(json.dumps({"fingerprint": fingerprint, "sha256": sha256_hex}, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, meta_path)
+
+
 def _run(cmd: list[str], timeout: int) -> None:
     try:
         proc = run_bounded(cmd, timeout=timeout)
@@ -105,14 +160,24 @@ def _kill_group(proc: subprocess.Popen) -> None:
     kill_process_group(proc)
 
 
-def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction: Callable[[float], None]) -> None:
+def _run_with_progress(
+    cmd: list[str],
+    timeout: int,
+    total_s: float,
+    on_fraction: Callable[[float], None],
+    *,
+    is_cancelled: Callable[[], bool] | None = None,
+) -> None:
     """Run ffmpeg with `-progress pipe:1` and report out_time / total_s as it encodes.
 
     The deadline is enforced by a watchdog timer, not by the progress loop: that loop only wakes when ffmpeg writes a
     line, so a silent ffmpeg (a stalled filter or a hung input) would block the worker slot on the pipe forever while
     the heartbeat kept the reaper away. The timer kills the process group at the deadline, which closes stdout and
     ends the loop. Stderr is drained in a bounded reader so noisy output cannot exhaust worker memory.
+    When `is_cancelled` is provided, a background monitor checks it periodically and kills the process group promptly.
     """
+    if is_cancelled is not None and is_cancelled():
+        raise RenderCancelled("render cancelled before ffmpeg start")
     launch_cmd = wrap_cpu_limit([cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]], timeout)
     proc = subprocess.Popen(
         launch_cmd,
@@ -122,6 +187,8 @@ def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction
         start_new_session=True,
     )
     timed_out = threading.Event()
+    cancelled = threading.Event()
+    done = threading.Event()
     err_sink: dict[str, tuple[bytes, bool]] = {}
     err_thread = threading.Thread(
         target=drain_pipe_bounded,
@@ -135,28 +202,52 @@ def _run_with_progress(cmd: list[str], timeout: int, total_s: float, on_fraction
             timed_out.set()
             _kill_group(proc)
 
+    def watch_cancel() -> None:
+        assert is_cancelled is not None
+        while not done.wait(0.2):
+            try:
+                if is_cancelled():
+                    cancelled.set()
+                    if proc.poll() is None:
+                        _kill_group(proc)
+                    return
+            except Exception:
+                return
+
     watchdog = threading.Timer(timeout, kill_at_deadline)
     watchdog.daemon = True
+    cancel_thread = threading.Thread(target=watch_cancel, daemon=True) if is_cancelled is not None else None
     err_thread.start()
     watchdog.start()
+    if cancel_thread is not None:
+        cancel_thread.start()
     try:
         assert proc.stdout is not None
         for raw_line in proc.stdout:
+            if is_cancelled is not None and is_cancelled():
+                cancelled.set()
+                _kill_group(proc)
+                break
             line = raw_line.decode("utf-8", errors="replace").strip()
             key, _, value = line.partition("=")
             if key == "out_time_us" and value.isdigit() and total_s > 0:
                 on_fraction(min(int(value) / 1e6 / total_s, 1.0))
         returncode = proc.wait()
     finally:
+        done.set()
         watchdog.cancel()
         if proc.poll() is None:  # an exception in the loop above: never leave ffmpeg running
             _kill_group(proc)
             proc.wait()
         err_thread.join(2.0)
+        if cancel_thread is not None:
+            cancel_thread.join(1.0)
         for pipe in (proc.stdout, proc.stderr):
             if pipe is not None:
                 with contextlib.suppress(OSError):
                     pipe.close()
+    if cancelled.is_set():
+        raise RenderCancelled("render cancelled")
     stderr_bytes, stderr_over = err_sink.get("stderr", (b"", False))
     if stderr_over:
         raise RenderError(f"ffmpeg stderr exceeded {DEFAULT_MAX_STDERR_BYTES} byte limit")
@@ -628,6 +719,7 @@ def render(
     deterministic: bool = False,
     audio_sample_rate: int = 44100,
     audio_channels: int = 2,
+    is_cancelled: Callable[[], bool] | None = None,
 ) -> Path:
     """Render `tl` to `out_path`. Asset paths in the timeline are relative to `asset_root`; effect asset paths
     (tl.effects) are relative to `effects_root`, and an effect whose file is missing is left out.
@@ -639,6 +731,10 @@ def render(
     """
     from video_studio import effects as fxmod
 
+    try:
+        tl.require_renderable()
+    except ValueError as exc:
+        raise RenderError(str(exc)) from None
     work_dir.mkdir(parents=True, exist_ok=True)
     if (strict_video_assets or creative_overlay is not None) and tl.effects is not None and tl.effects.beat_sync:
         raise RenderError("beat snapping is not supported for strict footage or creative overlays")
@@ -695,23 +791,57 @@ def render(
     segments: list[Path] = []
     lengths: list[int] = []
     for i, clip in enumerate(visuals):
+        if is_cancelled is not None and is_cancelled():
+            raise RenderCancelled(f"cancelled before scene {i + 1}/{len(visuals)}")
         frames = scene_frames[i]
         asset = tl.asset(clip.asset_id)
         seg = work_dir / f"seg_{i:03d}.mp4"
+        seg_meta = work_dir / f"seg_{i:03d}.meta.json"
+        seg_frames = frames + tails[i]
+        is_strict = clip.asset_id in strict_video_assets
+        seg_fp = _segment_fingerprint(
+            tl,
+            clip,
+            asset.sha256,
+            asset.kind,
+            seg_frames,
+            strict_source=is_strict,
+            deterministic=deterministic,
+        )
         progress(SEGMENT_SHARE * i / len(visuals), f"scene {i + 1}/{len(visuals)}")
-        if clip.asset_id in strict_video_assets:
-            _render_strict_video_segment(
-                tl, clip, sources[i], asset.kind, frames + tails[i], seg, demuxers[i], timeout_s
-            )
-        else:
-            _run(
-                _segment_cmd(
-                    tl, clip, sources[i], asset.kind, frames + tails[i], seg, demuxers[i], deterministic=deterministic
-                ),
-                timeout_s,
-            )
+        if not _is_cached_segment_valid(seg, seg_meta, seg_fp):
+            seg_tmp = work_dir / f"seg_{i:03d}.partial.mp4"
+            seg_tmp.unlink(missing_ok=True)
+            try:
+                if is_strict:
+                    _render_strict_video_segment(
+                        tl, clip, sources[i], asset.kind, seg_frames, seg_tmp, demuxers[i], timeout_s
+                    )
+                else:
+                    _run(
+                        _segment_cmd(
+                            tl,
+                            clip,
+                            sources[i],
+                            asset.kind,
+                            seg_frames,
+                            seg_tmp,
+                            demuxers[i],
+                            deterministic=deterministic,
+                        ),
+                        timeout_s,
+                    )
+                if not seg_tmp.is_file():
+                    raise RenderError(f"ffmpeg did not produce scene segment {i + 1}/{len(visuals)}: {seg_tmp.name}")
+                os.replace(seg_tmp, seg)
+            except BaseException:
+                seg_tmp.unlink(missing_ok=True)
+                raise
+            _write_segment_meta(seg_meta, seg_fp, _file_sha256(seg))
         segments.append(seg)
         lengths.append(heads[i] + frames + tails[i])
+    if is_cancelled is not None and is_cancelled():
+        raise RenderCancelled("cancelled before base assembly")
     progress(SEGMENT_SHARE, "compositing captions and audio")
 
     base = work_dir / "base.mp4"
@@ -848,61 +978,91 @@ def render(
     filter_file.write_text(";\n".join(filters))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_out = out_path.with_suffix(".partial.mp4")
+    tmp_out.unlink(missing_ok=True)
     det_final = [*_BITEXACT_AV, "-x264-params", _X264_DETERMINISTIC] if deterministic else []
     high_resolution = max(tl.width, tl.height) > 1920
     # UHD (1440p/2160p) encodes use veryfast + zerolatency (when non-deterministic) so x264 avoids deep
     # lookahead frame buffers and stays comfortably within the worker container memory limit.
     v_preset = "veryfast" if high_resolution else "medium"
     uhd_tune = ["-tune", "zerolatency"] if (high_resolution and not deterministic) else []
-    _run_with_progress(
-        [
-            _ffmpeg(),
-            "-hide_banner",
-            "-y",
-            *inputs,
-            "-/filter_complex",
-            str(filter_file),
-            *maps,
-            *_threads(deterministic=deterministic),
-            "-c:v",
-            "libx264",
-            "-preset",
-            v_preset,
-            *uhd_tune,
-            "-crf",
-            "20",
-            "-pix_fmt",
-            "yuv420p",
-            *det_final,
-            "-r",
-            str(fps),
-            "-c:a",
-            "aac",
-            "-b:a",
-            "160k",
-            "-ar",
-            str(audio_sample_rate),
-            "-ac",
-            str(audio_channels),
-            "-t",
-            f"{total_s:.3f}",
-            "-movflags",
-            "+faststart",
-            str(tmp_out),
-        ],
-        timeout_s,
-        total_s,
-        lambda f: progress(SEGMENT_SHARE + (1 - SEGMENT_SHARE) * f, f"encoding {f:.0%}"),
-    )
-    if creative_inputs:
-        from video_studio.graphics.video_clock import FrameClockError, verify_video_cadence
+    ai_meta: list[str] = []
+    movflags = "+faststart"
+    for asset in tl.assets:
+        prov = asset.provenance
+        if prov.ai_generated is True:
+            movflags = "+faststart+use_metadata_tags"
+            ai_meta.extend(["-metadata", "ai_generated=true"])
+            if prov.voice:
+                ai_meta.extend(["-metadata", f"ai_voice_id={prov.voice}"])
+            if prov.model_id:
+                ai_meta.extend(["-metadata", f"ai_model={prov.model_id}"])
+            if prov.license:
+                ai_meta.extend(["-metadata", f"ai_license={prov.license}"])
+            if prov.watermark_id:
+                ai_meta.extend(["-metadata", f"ai_watermark_id={prov.watermark_id}"])
+                ai_meta.extend(
+                    [
+                        "-metadata",
+                        f"comment=AI-generated synthetic voice (watermark={prov.watermark_id}, license={prov.license})",
+                    ]
+                )
+            break
+    try:
+        _run_with_progress(
+            [
+                _ffmpeg(),
+                "-hide_banner",
+                "-y",
+                *inputs,
+                "-/filter_complex",
+                str(filter_file),
+                *maps,
+                *_threads(deterministic=deterministic),
+                "-c:v",
+                "libx264",
+                "-preset",
+                v_preset,
+                *uhd_tune,
+                "-crf",
+                "20",
+                "-pix_fmt",
+                "yuv420p",
+                *det_final,
+                "-r",
+                str(fps),
+                "-c:a",
+                "aac",
+                "-b:a",
+                "160k",
+                "-ar",
+                str(audio_sample_rate),
+                "-ac",
+                str(audio_channels),
+                "-t",
+                f"{total_s:.3f}",
+                "-movflags",
+                movflags,
+                *ai_meta,
+                str(tmp_out),
+            ],
+            timeout_s,
+            total_s,
+            lambda f: progress(SEGMENT_SHARE + (1 - SEGMENT_SHARE) * f, f"encoding {f:.0%}"),
+            is_cancelled=is_cancelled,
+        )
+        if not tmp_out.is_file():
+            raise RenderError(f"ffmpeg did not produce output file: {tmp_out.name}")
+        if creative_inputs:
+            from video_studio.graphics.video_clock import FrameClockError, verify_video_cadence
 
-        try:
-            verify_video_cadence(tmp_out, _frame(tl.duration_ms, fps), fps, timeout_s=timeout_s)
-        except FrameClockError as exc:
-            tmp_out.unlink(missing_ok=True)
-            raise RenderError("creative composition output frame clock mismatch") from exc
-    tmp_out.replace(out_path)
+            try:
+                verify_video_cadence(tmp_out, _frame(tl.duration_ms, fps), fps, timeout_s=timeout_s)
+            except FrameClockError as exc:
+                raise RenderError("creative composition output frame clock mismatch") from exc
+        tmp_out.replace(out_path)
+    except BaseException:
+        tmp_out.unlink(missing_ok=True)
+        raise
     progress(1.0, "encoded")
     return out_path
 
@@ -944,9 +1104,12 @@ def verify_output(path: Path, tl: Timeline, tolerance_ms: int = 150) -> dict:
     return {
         "width": tl.width,
         "height": tl.height,
+        "orientation": tl.orientation,
+        "aspect_ratio": tl.aspect_ratio,
         "fps": tl.fps,
         "duration_ms": duration_ms,
         "video_codec": "h264",
         "audio_codec": "aac",
+        "pix_fmt": "yuv420p",
         "size_bytes": path.stat().st_size,
     }

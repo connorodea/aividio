@@ -328,6 +328,7 @@ Request body (`application/json`, required) — `JobCreate`:
 | `logo_corner` | string | no | Watermark corner: `top-left`, `top-right` (default), `bottom-left`, or `bottom-right`; non-default values require `logo_media_id` (`422` without) |
 | `visual_style` | string | no | Alias: `style`. Built-in visual style slug (`photorealistic`, `anime`, `watercolor`, `claymation`, `cinematic`, `comic`, `3d-render`, `oil-painting`, `minimalist`, `retro-pixel`) or a tenant-owned custom visual style UUID/slug from `POST /v1/visual-styles` (another tenant's custom style UUID is `404`; unknown slug is `422`). Mapped into fal.ai image and video prompts; recorded in `JobOut.options.visual_style` and timeline asset `provenance.visual_style`. Topic jobs only (`422` with `source_upload_id`) |
 | `quality_tier` | string | no | Alias: `model_tier`. fal.ai model quality tier: `"standard"` (default), `"high"`, or `"ultra"` (see `GET /v1/visual-styles`). Maps to configurable fal.ai image/video models (`VS_FAL_*_MODEL`); per-job fal cost cap (`VS_FAL_MAX_USD_PER_JOB`) always applies. Operators may restrict tiers per plan via `VS_FAL_PLAN_TIERS_<PLAN>` (`403` when disallowed). Recorded in `JobOut.options.quality_tier` and timeline asset `provenance.quality_tier`. Topic jobs only (`422` with `source_upload_id`) |
+| `research_mode` | string | no | `"auto"` or `"researched"`. `"researched"` forces fact-sheet gathering, claim-only scripting with study/author/year attribution, and strict verification (at most one rewrite before failing the job with a user-facing reason) on any non-medical science or psychology topic. Topic jobs only (`422` with `source_upload_id`, `script`, `source`, or `voiceover_upload_id`) |
 
 Caption options are echoed in `JobOut.options` (`caption_style`, `caption_font`, `caption_emoji`) and recorded in
 the job's `timeline.json` (`caption_preset`, and `caption_font` with the font copied into the job directory, so a
@@ -687,6 +688,175 @@ Body: `{"days": 30, "start_date": "YYYY-MM-DD", "end_date": "YYYY-MM-DD", "platf
 Responses: `200` — sync summary and per-publication `outcomes`; `404` — publication not found (including cross-tenant);
 `422` — missing approval or invalid date window; `501` — platform credentials not configured (when `partial_ok: false`);
 `502` — upstream platform error (when `partial_ok: false`, secrets scrubbed).
+
+### `GET /v1/analytics/youtube`
+
+List stored job-linked YouTube Analytics v2 snapshots for the authenticated tenant alongside strictly separated
+`shorts` and `long_form` rollups, `schema_version`, and canonical `metric_definitions`.
+
+Parameters: `Authorization` header; optional query `video_format` (`short` or `long_form`), `job_id` (UUID),
+`publication_id` (UUID), `channel_profile_id` (UUID), `period_start` (`YYYY-MM-DD`), `period_end` (`YYYY-MM-DD`),
+`limit` (1–500, default 100).
+
+Responses: `200` — `count`, `records`, separated `summary` (`shorts` and `long_form`), `schema_version`,
+`metric_definitions`; `422` — invalid filter or date range.
+
+### `GET /v1/analytics/youtube/summary`
+
+Strictly separated Shorts vs long-form YouTube Analytics rollups for the authenticated tenant. Shorts never carry
+thumbnail impressions or CTR (`null`); long-form reports impression-weighted CTR only across genuine positive-impression
+records reported directly by YouTube.
+
+Parameters: `Authorization` header; optional query `channel_profile_id` (UUID), `period_start` (`YYYY-MM-DD`),
+`period_end` (`YYYY-MM-DD`).
+
+Responses: `200` — `tenant_id`, `shorts`, `long_form`, `schema_version`, `metric_definitions`; `422` — invalid date range.
+
+### `GET /v1/analytics/youtube/definitions`
+
+Canonical metric definitions (`views`, `watch_time_minutes`, `avg_view_duration_seconds`, `avg_view_percentage`,
+`subscribers_gained`, `subscribers_lost`, `likes`, `comments`, `shares`, `impressions`, `impressions_ctr`,
+`audience_watch_ratio`, `relative_retention_performance`) and `schema_version` (`youtube_analytics.v1`).
+
+Parameters: `Authorization` header.
+
+Responses: `200` — `schema_version` and `metric_definitions`.
+
+### `GET /v1/analytics/youtube/jobs/{job_id}`
+
+All stored YouTube Analytics snapshots tied to one tenant-owned production `Job`, with retention curves (where
+available), period, retrieval timestamp, metric definitions, and separated `summary`. Another tenant's or unknown
+`job_id` returns `404`.
+
+Parameters: `Authorization` header; path `job_id` (UUID).
+
+Responses: `200` — `job_id`, `count`, `records`, `summary`, `schema_version`, `metric_definitions`; `404` — job not found.
+
+### `GET /v1/analytics/youtube/records/{record_id}`
+
+Single stored YouTube Analytics snapshot owned by the authenticated tenant, including full `retention_curve`
+(`elapsed_ratio`, `audience_watch_ratio`, `relative_retention_performance`) when available, `period_start`, `period_end`,
+UTC `retrieved_at`, `schema_version`, and `metric_definitions`. Another tenant's or unknown `record_id` returns `404`.
+
+Parameters: `Authorization` header; path `record_id` (UUID).
+
+Responses: `200` — stored record; `404` — record not found.
+
+### `POST /v1/analytics/youtube/ingest`
+
+Idempotently ingest per-video YouTube Analytics v2 metrics (`views`, `estimatedMinutesWatched`, `averageViewDuration`,
+`averageViewPercentage`, `subscribersGained`, `subscribersLost`, `likes`, `comments`, `shares`, plus long-form-only
+`videoThumbnailImpressions` / `videoThumbnailImpressionsClickRate`) and optional `elapsedVideoTimeRatio` retention
+curves tied to tenant-owned YouTube `Publication` and `Job` records. Re-ingesting the same
+`(tenant_id, external_video_id, period_start, period_end)` window updates metrics and `retrieved_at` in-place while
+preserving `record_id`. Requires `approve_live_pull: true` before calling YouTube Analytics API v2, or `dry_run: true`
+to preview resolved targets and format classification without external network calls.
+
+Body: `{"days": 28, "start_date": "YYYY-MM-DD", "end_date": "YYYY-MM-DD", "publication_id": "<uuid>", "job_id": "<uuid>", "channel_profile_id": "<uuid>", "include_retention": true, "approve_live_pull": true, "dry_run": false, "partial_ok": true}`.
+
+Responses: `200` — ingestion counts, `targets` (dry-run) or `outcomes` + `records` + separated `summary`,
+`schema_version`, and `metric_definitions`; `404` — unknown or cross-tenant `publication_id`/`job_id`/`channel_profile_id`;
+`422` — missing approval, non-YouTube publication, or invalid date range; `501` — channel OAuth credential not
+configured (when `partial_ok: false`); `502`/`503` — upstream YouTube Analytics error (when `partial_ok: false`, OAuth
+tokens scrubbed).
+
+### `GET /v1/analytics/retention/definitions`
+
+Canonical metric definitions (`audience_watch_ratio`, `relative_retention_performance`, `hook_retention`,
+`opening_segment_retention`, `timeline_event_retention`) and schema versions (`retention_timeline.v1`,
+`retention_format_spec.v1`).
+
+Parameters: `Authorization` header.
+
+Responses: `200` — `schema_version`, `format_spec_schema_version`, and `metric_definitions`.
+
+### `GET /v1/analytics/retention/format-specs`
+
+List this tenant's configured per-format retention window specifications (`format_key`, `hook_window_s`,
+optional `opening_segment_window_s`, `description`, `spec_metadata`). Hook windows are always per-format settings
+in the format spec, never hardcoded constants.
+
+Parameters: `Authorization` header.
+
+Responses: `200` — `count`, `format_specs`, `spec_version`.
+
+### `PUT /v1/analytics/retention/format-specs/{format_key}`
+
+Create or update a tenant-owned per-format retention window spec.
+
+Parameters: `Authorization` header; path `format_key` (`^[a-z0-9][a-z0-9_-]{0,63}$`).
+Body: `{"hook_window_s": 3.0, "opening_segment_window_s": 10.0, "description": "...", "spec_metadata": {}}`.
+
+Responses: `200` — stored format spec; `422` — invalid `format_key`, `hook_window_s <= 0`, or `opening_segment_window_s < hook_window_s`.
+
+### `GET /v1/analytics/retention/format-specs/{format_key}`
+
+Inspect one tenant-owned per-format retention window spec. Another tenant's or unknown `format_key` returns `404`.
+
+Parameters: `Authorization` header; path `format_key`.
+
+Responses: `200` — stored format spec; `404` — format spec not found.
+
+### `DELETE /v1/analytics/retention/format-specs/{format_key}`
+
+Delete one tenant-owned per-format retention window spec. Another tenant's or unknown `format_key` returns `404`.
+
+Parameters: `Authorization` header; path `format_key`.
+
+Responses: `204` — deleted; `404` — format spec not found.
+
+### `POST /v1/analytics/retention/timeline/map`
+
+Deterministically map authorized retention points (from a stored VS-12-007 `youtube_analytics_record_id` or an
+authorized offline payload) onto timeline events (from a tenant-owned `job_id`'s `director/09_timing.json` shots or
+`timeline.json` scenes, an inline `timeline`, or explicit `timeline_events`) using a per-format `hook_window_s`
+resolved from `format_spec`, saved `format_key`, or tenant-scoped `intel_format_spec_id`. Points with negative time
+or time beyond `video_duration_ms` are rejected (`422`). A missing or empty retention curve is stored explicitly as
+`retention_status: "unavailable"` with `null` ratios and zero stored point rows — never zero-filled — while still
+persisting UTC `retrieved_at` and `metric_definitions`.
+
+Parameters: `Authorization` header.
+Body: `{"youtube_analytics_record_id": "<uuid>", "job_id": "<uuid>", "publication_id": "<uuid>", "external_video_id": "<id>", "format_key": "short", "format_spec": {...}, "intel_format_spec_id": "<id>", "timeline": {...}, "timeline_events": [...], "video_duration_ms": 30000, "retention_curve": [...]|null, "retrieved_at": "<iso8601>", "period_start": "YYYY-MM-DD", "period_end": "YYYY-MM-DD", "source": "youtube_analytics_v2"}`.
+
+Responses: `200` — stored mapped snapshot with `hook_summary`, `opening_segment_summary`, `event_summaries`,
+`mapped_points`, `retrieved_at`, and `metric_definitions`; `404` — unknown or cross-tenant resource; `422` — missing
+format spec `hook_window_s`, invalid timeline, or retention point beyond video duration.
+
+### `GET /v1/analytics/retention/timeline`
+
+List stored retention-at-timeline-events snapshots for the authenticated tenant.
+
+Parameters: `Authorization` header; optional query `job_id`, `publication_id`, `format_key`,
+`retention_status` (`available` or `unavailable`), `external_video_id`, `limit` (`1..500`, default `100`).
+
+Responses: `200` — `count`, `snapshots`, `schema_version`, `metric_definitions`.
+
+### `GET /v1/analytics/retention/timeline/jobs/{job_id}`
+
+List retention-at-timeline-events snapshots linked to one tenant-owned production `Job`. Another tenant's or unknown
+`job_id` returns `404`.
+
+Parameters: `Authorization` header; path `job_id` (UUID).
+
+Responses: `200` — `job_id`, `count`, `snapshots`, `schema_version`, `metric_definitions`; `404` — job not found.
+
+### `GET /v1/analytics/retention/timeline/{snapshot_id}`
+
+Inspect one tenant-owned retention timeline snapshot with its normalized stored points, retrieval time, per-format
+spec, event summaries, and metric definitions. Another tenant's or unknown `snapshot_id` returns `404`.
+
+Parameters: `Authorization` header; path `snapshot_id` (UUID).
+
+Responses: `200` — stored snapshot; `404` — snapshot not found.
+
+### `DELETE /v1/analytics/retention/timeline/{snapshot_id}`
+
+Delete one tenant-owned retention timeline snapshot and cascade-delete its stored points. Another tenant's or unknown
+`snapshot_id` returns `404`.
+
+Parameters: `Authorization` header; path `snapshot_id` (UUID).
+
+Responses: `204` — deleted; `404` — snapshot not found.
 
 ### `GET /v1/account`
 
@@ -2616,19 +2786,36 @@ curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/jobs/$JOB_ID/files"
 
 ### `POST /v1/billing/checkout`
 
-Start a Stripe Checkout for a paid plan. Body: `{"plan": "pro" | "business"}`. Creates the tenant's Stripe customer
-once, resolves the price by lookup key (`vs_pro_monthly`, `vs_business_monthly`) and returns `{"url": ...}` to
-redirect the user to. `422` for other plans, `503` when billing is not configured, `502/503` for Stripe errors.
+Start a Polar (default, `VS_PAYMENTS_PROVIDER=polar`) or Stripe (`VS_PAYMENTS_PROVIDER=stripe`) checkout session for a
+paid plan (`{"plan": "pro" | "business"}`). Polar returns a hosted checkout URL whose `success_url` routes to
+`/welcome?checkout_id={CHECKOUT_ID}`. Stripe creates the tenant's Stripe customer once and resolves the configured price
+or lookup key. `422` for other plans, `503` when billing is not configured, `502/503` for provider errors.
+
+### `POST /v1/billing/public-checkout`
+
+Start a Polar hosted checkout without requiring an account form beforehand (`{"plan": "pro" | "business"}`, optional
+`customer_email` and relative `success_path`). IP rate-limited. Returns `{"url", "checkout_id", "provider": "polar"}`.
+Requires `VS_PAYMENTS_PROVIDER=polar`; returns `503` when Polar is unconfigured.
 
 ### `POST /v1/billing/portal`
 
-Returns `{"url": ...}` for the Stripe customer portal (manage or cancel). `409` before the first checkout.
+Returns `{"url": ...}` for the active provider's customer portal (Polar customer session or Stripe billing portal) to
+manage or cancel a subscription. `409` before the first checkout.
 
 ### `POST /v1/billing/webhook`
 
 Stripe webhook endpoint (no API key; authenticated by the `Stripe-Signature` header, 5-minute tolerance).
 Subscription created/updated (active, trialing) set the tenant's plan from the price lookup key; deleted, canceled,
 unpaid or incomplete_expired set it back to `free`; past_due keeps the current plan. `400` on a bad signature.
+
+### `POST /v1/billing/polar/webhook`
+
+Polar Standard Webhooks endpoint (no API key; authenticated by `webhook-id`, `webhook-timestamp`, and
+`webhook-signature` HMAC-SHA256 verified against `VS_POLAR_WEBHOOK_SECRET` / `POLAR_WEBHOOK_SECRET`). Deduplicates
+every delivery atomically in `billing_webhook_events`. Handles `order.paid`,
+`subscription.created|updated|active|canceled|revoked`, and `order.refunded` / `refund.created` to provision or update
+the tenant, plan entitlements, quotas, and `polar_customer_id`. Returns `401` on missing/bad signature, `200` with
+`replayed: true` on duplicate deliveries, and `404` on explicit cross-tenant mismatch.
 
 ### `POST /v1/experiments`
 
@@ -3461,9 +3648,27 @@ Consume a single-use password reset token (`{"token": "...", "new_password": "..
 
 Return the currently authenticated workspace, user profile, plan, and `billing_status` (exempt from `402` payment gating).
 
+### `POST /v1/auth/magic-link/request`
+
+Request a single-use passwordless magic sign-in link (`{"email": "..."}`). Always returns `202 Accepted` with a generic
+response to prevent account enumeration; IP and email rate-limited.
+
+### `POST /v1/auth/magic-link/verify`
+
+Consume a single-use magic sign-in token atomically (`{"token": "..."}`, optional `mint_api_key`), set an `HttpOnly`
+`vs_session` cookie, and return account + entitlement status. Returns `400` on invalid, expired, or replayed tokens.
+
+### `POST /v1/auth/welcome/exchange`
+
+Server-verify a completed Polar `checkout_id` (`{"checkout_id": "..."}`) with Polar's Checkouts API, provision or
+activate the tenant and passwordless owner user, set an `HttpOnly` `vs_session` cookie for instant access, and queue a
+magic sign-in link email via Resend. Returns `402` if payment is still open, `404` if checkout is missing or belongs to
+another tenant.
+
 ### `GET /v1/billing/plans`
 
-Return the public catalog of subscription plans, limits, and configured Stripe lookup keys (no authentication required).
+Return the public catalog of subscription plans, limits, active payments provider (`polar` or `stripe`), and live cached
+Polar display prices (never hard-coded; no authentication required).
 
 ### `GET /v1/billing/status`
 
@@ -4064,6 +4269,43 @@ Responses: `200` — `ClaimAuditOut`; `422` — validation error or unsupported 
 Check a candidate script's title, opening hook, script body, and factual claims for repetition against a tenant-owned channel's job history (`channel_id`), optional inline `history`, and verbatim source-copy containment against tenant-owned `source_ids` and/or inline `sources`. When `strict: true`, rejects repetitive or copied scripts with HTTP `422`.
 
 Responses: `200` — `OriginalityCheckOut`; `404` — unknown or cross-tenant `channel_id` or `source_id`; `422` — validation error or originality failure under `strict: true`.
+
+### `POST /v1/researched-scripts/generate`
+
+Run researched script mode (VS-15-004) for any non-medical science/psychology (or medical) topic: reuses the research agent, claim sheet (`FactSheet` with study, author, and year whenever the source gives them, combining scholarly OpenAlex/Crossref/PubMed sources and any tenant-owned VS-12-005 `source_ids`), verifier (at most one rewrite before failing with a user-facing reason if an unsupported claim remains), and optional reference-outline structure rubric (from `outline` or a PR `#335` `format_profile`; evaluated by rubric, never word counts). Paid calls count against the tenant LLM budget ledger. Persists a tenant-owned `ResearchedScriptRun`.
+
+Responses: `201` — `ResearchedScriptRunDetailOut` (`status`: `"passed"` or `"failed"`, with user-facing `error`, `citations`, `fact_sheet`, `verification`, and `rubric`); `404` — unknown or cross-tenant `source_id`; `422` — invalid input or failed verification under `strict: true`; `429` — monthly LLM budget exceeded; `503` — OpenRouter API key not configured.
+
+### `POST /v1/researched-scripts/rubric`
+
+Evaluate a candidate researched script (by stored `run_id` or inline `script` + `fact_sheet`) against a reference chapter `outline` or `format_profile` using deterministic named-effect/study placement and author/year attribution checks plus an optional temperature-0 rubric judge (`use_judge: true`). Never evaluates structure by counting words.
+
+Responses: `200` — `StructureRubricOut`; `404` — unknown or cross-tenant `run_id`; `422` — validation error or rubric failure under `strict: true`.
+
+### `GET /v1/researched-scripts`
+
+List researched script runs owned by the authenticated tenant (optional `status`: `passed|failed`, `domain`: `general|medical`, `limit`, `offset`).
+
+Responses: `200` — `ResearchedScriptRunOut[]`.
+
+### `GET /v1/researched-scripts/{run_id}`
+
+Inspect one tenant-owned researched script run including its `fact_sheet`, `script`, `verification`, `citations`, `outline`, `rubric`, and any user-facing failure `error`.
+
+Responses: `200` — `ResearchedScriptRunDetailOut`; `404` — missing or cross-tenant run.
+
+### `DELETE /v1/researched-scripts/{run_id}`
+
+Delete a tenant-owned researched script run.
+
+Responses: `204` — deleted; `404` — missing or cross-tenant run.
+
+### `POST /v1/researched-scripts/{run_id}/render`
+
+Queue a real video render job from a verified (`status: "passed"`) researched script run, staging its verified `research.json`, `verification.json`, and cited `script.json` so the rendered video includes cited source cards and `description.txt`. Refuses runs that failed verification (`422` with the user-facing reason).
+
+Responses: `202` — `JobOut`; `404` — missing or cross-tenant run; `422` — run did not pass verification or invalid render option; `429` — quota or concurrency limit.
+
 ### `GET /v1/dialogues/voices`
 
 List valid speaker voices and default speaker presets for multi-speaker podcast/dialogue and AI news scripts on this server's active TTS provider. Reports `consent_required_prefixes` (`["voicebox:"]`).
@@ -4682,3 +4924,449 @@ Responses: `200` — artifact bytes; `404` — unknown, tampered, disallowed fil
 Soft-delete a tenant-owned photo-to-effect clip and unlink its stored media files.
 
 Responses: `200` — `{"deleted": true, "id": "<clip_id>"}`; `404` — unknown or cross-tenant clip id.
+### `GET /v1/longform/policy`
+
+Return this tenant plan's long-form 16:9 policy, `max_video_seconds`, monthly render quota usage, concurrency limits, supported orientations, and `decision_ref` (`docs/DECISIONS.md`).
+
+Responses: `200` — policy JSON object; `401` — unauthorized.
+
+### `GET /v1/longform/templates`
+
+List built-in 16:9 long-form templates (`landscape-explainer`, `landscape-documentary`, `landscape-chaptered`) plus this tenant's custom templates declaring a 16:9 landscape canvas or `allows_longform=true`, each annotated with `effective_max_duration_s` and `allowed_on_plan`.
+
+Responses: `200` — array of long-form template descriptors; `401` — unauthorized.
+
+### `POST /v1/longform/validate`
+
+Dry-run validate a long-form 16:9 request (`template`, `orientation`, `target_duration_s`, `chapters`, or `script`) against both template declarations and the tenant plan's `max_video_seconds` and monthly render quota without queuing a job.
+
+Responses: `200` — `{valid, allowed, template, orientation, aspect_ratio, canvas, effective_max_duration_s, estimated_duration_s, quota, decision_ref, errors}`; `401` — unauthorized; `404` — another tenant's custom template; `422` — schema validation error.
+
+### `POST /v1/longform/jobs`
+
+Queue a 16:9 long-form video job (canonical 16:9 timeline pipeline or multi-chapter resumable episode). Supports optional `Idempotency-Key` header (`409` on payload mismatch). Enforces template 16:9 / `allows_longform` declarations (`422` for 9:16 short templates), plan entitlement (`403` on shorts-only plans per `docs/DECISIONS.md`), `max_video_seconds`, and monthly/concurrency quotas (`429` with `Retry-After`).
+
+Responses: `202` — long-form `JobOut` with `orientation`, `aspect_ratio`, `canvas`, `mode`, `effective_max_duration_s`, and `decision_ref`; `401` — unauthorized; `403` — plan does not allow long-form; `404` — another tenant's custom template; `409` — idempotency conflict; `422` — validation error; `429` — quota or concurrency limit reached.
+
+### `GET /v1/longform/jobs`
+
+List this tenant's long-form 16:9 jobs (newest first; optional `limit` 1–100 and `status` filter).
+
+Responses: `200` — array of long-form job objects; `401` — unauthorized.
+
+### `GET /v1/longform/jobs/{job_id}`
+
+Inspect one tenant-owned long-form 16:9 job.
+
+Responses: `200` — long-form job object; `401` — unauthorized; `404` — unknown or cross-tenant job.
+
+### `POST /v1/longform/jobs/{job_id}/cancel`
+
+Cancel a queued or running tenant-owned long-form 16:9 job (releasing concurrency slots and reserved render quota).
+
+Responses: `200` — updated long-form job object; `401` — unauthorized; `404` — unknown or cross-tenant job.
+
+### `GET /v1/longform/jobs/{job_id}/verify`
+
+Return the parsed `verify.json` report (ffprobe-verified dimensions, orientation, aspect ratio, codecs, duration, SHA-256, and plan metadata) for a succeeded tenant-owned long-form job.
+
+Responses: `200` — `verify.json` object; `401` — unauthorized; `404` — unknown, cross-tenant, or missing `verify.json`; `409` — job has not succeeded.
+
+### `GET /v1/longform/jobs/{job_id}/files/{filename}`
+
+Download a verified artifact (`output.mp4`, `captions.srt`, `captions.vtt`, `timeline.json`, `metadata.json`, `verify.json`, `verification.json`, or `package.json`) from a succeeded tenant-owned long-form job. Rejects path traversal and symlinks with `404`.
+
+Responses: `200` — file bytes; `401` — unauthorized; `404` — unknown, cross-tenant, or invalid artifact; `409` — job has not succeeded.
+### `POST /v1/intel/reference-profiles`
+
+Queue a tenant-scoped `reference_profile` job that measures a reference video's duration, resolution, fps, hard cuts per minute, shot-length distribution (`median`, `mean`, `p10`, `p90`), spoken word count / WPM, and chapters directly via `ffprobe` and `ffmpeg` scene detection. Analysis-only (`provenance: "reference-analysis-only"`); reference media can never be rendered into an output video.
+
+Request body (`application/json`, required): exactly one of `upload_id` (ready video upload UUID owned by this tenant) or `media_url` (public direct HTTP(S) media URL, or an allow-listed platform URL when `VS_REFERENCE_DOWNLOADS=true`), plus optional `transcript`, `chapters`, and `scene_threshold` (`(0, 1]`, default `0.30`). Supports `Idempotency-Key`.
+
+Responses: `202` — `JobOut`; `401` — unauthorized; `404` — upload not found or cross-tenant; `409` — upload not ready, audio-only upload, or idempotency key conflict; `422` — invalid input or disabled/disallowed platform URL; `429` — concurrency limit reached; `503` — server signing secret or storage unavailable.
+
+### `GET /v1/intel/reference-profiles`
+
+List completed measured reference profiles owned by the authenticated tenant (newest first).
+
+Parameters: query `limit` (`1..50`, default `20`).
+
+Responses: `200` — array of `ProfileSummary`; `401` — unauthorized.
+
+### `GET /v1/intel/reference-profiles/{profile_id}`
+
+Inspect one completed measured reference profile (`id`, `provenance`, `profile`) owned by the authenticated tenant.
+
+Responses: `200` — `ReferenceProfileOut`; `401` — unauthorized; `404` — unknown, deleted, or cross-tenant profile; `503` — profile storage unavailable.
+
+### `DELETE /v1/intel/reference-profiles/{profile_id}`
+
+Delete one saved measured reference profile and purge its private analysis files (`profile.json`, `format.json`, sampled frames, and evidence) for the authenticated tenant.
+
+Responses: `204` — deleted; `401` — unauthorized; `404` — unknown, already deleted, or cross-tenant profile.
+
+### `POST /v1/intel/format-profiles`
+
+Extract a reusable, schema-validated `FormatProfile` (hook pattern, section beats with runtime shares, retention devices, tone/voice notes, CTA, WPM target, visual recipe) from a completed reference profile or pasted transcript via one budget-reserved model call.
+
+Request body (`application/json`, required): `reference_profile_id` and/or `transcript`, plus optional `url_or_id` for YouTube chapter metadata.
+
+Responses: `201` — `FormatOut`; `401` — unauthorized; `404` — reference profile not found or cross-tenant; `409` — analysis already running for this reference; `422` — missing transcript or prompt too long; `429` — budget or rate limit exceeded; `503` — agent model unavailable.
+
+### `GET /v1/intel/format-profiles`
+
+List saved format profiles owned by the authenticated tenant (newest first).
+
+Parameters: query `limit` (`1..50`, default `20`).
+
+Responses: `200` — array of `FormatSummary`; `401` — unauthorized.
+
+### `GET /v1/intel/format-profiles/{profile_id}`
+
+Inspect one saved format profile owned by the authenticated tenant.
+
+Responses: `200` — `FormatOut`; `401` — unauthorized; `404` — unknown or cross-tenant format profile.
+
+### `POST /v1/intel/topic-demand`
+
+Measure search demand and trend slope for 1–5 topics via the opt-in paid intel provider (`VS_INTEL_PROVIDER=http`). Calls are metered through the tenant's monthly LLM/intel call budget.
+
+Request body (`application/json`, required): `topics` (1–5 strings), optional `geo` (`""` or 2-letter uppercase country code), `timeframe` (default `today_3m`).
+
+Responses: `200` — array of `TopicMeasurement`; `401` — unauthorized; `422` — validation error; `503` — paid intel provider off, budget exhausted, or upstream unavailable.
+
+### `POST /v1/intel/niche`
+
+Expand and rank long-tail topic candidates for a niche via the opt-in paid intel provider (`VS_INTEL_PROVIDER=http`). Calls are metered through the tenant's monthly LLM/intel call budget.
+
+Request body (`application/json`, required): `niche`, optional `seeds` (up to 4), `forbidden_topics` (up to 10), `language` (default `en`).
+
+Responses: `200` — array of `NicheCandidate`; `401` — unauthorized; `422` — validation error; `503` — paid intel provider off, budget exhausted, or upstream unavailable.
+
+## Talking AI avatar presenters
+
+### `GET /v1/avatars/stock`
+
+List first-party commercially licensed stock talking avatars (`Apache-2.0`, synthetic presenters, no personal-likeness consent required).
+
+Responses: `200` — `list[StockAvatarOut]`; `401` — unauthorized.
+
+### `GET /v1/avatars/stock/{avatar_id}`
+
+Fetch details for one stock talking avatar by slug.
+
+Responses: `200` — `StockAvatarOut`; `404` — unknown stock avatar.
+
+### `GET /v1/avatars/providers`
+
+List supported commercial lip-sync providers (`native_lipsync` Apache-2.0, `musetalk_http` MIT, `heygen_api` Commercial API) along with this tenant's connection state, approval flag, and optional tenant-configured `cost_per_minute_usd`. Non-commercial models (`wav2lip`, `sadtalker`) are prohibited.
+
+Responses: `200` — `list[AvatarProviderOut]`.
+
+### `PUT /v1/avatars/providers/{provider}`
+
+Configure tenant-supplied HTTPS endpoint (`netguard` SSRF-validated), sealed API key, explicit `approved_for_live_calls` flag, and optional `cost_per_minute_usd` for an external commercial lip-sync provider (`musetalk_http` or `heygen_api`).
+
+Responses: `200` — `AvatarProviderOut`; `422` — unsupported, non-commercial, or unsafe URL.
+
+### `DELETE /v1/avatars/providers/{provider}`
+
+Disconnect a tenant's configured external lip-sync provider.
+
+Responses: `204` — disconnected; `404` — provider not configured for this tenant.
+
+### `POST /v1/avatars/custom`
+
+Register a tenant-private custom talking avatar from a portrait image (`image_base64`). Requires `license_attestation` and a structured timezone-aware `consent_attestation` from the person depicted (enforced server-side), enforces VS-10-011 `voice_consent_attestation` for `voicebox:` profiles, and rejects public-figure impersonation attempts.
+
+Responses: `201` — `CustomAvatarOut`; `422` — missing/invalid consent, impersonation violation, or invalid image/voice.
+
+### `GET /v1/avatars/custom`
+
+List this tenant's private custom consented avatars.
+
+Responses: `200` — `list[CustomAvatarOut]`.
+
+### `GET /v1/avatars/custom/{avatar_id}`
+
+Fetch one tenant-private custom avatar. Another tenant's key receives `404`.
+
+Responses: `200` — `CustomAvatarOut`; `404` — missing or cross-tenant avatar.
+
+### `DELETE /v1/avatars/custom/{avatar_id}`
+
+Delete one tenant-private custom avatar and remove its stored portrait file. Another tenant's key receives `404`.
+
+Responses: `204` — deleted; `404` — missing or cross-tenant avatar.
+
+### `POST /v1/avatars/scenes`
+
+Create a talking AI avatar presenter scene (`scene_type: "avatar"`) using a stock avatar slug or tenant-owned custom avatar UUID. Enforces commercial-licensed lip-sync providers, `voicebox:` voice consent attestation, mandatory AI-generated watermark text, and anti-impersonation checks, and computes a dynamic cost estimate from tenant-configured pricing (no hard-coded prices).
+
+Responses: `201` — `AvatarSceneOut`; `404` — unknown or cross-tenant avatar; `422` — non-commercial provider, missing voice consent, missing AI disclosure watermark, or impersonation violation.
+
+### `GET /v1/avatars/scenes`
+
+List this tenant's talking avatar scenes (optional `avatar_id`, `status`, and `limit` query filters).
+
+Responses: `200` — `list[AvatarSceneOut]`.
+
+### `GET /v1/avatars/scenes/{scene_id}`
+
+Fetch one talking avatar scene. Another tenant's key receives `404`.
+
+Responses: `200` — `AvatarSceneOut`; `404` — missing or cross-tenant scene.
+
+### `PATCH /v1/avatars/scenes/{scene_id}`
+
+Update a talking avatar scene and re-validate license, consent, watermark, and anti-impersonation rules. Another tenant's key receives `404`.
+
+Responses: `200` — `AvatarSceneOut`; `404` — missing or cross-tenant scene; `422` — validation or policy violation.
+
+### `DELETE /v1/avatars/scenes/{scene_id}`
+
+Delete a talking avatar scene and its rendered artifacts. Another tenant's key receives `404`.
+
+Responses: `204` — deleted; `404` — missing or cross-tenant scene.
+
+### `POST /v1/avatars/scenes/{scene_id}/render`
+
+Render an avatar scene to a verified H.264/AAC MP4 (default `1080x1920`, 9:16) with audio-driven lip-sync, burned-in captions, mandatory visual AI-disclosure watermark, MP4 container AI-generated metadata tags (verified by `ffprobe`), `metadata.json`, `provenance.json`, `captions.srt`, and `preview.png`. External commercial providers require tenant credentials and explicit `approve_external_provider: true`. Set `async_job: true` to queue an `avatar_render` worker job.
+
+Responses: `200` — `AvatarRenderOut`; `403` — missing external credentials or live-call approval; `404` — missing or cross-tenant scene; `422` — policy or license violation.
+
+### `GET /v1/avatars/scenes/{scene_id}/disclosure`
+
+Inspect the mandatory AI-generated disclosure metadata and cryptographic provenance digest for an avatar scene. Another tenant's key receives `404`.
+
+Responses: `200` — `AvatarDisclosureOut`; `404` — missing or cross-tenant scene.
+
+### `GET /v1/avatars/scenes/{scene_id}/artifacts/{filename}`
+
+Download a rendered avatar scene artifact (`output.mp4`, `preview.png`, `metadata.json`, `provenance.json`, or `captions.srt`). Another tenant's key receives `404`.
+
+Responses: `200` — artifact bytes; `404` — unrendered, unknown filename, or cross-tenant scene.
+
+### `GET /v1/voice-studio/models`
+
+List commercial-licensed voice cloning, voice design, and voice changer models (`openvoice-v2`, `voicebox-clone`, `qwen3-tts-clone`, `chatterbox-tts`, `kokoro-design`, `qwen3-tts-design`, `voicebox-design`) alongside the explicitly blocked non-commercial model policy (`xtts-v2`, `fish-speech-cc-by-nc`, etc.). Optional query filter: `capability=clone|design|change`.
+
+Responses: `200` — `VoiceModelsCatalogOut`.
+
+### `GET /v1/voice-studio/consent-phrase`
+
+Generate a deterministic, tenant-bound account-holder consent phrase (`phrase_id`, `phrase_text`, `policy`, duration bounds) for the caller to record and upload before cloning their own voice. Optional query param: `speaker_name` (screened against public-figure impersonation).
+
+Responses: `200` — `ConsentPhraseOut`; `422` — public-figure impersonation rejected.
+
+### `GET /v1/voice-studio/voices`
+
+List this tenant's private cloned and designed custom voices (`custom:<uuid>`). Optional query filter: `kind=cloned|designed`. Tenant-private: never returns another tenant's voices.
+
+Responses: `200` — `list[CustomVoiceOut]`.
+
+### `POST /v1/voice-studio/voices/clone`
+
+Clone the account holder's own voice using a commercial-licensed model. Enforces server-side: `consent_attestation.is_account_holder: true`, `consent_attestation.attested: true`, valid tenant-bound `consent_phrase_id`, a separate ready audio `consent_recording_upload_id` verified for audible non-silent speech, a matching `recorded_transcript`, a ready audio `sample_upload_id`, commercial-only `model_id`, and no impersonation of public figures. Generates a watermarked WAV preview and canonical `provenance.json` + `consent_attestation.json`.
+
+Responses: `201` — `CustomVoiceOut`; `404` — unknown or cross-tenant upload; `409` — upload not ready; `422` — consent, license, impersonation, or audio validation error; `429` — custom voice limit reached.
+
+### `POST /v1/voice-studio/voices/design`
+
+Design a reusable tenant-private synthetic voice from a text `description` (and optional acoustic overrides: `gender`, `age_group`, `accent`, `tone`, `pitch_semitones`, `pace`, `warmth`, `language`) using a commercial-licensed voice design model (`kokoro-design`, `qwen3-tts-design`, `voicebox-design`). Rejects public-figure impersonation prompts. Produces a watermarked WAV preview and canonical `provenance.json`.
+
+Responses: `201` — `CustomVoiceOut`; `422` — license, impersonation, or validation error; `429` — custom voice limit reached.
+
+### `GET /v1/voice-studio/voices/{voice_id}`
+
+Inspect one tenant-private custom voice (accepts bare UUID or `custom:<uuid>`), including commercial license, watermark ID, consent attestation summary, and provenance.
+
+Responses: `200` — `CustomVoiceOut`; `404` — missing or another tenant's voice.
+
+### `PATCH /v1/voice-studio/voices/{voice_id}`
+
+Update a tenant-private custom voice's `name`, `description`, or acoustic parameters (`pitch_semitones`, `pace`, `warmth`). Re-screens text against public-figure impersonation and refreshes the cached preview when acoustic traits change.
+
+Responses: `200` — `CustomVoiceOut`; `404` — missing or another tenant's voice; `422` — impersonation or validation error.
+
+### `DELETE /v1/voice-studio/voices/{voice_id}`
+
+Permanently delete a tenant-private custom voice from the database and scrub all on-disk files (preview, provenance, consent record).
+
+Responses: `204` — deleted; `404` — missing or another tenant's voice.
+
+### `GET /v1/voice-studio/voices/{voice_id}/preview`
+
+Download the watermarked, AI-disclosure-tagged WAV preview for one tenant-private custom voice.
+
+Responses: `200` — `audio/wav`; `404` — missing or another tenant's voice.
+
+### `POST /v1/voice-studio/voices/{voice_id}/synthesize`
+
+Synthesize speech with a tenant-private cloned or designed voice (`text`, optional `speed` 0.7–1.3), returning base64 WAV audio, SHA-256, duration, watermark ID, commercial license, and full provenance.
+
+Responses: `200` — `VoiceSynthesizeOut`; `404` — missing or another tenant's voice; `422` — invalid input.
+
+### `POST /v1/voice-studio/change`
+
+Voice changer on an uploaded audio or video file (`source_upload_id`, `target_voice_id`, mandatory `consent_attestation`, optional `model_id` and `pitch_shift_semitones`). Converts audio uploads into watermarked WAV and video uploads into H.264/AAC MP4 with converted speech and embedded container AI disclosure metadata.
+
+Responses: `201` — `VoiceChangeRunOut`; `404` — unknown or cross-tenant `source_upload_id` or `custom:<uuid>` target voice; `409` — upload not ready; `422` — missing/unattested consent, non-commercial model, or impersonation.
+
+### `GET /v1/voice-studio/changes`
+
+List this tenant's voice-changer conversion runs (`limit` 1–200, default 50).
+
+Responses: `200` — `list[VoiceChangeRunOut]`.
+
+### `GET /v1/voice-studio/changes/{run_id}`
+
+Inspect one tenant-private voice-changer conversion run, including output hash, watermark ID, consent attestation, and provenance.
+
+Responses: `200` — `VoiceChangeRunOut`; `404` — missing or another tenant's run.
+
+### `GET /v1/voice-studio/changes/{run_id}/output`
+
+Download the watermarked converted WAV audio or MP4 video produced by a voice-changer run.
+
+Responses: `200` — `audio/wav` or `video/mp4`; `404` — missing or another tenant's run.
+
+### `DELETE /v1/voice-studio/changes/{run_id}`
+
+Delete a tenant-private voice-changer conversion run and scrub its stored output artifact from disk.
+
+Responses: `204` — deleted; `404` — missing or another tenant's run.
+## Custom avatar of yourself (VS-10-005)
+
+Enroll a tenant-private AI avatar of the account holder strictly from **both** the account holder's own recorded video (probed with `ffprobe` for valid video + audio streams) **and** a separate recorded consent statement (probed with `ffprobe` + `volumedetect` for audible speech, bound to a timezone-aware `SelfAvatarConsentAttestation` with `account_holder_confirmed: true`). Public figures, third-party likenesses, and non-commercial lip-sync models (`wav2lip`, `sadtalker`, `roop`, etc.) are rejected server-side with `422`. Custom/cloned `voicebox:` voices reuse the VS-10-011 `voicebox` + `voice_consent_attestation` rules. Every rendered MP4 embeds AI-generated disclosure metadata in MP4 container tags, burns a visible AI disclosure watermark and captions onto every frame, writes `provenance.json` + `metadata.json` + `captions.srt` + `preview.png`, and can be permanently deleted on request along with all source and consent recordings. Another tenant's key receives `404` for every resource.
+
+### `GET /v1/self-avatars/consent-template`
+
+Return the canonical first-person consent statement template, recording duration/volume requirements, supported commercial lip-sync providers, prohibited non-commercial providers, and VS-10-011 Voicebox consent rules.
+
+Responses: `200` — `SelfAvatarConsentTemplateOut`; `401` — unauthorized.
+
+### `POST /v1/self-avatars`
+
+Enroll a custom avatar of the account holder from a recorded video (`source_video_upload_id` or `source_video_base64`) and a separate audible recorded consent statement (`consent_recording_upload_id` or `consent_recording_base64`), plus `consent_attestation` (`account_holder_name`, `account_holder_confirmed: true`, first-person `spoken_statement`, timezone-aware `recorded_at`, `rights_confirmation`, `consent_method`).
+
+Responses: `201` — `SelfAvatarOut`; `401` — unauthorized; `404` — unknown or cross-tenant upload; `409` — upload not ready; `422` — missing/silent/invalid recording, missing consent, non-self/public-figure likeness, or invalid voice/Voicebox consent.
+
+### `GET /v1/self-avatars`
+
+List this tenant's custom self-avatars, newest first. Query: `limit` (1–100, default 50).
+
+Responses: `200` — array of `SelfAvatarOut`; `401` — unauthorized.
+
+### `GET /v1/self-avatars/{avatar_id}`
+
+Inspect one custom self-avatar owned by the authenticated tenant.
+
+Responses: `200` — `SelfAvatarOut`; `401` — unauthorized; `404` — unknown or another tenant's self-avatar.
+
+### `PATCH /v1/self-avatars/{avatar_id}`
+
+Update mutable defaults (`name`, `description`, `default_voice`, `voice_consent_attestation`, `style_preset`, `watermark_text`) on an owned self-avatar. Anti-impersonation, AI disclosure watermark token, and VS-10-011 Voicebox consent rules still apply.
+
+Responses: `200` — `SelfAvatarOut`; `401` — unauthorized; `404` — unknown or cross-tenant; `422` — validation error.
+
+### `DELETE /v1/self-avatars/{avatar_id}`
+
+Deletion on request: permanently delete the self-avatar record, all associated render records, and every stored file on disk (source video, consent recording, extracted portrait, and all rendered MP4/artifact directories).
+
+Responses: `200` — `SelfAvatarDeletionReceiptOut` (`deleted`, `avatar_id`, `deleted_at`, `renders_removed`, `files_removed`, `source_video_purged`, `consent_recording_purged`); `401` — unauthorized; `404` — unknown or cross-tenant.
+
+### `GET /v1/self-avatars/{avatar_id}/consent`
+
+Inspect the recorded consent attestation, consent recording SHA-256 digest, duration, measured audio volume, and source video SHA-256 for an owned self-avatar.
+
+Responses: `200` — `SelfAvatarConsentOut`; `401` — unauthorized; `404` — unknown or cross-tenant.
+
+### `GET /v1/self-avatars/{avatar_id}/media/{kind}`
+
+Download stored source media for an owned self-avatar. `kind` must be `portrait.png`, `source_video`, or `consent_recording`.
+
+Responses: `200` — binary file stream; `401` — unauthorized; `404` — unknown or cross-tenant; `422` — invalid `kind`.
+
+### `POST /v1/self-avatars/{avatar_id}/renders`
+
+Render a talking-head video MP4 (`1080x1920` 30 fps H.264 + AAC by default) from the enrolled self-avatar using a commercially licensed lip-sync provider (`native_self_lipsync`, Apache-2.0). Embeds AI-generated disclosure metadata in MP4 container tags, burns captions and a visible AI disclosure watermark pill, and writes `preview.png`, `metadata.json`, `provenance.json`, and `captions.srt`.
+
+Responses: `201` — `SelfAvatarRenderOut`; `401` — unauthorized; `404` — unknown or cross-tenant avatar; `422` — non-commercial provider, missing Voicebox consent, impersonation content, or validation error.
+
+### `GET /v1/self-avatars/{avatar_id}/renders`
+
+List renders produced by an owned self-avatar, newest first. Query: `limit` (1–100, default 50).
+
+Responses: `200` — array of `SelfAvatarRenderOut`; `401` — unauthorized; `404` — unknown or cross-tenant avatar.
+
+### `GET /v1/self-avatars/{avatar_id}/renders/{render_id}`
+
+Inspect one render produced by an owned self-avatar.
+
+Responses: `200` — `SelfAvatarRenderOut`; `401` — unauthorized; `404` — unknown or cross-tenant.
+
+### `GET /v1/self-avatars/{avatar_id}/renders/{render_id}/provenance`
+
+Inspect the AI-generated disclosure, consent linkage (`consent_recording_sha256`, `source_video_sha256`), commercial model license, and SHA-256 output provenance manifest for one render.
+
+Responses: `200` — `SelfAvatarProvenanceOut`; `401` — unauthorized; `404` — unknown or cross-tenant.
+
+### `GET /v1/self-avatars/{avatar_id}/renders/{render_id}/artifacts/{filename}`
+
+Download a render artifact (`output.mp4`, `preview.png`, `metadata.json`, `provenance.json`, or `captions.srt`) for an owned render.
+
+Responses: `200` — file download; `401` — unauthorized; `404` — unknown or cross-tenant; `422` — invalid `filename`.
+
+### `DELETE /v1/self-avatars/{avatar_id}/renders/{render_id}`
+
+Permanently delete one self-avatar render record and its artifact directory on disk.
+
+Responses: `200` — `SelfAvatarRenderDeletionReceiptOut`; `401` — unauthorized; `404` — unknown or cross-tenant.
+### `PUT /v1/intel/format-envelopes/{format_name}`
+
+Declare or update the programmatic and generative cost envelope for one production format (`programmatic_min_usd`, `programmatic_max_usd`, `generative_min_usd`, `generative_max_usd`, optional `preferred_mode`, optional `max_budget_usd`), scoped strictly to the authenticated tenant.
+
+Responses: `200` — `FormatCostEnvelope`; `401` — unauthorized; `422` — invalid format name or inverted cost bounds.
+
+### `GET /v1/intel/format-envelopes`
+
+List all declared format cost envelopes belonging to the authenticated tenant.
+
+Responses: `200` — array of `FormatCostEnvelope`; `401` — unauthorized.
+
+### `GET /v1/intel/format-envelopes/{format_name}`
+
+Inspect one declared format cost envelope belonging to the authenticated tenant.
+
+Responses: `200` — `FormatCostEnvelope`; `401` — unauthorized; `404` — envelope not found or belongs to another tenant; `422` — invalid format name.
+
+### `DELETE /v1/intel/format-envelopes/{format_name}`
+
+Delete one declared format cost envelope belonging to the authenticated tenant.
+
+Responses: `204` — deleted; `401` — unauthorized; `404` — envelope not found or belongs to another tenant; `422` — invalid format name.
+
+### `POST /v1/intel/opportunities/rank`
+
+Score and rank candidate video opportunities using comparable outlier score (`views / median(comparable views)` matched by format, age bucket, and channel scale), competition and seasonality from stored demand series and comparable counts (or the deterministic hash-keyed offline provider when `use_offline_provider: true`), and production suitability against the format's declared cost envelope. Candidates whose format declares no cost envelope are left unranked rather than defaulted. Persists the report under the authenticated tenant for 30 days.
+
+Responses: `201` — `OpportunityReportOut`; `401` — unauthorized; `404` — `channel_id` not found or belongs to another tenant; `422` — invalid request body.
+
+### `GET /v1/intel/opportunities`
+
+List saved opportunity ranking reports for the authenticated tenant (newest first, 30-day retention).
+
+Responses: `200` — array of `OpportunityReportSummary`; `401` — unauthorized.
+
+### `GET /v1/intel/opportunities/{report_id}`
+
+Inspect one saved opportunity ranking report belonging to the authenticated tenant.
+
+Responses: `200` — `OpportunityReportOut`; `401` — unauthorized; `404` — report not found, expired, or belongs to another tenant; `422` — invalid UUID.
+
+### `DELETE /v1/intel/opportunities/{report_id}`
+
+Delete one saved opportunity ranking report belonging to the authenticated tenant.
+
+Responses: `204` — deleted; `401` — unauthorized; `404` — report not found or belongs to another tenant; `422` — invalid UUID.

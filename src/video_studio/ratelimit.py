@@ -188,6 +188,11 @@ AUTH_LIMITS: dict[str, Limit] = {
     "invite_accept_ip": Limit(15, 15 / 300.0),
     "oidc_start_ip": Limit(30, 30 / 300.0),
     "oidc_callback_ip": Limit(20, 20 / 300.0),
+    "magic_request_ip": Limit(10, 10 / 600.0),
+    "magic_request_email": Limit(4, 4 / 600.0),
+    "magic_verify_ip": Limit(15, 15 / 300.0),
+    "welcome_exchange_ip": Limit(20, 20 / 300.0),
+    "public_checkout_ip": Limit(20, 20 / 300.0),
 }
 
 _EXPORT_PATHS = (
@@ -195,7 +200,9 @@ _EXPORT_PATHS = (
     re.compile(r"^/v1/drafts/[^/]+/render$"),
     re.compile(r"^/v1/batches$"),
 )
-_LLM_PATHS = frozenset({"/v1/scripts", "/v1/research"})
+_LLM_PATHS = frozenset(
+    {"/v1/scripts", "/v1/research", "/v1/intel/format-profiles", "/v1/intel/topic-demand", "/v1/intel/niche"}
+)
 _STUDIO_JOB_ACTIONS = frozenset(
     {
         "transcribe",

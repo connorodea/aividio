@@ -117,10 +117,16 @@ def numbers_in(text: str) -> set[str]:
     return nums
 
 
-def text_violations(where: str, text: str, allowed: set[str] | None = None) -> list[Violation]:
+def text_violations(
+    where: str, text: str, allowed: set[str] | None = None, *, domain: str = "medical"
+) -> list[Violation]:
     """Content rules for text that is shown or searched but cites no claim (a title, a search term, an on-screen
     overlay). A number is allowed only when it is in `allowed` (claim_numbers of the claims the text stands for)."""
-    out = [Violation(rule, None, f"{where} {match!r}") for rule, match in sentence_violations(text)]
+    out = (
+        [Violation(rule, None, f"{where} {match!r}") for rule, match in sentence_violations(text)]
+        if domain == "medical"
+        else []
+    )
     if numbers_in(text) - (allowed or set()):
         out.append(Violation("unsupported_number", None, f"{where} {text!r} has a number"))
     return out
@@ -139,29 +145,51 @@ def edited_caption_violations(original: list[str], edits: list[str]) -> list[str
     return out
 
 
+def _author_present(text: str, author: str | None, surnames: list[str] | tuple[str, ...]) -> bool:
+    low = text.lower()
+    candidates = [s.lower() for s in surnames if len(s) >= 2]
+    if author:
+        for tok in re.findall(r"[A-Za-z][A-Za-z'-]{1,}", author):
+            t = tok.lower()
+            if t not in {"et", "al", "and"} and t not in candidates:
+                candidates.append(t)
+    if not candidates:
+        return True
+    return any(re.search(rf"\b{re.escape(cand)}\b", low) for cand in candidates)
+
+
 def check_script(
     sentences: list[tuple[str, list[str]]],
     claims: dict[str, tuple[str, str]],
     required_claims: dict[str, list[str]],
+    *,
+    domain: str = "medical",
+    claim_attributions: dict[str, dict] | None = None,
 ) -> list[Violation]:
     """Rules over a whole grounded script.
 
     sentences: [(text, cited claim ids)]; claims: id -> (text, evidence level);
     required_claims: subject -> regulatory claim ids, at least one of which must be cited.
+    When `domain="general"`, medical-only dosing/protocol/FDA rules are skipped and source attribution
+    (author surname and year when given by the source) is verified for every cited claim.
     """
     out: list[Violation] = []
     if len(sentences) < MIN_SENTENCES:
         out.append(Violation("too_short", None, f"{len(sentences)} sentences left, need {MIN_SENTENCES}"))
     uncited = 0
     cited_all: set[str] = set()
+    texts_by_claim: dict[str, list[str]] = {}
     for i, (text, ids) in enumerate(sentences):
-        for rule, match in sentence_violations(text):
-            out.append(Violation(rule, i, repr(match)))
+        if domain == "medical":
+            for rule, match in sentence_violations(text):
+                out.append(Violation(rule, i, repr(match)))
         unknown = [c for c in ids if c not in claims]
         if unknown:
             out.append(Violation("unknown_claim", i, ", ".join(unknown)))
         known = [c for c in ids if c in claims]
         cited_all.update(known)
+        for cid in known:
+            texts_by_claim.setdefault(cid, []).append(text)
         if not ids:
             uncited += 1
             if numbers_in(text):
@@ -170,14 +198,50 @@ def check_script(
                 out.append(Violation("uncited_outcome", i, f"{m.group(0)!r} states a result but cites no claim"))
             continue
         allowed = set().union(*(claim_numbers(claims[c][0]) for c in known)) if known else set()
+        if claim_attributions:
+            for c in known:
+                yr = (claim_attributions.get(c) or {}).get("year")
+                if yr is not None:
+                    allowed.add(str(yr))
         extra = sorted(numbers_in(text) - allowed)
         if extra:
             out.append(Violation("unsupported_number", i, ", ".join(extra)))
-        if known and all(claims[c][1] in PRECLINICAL for c in known) and not PRECLINICAL_MARKER.search(text):
+        if (
+            domain == "medical"
+            and known
+            and all(claims[c][1] in PRECLINICAL for c in known)
+            and not PRECLINICAL_MARKER.search(text)
+        ):
             out.append(Violation("preclinical_unlabelled", i, "animal/in-vitro evidence not labelled as such"))
     if uncited > MAX_UNCITED:
         out.append(Violation("too_many_uncited", None, f"{uncited} sentences cite no claim (max {MAX_UNCITED})"))
-    for subject, ids in required_claims.items():
-        if ids and not cited_all & set(ids):
-            out.append(Violation("regulatory_missing", None, f"no sentence states the regulatory status of {subject}"))
+    if domain == "medical":
+        for subject, ids in required_claims.items():
+            if ids and not cited_all & set(ids):
+                out.append(
+                    Violation("regulatory_missing", None, f"no sentence states the regulatory status of {subject}")
+                )
+    if domain == "general" and claim_attributions:
+        for cid, used_texts in texts_by_claim.items():
+            attr = claim_attributions.get(cid) or {}
+            combined = " ".join(used_texts)
+            author = attr.get("author")
+            surnames = attr.get("authors") or []
+            year = attr.get("year")
+            if author and not _author_present(combined, str(author), surnames):
+                out.append(
+                    Violation(
+                        "missing_author_attribution",
+                        None,
+                        f"claim {cid} cites source by {author}, but the script does not name the author",
+                    )
+                )
+            if year is not None and str(year) not in combined:
+                out.append(
+                    Violation(
+                        "missing_year_attribution",
+                        None,
+                        f"claim {cid} cites a {year} source, but the script does not state the year",
+                    )
+                )
     return out

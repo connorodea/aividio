@@ -176,7 +176,13 @@ def next_period_start(period_start: date, anchor_day: int | None = None) -> date
 
 
 def check_admission(
-    plan: Plan, usage: Usage, now: datetime, anchor_day: int | None = None, *, requested_ms: int = 0
+    plan: Plan,
+    usage: Usage,
+    now: datetime,
+    anchor_day: int | None = None,
+    *,
+    requested_ms: int = 0,
+    renders: bool = True,
 ) -> Decision:
     """Decide whether one more job may start under `plan`.
 
@@ -187,7 +193,7 @@ def check_admission(
     _require_aware(now)
     if usage.jobs_running >= plan.max_concurrent_jobs:
         return Decision(allowed=False, reason="concurrency limit reached", retry_after_s=CONCURRENCY_RETRY_S)
-    if (
+    if renders and (
         usage.render_seconds_used >= plan.monthly_render_seconds
         or charge(usage, requested_ms).render_seconds_used > plan.monthly_render_seconds
     ):

@@ -1,0 +1,9 @@
+{
+ "method": "POST",
+ "url": "https://openrouter.ai/api/v1/chat/completions",
+ "status": 200,
+ "body": "{\"id\": \"gen-psych-recorded\", \"object\": \"chat.completion\", \"model\": \"z-ai/glm-5.3\", \"choices\": [{\"index\": 0, \"finish_reason\": \"stop\", \"message\": {\"role\": \"assistant\", \"content\": \"{\\\"sentences\\\": [{\\\"index\\\": 0, \\\"verdict\\\": \\\"framing\\\", \\\"rewrite\\\": null, \\\"reason\\\": \\\"opening question\\\"}, {\\\"index\\\": 1, \\\"verdict\\\": \\\"supported\\\", \\\"rewrite\\\": null, \\\"reason\\\": \\\"matches C1 and Kahneman & Tversky 1979\\\"}, {\\\"index\\\": 2, \\\"verdict\\\": \\\"supported\\\", \\\"rewrite\\\": null, \\\"reason\\\": \\\"matches C2 and Kahneman et al. 1990\\\"}, {\\\"index\\\": 3, \\\"verdict\\\": \\\"supported\\\", \\\"rewrite\\\": null, \\\"reason\\\": \\\"matches C3 and Zeigarnik 1927\\\"}, {\\\"index\\\": 4, \\\"verdict\\\": \\\"supported\\\", \\\"rewrite\\\": null, \\\"reason\\\": \\\"matches C4 and Masicampo & Baumeister 2011\\\"}]}\"}}], \"usage\": {\"prompt_tokens\": 220, \"completion_tokens\": 110, \"total_tokens\": 330, \"cost\": 0.0004}}",
+ "model": "z-ai/glm-5.3",
+ "system_prompt_start": "You are a strict science and psychology fact-checker. For each numbered narra",
+ "messages": 2
+}

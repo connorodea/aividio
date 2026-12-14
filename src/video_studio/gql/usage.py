@@ -6,7 +6,14 @@ from datetime import date, datetime
 import strawberry
 from strawberry.scalars import JSON
 
-from video_studio import agent_cost_api, agent_memory_api, api, automation_api, post_analytics_api
+from video_studio import (
+    agent_cost_api,
+    agent_memory_api,
+    api,
+    automation_api,
+    post_analytics_api,
+    youtube_analytics_api,
+)
 from video_studio.gql.context import Info, body, from_rest, rest
 
 
@@ -328,6 +335,180 @@ class WebhookSubscriptionDelivery:
 
 
 @strawberry.type
+class YouTubeRetentionPoint:
+    elapsed_ratio: float
+    audience_watch_ratio: float
+    relative_retention_performance: float | None
+
+    @classmethod
+    def of(cls, out: dict) -> "YouTubeRetentionPoint":
+        return from_rest(cls, out)
+
+
+@strawberry.type
+class YouTubeVideoAnalyticsRecord:
+    record_id: str
+    tenant_id: str
+    external_video_id: str
+    publication_id: str | None
+    job_id: str | None
+    channel_profile_id: str | None
+    video_format: str
+    period_start: str
+    period_end: str
+    retrieved_at: str
+    views: int
+    watch_time_minutes: float
+    avg_view_duration_seconds: float
+    avg_view_percentage: float | None
+    subscribers_gained: int
+    subscribers_lost: int
+    net_subscribers_gained: int
+    likes: int | None
+    comments: int | None
+    shares: int | None
+    impressions: int | None
+    impressions_ctr: float | None
+    retention_available: bool
+    retention_curve: list[YouTubeRetentionPoint] | None
+    schema_version: str
+    metric_definitions: JSON
+
+    @classmethod
+    def of(cls, out: dict) -> "YouTubeVideoAnalyticsRecord":
+        raw_curve = out.get("retention_curve")
+        curve = [YouTubeRetentionPoint.of(pt) for pt in raw_curve] if raw_curve is not None else None
+        return from_rest(cls, out, retention_curve=curve)
+
+
+@strawberry.type
+class YouTubeFormatAnalyticsBucket:
+    video_format: str
+    video_count: int
+    total_views: int
+    total_watch_time_minutes: float
+    weighted_avg_view_duration_seconds: float
+    total_subscribers_gained: int
+    total_subscribers_lost: int
+    net_subscribers_gained: int
+    videos_with_retention: int
+    total_impressions: int | None
+    weighted_impressions_ctr: float | None
+
+    @classmethod
+    def of(cls, out: dict) -> "YouTubeFormatAnalyticsBucket":
+        return from_rest(cls, out)
+
+
+@strawberry.type
+class YouTubeSeparatedAnalyticsSummary:
+    tenant_id: str
+    shorts: YouTubeFormatAnalyticsBucket
+    long_form: YouTubeFormatAnalyticsBucket
+    schema_version: str
+    metric_definitions: JSON
+
+    @classmethod
+    def of(cls, out: dict) -> "YouTubeSeparatedAnalyticsSummary":
+        return from_rest(
+            cls,
+            out,
+            shorts=YouTubeFormatAnalyticsBucket.of(out["shorts"]),
+            long_form=YouTubeFormatAnalyticsBucket.of(out["long_form"]),
+        )
+
+
+@strawberry.type
+class YouTubeAnalyticsListResult:
+    count: int
+    records: list[YouTubeVideoAnalyticsRecord]
+    summary: YouTubeSeparatedAnalyticsSummary
+    schema_version: str
+    metric_definitions: JSON
+
+    @classmethod
+    def of(cls, out: dict) -> "YouTubeAnalyticsListResult":
+        return from_rest(
+            cls,
+            out,
+            records=[YouTubeVideoAnalyticsRecord.of(r) for r in out.get("records", [])],
+            summary=YouTubeSeparatedAnalyticsSummary.of(out["summary"]),
+        )
+
+
+@strawberry.type
+class YouTubeJobAnalyticsResult:
+    job_id: str
+    count: int
+    records: list[YouTubeVideoAnalyticsRecord]
+    summary: YouTubeSeparatedAnalyticsSummary
+    schema_version: str
+    metric_definitions: JSON
+
+    @classmethod
+    def of(cls, out: dict) -> "YouTubeJobAnalyticsResult":
+        return from_rest(
+            cls,
+            out,
+            records=[YouTubeVideoAnalyticsRecord.of(r) for r in out.get("records", [])],
+            summary=YouTubeSeparatedAnalyticsSummary.of(out["summary"]),
+        )
+
+
+@strawberry.type
+class YouTubeAnalyticsIngestOutcome:
+    publication_id: str
+    job_id: str | None
+    external_video_id: str
+    video_format: str
+    record_id: str | None
+    ok: bool
+    retention_available: bool
+    error: str | None
+
+    @classmethod
+    def of(cls, out: dict) -> "YouTubeAnalyticsIngestOutcome":
+        return from_rest(cls, out)
+
+
+@strawberry.type
+class YouTubeAnalyticsIngestResult:
+    dry_run: bool
+    period_start: str
+    period_end: str
+    retrieved_at: str
+    targeted_count: int
+    ingested_count: int
+    failed_count: int
+    targets: JSON
+    outcomes: list[YouTubeAnalyticsIngestOutcome]
+    records: list[YouTubeVideoAnalyticsRecord]
+    summary: YouTubeSeparatedAnalyticsSummary
+    schema_version: str
+    metric_definitions: JSON
+
+    @classmethod
+    def of(cls, out: dict) -> "YouTubeAnalyticsIngestResult":
+        return from_rest(
+            cls,
+            out,
+            outcomes=[YouTubeAnalyticsIngestOutcome.of(o) for o in out.get("outcomes", [])],
+            records=[YouTubeVideoAnalyticsRecord.of(r) for r in out.get("records", [])],
+            summary=YouTubeSeparatedAnalyticsSummary.of(out["summary"]),
+        )
+
+
+@strawberry.type
+class YouTubeMetricDefinitionsResult:
+    schema_version: str
+    metric_definitions: JSON
+
+    @classmethod
+    def of(cls, out: dict) -> "YouTubeMetricDefinitionsResult":
+        return from_rest(cls, out)
+
+
+@strawberry.type
 class UsageQuery:
     @strawberry.field
     def account(self, info: Info) -> Account:
@@ -395,6 +576,75 @@ class UsageQuery:
     def webhook_subscription_deliveries(self, info: Info, subscription_id: str) -> list[WebhookSubscriptionDelivery]:
         outs = rest(automation_api.list_subscription_deliveries, subscription_id, info.context.tenant_id)
         return [WebhookSubscriptionDelivery.of(o) for o in outs]
+
+    @strawberry.field
+    def youtube_analytics(
+        self,
+        info: Info,
+        video_format: str | None = None,
+        job_id: uuid.UUID | None = None,
+        publication_id: uuid.UUID | None = None,
+        channel_profile_id: uuid.UUID | None = None,
+        period_start: date | None = None,
+        period_end: date | None = None,
+        limit: int = 100,
+    ) -> YouTubeAnalyticsListResult:
+        out = rest(
+            youtube_analytics_api.list_youtube_analytics,
+            info.context.tenant_id,
+            info.context.db,
+            video_format=video_format,
+            job_id=job_id,
+            publication_id=publication_id,
+            channel_profile_id=channel_profile_id,
+            period_start=period_start,
+            period_end=period_end,
+            limit=limit,
+        )
+        return YouTubeAnalyticsListResult.of(out)
+
+    @strawberry.field
+    def youtube_analytics_summary(
+        self,
+        info: Info,
+        channel_profile_id: uuid.UUID | None = None,
+        period_start: date | None = None,
+        period_end: date | None = None,
+    ) -> YouTubeSeparatedAnalyticsSummary:
+        out = rest(
+            youtube_analytics_api.get_youtube_analytics_summary,
+            info.context.tenant_id,
+            info.context.db,
+            channel_profile_id=channel_profile_id,
+            period_start=period_start,
+            period_end=period_end,
+        )
+        return YouTubeSeparatedAnalyticsSummary.of(out)
+
+    @strawberry.field
+    def youtube_job_analytics(self, info: Info, job_id: uuid.UUID) -> YouTubeJobAnalyticsResult:
+        out = rest(
+            youtube_analytics_api.get_youtube_job_analytics,
+            job_id,
+            info.context.tenant_id,
+            info.context.db,
+        )
+        return YouTubeJobAnalyticsResult.of(out)
+
+    @strawberry.field
+    def youtube_analytics_record(self, info: Info, record_id: uuid.UUID) -> YouTubeVideoAnalyticsRecord:
+        out = rest(
+            youtube_analytics_api.get_youtube_analytics_record,
+            record_id,
+            info.context.tenant_id,
+            info.context.db,
+        )
+        return YouTubeVideoAnalyticsRecord.of(out)
+
+    @strawberry.field
+    def youtube_analytics_definitions(self, info: Info) -> YouTubeMetricDefinitionsResult:
+        out = rest(youtube_analytics_api.get_youtube_analytics_definitions, info.context.tenant_id)
+        return YouTubeMetricDefinitionsResult.of(out)
 
 
 @strawberry.type
@@ -500,6 +750,37 @@ class UsageMutation:
     def delete_webhook_subscription(self, info: Info, id: str) -> bool:
         out = rest(automation_api.delete_subscription, id, info.context.tenant_id)
         return bool(out.unsubscribed)
+
+    @strawberry.mutation
+    def ingest_youtube_analytics(
+        self,
+        info: Info,
+        days: int = 28,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        publication_id: uuid.UUID | None = None,
+        job_id: uuid.UUID | None = None,
+        channel_profile_id: uuid.UUID | None = None,
+        include_retention: bool = True,
+        approve_live_pull: bool = False,
+        dry_run: bool = False,
+        partial_ok: bool = True,
+    ) -> YouTubeAnalyticsIngestResult:
+        req = body(
+            youtube_analytics_api.YouTubeAnalyticsIngestIn,
+            days=days,
+            start_date=start_date,
+            end_date=end_date,
+            publication_id=publication_id,
+            job_id=job_id,
+            channel_profile_id=channel_profile_id,
+            include_retention=include_retention,
+            approve_live_pull=approve_live_pull,
+            dry_run=dry_run,
+            partial_ok=partial_ok,
+        )
+        out = rest(youtube_analytics_api.ingest_youtube_analytics, req, info.context.tenant_id, info.context.db)
+        return YouTubeAnalyticsIngestResult.of(out)
 
 
 QUERY = UsageQuery

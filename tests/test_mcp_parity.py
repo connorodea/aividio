@@ -941,6 +941,24 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("delete_trend_report", {}, "report_id"),
         ("get_outlier_report", {}, "report_id"),
         ("delete_outlier_report", {}, "report_id"),
+        (
+            "rank_opportunities",
+            {
+                "candidates": [
+                    {
+                        "topic": "x",
+                        "original_angle": "y",
+                        "format": "f",
+                        "views": 1,
+                        "age_days": 1,
+                        "channel_subscribers": 100,
+                    }
+                ]
+            },
+            "channel_id",
+        ),
+        ("get_opportunity_report", {}, "report_id"),
+        ("delete_opportunity_report", {}, "report_id"),
         # Multi-speaker dialogues (VS-10-011)
         ("get_dialogue", {}, "dialogue_id"),
         ("update_dialogue", {"title": "Updated"}, "dialogue_id"),
@@ -994,6 +1012,71 @@ def test_every_path_building_tool_rejects_traversal_and_never_reaches_http(tmp_p
         ("create_photo_effect", {"effect": "ken_burns_zoom_in"}, "character_id"),
         ("get_photo_effect", {}, "clip_id"),
         ("delete_photo_effect", {}, "clip_id"),
+        # Talking AI avatar presenters (VS-10-004)
+        ("get_stock_avatar", {}, "avatar_id"),
+        ("get_custom_avatar", {}, "avatar_id"),
+        ("delete_custom_avatar", {}, "avatar_id"),
+        ("get_avatar_scene", {}, "scene_id"),
+        ("update_avatar_scene", {"title": "Updated"}, "scene_id"),
+        ("delete_avatar_scene", {}, "scene_id"),
+        ("render_avatar_scene", {}, "scene_id"),
+        ("get_avatar_scene_disclosure", {}, "scene_id"),
+        # Custom self-avatars (VS-10-005)
+        (
+            "create_self_avatar",
+            {
+                "name": "Self",
+                "account_holder_name": "Alex Rivera",
+                "spoken_statement": "I, Alex Rivera, consent to creating an AI avatar of myself.",
+                "rights_confirmation": "I own this video recording and likeness.",
+                "recorded_at": "2026-01-01T00:00:00Z",
+            },
+            "source_video_upload_id",
+        ),
+        ("get_self_avatar", {}, "avatar_id"),
+        ("update_self_avatar", {"name": "Updated"}, "avatar_id"),
+        ("delete_self_avatar", {}, "avatar_id"),
+        ("get_self_avatar_consent", {}, "avatar_id"),
+        ("render_self_avatar", {"title": "Update", "script": "Hello world from my self avatar."}, "avatar_id"),
+        ("list_self_avatar_renders", {}, "avatar_id"),
+        ("get_self_avatar_render", {"render_id": valid_uuid}, "avatar_id"),
+        ("get_self_avatar_render", {"avatar_id": valid_uuid}, "render_id"),
+        ("get_self_avatar_render_provenance", {"render_id": valid_uuid}, "avatar_id"),
+        ("get_self_avatar_render_provenance", {"avatar_id": valid_uuid}, "render_id"),
+        ("delete_self_avatar_render", {"render_id": valid_uuid}, "avatar_id"),
+        ("delete_self_avatar_render", {"avatar_id": valid_uuid}, "render_id"),
+        # Long-form 16:9 jobs (VS-15-003)
+        ("get_longform_job", {}, "job_id"),
+        ("cancel_longform_job", {}, "job_id"),
+        ("get_longform_verify", {}, "job_id"),
+        # Intel reference & format profiles (VS-15-001)
+        ("profile_reference", {}, "upload_id"),
+        ("get_reference_profile", {}, "profile_id"),
+        ("delete_reference_profile", {}, "profile_id"),
+        ("analyze_reference_format", {}, "reference_profile_id"),
+        ("get_format_profile", {}, "profile_id"),
+        # Voice Studio cloning & voice changer (VS-10-006)
+        (
+            "clone_voice",
+            {
+                "name": "My Voice",
+                "consent_attestation": {"attested": True, "is_account_holder": True},
+            },
+            "sample_upload_id",
+        ),
+        (
+            "change_voice",
+            {
+                "target_voice_id": "af_bella",
+                "consent_attestation": {"attested": True},
+            },
+            "source_upload_id",
+        ),
+        ("get_voice_change", {}, "run_id"),
+        ("delete_voice_change", {}, "run_id"),
+        ("get_researched_script", {}, "run_id"),
+        ("delete_researched_script", {}, "run_id"),
+        ("render_researched_script", {}, "run_id"),
     ]
 
     # Ensure every tool in mcp_server.py that calls project() or any path-parameterized validator is covered.

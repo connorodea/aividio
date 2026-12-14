@@ -1,17 +1,35 @@
-"""Research guardrails for medical topics: fact sheet before the script, fact-checked script after.
+"""Research guardrails for medical and general science/psychology topics: fact sheet before the script,
+fact-checked + rubric-checked script after (VS-15-004).
 
 See docs/research/README.md. Entry point: Researcher (built by pipeline.build_providers from settings).
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from video_studio.providers.base import ProviderError
-from video_studio.research.factsheet import SUBSTANCE, EntityResult, FactSheet, build_fact_sheet, identify
+from video_studio.research.factsheet import (
+    SUBSTANCE,
+    EntityResult,
+    FactSheet,
+    ResearchDomainChoice,
+    Subject,
+    build_fact_sheet,
+    identify,
+)
 from video_studio.research.http import CachedHttp
 from video_studio.research.llm import Budget, OpenRouterChat, Usage
+from video_studio.research.rubric import (
+    OutlineChapter,
+    ReferenceOutline,
+    RubricChapterAssessment,
+    StructureRubricResult,
+    evaluate_structure_rubric,
+)
 from video_studio.research.rules import SENTENCE_RULES
 from video_studio.research.script import GuardrailBlocked, GuardResult, guarded_script
+from video_studio.research.sources import Source
 
 MIN_CLAIMS = 3
 
@@ -24,6 +42,8 @@ class ResearchConfig:
     max_seconds: float
     min_coverage: float
     contact_email: str = ""
+    domain: ResearchDomainChoice = "auto"
+    rubric_threshold: float = 7.0
 
 
 @dataclass
@@ -45,17 +65,49 @@ class Researcher:
         self.http._deadline = b.seconds_left  # evidence fetches share the job's time budget
         return b
 
-    def decide(self, topic: str, budget: Budget) -> Decision:
-        entities = identify(topic, self.chat, self.config.models["research"], budget)
+    def decide(self, topic: str, budget: Budget, *, domain: ResearchDomainChoice | None = None) -> Decision:
+        effective_domain = domain or self.config.domain
+        entities = identify(topic, self.chat, self.config.models["research"], budget, domain=effective_domain)
+        if effective_domain == "general":
+            if not entities.subjects:
+                entities = entities.model_copy(update={"subjects": [Subject(name=topic.strip()[:80], kind="concept")]})
+            return Decision(
+                True,
+                "researched script mode (medical guardrails)"
+                if entities.is_medical
+                else "researched script mode (general)",
+                entities,
+                budget.report(),
+            )
         if self.config.mode == "auto" and not entities.is_medical:
             return Decision(False, "not a medical topic", entities, budget.report())
         if not entities.subjects:
-            raise ProviderError("Research could not identify what this medical topic is about.", retryable=False)
+            if not entities.is_medical:
+                entities = entities.model_copy(update={"subjects": [Subject(name=topic.strip()[:80], kind="concept")]})
+            else:
+                raise ProviderError("Research could not identify what this medical topic is about.", retryable=False)
         return Decision(True, f"research mode {self.config.mode}", entities, budget.report())
 
-    def fact_sheet(self, topic: str, entities: EntityResult, budget: Budget) -> FactSheet:
+    def fact_sheet(
+        self,
+        topic: str,
+        entities: EntityResult,
+        budget: Budget,
+        *,
+        domain: ResearchDomainChoice | None = None,
+        extra_sources: Sequence[Source] = (),
+    ) -> FactSheet:
+        effective_domain = domain or self.config.domain
         sheet = build_fact_sheet(
-            topic, entities, self.http, self.chat, self.config.models, budget, self.config.contact_email
+            topic,
+            entities,
+            self.http,
+            self.chat,
+            self.config.models,
+            budget,
+            self.config.contact_email,
+            domain=effective_domain,
+            extra_sources=extra_sources,
         )
         sheet.usage = budget.report()
         findings = [c for c in sheet.claims if c.kind != "regulatory"]
@@ -68,8 +120,29 @@ class Researcher:
             )
         return sheet
 
-    def script(self, topic: str, sheet: FactSheet, budget: Budget) -> GuardResult:
-        return guarded_script(topic, sheet, self.chat, self.config.models, budget, self.config.min_coverage)
+    def script(
+        self,
+        topic: str,
+        sheet: FactSheet,
+        budget: Budget,
+        *,
+        outline: ReferenceOutline | None = None,
+        rubric_threshold: float | None = None,
+        strict_unsupported: bool | None = None,
+        run_rubric_judge: bool = True,
+    ) -> GuardResult:
+        return guarded_script(
+            topic,
+            sheet,
+            self.chat,
+            self.config.models,
+            budget,
+            self.config.min_coverage,
+            outline=outline,
+            rubric_threshold=self.config.rubric_threshold if rubric_threshold is None else rubric_threshold,
+            strict_unsupported=strict_unsupported,
+            run_rubric_judge=run_rubric_judge,
+        )
 
 
 _MEDICAL_DOSE = re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|μg|iu|milligrams?|micrograms?)\b", re.I)
@@ -89,12 +162,20 @@ def unresearched_medical(texts: list[str]) -> str | None:
     return None
 
 
-def from_settings(settings, *, tenant_id=None, job_id=None) -> Researcher | None:
+def from_settings(
+    settings,
+    *,
+    tenant_id=None,
+    job_id=None,
+    force_mode: str | None = None,
+    domain: ResearchDomainChoice = "auto",
+) -> Researcher | None:
     """None when research is off, or in auto mode with the offline script provider (it makes no claims)."""
-    if settings.research == "off":
+    mode = force_mode or settings.research
+    if mode == "off":
         return None
-    if settings.script_provider != "openrouter":
-        if settings.research == "on":
+    if force_mode is None and settings.script_provider != "openrouter":
+        if mode == "on":
             raise ProviderError("VS_RESEARCH=on needs VS_SCRIPT_PROVIDER=openrouter", retryable=False)
         return None
     if not settings.openrouter_api_key:
@@ -105,12 +186,13 @@ def from_settings(settings, *, tenant_id=None, job_id=None) -> Researcher | None
         "verify": settings.research_verify_model or settings.openrouter_model,
     }
     config = ResearchConfig(
-        mode=settings.research,
+        mode=mode,
         models=models,
         max_usd=settings.research_max_usd_per_job,
         max_seconds=settings.research_max_seconds,
         min_coverage=settings.research_min_coverage,
         contact_email=settings.research_contact_email,
+        domain=domain,
     )
     cache = settings.research_cache_dir or settings.data_dir / "research-cache"
     from video_studio.providers.budget import CostBudget
@@ -171,18 +253,23 @@ __all__ = [
     "GuardrailBlocked",
     "OriginalityReport",
     "OriginalityThresholds",
+    "OutlineChapter",
+    "ReferenceOutline",
     "RejectedClaim",
     "ResearchConfig",
     "ResearchSecurityError",
     "Researcher",
+    "RubricChapterAssessment",
     "SSRFBlockedError",
     "SourceDocument",
     "SourceFetchLimitError",
     "SourceFetchPolicy",
+    "StructureRubricResult",
     "UnsafeXmlError",
     "allowed_domains_from_urls",
     "check_originality",
     "compute_content_sha256",
+    "evaluate_structure_rubric",
     "extract_readable_html",
     "from_settings",
     "history_entries_from_jobs",

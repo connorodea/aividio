@@ -2,7 +2,7 @@
 
 # Video Studio CLI Reference
 
-Auto-generated reference for all **595** `video-studio` commands.
+Auto-generated reference for all **689** `video-studio` commands.
 For live machine-readable discovery, run `video-studio commands --json`.
 To regenerate this file after changing any CLI parser, run `video-studio commands --markdown --write`.
 
@@ -54,6 +54,7 @@ Global flags work both before and after any subcommand.
 | [`assets`](#assets) | 3 | The B-roll clip library that videos match against the narration |
 | [`audio`](#audio) | 7 | Audio polish: -14 LUFS loudness normalization, process-isolated denoise, and waveform overlay |
 | [`auth`](#auth) | 4 | Account authentication helpers (me, verify-email, password reset) |
+| [`avatars`](#avatars) | 17 | Talking AI avatar presenters: stock, providers, custom, scenes, render, disclosure, download |
 | [`batch`](#batch) | 1 | Render one video per line of a text file, with a live table |
 | [`batches`](#batches) | 1 | Inspect batch campaigns |
 | [`billing`](#billing) | 4 | Subscription status, plans, Stripe checkout and billing portal |
@@ -98,11 +99,12 @@ Global flags work both before and after any subcommand.
 | [`illustrated`](#illustrated) | 9 | 16:9 illustrated-explainer template: plan, validate, check, render |
 | [`ingest`](#ingest) | 1 | Ingest media transforms: transcode uploads or HTTPS sources into CFR proxies, WAV audio, and sprites |
 | [`integrations`](#integrations) | 10 | Zapier, Make, and n8n automation connectors and REST Hook subscriptions |
-| [`intel`](#intel) | 12 | Trend and idea research from official APIs: trends, outliers, reference, quota, youtube-key |
+| [`intel`](#intel) | 21 | Reference profiles, format analysis, and official-API trend research: profile, profiles, format-profiles, trends, outliers, reference, quota, youtube-key |
 | [`jobs`](#jobs) | 6 | List recent jobs, edit/translate captions, or stream live events (`jobs events ID`) |
 | [`keys`](#keys) | 4 | List, create, revoke or rotate this tenant's API keys |
 | [`login`](#login) | 1 | Save API URL and key, or sign in with --email |
 | [`logout`](#logout) | 1 | Log out and remove saved CLI credentials |
+| [`longform`](#longform) | 9 | Long-form 16:9 jobs: policy, templates, validate, create, list, show, cancel, verify, download |
 | [`magic-clips`](#magic-clips) | 3 | Turn an uploaded long video into scored vertical captioned Shorts (POST/GET /v1/clips) |
 | [`make`](#make) | 1 | Create a video, watch it render, download and preview it |
 | [`media`](#media) | 6 | Reusable tenant media library: images, clips, logos, and music (/v1/media) |
@@ -110,6 +112,7 @@ Global flags work both before and after any subcommand.
 | [`model3d`](#model3d) | 3 | 3D modeling with Sculta (eval) and Three.js camera shots (shot) |
 | [`motion-graphics`](#motion-graphics) | 11 | Create, preview, and render animated text & diagram motion-graphics scenes |
 | [`music-videos`](#music-videos) | 11 | Music videos with librosa beat-synced cuts and ASR-timed lyric captions |
+| [`opportunities`](#opportunities) | 8 | Rank video opportunities by outlier score, competition, seasonality, and format cost envelopes |
 | [`photo-effects`](#photo-effects) | 6 | Render photo-to-effect MP4 clips from a single image or character |
 | [`pilot`](#pilot) | 1 | [server] Render a channel pilot short from a brief and keep a verified package (docs/PILOTS.md) |
 | [`pilot-register`](#pilot-register) | 1 | [server] Register a verified pilot package as a job and a publication awaiting review |
@@ -129,12 +132,15 @@ Global flags work both before and after any subcommand.
 | [`renders`](#renders) | 8 | Declarative multi-track timeline renders: init, schema, validate, estimate, create, show, frame, benchmark |
 | [`repurpose`](#repurpose) | 1 | Cut the best vertical clips out of a long video (needs the asr extra) |
 | [`research`](#research) | 1 | Research a video topic or medical subject via POST /v1/research |
+| [`researched-scripts`](#researched-scripts) | 6 | Cited researched script generation, verification, rubric checks, and rendering |
+| [`retention-timeline`](#retention-timeline) | 10 | Map authorized retention curves to timeline events with per-format hook windows |
 | [`revoke-key`](#revoke-key) | 1 | [server] Revoke an API key by id (a leaked or lost key) |
 | [`scene-editor`](#scene-editor) | 6 | Edit scenes of a finished job: list, reorder, replace, regenerate, edit, versions |
 | [`scenes`](#scenes) | 1 | List the scenes (shots) of a video file |
 | [`scorecard`](#scorecard) | 3 | Quality scorecard and publish gate for a finished job: show, run, verdict |
 | [`scout`](#scout) | 1 | Rank faceless-channel niche ideas for a topic, each with its evidence |
 | [`scripts`](#scripts) | 1 | Generate or normalize narration scripts via POST /v1/scripts |
+| [`self-avatars`](#self-avatars) | 14 | Create, render, and delete a custom AI avatar of yourself (recorded video + recorded consent) |
 | [`serve`](#serve) | 4 | Durable Serve asset registry: list, show, inspect render assets, and delete hosted assets |
 | [`show`](#show) | 1 | Download and preview a finished job |
 | [`signup`](#signup) | 1 | Create an account and get the payment URL |
@@ -155,11 +161,13 @@ Global flags work both before and after any subcommand.
 | [`version`](#version) | 1 | Show CLI version (use --json for machine output) |
 | [`visual-styles`](#visual-styles) | 7 | Per-job visual style presets and fal.ai model quality tiers: list, tiers, show, create, update, delete |
 | [`visuals`](#visuals) | 1 | Show the visuals choices (ai \| stock), the default and what each costs |
+| [`voice-studio`](#voice-studio) | 15 | Tenant-private voice cloning (self-only with consent), voice design, and voice changer |
 | [`voicebox`](#voicebox) | 4 | Bring-your-own Voicebox server: show, set, delete, test |
 | [`voices`](#voices) | 1 | List narration voices, or save (and play) a voice's preview |
 | [`watch`](#watch) | 1 | Live progress for a job |
 | [`webhooks`](#webhooks) | 3 | Webhook signing secret and per-job delivery state |
 | [`youtube`](#youtube) | 1 | YouTube account commands |
+| [`youtube-analytics`](#youtube-analytics) | 6 | Job-linked YouTube Analytics v2 ingestion, retention curves, and Shorts vs long-form summaries |
 
 ## account
 
@@ -1064,6 +1072,260 @@ video-studio auth verify-email --token <token> --json
 |---|---|---|---|---|---|
 | `--token` | `string` | yes | — | — | Email verification token |
 | `--url` | `string` | no | — | — | API base URL |
+
+
+## avatars
+
+Talking AI avatar presenters: stock, providers, custom, scenes, render, disclosure, download
+
+### `video-studio avatars create`
+
+Create a talking AI avatar presenter scene
+
+```bash
+video-studio avatars create --avatar <avatar> --title <title> --script <script> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--avatar` | `string` | yes | — | — | Stock avatar slug (e.g. aria-studio) or custom avatar UUID |
+| `--title` | `string` | yes | — | — | Scene title |
+| `--script` | `string` | yes | — | — | Spoken presenter script |
+| `--voice` | `string` | no | — | — | Kokoro voice id or consented voicebox:<profile_id> |
+| `--voice-consent` | `string` | no | — | — | Recorded voice consent attestation (required for voicebox: voices) |
+| `--speed` | `number` | no | `1.0` | — | Speaking speed multiplier (0.7-1.3) |
+| `--provider` | `string` | no | `native_lipsync` | — | Commercial lip-sync provider id |
+| `--width` | `integer` | no | `1080` | — | Output video width in pixels (default: 1080) |
+| `--height` | `integer` | no | `1920` | — | Output video height in pixels (default: 1920) |
+| `--fps` | `integer` | no | `30` | — | Frames per second (15-60, default: 30) |
+| `--background` | `string` | no | `#111827` | — | Studio background hex color (#RRGGBB) |
+| `--caption-style` | `string` | no | `clean` | — | Caption style id |
+| `--watermark` | `string` | no | `AI-GENERATED PRESENTER` | — | Mandatory AI-disclosure watermark text |
+
+### `video-studio avatars custom-create`
+
+Register a tenant-private custom avatar (requires recorded consent)
+
+```bash
+video-studio avatars custom-create --name my-item --image <image> --license-attestation <license-attestation> --subject-name <subject-name> --attested-by <attested-by> --attested-at <attested-at> --consent-scope <consent-scope> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--name` | `string` | yes | — | — | Display name for the custom avatar |
+| `--image` | `string` | yes | — | — | Local portrait image file path (PNG/JPEG/WebP) |
+| `--license-attestation` | `string` | yes | — | — | Commercial license / ownership attestation |
+| `--subject-name` | `string` | yes | — | — | Name of the person depicted in the portrait |
+| `--attested-by` | `string` | yes | — | — | Person recording the consent attestation |
+| `--attested-at` | `string` | yes | — | — | Timezone-aware ISO-8601 consent timestamp (e.g. 2026-12-13T12:00:00Z) |
+| `--consent-scope` | `string` | yes | — | — | Written scope of permitted AI avatar use (>= 10 chars) |
+| `--confirm-consent` | `boolean` | no | `true` | — | Confirm recorded consent from the person depicted |
+| `--description` | `string` | no | `` | — | Optional avatar description |
+| `--voice` | `string` | no | — | — | Default Kokoro or voicebox:<profile_id> voice |
+| `--voice-consent` | `string` | no | — | — | Voice owner consent attestation (required for voicebox: profiles) |
+| `--style-preset` | `string` | no | `studio_neutral` | — | Studio framing style preset |
+
+### `video-studio avatars custom-delete`
+
+Delete one tenant-private custom avatar
+
+```bash
+video-studio avatars custom-delete <avatar-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | Custom avatar UUID |
+| `-y`, `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio avatars custom-list`
+
+List this tenant's custom consented avatars
+
+```bash
+video-studio avatars custom-list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `50` | — | Maximum avatars to return (1-100) |
+
+### `video-studio avatars custom-show`
+
+Show one tenant-private custom avatar
+
+```bash
+video-studio avatars custom-show <avatar-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | Custom avatar UUID |
+
+### `video-studio avatars delete`
+
+Delete a talking avatar scene and its artifacts
+
+```bash
+video-studio avatars delete <scene-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `scene_id` | `string` | yes | — | — | Avatar scene UUID |
+| `-y`, `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio avatars disclosure`
+
+Inspect AI-generated disclosure and provenance metadata for an avatar scene
+
+```bash
+video-studio avatars disclosure <scene-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `scene_id` | `string` | yes | — | — | Avatar scene UUID |
+
+### `video-studio avatars download`
+
+Download a rendered avatar scene artifact
+
+```bash
+video-studio avatars download <scene-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `scene_id` | `string` | yes | — | — | Avatar scene UUID |
+| `--file` | `string` | no | `output.mp4` | `output.mp4`, `preview.png`, `metadata.json`, `provenance.json`, `captions.srt` | Artifact filename to download |
+| `-o`, `--out` | `string` | no | — | — | Destination path (default: ./<file>) |
+
+### `video-studio avatars list`
+
+List this tenant's talking avatar scenes
+
+```bash
+video-studio avatars list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--avatar` | `string` | no | — | — | Filter by avatar id |
+| `--status` | `string` | no | — | — | Filter by status (draft, queued, rendered, failed) |
+| `--limit` | `integer` | no | `50` | — | Maximum scenes to return (1-100) |
+
+### `video-studio avatars provider-delete`
+
+Disconnect an external lip-sync provider
+
+```bash
+video-studio avatars provider-delete musetalk_http --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `provider` | `string` | yes | — | `musetalk_http`, `heygen_api` | External commercial lip-sync provider id |
+| `-y`, `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio avatars provider-set`
+
+Configure tenant credentials and approval for an external lip-sync provider
+
+```bash
+video-studio avatars provider-set musetalk_http --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `provider` | `string` | yes | — | `musetalk_http`, `heygen_api` | External commercial lip-sync provider id |
+| `--base-url` | `string` | no | — | — | HTTPS endpoint URL (required for musetalk_http) |
+| `--clear-api-key` | `boolean` | no | `false` | — | Remove stored API key |
+| `--approve-live` | `boolean` | no | `false` | — | Explicitly approve live calls for this provider |
+| `--cost-per-minute` | `number` | no | — | — | Optional tenant rate in USD per minute for cost estimates |
+
+### `video-studio avatars providers`
+
+List commercial lip-sync providers and tenant connection status
+
+```bash
+video-studio avatars providers --json
+```
+
+No command-specific arguments.
+
+### `video-studio avatars render`
+
+Render a talking avatar scene to a verified MP4 with AI-generated disclosure
+
+```bash
+video-studio avatars render <scene-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `scene_id` | `string` | yes | — | — | Avatar scene UUID |
+| `--approve-external` | `boolean` | no | `false` | — | Explicitly approve calling a configured external commercial lip-sync provider |
+| `--async-job` | `boolean` | no | `false` | — | Queue render as a background job instead of running inline |
+
+### `video-studio avatars show`
+
+Show one talking avatar scene
+
+```bash
+video-studio avatars show <scene-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `scene_id` | `string` | yes | — | — | Avatar scene UUID |
+
+### `video-studio avatars stock`
+
+List commercially licensed stock talking avatars
+
+```bash
+video-studio avatars stock --json
+```
+
+No command-specific arguments.
+
+### `video-studio avatars stock-show`
+
+Show details for one stock talking avatar
+
+```bash
+video-studio avatars stock-show <avatar-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | Stock avatar slug (e.g. aria-studio) |
+
+### `video-studio avatars update`
+
+Update a talking avatar scene
+
+```bash
+video-studio avatars update <scene-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `scene_id` | `string` | yes | — | — | Avatar scene UUID |
+| `--avatar` | `string` | no | — | — | New stock avatar slug or custom avatar UUID |
+| `--title` | `string` | no | — | — | New scene title |
+| `--script` | `string` | no | — | — | New spoken presenter script |
+| `--voice` | `string` | no | — | — | New voice id |
+| `--voice-consent` | `string` | no | — | — | Voice consent attestation |
+| `--speed` | `number` | no | — | — | Speaking speed multiplier (0.7-1.3) |
+| `--provider` | `string` | no | — | — | Commercial lip-sync provider id |
+| `--width` | `integer` | no | — | — | Output video width |
+| `--height` | `integer` | no | — | — | Output video height |
+| `--fps` | `integer` | no | — | — | Frames per second |
+| `--background` | `string` | no | — | — | Studio background hex color |
+| `--caption-style` | `string` | no | — | — | Caption style id |
+| `--watermark` | `string` | no | — | — | AI-disclosure watermark text |
 
 
 ## batch
@@ -4504,7 +4766,61 @@ video-studio integrations verify-webhook --signature <signature> --json
 
 ## intel
 
-Trend and idea research from official APIs: trends, outliers, reference, quota, youtube-key
+Reference profiles, format analysis, and official-API trend research: profile, profiles, format-profiles, trends, outliers, reference, quota, youtube-key
+
+### `video-studio intel format-profiles analyze`
+
+Extract a FormatProfile (POST /v1/intel/format-profiles)
+
+```bash
+video-studio intel format-profiles analyze --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--reference-profile-id` | `string` | no | — | — | completed reference profile UUID |
+| `--transcript` | `string` | no | — | — | inline reference transcript |
+| `--transcript-file` | `string` | no | — | — | read reference transcript from a file |
+| `--url-or-id` | `string` | no | — | — | optional YouTube video URL/ID for chapter metadata |
+
+### `video-studio intel format-profiles list`
+
+List saved format profiles (GET /v1/intel/format-profiles)
+
+```bash
+video-studio intel format-profiles list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `20` | — | maximum format profiles to return (1-50, default 20) |
+
+### `video-studio intel format-profiles show`
+
+Inspect one saved format profile (GET /v1/intel/format-profiles/{id})
+
+```bash
+video-studio intel format-profiles show <profile-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `PROFILE_ID` | `string` | yes | — | — | format profile UUID |
+
+### `video-studio intel niche`
+
+Expand and rank niche topics via paid intel provider (POST /v1/intel/niche)
+
+```bash
+video-studio intel niche <niche> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `NICHE` | `string` | yes | — | — | channel niche description |
+| `--seed` | `string` | no | `[]` | — | topic theme seed (repeatable, up to 4) |
+| `--forbid` | `string` | no | `[]` | — | forbidden topic phrase (repeatable, up to 10) |
+| `--language` | `string` | no | `en` | — | language code (default en) |
 
 ### `video-studio intel outliers delete`
 
@@ -4556,6 +4872,66 @@ video-studio intel outliers show <report-id> --json
 |---|---|---|---|---|---|
 | `REPORT_ID` | `string` | yes | — | — | outlier report UUID |
 
+### `video-studio intel profile`
+
+Measure a reference video URL or file and write profile.json (POST /v1/intel/reference-profiles)
+
+```bash
+video-studio intel profile --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `URL_OR_FILE` | `string` | no | — | — | reference video HTTP(S) URL or local file path |
+| `--upload-id` | `string` | no | — | — | use an existing ready upload UUID instead of URL/file |
+| `--captions-file` | `string` | no | — | — | captions/transcript file (txt/vtt/srt) for WPM |
+| `--transcript` | `string` | no | — | — | inline transcript text for measured WPM |
+| `--chapters-file` | `string` | no | — | — | JSON array of chapters for chapter counts and lengths |
+| `--scene-threshold` | `number` | no | — | — | ffmpeg hard-cut scene threshold in (0, 1] (default 0.30) |
+| `--out` | `string` | no | `profile.json` | — | output JSON file path (default profile.json) |
+| `--no-write` | `boolean` | no | `false` | — | do not write profile.json to disk |
+| `--wait`, `--no-wait` | `boolean` | no | `true` | — | wait for profiling job completion (default: --wait) |
+| `--timeout-s` | `number` | no | `300.0` | — | max seconds to wait for job completion |
+| `--idempotency-key` | `string` | no | — | — | idempotency key for safe retries |
+
+### `video-studio intel profiles delete`
+
+Delete one saved reference profile (DELETE /v1/intel/reference-profiles/{id})
+
+```bash
+video-studio intel profiles delete <profile-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `PROFILE_ID` | `string` | yes | — | — | reference profile UUID |
+| `--yes` | `boolean` | no | `false` | — | skip interactive confirmation |
+
+### `video-studio intel profiles list`
+
+List completed reference profiles (GET /v1/intel/reference-profiles)
+
+```bash
+video-studio intel profiles list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `20` | — | maximum profiles to return (1-50, default 20) |
+
+### `video-studio intel profiles show`
+
+Inspect one saved reference profile (GET /v1/intel/reference-profiles/{id})
+
+```bash
+video-studio intel profiles show <profile-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `PROFILE_ID` | `string` | yes | — | — | reference profile UUID |
+| `--out` | `string` | no | — | — | optionally write measured profile JSON to this file |
+
 ### `video-studio intel quota`
 
 Show this tenant's daily YouTube Data API quota usage
@@ -4577,6 +4953,20 @@ video-studio intel reference <url-or-id> --json
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `URL_OR_ID` | `string` | yes | — | — | YouTube watch/youtu.be/Shorts URL or 11-character video ID |
+
+### `video-studio intel topic-demand`
+
+Measure search demand via paid intel provider (POST /v1/intel/topic-demand)
+
+```bash
+video-studio intel topic-demand "How ocean tides work" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `TOPIC` | `string` | yes | — | — | 1-5 topics to measure |
+| `--geo` | `string` | no | `` | — | optional 2-letter uppercase region code (default global) |
+| `--timeframe` | `string` | no | `today_3m` | — | trend timeframe key (default today_3m) |
 
 ### `video-studio intel trends delete`
 
@@ -4840,6 +5230,136 @@ video-studio logout --json
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `--yes` | `boolean` | no | `false` | — | Non-interactive mode |
+
+
+## longform
+
+Long-form 16:9 jobs: policy, templates, validate, create, list, show, cancel, verify, download
+
+### `video-studio longform cancel`
+
+Cancel a queued or running long-form 16:9 job
+
+```bash
+video-studio longform cancel <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | long-form job UUID |
+| `-y`, `--yes` | `boolean` | no | `false` | — | cancel without prompting |
+
+### `video-studio longform create`
+
+Queue a 16:9 long-form video job (pipeline or chaptered)
+
+```bash
+video-studio longform create --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--spec` | `string` | no | — | — | path to JSON job spec file (or '-' for stdin; supports chapters) |
+| `--topic` | `string` | no | — | — | episode topic / title |
+| `--template` | `string` | no | — | — | 16:9 long-form template id (default: landscape-explainer) |
+| `--orientation` | `string` | no | — | `16:9`, `landscape`, `9:16`, `vertical`, `portrait` | orientation |
+| `--duration` | `integer` | no | — | — | target max duration in seconds (bounded by plan) |
+| `--min-duration` | `integer` | no | — | — | minimum duration in seconds for chaptered episodes |
+| `--fps` | `integer` | no | — | `24`, `25`, `30`, `60` | frame rate (default: 30) |
+| `--script` | `string` | no | — | — | inline narration script text |
+| `--script-file` | `string` | no | — | — | path to narration script file |
+| `--voice` | `string` | no | — | — | voice id |
+| `--speed` | `number` | no | — | — | narration speed (0.7..1.3) |
+| `--visuals` | `string` | no | — | `ai`, `stock` | visuals source |
+| `--wait` | `boolean` | no | `false` | — | wait until the job reaches a terminal state |
+
+### `video-studio longform download`
+
+Download a verified output artifact from a succeeded long-form job
+
+```bash
+video-studio longform download <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | long-form job UUID |
+| `--file` | `string` | no | `output.mp4` | `output.mp4`, `captions.srt`, `captions.vtt`, `timeline.json`, `metadata.json`, `verify.json`, `verification.json`, `package.json` | artifact filename to download (default: output.mp4) |
+| `-o`, `--out` | `string` | no | — | — | destination file path (default: ./<file>) |
+| `-y`, `--yes` | `boolean` | no | `false` | — | overwrite existing file without prompting |
+
+### `video-studio longform list`
+
+List this tenant's long-form 16:9 jobs
+
+```bash
+video-studio longform list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `20` | — | maximum jobs to return (1..100) |
+| `--status` | `string` | no | — | `queued`, `running`, `succeeded`, `failed`, `cancelled` | filter status |
+
+### `video-studio longform policy`
+
+Show this tenant plan's long-form 16:9 policy, max_video_seconds, and quotas
+
+```bash
+video-studio longform policy --json
+```
+
+No command-specific arguments.
+
+### `video-studio longform show`
+
+Show one long-form 16:9 job
+
+```bash
+video-studio longform show <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | long-form job UUID |
+
+### `video-studio longform templates`
+
+List built-in 16:9 and custom long-form templates with plan caps
+
+```bash
+video-studio longform templates --json
+```
+
+No command-specific arguments.
+
+### `video-studio longform validate`
+
+Dry-run validate template, orientation, duration, and plan quotas
+
+```bash
+video-studio longform validate --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--spec` | `string` | no | — | — | path to JSON spec file (or '-' for stdin) |
+| `--template` | `string` | no | — | — | template id (default: landscape-explainer) |
+| `--orientation` | `string` | no | — | `16:9`, `landscape`, `9:16`, `vertical`, `portrait` | orientation |
+| `--duration` | `integer` | no | — | — | target duration in seconds |
+| `--script-file` | `string` | no | — | — | path to a narration script text file |
+
+### `video-studio longform verify`
+
+Read verify.json for a succeeded long-form 16:9 job
+
+```bash
+video-studio longform verify <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | long-form job UUID |
 
 
 ## magic-clips
@@ -5445,6 +5965,114 @@ video-studio music-videos update <id> --json
 | `--visuals` | `string` | no | — | `stock`, `ai`, `procedural` | Fallback visuals mode |
 | `--lyrics-language` | `string` | no | — | — | ASR language code |
 | `--max-duration-s` | `number` | no | — | — | Max duration in seconds |
+
+
+## opportunities
+
+Rank video opportunities by outlier score, competition, seasonality, and format cost envelopes
+
+### `video-studio opportunities delete`
+
+Delete one saved opportunity ranking report (DELETE /v1/intel/opportunities/{id})
+
+```bash
+video-studio opportunities delete <report-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `REPORT_ID` | `string` | yes | — | — | opportunity report UUID |
+| `--yes` | `boolean` | no | `false` | — | skip interactive confirmation |
+
+### `video-studio opportunities envelopes delete`
+
+Delete one format cost envelope (DELETE /v1/intel/format-envelopes/{format})
+
+```bash
+video-studio opportunities envelopes delete <format> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `FORMAT` | `string` | yes | — | — | format identifier |
+| `--yes` | `boolean` | no | `false` | — | skip interactive confirmation |
+
+### `video-studio opportunities envelopes list`
+
+List declared format cost envelopes (GET /v1/intel/format-envelopes)
+
+```bash
+video-studio opportunities envelopes list --json
+```
+
+No command-specific arguments.
+
+### `video-studio opportunities envelopes set`
+
+Declare or update a format cost envelope (PUT /v1/intel/format-envelopes/{format})
+
+```bash
+video-studio opportunities envelopes set <format> --prog-min 1.0 --prog-max 1.0 --gen-min 1.0 --gen-max 1.0 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `FORMAT` | `string` | yes | — | — | format identifier (e.g. illustrated-explainer) |
+| `--prog-min` | `number` | yes | — | — | minimum programmatic cost (USD) |
+| `--prog-max` | `number` | yes | — | — | maximum programmatic cost (USD) |
+| `--gen-min` | `number` | yes | — | — | minimum generative cost (USD) |
+| `--gen-max` | `number` | yes | — | — | maximum generative cost (USD) |
+| `--preferred-mode` | `string` | no | — | `programmatic`, `generative`, `hybrid` | optional preferred production mode |
+| `--max-budget` | `number` | no | — | — | optional per-video budget ceiling |
+
+### `video-studio opportunities envelopes show`
+
+Inspect one format cost envelope (GET /v1/intel/format-envelopes/{format})
+
+```bash
+video-studio opportunities envelopes show <format> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `FORMAT` | `string` | yes | — | — | format identifier |
+
+### `video-studio opportunities list`
+
+List saved opportunity ranking reports (GET /v1/intel/opportunities)
+
+```bash
+video-studio opportunities list --json
+```
+
+No command-specific arguments.
+
+### `video-studio opportunities rank`
+
+Score and rank candidates from a JSON payload (POST /v1/intel/opportunities/rank)
+
+```bash
+video-studio opportunities rank --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--input` | `string` | no | — | — | path to JSON ranking payload file |
+| `--input-stdin` | `boolean` | no | `false` | — | read JSON ranking payload from stdin |
+| `--channel-id` | `string` | no | — | — | optional tenant channel profile UUID for default audience |
+| `--use-offline-provider` | `boolean` | no | `false` | — | fill missing demand series / comparable videos with the deterministic offline hash provider |
+
+### `video-studio opportunities show`
+
+Inspect one saved opportunity ranking report (GET /v1/intel/opportunities/{id})
+
+```bash
+video-studio opportunities show <report-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `REPORT_ID` | `string` | yes | — | — | opportunity report UUID |
 
 
 ## photo-effects
@@ -7077,6 +7705,263 @@ video-studio research "How ocean tides work" --json
 | `--mode` | `string` | no | `auto` | `auto`, `general`, `medical` | Research mode |
 
 
+## researched-scripts
+
+Cited researched script generation, verification, rubric checks, and rendering
+
+### `video-studio researched-scripts delete`
+
+Delete a researched script run
+
+```bash
+video-studio researched-scripts delete <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `RUN_ID` | `string` | yes | — | — | Researched script run UUID |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio researched-scripts generate`
+
+Generate and verify a cited researched script for any science/psychology topic
+
+```bash
+video-studio researched-scripts generate "How ocean tides work" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `topic` | `string` | yes | — | — | Video topic (e.g. 'Why loss aversion shapes everyday choices') |
+| `--domain` | `string` | no | `general` | `general`, `medical`, `auto` | Research domain |
+| `--outline-file` | `string` | no | — | — | ReferenceOutline JSON file with chapter structure |
+| `--format-profile` | `string` | no | — | — | FormatProfile JSON converted into a reference outline |
+| `--study-chapter` | `integer` | no | `[]` | — | 0-based chapter index requiring a named effect or study (with --format-profile) |
+| `--source-id` | `string` | no | `[]` | — | Tenant-stored VS-12-005 research source_id to include in the fact sheet |
+| `--sources-file` | `string` | no | — | — | Optional JSON array of inline scholarly sources |
+| `--fact-sheet` | `string` | no | — | — | Optional pre-built FactSheet JSON file |
+| `--rubric-threshold` | `number` | no | `7.0` | — | Minimum structure rubric score (0..10) |
+| `--min-coverage` | `number` | no | — | — | Optional override for verified sentence coverage (0..1) |
+| `--no-rubric-judge` | `boolean` | no | `false` | — | Use deterministic chapter/attribution rubric only |
+| `--strict` | `boolean` | no | `false` | — | Exit non-zero (HTTP 422) if verification fails after rewrite |
+
+### `video-studio researched-scripts list`
+
+List this tenant's researched script runs
+
+```bash
+video-studio researched-scripts list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--status` | `string` | no | — | `passed`, `failed` | Filter by verification status |
+| `--domain` | `string` | no | — | `general`, `medical` | Filter by research domain |
+| `--limit` | `integer` | no | `50` | — | Maximum runs to return (1..200) |
+| `--offset` | `integer` | no | `0` | — | Pagination offset |
+
+### `video-studio researched-scripts render`
+
+Queue a video render job from a verified researched script run
+
+```bash
+video-studio researched-scripts render <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `RUN_ID` | `string` | yes | — | — | Passed researched script run UUID |
+| `--template` | `string` | no | `bold` | — | Template name (default: bold) |
+| `--voice` | `string` | no | — | — | Voice id from `video-studio voices` |
+| `--speed` | `number` | no | — | — | Narration speed (0.7..1.3) |
+| `--visuals` | `string` | no | — | `ai`, `stock` | Visuals mode |
+| `--caption-style` | `string` | no | — | — | Caption style id |
+| `--channel` | `string` | no | — | — | Channel profile UUID |
+| `--preset` | `string` | no | — | — | Preset UUID |
+| `--brand-kit` | `string` | no | — | — | Brand kit UUID |
+| `--wait` | `boolean` | no | `false` | — | Wait for render job to finish |
+| `--wait-timeout` | `integer` | no | `300` | — | Max wait seconds (default: 300) |
+
+### `video-studio researched-scripts rubric`
+
+Evaluate a script against a reference outline rubric (never word counts)
+
+```bash
+video-studio researched-scripts rubric --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--run-id` | `string` | no | — | — | Stored researched script run UUID to evaluate |
+| `--topic` | `string` | no | — | — | Optional topic label when evaluating inline JSON files |
+| `--script-file` | `string` | no | — | — | GroundedScript JSON file (or - for stdin) |
+| `--outline-file` | `string` | no | — | — | ReferenceOutline JSON file |
+| `--format-profile` | `string` | no | — | — | FormatProfile JSON file |
+| `--study-chapter` | `integer` | no | `[]` | — | 0-based chapter index requiring a named effect or study (with --format-profile) |
+| `--fact-sheet` | `string` | no | — | — | FactSheet JSON file |
+| `--threshold` | `number` | no | `7.0` | — | Minimum passing rubric score (0..10) |
+| `--use-judge` | `boolean` | no | `false` | — | Also run the temperature-0 LLM rubric judge |
+| `--strict` | `boolean` | no | `false` | — | Exit non-zero (HTTP 422) when rubric fails |
+
+### `video-studio researched-scripts show`
+
+Inspect one researched script run with fact sheet, citations, and rubric
+
+```bash
+video-studio researched-scripts show <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `RUN_ID` | `string` | yes | — | — | Researched script run UUID |
+
+
+## retention-timeline
+
+Map authorized retention curves to timeline events with per-format hook windows
+
+### `video-studio retention-timeline definitions`
+
+Show canonical retention timeline metric definitions and schema version
+
+```bash
+video-studio retention-timeline definitions --json
+```
+
+No command-specific arguments.
+
+### `video-studio retention-timeline delete`
+
+Delete one stored retention timeline snapshot (requires --yes)
+
+```bash
+video-studio retention-timeline delete <snapshot-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `snapshot_id` | `string` | yes | — | — | retention timeline snapshot UUID |
+| `--yes` | `boolean` | no | `false` | — | confirm deletion without prompting |
+
+### `video-studio retention-timeline format-specs delete`
+
+Delete one per-format retention window spec (requires --yes)
+
+```bash
+video-studio retention-timeline format-specs delete <format-key> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `format_key` | `string` | yes | — | — | format key slug |
+| `--yes` | `boolean` | no | `false` | — | confirm deletion without prompting |
+
+### `video-studio retention-timeline format-specs list`
+
+List configured per-format retention window specs
+
+```bash
+video-studio retention-timeline format-specs list --json
+```
+
+No command-specific arguments.
+
+### `video-studio retention-timeline format-specs set`
+
+Create or update a per-format retention window spec
+
+```bash
+video-studio retention-timeline format-specs set <format-key> --hook-window-s 1.0 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `format_key` | `string` | yes | — | — | format key slug (e.g. short, long_form) |
+| `--hook-window-s` | `number` | yes | — | — | per-format hook window in seconds (> 0) |
+| `--opening-window-s` | `number` | no | — | — | optional opening-segment window in seconds (>= hook-window-s) |
+| `--description` | `string` | no | — | — | optional format description |
+
+### `video-studio retention-timeline format-specs show`
+
+Show one per-format retention window spec
+
+```bash
+video-studio retention-timeline format-specs show <format-key> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `format_key` | `string` | yes | — | — | format key slug (e.g. short, long_form) |
+
+### `video-studio retention-timeline job`
+
+Show retention timeline snapshots tied to one production job
+
+```bash
+video-studio retention-timeline job <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | production job UUID |
+
+### `video-studio retention-timeline list`
+
+List stored retention-at-timeline-events snapshots
+
+```bash
+video-studio retention-timeline list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--job-id` | `string` | no | — | — | filter to one production job UUID |
+| `--publication-id` | `string` | no | — | — | filter to one publication UUID |
+| `--format-key` | `string` | no | — | — | filter to one format key |
+| `--retention-status` | `string` | no | — | `available`, `unavailable` | filter by available or unavailable |
+| `--external-video-id` | `string` | no | — | — | filter to one external video ID |
+| `--limit` | `integer` | no | `100` | — | maximum snapshots to return (1-500) |
+
+### `video-studio retention-timeline map`
+
+Map authorized retention points onto timeline events and store snapshot + points
+
+```bash
+video-studio retention-timeline map --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--record-id` | `string` | no | — | — | stored VS-12-007 YouTube Analytics record UUID |
+| `--job-id` | `string` | no | — | — | production job UUID (loads timeline.json/shots when timeline file omitted) |
+| `--publication-id` | `string` | no | — | — | publication UUID |
+| `--external-video-id` | `string` | no | — | — | published platform video ID |
+| `--format-key` | `string` | no | — | — | saved per-format retention spec key |
+| `--format-spec-file` | `string` | no | — | — | path to JSON format spec (direct or intel.format_spec shape) |
+| `--intel-format-spec-id` | `string` | no | — | — | saved tenant intel format spec video ID |
+| `--timeline-file` | `string` | no | — | — | path to canonical Timeline JSON file |
+| `--events-file` | `string` | no | — | — | path to JSON array of timeline scene/shot events |
+| `--retention-file` | `string` | no | — | — | path to JSON array of authorized retention points |
+| `--retention-unavailable` | `boolean` | no | `false` | — | explicitly record a missing retention curve as unavailable (never zero) |
+| `--duration-ms` | `integer` | no | — | — | video duration in milliseconds |
+| `--retrieved-at` | `string` | no | — | — | timezone-aware ISO-8601 retrieval timestamp |
+| `--start-date` | `string` | no | — | — | inclusive UTC analytics period start (YYYY-MM-DD) |
+| `--end-date` | `string` | no | — | — | inclusive UTC analytics period end (YYYY-MM-DD) |
+| `--source` | `string` | no | — | — | authorized analytics source identifier |
+
+### `video-studio retention-timeline show`
+
+Show one stored retention timeline snapshot and its mapped points
+
+```bash
+video-studio retention-timeline show <snapshot-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `snapshot_id` | `string` | yes | — | — | retention timeline snapshot UUID |
+
+
 ## revoke-key
 
 [server] Revoke an API key by id (a leaked or lost key)
@@ -7286,6 +8171,226 @@ video-studio scripts create "How ocean tides work" --json
 | `topic` | `string` | yes | — | — | — |
 | `--script` | `string` | no | — | — | inline script text (normalized with markup stripped) |
 | `--script-file` | `string` | no | — | — | UTF-8 script file |
+
+
+## self-avatars
+
+Create, render, and delete a custom AI avatar of yourself (recorded video + recorded consent)
+
+### `video-studio self-avatars consent`
+
+Inspect the recorded consent attestation and hashes for a self-avatar
+
+```bash
+video-studio self-avatars consent <avatar-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+
+### `video-studio self-avatars consent-template`
+
+Show the canonical consent statement template and recording rules
+
+```bash
+video-studio self-avatars consent-template --json
+```
+
+No command-specific arguments.
+
+### `video-studio self-avatars create`
+
+Enroll a custom avatar of yourself from recorded video + recorded consent
+
+```bash
+video-studio self-avatars create --name my-item --account-holder <account-holder> --spoken-statement <spoken-statement> --rights-confirmation <rights-confirmation> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--name` | `string` | yes | — | — | Display name for your custom self-avatar |
+| `--account-holder` | `string` | yes | — | — | Full name of the account holder depicted |
+| `--video` | `string` | no | — | — | Local recorded video file of the account holder |
+| `--video-upload-id` | `string` | no | — | — | Ready upload UUID of the account holder's recorded video |
+| `--consent-recording` | `string` | no | — | — | Local recorded audio/video consent statement file |
+| `--consent-upload-id` | `string` | no | — | — | Ready upload UUID of the recorded consent statement |
+| `--spoken-statement` | `string` | yes | — | — | First-person consent statement spoken in the recording |
+| `--rights-confirmation` | `string` | yes | — | — | Confirmation that you own the recording and likeness |
+| `--recorded-at` | `string` | no | — | — | ISO-8601 timezone-aware consent timestamp (default: now UTC) |
+| `--consent-method` | `string` | no | `recorded_audio_statement` | `recorded_audio_statement`, `recorded_video_statement` | — |
+| `--confirm-self` | `boolean` | no | `false` | — | Attest that this avatar is of the account holder |
+| `--description` | `string` | no | `` | — | Optional description |
+| `--voice` | `string` | no | `af_bella` | — | Default commercial voice id or voicebox:<profile> |
+| `--voice-consent` | `string` | no | — | — | Voice consent attestation (required for voicebox: voices) |
+| `--style` | `string` | no | `studio_clean` | `studio_clean`, `editorial_warm`, `minimal_dark`, `broadcast_frame` | Framing preset |
+| `--watermark` | `string` | no | `AI-GENERATED SELF-AVATAR` | — | Mandatory AI disclosure watermark text |
+
+### `video-studio self-avatars delete`
+
+Permanently delete a custom self-avatar, recordings, and all renders
+
+```bash
+video-studio self-avatars delete <avatar-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+| `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio self-avatars download`
+
+Download a rendered artifact (output.mp4, preview.png, provenance.json, ...)
+
+```bash
+video-studio self-avatars download <avatar-id> <render-id> output.mp4 --out output --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+| `render_id` | `string` | yes | — | — | — |
+| `artifact` | `string` | yes | — | `output.mp4`, `preview.png`, `metadata.json`, `provenance.json`, `captions.srt` | — |
+| `-o`, `--out` | `string` | yes | — | — | Destination file path |
+| `--yes` | `boolean` | no | `false` | — | Overwrite destination without prompting |
+
+### `video-studio self-avatars list`
+
+List your custom self-avatars
+
+```bash
+video-studio self-avatars list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `50` | — | Maximum rows (1-100) |
+
+### `video-studio self-avatars media`
+
+Download portrait.png, source_video, or consent_recording
+
+```bash
+video-studio self-avatars media <avatar-id> portrait.png --out output --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+| `kind` | `string` | yes | — | `portrait.png`, `source_video`, `consent_recording` | — |
+| `-o`, `--out` | `string` | yes | — | — | Destination file path |
+| `--yes` | `boolean` | no | `false` | — | Overwrite destination without prompting |
+
+### `video-studio self-avatars provenance`
+
+Inspect AI-generated disclosure and provenance for one render
+
+```bash
+video-studio self-avatars provenance <avatar-id> <render-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+| `render_id` | `string` | yes | — | — | — |
+
+### `video-studio self-avatars render`
+
+Render a 9:16 talking-head MP4 using your custom self-avatar
+
+```bash
+video-studio self-avatars render <avatar-id> --title <title> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+| `--title` | `string` | yes | — | — | Video title |
+| `--script` | `string` | no | — | — | Spoken script text |
+| `--script-file` | `string` | no | — | — | Path to UTF-8 text file containing the script |
+| `--voice` | `string` | no | — | — | Override voice id |
+| `--voice-consent` | `string` | no | — | — | Voice consent attestation (required for voicebox: voices) |
+| `--speed` | `number` | no | `1.0` | — | Narration speed (0.7-1.3) |
+| `--provider` | `string` | no | `native_self_lipsync` | — | Commercial lip-sync provider |
+| `--width` | `integer` | no | `1080` | — | Output width (default: 1080) |
+| `--height` | `integer` | no | `1920` | — | Output height (default: 1920) |
+| `--fps` | `integer` | no | `30` | `24`, `25`, `30`, `60` | Frames per second |
+| `--bg` | `string` | no | `#111827` | — | Background hex color (#RRGGBB) |
+| `--caption-style` | `string` | no | `clean` | `clean`, `bold`, `minimal`, `highlight` | Burned-in caption style |
+| `--watermark` | `string` | no | — | — | Override AI disclosure watermark text |
+| `-o`, `--out` | `string` | no | — | — | Optional path to download output.mp4 immediately |
+| `--yes` | `boolean` | no | `false` | — | Overwrite -o without prompting |
+
+### `video-studio self-avatars render-delete`
+
+Delete one self-avatar render and its artifacts
+
+```bash
+video-studio self-avatars render-delete <avatar-id> <render-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+| `render_id` | `string` | yes | — | — | — |
+| `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio self-avatars render-show`
+
+Show one self-avatar render
+
+```bash
+video-studio self-avatars render-show <avatar-id> <render-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+| `render_id` | `string` | yes | — | — | — |
+
+### `video-studio self-avatars renders`
+
+List renders produced by one custom self-avatar
+
+```bash
+video-studio self-avatars renders <avatar-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+| `--limit` | `integer` | no | `50` | — | Maximum rows (1-100) |
+
+### `video-studio self-avatars show`
+
+Show one custom self-avatar
+
+```bash
+video-studio self-avatars show <avatar-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+
+### `video-studio self-avatars update`
+
+Update mutable defaults on a custom self-avatar
+
+```bash
+video-studio self-avatars update <avatar-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `avatar_id` | `string` | yes | — | — | — |
+| `--name` | `string` | no | — | — | New display name |
+| `--description` | `string` | no | — | — | New description |
+| `--voice` | `string` | no | — | — | New default voice id |
+| `--voice-consent` | `string` | no | — | — | Voice consent attestation (required for voicebox: voices) |
+| `--style` | `string` | no | — | `studio_clean`, `editorial_warm`, `minimal_dark`, `broadcast_frame` | New framing preset |
+| `--watermark` | `string` | no | — | — | New AI disclosure watermark text |
 
 
 ## serve
@@ -9388,6 +10493,231 @@ video-studio visuals --json
 No command-specific arguments.
 
 
+## voice-studio
+
+Tenant-private voice cloning (self-only with consent), voice design, and voice changer
+
+### `video-studio voice-studio change`
+
+Convert voice on an uploaded audio or video (requires consent)
+
+```bash
+video-studio voice-studio change --source-upload-id <source-upload-id> --target-voice <target-voice> --speaker-name <speaker-name> --rights-holder <rights-holder> --statement <statement> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--source-upload-id` | `string` | yes | — | — | Ready audio or video upload UUID |
+| `--target-voice` | `string` | yes | — | — | Target voice ID (custom:<uuid>, voicebox:<id>, or Kokoro) |
+| `--speaker-name` | `string` | yes | — | — | Consenting source speaker name |
+| `--rights-holder` | `string` | yes | — | — | Rights holder granting consent |
+| `--statement` | `string` | yes | — | — | Explicit consent attestation statement (>=10 chars) |
+| `--model` | `string` | no | — | — | Commercial-licensed voice changer model ID (default: openvoice-v2) |
+| `--pitch-shift` | `number` | no | — | — | Optional pitch shift override (-6.0 to 6.0 semitones) |
+
+### `video-studio voice-studio change-delete`
+
+Delete a voice-changer run and scrub its output file
+
+```bash
+video-studio voice-studio change-delete <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | Voice change run UUID |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio voice-studio change-download`
+
+Download a voice-changer converted audio or video output
+
+```bash
+video-studio voice-studio change-download <run-id> --out output --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | Voice change run UUID |
+| `-o`, `--out` | `string` | yes | — | — | Destination file path |
+
+### `video-studio voice-studio change-show`
+
+Inspect one voice-changer conversion run
+
+```bash
+video-studio voice-studio change-show <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | Voice change run UUID |
+
+### `video-studio voice-studio changes`
+
+List this tenant's voice-changer runs
+
+```bash
+video-studio voice-studio changes --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `50` | — | Maximum runs to return (1-200) |
+
+### `video-studio voice-studio clone`
+
+Clone the account holder's voice with a recorded consent phrase
+
+```bash
+video-studio voice-studio clone my-item --sample-upload-id <sample-upload-id> --consent-upload-id <consent-upload-id> --consent-phrase-id <consent-phrase-id> --speaker-name <speaker-name> --rights-holder <rights-holder> --recorded-transcript <recorded-transcript> --statement <statement> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `name` | `string` | yes | — | — | Display name for the cloned voice |
+| `--sample-upload-id` | `string` | yes | — | — | Ready audio upload UUID of your voice sample |
+| `--consent-upload-id` | `string` | yes | — | — | Ready audio upload UUID of your spoken consent phrase |
+| `--consent-phrase-id` | `string` | yes | — | — | Phrase ID from `voice-studio consent-phrase` |
+| `--speaker-name` | `string` | yes | — | — | Account holder's full name |
+| `--rights-holder` | `string` | yes | — | — | Rights holder name (the account holder) |
+| `--recorded-transcript` | `string` | yes | — | — | Spoken consent phrase recorded in the consent audio |
+| `--statement` | `string` | yes | — | — | Explicit consent attestation statement (>=10 chars) |
+| `--account-holder` | `boolean` | no | `false` | — | Confirm this voice belongs exclusively to the account holder (required) |
+| `--model` | `string` | no | — | — | Commercial-licensed cloning model ID (default: openvoice-v2) |
+| `--language` | `string` | no | `en-us` | — | Language code (default: en-us) |
+| `--description` | `string` | no | `` | — | Optional notes for this voice |
+| `--voicebox-profile-id` | `string` | no | — | — | Optional profile ID on the tenant's connected Voicebox server |
+
+### `video-studio voice-studio consent-phrase`
+
+Fetch the required account-holder consent phrase to record
+
+```bash
+video-studio voice-studio consent-phrase --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--speaker-name` | `string` | no | — | — | Account holder's name to include in the consent phrase |
+
+### `video-studio voice-studio delete`
+
+Permanently delete a tenant-private custom voice and scrub its files
+
+```bash
+video-studio voice-studio delete <voice-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `voice_id` | `string` | yes | — | — | Custom voice UUID or custom:<uuid> |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio voice-studio design`
+
+Design a reusable commercial synthetic voice from a text description
+
+```bash
+video-studio voice-studio design my-item --description <description> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `name` | `string` | yes | — | — | Display name for the designed voice |
+| `--description` | `string` | yes | — | — | Vocal traits description (pitch, warmth, accent, pace) |
+| `--model` | `string` | no | — | — | Commercial-licensed voice design model ID (default: kokoro-design) |
+| `--language` | `string` | no | — | — | Language code override (e.g. en-us, en-gb) |
+| `--gender` | `string` | no | — | `female`, `male`, `neutral` | Voice gender trait |
+| `--age-group` | `string` | no | — | `young_adult`, `adult`, `middle_aged`, `mature` | Voice age group trait |
+| `--accent` | `string` | no | — | — | Accent trait (e.g. american, british) |
+| `--tone` | `string` | no | — | `warm`, `bright`, `calm`, `energetic`, `authoritative`, `conversational`, `dramatic` | Voice tone preset |
+| `--pitch` | `number` | no | — | — | Pitch shift in semitones (-6.0 to 6.0) |
+| `--pace` | `number` | no | — | — | Speech pace multiplier (0.7 to 1.3) |
+| `--warmth` | `number` | no | — | — | Acoustic warmth (0.0 to 1.0) |
+
+### `video-studio voice-studio list`
+
+List this tenant's private cloned and designed voices
+
+```bash
+video-studio voice-studio list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--kind` | `string` | no | — | `cloned`, `designed` | Filter by cloned or designed voices |
+
+### `video-studio voice-studio models`
+
+List commercial-licensed voice models and blocked non-commercial policy
+
+```bash
+video-studio voice-studio models --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--capability` | `string` | no | — | `clone`, `design`, `change` | Filter models by capability |
+
+### `video-studio voice-studio preview`
+
+Download a custom voice's watermarked WAV preview
+
+```bash
+video-studio voice-studio preview <voice-id> --out output --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `voice_id` | `string` | yes | — | — | Custom voice UUID or custom:<uuid> |
+| `-o`, `--out` | `string` | yes | — | — | Output WAV file path |
+
+### `video-studio voice-studio show`
+
+Inspect one tenant-private custom voice
+
+```bash
+video-studio voice-studio show <voice-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `voice_id` | `string` | yes | — | — | Custom voice UUID or custom:<uuid> |
+
+### `video-studio voice-studio synthesize`
+
+Synthesize speech with a tenant-private custom voice
+
+```bash
+video-studio voice-studio synthesize <voice-id> --text "Hello world" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `voice_id` | `string` | yes | — | — | Custom voice UUID or custom:<uuid> |
+| `--text` | `string` | yes | — | — | Text to narrate (1-2000 chars) |
+| `--speed` | `number` | no | — | — | Speed multiplier (0.7 to 1.3) |
+| `-o`, `--out` | `string` | no | — | — | Optional path to save decoded WAV output |
+
+### `video-studio voice-studio update`
+
+Update a tenant-private custom voice's metadata or acoustic parameters
+
+```bash
+video-studio voice-studio update <voice-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `voice_id` | `string` | yes | — | — | Custom voice UUID or custom:<uuid> |
+| `--name` | `string` | no | — | — | New display name |
+| `--description` | `string` | no | — | — | New description |
+| `--pitch` | `number` | no | — | — | Pitch shift in semitones (-6.0 to 6.0) |
+| `--pace` | `number` | no | — | — | Speech pace multiplier (0.7 to 1.3) |
+| `--warmth` | `number` | no | — | — | Acoustic warmth (0.0 to 1.0) |
+
+
 ## voicebox
 
 Bring-your-own Voicebox server: show, set, delete, test
@@ -9539,3 +10869,95 @@ video-studio youtube login --json
 |---|---|---|---|---|---|
 | `--client-secrets` | `string` | no | `~/.config/gcloud/video-studio-youtube-client.json` | — | — |
 | `--no-browser` | `boolean` | no | `false` | — | — |
+
+
+## youtube-analytics
+
+Job-linked YouTube Analytics v2 ingestion, retention curves, and Shorts vs long-form summaries
+
+### `video-studio youtube-analytics definitions`
+
+Show canonical YouTube Analytics metric definitions and schema version
+
+```bash
+video-studio youtube-analytics definitions --json
+```
+
+No command-specific arguments.
+
+### `video-studio youtube-analytics ingest`
+
+Idempotently ingest YouTube Analytics v2 metrics and retention curves (requires --yes or --dry-run)
+
+```bash
+video-studio youtube-analytics ingest --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--days` | `integer` | no | `28` | — | lookback window in days when --start-date is omitted (1-365) |
+| `--start-date` | `string` | no | — | — | inclusive UTC period start date (YYYY-MM-DD) |
+| `--end-date` | `string` | no | — | — | inclusive UTC period end date (YYYY-MM-DD) |
+| `--publication-id` | `string` | no | — | — | only ingest one YouTube publication UUID |
+| `--job-id` | `string` | no | — | — | only ingest publications tied to one production job UUID |
+| `--channel-id` | `string` | no | — | — | only ingest publications for one channel profile UUID |
+| `--no-retention` | `boolean` | no | `false` | — | skip elapsedVideoTimeRatio retention curve fetch |
+| `--dry-run` | `boolean` | no | `false` | — | preview targets without calling YouTube Analytics API v2 |
+| `--yes` | `boolean` | no | `false` | — | approve live calls to YouTube Analytics API v2 |
+| `--fail-fast` | `boolean` | no | `false` | — | abort immediately on the first target failure |
+
+### `video-studio youtube-analytics job`
+
+Show YouTube Analytics snapshots tied to one production job
+
+```bash
+video-studio youtube-analytics job <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | production job UUID |
+
+### `video-studio youtube-analytics list`
+
+List stored YouTube Analytics records and separated Shorts/long-form summary
+
+```bash
+video-studio youtube-analytics list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--video-format` | `string` | no | — | `short`, `long_form` | filter to short or long_form videos |
+| `--job-id` | `string` | no | — | — | filter to one production job UUID |
+| `--publication-id` | `string` | no | — | — | filter to one publication UUID |
+| `--channel-id` | `string` | no | — | — | filter to one channel profile UUID |
+| `--start-date` | `string` | no | — | — | inclusive UTC period start filter (YYYY-MM-DD) |
+| `--end-date` | `string` | no | — | — | inclusive UTC period end filter (YYYY-MM-DD) |
+| `--limit` | `integer` | no | `100` | — | maximum records to return (1-500) |
+
+### `video-studio youtube-analytics show`
+
+Show one stored YouTube Analytics record and its retention curve
+
+```bash
+video-studio youtube-analytics show <record-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `record_id` | `string` | yes | — | — | YouTube Analytics record UUID |
+
+### `video-studio youtube-analytics summary`
+
+Show strictly separated Shorts vs long-form YouTube Analytics rollups
+
+```bash
+video-studio youtube-analytics summary --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--channel-id` | `string` | no | — | — | filter to one channel profile UUID |
+| `--start-date` | `string` | no | — | — | inclusive UTC period start filter (YYYY-MM-DD) |
+| `--end-date` | `string` | no | — | — | inclusive UTC period end filter (YYYY-MM-DD) |

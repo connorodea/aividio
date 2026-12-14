@@ -35,6 +35,13 @@ DEFAULT_AGE_BUCKETS: tuple[tuple[str, float, float], ...] = (
     ("90d+", 90.0, float("inf")),
 )
 
+DEFAULT_CHANNEL_SCALE_BANDS: tuple[tuple[str, float, float], ...] = (
+    ("nano", 0.0, 10_000.0),
+    ("micro", 10_000.0, 100_000.0),
+    ("mid", 100_000.0, 1_000_000.0),
+    ("large", 1_000_000.0, float("inf")),
+)
+
 _AGE_UNITS_DAYS: dict[str, float] = {
     "second": 1.0 / 86400.0,
     "minute": 1.0 / 1440.0,
@@ -479,6 +486,132 @@ def age_bucket(
         if low <= age_days < high:
             return label
     return age_buckets[-1][0]
+
+
+def channel_scale_bucket(
+    subscribers: int | float,
+    *,
+    scale_bands: Sequence[tuple[str, float, float]] = DEFAULT_CHANNEL_SCALE_BANDS,
+) -> str:
+    """Return the label of the half-open ``[low, high)`` subscriber scale band containing ``subscribers``."""
+    if not scale_bands:
+        raise ValueError("scale_bands must not be empty")
+    count = float(subscribers)
+    if count < 0.0:
+        raise ValueError("subscribers must be non-negative")
+    for label, low, high in scale_bands:
+        if low <= count < high:
+            return label
+    return scale_bands[-1][0]
+
+
+def _resolve_comparable_dims(
+    record: Mapping[str, Any],
+    *,
+    age_buckets: Sequence[tuple[str, float, float]],
+    scale_bands: Sequence[tuple[str, float, float]],
+) -> tuple[str, str, str] | None:
+    raw_fmt = record.get("format")
+    if not isinstance(raw_fmt, str) or not raw_fmt.strip():
+        return None
+    norm_fmt = raw_fmt.strip().lower()
+
+    raw_age_bucket = record.get("age_bucket")
+    if isinstance(raw_age_bucket, str) and raw_age_bucket.strip():
+        resolved_age = raw_age_bucket.strip()
+    else:
+        raw_age_days = record.get("age_days")
+        if isinstance(raw_age_days, bool) or not isinstance(raw_age_days, int | float) or raw_age_days < 0:
+            return None
+        resolved_age = age_bucket(float(raw_age_days), age_buckets=age_buckets)
+
+    raw_scale = record.get("channel_scale")
+    if isinstance(raw_scale, str) and raw_scale.strip():
+        resolved_scale = raw_scale.strip().lower()
+    else:
+        raw_subs = record.get("channel_subscribers")
+        if isinstance(raw_subs, bool) or not isinstance(raw_subs, int | float) or raw_subs < 0:
+            return None
+        resolved_scale = channel_scale_bucket(float(raw_subs), scale_bands=scale_bands)
+
+    return norm_fmt, resolved_age, resolved_scale
+
+
+def comparable_outlier_stats(
+    views: int | float,
+    *,
+    format_name: str,
+    comparable_videos: Sequence[Mapping[str, Any]],
+    age_days: float | None = None,
+    age_bucket_label: str | None = None,
+    channel_subscribers: int | float | None = None,
+    channel_scale_label: str | None = None,
+    exclude_video_id: str | None = None,
+    age_buckets: Sequence[tuple[str, float, float]] = DEFAULT_AGE_BUCKETS,
+    scale_bands: Sequence[tuple[str, float, float]] = DEFAULT_CHANNEL_SCALE_BANDS,
+) -> dict[str, Any]:
+    """Compute outlier score = views / median(comparable views) for same format, age bucket and channel scale.
+
+    Reuses ``age_bucket`` and ``percentile_rank`` and returns ``outlier_score``,
+    ``comparable_median_views``, ``comparable_count`` (``n``), and matching ``comparable_video_ids``.
+    """
+    if isinstance(views, bool) or float(views) < 0:
+        raise ValueError("views must be non-negative")
+    dims = _resolve_comparable_dims(
+        {
+            "format": format_name,
+            "age_days": age_days,
+            "age_bucket": age_bucket_label,
+            "channel_subscribers": channel_subscribers,
+            "channel_scale": channel_scale_label,
+        },
+        age_buckets=age_buckets,
+        scale_bands=scale_bands,
+    )
+    if dims is None:
+        raise ValueError(
+            "candidate must provide format, age_days or age_bucket, and channel_subscribers or channel_scale"
+        )
+    target_fmt, target_age, target_scale = dims
+
+    seen_ids: set[str] = set()
+    matching_views: list[float] = []
+    matching_ids: list[str] = []
+    for raw in comparable_videos:
+        if not isinstance(raw, Mapping):
+            continue
+        vid = raw.get("video_id")
+        if not isinstance(vid, str) or not vid.strip():
+            continue
+        vid_clean = vid.strip()
+        if exclude_video_id is not None and vid_clean == exclude_video_id:
+            continue
+        if vid_clean in seen_ids:
+            continue
+        comp_views = parse_views(raw.get("views"))
+        if comp_views is None or comp_views < 0:
+            continue
+        comp_dims = _resolve_comparable_dims(raw, age_buckets=age_buckets, scale_bands=scale_bands)
+        if comp_dims != (target_fmt, target_age, target_scale):
+            continue
+        seen_ids.add(vid_clean)
+        matching_views.append(float(comp_views))
+        matching_ids.append(vid_clean)
+
+    count = len(matching_views)
+    med = float(statistics.median(matching_views)) if matching_views else None
+    score = round(float(views) / med, 4) if med is not None and med > 0.0 else None
+    pct = percentile_rank(float(views), matching_views) if matching_views else None
+    return {
+        "format": format_name.strip(),
+        "age_bucket": target_age,
+        "channel_scale": target_scale,
+        "comparable_count": count,
+        "comparable_median_views": round(med, 2) if med is not None else None,
+        "outlier_score": score,
+        "percentile": pct,
+        "comparable_video_ids": tuple(matching_ids),
+    }
 
 
 def cohort_baseline(

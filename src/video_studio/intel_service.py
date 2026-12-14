@@ -22,13 +22,33 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
+from fastapi import HTTPException
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from video_studio.config import Settings
 from video_studio.db import ChannelProfile, ChannelProfileVersion, Tenant, utcnow
+from video_studio.intel import niche_research, topic_demand
 from video_studio.intel.niche_research import blocked_topics, load_used_topics
+from video_studio.intel.opportunities import (
+    ComparableVideo,
+    FormatCostEnvelope,
+    OfflineOpportunityProvider,
+    OpportunityCandidateInput,
+    OpportunityProviderKind,
+    OpportunityReport,
+    ProductionMode,
+    delete_format_envelope,
+    delete_opportunity_report,
+    load_all_format_envelopes,
+    load_format_envelope,
+    load_opportunity_report,
+    normalize_format_key,
+    rank_opportunities,
+    save_format_envelope,
+    save_opportunity_report,
+)
 from video_studio.intel.outliers import (
     OutlierReport,
     ShortsFilter,
@@ -41,7 +61,7 @@ from video_studio.intel.outliers import (
     parse_iso_duration,
     save_outlier_report,
 )
-from video_studio.intel.providers import open_tenant_api_key, seal_tenant_api_key, tenant_intel_dir
+from video_studio.intel.providers import HttpIntelProvider, open_tenant_api_key, seal_tenant_api_key, tenant_intel_dir
 from video_studio.intel.trends import (
     SourceLicense,
     SourceProvider,
@@ -51,6 +71,7 @@ from video_studio.intel.trends import (
     save_trend_report,
     suggest_topics_from_outliers,
 )
+from video_studio.llm_budget import spend_llm_call
 from video_studio.providers.base import ProviderError
 from video_studio.usage import plan_for
 
@@ -58,6 +79,7 @@ _REPORT_TTL = timedelta(days=30)
 _BASELINE_VIDEOS = 30
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _CHAPTER = re.compile(r"(?:(\d{1,3}):)?(\d{1,3}):([0-5]\d)\s+(?:[-–—]\s+)?(.+)", re.ASCII)
+_paid_transport: httpx.BaseTransport | None = None
 
 
 class ResearchError(RuntimeError):
@@ -69,6 +91,10 @@ class ResearchUnavailable(ResearchError):
 
 
 class ResearchNotFound(ResearchError):
+    pass
+
+
+class ResearchInvalid(ResearchError):
     pass
 
 
@@ -99,6 +125,39 @@ class TrendRequest(BaseModel):
     shorts: ShortsFilter = "include"
     max_topics: int = Field(default=10, ge=1, le=50)
     channel_id: UUID | None = None
+
+
+class TopicDemandRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    topics: list[SearchQuery] = Field(min_length=1, max_length=5)
+    geo: str = Field(default=topic_demand.DEFAULT_GEO, pattern=r"^(?:[A-Z]{2}|)$")
+    timeframe: str = Field(default=topic_demand.DEFAULT_TIMEFRAME, pattern=r"^[a-z0-9_]{1,32}$")
+
+
+class NicheRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    niche: SearchQuery
+    seeds: list[SearchQuery] = Field(default_factory=list, max_length=4)
+    forbidden_topics: list[SearchQuery] = Field(default_factory=list, max_length=10)
+    language: str = Field(default="en", pattern=r"^[a-z]{2}(?:-[A-Z]{2})?$")
+
+
+class TopicMeasurement(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    topic: str
+    demand: float
+    slope: float
+    buckets: int
+    granularity: str | None
+    stale: bool
+
+
+class NicheCandidate(BaseModel):
+    topic: str
+    score: float
 
 
 class ReportSummary(BaseModel):
@@ -150,6 +209,37 @@ class ResearchQuota(BaseModel):
     units_reserved: int
     units_left: int | None
     daily_limit: int | None
+
+
+class FormatEnvelopeUpsertRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    programmatic_min_usd: float = Field(ge=0.0)
+    programmatic_max_usd: float = Field(ge=0.0)
+    generative_min_usd: float = Field(ge=0.0)
+    generative_max_usd: float = Field(ge=0.0)
+    preferred_mode: ProductionMode | None = None
+    max_budget_usd: float | None = Field(default=None, gt=0.0)
+
+
+class RankOpportunitiesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidates: list[OpportunityCandidateInput] = Field(min_length=1, max_length=100)
+    comparable_videos: list[ComparableVideo] = Field(default_factory=list, max_length=500)
+    format_envelopes: list[FormatCostEnvelope] = Field(default_factory=list, max_length=50)
+    channel_id: UUID | None = None
+    use_offline_provider: bool = False
+
+
+class OpportunityReportSummary(BaseModel):
+    id: UUID
+    created_at: datetime
+    channel_id: UUID | None
+    provider: OpportunityProviderKind
+    input_hash: str
+    ranked_count: int
+    unranked_count: int
 
 
 class _Usage(BaseModel):
@@ -553,3 +643,246 @@ def inspect_reference_video(db: Session, settings: Settings, tenant_id: UUID, ur
         )
     except (AttributeError, KeyError, TypeError, ValueError):
         raise ResearchUnavailable("YouTube Data API returned invalid video metadata") from None
+
+
+@contextmanager
+def _paid_provider(db: Session, settings: Settings, tenant_id: UUID, calls: int) -> Iterator[HttpIntelProvider]:
+    try:
+        url = urlsplit(settings.intel_api_base_url.strip())
+    except ValueError:
+        raise ResearchUnavailable("Paid intel is not available on this server") from None
+    if (
+        settings.intel_provider != "http"
+        or not settings.intel_api_key.strip()
+        or url.scheme != "https"
+        or not url.hostname
+        or url.username is not None
+        or url.query
+        or url.fragment
+    ):
+        raise ResearchUnavailable("Paid intel is not available on this server")
+    try:
+        sealed = seal_tenant_api_key(tenant_id, settings.intel_api_key, settings=settings)
+        spend_llm_call(db, tenant_id, "intel", count=calls, settings=settings)
+        with httpx.Client(trust_env=False, transport=_paid_transport) as client:
+            yield HttpIntelProvider(
+                tenant_id=tenant_id,
+                allow_paid=True,
+                paid_suggest=True,
+                sealed_api_key=sealed,
+                api_base_url=settings.intel_api_base_url,
+                settings=settings,
+                client=client,
+                timeout_s=10.0,
+            )
+    except HTTPException as exc:
+        if exc.status_code != 429:
+            raise
+        raise ResearchUnavailable(
+            "Paid intel is not available on this server for this account's remaining budget"
+        ) from None
+    except (ProviderError, ArithmeticError, ValueError):
+        raise ResearchUnavailable("The paid intel provider could not complete this request") from None
+
+
+def _redact_intel_text(settings: Settings, text: str) -> str:
+    return text.replace(settings.intel_api_key.strip(), "[redacted]")[:200]
+
+
+def measure_topic_demand(
+    db: Session, settings: Settings, tenant_id: UUID, request: TopicDemandRequest
+) -> list[TopicMeasurement]:
+    topics = list(dict.fromkeys(request.topics))
+    with _paid_provider(db, settings, tenant_id, len(topics)) as provider:
+        measurements, _ = topic_demand.measure_topics(
+            topics, provider=provider, geo=request.geo, timeframe=request.timeframe
+        )
+        result = []
+        for topic, measured in measurements.items():
+            interval = measured["granularity"]
+            measured["granularity"] = _redact_intel_text(settings, interval) if isinstance(interval, str) else None
+            result.append(TopicMeasurement(topic=_redact_intel_text(settings, topic), **measured))
+        return result
+
+
+def research_niche(db: Session, settings: Settings, tenant_id: UUID, request: NicheRequest) -> list[NicheCandidate]:
+    channel = {
+        "channel": {"niche": request.niche},
+        "content": {"topic_themes": request.seeds, "forbidden_topics": request.forbidden_topics},
+    }
+    with _paid_provider(db, settings, tenant_id, len(set([request.niche, *request.seeds]))) as provider:
+        ranked = niche_research.research_niche(channel, provider=provider, lang=request.language)
+        return [NicheCandidate(topic=_redact_intel_text(settings, topic), score=score) for topic, score in ranked[:10]]
+
+
+# ---------------------------------------------------------------------------
+# Format cost envelopes & opportunity ranking (VS-15-008)
+# ---------------------------------------------------------------------------
+
+
+def _validated_format_name(raw_name: str) -> str:
+    cleaned = (raw_name or "").strip()
+    if not cleaned or len(cleaned) > 120 or not any(ch.isalnum() for ch in cleaned):
+        raise ResearchInvalid("format_name must be 1-120 characters and contain at least one alphanumeric character")
+    if "/" in cleaned or "\\" in cleaned or ".." in cleaned:
+        raise ResearchInvalid("format_name contains invalid path characters")
+    return cleaned
+
+
+def upsert_format_envelope(
+    settings: Settings,
+    tenant_id: UUID,
+    format_name: str,
+    request: FormatEnvelopeUpsertRequest,
+) -> FormatCostEnvelope:
+    """Create or update a tenant-scoped format cost envelope."""
+    clean_format = _validated_format_name(format_name)
+    try:
+        envelope = FormatCostEnvelope(
+            format=clean_format,
+            programmatic_min_usd=request.programmatic_min_usd,
+            programmatic_max_usd=request.programmatic_max_usd,
+            generative_min_usd=request.generative_min_usd,
+            generative_max_usd=request.generative_max_usd,
+            preferred_mode=request.preferred_mode,
+            max_budget_usd=request.max_budget_usd,
+            updated_at=utcnow(),
+        )
+    except ValueError as exc:
+        raise ResearchInvalid(str(exc)) from None
+    with _storage():
+        save_format_envelope(Path(settings.data_dir), tenant_id, envelope)
+    return envelope
+
+
+def list_format_envelopes(settings: Settings, tenant_id: UUID) -> list[FormatCostEnvelope]:
+    """List all format cost envelopes declared by ``tenant_id``."""
+    with _storage():
+        envelopes = load_all_format_envelopes(Path(settings.data_dir), tenant_id)
+    return sorted(envelopes.values(), key=lambda env: env.format.lower())
+
+
+def get_format_envelope(settings: Settings, tenant_id: UUID, format_name: str) -> FormatCostEnvelope:
+    """Read one format cost envelope for ``tenant_id``, raising 404 if absent or cross-tenant."""
+    clean_format = _validated_format_name(format_name)
+    with _storage():
+        envelope = load_format_envelope(Path(settings.data_dir), tenant_id, clean_format)
+    if envelope is None:
+        raise ResearchNotFound("Format cost envelope not found")
+    return envelope
+
+
+def remove_format_envelope(settings: Settings, tenant_id: UUID, format_name: str) -> None:
+    """Delete one format cost envelope for ``tenant_id``, raising 404 if absent or cross-tenant."""
+    clean_format = _validated_format_name(format_name)
+    with _storage():
+        existed = delete_format_envelope(Path(settings.data_dir), tenant_id, clean_format)
+    if not existed:
+        raise ResearchNotFound("Format cost envelope not found")
+
+
+def _channel_default_audience(db: Session, tenant_id: UUID, channel_id: UUID | None) -> str | None:
+    if channel_id is None:
+        return None
+    channel = db.scalar(
+        select(ChannelProfile).where(ChannelProfile.id == channel_id, ChannelProfile.tenant_id == tenant_id)
+    )
+    if channel is None:
+        raise ResearchNotFound("Channel profile not found")
+    version_row = db.scalar(
+        select(ChannelProfileVersion).where(
+            ChannelProfileVersion.profile_id == channel.id,
+            ChannelProfileVersion.version == channel.version,
+        )
+    )
+    cfg = version_row.config if version_row is not None and isinstance(version_row.config, dict) else {}
+    audience = cfg.get("audience")
+    if isinstance(audience, str) and audience.strip():
+        return audience.strip()
+    return None
+
+
+def run_opportunity_ranking(
+    db: Session,
+    settings: Settings,
+    tenant_id: UUID,
+    request: RankOpportunitiesRequest,
+) -> OpportunityReport:
+    """Rank opportunity candidates for ``tenant_id`` and persist the tenant-scoped report."""
+    default_audience = _channel_default_audience(db, tenant_id, request.channel_id)
+    with _storage():
+        envelopes = load_all_format_envelopes(Path(settings.data_dir), tenant_id)
+    for inline in request.format_envelopes:
+        envelopes[normalize_format_key(inline.format)] = inline
+
+    provider = OfflineOpportunityProvider() if request.use_offline_provider else None
+    now = utcnow()
+    report = rank_opportunities(
+        request.candidates,
+        format_envelopes=envelopes,
+        comparable_videos=request.comparable_videos,
+        default_audience=default_audience,
+        provider=provider,
+        channel_id=request.channel_id,
+        now=now,
+    )
+    persisted = report.model_copy(update={"id": uuid4(), "created_at": now})
+    with _storage():
+        save_opportunity_report(Path(settings.data_dir), tenant_id, str(persisted.id), persisted)
+    return persisted
+
+
+def _read_opportunity_report(
+    settings: Settings, tenant_id: UUID, report_id: UUID, cutoff: datetime
+) -> OpportunityReport | None:
+    slug = str(report_id)
+    report = load_opportunity_report(Path(settings.data_dir), tenant_id, slug)
+    if report is None or report.id != report_id or report.created_at is None or report.created_at.tzinfo is None:
+        return None
+    if report.created_at < cutoff:
+        delete_opportunity_report(Path(settings.data_dir), tenant_id, slug)
+        return None
+    return report
+
+
+def get_opportunity_report(settings: Settings, tenant_id: UUID, report_id: UUID) -> OpportunityReport:
+    with _storage():
+        report = _read_opportunity_report(settings, tenant_id, report_id, utcnow() - _REPORT_TTL)
+    if report is None:
+        raise ResearchNotFound("Opportunity report not found")
+    return report
+
+
+def list_opportunity_reports(settings: Settings, tenant_id: UUID) -> list[OpportunityReportSummary]:
+    cutoff = utcnow() - _REPORT_TTL
+    summaries: list[OpportunityReportSummary] = []
+    with _storage():
+        root = tenant_intel_dir(Path(settings.data_dir), tenant_id, "opportunities")
+        for path in root.glob("*"):
+            try:
+                report_id = UUID(path.name)
+            except ValueError:
+                continue
+            if (
+                report := _read_opportunity_report(settings, tenant_id, report_id, cutoff)
+            ) and report.created_at is not None:
+                summaries.append(
+                    OpportunityReportSummary(
+                        id=report_id,
+                        created_at=report.created_at,
+                        channel_id=report.channel_id,
+                        provider=report.provider,
+                        input_hash=report.input_hash,
+                        ranked_count=len(report.ranked),
+                        unranked_count=len(report.unranked),
+                    )
+                )
+    return sorted(summaries, key=lambda item: item.created_at, reverse=True)
+
+
+def remove_opportunity_report(settings: Settings, tenant_id: UUID, report_id: UUID) -> None:
+    with _storage():
+        report = _read_opportunity_report(settings, tenant_id, report_id, utcnow() - _REPORT_TTL)
+        if report is None:
+            raise ResearchNotFound("Opportunity report not found")
+        delete_opportunity_report(Path(settings.data_dir), tenant_id, str(report_id))

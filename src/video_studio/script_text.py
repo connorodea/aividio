@@ -22,6 +22,8 @@ CLAUSE_MARKS = frozenset(",;:、，；：،؛")
 MAX_SCRIPT_CHARS = 5000
 MIN_SCRIPT_CHARS = 20
 MAX_SENTENCES = 40
+LONGFORM_MAX_SCRIPT_CHARS = 40_000
+LONGFORM_MAX_SENTENCES = 400
 MAX_SENTENCE_CHARS = 300
 MAX_BREAK_MS = 5000
 MAX_NOTE_CHARS = 200
@@ -155,11 +157,16 @@ def _segments(scene_text: str, scene: int) -> tuple[list[tuple[str, int]], str]:
     return pieces, note
 
 
-def parse_script(text: str) -> ParsedScript:
+def parse_script(
+    text: str,
+    *,
+    max_chars: int = MAX_SCRIPT_CHARS,
+    max_sentences: int = MAX_SENTENCES,
+) -> ParsedScript:
     """Pure parse of a user script into narration lines, scenes, notes and pauses. ValueError if malformed."""
     stripped = text.replace("\r\n", "\n").replace("\r", "\n").strip()
-    if len(stripped) > MAX_SCRIPT_CHARS:
-        raise ValueError(f"script must have at most {MAX_SCRIPT_CHARS} characters")
+    if len(stripped) > max_chars:
+        raise ValueError(f"script must have at most {max_chars} characters")
     if not split_sentences(_clean(spoken_text(stripped))):
         raise ValueError("script has no sentences")
     lines: list[Line] = []
@@ -191,8 +198,8 @@ def parse_script(text: str) -> ParsedScript:
         raise ValueError(f"script must have at least {MIN_SCRIPT_CHARS} characters")
     if not lines:
         raise ValueError("script has no sentences")
-    if len(lines) > MAX_SENTENCES:
-        raise ValueError(f"script has {len(lines)} sentences; the limit is {MAX_SENTENCES}")
+    if len(lines) > max_sentences:
+        raise ValueError(f"script has {len(lines)} sentences; the limit is {max_sentences}")
     return ParsedScript(lines=lines, notes=notes, lead_ms=lead_ms)
 
 
@@ -204,9 +211,14 @@ def spoken_text(text: str) -> str:
     return " ".join(re.sub(r"<break\b[^<>]*>", " ", no_notes, flags=re.IGNORECASE).split())
 
 
-def validate_script(text: str) -> list[str]:
+def validate_script(
+    text: str,
+    *,
+    max_chars: int = MAX_SCRIPT_CHARS,
+    max_sentences: int = MAX_SENTENCES,
+) -> list[str]:
     """The narration lines of a user script, or ValueError with a message fit for an API client."""
-    return parse_script(text).sentences
+    return parse_script(text, max_chars=max_chars, max_sentences=max_sentences).sentences
 
 
 class CustomScriptProvider:
@@ -215,12 +227,20 @@ class CustomScriptProvider:
 
     name = "custom"
 
-    def __init__(self, text: str) -> None:
+    def __init__(
+        self,
+        text: str,
+        *,
+        max_chars: int = MAX_SCRIPT_CHARS,
+        max_sentences: int = MAX_SENTENCES,
+    ) -> None:
         self._text = text
+        self._max_chars = max_chars
+        self._max_sentences = max_sentences
 
     def generate(self, topic: str, style: str | None = None) -> Script:
         try:
-            parsed = parse_script(self._text)
+            parsed = parse_script(self._text, max_chars=self._max_chars, max_sentences=self._max_sentences)
         except ValueError as exc:
             raise ProviderError(str(exc), retryable=False) from exc
         title = " ".join(topic.split())[:120] or parsed.sentences[0][:120]

@@ -14,7 +14,7 @@ const HELP: Record<string, string> = {
   "API unreachable": "The server did not answer. It may be restarting; try again in a minute.",
 };
 
-type Mode = "email" | "key" | "reset";
+type Mode = "magic" | "key";
 
 function resolvePostLoginDestination(active: boolean): string {
   if (!active) return "/pricing";
@@ -43,32 +43,35 @@ function resolvePostLoginDestination(active: boolean): string {
 }
 
 export default function LoginPage() {
-  const [mode, setMode] = useState<Mode>("email");
+  const [mode, setMode] = useState<Mode>("magic");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [key, setKey] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState(false);
 
-  async function submitEmail(e: React.FormEvent) {
+  async function submitMagicLink(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const res = await fetch("/api/auth/login", {
+      const res = await fetch("/api/auth/magic-link/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: email.trim() }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(typeof body.error === "string" ? body.error : "login failed");
+        setError(typeof body.error === "string" ? body.error : "could not send sign-in link");
         return;
       }
-      window.location.assign(resolvePostLoginDestination(body.active !== false));
+      setNotice(
+        typeof body.detail === "string"
+          ? body.detail
+          : "If an account exists for that email, a one-click sign-in link is on its way.",
+      );
     } catch {
       setError("API unreachable");
     } finally {
@@ -100,47 +103,17 @@ export default function LoginPage() {
     }
   }
 
-  async function submitReset(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/auth/password-reset", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(typeof body.error === "string" ? body.error : "could not request reset");
-        return;
-      }
-      setNotice(
-        typeof body.detail === "string"
-          ? body.detail
-          : "If an account exists for that email, a password reset link has been sent.",
-      );
-    } catch {
-      setError("API unreachable");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <AuthFrame>
       <div className="w-full max-w-sm space-y-6">
         <div>
           <h1 className="font-display text-[28px] font-semibold leading-tight tracking-[-0.02em]">
-            {mode === "reset" ? "Reset password" : "Sign in to Video Studio"}
+            Sign in to AIVIDIO
           </h1>
           <p className="mt-2 text-[15px] text-muted">
-            {mode === "email"
-              ? "Sign in with your account email and password."
-              : mode === "key"
-                ? "Paste an API key for agent or CLI workspace access. It stays in this browser only."
-                : "Enter your account email and we will send a password reset link."}
+            {mode === "magic"
+              ? "Enter the email you paid with and we will send a one-click sign-in link. No password needed."
+              : "Paste an API key for agent or CLI workspace access. It stays in this browser only."}
           </p>
         </div>
 
@@ -148,17 +121,17 @@ export default function LoginPage() {
           <button
             type="button"
             role="tab"
-            aria-selected={mode !== "key"}
+            aria-selected={mode === "magic"}
             onClick={() => {
-              setMode("email");
+              setMode("magic");
               setError(null);
               setNotice(null);
             }}
             className={`h-9 rounded-lg text-sm font-medium transition-colors ${
-              mode !== "key" ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink"
+              mode === "magic" ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink"
             }`}
           >
-            Email
+            Magic link
           </button>
           <button
             type="button"
@@ -177,8 +150,8 @@ export default function LoginPage() {
           </button>
         </div>
 
-        {mode === "email" ? (
-          <form onSubmit={submitEmail} className="space-y-4">
+        {mode === "magic" ? (
+          <form onSubmit={submitMagicLink} className="space-y-4">
             <div>
               <label htmlFor="login-email" className="block text-sm font-medium">
                 Email
@@ -195,34 +168,6 @@ export default function LoginPage() {
                 className={`${input} mt-2 h-11`}
               />
             </div>
-            <div>
-              <div className="flex items-center justify-between">
-                <label htmlFor="login-password" className="block text-sm font-medium">
-                  Password
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("reset");
-                    setError(null);
-                    setNotice(null);
-                  }}
-                  className="text-xs font-medium text-muted underline underline-offset-4 hover:text-ink"
-                >
-                  Forgot password?
-                </button>
-              </div>
-              <input
-                id="login-password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className={`${input} mt-2 h-11`}
-              />
-            </div>
 
             {error ? (
               <div id="login-error" role="alert" className="flex gap-3 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">
@@ -231,53 +176,15 @@ export default function LoginPage() {
               </div>
             ) : null}
 
-            <button type="submit" disabled={busy || !email.trim() || !password} className={`${button.primary} w-full`}>
-              {busy ? "Signing in…" : "Sign in"}
-            </button>
-          </form>
-        ) : mode === "reset" ? (
-          <form onSubmit={submitReset} className="space-y-4">
-            <div>
-              <label htmlFor="reset-email" className="block text-sm font-medium">
-                Email
-              </label>
-              <input
-                id="reset-email"
-                type="email"
-                autoComplete="email"
-                required
-                autoFocus
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@company.com"
-                className={`${input} mt-2 h-11`}
-              />
-            </div>
-            {error ? (
-              <div role="alert" className="flex gap-3 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">
-                <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
-                <p className="font-semibold">{error}</p>
-              </div>
-            ) : null}
             {notice ? (
               <div role="status" className="flex gap-3 rounded-xl bg-success-soft px-4 py-3 text-sm text-success">
                 <Icon name="check" className="mt-0.5 size-4 shrink-0" />
                 <p>{notice}</p>
               </div>
             ) : null}
+
             <button type="submit" disabled={busy || !email.trim()} className={`${button.primary} w-full`}>
-              {busy ? "Sending…" : "Send reset link"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("email");
-                setError(null);
-                setNotice(null);
-              }}
-              className={`${button.ghost} w-full`}
-            >
-              Back to sign in
+              {busy ? "Sending sign-in link…" : "Email me a sign-in link"}
             </button>
           </form>
         ) : (
@@ -328,9 +235,9 @@ export default function LoginPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
           <span>
-            New here?{" "}
-            <Link href="/signup" className="font-medium text-ink underline underline-offset-4">
-              Create an account
+            New to AIVIDIO?{" "}
+            <Link href="/pricing" className="font-medium text-ink underline underline-offset-4">
+              Get started
             </Link>
           </span>
           <Link href="/pricing" className="font-medium text-ink underline underline-offset-4">

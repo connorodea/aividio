@@ -98,7 +98,13 @@ class ChannelConfig(BaseModel):
     series: list[Series] = Field(default_factory=list, max_length=20)
     # Production defaults copied into each job unless the request sets them (same rules as POST /v1/jobs).
     template: str | None = None
-    voice: str | None = Field(default=None, pattern=r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63})$")
+    voice: str | None = Field(
+        default=None,
+        pattern=(
+            r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+            r"|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+        ),
+    )
     speed: float | None = Field(default=None, ge=0.7, le=1.3, allow_inf_nan=False)
     caption_style: str | None = None
     visual_style: str = Field(default="", max_length=500)

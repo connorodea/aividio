@@ -28,7 +28,7 @@ from video_studio.custom_presets import (
 from video_studio.effects import EffectsSpec
 from video_studio.observability import audit
 from video_studio.templates import Motion
-from video_studio.timeline import CaptionStyle, Xfade
+from video_studio.timeline import Canvas, CaptionStyle, Xfade
 
 router = APIRouter()
 
@@ -40,6 +40,9 @@ class CustomTemplateCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     description: str = Field(min_length=1, max_length=280)
     caption_style: CaptionStyle = Field(default_factory=CaptionStyle)
+    canvas: Canvas | None = None
+    allows_longform: bool = False
+    max_duration_s: int | None = Field(default=None, ge=10, le=7200)
     motion_pattern: list[Motion] = Field(default_factory=lambda: ["zoom_in"], min_length=1, max_length=4)
     words_per_caption: int = Field(default=4, ge=2, le=6)
     tts_words_per_minute: int = Field(default=165, ge=130, le=200)
@@ -55,6 +58,9 @@ class CustomTemplateUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
     description: str | None = Field(default=None, min_length=1, max_length=280)
     caption_style: dict[str, Any] | None = None
+    canvas: Canvas | None = None
+    allows_longform: bool | None = None
+    max_duration_s: int | None = Field(default=None, ge=10, le=7200)
     motion_pattern: list[Motion] | None = Field(default=None, min_length=1, max_length=4)
     words_per_caption: int | None = Field(default=None, ge=2, le=6)
     tts_words_per_minute: int | None = Field(default=None, ge=130, le=200)
@@ -77,7 +83,10 @@ def create_custom_template(body: CustomTemplateCreate, tenant_id: TenantId) -> d
     """Create a tenant-owned custom video template and render its deterministic PNG preview frame."""
     store = store_for_settings(get_settings())
     try:
-        entry = store.create_custom_template(str(tenant_id), body.model_dump(mode="json"))
+        payload = body.model_dump(mode="json")
+        if payload.get("canvas") is None:
+            payload.pop("canvas", None)
+        entry = store.create_custom_template(str(tenant_id), payload)
     except CustomTemplateConflictError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, "a custom template with this id already exists") from exc
     except CustomPresetNotFoundError as exc:

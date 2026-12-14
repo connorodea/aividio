@@ -20,7 +20,7 @@ from video_studio.observability import audit
 from video_studio.quotas import billing_period_start, check_llm_calls
 from video_studio.usage import plan_for
 
-LlmKind = Literal["script", "research"]
+LlmKind = Literal["script", "research", "intel"]
 
 
 def monthly_llm_calls(settings: Settings, plan_name: str) -> int:
@@ -33,13 +33,21 @@ def monthly_llm_calls(settings: Settings, plan_name: str) -> int:
     return budgets.get(plan_name, settings.llm_calls_free_monthly)
 
 
-def spend_llm_call(db: Session, tenant_id: uuid.UUID, kind: LlmKind, now: datetime | None = None) -> None:
-    """Admit one paid LLM call for the tenant, or answer 429 with Retry-After. Nothing is called on refusal.
+def spend_llm_call(
+    db: Session,
+    tenant_id: uuid.UUID,
+    kind: LlmKind,
+    now: datetime | None = None,
+    *,
+    count: int = 1,
+    settings: Settings | None = None,
+) -> None:
+    """Admit paid calls for the tenant, or answer 429 with Retry-After. Nothing is called on refusal.
 
-    On admission the call is recorded and committed, so it counts whether or not the provider then succeeds.
+    The full batch is recorded and committed before the first call, including when the provider fails.
     """
     now = now or utcnow()
-    settings = get_settings()
+    settings = settings or get_settings()
     tenant = db.execute(select(Tenant).where(Tenant.id == tenant_id).with_for_update()).scalar_one()
     anchor = tenant.created_at.day
     start = billing_period_start(now, anchor)
@@ -50,7 +58,7 @@ def spend_llm_call(db: Session, tenant_id: uuid.UUID, kind: LlmKind, now: dateti
         .where(LlmCall.tenant_id == tenant_id, LlmCall.created_at >= period_start)
     )
     limit = monthly_llm_calls(settings, plan_for(tenant).name)
-    decision = check_llm_calls(limit, int(used or 0), start, now, anchor_day=anchor)
+    decision = check_llm_calls(limit, int(used or 0) + count - 1, start, now, anchor_day=anchor)
     if not decision.allowed:
         db.rollback()  # release the tenant row lock before answering
         audit("llm_budget_exhausted", kind=kind)
@@ -69,5 +77,5 @@ def spend_llm_call(db: Session, tenant_id: uuid.UUID, kind: LlmKind, now: dateti
         now=now,
         rollback_on_deny=True,
     )
-    db.add(LlmCall(tenant_id=tenant_id, kind=kind, created_at=now))
+    db.add_all(LlmCall(tenant_id=tenant_id, kind=kind, created_at=now) for _ in range(count))
     db.commit()

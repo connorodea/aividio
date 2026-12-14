@@ -1,0 +1,10 @@
+{
+ "method": "GET",
+ "url": "https://api.crossref.org/works",
+ "params": {
+  "query": "Zeigarnik effect",
+  "rows": "4"
+ },
+ "status": 200,
+ "body": "{\"message\": {\"items\": [{\"DOI\": \"10.1037/a0022274\", \"title\": [\"Consider It Done! Plan Making Can Eliminate the Cognitive Effects of Unfulfilled Goals\"], \"type\": \"journal-article\", \"published-print\": {\"date-parts\": [[2011]]}, \"author\": [{\"given\": \"E. J.\", \"family\": \"Masicampo\"}, {\"given\": \"Roy F.\", \"family\": \"Baumeister\"}], \"container-title\": [\"Journal of Personality and Social Psychology\"], \"abstract\": \"<p>Unfulfilled goals caused intrusive thoughts during unrelated tasks, but writing down a concrete plan eliminated the cognitive interference.</p>\"}]}}"
+}

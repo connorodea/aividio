@@ -20,7 +20,7 @@ from video_studio.config import Settings
 from video_studio.effects import load_library, plan_effects
 from video_studio.providers.base import MediaProvider, MediaResult, ProviderError, Script, ScriptProvider, TTSProvider
 from video_studio.providers.budget import FallbackMediaProvider
-from video_studio.render import RenderError, render, verify_output
+from video_studio.render import RenderCancelled, RenderError, render, verify_output
 from video_studio.templates import DEFAULT_TEMPLATE, Look, Template, get_template, resolve_look
 from video_studio.timeline import (
     Asset,
@@ -44,7 +44,18 @@ if TYPE_CHECKING:
 
 TAIL_MS = 600
 # narration.json keys copied into the timeline's narration asset provenance.
-NARRATOR_KEYS = ("engine", "voice", "speed", "source", "license", "upload_id")
+NARRATOR_KEYS = (
+    "engine",
+    "voice",
+    "speed",
+    "source",
+    "license",
+    "upload_id",
+    "model_id",
+    "ai_generated",
+    "watermark_id",
+    "consent_attestation_sha256",
+)
 # Media providers that mean "AI visuals"; both use Replicate first when its token is set (see Settings).
 AI_MEDIA_PROVIDERS = ("replicate", "fal", "openrouter_image")
 # A job's visuals (POST /v1/jobs "visuals"): paid AI images/clips, or free stock (Pexels/Pixabay, else procedural).
@@ -240,6 +251,11 @@ def tts_provenance(tts: TTSProvider) -> dict:
     speed = getattr(tts, "speed", None)
     if isinstance(speed, int | float) and not isinstance(speed, bool):
         info["speed"] = float(speed)
+    extra = getattr(tts, "provenance_extra", None)
+    if isinstance(extra, dict):
+        for k, v in extra.items():
+            if v is not None:
+                info[k] = v
     return info
 
 
@@ -940,31 +956,55 @@ def _refuse_unchecked_voiceover(s: Script, settings: Settings) -> None:
         )
 
 
-def _research(topic: str, research_path: Path, researcher: "Researcher", note: Callable[[str], None]):
+def _research(
+    topic: str,
+    research_path: Path,
+    researcher: "Researcher",
+    note: Callable[[str], None],
+    *,
+    domain: str | None = None,
+    extra_sources: tuple = (),
+):
     """Decide whether the topic needs research and, if so, build and store the fact sheet."""
     budget = researcher.budget()
     note("identifying subject")
-    decision = researcher.decide(topic, budget)
+    decision = researcher.decide(topic, budget, domain=domain)  # type: ignore[arg-type]
     if not decision.active:
         return None, budget
     note("fetching evidence")
-    sheet = researcher.fact_sheet(topic, decision.entities, budget)
+    sheet = researcher.fact_sheet(
+        topic,
+        decision.entities,
+        budget,
+        domain=domain,  # type: ignore[arg-type]
+        extra_sources=extra_sources,
+    )
     _write_json(research_path, sheet.model_dump(mode="json"))
     return sheet, budget
 
 
-def _researched_script(topic, job_dir: Path, sheet, researcher: "Researcher", budget, provider: str) -> None:
+def _researched_script(
+    topic,
+    job_dir: Path,
+    sheet,
+    researcher: "Researcher",
+    budget,
+    provider: str,
+    *,
+    outline=None,
+    rubric_threshold: float | None = None,
+) -> None:
     from video_studio.research import GuardrailBlocked
     from video_studio.research.script import script_json
 
     budget = budget or researcher.budget(sheet.usage)
     try:
-        result = researcher.script(topic, sheet, budget)
+        result = researcher.script(topic, sheet, budget, outline=outline, rubric_threshold=rubric_threshold)
     except GuardrailBlocked as exc:
         _write_json(job_dir / "verification.json", {**exc.report, "usage": budget.report()})
         raise
     _write_json(job_dir / "verification.json", {**result.report, "usage": budget.report()})
-    _write_json(job_dir / "script.json", script_json(result.script, provider))
+    _write_json(job_dir / "script.json", script_json(result.script, provider, sheet=sheet))
 
 
 def _with_research_cards(tl: Timeline, job_dir: Path, sheet, title: str, claim_ids: list[list[str]]) -> Timeline:
@@ -972,17 +1012,25 @@ def _with_research_cards(tl: Timeline, job_dir: Path, sheet, title: str, claim_i
 
     sources = cited_sources(sheet, claim_ids)
     (job_dir / "description.txt").write_text(description(title, sheet, sources))
-    return add_research_cards(tl, sources)
+    return add_research_cards(tl, sources, domain=sheet.domain)
 
 
 def _check_truncated(sheet, sentences: list[str], claim_ids: list[list[str]]) -> None:
-    """A plan-length cut must not drop what the guardrails required (e.g. the regulatory sentence)."""
+    """A plan-length cut must not drop what the guardrails required (e.g. the regulatory sentence or attribution)."""
     from video_studio.research.rules import check_script
 
-    problems = check_script(list(zip(sentences, claim_ids, strict=True)), sheet.claim_map(), sheet.required_claims())
+    attributions = {c.id: sheet.claim_attribution(c.id) for c in sheet.claims}
+    problems = check_script(
+        list(zip(sentences, claim_ids, strict=True)),
+        sheet.claim_map(),
+        sheet.required_claims(),
+        domain=sheet.domain,
+        claim_attributions=attributions,
+    )
     if problems:
+        kind_label = "medical" if sheet.domain == "medical" else "researched"
         raise ProviderError(
-            "This medical video does not fit your plan's maximum length without dropping required information "
+            f"This {kind_label} video does not fit your plan's maximum length without dropping required information "
             f"({problems[0].describe()}). Try a narrower topic or a plan with longer videos.",
             retryable=False,
         )
@@ -1208,6 +1256,10 @@ def run_pipeline(
     speaker_tts_factory: Callable[[str, float], TTSProvider] | None = None,
     character_id: object | None = None,
     character_identity_hash: str | None = None,
+    research_outline: dict | None = None,
+    extra_research_sources: tuple = (),
+    research_domain: str | None = None,
+    research_rubric_threshold: float | None = None,
 ) -> dict:
     """Run (or resume) every stage. `seed` picks this job's effects; it defaults to the job directory name
     (the job id), so a job keeps its look across retries while different jobs vary. `look` holds the job's
@@ -1265,7 +1317,14 @@ def run_pipeline(
         and providers.script.name != "custom"
         and voiceover is None
     ):
-        sheet, budget = _research(topic, research_path, providers.research, lambda d: report("research", 0.5, d))
+        sheet, budget = _research(
+            topic,
+            research_path,
+            providers.research,
+            lambda d: report("research", 0.5, d),
+            domain=research_domain,
+            extra_sources=tuple(extra_research_sources or ()),
+        )
 
     checkpoint("script")
     if not script_path.exists() and voiceover is not None:
@@ -1277,7 +1336,21 @@ def run_pipeline(
         _write_json(script_path, {**asdict(s), "provider": "voiceover", "spans": vo_spans})
     elif not script_path.exists():
         if sheet is not None and providers.research is not None:
-            _researched_script(topic, job_dir, sheet, providers.research, budget, providers.script.name)
+            parsed_outline = None
+            if research_outline is not None:
+                from video_studio.research.rubric import ReferenceOutline
+
+                parsed_outline = ReferenceOutline.model_validate(research_outline)
+            _researched_script(
+                topic,
+                job_dir,
+                sheet,
+                providers.research,
+                budget,
+                providers.script.name,
+                outline=parsed_outline,
+                rubric_threshold=research_rubric_threshold,
+            )
         else:
             s = providers.script.generate(topic)
             _refuse_unchecked_medical(s, providers, settings)
@@ -1312,6 +1385,8 @@ def run_pipeline(
             width, height = (template or get_template(DEFAULT_TEMPLATE)).canvas
             media = []
             for i, query in enumerate(queries):
+                if is_cancelled():
+                    raise Cancelled("media")
                 report("media", i / len(queries), f"visual {i + 1}/{len(queries)}")
                 r = query.fetch(providers.media, i, job_dir / "media", width, height)
                 media.append(
@@ -1371,6 +1446,8 @@ def run_pipeline(
         line_speakers: list[str] = []
         first_wav_params: tuple[int, int, int] | None = None
         for i, s in enumerate(script.sentences):
+            if is_cancelled():
+                raise Cancelled("narration")
             report("narration", i / len(script.sentences), f"line {i + 1}/{len(script.sentences)}")
             line_tts = providers.tts
             spk_id: str | None = None
@@ -1494,15 +1571,19 @@ def run_pipeline(
     if not out.exists():
 
         def render_timeline(tl: Timeline) -> None:
-            render(
-                tl,
-                job_dir,
-                job_dir / "work",
-                out,
-                timeout_s=settings.render_timeout_s,
-                progress=lambda f, d: report("render", f, d),
-                effects_root=_effects_root_for(tl, job_dir, settings),
-            )
+            try:
+                render(
+                    tl,
+                    job_dir,
+                    job_dir / "work",
+                    out,
+                    timeout_s=settings.render_timeout_s,
+                    progress=lambda f, d: report("render", f, d),
+                    effects_root=_effects_root_for(tl, job_dir, settings),
+                    is_cancelled=is_cancelled,
+                )
+            except RenderCancelled as exc:
+                raise Cancelled("render") from exc
 
         try:
             render_timeline(tl)
@@ -1544,8 +1625,17 @@ def run_pipeline(
         summary["loudnorm"] = loudnorm_verify_dict(loudnorm_result)
     summary.update(finish)
     summary.update(
-        {"sha256": _sha256(out), "captions": len(tl.captions()), "scenes": len(tl.visuals()), "title": script.title}
+        {
+            "ok": True,
+            "sha256": _sha256(out),
+            "captions": len(tl.captions()),
+            "scenes": len(tl.visuals()),
+            "title": script.title,
+            "longform": bool(tl.is_landscape or tl.duration_ms > 180_000),
+        }
     )
+    if template is not None:
+        summary["template"] = template.id
     if brand_kit_id is not None:
         summary["brand_kit_id"] = str(brand_kit_id)
     if character_id is not None:

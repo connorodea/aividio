@@ -7,11 +7,14 @@ import { aspectLabel, formatBytes, formatClock, formatDuration, relativeTime } f
 import type { Template } from "@/lib/templates";
 import type { DownloadLinks, Job } from "@/lib/types";
 import { CaptionEditor } from "./CaptionEditor";
+import { JobClips } from "./ClipsList";
 import { DeleteFromServer } from "./DeleteFromServer";
 import { ExportButtons } from "./ExportButtons";
 import { Icon } from "./Icon";
+import { QualityScorecard } from "./QualityScorecard";
 import { QualityGates, StageTimeline, stagesFor } from "./StageTimeline";
 import { TemplateFrame } from "./TemplateFrame";
+import { TranscriptCuts } from "./TranscriptCuts";
 import { TranslateCaptions } from "./TranslateCaptions";
 import { useToast } from "./Toast";
 import { Notice, StatusChip, button, card } from "./ui";
@@ -428,6 +431,21 @@ export function JobDetail({ initial, template }: { initial: Job; template: Templ
                 }}
               />
             </>
+          ) : null}
+
+          {job.status === "succeeded" && !job.purged_at ? (
+            <>
+              <QualityScorecard jobId={job.id} />
+              {job.source_upload_id ? <TranscriptCuts jobId={job.id} /> : null}
+            </>
+          ) : null}
+
+          {job.source_upload_id ? (
+            <JobClips
+              uploadId={job.source_upload_id}
+              currentJobId={job.id}
+              showEmpty={job.kind === "magic_clip"}
+            />
           ) : null}
 
           {job.purged_at ? (

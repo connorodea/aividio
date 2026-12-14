@@ -83,8 +83,29 @@ total cost.
 ## Running it
 
 ```bash
-uv run pytest tests/test_research_*.py                 # offline: recorded fixtures, no live calls
-uv run pytest -m live tests/test_research_live.py      # opt-in, real APIs + OpenRouter, a few cents
+uv run pytest tests/test_research_*.py tests/test_researched_scripts*.py  # offline: recorded fixtures, no live calls
+uv run pytest -m live tests/test_research_live.py                         # opt-in, real APIs + OpenRouter, a few cents
 uv run python scripts/research_live.py "TOPIC" OUT [--record tests/fixtures/research/NAME]
 VS_SCRIPT_PROVIDER=openrouter VS_RESEARCH=on uv run video-studio render "TOPIC" --out DIR
+video-studio researched-scripts generate "Why loss aversion shapes everyday choices" --outline-file outline.json --strict --json
 ```
+
+## General science & psychology researched script mode (VS-15-004)
+
+The same research agent, claim sheet (`FactSheet`), and verifier (`guarded_script`) run on any non-medical science or
+psychology topic when `domain="general"` (or `POST /v1/jobs` with `research_mode: "researched"` or
+`POST /v1/researched-scripts/generate`):
+
+- **Scholarly & general sources**: deterministic OpenAlex + Crossref fetchers plus tenant-stored VS-12-005
+  `ResearchSource` records (`source_from_general_doc`); no openFDA / ClinicalTrials.gov calls and no fake medical
+  disclaimer banner on non-medical videos.
+- **Study, author, and year attribution**: each `Claim` carries `study`, `author`, `year`, and `effect` whenever the
+  cited source gives them, verified and backfilled deterministically from the source metadata; fabricated authors,
+  years, or numbers are dropped.
+- **Zero unsupported claims after one rewrite**: any unsupported claim triggers one rewrite with actionable feedback;
+  if an unsupported claim remains after the rewrite, verification fails with `GuardrailBlocked` (non-retryable,
+  user-facing reason), failing the job and refusing render.
+- **Reference-style structure rubric**: `ReferenceOutline` (or a converted PR `#335` `FormatProfile`) marks chapters
+  where the reference uses a named effect or study; `evaluate_structure_rubric` checks chapter progression, named
+  effect/study placement in those chapters, and source attribution by structured rubric — never by counting words.
+

@@ -54,12 +54,18 @@ def ffmpeg_calls(monkeypatch):
     """Record every ffmpeg argv render() would run, without running ffmpeg."""
     calls: list[list[str]] = []
     monkeypatch.setattr(render, "_ffmpeg", lambda: "ffmpeg")
-    monkeypatch.setattr(render, "_run", lambda cmd, timeout: calls.append(list(cmd)))
 
-    def fake_progress(cmd, timeout, total_s, on_fraction):
+    def fake_run(cmd, timeout):
+        calls.append(list(cmd))
+        out = cmd[-1]
+        if out != "-":
+            Path(out).write_bytes(b"")
+
+    def fake_progress(cmd, timeout, total_s, on_fraction, *, is_cancelled=None):
         calls.append(list(cmd))
         Path(cmd[-1]).write_bytes(b"")
 
+    monkeypatch.setattr(render, "_run", fake_run)
     monkeypatch.setattr(render, "_run_with_progress", fake_progress)
     return calls
 
@@ -158,3 +164,35 @@ def test_the_codec_message_names_every_codec_we_accept(tmp_path, monkeypatch):
         asset_library.validate_clip(clip)
     for codec in ingest.VIDEO_CODECS:
         assert ingest.VIDEO_CODEC_LABELS[codec] in str(err.value)
+
+
+def test_missing_partial_segment_raises_render_error_and_discards_stale_partial(tmp_path, monkeypatch):
+    tl = _timeline(tmp_path, "image", _png(), "bg.png")
+    work = tmp_path / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    stale = work / "seg_000.partial.mp4"
+    stale.write_bytes(b"stale-from-crashed-run")
+
+    monkeypatch.setattr(render, "_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(render, "_run", lambda cmd, timeout: None)
+    monkeypatch.setattr(render, "_run_with_progress", lambda *a, **kw: None)
+
+    with pytest.raises(render.RenderError, match=r"seg_000\.partial\.mp4"):
+        _render(tl, tmp_path)
+    assert not stale.exists()
+    assert not (work / "seg_000.mp4").exists()
+
+
+def test_missing_final_partial_output_raises_render_error_and_discards_stale_partial(tmp_path, monkeypatch):
+    tl = _timeline(tmp_path, "image", _png(), "bg.png")
+    stale_out = tmp_path / "out.partial.mp4"
+    stale_out.write_bytes(b"stale-output")
+
+    monkeypatch.setattr(render, "_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(render, "_run", lambda cmd, timeout: Path(cmd[-1]).write_bytes(b"seg"))
+    monkeypatch.setattr(render, "_run_with_progress", lambda *a, **kw: None)
+
+    with pytest.raises(render.RenderError, match=r"out\.partial\.mp4"):
+        _render(tl, tmp_path)
+    assert not stale_out.exists()
+    assert not (tmp_path / "out.mp4").exists()

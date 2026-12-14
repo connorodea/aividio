@@ -206,6 +206,8 @@ uv run video-studio dlq list                              # dead-letter quaranti
 uv run video-studio exports create <id> --preset portrait45 --fps 60 --gif --greenscreen-captions --json  # multi-format exports: create | files (4:5, 30/60 fps, VTT, GIF, green-screen)
 uv run video-studio motion-graphics templates --json        # animated text/diagram motion-graphics scenes: templates | validate | create | list | show | update | delete | preview | render | download
 uv run video-studio intel trends suggest "woodworking tips" --json  # official-API trend/topic research & outliers: trends | outliers | reference | quota | youtube-key (docs/INTEL.md)
+uv run video-studio longform policy --json                          # long-form 16:9 jobs (orientation & plan limits per docs/DECISIONS.md): policy | templates | validate | create | list | show | cancel | verify | download
+uv run video-studio self-avatars consent-template --json      # custom avatar of yourself (recorded video + recorded consent, deletion on request): consent-template | create | list | show | update | delete | consent | media | render | renders | render-show | provenance | download | render-delete
 uv run video-studio commissioning list                   # video concepts to review and approve (Spectanda)
 uv run video-studio styles                                # video types and AI models; styles show | make-like
 uv run video-studio visual-styles list --json             # per-job visual style presets & fal.ai model tiers: list | tiers | show | create | update | delete
@@ -239,8 +241,11 @@ uv run video-studio channels list                         # channel profiles: li
 uv run video-studio publications list                     # YouTube publications: list | show | create | edit | submit | approve | cancel
 uv run video-studio social accounts list --channel <id>   # TikTok & Instagram Reels publishing: accounts | post (docs/PUBLICATIONS.md)
 uv run video-studio post-analytics stats --json           # post analytics sync (YouTube/TikTok/Instagram) into experiments & stats: stats | show | sync | bind | list-experiment | sync-experiment
+uv run video-studio youtube-analytics summary --json      # job-linked YouTube Analytics v2 ingestion, retention curves & Shorts vs long-form rollups: list | summary | job | show | ingest | definitions
+uv run video-studio retention-timeline list --json        # retention at timeline events with per-format hook windows: definitions | format-specs | map | list | show | job | delete
 uv run video-studio scorecard show <job_id> --json        # quality scorecard & publish gate: show | run | verdict
 uv run video-studio sources list --json                   # approved web/feed research sources, claim verification & originality checks: fetch | list | show | delete | verify-claims | check-originality
+uv run video-studio researched-scripts list --json        # cited researched scripts for general science/psychology topics: generate | rubric | list | show | render | delete
 uv run video-studio illustrated styles --json             # 16:9 illustrated explainers: styles | style | plan | validate | character-check | contact-sheet | render | list | show
 uv run video-studio gallery list --json                   # first-party example gallery & tenant remixes: list | show | poster | video | use | remix
 uv run video-studio style-bible list                      # versioned style bibles: create | list | show | edit | use | delete
@@ -251,6 +256,8 @@ uv run video-studio dub languages                         # multi-language video
 uv run video-studio audio capabilities --json             # audio polish: capabilities | measure | normalize | denoise | waveform | verify | download
 uv run video-studio model3d status                        # 3D modeling: status | eval | shot (Sculta + Three.js camera shots, see docs/3D.md)
 uv run video-studio demo-capture run --seed 42 --json     # repeatable Playwright demo capture: fixture | script | plan-crop | run | list | show | timeline | verify | download
+uv run video-studio avatars stock --json                  # talking AI avatar presenters: stock | providers | custom-* | create | list | show | update | render | disclosure | download | delete
+uv run video-studio voice-studio models --json            # tenant-private voice cloning (self-only with consent), voice design, and voice changer
 uv run video-studio demo                                  # end-to-end product check, PASS/FAIL table
 uv run video-studio render "Why sleep matters" --out var/demo   # one job locally, no API (needs ffmpeg, espeak-ng)
 ```

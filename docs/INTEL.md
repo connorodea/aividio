@@ -164,6 +164,13 @@ If `allow_paid=False`, the credential belongs to a different `tenant_id`, or the
   - Default: `<data_dir>/tenants/<tenant_id>/intel/profiles/profile.json`
   - Named (`profile_id`): `<data_dir>/tenants/<tenant_id>/intel/profiles/<slug>/profile.json`
   - URL staging scratch (cleaned up after extraction): `<data_dir>/tenants/<tenant_id>/intel/scratch/profile_*/`
+- **Template pace targets:** `TemplatePaceTargets` and `derive_template_pace(profile)` / `profile.pace_targets()` compute every template pace target strictly from the measured `ReferenceProfile` with zero pace target constants.
+- **Analysis-only provenance & downloads:** `video_studio.intel.reference_download` (`YtDlpReferenceMediaProvider`, opt-in behind `VS_REFERENCE_DOWNLOADS=true`, strict host allow-list, <=480p, duration/size caps, atomic daily tenant quota, server-wide takedown blocklist, `video_studio.proc.run_bounded` execution, and post-analysis media deletion + 24 h worker sweep) marks derived outputs `reference-analysis-only`, which `Timeline.require_renderable()` and `render.render()` refuse to render.
+- **Surfaces (VS-15-001):**
+  - REST (`src/video_studio/intel_api.py`): `POST/GET /v1/intel/reference-profiles`, `GET/DELETE /v1/intel/reference-profiles/{profile_id}`, `POST/GET /v1/intel/format-profiles`, `GET /v1/intel/format-profiles/{profile_id}`, `POST /v1/intel/topic-demand`, `POST /v1/intel/niche`.
+  - GraphQL (`src/video_studio/gql/intel.py`): `referenceProfiles`, `referenceProfile`, `formatProfiles`, `formatProfile`, `profileReference`, `deleteReferenceProfile`, `analyzeReferenceFormat`, `measureTopicDemand`, `researchNiche`.
+  - CLI (`src/video_studio/cli_intel.py`): `video-studio intel profile <url|file>`, `video-studio intel profiles list|show|delete`, `video-studio intel format-profiles analyze|list|show`, `video-studio intel topic-demand`, `video-studio intel niche`.
+  - MCP (`src/video_studio/mcp_server.py`) & Agent tools (`src/video_studio/agent/tools.py`): `profile_reference`, `list_reference_profiles`, `get_reference_profile`, `delete_reference_profile`, `analyze_reference_format`, `list_format_profiles`, `get_format_profile`, `measure_topic_demand` / `topic_demand`, `research_niche`.
 
 ---
 
@@ -177,3 +184,21 @@ If `allow_paid=False`, the credential belongs to a different `tenant_id`, or the
   - GraphQL (`src/video_studio/gql/intel.py`): `trendReports`, `trendReport`, `outlierReports`, `outlierReport`, `referenceVideo`, `researchQuota`, `researchTrends`, `deleteTrendReport`, `discoverOutliers`, `deleteOutlierReport`.
   - CLI (`src/video_studio/cli_intel.py`): `video-studio intel trends|outliers|reference|quota|youtube-key ... --json`.
   - MCP (`src/video_studio/mcp_server.py`): `research_trends`, `list_trend_reports`, `get_trend_report`, `delete_trend_report`, `discover_outliers`, `list_outlier_reports`, `get_outlier_report`, `delete_outlier_report`, `inspect_reference_video`, `get_research_quota`.
+
+---
+
+## Opportunity Ranker & Format Cost Envelopes (VS-15-008)
+
+- **`video_studio.intel.opportunities`**: Reuses `intel/cohort.py` (`age_bucket`, `channel_scale_bucket`, `comparable_outlier_stats`) and `intel/topic_demand.py` (`seasonality_metrics`, `series_values`, `demand_score`, `trend_slope`) to score and rank candidate video opportunities:
+  - **Outlier score**: `views / median(comparable views)` across comparable videos matching `(format, age_bucket, channel_scale)`. Stores `outlier_score`, `comparable_median_views`, `comparable_count` (`n`), and `comparable_evidence_ids` on every candidate.
+  - **Competition & seasonality**: Computed from stored demand series and comparable-video counts; `OfflineOpportunityProvider` derives synthetic inputs strictly from SHA-256 `input_hash`, yielding identical outputs for identical input hashes.
+  - **Production suitability**: Scores each candidate against its format's declared programmatic and generative cost envelope (`FormatCostEnvelope`). Any candidate whose format declares no cost envelope is left in `unranked` (`reason="format declares no cost envelope"`), never defaulted.
+  - **Strict `RankedOpportunityRecord` schema**: Requires `topic`, `audience`, `original_angle`, `comparable_evidence_ids`, `estimated_effort`, `format`, `confidence` (including `basis`), and `rationale` with `extra="forbid"`.
+- **Tenant-scoped storage:**
+  - Format envelopes: `<data_dir>/tenants/<tenant_id>/intel/format_envelopes/<slug>.json`
+  - Opportunity reports: `<data_dir>/tenants/<tenant_id>/intel/opportunities/<report_id>/opportunities.json` (30-day retention, 404 cross-tenant)
+- **Surfaces:**
+  - REST (`src/video_studio/intel_api.py`): `PUT/GET/DELETE /v1/intel/format-envelopes/{format_name}`, `GET /v1/intel/format-envelopes`, `POST /v1/intel/opportunities/rank`, `GET /v1/intel/opportunities`, `GET/DELETE /v1/intel/opportunities/{report_id}`.
+  - GraphQL (`src/video_studio/gql/intel.py`): `formatEnvelopes`, `formatEnvelope`, `opportunityReports`, `opportunityReport`, `upsertFormatEnvelope`, `deleteFormatEnvelope`, `rankOpportunities`, `deleteOpportunityReport`.
+  - CLI (`src/video_studio/cli_opportunities.py`): `video-studio opportunities envelopes set|list|show|delete`, `video-studio opportunities rank|list|show|delete` (all support `--json`).
+  - MCP (`src/video_studio/mcp_server.py`): `upsert_format_envelope`, `list_format_envelopes`, `get_format_envelope`, `delete_format_envelope`, `rank_opportunities`, `list_opportunity_reports`, `get_opportunity_report`, `delete_opportunity_report`.

@@ -15,6 +15,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "research"
 def agent(system_prompt: str) -> str:
     """Which research agent a system prompt belongs to, so prompt wording can change without re-recording."""
     for key, name in (
+        ("structure rubric evaluator", "rubric"),
         ("fact-checker", "verify"),
         ("research analyst", "synthesis"),
         ("You write narration", "write"),

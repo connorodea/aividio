@@ -55,6 +55,7 @@ file shipped). Feature map: `docs/integrations/MONEYPRINTERTURBO.md`.
 | onnx-community/Kokoro-82M-v1.0-ONNX | Apache-2.0 | `1939ad2a8e41` |
 | Systran/faster-whisper-small | MIT | `536b0662742c` |
 | Systran/faster-whisper-base (multilingual; speech recognition for uploads and voiceovers) | MIT | `ebe41f70d5b6` |
+| Commercial voice cloning/design/changer models (`openvoice-v2` MIT, `qwen3-tts-*` Apache-2.0, `chatterbox-tts` MIT, `kokoro-design` Apache-2.0, `voicebox-*` MIT) | MIT / Apache-2.0 | See `docs/licenses/VOICE_CLONING_MODELS.md` (VS-10-006; non-commercial XTTS/CC-BY-NC blocked server-side) |
 
 ## Runtime binaries and libraries in use
 

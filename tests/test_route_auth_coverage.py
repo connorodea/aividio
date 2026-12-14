@@ -136,6 +136,18 @@ ROUTE_AUTH_ALLOWLIST: dict[tuple[str, str], AllowlistEntry] = {
         mechanism="public_auth",
         rationale="Business-plan OIDC PKCE callback; single-use state, JWKS ID token verification, IP rate-limited.",
     ),
+    ("POST", "/v1/auth/magic-link/request"): AllowlistEntry(
+        mechanism="public_auth",
+        rationale="Passwordless magic sign-in link request; IP+email rate-limited with anti-enumeration 202 response.",
+    ),
+    ("POST", "/v1/auth/welcome/exchange"): AllowlistEntry(
+        mechanism="public_auth",
+        rationale="Post-payment Polar checkout exchange; server-verifies checkout_id with Polar API, IP rate-limited.",
+    ),
+    ("POST", "/v1/billing/public-checkout"): AllowlistEntry(
+        mechanism="public_auth",
+        rationale="Public Polar hosted checkout initiation before account creation; IP rate-limited.",
+    ),
     ("GET", "/openapi.json"): AllowlistEntry(
         mechanism="public_probe",
         rationale="FastAPI OpenAPI schema; public API specification with no tenant data.",
@@ -156,6 +168,10 @@ ROUTE_AUTH_ALLOWLIST: dict[tuple[str, str], AllowlistEntry] = {
     ("POST", "/v1/billing/webhook"): AllowlistEntry(
         mechanism="webhook_hmac",
         rationale="Stripe webhook verified via Stripe-Signature HMAC-SHA256 (VS_STRIPE_WEBHOOK_SECRET).",
+    ),
+    ("POST", "/v1/billing/polar/webhook"): AllowlistEntry(
+        mechanism="webhook_hmac",
+        rationale="Polar webhook verified via Standard Webhooks HMAC-SHA256 (VS_POLAR_WEBHOOK_SECRET).",
     ),
     ("POST", "/v1/fish-agent/webhooks/inbound"): AllowlistEntry(
         mechanism="webhook_hmac",
@@ -185,6 +201,10 @@ ROUTE_AUTH_ALLOWLIST: dict[tuple[str, str], AllowlistEntry] = {
     ("POST", "/v1/auth/invites/accept"): AllowlistEntry(
         mechanism="signed_token",
         rationale="Single-use hashed team invite token consumed atomically; IP rate-limited and creates session.",
+    ),
+    ("POST", "/v1/auth/magic-link/verify"): AllowlistEntry(
+        mechanism="signed_token",
+        rationale="Single-use hashed passwordless magic sign-in token consumed atomically; IP rate-limited.",
     ),
     ("PUT", "/v1/studio/import-uploads/{job_id}/{artifact_id}"): AllowlistEntry(
         mechanism="signed_token",
@@ -239,6 +259,13 @@ WEBHOOK_SIGNATURE_SPECS: dict[tuple[str, str], WebhookSignatureSpec] = {
         signature_header="Stripe-Signature",
         bad_signature="t=1700000000,v1=" + "0" * 64,
         expected_reject_statuses=frozenset({400, 401}),
+    ),
+    ("POST", "/v1/billing/polar/webhook"): WebhookSignatureSpec(
+        secret_attr="polar_webhook_secret",
+        secret_value="polar_whs_route_auth_coverage_secret",
+        signature_header="webhook-signature",
+        bad_signature="v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        expected_reject_statuses=frozenset({401}),
     ),
     ("POST", "/v1/fish-agent/webhooks/inbound"): WebhookSignatureSpec(
         secret_attr="fish_webhook_secret",

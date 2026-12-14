@@ -350,11 +350,19 @@ def rotate_key(tenant_id: TenantId, key_id: uuid.UUID, request: Request, db: DbS
 # Resolved at creation time to the tenant's recommended template (GET /v1/recommendations).
 AUTO_TEMPLATE = "auto"
 
-# A voice id from GET /v1/voices: a Kokoro voice ("bf_emma") or a profile on the tenant's own Voicebox
-# ("voicebox:<profile id>"). Whether it exists is checked per request (see _check_voice).
+# A voice id from GET /v1/voices: a Kokoro voice ("bf_emma"), a profile on the tenant's own Voicebox
+# ("voicebox:<profile id>"), or a tenant-private cloned/designed voice ("custom:<uuid>").
+# Whether it exists is checked per request (see _check_voice).
 VoiceId = Annotated[
     str | None,
-    Field(min_length=4, max_length=80, pattern=r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63})$"),
+    Field(
+        min_length=4,
+        max_length=80,
+        pattern=(
+            r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+            r"|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+        ),
+    ),
 ]
 # Kokoro speed: 1.0 is the voice's natural pace. None keeps the template's pace.
 Speed = Annotated[float | None, Field(ge=0.7, le=1.3, allow_inf_nan=False)]
@@ -434,6 +442,8 @@ class JobCreate(BaseModel):
     logo_corner: Literal["top-left", "top-right", "bottom-left", "bottom-right"] = "top-right"
     music_gain_db: float | None = Field(default=None, ge=-48.0, le=0.0, allow_inf_nan=False)
     music_duck: bool | None = None
+    # Researched script mode (VS-15-004): "researched" forces fact-sheet + citation checks on non-medical topics.
+    research_mode: Literal["auto", "researched"] | None = None
 
     @field_validator("webhook_url")
     @classmethod
@@ -499,6 +509,13 @@ class JobCreate(BaseModel):
             raise ValueError("this transition comes from the effects pack; it needs effects on")
         if self.source_upload_id is not None and self.visuals is not None:
             raise ValueError("visuals apply only to a job made from a topic")
+        if self.research_mode is not None and (
+            self.source_upload_id is not None
+            or self.script is not None
+            or self.voiceover_upload_id is not None
+            or self.source is not None
+        ):
+            raise ValueError("research_mode applies only to a topic job without script, source, or voiceover")
         if self.source_upload_id is not None and (self.visual_style is not None or self.quality_tier is not None):
             raise ValueError("visual_style and quality_tier apply only to a job made from a topic")
         if self.source_upload_id is not None and self.caption_options():
@@ -566,6 +583,7 @@ class JobCreate(BaseModel):
             "visuals": self.visuals,
             "visual_style": self.visual_style,
             "quality_tier": self.quality_tier,
+            "research_mode": self.research_mode,
         }
         return {k: v for k, v in opts.items() if v is not None}
 
@@ -947,6 +965,20 @@ def create_job(
     resolved_tpl_pair = None
     if body.source_upload_id is None:
         resolved_tpl_pair = _resolve_template_obj(db, tenant_id, body.template)
+        _tpl_obj = resolved_tpl_pair[1]
+        if _tpl_obj.allows_longform or _tpl_obj.is_landscape:
+            from video_studio.longform import LongformPlanRestrictionError, validate_template_and_plan_for_longform
+            from video_studio.usage import plan_for
+
+            try:
+                validate_template_and_plan_for_longform(
+                    _tpl_obj,
+                    plan_for(db.get(Tenant, tenant_id), get_settings()),
+                    origin="tenant",
+                    require_longform_template=False,
+                )
+            except LongformPlanRestrictionError as exc:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
     character_snapshot = _resolve_character(tenant_id, body) if body.character_id is not None else None
     _check_voice(db, tenant_id, body.voice)
     style_snapshot = _resolve_job_visual_style_and_tier(db, tenant_id, body)
@@ -1083,6 +1115,20 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
     resolved_tpl_pair = None
     if body.source_upload_id is None:
         resolved_tpl_pair = _resolve_template_obj(db, tenant_id, body.template)
+        _tpl_obj = resolved_tpl_pair[1]
+        if _tpl_obj.allows_longform or _tpl_obj.is_landscape:
+            from video_studio.longform import LongformPlanRestrictionError, validate_template_and_plan_for_longform
+            from video_studio.usage import plan_for
+
+            try:
+                validate_template_and_plan_for_longform(
+                    _tpl_obj,
+                    plan_for(db.get(Tenant, tenant_id), get_settings()),
+                    origin="tenant",
+                    require_longform_template=False,
+                )
+            except LongformPlanRestrictionError as exc:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
     if body.character_id is not None:
         _resolve_character(tenant_id, body)
     _check_voice(db, tenant_id, body.voice)
@@ -1714,10 +1760,15 @@ def _voice_problem(problem: str, voice: str | None) -> HTTPException:
 
 
 def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None) -> None:
-    from video_studio import voicebox
+    from video_studio import voice_cloning, voicebox
     from video_studio.providers.base import ProviderError
     from video_studio.voices import check_choice
 
+    if voice is not None and voice.startswith(voice_cloning.CUSTOM_PREFIX):
+        uid = voice_cloning.custom_voice_uuid(voice)
+        if uid is None or voice_cloning.get_owned_voice(db, tenant_id, uid) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "custom voice not found")
+        return
     try:
         if voice is not None and voice.startswith(voicebox.PREFIX):
             problem = voicebox.check_choice(get_settings(), db, tenant_id, voice)
@@ -1732,9 +1783,9 @@ def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None) -> None:
 @app.get("/v1/voices")
 def list_voices(tenant_id: TenantId, db: DbSession) -> JSONResponse:
     """Kokoro voices installed on this server (empty when it narrates with espeak), then the profiles on the
-    tenant's own Voicebox when one is connected. A Voicebox that cannot be listed is reported in X-Voicebox-Error;
-    the Kokoro voices are still returned."""
-    from video_studio import voicebox
+    tenant's own Voicebox when one is connected, plus this tenant's private custom cloned/designed voices. A Voicebox
+    that cannot be listed is reported in X-Voicebox-Error; the Kokoro and custom voices are still returned."""
+    from video_studio import voice_cloning, voicebox
     from video_studio.providers.base import ProviderError
     from video_studio.voices import installed
 
@@ -1751,6 +1802,7 @@ def list_voices(tenant_id: TenantId, db: DbSession) -> JSONResponse:
         except ProviderError as exc:
             log.info("voicebox profiles unavailable: %s", exc)
             headers["X-Voicebox-Error"] = str(exc)[:300].encode("ascii", "replace").decode()
+    out += [voice_cloning.voice_entry(v) for v in voice_cloning.list_tenant_voices(db, tenant_id)]
     return JSONResponse(out, headers=headers)
 
 
@@ -1759,12 +1811,25 @@ def voice_preview(
     voice_id: Annotated[str, PathParam(max_length=80)], tenant_id: TenantId, db: DbSession
 ) -> FileResponse:
     """A short WAV of the voice reading a sample line. Rendered once per voice, then served from the cache
-    (Voicebox previews are cached per tenant)."""
-    from video_studio import voicebox
+    (Voicebox and custom voice previews are cached per tenant)."""
+    from video_studio import voice_cloning, voicebox
     from video_studio.providers.base import ProviderError
     from video_studio.voices import find, preview
 
     settings = get_settings()
+    if voice_id.startswith(voice_cloning.CUSTOM_PREFIX):
+        uid = voice_cloning.custom_voice_uuid(voice_id)
+        row = voice_cloning.get_owned_voice(db, tenant_id, uid) if uid is not None else None
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "voice not found")
+        try:
+            path = voice_cloning.ensure_voice_preview(settings, row, db=db)
+        except ProviderError as exc:
+            log.warning("custom voice preview %s failed: %s", voice_id, exc)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "voice preview could not be rendered") from exc
+        return FileResponse(
+            path, media_type="audio/wav", filename=f"{row.id}.wav", headers={"Cache-Control": "private, max-age=3600"}
+        )
     if voice_id.startswith(voicebox.PREFIX):
         pid = voicebox.profile_id_of(voice_id)
         conn = voicebox.get_connection(db, tenant_id)
@@ -2746,6 +2811,53 @@ class CheckoutRequest(BaseModel):
         return v
 
 
+class PublicCheckoutRequest(BaseModel):
+    plan: str = "pro"
+    success_path: str | None = Field(default=None, max_length=200)
+    customer_email: str | None = Field(default=None, max_length=320)
+
+    @field_validator("plan")
+    @classmethod
+    def _paid_plan(cls, v: str) -> str:
+        if v not in ("pro", "business"):
+            raise ValueError("plan must be pro or business")
+        return v
+
+    @field_validator("success_path")
+    @classmethod
+    def _relative_path(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if not v.startswith("/") or v.startswith("//") or any(ch in v for ch in ("\r", "\n", "\\", " ")):
+            raise ValueError("return path must be a relative path starting with /")
+        return v
+
+
+def _polar():
+    from video_studio.billing import PolarClient, polar_api_base
+
+    settings = get_settings()
+    token = settings.polar_access_token.strip()
+    if not token:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Polar billing is not configured")
+    if settings.polar_env == "production" and settings.vs_env != "production":
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Polar production environment is not allowed outside production"
+        )
+    return PolarClient(token, base=polar_api_base(settings.polar_env))
+
+
+def _polar_success_url(settings, success_path: str | None) -> str:
+    """Build a Polar checkout success URL that always includes `{CHECKOUT_ID}` for /welcome verification."""
+    if success_path:
+        base = f"{settings.web_origin}{success_path}"
+        if "{CHECKOUT_ID}" in base:
+            return base
+        sep = "&" if "?" in base else "?"
+        return f"{base}{sep}checkout_id={{CHECKOUT_ID}}"
+    return f"{settings.web_origin}/welcome?checkout_id={{CHECKOUT_ID}}"
+
+
 def _stripe():
     from video_studio.billing import StripeClient, stripe_key_is_live
 
@@ -2767,10 +2879,17 @@ def _customer_id(db: Session, tenant: Tenant, stripe) -> str:
 
 @app.get("/v1/billing/plans")
 def billing_plans() -> list[dict]:
-    """Configured subscription plans and their quota limits (no hard-coded dollar amounts)."""
+    """Configured subscription plans and their quota limits (live cached Polar prices, never hard-coded)."""
     from video_studio.billing import billing_plans_catalog
 
-    return billing_plans_catalog(get_settings())
+    s = get_settings()
+    polar_client = None
+    if s.payments_provider == "polar" and s.polar_access_token.strip():
+        try:
+            polar_client = _polar()
+        except HTTPException:
+            polar_client = None
+    return billing_plans_catalog(s, polar_client=polar_client)
 
 
 @app.get("/v1/billing/status")
@@ -2786,10 +2905,12 @@ def billing_status(tenant_id: TenantId, db: DbSession) -> dict:
         "tenant_id": str(tenant.id),
         "name": tenant.name,
         "plan": plan.name,
+        "provider": s.payments_provider,
+        "polar_env": s.polar_env if s.payments_provider == "polar" else None,
         "status": tenant.billing_status,
         "billing_status": tenant.billing_status,
         "active": tenant.billing_status == "active",
-        "has_billing_account": bool(tenant.stripe_customer_id),
+        "has_billing_account": bool(tenant.polar_customer_id or tenant.stripe_customer_id),
         "pricing_url": f"{s.web_origin}/pricing",
         "limits": {
             "monthly_render_seconds": plan.monthly_render_seconds,
@@ -2810,15 +2931,92 @@ def billing_status(tenant_id: TenantId, db: DbSession) -> dict:
     }
 
 
+@app.post("/v1/billing/public-checkout")
+def billing_public_checkout(body: PublicCheckoutRequest, request: Request) -> dict:
+    """Start a Polar hosted checkout without requiring an account form beforehand (IP rate-limited)."""
+    from video_studio.auth import normalize_email
+    from video_studio.auth_api import _enforce_auth_rate_limit
+    from video_studio.billing import BillingError, parse_polar_product_ids
+
+    _enforce_auth_rate_limit(request, "public_checkout")
+    s = get_settings()
+    if s.payments_provider != "polar":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "public checkout requires VS_PAYMENTS_PROVIDER=polar; sign in first for Stripe checkout",
+        )
+    polar = _polar()
+    products = parse_polar_product_ids(s.polar_product_ids)
+    product_id = products.get(body.plan)
+    if not product_id:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, f"Polar product ID for plan {body.plan!r} is not configured"
+        )
+    customer_email: str | None = None
+    if body.customer_email:
+        try:
+            customer_email = normalize_email(body.customer_email)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    success_url = _polar_success_url(s, body.success_path)
+    return_url = f"{s.web_origin}/pricing"
+    try:
+        checkout = polar.create_checkout(
+            product_id,
+            success_url,
+            customer_email=customer_email,
+            metadata={"plan": body.plan},
+            return_url=return_url,
+        )
+    except BillingError as exc:
+        log.warning("polar public checkout refused (HTTP %s): %s", exc.status, exc)
+        raise HTTPException(exc.status, BILLING_REFUSED) from exc
+    url = checkout.get("url")
+    if not isinstance(url, str) or not url:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, BILLING_REFUSED)
+    audit("billing.public_checkout_started", provider="polar", plan=body.plan)
+    return {"url": url, "checkout_id": checkout.get("id"), "provider": "polar"}
+
+
 @app.post("/v1/billing/checkout")
 def billing_checkout(body: CheckoutRequest, tenant_id: TenantId, request: Request, db: DbSession) -> dict:
-    from video_studio.billing import BillingError, resolve_plan_price_id
+    from video_studio.billing import BillingError, parse_polar_product_ids, resolve_plan_price_id
+    from video_studio.db import User
 
     _require_owner_role(request)
 
-    stripe = _stripe()
     tenant = db.get(Tenant, tenant_id)
     s = get_settings()
+    if s.payments_provider == "polar":
+        polar = _polar()
+        products = parse_polar_product_ids(s.polar_product_ids)
+        product_id = products.get(body.plan)
+        if not product_id:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, f"Polar product ID for plan {body.plan!r} is not configured"
+            )
+        owner = db.execute(select(User).where(User.tenant_id == tenant_id).limit(1)).scalar_one_or_none()
+        success_url = _polar_success_url(s, body.success_path)
+        return_url = f"{s.web_origin}{body.cancel_path}" if body.cancel_path else f"{s.web_origin}/pricing"
+        try:
+            checkout = polar.create_checkout(
+                product_id,
+                success_url,
+                customer_email=owner.email if owner is not None else None,
+                metadata={"tenant_id": str(tenant_id), "plan": body.plan},
+                external_customer_id=str(tenant_id),
+                return_url=return_url,
+            )
+        except BillingError as exc:
+            log.warning("polar checkout refused (HTTP %s): %s", exc.status, exc)
+            raise HTTPException(exc.status, BILLING_REFUSED) from exc
+        url = checkout.get("url")
+        if not isinstance(url, str) or not url:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, BILLING_REFUSED)
+        audit("billing.checkout_started", provider="polar", plan=body.plan)
+        return {"url": url, "checkout_id": checkout.get("id"), "provider": "polar"}
+
+    stripe = _stripe()
     success_url = f"{s.web_origin}{body.success_path}" if body.success_path else s.billing_success_url
     cancel_url = f"{s.web_origin}{body.cancel_path}" if body.cancel_path else s.billing_cancel_url
     try:
@@ -2836,7 +3034,7 @@ def billing_checkout(body: CheckoutRequest, tenant_id: TenantId, request: Reques
     except BillingError as exc:
         log.warning("billing checkout refused (HTTP %s): %s", exc.status, exc)  # Stripe's text can repeat the name sent
         raise HTTPException(exc.status, BILLING_REFUSED) from exc
-    audit("billing.checkout_started", plan=body.plan)
+    audit("billing.checkout_started", provider="stripe", plan=body.plan)
     return {"url": url}
 
 
@@ -2846,12 +3044,30 @@ def billing_portal(tenant_id: TenantId, request: Request, db: DbSession) -> dict
 
     _require_owner_role(request)
 
-    stripe = _stripe()
+    s = get_settings()
     tenant = db.get(Tenant, tenant_id)
+    use_polar = s.payments_provider == "polar" or (
+        bool(tenant.polar_customer_id) and not bool(tenant.stripe_customer_id)
+    )
+    if use_polar:
+        polar = _polar()
+        if not tenant.polar_customer_id:
+            raise HTTPException(status.HTTP_409_CONFLICT, "no billing account yet; start a checkout first")
+        try:
+            url = polar.create_customer_portal_session(
+                tenant.polar_customer_id,
+                return_url=f"{s.web_origin}/pricing",
+            )
+            return {"url": url, "provider": "polar"}
+        except BillingError as exc:
+            log.warning("polar portal refused (HTTP %s): %s", exc.status, exc)
+            raise HTTPException(exc.status, BILLING_REFUSED) from exc
+
+    stripe = _stripe()
     if not tenant.stripe_customer_id:
         raise HTTPException(status.HTTP_409_CONFLICT, "no billing account yet; start a checkout first")
     try:
-        return {"url": stripe.create_portal_session(tenant.stripe_customer_id, get_settings().billing_success_url)}
+        return {"url": stripe.create_portal_session(tenant.stripe_customer_id, s.billing_success_url)}
     except BillingError as exc:
         log.warning("billing portal refused (HTTP %s): %s", exc.status, exc)
         raise HTTPException(exc.status, BILLING_REFUSED) from exc
@@ -3113,6 +3329,212 @@ async def billing_webhook(request: Request) -> dict:
     return await run_in_threadpool(_apply_stripe_event, event)
 
 
+def _apply_polar_event(event: dict, webhook_id: str) -> dict:
+    """Apply one verified Polar webhook event atomically and idempotently.
+
+    Handles `order.paid`, `subscription.created|updated|active|canceled|revoked`, and
+    `order.refunded` / `refund.created`. Deduplicates by `(provider='polar', event_id)`
+    in `billing_webhook_events` and raises HTTP 404 on explicit cross-tenant mismatch.
+    """
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from video_studio.auth import provision_polar_account
+    from video_studio.billing import extract_polar_event_info
+    from video_studio.db import BillingWebhookEvent, PolarSubscription, User, session_scope
+
+    settings = get_settings()
+    info = extract_polar_event_info(event, settings=settings)
+    event_type = info["type"]
+    if not webhook_id or not event_type:
+        return {"received": True, "applied": False}
+
+    with session_scope() as db:
+        first = db.execute(
+            pg_insert(BillingWebhookEvent)
+            .values(provider="polar", event_id=webhook_id, event_type=event_type, received_at=utcnow())
+            .on_conflict_do_nothing(index_elements=["provider", "event_id"])
+            .returning(BillingWebhookEvent.event_id)
+        ).scalar_one_or_none()
+        if first is None:
+            return {"received": True, "applied": False, "replayed": True}
+
+        def _resolve_existing_tenant() -> Tenant | None:
+            if info["tenant_id"]:
+                try:
+                    tid = uuid.UUID(info["tenant_id"])
+                except ValueError as exc:
+                    raise HTTPException(status.HTTP_404_NOT_FOUND, "tenant not found") from exc
+                t = db.execute(select(Tenant).where(Tenant.id == tid).with_for_update()).scalar_one_or_none()
+                if t is None:
+                    raise HTTPException(status.HTTP_404_NOT_FOUND, "tenant not found")
+                if info["customer_id"] and t.polar_customer_id and t.polar_customer_id != info["customer_id"]:
+                    raise HTTPException(status.HTTP_404_NOT_FOUND, "tenant not found")
+                return t
+            if info["customer_id"]:
+                t = db.execute(
+                    select(Tenant).where(Tenant.polar_customer_id == info["customer_id"]).with_for_update()
+                ).scalar_one_or_none()
+                if t is not None:
+                    return t
+            if info["customer_email"]:
+                u = db.execute(select(User).where(User.email == info["customer_email"])).scalar_one_or_none()
+                if u is not None:
+                    return db.execute(
+                        select(Tenant).where(Tenant.id == u.tenant_id).with_for_update()
+                    ).scalar_one_or_none()
+            return None
+
+        if event_type == "order.paid":
+            try:
+                tenant, _ = provision_polar_account(
+                    db,
+                    email=info["customer_email"],
+                    name=info["customer_name"],
+                    plan=info["plan"],
+                    polar_customer_id=info["customer_id"],
+                    polar_subscription_id=info["subscription_id"],
+                    tenant_id_hint=info["tenant_id"],
+                    activate=True,
+                )
+            except LookupError as exc:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "tenant not found") from exc
+            if info["subscription_id"]:
+                sub_row = db.get(PolarSubscription, (tenant.id, info["subscription_id"]))
+                if sub_row is None:
+                    db.add(
+                        PolarSubscription(
+                            tenant_id=tenant.id,
+                            id=info["subscription_id"],
+                            last_event_at=info["event_ts"],
+                            terminal=False,
+                        )
+                    )
+                elif not sub_row.terminal:
+                    sub_row.last_event_at = max(sub_row.last_event_at, info["event_ts"])
+            applied_tid, applied_plan = str(tenant.id), tenant.plan
+            audit("billing.polar_order_paid", tenant=applied_tid, plan=applied_plan)
+            return {"received": True, "applied": True, "status": "active", "plan": applied_plan}
+
+        if event_type in ("order.refunded", "refund.created"):
+            tenant = _resolve_existing_tenant()
+            if tenant is None:
+                return {"received": True, "applied": False}
+            if not info["refund_full"]:
+                return {"received": True, "applied": False}
+            tenant.billing_status = "cancelled"
+            tenant.plan = "free"
+            if tenant.polar_subscription_id:
+                sub_row = db.get(PolarSubscription, (tenant.id, tenant.polar_subscription_id))
+                if sub_row is not None:
+                    sub_row.terminal = True
+                    sub_row.last_event_at = max(sub_row.last_event_at, info["event_ts"])
+            refunded_tid = str(tenant.id)
+            audit("billing.polar_refunded", tenant=refunded_tid, event_type=event_type)
+            return {"received": True, "applied": True, "status": "cancelled", "plan": "free"}
+
+        if event_type in (
+            "subscription.created",
+            "subscription.updated",
+            "subscription.active",
+            "subscription.canceled",
+            "subscription.revoked",
+        ):
+            polar_status = info["status"]
+            if event_type == "subscription.active":
+                polar_status = "active"
+            elif event_type in ("subscription.canceled", "subscription.revoked"):
+                polar_status = "canceled"
+
+            is_active = polar_status in ("active", "trialing")
+            is_terminal = polar_status in ("canceled", "revoked", "incomplete_expired")
+            is_past_due = polar_status in ("past_due", "unpaid", "incomplete")
+
+            if is_active:
+                try:
+                    tenant, _ = provision_polar_account(
+                        db,
+                        email=info["customer_email"],
+                        name=info["customer_name"],
+                        plan=info["plan"],
+                        polar_customer_id=info["customer_id"],
+                        polar_subscription_id=info["subscription_id"],
+                        tenant_id_hint=info["tenant_id"],
+                        activate=False,
+                    )
+                except LookupError as exc:
+                    raise HTTPException(status.HTTP_404_NOT_FOUND, "tenant not found") from exc
+            else:
+                tenant = _resolve_existing_tenant()
+                if tenant is None:
+                    return {"received": True, "applied": False}
+
+            sub_id = info["subscription_id"]
+            if sub_id:
+                sub_row = db.get(PolarSubscription, (tenant.id, sub_id))
+                if sub_row is not None:
+                    if sub_row.terminal and not is_terminal:
+                        return {"received": True, "applied": False}
+                    if info["event_ts"] < sub_row.last_event_at:
+                        return {"received": True, "applied": False}
+                    sub_row.last_event_at = max(sub_row.last_event_at, info["event_ts"])
+                    sub_row.terminal = sub_row.terminal or is_terminal
+                else:
+                    db.add(
+                        PolarSubscription(
+                            tenant_id=tenant.id,
+                            id=sub_id,
+                            last_event_at=info["event_ts"],
+                            terminal=is_terminal,
+                        )
+                    )
+
+            if is_active:
+                tenant.billing_status = "active"
+                if info["plan"]:
+                    tenant.plan = info["plan"]
+                if info["customer_id"] and not tenant.polar_customer_id:
+                    tenant.polar_customer_id = info["customer_id"]
+                if sub_id:
+                    tenant.polar_subscription_id = sub_id
+            elif is_past_due:
+                tenant.billing_status = "past_due"
+                if polar_status == "unpaid":
+                    tenant.plan = "free"
+            elif is_terminal:
+                tenant.billing_status = "cancelled"
+                tenant.plan = "free"
+            else:
+                return {"received": True, "applied": False}
+
+            out_status, out_plan, out_tid = tenant.billing_status, tenant.plan, str(tenant.id)
+            audit("billing.polar_subscription", tenant=out_tid, event_type=event_type, status=out_status, plan=out_plan)
+            return {"received": True, "applied": True, "status": out_status, "plan": out_plan}
+
+        return {"received": True, "applied": False}
+
+
+@app.post("/v1/billing/polar/webhook")
+async def billing_polar_webhook(request: Request) -> dict:
+    """Polar Standard Webhooks receiver: verifies HMAC-SHA256 signature and updates tenant entitlements."""
+    from fastapi.concurrency import run_in_threadpool
+
+    from video_studio.billing import BillingError, verify_polar_webhook
+
+    settings = get_settings()
+    secret = settings.polar_webhook_secret.strip()
+    if not secret:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Polar webhook is not configured")
+    payload = await request.body()
+    webhook_id = request.headers.get("webhook-id", "")
+    webhook_ts = request.headers.get("webhook-timestamp", "")
+    webhook_sig = request.headers.get("webhook-signature", "")
+    try:
+        event = verify_polar_webhook(payload, webhook_id, webhook_ts, webhook_sig, secret)
+    except BillingError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return await run_in_threadpool(_apply_polar_event, event, webhook_id.strip())
+
+
 class ExperimentCreate(BaseModel):
     topic: str = Field(min_length=3, max_length=500)
     templates: list[str] = Field(min_length=2, max_length=4)
@@ -3366,8 +3788,12 @@ def purge_job(job_id: uuid.UUID, body: PurgeRequest, tenant_id: TenantId, db: Db
         s = get_settings()
         purge_job_files(s, tenant_id, job_id)
         job.purged_at = utcnow()
+        from video_studio import reference_service
+
         # A verified direct import transfers ownership of the source to its Studio project.
-        if job.source_upload_id is not None and not (job.options or {}).get("_direct_artifact"):
+        if job.kind == reference_service.KIND:
+            reference_service.purge(s, tenant_id, job_id)
+        elif job.source_upload_id is not None and not (job.options or {}).get("_direct_artifact"):
             _purge_source_upload(db, s, tenant_id, job, job.source_upload_id)
         if (voiceover := (job.options or {}).get("voiceover_upload_id")) and job.source_upload_id is None:
             _purge_source_upload(db, s, tenant_id, job, uuid.UUID(voiceover))
@@ -3473,6 +3899,7 @@ from video_studio.asset_api import router as _asset_router  # noqa: E402
 from video_studio.audio_polish_api import router as _audio_polish_router  # noqa: E402
 from video_studio.auth_api import router as _auth_router  # noqa: E402
 from video_studio.automation_api import router as _automation_router  # noqa: E402
+from video_studio.avatars_api import router as _avatars_router  # noqa: E402
 from video_studio.brand_kit_api import router as _brand_kit_router  # noqa: E402
 from video_studio.broll_api import build_router as _broll_router  # noqa: E402
 from video_studio.budget_api import router as _budget_router  # noqa: E402
@@ -3515,6 +3942,7 @@ from video_studio.ingest_transforms import router as _ingest_transforms_router  
 from video_studio.intel_api import router as _intel_router  # noqa: E402
 from video_studio.job_events import build_router as _build_job_events_router  # noqa: E402
 from video_studio.localize_api import build_router as _localize_router  # noqa: E402
+from video_studio.longform_api import router as _longform_router  # noqa: E402
 from video_studio.media_library_api import router as _media_library_router  # noqa: E402
 from video_studio.model3d_api import router as _model3d_router  # noqa: E402
 from video_studio.motion_graphics_api import router as _motion_graphics_router  # noqa: E402
@@ -3527,8 +3955,11 @@ from video_studio.reframe_api import router as _reframe_router  # noqa: E402
 from video_studio.render_spec_api import router as _render_spec_router  # noqa: E402
 from video_studio.render_template_api import router as _render_template_router  # noqa: E402
 from video_studio.research_api import router as _research_router  # noqa: E402
+from video_studio.researched_scripts_api import router as _researched_scripts_router  # noqa: E402
+from video_studio.retention_timeline_api import router as _retention_timeline_router  # noqa: E402
 from video_studio.scene_editor_api import router as _scene_editor_router  # noqa: E402
 from video_studio.scorecard_api import router as _scorecard_router  # noqa: E402
+from video_studio.self_avatars_api import router as _self_avatars_router  # noqa: E402
 from video_studio.serve_api import router as _serve_router  # noqa: E402
 from video_studio.social_api import router as _social_router  # noqa: E402
 from video_studio.spend_api import router as _spend_router  # noqa: E402
@@ -3540,14 +3971,19 @@ from video_studio.tools_api import router as _tools_router  # noqa: E402
 from video_studio.transcript_cuts_api import build_router as _transcript_cuts_router  # noqa: E402
 from video_studio.upload_api import router as _upload_router  # noqa: E402
 from video_studio.visual_styles_api import router as _visual_styles_router  # noqa: E402
+from video_studio.voice_cloning_api import router as _voice_cloning_router  # noqa: E402
 from video_studio.webhook_api import router as _webhook_router  # noqa: E402
+from video_studio.youtube_analytics_api import router as _youtube_analytics_router  # noqa: E402
 
 app.include_router(_upload_router)
 app.include_router(_post_analytics_router)
+app.include_router(_youtube_analytics_router)
+app.include_router(_retention_timeline_router)
 app.include_router(_agent_memory_router)
 app.include_router(_caption_router)
 app.include_router(_clips_router)
 app.include_router(_asset_router)
+app.include_router(_avatars_router)
 app.include_router(_media_library_router)
 app.include_router(_broll_router())
 app.include_router(_gdrive_router)
@@ -3569,8 +4005,10 @@ app.include_router(_channel_router)
 app.include_router(_commissioning_router)
 app.include_router(_preset_router)
 app.include_router(_visual_styles_router)
+app.include_router(_voice_cloning_router)
 app.include_router(_publication_router)
 app.include_router(_research_router)
+app.include_router(_researched_scripts_router)
 app.include_router(_scorecard_router)
 app.include_router(_social_router)
 app.include_router(_direct_upload_router)
@@ -3603,6 +4041,8 @@ app.include_router(_demo_capture_router)
 app.include_router(_gallery_router)
 app.include_router(_intel_router)
 app.include_router(_public_tools_router())
+app.include_router(_longform_router)
+app.include_router(_self_avatars_router)
 
 # Native job representations are already used by Studio clients. The compatibility API has its own base.
 app.add_exception_handler(DescriptHTTPError, descript_http_error)

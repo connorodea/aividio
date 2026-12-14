@@ -707,9 +707,14 @@ def test_v1_route_entitlement_coverage_guard():
         "/v1/auth/invites/accept",
         "/v1/auth/oidc/{slug}/start",
         "/v1/auth/oidc/{slug}/callback",
-        # Public billing catalog and signature-verified Stripe webhook
+        "/v1/auth/magic-link/request",
+        "/v1/auth/magic-link/verify",
+        "/v1/auth/welcome/exchange",
+        # Public billing catalog, public Polar checkout, and signature-verified webhooks
         "/v1/billing/plans",
+        "/v1/billing/public-checkout",
         "/v1/billing/webhook",
+        "/v1/billing/polar/webhook",
         # Short-lived signed media download URL (token is credential; issuing links is gated)
         "/v1/media/{token}",
         # Signed direct upload PUT URL (token is credential; issuing PUT URL is gated)

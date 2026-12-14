@@ -1,24 +1,31 @@
-"""Evidence from public registries, fetched and parsed without any LLM.
+"""Evidence from public registries and scholarly indexes, fetched and parsed without any LLM.
 
-- PubMed E-utilities: esearch -> efetch abstracts. The evidence level of each paper is derived from its
-  publication types and MeSH headings (falling back to wording in the title/abstract when MeSH is not assigned
-  yet), never from a model.
-- ClinicalTrials.gov API v2: registered trials (a registration is not a result; its level says so).
-- openFDA drugsfda + drug label: whether an FDA approval exists for the name, brands, and label indications.
+- PubMed E-utilities: esearch -> efetch abstracts (medical, neuroscience, psychology, biology).
+- ClinicalTrials.gov API v2: registered clinical trials.
+- openFDA drugsfda + drug label: FDA approval status for regulated medical substances.
+- OpenAlex & Crossref: CC0 / public scholarly metadata for general science, psychology, economics, and
+  behavioral research (study title, authors, publication year, venue, DOI, and abstract excerpt).
+- VS-12-005 general sources (`SourceDocument`): tenant-fetched approved web pages and RSS/Atom feeds.
 """
 
 import json
 import re
 import xml.etree.ElementTree as ET  # noqa: S405 - NCBI XML; expat does not resolve external entities
-from typing import Literal
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from video_studio.providers.base import ProviderError
 from video_studio.research.http import CachedHttp
 
+if TYPE_CHECKING:
+    from video_studio.research.general import SourceDocument
+
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 CTGOV = "https://clinicaltrials.gov/api/v2/studies"
+OPENALEX = "https://api.openalex.org/works"
+CROSSREF = "https://api.crossref.org/works"
 MAX_NAME_CHARS = 40
 OPENFDA = "https://api.fda.gov/drug"
 CT_FIELDS = "NCTId,BriefTitle,OverallStatus,StartDate,StudyType,Phase,Condition,BriefSummary,HasResults"
@@ -27,7 +34,12 @@ EvidenceLevel = Literal[
     "human_rct",
     "human_trial",
     "human_observational",
+    "meta_analysis",
     "review",
+    "peer_reviewed",
+    "empirical_study",
+    "primary_source",
+    "editorial",
     "animal",
     "in_vitro",
     "trial_registration",
@@ -38,21 +50,59 @@ EvidenceLevel = Literal[
 LEVEL_RANK: dict[str, int] = {
     "regulatory": 0,
     "human_rct": 1,
-    "human_trial": 2,
-    "human_observational": 3,
-    "review": 4,
-    "trial_registration": 5,
-    "animal": 6,
-    "in_vitro": 7,
-    "unknown": 8,
+    "meta_analysis": 2,
+    "human_trial": 3,
+    "human_observational": 4,
+    "peer_reviewed": 5,
+    "empirical_study": 6,
+    "review": 7,
+    "primary_source": 8,
+    "trial_registration": 9,
+    "editorial": 10,
+    "animal": 11,
+    "in_vitro": 12,
+    "unknown": 13,
 }
 PRECLINICAL = frozenset({"animal", "in_vitro"})
 EXCERPT_CHARS = 1200
 
 
+def _surname(author: str) -> str:
+    """Extract the family/last name from an author string like 'Daniel Kahneman' or 'Kahneman, D.'."""
+    cleaned = " ".join(author.split()).strip(" ,.;")
+    if not cleaned:
+        return ""
+    if "," in cleaned:
+        return cleaned.split(",", 1)[0].strip()
+    parts = cleaned.split()
+    return parts[-1].strip(" ,.;") if parts else ""
+
+
+def format_short_authors(authors: Sequence[str]) -> str | None:
+    """Concise citation author string: 'Zeigarnik', 'Kahneman & Tversky', or 'Baumeister et al.'."""
+    surnames = [s for s in (_surname(a) for a in authors) if s]
+    if not surnames:
+        return None
+    if len(surnames) == 1:
+        return surnames[0]
+    if len(surnames) == 2:
+        return f"{surnames[0]} & {surnames[1]}"
+    return f"{surnames[0]} et al."
+
+
 class Source(BaseModel):
-    id: str  # "PMID:123", "NCT01234567", "FDA:NDA213051", "FDA-LABEL:<set id>", "FDA-SEARCH:<name>"
-    kind: Literal["pubmed", "trial", "fda_approval", "fda_label", "fda_search"]
+    id: str  # "PMID:123", "NCT01234567", "FDA:NDA213051", "OPENALEX:W123", "DOI:10.1037/...", "WEB:..."
+    kind: Literal[
+        "pubmed",
+        "trial",
+        "fda_approval",
+        "fda_label",
+        "fda_search",
+        "openalex",
+        "crossref",
+        "web_page",
+        "feed_entry",
+    ]
     subject: str
     title: str
     year: int | None = None
@@ -60,6 +110,17 @@ class Source(BaseModel):
     evidence_level: EvidenceLevel
     level_basis: str
     excerpt: str
+    authors: list[str] = Field(default_factory=list)
+    study: str = ""
+    journal: str = ""
+    doi: str = ""
+    content_sha256: str | None = None
+
+    def short_author(self) -> str | None:
+        return format_short_authors(self.authors)
+
+    def author_surnames(self) -> list[str]:
+        return [s for s in (_surname(a) for a in self.authors) if s]
 
 
 # ---------- PubMed ----------
@@ -145,6 +206,21 @@ def parse_efetch(xml_text: str, subject: str) -> list[Source]:
         year_txt = _text(year_el) or _text(art.find(".//JournalIssue/PubDate/MedlineDate"))[:4]
         pub_types = [_text(p) for p in art.findall(".//PublicationTypeList/PublicationType")]
         mesh = [_text(m) for m in art.findall(".//MeshHeadingList/MeshHeading/DescriptorName")]
+        authors: list[str] = []
+        for au in art.findall(".//AuthorList/Author"):
+            last = _text(au.find("LastName"))
+            fore = _text(au.find("ForeName")) or _text(au.find("Initials"))
+            coll = _text(au.find("CollectiveName"))
+            if last:
+                authors.append(f"{fore} {last}".strip() if fore else last)
+            elif coll:
+                authors.append(coll)
+        journal = _text(art.find(".//Journal/Title")) or _text(art.find(".//Journal/ISOAbbreviation"))
+        doi = ""
+        for aid in art.findall(".//ArticleIdList/ArticleId"):
+            if (aid.get("IdType") or "").lower() == "doi":
+                doi = _text(aid)
+                break
         level, basis = classify_pubmed(pub_types, mesh, f"{title} {abstract}")
         out.append(
             Source(
@@ -157,6 +233,9 @@ def parse_efetch(xml_text: str, subject: str) -> list[Source]:
                 evidence_level=level,
                 level_basis=basis,
                 excerpt=(abstract or "(no abstract)")[:EXCERPT_CHARS],
+                authors=authors[:10],
+                journal=journal,
+                doi=doi,
             )
         )
     return out
@@ -407,3 +486,242 @@ def fda_status(http: CachedHttp, names: list[str], subject: str) -> FdaFinding:
         excerpt=f"openFDA Drugs@FDA returned no approved application for: {', '.join(names)}.",
     )
     return FdaFinding(approved=False, brands=[], sources=[none_found])
+
+
+# ---------- General science / psychology scholarly indexes (OpenAlex & Crossref) ----------
+
+_META_WORDS = re.compile(r"\b(meta[- ]analysis|systematic review)\b", re.I)
+_REVIEW_WORDS = re.compile(r"\b(review|literature review|annual review|overview)\b", re.I)
+_EXPERIMENT_WORDS = re.compile(
+    r"\b(experiment(?:s|al)?|participants?|subjects?|students?|adults?|randomized|longitudinal|cohort|"
+    r"replication|survey|field study|laboratory study|empirical)\b",
+    re.I,
+)
+_TAG_STRIP = re.compile(r"<[^>]+>")
+
+
+def _classify_scholarly(work_type: str, title: str, excerpt: str) -> tuple[EvidenceLevel, str]:
+    """Deterministic evidence level for scholarly works (OpenAlex / Crossref), never chosen by an LLM."""
+    text = f"{title} {excerpt}"
+    wtype = (work_type or "").lower()
+    if _META_WORDS.search(text):
+        return "meta_analysis", "title_abstract"
+    if "review" in wtype or _REVIEW_WORDS.search(title):
+        return "review", "work_type"
+    if _EXPERIMENT_WORDS.search(text):
+        return "empirical_study", "title_abstract"
+    if wtype in {"article", "journal-article", "book-chapter", "proceedings-article"}:
+        return "peer_reviewed", "work_type"
+    return "primary_source", "scholarly_index"
+
+
+def reconstruct_openalex_abstract(inverted: dict[str, list[int]] | None) -> str:
+    """Rebuild plain abstract text from OpenAlex's `abstract_inverted_index` mapping."""
+    if not isinstance(inverted, dict) or not inverted:
+        return ""
+    pairs: list[tuple[int, str]] = []
+    for word, positions in inverted.items():
+        if not isinstance(word, str) or not isinstance(positions, list):
+            continue
+        for pos in positions:
+            if isinstance(pos, int) and pos >= 0:
+                pairs.append((pos, word))
+    if not pairs:
+        return ""
+    pairs.sort(key=lambda item: item[0])
+    return re.sub(r"\s+", " ", " ".join(w for _, w in pairs)).strip()
+
+
+def parse_openalex(body: str, subject: str) -> list[Source]:
+    """Parse OpenAlex `/works` JSON response into canonical `Source` records with authors, year, study, DOI."""
+    try:
+        results = json.loads(body).get("results", [])
+    except (ValueError, AttributeError) as exc:
+        raise ProviderError("OpenAlex returned invalid JSON", retryable=True) from exc
+    out: list[Source] = []
+    for item in results:
+        if not isinstance(item, dict):
+            continue
+        raw_id = str(item.get("id") or "").strip()
+        work_key = raw_id.rsplit("/", 1)[-1] if raw_id else ""
+        title = re.sub(r"\s+", " ", str(item.get("display_name") or item.get("title") or "")).strip()
+        if not work_key or not title:
+            continue
+        year_val = item.get("publication_year")
+        year = int(year_val) if isinstance(year_val, int) and 1500 <= year_val <= 2100 else None
+        authors: list[str] = []
+        for authorship in item.get("authorships") or []:
+            name = ((authorship or {}).get("author") or {}).get("display_name")
+            if isinstance(name, str) and name.strip():
+                authors.append(name.strip())
+        doi_raw = str(item.get("doi") or "").strip()
+        doi = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", doi_raw, flags=re.I)
+        primary_loc = item.get("primary_location") or {}
+        venue = ((primary_loc.get("source") or {}).get("display_name") or "").strip()
+        abstract = str(item.get("abstract") or "").strip() or reconstruct_openalex_abstract(
+            item.get("abstract_inverted_index")
+        )
+        cited_by = item.get("cited_by_count")
+        excerpt_parts = [abstract] if abstract else []
+        if not excerpt_parts:
+            meta_bits = [f"Study: {title}."]
+            if authors:
+                meta_bits.append(f"Authors: {', '.join(authors[:5])}.")
+            if venue:
+                meta_bits.append(f"Published in {venue}.")
+            if year:
+                meta_bits.append(f"Year: {year}.")
+            if isinstance(cited_by, int) and cited_by >= 0:
+                meta_bits.append(f"Citations: {cited_by}.")
+            excerpt_parts.append(" ".join(meta_bits))
+        excerpt = re.sub(r"\s+", " ", " ".join(excerpt_parts)).strip()[:EXCERPT_CHARS]
+        url = doi_raw if doi_raw.startswith("http") else (f"https://doi.org/{doi}" if doi else raw_id)
+        if not url.startswith("http"):
+            url = f"https://openalex.org/{work_key}"
+        level, basis = _classify_scholarly(str(item.get("type") or ""), title, excerpt)
+        study_label = str(item.get("study") or "").strip() or title
+        out.append(
+            Source(
+                id=f"OPENALEX:{work_key}",
+                kind="openalex",
+                subject=subject,
+                title=title,
+                year=year,
+                url=url,
+                evidence_level=level,
+                level_basis=basis,
+                excerpt=excerpt,
+                authors=authors[:10],
+                study=study_label,
+                journal=venue,
+                doi=doi,
+            )
+        )
+    return out
+
+
+def openalex_search(http: CachedHttp, query: str, subject: str, *, per_page: int = 6, email: str = "") -> list[Source]:
+    """Query OpenAlex works index for general science/psychology studies."""
+    cleaned = clean_name(query)
+    if not cleaned:
+        return []
+    params: dict[str, str | int] = {"search": cleaned, "per-page": max(1, min(per_page, 15))}
+    if email:
+        params["mailto"] = email
+    status, body = http.get(OPENALEX, params, frozenset({200, 404}))
+    if status != 200:
+        return []
+    return parse_openalex(body, subject)
+
+
+def parse_crossref(body: str, subject: str) -> list[Source]:
+    """Parse Crossref `/works` JSON response into canonical `Source` records with authors, year, study, DOI."""
+    try:
+        items = (json.loads(body).get("message") or {}).get("items", [])
+    except (ValueError, AttributeError) as exc:
+        raise ProviderError("Crossref returned invalid JSON", retryable=True) from exc
+    out: list[Source] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        doi = str(item.get("DOI") or "").strip()
+        titles = item.get("title") or []
+        title = re.sub(r"\s+", " ", str(titles[0] if isinstance(titles, list) and titles else titles or "")).strip()
+        if not doi or not title:
+            continue
+        year: int | None = None
+        for key in ("published-print", "published-online", "issued", "created"):
+            parts = ((item.get(key) or {}).get("date-parts") or [[]])[0]
+            if parts and isinstance(parts[0], int) and 1500 <= parts[0] <= 2100:
+                year = parts[0]
+                break
+        authors: list[str] = []
+        for au in item.get("author") or []:
+            if not isinstance(au, dict):
+                continue
+            given = str(au.get("given") or "").strip()
+            family = str(au.get("family") or "").strip()
+            name = str(au.get("name") or "").strip()
+            full = f"{given} {family}".strip() if family else name
+            if full:
+                authors.append(full)
+        journals = item.get("container-title") or []
+        journal = str(journals[0] if isinstance(journals, list) and journals else journals or "").strip()
+        raw_abs = str(item.get("abstract") or "")
+        abstract = re.sub(r"\s+", " ", _TAG_STRIP.sub(" ", raw_abs)).strip()
+        if not abstract:
+            bits = [f"Study: {title}."]
+            if authors:
+                bits.append(f"Authors: {', '.join(authors[:5])}.")
+            if journal:
+                bits.append(f"Journal: {journal}.")
+            if year:
+                bits.append(f"Year: {year}.")
+            abstract = " ".join(bits)
+        excerpt = abstract[:EXCERPT_CHARS]
+        level, basis = _classify_scholarly(str(item.get("type") or ""), title, excerpt)
+        out.append(
+            Source(
+                id=f"DOI:{doi}",
+                kind="crossref",
+                subject=subject,
+                title=title,
+                year=year,
+                url=f"https://doi.org/{doi}",
+                evidence_level=level,
+                level_basis=basis,
+                excerpt=excerpt,
+                authors=authors[:10],
+                study=title,
+                journal=journal,
+                doi=doi,
+            )
+        )
+    return out
+
+
+def crossref_search(http: CachedHttp, query: str, subject: str, *, rows: int = 5, email: str = "") -> list[Source]:
+    """Query Crossref works index for scholarly articles and books."""
+    cleaned = clean_name(query)
+    if not cleaned:
+        return []
+    params: dict[str, str | int] = {"query": cleaned, "rows": max(1, min(rows, 10))}
+    if email:
+        params["mailto"] = email
+    status, body = http.get(CROSSREF, params, frozenset({200, 404}))
+    if status != 200:
+        return []
+    return parse_crossref(body, subject)
+
+
+def source_from_general_doc(
+    doc: "SourceDocument",
+    subject: str,
+    *,
+    authors: Sequence[str] = (),
+    year: int | None = None,
+    study: str = "",
+    journal: str = "",
+) -> Source:
+    """Convert a VS-12-005 verified `SourceDocument` into a `FactSheet` `Source`."""
+    inferred_year = year
+    if inferred_year is None and doc.published_at:
+        m = re.search(r"\b(1[5-9]\d{2}|20\d{2})\b", doc.published_at)
+        if m:
+            inferred_year = int(m.group(1))
+    kind: Literal["web_page", "feed_entry"] = "feed_entry" if doc.kind == "feed_entry" else "web_page"
+    return Source(
+        id=doc.source_id,
+        kind=kind,
+        subject=subject,
+        title=doc.title,
+        year=inferred_year,
+        url=doc.url,
+        evidence_level="primary_source",
+        level_basis="approved_source",
+        excerpt=doc.body[:EXCERPT_CHARS],
+        authors=list(authors),
+        study=study or doc.title,
+        journal=journal,
+        content_sha256=doc.content_sha256,
+    )

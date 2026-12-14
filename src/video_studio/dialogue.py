@@ -56,6 +56,27 @@ NEWS_SOURCES_CARD_MS = 4000
 MAX_CARD_SOURCES = 8
 MIN_CONSENT_CHARS = 10
 
+
+def validate_voicebox_consent(
+    voice: str,
+    consent_attestation: str | None,
+    *,
+    field_name: str = "consent_attestation",
+) -> tuple[str, str | None]:
+    """Canonical voicebox consent validator shared by dialogue, avatars, and self-avatars."""
+    cleaned_voice = (voice or "").strip()
+    cleaned_consent = " ".join(consent_attestation.split()).strip() if consent_attestation else None
+    if cleaned_voice.startswith("voicebox:"):
+        if not _VOICEBOX_RE.match(cleaned_voice):
+            raise ValueError("invalid voicebox voice id; expected 'voicebox:<profile_id>'")
+        if not cleaned_consent or len(cleaned_consent) < MIN_CONSENT_CHARS:
+            raise ValueError(
+                f"custom or cloned voicebox voices require {field_name} "
+                f"(at least {MIN_CONSENT_CHARS} characters confirming the voice owner's permission)"
+            )
+    return cleaned_voice, cleaned_consent
+
+
 _SPEAKER_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _VOICEBOX_RE = re.compile(r"^voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _ESPEAK_VOICE_RE = re.compile(r"^[a-z]{2}(?:-[a-z]{2})?(?:\+[mf][1-5])?$")
@@ -203,14 +224,7 @@ class SpeakerSpec(BaseModel):
 
     @model_validator(mode="after")
     def _require_consent_for_cloned_voice(self) -> SpeakerSpec:
-        if self.voice.startswith("voicebox:"):
-            if not _VOICEBOX_RE.match(self.voice):
-                raise ValueError("invalid voicebox voice id")
-            if not self.consent_attestation or len(self.consent_attestation) < MIN_CONSENT_CHARS:
-                raise ValueError(
-                    "custom or cloned voicebox voices require consent_attestation (at least 10 characters "
-                    "confirming the voice owner's permission)"
-                )
+        validate_voicebox_consent(self.voice, self.consent_attestation, field_name="consent_attestation")
         return self
 
 

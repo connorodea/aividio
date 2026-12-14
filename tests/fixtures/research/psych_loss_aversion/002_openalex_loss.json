@@ -1,0 +1,10 @@
+{
+ "method": "GET",
+ "url": "https://api.openalex.org/works",
+ "params": {
+  "search": "loss aversion",
+  "per-page": "5"
+ },
+ "status": 200,
+ "body": "{\"results\": [{\"id\": \"https://openalex.org/W197900001\", \"display_name\": \"Prospect Theory: An Analysis of Decision under Risk\", \"publication_year\": 1979, \"type\": \"article\", \"doi\": \"https://doi.org/10.2307/1914185\", \"cited_by_count\": 52000, \"authorships\": [{\"author\": {\"display_name\": \"Daniel Kahneman\"}}, {\"author\": {\"display_name\": \"Amos Tversky\"}}], \"primary_location\": {\"source\": {\"display_name\": \"Econometrica\"}}, \"abstract\": \"In laboratory choice experiments with students and faculty, Kahneman and Tversky showed that people evaluate gains and losses relative to a reference point and exhibit loss aversion: the psychological pain of losing is roughly 2 times stronger than the pleasure of an equal gain.\"}, {\"id\": \"https://openalex.org/W199000002\", \"display_name\": \"Experimental Tests of the Endowment Effect and the Coase Theorem\", \"publication_year\": 1990, \"type\": \"article\", \"doi\": \"https://doi.org/10.1086/261737\", \"cited_by_count\": 9800, \"authorships\": [{\"author\": {\"display_name\": \"Daniel Kahneman\"}}, {\"author\": {\"display_name\": \"Jack L. Knetsch\"}}, {\"author\": {\"display_name\": \"Richard H. Thaler\"}}], \"primary_location\": {\"source\": {\"display_name\": \"Journal of Political Economy\"}}, \"abstract\": \"In classroom market experiments with coffee mugs, participants given a mug demanded about 2 times higher median selling prices than buyers were willing to pay, demonstrating the endowment effect.\"}]}"
+}

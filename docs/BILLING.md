@@ -1,98 +1,154 @@
-# Self-Serve Signup, Subscriptions, and Entitlements
+# Self-Serve Purchase Funnel, Polar Billing, and Entitlements
 
-Video Studio supports a self-serve signup and Stripe subscription paywall so users can create an account, pay for a plan via Stripe Checkout, and unlock both the web dashboard and CLI/API.
+AIVIDIO supports a passwordless, merchant-of-record checkout and instant-access funnel powered by **Polar (polar.sh)** by default (`VS_PAYMENTS_PROVIDER=polar`), while keeping **Stripe** (`VS_PAYMENTS_PROVIDER=stripe`) working for legacy deployments.
 
-## Overview
+## Purchase & Access Flow
 
-1. **Signup (`POST /v1/auth/signup`)**: creates a `User` (OWASP scrypt-hashed password, `N=2^17`) and a `Tenant` in state `pending_payment` (`plan: "free"`), issues a single-use email verification token delivered asynchronously via Resend (never logged), and returns an identical `202 Accepted` response for both new and existing emails (preventing email enumeration; existing accounts receive a notice email instead). Users then sign in via `POST /v1/auth/login` to obtain a browser session cookie (`vs_session`) or CLI API key.
-2. **Checkout (`POST /v1/billing/checkout`)**: creates a Stripe Customer once per tenant and opens a Stripe Checkout subscription session using plan price IDs / lookup keys from configuration (never hard-coded dollar amounts). Live Stripe keys (`sk_live_...` / `rk_live_...`) are refused outside `VS_ENV=production`.
-3. **Webhooks (`POST /v1/billing/webhook`)**: verifies Stripe's `v1` HMAC-SHA256 signature, timestamp tolerance (300 s), and `livemode` parity with `VS_STRIPE_SECRET_KEY`, deduplicates every `event.id` atomically in `stripe_events`, and updates tenant plan and `billing_status`:
-   - `checkout.session.completed` (`mode=subscription`, paid) → `billing_status = "active"` (ignored if the referenced subscription is already terminal or has a newer recorded event)
-   - `customer.subscription.created` / `customer.subscription.updated`:
-     - `active` / `trialing` → `billing_status = "active"`, updates `plan`
-     - `past_due` → `billing_status = "past_due"` (keeps current `plan`)
-     - `unpaid` → `billing_status = "past_due"`, `plan = "free"` (reactivates if paid)
-     - `canceled` / `incomplete_expired` → `billing_status = "cancelled"`, `plan = "free"`
-   - `customer.subscription.deleted` → `billing_status = "cancelled"`, `plan = "free"`
-   - `invoice.payment_failed` → `billing_status = "past_due"`
-4. **Entitlement enforcement**: every authenticated `/v1/*` route **except** `/v1/auth/*`, `/v1/billing/*`, `/v1/media/*`, and public health probes (`/health`, `/ready`, `/llms.txt`) returns HTTP `402 Payment Required` when `tenant.billing_status != "active"`:
-
-   - **Intentional exemptions:**
-     - `/v1/media/{token}`: already-issued short-lived signed download URLs for completed renders continue working until their TTL expires; unpaid tenants cannot mint new download links because `/v1/jobs/{id}/files` is gated by 402.
-     - `/v1/studio/shared/{slug}*`: already-published public/unlisted share pages remain viewable by recipients even if the owner's subscription later lapses; publishing, updating, or rendering new work is gated by 402.
-   - **Security controls:**
-     - Unauthenticated `/v1/auth/*` routes enforce per-IP and per-email token-bucket rate limits (HTTP `429` with `Retry-After`).
-     - Verification and password-reset tokens are consumed atomically (`UPDATE ... WHERE consumed_at IS NULL AND expires_at > now`), ensuring strict single-use under concurrency.
-     - Cookie-authenticated unsafe requests (`POST`/`PUT`/`PATCH`/`DELETE` using `vs_session`) require `Origin` matching `VS_STUDIO_WEB_ORIGIN` (or `Sec-Fetch-Site: same-origin`), and Next.js auth route handlers enforce `Content-Type: application/json` + same-origin checks.
-     - Tokens, reset/verify links, and email addresses are never written to application logs; `VS_RESEND_API_KEY` and `VS_AUTH_EMAIL_FROM` are required when `VS_ENV=production`.
-     - `web/proxy.ts` fails closed with HTTP `503` if `/v1/billing/status` is unreachable or returns 5xx.
-
-```json
-{
-  "detail": {
-    "code": "payment_required",
-    "message": "an active subscription is required (status: pending_payment)",
-    "billing_status": "pending_payment",
-    "pricing_url": "https://aividio.com/pricing"
-  }
-}
+```
+Visitor on /pricing (dark landing, live cached Polar price on primary CTA)
+  │
+  ├─ Clicks "Get AIVIDIO – <price>" (NO account form before paying)
+  │    └─ POST /api/billing/checkout
+  │         ├─ Anonymous  ──▶ POST /v1/billing/public-checkout ──▶ Polar POST /v1/checkouts/
+  │         └─ Signed in  ──▶ POST /v1/billing/checkout        ──▶ Polar POST /v1/checkouts/
+  │
+  ├─ Completes payment on Polar hosted checkout (one dark page: order summary, email, card, Pay now)
+  │    ├─ Polar redirects browser ──▶ /welcome?checkout_id={CHECKOUT_ID}
+  │    │    └─ POST /api/auth/welcome ──▶ POST /v1/auth/welcome/exchange
+  │    │         ├─ Server verifies checkout_id via Polar GET /v1/checkouts/{id}
+  │    │         ├─ Provisions/activates Tenant + passwordless owner User + polar_customer_id
+  │    │         ├─ Sets HttpOnly vs_session cookie (instant access, no password form)
+  │    │         └─ Queues single-use magic sign-in link via Resend
+  │    │
+  │    └─ Polar sends signed webhook ──▶ POST /v1/billing/polar/webhook
+  │         ├─ Verifies Standard Webhooks HMAC-SHA256 (webhook-id, webhook-timestamp, webhook-signature)
+  │         ├─ Deduplicates atomically in billing_webhook_events (provider='polar', event_id)
+  │         └─ Applies order.paid / subscription.* / order.refunded / refund.created
+  │
+  ├─ Guided 3-step first run on /welcome (<2 min, draft/stock-safe defaults)
+  │    1. Describe a video  ──▶ 2. Pick a style  ──▶ 3. Render & download/share 9:16 MP4
+  │
+  └─ Returning users: /login ──▶ enter purchase email ──▶ magic link (/auth/magic?token=...)
 ```
 
-Existing tenants created by server operators (`video-studio create-tenant`) default to `billing_status = "active"` so operator-provisioned API keys continue working unchanged.
+## Payments Provider Abstraction
+
+Select the active provider with `VS_PAYMENTS_PROVIDER=polar|stripe` (default: `polar`).
+
+- **Polar (default)**:
+  - Uses Polar REST API v1 directly via `httpx` (no extra SDK dependency).
+  - Sandbox-first: `VS_POLAR_ENV=sandbox` (or `POLAR_ENV=sandbox`, default) calls `https://sandbox-api.polar.sh/v1`. `POLAR_ENV=production` (`https://api.polar.sh/v1`) is refused outside `VS_ENV=production`.
+  - Prices are **never hard-coded**: `GET /v1/billing/plans` fetches live product prices from Polar's `GET /v1/products/{id}` API and caches them in memory (`300 s` TTL).
+  - Manage / cancel links use Polar Customer Portal sessions (`POST /v1/customer-sessions/`).
+- **Stripe (legacy)**:
+  - Kept working end-to-end when `VS_PAYMENTS_PROVIDER=stripe` (or when only `VS_STRIPE_SECRET_KEY` is configured).
+  - Live Stripe keys (`sk_live_...` / `rk_live_...`) are refused outside `VS_ENV=production`.
+
+## Webhook Security & Lifecycle
+
+### Polar (`POST /v1/billing/polar/webhook`)
+- Verifies **Standard Webhooks** HMAC-SHA256 over `"{webhook-id}.{webhook-timestamp}.{raw_body}"` using `VS_POLAR_WEBHOOK_SECRET` / `POLAR_WEBHOOK_SECRET` (supports both `whsec_<base64>` and raw Polar secret strings, 300 s timestamp tolerance, constant-time comparison).
+- Returns **HTTP 401** on missing, expired, or forged signatures.
+- Deduplicates every `webhook-id` atomically in `billing_webhook_events` (`provider='polar'`); replays return `{"received": true, "applied": false, "replayed": true}` with zero side effects.
+- Cross-tenant protection: explicit `metadata.tenant_id` pointing to a missing tenant or a tenant bound to a different `polar_customer_id` returns **HTTP 404** without modifying any tenant.
+- Events handled:
+  - `order.paid` → provisions/activates tenant (`billing_status = "active"`), assigns plan from product ID mapping, stores `polar_customer_id` and `polar_subscription_id`.
+  - `subscription.created` / `subscription.updated` / `subscription.active`:
+    - `active` / `trialing` → `billing_status = "active"`, updates `plan`
+    - `past_due` → `billing_status = "past_due"` (keeps current `plan`)
+    - `unpaid` / `incomplete` → `billing_status = "past_due"`, `plan = "free"`
+    - `canceled` / `revoked` / `incomplete_expired` → `billing_status = "cancelled"`, `plan = "free"`, marks subscription terminal
+  - `subscription.canceled` / `subscription.revoked` → `billing_status = "cancelled"`, `plan = "free"`, marks subscription terminal.
+  - `order.refunded` / `refund.created` → full refund revokes entitlements (`billing_status = "cancelled"`, `plan = "free"`).
+
+### Stripe (`POST /v1/billing/webhook`)
+- Verifies Stripe `v1` HMAC-SHA256 signature, timestamp tolerance (300 s), and `livemode` parity; deduplicates in `stripe_events`.
+
+## Entitlement Enforcement & Security Controls
+
+Every authenticated `/v1/*` route **except** `/v1/auth/*`, `/v1/billing/*`, `/v1/media/*`, and public probes (`/health`, `/ready`, `/llms.txt`) returns HTTP `402 Payment Required` when `tenant.billing_status != "active"`.
+
+- Unauthenticated `/v1/auth/*` and `/v1/billing/public-checkout` routes enforce per-IP (and per-email where applicable) token-bucket rate limits (HTTP `429` with `Retry-After`).
+- Magic sign-in tokens (`purpose="magic_login"`) are single-use and consumed atomically (`UPDATE ... WHERE consumed_at IS NULL AND expires_at > now`).
+- Passwordless Polar-provisioned users store the non-verifiable `!passwordless` sentinel, so password login always fails in constant time.
+- Cookie-authenticated unsafe requests require same-origin headers (`Origin` / `Sec-Fetch-Site: same-origin`).
+- Tokens, magic links, checkout IDs, and email addresses are never written to application logs.
+- `web/proxy.ts` fails closed with HTTP `503` if `/v1/billing/status` is unreachable or returns 5xx.
+
+## Owner Setup Steps (Polar Sandbox)
+
+Follow these steps to wire up Polar sandbox checkout locally or on staging (no real charges):
+
+1. **Create a Polar Sandbox Organization**
+   - Go to [https://sandbox.polar.sh](https://sandbox.polar.sh) and sign in.
+   - Create an organization (e.g., `AIVIDIO Sandbox`).
+2. **Create Sandbox Products**
+   - In Polar Sandbox Dashboard → **Products** → **Create Product**.
+   - Create your **Pro** product (monthly recurring or one-time) and optionally your **Business / Studio** product.
+   - Copy each product's UUID (`prod_...` or UUID shown in Polar product settings).
+3. **Create an Organization Access Token**
+   - Go to **Settings** → **Developers** → **Tokens** → **New Token**.
+   - Grant scopes: `products:read`, `checkouts:read`, `checkouts:write`, `customers:read`, `customers:write`, `customer_sessions:write`, `subscriptions:read`, `orders:read`.
+   - Copy the token (`polar_oat_...`).
+4. **Create a Webhook Endpoint**
+   - Go to **Settings** → **Webhooks** → **Add Endpoint**.
+   - URL: `https://<your-api-origin>/v1/billing/polar/webhook` (for local dev, tunnel with Cloudflare Tunnel / ngrok to `http://localhost:8080/v1/billing/polar/webhook`).
+   - Subscribe to events: `order.paid`, `order.refunded`, `refund.created`, `subscription.created`, `subscription.updated`, `subscription.active`, `subscription.canceled`, `subscription.revoked`.
+   - Copy the generated webhook signing secret (`polar_whs_...` or `whsec_...`).
+5. **Paste Configuration into `.env`** (never commit `.env`):
+   ```bash
+   VS_PAYMENTS_PROVIDER=polar
+   VS_POLAR_ENV=sandbox
+   VS_POLAR_ACCESS_TOKEN=polar_oat_...
+   VS_POLAR_WEBHOOK_SECRET=polar_whs_...
+   VS_POLAR_PRODUCT_IDS='{"pro":"<pro-product-id>","business":"<business-product-id>"}'
+   ```
+   *(Unprefixed aliases `POLAR_ENV`, `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, and `POLAR_PRODUCT_IDS` are also accepted.)*
+6. **Verify Locally**
+   - Start Postgres, Redis, the API (`uv run uvicorn video_studio.api:app --port 8080`), and Web (`cd web && npm run dev -- -p 3100`).
+   - Open `http://localhost:3100/pricing`, verify the live Polar sandbox price appears on the primary CTA button, click **Get AIVIDIO – <price>**, complete Polar sandbox checkout with a test card, and confirm redirect to `/welcome?checkout_id=...` with instant access and the 3-step first video run.
+7. **Going Live (Production Only)**
+   - Repeat steps 1–4 on [https://polar.sh](https://polar.sh) (production), set `VS_ENV=production`, `VS_POLAR_ENV=production`, production `VS_POLAR_ACCESS_TOKEN`, `VS_POLAR_WEBHOOK_SECRET`, `VS_POLAR_PRODUCT_IDS`, `VS_RESEND_API_KEY`, and `VS_AUTH_EMAIL_FROM`.
 
 ## Environment Variables
 
-Configure Stripe in **TEST mode** (`sk_test_...`) for development and staging. Never hard-code prices or commit real secrets.
-
-| Variable | Default | Description |
+| Variable (Alias) | Default | Description |
 |---|---|---|
-| `VS_STRIPE_SECRET_KEY` | *(empty — billing off)* | Stripe secret key (`sk_test_...` in test/dev, `sk_live_...` in production). |
-| `VS_STRIPE_WEBHOOK_SECRET` | *(empty)* | Stripe webhook endpoint signing secret (`whsec_...`). Required in production when `VS_STRIPE_SECRET_KEY` is set. |
-| `VS_STRIPE_PRICE_PRO` | *(empty)* | Explicit Stripe Price ID (`price_...`) for the `pro` plan. Overrides `VS_STRIPE_LOOKUP_PRO` when set. |
-| `VS_STRIPE_PRICE_BUSINESS` | *(empty)* | Explicit Stripe Price ID (`price_...`) for the `business` plan. Overrides `VS_STRIPE_LOOKUP_BUSINESS` when set. |
-| `VS_STRIPE_LOOKUP_PRO` | `vs_pro_monthly` | Stripe Price `lookup_key` resolved via `GET /v1/prices` when `VS_STRIPE_PRICE_PRO` is unset. |
-| `VS_STRIPE_LOOKUP_BUSINESS` | `vs_business_monthly` | Stripe Price `lookup_key` resolved via `GET /v1/prices` when `VS_STRIPE_PRICE_BUSINESS` is unset. |
-| `VS_STRIPE_PLANS_JSON` | *(empty)* | Optional JSON array customizing plan display labels/price copy shown on `/pricing` (e.g. `[{"id":"pro","name":"Pro","price_display":"$29","interval":"month","description":"For solo creators"}]`). |
-| `VS_BILLING_SUCCESS_URL` | derived from `VS_PUBLIC_BASE_URL` | Default Stripe Checkout / Portal return URL when no relative `success_path` is passed. |
-| `VS_BILLING_CANCEL_URL` | derived from `VS_PUBLIC_BASE_URL` | Default Stripe Checkout cancel URL when no relative `cancel_path` is passed. |
+| `VS_PAYMENTS_PROVIDER` | `polar` | Active checkout provider (`polar` or `stripe`). |
+| `VS_POLAR_ENV` (`POLAR_ENV`) | `sandbox` | Polar API environment: `sandbox` (`https://sandbox-api.polar.sh`) or `production` (`https://api.polar.sh`, only allowed in `VS_ENV=production`). |
+| `VS_POLAR_ACCESS_TOKEN` (`POLAR_ACCESS_TOKEN`) | *(empty)* | Polar Organization Access Token. Billing stays disabled until set. |
+| `VS_POLAR_WEBHOOK_SECRET` (`POLAR_WEBHOOK_SECRET`) | *(empty)* | Standard Webhooks signing secret for `POST /v1/billing/polar/webhook`. Required in production when `VS_POLAR_ACCESS_TOKEN` is set. |
+| `VS_POLAR_PRODUCT_IDS` (`POLAR_PRODUCT_IDS`) | *(empty)* | Plan-to-Polar-product mapping as JSON (`{"pro":"...","business":"..."}`) or `pro=...,business=...`. |
+| `VS_STRIPE_SECRET_KEY` | *(empty)* | Legacy Stripe secret key (`sk_test_...` in dev/test, `sk_live_...` in production). |
+| `VS_STRIPE_WEBHOOK_SECRET` | *(empty)* | Legacy Stripe webhook signing secret (`whsec_...`). |
+| `VS_STRIPE_PRICE_PRO` / `VS_STRIPE_PRICE_BUSINESS` | *(empty)* | Explicit legacy Stripe Price IDs. |
+| `VS_STRIPE_LOOKUP_PRO` / `VS_STRIPE_LOOKUP_BUSINESS` | `vs_pro_monthly` / `vs_business_monthly` | Legacy Stripe price lookup keys. |
+| `VS_STRIPE_PLANS_JSON` | *(empty)* | Optional JSON overrides for plan display copy. |
 | `VS_AUTH_SESSION_TTL_S` | `604800` (7 days) | Lifetime in seconds for `vs_session` browser cookies. |
-| `VS_AUTH_TOKEN_TTL_S` | `86400` (24 hours) | Lifetime in seconds for email verification tokens (password reset tokens are capped at 1 hour). |
-| `VS_AUTH_EMAIL_FROM` | *(empty)* | `From` address for transactional verification and password-reset emails (required in `VS_ENV=production`). |
-| `VS_RESEND_API_KEY` | *(empty)* | Resend API key (required in `VS_ENV=production`). When blank in dev/test, emails are suppressed (tokens and email addresses are never logged). |
+| `VS_AUTH_TOKEN_TTL_S` | `86400` (24 hours) | Lifetime in seconds for auth tokens (magic sign-in requests cap at 15 min). |
+| `VS_AUTH_EMAIL_FROM` | *(empty)* | `From` address for Resend magic-link and transactional auth emails (required in production). |
+| `VS_RESEND_API_KEY` | *(empty)* | Resend API key (required in production; suppressed safely in dev/test). |
 
 ## Auth & Billing Endpoints
 
-- `POST /v1/auth/signup` — create account + `pending_payment` tenant; sets `vs_session` cookie; optional `mint_api_key: true`.
-- `POST /v1/auth/login` — email + password login; sets `vs_session` cookie; optional `mint_api_key: true`.
-- `POST /v1/auth/logout` — revoke session and clear `vs_session` cookie.
-- `POST /v1/auth/verify-email` — consume email verification token.
-- `POST /v1/auth/password-reset/request` — issue single-use password reset token (always returns 200 to prevent email enumeration).
-- `POST /v1/auth/password-reset/confirm` — set new password and revoke all existing sessions.
+- `GET /v1/billing/plans` — public plan catalog with live cached Polar prices and quota limits.
+- `GET /v1/billing/status` — authenticated plan, provider, `billing_status`, `active`, limits, and usage (exempt from 402).
+- `POST /v1/billing/public-checkout` — public Polar checkout start (no account form before paying; IP rate-limited).
+- `POST /v1/billing/checkout` — authenticated Polar or Stripe checkout start.
+- `POST /v1/billing/portal` — Polar Customer Portal or Stripe Billing Portal session.
+- `POST /v1/billing/polar/webhook` — Standard Webhooks signed Polar webhook receiver.
+- `POST /v1/billing/webhook` — signed legacy Stripe webhook receiver.
+- `POST /v1/auth/welcome/exchange` — server-verify Polar `checkout_id`, issue `vs_session` cookie, email magic sign-in link.
+- `POST /v1/auth/magic-link/request` — request a single-use passwordless magic sign-in link (`202` anti-enumeration).
+- `POST /v1/auth/magic-link/verify` — consume magic link atomically and set `vs_session` cookie.
 - `GET /v1/auth/me` — authenticated account and billing status (exempt from 402).
-- `GET /v1/billing/plans` — public catalog of configured subscription plans and quota limits.
-- `GET /v1/billing/status` — authenticated plan, `billing_status`, `active`, limits, and usage (exempt from 402).
-- `POST /v1/billing/checkout` — start a Stripe Checkout session (`{"plan": "pro" | "business"}`, optional relative `success_path`/`cancel_path`).
-- `POST /v1/billing/portal` — start a Stripe Billing Portal session.
-- `POST /v1/billing/webhook` — signed Stripe webhook receiver.
+- `POST /v1/auth/logout` — revoke session and clear `vs_session` cookie.
 
 ## Web Routes
 
-- `/signup` — create account, then redirect to `/pricing`.
-- `/login` — sign in with email & password (or switch to the API key tab for agents/CLI keys), plus password reset request.
-- `/pricing` — displays configured plans from `GET /v1/billing/plans` and launches Stripe Checkout.
-- `/billing/success` — confirms activation via `GET /api/billing/status` and links into the studio (`/`).
-- `/billing/cancel` — informs the user no charge was made and links back to `/pricing`.
-- Protected `(app)` routes are gated in `web/proxy.ts`: unauthenticated visitors redirect to `/login`; authenticated but unpaid users (`active === false`) redirect to `/pricing`.
-
-## CLI Usage
-
-```bash
-video-studio signup --url https://aividio.com --email you@example.com --password-stdin --yes
-video-studio login --url https://aividio.com --email you@example.com --password-stdin --yes
-video-studio account --json
-video-studio billing plans --url https://aividio.com --json
-video-studio billing status --json
-video-studio billing checkout --plan pro --json
-video-studio billing portal --json
-video-studio logout --yes --json
-```
+- `/pricing` — AIVIDIO dark product-first landing & pricing funnel with live Polar price CTA -> Polar hosted checkout.
+- `/welcome?checkout_id=...` — instant post-payment activation ("You're in") + guided 3-step first video run (`Describe` → `Pick style` → `Render & download/share`).
+- `/login` — passwordless magic sign-in link (plus API key tab for CLI/agents).
+- `/signup` — redirects buyers cleanly into the no-form Polar checkout flow (`/pricing`).
+- `/auth/magic?token=...` — consumes a magic sign-in link and enters the studio.
+- `/billing/success` & `/billing/cancel` — post-checkout status fallbacks (forwards `?checkout_id=...` directly to `/welcome`).

@@ -32,6 +32,10 @@ class BudgetRefused(Exception):
     """Not enough budget is left for this call. str() is safe to show the tenant."""
 
 
+class CallLimitReached(BudgetRefused):
+    """The agent run has reached its per-run model call cap."""
+
+
 class TenantSpendCapRefused(BudgetRefused):
     """Unified monthly USD spend cap for this tenant's plan has been reached."""
 
@@ -142,13 +146,22 @@ def run_charged_micros(db: Session, run_id: uuid.UUID) -> int:
     )
 
 
-def reserve(settings: Settings, tenant_id: uuid.UUID, run_id: uuid.UUID, amount: int) -> uuid.UUID:
+def reserve(settings: Settings, tenant_id: uuid.UUID, run_id: uuid.UUID | None, amount: int) -> uuid.UUID:
     """Commit a reservation for one call and return its entry, or raise BudgetRefused. Nothing is held on refusal."""
     now = utcnow()
     with session_scope() as db:
         db.execute(select(func.pg_advisory_xact_lock(_LOCK_KEY)))
         db.execute(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update()).scalar_one_or_none()
-        if amount and run_charged_micros(db, run_id) + amount > to_micros(settings.agent_max_usd_per_run):
+        if run_id is not None:
+            calls = db.scalar(
+                select(func.count())
+                .select_from(AgentLedgerEntry)
+                .where(AgentLedgerEntry.entry_kind == "agent", AgentLedgerEntry.run_id == run_id)
+            )
+            if int(calls or 0) >= settings.agent_max_calls_per_run:
+                raise CallLimitReached("this request reached its model call limit")
+        run_charged = run_charged_micros(db, run_id) if run_id is not None else 0
+        if amount and run_charged + amount > to_micros(settings.agent_max_usd_per_run):
             raise BudgetRefused("this request reached its spending limit")
         if amount and spent_micros(db, now) + amount > to_micros(settings.agent_monthly_budget_usd):
             raise BudgetRefused("the agent's monthly budget is used up")
