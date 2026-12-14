@@ -1,0 +1,41 @@
+{
+  "duration_s": 52.233,
+  "loudness_lufs": -14.1,
+  "black": [
+    {
+      "start_s": 4.233333,
+      "end_s": 4.333333
+    },
+    {
+      "start_s": 11.233333,
+      "end_s": 11.366667
+    },
+    {
+      "start_s": 18.2,
+      "end_s": 18.3
+    },
+    {
+      "start_s": 23.833333,
+      "end_s": 23.966667
+    },
+    {
+      "start_s": 38.733333,
+      "end_s": 38.9
+    },
+    {
+      "start_s": 46.666667,
+      "end_s": 46.8
+    }
+  ],
+  "frozen": [],
+  "video_span": {
+    "start_s": 0.0,
+    "end_s": 52.233333
+  },
+  "audio_span": {
+    "start_s": 0.0,
+    "end_s": 52.233333
+  },
+  "silent": [],
+  "problems": []
+}

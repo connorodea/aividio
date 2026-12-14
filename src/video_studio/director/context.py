@@ -16,7 +16,9 @@ from video_studio.templates import Template
 from video_studio.timeline import VERTICAL_CANVAS, Canvas
 
 if TYPE_CHECKING:
+    from video_studio.pipeline import CaptionChoice
     from video_studio.research import FactSheet, Researcher
+    from video_studio.templates import Look
 
 
 class StockSource(Protocol):
@@ -93,6 +95,13 @@ class Ctx:
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     check_cancelled: Callable[[str], None] = lambda _stage: None
     style_bible: dict | None = None
+    look: "Look | None" = None
+    captions: "CaptionChoice | None" = None
+    library_media: dict | None = None
+    brand_kit_id: object | None = None
+    character_id: object | None = None
+    character_identity_hash: str | None = None
+    tenant_id: object | None = None
 
     def take_ai_shot(self) -> bool:
         """Reserve one AI image for a stock shot nothing matched; planned AI shots and rescues share the limit."""

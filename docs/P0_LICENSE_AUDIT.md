@@ -80,6 +80,7 @@ file shipped). Feature map: `docs/integrations/MONEYPRINTERTURBO.md`.
 | Replicate: Wan 2.2 image-to-video (`wan-video/wan-2.2-i2v-fast`, default) | Apache-2.0 weights; outputs owned by the requester under Replicate's terms | First-scene clips animated from a FLUX still. Changing `VS_REPLICATE_*_MODEL` needs a new row here: check the model's license page first. |
 | fal.ai: FLUX.1 [schnell] images, LTX-Video clips | Apache-2.0 / OpenRAIL-M | Optional backup to Replicate. |
 | FilmFusion 2024 effects library | Owner attestation (`attested-by-owner-2026-10-24`) | Connor attests commercial licenses; recorded in `docs/licenses/FILMFUSION_2024_ASSETS.md`, per-asset provenance in `src/video_studio/assets/effects-manifest.json`. Purchase records are not in the repo. |
+| AI music generation (`VS-10-007`, `/v1/music/*`) | Original procedural synth (commercial royalty-free) + paid commercial APIs (Stability AI Stable Audio 2.5 via fal.ai/Replicate, ElevenLabs Commercial Music API); non-commercial MusicGen CC-BY-NC weights hard-blocked | Full model allowlist, blocklist, and policy recorded in `docs/licenses/AI_MUSIC_MODELS.md` and enforced by `src/video_studio/music_gen.py`. Paid calls reserve/settle through `providers/budget.py` (`agent_ledger`) with operator-configured prices. |
 
 ## Beat detection candidate: librosa (UPS-680, checked 2026-11-10, BLOCKED)
 

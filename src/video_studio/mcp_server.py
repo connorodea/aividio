@@ -4098,9 +4098,10 @@ def build_server(
         """Return verification & provenance report for an owned rendered remix (GET /v1/gallery/remixes/{id}/verify)."""
         return make_client().gallery_remix_verify(_validate_identifier(remix_id, "remix_id"))
 
-    from video_studio import mcp_integrations
+    from video_studio import mcp_clip_sourcing, mcp_integrations
 
     mcp_integrations.register(server, make_client)
+    mcp_clip_sourcing.register(server, make_client, _validate_uuid)
     # ---------- Trend & idea research / Intel (VS-09-008) ----------
 
     @server.tool()
@@ -5474,6 +5475,667 @@ def build_server(
         rid = _validate_uuid(render_id, "render_id")
         return make_client().delete_self_avatar_render(aid, rid)
 
+    # ---------- AI music generation (/v1/music/*, VS-10-007) ----------
+
+    @server.tool()
+    def list_music_models() -> dict:
+        """List verified commercial-use AI music models, licenses, and tenant quota (GET /v1/music/models)."""
+        return make_client().music_models()
+
+    @server.tool()
+    def estimate_music(
+        prompt: Annotated[str, Field(min_length=3, max_length=600, description="Original instrumental music prompt.")],
+        model_id: str = "procedural-music-v1",
+        duration_s: Annotated[int, Field(ge=5, le=300)] = 15,
+        mood: Literal["upbeat", "calm", "cinematic", "energetic", "dark", "ambient", "corporate", "lofi"] = "upbeat",
+        genre: Literal[
+            "electronic", "ambient", "cinematic", "lofi", "acoustic", "pop", "synthwave", "corporate"
+        ] = "electronic",
+        bpm: Annotated[int | None, Field(ge=60, le=200)] = None,
+    ) -> dict:
+        """Validate prompt/model license and estimate AI music cost and quota (POST /v1/music/estimate)."""
+        return make_client().estimate_music(
+            prompt,
+            model_id=model_id,
+            duration_s=duration_s,
+            mood=mood,
+            genre=genre,
+            bpm=bpm,
+        )
+
+    @server.tool()
+    def generate_music_track(
+        prompt: Annotated[str, Field(min_length=3, max_length=600, description="Original instrumental music prompt.")],
+        title: Annotated[str | None, Field(max_length=200)] = None,
+        model_id: str = "procedural-music-v1",
+        duration_s: Annotated[int, Field(ge=5, le=300)] = 15,
+        mood: Literal["upbeat", "calm", "cinematic", "energetic", "dark", "ambient", "corporate", "lofi"] = "upbeat",
+        genre: Literal[
+            "electronic", "ambient", "cinematic", "lofi", "acoustic", "pop", "synthwave", "corporate"
+        ] = "electronic",
+        bpm: Annotated[int | None, Field(ge=60, le=200)] = None,
+        seed: Annotated[int | None, Field(ge=0, le=2147483647)] = None,
+        approve_paid: bool = False,
+        save_to_library: bool = True,
+        idempotency_key: Annotated[str | None, Field(max_length=128)] = None,
+    ) -> dict:
+        """Generate a commercial-licensed original instrumental AI music track (POST /v1/music/tracks)."""
+        return make_client().generate_music_track(
+            prompt,
+            title=title,
+            model_id=model_id,
+            duration_s=duration_s,
+            mood=mood,
+            genre=genre,
+            bpm=bpm,
+            seed=seed,
+            approve_paid=approve_paid,
+            save_to_library=save_to_library,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def list_music_tracks(
+        model_id: str | None = None,
+        mood: Literal["upbeat", "calm", "cinematic", "energetic", "dark", "ambient", "corporate", "lofi"] | None = None,
+        genre: Literal["electronic", "ambient", "cinematic", "lofi", "acoustic", "pop", "synthwave", "corporate"]
+        | None = None,
+        q: str | None = None,
+        limit: Annotated[int, Field(ge=1, le=200)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> list[dict]:
+        """List generated AI music tracks belonging to the authenticated tenant (GET /v1/music/tracks)."""
+        return make_client().music_tracks(model_id=model_id, mood=mood, genre=genre, q=q, limit=limit, offset=offset)
+
+    @server.tool()
+    def get_music_track(track_id: Annotated[str, Field(description="Music track UUID.")]) -> dict:
+        """Inspect metadata, commercial license, and provenance of one AI music track (GET /v1/music/tracks/{id})."""
+        return make_client().music_track(_validate_uuid(track_id, "track_id"))
+
+    @server.tool()
+    def download_music_track(
+        track_id: Annotated[str, Field(description="Music track UUID.")],
+        dest_path: Annotated[str, Field(description="Local file path where the verified WAV should be written.")],
+    ) -> dict:
+        """Download the verified WAV audio bytes of an owned AI music track (GET /v1/music/tracks/{id}/audio)."""
+        tid = _validate_uuid(track_id, "track_id")
+        target = Path(dest_path).expanduser()
+        saved = make_client().download_music_track(tid, target)
+        return {"track_id": tid, "path": str(saved), "size_bytes": saved.stat().st_size}
+
+    @server.tool()
+    def save_music_track_to_library(track_id: Annotated[str, Field(description="Music track UUID.")]) -> dict:
+        """Register an owned AI music track in the Tenant Media Library (POST /v1/music/tracks/{id}/save-to-library)."""
+        return make_client().save_music_track_to_library(_validate_uuid(track_id, "track_id"))
+
+    @server.tool()
+    def render_video_with_music_track(
+        track_id: Annotated[str, Field(description="Music track UUID.")],
+        topic: Annotated[str, Field(min_length=3, max_length=500, description="Video topic.")],
+        template: str | None = None,
+        script: str | None = None,
+        voice: str | None = None,
+        visuals: str | None = None,
+        music_gain_db: Annotated[float, Field(ge=-48.0, le=0.0)] = -18.0,
+        music_duck: bool = True,
+        idempotency_key: Annotated[str | None, Field(max_length=128)] = None,
+    ) -> dict:
+        """Queue a 9:16 render job with this AI music track as music bed (POST /v1/music/tracks/{id}/render)."""
+        return make_client().render_music_track(
+            _validate_uuid(track_id, "track_id"),
+            topic,
+            template=template,
+            script=script,
+            voice=voice,
+            visuals=visuals,
+            music_gain_db=music_gain_db,
+            music_duck=music_duck,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def delete_music_track(track_id: Annotated[str, Field(description="Music track UUID.")]) -> dict:
+        """Delete an owned AI music track and its stored bytes (DELETE /v1/music/tracks/{id})."""
+        return make_client().delete_music_track(_validate_uuid(track_id, "track_id"))
+
+    # ---------- owner-attested YouTube & social link imports (VS-09-007) ----------
+
+    @server.tool()
+    def list_link_import_platforms() -> dict:
+        """List supported YouTube/social link-import platforms, rights policy, and tenant plan limits."""
+        return make_client().link_import_platforms()
+
+    @server.tool()
+    def inspect_link_import(url: Annotated[str, Field(min_length=1, max_length=2048)]) -> dict:
+        """Validate a video link against HTTPS, SSRF public-IP, and platform rules without downloading."""
+        return make_client().link_import_inspect(url)
+
+    @server.tool()
+    def create_link_import(
+        url: Annotated[str, Field(min_length=1, max_length=2048)],
+        rights_attested: bool,
+        rights_statement: Annotated[str, Field(min_length=10, max_length=1000)],
+        attested_by: Annotated[str, Field(min_length=1, max_length=160)],
+        license_basis: Literal["owner", "authorized-license", "public-domain", "creative-commons"] = "owner",
+        attested_at: str | None = None,
+        attribution: str | None = None,
+        filename: str | None = None,
+        create_project: bool = False,
+        name: str | None = None,
+        folder: str = "/",
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue a rights-attested YouTube or social video link import (POST /v1/link-imports)."""
+        return make_client().link_import_create(
+            url,
+            rights_attested=rights_attested,
+            rights_statement=rights_statement,
+            attested_by=attested_by,
+            license_basis=license_basis,
+            attested_at=attested_at,
+            attribution=attribution,
+            filename=filename,
+            create_project=create_project,
+            name=name,
+            folder=folder,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def list_link_imports(
+        status: Literal["queued", "running", "succeeded", "failed", "cancelled"] | None = None,
+        platform: Literal[
+            "youtube",
+            "tiktok",
+            "instagram",
+            "x",
+            "vimeo",
+            "linkedin",
+            "reddit",
+            "twitch",
+            "facebook",
+            "direct",
+        ]
+        | None = None,
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+    ) -> list[dict]:
+        """List this tenant's link imports, newest first (GET /v1/link-imports)."""
+        return make_client().link_imports(status=status, platform=platform, limit=limit)
+
+    @server.tool()
+    def get_link_import(import_id: str) -> dict:
+        """Inspect one tenant-owned link import (GET /v1/link-imports/{id})."""
+        return make_client().link_import(_validate_uuid(import_id, "import_id"))
+
+    @server.tool()
+    def get_link_import_provenance(import_id: str) -> dict:
+        """Inspect stored rights attestation statement and canonical provenance for a link import."""
+        return make_client().link_import_provenance(_validate_uuid(import_id, "import_id"))
+
+    @server.tool()
+    def caption_link_import(
+        import_id: str,
+        style: str | None = None,
+        aspect: Literal["9:16", "4:5", "1:1", "16:9", "original"] | None = None,
+        hook_text: str | None = None,
+        language: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Queue a 9:16 captioned render job from a succeeded link import, propagating its provenance."""
+        captions = {
+            k: v
+            for k, v in {"style": style, "aspect": aspect, "hook_text": hook_text, "language": language}.items()
+            if v is not None
+        }
+        return make_client().link_import_caption(
+            _validate_uuid(import_id, "import_id"),
+            captions=captions or None,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def delete_link_import(import_id: str) -> dict:
+        """Soft-delete one tenant-owned link import (DELETE /v1/link-imports/{id})."""
+        iid = _validate_uuid(import_id, "import_id")
+        make_client().link_import_delete(iid)
+        return {"deleted": True, "import_id": iid}
+
+    # ---------- Storyboard / Production Timeline ----------
+
+    @server.tool()
+    def get_storyboard_schema() -> dict:
+        """Return the published Draft 2020-12 JSON Schema for Storyboard v1 (GET /v1/schemas/storyboard/1)."""
+        return make_client().storyboard_schema()
+
+    @server.tool()
+    def create_storyboard(spec: dict) -> dict:
+        """Create a validated Storyboard v1 planning document (POST /v1/storyboards; starts awaiting_approval)."""
+        return make_client().storyboard_create(spec)
+
+    @server.tool()
+    def draft_storyboard(
+        title: Annotated[str, Field(min_length=1, max_length=200)],
+        brief: Annotated[str | None, Field(min_length=3, max_length=5000)] = None,
+        script: Annotated[str | None, Field(min_length=20, max_length=5000)] = None,
+        canvas: list[int] | None = None,
+        fps: Annotated[int, Field(ge=12, le=60)] = 30,
+        target_duration_ms: Annotated[int | None, Field(ge=1000, le=1_800_000)] = None,
+        speaker: Annotated[str, Field(min_length=1, max_length=120)] = "Narrator",
+        caption_style: Annotated[str, Field(min_length=1, max_length=64)] = "bounce",
+        music_bpm: Annotated[float, Field(ge=40.0, le=240.0)] = 116.0,
+        duck_to_pct: Annotated[float, Field(ge=0.0, le=100.0)] = 25.0,
+    ) -> dict:
+        """Draft a scene-by-scene Storyboard from a brief or script (POST /v1/storyboards/draft; zero paid calls)."""
+        return make_client().storyboard_draft(
+            title=title,
+            brief=brief,
+            script=script,
+            canvas=canvas,
+            fps=fps,
+            target_duration_ms=target_duration_ms,
+            speaker=speaker,
+            caption_style=caption_style,
+            music_bpm=music_bpm,
+            duck_to_pct=duck_to_pct,
+        )
+
+    @server.tool()
+    def import_storyboard(
+        content: Annotated[str, Field(min_length=10)],
+        fmt: Literal["md", "csv"] = "md",
+        title: Annotated[str | None, Field(min_length=1, max_length=200)] = None,
+        canvas: list[int] | None = None,
+        fps: Annotated[int, Field(ge=12, le=60)] = 30,
+        dry_run: bool = False,
+    ) -> dict:
+        """Import a 7-column Markdown or CSV production table into a Storyboard (POST /v1/storyboards/import)."""
+        return make_client().storyboard_import(
+            content,
+            fmt=fmt,
+            title=title,
+            canvas=canvas,
+            fps=fps,
+            dry_run=dry_run,
+        )
+
+    @server.tool()
+    def list_storyboards(limit: Annotated[int, Field(ge=1, le=100)] = 50) -> list[dict]:
+        """List saved storyboards for this tenant (GET /v1/storyboards)."""
+        return make_client().storyboard_list(limit=limit)
+
+    @server.tool()
+    def get_storyboard(storyboard_id: str) -> dict:
+        """Inspect one saved storyboard, scenes, approval state, and compiled RenderSpec (GET /v1/storyboards/{id})."""
+        return make_client().storyboard_get(_validate_uuid(storyboard_id, "storyboard_id"))
+
+    @server.tool()
+    def update_storyboard(storyboard_id: str, patch: dict) -> dict:
+        """Update an owned storyboard (PATCH /v1/storyboards/{id}; resets approval on content change)."""
+        return make_client().storyboard_update(_validate_uuid(storyboard_id, "storyboard_id"), patch)
+
+    @server.tool()
+    def delete_storyboard(storyboard_id: str) -> dict:
+        """Delete an owned storyboard (DELETE /v1/storyboards/{id})."""
+        sid = _validate_uuid(storyboard_id, "storyboard_id")
+        make_client().storyboard_delete(sid)
+        return {"deleted": True, "storyboard_id": sid}
+
+    @server.tool()
+    def validate_storyboard(
+        storyboard_id: str | None = None,
+        spec: dict | None = None,
+    ) -> dict:
+        """Validate a stored storyboard ID or inline storyboard JSON with RFC 6901 JSON-pointer errors."""
+        if storyboard_id is not None:
+            return make_client().storyboard_validate(_validate_uuid(storyboard_id, "storyboard_id"))
+        if spec is not None:
+            return make_client().storyboard_validate_payload(spec)
+        raise ValueError("provide either storyboard_id or spec")
+
+    @server.tool()
+    def approve_storyboard(
+        storyboard_id: str,
+        notes: Annotated[str, Field(max_length=2000)] = "",
+        content_hash: Annotated[str | None, Field(pattern=r"^[a-f0-9]{64}$")] = None,
+        approver: Annotated[str | None, Field(max_length=200)] = None,
+    ) -> dict:
+        """Approve a storyboard revision bound to its content_hash (POST /v1/storyboards/{id}/approve)."""
+        return make_client().storyboard_approve(
+            _validate_uuid(storyboard_id, "storyboard_id"),
+            notes=notes,
+            content_hash=content_hash,
+            approver=approver,
+        )
+
+    @server.tool()
+    def compile_storyboard(
+        storyboard_id: str,
+        seed: Annotated[int, Field(ge=0, le=2**31 - 1)] = 0,
+        narration_mode: Literal["espeak", "tone", "silent"] = "espeak",
+    ) -> dict:
+        """Compile an approved storyboard into deterministic RenderSpec v1 (POST /v1/storyboards/{id}/compile)."""
+        return make_client().storyboard_compile(
+            _validate_uuid(storyboard_id, "storyboard_id"),
+            seed=seed,
+            narration_mode=narration_mode,
+        )
+
+    @server.tool()
+    def render_storyboard(
+        storyboard_id: str,
+        seed: Annotated[int, Field(ge=0, le=2**31 - 1)] = 0,
+        narration_mode: Literal["espeak", "tone", "silent"] = "espeak",
+        idempotency_key: Annotated[str | None, Field(max_length=128)] = None,
+    ) -> dict:
+        """Compile an approved storyboard and enqueue a RenderSpec v1 job (POST /v1/storyboards/{id}/render)."""
+        return make_client().storyboard_render(
+            _validate_uuid(storyboard_id, "storyboard_id"),
+            seed=seed,
+            narration_mode=narration_mode,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def export_storyboard(
+        storyboard_id: str,
+        fmt: Literal["md", "csv", "json"] = "md",
+    ) -> dict:
+        """Export a storyboard as a 7-column Markdown table, CSV, or JSON (GET /v1/storyboards/{id}/export)."""
+        sid = _validate_uuid(storyboard_id, "storyboard_id")
+        content = make_client().storyboard_export(sid, fmt=fmt)
+        return {"storyboard_id": sid, "format": fmt, "content": content}
+
+    # ---------- Style from URL ----------
+
+    @server.tool()
+    def create_template_from_url(
+        url: Annotated[str, Field(min_length=8, max_length=2048)],
+        name: str | None = None,
+        render_sample: bool = True,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Analyze a public video URL into a reusable custom template draft (POST /v1/templates/from-url)."""
+        return make_client().create_template_from_url(
+            url,
+            name=name,
+            render_sample=render_sample,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def list_templates_from_url(limit: Annotated[int, Field(ge=1, le=100)] = 20) -> list[dict]:
+        """List Style-from-URL analysis jobs for this tenant (GET /v1/templates/from-url)."""
+        return make_client().list_templates_from_url(limit=limit)
+
+    @server.tool()
+    def get_template_from_url(
+        style_job_id: str,
+        wait_s: Annotated[int, Field(ge=0, le=30)] = 0,
+    ) -> dict:
+        """Inspect status, stages, draft template, and preview links for a Style-from-URL job."""
+        return make_client().get_template_from_url(_validate_uuid(style_job_id, "style_job_id"), wait_s=wait_s)
+
+    @server.tool()
+    def get_template_from_url_events(style_job_id: str) -> dict:
+        """Fetch ordered stage and agent progress events for a Style-from-URL job."""
+        return make_client().template_from_url_events(_validate_uuid(style_job_id, "style_job_id"))
+
+    @server.tool()
+    def get_template_from_url_report(style_job_id: str) -> dict:
+        """Fetch measured profile, field citations, storyboard skeleton, and human-readable style report."""
+        return make_client().template_from_url_report(_validate_uuid(style_job_id, "style_job_id"))
+
+    @server.tool()
+    def update_template_from_url(
+        style_job_id: str,
+        updates: dict[str, Any],
+    ) -> dict:
+        """Edit or rename any field on a Style-from-URL template draft or storyboard skeleton."""
+        return make_client().update_template_from_url(_validate_uuid(style_job_id, "style_job_id"), updates)
+
+    @server.tool()
+    def save_template_from_url(
+        style_job_id: str,
+        template_id: str | None = None,
+        name: str | None = None,
+        description: str | None = None,
+        overwrite: bool = False,
+    ) -> dict:
+        """Save a reviewed Style-from-URL draft as a tenant VS-08-008 custom template."""
+        clean_slug = _validate_slug_id(template_id, "template_id") if template_id is not None else None
+        return make_client().save_template_from_url(
+            _validate_uuid(style_job_id, "style_job_id"),
+            template_id=clean_slug,
+            name=name,
+            description=description,
+            overwrite=overwrite,
+        )
+
+    @server.tool()
+    def rerun_template_from_url(
+        style_job_id: str,
+        from_stage: Literal["fetch", "analyze", "synthesize", "preview"] = "fetch",
+        render_sample: bool = True,
+    ) -> dict:
+        """Re-run a Style-from-URL job from a resumable stage (fetch, analyze, synthesize, or preview)."""
+        stage = _validate_choice(from_stage, frozenset({"fetch", "analyze", "synthesize", "preview"}), "from_stage")
+        return make_client().rerun_template_from_url(
+            _validate_uuid(style_job_id, "style_job_id"),
+            from_stage=stage,
+            render_sample=render_sample,
+        )
+
+    @server.tool()
+    def delete_template_from_url(style_job_id: str) -> dict:
+        """Delete a Style-from-URL job and purge its cached scratch/preview artifacts."""
+        return make_client().delete_template_from_url(_validate_uuid(style_job_id, "style_job_id"))
+
+    # ---------- Channel Studio (faceless channel factory) ----------
+
+    @server.tool()
+    def channel_studio_research_niches(
+        niches: Annotated[list[str], Field(description="Candidate niches to rank by outliers and search demand.")],
+        use_live_youtube: bool = False,
+    ) -> dict:
+        """Wizard step 1: rank candidate faceless channel niches (POST /v1/channel-studio/wizard/research-niches)."""
+        return make_client().channel_studio_research_niches(niches, use_live_youtube=use_live_youtube)
+
+    @server.tool()
+    def channel_studio_style_frame(
+        niche: str,
+        look_prompt: str,
+        style_id: str | None = None,
+        palette: list[str] | None = None,
+        aspect: Literal["vertical", "landscape", "square"] = "vertical",
+    ) -> dict:
+        """Wizard step 2: generate a style frame and StyleBible (POST /v1/channel-studio/wizard/style-frame)."""
+        return make_client().channel_studio_style_frame(
+            niche=niche,
+            look_prompt=look_prompt,
+            style_id=style_id,
+            palette=palette,
+            aspect=aspect,
+        )
+
+    @server.tool()
+    def channel_studio_voice_samples(
+        niche: str,
+        sample_text: str | None = None,
+        styles: list[str] | None = None,
+        voice_ids: list[str] | None = None,
+    ) -> dict:
+        """Wizard step 3: generate 2 narrator voice samples (POST /v1/channel-studio/wizard/voice-samples)."""
+        return make_client().channel_studio_voice_samples(
+            niche=niche, sample_text=sample_text, styles=styles, voice_ids=voice_ids
+        )
+
+    @server.tool()
+    def list_channel_studios() -> list:
+        """List this tenant's Channel Studio brains (GET /v1/channel-studio/channels)."""
+        return make_client().channel_studio_channels()
+
+    @server.tool()
+    def create_channel_studio(
+        slug: str,
+        name: str,
+        niche: str,
+        look_prompt: str = "",
+        audience: str = "",
+        tone: str = "",
+        style_frame_id: str | None = None,
+        character_id: str | None = None,
+        narrator_voice: str = "af_heart",
+        narrator_voice_style: str = "playful",
+        episode_length_s: int = 45,
+        aspect: Literal["vertical", "landscape", "square"] = "vertical",
+        drift_threshold: float = 0.72,
+        max_scene_retries: int = 2,
+    ) -> dict:
+        """Create a tenant-scoped Channel Studio brain (POST /v1/channel-studio/channels)."""
+        body: dict[str, Any] = {
+            "slug": slug,
+            "name": name,
+            "niche": niche,
+            "look_prompt": look_prompt,
+            "audience": audience,
+            "tone": tone,
+            "narrator_voice": narrator_voice,
+            "narrator_voice_style": narrator_voice_style,
+            "episode_length_s": episode_length_s,
+            "aspect": aspect,
+            "drift_threshold": drift_threshold,
+            "max_scene_retries": max_scene_retries,
+        }
+        if style_frame_id:
+            body["style_frame_id"] = _validate_uuid(style_frame_id, "style_frame_id")
+        if character_id:
+            body["character_id"] = _validate_uuid(character_id, "character_id")
+        return make_client().create_channel_studio(body)
+
+    @server.tool()
+    def get_channel_studio(channel_id: str) -> dict:
+        """Inspect one Channel Studio brain (GET /v1/channel-studio/channels/{id})."""
+        return make_client().channel_studio_channel(_validate_uuid(channel_id, "channel_id"))
+
+    @server.tool()
+    def generate_channel_studio_art(channel_id: str, cast_labels: list[str] | None = None) -> dict:
+        """Generate profile picture (800x800) and banner (2560x1440) in the channel style."""
+        return make_client().generate_channel_studio_art(
+            _validate_uuid(channel_id, "channel_id"), cast_labels=cast_labels
+        )
+
+    @server.tool()
+    def create_channel_studio_episode(
+        channel_id: str,
+        topic: str,
+        title: str | None = None,
+        aspect: Literal["vertical", "landscape", "square"] | None = None,
+        duration_s: int | None = None,
+        render_mp4: bool = True,
+    ) -> dict:
+        """Produce one episode through a Channel Studio brain with style-drift QA and self-review."""
+        body: dict[str, Any] = {"topic": topic, "render_mp4": render_mp4}
+        if title is not None:
+            body["title"] = title
+        if aspect is not None:
+            body["aspect"] = aspect
+        if duration_s is not None:
+            body["duration_s"] = duration_s
+        return make_client().create_channel_studio_episode(_validate_uuid(channel_id, "channel_id"), body)
+
+    @server.tool()
+    def create_channel_studio_batch(
+        channel_id: str,
+        topics: list[str],
+        name: str | None = None,
+        render_mp4: bool = False,
+    ) -> dict:
+        """Create N episodes in one request inheriting the channel brain."""
+        body: dict[str, Any] = {"topics": topics, "render_mp4": render_mp4}
+        if name is not None:
+            body["name"] = name
+        return make_client().create_channel_studio_batch(_validate_uuid(channel_id, "channel_id"), body)
+
+    @server.tool()
+    def list_channel_studio_episodes(channel_id: str | None = None) -> list:
+        """List Channel Studio episodes for this tenant (GET /v1/channel-studio/episodes)."""
+        cid = _validate_uuid(channel_id, "channel_id") if channel_id else None
+        return make_client().channel_studio_episodes(channel_id=cid)
+
+    @server.tool()
+    def approve_channel_studio_episode(episode_id: str, notes: str = "") -> dict:
+        """Human approval gate before publishing a Channel Studio episode."""
+        return make_client().approve_channel_studio_episode(_validate_uuid(episode_id, "episode_id"), notes=notes)
+
+    @server.tool()
+    def generate_channel_studio_packaging(episode_id: str, concepts: list[str] | None = None) -> dict:
+        """Generate 3 thumbnail concepts + titles + phone-size legibility check for an episode."""
+        return make_client().generate_channel_studio_packaging(
+            _validate_uuid(episode_id, "episode_id"), concepts=concepts
+        )
+
+    @server.tool()
+    def edit_channel_studio_thumbnail_region(
+        episode_id: str,
+        instruction: str,
+        thumbnail_index: int = 0,
+        region: str | dict[str, float] = "subject",
+        operation: Literal["brighten", "darken", "saturate", "glow", "inpaint"] = "brighten",
+        strength: float = 1.45,
+    ) -> dict:
+        """Apply a region-targeted edit ('brighten only X') to one episode thumbnail."""
+        return make_client().edit_channel_studio_thumbnail_region(
+            _validate_uuid(episode_id, "episode_id"),
+            thumbnail_index=thumbnail_index,
+            instruction=instruction,
+            region=region,
+            operation=operation,
+            strength=strength,
+        )
+
+    # ---------- Owner-only Colab GPU compute ----------
+
+    @server.tool()
+    def colab_status() -> dict:
+        """Inspect owner-only Colab GPU compute backend status and policy notice (GET /v1/colab/status)."""
+        return make_client().colab_status()
+
+    @server.tool()
+    def list_colab_models() -> dict:
+        """List verified commercially-licensed open models permitted on Colab GPU (GET /v1/colab/models)."""
+        return make_client().colab_models()
+
+    @server.tool()
+    def run_colab_comfyui_image(
+        prompt: str,
+        model_id: str = "flux.1-schnell",
+        gpu_tier: Literal["T4", "L4", "A100", "H100"] | None = None,
+        width: int = 1024,
+        height: int = 1024,
+        steps: int = 4,
+    ) -> dict:
+        """Run a commercial open-model ComfyUI image job on owner Colab GPU (requires VS_COLAB_ENABLED=true)."""
+        body: dict[str, Any] = {
+            "model_id": model_id,
+            "prompt": prompt,
+            "width": width,
+            "height": height,
+            "steps": steps,
+        }
+        if gpu_tier:
+            body["gpu_tier"] = gpu_tier
+        return make_client().colab_comfyui_image(body)
+
+    @server.tool()
+    def colab_usage() -> dict:
+        """Summarize owner Colab GPU compute units and session hygiene (GET /v1/colab/usage)."""
+        return make_client().colab_usage()
+
+    @server.tool()
+    def colab_disconnect_session(session_id: str) -> dict:
+        """Disconnect and delete a Colab GPU runtime session (POST /v1/colab/sessions/{id}/disconnect)."""
+        return make_client().colab_disconnect_session(_validate_identifier(session_id, "session_id"))
+
     # ---------- Researched script mode (VS-15-004) ----------
 
     @server.tool()
@@ -5650,6 +6312,78 @@ def build_server(
         rid = _validate_uuid(report_id, "report_id")
         make_client().intel_opportunities_delete(rid)
         return {"deleted": True, "report_id": rid}
+
+    # ---------- Agentic Director (/v1/director/runs) ----------
+
+    @server.tool()
+    def director_run(
+        brief: Annotated[str, Field(description="Creative brief / topic for the Agentic Director production run.")],
+        format: Annotated[str, Field(description="Video format: '16:9' (long-form) or '9:16' (shorts).")] = "16:9",
+        duration_s: Annotated[
+            int, Field(description="Target duration in seconds (16:9 up to 720s, 9:16 up to 90s).")
+        ] = 300,
+        channel_id: Annotated[str | None, Field(description="Optional channel profile UUID.")] = None,
+        style: Annotated[str | None, Field(description="Optional visual style frame name.")] = None,
+        budget_usd: Annotated[float | None, Field(description="Optional USD budget cap for this run.")] = None,
+        voice_id: Annotated[str, Field(description="Stock synthetic voice id (no marketplace clones).")] = "Charon",
+        offline_fixture: Annotated[bool, Field(description="Run deterministic offline fixture mode.")] = False,
+    ) -> dict:
+        """Start an Agentic Director production run (POST /v1/director/runs) and pause at human approval."""
+        body: dict = {
+            "brief": brief,
+            "format": _validate_choice(format, ("16:9", "9:16"), "format"),
+            "duration_s": duration_s,
+            "voice_id": voice_id,
+            "offline_fixture": offline_fixture,
+        }
+        if channel_id:
+            body["channel_id"] = _validate_uuid(channel_id, "channel_id")
+        if style:
+            body["style"] = style
+        if budget_usd is not None:
+            body["budget_usd"] = budget_usd
+        return make_client().director_run_create(body)
+
+    @server.tool()
+    def list_director_runs(
+        status: Annotated[str | None, Field(description="Optional status filter (e.g. awaiting_approval).")] = None,
+        limit: Annotated[int, Field(description="Maximum runs to return (1-100).")] = 50,
+    ) -> list:
+        """List this tenant's Agentic Director runs (GET /v1/director/runs)."""
+        return make_client().director_runs(status=status, limit=limit)
+
+    @server.tool()
+    def director_status(run_id: Annotated[str, Field(description="Director run UUID.")]) -> dict:
+        """Inspect one Agentic Director run's status, tasks, budget, and artifacts (GET /v1/director/runs/{id})."""
+        return make_client().director_run_status(_validate_uuid(run_id, "run_id"))
+
+    @server.tool()
+    def director_events(
+        run_id: Annotated[str, Field(description="Director run UUID.")],
+        after: Annotated[int, Field(description="Return events after this sequence id.")] = 0,
+    ) -> list:
+        """Read live production events for an Agentic Director run (GET /v1/director/runs/{id}/events)."""
+        return make_client().director_run_events(_validate_uuid(run_id, "run_id"), after=after)
+
+    @server.tool()
+    def director_log(run_id: Annotated[str, Field(description="Director run UUID.")]) -> dict:
+        """Read full production log (factcheck, critiques, costs, not_verified) (GET /v1/director/runs/{id}/log)."""
+        return make_client().director_run_log(_validate_uuid(run_id, "run_id"))
+
+    @server.tool()
+    def director_approve(
+        run_id: Annotated[str, Field(description="Director run UUID.")],
+        decision: Annotated[str, Field(description="Approval decision: 'approve', 'reject', or 'revise'.")] = "approve",
+        note: Annotated[str, Field(description="Human review note.")] = "",
+        revision_instructions: Annotated[str | None, Field(description="Instructions when decision='revise'.")] = None,
+    ) -> dict:
+        """Approve, reject, or request revision on an Agentic Director run (POST /v1/director/runs/{id}/approve)."""
+        return make_client().director_run_approve(
+            _validate_uuid(run_id, "run_id"),
+            decision=_validate_choice(decision, ("approve", "reject", "revise"), "decision"),
+            note=note,
+            revision_instructions=revision_instructions,
+        )
 
     return server
 

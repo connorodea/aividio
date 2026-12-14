@@ -247,6 +247,10 @@ class Candidate(BaseModel):
     model: str | None = None
     visual_style: str | None = None
     quality_tier: str | None = None
+    fallback_from: str | None = None
+    fallback_reason: str | None = None
+    qa_score: float | None = None
+    qa_method: str | None = None
 
 
 class CandidateScore(BaseModel):

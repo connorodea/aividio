@@ -131,26 +131,6 @@ class StripeSubscription(Base):
     terminal: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class BillingWebhookEvent(Base):
-    """Provider-neutral billing webhook event ids already handled (idempotent replay guard)."""
-
-    __tablename__ = "billing_webhook_events"
-    provider: Mapped[str] = mapped_column(String(24), primary_key=True)
-    event_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    event_type: Mapped[str] = mapped_column(String(64), default="", server_default="")
-    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
-class PolarSubscription(Base):
-    """Per-tenant Polar subscription ordering and terminal-cancellation state."""
-
-    __tablename__ = "polar_subscriptions"
-    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
-    id: Mapped[str] = mapped_column(String(255), primary_key=True)
-    last_event_at: Mapped[int] = mapped_column(BigInteger)
-    terminal: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-
-
 class ApiKey(Base):
     __tablename__ = "api_keys"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -1859,6 +1839,321 @@ class SelfAvatarRender(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class MusicTrack(Base):
+    """Tenant-scoped commercial-licensed AI music track (VS-10-007)."""
+
+    __tablename__ = "music_tracks"
+    __table_args__ = (
+        Index("ix_music_tracks_tenant_created", "tenant_id", "created_at"),
+        UniqueConstraint("tenant_id", "idempotency_key", name="uq_music_tracks_tenant_idem"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(200))
+    prompt: Mapped[str] = mapped_column(Text)
+    model_id: Mapped[str] = mapped_column(String(120))
+    provider: Mapped[str] = mapped_column(String(32))
+    upstream_model: Mapped[str] = mapped_column(String(200))
+    mood: Mapped[str] = mapped_column(String(32), default="upbeat", server_default="upbeat")
+    genre: Mapped[str] = mapped_column(String(32), default="electronic", server_default="electronic")
+    bpm: Mapped[int] = mapped_column(Integer)
+    seed: Mapped[int] = mapped_column(BigInteger)
+    instrumental: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    sample_rate: Mapped[int] = mapped_column(Integer)
+    channels: Mapped[int] = mapped_column(Integer)
+    audio_codec: Mapped[str] = mapped_column(String(32))
+    content_type: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    object_key: Mapped[str] = mapped_column(String(512))
+    commercial_use_permitted: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    license_id: Mapped[str] = mapped_column(String(120))
+    license_summary: Mapped[str] = mapped_column(Text)
+    provenance: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    reservation_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    media_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class LinkImport(Base):
+    """Owner-attested YouTube or social video link import with stored provenance (VS-09-007)."""
+
+    __tablename__ = "link_imports"
+    __table_args__ = (
+        CheckConstraint("rights_attested = true", name="rights_attested_true"),
+        CheckConstraint(
+            "license_basis IN ('owner', 'authorized-license', 'public-domain', 'creative-commons')",
+            name="valid_license_basis",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')",
+            name="valid_status",
+        ),
+        Index("ix_link_imports_tenant_created", "tenant_id", "created_at"),
+        Index("ix_link_imports_tenant_upload", "tenant_id", "upload_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), index=True)
+    upload_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("uploads.id", ondelete="SET NULL"), index=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("studio_projects.id", ondelete="SET NULL"), index=True
+    )
+    platform: Mapped[str] = mapped_column(String(32))
+    source_url: Mapped[str] = mapped_column(Text)
+    external_video_id: Mapped[str | None] = mapped_column(String(128))
+    source_title: Mapped[str | None] = mapped_column(String(300))
+    source_author: Mapped[str | None] = mapped_column(String(200))
+    filename: Mapped[str | None] = mapped_column(String(200))
+    downloader: Mapped[str] = mapped_column(String(32), default="http", server_default="http")
+    rights_attested: Mapped[bool] = mapped_column(Boolean)
+    rights_statement: Mapped[str] = mapped_column(Text)
+    license_basis: Mapped[str] = mapped_column(String(32), default="owner", server_default="owner")
+    attested_by: Mapped[str] = mapped_column(String(160))
+    attested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attribution: Mapped[str | None] = mapped_column(String(200))
+    provenance: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="queued", server_default="queued", index=True)
+    error: Mapped[str | None] = mapped_column(Text)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StoryboardRecord(Base):
+    """Tenant-scoped Storyboard / Production Timeline planning document with approval gate."""
+
+    __tablename__ = "storyboards"
+    __table_args__ = (Index("ix_storyboards_tenant_updated", "tenant_id", "updated_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    schema_version: Mapped[str] = mapped_column(String(16), default="1", server_default="1")
+    status: Mapped[str] = mapped_column(String(32), default="awaiting_approval", server_default="awaiting_approval")
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    content_hash: Mapped[str] = mapped_column(String(64))
+    spec: Mapped[dict] = mapped_column(JSON, default=dict)
+    compiled_render_spec: Mapped[dict | None] = mapped_column(JSON)
+    approved_content_hash: Mapped[str | None] = mapped_column(String(64))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_by: Mapped[str | None] = mapped_column(String(200))
+    approval_notes: Mapped[str | None] = mapped_column(Text)
+    commission_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("commissions.id", ondelete="SET NULL", name="fk_storyboards_commission_id")
+    )
+    latest_render_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_storyboards_render_job_id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class StyleFromUrlJob(Base):
+    """Tenant-owned Style-from-URL analysis job, resumable stage state, report, and custom template draft."""
+
+    __tablename__ = "style_from_url_jobs"
+    __table_args__ = (
+        Index("ix_style_from_url_jobs_tenant_created", "tenant_id", "created_at"),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')",
+            name="valid_status",
+        ),
+        CheckConstraint(
+            "completeness IN ('full', 'partial')",
+            name="valid_completeness",
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), index=True)
+    source_url: Mapped[str] = mapped_column(Text)
+    platform: Mapped[str] = mapped_column(String(32), default="direct", server_default="direct")
+    requested_name: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(24), default="queued", server_default="queued")
+    completeness: Mapped[str] = mapped_column(String(16), default="full", server_default="full")
+    current_stage: Mapped[str | None] = mapped_column(String(32))
+    progress: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    fallback_reason: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    stage_states: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), default=dict)
+    events: Mapped[list] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), default=list)
+    measured_profile: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    style_report: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    template_draft: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    storyboard_skeleton: Mapped[list | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    field_citations: Mapped[list | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    preview_meta: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    saved_template_id: Mapped[str | None] = mapped_column(String(96))
+    paid_model_calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    media_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ChannelStudio(Base):
+    """Faceless channel factory Channel Brain extending ChannelProfile with style frame, voice, and 5-beat template."""
+
+    __tablename__ = "channel_studios"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "slug", name="uq_channel_studios_tenant_slug"),
+        Index("ix_channel_studios_tenant_created", "tenant_id", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    channel_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("channel_profiles.id", ondelete="SET NULL", name="fk_channel_studios_profile_id"),
+        nullable=True,
+    )
+    slug: Mapped[str] = mapped_column(String(48))
+    name: Mapped[str] = mapped_column(String(200))
+    niche: Mapped[str] = mapped_column(String(200))
+    audience: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    tone: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    language: Mapped[str] = mapped_column(String(16), default="en", server_default="en")
+    look_prompt: Mapped[str] = mapped_column(Text, default="", server_default="")
+    style_frame_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    style_frame_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    style_frame_features: Mapped[dict] = mapped_column(JSON, default=dict)
+    style_bible: Mapped[dict] = mapped_column(JSON, default=dict)
+    character_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    narrator_voice: Mapped[str] = mapped_column(String(120), default="af_heart", server_default="af_heart")
+    narrator_voice_style: Mapped[str] = mapped_column(String(64), default="playful", server_default="playful")
+    narrator_speed: Mapped[float] = mapped_column(Float, default=1.0, server_default="1.0")
+    script_template: Mapped[list] = mapped_column(JSON, default=list)
+    episode_length_s: Mapped[int] = mapped_column(Integer, default=45, server_default="45")
+    aspect: Mapped[str] = mapped_column(String(16), default="vertical", server_default="vertical")
+    cadence: Mapped[dict] = mapped_column(JSON, default=dict)
+    packaging_rules: Mapped[dict] = mapped_column(JSON, default=dict)
+    drift_threshold: Mapped[float] = mapped_column(Float, default=0.72, server_default="0.72")
+    max_scene_retries: Mapped[int] = mapped_column(Integer, default=2, server_default="2")
+    max_usd_per_episode: Mapped[float] = mapped_column(Float, default=1.5, server_default="1.5")
+    art_profile_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    art_profile_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    art_banner_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    art_banner_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChannelStudioBatch(Base):
+    """Batch of N Channel Studio episodes created from one topic list, all inheriting the channel brain."""
+
+    __tablename__ = "channel_studio_batches"
+    __table_args__ = (Index("ix_channel_studio_batches_tenant_created", "tenant_id", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("channel_studios.id", ondelete="CASCADE", name="fk_cs_batches_channel_id")
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    topics: Mapped[list] = mapped_column(JSON, default=list)
+    episode_ids: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(32), default="completed", server_default="completed")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChannelStudioEpisode(Base):
+    """One episode produced through a Channel Studio brain with style-drift QA, self-review, and approval gate."""
+
+    __tablename__ = "channel_studio_episodes"
+    __table_args__ = (
+        Index("ix_channel_studio_episodes_tenant_created", "tenant_id", "created_at"),
+        Index("ix_channel_studio_episodes_channel_created", "channel_id", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("channel_studios.id", ondelete="CASCADE", name="fk_cs_episodes_channel_id")
+    )
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("channel_studio_batches.id", ondelete="SET NULL", name="fk_cs_episodes_batch_id"),
+        nullable=True,
+    )
+    episode_number: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    topic: Mapped[str] = mapped_column(String(500))
+    title: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(32), default="awaiting_approval", server_default="awaiting_approval")
+    approval_status: Mapped[str] = mapped_column(String(32), default="pending", server_default="pending")
+    publish_authorized: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    approval_notes: Mapped[str] = mapped_column(Text, default="", server_default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    brain_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    task_list: Mapped[list] = mapped_column(JSON, default=list)
+    script: Mapped[dict] = mapped_column(JSON, default=dict)
+    scenes: Mapped[list] = mapped_column(JSON, default=list)
+    qa_report: Mapped[dict] = mapped_column(JSON, default=dict)
+    self_review: Mapped[dict] = mapped_column(JSON, default=dict)
+    budget_ledger: Mapped[dict] = mapped_column(JSON, default=dict)
+    packaging: Mapped[dict] = mapped_column(JSON, default=dict)
+    render_verify: Mapped[dict] = mapped_column(JSON, default=dict)
+    output_mp4_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    output_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_cs_episodes_job_id"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ColabComputeJob(Base):
+    """Owner/internal-only Google Colab GPU compute job with license verification, session hygiene, and unit logging."""
+
+    __tablename__ = "colab_compute_jobs"
+    __table_args__ = (Index("ix_colab_compute_jobs_tenant_created", "tenant_id", "created_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(32))
+    model_id: Mapped[str] = mapped_column(String(120))
+    model_license: Mapped[str] = mapped_column(String(120))
+    gpu_tier: Mapped[str] = mapped_column(String(16), default="L4", server_default="L4")
+    session_id: Mapped[str] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(32), default="succeeded", server_default="succeeded")
+    runtime_disconnected: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    hygiene_status: Mapped[str] = mapped_column(String(32), default="pending", server_default="pending")
+    duration_s: Mapped[float] = mapped_column(Float, default=0.0, server_default="0.0")
+    compute_units_used: Mapped[float] = mapped_column(Float, default=0.0, server_default="0.0")
+    estimated_usd_equivalent: Mapped[float] = mapped_column(Float, default=0.0, server_default="0.0")
+    request_payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    result_payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BillingWebhookEvent(Base):
+    """Provider-neutral billing webhook event ids already handled (idempotent replay guard)."""
+
+    __tablename__ = "billing_webhook_events"
+    provider: Mapped[str] = mapped_column(String(24), primary_key=True)
+    event_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PolarSubscription(Base):
+    """Per-tenant Polar subscription ordering and terminal-cancellation state."""
+
+    __tablename__ = "polar_subscriptions"
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    last_event_at: Mapped[int] = mapped_column(BigInteger)
+    terminal: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
 class ResearchedScriptRun(Base):
     """Tenant-scoped researched script run with fact sheet, verification, citations, and rubric (VS-15-004)."""
 
@@ -2065,6 +2360,65 @@ class RetentionTimelinePointRow(Base):
     in_opening_segment: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     metric_definition: Mapped[dict] = mapped_column(JSON)
+
+
+DIRECTOR_RUN_STATUSES = frozenset(
+    {"queued", "running", "awaiting_approval", "approved", "rejected", "failed", "cancelled"}
+)
+
+
+class DirectorRun(Base):
+    """Agentic Director production run with open task loop, pixel critiques, cost log, and approval gate."""
+
+    __tablename__ = "director_runs"
+    __table_args__ = (
+        Index("ix_director_runs_tenant_created", "tenant_id", "created_at"),
+        Index("ix_director_runs_tenant_status", "tenant_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    brief: Mapped[str] = mapped_column(Text)
+    format: Mapped[str] = mapped_column(String(16), default="16:9", server_default="16:9")
+    target_duration_s: Mapped[int] = mapped_column(Integer, default=300, server_default="300")
+    channel_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("channel_profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    style_profile: Mapped[dict] = mapped_column(JSON, default=dict)
+    benchmark_profile: Mapped[dict] = mapped_column(JSON, default=dict)
+    model: Mapped[str] = mapped_column(String(160), default="anthropic/claude-opus-5.5")
+    budget_usd: Mapped[float] = mapped_column(Float, default=10.0, server_default="10.0")
+    spent_usd: Mapped[float] = mapped_column(Float, default=0.0, server_default="0.0")
+    status: Mapped[str] = mapped_column(String(32), default="queued", server_default="queued")
+    stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    progress: Mapped[float] = mapped_column(Float, default=0.0, server_default="0.0")
+    task_list: Mapped[list] = mapped_column(JSON, default=list)
+    style_frame: Mapped[dict] = mapped_column(JSON, default=dict)
+    production_log: Mapped[dict] = mapped_column(JSON, default=dict)
+    output_dir: Mapped[str | None] = mapped_column(Text, nullable=True)
+    artifact_manifest: Mapped[dict] = mapped_column(JSON, default=dict)
+    approval_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DirectorRunEvent(Base):
+    """Append-only live event stream for an Agentic Director run (supports cursor polling and SSE)."""
+
+    __tablename__ = "director_run_events"
+    __table_args__ = (Index("ix_director_run_events_run_id", "run_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("director_runs.id", ondelete="CASCADE"))
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    event_type: Mapped[str] = mapped_column(String(64))
+    stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 @lru_cache

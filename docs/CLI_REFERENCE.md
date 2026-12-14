@@ -2,7 +2,7 @@
 
 # Video Studio CLI Reference
 
-Auto-generated reference for all **691** `video-studio` commands.
+Auto-generated reference for all **765** `video-studio` commands.
 For live machine-readable discovery, run `video-studio commands --json`.
 To regenerate this file after changing any CLI parser, run `video-studio commands --markdown --write`.
 
@@ -65,11 +65,13 @@ Global flags work both before and after any subcommand.
 | [`caption`](#caption) | 1 | Caption your own talking-head video: cuts pauses, zooms, animated captions |
 | [`caption-styles`](#caption-styles) | 1 | List caption styles, or save a style's preview PNG |
 | [`catalog`](#catalog) | 4 | Style & model catalog API: models, types, show, make-like |
+| [`channel-studio`](#channel-studio) | 21 | Faceless YouTube channel factory: wizard, channel brains, drift-QA episodes, batches, packaging, art |
 | [`channels`](#channels) | 7 | Your channel profiles (docs/CHANNELS.md): list, show, create, edit, version, credential |
 | [`characters`](#characters) | 11 | Manage consistent characters trained once and reused across jobs |
 | [`chart`](#chart) | 1 | Make a bar chart video from a CSV file (a header row, then label,number rows) |
 | [`clip-suggest`](#clip-suggest) | 1 | Suggest scored highlight clips from a transcript via POST /v1/clips/suggest |
 | [`clips`](#clips) | 1 | Find the best short clips in a long video's SRT transcript |
+| [`colab`](#colab) | 9 | Owner/internal-only Google Colab GPU compute (ComfyUI commercial open models + Blender Cycles OptiX) |
 | [`commands`](#commands) | 1 | List every CLI command with arguments, global flags, exit codes, and examples (--json or --markdown) |
 | [`commissioning`](#commissioning) | 11 | Concept commissions: run, review, approve, brief, dispatch |
 | [`completion`](#completion) | 1 | Print shell completion script for bash, zsh or fish |
@@ -82,6 +84,7 @@ Global flags work both before and after any subcommand.
 | [`desktop`](#desktop) | 1 | Run a private media task on a trusted desktop |
 | [`destinations`](#destinations) | 8 | Tenant-owned delivery destinations (S3, R2, GCS, Azure, Mux, Vimeo, HTTP push) and delivery receipts |
 | [`dialogues`](#dialogues) | 7 | Multi-speaker podcast/dialogue videos and source-cited AI news scripts |
+| [`director`](#director) | 6 | Agentic Director: open loop production, vision critiques, cost log, approval |
 | [`dlq`](#dlq) | 3 | Dead-letter queue for quarantined poison-pill jobs: list, show, requeue |
 | [`doctor`](#doctor) | 1 | Check the API, its dependencies and local tools; exit 1 if any fails |
 | [`drafts`](#drafts) | 6 | Script drafts: write or store a script, edit it, then render it |
@@ -102,6 +105,7 @@ Global flags work both before and after any subcommand.
 | [`intel`](#intel) | 21 | Reference profiles, format analysis, and official-API trend research: profile, profiles, format-profiles, trends, outliers, reference, quota, youtube-key |
 | [`jobs`](#jobs) | 6 | List recent jobs, edit/translate captions, or stream live events (`jobs events ID`) |
 | [`keys`](#keys) | 4 | List, create, revoke or rotate this tenant's API keys |
+| [`link-imports`](#link-imports) | 8 | Owner-attested YouTube & social video link imports with stored provenance |
 | [`login`](#login) | 1 | Save API URL and key, or sign in with --email |
 | [`logout`](#logout) | 1 | Log out and remove saved CLI credentials |
 | [`longform`](#longform) | 9 | Long-form 16:9 jobs: policy, templates, validate, create, list, show, cancel, verify, download |
@@ -111,6 +115,7 @@ Global flags work both before and after any subcommand.
 | [`menu`](#menu) | 1 | Open the interactive full-screen app (the default with no command) |
 | [`model3d`](#model3d) | 3 | 3D modeling with Sculta (eval) and Three.js camera shots (shot) |
 | [`motion-graphics`](#motion-graphics) | 11 | Create, preview, and render animated text & diagram motion-graphics scenes |
+| [`music`](#music) | 9 | Commercial-licensed AI music generation (/v1/music/*) |
 | [`music-videos`](#music-videos) | 11 | Music videos with librosa beat-synced cuts and ASR-timed lyric captions |
 | [`opportunities`](#opportunities) | 8 | Rank video opportunities by outlier score, competition, seasonality, and format cost envelopes |
 | [`photo-effects`](#photo-effects) | 6 | Render photo-to-effect MP4 clips from a single image or character |
@@ -147,12 +152,13 @@ Global flags work both before and after any subcommand.
 | [`social`](#social) | 11 | TikTok, Instagram Reels, X and LinkedIn: accounts per channel, posts, approval, schedule |
 | [`sources`](#sources) | 10 | Multimodal source-to-video jobs, research sources, claim verification & originality |
 | [`stats`](#stats) | 1 | Usage analytics for your account |
+| [`storyboard`](#storyboard) | 12 | Storyboard / Production Timeline: plan, import/export tables, validate, approve, compile, render |
 | [`studio`](#studio) | 46 | Studio editing API: projects, media, transcripts, word edits, renders, clips, cleanup, workflow |
 | [`style-bible`](#style-bible) | 6 | Per-tenant versioned style bibles (create, list, show, edit, use) |
 | [`styles`](#styles) | 3 | Video types and AI models in plain words; make-like writes a prompt to start from |
 | [`subtitles`](#subtitles) | 3 | Validate, optimize, and export subtitles (SRT/VTT/ASS) |
 | [`team`](#team) | 19 | Team workspaces: members, roles, invites, sessions, and OIDC SSO |
-| [`templates`](#templates) | 1 | List video templates |
+| [`templates`](#templates) | 10 | List video templates |
 | [`tools`](#tools) | 3 | Single-purpose media tools: list, show, run |
 | [`transcript-cuts`](#transcript-cuts) | 4 | Remove filler words/retakes or delete transcript words to cut uploaded videos |
 | [`transitions`](#transitions) | 1 | List scene transitions for `make --transition` |
@@ -1855,6 +1861,318 @@ video-studio catalog types --json
 No command-specific arguments.
 
 
+## channel-studio
+
+Faceless YouTube channel factory: wizard, channel brains, drift-QA episodes, batches, packaging, art
+
+### `video-studio channel-studio art`
+
+Generate channel profile picture (800x800) and banner (2560x1440)
+
+```bash
+video-studio channel-studio art <channel-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `channel_id` | `string` | yes | — | — | — |
+| `--cast` | `string` | no | — | — | Comma-separated cast labels for the banner |
+
+### `video-studio channel-studio batch create`
+
+Create a batch of episodes from topics
+
+```bash
+video-studio channel-studio batch create <channel-id> --topics <topics> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `channel_id` | `string` | yes | — | — | — |
+| `--topics` | `string` | yes | — | — | List of episode topics |
+| `--name` | `string` | no | — | — | — |
+| `--render` | `boolean` | no | `false` | — | Also stitch MP4s for every episode in the batch |
+
+### `video-studio channel-studio batch list`
+
+List batches
+
+```bash
+video-studio channel-studio batch list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--channel-id` | `string` | no | — | — | — |
+
+### `video-studio channel-studio batch show`
+
+Show one batch
+
+```bash
+video-studio channel-studio batch show <batch-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `batch_id` | `string` | yes | — | — | — |
+
+### `video-studio channel-studio create`
+
+Create a new Channel Studio brain
+
+```bash
+video-studio channel-studio create --slug my-channel --name my-item --niche <niche> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--slug` | `string` | yes | — | — | — |
+| `--name` | `string` | yes | — | — | — |
+| `--niche` | `string` | yes | — | — | — |
+| `--audience` | `string` | no | `` | — | — |
+| `--tone` | `string` | no | `` | — | — |
+| `--look` | `string` | no | `` | — | Look prompt |
+| `--style-frame-id` | `string` | no | — | — | Style frame UUID from wizard style-frame |
+| `--character-id` | `string` | no | — | — | Optional VS-10-008 consistent character UUID |
+| `--voice` | `string` | no | `af_heart` | — | — |
+| `--voice-style` | `string` | no | `playful` | — | — |
+| `--length` | `integer` | no | `45` | — | Episode length in seconds |
+| `--aspect` | `string` | no | `vertical` | `vertical`, `landscape`, `square` | — |
+| `--drift-threshold` | `number` | no | `0.72` | — | — |
+| `--max-retries` | `integer` | no | `2` | — | — |
+
+### `video-studio channel-studio delete`
+
+Delete a Channel Studio brain
+
+```bash
+video-studio channel-studio delete <channel-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `channel_id` | `string` | yes | — | — | — |
+| `-y`, `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio channel-studio episode approve`
+
+Approve episode for publishing (human approval gate)
+
+```bash
+video-studio channel-studio episode approve <episode-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `episode_id` | `string` | yes | — | — | — |
+| `--notes` | `string` | no | `` | — | — |
+
+### `video-studio channel-studio episode create`
+
+Run full episode pipeline with style-drift QA and self-review
+
+```bash
+video-studio channel-studio episode create <channel-id> --topic "How ocean tides work" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `channel_id` | `string` | yes | — | — | — |
+| `--topic` | `string` | yes | — | — | — |
+| `--title` | `string` | no | — | — | — |
+| `--aspect` | `string` | no | — | `vertical`, `landscape`, `square` | — |
+| `--duration` | `integer` | no | — | — | — |
+| `--drift-threshold` | `number` | no | — | — | — |
+| `--max-retries` | `integer` | no | — | — | — |
+| `--no-render` | `boolean` | no | `false` | — | Skip MP4 render (run script + drift QA only) |
+
+### `video-studio channel-studio episode download`
+
+Download an episode artifact (output.mp4, qa_report.json, thumb_0.png)
+
+```bash
+video-studio channel-studio episode download <episode-id> <filename> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `episode_id` | `string` | yes | — | — | — |
+| `filename` | `string` | yes | — | — | — |
+| `-o`, `--output` | `string` | no | — | — | — |
+
+### `video-studio channel-studio episode list`
+
+List episodes
+
+```bash
+video-studio channel-studio episode list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--channel-id` | `string` | no | — | — | — |
+
+### `video-studio channel-studio episode reject`
+
+Reject episode before publishing
+
+```bash
+video-studio channel-studio episode reject <episode-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `episode_id` | `string` | yes | — | — | — |
+| `--notes` | `string` | no | `` | — | — |
+
+### `video-studio channel-studio episode show`
+
+Show one episode including task list, QA report, and self-review
+
+```bash
+video-studio channel-studio episode show <episode-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `episode_id` | `string` | yes | — | — | — |
+
+### `video-studio channel-studio list`
+
+List this tenant's Channel Studio brains
+
+```bash
+video-studio channel-studio list --json
+```
+
+No command-specific arguments.
+
+### `video-studio channel-studio packaging edit-region`
+
+Apply a region-targeted edit ('brighten only X') to an episode thumbnail
+
+```bash
+video-studio channel-studio packaging edit-region <episode-id> --instruction "tighten the intro" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `episode_id` | `string` | yes | — | — | — |
+| `--thumbnail-index` | `integer` | no | `0` | `0`, `1`, `2` | — |
+| `--instruction` | `string` | yes | — | — | — |
+| `--region` | `string` | no | `subject` | — | Named region (subject, center, left, right, bottom_right...) or JSON box |
+| `--operation` | `string` | no | `brighten` | `brighten`, `darken`, `saturate`, `glow`, `inpaint` | — |
+| `--strength` | `number` | no | `1.45` | — | — |
+
+### `video-studio channel-studio packaging generate`
+
+Generate 3 thumbnail concepts + titles + phone legibility scores
+
+```bash
+video-studio channel-studio packaging generate <episode-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `episode_id` | `string` | yes | — | — | — |
+| `--concept` | `string` | no | — | — | Optional concept description (up to 3) |
+
+### `video-studio channel-studio packaging legibility`
+
+Score a local thumbnail PNG at phone sizes (168x94 & 320x180)
+
+```bash
+video-studio channel-studio packaging legibility <image> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `image` | `string` | yes | — | — | Path to local PNG/JPEG thumbnail |
+| `--text` | `string` | no | `` | — | Text overlay shown on thumbnail |
+| `--text-height-ratio` | `number` | no | — | — | — |
+| `--min-score` | `number` | no | `60.0` | — | — |
+
+### `video-studio channel-studio show`
+
+Show one Channel Studio brain
+
+```bash
+video-studio channel-studio show <channel-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `channel_id` | `string` | yes | — | — | — |
+
+### `video-studio channel-studio update`
+
+Update a Channel Studio brain
+
+```bash
+video-studio channel-studio update <channel-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `channel_id` | `string` | yes | — | — | — |
+| `--name` | `string` | no | — | — | — |
+| `--niche` | `string` | no | — | — | — |
+| `--audience` | `string` | no | — | — | — |
+| `--tone` | `string` | no | — | — | — |
+| `--look` | `string` | no | — | — | — |
+| `--voice` | `string` | no | — | — | — |
+| `--voice-style` | `string` | no | — | — | — |
+| `--length` | `integer` | no | — | — | — |
+| `--aspect` | `string` | no | — | `vertical`, `landscape`, `square` | — |
+| `--drift-threshold` | `number` | no | — | — | — |
+| `--max-retries` | `integer` | no | — | — | — |
+
+### `video-studio channel-studio wizard research`
+
+Rank candidate faceless niches by outliers and search demand
+
+```bash
+video-studio channel-studio wizard research <niches> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `niches` | `string` | yes | — | — | Candidate niches (e.g. 'animal facts' 'stoic philosophy') |
+| `--live-youtube` | `boolean` | no | `false` | — | Use live YouTube Data API when key is configured |
+
+### `video-studio channel-studio wizard style-frame`
+
+Generate a canonical style frame image and StyleBible from a look prompt
+
+```bash
+video-studio channel-studio wizard style-frame --niche <niche> --look <look> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--niche` | `string` | yes | — | — | — |
+| `--look` | `string` | yes | — | — | Look prompt describing visual world and lighting |
+| `--style-id` | `string` | no | — | — | Optional animation style preset id |
+| `--palette` | `string` | no | — | — | Optional comma-separated hex palette |
+| `--aspect` | `string` | no | `vertical` | `vertical`, `landscape`, `square` | — |
+
+### `video-studio channel-studio wizard voice-samples`
+
+Generate 2 narrator voice samples to audition
+
+```bash
+video-studio channel-studio wizard voice-samples --niche <niche> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--niche` | `string` | yes | — | — | — |
+| `--text` | `string` | no | — | — | Custom sample line to narrate |
+| `--styles` | `string` | no | `calm,playful` | — | Two comma-separated voice styles |
+| `--voices` | `string` | no | — | — | Optional two comma-separated voice IDs |
+
+
 ## channels
 
 Your channel profiles (docs/CHANNELS.md): list, show, create, edit, version, credential
@@ -2182,6 +2500,135 @@ video-studio clips captions.srt --json
 | `--max` | `integer` | no | `60` | — | — |
 | `--count` | `integer` | no | `5` | — | — |
 | `--video` | `string` | no | — | — | the video itself: clip edges snap to its scene cuts |
+
+
+## colab
+
+Owner/internal-only Google Colab GPU compute (ComfyUI commercial open models + Blender Cycles OptiX)
+
+### `video-studio colab blender-render`
+
+Run a headless Blender Cycles OptiX 3D render script on Colab GPU
+
+```bash
+video-studio colab blender-render --script <script> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--script` | `string` | yes | — | — | Path to reproducible Blender Python script |
+| `--gpu` | `string` | no | — | `T4`, `L4`, `A100`, `H100` | — |
+| `--width` | `integer` | no | `1920` | — | — |
+| `--height` | `integer` | no | `1080` | — | — |
+| `--samples` | `integer` | no | `128` | — | — |
+| `--frames` | `integer` | no | `1` | — | — |
+| `--no-checkpoints` | `boolean` | no | `false` | — | — |
+| `--keep-runtime` | `boolean` | no | `false` | — | Skip auto-disconnect (owner interactive use only) |
+
+### `video-studio colab comfyui-image`
+
+Run a commercial open-model ComfyUI image job (e.g. flux.1-schnell)
+
+```bash
+video-studio colab comfyui-image --prompt "Remove filler words" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--model` | `string` | no | `flux.1-schnell` | — | — |
+| `--prompt` | `string` | yes | — | — | — |
+| `--negative-prompt` | `string` | no | `` | — | — |
+| `--gpu` | `string` | no | — | `T4`, `L4`, `A100`, `H100` | — |
+| `--width` | `integer` | no | `1024` | — | — |
+| `--height` | `integer` | no | `1024` | — | — |
+| `--steps` | `integer` | no | `4` | — | — |
+| `--seed` | `integer` | no | `42` | — | — |
+| `--keep-runtime` | `boolean` | no | `false` | — | Skip auto-disconnect (owner interactive use only) |
+
+### `video-studio colab comfyui-video`
+
+Run a commercial open-model ComfyUI video job (e.g. wan-2.2-ti2v-5b)
+
+```bash
+video-studio colab comfyui-video --prompt "Remove filler words" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--model` | `string` | no | `wan-2.2-ti2v-5b` | — | — |
+| `--prompt` | `string` | yes | — | — | — |
+| `--negative-prompt` | `string` | no | `` | — | — |
+| `--gpu` | `string` | no | — | `T4`, `L4`, `A100`, `H100` | — |
+| `--width` | `integer` | no | `832` | — | — |
+| `--height` | `integer` | no | `480` | — | — |
+| `--frames` | `integer` | no | `49` | — | — |
+| `--steps` | `integer` | no | `20` | — | — |
+| `--seed` | `integer` | no | `42` | — | — |
+| `--keep-runtime` | `boolean` | no | `false` | — | Skip auto-disconnect (owner interactive use only) |
+
+### `video-studio colab disconnect`
+
+Disconnect and delete a Colab runtime session immediately
+
+```bash
+video-studio colab disconnect <session-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `session_id` | `string` | yes | — | — | — |
+
+### `video-studio colab jobs list`
+
+List Colab compute jobs
+
+```bash
+video-studio colab jobs list --json
+```
+
+No command-specific arguments.
+
+### `video-studio colab jobs show`
+
+Show one Colab compute job
+
+```bash
+video-studio colab jobs show <job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `job_id` | `string` | yes | — | — | — |
+
+### `video-studio colab models`
+
+List verified commercially-licensed open models permitted on Colab
+
+```bash
+video-studio colab models --json
+```
+
+No command-specific arguments.
+
+### `video-studio colab status`
+
+Show Colab GPU backend status, policy notice, and defaults
+
+```bash
+video-studio colab status --json
+```
+
+No command-specific arguments.
+
+### `video-studio colab usage`
+
+Summarize Colab compute units, estimated USD, and session hygiene
+
+```bash
+video-studio colab usage --json
+```
+
+No command-specific arguments.
 
 
 ## commands
@@ -3153,6 +3600,106 @@ video-studio dialogues voices --json
 ```
 
 No command-specific arguments.
+
+
+## director
+
+Agentic Director: open loop production, vision critiques, cost log, approval
+
+### `video-studio director approve`
+
+Approve, reject, or request revision on a run awaiting approval
+
+```bash
+video-studio director approve <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | — |
+| `--decision` | `string` | no | `approve` | `approve`, `reject`, `revise` | — |
+| `--note` | `string` | no | `` | — | Approval or rejection note |
+| `--instructions` | `string` | no | — | — | Revision instructions when --decision revise |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Confirm without prompting |
+
+### `video-studio director download`
+
+Download a publish-kit artifact (output.mp4, thumbnail.jpg, captions_en.srt, SOURCES.md)
+
+```bash
+video-studio director download <run-id> <filename> --output <output> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | — |
+| `filename` | `string` | yes | — | — | — |
+| `-o`, `--output` | `string` | yes | — | — | Destination file path |
+
+### `video-studio director list`
+
+List Agentic Director runs
+
+```bash
+video-studio director list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--status` | `string` | no | — | — | Filter by status (e.g. awaiting_approval, approved, failed) |
+| `--limit` | `integer` | no | `50` | — | — |
+
+### `video-studio director log`
+
+Inspect the full production log (factcheck, vision critiques, costs, audio, not_verified)
+
+```bash
+video-studio director log <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | — |
+| `--section` | `string` | no | `all` | `all`, `topic_gate`, `factcheck`, `critiques`, `costs`, `audio`, `publish`, `not_verified` | — |
+
+### `video-studio director run`
+
+Start an Agentic Director production run
+
+```bash
+video-studio director run <brief> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `brief` | `string` | yes | — | — | Video topic/creative brief |
+| `--format` | `string` | no | `16:9` | `16:9`, `9:16` | Aspect format: 16:9 (long-form) or 9:16 (shorts) |
+| `--duration` | `integer` | no | `300` | — | Target duration in seconds (16:9 up to 720s, 9:16 up to 90s) |
+| `--channel` | `string` | no | — | — | Optional channel profile UUID |
+| `--style` | `string` | no | — | — | Visual style frame name |
+| `--budget` | `number` | no | — | — | USD budget cap for this run |
+| `--model` | `string` | no | — | — | Override frontier director model (default anthropic/claude-opus-5.5) |
+| `--provider` | `string` | no | — | — | Preferred media provider (fal, higgsfield, gemini, colab); repeatable |
+| `--voice-model` | `string` | no | `fal-ai/gemini-tts:gemini-2.5-pro-tts` | — | — |
+| `--voice` | `string` | no | `Charon` | — | Stock synthetic voice id (no marketplace clones) |
+| `--max-review-passes` | `integer` | no | `3` | — | — |
+| `--research-confirmed` | `boolean` | no | `false` | — | — |
+| `--allow-colab` | `boolean` | no | `false` | — | Owner-only Colab GPU backend |
+| `--offline-fixture` | `boolean` | no | `false` | — | Run deterministic offline fixture |
+
+### `video-studio director status`
+
+Inspect one Agentic Director run (and optionally live events)
+
+```bash
+video-studio director status <run-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `run_id` | `string` | yes | — | — | — |
+| `--events` | `boolean` | no | `false` | — | Include live events stream |
+| `--after` | `integer` | no | `0` | — | Return events after this event id |
 
 
 ## dlq
@@ -5193,6 +5740,129 @@ video-studio keys rotate --json
 | `--yes` | `boolean` | no | `false` | — | do not ask |
 
 
+## link-imports
+
+Owner-attested YouTube & social video link imports with stored provenance
+
+### `video-studio link-imports caption`
+
+Queue a 9:16 captioned render job from a succeeded link import
+
+```bash
+video-studio link-imports caption <import-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `IMPORT_ID` | `string` | yes | — | — | Link import UUID |
+| `--style` | `string` | no | — | — | Caption style preset (e.g. pop, classic, bold) |
+| `--aspect` | `string` | no | — | `9:16`, `4:5`, `1:1`, `16:9`, `original` | Output aspect ratio (default: 9:16) |
+| `--hook-text` | `string` | no | — | — | Optional opening hook title |
+| `--language` | `string` | no | — | — | Optional ISO 639-1 language code |
+| `--idempotency-key` | `string` | no | — | — | Idempotency-Key header for safe retries |
+| `--wait` | `boolean` | no | `false` | — | Wait for the caption render job to finish |
+| `--wait-timeout` | `integer` | no | `600` | — | Wait timeout in seconds (default: 600) |
+| `--download` | `string` | no | — | — | Download finished artifacts into DIR after --wait |
+
+### `video-studio link-imports create`
+
+Queue a rights-attested video link import (POST /v1/link-imports)
+
+```bash
+video-studio link-imports create https://example.com/media.mp4 --rights-statement <rights-statement> --attested-by <attested-by> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `URL` | `string` | yes | — | — | Public HTTPS YouTube, social, or direct media URL |
+| `--rights-attested` | `boolean` | no | `false` | — | Explicitly confirm you own or hold rights to import and process this video (required) |
+| `--rights-statement` | `string` | yes | — | — | Explicit rights attestation statement stored as provenance (10-1000 chars) |
+| `--attested-by` | `string` | yes | — | — | Name, email, or handle of the person making the attestation |
+| `--license-basis` | `string` | no | `owner` | `owner`, `authorized-license`, `public-domain`, `creative-commons` | Rights basis recorded in provenance (default: owner) |
+| `--attested-at` | `string` | no | — | — | Optional timezone-aware ISO-8601 attestation timestamp |
+| `--attribution` | `string` | no | — | — | Optional creator/owner attribution recorded in provenance |
+| `--filename` | `string` | no | — | — | Optional filename hint (with extension for direct links) |
+| `--create-project` | `boolean` | no | `false` | — | Also create a Studio project when import succeeds |
+| `--name` | `string` | no | — | — | Optional Studio project name (when --create-project is set) |
+| `--folder` | `string` | no | `/` | — | Studio project folder (default: /) |
+| `--idempotency-key` | `string` | no | — | — | Idempotency-Key header for safe retries |
+| `--wait` | `boolean` | no | `false` | — | Wait for the import job to finish |
+| `--wait-timeout` | `integer` | no | `300` | — | Wait timeout in seconds (default: 300) |
+
+### `video-studio link-imports delete`
+
+Delete one tenant-owned link import (DELETE /v1/link-imports/{id})
+
+```bash
+video-studio link-imports delete <import-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `IMPORT_ID` | `string` | yes | — | — | Link import UUID |
+| `--yes` | `boolean` | no | `false` | — | Skip interactive confirmation |
+
+### `video-studio link-imports inspect`
+
+Validate a link against SSRF, HTTPS, and platform policy without downloading
+
+```bash
+video-studio link-imports inspect https://example.com/media.mp4 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `URL` | `string` | yes | — | — | Public HTTPS YouTube, social, or direct media URL |
+
+### `video-studio link-imports list`
+
+List this tenant's link imports (GET /v1/link-imports)
+
+```bash
+video-studio link-imports list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--status` | `string` | no | — | `queued`, `running`, `succeeded`, `failed`, `cancelled` | Filter by import status |
+| `--platform` | `string` | no | — | `youtube`, `tiktok`, `instagram`, `x`, `vimeo`, `linkedin`, `reddit`, `twitch`, `facebook`, `direct` | Filter by platform |
+| `--limit` | `integer` | no | `50` | — | Maximum records to return (1-100, default: 50) |
+
+### `video-studio link-imports platforms`
+
+List supported platforms, rights policy, and tenant plan limits
+
+```bash
+video-studio link-imports platforms --json
+```
+
+No command-specific arguments.
+
+### `video-studio link-imports provenance`
+
+Inspect stored rights attestation and provenance for a link import
+
+```bash
+video-studio link-imports provenance <import-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `IMPORT_ID` | `string` | yes | — | — | Link import UUID |
+
+### `video-studio link-imports show`
+
+Inspect one tenant-owned link import (GET /v1/link-imports/{id})
+
+```bash
+video-studio link-imports show <import-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `IMPORT_ID` | `string` | yes | — | — | Link import UUID |
+
+
 ## login
 
 Save API URL and key, or sign in with --email
@@ -5781,6 +6451,151 @@ video-studio motion-graphics validate <spec> --json
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `spec` | `string` | yes | — | — | Path to spec JSON file, inline JSON object, or '-' for stdin |
+
+
+## music
+
+Commercial-licensed AI music generation (/v1/music/*)
+
+### `video-studio music delete`
+
+Delete an owned AI music track and its stored bytes
+
+```bash
+video-studio music delete <track-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `track_id` | `string` | yes | — | — | Music track UUID |
+| `-y`, `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio music download`
+
+Download the verified WAV audio of an owned AI music track
+
+```bash
+video-studio music download <track-id> --out output --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `track_id` | `string` | yes | — | — | Music track UUID |
+| `-o`, `--out` | `string` | yes | — | — | Local WAV file destination |
+
+### `video-studio music estimate`
+
+Validate prompt/model license and estimate cost and quota usage
+
+```bash
+video-studio music estimate "Remove filler words" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `prompt` | `string` | yes | — | — | Original instrumental music description (no copyrighted lyrics/covers) |
+| `--model` | `string` | no | `procedural-music-v1` | — | Commercial model ID (see `music models`) |
+| `--duration-s` | `integer` | no | `15` | — | Track duration in seconds (default: 15) |
+| `--mood` | `string` | no | `upbeat` | `upbeat`, `calm`, `cinematic`, `energetic`, `dark`, `ambient`, `corporate`, `lofi` | Musical mood (default: upbeat) |
+| `--genre` | `string` | no | `electronic` | `electronic`, `ambient`, `cinematic`, `lofi`, `acoustic`, `pop`, `synthwave`, `corporate` | Musical genre (default: electronic) |
+| `--bpm` | `integer` | no | — | — | Optional tempo in BPM (60..200) |
+
+### `video-studio music generate`
+
+Generate a commercial-licensed original instrumental AI music track
+
+```bash
+video-studio music generate "Remove filler words" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `prompt` | `string` | yes | — | — | Original instrumental music description |
+| `--title` | `string` | no | — | — | Optional display title for the track |
+| `--model` | `string` | no | `procedural-music-v1` | — | Commercial model ID (default: procedural-music-v1) |
+| `--duration-s` | `integer` | no | `15` | — | Track duration in seconds (default: 15) |
+| `--mood` | `string` | no | `upbeat` | `upbeat`, `calm`, `cinematic`, `energetic`, `dark`, `ambient`, `corporate`, `lofi` | Musical mood |
+| `--genre` | `string` | no | `electronic` | `electronic`, `ambient`, `cinematic`, `lofi`, `acoustic`, `pop`, `synthwave`, `corporate` | Musical genre |
+| `--bpm` | `integer` | no | — | — | Optional tempo in BPM (60..200) |
+| `--seed` | `integer` | no | — | — | Optional deterministic seed (0..2147483647) |
+| `--approve-paid` | `boolean` | no | `false` | — | Explicitly approve spending from your tenant budget for paid hosted commercial models |
+| `--no-save-to-library` | `boolean` | no | `false` | — | Do not automatically register the generated track in the Tenant Media Library |
+| `--idempotency-key` | `string` | no | — | — | Optional Idempotency-Key for safe retries |
+| `-o`, `--out` | `string` | no | — | — | Optional local WAV destination path to download immediately |
+
+### `video-studio music list`
+
+List generated AI music tracks owned by your tenant
+
+```bash
+video-studio music list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--model` | `string` | no | — | — | Filter by commercial model ID |
+| `--mood` | `string` | no | — | `upbeat`, `calm`, `cinematic`, `energetic`, `dark`, `ambient`, `corporate`, `lofi` | Filter by mood |
+| `--genre` | `string` | no | — | `electronic`, `ambient`, `cinematic`, `lofi`, `acoustic`, `pop`, `synthwave`, `corporate` | Filter by genre |
+| `--q` | `string` | no | — | — | Filter by title or prompt substring |
+| `--limit` | `integer` | no | `50` | — | Maximum tracks to return (1..200) |
+| `--offset` | `integer` | no | `0` | — | Pagination offset |
+
+### `video-studio music models`
+
+List verified commercial-use AI music models, licenses, and tenant quotas
+
+```bash
+video-studio music models --json
+```
+
+No command-specific arguments.
+
+### `video-studio music render`
+
+Queue a 9:16 video render job using an AI music track as its background bed
+
+```bash
+video-studio music render <track-id> "How ocean tides work" --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `track_id` | `string` | yes | — | — | Music track UUID |
+| `topic` | `string` | yes | — | — | Video topic |
+| `--template` | `string` | no | — | — | Video template ID |
+| `--script` | `string` | no | — | — | Optional script text |
+| `--script-file` | `string` | no | — | — | Read script text from a local file |
+| `--voice` | `string` | no | — | — | Optional narration voice ID |
+| `--visuals` | `string` | no | — | — | Optional visuals backend |
+| `--music-gain-db` | `number` | no | `-18.0` | — | Music bed gain in dB (-48..0, default: -18) |
+| `--no-music-duck` | `boolean` | no | `false` | — | Disable narration ducking on the music bed |
+| `--idempotency-key` | `string` | no | — | — | Optional Idempotency-Key for safe retries |
+| `--wait` | `boolean` | no | `false` | — | Wait for render completion and download output files |
+| `-o`, `--out` | `string` | no | `.` | — | Output directory when --wait is used (default: .) |
+
+### `video-studio music save-to-library`
+
+Register an owned AI music track in the Tenant Media Library
+
+```bash
+video-studio music save-to-library <track-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `track_id` | `string` | yes | — | — | Music track UUID |
+
+### `video-studio music show`
+
+Inspect metadata, commercial license, and provenance of one track
+
+```bash
+video-studio music show <track-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `track_id` | `string` | yes | — | — | Music track UUID |
 
 
 ## music-videos
@@ -8900,6 +9715,184 @@ video-studio stats --json
 | `--days` | `integer` | no | `30` | — | — |
 
 
+## storyboard
+
+Storyboard / Production Timeline: plan, import/export tables, validate, approve, compile, render
+
+### `video-studio storyboard approve`
+
+Approve the current storyboard revision so compile and render are unlocked
+
+```bash
+video-studio storyboard approve <storyboard-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `storyboard_id` | `string` | yes | — | — | Storyboard UUID |
+| `--hash` | `string` | no | — | — | Expected content_hash (from `show`) |
+| `--notes` | `string` | no | `` | — | Optional approval notes |
+| `--approver` | `string` | no | — | — | Optional approver label |
+| `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio storyboard compile`
+
+Compile an approved storyboard deterministically into RenderSpec v1
+
+```bash
+video-studio storyboard compile <storyboard-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `storyboard_id` | `string` | yes | — | — | Storyboard UUID (must be approved) |
+| `--seed` | `integer` | no | `0` | — | Deterministic render seed |
+| `--narration-mode` | `string` | no | `espeak` | `espeak`, `tone`, `silent` | Offline narration synthesis mode (default: espeak) |
+| `-o`, `--out` | `string` | no | — | — | Optional path to write the compiled RenderSpec v1 JSON |
+
+### `video-studio storyboard create`
+
+Create a storyboard from a JSON spec file (or `-` for stdin)
+
+```bash
+video-studio storyboard create <spec> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `spec` | `string` | yes | — | — | Path to a Storyboard v1 JSON file, or `-` for stdin |
+
+### `video-studio storyboard delete`
+
+Delete a storyboard
+
+```bash
+video-studio storyboard delete <storyboard-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `storyboard_id` | `string` | yes | — | — | Storyboard UUID |
+| `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio storyboard draft`
+
+Draft a storyboard from a brief or script (draft tier, awaits approval)
+
+```bash
+video-studio storyboard draft --title <title> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--title` | `string` | yes | — | — | Storyboard title |
+| `--brief` | `string` | no | — | — | Short production brief to split into scenes |
+| `--script` | `string` | no | — | — | Exact narration script (blank lines split scenes; [notes] steer visuals) |
+| `--script-file` | `string` | no | — | — | Read script text from a file or `-` |
+| `--canvas` | `string` | no | `vertical` | — | Canvas preset (vertical\|landscape\|square) or WxH |
+| `--fps` | `integer` | no | `30` | — | Frames per second (12..60) |
+| `--duration-ms` | `integer` | no | — | — | Target total duration in milliseconds |
+| `--speaker` | `string` | no | `Narrator` | — | Default speaker name |
+| `--caption-style` | `string` | no | `bounce` | — | Caption style id (default: bounce) |
+| `--music-bpm` | `number` | no | `116.0` | — | Music bed BPM (default: 116) |
+| `--duck-to-pct` | `number` | no | `25.0` | — | Duck music % under speech |
+
+### `video-studio storyboard export`
+
+Export a storyboard as the 7-column Markdown table, CSV, or JSON
+
+```bash
+video-studio storyboard export <storyboard-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `storyboard_id` | `string` | yes | — | — | Storyboard UUID |
+| `-f`, `--export-format` | `string` | no | `md` | `md`, `csv`, `json` | Export format (default: md) |
+| `-o`, `--out` | `string` | no | — | — | Write exported output to a file instead of stdout |
+
+### `video-studio storyboard import`
+
+Import a 7-column Markdown or CSV production table into a storyboard
+
+```bash
+video-studio storyboard import input.mp4 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `file` | `string` | yes | — | — | Path to a Markdown (.md) or CSV (.csv) storyboard table, or `-` for stdin |
+| `-f`, `--import-format` | `string` | no | `auto` | `auto`, `md`, `csv` | Input table format (default: auto by extension) |
+| `--title` | `string` | no | — | — | Optional title override |
+| `--canvas` | `string` | no | `vertical` | — | Canvas preset (vertical\|landscape\|square) or WxH |
+| `--fps` | `integer` | no | `30` | — | Frames per second (12..60) |
+| `--dry-run` | `boolean` | no | `false` | — | Parse and validate without saving |
+
+### `video-studio storyboard list`
+
+List saved storyboards for this tenant
+
+```bash
+video-studio storyboard list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `50` | — | Maximum storyboards to return (1..100) |
+
+### `video-studio storyboard render`
+
+Compile an approved storyboard and enqueue a RenderSpec v1 job
+
+```bash
+video-studio storyboard render <storyboard-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `storyboard_id` | `string` | yes | — | — | Storyboard UUID (must be approved) |
+| `--seed` | `integer` | no | `0` | — | Deterministic render seed |
+| `--narration-mode` | `string` | no | `espeak` | `espeak`, `tone`, `silent` | Offline narration synthesis mode (default: espeak) |
+| `--yes` | `boolean` | no | `false` | — | Skip confirmation prompt |
+
+### `video-studio storyboard schema`
+
+Fetch the published Draft 2020-12 JSON Schema for Storyboard v1
+
+```bash
+video-studio storyboard schema --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `-o`, `--out` | `string` | no | — | — | Optional path to write the JSON Schema file |
+
+### `video-studio storyboard show`
+
+Show one storyboard, its approval state, and scenes
+
+```bash
+video-studio storyboard show <storyboard-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `storyboard_id` | `string` | yes | — | — | Storyboard UUID |
+
+### `video-studio storyboard validate`
+
+Validate a stored storyboard or local JSON file (exits 7 if invalid)
+
+```bash
+video-studio storyboard validate --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `storyboard_id` | `string` | no | — | — | Stored storyboard UUID (omit when using --file) |
+| `--file` | `string` | no | — | — | Validate a local Storyboard JSON file (or `-` for stdin) statelessly |
+
+
 ## studio
 
 Studio editing API: projects, media, transcripts, word edits, renders, clips, cleanup, workflow
@@ -10082,6 +11075,150 @@ video-studio templates --json
 ```
 
 No command-specific arguments.
+
+### `video-studio templates from-url`
+
+Analyze a video URL into a reusable custom template draft
+
+```bash
+video-studio templates from-url https://example.com/media.mp4 --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `url` | `string` | yes | — | — | Public YouTube/TikTok/Instagram or HTTPS video URL |
+| `--name` | `string` | no | — | — | Optional display name for the synthesized template |
+| `--no-sample` | `boolean` | no | `false` | — | Skip 10-15s placeholder sample MP4 render during preview |
+| `--wait` | `boolean` | no | `false` | — | Wait until the staged job completes |
+| `--wait-timeout` | `number` | no | `300.0` | — | Seconds to wait when --wait is set (default: 300) |
+
+### `video-studio templates from-url-delete`
+
+Delete a Style-from-URL job and its cached scratch artifacts
+
+```bash
+video-studio templates from-url-delete <style-job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `style_job_id` | `string` | yes | — | — | Style-from-URL job UUID |
+| `--yes`, `-y` | `boolean` | no | `false` | — | delete without prompting |
+
+### `video-studio templates from-url-edit`
+
+Edit or rename fields on a Style-from-URL template draft
+
+```bash
+video-studio templates from-url-edit <style-job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `style_job_id` | `string` | yes | — | — | Style-from-URL job UUID |
+| `--id` | `string` | no | — | — | Updated lowercase hyphenated template slug id |
+| `--spec` | `string` | no | — | — | JSON object or @FILE with custom template fields |
+| `--name` | `string` | no | — | — | display name (1-64 chars) |
+| `--description` | `string` | no | — | — | short description (1-280 chars) |
+| `--font-size` | `integer` | no | — | — | caption font size in px |
+| `--text-color` | `string` | no | — | — | caption text hex color (e.g. #FFD166) |
+| `--stroke-color` | `string` | no | — | — | caption outline hex color (e.g. #000000) |
+| `--stroke-width` | `integer` | no | — | — | caption outline width in px |
+| `--box-color` | `string` | no | — | — | caption box hex/hexa color (e.g. #1D1E4EE0) |
+| `--no-box` | `boolean` | no | `false` | — | disable caption background box |
+| `--y-ratio` | `number` | no | — | — | vertical caption center ratio (0.1-0.95) |
+| `--motion` | `string` | no | — | — | comma-separated motion pattern (e.g. zoom_in,zoom_out) |
+| `--words-per-caption` | `integer` | no | — | — | words per caption cue (2-6) |
+| `--wpm` | `integer` | no | — | — | narration pacing words per minute (130-200) |
+| `--tail-ms` | `integer` | no | — | — | closing hold per caption in ms (300-1500) |
+| `--transition` | `string` | no | — | — | plain xfade transition name (e.g. fade, wipeleft) |
+| `--voice` | `string` | no | — | — | default Kokoro voice id (e.g. af_heart) |
+| `--effects-spec` | `string` | no | — | — | JSON object or @FILE with EffectsSpec |
+
+### `video-studio templates from-url-list`
+
+List your Style-from-URL jobs
+
+```bash
+video-studio templates from-url-list --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--limit` | `integer` | no | `20` | — | Maximum jobs to return (1-100) |
+
+### `video-studio templates from-url-preview`
+
+Download a Style-from-URL preview PNG or 10-15s sample MP4
+
+```bash
+video-studio templates from-url-preview <style-job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `style_job_id` | `string` | yes | — | — | Style-from-URL job UUID |
+| `--sample` | `boolean` | no | `false` | — | Download the 10-15s sample MP4 instead of PNG preview |
+| `--out` | `string` | no | — | — | Destination file path |
+
+### `video-studio templates from-url-report`
+
+Show the measured style profile, citations, storyboard, and report
+
+```bash
+video-studio templates from-url-report <style-job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `style_job_id` | `string` | yes | — | — | Style-from-URL job UUID |
+| `--markdown` | `boolean` | no | `false` | — | Print the human-readable Markdown style report |
+
+### `video-studio templates from-url-rerun`
+
+Re-run Style-from-URL analysis from a resumable stage
+
+```bash
+video-studio templates from-url-rerun <style-job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `style_job_id` | `string` | yes | — | — | Style-from-URL job UUID |
+| `--from-stage` | `string` | no | `fetch` | `fetch`, `analyze`, `synthesize`, `preview` | Stage to resume/re-run from (default: fetch) |
+| `--no-sample` | `boolean` | no | `false` | — | Skip 10-15s placeholder sample MP4 render |
+| `--wait` | `boolean` | no | `false` | — | Wait until the re-run reaches terminal status |
+| `--wait-timeout` | `number` | no | `300.0` | — | Seconds to wait when --wait is set |
+
+### `video-studio templates from-url-save`
+
+Save a reviewed Style-from-URL draft as your custom template
+
+```bash
+video-studio templates from-url-save <style-job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `style_job_id` | `string` | yes | — | — | Style-from-URL job UUID |
+| `--id` | `string` | no | — | — | Custom template slug id override |
+| `--name` | `string` | no | — | — | Custom template display name override |
+| `--description` | `string` | no | — | — | Custom template description override |
+| `--overwrite` | `boolean` | no | `false` | — | Update existing custom template if id already exists |
+
+### `video-studio templates from-url-status`
+
+Show status, stages, or progress events for a Style-from-URL job
+
+```bash
+video-studio templates from-url-status <style-job-id> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `style_job_id` | `string` | yes | — | — | Style-from-URL job UUID |
+| `--events` | `boolean` | no | `false` | — | Return stage/agent progress events |
+| `--wait-s` | `integer` | no | `0` | — | Long-poll up to 30 seconds for terminal status |
 
 
 ## tools

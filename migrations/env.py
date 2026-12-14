@@ -1,5 +1,6 @@
 from alembic import context
 
+import video_studio.clip_sourcing_models  # noqa: F401 - register clip sourcing tables
 import video_studio.descript_drive_model  # noqa: F401 - register workspace media imports
 import video_studio.descript_publish_model  # noqa: F401 - register private publish revisions
 import video_studio.resolve_journal  # noqa: F401 - register ResolveAttempt with Base.metadata

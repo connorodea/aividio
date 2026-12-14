@@ -286,6 +286,26 @@ def _require_same_request(state: State, ctx: Ctx) -> None:
     if active_bible is not None:
         request["style_bible_id"] = active_bible.get("id")
         request["style_bible_version"] = active_bible.get("version")
+    captions = getattr(ctx, "captions", None)
+    if captions is not None:
+        request["captions"] = {
+            "style": captions.style,
+            "emoji": captions.emoji,
+            "font_id": captions.font_id,
+            "font_sha256": captions.font_sha256,
+        }
+    look = getattr(ctx, "look", None)
+    if look is not None and not look.is_default():
+        request["look"] = look.model_dump(mode="json")
+    library_media = getattr(ctx, "library_media", None)
+    if library_media:
+        request["library_media"] = library_media
+    brand_kit_id = getattr(ctx, "brand_kit_id", None)
+    if brand_kit_id is not None:
+        request["brand_kit_id"] = str(brand_kit_id)
+    character_id = getattr(ctx, "character_id", None)
+    if character_id is not None:
+        request["character_id"] = str(character_id)
     if state.request is not None:
         if state.request != request:
             raise CheckpointError("brief", "request inputs changed")
@@ -607,6 +627,12 @@ def run_director(
     *,
     tenant_id: uuid.UUID | None = None,
     job_id: uuid.UUID | None = None,
+    look: object | None = None,
+    captions: object | None = None,
+    library_media: dict | None = None,
+    brand_kit_id: object | None = None,
+    character_id: object | None = None,
+    character_identity_hash: str | None = None,
 ) -> dict:
     """Run (or resume) every stage. With `until`, stop after that stage's group and return the stage summary
     (a plan-only run: brief to shot list without paying for media or rendering)."""
@@ -653,6 +679,13 @@ def run_director(
         progress=progress,
         check_cancelled=check_cancelled,
         style_bible=style_bible,
+        look=look,  # type: ignore[arg-type]
+        captions=captions,  # type: ignore[arg-type]
+        library_media=library_media,
+        brand_kit_id=brand_kit_id,
+        character_id=character_id,
+        character_identity_hash=character_identity_hash,
+        tenant_id=tenant_id,
     )
 
     def load(stage: str) -> None:
@@ -844,6 +877,12 @@ def run_director(
             "director": stage_summary(state, director),
         }
     )
+    if brand_kit_id is not None:
+        summary["brand_kit_id"] = str(brand_kit_id)
+    if character_id is not None:
+        summary["character_id"] = str(character_id)
+        if character_identity_hash is not None:
+            summary["character_identity_hash"] = str(character_identity_hash)
     if ctx.sheet is not None:
         research_cost = sum(u.cost_usd for u in budget.usage if u.step.split(":")[0] in ("entities", "synthesis"))
         summary["research"] = {

@@ -107,6 +107,8 @@ def test_readme_env_vars_and_cli_commands_exist_in_the_repo():
         "characters": ("characters", "photo-effects"),
         "voice_studio": ("voice-studio",),
         "self_avatars": ("self-avatars",),
+        "link_imports": ("link-imports",),
+        "channel_studio": ("channel-studio",),
         "researched_scripts": ("researched-scripts",),
     }
     missing_groups = sorted(cmd for g in GROUP_MODULES for cmd in group_commands.get(g, (g,)) if cmd not in subcommands)

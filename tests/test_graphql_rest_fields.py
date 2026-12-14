@@ -24,7 +24,10 @@ from video_studio import (
     format_service,
     intel_api,
     intel_service,
+    link_import,
+    link_import_api,
     motion_graphics_api,
+    music_api,
     music_video,
     music_video_api,
     publication_api,
@@ -54,7 +57,14 @@ from video_studio.gql.intel import (
     TrendReport,
 )
 from video_studio.gql.jobs import Job
+from video_studio.gql.link_imports import (
+    LinkImportInspectResult,
+    LinkImportPlatforms,
+    LinkImportProvenance,
+    LinkImportRecord,
+)
 from video_studio.gql.motion_graphics import MotionGraphicsScene, MotionGraphicsTemplate
+from video_studio.gql.music import MusicDeleteResult, MusicEstimate, MusicModel, MusicModelsCatalog, MusicTrack
 from video_studio.gql.music_videos import MusicVideoProject, MusicVideoQuery
 from video_studio.gql.research import ClaimAudit, OriginalityReport, ResearchSource, ResearchSourceDetail
 from video_studio.gql.retention_timeline import (
@@ -1532,6 +1542,249 @@ def test_self_avatars_gql_types_ignore_future_rest_fields():
         )
     )
     assert del_rend.deleted is True and del_rend.render_id == rid
+
+
+class FutureMusicModelOut(music_api.MusicModelOut):
+    future_field: str = "added later"
+
+
+class FutureMusicModelsResponseOut(music_api.MusicModelsResponseOut):
+    future_field: str = "added later"
+
+
+class FutureMusicEstimateOut(music_api.MusicEstimateOut):
+    future_field: str = "added later"
+
+
+class FutureMusicTrackOut(music_api.MusicTrackOut):
+    future_field: str = "added later"
+
+
+class FutureMusicDeleteOut(music_api.MusicDeleteOut):
+    future_field: str = "added later"
+
+
+def test_music_graphql_types_ignore_unknown_rest_fields():
+    model_out = FutureMusicModelOut(
+        id="procedural-music-v1",
+        name="Procedural Synth v1",
+        provider="procedural",
+        upstream_model="video-studio/procedural-music-v1",
+        commercial_use_permitted=True,
+        license_id="video-studio-original-commercial-royalty-free",
+        license_summary="Original commercial synth",
+        license_doc="docs/licenses/AI_MUSIC_MODELS.md",
+        paid=False,
+        unit="free",
+        unit_price_usd=0.0,
+        price_env_var=None,
+        price_reason=None,
+        configured=True,
+        config_reason=None,
+        min_duration_s=5,
+        max_duration_s=300,
+        instrumental_only=True,
+        supports_seed=True,
+        supports_bpm=True,
+        description="Deterministic synth",
+    )
+    assert MusicModel.of(model_out).commercial_use_permitted is True
+
+    catalog_out = FutureMusicModelsResponseOut(
+        models=[model_out],
+        blocked_non_commercial_models=["facebook/musicgen"],
+        license_doc="docs/licenses/AI_MUSIC_MODELS.md",
+        copyright_policy="original-only-no-copyrighted-lyrics",
+        plan="free",
+        max_duration_s=30,
+        monthly_tracks_used=0,
+        monthly_tracks_limit=10,
+        remaining_tracks=10,
+    )
+    assert MusicModelsCatalog.of(catalog_out).models[0].id == "procedural-music-v1"
+
+    est_out = FutureMusicEstimateOut(
+        model_id="procedural-music-v1",
+        provider="procedural",
+        upstream_model="video-studio/procedural-music-v1",
+        commercial_use_permitted=True,
+        license_id="video-studio-original-commercial-royalty-free",
+        license_summary="Original commercial synth",
+        license_doc="docs/licenses/AI_MUSIC_MODELS.md",
+        prompt="uplifting beat",
+        mood="upbeat",
+        genre="electronic",
+        bpm=122,
+        duration_s=15,
+        instrumental=True,
+        paid=False,
+        requires_approval=False,
+        configured=True,
+        config_reason=None,
+        unit_price_usd=0.0,
+        estimated_usd=0.0,
+        price_reason=None,
+        max_usd_per_track=0.5,
+        plan="free",
+        monthly_tracks_used=0,
+        monthly_tracks_limit=10,
+        remaining_tracks=10,
+    )
+    assert MusicEstimate.of(est_out).estimated_usd == 0.0
+
+    tid = str(uuid.uuid4())
+    track_out = FutureMusicTrackOut(
+        id=tid,
+        tenant_id=str(uuid.uuid4()),
+        title="Pulse",
+        prompt="uplifting beat",
+        model_id="procedural-music-v1",
+        provider="procedural",
+        upstream_model="video-studio/procedural-music-v1",
+        mood="upbeat",
+        genre="electronic",
+        bpm=122,
+        seed=42,
+        instrumental=True,
+        duration_ms=15000,
+        sample_rate=44100,
+        channels=2,
+        audio_codec="pcm_s16le",
+        content_type="audio/wav",
+        size_bytes=2646044,
+        sha256="a" * 64,
+        object_key=f"tenants/t/music/{tid}/track.wav",
+        commercial_use_permitted=True,
+        license_id="video-studio-original-commercial-royalty-free",
+        license_summary="Original commercial synth",
+        provenance={"commercial_use_permitted": True},
+        cost_usd=0.0,
+        reservation_id=None,
+        media_id=None,
+        created_at=NOW.isoformat(),
+    )
+    assert MusicTrack.of(track_out).id == tid
+    assert MusicDeleteResult.of(FutureMusicDeleteOut(deleted=True, track_id=tid)).deleted is True
+
+
+def test_link_import_graphql_mappers_tolerate_future_rest_fields():
+    class FutureLimitsOut(link_import_api.LinkImportLimitsOut):
+        future_field: str = "added later"
+
+    class FuturePlatformsOut(link_import_api.LinkImportPlatformsOut):
+        future_field: str = "added later"
+
+    class FutureInspectOut(link_import_api.LinkImportInspectOut):
+        future_field: str = "added later"
+
+    class FutureLinkImportOut(link_import_api.LinkImportOut):
+        future_field: str = "added later"
+
+    class FutureProvenanceOut(link_import_api.LinkImportProvenanceOut):
+        future_field: str = "added later"
+
+    limits = FutureLimitsOut(plan="pro", max_video_bytes=1024, max_video_seconds=600)
+    platforms = LinkImportPlatforms.of(
+        FuturePlatformsOut(
+            platforms=list(link_import.PLATFORM_SPECS),
+            license_bases=list(link_import.LICENSE_BASES),
+            limits=limits,
+        )
+    )
+    assert platforms.limits.plan == "pro"
+    assert platforms.rights_attestation_required is True
+
+    inspected = LinkImportInspectResult.of(
+        FutureInspectOut(
+            url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            platform="youtube",
+            downloader="yt-dlp",
+            external_video_id="dQw4w9WgXcQ",
+            limits=limits,
+        )
+    )
+    assert inspected.platform == "youtube"
+
+    iid = uuid.uuid4()
+    rec = LinkImportRecord.of(
+        FutureLinkImportOut(
+            id=iid,
+            platform="youtube",
+            source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            downloader="yt-dlp",
+            rights_attested=True,
+            rights_statement="I own the copyright to this video and authorize import.",
+            license_basis="owner",
+            attested_by="creator@example.com",
+            attested_at=NOW,
+            provenance={"source": "link_import:youtube"},
+            status="succeeded",
+            created_at=NOW,
+        )
+    )
+    assert rec.id == iid and rec.rights_attested is True
+
+    prov = LinkImportProvenance.of(
+        FutureProvenanceOut(
+            link_import_id=iid,
+            platform="youtube",
+            source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            downloader="yt-dlp",
+            rights_attested=True,
+            rights_statement="I own the copyright to this video and authorize import.",
+            license_basis="owner",
+            attested_by="creator@example.com",
+            attested_at=NOW,
+            provenance={"source": "link_import:youtube"},
+        )
+    )
+    assert prov.link_import_id == iid and prov.drm_checked is True
+
+
+def test_storyboard_graphql_types_ignore_extra_rest_fields() -> None:
+    from video_studio import storyboard_api
+    from video_studio.gql.storyboards import StoryboardCompileGql, StoryboardGql
+
+    class FutureStoryboardOut(storyboard_api.StoryboardOut):
+        future_field: str = "added later"
+
+    class FutureStoryboardCompileOut(storyboard_api.StoryboardCompileOut):
+        future_field: str = "added later"
+
+    sid = uuid.uuid4()
+    sb = StoryboardGql.of(
+        FutureStoryboardOut(
+            id=sid,
+            title="Solis Mini Launch",
+            schema_version="1",
+            status="approved",
+            revision=1,
+            content_hash="a" * 64,
+            approved=True,
+            approved_content_hash="a" * 64,
+            approved_at=NOW,
+            approved_by="owner",
+            approval_notes="LGTM",
+            latest_render_job_id=None,
+            storyboard={"schema_version": "1", "title": "Solis Mini Launch"},
+            compiled_render_spec=None,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+    )
+    assert sb.id == sid and sb.approved is True
+
+    comp = StoryboardCompileGql.of(
+        FutureStoryboardCompileOut(
+            storyboard_id=sid,
+            revision=1,
+            content_hash="a" * 64,
+            render_spec={"schema_version": "1", "tracks": []},
+            render_spec_valid=True,
+            warnings=[],
+        )
+    )
+    assert comp.storyboard_id == sid and comp.render_spec_valid is True
 
 
 def test_youtube_analytics_graphql_types_ignore_extra_rest_fields():

@@ -1004,6 +1004,11 @@ def _validate_tenant_resources(
                     )
                 )
 
+    if isinstance(db, Session):
+        from video_studio.clip_sourcing_guardrails import validate_render_spec_clip_guardrails
+
+        issues.extend(validate_render_spec_clip_guardrails(spec, db=db, tenant_id=tenant_id))
+
     return issues
 
 

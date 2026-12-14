@@ -169,6 +169,7 @@ def script_from_words(topic: str, words: list[Word], audio_ms: int) -> tuple[Scr
         sentences=lines,
         search_terms=[search_term(line, topic) for line in lines],
         pauses_ms=pauses,
+        user_authored=True,
     )
     return script, spans
 

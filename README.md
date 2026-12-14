@@ -191,6 +191,8 @@ uv run video-studio music-videos list --json              # beat-synced & ASR ly
 uv run video-studio gdrive watches list --json            # Google Drive watched-folder automation (drive.file scope only): authorize-url | connections | watches | items
 uv run video-studio characters list --json                # consistent characters: train once and reuse across jobs (VS-14 rigs, doodle, consented photos)
 uv run video-studio photo-effects presets --json          # photo-to-effect clips from one image or character (Ken Burns, push/pull, pan, parallax, noir)
+uv run video-studio channel-studio list --json            # faceless YouTube channel factory: wizard, channel brains, drift-QA episodes, batches, packaging, art
+uv run video-studio colab status --json                   # owner-only Google Colab GPU compute (VS_COLAB_ENABLED, commercial open models + Blender Cycles OptiX)
 uv run video-studio scripts create "How tides work"       # generate a script without starting a job
 uv run video-studio public-tools catalog --json           # free public tools: script, hooks, 9:16 safe-zone, SRT/VTT converter & saved artifacts
 uv run video-studio estimate "How tides work" --json      # dry-run quota, duration and cost estimate
@@ -208,6 +210,7 @@ uv run video-studio motion-graphics templates --json        # animated text/diag
 uv run video-studio intel trends suggest "woodworking tips" --json  # official-API trend/topic research & outliers: trends | outliers | reference | quota | youtube-key (docs/INTEL.md)
 uv run video-studio longform policy --json                          # long-form 16:9 jobs (orientation & plan limits per docs/DECISIONS.md): policy | templates | validate | create | list | show | cancel | verify | download
 uv run video-studio self-avatars consent-template --json      # custom avatar of yourself (recorded video + recorded consent, deletion on request): consent-template | create | list | show | update | delete | consent | media | render | renders | render-show | provenance | download | render-delete
+uv run video-studio storyboard draft --title "Launch" --brief "Pocket lantern." --json  # storyboard / production timeline: create | draft | import | list | show | validate | approve | compile | render | export | delete | schema (docs/STORYBOARD.md)
 uv run video-studio commissioning list                   # video concepts to review and approve (Spectanda)
 uv run video-studio styles                                # video types and AI models; styles show | make-like
 uv run video-studio visual-styles list --json             # per-job visual style presets & fal.ai model tiers: list | tiers | show | create | update | delete
@@ -216,6 +219,7 @@ uv run video-studio caption talk.mp4 --style pop --open   # captions for your ow
 uv run video-studio magic-clips list --json               # Magic Clips long-video-to-shorts: create | list | show (POST/GET /v1/clips)
 uv run video-studio broll layouts --json                  # auto B-roll for uploaded footage: layouts | plan | compose | manifest
 uv run video-studio uploads list                          # source/voiceover/PDF files: list | show | add | put | delete
+uv run video-studio link-imports platforms --json         # owner-attested YouTube & social link imports: platforms | inspect | create | list | show | provenance | caption | delete
 uv run video-studio sources url https://example.com/post --json   # multimodal sources: url | pdf | social | audio -> 9:16 MP4
 uv run video-studio desktop proxy master.mov review.mp4 --host M1Desktop   # encode a review copy on the Mac desktop
 uv run video-studio record                                  # record yourself with Cap and send it to FilmFusion (import: record import <file>)
@@ -247,6 +251,7 @@ uv run video-studio scorecard show <job_id> --json        # quality scorecard & 
 uv run video-studio sources list --json                   # approved web/feed research sources, claim verification & originality checks: fetch | list | show | delete | verify-claims | check-originality
 uv run video-studio researched-scripts list --json        # cited researched scripts for general science/psychology topics: generate | rubric | list | show | render | delete
 uv run video-studio illustrated styles --json             # 16:9 illustrated explainers: styles | style | plan | validate | character-check | contact-sheet | render | list | show
+uv run video-studio director list --json                  # Agentic Director open-loop production mode: run | list | status | log | approve | download (docs/AGENTIC_DIRECTOR.md)
 uv run video-studio gallery list --json                   # first-party example gallery & tenant remixes: list | show | poster | video | use | remix
 uv run video-studio style-bible list                      # versioned style bibles: create | list | show | edit | use | delete
 uv run video-studio film styles                           # no-voiceover animated films: styles | style-test | ideas | plan | approve | render | export (docs/FILM_WORKFLOW.md)
@@ -254,6 +259,7 @@ uv run video-studio translate languages                   # 26-language caption 
 uv run video-studio subtitles validate <id>               # Netflix-style subtitle QA: validate | export | optimize
 uv run video-studio dub languages                         # multi-language video dubbing: languages | create | status
 uv run video-studio audio capabilities --json             # audio polish: capabilities | measure | normalize | denoise | waveform | verify | download
+uv run video-studio music models --json                   # commercial-licensed AI music generation: models | estimate | generate | list | show | download | save-to-library | render | delete
 uv run video-studio model3d status                        # 3D modeling: status | eval | shot (Sculta + Three.js camera shots, see docs/3D.md)
 uv run video-studio demo-capture run --seed 42 --json     # repeatable Playwright demo capture: fixture | script | plan-crop | run | list | show | timeline | verify | download
 uv run video-studio avatars stock --json                  # talking AI avatar presenters: stock | providers | custom-* | create | list | show | update | render | disclosure | download | delete

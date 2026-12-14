@@ -675,7 +675,18 @@ def _probe(path) -> tuple[dict, float]:
 
 
 def test_every_destructive_tool_needs_a_grant_and_no_paid_one_does():
-    risky = ("delete", "purge", "cancel", "publish", "remove", "post", "create_schedule", "resume_schedule", "forget")
+    risky = (
+        "delete",
+        "purge",
+        "cancel",
+        "publish",
+        "remove",
+        "post",
+        "create_schedule",
+        "resume_schedule",
+        "forget",
+        "takedown",
+    )
     for tool in tools.TOOLS:
         assert tool.needs_grant == any(word in tool.name for word in risky), tool.name
         assert not (tool.needs_grant and tool.paid), tool.name
@@ -683,6 +694,7 @@ def test_every_destructive_tool_needs_a_grant_and_no_paid_one_does():
         "cancel_creative_batch",
         "cancel_job",
         "cancel_schedule",
+        "clip_source_takedown",
         "create_schedule",
         "delete_caption_font",
         "delete_draft",
@@ -701,6 +713,7 @@ def test_every_destructive_tool_needs_a_grant_and_no_paid_one_does():
     [
         ("cancel_creative_batch", {"batch_id": str(uuid.uuid4())}),
         ("cancel_job", {"job_id": str(uuid.uuid4())}),
+        ("clip_source_takedown", {"clip_id": str(uuid.uuid4()), "reason": "Rights request"}),
         ("purge_job", {"job_id": str(uuid.uuid4()), "confirm_downloaded": True}),
         ("delete_upload", {"upload_id": str(uuid.uuid4())}),
         ("delete_caption_font", {"font_id": str(uuid.uuid4())}),

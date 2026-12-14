@@ -17,6 +17,8 @@ TARGET_LUFS = -16.0
 LUFS_TOLERANCE = 1.5
 GAP_IN_BEAT_MS = 120
 GAP_BETWEEN_BEATS_MS = 320
+SHORT_GAP_IN_BEAT_MS = 100
+SHORT_GAP_BETWEEN_BEATS_MS = 220
 RATE = 22050
 # Kokoro's measured pace at speed 1.0 on plain English (docs/pipeline/DIAGNOSIS.md: 165-179 written wpm).
 KOKORO_BASE_WPM = 172.0
@@ -124,7 +126,12 @@ def run_voice(ctx: Ctx, feedback: str) -> Voice:
             raise ProviderError(f"the voice produced no audio for line {i}", retryable=True)
         parts.append(part)
         nxt = script.lines[i + 1].beat if i + 1 < len(script.lines) else line.beat
-        gaps.append(GAP_IN_BEAT_MS if nxt == line.beat else GAP_BETWEEN_BEATS_MS)
+        from video_studio.templates import is_short_form
+
+        if is_short_form(ctx.template):
+            gaps.append(SHORT_GAP_IN_BEAT_MS if nxt == line.beat else SHORT_GAP_BETWEEN_BEATS_MS)
+        else:
+            gaps.append(GAP_IN_BEAT_MS if nxt == line.beat else GAP_BETWEEN_BEATS_MS)
     raw_all = audio / "narration_raw.wav"
     spans = concat(parts, gaps, raw_all)
     out = audio / "narration.wav"

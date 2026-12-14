@@ -172,7 +172,8 @@ def test_default_job_without_pack_gets_xfade_transitions_and_a_warning(tmp_path,
     with caplog.at_level(logging.WARNING):
         summary = run_pipeline("Why owls hunt", tmp_path, _providers(), Settings(), template=get_template("bold"))
     tl = Timeline.model_validate_json((tmp_path / "timeline.json").read_text())
-    assert tl.effects is None
+    # Visual film effects stay off without the pack, while bundled CC0 transition SFX may be attached.
+    assert tl.effects is None or (not tl.effects.transitions and not tl.effects.overlays and tl.effects.lut is None)
     assert len(tl.cuts) == len(tl.visuals()) - 1 >= 1
     assert all(c.name == "smoothup" for c in tl.cuts)
     assert [c.at_ms for c in tl.cuts] == [v.start_ms for v in tl.visuals()[1:]]

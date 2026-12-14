@@ -252,4 +252,5 @@ class CustomScriptProvider:
             pauses_ms=[line.pause_ms for line in parsed.lines],
             lead_ms=parsed.lead_ms,
             notes=parsed.notes,
+            user_authored=True,
         )

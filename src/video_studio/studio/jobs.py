@@ -1176,12 +1176,19 @@ def run_audio_polish_waveform(ctx: Context) -> dict:
     return _run(ctx)
 
 
+def run_link_import_job(ctx: Context) -> dict:
+    from video_studio.link_import import run_link_import as _run
+
+    return _run(ctx)
+
+
 RUNNERS = {
     CREATIVE_RENDER_KIND: run_creative,
     TIMELINE_RENDER_KIND: run_timeline_render,
     "audio_polish_normalize": run_audio_polish_normalize,
     "audio_polish_denoise": run_audio_polish_denoise,
     "audio_polish_waveform": run_audio_polish_waveform,
+    "link_import": run_link_import_job,
     "studio_publish": run_private_publish,
     "studio_agent_edit": run_agent_edit,
     "studio_import": run_import,
