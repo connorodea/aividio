@@ -326,6 +326,42 @@ def _download(args: argparse.Namespace) -> int:
     return 0
 
 
+def _spectrogram(args: argparse.Namespace) -> int:
+    from video_studio import audio_polish, cli, cli_output
+
+    try:
+        res = audio_polish.generate_spectrogram(
+            Path(args.input).expanduser(),
+            Path(args.out).expanduser(),
+            width=args.width,
+            height=args.height,
+            color=args.color,
+            scale=args.scale,
+            legend=not args.no_legend,
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+    payload = {
+        "output": str(res.output_path),
+        "width": res.width,
+        "height": res.height,
+        "color": res.color,
+        "scale": res.scale,
+        "sha256": res.sha256,
+        "bytes": res.bytes_written,
+    }
+    cli_output.emit(
+        payload,
+        lambda: cli._console().print(
+            f"[green]Spectrogram[/] {res.output_path} ({res.width}x{res.height}, {res.bytes_written} bytes)"
+        ),
+        args=args,
+        quiet_value=str(res.output_path),
+    )
+    return 0
+
+
 def _add_wait_download_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--wait", action="store_true", help="wait for the job to finish before returning")
     parser.add_argument("--wait-timeout", type=float, default=300.0, help="max seconds to wait with --wait")
@@ -412,3 +448,13 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("-o", "--out", required=True, help="destination file path")
     p.add_argument("--yes", action="store_true", help="overwrite destination file if it exists")
     p.set_defaults(func=_download)
+
+    p = g.add_parser("spectrogram", help="Export a frequency-over-time spectrogram PNG from a local audio/video file")
+    p.add_argument("input", help="local audio or video file path")
+    p.add_argument("-o", "--out", required=True, help="destination PNG file path")
+    p.add_argument("--width", type=int, default=1200, help="spectrogram width in pixels (default: 1200)")
+    p.add_argument("--height", type=int, default=400, help="spectrogram height in pixels (default: 400)")
+    p.add_argument("--color", default="intensity", help="FFmpeg showspectrumpic color map (default: intensity)")
+    p.add_argument("--scale", default="log", help="amplitude scale (lin, sqrt, cbrt, log, 4thrt, 5thrt; default: log)")
+    p.add_argument("--no-legend", action="store_true", help="omit axis/frequency legend")
+    p.set_defaults(func=_spectrogram)

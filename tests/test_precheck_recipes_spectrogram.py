@@ -1,0 +1,263 @@
+"""Tests for G48 (media dependency report), G82 (post-production recipes), and G83 (audio spectrogram)."""
+
+from __future__ import annotations
+
+import json
+import math
+import shutil
+import struct
+import subprocess
+import wave
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from video_studio import audio_polish, cli, post_recipes
+from video_studio.media_precheck import format_media_report, media_dependency_report
+from video_studio.render import probe
+from video_studio.render_filters import ClipFilterSpec, build_single_filter_expr
+from video_studio.tools.registry import get_tool
+
+
+def _make_clip(
+    path: Path,
+    *,
+    duration_s: float = 1.5,
+    width: int = 640,
+    height: int = 360,
+    color: str = "0x24486A",
+    freq_hz: float = 440.0,
+) -> Path:
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+    subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c={color}:s={width}x{height}:r=30:d={duration_s}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency={freq_hz}:sample_rate=44100:duration={duration_s}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-f",
+            "mp4",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return path
+
+
+def _make_wav(path: Path, *, duration_s: float = 1.5, freq_hz: float = 523.25) -> Path:
+    sr = 44100
+    n = int(sr * duration_s)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        frames = bytearray()
+        for i in range(n):
+            sample = int(14000 * math.sin(2 * math.pi * freq_hz * i / sr))
+            frames.extend(struct.pack("<h", sample))
+        wf.writeframes(bytes(frames))
+    return path
+
+
+# ---------------------------------------------------------------------------
+# G48: Media dependency & format report + `video-studio doctor --media`
+# ---------------------------------------------------------------------------
+
+
+def test_media_dependency_report_live_and_missing_tool_handling() -> None:
+    report = media_dependency_report()
+    assert report.ok is True
+    assert report.tools["ffmpeg"].installed is True
+    assert report.tools["ffprobe"].installed is True
+    assert report.ffmpeg_encoders.get("libx264") is True
+    assert report.ffmpeg_filters.get("showspectrumpic") is True
+    assert report.ffmpeg_filters.get("xfade") is True
+
+    text = format_media_report(report)
+    assert "Media Dependency & Format Report" in text
+    assert "FFmpeg" in text
+    assert "FFprobe" in text
+
+    as_dict = report.to_dict()
+    assert as_dict["ok"] is True
+    assert "tools" in as_dict and "missing_capabilities" in as_dict
+
+    # Missing core tools mark ok=False and record missing capabilities without trying to install anything
+    empty_report = media_dependency_report(which=lambda _name: None)
+    assert empty_report.ok is False
+    assert any("ffmpeg missing" in c for c in empty_report.missing_capabilities)
+    assert any("ffprobe missing" in c for c in empty_report.missing_capabilities)
+
+
+def test_doctor_media_flag_json_output(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from video_studio.menu.logic import Check
+
+    monkeypatch.setattr("video_studio.menu.logic.run_doctor", lambda _c: [Check("api", True, "ok")])
+    rc = cli.main(["--json", "doctor", "--media"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is True
+    assert "media" in payload
+    assert payload["media"]["tools"]["ffmpeg"]["installed"] is True
+
+
+# ---------------------------------------------------------------------------
+# G82: Saved post-production recipes, render_filters presets & inspection
+# ---------------------------------------------------------------------------
+
+
+def test_render_filters_new_presets() -> None:
+    for name in ("cinematic", "vintage", "dark_moody", "film_grain", "letterbox"):
+        expr = build_single_filter_expr(ClipFilterSpec(name=name))  # type: ignore[arg-type]
+        assert expr
+    lb = build_single_filter_expr(ClipFilterSpec(name="letterbox", aspect_ratio=2.39))
+    assert "iw/2.3900" in lb
+    assert "1920" not in lb  # dynamic expression, never hardcoded to 1080p
+
+
+def test_post_recipes_grades_grain_letterbox_vignette_and_inspect(tmp_path: Path) -> None:
+    src = _make_clip(tmp_path / "src.mp4", duration_s=1.5, width=640, height=360)
+
+    cin = post_recipes.apply_grade_recipe(src, tmp_path / "cin.mp4", preset="cinematic")
+    vin = post_recipes.apply_grade_recipe(src, tmp_path / "vin.mp4", preset="vintage")
+    mood = post_recipes.apply_grade_recipe(src, tmp_path / "mood.mp4", preset="dark_moody")
+    grain = post_recipes.add_film_grain(src, tmp_path / "grain.mp4", intensity=0.35)
+    lb = post_recipes.add_letterbox(src, tmp_path / "letterbox.mp4", ratio="2.35:1")
+    vig = post_recipes.add_vignette(src, tmp_path / "vig.mp4", strength=0.6)
+
+    for out in (cin, vin, mood, grain, lb, vig):
+        assert out.is_file()
+        q = post_recipes.inspect_video_quality(out)
+        assert q.video["width"] == 640
+        assert q.video["height"] == 360
+        assert q.audio is not None
+        assert q.duration_s >= 1.2
+        assert len(q.sha256) == 64
+
+    kf = post_recipes.extract_keyframe_report(cin, tmp_path / "kf", count=3)
+    assert len(kf.frames) == 3
+    for entry in kf.frames:
+        assert Path(entry.path).is_file()
+        assert entry.width == 640 and entry.height == 360
+        assert len(entry.sha256) == 64
+
+
+def test_post_recipes_transitions_split_cards_and_soundscapes(tmp_path: Path) -> None:
+    a = _make_clip(tmp_path / "a.mp4", duration_s=1.4, width=640, height=360, color="0x112244", freq_hz=440.0)
+    b = _make_clip(tmp_path / "b.mp4", duration_s=1.4, width=640, height=360, color="0x662222", freq_hz=587.33)
+
+    for kind in ("glitch", "zoom", "whip_pan"):
+        out = post_recipes.create_transition_recipe(
+            a,
+            b,
+            tmp_path / f"trans_{kind}.mp4",
+            kind=kind,
+            duration_s=0.4,  # type: ignore[arg-type]
+        )
+        assert out.is_file()
+        q = post_recipes.inspect_video_quality(out)
+        assert q.video["width"] == 640 and q.audio is not None and q.duration_s >= 2.0
+
+    split = post_recipes.create_split_screen(a, b, tmp_path / "split.mp4", style="vertical")
+    assert split.is_file()
+    sq = post_recipes.inspect_video_quality(split)
+    assert sq.video["width"] == 640 and sq.video["height"] == 360
+
+    card = post_recipes.create_title_card_recipe(
+        "Chapter One",
+        tmp_path / "card_9x16.mp4",
+        subtitle="Opening",
+        duration_s=1.2,
+        style="cinematic",
+        width=1080,
+        height=1920,
+    )
+    assert card.is_file()
+    cq = post_recipes.inspect_video_quality(card)
+    assert cq.video["width"] == 1080 and cq.video["height"] == 1920
+
+    lt = post_recipes.create_lower_third_recipe(
+        "Host Name",
+        tmp_path / "lt.mp4",
+        subtitle="Guest Title",
+        duration_s=1.2,
+        style="modern",
+        width=640,
+        height=360,
+    )
+    assert lt.is_file()
+    assert probe(lt)["streams"][0]["width"] == 640
+
+    for mood in ("ambient", "dark", "upbeat"):
+        wav_path = post_recipes.create_soundscape_recipe(
+            tmp_path / f"soundscape_{mood}.wav",
+            duration_s=1.5,
+            mood=mood,  # type: ignore[arg-type]
+        )
+        assert wav_path.is_file()
+        with wave.open(str(wav_path), "rb") as wf:
+            assert wf.getnchannels() == 2
+            assert wf.getnframes() >= 44100
+
+
+# ---------------------------------------------------------------------------
+# G83: Audio spectrogram export, CLI & registered named tools
+# ---------------------------------------------------------------------------
+
+
+def test_audio_spectrogram_cli_and_registered_tools(tmp_path: Path) -> None:
+    wav = _make_wav(tmp_path / "tone.wav", duration_s=1.5, freq_hz=660.0)
+    out_png = tmp_path / "spec.png"
+
+    res = audio_polish.generate_spectrogram(wav, out_png, width=800, height=300, color="intensity", scale="log")
+    assert out_png.is_file()
+    assert res.bytes_written > 0
+    assert len(res.sha256) == 64
+    with Image.open(out_png) as img:
+        # With legend=True FFmpeg adds axis borders around the plot area, so final dims >= requested
+        assert img.width >= 800
+        assert img.height >= 300
+
+    # CLI subcommand `video-studio audio spectrogram`
+    cli_png = tmp_path / "cli_spec.png"
+    rc = cli.main(
+        ["audio", "spectrogram", str(wav), "-o", str(cli_png), "--width", "640", "--height", "240", "--no-legend"]
+    )
+    assert rc == 0
+    assert cli_png.is_file()
+    with Image.open(cli_png) as img:
+        assert img.size == (640, 240)
+
+    # Named tools registered in video_studio.tools.registry
+    spec_tool = get_tool("audio-spectrogram")
+    spec_out = spec_tool.run({"audio": wav}, {"width": 640, "height": 240, "legend": False}, tmp_path / "tool_spec")
+    assert len(spec_out.files) == 1 and spec_out.files[0].is_file()
+    assert spec_out.data["width"] == 640
+
+    vid = _make_clip(tmp_path / "tool_vid.mp4", duration_s=1.0, width=640, height=360)
+    recipe_tool = get_tool("post-recipe")
+    insp_out = recipe_tool.run({"video": vid}, {"recipe": "inspect"}, tmp_path / "tool_insp")
+    assert insp_out.data["video"]["width"] == 640
+    kf_out = recipe_tool.run({"video": vid}, {"recipe": "keyframes", "count": 2}, tmp_path / "tool_kf")
+    assert len(kf_out.files) == 2

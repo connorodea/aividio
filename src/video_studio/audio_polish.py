@@ -1236,3 +1236,96 @@ def resolve_tenant_media_path(
     if must_exist and not candidate.is_file():
         raise TenantMediaNotFoundError("resource not found")
     return candidate
+
+
+# ---------------------------------------------------------------------------
+# G83: Audio spectrogram export (frequency-over-time inspection PNG)
+# ---------------------------------------------------------------------------
+
+SPECTROGRAM_COLORS: tuple[str, ...] = (
+    "channel",
+    "intensity",
+    "rainbow",
+    "moreland",
+    "nebulae",
+    "fire",
+    "fiery",
+    "fruit",
+    "cool",
+    "magma",
+    "green",
+    "viridis",
+    "plasma",
+    "cividis",
+    "terrain",
+)
+SPECTROGRAM_SCALES: tuple[str, ...] = ("lin", "sqrt", "cbrt", "log", "4thrt", "5thrt")
+
+
+@dataclass(frozen=True)
+class SpectrogramResult:
+    """Verified output of ``generate_spectrogram``."""
+
+    output_path: Path
+    width: int
+    height: int
+    color: str
+    scale: str
+    sha256: str
+    bytes_written: int
+
+
+def generate_spectrogram(
+    audio_path: Path | str,
+    output_path: Path | str,
+    *,
+    width: int = 1200,
+    height: int = 400,
+    color: str = "intensity",
+    scale: str = "log",
+    legend: bool = True,
+    timeout_s: int = 120,
+) -> SpectrogramResult:
+    """Export a frequency-over-time spectrogram PNG for an audio or video file using FFmpeg ``showspectrumpic``."""
+    import hashlib
+
+    from PIL import Image
+
+    src = _require_input_file(Path(audio_path))
+    dst = Path(output_path)
+    w, h = int(width), int(height)
+    if not (128 <= w <= 4096) or not (128 <= h <= 4096):
+        raise ValueError("width and height must be between 128 and 4096")
+    if color not in SPECTROGRAM_COLORS:
+        raise ValueError(f"unsupported spectrogram color {color!r}; choose one of {', '.join(SPECTROGRAM_COLORS)}")
+    if scale not in SPECTROGRAM_SCALES:
+        raise ValueError(f"unsupported spectrogram scale {scale!r}; choose one of {', '.join(SPECTROGRAM_SCALES)}")
+
+    # Confirm the input actually contains an audio stream
+    probe_data = _probe_json(src, timeout_s=min(60, timeout_s))
+    if not any(s.get("codec_type") == "audio" for s in (probe_data.get("streams") or [])):
+        raise AudioPolishError(f"input has no audio stream: {src}")
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    legend_flag = "1" if legend else "0"
+    lavfi = f"showspectrumpic=s={w}x{h}:color={color}:scale={scale}:legend={legend_flag}"
+    with _atomic_sibling_path(dst) as staged:
+        res = _run_media_cmd(
+            [_binary("ffmpeg"), "-hide_banner", "-y", "-i", str(src), "-lavfi", lavfi, "-frames:v", "1", str(staged)],
+            timeout_s=timeout_s,
+        )
+        if res.returncode != 0 or not staged.is_file():
+            raise AudioPolishError(f"spectrogram export failed: {res.stderr[-400:]}")
+
+    with Image.open(dst) as img:
+        out_w, out_h = img.size
+    raw = dst.read_bytes()
+    return SpectrogramResult(
+        output_path=dst,
+        width=out_w,
+        height=out_h,
+        color=color,
+        scale=scale,
+        sha256=hashlib.sha256(raw).hexdigest(),
+        bytes_written=len(raw),
+    )

@@ -24,6 +24,11 @@ FilterName = Literal[
     "darken",
     "lighten",
     "vignette",
+    "cinematic",
+    "vintage",
+    "dark_moody",
+    "film_grain",
+    "letterbox",
     "lut",
 ]
 
@@ -47,6 +52,12 @@ class ClipFilterSpec(_StrictFilterModel):
         default=0.0, ge=-1.0, le=1.0, description="Optional brightness offset for name='contrast'"
     )
     saturation: float = Field(default=1.0, ge=0.0, le=3.0, description="Optional saturation scale for name='contrast'")
+    aspect_ratio: float | None = Field(
+        default=None,
+        gt=1.0,
+        le=4.0,
+        description="Target display aspect ratio for name='letterbox' (e.g. 2.35 for 2.35:1)",
+    )
     lut_id: str | None = Field(
         default=None,
         min_length=1,
@@ -145,6 +156,37 @@ def build_single_filter_expr(
     if name == "vignette":
         angle = (math.pi / 4.0) * max(0.1, strength)
         return f"vignette=angle={angle:.5f}"
+    if name == "cinematic":
+        return (
+            "eq=brightness=-0.05:contrast=1.15:saturation=1.2:gamma=0.95,"
+            "colorbalance=rs=-0.1:gs=-0.05:bs=0.15:rm=0.05:gm=-0.02:bm=0.1:rh=0.1:gh=0.05:bh=-0.05,"
+            "curves=m='0/0 0.05/0 0.5/0.5 1/1'"
+        )
+    if name == "vintage":
+        grain = max(1, int(round(12 * max(0.2, strength))))
+        return (
+            "eq=saturation=0.7:contrast=0.9:brightness=0.03:gamma=1.1,"
+            "colorbalance=rs=0.1:gs=0.05:bs=-0.05:rh=0.05:gh=0.02:bh=-0.03,"
+            "curves=m='0/0.06 0.5/0.52 1/0.95',"
+            f"noise=c0s={grain}:c0f=t"
+        )
+    if name == "dark_moody":
+        angle = math.pi / 4.0
+        return (
+            "eq=brightness=-0.08:contrast=1.3:saturation=0.8:gamma=0.85,"
+            "colorbalance=rs=-0.05:gs=-0.05:bs=0.1:rm=-0.03:gm=-0.02:bm=0.08,"
+            "curves=m='0/0 0.15/0.05 0.5/0.45 0.85/0.9 1/1',"
+            f"vignette=angle={angle:.5f}"
+        )
+    if name == "film_grain":
+        noise_s = max(1, int(round(max(0.05, strength) * 40)))
+        return f"noise=c0s={noise_s}:c0f=t+u,eq=contrast=1.02"
+    if name == "letterbox":
+        ratio = spec.aspect_ratio if spec.aspect_ratio is not None else 2.35
+        return (
+            f"drawbox=x=0:y=0:w=iw:h=max(0\\,(ih-iw/{ratio:.4f})/2):color=black:t=fill,"
+            f"drawbox=x=0:y=ih-max(0\\,(ih-iw/{ratio:.4f})/2):w=iw:h=max(0\\,(ih-iw/{ratio:.4f})/2):color=black:t=fill"
+        )
     if name == "lut":
         assert spec.lut_id is not None
         lut_file = resolve_lut_path(spec.lut_id, effects_dir=effects_dir, local_luts=local_luts)

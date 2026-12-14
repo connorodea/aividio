@@ -43,6 +43,8 @@ TOOLS: dict[str, str] = {
     "object-remove": "video_studio.tools.generative:ObjectRemoveTool",
     "object-remove-video": "video_studio.tools.generative:ObjectRemoveVideoTool",
     "talking-photo": "video_studio.tools.generative:TalkingPhotoTool",
+    "post-recipe": "video_studio.tools.post_tools:PostRecipeTool",
+    "audio-spectrogram": "video_studio.tools.post_tools:AudioSpectrogramTool",
 }
 # fmt: on
 
