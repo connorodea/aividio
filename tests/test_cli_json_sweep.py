@@ -62,6 +62,8 @@ EXEMPT_NON_HTTP_COMMANDS: frozenset[str] = frozenset(
         "creative batch",
         "creative render",
         "creative still",
+        "audio spectrogram",
+        "enhance",
         # Direct Fish Audio external SDK commands (non-HTTP-client; covered in test_cli_backfill_fish_agent.py)
         "fish-agent setup",
         "fish-agent status",
@@ -5597,3 +5599,76 @@ def test_styles_root_command_json_emits_single_json_document(sweep_env, capsys):
     assert rc == 0
     doc = assert_single_json_doc(captured.out)
     assert "types" in doc and "models" in doc
+
+
+def test_local_audio_spectrogram_and_enhance_json_success_and_error(tmp_path, capsys):
+    """Finding 14: local media commands emit valid single-doc JSON on success and structured JSON errors."""
+    import subprocess
+
+    clip = tmp_path / "sample.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x1e293b:s=360x640:r=24:d=2.0",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=44100:duration=2.0",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(clip),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    # 1. `audio spectrogram --json` success on real local file
+    spec_png = tmp_path / "spec.png"
+    rc = cli.main(
+        ["audio", "spectrogram", str(clip), "-o", str(spec_png), "--width", "320", "--height", "160", "--json"]
+    )
+    cap = capsys.readouterr()
+    assert rc == 0, cap.err
+    doc = assert_single_json_doc(cap.out)
+    assert doc["output"] == str(spec_png) and doc["bytes"] > 0 and spec_png.is_file()
+
+    # 2. `audio spectrogram --json` structured JSON error on missing file
+    rc_err = cli.main(
+        ["audio", "spectrogram", str(tmp_path / "missing.wav"), "-o", str(tmp_path / "bad.png"), "--json"]
+    )
+    cap_err = capsys.readouterr()
+    assert rc_err != 0
+    err_doc = assert_single_json_doc(cap_err.err or cap_err.out)
+    assert "error" in err_doc
+
+    # 3. `enhance --json` success with default style (no --style flag) on real local file
+    ts_file = tmp_path / "words.json"
+    ts_file.write_text(
+        json.dumps(
+            [{"text": "money", "start_ms": 200, "end_ms": 600}, {"text": "fast", "start_ms": 700, "end_ms": 1100}]
+        ),
+        encoding="utf-8",
+    )
+    out_mp4 = tmp_path / "enhanced.mp4"
+    rc_enh = cli.main(["enhance", str(clip), "-o", str(out_mp4), "--timestamps", str(ts_file), "--json"])
+    cap_enh = capsys.readouterr()
+    assert rc_enh == 0, cap_enh.err
+    enh_doc = assert_single_json_doc(cap_enh.out)
+    assert enh_doc["output"] == str(out_mp4) and out_mp4.is_file()
+
+    # 4. `enhance --json` option validation error emits structured JSON (no traceback)
+    rc_bad = cli.main(["enhance", str(clip), "-o", str(tmp_path / "bad.mp4"), "--max-emojis", "-1", "--json"])
+    cap_bad = capsys.readouterr()
+    assert rc_bad != 0
+    assert "Traceback" not in cap_bad.err and "Traceback" not in cap_bad.out
+    bad_doc = assert_single_json_doc(cap_bad.err or cap_bad.out)
+    assert "error" in bad_doc

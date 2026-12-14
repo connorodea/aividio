@@ -19,10 +19,10 @@ WAVEFORM_FPS = (24, 25, 30, 60)
 TERMINAL_STATES = frozenset({"succeeded", "failed", "cancelled"})
 
 
-def _fail(exc: Exception | str) -> int:
+def _fail(exc: Exception | str, *, args: argparse.Namespace | None = None) -> int:
     from video_studio import cli_output
 
-    return cli_output.emit_error(exc if isinstance(exc, BaseException) else RuntimeError(str(exc)))
+    return cli_output.emit_error(exc if isinstance(exc, BaseException) else RuntimeError(str(exc)), args=args)
 
 
 def _idempotency_key(args: argparse.Namespace) -> str | None:
@@ -340,7 +340,7 @@ def _spectrogram(args: argparse.Namespace) -> int:
             legend=not args.no_legend,
         )
     except Exception as exc:
-        return _fail(exc)
+        return _fail(exc, args=args)
 
     payload = {
         "output": str(res.output_path),

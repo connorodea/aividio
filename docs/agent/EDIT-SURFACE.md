@@ -120,6 +120,8 @@ the model to send that caption's present words.
 | `GET /v1/channels/{profile_id}/versions/{version}` | none | not yet: channel history stays on the dashboard |
 | `PUT /v1/channels/{profile_id}/credential` | none | a credential must not pass through the model |
 | `DELETE /v1/channels/{profile_id}/credential` | none | credential set-up stays with the user |
+| `GET /v1/channels/presets` | none | Starter channel presets are browsed on the dashboard or HTTP API before a user imports one. |
+| `POST /v1/channels/presets/{preset_key}/import` | none | Importing a starter channel preset creates a paused, unbound channel profile on the dashboard or HTTP API. |
 | `POST /v1/commissioning/runs` | none | not yet: commissioning starts from the dashboard or CLI until its approval gate has agent controls |
 | `GET /v1/commissioning/commissions` | none | not yet: commission review stays with the user |
 | `GET /v1/commissioning/commissions/{commission_id}` | none | not yet: commission review stays with the user |
@@ -316,6 +318,7 @@ the model to send that caption's present words.
 | `GET /v1/media/items/{media_id}` | none | Inspecting one reusable tenant media library asset is exposed via the CLI (`media show`) and MCP (`get_library_media`). |
 | `GET /v1/media/items/{media_id}/content` | none | Binary tenant media library download stays on the CLI (`media download`) and MCP (`download_library_media`). |
 | `DELETE /v1/media/items/{media_id}` | none | Deleting reusable tenant media library assets is driven via the CLI (`media delete`) and MCP (`delete_library_media`). |
+| `GET /v1/media/resolve` | none | Resolving a reusable tenant media library asset by name, kind, tag, or id stays on the CLI and HTTP API. |
 | `POST /v1/clips` | none | Magic Clips long-video-to-shorts generation is driven via the CLI (`magic-clips create`) and MCP (`create_magic_clips`). |
 | `GET /v1/clips` | none | Listing Magic Clips child jobs sorted by score is exposed via the CLI (`magic-clips list`) and MCP (`list_magic_clips`). |
 | `GET /v1/clips/{batch_id}` | none | Inspecting a Magic Clips batch and its child jobs is exposed via the CLI (`magic-clips show`) and MCP (`get_magic_clips_batch`). |
@@ -339,6 +342,8 @@ the model to send that caption's present words.
 | `PUT /v1/brand-kits/{kit_id}/font` | none | Uploading a binary `.ttf`/`.otf` font file for a brand kit stays on the CLI (`brand-kits set-font`) and MCP (`upload_brand_kit_font`). |
 | `PUT /v1/brand-kits/{kit_id}/intro` | none | Uploading a binary intro bumper video clip for a brand kit stays on the CLI (`brand-kits set-intro`) and MCP (`upload_brand_kit_intro`). |
 | `PUT /v1/brand-kits/{kit_id}/outro` | none | Uploading a binary outro bumper video clip for a brand kit stays on the CLI (`brand-kits set-outro`) and MCP (`upload_brand_kit_outro`). |
+| `PUT /v1/brand-kits/{kit_id}/watermark` | none | Uploading a binary RGBA watermark image for a brand kit stays on the CLI and HTTP API. |
+| `POST /v1/brand-kits/import-yaml` | none | Importing a brand kit from inline YAML configuration stays on the CLI and HTTP API. |
 | `POST /v1/jobs/{job_id}/preset` | none | Saving a finished job's creative settings as a reusable preset is driven via the CLI (`presets save-from-job`) and MCP (`save_preset_from_job`). |
 | `GET /v1/templates/{template_id}` | none | Inspecting a built-in or tenant custom template is exposed via the CLI (`custom-templates show`) and MCP (`get_template`). |
 | `POST /v1/templates` | none | Creating a tenant-owned custom video template is driven via the CLI (`custom-templates create`) and MCP (`create_custom_template`). |

@@ -75,6 +75,7 @@ COMMAND_SECTIONS: dict[str, str] = {
     "longform": "CREATE",
     # EDIT
     "caption": "EDIT",
+    "enhance": "EDIT",
     "broll": "EDIT",
     "repurpose": "EDIT",
     "clips": "EDIT",
