@@ -435,8 +435,7 @@ SECTION_TEMPLATES: dict[str, SectionTemplate] = {
     "meditation_calm": SectionTemplate(
         name="meditation_calm",
         description=(
-            "Slow, calming content with nature footage, soft voice narration, gentle transitions, "
-            "and minimalist text."
+            "Slow, calming content with nature footage, soft voice narration, gentle transitions, and minimalist text."
         ),
         format="landscape",
         sections=(

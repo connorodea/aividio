@@ -50,8 +50,7 @@ def test_allocate_section_durations_respects_bounds():
 def test_validate_sections_against_template_catches_order_count_and_bounds():
     tmpl = st.get_section_template("shorts_viral")
     valid_sections = [
-        {"section_type": s.section_type, "duration_s": s.duration_s}
-        for s in st.allocate_section_durations(tmpl)
+        {"section_type": s.section_type, "duration_s": s.duration_s} for s in st.allocate_section_durations(tmpl)
     ]
     assert st.validate_sections_against_template(tmpl, valid_sections) == []
 
