@@ -29,7 +29,7 @@ from video_studio.providers.hosted_tts import (
     ReplicateTTS,
     resolve_legacy_tts_preset,
 )
-from video_studio.providers.openai_tts import OPENAI_VOICES, OpenAITTS
+from video_studio.providers.openai_tts import CLASSIC_TTS_VOICES, OpenAITTS
 from video_studio.providers.replicate import ReplicateClient
 from video_studio.tools.audio_ai import TTSTool
 
@@ -156,7 +156,7 @@ def test_g59_openai_tts_synthesizes_wav_and_lists_voices(tmp_path: Path):
         "response_format": "wav",
     }
     assert out.is_file()
-    assert {v["voice_id"] for v in voices} == set(OPENAI_VOICES)
+    assert {v["voice_id"] for v in voices} == set(CLASSIC_TTS_VOICES)
 
 
 def test_g59_openai_tts_validation(tmp_path: Path):
