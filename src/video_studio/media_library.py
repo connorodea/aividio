@@ -46,8 +46,39 @@ from video_studio.timeline import (
     VisualClip,
 )
 
-MediaCategory = Literal["image", "clip", "logo", "music"]
-MEDIA_CATEGORIES: Final[tuple[MediaCategory, ...]] = ("image", "clip", "logo", "music")
+MediaCategory = Literal[
+    "image",
+    "clip",
+    "logo",
+    "music",
+    "transition",
+    "overlay",
+    "sound_effect",
+    "intro",
+    "outro",
+    "watermark",
+]
+MEDIA_CATEGORIES: Final[tuple[MediaCategory, ...]] = (
+    "image",
+    "clip",
+    "logo",
+    "music",
+    "transition",
+    "overlay",
+    "sound_effect",
+    "intro",
+    "outro",
+    "watermark",
+)
+CHANNEL_ASSET_CATEGORIES: Final[tuple[MediaCategory, ...]] = (
+    "transition",
+    "overlay",
+    "music",
+    "sound_effect",
+    "intro",
+    "outro",
+    "watermark",
+)
 
 LicenseBasis = Literal["customer-owned", "cleared-commercial-license", "public-domain"]
 LICENSE_BASES: Final[tuple[LicenseBasis, ...]] = (
@@ -136,11 +167,11 @@ class MediaPlanLimit:
     def max_bytes_for(self, category: MediaCategory) -> int:
         if category == "image":
             return self.max_image_bytes
-        if category == "logo":
+        if category in ("logo", "watermark"):
             return self.max_logo_bytes
-        if category == "clip":
+        if category in ("clip", "transition", "intro", "outro", "overlay"):
             return self.max_clip_bytes
-        if category == "music":
+        if category in ("music", "sound_effect"):
             return self.max_music_bytes
         raise MediaLibraryValidationError("unsupported media category")
 
@@ -282,9 +313,9 @@ class MediaItem:
         return Provenance.model_validate(self.provenance_json)
 
     def timeline_asset_kind(self) -> Literal["image", "video", "audio"]:
-        if self.category in ("image", "logo"):
+        if self.category in ("image", "logo", "watermark") or (self.category == "overlay" and self.video_codec is None):
             return "image"
-        if self.category == "clip":
+        if self.category in ("clip", "transition", "intro", "outro", "overlay"):
             return "video"
         return "audio"
 
@@ -880,10 +911,15 @@ def upload_library_media(
                 status_code=429,
             )
 
-        if category in ("image", "logo"):
+        if category in ("image", "logo", "watermark"):
             probed = _probe_image_or_logo(part_path)
-        elif category == "clip":
+        elif category in ("clip", "transition", "intro", "outro"):
             probed = _probe_clip(part_path, max_clip_seconds=limit.max_clip_seconds, display_filename=display_name)
+        elif category == "overlay":
+            try:
+                probed = _probe_image_or_logo(part_path)
+            except MediaLibraryValidationError:
+                probed = _probe_clip(part_path, max_clip_seconds=limit.max_clip_seconds, display_filename=display_name)
         else:
             probed = _probe_music(part_path, max_music_seconds=limit.max_music_seconds)
 
@@ -1039,6 +1075,125 @@ def list_media_items(
         needle = normalized[0]
         items = [i for i in items if needle in i.tags]
     return items
+
+
+def find_media_by_name(
+    storage_root: Path,
+    tenant_id: uuid.UUID | str,
+    *,
+    category: MediaCategory,
+    name: str | None = None,
+    tag: str | None = None,
+    object_store: ObjectStore | None = None,
+) -> tuple[MediaItem, Path] | None:
+    """Resolve one tenant-owned asset by category and optional name/tag, verifying integrity on disk (G86).
+
+    Matches exact filename or stem (case-insensitive) first, then falls back to substring match,
+    preferring the newest ready item. Returns ``(item, verified_local_path)`` or ``None``.
+    """
+    items = list_media_items(storage_root, tenant_id, category=category, tag=tag)
+    if not items:
+        return None
+
+    chosen: MediaItem | None = None
+    if name is not None and name.strip():
+        needle = name.strip().lower()
+        for item in items:
+            if item.filename.lower() == needle or Path(item.filename).stem.lower() == needle:
+                chosen = item
+                break
+        if chosen is None:
+            for item in items:
+                if needle in item.filename.lower():
+                    chosen = item
+                    break
+    else:
+        chosen = items[0]
+
+    if chosen is None:
+        return None
+    verified_path = _ensure_verified_local_source(storage_root, chosen, object_store=object_store)
+    return chosen, verified_path
+
+
+def resolve_transition(
+    storage_root: Path,
+    tenant_id: uuid.UUID | str,
+    *,
+    name: str | None = None,
+    tag: str | None = None,
+    object_store: ObjectStore | None = None,
+) -> tuple[MediaItem, Path] | None:
+    """Resolve a tenant-owned custom transition asset by name or tag."""
+    return find_media_by_name(
+        storage_root, tenant_id, category="transition", name=name, tag=tag, object_store=object_store
+    )
+
+
+def resolve_overlay(
+    storage_root: Path,
+    tenant_id: uuid.UUID | str,
+    *,
+    name: str | None = None,
+    tag: str | None = None,
+    object_store: ObjectStore | None = None,
+) -> tuple[MediaItem, Path] | None:
+    """Resolve a tenant-owned custom overlay asset by name or tag."""
+    return find_media_by_name(
+        storage_root, tenant_id, category="overlay", name=name, tag=tag, object_store=object_store
+    )
+
+
+def resolve_sound_effect(
+    storage_root: Path,
+    tenant_id: uuid.UUID | str,
+    *,
+    name: str | None = None,
+    tag: str | None = None,
+    object_store: ObjectStore | None = None,
+) -> tuple[MediaItem, Path] | None:
+    """Resolve a tenant-owned custom sound effect asset by name or tag."""
+    return find_media_by_name(
+        storage_root, tenant_id, category="sound_effect", name=name, tag=tag, object_store=object_store
+    )
+
+
+def resolve_intro(
+    storage_root: Path,
+    tenant_id: uuid.UUID | str,
+    *,
+    name: str | None = None,
+    tag: str | None = None,
+    object_store: ObjectStore | None = None,
+) -> tuple[MediaItem, Path] | None:
+    """Resolve a tenant-owned channel intro clip by name or tag."""
+    return find_media_by_name(storage_root, tenant_id, category="intro", name=name, tag=tag, object_store=object_store)
+
+
+def resolve_outro(
+    storage_root: Path,
+    tenant_id: uuid.UUID | str,
+    *,
+    name: str | None = None,
+    tag: str | None = None,
+    object_store: ObjectStore | None = None,
+) -> tuple[MediaItem, Path] | None:
+    """Resolve a tenant-owned channel outro clip by name or tag."""
+    return find_media_by_name(storage_root, tenant_id, category="outro", name=name, tag=tag, object_store=object_store)
+
+
+def resolve_watermark(
+    storage_root: Path,
+    tenant_id: uuid.UUID | str,
+    *,
+    name: str | None = None,
+    tag: str | None = None,
+    object_store: ObjectStore | None = None,
+) -> tuple[MediaItem, Path] | None:
+    """Resolve a tenant-owned watermark image asset by name or tag."""
+    return find_media_by_name(
+        storage_root, tenant_id, category="watermark", name=name, tag=tag, object_store=object_store
+    )
 
 
 def catalog_file_changes(storage_root: Path, tenant_id: uuid.UUID, media_ids: Sequence[uuid.UUID]):

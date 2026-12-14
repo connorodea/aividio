@@ -1,0 +1,454 @@
+"""Tests for G85 (brand kit YAML, separate watermark, lower third) and G86 (typed channel assets)."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import shutil
+import struct
+import subprocess
+import uuid
+import wave
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageDraw
+
+from video_studio.brand_kit import (
+    WATERMARK_POSITIONS,
+    BrandKitStore,
+    BrandKitValidationError,
+    LogoWatermarkInput,
+    LowerThirdOverlay,
+    LowerThirdStyleSpec,
+    apply_brand_kit_to_timeline,
+    delete_brand_kit,
+    get_brand_kit,
+    render_lower_third_canvas,
+    upsert_brand_kit,
+)
+from video_studio.brand_kit_yaml import (
+    import_brand_kit_from_yaml,
+    load_brand_kit_yaml_file,
+    parse_brand_kit_yaml_dict,
+    validate_brand_kit_yaml,
+)
+from video_studio.media_library import (
+    CHANNEL_ASSET_CATEGORIES,
+    MEDIA_CATEGORIES,
+    MediaLibraryNotFoundError,
+    RightsAttestation,
+    find_media_by_name,
+    get_media_item,
+    list_media_items,
+    resolve_intro,
+    resolve_outro,
+    resolve_overlay,
+    resolve_sound_effect,
+    resolve_transition,
+    resolve_watermark,
+    upload_library_media,
+)
+from video_studio.render import render, verify_output
+from video_studio.timeline import Asset, AudioClip, Caption, Provenance, Timeline, VisualClip
+
+
+def _make_rgb_png(path: Path, size: tuple[int, int] = (1080, 1920), color: tuple[int, int, int] = (18, 28, 56)) -> Path:
+    Image.new("RGB", size, color).save(path, format="PNG")
+    return path
+
+
+def _make_rgba_badge(path: Path, color: tuple[int, int, int, int], size: int = 180) -> Path:
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse([16, 16, size - 17, size - 17], fill=color)
+    img.save(path, format="PNG")
+    return path
+
+
+def _make_wav(path: Path, *, duration_s: float = 2.0, freq_hz: float = 440.0) -> Path:
+    sr = 44100
+    n = int(sr * duration_s)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        frames = bytearray()
+        for i in range(n):
+            sample = int(12000 * math.sin(2 * math.pi * freq_hz * i / sr))
+            frames.extend(struct.pack("<h", sample))
+        wf.writeframes(bytes(frames))
+    return path
+
+
+def _make_mp4(path: Path, *, duration_s: float = 1.0, width: int = 1080, height: int = 1920) -> Path:
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+    subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=0x224466:s={width}x{height}:r=30:d={duration_s}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=523.25:sample_rate=44100:duration={duration_s}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-f",
+            "mp4",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return path
+
+
+def _attestation() -> RightsAttestation:
+    return RightsAttestation(
+        rights_attested=True,
+        attested_by="Brand Ops",
+        attested_at=datetime(2026, 12, 1, 12, 0, tzinfo=UTC),
+        license_basis="customer-owned",
+    )
+
+
+# ---------------------------------------------------------------------------
+# G85: Brand kit separate watermark, lower third, YAML import & render
+# ---------------------------------------------------------------------------
+
+
+def test_watermark_positions_include_bottom_center_and_center() -> None:
+    assert "bottom-center" in WATERMARK_POSITIONS
+    assert "center" in WATERMARK_POSITIONS
+
+
+def test_lower_third_canvas_renders_and_validates(tmp_path: Path) -> None:
+    spec = LowerThirdStyleSpec(
+        bg_color="#112233CC",
+        text_color="#FFFFFF",
+        font_name="Montserrat-Bold",
+        font_size=36,
+        position="bottom-left",
+        padding=20,
+        margin_bottom=80,
+    )
+    out = tmp_path / "lt.png"
+    sha = render_lower_third_canvas(
+        "Jane Doe",
+        subtitle="Chief Economist",
+        style=spec,
+        canvas_width=1080,
+        canvas_height=1920,
+        out_png=out,
+    )
+    assert len(sha) == 64
+    assert out.is_file()
+    with Image.open(out) as img:
+        assert img.size == (1080, 1920)
+        assert img.mode == "RGBA"
+        # Ensure non-transparent pixels exist in the lower third band
+        band = img.crop((0, 1400, 1080, 1920))
+        alpha_extrema = band.getchannel("A").getextrema()
+        assert alpha_extrema[1] > 0
+
+    with pytest.raises(BrandKitValidationError):
+        LowerThirdStyleSpec(bg_color="not-a-hex").validate()
+
+
+def test_brand_kit_separate_logo_watermark_and_lower_third_render(tmp_path: Path) -> None:
+    storage = tmp_path / "storage"
+    tenant_id = uuid.uuid4()
+    logo_src = _make_rgba_badge(tmp_path / "logo.png", (245, 195, 24, 255))
+    wm_src = _make_rgba_badge(tmp_path / "wm.png", (40, 210, 255, 255))
+
+    kit = upsert_brand_kit(
+        storage,
+        tenant_id=tenant_id,
+        name="Dual Brand",
+        slug="dual-brand",
+        is_default=True,
+        logo=LogoWatermarkInput(
+            data=logo_src, filename="logo.png", position="top-right", opacity=0.9, scale_width_ratio=0.14
+        ),
+        watermark=LogoWatermarkInput(
+            data=wm_src,
+            filename="wm.png",
+            position="bottom-center",
+            opacity=0.35,
+            scale_width_ratio=0.12,
+        ),
+        lower_third=LowerThirdStyleSpec(position="bottom-left", bg_color="#0A0A0ACC", text_color="#FFE14D"),
+    )
+
+    loaded = get_brand_kit(storage, tenant_id=tenant_id, kit_id=kit.kit_id)
+    assert loaded.logo is not None and loaded.logo.position == "top-right"
+    assert loaded.watermark is not None and loaded.watermark.position == "bottom-center"
+    assert loaded.lower_third is not None and loaded.lower_third.text_color == "#FFE14D"
+
+    # Build a 2-second 9:16 timeline and apply kit with a lower-third overlay
+    job_dir = tmp_path / "job"
+    job_dir.mkdir()
+    bg = _make_rgb_png(job_dir / "bg.png")
+    vo = _make_wav(job_dir / "vo.wav", duration_s=2.0)
+    prov = Provenance(source="upload", license="customer-owned")
+    tl = Timeline(
+        width=1080,
+        height=1920,
+        fps=30,
+        duration_ms=2000,
+        assets=[
+            Asset(
+                id="bg",
+                kind="image",
+                path="bg.png",
+                sha256=hashlib.sha256(bg.read_bytes()).hexdigest(),
+                provenance=prov,
+            ),
+            Asset(
+                id="vo",
+                kind="audio",
+                path="vo.wav",
+                sha256=hashlib.sha256(vo.read_bytes()).hexdigest(),
+                provenance=prov,
+            ),
+        ],
+        items=[
+            VisualClip(asset_id="bg", start_ms=0, duration_ms=2000, motion="none"),
+            AudioClip(asset_id="vo", start_ms=0, duration_ms=2000, gain_db=0.0),
+            Caption(text="Brand test", start_ms=200, duration_ms=1600),
+        ],
+    )
+    branded = apply_brand_kit_to_timeline(
+        storage,
+        tenant_id=tenant_id,
+        kit_id=loaded.kit_id,
+        timeline=tl,
+        job_dir=job_dir,
+        lower_third_overlays=[
+            LowerThirdOverlay(text="Host Name", subtitle="Episode 1", start_ms=200, duration_ms=1400),
+        ],
+    )
+    assert branded.effects is not None
+    # Expect 3 overlays: logo + watermark + lower third
+    assert len(branded.effects.overlays) == 3
+
+    mp4_path = tmp_path / "branded.mp4"
+    work = tmp_path / "work"
+    work.mkdir()
+    render(branded, job_dir, work, mp4_path, timeout_s=120)
+    meta = verify_output(mp4_path, branded, tolerance_ms=200)
+    assert meta["width"] == 1080
+    assert meta["height"] == 1920
+    assert meta["video_codec"] == "h264"
+    assert meta["audio_codec"] == "aac"
+    assert meta["duration_ms"] >= 1800
+
+    # Delete removes both logo and watermark blobs
+    delete_brand_kit(storage, tenant_id=tenant_id, kit_id=kit.kit_id)
+
+
+def test_brand_kit_yaml_parses_standalone_and_nested_channel_blocks(tmp_path: Path) -> None:
+    # Nested `brand_kit:` block (Aividio default.yml style)
+    parsed_default = parse_brand_kit_yaml_dict(
+        {
+            "name": "Default Channel",
+            "brand_kit": {
+                "logo_path": "logo.png",
+                "logo_position": "top_left",
+                "logo_opacity": 0.75,
+                "watermark_path": "wm.png",
+                "watermark_position": "bottom_center",
+                "watermark_opacity": 0.25,
+                "colors": {"text": "#FFFFFF", "secondary": "#111111", "accent": "#FFD700", "background": "#000000B0"},
+                "lower_third_style": {"position": "bottom_right", "font_size": 40, "bg_color": "#000000DD"},
+            },
+        }
+    )
+    assert parsed_default.logo_position == "top-left"
+    assert parsed_default.watermark_position == "bottom-center"
+    assert parsed_default.lower_third.position == "bottom-right"
+    assert parsed_default.lower_third.font_size == 40
+
+    # Nested `brand:` block (Aividio spiritrising.yml style)
+    parsed_spirit = parse_brand_kit_yaml_dict(
+        {
+            "name": "SpiritRising",
+            "brand": {
+                "logo": "assets/logo.png",
+                "logo_position": "top_right",
+                "watermark": "assets/logo.png",
+                "watermark_opacity": 0.3,
+                "colors": {"primary": "#E2B714", "secondary": "#1A1A2E", "accent": "#FFD700"},
+            },
+        }
+    )
+    assert parsed_spirit.logo_path == "assets/logo.png"
+    assert parsed_spirit.watermark_path == "assets/logo.png"
+    assert parsed_spirit.colors.highlight_color == "#FFD700"
+
+    # Full file import + traversal & symlink rejection
+    kit_dir = tmp_path / "kit"
+    kit_dir.mkdir()
+    _make_rgba_badge(kit_dir / "logo.png", (255, 200, 0, 255))
+    _make_rgba_badge(kit_dir / "wm.png", (255, 255, 255, 180))
+    yaml_file = kit_dir / "brand_kit.yaml"
+    yaml_file.write_text(
+        "\n".join(
+            [
+                "name: Studio Brand",
+                "logo_path: logo.png",
+                "logo_position: top-right",
+                "watermark_path: wm.png",
+                "watermark_position: bottom-right",
+                "watermark_opacity: 0.35",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    loaded_yaml = load_brand_kit_yaml_file(yaml_file)
+    assert validate_brand_kit_yaml(loaded_yaml, base_dir=kit_dir) == []
+
+    storage = tmp_path / "store"
+    tenant_id = uuid.uuid4()
+    imported = import_brand_kit_from_yaml(
+        storage,
+        tenant_id=tenant_id,
+        yaml_source=yaml_file,
+        slug="studio-brand",
+        strict_assets=True,
+    )
+    assert imported.logo is not None
+    assert imported.watermark is not None
+    assert BrandKitStore(storage).get(tenant_id=tenant_id, kit_id=imported.kit_id).slug == "studio-brand"
+
+    # Path traversal rejected
+    traversal = parse_brand_kit_yaml_dict({"logo_path": "../../etc/passwd"})
+    issues = validate_brand_kit_yaml(traversal, base_dir=kit_dir)
+    assert issues and "escapes base_dir" in issues[0]
+
+    # Symlink rejected
+    outside = _make_rgba_badge(tmp_path / "outside.png", (10, 20, 30, 255))
+    link = kit_dir / "link.png"
+    link.symlink_to(outside)
+    symlink_parsed = parse_brand_kit_yaml_dict({"logo_path": "link.png"})
+    sym_issues = validate_brand_kit_yaml(symlink_parsed, base_dir=kit_dir)
+    assert sym_issues and "symlink" in sym_issues[0]
+
+
+# ---------------------------------------------------------------------------
+# G86: Typed channel assets & shared named lookup with tenant isolation
+# ---------------------------------------------------------------------------
+
+
+def test_typed_channel_assets_upload_resolve_and_tenant_isolation(tmp_path: Path) -> None:
+    assert set(CHANNEL_ASSET_CATEGORIES) <= set(MEDIA_CATEGORIES)
+    storage = tmp_path / "media_store"
+    tenant_a = uuid.uuid4()
+    tenant_b = uuid.uuid4()
+
+    whoosh_wav = _make_wav(tmp_path / "whoosh.wav", duration_s=0.6, freq_hz=300.0)
+    intro_mp4 = _make_mp4(tmp_path / "intro.mp4", duration_s=1.0)
+    outro_mp4 = _make_mp4(tmp_path / "outro.mp4", duration_s=1.0)
+    trans_mp4 = _make_mp4(tmp_path / "wipe.mp4", duration_s=0.8)
+    overlay_png = _make_rgba_badge(tmp_path / "sparkle.png", (255, 240, 120, 220))
+    overlay_mp4 = _make_mp4(tmp_path / "grain.mp4", duration_s=0.8)
+    wm_png = _make_rgba_badge(tmp_path / "mark.png", (255, 255, 255, 160))
+
+    sfx_item = upload_library_media(
+        storage,
+        tenant_id=tenant_a,
+        category="sound_effect",
+        data=whoosh_wav,
+        filename="whoosh.wav",
+        tags=["transition", "sfx"],
+        attestation=_attestation(),
+    )
+    intro_item = upload_library_media(
+        storage,
+        tenant_id=tenant_a,
+        category="intro",
+        data=intro_mp4,
+        filename="channel_intro.mp4",
+        attestation=_attestation(),
+    )
+    outro_item = upload_library_media(
+        storage,
+        tenant_id=tenant_a,
+        category="outro",
+        data=outro_mp4,
+        filename="channel_outro.mp4",
+        attestation=_attestation(),
+    )
+    trans_item = upload_library_media(
+        storage,
+        tenant_id=tenant_a,
+        category="transition",
+        data=trans_mp4,
+        filename="wipe_fast.mp4",
+        attestation=_attestation(),
+    )
+    ov_img = upload_library_media(
+        storage,
+        tenant_id=tenant_a,
+        category="overlay",
+        data=overlay_png,
+        filename="sparkle.png",
+        attestation=_attestation(),
+    )
+    ov_vid = upload_library_media(
+        storage,
+        tenant_id=tenant_a,
+        category="overlay",
+        data=overlay_mp4,
+        filename="film_grain.mp4",
+        attestation=_attestation(),
+    )
+    wm_item = upload_library_media(
+        storage,
+        tenant_id=tenant_a,
+        category="watermark",
+        data=wm_png,
+        filename="channel_mark.png",
+        attestation=_attestation(),
+    )
+
+    res_sfx = resolve_sound_effect(storage, tenant_id=tenant_a, name="WHOOSH")
+    assert res_sfx is not None and res_sfx[0].media_id == sfx_item.media_id and res_sfx[1].is_file()
+    res_intro = resolve_intro(storage, tenant_id=tenant_a, name="channel_intro")
+    assert res_intro is not None and res_intro[0].media_id == intro_item.media_id and res_intro[1].is_file()
+    res_outro = resolve_outro(storage, tenant_id=tenant_a, name="channel_outro.mp4")
+    assert res_outro is not None and res_outro[0].media_id == outro_item.media_id and res_outro[1].is_file()
+    res_trans = resolve_transition(storage, tenant_id=tenant_a, name="wipe_fast")
+    assert res_trans is not None and res_trans[0].media_id == trans_item.media_id and res_trans[1].is_file()
+    res_ov_img = resolve_overlay(storage, tenant_id=tenant_a, name="sparkle")
+    assert res_ov_img is not None and res_ov_img[0].media_id == ov_img.media_id and res_ov_img[1].is_file()
+    res_ov_vid = resolve_overlay(storage, tenant_id=tenant_a, name="film_grain")
+    assert res_ov_vid is not None and res_ov_vid[0].media_id == ov_vid.media_id and res_ov_vid[1].is_file()
+    res_wm = resolve_watermark(storage, tenant_id=tenant_a, name="channel_mark")
+    assert res_wm is not None and res_wm[0].media_id == wm_item.media_id and res_wm[1].is_file()
+
+    # Category filter & tag listing
+    assert len(list_media_items(storage, tenant_id=tenant_a, category="overlay")) == 2
+    assert len(list_media_items(storage, tenant_id=tenant_a, tag="sfx")) == 1
+
+    # Strict cross-tenant isolation (lookup returns None; direct get raises 404)
+    assert find_media_by_name(storage, tenant_id=tenant_b, category="sound_effect", name="whoosh") is None
+    assert resolve_watermark(storage, tenant_id=tenant_b, name="channel_mark") is None
+    with pytest.raises(MediaLibraryNotFoundError):
+        get_media_item(storage, tenant_b, sfx_item.media_id)

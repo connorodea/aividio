@@ -50,14 +50,48 @@ from video_studio.timeline import (
     VisualClip,
 )
 
-WatermarkPosition = Literal["top-left", "top-right", "bottom-left", "bottom-right", "top-center"]
+WatermarkPosition = Literal[
+    "top-left",
+    "top-right",
+    "bottom-left",
+    "bottom-right",
+    "top-center",
+    "bottom-center",
+    "center",
+]
 WATERMARK_POSITIONS: Final[tuple[WatermarkPosition, ...]] = (
     "top-left",
     "top-right",
     "bottom-left",
     "bottom-right",
     "top-center",
+    "bottom-center",
+    "center",
 )
+
+LowerThirdPosition = Literal["bottom-left", "bottom-center", "bottom-right"]
+LOWER_THIRD_POSITIONS: Final[tuple[LowerThirdPosition, ...]] = (
+    "bottom-left",
+    "bottom-center",
+    "bottom-right",
+)
+
+
+def normalize_watermark_position(raw: str, *, default: WatermarkPosition = "top-right") -> WatermarkPosition:
+    """Normalize underscore/space legacy placement names (e.g. ``top_right``) into canonical positions."""
+    cleaned = str(raw or "").strip().lower().replace("_", "-").replace(" ", "-")
+    if cleaned in WATERMARK_POSITIONS:
+        return cleaned  # type: ignore[return-value]
+    return default
+
+
+def normalize_lower_third_position(raw: str, *, default: LowerThirdPosition = "bottom-left") -> LowerThirdPosition:
+    """Normalize underscore/space lower-third placement names (e.g. ``bottom_left``)."""
+    cleaned = str(raw or "").strip().lower().replace("_", "-").replace(" ", "-")
+    if cleaned in LOWER_THIRD_POSITIONS:
+        return cleaned  # type: ignore[return-value]
+    return default
+
 
 MAX_LOGO_BYTES: Final[int] = 25 * 1024 * 1024
 MAX_FONT_BYTES: Final[int] = 25 * 1024 * 1024
@@ -320,6 +354,55 @@ class BrandClipSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class LowerThirdStyleSpec:
+    """Styling defaults for lower-third name/title overlays (G85)."""
+
+    bg_color: str = "#000000CC"
+    text_color: str = "#FFFFFF"
+    font_name: str = "Montserrat-Bold"
+    font_size: int = 36
+    position: LowerThirdPosition = "bottom-left"
+    padding: int = 20
+    margin_bottom: int = 80
+
+    def validate(self) -> LowerThirdStyleSpec:
+        return validate_lower_third_style(self)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "bg_color": self.bg_color,
+            "text_color": self.text_color,
+            "font_name": self.font_name,
+            "font_size": self.font_size,
+            "position": self.position,
+            "padding": self.padding,
+            "margin_bottom": self.margin_bottom,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> LowerThirdStyleSpec:
+        return cls(
+            bg_color=str(raw.get("bg_color", "#000000CC")),
+            text_color=str(raw.get("text_color", "#FFFFFF")),
+            font_name=str(raw.get("font_name") or raw.get("font") or "Montserrat-Bold"),
+            font_size=int(raw.get("font_size", 36)),
+            position=normalize_lower_third_position(str(raw.get("position", "bottom-left"))),
+            padding=int(raw.get("padding", 20)),
+            margin_bottom=int(raw.get("margin_bottom", 80)),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class LowerThirdOverlay:
+    """Timed lower-third text banner to burn onto a timeline using a kit's LowerThirdStyleSpec."""
+
+    text: str
+    subtitle: str = ""
+    start_ms: int = 0
+    duration_ms: int = 5000
+
+
+@dataclass(frozen=True, slots=True)
 class BrandKit:
     """Complete tenant brand kit configuration."""
 
@@ -335,6 +418,8 @@ class BrandKit:
     outro_clip: BrandClipSpec | None
     created_at: datetime
     updated_at: datetime
+    watermark: LogoWatermarkSpec | None = None
+    lower_third: LowerThirdStyleSpec | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -344,6 +429,8 @@ class BrandKit:
             "slug": self.slug,
             "is_default": self.is_default,
             "logo": self.logo.to_dict() if self.logo is not None else None,
+            "watermark": self.watermark.to_dict() if self.watermark is not None else None,
+            "lower_third": self.lower_third.to_dict() if self.lower_third is not None else None,
             "colors": self.colors.to_dict(),
             "font": self.font.to_dict() if self.font is not None else None,
             "intro_clip": self.intro_clip.to_dict() if self.intro_clip is not None else None,
@@ -428,6 +515,31 @@ def validate_brand_colors(colors: BrandColorsSpec) -> BrandColorsSpec:
         font_size=int(colors.font_size) if colors.font_size is not None else None,
         stroke_width=int(colors.stroke_width) if colors.stroke_width is not None else None,
         y_ratio=float(colors.y_ratio) if colors.y_ratio is not None else None,
+    )
+
+
+def validate_lower_third_style(style: LowerThirdStyleSpec) -> LowerThirdStyleSpec:
+    """Validate lower-third colors, typography bounds, padding, and position."""
+    for label, val in (("bg_color", style.bg_color), ("text_color", style.text_color)):
+        if not isinstance(val, str) or not _HEX_COLOR_RE.match(val):
+            raise BrandKitValidationError(f"lower_third.{label} must be a #RRGGBB or #RRGGBBAA hex color")
+    if style.position not in LOWER_THIRD_POSITIONS:
+        raise BrandKitValidationError(f"lower_third.position must be one of {', '.join(LOWER_THIRD_POSITIONS)}")
+    if not (14 <= int(style.font_size) <= 120):
+        raise BrandKitValidationError("lower_third.font_size must be in 14..120")
+    if not (0 <= int(style.padding) <= 100):
+        raise BrandKitValidationError("lower_third.padding must be in 0..100")
+    if not (0 <= int(style.margin_bottom) <= 400):
+        raise BrandKitValidationError("lower_third.margin_bottom must be in 0..400")
+    clean_font = re.sub(r"[\x00-\x1f\x7f]+", " ", str(style.font_name or "Montserrat-Bold")).strip()[:120]
+    return LowerThirdStyleSpec(
+        bg_color=style.bg_color.upper(),
+        text_color=style.text_color.upper(),
+        font_name=clean_font or "Montserrat-Bold",
+        font_size=int(style.font_size),
+        position=style.position,
+        padding=int(style.padding),
+        margin_bottom=int(style.margin_bottom),
     )
 
 
@@ -534,43 +646,44 @@ def _store_and_validate_logo(
     tenant_id: uuid.UUID,
     kit_id: uuid.UUID,
     spec_in: LogoWatermarkInput,
+    role: Literal["logo", "watermark"] = "logo",
 ) -> LogoWatermarkSpec:
     if spec_in.position not in WATERMARK_POSITIONS:
-        raise BrandKitValidationError("unsupported logo watermark position")
+        raise BrandKitValidationError(f"unsupported {role} watermark position")
     if not (0.05 <= float(spec_in.opacity) <= 1.0):
-        raise BrandKitValidationError("logo opacity must be between 0.05 and 1.0")
+        raise BrandKitValidationError(f"{role} opacity must be between 0.05 and 1.0")
     if not (0.05 <= float(spec_in.scale_width_ratio) <= 0.40):
-        raise BrandKitValidationError("logo scale_width_ratio must be between 0.05 and 0.40")
+        raise BrandKitValidationError(f"{role} scale_width_ratio must be between 0.05 and 0.40")
     if not (0 <= int(spec_in.margin_px) <= 240):
-        raise BrandKitValidationError("logo margin_px must be between 0 and 240")
+        raise BrandKitValidationError(f"{role} margin_px must be between 0 and 240")
 
-    raw = _read_bounded_bytes(spec_in.data, max_bytes=MAX_LOGO_BYTES, kind_label="logo")
+    raw = _read_bounded_bytes(spec_in.data, max_bytes=MAX_LOGO_BYTES, kind_label=role)
     kit_dir = _check_no_symlinks_under(
         storage_root,
         ("tenants", str(tenant_id), "brand_kits", str(kit_id)),
         create_dirs=True,
     )
     kit_dir.mkdir(parents=True, exist_ok=True)
-    part = kit_dir / f".{uuid.uuid4().hex}.logo.part"
+    part = kit_dir / f".{uuid.uuid4().hex}.{role}.part"
     try:
         part.write_bytes(raw)
         try:
             family = ingest.sniff_image(part)
         except ingest.UploadRejected as exc:
-            raise BrandKitValidationError("logo must be a PNG, WebP, or JPEG image") from exc
+            raise BrandKitValidationError(f"{role} must be a PNG, WebP, or JPEG image") from exc
 
         expected_pil_fmt, canonical_ext = _IMAGE_FORMATS[family]
         try:
             with Image.open(part) as probe_img:
                 width, height = probe_img.size
                 if (probe_img.format or "").upper() != expected_pil_fmt:
-                    raise BrandKitValidationError("logo header does not match image magic bytes")
+                    raise BrandKitValidationError(f"{role} header does not match image magic bytes")
                 if not (1 <= width <= ingest.MAX_DIMENSION and 1 <= height <= ingest.MAX_DIMENSION):
                     raise BrandKitValidationError(
-                        f"logo dimensions {width}x{height} are outside 1..{ingest.MAX_DIMENSION} pixels"
+                        f"{role} dimensions {width}x{height} are outside 1..{ingest.MAX_DIMENSION} pixels"
                     )
                 if width * height > MAX_IMAGE_PIXELS:
-                    raise BrandKitValidationError("logo pixel count exceeds decompression-bomb limit")
+                    raise BrandKitValidationError(f"{role} pixel count exceeds decompression-bomb limit")
                 probe_img.verify()
             with Image.open(part) as decode_img:
                 decode_img.load()
@@ -580,10 +693,10 @@ def _store_and_validate_logo(
         except BrandKitValidationError:
             raise
         except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError, SyntaxError) as exc:
-            raise BrandKitValidationError("corrupt or unreadable logo image") from exc
+            raise BrandKitValidationError(f"corrupt or unreadable {role} image") from exc
 
         asset_uuid = uuid.uuid4()
-        file_name = f"logo_{asset_uuid.hex}{canonical_ext}"
+        file_name = f"{role}_{asset_uuid.hex}{canonical_ext}"
         rel_parts = ("tenants", str(tenant_id), "brand_kits", str(kit_id), file_name)
         dest = _check_no_symlinks_under(storage_root, rel_parts, create_dirs=True)
         os.chmod(part, 0o644)
@@ -593,7 +706,7 @@ def _store_and_validate_logo(
         part.unlink(missing_ok=True)
 
     return LogoWatermarkSpec(
-        asset_id=f"brand_logo_{asset_uuid.hex[:12]}",
+        asset_id=f"brand_{role}_{asset_uuid.hex[:12]}",
         rel_path="/".join(rel_parts),
         canonical_ext=canonical_ext,
         sha256=sha256_hex,
@@ -790,6 +903,8 @@ def _open_catalog(storage_root: Path, *, create_if_missing: bool) -> Iterator[sq
                 slug TEXT NOT NULL,
                 is_default INTEGER NOT NULL DEFAULT 0,
                 logo_json TEXT,
+                watermark_json TEXT,
+                lower_third_json TEXT,
                 colors_json TEXT NOT NULL,
                 font_json TEXT,
                 intro_json TEXT,
@@ -802,6 +917,11 @@ def _open_catalog(storage_root: Path, *, create_if_missing: bool) -> Iterator[sq
             )
             """
         )
+        cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(brand_kits)").fetchall()}
+        if "watermark_json" not in cols:
+            conn.execute("ALTER TABLE brand_kits ADD COLUMN watermark_json TEXT")
+        if "lower_third_json" not in cols:
+            conn.execute("ALTER TABLE brand_kits ADD COLUMN lower_third_json TEXT")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_brand_kits_tenant_active "
             "ON brand_kits (tenant_id, status, is_default, updated_at)"
@@ -812,6 +932,9 @@ def _open_catalog(storage_root: Path, *, create_if_missing: bool) -> Iterator[sq
 
 
 def _row_to_brand_kit(row: sqlite3.Row) -> BrandKit:
+    keys = set(row.keys())
+    wm_raw = row["watermark_json"] if "watermark_json" in keys else None
+    lt_raw = row["lower_third_json"] if "lower_third_json" in keys else None
     return BrandKit(
         kit_id=uuid.UUID(str(row["kit_id"])),
         tenant_id=uuid.UUID(str(row["tenant_id"])),
@@ -825,6 +948,8 @@ def _row_to_brand_kit(row: sqlite3.Row) -> BrandKit:
         outro_clip=BrandClipSpec.from_dict(json.loads(row["outro_json"])) if row["outro_json"] else None,
         created_at=datetime.fromisoformat(str(row["created_at"])),
         updated_at=datetime.fromisoformat(str(row["updated_at"])),
+        watermark=LogoWatermarkSpec.from_dict(json.loads(wm_raw)) if wm_raw else None,
+        lower_third=LowerThirdStyleSpec.from_dict(json.loads(lt_raw)) if lt_raw else None,
     )
 
 
@@ -838,11 +963,15 @@ def upsert_brand_kit(
     is_default: bool = False,
     unset_default: bool = False,
     logo: LogoWatermarkInput | None = None,
+    watermark: LogoWatermarkInput | None = None,
+    lower_third: LowerThirdStyleSpec | None = None,
     colors: BrandColorsSpec | None = None,
     font: BrandFontInput | None = None,
     intro_clip: BrandClipInput | None = None,
     outro_clip: BrandClipInput | None = None,
     clear_logo: bool = False,
+    clear_watermark: bool = False,
+    clear_lower_third: bool = False,
     clear_font: bool = False,
     clear_intro: bool = False,
     clear_outro: bool = False,
@@ -850,6 +979,10 @@ def upsert_brand_kit(
     logo_opacity: float | None = None,
     logo_scale_width_ratio: float | None = None,
     logo_margin_px: int | None = None,
+    watermark_position: WatermarkPosition | None = None,
+    watermark_opacity: float | None = None,
+    watermark_scale_width_ratio: float | None = None,
+    watermark_margin_px: int | None = None,
     now: datetime | None = None,
 ) -> BrandKit:
     """Create or update a tenant-scoped brand kit after validating all media, colors, and fonts."""
@@ -926,6 +1059,70 @@ def upsert_brand_kit(
                 raise BrandKitValidationError("cannot update logo placement settings before uploading a logo")
             logo_spec = None
 
+        watermark_spec: LogoWatermarkSpec | None
+        if clear_watermark:
+            watermark_spec = None
+            if existing is not None and existing.watermark is not None:
+                obsolete_rel_paths.append(existing.watermark.rel_path)
+        elif watermark is not None:
+            watermark_spec = _store_and_validate_logo(
+                storage_root, tenant_id=t_uuid, kit_id=k_uuid, spec_in=watermark, role="watermark"
+            )
+            written_paths.append(storage_root / watermark_spec.rel_path)
+            if (
+                existing is not None
+                and existing.watermark is not None
+                and existing.watermark.rel_path != watermark_spec.rel_path
+            ):
+                obsolete_rel_paths.append(existing.watermark.rel_path)
+        elif existing is not None and existing.watermark is not None:
+            new_pos = watermark_position if watermark_position is not None else existing.watermark.position
+            new_opacity = float(watermark_opacity) if watermark_opacity is not None else existing.watermark.opacity
+            new_scale = (
+                float(watermark_scale_width_ratio)
+                if watermark_scale_width_ratio is not None
+                else existing.watermark.scale_width_ratio
+            )
+            new_margin = int(watermark_margin_px) if watermark_margin_px is not None else existing.watermark.margin_px
+            if new_pos not in WATERMARK_POSITIONS:
+                raise BrandKitValidationError("unsupported watermark position")
+            if not (0.05 <= new_opacity <= 1.0):
+                raise BrandKitValidationError("watermark opacity must be between 0.05 and 1.0")
+            if not (0.05 <= new_scale <= 0.40):
+                raise BrandKitValidationError("watermark scale_width_ratio must be between 0.05 and 0.40")
+            if not (0 <= new_margin <= 240):
+                raise BrandKitValidationError("watermark margin_px must be between 0 and 240")
+            watermark_spec = LogoWatermarkSpec(
+                asset_id=existing.watermark.asset_id,
+                rel_path=existing.watermark.rel_path,
+                canonical_ext=existing.watermark.canonical_ext,
+                sha256=existing.watermark.sha256,
+                size_bytes=existing.watermark.size_bytes,
+                width=existing.watermark.width,
+                height=existing.watermark.height,
+                has_alpha=existing.watermark.has_alpha,
+                position=new_pos,
+                opacity=new_opacity,
+                scale_width_ratio=new_scale,
+                margin_px=new_margin,
+                provenance=existing.watermark.provenance,
+            )
+        else:
+            if any(
+                v is not None
+                for v in (watermark_position, watermark_opacity, watermark_scale_width_ratio, watermark_margin_px)
+            ):
+                raise BrandKitValidationError("cannot update watermark placement settings before uploading a watermark")
+            watermark_spec = None
+
+        lower_third_spec: LowerThirdStyleSpec | None
+        if clear_lower_third:
+            lower_third_spec = None
+        elif lower_third is not None:
+            lower_third_spec = validate_lower_third_style(lower_third)
+        else:
+            lower_third_spec = existing.lower_third if existing is not None else None
+
         font_spec: BrandFontSpec | None
         if clear_font:
             font_spec = None
@@ -996,14 +1193,17 @@ def upsert_brand_kit(
                     """
                     INSERT INTO brand_kits (
                         tenant_id, kit_id, name, slug, is_default,
-                        logo_json, colors_json, font_json, intro_json, outro_json,
+                        logo_json, watermark_json, lower_third_json,
+                        colors_json, font_json, intro_json, outro_json,
                         status, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
                     ON CONFLICT(tenant_id, kit_id) DO UPDATE SET
                         name = excluded.name,
                         slug = excluded.slug,
                         is_default = excluded.is_default,
                         logo_json = excluded.logo_json,
+                        watermark_json = excluded.watermark_json,
+                        lower_third_json = excluded.lower_third_json,
                         colors_json = excluded.colors_json,
                         font_json = excluded.font_json,
                         intro_json = excluded.intro_json,
@@ -1017,6 +1217,8 @@ def upsert_brand_kit(
                         clean_slug,
                         1 if effective_default else 0,
                         json.dumps(logo_spec.to_dict()) if logo_spec is not None else None,
+                        json.dumps(watermark_spec.to_dict()) if watermark_spec is not None else None,
+                        json.dumps(lower_third_spec.to_dict()) if lower_third_spec is not None else None,
                         json.dumps(checked_colors.to_dict()),
                         json.dumps(font_spec.to_dict()) if font_spec is not None else None,
                         json.dumps(intro_spec.to_dict()) if intro_spec is not None else None,
@@ -1054,6 +1256,8 @@ def upsert_brand_kit(
         outro_clip=outro_spec,
         created_at=created_at,
         updated_at=ts,
+        watermark=watermark_spec,
+        lower_third=lower_third_spec,
     )
 
 
@@ -1138,6 +1342,7 @@ def delete_brand_kit(
 
     for rel in (
         kit.logo.rel_path if kit.logo else None,
+        kit.watermark.rel_path if kit.watermark else None,
         kit.font.rel_path if kit.font else None,
         kit.intro_clip.rel_path if kit.intro_clip else None,
         kit.outro_clip.rel_path if kit.outro_clip else None,
@@ -1226,6 +1431,10 @@ def _render_logo_watermark_canvas(
         x_pos, y_pos = safe_margin, canvas_height - new_h - safe_margin
     elif pos == "bottom-right":
         x_pos, y_pos = canvas_width - new_w - safe_margin, canvas_height - new_h - safe_margin
+    elif pos == "bottom-center":
+        x_pos, y_pos = (canvas_width - new_w) // 2, canvas_height - new_h - safe_margin
+    elif pos == "center":
+        x_pos, y_pos = (canvas_width - new_w) // 2, (canvas_height - new_h) // 2
     else:
         x_pos, y_pos = (canvas_width - new_w) // 2, safe_margin
 
@@ -1244,6 +1453,88 @@ def _render_logo_watermark_canvas(
     return canvas_sha
 
 
+def _hex_to_rgba(value: str) -> tuple[int, int, int, int]:
+    cleaned = value.lstrip("#")
+    r, g, b = (int(cleaned[i : i + 2], 16) for i in (0, 2, 4))
+    a = int(cleaned[6:8], 16) if len(cleaned) == 8 else 255
+    return r, g, b, a
+
+
+def render_lower_third_canvas(
+    text: str,
+    *,
+    subtitle: str = "",
+    style: LowerThirdStyleSpec | None = None,
+    canvas_width: int,
+    canvas_height: int,
+    out_png: Path,
+    font_path: Path | None = None,
+) -> str:
+    """Render a transparent RGBA lower-third overlay PNG using Pillow and return its SHA-256."""
+    from PIL import ImageDraw, ImageFont
+
+    from video_studio.caption_presets import resolve_bundled_font_path
+
+    checked = (style or LowerThirdStyleSpec()).validate()
+    resolved_font = (
+        font_path if (font_path is not None and font_path.is_file()) else resolve_bundled_font_path(checked.font_name)
+    )
+    scale = min(canvas_width, canvas_height) / 1080.0
+    title_px = max(16, round(checked.font_size * scale))
+    sub_px = max(12, round(title_px * 0.68))
+    pad = max(8, round(checked.padding * scale))
+    margin_b = max(8, round(checked.margin_bottom * scale))
+    side_margin = max(16, round((checked.padding + 20) * scale))
+
+    title_font = ImageFont.truetype(str(resolved_font), title_px)
+    sub_font = ImageFont.truetype(str(resolved_font), sub_px)
+
+    canvas = Image.new("RGBA", (canvas_width, canvas_height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+
+    title_str = text.strip() or " "
+    title_w = draw.textlength(title_str, font=title_font)
+    sub_str = subtitle.strip()
+    sub_w = draw.textlength(sub_str, font=sub_font) if sub_str else 0.0
+
+    content_w = max(title_w, sub_w)
+    line_gap = round(title_px * 0.25) if sub_str else 0
+    content_h = title_px + (line_gap + sub_px if sub_str else 0)
+    box_w = min(canvas_width - 2 * side_margin, round(content_w + 2 * pad))
+    box_h = round(content_h + 2 * pad)
+
+    if checked.position == "bottom-center":
+        box_x = max(0, (canvas_width - box_w) // 2)
+    elif checked.position == "bottom-right":
+        box_x = max(0, canvas_width - box_w - side_margin)
+    else:
+        box_x = side_margin
+    box_y = max(0, canvas_height - margin_b - box_h)
+
+    radius = max(4, round(pad * 0.4))
+    draw.rounded_rectangle(
+        [box_x, box_y, box_x + box_w, box_y + box_h],
+        radius=radius,
+        fill=_hex_to_rgba(checked.bg_color),
+    )
+    text_rgba = _hex_to_rgba(checked.text_color)
+    draw.text((box_x + pad, box_y + pad), title_str, font=title_font, fill=text_rgba)
+    if sub_str:
+        sub_rgba = (text_rgba[0], text_rgba[1], text_rgba[2], round(text_rgba[3] * 0.82))
+        draw.text((box_x + pad, box_y + pad + title_px + line_gap), sub_str, font=sub_font, fill=sub_rgba)
+
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    tmp_png = out_png.parent / f".{uuid.uuid4().hex}.lower_third.png"
+    try:
+        canvas.save(tmp_png, format="PNG")
+        os.chmod(tmp_png, 0o644)
+        sha, _ = _sha256_file(tmp_png)
+        tmp_png.replace(out_png)
+    finally:
+        tmp_png.unlink(missing_ok=True)
+    return sha
+
+
 def apply_brand_kit_to_timeline(
     storage_root: Path,
     *,
@@ -1251,6 +1542,7 @@ def apply_brand_kit_to_timeline(
     timeline: Timeline,
     job_dir: Path,
     kit_id: uuid.UUID | str | None = None,
+    lower_third_overlays: list[LowerThirdOverlay] | tuple[LowerThirdOverlay, ...] = (),
 ) -> Timeline:
     """Apply a tenant's BrandKit to `timeline` without mutating the input Timeline; stages assets into `job_dir`."""
     t_uuid = _parse_uuid_or_404(tenant_id)
@@ -1477,6 +1769,87 @@ def apply_brand_kit_to_timeline(
             )
         )
 
+    if kit.watermark is not None:
+        wm_src = _verify_stored_kit_file(
+            storage_root,
+            rel_path=kit.watermark.rel_path,
+            expected_sha256=kit.watermark.sha256,
+            expected_size=kit.watermark.size_bytes,
+        )
+        wm_name = f"brand_watermark_{kit.kit_id}.png"
+        wm_rel = f"effects/{wm_name}"
+        wm_dst = _check_no_symlinks_under(job_dir, ("effects", wm_name), create_dirs=True)
+        wm_sha = _render_logo_watermark_canvas(
+            wm_src,
+            logo_spec=kit.watermark,
+            canvas_width=base.width,
+            canvas_height=base.height,
+            out_png=wm_dst,
+        )
+        fx_ids = {a.id for a in fx_assets}
+        wm_id = (
+            kit.watermark.asset_id
+            if kit.watermark.asset_id not in fx_ids
+            else f"{kit.watermark.asset_id}_{uuid.uuid4().hex[:6]}"
+        )
+        fx_assets.append(
+            EffectAsset(
+                id=wm_id,
+                kind="overlay",
+                path=wm_rel,
+                sha256=wm_sha,
+                duration_ms=None,
+                provenance=kit.watermark.provenance,
+            )
+        )
+        fx_overlays.append(
+            OverlayFx(
+                asset_id=wm_id,
+                blend="alpha",
+                opacity=kit.watermark.opacity,
+                still=True,
+            )
+        )
+
+    if lower_third_overlays:
+        lt_style = kit.lower_third or LowerThirdStyleSpec()
+        kit_font_dst = (job_dir / new_caption_font.path) if new_caption_font is not None else None
+        for idx, lt in enumerate(lower_third_overlays):
+            lt_name = f"brand_lower_third_{kit.kit_id}_{idx:02d}.png"
+            lt_rel = f"effects/{lt_name}"
+            lt_dst = _check_no_symlinks_under(job_dir, ("effects", lt_name), create_dirs=True)
+            lt_sha = render_lower_third_canvas(
+                lt.text,
+                subtitle=lt.subtitle,
+                style=lt_style,
+                canvas_width=base.width,
+                canvas_height=base.height,
+                out_png=lt_dst,
+                font_path=kit_font_dst,
+            )
+            fx_ids = {a.id for a in fx_assets}
+            lt_id = f"brand_lt_{idx:02d}"
+            if lt_id in fx_ids:
+                lt_id = f"{lt_id}_{uuid.uuid4().hex[:6]}"
+            fx_assets.append(
+                EffectAsset(
+                    id=lt_id,
+                    kind="overlay",
+                    path=lt_rel,
+                    sha256=lt_sha,
+                    duration_ms=lt.duration_ms,
+                    provenance=Provenance(source="brand-kit", license="customer-owned"),
+                )
+            )
+            fx_overlays.append(
+                OverlayFx(
+                    asset_id=lt_id,
+                    blend="alpha",
+                    opacity=1.0,
+                    still=True,
+                )
+            )
+
     new_effects: Effects | None = None
     if fx_assets and (fx_transitions or fx_overlays or fx_sfx or fx_music or fx_lut or fx_caption_font):
         new_effects = Effects(
@@ -1571,11 +1944,15 @@ class BrandKitStore:
         is_default: bool = False,
         unset_default: bool = False,
         logo: LogoWatermarkInput | None = None,
+        watermark: LogoWatermarkInput | None = None,
+        lower_third: LowerThirdStyleSpec | None = None,
         colors: BrandColorsSpec | None = None,
         font: BrandFontInput | None = None,
         intro_clip: BrandClipInput | None = None,
         outro_clip: BrandClipInput | None = None,
         clear_logo: bool = False,
+        clear_watermark: bool = False,
+        clear_lower_third: bool = False,
         clear_font: bool = False,
         clear_intro: bool = False,
         clear_outro: bool = False,
@@ -1583,6 +1960,10 @@ class BrandKitStore:
         logo_opacity: float | None = None,
         logo_scale_width_ratio: float | None = None,
         logo_margin_px: int | None = None,
+        watermark_position: WatermarkPosition | None = None,
+        watermark_opacity: float | None = None,
+        watermark_scale_width_ratio: float | None = None,
+        watermark_margin_px: int | None = None,
         now: datetime | None = None,
     ) -> BrandKit:
         return upsert_brand_kit(
@@ -1594,11 +1975,15 @@ class BrandKitStore:
             is_default=is_default,
             unset_default=unset_default,
             logo=logo,
+            watermark=watermark,
+            lower_third=lower_third,
             colors=colors,
             font=font,
             intro_clip=intro_clip,
             outro_clip=outro_clip,
             clear_logo=clear_logo,
+            clear_watermark=clear_watermark,
+            clear_lower_third=clear_lower_third,
             clear_font=clear_font,
             clear_intro=clear_intro,
             clear_outro=clear_outro,
@@ -1606,6 +1991,10 @@ class BrandKitStore:
             logo_opacity=logo_opacity,
             logo_scale_width_ratio=logo_scale_width_ratio,
             logo_margin_px=logo_margin_px,
+            watermark_position=watermark_position,
+            watermark_opacity=watermark_opacity,
+            watermark_scale_width_ratio=watermark_scale_width_ratio,
+            watermark_margin_px=watermark_margin_px,
             now=now,
         )
 
