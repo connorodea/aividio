@@ -907,7 +907,9 @@ def create_job(
                     raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different brand_kit")
             else:
                 wanted_bk = body.brand_kit_id or (body.brand_kit if isinstance(body.brand_kit, uuid.UUID) else None)
-                if used_bk != (str(wanted_bk) if wanted_bk else None) or existing_bk.get("requested") == "default":
+                if existing_bk.get("from_channel") and wanted_bk is None:
+                    pass
+                elif used_bk != (str(wanted_bk) if wanted_bk else None) or existing_bk.get("requested") == "default":
                     raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different brand_kit")
             used_char = ((existing.options or {}).get("character") or {}).get("id")
             if used_char != (str(body.character_id) if body.character_id else None):
@@ -972,7 +974,7 @@ def create_job(
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different template")
             return _out(existing)
     saved_presets = _apply_presets(db, tenant_id, body)
-    channel = _apply_channel(db, tenant_id, body) if body.channel_id is not None else None
+    channel = _apply_channel(db, tenant_id, body, saved_presets=saved_presets) if body.channel_id is not None else None
     resolved_tpl_pair = None
     if body.source_upload_id is None:
         resolved_tpl_pair = _resolve_template_obj(db, tenant_id, body.template)
@@ -1124,7 +1126,7 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
     from video_studio.usage import current_usage, plan_for
 
     saved_presets = _apply_presets(db, tenant_id, body)
-    channel = _apply_channel(db, tenant_id, body) if body.channel_id is not None else None
+    channel = _apply_channel(db, tenant_id, body, saved_presets=saved_presets) if body.channel_id is not None else None
     resolved_tpl_pair = None
     if body.source_upload_id is None:
         resolved_tpl_pair = _resolve_template_obj(db, tenant_id, body.template)
@@ -1402,9 +1404,16 @@ def _apply_presets(db: Session, tenant_id: uuid.UUID, body: "JobCreate | BatchCr
     return snapshots
 
 
-def _apply_channel(db: Session, tenant_id: uuid.UUID, body: JobCreate, version: int | None = None) -> dict:
+def _apply_channel(
+    db: Session,
+    tenant_id: uuid.UUID,
+    body: JobCreate,
+    version: int | None = None,
+    saved_presets: dict | None = None,
+) -> dict:
     """Fill the request's unset production options from the channel profile's current version, in place, and
     return the snapshot the job stores. The job keeps these values even if the profile is edited later."""
+    from video_studio import brand_kit as bk
     from video_studio import channels
 
     profile = channels.owned(db, tenant_id, body.channel_id)
@@ -1422,11 +1431,25 @@ def _apply_channel(db: Session, tenant_id: uuid.UUID, body: JobCreate, version: 
     defaults = config.job_defaults()
     if body.voiceover_upload_id is not None or (body.source is not None and body.source.kind == "audio"):
         defaults.pop("voice", None), defaults.pop("speed", None)
+    channel_transition = defaults.pop("transition", None)
+    channel_brand_kit_id = defaults.pop("brand_kit_id", None)
     for key, value in defaults.items():
         if getattr(body, key) is None:
             setattr(body, key, value)
+    if channel_transition is not None and "transition" not in body.model_fields_set and body.transition == "auto":
+        body.transition = channel_transition
     if config.template is not None and "template" not in body.model_fields_set:
         body.template = config.template
+    if channel_brand_kit_id is not None and body.brand_kit_id is None and body.brand_kit is None:
+        body.brand_kit_id = channel_brand_kit_id
+        if saved_presets is not None and "brand_kit" not in saved_presets:
+            try:
+                kit = bk.get_brand_kit(bk.brand_kit_root(get_settings().data_dir), tenant_id, channel_brand_kit_id)
+                snap = _brand_kit_store_snapshot(kit)
+                snap["from_channel"] = True
+                saved_presets["brand_kit"] = snap
+            except bk.BrandKitNotFoundError:
+                pass
     if body.caption_emoji is not None and body.caption_style is None:
         raise _unprocessable("caption_emoji", "caption_emoji needs a caption_style (none set here or on the channel)")
     return channels.job_snapshot(profile, row)

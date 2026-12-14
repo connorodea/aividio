@@ -1,12 +1,15 @@
 """Importable channel presets carried over from Aividio (default, podcastclippings, spiritrising).
 
 All built-in presets are **paused by default** (empty publishing cadence, no YouTube channel binding,
-no OAuth tokens, and no secrets). Tenants can inspect presets and import any of them into their own
-``ChannelProfile`` and ``BrandKit`` stores as a starting configuration.
+no OAuth tokens, no secrets, and no bundled third-party brand images — tenants upload their own
+logo/watermark via the brand kit API). Importing a preset persists its mapped Studio voice,
+transition, music, duration range, and linked brand kit into the tenant's workspace so jobs created
+from that channel inherit every setting.
 """
 
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from collections.abc import Mapping
@@ -18,21 +21,50 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from video_studio import channels
-from video_studio.brand_kit import BrandKit
+from video_studio.brand_kit import BrandKit, brand_kit_root
 from video_studio.brand_kit_yaml import import_brand_kit_from_yaml
 from video_studio.caption_presets import LEGACY_CAPTION_ALIASES, is_known_caption_style
 from video_studio.channels import Cadence, ChannelConfig
+from video_studio.config import get_settings
 from video_studio.db import ChannelProfile
-
-CHANNEL_PRESET_ASSETS_DIR = Path(__file__).resolve().parent / "assets" / "channel_presets"
+from video_studio.templates import TRANSITIONS
 
 _SLUG_CLEAN_RE = re.compile(r"[^a-z0-9-]+")
+_MUSIC_CLEAN_RE = re.compile(r"[^a-z0-9._-]+")
+_STUDIO_VOICE_RE = re.compile(r"^[a-z][fm]_[a-z0-9]+$")
 
 # Map legacy Aividio caption styles onto canonical Studio/preset names when importing a channel YAML.
 _LEGACY_CHANNEL_CAPTION_MAP: dict[str, str] = {
     "bold_centered": "outline_bold",
     "tiktok": "tiktok_viral",
     "highlight": "highlight",
+}
+
+# Map legacy OpenAI/ElevenLabs short voice aliases onto built-in Studio Kokoro voices.
+_LEGACY_VOICE_MAP: dict[str, str] = {
+    "onyx": "am_michael",
+    "nova": "af_nova",
+    "echo": "am_adam",
+    "alloy": "af_heart",
+    "fable": "bm_george",
+    "shimmer": "af_bella",
+}
+
+# Map legacy channel transition names onto valid Studio `templates.TRANSITIONS` entries.
+_LEGACY_TRANSITION_MAP: dict[str, str] = {
+    "cut": "none",
+    "none": "none",
+    "crossfade": "dissolve",
+    "dissolve": "dissolve",
+    "fade": "fade",
+    "fade_black": "fadeblack",
+    "fadeblack": "fadeblack",
+    "fade_white": "fadewhite",
+    "fadewhite": "fadewhite",
+    "slide": "slideleft",
+    "slide_left": "slideleft",
+    "slide_right": "slideright",
+    "zoom": "fadeblack",
 }
 
 
@@ -52,7 +84,6 @@ class ChannelPresetSpec(BaseModel):
     paused: Literal[True] = True
     config: ChannelConfig
     brand_kit_yaml: dict[str, Any] = Field(default_factory=dict)
-    brand_logo_asset: str | None = None
     production_defaults: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -73,6 +104,47 @@ def _clamp_speed(raw: Any) -> float | None:
     return max(0.7, min(1.3, val))
 
 
+def _resolve_channel_voice(raw: Any, *, default: str = "am_adam") -> str:
+    if isinstance(raw, str):
+        cleaned = raw.strip().lower()
+        if cleaned in _LEGACY_VOICE_MAP:
+            return _LEGACY_VOICE_MAP[cleaned]
+        if _STUDIO_VOICE_RE.fullmatch(cleaned):
+            return cleaned
+    return default
+
+
+def _resolve_channel_transition(raw: Any) -> str:
+    if isinstance(raw, str):
+        cleaned = raw.strip().lower().replace("-", "_")
+        if cleaned in _LEGACY_TRANSITION_MAP:
+            return _LEGACY_TRANSITION_MAP[cleaned]
+        if cleaned in TRANSITIONS:
+            return cleaned
+    return "dissolve"
+
+
+def _resolve_channel_music(raw: Any) -> str:
+    if isinstance(raw, str) and raw.strip():
+        cleaned = _MUSIC_CLEAN_RE.sub("-", raw.strip().lower()).strip(".-")
+        if cleaned and cleaned[0].isalnum():
+            return cleaned[:128]
+    return "ambient"
+
+
+def _volume_to_gain_db(raw: Any) -> float | None:
+    if raw is None:
+        return None
+    try:
+        vol = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if vol <= 0.0:
+        return -48.0
+    db = round(20.0 * math.log10(min(1.0, vol)), 1)
+    return max(-48.0, min(0.0, db))
+
+
 def _resolve_channel_caption_style(raw: Any) -> str | None:
     if not raw or not isinstance(raw, str):
         return None
@@ -91,7 +163,6 @@ def parse_legacy_channel_yaml(
     *,
     key: str | None = None,
     description: str = "",
-    brand_logo_asset: str | None = None,
 ) -> ChannelPresetSpec:
     """Parse an Aividio ``channel_profiles/*.yml`` mapping into a paused, secret-free ``ChannelPresetSpec``.
 
@@ -119,8 +190,14 @@ def parse_legacy_channel_yaml(
 
     dur_min = video.get("target_duration_min")
     dur_max = video.get("target_duration_max")
-    if isinstance(dur_min, int | float) and isinstance(dur_max, int | float) and dur_max >= dur_min:
-        duration_s = int(round((float(dur_min) + float(dur_max)) / 2.0))
+    target_min_s: int | None = None
+    target_max_s: int | None = None
+    if isinstance(dur_min, int | float):
+        target_min_s = max(10, min(1800, int(dur_min)))
+    if isinstance(dur_max, int | float):
+        target_max_s = max(10, min(1800, int(dur_max)))
+    if target_min_s is not None and target_max_s is not None and target_max_s >= target_min_s:
+        duration_s = int(round((float(target_min_s) + float(target_max_s)) / 2.0))
     else:
         duration_s = 600 if fmt == "long" else 45
     duration_s = max(10, min(1800, duration_s))
@@ -131,6 +208,10 @@ def parse_legacy_channel_yaml(
     raw_caption = video.get("caption_style")
     caption_style = _resolve_channel_caption_style(raw_caption)
     speed = _clamp_speed(voice.get("speed"))
+    studio_voice = _resolve_channel_voice(voice.get("voice_id"))
+    studio_transition = _resolve_channel_transition(video.get("transition"))
+    studio_music = _resolve_channel_music(music.get("genre"))
+    music_gain_db = _volume_to_gain_db(music.get("volume"))
     visual_style = str(thumbnail.get("style") or "").strip()[:500]
 
     # Pick a matching Studio template while keeping presets decoupled from legacy script styles
@@ -147,24 +228,34 @@ def parse_legacy_channel_yaml(
         language=language,
         tone=tone,
         template=template,
+        voice=studio_voice,
         speed=speed,
         caption_style=caption_style,
+        transition=studio_transition,
+        music=studio_music,
+        music_gain_db=music_gain_db,
         visual_style=visual_style,
         format=fmt,
         duration_s=duration_s,
+        target_duration_min_s=target_min_s,
+        target_duration_max_s=target_max_s,
         # Paused by default: empty publishing cadence, no auto-posting
         cadence=Cadence(days=[], times=[]),
     )
 
-    # Extract non-secret brand_kit / brand block if present
+    # Extract non-secret brand_kit / brand block if present (strip local image paths from presets)
     brand_kit_yaml: dict[str, Any] = {}
     if isinstance(data.get("brand_kit"), Mapping):
-        brand_kit_yaml = {"name": name, "brand_kit": dict(data["brand_kit"])}
+        bk_copy = dict(data["brand_kit"])
+        for path_key in ("logo_path", "watermark_path", "intro_video_path", "outro_video_path"):
+            bk_copy[path_key] = None
+        brand_kit_yaml = {"name": name, "brand_kit": bk_copy}
     elif isinstance(data.get("brand"), Mapping):
-        brand_block = dict(data["brand"])
-        if brand_logo_asset is not None:
-            brand_block["logo"] = brand_logo_asset
-            brand_block["watermark"] = brand_logo_asset
+        brand_block = {
+            k: v
+            for k, v in data["brand"].items()
+            if k not in ("logo", "logo_path", "watermark", "watermark_path", "intro_video_path", "outro_video_path")
+        }
         brand_kit_yaml = {"name": name, "brand": brand_block}
 
     production_defaults: dict[str, Any] = {
@@ -175,19 +266,22 @@ def parse_legacy_channel_yaml(
         "cta_style": str(content.get("cta_style") or ""),
         "resolution": str(video.get("resolution") or ("1920x1080" if fmt == "long" else "1080x1920")),
         "transition": str(video.get("transition") or "crossfade"),
+        "studio_transition": studio_transition,
         "legacy_caption_style": str(raw_caption or ""),
         "caption_font": str(video.get("caption_font") or "Montserrat-Bold"),
         "caption_font_size": int(video.get("caption_font_size") or 48),
-        "music_genre": str(music.get("genre") or "ambient"),
+        "music_genre": studio_music,
         "music_volume": float(music.get("volume") if music.get("volume") is not None else 0.15),
+        "music_gain_db": music_gain_db,
         "legacy_voice_provider": str(voice.get("provider") or ""),
         "legacy_voice_id": str(voice.get("voice_id") or ""),
+        "studio_voice": studio_voice,
         "export_platforms": list(data.get("export_platforms") or []),
     }
-    if isinstance(dur_min, int | float):
-        production_defaults["target_duration_min_s"] = int(dur_min)
-    if isinstance(dur_max, int | float):
-        production_defaults["target_duration_max_s"] = int(dur_max)
+    if target_min_s is not None:
+        production_defaults["target_duration_min_s"] = target_min_s
+    if target_max_s is not None:
+        production_defaults["target_duration_max_s"] = target_max_s
 
     return ChannelPresetSpec(
         key=preset_key,
@@ -197,7 +291,6 @@ def parse_legacy_channel_yaml(
         paused=True,
         config=config,
         brand_kit_yaml=brand_kit_yaml,
-        brand_logo_asset=brand_logo_asset,
         production_defaults=production_defaults,
     )
 
@@ -365,18 +458,34 @@ CHANNEL_PRESETS: dict[str, ChannelPresetSpec] = {
                 "style": "mystical, ethereal atmosphere, cosmic colors, spiritual symbols, dramatic lighting",
                 "include_text": True,
             },
-            "brand": {
-                "logo": "spiritrising_logo.png",
-                "watermark": "spiritrising_logo.png",
+            "brand_kit": {
+                "logo_path": None,
+                "watermark_path": None,
+                "colors": {
+                    "primary": "#FFFFFF",
+                    "secondary": "#1A1A2E",
+                    "accent": "#E2B714",
+                    "background": "#121226",
+                    "text": "#FFFFFF",
+                },
+                "fonts": {"heading": "Montserrat-Bold", "body": "Open Sans", "caption": "Montserrat-Bold"},
+                "lower_third_style": {
+                    "bg_color": "#121226CC",
+                    "text_color": "#FFFFFF",
+                    "font": "Montserrat-Bold",
+                    "font_size": 36,
+                    "position": "bottom_left",
+                    "padding": 20,
+                    "margin_bottom": 80,
+                },
             },
-            # Intentionally no channel_id / no OAuth / no posting schedule
+            # Intentionally no channel_id / no OAuth / no posting schedule / no bundled logo image
             "youtube": {"default_language": "en"},
         },
         key="spiritrising",
         description=(
-            "Calm spirituality landscape preset with bundled SpiritRising emblem (paused, no posting schedule)."
+            "Calm spirituality landscape preset (paused, no posting schedule; upload your own logo/watermark)."
         ),
-        brand_logo_asset="spiritrising_logo.png",
     ),
 }
 
@@ -395,15 +504,26 @@ def get_channel_preset(key: str) -> ChannelPresetSpec:
     return CHANNEL_PRESETS[cleaned]
 
 
-def resolve_preset_asset_path(preset: ChannelPresetSpec) -> Path | None:
-    """Resolve the bundled logo/watermark asset for *preset*, if it references one."""
-    if not preset.brand_logo_asset:
-        return None
-    candidate = (CHANNEL_PRESET_ASSETS_DIR / preset.brand_logo_asset).resolve()
-    root = CHANNEL_PRESET_ASSETS_DIR.resolve()
-    if not candidate.is_relative_to(root) or not candidate.is_file():
-        return None
-    return candidate
+def import_channel_preset_brand_kit(
+    storage_root: Path,
+    *,
+    tenant_id: uuid.UUID | str,
+    preset_key: str,
+    slug: str | None = None,
+    is_default: bool = False,
+) -> BrandKit:
+    """Import the brand kit block (colors, fonts, lower-third defaults; no bundled logo) for a channel preset."""
+    preset = get_channel_preset(preset_key)
+    yaml_payload = preset.brand_kit_yaml or {"name": preset.name}
+    return import_brand_kit_from_yaml(
+        storage_root,
+        tenant_id=tenant_id,
+        yaml_source=yaml_payload,
+        name=preset.name,
+        slug=slug or preset.slug,
+        is_default=is_default,
+        allow_local_assets=False,
+    )
 
 
 def import_channel_preset(
@@ -413,50 +533,44 @@ def import_channel_preset(
     *,
     slug: str | None = None,
     name: str | None = None,
+    storage_root: Path | None = None,
 ) -> ChannelProfile:
     """Import a built-in paused channel preset into the tenant's ``ChannelProfile`` table.
 
-    Always creates an unbound, paused profile (``youtube_channel_id=None``, empty cadence, no OAuth).
+    Persists mapped production defaults (voice, transition, music, duration range) and creates +
+    links a tenant ``BrandKit`` when the preset defines brand settings. Always creates an unbound,
+    paused profile (``youtube_channel_id=None``, empty cadence, no OAuth).
     """
     preset = get_channel_preset(preset_key)
     target_slug = slug if slug is not None else preset.slug
     target_name = name if name is not None else preset.name
+    config = preset.config
+
+    if preset.brand_kit_yaml:
+        bk_root = storage_root if storage_root is not None else brand_kit_root(get_settings().data_dir)
+        kit = import_brand_kit_from_yaml(
+            bk_root,
+            tenant_id=tenant_id,
+            yaml_source=preset.brand_kit_yaml,
+            name=target_name,
+            slug=target_slug,
+            is_default=False,
+            allow_local_assets=False,
+        )
+        config = config.model_copy(update={"brand_kit_id": kit.kit_id})
+
     return channels.create(
         db,
         tenant_id,
         target_slug,
         target_name,
-        preset.config,
+        config,
         youtube_channel_id=None,
-    )
-
-
-def import_channel_preset_brand_kit(
-    storage_root: Path,
-    *,
-    tenant_id: uuid.UUID | str,
-    preset_key: str,
-    slug: str | None = None,
-    is_default: bool = False,
-) -> BrandKit:
-    """Import the brand kit block (and any bundled logo/watermark asset) for a channel preset."""
-    preset = get_channel_preset(preset_key)
-    yaml_payload = preset.brand_kit_yaml or {"name": preset.name}
-    return import_brand_kit_from_yaml(
-        storage_root,
-        tenant_id=tenant_id,
-        yaml_source=yaml_payload,
-        base_dir=CHANNEL_PRESET_ASSETS_DIR,
-        name=preset.name,
-        slug=slug or preset.slug,
-        is_default=is_default,
-        strict_assets=bool(preset.brand_logo_asset),
     )
 
 
 __all__ = [
     "CHANNEL_PRESETS",
-    "CHANNEL_PRESET_ASSETS_DIR",
     "ChannelPresetError",
     "ChannelPresetSpec",
     "get_channel_preset",
@@ -465,5 +579,4 @@ __all__ = [
     "list_channel_presets",
     "load_legacy_channel_yaml_file",
     "parse_legacy_channel_yaml",
-    "resolve_preset_asset_path",
 ]

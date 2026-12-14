@@ -138,7 +138,6 @@ class ChannelPresetOut(BaseModel):
     description: str
     paused: Literal[True] = True
     config: dict
-    brand_logo_asset: str | None = None
     production_defaults: dict
 
 
@@ -153,7 +152,6 @@ def list_channel_presets_endpoint(tenant_id: TenantId) -> list[ChannelPresetOut]
             description=p.description,
             paused=p.paused,
             config=p.config.model_dump(mode="json"),
-            brand_logo_asset=p.brand_logo_asset,
             production_defaults=p.production_defaults,
         )
         for p in channel_presets.list_channel_presets()
