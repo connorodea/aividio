@@ -105,9 +105,13 @@ def test_f8_channel_config_and_provider_voice_validation():
     assert voices.check_choice(oa_cfg, "nova") is None
     assert voices.check_choice(oa_cfg, "fish:sample_123") is not None
 
-    el_cfg = Settings(_env_file=None, tts_provider="elevenlabs")
-    assert voices.check_choice(el_cfg, "elevenlabs:abc123") is None
+    el_cfg = Settings(_env_file=None, tts_provider="elevenlabs", elevenlabs_voice_id="el_default_1")
+    assert voices.check_choice(el_cfg, "elevenlabs:el_default_1") is None
+    assert voices.check_choice(el_cfg, "elevenlabs:other_tenant_clone") is not None
     assert voices.check_choice(el_cfg, "openai:nova") is not None
+
+    el_no_default = Settings(_env_file=None, tts_provider="elevenlabs")
+    assert voices.check_choice(el_no_default, "elevenlabs:abc123") is not None
 
 
 def test_f8_api_voices_list_and_job_voice_inheritance(client, make_tenant, monkeypatch):
@@ -115,14 +119,19 @@ def test_f8_api_voices_list_and_job_voice_inheritance(client, make_tenant, monke
     _, owner = make_tenant()
     _, other = make_tenant()
 
-    # 1. Server configured for OpenAI exposes OpenAI voices on GET /v1/voices and validates job/channel voice.
+    # 1. Server configured for OpenAI exposes OpenAI voices with preview_available=False and validates job/channel voice.
     oa_settings = Settings(_env_file=None, tts_provider="openai", openai_api_key="oa-key")
     monkeypatch.setattr("video_studio.api.get_settings", lambda: oa_settings)
 
     res = client.get("/v1/voices", headers=owner)
     assert res.status_code == 200
-    ids = {v["id"] for v in res.json()}
-    assert "openai:nova" in ids and "openai:alloy" in ids
+    by_id = {v["id"]: v for v in res.json()}
+    assert "openai:nova" in by_id and "openai:alloy" in by_id
+    assert by_id["openai:nova"]["preview_available"] is False
+    assert by_id["openai:nova"]["preview_url"] is None
+    # Previewing a listed remote provider voice returns explicit 422 (not misleading 404); unknown returns 404.
+    assert client.get("/v1/voices/openai:nova/preview", headers=owner).status_code == 422
+    assert client.get("/v1/voices/openai:nonexistent/preview", headers=owner).status_code == 404
 
     # Explicit job with valid OpenAI voice succeeds; wrong-provider voice fails 422.
     ok_job = client.post("/v1/jobs", json={"topic": "How tides work", "voice": "openai:nova"}, headers=owner)
@@ -134,16 +143,12 @@ def test_f8_api_voices_list_and_job_voice_inheritance(client, make_tenant, monke
     fallback_job = client.post("/v1/jobs", json={"topic": "How tides work"}, headers=owner)
     assert fallback_job.status_code == 202, fallback_job.text
 
-    # 2. Server configured for Fish Audio accepts channel inheritance with fish: voice.
+    # 2. Server configured for Fish Audio accepts channel inheritance with fish: voice without listing remote account voices.
     fish_settings = Settings(_env_file=None, tts_provider="fish_audio", fish_api_key="fish-key")
     monkeypatch.setattr("video_studio.api.get_settings", lambda: fish_settings)
-    monkeypatch.setattr(
-        "video_studio.providers.fish_audio_tts.FishAudioTTS.list_voices",
-        lambda self: [{"voice_id": "sample_fish", "name": "Sample Fish", "language": "en"}],
-    )
     fish_voices = client.get("/v1/voices", headers=owner)
     assert fish_voices.status_code == 200
-    assert any(v["id"] == "fish:sample_fish" for v in fish_voices.json())
+    assert not any(v.get("provider") == "fish_audio" for v in fish_voices.json())
 
     chan = client.post(
         "/v1/channels",
@@ -263,3 +268,145 @@ def test_f16_transcribe_replicate_auto_refusal_options_and_budget(tmp_path: Path
         assert out.data["backend"] == "replicate"
         assert "Replicate" in out.data["provider_license"]
         assert out.data["license"] == tool_ok.license
+
+
+def test_p0_cross_tenant_private_elevenlabs_voice_cannot_be_listed_or_used(client, make_tenant, monkeypatch, tmp_path):
+    """P0 regression (Finding #1): tenant B can neither list nor use tenant A's private ElevenLabs voice."""
+    from video_studio.provider_materialize import ProviderRef, materialize_provider_clip
+    from video_studio.providers.elevenlabs_tts import list_elevenlabs_voices
+    from video_studio.render import RenderError
+
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda *a, **kw: None)
+    cfg = Settings(
+        _env_file=None,
+        tts_provider="elevenlabs",
+        elevenlabs_api_key="fixture-key",
+        elevenlabs_voice_id="el_operator_shared",
+    )
+    monkeypatch.setattr("video_studio.api.get_settings", lambda: cfg)
+    monkeypatch.setattr("video_studio.channel_api.get_settings", lambda: cfg)
+
+    # 1. list_elevenlabs_voices excludes cloned/private categories by default.
+    def el_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/voices":
+            return httpx.Response(
+                200,
+                json={
+                    "voices": [
+                        {"voice_id": "el_premade_1", "name": "Rachel", "category": "premade"},
+                        {"voice_id": "tenant_a_clone", "name": "Tenant A Private", "category": "cloned"},
+                        {"voice_id": "tenant_a_gen", "name": "Tenant A Gen", "category": "generated"},
+                    ]
+                },
+            )
+        raise AssertionError(f"unexpected HTTP call to {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(el_handler)) as http:
+        listed_default = list_elevenlabs_voices("fixture-key", client=http)
+        assert [v["voice_id"] for v in listed_default] == ["el_premade_1"]
+
+    # 2. Neither tenant A nor tenant B sees remote ElevenLabs account voices in GET /v1/voices.
+    _, tenant_a = make_tenant("tenant-a")
+    _, tenant_b = make_tenant("tenant-b")
+    for hdrs in (tenant_a, tenant_b):
+        resp = client.get("/v1/voices", headers=hdrs)
+        assert resp.status_code == 200
+        assert not any(v.get("provider") == "elevenlabs" for v in resp.json())
+        assert not any("tenant_a_clone" in str(v.get("id", "")) for v in resp.json())
+
+    # 3. Jobs reject raw unowned elevenlabs:<id>; operator default (or omitted voice) is allowed.
+    bad_job = client.post(
+        "/v1/jobs",
+        headers=tenant_b,
+        json={"topic": "How plants grow", "voice": "elevenlabs:tenant_a_clone"},
+    )
+    assert bad_job.status_code == 422
+    ok_default_job = client.post(
+        "/v1/jobs",
+        headers=tenant_b,
+        json={"topic": "How plants grow", "voice": "elevenlabs:el_operator_shared"},
+    )
+    assert ok_default_job.status_code == 202
+
+    # 4. Channels reject raw unowned elevenlabs:<id> on both POST and PATCH, and reject another tenant's custom:<uuid>.
+    designed = client.post(
+        "/v1/voice-studio/voices/design",
+        json={"name": "Owner Private Voice", "description": "Warm calm narrator voice"},
+        headers=tenant_a,
+    )
+    assert designed.status_code == 201
+    tenant_a_custom = f"custom:{designed.json()['id']}"
+
+    assert (
+        client.post(
+            "/v1/channels",
+            headers=tenant_b,
+            json={"name": "Bad Chan", "slug": "bad-el-chan", "config": {"voice": "elevenlabs:tenant_a_clone"}},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/v1/channels",
+            headers=tenant_b,
+            json={"name": "Cross Custom", "slug": "cross-custom", "config": {"voice": tenant_a_custom}},
+        ).status_code
+        == 404
+    )
+    chan_b = client.post(
+        "/v1/channels",
+        headers=tenant_b,
+        json={"name": "Valid Chan", "slug": "valid-b-chan", "config": {}},
+    )
+    assert chan_b.status_code == 201
+    chan_b_id = chan_b.json()["id"]
+    assert (
+        client.patch(
+            f"/v1/channels/{chan_b_id}",
+            headers=tenant_b,
+            json={"config": {"voice": "elevenlabs:tenant_a_clone"}},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"/v1/channels/{chan_b_id}",
+            headers=tenant_b,
+            json={"config": {"voice": tenant_a_custom}},
+        ).status_code
+        == 404
+    )
+
+    # 5. TTSTool refuses arbitrary elevenlabs voice IDs before any HTTP transfer.
+    http_calls: list[httpx.Request] = []
+
+    def fail_transport(request: httpx.Request) -> httpx.Response:
+        http_calls.append(request)
+        return httpx.Response(500)
+
+    with httpx.Client(transport=httpx.MockTransport(fail_transport)) as http:
+        tool = TTSTool(settings=cfg, http_client=http)
+        with pytest.raises(ProviderError, match="raw ElevenLabs voice IDs are not permitted"):
+            tool.run(
+                {},
+                {"text": "Hello", "provider": "elevenlabs", "voice": "elevenlabs:tenant_a_clone"},
+                tmp_path / "tts_denied",
+            )
+    assert http_calls == []
+
+    # 6. RenderSpec materialization refuses arbitrary elevenlabs voice IDs before budget or network.
+    ref = ProviderRef(kind="tts", name="elevenlabs", prompt="Hello", voice="elevenlabs:tenant_a_clone")
+    with pytest.raises(RenderError, match="raw ElevenLabs voice IDs are not permitted"):
+        materialize_provider_clip(
+            ref,
+            clip_kind="audio",
+            dest_dir=tmp_path / "mat_denied",
+            dest_stem="narration",
+            width=1080,
+            height=1920,
+            duration_ms=1000,
+            settings=cfg,
+            budget=CostBudget(max_usd=1.0),
+            cache_dir=tmp_path / "cache",
+        )
+

@@ -1363,6 +1363,13 @@ class TTSTool(Tool):
                 lang=kokoro_language_for(chosen_voice),
             )
 
+        if provider_name == "elevenlabs" and voice is not None:
+            from video_studio.voices import check_elevenlabs_voice_allowed
+
+            problem = check_elevenlabs_voice_allowed(settings, voice)
+            if problem is not None:
+                raise ProviderError(f"tts: {problem}", retryable=False)
+
         from video_studio.pipeline import build_tts_provider
 
         return build_tts_provider(

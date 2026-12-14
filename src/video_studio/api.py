@@ -1781,9 +1781,9 @@ def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None) -> None:
 
 @app.get("/v1/voices")
 def list_voices(tenant_id: TenantId, db: DbSession) -> JSONResponse:
-    """Voices available on this server's configured TTS provider (Kokoro, OpenAI, Fish Audio, ElevenLabs, fal,
-    Replicate), then the profiles on the tenant's own Voicebox when connected, plus this tenant's private custom
-    cloned/designed voices. Upstream listing errors are reported in headers so local/private voices still return."""
+    """Shared built-in voices for this server's configured TTS provider (Kokoro, OpenAI, fal, Replicate), then the
+    profiles on the tenant's own Voicebox when connected, plus this tenant's private custom cloned/designed voices.
+    Never lists remote account-level voices (such as ElevenLabs cloned voices) across tenants."""
     from video_studio import voice_cloning, voicebox
     from video_studio.providers.base import ProviderError
     from video_studio.voices import provider_voices
@@ -1851,6 +1851,15 @@ def voice_preview(
     try:
         voice = find(settings, voice_id)
         if voice is None:
+            from video_studio.voices import provider_voices
+
+            listed, _ = provider_voices(settings)
+            match = next((v for v in listed if v.get("id") == voice_id), None)
+            if match is not None and match.get("preview_available") is False:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    "voice preview is not available for remote provider voices; check preview_available in GET /v1/voices",
+                )
             raise HTTPException(status.HTTP_404_NOT_FOUND, "voice not found")
         path = preview(settings, voice)
     except ProviderError as exc:

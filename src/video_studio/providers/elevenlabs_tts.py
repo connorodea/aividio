@@ -41,8 +41,17 @@ def pcm_to_wav(pcm_bytes: bytes, *, sample_rate: int = SAMPLE_RATE, channels: in
     return bytearray(buf.getvalue())
 
 
-def list_elevenlabs_voices(api_key: str, *, client: httpx.Client | None = None) -> list[dict[str, Any]]:
-    """Fetch available voices from ElevenLabs (`GET /v1/voices`)."""
+def list_elevenlabs_voices(
+    api_key: str,
+    *,
+    include_private: bool = False,
+    client: httpx.Client | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch available voices from ElevenLabs (`GET /v1/voices`).
+
+    By default (`include_private=False`), only shared ``premade`` catalog voices are returned so
+    account-private cloned/generated voices are never exposed across tenants.
+    """
     if not api_key or not api_key.strip():
         raise ProviderError("elevenlabs tts: VS_ELEVENLABS_API_KEY is not set", retryable=False)
     owns_client = client is None
@@ -78,11 +87,14 @@ def list_elevenlabs_voices(api_key: str, *, client: httpx.Client | None = None) 
         name = item.get("name")
         if not isinstance(vid, str) or not vid or not isinstance(name, str) or not name:
             continue
+        category = str(item.get("category") or "").strip().lower()
+        if not include_private and category != "premade":
+            continue
         voices.append(
             {
                 "voice_id": vid,
                 "name": name,
-                "category": item.get("category"),
+                "category": category or None,
                 "labels": item.get("labels") if isinstance(item.get("labels"), dict) else {},
                 "preview_url": item.get("preview_url"),
                 "provider": "elevenlabs",

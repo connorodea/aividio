@@ -128,7 +128,12 @@ def installed(settings: Settings) -> list[Voice]:
 
 
 def provider_voices(settings: Settings) -> tuple[list[dict[str, object]], str | None]:
-    """Server-level voices for the configured `settings.tts_provider`, plus any non-fatal remote list error."""
+    """Server-level shared public voices for the configured `settings.tts_provider`.
+
+    Never lists remote account-level voices (such as ElevenLabs or Fish Audio account voices) to prevent
+    exposing one tenant's private cloned voices to other tenants; private voices are listed strictly through
+    tenant-owned `custom:<uuid>` Voice Studio records and tenant-owned Voicebox connections.
+    """
     if settings.tts_provider == "kokoro":
         return [{**v.to_dict(), "provider": "kokoro"} for v in installed(settings)], None
     if settings.tts_provider == "openai":
@@ -143,52 +148,10 @@ def provider_voices(settings: Settings) -> tuple[list[dict[str, object]], str | 
                 "gender": "",
                 "provider": "openai",
                 "description": item.get("description", ""),
+                "preview_available": False,
+                "preview_url": None,
             }
             for item in list_openai_voices(model=settings.openai_tts_model)
-        ], None
-    if settings.tts_provider == "fish_audio":
-        if not settings.fish_api_key:
-            return [], None
-        from video_studio.providers.fish_audio_tts import FishAudioTTS
-
-        try:
-            items = FishAudioTTS(settings.fish_api_key, model=settings.fish_audio_tts_model).list_voices()
-        except ProviderError as exc:
-            return [], str(exc)
-        return [
-            {
-                "id": f"fish:{item['voice_id']}",
-                "name": item.get("name") or item["voice_id"],
-                "language": item.get("language") or "en",
-                "language_name": item.get("language") or "Multilingual",
-                "gender": "",
-                "provider": "fish_audio",
-                "description": item.get("description", ""),
-            }
-            for item in items
-            if item.get("voice_id")
-        ], None
-    if settings.tts_provider == "elevenlabs":
-        if not settings.elevenlabs_api_key:
-            return [], None
-        from video_studio.providers.elevenlabs_tts import list_elevenlabs_voices
-
-        try:
-            items = list_elevenlabs_voices(settings.elevenlabs_api_key)
-        except ProviderError as exc:
-            return [], str(exc)
-        return [
-            {
-                "id": f"elevenlabs:{item['voice_id']}",
-                "name": item.get("name") or item["voice_id"],
-                "language": "en",
-                "language_name": "Multilingual",
-                "gender": "",
-                "provider": "elevenlabs",
-                "category": item.get("category", ""),
-            }
-            for item in items
-            if item.get("voice_id")
         ], None
     if settings.tts_provider == "fal":
         from video_studio.providers.hosted_tts import FAL_TTS_MODELS
@@ -203,6 +166,8 @@ def provider_voices(settings: Settings) -> tuple[list[dict[str, object]], str | 
                 "provider": "fal",
                 "model_id": spec.model_id,
                 "license": spec.license,
+                "preview_available": False,
+                "preview_url": None,
             }
             for spec in FAL_TTS_MODELS.values()
         ], None
@@ -219,10 +184,35 @@ def provider_voices(settings: Settings) -> tuple[list[dict[str, object]], str | 
                 "provider": "replicate",
                 "model_id": spec.model_id,
                 "license": spec.license,
+                "preview_available": False,
+                "preview_url": None,
             }
             for spec in REPLICATE_TTS_MODELS.values()
         ], None
     return [], None
+
+
+def check_elevenlabs_voice_allowed(settings: Settings, voice_id: str | None) -> str | None:
+    """Validate that an explicit ElevenLabs voice identifier is the operator-configured shared default.
+
+    Arbitrary raw ElevenLabs voice IDs are refused so one tenant cannot reference another tenant's
+    private cloned voice stored on the shared provider account; private voices must be selected via
+    a tenant-owned `custom:<uuid>` Voice Studio record.
+    """
+    if voice_id is None:
+        return None
+    if ":" in voice_id and not voice_id.startswith("elevenlabs:"):
+        return "voice prefix does not match the server's elevenlabs TTS provider; use custom:<uuid> or omit voice"
+    ref = voice_id.removeprefix("elevenlabs:").strip()
+    if not _ELEVENLABS_REF_RE.fullmatch(ref):
+        return "invalid ElevenLabs voice_id; use custom:<uuid> or omit voice for the server default"
+    configured = (settings.elevenlabs_voice_id or "").strip().removeprefix("elevenlabs:")
+    if not configured or ref != configured:
+        return (
+            "raw ElevenLabs voice IDs are not permitted; omit voice for the operator-configured default "
+            "or select a tenant-owned custom:<uuid> voice"
+        )
+    return None
 
 
 def find(settings: Settings, voice_id: str) -> Voice | None:
@@ -275,12 +265,7 @@ def check_choice(settings: Settings, voice_id: str | None) -> str | None:
             return f"unknown OpenAI voice; choose one of {', '.join(sorted(OPENAI_VOICES))}"
         return None
     if provider == "elevenlabs":
-        if ":" in voice_id and not voice_id.startswith("elevenlabs:"):
-            return "voice prefix does not match the server's elevenlabs TTS provider; use elevenlabs:<voice_id>"
-        ref = voice_id.removeprefix("elevenlabs:")
-        if not _ELEVENLABS_REF_RE.fullmatch(ref):
-            return "invalid ElevenLabs voice_id; expected elevenlabs:<voice_id>"
-        return None
+        return check_elevenlabs_voice_allowed(settings, voice_id)
     if provider in ("fal", "replicate"):
         prefix = f"{provider}:"
         if ":" in voice_id and not voice_id.startswith(prefix):

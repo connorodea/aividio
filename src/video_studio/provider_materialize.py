@@ -685,11 +685,16 @@ def _dispatch_builtin_provider(
             if not settings.elevenlabs_api_key:
                 raise ProviderError("elevenlabs: VS_ELEVENLABS_API_KEY is not configured", retryable=False)
             from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
+            from video_studio.voices import check_elevenlabs_voice_allowed
 
+            if ref.voice is not None:
+                problem = check_elevenlabs_voice_allowed(settings, ref.voice)
+                if problem is not None:
+                    raise ProviderError(f"elevenlabs: {problem}", retryable=False)
             model = ref.model or settings.elevenlabs_tts_model
             voice = ref.voice or settings.elevenlabs_voice_id
             if not voice:
-                raise ProviderError("elevenlabs: voice_id or VS_ELEVENLABS_VOICE_ID is required", retryable=False)
+                raise ProviderError("elevenlabs: VS_ELEVENLABS_VOICE_ID is required", retryable=False)
             tts = ElevenLabsTTS(settings.elevenlabs_api_key, voice_id=voice, model=model, speed=speed)
             out_wav = tts.synthesize(prompt, wav_out)
             cost = estimate_provider_cost_usd("tts", ref, settings)
@@ -827,6 +832,13 @@ def materialize_provider_clip(
     problem = validate_provider_ref(clip_kind, ref, allow_custom_providers=override is not None)
     if problem is not None:
         raise RenderError(problem)
+
+    if pkind == "tts" and ref.name == "elevenlabs" and ref.voice is not None and override is None:
+        from video_studio.voices import check_elevenlabs_voice_allowed
+
+        el_problem = check_elevenlabs_voice_allowed(cfg, ref.voice)
+        if el_problem is not None:
+            raise RenderError(el_problem)
 
     content_hash = compute_content_hash(
         ref,
