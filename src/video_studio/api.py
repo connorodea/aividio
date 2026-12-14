@@ -350,7 +350,10 @@ def rotate_key(tenant_id: TenantId, key_id: uuid.UUID, request: Request, db: DbS
 # Resolved at creation time to the tenant's recommended template (GET /v1/recommendations).
 AUTO_TEMPLATE = "auto"
 
-# A voice id from GET /v1/voices: a Kokoro voice ("bf_emma"), a profile on the tenant's own Voicebox
+from video_studio.voices import VOICE_ID_PATTERN
+
+# A voice id from GET /v1/voices: a Kokoro voice ("bf_emma"), provider voice ("fish:<ref>", "openai:nova",
+# "elevenlabs:<id>", "fal:<key>", "replicate:<key>"), a profile on the tenant's own Voicebox
 # ("voicebox:<profile id>"), or a tenant-private cloned/designed voice ("custom:<uuid>").
 # Whether it exists is checked per request (see _check_voice).
 VoiceId = Annotated[
@@ -358,10 +361,7 @@ VoiceId = Annotated[
     Field(
         min_length=4,
         max_length=80,
-        pattern=(
-            r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
-            r"|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
-        ),
+        pattern=VOICE_ID_PATTERN,
     ),
 ]
 # Kokoro speed: 1.0 is the voice's natural pace. None keeps the template's pace.
@@ -1782,19 +1782,22 @@ def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None) -> None:
 
 @app.get("/v1/voices")
 def list_voices(tenant_id: TenantId, db: DbSession) -> JSONResponse:
-    """Kokoro voices installed on this server (empty when it narrates with espeak), then the profiles on the
-    tenant's own Voicebox when one is connected, plus this tenant's private custom cloned/designed voices. A Voicebox
-    that cannot be listed is reported in X-Voicebox-Error; the Kokoro and custom voices are still returned."""
+    """Voices available on this server's configured TTS provider (Kokoro, OpenAI, Fish Audio, ElevenLabs, fal,
+    Replicate), then the profiles on the tenant's own Voicebox when connected, plus this tenant's private custom
+    cloned/designed voices. Upstream listing errors are reported in headers so local/private voices still return."""
     from video_studio import voice_cloning, voicebox
     from video_studio.providers.base import ProviderError
-    from video_studio.voices import installed
+    from video_studio.voices import provider_voices
 
     settings = get_settings()
+    headers: dict[str, str] = {}
     try:
-        out = [{**v.to_dict(), "provider": "kokoro"} for v in installed(settings)]
+        out, tts_err = provider_voices(settings)
     except ProviderError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
-    headers = {}
+    if tts_err:
+        log.info("tts provider voices unavailable: %s", tts_err)
+        headers["X-TTS-Voices-Error"] = tts_err[:300].encode("ascii", "replace").decode()
     conn = voicebox.get_connection(db, tenant_id)
     if conn is not None:
         try:

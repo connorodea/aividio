@@ -1,0 +1,265 @@
+"""Regression tests for Findings #8 (voices/channels API), #9 (TTS auto & director default voice),
+#10 (Replicate pinned community models & provider rejection), #16 (Replicate Whisper auto/budget/options),
+and #22 (provider_license separation on TTS & Transcribe tools)."""
+
+from __future__ import annotations
+
+import json
+import math
+import struct
+import wave
+from pathlib import Path
+
+import httpx
+import pytest
+
+from video_studio import voices
+from video_studio.channels import ChannelConfig
+from video_studio.config import Settings
+from video_studio.pipeline import _tts_factory
+from video_studio.providers.base import ProviderError
+from video_studio.providers.budget import CostBudget
+from video_studio.providers.hosted_tts import FalTTS, ReplicateTTS
+from video_studio.providers.replicate import ReplicateClient
+from video_studio.tools.audio_ai import TranscribeTool, TTSTool
+from video_studio.tools.base import ToolInputError
+
+
+def _make_wav(path: Path, *, duration_s: float = 1.0, rate: int = 24000) -> Path:
+    n = int(rate * duration_s)
+    samples = [int(8000 * math.sin(2.0 * math.pi * 440.0 * i / rate)) for i in range(n)]
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(struct.pack(f"<{n}h", *samples))
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Finding #10: Pinned Replicate community versions & incompatible provider rejection
+# ---------------------------------------------------------------------------
+
+
+def test_f10_replicate_kokoro_and_parler_use_pinned_predictions_endpoint(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("video_studio.providers.netguard.public_addresses", lambda host, port: ["93.184.216.34"])
+    wav_bytes = _make_wav(tmp_path / "fixture.wav").read_bytes()
+    requests_seen: list[tuple[str, str, dict | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        requests_seen.append((request.method, request.url.path, body))
+        if request.url.host == "api.replicate.com":
+            return httpx.Response(
+                200,
+                json={"id": "pred_pin", "status": "succeeded", "output": "https://replicate.delivery/pin.wav"},
+            )
+        if str(request.url) == "https://replicate.delivery/pin.wav":
+            return httpx.Response(200, content=wav_bytes)
+        raise AssertionError(f"Unexpected {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        rep = ReplicateClient("rep-tok", client=http, poll_interval_s=0.0)
+        kokoro = ReplicateTTS("rep-tok", model="kokoro", voice="af_heart", speed=1.1, client=rep)
+        kokoro.synthesize("Hello pinned kokoro", tmp_path / "kokoro.wav")
+
+        parler = ReplicateTTS("rep-tok", model="parler-tts", voice="calm narrator", client=rep)
+        parler.synthesize("Hello pinned parler", tmp_path / "parler.wav")
+
+    post_calls = [(path, body) for method, path, body in requests_seen if method == "POST"]
+    assert len(post_calls) == 2
+
+    # Both community models must POST to /v1/predictions with explicit version hashes, never /v1/models/.../predictions.
+    assert post_calls[0][0] == "/v1/predictions"
+    assert post_calls[0][1]["version"] == "f559560eb822dc509045f3921a1921234918b91739db4bf3daab2169b71c7a13"
+    assert post_calls[0][1]["input"] == {"text": "Hello pinned kokoro", "speed": 1.1, "voice": "af_heart"}
+
+    assert post_calls[1][0] == "/v1/predictions"
+    assert post_calls[1][1]["version"] == "ea40e856f3561e6d0e0a3b8b3e2dbee8ae07df9e48e7627ab1a2b95c37e131e0"
+    assert post_calls[1][1]["input"]["prompt"] == "Hello pinned parler"
+    assert post_calls[1][1]["input"]["description"] == "calm narrator"
+
+
+def test_f10_fal_rejects_replicate_only_parler_model():
+    with pytest.raises(ProviderError, match="not supported on provider 'fal'"):
+        FalTTS("fal-key", model="parler-tts")
+
+
+# ---------------------------------------------------------------------------
+# Finding #8: Channel/Job voice refs, provider-specific validation, /v1/voices
+# ---------------------------------------------------------------------------
+
+
+def test_f8_channel_config_and_provider_voice_validation():
+    assert ChannelConfig(voice="fish:sample_123").voice == "fish:sample_123"
+    assert ChannelConfig(voice="openai:nova").voice == "openai:nova"
+    assert ChannelConfig(voice="elevenlabs:el_voice_1").voice == "elevenlabs:el_voice_1"
+    assert ChannelConfig(voice="fal:kokoro").voice == "fal:kokoro"
+
+    fish_cfg = Settings(_env_file=None, tts_provider="fish_audio")
+    assert voices.check_choice(fish_cfg, "fish:sample_123") is None
+    assert voices.check_choice(fish_cfg, "openai:nova") is not None
+
+    oa_cfg = Settings(_env_file=None, tts_provider="openai")
+    assert voices.check_choice(oa_cfg, "openai:nova") is None
+    assert voices.check_choice(oa_cfg, "nova") is None
+    assert voices.check_choice(oa_cfg, "fish:sample_123") is not None
+
+    el_cfg = Settings(_env_file=None, tts_provider="elevenlabs")
+    assert voices.check_choice(el_cfg, "elevenlabs:abc123") is None
+    assert voices.check_choice(el_cfg, "openai:nova") is not None
+
+
+def test_f8_api_voices_list_and_job_voice_inheritance(client, make_tenant, monkeypatch):
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda *a, **kw: None)
+    _, owner = make_tenant()
+    _, other = make_tenant()
+
+    # 1. Server configured for OpenAI exposes OpenAI voices on GET /v1/voices and validates job/channel voice.
+    oa_settings = Settings(_env_file=None, tts_provider="openai", openai_api_key="oa-key")
+    monkeypatch.setattr("video_studio.api.get_settings", lambda: oa_settings)
+
+    res = client.get("/v1/voices", headers=owner)
+    assert res.status_code == 200
+    ids = {v["id"] for v in res.json()}
+    assert "openai:nova" in ids and "openai:alloy" in ids
+
+    # Explicit job with valid OpenAI voice succeeds; wrong-provider voice fails 422.
+    ok_job = client.post("/v1/jobs", json={"topic": "How tides work", "voice": "openai:nova"}, headers=owner)
+    assert ok_job.status_code == 202, ok_job.text
+    bad_job = client.post("/v1/jobs", json={"topic": "How tides work", "voice": "fish:abc123"}, headers=owner)
+    assert bad_job.status_code == 422
+
+    # Server fallback when no voice is supplied succeeds.
+    fallback_job = client.post("/v1/jobs", json={"topic": "How tides work"}, headers=owner)
+    assert fallback_job.status_code == 202, fallback_job.text
+
+    # 2. Server configured for Fish Audio accepts channel inheritance with fish: voice.
+    fish_settings = Settings(_env_file=None, tts_provider="fish_audio", fish_api_key="fish-key")
+    monkeypatch.setattr("video_studio.api.get_settings", lambda: fish_settings)
+    monkeypatch.setattr(
+        "video_studio.providers.fish_audio_tts.FishAudioTTS.list_voices",
+        lambda self: [{"voice_id": "sample_fish", "name": "Sample Fish", "language": "en"}],
+    )
+    fish_voices = client.get("/v1/voices", headers=owner)
+    assert fish_voices.status_code == 200
+    assert any(v["id"] == "fish:sample_fish" for v in fish_voices.json())
+
+    chan = client.post(
+        "/v1/channels",
+        json={"name": "Fish Channel", "slug": "fish-chan", "config": {"voice": "fish:sample_fish"}},
+        headers=owner,
+    )
+    assert chan.status_code == 201, chan.text
+    chan_id = chan.json()["id"]
+    inherited = client.post("/v1/jobs", json={"topic": "Ocean waves", "channel_id": chan_id}, headers=owner)
+    assert inherited.status_code == 202, inherited.text
+
+    # Cross-tenant isolation: other tenant cannot see owner's private custom voices on /v1/voices.
+    designed = client.post(
+        "/v1/voice-studio/voices/design",
+        json={"name": "Private Narrator", "description": "Warm calm narrator voice"},
+        headers=owner,
+    )
+    assert designed.status_code == 201, designed.text
+    custom_vid = f"custom:{designed.json()['id']}"
+    assert any(v["id"] == custom_vid for v in client.get("/v1/voices", headers=owner).json())
+    assert not any(v["id"] == custom_vid for v in client.get("/v1/voices", headers=other).json())
+
+
+# ---------------------------------------------------------------------------
+# Finding #9: TTSTool auto selects configured provider & director resolves default voice
+# ---------------------------------------------------------------------------
+
+
+def test_f9_tts_tool_auto_and_director_default_voice(tmp_path: Path):
+    for name, extra in [
+        ("openai", {"openai_api_key": "fixture"}),
+        ("elevenlabs", {"elevenlabs_api_key": "fixture", "elevenlabs_voice_id": "el_1"}),
+        ("replicate", {"replicate_api_token": "fixture"}),
+        ("fal", {"fal_api_key": "fixture"}),
+    ]:
+        settings = Settings(_env_file=None, tts_provider=name, **extra)
+        tool = TTSTool(settings=settings)
+        chosen_name, _prov = tool._build_provider("auto", voice=None, model=None, speed=1.0, settings=settings)
+        assert chosen_name == name
+
+    # Director path with OpenAI must resolve "nova", never Kokoro's "af_heart".
+    oa_settings = Settings(_env_file=None, tts_provider="openai", openai_api_key="fixture")
+    resolved_voice = voices.template_voice(oa_settings, None)
+    assert resolved_voice == "nova"
+    tts = _tts_factory(oa_settings)(resolved_voice, 1.0)
+    tts._check_request("Narration line")  # must not raise
+
+    # TTSTool.run reports provider_license separately from tool license (Finding #22).
+    wav_bytes = _make_wav(tmp_path / "oa.wav").read_bytes()
+
+    def oa_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=wav_bytes)
+
+    with httpx.Client(transport=httpx.MockTransport(oa_handler)) as http:
+        tool = TTSTool(settings=oa_settings, http_client=http)
+        out = tool.run({}, {"text": "Hello OpenAI", "provider": "auto"}, tmp_path / "tts_out")
+    assert out.data["provider"] == "openai"
+    assert out.data["license"] == tool.license
+    assert "OpenAI" in out.data["provider_license"]
+
+
+# ---------------------------------------------------------------------------
+# Finding #16: Replicate Whisper auto refusal, budget cap, and unsupported options
+# ---------------------------------------------------------------------------
+
+
+def test_f16_transcribe_replicate_auto_refusal_options_and_budget(tmp_path: Path, monkeypatch):
+    wav = _make_wav(tmp_path / "speech.wav", duration_s=2.0)
+    monkeypatch.setattr("video_studio.tools.audio_ai.asr_available", lambda: False)
+
+    rep_only = Settings(_env_file=None, replicate_api_token="rep-tok", deepgram_api_key="")
+    tool_auto = TranscribeTool(settings=rep_only)
+
+    # 1. Auto must NOT silently upload audio to paid Replicate when local ASR is absent.
+    with pytest.raises(ProviderError, match="explicitly request backend='replicate'"):
+        tool_auto.run({"audio": wav}, {"backend": "auto"}, tmp_path / "out_auto")
+
+    # 2. Unsupported options (diarize, initial_prompt) must be rejected on replicate backend.
+    with pytest.raises(ToolInputError) as exc_diarize:
+        tool_auto.run({"audio": wav}, {"backend": "replicate", "diarize": True}, tmp_path / "out_d")
+    assert any(e["path"] == "params.diarize" for e in exc_diarize.value.errors)
+
+    with pytest.raises(ToolInputError) as exc_prompt:
+        tool_auto.run({"audio": wav}, {"backend": "replicate", "initial_prompt": "context"}, tmp_path / "out_p")
+    assert any(e["path"] == "params.initial_prompt" for e in exc_prompt.value.errors)
+
+    # 3. Budget cap must deny BEFORE any HTTP request is submitted to Replicate.
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "id": "pred_w1",
+                "status": "succeeded",
+                "output": {"chunks": [{"text": "hello", "timestamp": [0.0, 0.5]}]},
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        tight_budget = CostBudget(max_usd=0.00001, provider="replicate", model="whisper")
+        tool_denied = TranscribeTool(settings=rep_only, http_client=http, budget=tight_budget)
+        with pytest.raises(ProviderError, match="budget cap exceeded"):
+            tool_denied.run({"audio": wav}, {"backend": "replicate"}, tmp_path / "out_cap")
+        assert calls == []
+
+        # 4. Within budget: reserves, sends request with expected fields, settles, and reports provider_license.
+        ok_budget = CostBudget(max_usd=0.50, provider="replicate", model="whisper")
+        tool_ok = TranscribeTool(settings=rep_only, http_client=http, budget=ok_budget)
+        out = tool_ok.run({"audio": wav}, {"backend": "replicate", "language": "en"}, tmp_path / "out_ok")
+        assert len(calls) == 1
+        sent_body = json.loads(calls[0].content)
+        assert sent_body["input"]["language"] == "en"
+        assert sent_body["input"]["timestamp"] == "word"
+        assert ok_budget.spent_usd > 0
+        assert out.data["backend"] == "replicate"
+        assert "Replicate" in out.data["provider_license"]
+        assert out.data["license"] == tool_ok.license

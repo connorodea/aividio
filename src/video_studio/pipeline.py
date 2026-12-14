@@ -199,99 +199,202 @@ def uses_director(settings: Settings) -> bool:
     return settings.pipeline == "director"
 
 
+def build_tts_provider(
+    settings: Settings,
+    *,
+    provider: str | None = None,
+    voice: str | None = None,
+    model: str | None = None,
+    speed: float = 1.0,
+    http_client=None,
+) -> tuple[str, TTSProvider]:
+    """Single canonical TTS provider factory shared by classic jobs, director, and TTSTool."""
+    from video_studio.providers.fish_audio_tts import resolve_fish_voice
+    from video_studio.providers.offline import EspeakTTS
+
+    chosen_provider = provider or settings.tts_provider
+    if chosen_provider == "kokoro":
+        return "kokoro", _kokoro(settings, voice or settings.kokoro_voice, speed)
+    if chosen_provider == "fish_audio":
+        return (
+            "fish_audio",
+            _fish_audio(
+                settings,
+                resolve_fish_voice(voice, settings.fish_audio_voice),
+                speed,
+                model=model,
+                http_client=http_client,
+            ),
+        )
+    if chosen_provider == "deepgram":
+        return "deepgram", _deepgram(settings, speed, model=model or voice, http_client=http_client)
+    if chosen_provider == "openai":
+        return "openai", _openai_tts(settings, voice, speed, model=model, http_client=http_client)
+    if chosen_provider == "elevenlabs":
+        return "elevenlabs", _elevenlabs_tts(settings, voice, speed, model=model, http_client=http_client)
+    if chosen_provider == "fal":
+        return "fal", _fal_tts(settings, voice, speed, model=model, http_client=http_client)
+    if chosen_provider == "replicate":
+        return "replicate", _replicate_tts(settings, voice, speed, model=model, http_client=http_client)
+    return "espeak", EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed))
+
+
 def _tts_factory(settings: Settings):
     def make(voice: str | None, speed: float) -> TTSProvider:
-        from video_studio.providers.fish_audio_tts import resolve_fish_voice
-        from video_studio.providers.offline import EspeakTTS
-
-        if settings.tts_provider == "kokoro":
-            return _kokoro(settings, voice, speed)
-        if settings.tts_provider == "fish_audio":
-            return _fish_audio(settings, resolve_fish_voice(voice, settings.fish_audio_voice), speed)
-        if settings.tts_provider == "deepgram":
-            return _deepgram(settings, speed)
-        if settings.tts_provider == "openai":
-            return _openai_tts(settings, voice, speed)
-        if settings.tts_provider == "elevenlabs":
-            return _elevenlabs_tts(settings, voice, speed)
-        if settings.tts_provider == "fal":
-            return _fal_tts(settings, voice, speed)
-        if settings.tts_provider == "replicate":
-            return _replicate_tts(settings, voice, speed)
-        return EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed))
+        _name, prov = build_tts_provider(settings, voice=voice, speed=speed)
+        return prov
 
     return make
 
 
-def _openai_tts(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
+def _openai_tts(
+    settings: Settings,
+    voice: str | None,
+    speed: float,
+    *,
+    model: str | None = None,
+    http_client=None,
+) -> TTSProvider:
     from video_studio.providers.openai_tts import OpenAITTS
 
-    if not settings.openai_api_key:
+    api_key = settings.openai_api_key
+    if not api_key and http_client is None:
         raise ProviderError("VS_OPENAI_API_KEY is not set", retryable=False)
+    cleaned_voice = (voice or settings.openai_tts_voice).strip()
+    if cleaned_voice.startswith("openai:"):
+        cleaned_voice = cleaned_voice[len("openai:") :]
     return OpenAITTS(
-        settings.openai_api_key,
-        voice=voice or settings.openai_tts_voice,
-        model=settings.openai_tts_model,
+        api_key or "test-key",
+        voice=cleaned_voice or settings.openai_tts_voice,
+        model=model or settings.openai_tts_model,
         speed=speed,
+        client=http_client,
     )
 
 
-def _elevenlabs_tts(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
+def _elevenlabs_tts(
+    settings: Settings,
+    voice: str | None,
+    speed: float,
+    *,
+    model: str | None = None,
+    http_client=None,
+) -> TTSProvider:
     from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
 
-    if not settings.elevenlabs_api_key:
+    api_key = settings.elevenlabs_api_key
+    if not api_key and http_client is None:
         raise ProviderError("VS_ELEVENLABS_API_KEY is not set", retryable=False)
     chosen = voice or settings.elevenlabs_voice_id
     if not chosen:
         raise ProviderError("VS_ELEVENLABS_VOICE_ID or explicit voice is required for elevenlabs TTS", retryable=False)
     return ElevenLabsTTS(
-        settings.elevenlabs_api_key,
+        api_key or "test-key",
         voice_id=chosen,
-        model=settings.elevenlabs_tts_model,
+        model=model or settings.elevenlabs_tts_model,
         speed=speed,
+        client=http_client,
     )
 
 
-def _fal_tts(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
-    from video_studio.providers.hosted_tts import FalTTS
+def _fal_tts(
+    settings: Settings,
+    voice: str | None,
+    speed: float,
+    *,
+    model: str | None = None,
+    http_client=None,
+) -> TTSProvider:
+    from video_studio.providers.fal import FalClient
+    from video_studio.providers.hosted_tts import FAL_TTS_MODELS, FalTTS
 
-    if not settings.fal_api_key:
+    api_key = settings.fal_api_key
+    if not api_key and http_client is None:
         raise ProviderError("VS_FAL_API_KEY is not set", retryable=False)
-    return FalTTS(settings.fal_api_key, model=settings.fal_tts_model, voice=voice, speed=speed)
+    cleaned_voice = voice[len("fal:") :] if isinstance(voice, str) and voice.startswith("fal:") else voice
+    chosen_model = model or settings.fal_tts_model
+    if model is None and cleaned_voice in FAL_TTS_MODELS:
+        chosen_model = cleaned_voice
+        cleaned_voice = None
+    fal_client = FalClient(api_key or "test-key", client=http_client) if http_client is not None else None
+    return FalTTS(api_key or "test-key", model=chosen_model, voice=cleaned_voice, speed=speed, client=fal_client)
 
 
-def _replicate_tts(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
-    from video_studio.providers.hosted_tts import ReplicateTTS
+def _replicate_tts(
+    settings: Settings,
+    voice: str | None,
+    speed: float,
+    *,
+    model: str | None = None,
+    http_client=None,
+) -> TTSProvider:
+    from video_studio.providers.hosted_tts import REPLICATE_TTS_MODELS, ReplicateTTS
+    from video_studio.providers.replicate import ReplicateClient
 
-    if not settings.replicate_api_token:
+    api_token = settings.replicate_api_token
+    if not api_token and http_client is None:
         raise ProviderError("VS_REPLICATE_API_TOKEN is not set", retryable=False)
-    return ReplicateTTS(settings.replicate_api_token, model=settings.replicate_tts_model, voice=voice, speed=speed)
+    cleaned_voice = voice[len("replicate:") :] if isinstance(voice, str) and voice.startswith("replicate:") else voice
+    chosen_model = model or settings.replicate_tts_model
+    if model is None and cleaned_voice in REPLICATE_TTS_MODELS:
+        chosen_model = cleaned_voice
+        cleaned_voice = None
+    rep_client = ReplicateClient(api_token or "test-key", client=http_client) if http_client is not None else None
+    return ReplicateTTS(
+        api_token or "test-key", model=chosen_model, voice=cleaned_voice, speed=speed, client=rep_client
+    )
 
 
 # espeak's words per minute at what Kokoro calls speed 1.0, so a job's speed means the same pace on both engines.
 ESPEAK_BASE_WPM = 172
 
 
-def _fish_audio(settings: Settings, voice: str | None, speed: float) -> TTSProvider:
+def _fish_audio(
+    settings: Settings,
+    voice: str | None,
+    speed: float,
+    *,
+    model: str | None = None,
+    http_client=None,
+) -> TTSProvider:
     from video_studio.providers.fish_audio_tts import MODELS, FishAudioTTS
 
-    if not settings.fish_api_key:
+    api_key = settings.fish_api_key
+    if not api_key and http_client is None:
         raise ProviderError("VS_FISH_API_KEY is not set", retryable=False)
-    if settings.fish_audio_tts_model not in MODELS:
+    chosen_model = model or settings.fish_audio_tts_model
+    if chosen_model not in MODELS:
         raise ProviderError("fish audio: unsupported model", retryable=False)
     # Deepgram is the backup voice when its key is set. Without the key, a Fish failure ends the job plainly.
-    backup = _deepgram(settings, speed) if settings.deepgram_api_key else None
+    backup = _deepgram(settings, speed) if (settings.deepgram_api_key and http_client is None) else None
     return FishAudioTTS(
-        settings.fish_api_key, voice=voice, model=settings.fish_audio_tts_model, speed=speed, backup=backup
+        api_key or "test-key",
+        voice=voice,
+        model=chosen_model,
+        speed=speed,
+        backup=backup,
+        client=http_client,
     )
 
 
-def _deepgram(settings: Settings, speed: float) -> TTSProvider:
+def _deepgram(
+    settings: Settings,
+    speed: float,
+    *,
+    model: str | None = None,
+    http_client=None,
+) -> TTSProvider:
     from video_studio.providers.deepgram_tts import DeepgramTTS
 
-    if not settings.deepgram_api_key:
+    api_key = settings.deepgram_api_key
+    if not api_key and http_client is None:
         raise ProviderError("VS_DEEPGRAM_API_KEY is not set", retryable=False)
-    return DeepgramTTS(settings.deepgram_api_key, model=settings.deepgram_tts_model, speed=speed)
+    return DeepgramTTS(
+        api_key or "test-key",
+        model=model or settings.deepgram_tts_model,
+        speed=speed,
+        client=http_client,
+    )
 
 
 def _kokoro(settings: Settings, voice: str, speed: float) -> TTSProvider:

@@ -97,6 +97,24 @@ def read_voices_file(path: Path) -> list[Voice]:
     return _CACHE[key]
 
 
+# Shared regex for API & channel voice identifiers across Kokoro, Voicebox, custom, Fish, OpenAI, ElevenLabs, fal, Replicate.
+VOICE_ID_PATTERN = (
+    r"^("
+    r"[a-z][fm]_[a-z0-9]+"
+    r"|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+    r"|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|fish:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+    r"|elevenlabs:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+    r"|openai:(?:alloy|echo|fable|onyx|nova|shimmer)"
+    r"|(?:alloy|echo|fable|onyx|nova|shimmer)"
+    r"|(?:fal|replicate):[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
+    r")$"
+)
+_FISH_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_ELEVENLABS_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_HOSTED_VOICE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
 def installed(settings: Settings) -> list[Voice]:
     """Voices a job can choose. Empty unless the server narrates with Kokoro and its voices file is present."""
     if settings.tts_provider != "kokoro":
@@ -108,16 +126,119 @@ def installed(settings: Settings) -> list[Voice]:
     return read_voices_file(path)
 
 
+def provider_voices(settings: Settings) -> tuple[list[dict[str, object]], str | None]:
+    """Server-level voices for the configured `settings.tts_provider`, plus any non-fatal remote list error."""
+    if settings.tts_provider == "kokoro":
+        return [{**v.to_dict(), "provider": "kokoro"} for v in installed(settings)], None
+    if settings.tts_provider == "openai":
+        from video_studio.providers.openai_tts import list_openai_voices
+
+        return [
+            {
+                "id": f"openai:{item['voice_id']}",
+                "name": item["name"],
+                "language": "en-us",
+                "language_name": "Multilingual",
+                "gender": "",
+                "provider": "openai",
+                "description": item.get("description", ""),
+            }
+            for item in list_openai_voices(model=settings.openai_tts_model)
+        ], None
+    if settings.tts_provider == "fish_audio":
+        if not settings.fish_api_key:
+            return [], None
+        from video_studio.providers.fish_audio_tts import FishAudioTTS
+
+        try:
+            items = FishAudioTTS(settings.fish_api_key, model=settings.fish_audio_tts_model).list_voices()
+        except ProviderError as exc:
+            return [], str(exc)
+        return [
+            {
+                "id": f"fish:{item['voice_id']}",
+                "name": item.get("name") or item["voice_id"],
+                "language": item.get("language") or "en",
+                "language_name": item.get("language") or "Multilingual",
+                "gender": "",
+                "provider": "fish_audio",
+                "description": item.get("description", ""),
+            }
+            for item in items
+            if item.get("voice_id")
+        ], None
+    if settings.tts_provider == "elevenlabs":
+        if not settings.elevenlabs_api_key:
+            return [], None
+        from video_studio.providers.elevenlabs_tts import list_elevenlabs_voices
+
+        try:
+            items = list_elevenlabs_voices(settings.elevenlabs_api_key)
+        except ProviderError as exc:
+            return [], str(exc)
+        return [
+            {
+                "id": f"elevenlabs:{item['voice_id']}",
+                "name": item.get("name") or item["voice_id"],
+                "language": "en",
+                "language_name": "Multilingual",
+                "gender": "",
+                "provider": "elevenlabs",
+                "category": item.get("category", ""),
+            }
+            for item in items
+            if item.get("voice_id")
+        ], None
+    if settings.tts_provider == "fal":
+        from video_studio.providers.hosted_tts import FAL_TTS_MODELS
+
+        return [
+            {
+                "id": f"fal:{spec.key}",
+                "name": spec.key.replace("-", " ").title(),
+                "language": "en-us",
+                "language_name": "English",
+                "gender": "",
+                "provider": "fal",
+                "model_id": spec.model_id,
+                "license": spec.license,
+            }
+            for spec in FAL_TTS_MODELS.values()
+        ], None
+    if settings.tts_provider == "replicate":
+        from video_studio.providers.hosted_tts import REPLICATE_TTS_MODELS
+
+        return [
+            {
+                "id": f"replicate:{spec.key}",
+                "name": spec.key.replace("-", " ").title(),
+                "language": "en-us",
+                "language_name": "English",
+                "gender": "",
+                "provider": "replicate",
+                "model_id": spec.model_id,
+                "license": spec.license,
+            }
+            for spec in REPLICATE_TTS_MODELS.values()
+        ], None
+    return [], None
+
+
 def find(settings: Settings, voice_id: str) -> Voice | None:
     return next((v for v in installed(settings) if v.id == voice_id), None)
 
 
 def template_voice(settings: Settings, template) -> str | None:
-    """The voice a job narrates with when it names none: its template's voice when this server has it installed,
-    else the server voice (VS_KOKORO_VOICE)."""
+    """The default voice a job narrates with when it names none, resolved for the active TTS provider."""
     if settings.tts_provider == "fish_audio":
         return settings.fish_audio_voice or None
     if settings.tts_provider == "deepgram":  # Deepgram voices are models, chosen by VS_DEEPGRAM_TTS_MODEL
+        return None
+    if settings.tts_provider == "openai":
+        return settings.openai_tts_voice
+    if settings.tts_provider == "elevenlabs":
+        return settings.elevenlabs_voice_id or None
+    if settings.tts_provider in ("fal", "replicate", "espeak"):
         return None
     wanted = getattr(template, "voice", None)
     if wanted and wanted != settings.kokoro_voice:
@@ -131,12 +252,44 @@ def check_choice(settings: Settings, voice_id: str | None) -> str | None:
     """Why a job cannot use this voice on this server, or None when it can (or no voice was asked for)."""
     if voice_id is None:
         return None
-    if settings.tts_provider != "kokoro":
-        # Mapping Kokoro voices onto espeak would silently give the user a voice they did not pick.
-        return f"voice needs the kokoro TTS provider; this server narrates with {settings.tts_provider}"
-    if find(settings, voice_id) is None:
-        return "unknown voice; GET /v1/voices lists the installed voices"  # the id is the caller's, not repeated
-    return None
+    provider = settings.tts_provider
+    if provider == "kokoro":
+        if find(settings, voice_id) is None:
+            return "unknown voice; GET /v1/voices lists the installed voices"  # the id is the caller's, not repeated
+        return None
+    if provider == "fish_audio":
+        if ":" in voice_id and not voice_id.startswith("fish:"):
+            return "voice prefix does not match the server's fish_audio TTS provider; use fish:<reference_id>"
+        ref = voice_id.removeprefix("fish:")
+        if not _FISH_REF_RE.fullmatch(ref):
+            return "invalid Fish Audio voice reference; expected fish:<reference_id>"
+        return None
+    if provider == "openai":
+        from video_studio.providers.openai_tts import OPENAI_VOICES
+
+        if ":" in voice_id and not voice_id.startswith("openai:"):
+            return "voice prefix does not match the server's openai TTS provider; use openai:<voice>"
+        cleaned = voice_id.removeprefix("openai:")
+        if cleaned not in OPENAI_VOICES:
+            return f"unknown OpenAI voice; choose one of {', '.join(sorted(OPENAI_VOICES))}"
+        return None
+    if provider == "elevenlabs":
+        if ":" in voice_id and not voice_id.startswith("elevenlabs:"):
+            return "voice prefix does not match the server's elevenlabs TTS provider; use elevenlabs:<voice_id>"
+        ref = voice_id.removeprefix("elevenlabs:")
+        if not _ELEVENLABS_REF_RE.fullmatch(ref):
+            return "invalid ElevenLabs voice_id; expected elevenlabs:<voice_id>"
+        return None
+    if provider in ("fal", "replicate"):
+        prefix = f"{provider}:"
+        if ":" in voice_id and not voice_id.startswith(prefix):
+            return f"voice prefix does not match the server's {provider} TTS provider; use {provider}:<voice>"
+        cleaned = voice_id.removeprefix(prefix)
+        if not _HOSTED_VOICE_RE.fullmatch(cleaned):
+            return f"invalid {provider} voice identifier"
+        return None
+    # espeak / deepgram: mapping a named voice onto them would silently give the user a voice they did not pick.
+    return f"voice needs the kokoro TTS provider; this server narrates with {provider}"
 
 
 _LOCKS: dict[str, threading.Lock] = {}

@@ -87,16 +87,16 @@ FAL_TTS_MODELS: dict[str, HostedTTSModelSpec] = {
     ),
 }
 
-# Approved commercial-licensed Replicate TTS models.
+# Approved commercial-licensed Replicate TTS models (community models pinned to immutable versions).
 REPLICATE_TTS_MODELS: dict[str, HostedTTSModelSpec] = {
     "kokoro": HostedTTSModelSpec(
         key="kokoro",
         provider="replicate",
-        model_id="jaaari/kokoro-82m",
+        model_id="jaaari/kokoro-82m:f559560eb822dc509045f3921a1921234918b91739db4bf3daab2169b71c7a13",
         license="Apache-2.0",
         commercial_use=True,
         supports_reference_audio=False,
-        notes="Apache-2.0 Kokoro-82M hosted on Replicate.",
+        notes="Apache-2.0 Kokoro-82M hosted on Replicate (pinned community version).",
     ),
     "chatterbox": HostedTTSModelSpec(
         key="chatterbox",
@@ -110,11 +110,11 @@ REPLICATE_TTS_MODELS: dict[str, HostedTTSModelSpec] = {
     "parler-tts": HostedTTSModelSpec(
         key="parler-tts",
         provider="replicate",
-        model_id="cjwbw/parler-tts",
+        model_id="cjwbw/parler-tts:ea40e856f3561e6d0e0a3b8b3e2dbee8ae07df9e48e7627ab1a2b95c37e131e0",
         license="Apache-2.0",
         commercial_use=True,
         supports_reference_audio=False,
-        notes="Apache-2.0 Parler-TTS with free-form voice descriptions.",
+        notes="Apache-2.0 Parler-TTS with free-form voice descriptions (pinned community version).",
     ),
     "speech-02-turbo": HostedTTSModelSpec(
         key="speech-02-turbo",
@@ -224,7 +224,12 @@ def resolve_legacy_tts_preset(
         spec = catalog.get(mapping.approved_model_key)
         if spec is not None:
             return spec
-        # Fall back to the mapping's native provider catalog if the caller's provider lacks that key.
+        if provider is not None:
+            raise ProviderError(
+                f"hosted tts: model {preset!r} is not supported on provider {provider!r}; "
+                f"approved {provider!r} models: {', '.join(sorted(catalog))}",
+                retryable=False,
+            )
         fallback_catalog = FAL_TTS_MODELS if mapping.approved_provider == "fal" else REPLICATE_TTS_MODELS
         return fallback_catalog[mapping.approved_model_key]
 
@@ -238,7 +243,9 @@ def resolve_legacy_tts_preset(
     if raw in catalog:
         return catalog[raw]
     for spec in catalog.values():
-        if spec.model_id.lower() == raw:
+        model_lower = spec.model_id.lower()
+        base_slug = model_lower.split(":", 1)[0]
+        if raw in (model_lower, base_slug):
             return spec
     raise ProviderError(
         f"hosted tts: unknown {provider or 'hosted'} model {preset!r}; approved models: {', '.join(sorted(catalog))}",
@@ -356,6 +363,11 @@ class FalTTS:
     ) -> None:
         self._api_key = api_key
         self._spec = resolve_legacy_tts_preset(model, provider="fal", allow_replacement=allow_legacy_replacement)
+        if self._spec.provider != "fal":
+            raise ProviderError(
+                f"fal tts: model {model!r} belongs to provider {self._spec.provider!r}, not 'fal'",
+                retryable=False,
+            )
         self.spec = self._spec
         self.model = self._spec.model_id
         self.voice = voice
@@ -449,6 +461,11 @@ class ReplicateTTS:
     ) -> None:
         self._api_token = api_token
         self._spec = resolve_legacy_tts_preset(model, provider="replicate", allow_replacement=allow_legacy_replacement)
+        if self._spec.provider != "replicate":
+            raise ProviderError(
+                f"replicate tts: model {model!r} belongs to provider {self._spec.provider!r}, not 'replicate'",
+                retryable=False,
+            )
         self.spec = self._spec
         self.model = self._spec.model_id
         self.voice = voice
