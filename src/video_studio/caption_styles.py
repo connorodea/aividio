@@ -708,6 +708,23 @@ def _accent_for_word(spec: CaptionStyleSpec, word_index: int) -> tuple[int, int,
     return _rgba(spec.accent_color)
 
 
+def _word_starts(page: Page, spec: CaptionStyleSpec) -> list[int]:
+    """Effective integer word start times for *page*, bounding ``word_gap_ms`` so every word appears before page end."""
+    words = page.words
+    gap = spec.word_gap_ms
+    if gap <= 0 or len(words) <= 1:
+        return [w.start_ms for w in words]
+    eff_gap = float(gap)
+    for i, w in enumerate(words):
+        if i == 0:
+            continue
+        avail = max(0.0, page.end_ms - w.start_ms)
+        min_vis = min(float(FRAME_MS), avail * 0.5)
+        headroom = max(0.0, page.end_ms - min_vis - w.start_ms)
+        eff_gap = min(eff_gap, headroom / i)
+    return [min(w.start_ms + int(i * eff_gap), max(w.start_ms, page.end_ms - 1)) for i, w in enumerate(words)]
+
+
 def draw_page(
     img: Image.Image,
     page: Page,
@@ -720,8 +737,7 @@ def draw_page(
     """Draw `page` as it looks at output time `t_ms` onto `img` (transparent, full frame)."""
     anim = spec.animation
     eff_font = _effective_font_path(spec, font_path)
-    gap_ms = spec.word_gap_ms
-    word_starts = [w.start_ms + i * gap_ms for i, w in enumerate(page.words)]
+    word_starts = _word_starts(page, spec)
     started = [i for i, ws in enumerate(word_starts) if ws <= t_ms]
     if anim in WORD_BY_WORD_ANIMATIONS:
         # Word-by-word styles show only the words spoken so far, centred as the line grows.
@@ -923,8 +939,8 @@ def _breakpoints(pages: Sequence[Page], spec: CaptionStyleSpec, hook: Hook | Non
     times: set[float] = {0, total_ms}
     for page in pages:
         times.update((page.start_ms, page.end_ms))
-        for i, w in enumerate(page.words):
-            ws = w.start_ms + i * spec.word_gap_ms
+        word_starts = _word_starts(page, spec)
+        for w, ws in zip(page.words, word_starts, strict=True):
             times.add(ws)
             if spec.animation not in ("static", "highlight", "sweep") or spec.shows_emoji:
                 times.update(ws + k * FRAME_MS for k in range(1, len(BOUNCE_CURVE) + 1))

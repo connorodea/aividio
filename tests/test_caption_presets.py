@@ -268,3 +268,96 @@ def test_caption_styles_http_direct_job_and_finance_channel_auto(client, make_te
     r_ch = client.post("/v1/jobs", headers=headers, json={"topic": "Fed rates", "channel_id": ch.json()["id"]})
     assert r_ch.status_code == 202, r_ch.text
     assert r_ch.json()["options"]["caption_style"] == "finance-serious"
+
+
+def test_fast_caption_word_gap_never_drops_last_word(tmp_path):
+    """Finding 11: a fast 450 ms wave-text cue with 3x150 ms words must render the last word before page end."""
+    import hashlib
+
+    from video_studio.timeline import CaptionWord
+
+    spec = cs.get_style("wave-text")
+    assert spec.word_gap_ms == 80
+    words_3 = (
+        CaptionWord(text="one", start_ms=0, end_ms=150),
+        CaptionWord(text="two", start_ms=150, end_ms=300),
+        CaptionWord(text="go", start_ms=300, end_ms=450),
+    )
+    page_3 = cs.Page(words=words_3, start_ms=0, end_ms=450)
+    starts = cs._word_starts(page_3, spec)
+    assert all(s < page_3.end_ms for s in starts), f"word delayed past page end: {starts}"
+
+    page_2 = cs.Page(words=words_3[:2], start_ms=0, end_ms=450)
+    cs.rasterize([page_3], spec, total_ms=450, out_dir=tmp_path / "p3", width=360, height=640)
+    cs.rasterize([page_2], spec, total_ms=450, out_dir=tmp_path / "p2", width=360, height=640)
+
+    def _frame_hashes(out_dir):
+        concat = (out_dir / "captions.txt").read_text(encoding="utf-8")
+        names = [line.split("'")[1] for line in concat.splitlines() if line.startswith("file '")]
+        return [hashlib.sha256((out_dir / n).read_bytes()).hexdigest() for n in names]
+
+    assert _frame_hashes(tmp_path / "p3") != _frame_hashes(tmp_path / "p2"), "removing last word did not change frames"
+
+
+def test_custom_accent_color_replaces_legacy_palette_pixels():
+    """Finding 19: overriding accent_color on a multi-color legacy preset (tiktok) draws the requested color."""
+    from PIL import Image
+
+    from video_studio.timeline import CaptionWord
+
+    custom = cp.create_custom_caption_style("custom-blue", base="tiktok", accent_color="#13579B")
+    assert custom.accent_color == "#13579B"
+    assert custom.highlight_colors == ("#13579B",)
+
+    page = cs.Page(
+        words=(
+            CaptionWord(text="first", start_ms=0, end_ms=500),
+            CaptionWord(text="second", start_ms=500, end_ms=1000),
+        ),
+        start_ms=0,
+        end_ms=1000,
+    )
+    img = cs.draw_page(Image.new("RGBA", (640, 360), (0, 0, 0, 0)), page, custom, t_ms=150, width=640, height=360)
+    pixels = list(img.getdata())
+    custom_blue = sum(
+        1 for r, g, b, a in pixels if a > 180 and abs(r - 0x13) < 20 and abs(g - 0x57) < 20 and abs(b - 0x9B) < 20
+    )
+    tiktok_pink = sum(1 for r, g, b, a in pixels if a > 180 and r > 220 and g < 40 and b > 50)
+    assert custom_blue > 50, f"expected custom #13579B pixels, got {custom_blue}"
+    assert tiktok_pink == 0, f"legacy #FF0050 leaked through: {tiktok_pink}"
+
+    # Explicitly supplying both highlight_colors and accent_color keeps the explicit palette
+    multi = cp.create_custom_caption_style(
+        "custom-multi", base="tiktok", highlight_colors=["#112233", "#445566"], accent_color="#112233"
+    )
+    assert multi.highlight_colors == ("#112233", "#445566")
+
+
+def test_coin_financials_caption_style_and_priority_keyword():
+    """Keep pure coin-financials caption style & priority keyword selection tested."""
+    from PIL import Image
+
+    from video_studio.timeline import CaptionWord
+
+    spec = cs.get_style("coin-financials")
+    assert spec.id == "coin-financials"
+    assert spec.keyword_highlight_mode == "priority_keyword"
+    assert cp.select_highlight_keyword_index(["how", "the", "bank", "works"]) == 2
+    assert cp.select_highlight_keyword_index(["over", "500", "years"]) == 1
+    assert cp.select_highlight_keyword_index(["just", "plain", "words"]) == 2
+    assert cp.select_highlight_keyword_index(["my", "custom", "term"], extra_keywords=["custom"]) == 1
+    with pytest.raises(ValueError):
+        cp.select_highlight_keyword_index([])
+
+    page = cs.Page(
+        words=(
+            CaptionWord(text="the", start_ms=0, end_ms=400),
+            CaptionWord(text="bank", start_ms=400, end_ms=800),
+            CaptionWord(text="works", start_ms=800, end_ms=1200),
+        ),
+        start_ms=0,
+        end_ms=1200,
+    )
+    img_early = cs.draw_page(Image.new("RGBA", (640, 360), (0, 0, 0, 0)), page, spec, t_ms=100, width=640, height=360)
+    img_late = cs.draw_page(Image.new("RGBA", (640, 360), (0, 0, 0, 0)), page, spec, t_ms=1000, width=640, height=360)
+    assert img_early.tobytes() == img_late.tobytes()

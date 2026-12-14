@@ -1215,6 +1215,7 @@ def create_custom_caption_style(
         overrides.setdefault("stroke_color", overrides.pop("outline_color"))
     if "outline_width" in overrides:
         overrides.setdefault("stroke_width", _scale_stroke_width(int(overrides.pop("outline_width"))))
+    explicit_palette = "highlight_colors" in overrides
     if "highlight_colors" in overrides:
         hc = overrides.pop("highlight_colors")
         if isinstance(hc, str):
@@ -1256,6 +1257,8 @@ def create_custom_caption_style(
         if not _HEX_COLOR_RE.match(accent):
             raise ValueError(f"invalid hex color for accent_color: {accent!r}")
         spec_updates["accent_color"] = accent[:7]
+        if not explicit_palette:
+            spec_updates["highlight_colors"] = (accent[:7],)
 
     if "animation" in overrides and overrides["animation"] is not None:
         raw_anim = str(overrides.pop("animation"))

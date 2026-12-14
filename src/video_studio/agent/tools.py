@@ -136,6 +136,11 @@ class Nothing(_Params):
     pass
 
 
+class ListCaptionStyles(_Params):
+    limit: int | None = Field(default=None, ge=1, le=200, description="maximum number of styles to return")
+    offset: int = Field(default=0, ge=0, description="number of styles to skip for pagination")
+
+
 class WriteScript(_Params):
     topic: str = Field(min_length=3, max_length=500)
 
@@ -734,10 +739,25 @@ def _cancel_schedule(c: Context, p: ScheduleRef) -> Any:
     return schedule_api.cancel_schedule(p.schedule_id, c.tenant_id, c.db)
 
 
-def _list_caption_styles(c: Context, _p: Nothing) -> list[dict]:
-    # The full catalog (style blobs, preview urls) outgrows agent_max_tool_result_chars; the model only picks an id.
-    keep = ("id", "name", "description", "animation")
-    return [{k: s[k] for k in keep if k in s} for s in caption_api.caption_styles(c.tenant_id)]
+def _list_caption_styles(c: Context, p: ListCaptionStyles) -> list[dict]:
+    # Compact rows (dropping descriptions) keep the full catalog under agent_max_tool_result_chars,
+    # and we additionally cap complete items to the configured budget so JSON is never cut mid-string.
+    keep = ("id", "name", "animation")
+    all_rows = [{k: s[k] for k in keep if k in s} for s in caption_api.caption_styles(c.tenant_id)]
+    end = p.offset + p.limit if p.limit is not None else None
+    sliced = all_rows[p.offset : end]
+    budget = get_settings().agent_max_tool_result_chars
+    fitted: list[dict] = []
+    # Account for {"untrusted_data": [...]} wrapper overhead (~24 chars)
+    used = 24
+    for row in sliced:
+        encoded = json.dumps(row, ensure_ascii=False, default=str)
+        needed = len(encoded) + (2 if fitted else 0)
+        if fitted and used + needed > budget:
+            break
+        fitted.append(row)
+        used += needed
+    return fitted
 
 
 def _list_caption_fonts(c: Context, _p: Nothing) -> list[caption_api.CaptionFontOut]:
@@ -1276,7 +1296,12 @@ _TOOLS = (
         JobRef,
         _list_job_files,
     ),
-    Tool("list_caption_styles", "The caption styles this server offers.", Nothing, _list_caption_styles),
+    Tool(
+        "list_caption_styles",
+        "The caption styles this server offers (supports optional offset and limit pagination).",
+        ListCaptionStyles,
+        _list_caption_styles,
+    ),
     Tool(
         "list_audio_effects",
         "Music and sound effects in the configured local effects pack.",
