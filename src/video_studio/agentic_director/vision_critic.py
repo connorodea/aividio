@@ -14,12 +14,21 @@ import httpx
 from PIL import Image, ImageDraw
 
 from video_studio import proc
+from video_studio.agentic_director.brain import (
+    DEFAULT_VISION_ESTIMATED_USD_PER_CALL,
+    OPENROUTER_API_URL,
+    VisionCritiqueSchema,
+    WholeVideoReviewSchema,
+    openrouter_chat_json,
+)
 from video_studio.agentic_director.models import (
+    CostLogEntry,
     FrameCritique,
     StoryboardScene,
     StyleFrame,
     WholeVideoReview,
 )
+from video_studio.providers.budget import CostBudget
 
 CRITIQUE_DIMENSIONS: tuple[str, ...] = (
     "relevance",
@@ -119,6 +128,7 @@ class VisionCriticProtocol(Protocol):
         style_frame: StyleFrame,
         benchmark_profile: dict[str, Any],
         frame_paths: list[Path],
+        contact_sheet_path: Path | None = None,
     ) -> FrameCritique: ...
 
     def review_whole_video(
@@ -135,9 +145,13 @@ class VisionCriticProtocol(Protocol):
 
 
 class OpenRouterVisionCritic:
-    """Multimodal vision critic backed by the director model (e.g. `anthropic/claude-opus-5.5`) via OpenRouter."""
+    """Multimodal vision critic backed by the director model (e.g. `anthropic/claude-opus-5.5`) via OpenRouter.
 
-    API_URL = "https://openrouter.ai/api/v1/chat/completions"
+    Inspects rendered contact sheets + per-scene review frames with strict JSON schemas, repair retries,
+    and per-call `CostBudget` reservation/settlement.
+    """
+
+    API_URL = OPENROUTER_API_URL
 
     def __init__(
         self,
@@ -145,39 +159,54 @@ class OpenRouterVisionCritic:
         *,
         model: str = "anthropic/claude-opus-5.5",
         http_client: httpx.Client | None = None,
+        budget: CostBudget | None = None,
+        cost_log: list[CostLogEntry] | None = None,
+        run_id: str | None = None,
+        max_retries: int = 2,
+        estimated_usd_per_call: float = DEFAULT_VISION_ESTIMATED_USD_PER_CALL,
+        timeout_s: float = 120.0,
     ) -> None:
         self.api_key = api_key
         self.model = model
         self._http = http_client
+        self._budget = budget
+        self._cost_log = cost_log
+        self._run_id = run_id or "live"
+        self._max_retries = max(0, int(max_retries))
+        self._estimated_usd_per_call = float(estimated_usd_per_call)
+        self._timeout_s = float(timeout_s)
 
-    def _ask_vision(self, system: str, prompt: str, images: list[Path]) -> dict[str, Any]:
+    def bind_run_context(
+        self,
+        *,
+        budget: CostBudget | None = None,
+        cost_log: list[CostLogEntry] | None = None,
+        run_id: str | None = None,
+    ) -> None:
+        """Attach the active run's budget ledger and cost log so every vision call is metered."""
+        if budget is not None:
+            self._budget = budget
+        if cost_log is not None:
+            self._cost_log = cost_log
+        if run_id is not None:
+            self._run_id = run_id
+
+    def _build_multimodal_content(self, prompt: str, images: list[Path]) -> list[dict[str, Any]]:
         content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-        for img_path in images[:4]:
-            if img_path.is_file():
-                b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
-                mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
-                content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
-        client = self._http or httpx.Client(timeout=120.0)
-        close_after = self._http is None
-        try:
-            resp = client.post(
-                self.API_URL,
-                headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-                json={
-                    "model": self.model,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": system},
-                        {"role": "user", "content": content},
-                    ],
-                },
-            )
-            resp.raise_for_status()
-            raw = resp.json()["choices"][0]["message"]["content"]
-            return json.loads(raw)
-        finally:
-            if close_after:
-                client.close()
+        seen: set[Path] = set()
+        added = 0
+        for img_path in images:
+            if added >= 4:
+                break
+            resolved = img_path.resolve() if img_path.exists() else img_path
+            if resolved in seen or not img_path.is_file():
+                continue
+            seen.add(resolved)
+            b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
+            mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
+            content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+            added += 1
+        return content
 
     def critique_scene(
         self,
@@ -188,18 +217,21 @@ class OpenRouterVisionCritic:
         style_frame: StyleFrame,
         benchmark_profile: dict[str, Any],
         frame_paths: list[Path],
+        contact_sheet_path: Path | None = None,
     ) -> FrameCritique:
         system = (
-            "You are a ruthless broadcast creative director inspecting rendered frames. "
+            "You are a ruthless broadcast creative director inspecting rendered contact sheets and scene keyframes. "
             "Score 0-10 for relevance, composition, legibility, consistency, pacing, hook_strength. "
-            "List concrete pixel defects (overlaps, clipped_labels, wrapped_headlines, unreadable_text_on_bright_art). "
-            "Return JSON: {scores, defects, passed, action: 'keep'|'regenerate'|'re_edit', fix_notes}."
+            "List concrete pixel defects (overlaps, clipped_labels, wrapped_headlines, unreadable_text_on_bright_art, "
+            "missing_source_line, all_black_frame). "
+            "Return ONLY valid JSON: {scores, defects, passed, action: 'keep'|'regenerate'|'re_edit', fix_notes}."
         )
         prompt = json.dumps(
             {
                 "brief": brief,
                 "scene_id": scene.scene_id,
                 "scene_kind": scene.kind,
+                "revision": scene.revision,
                 "title": scene.title,
                 "narration": scene.narration_text,
                 "ai_generated": scene.ai_generated,
@@ -207,19 +239,37 @@ class OpenRouterVisionCritic:
                 "style_frame": style_frame.to_dict(),
                 "benchmark_profile": benchmark_profile,
                 "pass_number": pass_number,
+                "has_contact_sheet": bool(contact_sheet_path and contact_sheet_path.is_file()),
             }
         )
-        parsed = self._ask_vision(system, prompt, frame_paths)
-        scores = {d: float((parsed.get("scores") or {}).get(d, 8.0)) for d in CRITIQUE_DIMENSIONS}
+        images: list[Path] = []
+        if contact_sheet_path is not None and contact_sheet_path.is_file():
+            images.append(contact_sheet_path)
+        images.extend(frame_paths)
+
+        validated: VisionCritiqueSchema = openrouter_chat_json(
+            api_key=self.api_key,
+            model=self.model,
+            operation=f"vision.critique_scene:{scene.scene_id}:p{pass_number}",
+            schema_name="director_vision_critique",
+            schema_model=VisionCritiqueSchema,
+            system_prompt=system,
+            user_content=self._build_multimodal_content(prompt, images),
+            http_client=self._http,
+            budget=self._budget,
+            cost_log=self._cost_log,
+            idempotency_prefix=f"vision:{self._run_id}",
+            estimated_usd=self._estimated_usd_per_call,
+            max_retries=self._max_retries,
+            timeout_s=self._timeout_s,
+        )  # type: ignore[assignment]
+        scores = {d: float(validated.scores.get(d, 8.0)) for d in CRITIQUE_DIMENSIONS}
         overall = round(sum(scores.values()) / len(CRITIQUE_DIMENSIONS), 2)
-        defects = [str(x) for x in (parsed.get("defects") or [])]
-        passed = bool(parsed.get("passed", overall >= 7.5 and not defects))
-        action = str(
-            parsed.get("action")
-            or ("keep" if passed else ("re_edit" if scene.kind == "code_graphics" else "regenerate"))
+        defects = [str(x) for x in validated.defects]
+        passed = bool(validated.passed) if validated.passed is not None else (overall >= 7.5 and not defects)
+        action = validated.action or (
+            "keep" if passed else ("re_edit" if scene.kind == "code_graphics" else "regenerate")
         )
-        if action not in ("keep", "regenerate", "re_edit"):
-            action = "keep" if passed else "regenerate"
         return FrameCritique(
             pass_number=pass_number,
             scene_id=scene.scene_id,
@@ -227,8 +277,8 @@ class OpenRouterVisionCritic:
             overall_score=overall,
             defects=defects,
             passed=passed,
-            action=action,  # type: ignore[arg-type]
-            fix_notes=str(parsed.get("fix_notes") or ""),
+            action=action,
+            fix_notes=str(validated.fix_notes or ""),
             frame_paths=[str(p) for p in frame_paths],
         )
 
@@ -245,7 +295,7 @@ class OpenRouterVisionCritic:
     ) -> WholeVideoReview:
         system = (
             "Review the 60-frame overview contact sheet and full transcript against the brief and style frame. "
-            "Return JSON: {scores, passed, defects, notes}."
+            "Return ONLY valid JSON: {scores, passed, defects, notes}."
         )
         prompt = json.dumps(
             {
@@ -256,13 +306,28 @@ class OpenRouterVisionCritic:
                 "probe_metrics": probe_metrics,
             }
         )
-        parsed = self._ask_vision(system, prompt, [overview_sheet])
-        scores = {d: float((parsed.get("scores") or {}).get(d, 8.5)) for d in CRITIQUE_DIMENSIONS}
-        defects = [str(x) for x in (parsed.get("defects") or [])]
+        validated: WholeVideoReviewSchema = openrouter_chat_json(
+            api_key=self.api_key,
+            model=self.model,
+            operation="vision.review_whole_video",
+            schema_name="director_whole_video_review",
+            schema_model=WholeVideoReviewSchema,
+            system_prompt=system,
+            user_content=self._build_multimodal_content(prompt, [overview_sheet]),
+            http_client=self._http,
+            budget=self._budget,
+            cost_log=self._cost_log,
+            idempotency_prefix=f"vision:{self._run_id}",
+            estimated_usd=self._estimated_usd_per_call,
+            max_retries=self._max_retries,
+            timeout_s=self._timeout_s,
+        )  # type: ignore[assignment]
+        scores = {d: float(validated.scores.get(d, 8.5)) for d in CRITIQUE_DIMENSIONS}
+        defects = [str(x) for x in validated.defects]
         black_frames = int(probe_metrics.get("black_frames_count", 0))
         if black_frames > 0:
             defects.append(f"black_frames_detected:{black_frames}")
-        passed = bool(parsed.get("passed", not defects))
+        passed = bool(validated.passed) if validated.passed is not None else (not defects)
         return WholeVideoReview(
             overview_sheet_path=str(overview_sheet),
             sampled_frame_count=sampled_frame_count,
@@ -277,7 +342,7 @@ class OpenRouterVisionCritic:
             scores=scores,
             passed=passed,
             defects=defects,
-            notes=str(parsed.get("notes") or "Whole-video 1x overview review completed."),
+            notes=str(validated.notes or "Whole-video 1x overview review completed."),
         )
 
 
@@ -301,7 +366,9 @@ class DeterministicVisionCritic:
         style_frame: StyleFrame,
         benchmark_profile: dict[str, Any],
         frame_paths: list[Path],
+        contact_sheet_path: Path | None = None,
     ) -> FrameCritique:
+        del contact_sheet_path
         key = (pass_number, scene.scene_id)
         if key in self.scripted_failures:
             defects, action, fix_notes = self.scripted_failures[key]

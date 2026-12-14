@@ -546,6 +546,11 @@ TOOLS = (
     | CHANNEL_STUDIO_TOOLS
     | COLAB_TOOLS
     | DIRECTOR_TOOLS
+    | {
+        "list_billing_plans",
+        "get_billing_status",
+        "get_billing_usage",
+    }
 )
 
 

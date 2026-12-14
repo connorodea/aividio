@@ -2787,14 +2787,25 @@ curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/jobs/$JOB_ID/files"
 ### `POST /v1/billing/checkout`
 
 Start a Polar (default, `VS_PAYMENTS_PROVIDER=polar`) or Stripe (`VS_PAYMENTS_PROVIDER=stripe`) checkout session for a
-paid plan (`{"plan": "pro" | "business"}`). Polar returns a hosted checkout URL whose `success_url` routes to
-`/welcome?checkout_id={CHECKOUT_ID}`. Stripe creates the tenant's Stripe customer once and resolves the configured price
-or lookup key. `422` for other plans, `503` when billing is not configured, `502/503` for provider errors.
+paid plan or commercial license (`{"plan": "creator" | "creator_annual" | "pro" | "pro_annual" | "business" |
+"business_annual" | "self_hosted", "interval": "month" | "year"}`). Polar returns a hosted checkout URL whose
+`success_url` routes to `/welcome?checkout_id={CHECKOUT_ID}`. Stripe creates the tenant's Stripe customer once and
+resolves the configured price or lookup key. `422` for other plans, `503` when billing is not configured, `502/503`
+for provider errors.
+
+### `POST /v1/billing/topup`
+
+Start a one-time Polar hosted checkout session for a credit top-up pack (`{"pack": "topup_s" | "topup_m" | "topup_l"}`,
+aliases `s`, `m`, `l`, `starter`, `studio`, `agency`; optional relative `success_path` and `cancel_path`). Owner role
+required. Returns `{"url", "checkout_id", "provider": "polar", "pack", "credits", "ai_allowance_usd",
+"bonus_render_seconds"}`. `422` for unknown packs, `400` when provider is not `polar`, `503` when Polar or the pack's
+product ID is not configured.
 
 ### `POST /v1/billing/public-checkout`
 
-Start a Polar hosted checkout without requiring an account form beforehand (`{"plan": "pro" | "business"}`, optional
-`customer_email` and relative `success_path`). IP rate-limited. Returns `{"url", "checkout_id", "provider": "polar"}`.
+Start a Polar hosted checkout without requiring an account form beforehand (`{"plan": "creator" | "creator_annual" |
+"pro" | "pro_annual" | "business" | "business_annual" | "self_hosted"}`, optional `interval`, `customer_email`, and
+relative `success_path`). IP rate-limited. Returns `{"url", "checkout_id", "provider": "polar", "plan"}`.
 Requires `VS_PAYMENTS_PROVIDER=polar`; returns `503` when Polar is unconfigured.
 
 ### `POST /v1/billing/portal`
@@ -3667,12 +3678,22 @@ another tenant.
 
 ### `GET /v1/billing/plans`
 
-Return the public catalog of subscription plans, limits, active payments provider (`polar` or `stripe`), and live cached
-Polar display prices (never hard-coded; no authentication required).
+Return the public catalog of hosted plans (`free`, `creator`, `creator_annual`, `pro`, `pro_annual`, `business`,
+`business_annual`), one-time credit top-up packs (`topup_s`, `topup_m`, `topup_l`), and the `self_hosted` commercial
+license with quota limits, AI credit entitlements, active payments provider (`polar` or `stripe`), and live cached
+Polar display prices (never hard-coded; no authentication required). Optional query filters: `kind`
+(`subscription` | `topup` | `license`) and `interval` (`month` | `year` | `one_time`).
+
+### `GET /v1/billing/usage`
+
+Return the authenticated workspace's billing usage summary (exempt from `402` payment gating): render seconds used vs
+plan + active top-up bonus render seconds, AI credits used vs plan allowance + unexpired top-up credit balance, per-source
+spend breakdown (`provider`, `agent`, `studio`), upgrade/top-up URLs, and recent `billing_credit_ledger` entries.
+Optional query params: `month` (`YYYY-MM`, UTC) and `ledger_limit` (`1`–`100`, default `20`).
 
 ### `GET /v1/billing/status`
 
-Return the authenticated workspace's plan, `billing_status`, active entitlement flag, and pricing URL (exempt from `402` payment gating).
+Return the authenticated workspace's plan, `billing_status`, active entitlement flag, top-up credit balances, and pricing/upgrade URLs (exempt from `402` payment gating).
 
 ## Ingest transforms, Serve asset registry, and tenant destinations
 

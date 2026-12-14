@@ -6385,6 +6385,35 @@ def build_server(
             revision_instructions=revision_instructions,
         )
 
+    # ---------- Billing v2 read tools (VS-10-002; read-only, never initiates checkout/spend) ----------
+
+    @server.tool()
+    def list_billing_plans(
+        kind: str | None = None,
+        interval: str | None = None,
+    ) -> list[dict]:
+        """List configured plans, annual tiers, top-up credit packs, and self-hosted license (GET /v1/billing/plans)."""
+        resolved_kind = (
+            _validate_choice(kind, ("subscription", "topup", "license"), "kind") if kind is not None else None
+        )
+        resolved_interval = (
+            _validate_choice(interval, ("month", "year", "one_time"), "interval") if interval is not None else None
+        )
+        return make_client().billing_plans_catalog(kind=resolved_kind, interval=resolved_interval)
+
+    @server.tool()
+    def get_billing_status() -> dict:
+        """Read caller's active plan, billing_status, quota limits, and top-up balances (GET /v1/billing/status)."""
+        return make_client().billing_status()
+
+    @server.tool()
+    def get_billing_usage(
+        month: Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}$")] = None,
+        ledger_limit: Annotated[int, Field(ge=1, le=100)] = 20,
+    ) -> dict:
+        """Read render minutes, AI credits, active top-up balances, and credit top-up ledger (GET /v1/billing/usage)."""
+        return make_client().billing_usage(month=month, ledger_limit=ledger_limit)
+
     return server
 
 

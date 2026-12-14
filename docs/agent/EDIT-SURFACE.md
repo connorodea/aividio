@@ -263,8 +263,10 @@ the model to send that caption's present words.
 | `POST /v1/auth/password-reset/request` | none | Password reset requests belong to the account owner (`auth reset-request`), not the chat agent. |
 | `POST /v1/auth/password-reset/confirm` | none | Password reset confirmation consumes a private out-of-band token (`auth reset-confirm`), not the chat agent. |
 | `GET /v1/auth/me` | none | Account/session identity inspection is an auth/CLI surface (`auth me`), outside the chat edit tools. |
-| `GET /v1/billing/plans` | none | Public subscription plan catalog is a billing/CLI surface (`billing plans`), outside the chat edit tools. |
-| `GET /v1/billing/status` | none | Subscription entitlement status is a billing/CLI surface (`billing status`), outside the chat edit tools. |
+| `GET /v1/billing/plans` | none | Public subscription plan, top-up pack, and license catalog is exposed via the CLI (`billing plans`) and MCP (`list_billing_plans`), outside the chat edit tools. |
+| `GET /v1/billing/status` | none | Subscription entitlement status is exposed via the CLI (`billing status`) and MCP (`get_billing_status`), outside the chat edit tools. |
+| `GET /v1/billing/usage` | none | Render quota, AI credit allowance, and top-up ledger inspection is exposed via the CLI (`billing usage`) and MCP (`get_billing_usage`), outside the chat edit tools. |
+| `POST /v1/billing/topup` | none | money: starting a one-time credit top-up checkout belongs to the account owner via the CLI (`billing topup`) or dashboard, never the chat agent. |
 | `GET /v1/account/spend` | none | Unified monthly USD spend and CPU quota breakdown is an account/CLI surface (`account spend`), outside the chat edit tools. |
 | `POST /v1/ingest/transforms` | none | Media ingest transcodes (CFR proxy, WAV audio, thumbnail, contact sheet) are driven via the CLI (`ingest transform`) and MCP (`create_ingest_transform`). |
 | `GET /v1/serve/assets` | none | Durable Serve asset listing is exposed via the CLI (`serve list`) and MCP (`list_serve_assets`). |

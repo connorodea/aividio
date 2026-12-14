@@ -2154,6 +2154,40 @@ class PolarSubscription(Base):
     terminal: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
+class BillingCreditLedger(Base):
+    """Idempotent per-tenant credit top-up and refund clawback ledger (VS-10-002).
+
+    Each Polar order grants AI credits (1 credit = $0.01 = 10,000 micros) and bonus render
+    seconds (roll-over 12 months). Deduplicated atomically on `(provider, external_order_id, entry_type)`.
+    """
+
+    __tablename__ = "billing_credit_ledger"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "external_order_id",
+            "entry_type",
+            name="uq_billing_credit_ledger_provider_order_type",
+        ),
+        Index("ix_billing_credit_ledger_tenant_created", "tenant_id", "created_at"),
+        Index("ix_billing_credit_ledger_tenant_expires", "tenant_id", "expires_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(String(24), default="polar", server_default="polar")
+    external_order_id: Mapped[str] = mapped_column(String(255))
+    entry_type: Mapped[str] = mapped_column(String(24), default="topup_grant", server_default="topup_grant")
+    pack_id: Mapped[str] = mapped_column(String(32))
+    product_id: Mapped[str | None] = mapped_column(String(255))
+    credits_delta: Mapped[int] = mapped_column(Integer)
+    ai_allowance_micros: Mapped[int] = mapped_column(BigInteger)
+    bonus_render_seconds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    webhook_event_id: Mapped[str | None] = mapped_column(Text)
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ResearchedScriptRun(Base):
     """Tenant-scoped researched script run with fact sheet, verification, citations, and rubric (VS-15-004)."""
 

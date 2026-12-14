@@ -79,6 +79,7 @@ class DirectorRunCreate(BaseModel):
     providers: list[str] = Field(default_factory=lambda: ["fal", "higgsfield", "gemini"])
     voice_model: str = Field(default="fal-ai/gemini-tts:gemini-2.5-pro-tts", max_length=160)
     voice_id: str = Field(default="Charon", max_length=80)
+    music_mode: Literal["auto", "fal", "cc0", "off"] = "auto"
     knowledge_cutoff: str = Field(default="2026-06-01", max_length=20)
     research_confirmed: bool = False
     max_review_passes: int = Field(default=3, ge=1, le=5)
@@ -130,8 +131,10 @@ class DirectorApproveIn(BaseModel):
 def _plan_director_cap(settings: Settings, plan_name: str) -> float:
     caps = {
         "free": settings.agentic_director_max_usd_free,
+        "creator": settings.agentic_director_max_usd_creator,
         "pro": settings.agentic_director_max_usd_pro,
         "business": settings.agentic_director_max_usd_business,
+        "self_hosted": settings.agentic_director_max_usd_business,
     }
     return float(caps.get(plan_name, settings.agentic_director_max_usd_free))
 
@@ -211,6 +214,63 @@ async def create_director_run(
                 "Colab GPU compute is restricted to owner/internal tenants with VS_COLAB_ENABLED=true.",
             )
 
+    # Plan entitlements & quotas enforcement (VS-10-002): 402 with upgrade link
+    from video_studio.billing import (
+        active_credit_balance,
+        check_ai_credit_entitlement,
+        raise_upgrade_required,
+        recommended_upgrade_plan,
+    )
+    from video_studio.usage import admit, current_usage, plan_for
+
+    plan_obj = plan_for(tenant, settings)
+    if body.duration_s > plan_obj.max_video_seconds:
+        needed_plan = recommended_upgrade_plan(plan_obj.name, required_video_seconds=body.duration_s)
+        raise_upgrade_required(
+            settings,
+            code="plan_upgrade_required",
+            message=(
+                f"requested duration {body.duration_s}s exceeds plan '{plan_obj.name}' limit of "
+                f"{plan_obj.max_video_seconds}s; upgrade to '{needed_plan}'"
+            ),
+            plan=plan_obj.name,
+            required_plan=needed_plan,
+            details={
+                "requested_seconds": body.duration_s,
+                "max_video_seconds": plan_obj.max_video_seconds,
+            },
+        )
+
+    now_ts = utcnow()
+    admission = admit(db, tenant_id, now_ts, requested_ms=body.duration_s * 1000)
+    if not admission.allowed:
+        db.rollback()
+        if admission.reason == "concurrency limit reached":
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                admission.reason,
+                headers={"Retry-After": str(admission.retry_after_s or 30)},
+            )
+        usage_now = current_usage(db, tenant, now_ts, include_reserved=True)
+        topup_now = active_credit_balance(db, tenant_id, now=now_ts)
+        next_plan = recommended_upgrade_plan(plan_obj.name)
+        raise_upgrade_required(
+            settings,
+            code="render_quota_exceeded",
+            message=(
+                f"monthly render quota exceeded on plan '{plan_obj.name}'; "
+                f"upgrade to '{next_plan}' or purchase a top-up pack"
+            ),
+            plan=plan_obj.name,
+            required_plan=next_plan,
+            details={
+                "render_seconds_used": usage_now.render_seconds_used,
+                "render_seconds_limit": plan_obj.monthly_render_seconds + topup_now["bonus_render_seconds"],
+                "topup_bonus_seconds": topup_now["bonus_render_seconds"],
+                "requested_seconds": body.duration_s,
+            },
+        )
+
     # Plan spend cap enforcement
     plan_cap = _plan_director_cap(settings, plan_name)
     requested_budget = float(body.budget_usd) if body.budget_usd is not None else plan_cap
@@ -218,6 +278,16 @@ async def create_director_run(
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             f"requested budget ${requested_budget:.2f} exceeds plan '{plan_name}' director cap of ${plan_cap:.2f}",
+        )
+    if not body.offline_fixture:
+        check_ai_credit_entitlement(
+            db,
+            settings,
+            tenant_id,
+            operation="director_run",
+            requested_usd=requested_budget,
+            now=now_ts,
+            rollback_on_deny=True,
         )
     spend.require_spend_capacity(
         db,
@@ -286,6 +356,7 @@ async def create_director_run(
         provider_preferences=list(body.providers),
         voice_model=body.voice_model,
         voice_id=body.voice_id,
+        music_mode=body.music_mode,
         knowledge_cutoff=body.knowledge_cutoff,
         max_review_passes=min(body.max_review_passes, settings.agentic_director_max_review_passes),
         offline_fixture=body.offline_fixture or (not settings.openrouter_api_key.strip()),

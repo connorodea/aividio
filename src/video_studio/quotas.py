@@ -14,6 +14,8 @@ from math import ceil
 from typing import Final, Literal
 
 CONCURRENCY_RETRY_S: Final = 30
+CREDIT_USD_VALUE: Final[float] = 0.01
+CREDIT_MICROS: Final[int] = 10_000
 
 
 MB: Final = 1024 * 1024
@@ -65,6 +67,11 @@ class Plan:
     monthly_spend_cap_usd: float | None = None
     # Highest export resolution tier allowed on this plan ("1080p", "1440p" = 2K, "2160p" = 4K).
     max_export_resolution: ResolutionTier = "1080p"
+    # Monthly AI credit allowance (1 credit = $0.01 provider budget, backed by agent_ledger; VS-10-002).
+    included_ai_credits: int = 0
+    # Self-hosted commercial licenses allow unlimited local render minutes and bring-your-own-keys (BYOK).
+    unlimited_renders: bool = False
+    byok: bool = False
 
 
 def allowed_resolutions_for_plan(plan: Plan) -> tuple[ResolutionTier, ...]:
@@ -91,10 +98,23 @@ PLANS: dict[str, Plan] = {
         1024 * MB,
         max_concurrent_cpu_ops=1,
         max_export_resolution="1080p",
+        included_ai_credits=10,
+    ),
+    "creator": Plan(
+        "creator",
+        3600,
+        2,
+        180,
+        512 * MB,
+        300,
+        4096 * MB,
+        max_concurrent_cpu_ops=2,
+        max_export_resolution="1080p",
+        included_ai_credits=450,
     ),
     "pro": Plan(
         "pro",
-        6000,
+        12000,
         3,
         600,
         1024 * MB,
@@ -102,10 +122,11 @@ PLANS: dict[str, Plan] = {
         10240 * MB,
         max_concurrent_cpu_ops=2,
         max_export_resolution="1440p",
+        included_ai_credits=1300,
     ),
     "business": Plan(
         "business",
-        60000,
+        36000,
         10,
         1800,
         3072 * MB,
@@ -113,6 +134,21 @@ PLANS: dict[str, Plan] = {
         30720 * MB,
         max_concurrent_cpu_ops=4,
         max_export_resolution="2160p",
+        included_ai_credits=3200,
+    ),
+    "self_hosted": Plan(
+        "self_hosted",
+        360000,
+        10,
+        1800,
+        3072 * MB,
+        2400,
+        30720 * MB,
+        max_concurrent_cpu_ops=4,
+        max_export_resolution="2160p",
+        included_ai_credits=0,
+        unlimited_renders=True,
+        byok=True,
     ),
 }
 # Uploads are deleted when unfinished this long after creation, or ready this long after their check with no
@@ -183,19 +219,26 @@ def check_admission(
     *,
     requested_ms: int = 0,
     renders: bool = True,
+    bonus_render_seconds: int = 0,
 ) -> Decision:
     """Decide whether one more job may start under `plan`.
 
     Concurrency is checked before the monthly render-seconds budget. Denials
     carry a short user-facing reason and a retry hint: a fixed 30 s hint for
     concurrency, the seconds until the next period for an exhausted budget.
+    Active top-up `bonus_render_seconds` expand the monthly render-seconds cap.
     """
     _require_aware(now)
     if usage.jobs_running >= plan.max_concurrent_jobs:
         return Decision(allowed=False, reason="concurrency limit reached", retry_after_s=CONCURRENCY_RETRY_S)
-    if renders and (
-        usage.render_seconds_used >= plan.monthly_render_seconds
-        or charge(usage, requested_ms).render_seconds_used > plan.monthly_render_seconds
+    effective_render_seconds = plan.monthly_render_seconds + max(0, int(bonus_render_seconds))
+    if (
+        renders
+        and not plan.unlimited_renders
+        and (
+            usage.render_seconds_used >= effective_render_seconds
+            or charge(usage, requested_ms).render_seconds_used > effective_render_seconds
+        )
     ):
         reset = datetime.combine(next_period_start(usage.period_start, anchor_day), time.min, tzinfo=now.tzinfo)
         wait = ceil((reset - now).total_seconds())

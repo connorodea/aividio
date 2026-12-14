@@ -39,10 +39,24 @@ def test_plans_catalog():
             max_concurrent_cpu_ops=1,
             monthly_spend_cap_usd=None,
             max_export_resolution="1080p",
+            included_ai_credits=10,
+        ),
+        "creator": Plan(
+            "creator",
+            3600,
+            2,
+            180,
+            max_upload_bytes=512 * MB,
+            max_upload_seconds=300,
+            max_upload_storage_bytes=4096 * MB,
+            max_concurrent_cpu_ops=2,
+            monthly_spend_cap_usd=None,
+            max_export_resolution="1080p",
+            included_ai_credits=450,
         ),
         "pro": Plan(
             "pro",
-            6000,
+            12000,
             3,
             600,
             max_upload_bytes=1024 * MB,
@@ -51,10 +65,11 @@ def test_plans_catalog():
             max_concurrent_cpu_ops=2,
             monthly_spend_cap_usd=None,
             max_export_resolution="1440p",
+            included_ai_credits=1300,
         ),
         "business": Plan(
             "business",
-            60000,
+            36000,
             10,
             1800,
             max_upload_bytes=3072 * MB,
@@ -63,6 +78,22 @@ def test_plans_catalog():
             max_concurrent_cpu_ops=4,
             monthly_spend_cap_usd=None,
             max_export_resolution="2160p",
+            included_ai_credits=3200,
+        ),
+        "self_hosted": Plan(
+            "self_hosted",
+            360000,
+            10,
+            1800,
+            max_upload_bytes=3072 * MB,
+            max_upload_seconds=2400,
+            max_upload_storage_bytes=30720 * MB,
+            max_concurrent_cpu_ops=4,
+            monthly_spend_cap_usd=None,
+            max_export_resolution="2160p",
+            included_ai_credits=0,
+            unlimited_renders=True,
+            byok=True,
         ),
     }
 
@@ -130,7 +161,7 @@ def test_admission_allowed_within_limits():
 
 @pytest.mark.parametrize(
     "plan_name, render_seconds_used, jobs_running",
-    [("free", 299, 0), ("pro", 5999, 2), ("business", 59999, 9)],
+    [("free", 299, 0), ("creator", 3599, 1), ("pro", 11999, 2), ("business", 35999, 9)],
 )
 def test_admission_allowed_one_below_each_limit(plan_name, render_seconds_used, jobs_running):
     usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=render_seconds_used, jobs_running=jobs_running)
@@ -139,7 +170,7 @@ def test_admission_allowed_one_below_each_limit(plan_name, render_seconds_used, 
 
 @pytest.mark.parametrize(
     "plan_name, render_seconds_used, jobs_running",
-    [("free", 300, 1), ("pro", 6000, 3), ("business", 60000, 10)],
+    [("free", 300, 1), ("creator", 3600, 2), ("pro", 12000, 3), ("business", 36000, 10)],
 )
 def test_admission_denied_at_exact_limits(plan_name, render_seconds_used, jobs_running):
     usage = Usage(period_start=date(2025, 1, 31), render_seconds_used=render_seconds_used, jobs_running=jobs_running)
@@ -307,7 +338,7 @@ def test_bulk_rejection_caps_queue_depth_and_projected_spend():
     busy = Usage(period_start=date(2026, 10, 1), jobs_running=99)
     assert bulk_rejection(business, busy, 1) is None
     assert "queued jobs" in bulk_rejection(business, busy, 2)
-    spent = Usage(period_start=date(2026, 10, 1), render_seconds_used=59_950)
+    spent = Usage(period_start=date(2026, 10, 1), render_seconds_used=35_950)
     assert "monthly render quota" in bulk_rejection(business, spent, 1)
 
 

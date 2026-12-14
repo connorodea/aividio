@@ -123,7 +123,7 @@ class MediaLibraryQuotaError(MediaLibraryError):
 class MediaPlanLimit:
     """Plan-scoped size, duration, item-count, and total library byte limits."""
 
-    plan_name: Literal["free", "pro", "business"]
+    plan_name: Literal["free", "creator", "pro", "business", "self_hosted"]
     max_image_bytes: int
     max_logo_bytes: int
     max_clip_bytes: int
@@ -157,6 +157,17 @@ MEDIA_PLAN_LIMITS: Final[dict[str, MediaPlanLimit]] = {
         max_library_bytes=quotas.PLANS["free"].max_upload_storage_bytes,
         max_items=50,
     ),
+    "creator": MediaPlanLimit(
+        plan_name="creator",
+        max_image_bytes=30 * MB,
+        max_logo_bytes=15 * MB,
+        max_clip_bytes=quotas.PLANS["creator"].max_upload_bytes,
+        max_music_bytes=100 * MB,
+        max_clip_seconds=quotas.PLANS["creator"].max_upload_seconds,
+        max_music_seconds=300,
+        max_library_bytes=quotas.PLANS["creator"].max_upload_storage_bytes,
+        max_items=200,
+    ),
     "pro": MediaPlanLimit(
         plan_name="pro",
         max_image_bytes=50 * MB,
@@ -177,6 +188,17 @@ MEDIA_PLAN_LIMITS: Final[dict[str, MediaPlanLimit]] = {
         max_clip_seconds=quotas.PLANS["business"].max_upload_seconds,
         max_music_seconds=quotas.PLANS["business"].max_upload_seconds,
         max_library_bytes=quotas.PLANS["business"].max_upload_storage_bytes,
+        max_items=5000,
+    ),
+    "self_hosted": MediaPlanLimit(
+        plan_name="self_hosted",
+        max_image_bytes=100 * MB,
+        max_logo_bytes=50 * MB,
+        max_clip_bytes=quotas.PLANS["self_hosted"].max_upload_bytes,
+        max_music_bytes=ingest.MAX_AUDIO_BYTES,
+        max_clip_seconds=quotas.PLANS["self_hosted"].max_upload_seconds,
+        max_music_seconds=quotas.PLANS["self_hosted"].max_upload_seconds,
+        max_library_bytes=quotas.PLANS["self_hosted"].max_upload_storage_bytes,
         max_items=5000,
     ),
 }

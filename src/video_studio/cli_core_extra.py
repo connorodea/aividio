@@ -569,15 +569,33 @@ def _voicebox_test(args: argparse.Namespace) -> int:
 # ---------- billing (POST /v1/billing/checkout, POST /v1/billing/portal) ----------
 
 
+_CHECKOUT_PLAN_CHOICES = (
+    "creator",
+    "creator_annual",
+    "pro",
+    "pro_annual",
+    "business",
+    "business_annual",
+    "self_hosted",
+)
+
+
 def _billing_checkout(args: argparse.Namespace) -> int:
     from video_studio import cli
 
     plan = args.plan or args.plan_pos
     if not plan:
-        return _err("plan is required: pass pro or business (e.g. --plan pro)", 2)
-    if plan not in ("pro", "business"):
-        return _err("plan must be pro or business", 2)
-    res = cli._client().billing_checkout(plan)
+        return _err(
+            "plan is required: pass creator, pro, business, *_annual, or self_hosted (e.g. --plan pro)",
+            2,
+        )
+    if plan not in _CHECKOUT_PLAN_CHOICES:
+        return _err(f"plan must be one of {', '.join(_CHECKOUT_PLAN_CHOICES)}", 2)
+    interval = getattr(args, "interval", None)
+    if interval:
+        res = cli._client().billing_checkout_v2(plan, interval=interval)
+    else:
+        res = cli._client().billing_checkout(plan)
     url = res["url"]
     if args.json:
         _emit_json(res)
@@ -920,16 +938,32 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.set_defaults(func=_voicebox_test)
 
     # billing: checkout, portal
-    g_bill = cli.subcommands(sub, "billing", help="Stripe billing: checkout and customer portal URLs")
-    p = g_bill.add_parser("checkout", help="Create a Stripe checkout session URL for a paid plan")
-    p.add_argument("plan_pos", nargs="?", choices=("pro", "business"), metavar="PLAN", help="pro or business")
-    p.add_argument("--plan", choices=("pro", "business"), help="plan to subscribe to (pro or business)")
+    g_bill = cli.subcommands(sub, "billing", help="Polar/Stripe billing: checkout and customer portal URLs")
+    p = g_bill.add_parser("checkout", help="Create a Polar/Stripe checkout session URL for a paid plan or license")
+    p.add_argument(
+        "plan_pos",
+        nargs="?",
+        choices=_CHECKOUT_PLAN_CHOICES,
+        metavar="PLAN",
+        help="creator, pro, business, *_annual, or self_hosted",
+    )
+    p.add_argument(
+        "--plan",
+        choices=_CHECKOUT_PLAN_CHOICES,
+        help="plan to subscribe to (creator, pro, business, *_annual, or self_hosted)",
+    )
+    p.add_argument(
+        "--interval",
+        choices=("month", "year"),
+        default=None,
+        help="billing interval override (month or year)",
+    )
     p.add_argument("--open", action="store_true", help="open URL in browser (interactive TTY only)")
     p.add_argument("--no-input", action="store_true", help="never prompt or open a browser")
     p.add_argument("--json", action="store_true", help="print raw JSON")
     p.set_defaults(func=_billing_checkout)
 
-    p = g_bill.add_parser("portal", help="Create a Stripe customer billing portal URL")
+    p = g_bill.add_parser("portal", help="Create a Polar/Stripe customer billing portal URL")
     p.add_argument("--open", action="store_true", help="open URL in browser (interactive TTY only)")
     p.add_argument("--no-input", action="store_true", help="never prompt or open a browser")
     p.add_argument("--json", action="store_true", help="print raw JSON")

@@ -377,7 +377,7 @@ def provision_polar_account(
         except ValueError:
             norm_email = None
 
-    resolved_plan = plan if plan in ("pro", "business") else "pro"
+    resolved_plan = plan if plan in ("creator", "pro", "business", "self_hosted") else "pro"
     tenant: Tenant | None = None
     user: User | None = None
 

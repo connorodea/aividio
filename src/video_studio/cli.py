@@ -2374,6 +2374,7 @@ def _register_groups(sub: argparse._SubParsersAction) -> None:
         importlib.import_module(f"video_studio.cli_{name}").register(sub)
     importlib.import_module("video_studio.cli_output").register(sub)
     importlib.import_module("video_studio.cli_core_extra").register(sub)
+    importlib.import_module("video_studio.cli_billing").register(sub)
     importlib.import_module("video_studio.cli_clip_sourcing").register(sub)
     importlib.import_module("video_studio.cli_custom_templates").register(sub)
     importlib.import_module("video_studio.cli_style_from_url").register(sub)
@@ -3076,7 +3077,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("create-tenant", help="[server] Create a tenant and print its API key once")
     p.add_argument("name")
-    p.add_argument("--plan", default="free", choices=["free", "pro", "business"])
+    p.add_argument("--plan", default="free", choices=["free", "creator", "pro", "business", "self_hosted"])
     p.set_defaults(func=_create_tenant)
 
     p = sub.add_parser("create-key", help="[server] Issue a new API key for a tenant and print it once")

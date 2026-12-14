@@ -2,7 +2,7 @@
 
 # Video Studio CLI Reference
 
-Auto-generated reference for all **764** `video-studio` commands.
+Auto-generated reference for all **766** `video-studio` commands.
 For live machine-readable discovery, run `video-studio commands --json`.
 To regenerate this file after changing any CLI parser, run `video-studio commands --markdown --write`.
 
@@ -57,7 +57,7 @@ Global flags work both before and after any subcommand.
 | [`avatars`](#avatars) | 17 | Talking AI avatar presenters: stock, providers, custom, scenes, render, disclosure, download |
 | [`batch`](#batch) | 1 | Render one video per line of a text file, with a live table |
 | [`batches`](#batches) | 1 | Inspect batch campaigns |
-| [`billing`](#billing) | 4 | Subscription status, plans, Stripe checkout and billing portal |
+| [`billing`](#billing) | 6 | Plans, usage, credit top-ups, Polar/Stripe checkout and billing portal |
 | [`brand-kits`](#brand-kits) | 10 | Manage tenant brand kits: logo watermarks, caption colors/fonts, and intro/outro clips |
 | [`broll`](#broll) | 4 | Auto B-roll for uploaded footage: layouts, dry-run plan, compose job, and timeline provenance manifest |
 | [`budget`](#budget) | 4 | Inspect persistent provider budget reservations and reconcile unknown outcomes |
@@ -1388,11 +1388,11 @@ video-studio batches show <batch-id> --json
 
 ## billing
 
-Subscription status, plans, Stripe checkout and billing portal
+Plans, usage, credit top-ups, Polar/Stripe checkout and billing portal
 
 ### `video-studio billing checkout`
 
-Create a Stripe checkout session URL for a paid plan
+Create a Polar/Stripe checkout session URL for a paid plan or license
 
 ```bash
 video-studio billing checkout --json
@@ -1400,13 +1400,14 @@ video-studio billing checkout --json
 
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `PLAN` | `string` | no | — | `pro`, `business` | pro or business |
-| `--plan` | `string` | no | — | `pro`, `business` | plan to subscribe to (pro or business) |
+| `PLAN` | `string` | no | — | `creator`, `creator_annual`, `pro`, `pro_annual`, `business`, `business_annual`, `self_hosted` | creator, pro, business, *_annual, or self_hosted |
+| `--plan` | `string` | no | — | `creator`, `creator_annual`, `pro`, `pro_annual`, `business`, `business_annual`, `self_hosted` | plan to subscribe to (creator, pro, business, *_annual, or self_hosted) |
+| `--interval` | `string` | no | — | `month`, `year` | billing interval override (month or year) |
 | `--open` | `boolean` | no | `false` | — | open URL in browser (interactive TTY only) |
 
 ### `video-studio billing plans`
 
-List available subscription plans
+List hosted plans (monthly + annual), top-up packs, and self-hosted license
 
 ```bash
 video-studio billing plans --json
@@ -1414,11 +1415,13 @@ video-studio billing plans --json
 
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
-| `--url` | `string` | no | — | — | API base URL |
+| `--kind` | `string` | no | — | `subscription`, `topup`, `license` | Filter catalog by item kind |
+| `--interval` | `string` | no | — | `month`, `year`, `one_time` | Filter catalog by billing interval |
+| `--url` | `string` | no | — | — | API base URL (works unauthenticated) |
 
 ### `video-studio billing portal`
 
-Create a Stripe customer billing portal URL
+Create a Polar/Stripe customer billing portal URL
 
 ```bash
 video-studio billing portal --json
@@ -1437,6 +1440,34 @@ video-studio billing status --json
 ```
 
 No command-specific arguments.
+
+### `video-studio billing topup`
+
+Create a one-time Polar checkout URL for a credit top-up pack (topup_s, topup_m, topup_l)
+
+```bash
+video-studio billing topup --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `PACK` | `string` | no | — | `topup_s`, `topup_m`, `topup_l`, `s`, `m`, `l`, `starter`, `studio`, `agency` | topup_s (s), topup_m (m), or topup_l (l) |
+| `--pack` | `string` | no | — | `topup_s`, `topup_m`, `topup_l`, `s`, `m`, `l`, `starter`, `studio`, `agency` | Top-up credit pack (topup_s, topup_m, topup_l) |
+| `--open` | `boolean` | no | `false` | — | Open checkout URL in browser (interactive TTY only) |
+| `--yes`, `-y` | `boolean` | no | `false` | — | Non-interactive mode; never prompt or open browser |
+
+### `video-studio billing usage`
+
+Show render minutes, AI credits, active top-up balances, and credit ledger
+
+```bash
+video-studio billing usage --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `--month` | `string` | no | — | — | UTC month YYYY-MM (default: current month) |
+| `--ledger-limit` | `integer` | no | `20` | — | Maximum top-up ledger rows (1-100) |
 
 
 ## brand-kits
@@ -2865,7 +2896,7 @@ video-studio create-tenant my-item --json
 | Argument | Type | Required | Default | Choices | Help |
 |---|---|---|---|---|---|
 | `name` | `string` | yes | — | — | — |
-| `--plan` | `string` | no | `free` | `free`, `pro`, `business` | — |
+| `--plan` | `string` | no | `free` | `free`, `creator`, `pro`, `business`, `self_hosted` | — |
 
 
 ## creative
@@ -3682,6 +3713,7 @@ video-studio director run <brief> --json
 | `--provider` | `string` | no | — | — | Preferred media provider (fal, higgsfield, gemini, colab); repeatable |
 | `--voice-model` | `string` | no | `fal-ai/gemini-tts:gemini-2.5-pro-tts` | — | — |
 | `--voice` | `string` | no | `Charon` | — | Stock synthetic voice id (no marketplace clones) |
+| `--music` | `string` | no | `auto` | `auto`, `fal`, `cc0`, `off` | Act music bed mode: auto (fal elevenlabs/music with CC0 fallback), fal, cc0, or off |
 | `--max-review-passes` | `integer` | no | `3` | — | — |
 | `--research-confirmed` | `boolean` | no | `false` | — | — |
 | `--allow-colab` | `boolean` | no | `false` | — | Owner-only Colab GPU backend |
