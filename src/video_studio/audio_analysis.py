@@ -408,7 +408,9 @@ def segment_by_transcript(
         end_s = grp[-1]["end"]
         wps, energy = _estimate_pacing_energy(len(grp), end_s - start_s)
         terms = _extract_key_terms(text)
-        topic = " ".join(terms[:3]).title() if terms else f"Section {idx}"
+        cleaned_text = " ".join(text.split())
+        fallback_topic = cleaned_text if len(cleaned_text) <= 48 else " ".join(cleaned_text.split()[:6])
+        topic = " ".join(terms[:3]).title() if terms else fallback_topic
         segments.append(
             AudioSegmentPlan(
                 segment_index=idx,
@@ -438,15 +440,23 @@ def plan_segment_visuals(
         out: list[SegmentVisualPlan] = []
         for idx, item in enumerate(raw_plan):
             seg = segments[min(idx, len(segments) - 1)]
+            cleaned_text = " ".join(seg.text.split())
+            raw_topic = " ".join((seg.topic or "").split())
+            if re.fullmatch(r"section[_ ]+\d+", raw_topic, flags=re.IGNORECASE):
+                raw_topic = ""
+            fallback_heading = raw_topic or (
+                cleaned_text if len(cleaned_text) <= 48 else " ".join(cleaned_text.split()[:6])
+            )
+            fallback_query = search_term(cleaned_text, fallback_heading) if (cleaned_text or fallback_heading) else ""
             out.append(
                 SegmentVisualPlan(
                     section_number=int(item.get("section_number", seg.segment_index)),
-                    heading=str(item.get("heading") or seg.topic or f"Section {seg.segment_index}"),
+                    heading=str(item.get("heading") or fallback_heading),
                     start_seconds=seg.start_seconds,
                     end_seconds=seg.end_seconds,
                     duration_seconds=seg.duration_seconds,
                     visual_type=str(item.get("visual_type") or "stock_video"),
-                    search_query=str(item.get("search_query") or search_term(seg.text, seg.topic)),
+                    search_query=str(item.get("search_query") or fallback_query),
                     ai_image_prompt=str(item.get("ai_image_prompt") or ""),
                     mood=str(item.get("mood") or seg.energy_level),
                     energy_level=seg.energy_level,
@@ -461,15 +471,19 @@ def plan_segment_visuals(
     plans: list[SegmentVisualPlan] = []
     for idx, seg in enumerate(segments):
         vtype = visual_cycle[idx % len(visual_cycle)]
-        query = search_term(seg.text, seg.topic or f"section {seg.segment_index}")
+        cleaned_text = " ".join(seg.text.split())
+        raw_topic = " ".join((seg.topic or "").split())
+        if re.fullmatch(r"section[_ ]+\d+", raw_topic, flags=re.IGNORECASE):
+            raw_topic = ""
+        heading = raw_topic or (cleaned_text if len(cleaned_text) <= 48 else " ".join(cleaned_text.split()[:6]))
+        query = search_term(cleaned_text, heading) if (cleaned_text or heading) else ""
         mood = mood_by_energy.get(seg.energy_level, "clear informative")
         ai_prompt = (
             f"Cinematic editorial illustration of {query}, {mood} lighting, clean composition"
-            if vtype == "ai_image"
+            if (vtype == "ai_image" and query)
             else ""
         )
         has_number = bool(re.search(r"\b\d+(?:\.\d+)?%?\b", seg.text))
-        cleaned_text = " ".join(seg.text.split())
         if has_number and cleaned_text:
             # Preserve the project's actual words (never substitute synthetic "Section N" labels).
             overlay = cleaned_text if len(cleaned_text) <= 48 else " ".join(cleaned_text.split()[:6])
@@ -479,7 +493,7 @@ def plan_segment_visuals(
         plans.append(
             SegmentVisualPlan(
                 section_number=seg.segment_index,
-                heading=seg.topic or f"Section {seg.segment_index}",
+                heading=heading,
                 start_seconds=seg.start_seconds,
                 end_seconds=seg.end_seconds,
                 duration_seconds=seg.duration_seconds,

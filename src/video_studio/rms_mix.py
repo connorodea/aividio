@@ -14,6 +14,7 @@ import os
 import subprocess
 import tempfile
 import wave
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,16 @@ DEFAULT_MAX_SCALE = 2.0
 
 class RmsMixError(RuntimeError):
     """Raised when RMS audio mixing inputs or FFmpeg conversions fail."""
+
+
+@dataclass(frozen=True)
+class SpeechClipMixInput:
+    """One timeline speech clip participating in RMS-relative music level calculation."""
+
+    path: Path
+    start_ms: int = 0
+    duration_ms: int | None = None
+    gain_db: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -183,6 +194,205 @@ def _read_pcm_16(wav_path: Path) -> tuple[wave._wave_params, array.array]:
     samples = array.array("h")
     samples.frombytes(raw)
     return params, samples
+
+
+def _decode_music_window_to_pcm_wav(
+    src: Path,
+    dest: Path,
+    *,
+    sample_rate: int,
+    channels: int,
+    offset_ms: int = 0,
+    duration_ms: int | None = None,
+    loop_music: bool = False,
+    timeout_s: int = 120,
+) -> Path:
+    in_args: list[str] = []
+    if loop_music:
+        in_args.extend(["-stream_loop", "-1"])
+    if offset_ms > 0:
+        in_args.extend(["-ss", f"{offset_ms / 1000:.3f}"])
+    if duration_ms is not None and duration_ms > 0:
+        in_args.extend(["-t", f"{duration_ms / 1000:.3f}"])
+    cmd = [
+        _ffmpeg(),
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        "-protocol_whitelist",
+        "file",
+        *in_args,
+        "-i",
+        str(src),
+        "-vn",
+        "-sn",
+        "-dn",
+        "-ar",
+        str(sample_rate),
+        "-ac",
+        str(channels),
+        "-c:a",
+        "pcm_s16le",
+        "-f",
+        "wav",
+        str(dest),
+    ]
+    try:
+        proc = run_bounded(cmd, timeout=timeout_s)
+    except (subprocess.TimeoutExpired, OutputLimitExceeded, OSError) as exc:
+        raise RmsMixError(f"failed decoding {src.name} to PCM WAV: {exc}") from exc
+    if proc.returncode != 0 or not dest.is_file() or dest.stat().st_size <= 44:
+        tail = proc.stderr.decode(errors="replace").strip()[-300:]
+        raise RmsMixError(f"ffmpeg decode failed for {src.name}: {tail}")
+    return dest
+
+
+def _mix_speech_clips_to_pcm_wav(
+    clips: Sequence[SpeechClipMixInput],
+    dest: Path,
+    *,
+    sample_rate: int,
+    channels: int,
+    timeline_duration_ms: int | None = None,
+    timeout_s: int = 120,
+) -> Path:
+    cl_layout = "mono" if channels == 1 else "stereo"
+    in_args: list[str] = []
+    filters: list[str] = []
+    labels: list[str] = []
+    for idx, clip in enumerate(clips):
+        in_args.extend(["-i", str(clip.path)])
+        parts = [f"aresample={sample_rate}", f"aformat=channel_layouts={cl_layout}"]
+        if clip.duration_ms is not None and clip.duration_ms > 0:
+            parts.append(f"atrim=0:{clip.duration_ms / 1000:.3f}")
+        if clip.start_ms > 0:
+            delay_arg = f"{clip.start_ms}" if channels == 1 else f"{clip.start_ms}|{clip.start_ms}"
+            parts.append(f"adelay={delay_arg}")
+        parts.append(f"volume={clip.gain_db}dB")
+        filters.append(f"[{idx}:a]{','.join(parts)}[a{idx}]")
+        labels.append(f"[a{idx}]")
+
+    if len(labels) > 1:
+        mix_expr = f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0"
+    else:
+        mix_expr = f"{labels[0]}anull"
+    if timeline_duration_ms is not None and timeline_duration_ms > 0:
+        mix_expr = f"{mix_expr},atrim=0:{timeline_duration_ms / 1000:.3f}"
+    filters.append(f"{mix_expr}[speech]")
+
+    cmd = [
+        _ffmpeg(),
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        "-protocol_whitelist",
+        "file",
+        *in_args,
+        "-filter_complex",
+        ";".join(filters),
+        "-map",
+        "[speech]",
+        "-ar",
+        str(sample_rate),
+        "-ac",
+        str(channels),
+        "-c:a",
+        "pcm_s16le",
+        "-f",
+        "wav",
+        str(dest),
+    ]
+    try:
+        proc = run_bounded(cmd, timeout=timeout_s)
+    except (subprocess.TimeoutExpired, OutputLimitExceeded, OSError) as exc:
+        raise RmsMixError(f"failed mixing speech clips for RMS measurement: {exc}") from exc
+    if proc.returncode != 0 or not dest.is_file() or dest.stat().st_size <= 44:
+        tail = proc.stderr.decode(errors="replace").strip()[-300:]
+        raise RmsMixError(f"ffmpeg speech mix decode failed: {tail}")
+    return dest
+
+
+def compute_timeline_relative_music_gain_db(
+    speech_clips: Sequence[SpeechClipMixInput],
+    music_path: Path,
+    *,
+    relative_db: float | None = None,
+    music_ratio: float | None = None,
+    music_offset_ms: int = 0,
+    timeline_duration_ms: int | None = None,
+    loop_music: bool = False,
+    sample_rate: int = DEFAULT_SAMPLE_RATE,
+    channels: int = 1,
+    silence_threshold: int = DEFAULT_SILENCE_THRESHOLD,
+    analysis_window_s: float = DEFAULT_ANALYSIS_WINDOW_S,
+    max_scale: float = DEFAULT_MAX_SCALE,
+    allowed_root: Path | None = None,
+) -> float:
+    """Measure rendered speech mix (all clips with start/duration/gain_db) vs selected music window."""
+    if music_ratio is not None and relative_db is not None:
+        raise ValueError("specify either music_ratio or relative_db, not both")
+    if relative_db is not None:
+        target_ratio = ratio_from_db(relative_db)
+    elif music_ratio is not None:
+        target_ratio = float(music_ratio)
+    else:
+        target_ratio = DEFAULT_MUSIC_RATIO
+    if not math.isfinite(target_ratio) or target_ratio <= 0.0 or target_ratio > 2.0:
+        raise ValueError("target music ratio must be in (0.0, 2.0]")
+
+    try:
+        music_src = require_regular_file(music_path, allowed_root=allowed_root, label="music file")
+        checked_clips = [
+            SpeechClipMixInput(
+                path=require_regular_file(clip.path, allowed_root=allowed_root, label="voiceover file"),
+                start_ms=max(0, int(clip.start_ms)),
+                duration_ms=int(clip.duration_ms) if clip.duration_ms is not None else None,
+                gain_db=float(clip.gain_db),
+            )
+            for clip in speech_clips
+        ]
+    except PathGuardError as exc:
+        raise RmsMixError(str(exc)) from exc
+
+    window_samples = int(round(max(1.0, analysis_window_s) * sample_rate * channels))
+    with tempfile.TemporaryDirectory(prefix="vs-rms-tl-gain-") as scratch:
+        scratch_dir = Path(scratch)
+        mu_wav = _decode_music_window_to_pcm_wav(
+            music_src,
+            scratch_dir / "music.wav",
+            sample_rate=sample_rate,
+            channels=channels,
+            offset_ms=max(0, int(music_offset_ms)),
+            duration_ms=timeline_duration_ms,
+            loop_music=loop_music,
+        )
+        _mu_params, mu_samples = _read_pcm_16(mu_wav)
+        if not mu_samples:
+            raise RmsMixError("music audio contains no samples")
+        music_rms = measure_rms(mu_samples, max_samples=window_samples)
+
+        voice_rms = 0.0
+        if checked_clips:
+            vo_wav = _mix_speech_clips_to_pcm_wav(
+                checked_clips,
+                scratch_dir / "speech.wav",
+                sample_rate=sample_rate,
+                channels=channels,
+                timeline_duration_ms=timeline_duration_ms,
+            )
+            _vo_params, vo_samples = _read_pcm_16(vo_wav)
+            if vo_samples:
+                voice_rms = measure_active_rms(
+                    vo_samples, silence_threshold=silence_threshold, max_samples=window_samples
+                )
+                if voice_rms <= 0.0:
+                    voice_rms = measure_active_rms(vo_samples, silence_threshold=0, max_samples=window_samples)
+
+    if music_rms > 0.0 and voice_rms > 0.0:
+        music_scale = min(max_scale, (voice_rms * target_ratio) / music_rms)
+    else:
+        music_scale = target_ratio
+    return round(20.0 * math.log10(max(1e-6, music_scale)), 3)
 
 
 def compute_relative_music_gain_db(

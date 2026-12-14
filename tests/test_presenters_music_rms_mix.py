@@ -422,3 +422,109 @@ def test_f20_render_graph_uses_relative_rms_gain_loops_short_music_and_handles_s
     # In the silent-voice render, the short 0.5s music track must still be audible between 1.0s and 2.0s (looped!).
     assert rms_silent > 100.0
     assert rms_silent_tail > 100.0
+
+
+def test_f20_render_graph_honors_audio_clip_gain_db_and_multi_clip_mix(tmp_path: Path):
+    """Finding #20: relative_rms_db must measure the actual rendered speech mix (including gain_db & multiple clips)."""
+    import array
+    import hashlib
+    import subprocess
+
+    from video_studio.render import _ffmpeg, render
+    from video_studio.timeline import Asset, AudioClip, EffectAsset, Effects, MusicFx, Provenance, Timeline, VisualClip
+
+    def _sha(p: Path) -> str:
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+
+    def _measure_achieved_db(voice_gain_db: float, tag: str) -> float:
+        job = tmp_path / f"job_{tag}"
+        job.mkdir(parents=True, exist_ok=True)
+        bg = _make_png(job / "bg.png", size=(360, 640))
+        vo = _make_sine_wav(job / "v.wav", freq=440.0, amplitude=11000, duration_s=3.0)
+        mu = _make_sine_wav(job / "m.wav", freq=220.0, amplitude=12000, duration_s=0.5)
+        prov = Provenance(source="test", license="CC0")
+        tl = Timeline(
+            width=360,
+            height=640,
+            fps=15,
+            duration_ms=3000,
+            assets=[
+                Asset(id="v", kind="image", path="bg.png", sha256=_sha(bg), provenance=prov),
+                Asset(id="a", kind="audio", path="v.wav", sha256=_sha(vo), provenance=prov),
+            ],
+            items=[
+                VisualClip(asset_id="v", start_ms=0, duration_ms=3000, motion="none"),
+                AudioClip(asset_id="a", start_ms=0, duration_ms=3000, gain_db=voice_gain_db),
+            ],
+            effects=Effects(
+                seed=f"rms-gain-{tag}",
+                assets=[EffectAsset(id="m", kind="music", path="m.wav", sha256=_sha(mu), provenance=prov)],
+                music=MusicFx(asset_id="m", offset_ms=0, duck=False, relative_rms_db=-20.0),
+            ),
+        )
+        out = render(tl, job, job / "work", job / "out.mp4", effects_root=job)
+        raw = subprocess.check_output(
+            [_ffmpeg(), "-v", "error", "-i", str(out), "-ac", "1", "-ar", "24000", "-f", "s16le", "pipe:1"]
+        )
+        # Analyze steady-state 0.8s..1.3s (after 0.6s music fade-in, before 1.5s fade-out).
+        buf = array.array("h", raw)[19200:31200]
+
+        def _tone_amp(freq: float) -> float:
+            k = 2.0 * math.pi * freq / 24000.0
+            re_sum = sum(x * math.cos(i * k) for i, x in enumerate(buf))
+            im_sum = sum(x * math.sin(i * k) for i, x in enumerate(buf))
+            return math.hypot(re_sum, im_sum) * 2.0 / len(buf)
+
+        return 20.0 * math.log10(_tone_amp(220.0) / _tone_amp(440.0))
+
+    assert _measure_achieved_db(0.0, "g0") == pytest.approx(-20.0, abs=1.0)
+    assert _measure_achieved_db(-12.0, "g12") == pytest.approx(-20.0, abs=1.0)
+
+    # Also verify multi-clip timeline where a second clip carries speech after a quiet first clip.
+    job_multi = tmp_path / "job_multi"
+    job_multi.mkdir(parents=True, exist_ok=True)
+    bg = _make_png(job_multi / "bg.png", size=(360, 640))
+    quiet_intro = _make_sine_wav(job_multi / "intro.wav", freq=440.0, amplitude=0, duration_s=1.0)
+    main_speech = _make_sine_wav(job_multi / "main.wav", freq=440.0, amplitude=11000, duration_s=2.0)
+    mu = _make_sine_wav(job_multi / "m.wav", freq=220.0, amplitude=12000, duration_s=0.5)
+    prov = Provenance(source="test", license="CC0")
+    tl_multi = Timeline(
+        width=360,
+        height=640,
+        fps=15,
+        duration_ms=3000,
+        assets=[
+            Asset(id="v", kind="image", path="bg.png", sha256=_sha(bg), provenance=prov),
+            Asset(id="a0", kind="audio", path="intro.wav", sha256=_sha(quiet_intro), provenance=prov),
+            Asset(id="a1", kind="audio", path="main.wav", sha256=_sha(main_speech), provenance=prov),
+        ],
+        items=[
+            VisualClip(asset_id="v", start_ms=0, duration_ms=3000, motion="none"),
+            AudioClip(asset_id="a0", start_ms=0, duration_ms=1000, gain_db=0.0),
+            AudioClip(asset_id="a1", start_ms=1000, duration_ms=2000, gain_db=-6.0),
+        ],
+        effects=Effects(
+            seed="rms-multi",
+            assets=[EffectAsset(id="m", kind="music", path="m.wav", sha256=_sha(mu), provenance=prov)],
+            music=MusicFx(asset_id="m", offset_ms=0, duck=False, relative_rms_db=-20.0),
+        ),
+    )
+    out_multi = render(tl_multi, job_multi, job_multi / "work", job_multi / "out.mp4", effects_root=job_multi)
+    raw_multi = subprocess.check_output(
+        [_ffmpeg(), "-v", "error", "-i", str(out_multi), "-ac", "1", "-ar", "24000", "-f", "s16le", "pipe:1"]
+    )
+    # Sample 1.05s..1.45s (during a1 speech, before 1.5s music fade-out).
+    buf_m = array.array("h", raw_multi)[25200:34800]
+
+    def _amp_m(freq: float) -> float:
+        k = 2.0 * math.pi * freq / 24000.0
+        return (
+            math.hypot(
+                sum(x * math.cos(i * k) for i, x in enumerate(buf_m)),
+                sum(x * math.sin(i * k) for i, x in enumerate(buf_m)),
+            )
+            * 2.0
+            / len(buf_m)
+        )
+
+    assert 20.0 * math.log10(_amp_m(220.0) / _amp_m(440.0)) == pytest.approx(-20.0, abs=1.0)

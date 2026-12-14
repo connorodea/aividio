@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import subprocess
 import tempfile
 from collections.abc import Sequence
@@ -74,9 +75,10 @@ class ExpandedShot:
     source_kind: str  # "stock_video" | "animated_still"
     query: str
     provenance: Provenance
+    shot_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "path": str(self.path),
             "section_index": self.section_index,
             "shot_index": self.shot_index,
@@ -84,6 +86,9 @@ class ExpandedShot:
             "query": self.query,
             "provenance": self.provenance.model_dump(mode="json"),
         }
+        if self.shot_id is not None:
+            payload["shot_id"] = self.shot_id
+        return payload
 
 
 @dataclass(frozen=True)
@@ -399,6 +404,17 @@ def expand_section_shots(
     )
 
 
+def _section_index_for_shot(shot: Any) -> int:
+    explicit = getattr(shot, "section_index", None)
+    if isinstance(explicit, int) and explicit >= 0:
+        return explicit
+    shot_id = str(getattr(shot, "id", "") or "")
+    match = re.search(r"(\d+)$", shot_id)
+    if match:
+        return int(match.group(1))
+    return 0
+
+
 def expand_director_shot(
     ctx: Any,
     shot: Any,
@@ -419,16 +435,36 @@ def expand_director_shot(
     errors: list[str] = list(notes)
     out_dir = Path(work_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    section_idx = _section_index_for_shot(shot)
+    shot_id = str(getattr(shot, "id", "") or "") or None
+    stock_fetcher = getattr(getattr(ctx, "deps", None), "stock", None)
+    media_dir = Path(ctx.job_dir) / "media"
+
     for idx, cand in enumerate(cands):
-        raw_path = cand.path or cand.thumb
-        if not raw_path:
+        raw_path: Path | None = None
+        if getattr(cand, "path", None):
+            p = Path(cand.path)
+            raw_path = p if p.is_absolute() else Path(ctx.job_dir) / p
+        elif getattr(cand, "url", None):
+            if stock_fetcher is None:
+                errors.append(
+                    f"candidate {cand.id!r} ({cand.kind}) has no local media path "
+                    f"and no stock fetcher to download {cand.url!r}"
+                )
+                continue
+            try:
+                fetched = Path(stock_fetcher.fetch(cand, media_dir))
+                raw_path = fetched if fetched.is_absolute() else Path(ctx.job_dir) / fetched
+            except (ProviderError, RuntimeError, OSError) as exc:
+                errors.append(f"stock download failed for {cand.id!r}: {exc}")
+                continue
+        else:
+            errors.append(f"candidate {cand.id!r} ({cand.kind}) has neither local media path nor download url")
             continue
-        full = Path(raw_path)
-        if not full.is_absolute():
-            full = Path(ctx.job_dir) / full
+
         try:
             checked = require_regular_file(
-                full, allowed_root=ctx.job_dir, max_bytes=DEFAULT_MAX_FILE_BYTES, label="director candidate"
+                raw_path, allowed_root=ctx.job_dir, max_bytes=DEFAULT_MAX_FILE_BYTES, label="director candidate"
             )
         except PathGuardError as exc:
             errors.append(str(exc))
@@ -449,15 +485,16 @@ def expand_director_shot(
         clips.append(
             ExpandedShot(
                 path=dest,
-                section_index=idx,
+                section_index=section_idx,
                 shot_index=idx,
                 source_kind=source_kind,
                 query=shot.query,
                 provenance=Provenance(source=cand.source, license=cand.license, url=cand.page, author=cand.author),
+                shot_id=shot_id,
             )
         )
     return SectionExpansionResult(
-        section_index=0,
+        section_index=section_idx,
         topic=shot.query,
         stock_clips=tuple(c for c in clips if c.source_kind == "stock_video"),
         animated_still_clips=tuple(c for c in clips if c.source_kind == "animated_still"),

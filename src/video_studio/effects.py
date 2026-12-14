@@ -614,8 +614,8 @@ def _music_duration_ms(asset: EffectAsset, file_path: Path) -> int | None:
             rate = wf.getframerate()
             if rate > 0:
                 return round(wf.getnframes() * 1000 / rate)
-    except Exception:
-        pass
+    except (OSError, wave.Error, EOFError) as exc:
+        log.debug("wav duration probe skipped for %s: %s", file_path.name, exc)
     try:
         from video_studio.render import probe
 
@@ -623,8 +623,8 @@ def _music_duration_ms(asset: EffectAsset, file_path: Path) -> int | None:
         dur = float((info.get("format") or {}).get("duration") or 0.0)
         if dur > 0:
             return round(dur * 1000)
-    except Exception:
-        pass
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError) as exc:
+        log.debug("ffprobe duration probe failed for %s: %s", file_path.name, exc)
     return None
 
 
@@ -669,27 +669,42 @@ def audio_graph(
         )
         effective_gain_db = music.gain_db
         if music.relative_rms_db is not None:
-            from video_studio.rms_mix import RmsMixError, compute_relative_music_gain_db
+            from video_studio.rms_mix import (
+                RmsMixError,
+                SpeechClipMixInput,
+                compute_timeline_relative_music_gain_db,
+            )
             from video_studio.timeline import AudioClip
 
-            speech_path: Path | None = None
-            audio_clips = [c for c in tl.items if isinstance(c, AudioClip)]
-            if audio_clips:
-                asset_by_id = {a.id: a for a in tl.assets}
-                first_asset = asset_by_id.get(audio_clips[0].asset_id)
-                if first_asset is not None:
-                    cand = Path(first_asset.path)
-                    if not cand.is_absolute():
-                        base_dir = fallback_root if fallback_root is not None else root
-                        if base_dir is not None:
-                            cand = base_dir / cand
-                    if cand.is_file() and not cand.is_symlink():
-                        speech_path = cand
+            asset_by_id = {a.id: a for a in tl.assets}
+            base_dir = fallback_root if fallback_root is not None else root
+            speech_inputs: list[SpeechClipMixInput] = []
+            for clip in tl.items:
+                if not isinstance(clip, AudioClip):
+                    continue
+                asset = asset_by_id.get(clip.asset_id)
+                if asset is None:
+                    continue
+                cand = Path(asset.path)
+                if not cand.is_absolute() and base_dir is not None:
+                    cand = base_dir / cand
+                if cand.is_file() and not cand.is_symlink():
+                    speech_inputs.append(
+                        SpeechClipMixInput(
+                            path=cand,
+                            start_ms=clip.start_ms,
+                            duration_ms=clip.duration_ms,
+                            gain_db=clip.gain_db,
+                        )
+                    )
             try:
-                effective_gain_db = compute_relative_music_gain_db(
-                    speech_path,
+                effective_gain_db = compute_timeline_relative_music_gain_db(
+                    speech_inputs,
                     Path(path),
                     relative_db=music.relative_rms_db,
+                    music_offset_ms=music.offset_ms,
+                    timeline_duration_ms=tl.duration_ms,
+                    loop_music=bool(loop_args),
                 )
             except RmsMixError:
                 effective_gain_db = music.relative_rms_db

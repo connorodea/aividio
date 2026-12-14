@@ -214,11 +214,32 @@ def test_f18_audio_analysis_transcribes_file_only_and_preserves_overlay_words(tm
     from video_studio.audio_analysis import analyze_audio_export, plan_segment_visuals, segment_by_transcript
     from video_studio.cli import main as cli_main
 
-    # 1. "Up 45%" must preserve actual words, never emit synthetic "Section 1".
+    # 1. "Up 45%" must preserve actual words across topic, heading, search_query, and text_overlay
+    #    (Finding #21: never emit synthetic "Section 1" / "section 1").
     segs = segment_by_transcript([{"word": "Up", "start": 0.0, "end": 0.2}, {"word": "45%", "start": 0.25, "end": 0.6}])
+    assert segs[0].topic == "Up 45%"
     plans = plan_segment_visuals(segs)
+    assert plans[0].heading == "Up 45%"
+    assert plans[0].search_query == "Up 45%"
     assert plans[0].text_overlay == "Up 45%"
+    assert "Section" not in plans[0].heading
+    assert "section" not in plans[0].search_query.lower()
     assert "Section" not in plans[0].text_overlay
+
+    # Blank / silence-only segment must not invent synthetic "Section N" heading, search_query, or ai_image_prompt.
+    from video_studio.audio_analysis import AudioSegmentPlan
+
+    blank_plans = plan_segment_visuals(
+        [
+            AudioSegmentPlan(segment_index=1, start_seconds=0.0, end_seconds=1.0, topic="section_1", text=""),
+            AudioSegmentPlan(segment_index=2, start_seconds=1.0, end_seconds=2.0, topic="", text=""),
+            AudioSegmentPlan(segment_index=3, start_seconds=2.0, end_seconds=3.0, topic="Section 3", text=""),
+        ]
+    )
+    for bp in blank_plans:
+        assert bp.heading == ""
+        assert bp.search_query == ""
+        assert bp.ai_image_prompt == ""
 
     # 2. File-only analyze_audio_export calls voiceover.whisper_transcribe and exports 3 JSON files.
     wav = _make_gapped_wav(tmp_path / "narration.wav")
@@ -329,3 +350,103 @@ def test_f21_expand_shots_dedupes_by_digest_across_sections_and_probes_frames(tm
         assert int(vstream["width"]) == 320 and int(vstream["height"]) == 180
         assert vstream["codec_name"] == "h264"
         assert float(info["format"]["duration"]) >= 0.5
+
+
+def test_f19_expand_director_shot_downloads_real_video_never_thumb_and_preserves_section_index(
+    tmp_path: Path, monkeypatch
+):
+    """Finding #19: expand_director_shot must fetch real stock video (never thumb JPEG) and preserve shot section."""
+    from types import SimpleNamespace
+
+    from video_studio.director.expand_shots import expand_director_shot
+    from video_studio.director.models import Candidate
+    from video_studio.render import probe
+
+    job_dir = tmp_path / "job"
+    job_dir.mkdir(parents=True, exist_ok=True)
+    thumb = job_dir / "preview.jpg"
+    Image.new("RGB", (360, 640), (0, 140, 90)).save(thumb, format="JPEG")
+
+    cand = Candidate(
+        id="pexels-v1",
+        source="pexels_video",
+        kind="video",
+        thumb="preview.jpg",
+        url="https://example.org/clip.mp4",
+        duration_s=5.0,
+        license="test",
+    )
+    monkeypatch.setattr("video_studio.director.media.candidates_for", lambda *args, **kwargs: [cand])
+
+    # 1. Without a stock fetcher to download cand.url, it must NOT silently turn preview.jpg into a 1-frame MP4.
+    ctx_no_fetcher = SimpleNamespace(job_dir=job_dir, template=SimpleNamespace(canvas=(360, 640)))
+    res_missing = expand_director_shot(
+        ctx_no_fetcher, SimpleNamespace(id="s4", query="the sea"), None, tmp_path / "out_missing", duration_s=4.0
+    )
+    assert res_missing.section_index == 4
+    assert res_missing.all_clips == ()
+    assert any("no stock fetcher" in e for e in res_missing.skipped_errors)
+
+    # 2. With ctx.deps.stock.fetch downloading the real video clip, it produces a real multi-frame 4.0s MP4.
+    src_video = _make_test_mp4(tmp_path / "upstream_sea.mp4", duration_s=5.0, color="navy")
+    fetch_calls: list[str] = []
+
+    class _FakeStockFetcher:
+        def fetch(self, c: Candidate, dest_dir: Path) -> Path:
+            fetch_calls.append(c.id)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            out = dest_dir / f"{c.id}.mp4"
+            out.write_bytes(src_video.read_bytes())
+            return out
+
+    ctx_with_fetcher = SimpleNamespace(
+        job_dir=job_dir,
+        template=SimpleNamespace(canvas=(360, 640)),
+        deps=SimpleNamespace(stock=_FakeStockFetcher()),
+    )
+    res_ok = expand_director_shot(
+        ctx_with_fetcher, SimpleNamespace(id="s4", query="the sea"), None, tmp_path / "out_ok", duration_s=4.0
+    )
+    assert fetch_calls == ["pexels-v1"]
+    assert res_ok.section_index == 4
+    assert len(res_ok.stock_clips) == 1
+    clip = res_ok.stock_clips[0]
+    assert clip.section_index == 4
+    assert clip.shot_id == "s4"
+    info = probe(clip.path)
+    vstream = next(s for s in info["streams"] if s.get("codec_type") == "video")
+    assert int(vstream["width"]) == 360 and int(vstream["height"]) == 640
+    assert int(vstream["nb_frames"]) >= 100
+    assert float(vstream["duration"]) == pytest.approx(4.0, abs=0.25)
+
+    # 3. Assemble the expanded stock clip into a Timeline and render to verify end-to-end playability.
+    import hashlib
+
+    from video_studio.render import render
+    from video_studio.timeline import Asset, Timeline, VisualClip
+
+    render_job = tmp_path / "assembled_job"
+    render_job.mkdir(parents=True, exist_ok=True)
+    clip_copy = render_job / clip.path.name
+    clip_copy.write_bytes(clip.path.read_bytes())
+    tl = Timeline(
+        width=360,
+        height=640,
+        fps=30,
+        duration_ms=4000,
+        assets=[
+            Asset(
+                id="v0",
+                kind="video",
+                path=clip_copy.name,
+                sha256=hashlib.sha256(clip_copy.read_bytes()).hexdigest(),
+                provenance=clip.provenance,
+            )
+        ],
+        items=[VisualClip(asset_id="v0", start_ms=0, duration_ms=4000, motion="none")],
+    )
+    rendered_mp4 = render(tl, render_job, render_job / "work", render_job / "assembled.mp4")
+    rendered_info = probe(rendered_mp4)
+    rv = next(s for s in rendered_info["streams"] if s.get("codec_type") == "video")
+    assert int(rv["nb_frames"]) >= 100
+    assert float(rv["duration"]) == pytest.approx(4.0, abs=0.25)
