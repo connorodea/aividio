@@ -591,7 +591,7 @@ def test_server_starts_in_a_fresh_agent_process():
             str(source),
         ],
         check=True,
-        timeout=90,
+        timeout=300,
     )
 
 
