@@ -41,6 +41,7 @@ export interface Job {
   id: string;
   topic: string;
   template?: string;
+  kind?: string;
   source_job_id?: string | null;
   source_upload_id?: string | null;
   /** Caption options for an upload job; for a topic job only what the caller set (script, voice, speed). */

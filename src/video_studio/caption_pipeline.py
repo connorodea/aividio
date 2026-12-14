@@ -280,7 +280,7 @@ def transcribe_timeout_s(duration_ms: int) -> float:
     return TRANSCRIBE_TIMEOUT_BASE_S + TRANSCRIBE_TIMEOUT_PER_S * duration_ms / 1000
 
 
-def _run_limited(work, limit_s: float, overrun_message: str):
+def _run_limited(work, limit_s: float, overrun_message: str, *, checkpoint: Callable[[], None] | None = None):
     """Run `work` in a helper thread and give up after `limit_s`. A TimeoutError from `work` counts as an overrun."""
     import threading
 
@@ -294,7 +294,13 @@ def _run_limited(work, limit_s: float, overrun_message: str):
 
     thread = threading.Thread(target=run, name="transcribe", daemon=True)
     thread.start()
-    thread.join(limit_s)
+    if checkpoint is None:
+        thread.join(limit_s)
+    else:
+        deadline = time.monotonic() + limit_s
+        while thread.is_alive() and (remaining := deadline - time.monotonic()) > 0:
+            checkpoint()
+            thread.join(min(remaining, 1.0))
     if thread.is_alive() or isinstance(box.get("error"), TimeoutError):
         raise RenderError(overrun_message)
     if "error" in box:

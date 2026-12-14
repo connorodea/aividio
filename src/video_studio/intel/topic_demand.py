@@ -8,6 +8,7 @@ tenant-scoped file caching under ``<data_dir>/tenants/<tenant_id>/intel/demand_c
 
 import hashlib
 import json
+import statistics
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -139,6 +140,67 @@ def metrics(
         "buckets": len(values),
         "granularity": meta.get("granularity"),
         "stale": bool(meta.get("stale")),
+    }
+
+
+def seasonality_metrics(
+    item: Mapping[str, Any] | None,
+    *,
+    config: DemandConfig = DEFAULT_DEMAND_CONFIG,
+) -> dict[str, Any]:
+    """Compute demand level, freshness slope, and seasonality signals from a stored demand series.
+
+    Reuses ``series_values``, ``demand_score``, and ``trend_slope`` so seasonality and freshness
+    are derived purely from the stored demand series with zero hardcoded constants.
+    """
+    values = series_values(item, include_partial=config.include_partial)
+    buckets = len(values)
+    level = round(demand_score(values, window=config.demand_window), 2)
+    slope = round(trend_slope(values, window=config.slope_window), 4)
+    if buckets == 0:
+        return {
+            "demand": 0.0,
+            "slope": 0.0,
+            "buckets": 0,
+            "mean": 0.0,
+            "current": 0.0,
+            "seasonality_index": 0.0,
+            "seasonality_cv": 0.0,
+            "seasonality_amplitude": 0.0,
+            "seasonality_score": 0.0,
+        }
+    mean_val = sum(values) / buckets
+    current_val = values[-1]
+    if buckets == 1 or mean_val <= 0.0:
+        index = 1.0 if current_val > 0.0 and mean_val > 0.0 else 0.0
+        score = 0.5 if index > 0.0 else 0.0
+        return {
+            "demand": level,
+            "slope": slope,
+            "buckets": buckets,
+            "mean": round(mean_val, 2),
+            "current": round(current_val, 2),
+            "seasonality_index": round(index, 4),
+            "seasonality_cv": 0.0,
+            "seasonality_amplitude": 0.0,
+            "seasonality_score": round(score, 4),
+        }
+    seasonality_index = current_val / mean_val
+    cv = statistics.pstdev(values) / mean_val
+    amplitude = (max(values) - min(values)) / mean_val
+    in_season_factor = seasonality_index / (1.0 + seasonality_index)
+    freshness_factor = 0.5 * (slope + 1.0)
+    score = 0.5 * in_season_factor + 0.5 * freshness_factor
+    return {
+        "demand": level,
+        "slope": slope,
+        "buckets": buckets,
+        "mean": round(mean_val, 2),
+        "current": round(current_val, 2),
+        "seasonality_index": round(seasonality_index, 4),
+        "seasonality_cv": round(cv, 4),
+        "seasonality_amplitude": round(amplitude, 4),
+        "seasonality_score": round(max(0.0, min(1.0, score)), 4),
     }
 
 

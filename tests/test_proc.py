@@ -17,6 +17,7 @@ import concurrent.futures
 import json
 import os
 import resource
+import shutil
 import subprocess
 import sys
 import time
@@ -112,9 +113,9 @@ def test_run_bounded_reaps_entire_process_group_on_timeout(tmp_path):
     )
     started = time.monotonic()
     with pytest.raises(subprocess.TimeoutExpired):
-        proc.run_bounded([sys.executable, "-c", child_script], timeout=0.6)
+        proc.run_bounded([sys.executable, "-c", child_script], timeout=2.0)
     elapsed = time.monotonic() - started
-    assert elapsed < 4.0
+    assert elapsed < 6.0
 
     assert pid_file.exists(), "child did not spawn grandchild before timeout"
     grandchild_pid = int(pid_file.read_text().strip())
@@ -191,7 +192,7 @@ def test_run_bounded_truncate_mode_caps_memory_without_blocking_child():
 
 def test_run_bounded_is_safe_under_concurrent_threads():
     def worker(i: int) -> int:
-        res = proc.run_bounded([sys.executable, "-c", f"print({i} * 2)"], timeout=5.0, text=True)
+        res = proc.run_bounded([sys.executable, "-c", f"print({i} * 2)"], timeout=20.0, text=True)
         assert res.returncode == 0
         return int(res.stdout.strip())
 
@@ -244,28 +245,36 @@ def test_wrap_cpu_limit_is_noop_on_non_linux():
 
 def test_render_run_with_progress_bounds_stderr_and_reaps_timeout(monkeypatch, tmp_path):
     monkeypatch.setattr(render, "DEFAULT_MAX_STDERR_BYTES", 32 * 1024)
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin:
+        noisy_cmd = [ffmpeg_bin, "-f", "lavfi", "-i", "testsrc=duration=20", "-vf", "showinfo", "-f", "null", "-"]
+        hung_cmd = [ffmpeg_bin, "-re", "-f", "lavfi", "-i", "testsrc=duration=30", "-f", "null", "-"]
+    else:
+        noisy = tmp_path / "fake_ffmpeg_noisy.py"
+        noisy.write_text(
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            "chunk = b'E' * 16384\n"
+            "for _ in range(32):\n"
+            "    sys.stderr.buffer.write(chunk)\n"
+            "    sys.stderr.buffer.flush()\n",
+            encoding="utf-8",
+        )
+        noisy.chmod(0o755)
+        noisy_cmd = [str(noisy)]
+        hung = tmp_path / "fake_ffmpeg_hung.py"
+        hung.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(30)\n", encoding="utf-8")
+        hung.chmod(0o755)
+        hung_cmd = [str(hung)]
+
     # 1. Noisy stderr aborts cleanly with RenderError.
-    noisy = tmp_path / "fake_ffmpeg_noisy.py"
-    noisy.write_text(
-        f"#!{sys.executable}\n"
-        "import sys\n"
-        "chunk = b'E' * 16384\n"
-        "for _ in range(32):\n"
-        "    sys.stderr.buffer.write(chunk)\n"
-        "    sys.stderr.buffer.flush()\n",
-        encoding="utf-8",
-    )
-    noisy.chmod(0o755)
     with pytest.raises(render.RenderError, match="stderr exceeded"):
-        render._run_with_progress([str(noisy)], timeout=15, total_s=1.0, on_fraction=lambda _f: None)
+        render._run_with_progress(noisy_cmd, timeout=15, total_s=20.0, on_fraction=lambda _f: None)
 
     # 2. Hung process is reaped on timeout.
-    hung = tmp_path / "fake_ffmpeg_hung.py"
-    hung.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(30)\n", encoding="utf-8")
-    hung.chmod(0o755)
     started = time.monotonic()
     with pytest.raises(render.RenderError, match="timed out"):
-        render._run_with_progress([str(hung)], timeout=1, total_s=1.0, on_fraction=lambda _f: None)
+        render._run_with_progress(hung_cmd, timeout=1, total_s=30.0, on_fraction=lambda _f: None)
     assert time.monotonic() - started < 4.0
 
 

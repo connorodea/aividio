@@ -425,7 +425,20 @@ def _audio_output_args(dst_path: Path, sample_rate: int) -> list[str]:
     if suffix == ".wav":
         return ["-vn", "-c:a", "pcm_s16le", "-ar", str(sample_rate)]
     if suffix in (".mp4", ".mov"):
-        return ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(sample_rate), "-movflags", "+faststart"]
+        return [
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-ar",
+            str(sample_rate),
+            "-map_metadata",
+            "0",
+            "-movflags",
+            "+faststart+use_metadata_tags",
+        ]
     if suffix == ".m4a":
         return ["-vn", "-c:a", "aac", "-b:a", "192k", "-ar", str(sample_rate), "-movflags", "+faststart"]
     if suffix == ".mp3":

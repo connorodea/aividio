@@ -107,6 +107,13 @@ class Settings(BaseSettings):
     youtube_daily_quota_free: int = Field(default=300, ge=0)
     youtube_daily_quota_pro: int = Field(default=3000, ge=0)
     youtube_daily_quota_business: int = Field(default=8000, ge=0)
+    reference_downloads: bool = False
+    reference_max_seconds: int = Field(default=3600, ge=1)
+    reference_daily_downloads: int = Field(default=20, ge=0)
+    reference_max_bytes: int = Field(default=250 * 1024 * 1024, ge=1)
+    intel_provider: Literal["off", "http"] = "off"
+    intel_api_base_url: str = ""
+    intel_api_key: str = Field(default="", repr=False)
     openrouter_image_model: str = "black-forest-labs/flux-3-image-klein"
     openrouter_image_max_usd_per_job: float = Field(default=0.10, ge=0, le=100)
     openrouter_image_max_usd_per_image: float = Field(default=0.009, gt=0, le=1)
@@ -304,6 +311,27 @@ class Settings(BaseSettings):
     s3_region: str = "us-east-1"
     s3_access_key: str | None = Field(default=None, repr=False)
     s3_secret_key: str | None = Field(default=None, repr=False)
+
+    payments_provider: Literal["polar", "stripe"] = "polar"
+    polar_env: Literal["sandbox", "production"] = Field(
+        default="sandbox",
+        validation_alias=AliasChoices("VS_POLAR_ENV", "POLAR_ENV", "polar_env"),
+    )
+    polar_access_token: str = Field(
+        default="",
+        repr=False,
+        validation_alias=AliasChoices("VS_POLAR_ACCESS_TOKEN", "POLAR_ACCESS_TOKEN", "polar_access_token"),
+    )
+    polar_webhook_secret: str = Field(
+        default="",
+        repr=False,
+        validation_alias=AliasChoices("VS_POLAR_WEBHOOK_SECRET", "POLAR_WEBHOOK_SECRET", "polar_webhook_secret"),
+    )
+    # Polar product IDs mapped to plans as JSON ({"pro":"...","business":"..."}) or pro=...,business=...
+    polar_product_ids: str = Field(
+        default="",
+        validation_alias=AliasChoices("VS_POLAR_PRODUCT_IDS", "POLAR_PRODUCT_IDS", "polar_product_ids"),
+    )
 
     stripe_secret_key: str = Field(default="", repr=False)
     stripe_webhook_secret: str = Field(default="", repr=False)
@@ -522,6 +550,27 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _payments_provider_follows_the_key(self) -> "Settings":
+        """Keep legacy Stripe-only configs working when VS_PAYMENTS_PROVIDER is not explicitly set."""
+        if (
+            "payments_provider" not in self.model_fields_set
+            and self.stripe_secret_key.strip()
+            and not self.polar_access_token.strip()
+        ):
+            self.payments_provider = "stripe"
+        return self
+
+    @model_validator(mode="after")
+    def _enforce_polar_env_mode(self) -> "Settings":
+        # Production Polar API is only allowed in VS_ENV=production so dev/staging stay sandbox-only.
+        if self.polar_env == "production" and self.vs_env != "production":
+            raise ValueError(
+                f"VS_POLAR_ENV=production is not allowed in VS_ENV={self.vs_env}; "
+                "use POLAR_ENV=sandbox outside production"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _enforce_stripe_key_mode(self) -> "Settings":
         # Live Stripe keys (sk_live_/rk_live_) are only allowed in production so dev/staging stay test-mode-only.
         key = self.stripe_secret_key.strip()
@@ -560,6 +609,8 @@ def production_problems(settings: Settings) -> list[tuple[str, str]]:
         problems.append(("VS_PUBLIC_BASE_URL", "must be an https URL that is not localhost or a loopback address"))
     if not settings.metrics_token.strip():
         problems.append(("VS_METRICS_TOKEN", "must be set, or /metrics cannot be scraped securely"))
+    if settings.polar_access_token.strip() and not settings.polar_webhook_secret.strip():
+        problems.append(("VS_POLAR_WEBHOOK_SECRET", "must be set when VS_POLAR_ACCESS_TOKEN is set"))
     if settings.stripe_secret_key.strip() and not settings.stripe_webhook_secret.strip():
         problems.append(("VS_STRIPE_WEBHOOK_SECRET", "must be set when VS_STRIPE_SECRET_KEY is set"))
     if settings.fish_api_key.strip() and not settings.fish_webhook_secret.strip():

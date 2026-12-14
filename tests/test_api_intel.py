@@ -311,3 +311,199 @@ def test_validation_authentication_quota_and_not_configured(research_api, instal
     get_settings.cache_clear()
     install_youtube(lambda _req: httpx.Response(403, json={"error": {"errors": [{"reason": "quotaExceeded"}]}}))
     assert client.get(REFERENCE, params={"url": VIDEO_ID}, headers=headers).status_code == 429
+
+
+ENVELOPES = "/v1/intel/format-envelopes"
+OPPORTUNITIES = "/v1/intel/opportunities"
+
+
+def test_format_envelopes_and_opportunity_ranker_lifecycle_and_tenant_isolation(research_api):
+    client, engine, tenant = research_api
+    tenant_a, headers_a = tenant()
+    _, headers_b = tenant()
+
+    # Unauthenticated requests -> 401 on every new route
+    for method, path in [
+        ("PUT", f"{ENVELOPES}/illustrated-explainer"),
+        ("GET", ENVELOPES),
+        ("GET", f"{ENVELOPES}/illustrated-explainer"),
+        ("DELETE", f"{ENVELOPES}/illustrated-explainer"),
+        ("POST", f"{OPPORTUNITIES}/rank"),
+        ("GET", OPPORTUNITIES),
+        ("GET", f"{OPPORTUNITIES}/{uuid.uuid4()}"),
+        ("DELETE", f"{OPPORTUNITIES}/{uuid.uuid4()}"),
+    ]:
+        assert client.request(method, path).status_code == 401
+
+    # Invalid bounds -> 422
+    bad_env = client.put(
+        f"{ENVELOPES}/illustrated-explainer",
+        headers=headers_a,
+        json={
+            "programmatic_min_usd": 30.0,
+            "programmatic_max_usd": 10.0,
+            "generative_min_usd": 40.0,
+            "generative_max_usd": 100.0,
+        },
+    )
+    assert bad_env.status_code == 422
+
+    # Tenant A declares a format cost envelope
+    put = client.put(
+        f"{ENVELOPES}/illustrated-explainer",
+        headers=headers_a,
+        json={
+            "programmatic_min_usd": 5.0,
+            "programmatic_max_usd": 25.0,
+            "generative_min_usd": 40.0,
+            "generative_max_usd": 120.0,
+            "preferred_mode": "programmatic",
+            "max_budget_usd": 90.0,
+        },
+    )
+    assert put.status_code == 200, put.text
+    assert put.json()["format"] == "illustrated-explainer"
+
+    # Tenant A can list and read; Tenant B gets [] and 404 on get/delete
+    assert len(client.get(ENVELOPES, headers=headers_a).json()) == 1
+    assert client.get(f"{ENVELOPES}/illustrated-explainer", headers=headers_a).status_code == 200
+    assert client.get(ENVELOPES, headers=headers_b).json() == []
+    assert client.get(f"{ENVELOPES}/illustrated-explainer", headers=headers_b).status_code == 404
+    assert client.delete(f"{ENVELOPES}/illustrated-explainer", headers=headers_b).status_code == 404
+
+    # Create a channel profile for Tenant A with a default audience
+    with Session(engine) as db:
+        ch = ChannelProfile(tenant_id=tenant_a, slug="explainers", name="Explainers", version=1)
+        db.add(ch)
+        db.flush()
+        db.add(ChannelProfileVersion(profile_id=ch.id, version=1, config={"audience": "Curious STEM learners"}))
+        db.commit()
+        channel_id = str(ch.id)
+
+    rank_payload = {
+        "channel_id": channel_id,
+        "comparable_videos": [
+            {
+                "video_id": "comp-1",
+                "format": "illustrated-explainer",
+                "views": 40_000,
+                "age_days": 10,
+                "channel_subscribers": 200_000,
+            },
+            {
+                "video_id": "comp-2",
+                "format": "illustrated-explainer",
+                "views": 60_000,
+                "age_days": 18,
+                "channel_subscribers": 300_000,
+            },
+            {
+                "video_id": "comp-3",
+                "format": "illustrated-explainer",
+                "views": 80_000,
+                "age_days": 22,
+                "channel_subscribers": 400_000,
+            },
+            {
+                "video_id": "noenv-1",
+                "format": "unconfigured-format",
+                "views": 50_000,
+                "age_days": 14,
+                "channel_subscribers": 250_000,
+            },
+        ],
+        "candidates": [
+            {
+                "topic": "How Panama Canal locks lift ships",
+                "original_angle": "Mechanical cutaway of water volume per chamber",
+                "format": "illustrated-explainer",
+                "views": 300_000,
+                "age_days": 14,
+                "channel_subscribers": 250_000,
+                "production_mode": "programmatic",
+                "estimated_programmatic_cost_usd": 12.0,
+                "demand_series": [
+                    {"date": "2026-01-01", "value": 40.0},
+                    {"date": "2026-02-01", "value": 55.0},
+                    {"date": "2026-03-01", "value": 75.0},
+                ],
+            },
+            {
+                "topic": "Unconfigured format candidate",
+                "audience": "Engineers",
+                "original_angle": "Must stay unranked without format envelope",
+                "format": "unconfigured-format",
+                "views": 900_000,
+                "age_days": 14,
+                "channel_subscribers": 250_000,
+                "demand_series": [
+                    {"date": "2026-01-01", "value": 50.0},
+                    {"date": "2026-02-01", "value": 60.0},
+                ],
+            },
+        ],
+    }
+
+    # Tenant B using Tenant A's channel_id gets 404
+    assert client.post(f"{OPPORTUNITIES}/rank", headers=headers_b, json=rank_payload).status_code == 404
+
+    # Tenant B without channel_id also does NOT see Tenant A's format envelope -> both left unranked!
+    b_payload = {k: v for k, v in rank_payload.items() if k != "channel_id"}
+    b_payload["candidates"] = [{**c, "audience": "Engineers"} for c in b_payload["candidates"]]
+    b_resp = client.post(f"{OPPORTUNITIES}/rank", headers=headers_b, json=b_payload)
+    assert b_resp.status_code == 201, b_resp.text
+    assert b_resp.json()["ranked"] == []
+    assert len(b_resp.json()["unranked"]) == 2
+    assert all(item["reason"] == "format declares no cost envelope" for item in b_resp.json()["unranked"])
+
+    # Tenant A ranks candidate using its declared envelope and channel default audience
+    a_resp = client.post(f"{OPPORTUNITIES}/rank", headers=headers_a, json=rank_payload)
+    assert a_resp.status_code == 201, a_resp.text
+    report = a_resp.json()
+    assert len(report["ranked"]) == 1
+    assert len(report["unranked"]) == 1
+
+    rec = report["ranked"][0]
+    assert rec["topic"] == "How Panama Canal locks lift ships"
+    assert rec["audience"] == "Curious STEM learners"
+    assert rec["outlier_score"] == 5.0
+    assert rec["comparable_median_views"] == 60_000.0
+    assert rec["comparable_count"] == 3
+    assert rec["comparable_evidence_ids"] == ["comp-1", "comp-2", "comp-3"]
+    assert rec["confidence"]["basis"]
+    assert rec["rationale"]
+    assert report["unranked"][0]["reason"] == "format declares no cost envelope"
+
+    # Tenant isolation on opportunity reports
+    rid = report["id"]
+    assert client.get(f"{OPPORTUNITIES}/{rid}", headers=headers_a).json() == report
+    assert [r["id"] for r in client.get(OPPORTUNITIES, headers=headers_a).json()] == [rid]
+    assert client.get(f"{OPPORTUNITIES}/{rid}", headers=headers_b).status_code == 404
+    assert client.delete(f"{OPPORTUNITIES}/{rid}", headers=headers_b).status_code == 404
+    assert rid not in [r["id"] for r in client.get(OPPORTUNITIES, headers=headers_b).json()]
+
+    # Offline provider determinism via HTTP
+    offline_body = {
+        "use_offline_provider": True,
+        "candidates": [
+            {
+                "topic": "Hydrothermal vents",
+                "audience": "Science learners",
+                "original_angle": "Fluid plume cutaway",
+                "format": "illustrated-explainer",
+                "views": 250_000,
+                "age_days": 14,
+                "channel_subscribers": 200_000,
+            }
+        ],
+    }
+    r1 = client.post(f"{OPPORTUNITIES}/rank", headers=headers_a, json=offline_body).json()
+    r2 = client.post(f"{OPPORTUNITIES}/rank", headers=headers_a, json=offline_body).json()
+    assert r1["input_hash"] == r2["input_hash"]
+    assert r1["ranked"] == r2["ranked"]
+
+    # Owner delete succeeds and subsequent get returns 404
+    assert client.delete(f"{OPPORTUNITIES}/{rid}", headers=headers_a).status_code == 204
+    assert client.get(f"{OPPORTUNITIES}/{rid}", headers=headers_a).status_code == 404
+    assert client.delete(f"{ENVELOPES}/illustrated-explainer", headers=headers_a).status_code == 204
+    assert client.get(f"{ENVELOPES}/illustrated-explainer", headers=headers_a).status_code == 404

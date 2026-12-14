@@ -14,6 +14,7 @@ from video_studio.quotas import PLANS, Decision, Plan, Usage, billing_period_sta
 CREATIVE_RENDER_KIND = "studio_creative_render"
 TIMELINE_RENDER_KIND = "timeline_render"
 MAGIC_CLIP_KIND = "magic_clip"
+LONGFORM_JOB_KIND = "longform"
 RESERVED_RENDER_MS = "_reserved_render_ms"
 
 
@@ -68,6 +69,7 @@ def current_usage(
                             CREATIVE_RENDER_KIND,
                             TIMELINE_RENDER_KIND,
                             MAGIC_CLIP_KIND,
+                            LONGFORM_JOB_KIND,
                             "owned_composition",
                             "studio_render",
                         )
@@ -99,7 +101,14 @@ def current_usage(
                 include_reserved
                 and job_id != exclude_reservation
                 and (
-                    kind in (CREATIVE_RENDER_KIND, TIMELINE_RENDER_KIND, MAGIC_CLIP_KIND, "owned_composition")
+                    kind
+                    in (
+                        CREATIVE_RENDER_KIND,
+                        TIMELINE_RENDER_KIND,
+                        MAGIC_CLIP_KIND,
+                        LONGFORM_JOB_KIND,
+                        "owned_composition",
+                    )
                     or (kind == "studio_render" and reserved_ms)
                 )
             ):
@@ -110,7 +119,7 @@ def current_usage(
     )
 
 
-def admit(db: Session, tenant_id: uuid.UUID, now: datetime, *, requested_ms: int = 0) -> Decision:
+def admit(db: Session, tenant_id: uuid.UUID, now: datetime, *, requested_ms: int = 0, renders: bool = True) -> Decision:
     """Lock the tenant row so concurrent requests are admitted one at a time, then decide."""
     tenant = lock_tenant(db, tenant_id)
     return check_admission(
@@ -119,6 +128,7 @@ def admit(db: Session, tenant_id: uuid.UUID, now: datetime, *, requested_ms: int
         now,
         anchor_day=tenant.created_at.day,
         requested_ms=requested_ms,
+        renders=renders,
     )
 
 

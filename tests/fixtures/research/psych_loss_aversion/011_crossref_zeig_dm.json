@@ -1,0 +1,10 @@
+{
+ "method": "GET",
+ "url": "https://api.crossref.org/works",
+ "params": {
+  "query": "Zeigarnik effect decision making",
+  "rows": "4"
+ },
+ "status": 200,
+ "body": "{\"message\": {\"items\": []}}"
+}

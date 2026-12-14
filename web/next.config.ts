@@ -5,8 +5,12 @@ const nextConfig: NextConfig = {
   // Self-contained server bundle for the production container (web/Dockerfile).
   output: "standalone",
   poweredByHeader: false,
-  // Next development logs include the request URL. Share and login URLs can contain link credentials.
-  logging: { incomingRequests: { ignore: [/^\/published\//, /^\/login(?:\?|$)/] } },
+  // Next development logs include the request URL. Share, magic-link, welcome, and login URLs can contain tokens.
+  logging: {
+    incomingRequests: {
+      ignore: [/^\/published\//, /^\/login(?:\?|$)/, /^\/auth\/magic(?:\?|$)/, /^\/welcome(?:\?|$)/],
+    },
+  },
   async headers() {
     return [
       {

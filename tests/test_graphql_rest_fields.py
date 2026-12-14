@@ -21,24 +21,58 @@ from video_studio import (
     broll_api,
     channel_api,
     characters_api,
+    format_service,
     intel_api,
     intel_service,
     motion_graphics_api,
     music_video,
     music_video_api,
     publication_api,
+    reference_service,
     research_api,
+    self_avatars_api,
+    voice_cloning_api,
 )
 from video_studio.db import JobStatus, PublicationState
 from video_studio.gql.agent_runs import AgentConversation, AgentQuery, AgentRun, AgentTurn
 from video_studio.gql.assets import Asset, BrollLayout, BrollManifest
 from video_studio.gql.channels import Channel, ChannelQuery, Publication
 from video_studio.gql.characters import Character, PhotoEffectClip
-from video_studio.gql.intel import OutlierReport, ReferenceMetadata, ResearchQuota, TrendReport
+from video_studio.gql.intel import (
+    FormatCostEnvelope,
+    FormatProfile,
+    FormatProfileSummary,
+    NicheCandidate,
+    OpportunityReport,
+    OpportunityReportSummary,
+    OutlierReport,
+    ReferenceMetadata,
+    ReferenceProfile,
+    ReferenceProfileSummary,
+    ResearchQuota,
+    TopicMeasurement,
+    TrendReport,
+)
 from video_studio.gql.jobs import Job
 from video_studio.gql.motion_graphics import MotionGraphicsScene, MotionGraphicsTemplate
 from video_studio.gql.music_videos import MusicVideoProject, MusicVideoQuery
 from video_studio.gql.research import ClaimAudit, OriginalityReport, ResearchSource, ResearchSourceDetail
+from video_studio.gql.retention_timeline import (
+    RetentionFormatSpecListResult,
+    RetentionFormatSpecRecord,
+    RetentionTimelineDefinitionsResult,
+    RetentionTimelineJobResult,
+    RetentionTimelineListResult,
+    RetentionTimelineSnapshot,
+)
+from video_studio.gql.self_avatars import (
+    SelfAvatarConsent,
+    SelfAvatarConsentTemplate,
+    SelfAvatarDeletionReceipt,
+    SelfAvatarItem,
+    SelfAvatarRenderDeletionReceipt,
+    SelfAvatarRenderItem,
+)
 from video_studio.gql.usage import (
     Account,
     AgentCosts,
@@ -51,6 +85,23 @@ from video_studio.gql.usage import (
     UsageQuery,
     WebhookSubscription,
     WebhookSubscriptionDelivery,
+    YouTubeAnalyticsIngestResult,
+    YouTubeAnalyticsListResult,
+    YouTubeJobAnalyticsResult,
+    YouTubeMetricDefinitionsResult,
+    YouTubeSeparatedAnalyticsSummary,
+    YouTubeVideoAnalyticsRecord,
+)
+from video_studio.gql.voice_cloning import (
+    CustomVoice as GqlCustomVoice,
+)
+from video_studio.gql.voice_cloning import (
+    VoiceChangeRun as GqlVoiceChangeRun,
+)
+from video_studio.gql.voice_cloning import (
+    VoiceConsentPhrase,
+    VoiceModelsCatalog,
+    VoiceSynthesizeResult,
 )
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -616,6 +667,83 @@ def test_research_graphql_types_ignore_extra_rest_fields():
     )
     assert OriginalityReport.of(orig_out).passed is True
 
+    from video_studio import researched_scripts_api
+    from video_studio.gql.research import ResearchedScriptRun, ResearchedScriptRunDetail, StructureRubric
+    from video_studio.research.rubric import RubricChapterAssessment
+
+    class FutureResearchedRunOut(researched_scripts_api.ResearchedScriptRunOut):
+        future_field: str = "x"
+
+    class FutureResearchedRunDetailOut(researched_scripts_api.ResearchedScriptRunDetailOut):
+        future_field: str = "x"
+
+    class FutureRubricOut(researched_scripts_api.StructureRubricOut):
+        future_field: str = "x"
+
+    rubric_out = FutureRubricOut(
+        passed=True,
+        overall_score=9.2,
+        threshold=7.0,
+        dimensions={"named_study_placement": 9.5},
+        chapters=[
+            RubricChapterAssessment(
+                chapter_id="ch1",
+                present=True,
+                follows_outline_purpose=True,
+                expects_named_effect_or_study=True,
+                has_named_effect_or_study=True,
+                named_effects_or_studies=["Loss Aversion"],
+                attribution_complete=True,
+                score=9.5,
+                note="ok",
+            )
+        ],
+        problems=[],
+        feedback="",
+        judge_used=True,
+    )
+    assert StructureRubric.of(rubric_out).overall_score == 9.2
+
+    run_out = FutureResearchedRunOut(
+        id=uuid.uuid4(),
+        topic="Why loss aversion shapes choices",
+        domain="general",
+        status="passed",
+        title="Loss Aversion Explained",
+        error=None,
+        claims_count=4,
+        sources_count=2,
+        rubric_score=9.2,
+        job_id=None,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    assert ResearchedScriptRun.of(run_out).domain == "general"
+
+    detail_run_out = FutureResearchedRunDetailOut(
+        **{k: v for k, v in run_out.model_dump().items() if k != "future_field"},
+        outline={"chapters": []},
+        fact_sheet={"claims": [], "sources": {}},
+        script={"title": "Loss Aversion Explained", "sentences": []},
+        verification={"passed": True},
+        citations=[
+            researched_scripts_api.CitationOut(
+                claim_id="C1",
+                claim_text="Losses loom larger than gains.",
+                study="Prospect Theory",
+                author="Kahneman & Tversky",
+                year=1979,
+                effect="loss aversion",
+                evidence_level="peer_reviewed",
+                sources=[],
+            )
+        ],
+        rubric=rubric_out,
+    )
+    gql_detail = ResearchedScriptRunDetail.of(detail_run_out)
+    assert gql_detail.citations[0].author == "Kahneman & Tversky"
+    assert gql_detail.rubric is not None and gql_detail.rubric.passed is True
+
 
 def test_dialogue_graphql_tolerates_extra_rest_fields():
     from video_studio import dialogue_api
@@ -989,3 +1117,812 @@ def test_character_and_photo_effect_types_tolerate_future_rest_fields():
     )
     gql_pe = PhotoEffectClip.of(pe_out)
     assert gql_pe.id == clip_id and gql_pe.effect == "ken_burns_zoom_in"
+
+    from video_studio.intel.format_profile import FormatProfile as FormatProfileDataModel
+    from video_studio.intel.format_profile import SectionBeat, VisualRecipe
+    from video_studio.intel.profile import assemble_profile
+
+    class FutureReferenceProfileOut(reference_service.ReferenceProfileOut):
+        future_field: str = "added later"
+
+    class FutureProfileSummary(reference_service.ProfileSummary):
+        future_field: str = "added later"
+
+    class FutureFormatOut(format_service.FormatOut):
+        future_field: str = "added later"
+
+    class FutureFormatSummary(format_service.FormatSummary):
+        future_field: str = "added later"
+
+    class FutureTopicMeasurement(intel_service.TopicMeasurement):
+        future_field: str = "added later"
+
+    class FutureNicheCandidate(intel_service.NicheCandidate):
+        future_field: str = "added later"
+
+    measured = assemble_profile(
+        duration_s=10.0,
+        width=1920,
+        height=1080,
+        fps=30.0,
+        cut_times_s=[3.0, 6.0],
+        captions_text="one two three four five six",
+        chapters=[0.0, 5.0],
+        provenance="reference-analysis-only",
+    )
+    rp = ReferenceProfile.of(
+        FutureReferenceProfileOut(id=uuid.uuid4(), provenance="reference-analysis-only", profile=measured)
+    )
+    assert rp.profile.shot_lengths.count == 3 and rp.profile.chapter_count == 2
+    rps = ReferenceProfileSummary.of(
+        FutureProfileSummary(id=uuid.uuid4(), created_at=NOW, media_ms=10000, wpm=36.0, cuts_per_min=12.0)
+    )
+    assert rps.media_ms == 10000
+
+    fmt = FormatProfile.of(
+        FutureFormatOut(
+            id=uuid.uuid4(),
+            reference_profile_id=None,
+            created_at=NOW,
+            profile=FormatProfileDataModel(
+                hook_pattern="Question hook",
+                section_beats=(SectionBeat(beat="Body", runtime_pct=100.0),),
+                retention_devices=("Loop",),
+                tone_voice_notes="Calm",
+                cta=None,
+                wpm_target=180.0,
+                visual_recipe=VisualRecipe(
+                    palette_hexes=("#FFFFFF",),
+                    character_description=None,
+                    scene_types=("diagram",),
+                    on_screen_text_density="low",
+                ),
+            ),
+        )
+    )
+    assert fmt.profile.hook_pattern == "Question hook"
+    assert (
+        FormatProfileSummary.of(
+            FutureFormatSummary(id=uuid.uuid4(), reference_profile_id=None, created_at=NOW, hook_pattern="Hook")
+        ).hook_pattern
+        == "Hook"
+    )
+    assert (
+        TopicMeasurement.of(
+            FutureTopicMeasurement(
+                topic="joinery", demand=70.0, slope=0.3, buckets=12, granularity="weekly", stale=False
+            )
+        ).topic
+        == "joinery"
+    )
+    assert NicheCandidate.of(FutureNicheCandidate(topic="hand tool joinery", score=85.0)).score == 85.0
+
+
+def test_avatar_gql_types_ignore_future_rest_fields():
+    from video_studio import avatars_api
+    from video_studio.gql.avatars import (
+        AvatarDisclosure,
+        AvatarProviderInfo,
+        AvatarRenderResult,
+        AvatarSceneItem,
+        CustomAvatarItem,
+        StockAvatar,
+    )
+
+    class FutureStockOut(avatars_api.StockAvatarOut):
+        future_field: str = "x"
+
+    class FutureProviderOut(avatars_api.AvatarProviderOut):
+        future_field: str = "x"
+
+    class FutureCustomOut(avatars_api.CustomAvatarOut):
+        future_field: str = "x"
+
+    class FutureSceneOut(avatars_api.AvatarSceneOut):
+        future_field: str = "x"
+
+    class FutureDisclosureOut(avatars_api.AvatarDisclosureOut):
+        future_field: str = "x"
+
+    class FutureRenderOut(avatars_api.AvatarRenderOut):
+        future_field: str = "x"
+
+    stock = FutureStockOut(
+        id="aria-studio",
+        name="Aria",
+        role="Presenter",
+        description="Studio presenter",
+        default_voice="af_bella",
+        gender="female",
+        style_preset="studio_slate",
+        license="Apache-2.0",
+        commercial_output_allowed=True,
+        is_real_person=False,
+        requires_consent=False,
+        palette={"accent": "#38BDF8"},
+    )
+    assert StockAvatar.of(stock).id == "aria-studio"
+
+    prov = FutureProviderOut(
+        id="native_lipsync",
+        name="Native",
+        license="Apache-2.0",
+        commercial_output_allowed=True,
+        requires_external_credentials=False,
+        requires_explicit_approval=False,
+        description="Local",
+        configured=True,
+        approved_for_live_calls=True,
+    )
+    assert AvatarProviderInfo.of(prov).id == "native_lipsync"
+
+    custom = FutureCustomOut(
+        id=uuid.uuid4(),
+        name="Alex",
+        description="Host",
+        image_sha256="a" * 64,
+        license_attestation="Owned commercial portrait",
+        consent_attestation={"confirmed": True},
+        voice_id="af_bella",
+        voice_consent_recorded=False,
+        style_preset="studio_neutral",
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    assert CustomAvatarItem.of(custom).name == "Alex"
+
+    scene = FutureSceneOut(
+        id=uuid.uuid4(),
+        avatar_id="aria-studio",
+        avatar_kind="stock",
+        title="Launch",
+        script="Hello world from our AI presenter.",
+        voice="af_bella",
+        voice_consent_recorded=False,
+        speed=1.0,
+        lipsync_provider="native_lipsync",
+        lipsync_license="Apache-2.0",
+        width=1080,
+        height=1920,
+        fps=30,
+        background_color="#111827",
+        caption_style="clean",
+        watermark_text="AI-GENERATED PRESENTER",
+        status="rendered",
+        disclosure={"ai_generated": True},
+        provenance={"provenance_sha256": "b" * 64},
+        estimate={"cost_usd": 0.0},
+        artifacts=["output.mp4"],
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    assert AvatarSceneItem.of(scene).avatar_id == "aria-studio"
+
+    disc = FutureDisclosureOut(
+        scene_id=scene.id,
+        ai_generated=True,
+        disclosure={"ai_generated": True},
+        provenance={"provenance_sha256": "b" * 64},
+    )
+    assert AvatarDisclosure.of(disc).ai_generated is True
+
+    ren = FutureRenderOut(scene=scene, job_id=None, probe={"width": 1080}, artifacts=["output.mp4"])
+    assert AvatarRenderResult.of(ren).scene.id == scene.id
+
+
+def test_voice_studio_mappers_ignore_future_rest_fields():
+    class FutureModelsCatalog(voice_cloning_api.VoiceModelsCatalogOut):
+        future_field: str = "added later"
+
+    class FutureConsentPhrase(voice_cloning_api.ConsentPhraseOut):
+        future_field: str = "added later"
+
+    class FutureCustomVoice(voice_cloning_api.CustomVoiceOut):
+        future_field: str = "added later"
+
+    class FutureSynth(voice_cloning_api.VoiceSynthesizeOut):
+        future_field: str = "added later"
+
+    class FutureChangeRun(voice_cloning_api.VoiceChangeRunOut):
+        future_field: str = "added later"
+
+    cat = FutureModelsCatalog(
+        models=[
+            voice_cloning_api.VoiceModelOut(
+                id="openvoice-v2",
+                name="OpenVoice v2",
+                capabilities=["clone", "change"],
+                license="MIT",
+                commercial_use=True,
+                upstream="https://github.com/myshell-ai/OpenVoice",
+                provider="openvoice",
+                notes="MIT",
+            )
+        ],
+        blocked_non_commercial_models={"xtts-v2": "CPML"},
+    )
+    assert VoiceModelsCatalog.of(cat).models[0].id == "openvoice-v2"
+
+    phrase = FutureConsentPhrase(
+        phrase_id="vc-consent-0123456789abcdef",
+        phrase_text="I authorize Video Studio.",
+        speaker_name="Alex",
+        policy="Self-only",
+        min_recording_ms=1000,
+        max_recording_ms=60000,
+    )
+    assert VoiceConsentPhrase.of(phrase).phrase_id == "vc-consent-0123456789abcdef"
+
+    vid = uuid.uuid4()
+    voice_out = FutureCustomVoice(
+        id=vid,
+        voice_id=f"custom:{vid}",
+        kind="designed",
+        name="Warm",
+        description="Warm documentary narrator",
+        language="en-us",
+        model_id="kokoro-design",
+        model_license="Apache-2.0",
+        commercial_use_permitted=True,
+        tenant_private=True,
+        watermark_id="wm_0123456789abcdef01234567",
+        preview_url=f"/v1/voice-studio/voices/{vid}/preview",
+        provenance={"ai_generated": True},
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    assert GqlCustomVoice.of(voice_out).voice_id == f"custom:{vid}"
+
+    synth_out = FutureSynth(
+        voice_id=f"custom:{vid}",
+        duration_ms=1200,
+        size_bytes=4096,
+        sha256="a" * 64,
+        watermark_id="wm_0123456789abcdef01234567",
+        model_id="kokoro-design",
+        model_license="Apache-2.0",
+        ai_generated=True,
+        provenance={"ai_generated": True},
+        audio_base64="UklGRg==",
+    )
+    assert VoiceSynthesizeResult.of(synth_out).duration_ms == 1200
+
+    run_out = FutureChangeRun(
+        id=uuid.uuid4(),
+        source_upload_id=uuid.uuid4(),
+        target_voice_id=f"custom:{vid}",
+        model_id="openvoice-v2",
+        model_license="MIT",
+        source_kind="audio",
+        output_format="wav",
+        output_sha256="b" * 64,
+        duration_ms=2000,
+        watermark_id="wm_fedcba9876543210fedcba98",
+        output_url="/v1/voice-studio/changes/1/output",
+        consent_attestation={"attested": True},
+        provenance={"ai_generated": True},
+        created_at=NOW,
+    )
+    assert GqlVoiceChangeRun.of(run_out).output_format == "wav"
+
+
+class FutureSelfAvatarConsentTemplateOut(self_avatars_api.SelfAvatarConsentTemplateOut):
+    future_field: str = "added later"
+
+
+class FutureSelfAvatarOut(self_avatars_api.SelfAvatarOut):
+    future_field: str = "added later"
+
+
+class FutureSelfAvatarConsentOut(self_avatars_api.SelfAvatarConsentOut):
+    future_field: str = "added later"
+
+
+class FutureSelfAvatarRenderOut(self_avatars_api.SelfAvatarRenderOut):
+    future_field: str = "added later"
+
+
+class FutureSelfAvatarDeletionReceiptOut(self_avatars_api.SelfAvatarDeletionReceiptOut):
+    future_field: str = "added later"
+
+
+class FutureSelfAvatarRenderDeletionReceiptOut(self_avatars_api.SelfAvatarRenderDeletionReceiptOut):
+    future_field: str = "added later"
+
+
+def test_self_avatars_gql_types_ignore_future_rest_fields():
+    from video_studio import self_avatars as sa
+
+    tpl = SelfAvatarConsentTemplate.of(FutureSelfAvatarConsentTemplateOut(**sa.consent_template_payload()))
+    assert tpl.self_only is True
+    assert tpl.deletion_on_request is True
+
+    aid = uuid.uuid4()
+    rid = uuid.uuid4()
+    av = SelfAvatarItem.of(
+        FutureSelfAvatarOut(
+            id=aid,
+            name="My Studio Self",
+            description="Host",
+            account_holder_name="Alex Rivera",
+            source_video_sha256="a" * 64,
+            source_video_duration_ms=3000,
+            source_video_width=640,
+            source_video_height=640,
+            portrait_sha256="b" * 64,
+            consent_recording_sha256="c" * 64,
+            consent_recording_duration_ms=2500,
+            consent_method="recorded_audio_statement",
+            consent_recorded=True,
+            default_voice="af_bella",
+            voice_consent_recorded=False,
+            style_preset="studio_clean",
+            watermark_text="AI-GENERATED SELF-AVATAR",
+            created_at=NOW,
+            updated_at=NOW,
+        )
+    )
+    assert av.id == aid and av.account_holder_name == "Alex Rivera"
+
+    consent = SelfAvatarConsent.of(
+        FutureSelfAvatarConsentOut(
+            avatar_id=aid,
+            account_holder_name="Alex Rivera",
+            consent_method="recorded_audio_statement",
+            consent_recording_sha256="c" * 64,
+            consent_recording_duration_ms=2500,
+            consent_attestation={"account_holder_confirmed": True},
+            source_video_sha256="a" * 64,
+            voice_consent_recorded=False,
+            created_at=NOW,
+        )
+    )
+    assert consent.avatar_id == aid
+
+    rend = SelfAvatarRenderItem.of(
+        FutureSelfAvatarRenderOut(
+            id=rid,
+            avatar_id=aid,
+            title="Weekly Update",
+            script="Hello world from my self avatar.",
+            voice="af_bella",
+            voice_consent_recorded=False,
+            speed=1.0,
+            lipsync_provider="native_self_lipsync",
+            lipsync_license="Apache-2.0",
+            width=1080,
+            height=1920,
+            fps=30,
+            background_color="#111827",
+            caption_style="clean",
+            watermark_text="AI-GENERATED SELF-AVATAR",
+            status="succeeded",
+            output_sha256="d" * 64,
+            duration_ms=2400,
+            disclosure={"ai_generated": True},
+            provenance={"schema_version": "1.0"},
+            artifacts={"output.mp4": f"/v1/self-avatars/{aid}/renders/{rid}/artifacts/output.mp4"},
+            error=None,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+    )
+    assert rend.id == rid and rend.lipsync_license == "Apache-2.0"
+
+    del_av = SelfAvatarDeletionReceipt.of(
+        FutureSelfAvatarDeletionReceiptOut(
+            deleted=True,
+            avatar_id=aid,
+            deleted_at=NOW,
+            renders_removed=1,
+            files_removed=8,
+            source_video_purged=True,
+            consent_recording_purged=True,
+        )
+    )
+    assert del_av.deleted is True and del_av.consent_recording_purged is True
+
+    del_rend = SelfAvatarRenderDeletionReceipt.of(
+        FutureSelfAvatarRenderDeletionReceiptOut(
+            deleted=True,
+            avatar_id=aid,
+            render_id=rid,
+            deleted_at=NOW,
+            files_removed=5,
+        )
+    )
+    assert del_rend.deleted is True and del_rend.render_id == rid
+
+
+def test_youtube_analytics_graphql_types_ignore_extra_rest_fields():
+    short_bucket = {
+        "video_format": "short",
+        "video_count": 1,
+        "total_views": 400,
+        "total_watch_time_minutes": 18.0,
+        "weighted_avg_view_duration_seconds": 35.0,
+        "total_subscribers_gained": 5,
+        "total_subscribers_lost": 1,
+        "net_subscribers_gained": 4,
+        "videos_with_retention": 0,
+        "total_impressions": None,
+        "weighted_impressions_ctr": None,
+        "future_bucket_field": True,
+    }
+    long_bucket = {
+        "video_format": "long_form",
+        "video_count": 1,
+        "total_views": 1200,
+        "total_watch_time_minutes": 340.0,
+        "weighted_avg_view_duration_seconds": 170.0,
+        "total_subscribers_gained": 40,
+        "total_subscribers_lost": 2,
+        "net_subscribers_gained": 38,
+        "videos_with_retention": 1,
+        "total_impressions": 15000,
+        "weighted_impressions_ctr": 6.4,
+        "future_bucket_field": True,
+    }
+    summary_raw = {
+        "tenant_id": str(uuid.uuid4()),
+        "shorts": short_bucket,
+        "long_form": long_bucket,
+        "schema_version": "youtube_analytics.v1",
+        "metric_definitions": {"views": {"youtube_metric": "views"}},
+        "future_summary": 1,
+    }
+    rec_raw = {
+        "record_id": str(uuid.uuid4()),
+        "tenant_id": summary_raw["tenant_id"],
+        "external_video_id": "yt_long_01",
+        "publication_id": str(uuid.uuid4()),
+        "job_id": str(uuid.uuid4()),
+        "channel_profile_id": str(uuid.uuid4()),
+        "video_format": "long_form",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-28",
+        "retrieved_at": NOW.isoformat(),
+        "views": 1200,
+        "watch_time_minutes": 340.0,
+        "avg_view_duration_seconds": 170.0,
+        "avg_view_percentage": 56.0,
+        "subscribers_gained": 40,
+        "subscribers_lost": 2,
+        "net_subscribers_gained": 38,
+        "likes": 110,
+        "comments": 14,
+        "shares": 9,
+        "impressions": 15000,
+        "impressions_ctr": 6.4,
+        "retention_available": True,
+        "retention_curve": [
+            {"elapsed_ratio": 0.0, "audience_watch_ratio": 1.0, "relative_retention_performance": 0.6, "extra": 1}
+        ],
+        "schema_version": "youtube_analytics.v1",
+        "metric_definitions": {"views": {"youtube_metric": "views"}},
+        "future_record_field": "ignored",
+    }
+
+    summary = YouTubeSeparatedAnalyticsSummary.of(summary_raw)
+    assert summary.shorts.weighted_impressions_ctr is None and summary.long_form.weighted_impressions_ctr == 6.4
+
+    rec = YouTubeVideoAnalyticsRecord.of(rec_raw)
+    assert rec.external_video_id == "yt_long_01" and rec.retention_curve[0].audience_watch_ratio == 1.0
+
+    listed = YouTubeAnalyticsListResult.of(
+        {
+            "count": 1,
+            "records": [rec_raw],
+            "summary": summary_raw,
+            "schema_version": "youtube_analytics.v1",
+            "metric_definitions": {},
+            "extra": True,
+        }
+    )
+    assert listed.count == 1 and listed.records[0].views == 1200
+
+    job_res = YouTubeJobAnalyticsResult.of(
+        {
+            "job_id": rec_raw["job_id"],
+            "count": 1,
+            "records": [rec_raw],
+            "summary": summary_raw,
+            "schema_version": "youtube_analytics.v1",
+            "metric_definitions": {},
+            "extra": True,
+        }
+    )
+    assert job_res.job_id == rec_raw["job_id"]
+
+    ingest_res = YouTubeAnalyticsIngestResult.of(
+        {
+            "dry_run": False,
+            "period_start": "2026-11-01",
+            "period_end": "2026-11-28",
+            "retrieved_at": NOW.isoformat(),
+            "targeted_count": 1,
+            "ingested_count": 1,
+            "failed_count": 0,
+            "targets": [],
+            "outcomes": [
+                {
+                    "publication_id": rec_raw["publication_id"],
+                    "job_id": rec_raw["job_id"],
+                    "external_video_id": "yt_long_01",
+                    "video_format": "long_form",
+                    "record_id": rec_raw["record_id"],
+                    "ok": True,
+                    "retention_available": True,
+                    "error": None,
+                    "extra_outcome": 1,
+                }
+            ],
+            "records": [rec_raw],
+            "summary": summary_raw,
+            "schema_version": "youtube_analytics.v1",
+            "metric_definitions": {},
+            "extra_ingest": True,
+        }
+    )
+    assert ingest_res.ingested_count == 1 and ingest_res.outcomes[0].ok is True
+
+    defs = YouTubeMetricDefinitionsResult.of(
+        {"schema_version": "youtube_analytics.v1", "metric_definitions": {}, "extra": 1}
+    )
+    assert defs.schema_version == "youtube_analytics.v1"
+
+
+def test_retention_timeline_graphql_mappers_ignore_extra_fields():
+    spec_raw = {
+        "id": str(uuid.uuid4()),
+        "tenant_id": str(uuid.uuid4()),
+        "format_key": "short",
+        "hook_window_s": 3.0,
+        "opening_segment_window_s": 10.0,
+        "description": "Shorts",
+        "spec_metadata": {},
+        "spec_version": "retention_format_spec.v1",
+        "created_at": NOW.isoformat(),
+        "updated_at": NOW.isoformat(),
+        "extra_spec": 1,
+    }
+    spec = RetentionFormatSpecRecord.of(spec_raw)
+    assert spec.format_key == "short" and spec.hook_window_s == 3.0
+
+    spec_list = RetentionFormatSpecListResult.of(
+        {"count": 1, "format_specs": [spec_raw], "spec_version": "retention_format_spec.v1", "extra": 1}
+    )
+    assert spec_list.count == 1 and spec_list.format_specs[0].format_key == "short"
+
+    snap_raw = {
+        "snapshot_id": str(uuid.uuid4()),
+        "tenant_id": spec_raw["tenant_id"],
+        "external_video_id": "yt_1",
+        "publication_id": None,
+        "job_id": str(uuid.uuid4()),
+        "youtube_analytics_record_id": None,
+        "format_key": "short",
+        "format_spec": {"format_key": "short", "hook_window_s": 3.0},
+        "video_duration_ms": 30_000,
+        "video_duration_s": 30.0,
+        "configured_hook_window_s": 3.0,
+        "effective_hook_window_s": 3.0,
+        "opening_segment_window_s": 10.0,
+        "retention_status": "available",
+        "retention_available": True,
+        "source": "youtube_analytics_v2",
+        "retrieved_at": NOW.isoformat(),
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-28",
+        "point_count": 1,
+        "hook_retention_ratio": 0.9,
+        "opening_segment_retention_ratio": 0.8,
+        "hook_summary": {
+            "status": "available",
+            "window_start_s": 0.0,
+            "window_end_s": 3.0,
+            "configured_window_s": 3.0,
+            "derived_from_timeline": False,
+            "point_count": 1,
+            "start_watch_ratio": 0.9,
+            "end_watch_ratio": 0.9,
+            "mean_watch_ratio": 0.9,
+            "min_watch_ratio": 0.9,
+            "drop_off_ratio": 0.0,
+            "covered_event_ids": ["scene_0"],
+            "extra_win": 1,
+        },
+        "opening_segment_summary": None,
+        "timeline_events": [
+            {
+                "event_id": "scene_0",
+                "event_kind": "scene",
+                "start_ms": 0,
+                "end_ms": 3_000,
+                "start_s": 0.0,
+                "end_s": 3.0,
+                "label": "Hook",
+                "asset_id": "a0",
+                "beat_id": None,
+                "extra_ev": 1,
+            }
+        ],
+        "event_summaries": [
+            {
+                "event_id": "scene_0",
+                "event_kind": "scene",
+                "start_ms": 0,
+                "end_ms": 3_000,
+                "start_s": 0.0,
+                "end_s": 3.0,
+                "label": "Hook",
+                "asset_id": "a0",
+                "beat_id": None,
+                "in_hook_window": True,
+                "in_opening_segment": True,
+                "retention_status": "available",
+                "point_count": 1,
+                "start_watch_ratio": 0.9,
+                "end_watch_ratio": 0.9,
+                "mean_watch_ratio": 0.9,
+                "min_watch_ratio": 0.9,
+                "drop_off_ratio": 0.0,
+                "extra_sum": 1,
+            }
+        ],
+        "mapped_points": [
+            {
+                "time_ms": 1_000,
+                "time_s": 1.0,
+                "elapsed_ratio": 0.033333,
+                "audience_watch_ratio": 0.9,
+                "relative_retention_performance": 0.7,
+                "timeline_event_id": "scene_0",
+                "timeline_event_kind": "scene",
+                "in_hook_window": True,
+                "in_opening_segment": True,
+                "retrieved_at": NOW.isoformat(),
+                "metric_definition": {"name": "audience_watch_ratio"},
+                "extra_pt": 1,
+            }
+        ],
+        "schema_version": "retention_timeline.v1",
+        "metric_definitions": {"audience_watch_ratio": {"name": "audience_watch_ratio"}},
+        "extra_snap": 1,
+    }
+    snap = RetentionTimelineSnapshot.of(snap_raw)
+    assert snap.format_key == "short" and snap.mapped_points[0].timeline_event_id == "scene_0"
+
+    listed = RetentionTimelineListResult.of(
+        {
+            "count": 1,
+            "snapshots": [snap_raw],
+            "schema_version": "retention_timeline.v1",
+            "metric_definitions": {},
+            "x": 1,
+        }
+    )
+    assert listed.count == 1
+
+    by_job = RetentionTimelineJobResult.of(
+        {
+            "job_id": snap_raw["job_id"],
+            "count": 1,
+            "snapshots": [snap_raw],
+            "schema_version": "retention_timeline.v1",
+            "metric_definitions": {},
+            "x": 1,
+        }
+    )
+    assert by_job.count == 1
+
+    rt_defs = RetentionTimelineDefinitionsResult.of(
+        {
+            "schema_version": "retention_timeline.v1",
+            "format_spec_schema_version": "retention_format_spec.v1",
+            "metric_definitions": {},
+            "x": 1,
+        }
+    )
+    assert rt_defs.schema_version == "retention_timeline.v1"
+    from video_studio.intel.opportunities import (
+        EstimatedEffort as RestEstimatedEffort,
+    )
+    from video_studio.intel.opportunities import (
+        FormatCostEnvelope as RestFormatCostEnvelope,
+    )
+    from video_studio.intel.opportunities import (
+        OpportunityConfidence as RestOpportunityConfidence,
+    )
+    from video_studio.intel.opportunities import (
+        RankedOpportunityRecord as RestRankedOpportunityRecord,
+    )
+    from video_studio.intel.opportunities import (
+        UnrankedOpportunityCandidate as RestUnrankedOpportunityCandidate,
+    )
+
+    class FutureFormatCostEnvelope(RestFormatCostEnvelope):
+        future_field: str = "added later"
+
+    class FutureOpportunityReportOut(intel_api.OpportunityReportOut):
+        future_field: str = "added later"
+
+    class FutureOpportunityReportSummary(intel_service.OpportunityReportSummary):
+        future_field: str = "added later"
+
+    env = FormatCostEnvelope.of(
+        FutureFormatCostEnvelope(
+            format="illustrated-explainer",
+            programmatic_min_usd=5.0,
+            programmatic_max_usd=25.0,
+            generative_min_usd=40.0,
+            generative_max_usd=120.0,
+            updated_at=NOW,
+        )
+    )
+    assert env.format == "illustrated-explainer"
+
+    ranked_item = RestRankedOpportunityRecord(
+        rank=1,
+        overall_score=80.0,
+        topic="Canal locks",
+        audience="Engineers",
+        original_angle="Cutaway animation",
+        comparable_evidence_ids=("c1",),
+        estimated_effort=RestEstimatedEffort(
+            production_mode="programmatic",
+            effort_tier="low",
+            estimated_programmatic_cost_usd=12.0,
+            estimated_generative_cost_usd=0.0,
+            estimated_total_cost_usd=12.0,
+            summary="programmatic",
+        ),
+        format="illustrated-explainer",
+        confidence=RestOpportunityConfidence(score=0.6, level="medium", basis="n=1 comparable video"),
+        rationale="Outlier 5x",
+        outlier_score=5.0,
+        comparable_median_views=50_000.0,
+        comparable_count=1,
+        age_bucket="7-30d",
+        channel_scale="mid",
+        competition_score=0.1,
+        competing_video_count=1,
+        demand_level=50.0,
+        seasonality_score=0.7,
+        seasonality_index=1.2,
+        production_suitability_score=0.9,
+        input_hash="a" * 64,
+    )
+    unranked_item = RestUnrankedOpportunityCandidate(
+        topic="No envelope",
+        format="undeclared",
+        original_angle="Angle",
+        reason="format declares no cost envelope",
+        input_hash="b" * 64,
+    )
+    opp = OpportunityReport.of(
+        FutureOpportunityReportOut(
+            id=uuid.uuid4(),
+            created_at=NOW,
+            generated_at=NOW.isoformat(),
+            channel_id=None,
+            provider="stored",
+            input_hash="c" * 64,
+            ranked=(ranked_item,),
+            unranked=(unranked_item,),
+        )
+    )
+    assert opp.ranked[0].topic == "Canal locks" and opp.unranked[0].format == "undeclared"
+
+    opp_sum = OpportunityReportSummary.of(
+        FutureOpportunityReportSummary(
+            id=uuid.uuid4(),
+            created_at=NOW,
+            channel_id=None,
+            provider="stored",
+            input_hash="c" * 64,
+            ranked_count=1,
+            unranked_count=1,
+        )
+    )
+    assert opp_sum.ranked_count == 1

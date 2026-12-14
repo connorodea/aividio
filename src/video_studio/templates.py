@@ -8,7 +8,17 @@ be overridden per render. Pacing fields drive segmentation: a caption holds for
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from video_studio.effects import EffectsSpec, OverlayLayer
-from video_studio.timeline import VERTICAL_CANVAS, XFADE_TRANSITIONS, Canvas, CaptionStyle, Motion, Xfade
+from video_studio.timeline import (
+    VERTICAL_CANVAS,
+    XFADE_TRANSITIONS,
+    Canvas,
+    CaptionStyle,
+    Motion,
+    Orientation,
+    Xfade,
+    aspect_ratio_label,
+    canvas_orientation,
+)
 
 
 class Template(BaseModel, frozen=True):
@@ -31,6 +41,19 @@ class Template(BaseModel, frozen=True):
             "Opt-in director narration ceiling; still bounded by the existing plan. None keeps the short default."
         ),
     )
+    allows_longform: bool = Field(
+        default=False,
+        description="Whether this template declares support for multi-minute long-form jobs.",
+    )
+    max_duration_s: int | None = Field(
+        default=None,
+        ge=10,
+        le=7200,
+        description=(
+            "Optional template-declared maximum video duration in seconds; always bounded by the tenant plan's "
+            "max_video_seconds. None inherits the plan limit."
+        ),
+    )
     effects: EffectsSpec | None = Field(
         default=None,
         description="FilmFusion effects (transitions, textures, grade, font, SFX, music); need VS_EFFECTS_DIR",
@@ -48,6 +71,20 @@ class Template(BaseModel, frozen=True):
     def motion_for(self, scene_index: int) -> Motion:
         """Motion for the n-th visual clip; the pattern cycles over scenes."""
         return self.motion_pattern[scene_index % len(self.motion_pattern)]
+
+    @property
+    def orientation(self) -> Orientation:
+        """Canvas orientation ('vertical', 'landscape', or 'square')."""
+        return canvas_orientation(self.canvas[0], self.canvas[1])
+
+    @property
+    def aspect_ratio(self) -> str:
+        """Simplified canvas aspect ratio label ('9:16', '16:9', etc.)."""
+        return aspect_ratio_label(self.canvas[0], self.canvas[1])
+
+    @property
+    def is_landscape(self) -> bool:
+        return self.canvas[0] > self.canvas[1]
 
 
 # Effect presets use ids from the FilmFusion pack manifest (src/video_studio/assets/effects-manifest.json).

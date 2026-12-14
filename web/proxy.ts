@@ -17,6 +17,8 @@ const PUBLIC = [
   "/signup",
   "/logout",
   "/pricing",
+  "/welcome",
+  "/auth/magic",
   "/billing",
   "/api/auth",
   "/api/billing",

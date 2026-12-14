@@ -1904,6 +1904,49 @@ video-studio post-analytics sync-experiment <experiment_id> --yes [--days 30] [-
 - Honest CTR: `ctr` is computed strictly from real impression-backed platform rows and is `null` (`n/a`) whenever a platform omits impressions.
 - Another tenant's experiment or publication ID always returns HTTP `404` (exit code `4`).
 
+## YouTube Analytics (`video-studio youtube-analytics`)
+
+Ingest and inspect job-linked YouTube Analytics API v2 metrics (views, watch time, average view duration, subscribers gained/lost, and `elapsedVideoTimeRatio` retention curves where available) with strictly separated Shorts vs long-form rollups over `/v1/analytics/youtube*`:
+
+```bash
+video-studio youtube-analytics list [--video-format short|long_form] [--job-id <id>] [--publication-id <id>] [--channel-id <id>] [--start-date YYYY-MM-DD] [--end-date YYYY-MM-DD] [--limit 100] [--json]
+video-studio youtube-analytics summary [--channel-id <id>] [--start-date YYYY-MM-DD] [--end-date YYYY-MM-DD] [--json]
+video-studio youtube-analytics job <job_id> [--json]
+video-studio youtube-analytics show <record_id> [--json]
+video-studio youtube-analytics ingest --dry-run [--days 28] [--job-id <id>] [--channel-id <id>] [--json]
+video-studio youtube-analytics ingest --yes [--start-date 2026-12-01 --end-date 2026-12-13] [--publication-id <id>] [--job-id <id>] [--no-retention] [--fail-fast] [--json]
+video-studio youtube-analytics definitions [--json]
+```
+
+- Live ingestion (`ingest`) requires explicit `--yes` to authorize calls to YouTube Analytics API v2 (or `--dry-run` to preview targets and format classification without external network calls). Missing both exits with code `2` without prompting.
+- Re-ingesting the same `(tenant, external_video_id, period_start, period_end)` window updates metrics, retention curve, retrieval time, and metric definitions in-place while preserving `record_id` (idempotent).
+- Shorts vs long-form stay strictly separated in `summary.shorts` and `summary.long_form`; Shorts always keep `impressions: null` and `impressions_ctr: null`, and long-form never synthesizes CTR from `views / impressions` or defaults missing CTR to `0.0`.
+- Another tenant's `job_id`, `publication_id`, `channel_id`, or `record_id` always returns HTTP `404` (exit code `4`).
+
+## Retention at timeline events (`video-studio retention-timeline`)
+
+Configure per-format hook/opening retention window specs (never hardcoded constants) and deterministically map authorized retention curves onto production timeline scenes or shots over `/v1/analytics/retention/*`:
+
+```bash
+video-studio retention-timeline definitions [--json]
+video-studio retention-timeline format-specs list [--json]
+video-studio retention-timeline format-specs show <format_key> [--json]
+video-studio retention-timeline format-specs set <format_key> --hook-window-s 3.0 [--opening-window-s 10.0] [--description "..."] [--json]
+video-studio retention-timeline format-specs delete <format_key> --yes [--json]
+video-studio retention-timeline map --record-id <record_id> --format-key short [--json]
+video-studio retention-timeline map --external-video-id <id> --format-spec-file spec.json --events-file events.json --retention-file ret.json --duration-ms 30000 --retrieved-at 2026-12-13T18:00:00+00:00 [--json]
+video-studio retention-timeline map --record-id <record_id> --format-key short --retention-unavailable [--json]
+video-studio retention-timeline list [--job-id <id>] [--publication-id <id>] [--format-key <key>] [--retention-status available|unavailable] [--external-video-id <id>] [--limit 100] [--json]
+video-studio retention-timeline show <snapshot_id> [--json]
+video-studio retention-timeline job <job_id> [--json]
+video-studio retention-timeline delete <snapshot_id> --yes [--json]
+```
+
+- Hook windows are strictly per-format settings from a saved `format_key`, an inline `--format-spec-file` (supporting both direct format specs and `intel.format_spec` JSON), or a tenant `--intel-format-spec-id`.
+- Points beyond `video_duration_ms` or with negative time are rejected with HTTP `422` (exit code `7`).
+- Missing retention curves are stored explicitly as `retention_status: "unavailable"` with `null` ratios (never `0.0`), while preserving `retrieved_at` and `metric_definitions`.
+- Destructive deletes require `--yes` (exiting `2` without prompting otherwise); cross-tenant lookups return `404` (exit code `4`).
+
 ## Repeatable Playwright demo capture (`video-studio demo-capture`)
 
 Capture scripted product workflows against deterministic synthetic fixtures (`@synthetic.invalid` / `@example.test`, zero live credentials), fail visibly with high-contrast red-bannered `diagnostic_frame.png` + `failure_report.json` on broken assertions, keep target controls 100% inside the `1080x1920` vertical frame, sync narration & captions, and record canonical `Timeline` `Asset` `Provenance` over `/v1/demo-captures/*`:
@@ -2019,11 +2062,23 @@ video-studio integrations subscriptions test <subscription_id> [--yes] [--json]
 
 - Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
 - `subscriptions create` requires a tenant signing secret (`video-studio webhooks secret create`) and a public HTTPS URL (`422` otherwise); another tenant's subscription ID always returns `404` (exit code `4`).
-## Trend and idea research (`video-studio intel`)
+## Trend, reference profiles, and idea research (`video-studio intel`)
 
-Suggest video topics from official YouTube Data API v3 search with explicit source attribution, discover breakout outlier videos, inspect reference videos, monitor daily YouTube API quota, and configure a tenant-owned sealed YouTube Data API key over the HTTP API (`/v1/intel/*`):
+Measure a reference video's pace, shot-length distribution, WPM, chapters, and geometry into `profile.json`, extract reusable format profiles, suggest video topics from official YouTube Data API v3 search with explicit source attribution, discover breakout outlier videos, inspect reference videos, monitor daily YouTube API quota, and configure a tenant-owned sealed YouTube Data API key over the HTTP API (`/v1/intel/*`):
 
 ```bash
+video-studio intel profile <url|file> [--captions-file captions.vtt] [--chapters-file chapters.json] [--scene-threshold 0.30] [--out profile.json] [--no-wait] --json
+video-studio intel profiles list [--limit 20] --json
+video-studio intel profiles show <profile_id> [--out profile.json] --json
+video-studio intel profiles delete <profile_id> --yes --json
+
+video-studio intel format-profiles analyze (--reference-profile-id <id> | --transcript "..." | --transcript-file transcript.txt) [--url-or-id <yt>] --json
+video-studio intel format-profiles list [--limit 20] --json
+video-studio intel format-profiles show <profile_id> --json
+
+video-studio intel topic-demand "hand tool joinery" "woodworking bench" [--geo US] [--timeframe today_3m] --json
+video-studio intel niche "woodworking" --seed "joinery" --forbid "chainsaw" --json
+
 video-studio intel trends suggest "woodworking tips" "workshop storage" --min-views 10000 --max-topics 10 [--channel-id <uuid>] --json
 video-studio intel trends list --json
 video-studio intel trends show <report_id> --json
@@ -2042,6 +2097,8 @@ video-studio intel youtube-key clear --yes --json
 
 - Every command calls the live HTTP API via `Client` (no local DB shortcuts), supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / non-TTY is active, and exits with semantic non-zero codes on error.
 - Every suggested topic includes explicit `source` attribution (`provider`, `license_type`, `video_id`, `video_url`, `channel_title`, `views`, `outlier_score`, `views_per_sub`).
+- `video-studio intel profile <url|file>` uploads local files via `/v1/uploads` or submits remote URLs to `POST /v1/intel/reference-profiles`, waits for the `reference_profile` job to complete (unless `--no-wait`), fetches the measured profile via `GET /v1/intel/reference-profiles/{id}`, and writes `profile.json` (`--out` changes the path; `--no-write` skips writing).
+- Reference profiles, format profiles, trend reports, and outlier reports are strictly tenant-isolated (another tenant's key receives `404` / exit code `4`).
 - Saved trend and outlier reports are strictly tenant-isolated (another tenant's key receives `404` / exit code `4`) and expire after 30 days per YouTube API Services policy.
 
 ## Free public tools (`video-studio public-tools`)
@@ -2147,3 +2204,152 @@ video-studio photo-effects delete <clip_id> [--yes] [--json]
 ```
 
 - Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error.
+## Long-form 16:9 jobs (`video-studio longform`)
+
+Inspect plan long-form policy and duration caps (governed by `docs/DECISIONS.md` and `VS_MAX_VIDEO_SECONDS_<PLAN>`), list 16:9 long-form templates (built-in + tenant custom), dry-run validate orientation/duration/quotas, queue and cancel multi-minute 16:9 jobs (pipeline or chaptered), inspect `verify.json`, and download verified outputs over `/v1/longform/*`:
+
+```bash
+video-studio longform policy --json
+video-studio longform templates --json
+video-studio longform validate --template landscape-explainer --orientation 16:9 --duration 300 --json
+video-studio longform create --template landscape-explainer --topic "Distributed worker queues" --duration 240 [--idempotency-key ep-001] [--wait] --json
+video-studio longform create --spec episode.json --json
+video-studio longform list [--limit 20] [--status queued|running|succeeded|failed|cancelled] --json
+video-studio longform show <job_id> --json
+video-studio longform cancel <job_id> --yes --json
+video-studio longform verify <job_id> --json
+video-studio longform download <job_id> --file output.mp4 -o episode.mp4 --yes --json
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes (`3` for `403`, `4` for `404`, `6` for `429`, `7` for `422`).
+- 9:16 short templates (`bold`, `minimal`, `karaoke`, `calm`, `vintage-film`, `vhs`, `cinematic`) stay unchanged and are refused for 16:9 / long-form requests (`422`).
+- Plans whose `max_video_seconds` is capped at shorts length (`free` = 60 s per `docs/DECISIONS.md`) receive `403` on long-form creation; `pro` (600 s) and `business` (1800 s) enforce `max_video_seconds`, `max_concurrent_jobs`, and `monthly_render_seconds` quotas.
+- MCP tools: `get_longform_policy`, `list_longform_templates`, `validate_longform_job`, `create_longform_job`, `list_longform_jobs`, `get_longform_job`, `cancel_longform_job`, `get_longform_verify`.
+
+## Talking AI avatar presenters (`video-studio avatars`)
+
+Create and render talking AI avatar presenter scenes with commercially licensed stock avatars or consented tenant-private custom avatars, audio-driven lip-sync, mandatory AI-generated disclosure metadata + visual watermark, anti-impersonation enforcement, and strict 404 cross-tenant isolation over `/v1/avatars/*`:
+
+```bash
+video-studio avatars stock --json
+video-studio avatars stock-show aria-studio --json
+video-studio avatars providers --json
+video-studio avatars provider-set musetalk_http --base-url https://lipsync.example.com --api-key "$KEY" --approve-live --cost-per-minute 0.15 --json
+video-studio avatars provider-delete musetalk_http --yes --json
+video-studio avatars custom-create --name "Alex Presenter" --image portrait.png --license-attestation "Owned studio portrait for commercial use" --subject-name "Alex Rivera" --attested-by "Alex Rivera" --attested-at 2026-12-13T12:00:00Z --consent-scope "Recorded consent for commercial talking avatar videos" --json
+video-studio avatars custom-list --json
+video-studio avatars custom-show <avatar_id> --json
+video-studio avatars custom-delete <avatar_id> --yes --json
+video-studio avatars create --avatar aria-studio --title "Q4 Update" --script "Welcome to our Q4 product update." --provider native_lipsync --json
+video-studio avatars list --json
+video-studio avatars show <scene_id> --json
+video-studio avatars update <scene_id> --title "Q4 Product Launch" --json
+video-studio avatars render <scene_id> --json
+video-studio avatars disclosure <scene_id> --json
+video-studio avatars download <scene_id> --file output.mp4 -o avatar.mp4 --json
+video-studio avatars delete <scene_id> --yes --json
+```
+
+- Every command calls the real HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / non-TTY is active, and exits non-zero on error.
+- Commercial-license models only (`native_lipsync` Apache-2.0, `musetalk_http` MIT, `heygen_api` Commercial API); non-commercial models (`wav2lip`, `sadtalker`) are rejected.
+- Custom avatars require recorded consent attestation; `voicebox:` profiles require `--voice-consent` (reusing VS-10-011 rules); public-figure impersonation is prohibited.
+- MCP tools: `list_stock_avatars`, `get_stock_avatar`, `list_avatar_providers`, `create_custom_avatar`, `list_custom_avatars`, `get_custom_avatar`, `delete_custom_avatar`, `create_avatar_scene`, `list_avatar_scenes`, `get_avatar_scene`, `update_avatar_scene`, `delete_avatar_scene`, `render_avatar_scene`, `get_avatar_scene_disclosure`.
+
+## Voice Studio (`video-studio voice-studio`)
+
+Tenant-private commercial-licensed voice cloning (self-only with a recorded consent phrase), text-to-voice design, and voice changer over the HTTP API (`/v1/voice-studio/*`):
+
+```bash
+video-studio voice-studio models [--capability clone|design|change] [--json]
+video-studio voice-studio consent-phrase [--speaker-name "Alex Rivera"] [--json]
+video-studio voice-studio list [--kind cloned|designed] [--json]
+video-studio voice-studio show <voice-id> [--json]
+video-studio voice-studio clone "My Voice" --sample-upload-id <uuid> --consent-upload-id <uuid> \
+  --consent-phrase-id <phrase-id> --speaker-name "Alex Rivera" --rights-holder "Alex Rivera" \
+  --recorded-transcript "I, Alex Rivera, am the account holder and I authorize Video Studio to clone my voice for my private workspace." \
+  --statement "I am the account holder and authorize cloning my own voice." --account-holder [--model openvoice-v2] [--json]
+video-studio voice-studio design "Warm Narrator" --description "Warm calm British female documentary narrator" \
+  [--model kokoro-design] [--gender female] [--tone warm] [--pitch 1.5] [--pace 0.95] [--json]
+video-studio voice-studio update <voice-id> [--name "New Name"] [--pitch 1.0] [--json]
+video-studio voice-studio delete <voice-id> --yes [--json]
+video-studio voice-studio preview <voice-id> -o preview.wav [--json]
+video-studio voice-studio synthesize <voice-id> --text "Welcome to Video Studio." [-o speech.wav] [--json]
+video-studio voice-studio change --source-upload-id <uuid> --target-voice custom:<uuid> \
+  --speaker-name "Alex Rivera" --rights-holder "Alex Rivera" \
+  --statement "I hold voice rights and consent to this voice conversion." [--model openvoice-v2] [--json]
+video-studio voice-studio changes [--limit 50] [--json]
+video-studio voice-studio change-show <run-id> [--json]
+video-studio voice-studio change-download <run-id> -o converted.mp4 [--json]
+video-studio voice-studio change-delete <run-id> --yes [--json]
+```
+
+- **Commercial licenses only**: only MIT / Apache-2.0 models (`openvoice-v2`, `voicebox-clone`, `qwen3-tts-clone`, `chatterbox-tts`, `kokoro-design`, `qwen3-tts-design`, `voicebox-design`) are permitted; non-commercial models (`xtts-v2`, `fish-speech-cc-by-nc`, etc.) fail with exit code `7` (`HTTP 422`).
+- **Self-only cloning & anti-impersonation**: cloning requires `--account-holder`, a server-issued consent phrase (`consent-phrase`), a separate audible consent recording upload, and a matching transcript. Public-figure impersonation is refused across all commands.
+- **Tenant privacy & deletion**: cloned and designed voices (`custom:<uuid>`) appear in `GET /v1/voices`, work directly in `video-studio make --voice custom:<uuid>`, return `404` (exit code `4`) to other tenants, and are permanently scrubbed on `delete`.
+- **Watermarking & provenance**: every preview, synthesized clip, voice-changer output, and rendered MP4 carries embedded container AI-disclosure metadata, watermark `vs-audio-wm-v1`, and canonical provenance JSON.
+## Custom avatar of yourself (`video-studio self-avatars`)
+
+Enroll a tenant-private AI avatar of the account holder strictly from their own recorded video plus a separate audible recorded consent statement, render 9:16 H.264+AAC talking-head MP4s with mandatory AI disclosure watermarks and provenance, and permanently delete all recordings and renders on request over `/v1/self-avatars`:
+
+```bash
+video-studio self-avatars consent-template --json
+video-studio self-avatars create --name "My Studio Self" --account-holder "Alex Rivera" \
+  --video me.mp4 --consent-recording consent.wav --confirm-self \
+  --spoken-statement "I, Alex Rivera, consent to creating an AI avatar of myself from my own recording." \
+  --rights-confirmation "I own this video recording and my likeness." --json
+video-studio self-avatars list [--limit 50] --json
+video-studio self-avatars show <avatar_id> --json
+video-studio self-avatars update <avatar_id> [--name NAME] [--voice af_bella] [--style studio_clean] [--watermark "AI-GENERATED SELF-AVATAR"] --json
+video-studio self-avatars consent <avatar_id> --json
+video-studio self-avatars media <avatar_id> <portrait.png|source_video|consent_recording> -o out.png --yes --json
+video-studio self-avatars render <avatar_id> --title "Weekly Recap" --script "Welcome back..." [-o out.mp4] --yes --json
+video-studio self-avatars renders <avatar_id> [--limit 50] --json
+video-studio self-avatars render-show <avatar_id> <render_id> --json
+video-studio self-avatars provenance <avatar_id> <render_id> --json
+video-studio self-avatars download <avatar_id> <render_id> <output.mp4|preview.png|metadata.json|provenance.json|captions.srt> -o out.mp4 --yes --json
+video-studio self-avatars render-delete <avatar_id> <render_id> --yes --json
+video-studio self-avatars delete <avatar_id> --yes --json
+```
+
+- Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error (`4` for `404`, `7` for `422`, `3` for `401`).
+- Self-only consent enforcement: `create` requires both a recorded video (video+audio) and a distinct audible consent recording plus `--confirm-self` and a first-person `--spoken-statement`; public figures, third parties, and non-commercial lip-sync models (`wav2lip`, `sadtalker`, `roop`) are rejected with HTTP `422`. Custom `voicebox:` voices reuse the VS-10-011 `--voice-consent` attestation check.
+- `delete` permanently removes the avatar record, all render records, source video, consent recording, portrait, and rendered MP4s on disk and returns a JSON deletion receipt. Another tenant's ID always returns `404` (exit code `4`).
+## Researched scripts (`video-studio researched-scripts`)
+
+Generate, verify, rubric-check, inspect, delete, and render cited researched scripts for general science/psychology (or medical) topics over the HTTP API (`/v1/researched-scripts/*`):
+
+```bash
+video-studio researched-scripts generate "Why loss aversion shapes everyday choices" --domain general --outline-file outline.json --strict --json
+video-studio researched-scripts generate "How the Zeigarnik effect affects memory" --format-profile format.json --study-chapter 1 --source-id web-1 --json
+video-studio researched-scripts rubric --run-id <run_id> --strict --json
+video-studio researched-scripts rubric --script-file script.json --outline-file outline.json --fact-sheet research.json --json
+video-studio researched-scripts list [--status passed|failed] [--domain general|medical] --json
+video-studio researched-scripts show <run_id> --json
+video-studio researched-scripts render <run_id> --template bold --visuals stock --wait --json
+video-studio researched-scripts delete <run_id> --yes --json
+```
+
+- Every subcommand calls the live HTTP API via `Client` (no local DB shortcuts), supports `--json` (one valid JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits non-zero on error.
+- Scripts may use only claims in the fact sheet, citing study, author, and year whenever the source gives them. Any script that still contains an unsupported claim after one rewrite fails with a clear user-facing reason and cannot be rendered.
+- Structure is evaluated against the reference outline (or converted `FormatProfile`) by a structured rubric checking named effect/study placement in the chapters where the reference uses them — never by counting words.
+
+## Opportunity ranker & format cost envelopes (`video-studio opportunities`)
+
+Rank candidate video opportunities against comparable videos (same format, age bucket, and channel scale), stored search-demand series (competition and seasonality), and declared programmatic/generative format cost envelopes over `/v1/intel/format-envelopes` and `/v1/intel/opportunities`:
+
+```bash
+video-studio opportunities envelopes set illustrated-explainer --prog-min 5 --prog-max 25 --gen-min 40 --gen-max 120 --preferred-mode programmatic --max-budget 100 --json
+video-studio opportunities envelopes list --json
+video-studio opportunities envelopes show illustrated-explainer --json
+video-studio opportunities envelopes delete illustrated-explainer --yes --json
+
+video-studio opportunities rank --input ./candidates.json [--channel-id <uuid>] [--use-offline-provider] --json
+cat ./candidates.json | video-studio opportunities rank --input-stdin --json
+video-studio opportunities list --json
+video-studio opportunities show <report_id> --json
+video-studio opportunities delete <report_id> --yes --json
+```
+
+- Every command calls the live HTTP API via `Client` (no local DB shortcuts), supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / non-TTY is active, and exits non-zero on error.
+- Candidates whose format declares no cost envelope are returned under `unranked` with `reason: "format declares no cost envelope"`, never defaulted.
+- All format envelopes and opportunity ranking reports are strictly tenant-isolated (`404` / exit code `4` across tenants).

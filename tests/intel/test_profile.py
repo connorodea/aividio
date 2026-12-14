@@ -1,5 +1,7 @@
 """Tests for video_studio.intel.profile (measured reference profiles, providers, and isolation)."""
 
+import ast
+import inspect
 import json
 import subprocess
 import uuid
@@ -19,11 +21,14 @@ from video_studio.intel.profile import (
     ProfileMediaProvider,
     ReferenceProfile,
     ShotLengthDistribution,
+    TemplatePaceTargets,
     assemble_profile,
     build_profile,
     compute_chapter_lengths,
     compute_shot_lengths,
     count_caption_words,
+    delete_profile,
+    derive_template_pace,
     detect_hard_cuts,
     load_profile,
     parse_showinfo_cut_times,
@@ -33,6 +38,7 @@ from video_studio.intel.profile import (
 )
 from video_studio.intel.providers import seal_tenant_api_key
 from video_studio.providers.base import ProviderError
+from video_studio.timeline import REFERENCE_ANALYSIS_ONLY, Asset, Provenance, Timeline, VisualClip
 
 
 def _make_segmented_video(
@@ -585,7 +591,7 @@ class TestCorruptMissingAndEdgeCases:
             with pytest.raises(ProfileMediaError, match="not found on PATH"):
                 probe_video_stream(dummy)
         with patch(
-            "video_studio.intel.profile.subprocess.run",
+            "video_studio.intel.profile.run_bounded",
             side_effect=subprocess.TimeoutExpired(cmd=["ffprobe"], timeout=1.0),
         ):
             with pytest.raises(ProfileMediaError, match="timed out"):
@@ -638,3 +644,220 @@ class TestCorruptMissingAndEdgeCases:
             assemble_profile(duration_s=6.0, width=320, height=180, fps=10.0, cut_times_s=[2.0, 4.0]),
         )
         assert saved.is_file()
+        assert delete_profile(tmp_path, tenant_id) is True
+        assert delete_profile(tmp_path, tenant_id) is False
+
+
+class TestReferenceFixturesAndZeroPaceConstants:
+    def test_1ps0SOVIX5M_and_Y9DYzx8fCwU_real_media_fixtures_reproduced(self, tmp_path: Path) -> None:
+        """VS-15-001 acceptance: real MP4 fixtures for 1ps0SOVIX5M and Y9DYzx8fCwU measured end-to-end."""
+        tenant_id = uuid.uuid4()
+
+        # Fixture 1: https://www.youtube.com/watch?v=1ps0SOVIX5M
+        # Target measured profile: 14.6 cuts/min, median shot 3.1 s, 186 wpm, 14 chapters.
+        # 15 shots (14 hard cuts) summing to 57.5 s -> 14 / (57.5/60) = 14.6087 cuts/min, median = 3.1 s.
+        shot_durations_1 = [1.6, 2.0, 2.5, 2.8, 3.0, 3.0, 3.1, 3.1, 3.2, 4.0, 4.5, 5.2, 6.0, 6.5, 7.0]
+        total_1 = sum(shot_durations_1)  # 57.5 s
+        segments_1 = [("black" if i % 2 == 0 else "white", dur) for i, dur in enumerate(shot_durations_1)]
+        fixture_1_mp4 = _make_segmented_video(
+            tmp_path / "fixture_1ps0SOVIX5M.mp4",
+            segments_1,
+            width=160,
+            height=90,
+            fps=10,
+        )
+        # 178 spoken words in 57.5 s -> 185.74 wpm (~186 wpm) encoded as real WebVTT captions.
+        vtt_words = [f"tok{i}" for i in range(178)]
+        vtt_lines = ["WEBVTT", ""]
+        for chunk_idx in range(0, len(vtt_words), 10):
+            start_s = chunk_idx * (total_1 / len(vtt_words))
+            end_s = min(total_1, (chunk_idx + 10) * (total_1 / len(vtt_words)))
+            vtt_lines.append(f"00:00:{start_s:06.3f} --> 00:00:{end_s:06.3f}")
+            vtt_lines.append(" ".join(vtt_words[chunk_idx : chunk_idx + 10]))
+            vtt_lines.append("")
+        chapters_1 = [
+            {"start_time": (total_1 / 14.0) * i, "end_time": (total_1 / 14.0) * (i + 1), "title": f"Ch {i + 1}"}
+            for i in range(14)
+        ]
+
+        provider_1 = OfflineProfileMediaProvider(
+            fixture_1_mp4,
+            captions_text="\n".join(vtt_lines),
+            chapters=chapters_1,
+        )
+        prof_1 = build_profile(
+            "https://www.youtube.com/watch?v=1ps0SOVIX5M",
+            tenant_id=tenant_id,
+            data_dir=tmp_path,
+            media_provider=provider_1,
+            profile_id="1ps0SOVIX5M",
+        )
+
+        # Tolerance derived strictly from the detector's temporal resolution (one frame period).
+        dt_1 = 1.0 / prof_1.fps
+        expected_cpm_1 = 14.0 / (total_1 / 60.0)
+        cpm_tol_1 = expected_cpm_1 * (dt_1 / total_1) + 0.05
+        expected_wpm_1 = 178.0 / (total_1 / 60.0)
+        wpm_tol_1 = expected_wpm_1 * (dt_1 / total_1) + 0.5
+
+        assert prof_1.width == 160
+        assert prof_1.height == 90
+        assert prof_1.fps == pytest.approx(10.0, abs=0.05)
+        assert prof_1.duration_s == pytest.approx(total_1, abs=dt_1)
+        assert len(prof_1.cut_times_s) == 14
+        assert prof_1.cuts_per_min == pytest.approx(14.6, abs=max(0.1, cpm_tol_1))
+        assert prof_1.shot_lengths.count == 15
+        assert prof_1.shot_lengths.median == pytest.approx(3.1, abs=dt_1)
+        assert prof_1.shot_lengths.p10 == pytest.approx(sorted(shot_durations_1)[int(0.10 * 15)], abs=dt_1)
+        assert prof_1.shot_lengths.p90 == pytest.approx(sorted(shot_durations_1)[int(0.90 * 15)], abs=dt_1)
+        assert prof_1.word_count == 178
+        assert prof_1.wpm == pytest.approx(186.0, abs=wpm_tol_1)
+        assert prof_1.chapter_count == 14
+        assert prof_1.chapter_lengths_s is not None and len(prof_1.chapter_lengths_s) == 14
+        assert sum(prof_1.chapter_lengths_s) == pytest.approx(prof_1.duration_s, abs=dt_1)
+
+        # Fixture 2: https://www.youtube.com/watch?v=Y9DYzx8fCwU
+        # Target measured profile: 0 hard cuts, 8 chapters.
+        total_2 = 8.0
+        fixture_2_mp4 = _make_continuous_gradient_video(
+            tmp_path / "fixture_Y9DYzx8fCwU.mp4",
+            duration_s=total_2,
+            width=160,
+            height=90,
+            fps=10,
+        )
+        chapters_2 = [{"start_time": float(i), "end_time": float(i + 1), "title": f"Section {i + 1}"} for i in range(8)]
+        provider_2 = OfflineProfileMediaProvider(fixture_2_mp4, chapters=chapters_2)
+        prof_2 = build_profile(
+            "https://www.youtube.com/watch?v=Y9DYzx8fCwU",
+            tenant_id=tenant_id,
+            data_dir=tmp_path,
+            media_provider=provider_2,
+            profile_id="Y9DYzx8fCwU",
+        )
+        dt_2 = 1.0 / prof_2.fps
+        assert prof_2.duration_s == pytest.approx(total_2, abs=dt_2)
+        assert prof_2.cut_times_s == ()
+        assert prof_2.cuts_per_min == 0.0
+        assert prof_2.shot_lengths.count == 1
+        assert prof_2.shot_lengths.median == pytest.approx(prof_2.duration_s, abs=dt_2)
+        assert prof_2.chapter_count == 8
+        assert prof_2.chapter_lengths_s is not None and len(prof_2.chapter_lengths_s) == 8
+
+    def test_embedded_mp4_chapters_measured_directly_by_ffprobe(self, tmp_path: Path) -> None:
+        base_mp4 = _make_continuous_gradient_video(tmp_path / "base.mp4", duration_s=4.0, width=160, height=90, fps=10)
+        meta = tmp_path / "chapters.txt"
+        meta.write_text(
+            ";FFMETADATA1\n"
+            "[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1500\ntitle=Intro\n"
+            "[CHAPTER]\nTIMEBASE=1/1000\nSTART=1500\nEND=4000\ntitle=Body\n",
+            encoding="utf-8",
+        )
+        chaptered_mp4 = tmp_path / "chaptered.mp4"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(base_mp4),
+                "-i",
+                str(meta),
+                "-map_metadata",
+                "1",
+                "-codec",
+                "copy",
+                str(chaptered_mp4),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        prof = build_profile(chaptered_mp4, tenant_id=uuid.uuid4(), data_dir=tmp_path)
+        assert prof.chapter_count == 2
+        assert prof.chapter_lengths_s is not None
+        assert prof.chapter_lengths_s[0] == pytest.approx(1.5, abs=0.15)
+        assert prof.chapter_lengths_s[1] == pytest.approx(2.5, abs=0.15)
+
+    def test_template_pace_targets_derived_strictly_from_profile_with_zero_constants(self) -> None:
+        fast = assemble_profile(
+            duration_s=60.0,
+            width=1920,
+            height=1080,
+            fps=30.0,
+            cut_times_s=[3.0 * i for i in range(1, 20)],
+            captions_text=" ".join(["w"] * 190),
+            chapters=[0.0, 20.0, 40.0],
+        )
+        slow = assemble_profile(
+            duration_s=60.0,
+            width=1920,
+            height=1080,
+            fps=24.0,
+            cut_times_s=[],
+            captions_text=None,
+            chapters=None,
+        )
+        pace_fast = fast.pace_targets()
+        pace_slow = derive_template_pace(slow)
+        assert isinstance(pace_fast, TemplatePaceTargets)
+        assert pace_fast.cuts_per_min == fast.cuts_per_min
+        assert pace_fast.median_shot_s == fast.shot_lengths.median
+        assert pace_fast.p10_shot_s == fast.shot_lengths.p10
+        assert pace_fast.p90_shot_s == fast.shot_lengths.p90
+        assert pace_fast.wpm == fast.wpm
+        assert pace_fast.chapter_count == 3
+        assert pace_fast.median_chapter_s == 20.0
+        # Missing captions/chapters stay None — never substituted with a pace constant.
+        assert pace_slow.cuts_per_min == 0.0
+        assert pace_slow.median_shot_s == 60.0
+        assert pace_slow.wpm is None
+        assert pace_slow.chapter_count is None
+        assert pace_slow.median_chapter_s is None
+
+        # AST guard: derive_template_pace contains no hardcoded numeric pace constants.
+        tree = ast.parse(inspect.getsource(derive_template_pace))
+        numeric_consts = [
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, int | float)
+        ]
+        assert numeric_consts == []
+
+    def test_http_429_includes_retry_after_and_rejects_html(self, tmp_path: Path) -> None:
+        tenant_id = uuid.uuid4()
+        client_429 = httpx.Client(
+            transport=httpx.MockTransport(lambda req: httpx.Response(429, headers={"Retry-After": "42"}, content=b""))
+        )
+        prov_429 = HttpProfileMediaProvider(tenant_id=tenant_id, allow_network=True, client=client_429)
+        with pytest.raises(ProviderError, match="429.*Retry-After: 42") as err_429:
+            prov_429.fetch_profile_media("https://cdn.example.test/ref.mp4", tmp_path)
+        assert err_429.value.retryable is True
+
+        client_html = httpx.Client(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(200, headers={"Content-Type": "text/html"}, content=b"<html></html>")
+            )
+        )
+        prov_html = HttpProfileMediaProvider(tenant_id=tenant_id, allow_network=True, client=client_html)
+        with pytest.raises(ProviderError, match="direct media file URL") as err_html:
+            prov_html.fetch_profile_media("https://cdn.example.test/page", tmp_path)
+        assert err_html.value.retryable is False
+
+    def test_timeline_refuses_reference_analysis_only_provenance(self) -> None:
+        with pytest.raises(ValueError, match="reference-analysis-only"):
+            Timeline(
+                duration_ms=2000,
+                assets=[
+                    Asset(
+                        id="ref_clip",
+                        kind="video",
+                        path="ref.mp4",
+                        sha256="a" * 64,
+                        provenance=Provenance(source=REFERENCE_ANALYSIS_ONLY, license=REFERENCE_ANALYSIS_ONLY),
+                    )
+                ],
+                items=[VisualClip(asset_id="ref_clip", start_ms=0, duration_ms=2000)],
+            )

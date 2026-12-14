@@ -808,7 +808,7 @@ class CustomPresetStore:
             ("tenants", clean_tenant, "previews", f"{tpl.id}.png"),
             create_dirs=True,
         )
-        w, h = self._preview_dims
+        w, h = (self._preview_dims[1], self._preview_dims[0]) if tpl.is_landscape else self._preview_dims
         _, png_sha = render_template_preview_frame(tpl, preview_path, width=w, height=h)
 
         core_manifest: dict[str, Any] = {
@@ -869,7 +869,7 @@ class CustomPresetStore:
             ("tenants", clean_tenant, "previews", f"{clean_id}.png"),
             create_dirs=True,
         )
-        w, h = self._preview_dims
+        w, h = (self._preview_dims[1], self._preview_dims[0]) if updated_tpl.is_landscape else self._preview_dims
         _, png_sha = render_template_preview_frame(updated_tpl, preview_path, width=w, height=h)
 
         core_manifest: dict[str, Any] = {
@@ -1748,6 +1748,11 @@ def template_catalog_entry_dict(entry: CatalogTemplateEntry, *, include_details:
     if include_details:
         out.update(
             {
+                "canvas": list(tpl.canvas),
+                "orientation": tpl.orientation,
+                "aspect_ratio": tpl.aspect_ratio,
+                "allows_longform": tpl.allows_longform,
+                "max_duration_s": tpl.max_duration_s,
                 "motion_pattern": list(tpl.motion_pattern),
                 "words_per_caption": tpl.words_per_caption,
                 "tts_words_per_minute": tpl.tts_words_per_minute,

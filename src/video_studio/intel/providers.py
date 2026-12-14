@@ -406,6 +406,7 @@ class HttpIntelProvider:
         api_base_url: str = "",
         suggest_url: str = "https://suggestqueries.google.com/complete/search",
         allow_network_suggest: bool = False,
+        paid_suggest: bool = False,
         settings: Settings | None = None,
         client: httpx.Client | None = None,
         timeout_s: float = 30.0,
@@ -416,6 +417,7 @@ class HttpIntelProvider:
         self.api_base_url = api_base_url.strip().rstrip("/")
         self.suggest_url = suggest_url.strip()
         self.allow_network_suggest = allow_network_suggest or allow_paid
+        self.paid_suggest = paid_suggest
         self._settings = settings
         self._client = client
         self.timeout_s = timeout_s
@@ -483,6 +485,16 @@ class HttpIntelProvider:
         clean = (seed or "").strip()
         if not clean:
             return []
+        if self.paid_suggest:
+            data = self._request_json(
+                "GET",
+                f"{self.api_base_url}/v1/suggest",
+                headers=self._require_paid_headers(),
+                params={"seed": clean, "language": lang},
+            )
+            if not isinstance(data, dict) or not isinstance(data.get("suggestions"), list):
+                raise ProviderError("unexpected suggestion response shape", retryable=False)
+            return [entry.strip() for entry in data["suggestions"][:50] if isinstance(entry, str) and entry.strip()]
         data = self._request_json(
             "GET",
             self.suggest_url,

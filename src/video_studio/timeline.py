@@ -3,16 +3,35 @@
 A render is a pure function of (timeline, referenced asset files). Nothing else.
 """
 
+import math
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, Field, model_validator
 
 TIMELINE_VERSION = "1"
+REFERENCE_ANALYSIS_ONLY = "reference-analysis-only"
 VERTICAL_CANVAS = (1080, 1920)
+LANDSCAPE_CANVAS = (1920, 1080)
+Orientation = Literal["vertical", "landscape", "square"]
 CanvasDimension = Annotated[int, Field(ge=240, le=4096, multiple_of=2)]
 Canvas = tuple[CanvasDimension, CanvasDimension]
 Motion = Literal["none", "zoom_in", "zoom_out", "push_in", "pull_out", "pan_left", "pan_right", "parallax"]
+
+
+def canvas_orientation(width: int, height: int) -> Orientation:
+    """Return canonical orientation for pixel dimensions."""
+    if width > height:
+        return "landscape"
+    if height > width:
+        return "vertical"
+    return "square"
+
+
+def aspect_ratio_label(width: int, height: int) -> str:
+    """Return simplified aspect ratio label such as '16:9', '9:16', '4:5', or '1:1'."""
+    g = math.gcd(int(width), int(height)) or 1
+    return f"{int(width) // g}:{int(height) // g}"
 
 
 class Provenance(BaseModel):
@@ -35,6 +54,15 @@ class Provenance(BaseModel):
     # Per-job visual style preset and fal.ai quality tier provenance (VS-08-012).
     visual_style: str | None = None
     quality_tier: str | None = None
+    # Voice cloning / design provenance & watermarking (VS-10-006).
+    ai_generated: bool | None = None
+    watermark_id: str | None = None
+    consent_attestation_sha256: str | None = None
+    model_id: str | None = None
+
+    def require_renderable(self) -> None:
+        if REFERENCE_ANALYSIS_ONLY in (self.source, self.license):
+            raise ValueError("reference-analysis-only assets cannot be rendered")
 
 
 class Asset(BaseModel):
@@ -291,6 +319,7 @@ class Timeline(BaseModel):
 
     @model_validator(mode="after")
     def _check_refs(self) -> "Timeline":
+        self.require_renderable()
         ids = {a.id for a in self.assets}
         if len(ids) != len(self.assets):
             raise ValueError("duplicate asset id")
@@ -309,6 +338,11 @@ class Timeline(BaseModel):
             raise ValueError("width and height must be even for yuv420p")
         return self
 
+    def require_renderable(self) -> None:
+        assets = self.assets if self.effects is None else [*self.assets, *self.effects.assets]
+        for asset in assets:
+            asset.provenance.require_renderable()
+
     def visuals(self) -> list[VisualClip]:
         return sorted((i for i in self.items if i.type == "visual"), key=lambda i: i.start_ms)
 
@@ -323,3 +357,15 @@ class Timeline(BaseModel):
 
     def asset(self, asset_id: str) -> Asset:
         return next(a for a in self.assets if a.id == asset_id)
+
+    @property
+    def orientation(self) -> Orientation:
+        return canvas_orientation(self.width, self.height)
+
+    @property
+    def aspect_ratio(self) -> str:
+        return aspect_ratio_label(self.width, self.height)
+
+    @property
+    def is_landscape(self) -> bool:
+        return self.width > self.height

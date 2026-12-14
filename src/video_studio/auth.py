@@ -19,6 +19,7 @@ from video_studio.db import (
     TEAM_ROLES,
     ApiKey,
     AuthToken,
+    Tenant,
     User,
     UserSession,
     WorkspaceMembership,
@@ -29,6 +30,8 @@ from video_studio.db import (
 log = logging.getLogger(__name__)
 
 SESSION_COOKIE_NAME = "vs_session"
+# Non-verifiable sentinel for passwordless accounts (verify_password requires scheme == "scrypt").
+PASSWORDLESS_HASH_SENTINEL = "!passwordless"
 # OWASP scrypt guidance: N=2^17 (131072), r=8, p=1 (~128 MiB RAM).
 _SCRYPT_N = 1 << 17
 _SCRYPT_R = 8
@@ -316,6 +319,13 @@ def deliver_auth_email(
                 "You were invited to join a Video Studio team workspace. "
                 f"Accept your invitation using this link:\n\n{link}\n"
             )
+        elif kind == "magic_login":
+            subject = "Your AIVIDIO sign-in link"
+            body_text = (
+                "Sign in to your AIVIDIO workspace with one click — no password needed:\n\n"
+                f"{link}\n\n"
+                "This single-use link expires shortly. If you did not request it, you can ignore this email.\n"
+            )
         else:
             subject = "Reset your Video Studio password"
             body_text = f"Reset your password by opening this link:\n\n{link}\n"
@@ -341,3 +351,114 @@ def deliver_auth_email(
             return "failed"
     log.info("auth.%s delivery=suppressed user=%s", kind, uid)
     return "suppressed"
+
+
+def provision_polar_account(
+    db: Session,
+    *,
+    email: str | None,
+    name: str | None,
+    plan: str | None,
+    polar_customer_id: str | None,
+    polar_subscription_id: str | None = None,
+    tenant_id_hint: str | None = None,
+    activate: bool = True,
+) -> tuple[Tenant, User | None]:
+    """Idempotently locate or provision a Tenant + passwordless owner User from a verified Polar event/checkout.
+
+    Raises `LookupError` when `tenant_id_hint` does not exist or conflicts with another tenant's Polar customer.
+    """
+    from video_studio.team import ensure_membership
+
+    norm_email: str | None = None
+    if email:
+        try:
+            norm_email = normalize_email(email)
+        except ValueError:
+            norm_email = None
+
+    resolved_plan = plan if plan in ("pro", "business") else "pro"
+    tenant: Tenant | None = None
+    user: User | None = None
+
+    if tenant_id_hint:
+        try:
+            tid = uuid.UUID(tenant_id_hint)
+        except ValueError as exc:
+            raise LookupError("tenant not found") from exc
+        tenant = db.execute(select(Tenant).where(Tenant.id == tid).with_for_update()).scalar_one_or_none()
+        if tenant is None:
+            raise LookupError("tenant not found")
+        if polar_customer_id and tenant.polar_customer_id and tenant.polar_customer_id != polar_customer_id:
+            raise LookupError("tenant bound to another polar customer")
+        if polar_customer_id:
+            other = db.execute(select(Tenant).where(Tenant.polar_customer_id == polar_customer_id)).scalar_one_or_none()
+            if other is not None and other.id != tenant.id:
+                raise LookupError("polar customer bound to another tenant")
+    else:
+        if polar_customer_id:
+            tenant = db.execute(
+                select(Tenant).where(Tenant.polar_customer_id == polar_customer_id).with_for_update()
+            ).scalar_one_or_none()
+        if tenant is None and norm_email:
+            existing_user = db.execute(select(User).where(User.email == norm_email)).scalar_one_or_none()
+            if existing_user is not None:
+                user = existing_user
+                tenant = db.execute(
+                    select(Tenant).where(Tenant.id == existing_user.tenant_id).with_for_update()
+                ).scalar_one_or_none()
+                if (
+                    tenant is not None
+                    and polar_customer_id
+                    and tenant.polar_customer_id
+                    and tenant.polar_customer_id != polar_customer_id
+                ):
+                    raise LookupError("tenant bound to another polar customer")
+
+    if tenant is None:
+        workspace_name = (
+            (name or "").strip()[:200]
+            or (norm_email.split("@", 1)[0][:200] if norm_email else "")
+            or "AIVIDIO Workspace"
+        )
+        tenant = Tenant(
+            name=workspace_name,
+            plan=resolved_plan,
+            billing_status="active" if activate else "pending_payment",
+            polar_customer_id=polar_customer_id,
+            polar_subscription_id=polar_subscription_id,
+        )
+        db.add(tenant)
+        db.flush()
+    else:
+        if polar_customer_id and not tenant.polar_customer_id:
+            tenant.polar_customer_id = polar_customer_id
+        if polar_subscription_id:
+            tenant.polar_subscription_id = polar_subscription_id
+        if activate:
+            tenant.billing_status = "active"
+            tenant.plan = resolved_plan
+
+    if user is None and norm_email:
+        candidate = db.execute(select(User).where(User.email == norm_email)).scalar_one_or_none()
+        if candidate is not None and candidate.tenant_id == tenant.id:
+            user = candidate
+        elif candidate is None:
+            user = User(
+                tenant_id=tenant.id,
+                email=norm_email,
+                display_name=(name or "").strip()[:200] or None,
+                role="owner",
+                password_hash=PASSWORDLESS_HASH_SENTINEL,
+                email_verified_at=utcnow(),
+            )
+            db.add(user)
+            db.flush()
+            ensure_membership(db, tenant.id, user, role="owner")
+
+    if user is None:
+        user = db.execute(select(User).where(User.tenant_id == tenant.id).limit(1)).scalar_one_or_none()
+    elif user.email_verified_at is None:
+        user.email_verified_at = utcnow()
+
+    return tenant, user

@@ -20,7 +20,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -174,6 +174,8 @@ def run_bounded(
     text: bool = False,
     encoding: str = "utf-8",
     errors: str = "replace",
+    on_tick: Callable[[], None] | None = None,
+    tick_interval_s: float = 0.25,
 ) -> subprocess.CompletedProcess[Any]:
     """Run a subprocess safely from any thread with process-group isolation, timeout reaping, and bounded pipes."""
     original_argv = [str(arg) for arg in cmd]
@@ -242,15 +244,29 @@ def run_bounded(
             thread.start()
 
         deadline = time.monotonic() + timeout
-        for thread in threads:
-            thread.join(max(0.0, deadline - time.monotonic()))
+        if on_tick is not None:
+            on_tick()
+        while any(thread.is_alive() for thread in threads):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                kill_process_group(proc)
+                for thread in threads:
+                    thread.join(_REAP_GRACE_S)
+                break
+            if on_tick is None:
+                for thread in threads:
+                    thread.join(max(0.0, deadline - time.monotonic()))
+            else:
+                slice_s = min(remaining, max(0.01, tick_interval_s))
+                for thread in threads:
+                    if thread.is_alive():
+                        thread.join(slice_s)
+                        break
+                if any(thread.is_alive() for thread in threads):
+                    on_tick()
 
-        if any(thread.is_alive() for thread in threads):
-            timed_out = True
-            kill_process_group(proc)
-            for thread in threads:
-                thread.join(_REAP_GRACE_S)
-        else:
+        if not timed_out:
             remaining = max(0.0, deadline - time.monotonic())
             try:
                 returncode = proc.wait(timeout=remaining)

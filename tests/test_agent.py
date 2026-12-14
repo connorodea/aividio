@@ -687,6 +687,7 @@ def test_every_destructive_tool_needs_a_grant_and_no_paid_one_does():
         "delete_caption_font",
         "delete_draft",
         "delete_project",
+        "delete_reference_profile",
         "delete_upload",
         "forget_note",
         "purge_job",
@@ -703,6 +704,7 @@ def test_every_destructive_tool_needs_a_grant_and_no_paid_one_does():
         ("purge_job", {"job_id": str(uuid.uuid4()), "confirm_downloaded": True}),
         ("delete_upload", {"upload_id": str(uuid.uuid4())}),
         ("delete_caption_font", {"font_id": str(uuid.uuid4())}),
+        ("delete_reference_profile", {"profile_id": str(uuid.uuid4())}),
     ],
 )
 def test_destructive_tools_are_denied_by_default(make_tenant, agent_on, name, args):

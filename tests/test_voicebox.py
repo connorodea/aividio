@@ -301,7 +301,7 @@ def _connect(client, h, token=TOKEN, url="https://vb.example.com/"):
 
 @pytest.mark.db
 def test_api_connection_lifecycle_never_returns_the_token(client, make_tenant, fake_vb):
-    _, h = make_tenant()
+    tenant_id, h = make_tenant()
     assert client.get("/v1/integrations/voicebox", headers=h).status_code == 404
     r = _connect(client, h)
     assert r.status_code == 200 and TOKEN not in r.text
@@ -311,7 +311,9 @@ def test_api_connection_lifecycle_never_returns_the_token(client, make_tenant, f
     from video_studio.db import VoiceboxConnection, session_scope
 
     with session_scope() as db:
-        stored = db.query(VoiceboxConnection).one().token_sealed
+        row = db.get(VoiceboxConnection, uuid.UUID(tenant_id))
+        assert row is not None
+        stored = row.token_sealed
     assert TOKEN not in stored
     # Omitting the token keeps it; null removes it.
     assert _connect(client, h, token=..., url="https://vb.example.com/v2").json()["has_token"] is True

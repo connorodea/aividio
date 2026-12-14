@@ -487,15 +487,17 @@
       "updated": "2026-12-12"
     },
     "VS-16-007": {
-      "evidence": "migrations/versions/budget_recovery_01.py, docs/BUDGET_RECOVERY.md; ruff check/format clean; pytest tests/test_budget_recovery_migration.py tests/test_budget_recovery.py tests/test_cli_budget.py tests/test_agent_costs.py tests/test_docs.py (65 passed), tests/test_cli_groups.py tests/test_replicate.py (34 passed)",
+      "evidence": "PR #378 (8852c99, local-gate 7632 passed): migrations/versions/budget_recovery_01.py, tests/test_budget_recovery.py (29 tests), tests/test_budget_recovery_migration.py, tests/test_cli_budget.py, docs/BUDGET_RECOVERY.md",
       "linear_id": "",
-      "note": "Extended existing agent_ledger + CostBudget + Replicate/fal/Director/jobs with DB-locked reservations, provider request IDs, restart reconciliation, /v1/budget/* API, and `video-studio budget` CLI. Awaiting PR review and full local-gate.",
+      "note": "Closed via plan-reconcile 2026-12-13; all 5 acceptance criteria met on main.",
       "phase": "P0",
       "priority": "P0",
-      "prs": [],
-      "status": "In Review",
+      "prs": [
+        378
+      ],
+      "status": "Done",
       "title": "Persistent budget reservations, provider request IDs, and crash reconciliation",
-      "updated": "2026-12-12"
+      "updated": "2026-12-13"
     },
     "VS-09-011": {
       "evidence": "chore/close-vs09-011 @ 875b0126: pytest tests/intel (82 passed, 97% line coverage); ruff check src/video_studio/intel tests/intel clean; docs/INTEL.md",
@@ -506,6 +508,489 @@
       "prs": [],
       "status": "Done",
       "title": "Port channel and topic intelligence core package (format_spec, topic_demand, niche_research, cohort)",
+      "updated": "2026-12-13"
+    },
+    "VS-07-003": {
+      "evidence": "PR #380 (dda51dc); tests/test_magic_clips.py, tests/test_clips_api.py, tests/test_cli_magic_clips.py",
+      "linear_id": "",
+      "note": "Backend/API/CLI/MCP merged on main (PR #380, dda51dc); stays In Review — missing criterion: web dashboard (web/) does not yet list clips sorted by score.",
+      "phase": "P6",
+      "priority": "P1",
+      "prs": [
+        380
+      ],
+      "status": "In Review",
+      "title": "Long video to shorts in the API and dashboard (Magic Clips parity)",
+      "updated": "2026-12-13"
+    },
+    "VS-07-004": {
+      "evidence": "PR #380 (dda51dc, local-gate 7993 passed): tests/test_auto_reframe.py::test_two_person_landscape_active_speaker_reframe_keeps_speaker_in_frame_over_90_pct, test_faceless_landscape_falls_back_to_center_crop_and_merges_verify_json, tests/test_reframe_api.py, tests/test_cli_reframe.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 5 acceptance criteria met on main.",
+      "phase": "P6",
+      "priority": "P1",
+      "prs": [
+        380
+      ],
+      "status": "Done",
+      "title": "Face-tracking auto-reframe for landscape sources",
+      "updated": "2026-12-13"
+    },
+    "VS-07-006": {
+      "evidence": "PR #131 (2e5aedf) + PR #377 (0f34e42, local-gate 6565 passed): docs/P0_LICENSE_AUDIT.md, tests/test_caption_translations.py, tests/test_localize_dub.py, tests/test_cli_localize.py, es/de sample MP4s (iter31)",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 5 acceptance criteria met on main.",
+      "phase": "P6",
+      "priority": "P1",
+      "prs": [
+        131,
+        377
+      ],
+      "status": "Done",
+      "title": "Multilingual captions and caption translation",
+      "updated": "2026-12-13"
+    },
+    "VS-07-010": {
+      "evidence": "PR #379 (3a7b63f, local-gate 7895 passed): tests/test_social_publish.py, tests/test_social_api.py, tests/test_instagram.py, tests/test_cli_social.py, tests/test_mcp_social.py",
+      "linear_id": "",
+      "note": "Stays In Review (owner-gated): code merged in PR #379 (3a7b63f); missing live TikTok & Instagram test-account posts with recorded URLs (needs owner tokens + approval).",
+      "phase": "P6",
+      "priority": "P1",
+      "prs": [
+        379
+      ],
+      "status": "In Review",
+      "title": "Publish to TikTok and Instagram Reels, plus a scheduling queue",
+      "updated": "2026-12-13"
+    },
+    "VS-08-001": {
+      "evidence": "PR #380 (dda51dc, local-gate 7993 passed): tests/test_transcript_cuts.py, tests/test_transcript_cuts_api.py::test_vs_08_001_configurable_per_language_fillers_and_timeline_cut_list, tests/test_cli_transcript_cuts.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 4 acceptance criteria met on main.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        380
+      ],
+      "status": "Done",
+      "title": "Filler-word and bad-take removal for uploaded videos",
+      "updated": "2026-12-13"
+    },
+    "VS-08-002": {
+      "evidence": "PR #380 (dda51dc, local-gate 7993 passed): tests/test_transcript_cuts.py, tests/test_transcript_cuts_api.py::test_vs_08_002_text_based_word_deletion_child_job_and_single_frame_sync, tests/test_cli_transcript_cuts.py",
+      "linear_id": "",
+      "note": "Backend/API/CLI/MCP merged on main (PR #380, dda51dc); stays In Review — missing criterion: dashboard transcript word-deletion view in web/.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        380
+      ],
+      "status": "In Review",
+      "title": "Text-based editing: delete transcript words to cut the video",
+      "updated": "2026-12-13"
+    },
+    "VS-08-003": {
+      "evidence": "PR #381 (7ce1c43, local-gate 8286 passed): tests/test_broll.py, tests/test_broll_compositor.py, tests/test_broll_api.py, tests/test_cli_broll.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 4 acceptance criteria met on main.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        381
+      ],
+      "status": "Done",
+      "title": "Auto B-roll inserted into uploaded footage (full, split, picture-in-picture)",
+      "updated": "2026-12-13"
+    },
+    "VS-08-004": {
+      "evidence": "PR #381 (7ce1c43, local-gate 8286 passed): tests/test_scene_editor.py, tests/test_scene_editor_api.py, tests/test_cli_scene_editor.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 4 acceptance criteria met on main.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        381
+      ],
+      "status": "Done",
+      "title": "Scene editor: reorder scenes, replace or regenerate one scene's media",
+      "updated": "2026-12-13"
+    },
+    "VS-08-006": {
+      "evidence": "PR #379 (3a7b63f, local-gate 7895 passed): tests/test_media_library.py, tests/test_media_library_api.py, tests/test_cli_media.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 5 acceptance criteria met on main.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        379
+      ],
+      "status": "Done",
+      "title": "Tenant media library: upload images, clips, logos and music for reuse",
+      "updated": "2026-12-13"
+    },
+    "VS-08-007": {
+      "evidence": "PR #380 (dda51dc, local-gate 7993 passed): tests/test_brand_kit.py, tests/test_brand_kit_api.py, tests/test_cli_brand_kits.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 4 acceptance criteria met on main.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        380
+      ],
+      "status": "Done",
+      "title": "Brand kit: logo watermark, colors, fonts, intro/outro",
+      "updated": "2026-12-13"
+    },
+    "VS-08-008": {
+      "evidence": "PR #381 (7ce1c43, local-gate 8286 passed): tests/test_custom_presets.py, tests/test_presets.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 4 acceptance criteria met on main.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        381
+      ],
+      "status": "Done",
+      "title": "User-saved presets and custom templates",
+      "updated": "2026-12-13"
+    },
+    "VS-08-009": {
+      "evidence": "PR #379 (3a7b63f) + PR #382 (381c4c7, local-gate 8513 passed): tests/test_export_formats.py, tests/test_exports_api.py, tests/test_cli_exports.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 5 acceptance criteria met on main.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        379,
+        382
+      ],
+      "status": "Done",
+      "title": "Output options: 4:5 preset, 60 fps, GIF export, VTT and green-screen captions",
+      "updated": "2026-12-13"
+    },
+    "VS-08-010": {
+      "evidence": "PR #379 (3a7b63f, local-gate 7895 passed): tests/test_audio_polish.py, tests/test_audio_polish_api.py, tests/test_cli_audio.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 5 acceptance criteria met on main.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        379
+      ],
+      "status": "Done",
+      "title": "Audio polish: loudness normalization, noise removal, waveform overlay",
+      "updated": "2026-12-13"
+    },
+    "VS-08-011": {
+      "evidence": "PR #380 (dda51dc, local-gate 7993 passed): tests/test_source_inputs.py, tests/test_source_inputs_api.py, tests/test_cli_sources.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 5 acceptance criteria met on main.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        380
+      ],
+      "status": "Done",
+      "title": "More input types: article URL, PDF, social post text, audio file to video",
+      "updated": "2026-12-13"
+    },
+    "VS-08-012": {
+      "evidence": "PR #381 (7ce1c43, local-gate 8286 passed): tests/test_visual_styles.py, tests/test_cli_visual_styles.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 4 acceptance criteria met on main.",
+      "phase": "P7",
+      "priority": "P2",
+      "prs": [
+        381
+      ],
+      "status": "Done",
+      "title": "Per-job visual style presets and model tier",
+      "updated": "2026-12-13"
+    },
+    "VS-08-013": {
+      "evidence": "PR #382 (381c4c7, local-gate 8513 passed): scripts/benchmark_4k_export.py, docs/OPERATIONS.md, tests/test_export_formats.py, tests/test_exports_api.py, tests/test_cli_exports.py",
+      "linear_id": "",
+      "note": "Stays In Review (operator-gated): code + 4K ffprobe + local benchmark merged in PR #382 (381c4c7); missing live render-time benchmark run on production server HetznerVS in docs/OPERATIONS.md.",
+      "phase": "P7",
+      "priority": "P3",
+      "prs": [
+        382
+      ],
+      "status": "In Review",
+      "title": "Higher resolution and longer videos: 2K/4K export, up to 10-30 min",
+      "updated": "2026-12-13"
+    },
+    "VS-09-001": {
+      "evidence": "PR #381 (7ce1c43, local-gate 8286 passed): tests/test_x_linkedin.py, tests/test_social_api.py, tests/test_cli_social.py, tests/test_mcp_social.py",
+      "linear_id": "",
+      "note": "Stays In Review (owner-gated): adapters/API/CLI/MCP merged in PR #381 (7ce1c43); missing live X and LinkedIn test-account posts with recorded URLs (needs owner tokens + approval).",
+      "phase": "P8",
+      "priority": "P2",
+      "prs": [
+        381
+      ],
+      "status": "In Review",
+      "title": "Publish to X and LinkedIn",
+      "updated": "2026-12-13"
+    },
+    "VS-09-002": {
+      "evidence": "PR #381 (7ce1c43, local-gate 8286 passed): tests/test_experiment_analytics_sync.py, tests/test_post_analytics_api.py, tests/test_cli_post_analytics.py",
+      "linear_id": "",
+      "note": "Backend/API/GraphQL/CLI/MCP merged on main (PR #381, 7ce1c43); stays In Review — missing criterion: Stats page in web/ does not yet show per-post views and engagement.",
+      "phase": "P8",
+      "priority": "P2",
+      "prs": [
+        381
+      ],
+      "status": "In Review",
+      "title": "Pull post analytics from YouTube (then TikTok/Instagram) into experiments and stats",
+      "updated": "2026-12-13"
+    },
+    "VS-09-003": {
+      "evidence": "PR #382 (381c4c7, local-gate 8513 passed): integrations/{n8n,make,zapier}, tests/test_automation_connectors.py, tests/test_automation_api.py, tests/test_cli_integrations.py",
+      "linear_id": "",
+      "note": "Stays In Review (owner-gated): local n8n/Make/Zapier artifacts + REST hooks + API/CLI/MCP merged in PR #382 (381c4c7); missing Zapier marketplace submission.",
+      "phase": "P8",
+      "priority": "P2",
+      "prs": [
+        382
+      ],
+      "status": "In Review",
+      "title": "Zapier, Make and n8n integrations",
+      "updated": "2026-12-13"
+    },
+    "VS-09-006": {
+      "evidence": "PR #382 (381c4c7, local-gate 8513 passed): tests/test_gallery.py, tests/test_gallery_api.py, tests/test_cli_gallery.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 4 acceptance criteria met on main.",
+      "phase": "P8",
+      "priority": "P3",
+      "prs": [
+        382
+      ],
+      "status": "Done",
+      "title": "Example gallery and remixable sample projects",
+      "updated": "2026-12-13"
+    },
+    "VS-09-008": {
+      "evidence": "PR #382 (381c4c7, local-gate 8513 passed): tests/intel/{test_outliers,test_trends,test_intel_service}.py, tests/test_api_intel.py, tests/test_cli_intel.py, tests/test_graphql_intel.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 3 acceptance criteria met on main.",
+      "phase": "P8",
+      "priority": "P3",
+      "prs": [
+        382
+      ],
+      "status": "Done",
+      "title": "Trend and idea research",
+      "updated": "2026-12-13"
+    },
+    "VS-10-001": {
+      "evidence": "PR #381 (7ce1c43, local-gate 8286 passed): tests/test_team_workspaces.py, tests/test_team_oidc.py, tests/test_team_migration.py, tests/test_cli_team.py, tests/test_graphql_team.py, web/unit/authSecurity.test.ts",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 5 acceptance criteria met on main.",
+      "phase": "P9",
+      "priority": "P2",
+      "prs": [
+        381
+      ],
+      "status": "Done",
+      "title": "Team workspaces: user accounts, invites, roles, server-side sessions",
+      "updated": "2026-12-13"
+    },
+    "VS-10-009": {
+      "evidence": "PR #382 (381c4c7, local-gate 8513 passed): tests/test_motion_graphics.py, tests/test_cli_motion_graphics.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 3 acceptance criteria met on main.",
+      "phase": "P9",
+      "priority": "P3",
+      "prs": [
+        382
+      ],
+      "status": "Done",
+      "title": "Motion-graphics scenes",
+      "updated": "2026-12-13"
+    },
+    "VS-10-011": {
+      "evidence": "PR #382 (381c4c7, local-gate 8513 passed): tests/test_dialogue.py, tests/test_cli_dialogues.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 3 acceptance criteria met on main.",
+      "phase": "P9",
+      "priority": "P3",
+      "prs": [
+        382
+      ],
+      "status": "Done",
+      "title": "Multi-speaker podcast/dialogue videos and AI news scripts",
+      "updated": "2026-12-13"
+    },
+    "VS-13-011": {
+      "evidence": "PR #127 (5d620ec): web/e2e/agent_follow.spec.ts (2/2 passed in Chrome with real API + scripted model), tests/test_agent_sessions.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; both acceptance criteria met on main.",
+      "phase": "",
+      "priority": "P1",
+      "prs": [
+        127
+      ],
+      "status": "Done",
+      "title": "Agent dashboard: follow a run, Stop button, steer from the composer",
+      "updated": "2026-12-13"
+    },
+    "VS-13-006": {
+      "evidence": "PR #378 (8852c99): src/video_studio/agent/costs.py, tests/test_agent_costs.py",
+      "linear_id": "",
+      "note": "Stays In Review (owner-gated): missing live agent run on a real Anthropic API key and invoice comparison.",
+      "phase": "P11",
+      "priority": "P1",
+      "prs": [
+        378
+      ],
+      "status": "In Review",
+      "title": "Agent cost view, docs and acceptance evidence",
+      "updated": "2026-12-13"
+    },
+    "VS-12-005": {
+      "evidence": "PR #381 (7ce1c43, local-gate 8286 passed): tests/test_research_general_and_originality.py, tests/test_research_api.py, tests/test_cli_sources.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 3 acceptance criteria met on main.",
+      "phase": "P10",
+      "priority": "P2",
+      "prs": [
+        381
+      ],
+      "status": "Done",
+      "title": "General research sources and originality checks",
+      "updated": "2026-12-13"
+    },
+    "VS-12-006": {
+      "evidence": "PR #381 (7ce1c43, local-gate 8286 passed): tests/test_demo_capture.py, tests/test_demo_capture_api.py, tests/test_cli_demo_capture.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 3 acceptance criteria met on main.",
+      "phase": "P10",
+      "priority": "P2",
+      "prs": [
+        381
+      ],
+      "status": "Done",
+      "title": "Repeatable Playwright demo capture with synthetic data",
+      "updated": "2026-12-13"
+    },
+    "VS-14-002": {
+      "evidence": "PR #233 (45961cd): src/video_studio/anim/rig.py, tests/test_anim_rig.py",
+      "linear_id": "UPS-708",
+      "note": "Stays In Review (owner-gated): missing Connor's visual verdict (publishable or not) on the pose sheets.",
+      "phase": "",
+      "priority": "P1",
+      "prs": [
+        233
+      ],
+      "status": "In Review",
+      "title": "Rig spike: three original SVG character rigs with pose sheets, judged by a person",
+      "updated": "2026-12-13"
+    },
+    "VS-14-003": {
+      "evidence": "PR #234 (92b779b): src/video_studio/anim/shot.py, tests/test_anim_shot.py",
+      "linear_id": "UPS-709",
+      "note": "Stays In Review (owner-gated): missing owner visual verdict on the 6-second demo shot clip.",
+      "phase": "",
+      "priority": "P1",
+      "prs": [
+        234
+      ],
+      "status": "In Review",
+      "title": "Rig runtime: pose SVG rigs per frame in the graphics renderer (six primitives + mouth shapes)",
+      "updated": "2026-12-13"
+    },
+    "VS-14-005": {
+      "evidence": "PR #377 (0f34e42) + PR #378 (8852c99, local-gate 7632 passed): tests/test_anim_voice_timing.py, tests/test_anim_contracts.py, tests/test_animation_pipeline_contract.py",
+      "linear_id": "UPS-711",
+      "note": "Closed via plan-reconcile 2026-12-13; all 5 acceptance criteria met on main.",
+      "phase": "",
+      "priority": "P1",
+      "prs": [
+        377,
+        378
+      ],
+      "status": "Done",
+      "title": "anim voice, timing, bind and validate: per-character voices, measured frames and lip sync",
+      "updated": "2026-12-13"
+    },
+    "VS-09-010": {
+      "evidence": "main b939ff5 (gated in PRs #374-#382): docs/CREATOR_PIPELINE.md, tests/creator/{test_cli,test_config_state,test_distribution,test_media,test_postiz,test_studio}.py",
+      "linear_id": "",
+      "note": "Stays In Review (owner-gated): creator pipeline merged on main (b939ff5); missing real recording and authenticated live publication pilot with confirmed platform URLs.",
+      "phase": "P8",
+      "priority": "P1",
+      "prs": [],
+      "status": "In Review",
+      "title": "Original recorded-video editing and multi-channel publishing pipeline",
+      "updated": "2026-12-13"
+    },
+    "VS-15-002": {
+      "evidence": "PR #379 (3a7b63f, local-gate 7895 passed): tests/test_illustrated_explainer.py, tests/test_illustrated_api.py, tests/test_cli_illustrated.py",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 6 acceptance criteria met on main.",
+      "phase": "P12",
+      "priority": "P1",
+      "prs": [
+        379
+      ],
+      "status": "Done",
+      "title": "illustrated-explainer template: 16:9 hand-drawn illustrated long-form with a locked character",
+      "updated": "2026-12-13"
+    },
+    "VS-15-005": {
+      "evidence": "PR #377 (0f34e42) + PR #378 (8852c99, local-gate 7632 passed): tests/test_graphics_math_explainer.py (22 tests), docs/P0_LICENSE_AUDIT.md, docs/MATH_EXPLAINER.md",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 5 acceptance criteria met on main (Counsel font-terms advisory remains tracked in docs/P0_LICENSE_AUDIT.md).",
+      "phase": "P12",
+      "priority": "P1",
+      "prs": [
+        377,
+        378
+      ],
+      "status": "Done",
+      "title": "math-explainer template: continuous programmatic math visualization (computed values, typeset math)",
+      "updated": "2026-12-13"
+    },
+    "VS-15-006": {
+      "evidence": "PR #378 (8852c99, local-gate 7632 passed): src/video_studio/graphics/math_verify.py, tests/test_graphics_math_verify.py (18 tests)",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 3 acceptance criteria met on main.",
+      "phase": "P12",
+      "priority": "P0",
+      "prs": [
+        378
+      ],
+      "status": "Done",
+      "title": "Numeric verifier: independently recompute every number shown in a math-explainer",
+      "updated": "2026-12-13"
+    },
+    "VS-15-007": {
+      "evidence": "PR #379 (3a7b63f, local-gate 7895 passed): tests/test_scorecard.py, tests/test_scorecard_api.py, tests/test_cli_scorecard.py",
+      "linear_id": "",
+      "note": "Backend/API/CLI/MCP & publish gate merged on main (PR #379, 3a7b63f); stays In Review — missing criterion: scorecard is not yet shown on the dashboard job page in web/.",
+      "phase": "P12",
+      "priority": "P1",
+      "prs": [
+        379
+      ],
+      "status": "In Review",
+      "title": "Quality scorecard and publish gate against the reference profile",
+      "updated": "2026-12-13"
+    },
+    "VS-15-013": {
+      "evidence": "PR #377 (0f34e42, local-gate 6565 passed): tests/test_sculta.py (24 tests), tests/test_cli_model3d.py (12 tests), docs/3D.md",
+      "linear_id": "",
+      "note": "Closed via plan-reconcile 2026-12-13; all 4 acceptance criteria met on main.",
+      "phase": "P12",
+      "priority": "P2",
+      "prs": [
+        377
+      ],
+      "status": "Done",
+      "title": "3D modeling and camera shots via external Sculta (replaces Blender) + Three.js headless Chromium",
       "updated": "2026-12-13"
     }
   }

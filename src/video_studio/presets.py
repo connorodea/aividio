@@ -27,7 +27,15 @@ _TEMPLATE_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _MUSIC_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 
 VoiceId = Annotated[
-    str, Field(min_length=4, max_length=80, pattern=r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63})$")
+    str,
+    Field(
+        min_length=4,
+        max_length=80,
+        pattern=(
+            r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+            r"|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+        ),
+    ),
 ]
 
 

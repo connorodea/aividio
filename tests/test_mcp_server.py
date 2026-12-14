@@ -214,6 +214,26 @@ POST_ANALYTICS_TOOLS = {
     "bind_experiment_publication",
     "sync_experiment_analytics",
 }
+YOUTUBE_ANALYTICS_TOOLS = {
+    "list_youtube_analytics",
+    "get_youtube_analytics_summary",
+    "get_youtube_job_analytics",
+    "get_youtube_analytics_record",
+    "get_youtube_analytics_definitions",
+    "ingest_youtube_analytics",
+}
+RETENTION_TIMELINE_TOOLS = {
+    "get_retention_timeline_definitions",
+    "list_retention_format_specs",
+    "get_retention_format_spec",
+    "upsert_retention_format_spec",
+    "delete_retention_format_spec",
+    "map_retention_timeline",
+    "list_retention_timeline_snapshots",
+    "get_retention_timeline_snapshot",
+    "get_job_retention_timeline",
+    "delete_retention_timeline_snapshot",
+}
 DEMO_CAPTURE_TOOLS = {
     "demo_capture_fixture",
     "demo_capture_script",
@@ -230,6 +250,12 @@ RESEARCH_SOURCE_TOOLS = {
     "delete_research_source",
     "verify_research_claims",
     "check_research_originality",
+    "generate_researched_script",
+    "evaluate_researched_script_rubric",
+    "list_researched_scripts",
+    "get_researched_script",
+    "delete_researched_script",
+    "render_researched_script",
 }
 DIALOGUE_TOOLS = {
     "list_dialogue_voices",
@@ -286,6 +312,15 @@ INTEL_TOOLS = {
     "delete_outlier_report",
     "inspect_reference_video",
     "get_research_quota",
+    "profile_reference",
+    "list_reference_profiles",
+    "get_reference_profile",
+    "delete_reference_profile",
+    "analyze_reference_format",
+    "list_format_profiles",
+    "get_format_profile",
+    "measure_topic_demand",
+    "research_niche",
 }
 PUBLIC_TOOLS = {
     "list_public_tools",
@@ -322,6 +357,69 @@ CHARACTER_TOOLS = {
     "list_photo_effect_presets", "create_photo_effect", "list_photo_effects", "get_photo_effect",
     "delete_photo_effect",
 }  # fmt: skip
+LONGFORM_TOOLS = {
+    "get_longform_policy",
+    "list_longform_templates",
+    "validate_longform_job",
+    "create_longform_job",
+    "list_longform_jobs",
+    "get_longform_job",
+    "cancel_longform_job",
+    "get_longform_verify",
+}
+AVATAR_TOOLS = {
+    "list_stock_avatars",
+    "get_stock_avatar",
+    "list_avatar_providers",
+    "create_custom_avatar",
+    "list_custom_avatars",
+    "get_custom_avatar",
+    "delete_custom_avatar",
+    "create_avatar_scene",
+    "list_avatar_scenes",
+    "get_avatar_scene",
+    "update_avatar_scene",
+    "delete_avatar_scene",
+    "render_avatar_scene",
+    "get_avatar_scene_disclosure",
+}
+VOICE_STUDIO_TOOLS = {
+    "list_voice_studio_models",
+    "get_voice_consent_phrase",
+    "list_custom_voices",
+    "get_custom_voice",
+    "clone_voice",
+    "design_voice",
+    "update_custom_voice",
+    "delete_custom_voice",
+    "synthesize_custom_voice",
+    "change_voice",
+    "list_voice_changes",
+    "get_voice_change",
+    "delete_voice_change",
+}
+SELF_AVATAR_TOOLS = {
+    "get_self_avatar_consent_template",
+    "create_self_avatar",
+    "list_self_avatars",
+    "get_self_avatar",
+    "update_self_avatar",
+    "delete_self_avatar",
+    "get_self_avatar_consent",
+    "render_self_avatar",
+    "list_self_avatar_renders",
+    "get_self_avatar_render",
+    "get_self_avatar_render_provenance",
+    "delete_self_avatar_render",
+    "upsert_format_envelope",
+    "list_format_envelopes",
+    "get_format_envelope",
+    "delete_format_envelope",
+    "rank_opportunities",
+    "list_opportunity_reports",
+    "get_opportunity_report",
+    "delete_opportunity_report",
+}
 TOOLS = (
     VIDEO_TOOLS
     | DRAFT_AND_UPLOAD_TOOLS
@@ -346,6 +444,8 @@ TOOLS = (
     | BROLL_TOOLS
     | TEAM_TOOLS
     | POST_ANALYTICS_TOOLS
+    | YOUTUBE_ANALYTICS_TOOLS
+    | RETENTION_TIMELINE_TOOLS
     | DEMO_CAPTURE_TOOLS
     | RESEARCH_SOURCE_TOOLS
     | DIALOGUE_TOOLS
@@ -357,6 +457,10 @@ TOOLS = (
     | MUSIC_VIDEO_TOOLS
     | GDRIVE_TOOLS
     | CHARACTER_TOOLS
+    | LONGFORM_TOOLS
+    | AVATAR_TOOLS
+    | VOICE_STUDIO_TOOLS
+    | SELF_AVATAR_TOOLS
 )
 
 
@@ -1010,6 +1114,76 @@ def test_post_analytics_mcp_tools_delegate_and_validate_uuids():
     assert _call(server, "bind_experiment_publication", experiment_id="bad", publication_id=pub_id, variant="A").isError
 
 
+def test_youtube_analytics_mcp_tools_delegate_and_validate_uuids():
+    job_id = "11111111-1111-4111-8111-111111111111"
+    pub_id = "22222222-2222-4222-8222-222222222222"
+    rec_id = "33333333-3333-4333-8333-333333333333"
+    ch_id = "44444444-4444-4444-8444-444444444444"
+    api = mock.Mock()
+    api.youtube_analytics.return_value = {"count": 1, "records": [], "schema_version": "youtube_analytics.v1"}
+    api.youtube_analytics_summary.return_value = {
+        "shorts": {"video_format": "short", "total_views": 500, "weighted_impressions_ctr": None},
+        "long_form": {"video_format": "long_form", "total_views": 1200, "weighted_impressions_ctr": 6.4},
+    }
+    api.youtube_job_analytics.return_value = {"job_id": job_id, "count": 1, "records": []}
+    api.youtube_analytics_record.return_value = {"record_id": rec_id, "external_video_id": "yt_long_01"}
+    api.youtube_analytics_definitions.return_value = {
+        "schema_version": "youtube_analytics.v1",
+        "metric_definitions": {},
+    }
+    api.ingest_youtube_analytics.return_value = {"dry_run": True, "targeted_count": 2, "ingested_count": 0}
+    server = build_server(lambda: api)
+
+    assert _json(_call(server, "list_youtube_analytics", video_format="short", job_id=job_id, limit=20))["count"] == 1
+    api.youtube_analytics.assert_called_once_with(
+        video_format="short",
+        job_id=job_id,
+        publication_id=None,
+        channel_profile_id=None,
+        period_start=None,
+        period_end=None,
+        limit=20,
+    )
+
+    summary = _json(_call(server, "get_youtube_analytics_summary", channel_profile_id=ch_id))
+    assert summary["shorts"]["weighted_impressions_ctr"] is None
+    api.youtube_analytics_summary.assert_called_once_with(
+        channel_profile_id=ch_id,
+        period_start=None,
+        period_end=None,
+    )
+
+    assert _json(_call(server, "get_youtube_job_analytics", job_id=job_id))["job_id"] == job_id
+    api.youtube_job_analytics.assert_called_once_with(job_id)
+
+    assert _json(_call(server, "get_youtube_analytics_record", record_id=rec_id))["record_id"] == rec_id
+    api.youtube_analytics_record.assert_called_once_with(rec_id)
+
+    assert _json(_call(server, "get_youtube_analytics_definitions"))["schema_version"] == "youtube_analytics.v1"
+    api.youtube_analytics_definitions.assert_called_once_with()
+
+    assert (
+        _json(_call(server, "ingest_youtube_analytics", dry_run=True, publication_id=pub_id, include_retention=False))[
+            "dry_run"
+        ]
+        is True
+    )
+    api.ingest_youtube_analytics.assert_called_once_with(
+        {
+            "days": 28,
+            "include_retention": False,
+            "approve_live_pull": False,
+            "dry_run": True,
+            "partial_ok": True,
+            "publication_id": pub_id,
+        }
+    )
+
+    assert _call(server, "get_youtube_job_analytics", job_id="not-a-uuid").isError
+    assert _call(server, "get_youtube_analytics_record", record_id="bad").isError
+    assert _call(server, "ingest_youtube_analytics", dry_run=True, job_id="bad").isError
+
+
 def test_demo_capture_mcp_tools_delegate_and_validate_run_id():
     api = mock.Mock()
     api.demo_capture_fixture.return_value = {"seed": 42, "workspace_name": "Northstar Studio"}
@@ -1083,6 +1257,27 @@ def test_research_source_mcp_tools_delegate_to_client():
         _json(_call(server, "check_research_originality", title="Fresh", script_body="Unique text."))["passed"] is True
     )
     assert _json(_call(server, "delete_research_source", source_ref="s1"))["deleted"] is True
+
+
+def test_researched_scripts_mcp_tools_delegate_to_client():
+    api = mock.Mock()
+    api.generate_researched_script.return_value = {"id": "run-1", "status": "passed", "domain": "general"}
+    api.evaluate_researched_script_rubric.return_value = {"passed": True, "overall_score": 9.0, "threshold": 7.0}
+    api.list_researched_scripts.return_value = [{"id": "run-1", "status": "passed"}]
+    api.get_researched_script.return_value = {"id": "run-1", "status": "passed", "citations": []}
+    api.delete_researched_script.return_value = {"deleted": True, "id": "run-1"}
+    api.render_researched_script.return_value = {"id": "job-1", "status": "queued"}
+    server = build_server(lambda: api)
+
+    gen = _json(_call(server, "generate_researched_script", topic="Why loss aversion shapes choices"))
+    assert gen["id"] == "run-1" and gen["status"] == "passed"
+    rub = _json(_call(server, "evaluate_researched_script_rubric", run_id="run-1"))
+    assert rub["passed"] is True and rub["overall_score"] == 9.0
+    assert _call(server, "list_researched_scripts").isError is False
+    assert _json(_call(server, "get_researched_script", run_id="run-1"))["id"] == "run-1"
+    assert _json(_call(server, "render_researched_script", run_id="run-1"))["id"] == "job-1"
+    assert _json(_call(server, "delete_researched_script", run_id="run-1"))["deleted"] is True
+    assert _call(server, "get_researched_script", run_id="../escape").isError is True
 
 
 @pytest.mark.db
@@ -1326,3 +1521,126 @@ def test_characters_and_photo_effects_mcp_end_to_end_and_isolation(isolated_clie
 
     assert _json(_call(owner, "delete_photo_effect", clip_id=clip_id))["deleted"] is True
     assert _json(_call(owner, "delete_character", character_id=cid))["deleted"] is True
+
+
+def test_voice_studio_mcp_tools_delegate_to_client():
+    vid = "11111111-1111-4111-8111-111111111111"
+    uid = "22222222-2222-4222-8222-222222222222"
+    cid = "33333333-3333-4333-8333-333333333333"
+    rid = "44444444-4444-4444-8444-444444444444"
+    api = mock.Mock()
+    api.voice_studio_models.return_value = {"models": [{"id": "openvoice-v2", "license": "MIT"}]}
+    api.voice_consent_phrase.return_value = {
+        "phrase_id": "vc-consent-0123456789abcdef",
+        "phrase_text": "I authorize...",
+    }
+    api.list_custom_voices.return_value = [{"id": vid, "voice_id": f"custom:{vid}", "kind": "designed"}]
+    api.get_custom_voice.return_value = {"id": vid, "voice_id": f"custom:{vid}", "kind": "designed"}
+    api.clone_voice.return_value = {"id": vid, "voice_id": f"custom:{vid}", "kind": "cloned"}
+    api.design_voice.return_value = {"id": vid, "voice_id": f"custom:{vid}", "kind": "designed"}
+    api.update_custom_voice.return_value = {"id": vid, "name": "Renamed"}
+    api.delete_custom_voice.return_value = {"deleted": True, "voice_id": vid}
+    api.synthesize_custom_voice.return_value = {"voice_id": f"custom:{vid}", "duration_ms": 1200}
+    api.change_voice.return_value = {"id": rid, "output_format": "wav"}
+    api.list_voice_changes.return_value = [{"id": rid}]
+    api.get_voice_change.return_value = {"id": rid, "output_format": "wav"}
+    api.delete_voice_change.return_value = {"deleted": True, "run_id": rid}
+    server = build_server(lambda: api)
+
+    assert _json(_call(server, "list_voice_studio_models"))["models"][0]["id"] == "openvoice-v2"
+    assert _json(_call(server, "get_voice_consent_phrase", speaker_name="Alex"))["phrase_id"].startswith("vc-consent-")
+    assert _call(server, "list_custom_voices").isError is False
+    api.list_custom_voices.assert_called_once_with(kind=None)
+    assert _json(_call(server, "get_custom_voice", voice_id=vid))["id"] == vid
+    assert (
+        _json(
+            _call(
+                server,
+                "clone_voice",
+                name="My Voice",
+                sample_upload_id=uid,
+                consent_attestation={"attested": True, "is_account_holder": True, "consent_recording_upload_id": cid},
+            )
+        )["kind"]
+        == "cloned"
+    )
+    assert (
+        _json(_call(server, "design_voice", name="Warm", description="Warm calm narrator voice"))["kind"] == "designed"
+    )
+    assert _json(_call(server, "update_custom_voice", voice_id=vid, name="Renamed"))["name"] == "Renamed"
+    assert _json(_call(server, "synthesize_custom_voice", voice_id=vid, text="Hello world"))["duration_ms"] == 1200
+    assert (
+        _json(
+            _call(
+                server,
+                "change_voice",
+                source_upload_id=uid,
+                target_voice_id=f"custom:{vid}",
+                consent_attestation={
+                    "attested": True,
+                    "speaker_name": "Alex",
+                    "rights_holder": "Alex",
+                    "statement": "I consent to convert.",
+                },
+            )
+        )["id"]
+        == rid
+    )
+    assert _call(server, "list_voice_changes").isError is False
+    api.list_voice_changes.assert_called_once_with(limit=50)
+    assert _json(_call(server, "get_voice_change", run_id=rid))["id"] == rid
+    assert _json(_call(server, "delete_voice_change", run_id=rid))["deleted"] is True
+    assert _json(_call(server, "delete_custom_voice", voice_id=vid))["deleted"] is True
+
+
+def test_retention_timeline_mcp_tools_delegate_to_client():
+    sid = "44444444-4444-4444-8444-444444444444"
+    jid = "11111111-1111-4111-8111-111111111111"
+    api = mock.Mock()
+    api.retention_timeline_definitions.return_value = {
+        "schema_version": "retention_timeline.v1",
+        "format_spec_schema_version": "retention_format_spec.v1",
+        "metric_definitions": {},
+    }
+    api.list_retention_format_specs.return_value = {"count": 1, "format_specs": [{"format_key": "short"}]}
+    api.get_retention_format_spec.return_value = {"format_key": "short", "hook_window_s": 3.0}
+    api.upsert_retention_format_spec.return_value = {"format_key": "short", "hook_window_s": 3.0}
+    api.delete_retention_format_spec.return_value = None
+    api.map_retention_timeline.return_value = {"snapshot_id": sid, "retention_status": "available", "point_count": 2}
+    api.list_retention_timeline_snapshots.return_value = {"count": 1, "snapshots": [{"snapshot_id": sid}]}
+    api.get_retention_timeline_snapshot.return_value = {"snapshot_id": sid, "retention_status": "available"}
+    api.get_job_retention_timeline.return_value = {"job_id": jid, "count": 1, "snapshots": [{"snapshot_id": sid}]}
+    api.delete_retention_timeline_snapshot.return_value = None
+
+    server = build_server(lambda: api)
+    assert _json(_call(server, "get_retention_timeline_definitions"))["schema_version"] == "retention_timeline.v1"
+    assert _json(_call(server, "list_retention_format_specs"))["count"] == 1
+    assert _json(_call(server, "get_retention_format_spec", format_key="short"))["hook_window_s"] == 3.0
+    assert (
+        _json(_call(server, "upsert_retention_format_spec", format_key="short", hook_window_s=3.0))["format_key"]
+        == "short"
+    )
+    assert _json(_call(server, "delete_retention_format_spec", format_key="short")) == {
+        "deleted": True,
+        "format_key": "short",
+    }
+    assert (
+        _json(
+            _call(
+                server,
+                "map_retention_timeline",
+                external_video_id="yt_1",
+                format_key="short",
+                include_retention_curve_null=True,
+            )
+        )["snapshot_id"]
+        == sid
+    )
+    assert _json(_call(server, "list_retention_timeline_snapshots", format_key="short"))["count"] == 1
+    assert _json(_call(server, "get_retention_timeline_snapshot", snapshot_id=sid))["snapshot_id"] == sid
+    assert _json(_call(server, "get_job_retention_timeline", job_id=jid))["count"] == 1
+    assert _json(_call(server, "delete_retention_timeline_snapshot", snapshot_id=sid)) == {
+        "deleted": True,
+        "snapshot_id": sid,
+    }
+    assert _call(server, "get_retention_timeline_snapshot", snapshot_id="bad-uuid").isError
