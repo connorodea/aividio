@@ -163,6 +163,7 @@ def test_music_selector_rejects_redirect_to_private_host(monkeypatch, tmp_path):
         filename="calm.wav",
         license="CC0",
         commercial_use=True,
+        source="pixabay",
         attribution="Studio",
     )
     with httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True) as http:
@@ -351,6 +352,8 @@ def test_music_selector_rejects_invalid_genre_unsafe_filename_and_symlink_local(
         filename="../escape.wav",
         license="CC0",
         commercial_use=True,
+        source="pixabay",
+        attribution="Studio",
     )
     sel_bad = MusicSelector(tmp_path / "cache", catalog={"ambient": (bad_track,)})
     assert sel_bad.select("ambient", allow_download=False, allow_procedural_fallback=False) is None

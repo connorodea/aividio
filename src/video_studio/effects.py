@@ -498,9 +498,39 @@ def audio_graph(
         labels.append(f"[sx{i}]")
     if music:
         path = str(_asset_file(fx, music.asset_id, root, fallback_root))
-        idx = first_input + graph.add_input("-ss", f"{music.offset_ms / 1000:.3f}", "-t", f"{total_s:.3f}", "-i", path)
+        idx = first_input + graph.add_input(
+            "-stream_loop", "-1", "-ss", f"{music.offset_ms / 1000:.3f}", "-t", f"{total_s:.3f}", "-i", path
+        )
+        effective_gain_db = music.gain_db
+        if music.relative_rms_db is not None:
+            from video_studio.rms_mix import RmsMixError, compute_relative_music_gain_db
+            from video_studio.timeline import AudioClip
+
+            speech_path: Path | None = None
+            audio_clips = [c for c in tl.items if isinstance(c, AudioClip)]
+            if audio_clips:
+                asset_by_id = {a.id: a for a in tl.assets}
+                first_asset = asset_by_id.get(audio_clips[0].asset_id)
+                if first_asset is not None:
+                    cand = Path(first_asset.path)
+                    if not cand.is_absolute():
+                        base_dir = fallback_root if fallback_root is not None else root
+                        if base_dir is not None:
+                            cand = base_dir / cand
+                    if cand.is_file() and not cand.is_symlink():
+                        speech_path = cand
+            try:
+                effective_gain_db = compute_relative_music_gain_db(
+                    speech_path,
+                    Path(path),
+                    relative_db=music.relative_rms_db,
+                )
+            except RmsMixError:
+                effective_gain_db = music.relative_rms_db
         fade_out = max(total_s - 1.5, 0)
-        f.append(f"[{idx}:a]{fmt},volume={music.gain_db}dB,afade=t=in:d=0.6,afade=t=out:st={fade_out:.3f}:d=1.5[mus]")
+        f.append(
+            f"[{idx}:a]{fmt},volume={effective_gain_db:.2f}dB,afade=t=in:d=0.6,afade=t=out:st={fade_out:.3f}:d=1.5[mus]"
+        )
         if duck:
             f.append("[mus][sps]sidechaincompress=threshold=0.02:ratio=8:attack=15:release=350[musd]")
             labels.append("[musd]")

@@ -1738,13 +1738,57 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
         )
         self._tts_provider = tts_provider
         self._portrait_store = portrait_store
-        self._tenant_id = tenant_id
+        self._tenant_id = str(tenant_id) if tenant_id is not None else None
+
+    def bind_tenant(self, tenant_id: str | Any, *, settings: Settings | None = None) -> None:
+        """Bind authenticated tenant ownership and default portrait store for a registered tool invocation."""
+        self._tenant_id = str(tenant_id)
+        if settings is not None:
+            self._settings = settings
+        if self._portrait_store is None:
+            from video_studio.presenter_portraits import PresenterPortraitStore
+
+            self._portrait_store = PresenterPortraitStore(self._cfg().data_dir)
+
+    def _lookup_character_portrait(self, presenter_id: str) -> Path | None:
+        """Fall back to Studio's tenant-scoped character portrait store when `presenter_id` is a character UUID."""
+        import uuid as _uuid
+
+        if not self._tenant_id:
+            return None
+        try:
+            tid = _uuid.UUID(str(self._tenant_id))
+            cid = _uuid.UUID(presenter_id)
+        except ValueError:
+            return None
+        from video_studio.characters import CharacterNotFoundError, _char_dir
+        from video_studio.path_guard import PathGuardError, require_regular_file
+
+        try:
+            cdir = _char_dir(self._cfg().data_dir, tid, cid)
+        except CharacterNotFoundError:
+            return None
+        for candidate_name in ("portrait.png", "portrait.jpg", "portrait.webp", "reference.png", "reference.jpg"):
+            cand = cdir / candidate_name
+            try:
+                return require_regular_file(cand, allowed_root=cdir, max_bytes=MAX_IMAGE_BYTES, label="character portrait")
+            except PathGuardError:
+                continue
+        return None
 
     def _resolve_portrait_image(
         self, inputs: dict[str, Path], params: dict[str, Any], errors: list[dict[str, str]]
     ) -> Path | None:
         raw_image = inputs.get("image")
         presenter_id = params.get("presenter_id")
+        if raw_image is not None and presenter_id is not None:
+            errors.append(
+                {
+                    "path": "params.presenter_id",
+                    "message": "provide either inputs.image or params.presenter_id, not both",
+                }
+            )
+            return None
         if raw_image is not None:
             _probe_image(raw_image, "image", errors)
             return raw_image
@@ -1754,23 +1798,29 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
         if not isinstance(presenter_id, str) or not presenter_id.strip():
             errors.append({"path": "params.presenter_id", "message": "presenter_id must be a non-empty string"})
             return None
-        if self._portrait_store is None or not self._tenant_id:
+        if not self._tenant_id:
             errors.append(
                 {
                     "path": "params.presenter_id",
-                    "message": "presenter_id requires a configured portrait_store and tenant_id",
+                    "message": "presenter_id requires an authenticated tenant_id bound to the tool",
                 }
             )
             return None
-        from video_studio.presenter_portraits import PresenterPortraitNotFoundError
+        from video_studio.presenter_portraits import PresenterPortraitNotFoundError, PresenterPortraitStore
 
+        store = self._portrait_store or PresenterPortraitStore(self._cfg().data_dir)
+        pid = presenter_id.strip()
         try:
-            portrait = self._portrait_store.get_portrait(self._tenant_id, presenter_id.strip())
+            portrait = store.get_portrait(self._tenant_id, pid)
+            _probe_image(portrait.image_path, "image", errors)
+            return portrait.image_path
         except PresenterPortraitNotFoundError:
+            char_img = self._lookup_character_portrait(pid)
+            if char_img is not None:
+                _probe_image(char_img, "image", errors)
+                return char_img
             errors.append({"path": "params.presenter_id", "message": f"presenter portrait {presenter_id!r} not found"})
             return None
-        _probe_image(portrait.image_path, "image", errors)
-        return portrait.image_path
 
     def available(self) -> tuple[bool, str]:
         prov, _model, reason = _resolve_hosted_provider(

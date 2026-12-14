@@ -197,8 +197,26 @@ def test_g72_music_selector_prefers_local_then_downloads_and_caches_genre(tmp_pa
 
     catalog = {
         "ambient": (
-            MusicTrack(name="first", genre="ambient", url="https://cdn.example/first.wav", filename="first.wav"),
-            MusicTrack(name="second", genre="ambient", url="https://cdn.example/second.wav", filename="second.wav"),
+            MusicTrack(
+                name="first",
+                genre="ambient",
+                url="https://cdn.example/first.wav",
+                filename="first.wav",
+                license="CC0",
+                commercial_use=True,
+                source="pixabay",
+                attribution="Studio Audio",
+            ),
+            MusicTrack(
+                name="second",
+                genre="ambient",
+                url="https://cdn.example/second.wav",
+                filename="second.wav",
+                license="CC0",
+                commercial_use=True,
+                source="pixabay",
+                attribution="Studio Audio",
+            ),
         )
     }
 
@@ -256,3 +274,202 @@ def test_g74_rms_relative_mix_scales_music_and_emits_wav_and_m4a(tmp_path: Path)
     res2 = mix_voice_and_music_rms(voice, music, out_wav2, relative_db=-20.0)
     assert res2.target_ratio == pytest.approx(0.1)
     assert res2.achieved_relative_db == pytest.approx(-20.0, abs=0.2)
+
+
+# ---------------------------------------------------------------------------
+# Finding #15: Explicit consent, registered TalkingPhotoTool tenant binding, conflicting inputs
+# ---------------------------------------------------------------------------
+
+
+def test_f15_registered_talking_photo_missing_consent_and_conflicting_inputs(tmp_path: Path):
+    from video_studio.characters import _char_dir
+    from video_studio.config import Settings
+    from video_studio.presenter_portraits import _validate_consent
+    from video_studio.tools.registry import get_tool
+
+    # 1. Omitting `confirmed` must be rejected (never defaulted to True).
+    with pytest.raises(PresenterPortraitError, match="confirmed must be True"):
+        _validate_consent({"who": "Alex Host", "when": "2026-12-14T00:00:00Z", "scope": "test"})
+
+    tenant_id = uuid.uuid4()
+    other_tenant = uuid.uuid4()
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data")
+    store = PresenterPortraitStore(settings.data_dir)
+    src = _make_png(tmp_path / "host.png")
+    speech = _make_sine_wav(tmp_path / "speech.wav", freq=300.0, amplitude=8000, duration_s=1.0)
+    store.register_portrait(tenant_id, src, name="Alex Host", consent_attestation=_consent(), portrait_id="alex-reg")
+
+    # 2. Registered tool bound to tenant resolves saved portrait without manual store injection.
+    reg_tool = get_tool("talking-photo", tenant_id=tenant_id, settings=settings)
+    reg_tool.validate({"audio": speech}, {"presenter_id": "alex-reg", "consent_attestation": _consent()})
+
+    # Cross-tenant registered tool cannot see tenant_id's portrait.
+    other_tool = get_tool("talking-photo", tenant_id=other_tenant, settings=settings)
+    with pytest.raises(ToolInputError):
+        other_tool.validate({"audio": speech}, {"presenter_id": "alex-reg", "consent_attestation": _consent()})
+
+    # 3. Registered tool also resolves Studio's character store portrait by UUID for the bound tenant.
+    char_id = uuid.uuid4()
+    cdir = _char_dir(settings.data_dir, tenant_id, char_id)
+    cdir.mkdir(parents=True, exist_ok=True)
+    _make_png(cdir / "portrait.png")
+    reg_tool.validate({"audio": speech}, {"presenter_id": str(char_id), "consent_attestation": _consent()})
+
+    # 4. Supplying BOTH inputs.image and params.presenter_id must be rejected.
+    with pytest.raises(ToolInputError) as exc_conflict:
+        reg_tool.validate(
+            {"image": src, "audio": speech},
+            {"presenter_id": "alex-reg", "consent_attestation": _consent()},
+        )
+    assert any("not both" in e["message"] for e in exc_conflict.value.errors)
+
+
+# ---------------------------------------------------------------------------
+# Finding #17: Explicit music rights, verified cache hits, and materialize wiring
+# ---------------------------------------------------------------------------
+
+
+def test_f17_music_rights_unapproved_entry_invalid_cache_and_materialize_wire(tmp_path: Path):
+    from video_studio.config import Settings
+    from video_studio.provider_materialize import materialize_provider_clip
+    from video_studio.render_spec import ProviderRef
+
+    # 1. Default MusicTrack must NOT be commercial-approved.
+    unapproved = MusicTrack(
+        name="mystery",
+        genre="ambient",
+        url="https://cdn.example/mystery.mp3",
+        filename="mystery.mp3",
+    )
+    assert unapproved.commercial_use is False
+    assert unapproved.is_rights_approved() is False
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    # Drop an unverified file into cache: even if nonempty, must NOT be returned as a cache hit.
+    (cache / "approved.wav").write_bytes(b"not valid audio bytes at all")
+    approved = MusicTrack(
+        name="approved-track",
+        genre="ambient",
+        url="https://cdn.example/approved.wav",
+        filename="approved.wav",
+        license="CC0",
+        commercial_use=True,
+        source="pixabay",
+        attribution="Artist Name",
+    )
+    sel = MusicSelector(cache, catalog={"ambient": (unapproved, approved)})
+    assert sel.select("ambient", allow_download=False, allow_procedural_fallback=False) is None
+
+    # Even a valid WAV without a matching verified .meta.json sidecar must NOT inherit catalog rights.
+    _make_sine_wav(cache / "approved.wav", freq=220.0, amplitude=3000, duration_s=0.5)
+    assert sel.select("ambient", allow_download=False, allow_procedural_fallback=False) is None
+
+    # 2. Materializing genre music through provider_materialize wires MusicSelector + procedural bed generator.
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data")
+    mat = materialize_provider_clip(
+        ProviderRef(kind="music", name="music_selector", params={"genre": "cinematic"}),
+        clip_kind="audio",
+        dest_dir=tmp_path / "mat_out",
+        dest_stem="bed",
+        width=1080,
+        height=1920,
+        duration_ms=2000,
+        settings=settings,
+        cache_dir=tmp_path / "mat_cache",
+    )
+    assert mat.path.is_file() and mat.path.stat().st_size > 44
+    assert mat.cost_usd == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Finding #20: Render graph uses relative RMS gain, loops short music, handles silence
+# ---------------------------------------------------------------------------
+
+
+def test_f20_render_graph_uses_relative_rms_gain_loops_short_music_and_handles_silence(tmp_path: Path):
+    import array
+    import hashlib
+    import subprocess
+
+    from video_studio.render import _ffmpeg, render
+    from video_studio.rms_mix import compute_relative_music_gain_db, measure_rms
+    from video_studio.timeline import Asset, AudioClip, EffectAsset, Effects, MusicFx, Provenance, Timeline, VisualClip
+
+    def _sha(p: Path) -> str:
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+
+    def _render_and_measure_rms(voice_wav: Path, music_wav: Path, tag: str) -> tuple[float, float]:
+        job = tmp_path / f"job_{tag}"
+        job.mkdir(parents=True, exist_ok=True)
+        bg = _make_png(job / "bg.png", size=(360, 640))
+        v_copy = job / "voice.wav"
+        m_copy = job / "music.wav"
+        v_copy.write_bytes(voice_wav.read_bytes())
+        m_copy.write_bytes(music_wav.read_bytes())
+
+        prov = Provenance(source="test", license="CC0")
+        tl = Timeline(
+            width=360,
+            height=640,
+            fps=15,
+            duration_ms=2500,
+            assets=[
+                Asset(id="v0", kind="image", path="bg.png", sha256=_sha(bg), provenance=prov),
+                Asset(id="a0", kind="audio", path="voice.wav", sha256=_sha(v_copy), provenance=prov),
+            ],
+            items=[
+                VisualClip(asset_id="v0", start_ms=0, duration_ms=2500, motion="none"),
+                AudioClip(asset_id="a0", start_ms=0, duration_ms=2500),
+            ],
+            effects=Effects(
+                seed=f"rms-{tag}",
+                assets=[EffectAsset(id="m0", kind="music", path="music.wav", sha256=_sha(m_copy), provenance=prov)],
+                music=MusicFx(asset_id="m0", offset_ms=0, gain_db=-18.0, duck=False, relative_rms_db=-20.0),
+            ),
+        )
+        out_mp4 = job / "out.mp4"
+        render(tl, job, job / "work", out_mp4, effects_root=job)
+        assert out_mp4.is_file()
+
+        # Decode rendered audio tail (1.5s..2.4s, beyond short 0.5s music length!) to verify looping + level.
+        raw = subprocess.check_output(
+            [
+                _ffmpeg(),
+                "-v",
+                "error",
+                "-i",
+                str(out_mp4),
+                "-ac",
+                "1",
+                "-ar",
+                "24000",
+                "-f",
+                "s16le",
+                "pipe:1",
+            ]
+        )
+        samples = array.array("h")
+        samples.frombytes(raw)
+        mid = samples[24000 : int(24000 * 2.0)]
+        return measure_rms(samples), measure_rms(mid)
+
+    # Short 0.5s music track (must loop across 2.5s video!).
+    short_music = _make_sine_wav(tmp_path / "short_music.wav", freq=220.0, amplitude=16000, duration_s=0.5)
+    loud_voice = _make_sine_wav(tmp_path / "loud_voice.wav", freq=440.0, amplitude=16000, duration_s=2.5)
+    quiet_voice = _make_sine_wav(tmp_path / "quiet_voice.wav", freq=440.0, amplitude=4000, duration_s=2.5)
+    silent_voice = _make_sine_wav(tmp_path / "silent_voice.wav", freq=440.0, amplitude=0, duration_s=2.5)
+
+    # Verify measured gain adapts cleanly to input level (loud voice -> ~12 dB higher music gain than quiet voice).
+    gain_loud = compute_relative_music_gain_db(loud_voice, short_music, relative_db=-20.0)
+    gain_quiet = compute_relative_music_gain_db(quiet_voice, short_music, relative_db=-20.0)
+    assert gain_loud - gain_quiet == pytest.approx(12.04, abs=0.5)
+
+    rms_loud, _ = _render_and_measure_rms(loud_voice, short_music, "loud")
+    rms_quiet, _ = _render_and_measure_rms(quiet_voice, short_music, "quiet")
+    rms_silent, rms_silent_tail = _render_and_measure_rms(silent_voice, short_music, "silent")
+
+    assert rms_loud > rms_quiet > 0
+    # In the silent-voice render, the short 0.5s music track must still be audible between 1.0s and 2.0s (looped!).
+    assert rms_silent > 100.0
+    assert rms_silent_tail > 100.0

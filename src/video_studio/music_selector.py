@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
-import math
 import os
 import random
-import struct
+import shutil
 import tempfile
-import wave
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +17,6 @@ from typing import Any
 import httpx
 
 from video_studio import ingest
-from video_studio.audio import SAMPLE_RATE
 from video_studio.path_guard import (
     PathGuardError,
     reject_symlink_target,
@@ -44,9 +42,20 @@ class MusicTrack:
     genre: str
     url: str
     filename: str
-    license: str = "Pixabay Content License"
-    commercial_use: bool = True
+    license: str = ""
+    commercial_use: bool = False
+    source: str = ""
     attribution: str | None = None
+    sha256: str | None = None
+
+    def is_rights_approved(self) -> bool:
+        """True only when explicit commercial rights, license, source, and attribution are declared."""
+        return (
+            self.commercial_use is True
+            and bool(self.license.strip())
+            and bool(self.source.strip())
+            and bool((self.attribution or "").strip())
+        )
 
 
 @dataclass(frozen=True)
@@ -71,7 +80,7 @@ class SelectedMusic:
         }
 
 
-# Commercial-cleared royalty-free catalog entries (Pixabay Content License).
+# Commercial-cleared royalty-free catalog entries with explicit rights records.
 GENRE_CATALOG: dict[str, tuple[MusicTrack, ...]] = {
     "ambient": (
         MusicTrack(
@@ -79,12 +88,20 @@ GENRE_CATALOG: dict[str, tuple[MusicTrack, ...]] = {
             genre="ambient",
             url="https://cdn.pixabay.com/audio/2024/11/28/audio_3a4b7e2f77.mp3",
             filename="ambient_calm_atmosphere.mp3",
+            license="Pixabay Content License",
+            commercial_use=True,
+            source="pixabay",
+            attribution="Pixabay Audio Library",
         ),
         MusicTrack(
             name="documentary-atmosphere",
             genre="ambient",
             url="https://cdn.pixabay.com/audio/2024/02/14/audio_8747098e0c.mp3",
             filename="documentary_atmosphere.mp3",
+            license="Pixabay Content License",
+            commercial_use=True,
+            source="pixabay",
+            attribution="Pixabay Audio Library",
         ),
     ),
     "cinematic": (
@@ -93,6 +110,10 @@ GENRE_CATALOG: dict[str, tuple[MusicTrack, ...]] = {
             genre="cinematic",
             url="https://cdn.pixabay.com/audio/2024/05/16/audio_16e08667b3.mp3",
             filename="cinematic_ambient.mp3",
+            license="Pixabay Content License",
+            commercial_use=True,
+            source="pixabay",
+            attribution="Pixabay Audio Library",
         ),
     ),
     "lofi": (
@@ -101,6 +122,10 @@ GENRE_CATALOG: dict[str, tuple[MusicTrack, ...]] = {
             genre="lofi",
             url="https://cdn.pixabay.com/audio/2024/09/10/audio_6e1cbe51b5.mp3",
             filename="lofi_chill_medium.mp3",
+            license="Pixabay Content License",
+            commercial_use=True,
+            source="pixabay",
+            attribution="Pixabay Audio Library",
         ),
     ),
     "electronic": (
@@ -109,40 +134,92 @@ GENRE_CATALOG: dict[str, tuple[MusicTrack, ...]] = {
             genre="electronic",
             url="https://cdn.pixabay.com/audio/2023/10/24/audio_3f8a57e990.mp3",
             filename="electronic_future_beats.mp3",
+            license="Pixabay Content License",
+            commercial_use=True,
+            source="pixabay",
+            attribution="Pixabay Audio Library",
         ),
     ),
 }
 
 
-def _synthesize_ambient_bed(dest: Path, *, genre: str, duration_s: float = 15.0) -> Path:
-    """Deterministic Apache-2.0 ambient chord bed fallback when no local or downloaded track is available."""
-    dest = Path(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    chord_by_genre = {
-        "ambient": (220.0, 277.18, 329.63),
-        "cinematic": (196.0, 246.94, 293.66),
-        "lofi": (261.63, 329.63, 392.00),
-        "electronic": (246.94, 311.13, 369.99),
+def _sha256_file(path: Path) -> str:
+    with path.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
+def _cache_meta_path(track_path: Path) -> Path:
+    return track_path.with_name(f"{track_path.name}.meta.json")
+
+
+def _write_cache_meta(track_path: Path, track: MusicTrack, digest: str) -> None:
+    meta_path = _cache_meta_path(track_path)
+    payload = {
+        "track_name": track.name,
+        "genre": track.genre,
+        "url": track.url,
+        "source": track.source,
+        "license": track.license,
+        "attribution": track.attribution,
+        "commercial_use": True,
+        "sha256": digest,
     }
-    freqs = chord_by_genre.get(genre, chord_by_genre["ambient"])
-    n_samples = max(SAMPLE_RATE, int(round(max(1.0, duration_s) * SAMPLE_RATE)))
-    frames = bytearray()
-    for i in range(n_samples):
-        t = i / SAMPLE_RATE
-        lfo = 0.75 + 0.25 * math.sin(2.0 * math.pi * 0.15 * t)
-        val = sum(math.sin(2.0 * math.pi * f * t) for f in freqs) / len(freqs)
-        pcm = int(max(-32767, min(32767, val * lfo * 4500)))
-        frames.extend(struct.pack("<h", pcm))
-    tmp = dest.with_name(f".{dest.stem}.{os.getpid()}.wav")
+    fd, tmp_name = tempfile.mkstemp(prefix=".music-meta-", suffix=".json", dir=track_path.parent)
+    tmp = Path(tmp_name)
     try:
-        with wave.open(str(tmp), "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(SAMPLE_RATE)
-            wf.writeframes(bytes(frames))
-        os.replace(tmp, dest)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        os.replace(tmp, meta_path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def _verify_cached_track(cached: Path, track: MusicTrack, *, root: Path) -> bool:
+    """Verify cached file is valid audio and matches its verified rights/identity metadata and digest."""
+    try:
+        ingest.sniff_audio(cached)
+    except ingest.UploadRejected:
+        return False
+    digest = _sha256_file(cached)
+    if track.sha256 and digest != track.sha256:
+        return False
+    meta_path = _cache_meta_path(cached)
+    try:
+        checked_meta = require_regular_file(meta_path, allowed_root=root, label="music cache metadata")
+        meta = json.loads(checked_meta.read_text(encoding="utf-8"))
+    except (PathGuardError, OSError, ValueError):
+        return False
+    if not isinstance(meta, dict):
+        return False
+    return (
+        meta.get("commercial_use") is True
+        and meta.get("track_name") == track.name
+        and meta.get("url") == track.url
+        and meta.get("license") == track.license
+        and meta.get("source") == track.source
+        and meta.get("sha256") == digest
+    )
+
+
+def _synthesize_ambient_bed(dest: Path, *, genre: str, duration_s: float = 15.0) -> Path:
+    """Reuse Studio's procedural music bed generator (`provider_materialize._generate_procedural_music`)."""
+    from video_studio.provider_materialize import _generate_procedural_music
+
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    seed = int.from_bytes(hashlib.sha256(f"genre:{genre}".encode()).digest()[:4], "big")
+    duration_ms = max(1000, int(round(max(1.0, duration_s) * 1000)))
+    with tempfile.TemporaryDirectory(prefix="vs-genre-bed-") as scratch:
+        res = _generate_procedural_music(Path(scratch), duration_ms=duration_ms, seed=seed)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.stem}-", suffix=".wav", dir=dest.parent)
+        os.close(fd)
+        tmp = Path(tmp_name)
+        try:
+            shutil.copyfile(res.path, tmp)
+            os.replace(tmp, dest)
+        finally:
+            tmp.unlink(missing_ok=True)
     return dest
 
 
@@ -235,10 +312,10 @@ class MusicSelector:
 
         # 2. Rights-checked catalog cache or download.
         tracks = list(self._catalog.get(norm_genre) or self._catalog.get(DEFAULT_GENRE) or ())
-        licensed_tracks = [t for t in tracks if t.commercial_use]
+        licensed_tracks = [t for t in tracks if t.is_rights_approved()]
         if licensed_tracks:
             rng.shuffle(licensed_tracks)
-            # First check cache across all candidate tracks in this genre.
+            # First check verified cache hits across all candidate tracks in this genre.
             for track in licensed_tracks:
                 try:
                     safe_name = require_safe_filename(track.filename, label="music cache filename")
@@ -256,9 +333,7 @@ class MusicSelector:
                         )
                     except PathGuardError:
                         continue
-                    try:
-                        ingest.sniff_audio(cached)
-                    except ingest.UploadRejected:
+                    if not _verify_cached_track(cached, track, root=root):
                         continue
                     return SelectedMusic(
                         path=cached,
@@ -268,7 +343,7 @@ class MusicSelector:
                         license=track.license,
                         cached=True,
                         provenance=Provenance(
-                            source="pixabay",
+                            source=track.source,
                             license=track.license,
                             url=track.url,
                             author=track.attribution,
@@ -299,7 +374,7 @@ class MusicSelector:
                             license=track.license,
                             cached=False,
                             provenance=Provenance(
-                                source="pixabay",
+                                source=track.source,
                                 license=track.license,
                                 url=track.url,
                                 author=track.attribution,
@@ -330,8 +405,8 @@ class MusicSelector:
         return None
 
     def _download_track(self, track: MusicTrack, dest: Path) -> Path | None:
-        if not track.commercial_use:
-            log.warning("music_selector: skipping non-commercial track %s", track.name)
+        if not track.is_rights_approved():
+            log.warning("music_selector: skipping unapproved track %s", track.name)
             return None
 
         def _validate_audio(tmp: Path) -> None:
@@ -342,9 +417,11 @@ class MusicSelector:
                     f"music_selector: downloaded {track.name} failed audio magic check: {exc}",
                     retryable=False,
                 ) from exc
+            if track.sha256 and _sha256_file(tmp) != track.sha256:
+                raise ProviderError(f"music_selector: downloaded {track.name} failed SHA-256 check", retryable=False)
 
         try:
-            return netguard.download_public_https_to_file(
+            saved = netguard.download_public_https_to_file(
                 track.url,
                 dest,
                 max_bytes=MAX_MUSIC_DOWNLOAD_BYTES,
@@ -353,6 +430,8 @@ class MusicSelector:
                 label=f"music download ({track.name})",
                 validator=_validate_audio,
             )
+            _write_cache_meta(saved, track, _sha256_file(saved))
+            return saved
         except ProviderError as exc:
             log.warning("music_selector: %s", exc)
             return None

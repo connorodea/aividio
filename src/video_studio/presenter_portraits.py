@@ -86,7 +86,7 @@ def _check_not_impersonation(text: str, field: str) -> None:
 def _validate_consent(consent: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(consent, dict):
         raise PresenterPortraitError("consent_attestation (who, when, scope, confirmed=True) is required")
-    if consent.get("confirmed", True) is not True:
+    if consent.get("confirmed") is not True:
         raise PresenterPortraitError("consent_attestation.confirmed must be True")
     cleaned: dict[str, Any] = {"confirmed": True}
     for key in ("who", "when", "scope"):

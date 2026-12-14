@@ -185,6 +185,66 @@ def _read_pcm_16(wav_path: Path) -> tuple[wave._wave_params, array.array]:
     return params, samples
 
 
+def compute_relative_music_gain_db(
+    voice_path: Path | None,
+    music_path: Path,
+    *,
+    relative_db: float | None = None,
+    music_ratio: float | None = None,
+    sample_rate: int = DEFAULT_SAMPLE_RATE,
+    channels: int = 1,
+    silence_threshold: int = DEFAULT_SILENCE_THRESHOLD,
+    analysis_window_s: float = DEFAULT_ANALYSIS_WINDOW_S,
+    max_scale: float = DEFAULT_MAX_SCALE,
+    allowed_root: Path | None = None,
+) -> float:
+    """Measure active voice RMS and music RMS and return the music gain offset in dB for FFmpeg mixing."""
+    if music_ratio is not None and relative_db is not None:
+        raise ValueError("specify either music_ratio or relative_db, not both")
+    if relative_db is not None:
+        target_ratio = ratio_from_db(relative_db)
+    elif music_ratio is not None:
+        target_ratio = float(music_ratio)
+    else:
+        target_ratio = DEFAULT_MUSIC_RATIO
+    if not math.isfinite(target_ratio) or target_ratio <= 0.0 or target_ratio > 2.0:
+        raise ValueError("target music ratio must be in (0.0, 2.0]")
+
+    try:
+        music_src = require_regular_file(music_path, allowed_root=allowed_root, label="music file")
+        voice_src = (
+            require_regular_file(voice_path, allowed_root=allowed_root, label="voiceover file")
+            if voice_path is not None
+            else None
+        )
+    except PathGuardError as exc:
+        raise RmsMixError(str(exc)) from exc
+
+    window_samples = int(round(max(1.0, analysis_window_s) * sample_rate * channels))
+    with tempfile.TemporaryDirectory(prefix="vs-rms-gain-") as scratch:
+        scratch_dir = Path(scratch)
+        mu_wav = _decode_to_pcm_wav(music_src, scratch_dir / "music.wav", sample_rate=sample_rate, channels=channels)
+        _mu_params, mu_samples = _read_pcm_16(mu_wav)
+        if not mu_samples:
+            raise RmsMixError("music audio contains no samples")
+        music_rms = measure_rms(mu_samples, max_samples=window_samples)
+
+        voice_rms = 0.0
+        if voice_src is not None:
+            vo_wav = _decode_to_pcm_wav(voice_src, scratch_dir / "voice.wav", sample_rate=sample_rate, channels=channels)
+            _vo_params, vo_samples = _read_pcm_16(vo_wav)
+            if vo_samples:
+                voice_rms = measure_active_rms(vo_samples, silence_threshold=silence_threshold, max_samples=window_samples)
+                if voice_rms <= 0.0:
+                    voice_rms = measure_rms(vo_samples, max_samples=window_samples)
+
+    if music_rms > 0.0 and voice_rms > 0.0:
+        music_scale = min(max_scale, (voice_rms * target_ratio) / music_rms)
+    else:
+        music_scale = target_ratio
+    return round(20.0 * math.log10(max(1e-6, music_scale)), 3)
+
+
 def mix_voice_and_music_rms(
     voice_path: Path,
     music_path: Path,

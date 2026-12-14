@@ -200,6 +200,7 @@ class MusicFx(BaseModel):
     offset_ms: int = Field(ge=0)
     gain_db: float = -18.0
     duck: bool = True
+    relative_rms_db: float | None = Field(default=None, ge=-60.0, le=6.0)
 
 
 class LutFx(BaseModel):

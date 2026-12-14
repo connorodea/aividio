@@ -36,11 +36,11 @@ SUPPORTED_PROVIDERS: dict[ProviderKind, frozenset[str]] = {
     "image": frozenset({"procedural", "openrouter_image", "replicate", "fal", "pexels", "pixabay", "dalle"}),
     "video": frozenset({"procedural", "pexels", "pixabay", "replicate", "fal"}),
     "tts": frozenset({"espeak", "kokoro", "fish_audio", "deepgram", "openai", "elevenlabs", "fal", "replicate"}),
-    "music": frozenset({"procedural", "effects_pack", "local"}),
+    "music": frozenset({"procedural", "effects_pack", "local", "music_selector"}),
 }
 
 FREE_PROVIDERS: frozenset[str] = frozenset(
-    {"local", "procedural", "espeak", "kokoro", "pexels", "pixabay", "effects_pack"}
+    {"local", "procedural", "espeak", "kokoro", "pexels", "pixabay", "effects_pack", "music_selector"}
 )
 
 _CLIP_KIND_TO_PROVIDER_KINDS: dict[str, frozenset[ProviderKind]] = {
@@ -753,6 +753,29 @@ def _dispatch_builtin_provider(
             )
 
     if provider_kind == "music":
+        if name == "music_selector" or (name == "procedural" and (ref.params or {}).get("genre")):
+            from video_studio.music_selector import MusicSelector
+
+            genre = str((ref.params or {}).get("genre") or ref.prompt or "ambient")
+            allow_dl = bool((ref.params or {}).get("allow_download", False))
+            selector = MusicSelector(settings.data_dir / "music-cache")
+            chosen = selector.select(
+                genre,
+                work_dir=work_dir,
+                seed=str(seed),
+                allow_download=allow_dl,
+                allow_procedural_fallback=True,
+                duration_s=max(1.0, duration_ms / 1000.0),
+            )
+            if chosen is None:
+                raise ProviderError(f"music_selector produced no track for genre {genre!r}", retryable=False)
+            return ProviderDispatchResult(
+                path=chosen.path,
+                kind="audio",
+                provenance=chosen.provenance,
+                actual_usd=0.0,
+                provider_meta={"genre": chosen.genre, "track_name": chosen.track_name, "source": chosen.source},
+            )
         if name == "procedural":
             return _generate_procedural_music(work_dir, duration_ms=duration_ms, seed=seed)
         if name in ("effects_pack", "local"):
