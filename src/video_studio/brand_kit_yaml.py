@@ -8,6 +8,7 @@ intro/outro clip references, and styled lower-third defaults.
 
 from __future__ import annotations
 
+import math
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -57,8 +58,54 @@ class ParsedBrandKitYaml:
     raw: dict[str, Any] = field(default_factory=dict)
 
 
-def _clamp(value: float, lo: float, hi: float) -> float:
-    return min(hi, max(lo, float(value)))
+def _parse_yaml_int(raw: Any, field_name: str, *, default: int, lo: int, hi: int) -> int:
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        raise BrandKitValidationError(f"{field_name} must be an integer in {lo}..{hi}")
+    if isinstance(raw, int):
+        val = raw
+    elif isinstance(raw, float):
+        if not math.isfinite(raw) or not raw.is_integer():
+            raise BrandKitValidationError(f"{field_name} must be an integer in {lo}..{hi}")
+        val = int(raw)
+    elif isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            raise BrandKitValidationError(f"{field_name} must be an integer in {lo}..{hi}")
+        try:
+            val = int(cleaned)
+        except ValueError as exc:
+            raise BrandKitValidationError(f"{field_name} must be an integer in {lo}..{hi} (got {raw!r})") from exc
+    else:
+        raise BrandKitValidationError(f"{field_name} must be an integer in {lo}..{hi}")
+    if not (lo <= val <= hi):
+        raise BrandKitValidationError(f"{field_name} must be in {lo}..{hi} (got {val})")
+    return val
+
+
+def _parse_yaml_float(raw: Any, field_name: str, *, default: float, lo: float, hi: float) -> float:
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        raise BrandKitValidationError(f"{field_name} must be a number in {lo}..{hi}")
+    try:
+        val = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise BrandKitValidationError(f"{field_name} must be a number in {lo}..{hi} (got {raw!r})") from exc
+    if not math.isfinite(val):
+        raise BrandKitValidationError(f"{field_name} must be a finite number in {lo}..{hi}")
+    if not (lo <= val <= hi):
+        raise BrandKitValidationError(f"{field_name} must be in {lo}..{hi} (got {val})")
+    return val
+
+
+def _require_optional_mapping(raw: Any, field_name: str) -> Mapping[str, Any]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise BrandKitValidationError(f"{field_name} must be a YAML mapping")
+    return raw
 
 
 def parse_brand_kit_yaml_dict(
@@ -87,13 +134,12 @@ def parse_brand_kit_yaml_dict(
         kit_block = dict(data)
         inferred_name = name or str(kit_block.get("name") or "Channel Brand Kit")
 
-    colors_raw = kit_block.get("colors") if isinstance(kit_block.get("colors"), Mapping) else {}
-    fonts_raw = kit_block.get("fonts") if isinstance(kit_block.get("fonts"), Mapping) else {}
-    lt_raw = (
-        kit_block.get("lower_third_style")
-        if isinstance(kit_block.get("lower_third_style"), Mapping)
-        else (kit_block.get("lower_third") if isinstance(kit_block.get("lower_third"), Mapping) else {})
-    )
+    colors_raw = _require_optional_mapping(kit_block.get("colors"), "colors")
+    fonts_raw = _require_optional_mapping(kit_block.get("fonts"), "fonts")
+    if "lower_third_style" in kit_block and kit_block.get("lower_third_style") is not None:
+        lt_raw = _require_optional_mapping(kit_block.get("lower_third_style"), "lower_third_style")
+    else:
+        lt_raw = _require_optional_mapping(kit_block.get("lower_third"), "lower_third")
 
     # Map legacy colors (primary, secondary, accent, background, text) into BrandColorsSpec
     text_col = str(colors_raw.get("text") or colors_raw.get("primary") or "#FFFFFF")
@@ -113,10 +159,12 @@ def parse_brand_kit_yaml_dict(
         bg_color=str(lt_raw.get("bg_color") or "#000000CC"),
         text_color=str(lt_raw.get("text_color") or "#FFFFFF"),
         font_name=str(lt_raw.get("font") or lt_raw.get("font_name") or "Montserrat-Bold"),
-        font_size=int(lt_raw.get("font_size", 36)),
+        font_size=_parse_yaml_int(lt_raw.get("font_size"), "lower_third_style.font_size", default=36, lo=14, hi=120),
         position=lt_pos,
-        padding=int(lt_raw.get("padding", 20)),
-        margin_bottom=int(lt_raw.get("margin_bottom", 80)),
+        padding=_parse_yaml_int(lt_raw.get("padding"), "lower_third_style.padding", default=20, lo=0, hi=100),
+        margin_bottom=_parse_yaml_int(
+            lt_raw.get("margin_bottom"), "lower_third_style.margin_bottom", default=80, lo=0, hi=400
+        ),
     ).validate()
 
     logo_path = str(kit_block["logo_path"]) if kit_block.get("logo_path") else None
@@ -129,15 +177,19 @@ def parse_brand_kit_yaml_dict(
         slug=slug,
         logo_path=logo_path,
         logo_position=normalize_watermark_position(str(kit_block.get("logo_position") or "top-right")),
-        logo_opacity=_clamp(float(kit_block.get("logo_opacity", 0.8)), 0.05, 1.0),
-        logo_scale=_clamp(float(kit_block.get("logo_scale", 0.1)), 0.05, 0.40),
+        logo_opacity=_parse_yaml_float(kit_block.get("logo_opacity"), "logo_opacity", default=0.8, lo=0.05, hi=1.0),
+        logo_scale=_parse_yaml_float(kit_block.get("logo_scale"), "logo_scale", default=0.1, lo=0.05, hi=0.40),
         watermark_path=watermark_path,
         watermark_position=normalize_watermark_position(
             str(kit_block.get("watermark_position") or "bottom-right"),
             default="bottom-right",
         ),
-        watermark_opacity=_clamp(float(kit_block.get("watermark_opacity", 0.3)), 0.05, 1.0),
-        watermark_scale=_clamp(float(kit_block.get("watermark_scale", 0.08)), 0.05, 0.40),
+        watermark_opacity=_parse_yaml_float(
+            kit_block.get("watermark_opacity"), "watermark_opacity", default=0.3, lo=0.05, hi=1.0
+        ),
+        watermark_scale=_parse_yaml_float(
+            kit_block.get("watermark_scale"), "watermark_scale", default=0.08, lo=0.05, hi=0.40
+        ),
         colors=colors,
         heading_font=str(fonts_raw.get("heading") or "Montserrat-Bold"),
         body_font=str(fonts_raw.get("body") or "Open Sans"),
@@ -222,7 +274,7 @@ def _resolve_brand_font_input(
             filename=font_p.name,
             provenance=Provenance(source="brand-kit-yaml", license="customer-owned"),
         )
-    from video_studio.caption_presets import resolve_bundled_font_path
+    from video_studio.caption_presets import bundled_font_license, resolve_bundled_font_path
 
     resolved = resolve_bundled_font_path(cleaned)
     if not resolved.is_file():
@@ -230,7 +282,7 @@ def _resolve_brand_font_input(
     return BrandFontInput(
         data=resolved,
         filename=resolved.name,
-        provenance=Provenance(source="bundled-font", license="OFL-1.1"),
+        provenance=Provenance(source="bundled-font", license=bundled_font_license(resolved)),
     )
 
 

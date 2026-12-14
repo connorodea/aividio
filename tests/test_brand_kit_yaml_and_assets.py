@@ -658,3 +658,161 @@ def test_lower_thirds_idempotency_conflict_and_admission_validation(
         },
     )
     assert r_order.status_code == 409, r_order.text
+
+
+@pytest.mark.db
+def test_yaml_import_rejects_invalid_numbers_with_422_and_preserves_font_license_and_script_fallback(
+    client, make_tenant, tmp_path: Path
+) -> None:
+    """Findings 15 & 16: invalid YAML numbers return 422; fallback font carries accurate license & Arabic fallback."""
+    from video_studio import text_shaping
+    from video_studio.brand_kit import brand_kit_root, get_brand_kit
+    from video_studio.config import get_settings
+
+    tenant_id, headers = make_tenant("yaml-num-font")
+
+    # Finding 15: invalid typed values and out-of-range numbers return field-specific 422 (no uncaught ValueError)
+    bad_cases = [
+        ("lower_third_style:\n  font_size: large\n", "font_size"),
+        ("watermark_opacity: 30%\n", "watermark_opacity"),
+        ("logo_opacity: 2.5\n", "logo_opacity"),
+        ("lower_third_style:\n  padding: -5\n", "padding"),
+    ]
+    for bad_yaml, expected_field in bad_cases:
+        resp = client.post("/v1/brand-kits/import-yaml", headers=headers, json={"yaml": f"name: Bad\n{bad_yaml}"})
+        assert resp.status_code == 422, f"{bad_yaml!r} -> {resp.status_code}: {resp.text}"
+        assert expected_field in resp.text
+
+    # Finding 16: Open Sans falls back to DejaVu Sans Bold with Bitstream-Vera license (not OFL-1.1)
+    r_open = client.post(
+        "/v1/brand-kits/import-yaml",
+        headers=headers,
+        json={"yaml": "name: Fallback Kit\nfonts:\n  caption: Open Sans\n", "slug": "fallback-kit"},
+    )
+    assert r_open.status_code == 201, r_open.text
+    bk_root = brand_kit_root(get_settings().data_dir)
+    open_kit = get_brand_kit(bk_root, tenant_id, r_open.json()["id"])
+    assert open_kit.font is not None
+    assert open_kit.font.provenance.license == "Bitstream-Vera"
+
+    # Finding 16: Montserrat-Bold carries OFL-1.1 AND its stored copy still falls back to Arabic font for Arabic text
+    r_mont = client.post(
+        "/v1/brand-kits/import-yaml",
+        headers=headers,
+        json={"yaml": "name: Mont Kit\nfonts:\n  caption: Montserrat-Bold\n", "slug": "mont-kit"},
+    )
+    assert r_mont.status_code == 201, r_mont.text
+    mont_kit = get_brand_kit(bk_root, tenant_id, r_mont.json()["id"])
+    assert mont_kit.font is not None
+    assert mont_kit.font.provenance.license == "OFL-1.1"
+    stored_mont = bk_root / mont_kit.font.rel_path
+    assert stored_mont.is_file()
+    assert text_shaping.select_font_path("Hello world", preferred=stored_mont) == stored_mont
+    assert text_shaping.select_font_path("مرحبا بالعالم", preferred=stored_mont) == text_shaping.ARABIC_FONT_PATH
+    assert text_shaping.select_font_path("שלום עולם", preferred=stored_mont) == text_shaping.HEBREW_FONT_PATH
+
+
+def test_lower_third_uses_own_font_and_wraps_long_names_without_clipping(tmp_path: Path) -> None:
+    """Finding 17: lower third resolves its own font independently of caption font and fits long names."""
+    from video_studio.brand_kit import (
+        LowerThirdOverlay,
+        LowerThirdStyleSpec,
+        apply_brand_kit_to_timeline,
+        render_lower_third_canvas,
+    )
+    from video_studio.brand_kit_yaml import import_brand_kit_from_yaml
+    from video_studio.timeline import Asset, AudioClip, Provenance, Timeline, VisualClip
+
+    # 1. Long names differing only at the end must render distinctly on a 360x640 canvas (no clipping)
+    style = LowerThirdStyleSpec(font_name="Montserrat-SemiBold", font_size=44, padding=20, margin_bottom=60)
+    png_a = tmp_path / "long_a.png"
+    png_b = tmp_path / "long_b.png"
+    sha_a = render_lower_third_canvas(
+        "Dr. Alexandria Montgomery-Harrington Chief Economist Alpha",
+        subtitle="Global Macro Research Institute Division One",
+        style=style,
+        canvas_width=360,
+        canvas_height=640,
+        out_png=png_a,
+    )
+    sha_b = render_lower_third_canvas(
+        "Dr. Alexandria Montgomery-Harrington Chief Economist Omega",
+        subtitle="Global Macro Research Institute Division Two",
+        style=style,
+        canvas_width=360,
+        canvas_height=640,
+        out_png=png_b,
+    )
+    assert sha_a != sha_b, "long lower-third names differing at the end were clipped to identical frames"
+
+    # 2. Lower third must respect its own font (DejaVu Sans) even when the kit caption font is Montserrat-Bold
+    storage = tmp_path / "bk_store"
+    tid = uuid.uuid4()
+    kit_mont = import_brand_kit_from_yaml(
+        storage,
+        tenant_id=tid,
+        yaml_source={
+            "name": "LT Mont",
+            "fonts": {"caption": "Montserrat-Bold"},
+            "lower_third_style": {"font": "Montserrat-Bold", "font_size": 42},
+        },
+        slug="lt-mont",
+        allow_local_assets=False,
+    )
+    kit_dejavu_lt = import_brand_kit_from_yaml(
+        storage,
+        tenant_id=tid,
+        yaml_source={
+            "name": "LT DejaVu",
+            "fonts": {"caption": "Montserrat-Bold"},
+            "lower_third_style": {"font": "DejaVu Sans", "font_size": 42},
+        },
+        slug="lt-dejavu",
+        allow_local_assets=False,
+    )
+
+    def _base_tl(job_dir: Path) -> Timeline:
+        job_dir.mkdir(parents=True, exist_ok=True)
+        img_p = job_dir / "v.png"
+        Image.new("RGB", (360, 640), (30, 30, 40)).save(img_p)
+        aud_p = job_dir / "a.wav"
+        aud_p.write_bytes(b"RIFF0000WAVE")
+        return Timeline(
+            width=360,
+            height=640,
+            duration_ms=2000,
+            assets=[
+                Asset(
+                    id="v0", kind="image", path="v.png", sha256="a" * 64, provenance=Provenance(source="t", license="t")
+                ),
+                Asset(
+                    id="a0", kind="audio", path="a.wav", sha256="b" * 64, provenance=Provenance(source="t", license="t")
+                ),
+            ],
+            items=[
+                VisualClip(asset_id="v0", start_ms=0, duration_ms=2000, motion="none"),
+                AudioClip(asset_id="a0", start_ms=0, duration_ms=2000),
+            ],
+        )
+
+    jd1, jd2 = tmp_path / "j1", tmp_path / "j2"
+    tl1 = apply_brand_kit_to_timeline(
+        storage,
+        tenant_id=tid,
+        timeline=_base_tl(jd1),
+        job_dir=jd1,
+        kit_id=kit_mont.kit_id,
+        lower_third_overlays=[LowerThirdOverlay(text="Jane Speaker", start_ms=0, duration_ms=1500)],
+    )
+    tl2 = apply_brand_kit_to_timeline(
+        storage,
+        tenant_id=tid,
+        timeline=_base_tl(jd2),
+        job_dir=jd2,
+        kit_id=kit_dejavu_lt.kit_id,
+        lower_third_overlays=[LowerThirdOverlay(text="Jane Speaker", start_ms=0, duration_ms=1500)],
+    )
+    assert tl1.effects is not None and tl2.effects is not None
+    sha_lt_mont = tl1.effects.assets[0].sha256
+    sha_lt_dejavu = tl2.effects.assets[0].sha256
+    assert sha_lt_mont != sha_lt_dejavu, "lower third ignored its own font_name in favor of staged caption font"

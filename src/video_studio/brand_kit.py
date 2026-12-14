@@ -1460,6 +1460,46 @@ def _hex_to_rgba(value: str) -> tuple[int, int, int, int]:
     return r, g, b, a
 
 
+def _wrap_text_lines(draw: Any, text: str, font: Any, max_width: float) -> list[str]:
+    """Word-wrap *text* (falling back to character splitting for long tokens) so every line fits *max_width*."""
+    words = text.split()
+    if not words:
+        return [" "]
+    lines: list[str] = []
+    cur = ""
+    for word in words:
+        candidate = f"{cur} {word}".strip() if cur else word
+        if draw.textlength(candidate, font=font) <= max_width:
+            cur = candidate
+            continue
+        if cur:
+            lines.append(cur)
+            cur = ""
+        if draw.textlength(word, font=font) <= max_width:
+            cur = word
+            continue
+        piece = ""
+        for ch in word:
+            if piece and draw.textlength(piece + ch, font=font) > max_width:
+                lines.append(piece)
+                piece = ch
+            else:
+                piece += ch
+        cur = piece
+    if cur:
+        lines.append(cur)
+    return lines or [" "]
+
+
+def _lower_third_font_matches_kit_font(lt_font_name: str, kit_font: BrandFontSpec) -> bool:
+    """Return True only when the requested lower-third font matches the kit's stored caption font."""
+    req = re.sub(r"[^a-z0-9]+", "", lt_font_name.strip().lower())
+    if not req:
+        return True
+    fam = re.sub(r"[^a-z0-9]+", "", kit_font.family.strip().lower())
+    return req == fam
+
+
 def render_lower_third_canvas(
     text: str,
     *,
@@ -1474,34 +1514,51 @@ def render_lower_third_canvas(
     from PIL import ImageDraw, ImageFont
 
     from video_studio.caption_presets import resolve_bundled_font_path
+    from video_studio.text_shaping import select_font_path
 
     checked = (style or LowerThirdStyleSpec()).validate()
-    resolved_font = (
+    base_font = (
         font_path if (font_path is not None and font_path.is_file()) else resolve_bundled_font_path(checked.font_name)
     )
+    resolved_font = select_font_path(f"{text} {subtitle}".strip() or " ", preferred=base_font)
     scale = min(canvas_width, canvas_height) / 1080.0
     title_px = max(16, round(checked.font_size * scale))
-    sub_px = max(12, round(title_px * 0.68))
     pad = max(8, round(checked.padding * scale))
     margin_b = max(8, round(checked.margin_bottom * scale))
     side_margin = max(16, round((checked.padding + 20) * scale))
-
-    title_font = ImageFont.truetype(str(resolved_font), title_px)
-    sub_font = ImageFont.truetype(str(resolved_font), sub_px)
 
     canvas = Image.new("RGBA", (canvas_width, canvas_height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
 
     title_str = text.strip() or " "
-    title_w = draw.textlength(title_str, font=title_font)
     sub_str = subtitle.strip()
-    sub_w = draw.textlength(sub_str, font=sub_font) if sub_str else 0.0
+    max_box_w = max(80, canvas_width - 2 * side_margin)
+    max_text_w = max(40, max_box_w - 2 * pad)
+    max_box_h = max(60, int(canvas_height * 0.45))
 
-    content_w = max(title_w, sub_w)
-    line_gap = round(title_px * 0.25) if sub_str else 0
-    content_h = title_px + (line_gap + sub_px if sub_str else 0)
-    box_w = min(canvas_width - 2 * side_margin, round(content_w + 2 * pad))
-    box_h = round(content_h + 2 * pad)
+    # Fit wrapped title + subtitle cleanly inside max_text_w and max_box_h (shrinking font if needed)
+    while True:
+        sub_px = max(10, round(title_px * 0.68))
+        title_font = ImageFont.truetype(str(resolved_font), title_px)
+        sub_font = ImageFont.truetype(str(resolved_font), sub_px)
+        title_lines = _wrap_text_lines(draw, title_str, title_font, max_text_w)
+        sub_lines = _wrap_text_lines(draw, sub_str, sub_font, max_text_w) if sub_str else []
+        title_step = max(title_px + 2, round(title_px * 1.18))
+        sub_step = max(sub_px + 2, round(sub_px * 1.18))
+        section_gap = round(title_px * 0.25) if sub_lines else 0
+        title_block_h = title_px + max(0, len(title_lines) - 1) * title_step
+        sub_block_h = (sub_px + max(0, len(sub_lines) - 1) * sub_step) if sub_lines else 0
+        content_h = title_block_h + (section_gap + sub_block_h if sub_lines else 0)
+        box_h = round(content_h + 2 * pad)
+        if box_h <= max_box_h or title_px <= 11:
+            break
+        title_px = max(11, title_px - 2)
+
+    line_widths = [draw.textlength(line, font=title_font) for line in title_lines] + [
+        draw.textlength(line, font=sub_font) for line in sub_lines
+    ]
+    content_w = max(line_widths) if line_widths else 0.0
+    box_w = min(max_box_w, round(content_w + 2 * pad))
 
     if checked.position == "bottom-center":
         box_x = max(0, (canvas_width - box_w) // 2)
@@ -1518,10 +1575,16 @@ def render_lower_third_canvas(
         fill=_hex_to_rgba(checked.bg_color),
     )
     text_rgba = _hex_to_rgba(checked.text_color)
-    draw.text((box_x + pad, box_y + pad), title_str, font=title_font, fill=text_rgba)
-    if sub_str:
+    cur_y = box_y + pad
+    for line in title_lines:
+        draw.text((box_x + pad, cur_y), line, font=title_font, fill=text_rgba)
+        cur_y += title_step
+    if sub_lines:
+        cur_y = box_y + pad + title_block_h + section_gap
         sub_rgba = (text_rgba[0], text_rgba[1], text_rgba[2], round(text_rgba[3] * 0.82))
-        draw.text((box_x + pad, box_y + pad + title_px + line_gap), sub_str, font=sub_font, fill=sub_rgba)
+        for line in sub_lines:
+            draw.text((box_x + pad, cur_y), line, font=sub_font, fill=sub_rgba)
+            cur_y += sub_step
 
     out_png.parent.mkdir(parents=True, exist_ok=True)
     tmp_png = out_png.parent / f".{uuid.uuid4().hex}.lower_third.png"
@@ -1821,6 +1884,19 @@ def apply_brand_kit_to_timeline(
     if lower_third_overlays:
         lt_style = kit.lower_third or LowerThirdStyleSpec()
         kit_font_dst = (job_dir / new_caption_font.path) if new_caption_font is not None else None
+        # Respect the lower third's own configured font_name; only reuse the kit's staged caption font when
+        # no distinct lower-third font was configured or when the names match.
+        use_kit_font = (
+            kit_font_dst
+            if (
+                kit_font_dst is not None
+                and (
+                    kit.lower_third is None
+                    or (kit.font is not None and _lower_third_font_matches_kit_font(lt_style.font_name, kit.font))
+                )
+            )
+            else None
+        )
         for idx, lt in enumerate(lower_third_overlays):
             lt_name = f"brand_lower_third_{kit.kit_id}_{idx:02d}.png"
             lt_rel = f"effects/{lt_name}"
@@ -1832,7 +1908,7 @@ def apply_brand_kit_to_timeline(
                 canvas_width=base.width,
                 canvas_height=base.height,
                 out_png=lt_dst,
-                font_path=kit_font_dst,
+                font_path=use_kit_font,
             )
             fx_ids = {a.id for a in fx_assets}
             lt_id = f"brand_lt_{idx:02d}"

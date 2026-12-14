@@ -12,6 +12,7 @@ Small subset fonts (DejaVu Sans, Noto Sans Arabic, Noto Sans Hebrew) are bundled
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -35,6 +36,39 @@ MONTSERRAT_SEMIBOLD_FONT_PATH = FONTS_DIR / "Montserrat-SemiBold.ttf"
 _LATIN_ONLY_BUNDLED_FONTS = frozenset(
     p.resolve() for p in (DEFAULT_FONT_PATH, MONTSERRAT_BOLD_FONT_PATH, MONTSERRAT_SEMIBOLD_FONT_PATH)
 )
+
+
+@lru_cache(maxsize=64)
+def _cached_font_sha256(resolved_path: Path, mtime_ns: int, size_bytes: int) -> str:
+    _ = (mtime_ns, size_bytes)
+    return hashlib.sha256(resolved_path.read_bytes()).hexdigest()
+
+
+def _latin_only_bundled_sha256s() -> frozenset[str]:
+    digests: set[str] = set()
+    for path in (DEFAULT_FONT_PATH, MONTSERRAT_BOLD_FONT_PATH, MONTSERRAT_SEMIBOLD_FONT_PATH):
+        if path.is_file():
+            resolved = path.resolve()
+            st = resolved.stat()
+            digests.add(_cached_font_sha256(resolved, st.st_mtime_ns, st.st_size))
+    return frozenset(digests)
+
+
+_LATIN_ONLY_BUNDLED_SHA256S = _latin_only_bundled_sha256s()
+
+
+def is_latin_only_bundled_font(path: Path) -> bool:
+    """Return True if *path* is (or is a stored/staged byte-identical copy of) a Latin-only bundled font."""
+    resolved = path.resolve()
+    if resolved in _LATIN_ONLY_BUNDLED_FONTS:
+        return True
+    try:
+        st = resolved.stat()
+    except OSError:
+        return False
+    return _cached_font_sha256(resolved, st.st_mtime_ns, st.st_size) in _LATIN_ONLY_BUNDLED_SHA256S
+
+
 CJK_FONT_PATH = FONTS_DIR / CJK_FONT_FILENAME
 ARABIC_FONT_PATH = FONTS_DIR / "NotoSansArabic-Medium.ttf"
 HEBREW_FONT_PATH = FONTS_DIR / "NotoSansHebrew-Medium.ttf"
@@ -253,7 +287,7 @@ def select_font_path(
     """
     script = script_of(text, language)
     if preferred is not None and preferred.is_file():
-        if preferred.resolve() not in _LATIN_ONLY_BUNDLED_FONTS or script == "latin":
+        if not is_latin_only_bundled_font(preferred) or script == "latin":
             return preferred
     if script == "arabic" and ARABIC_FONT_PATH.is_file():
         return ARABIC_FONT_PATH

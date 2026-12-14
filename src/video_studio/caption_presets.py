@@ -56,6 +56,16 @@ def resolve_bundled_font_path(font_name: str | None) -> Path:
     return FONT_PATH
 
 
+def bundled_font_license(font_path: Path) -> str:
+    """Return the SPDX-style license identifier for a bundled font file (matches shipped LICENSE notice)."""
+    resolved = font_path.resolve()
+    if resolved in {MONTSERRAT_BOLD_PATH.resolve(), MONTSERRAT_SEMIBOLD_PATH.resolve()}:
+        return "OFL-1.1"
+    if resolved == FONT_PATH.resolve():
+        return "Bitstream-Vera"
+    return "OFL-1.1"
+
+
 def _map_animation(animation: str, highlight_style: str) -> Animation:
     """Map legacy animation + highlight_style onto Studio's rasterizer Animation literals."""
     if highlight_style == "word_bg":
@@ -1400,6 +1410,7 @@ __all__ = [
     "MONTSERRAT_SEMIBOLD_PATH",
     "NICHE_CAPTION_MAP",
     "LegacyCaptionPreset",
+    "bundled_font_license",
     "create_custom_caption_style",
     "get_legacy_preset",
     "is_known_caption_style",
