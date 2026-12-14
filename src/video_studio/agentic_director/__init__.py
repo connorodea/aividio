@@ -3,7 +3,28 @@ sandboxed code-drawn motion graphics (no Remotion), per-scene audio QC, pixel vi
 and publish-grade master kit.
 """
 
-from video_studio.agentic_director.engine import director_scenes_to_storyboard
+from video_studio.agentic_director.brain import (
+    BrainError,
+    BrainParseError,
+    OpenRouterDirectorBrain,
+    parse_and_repair_json,
+)
+from video_studio.agentic_director.engine import AgenticDirectorEngine, FakeDirectorBrain, director_scenes_to_storyboard
+from video_studio.agentic_director.factcheck import IndependentFactChecker, gather_research_sources
+from video_studio.agentic_director.live_audio import (
+    CC0BundledMusicBedProvider,
+    DeepgramDirectorTTSProvider,
+    FalElevenLabsMusicProvider,
+    FalGeminiTTSProvider,
+    FallbackActMusicProvider,
+    FalWhisperASRProvider,
+    FishAudioDirectorTTSProvider,
+    GeminiDirectTTSProvider,
+    LocalWhisperASRProvider,
+    resolve_live_asr_provider,
+    resolve_live_music_provider,
+    resolve_live_tts_provider,
+)
 from video_studio.agentic_director.models import (
     AudioQCReport,
     BeatItem,
@@ -25,14 +46,29 @@ from video_studio.agentic_director.models import (
 )
 
 __all__ = [
+    "AgenticDirectorEngine",
     "AudioQCReport",
     "BeatItem",
+    "BrainError",
+    "BrainParseError",
+    "CC0BundledMusicBedProvider",
     "CostLogEntry",
+    "DeepgramDirectorTTSProvider",
     "DirectorFormat",
     "DirectorRunSpec",
     "FactCheckClaim",
     "FactCheckReport",
+    "FakeDirectorBrain",
+    "FalElevenLabsMusicProvider",
+    "FalGeminiTTSProvider",
+    "FalWhisperASRProvider",
+    "FallbackActMusicProvider",
+    "FishAudioDirectorTTSProvider",
     "FrameCritique",
+    "GeminiDirectTTSProvider",
+    "IndependentFactChecker",
+    "LocalWhisperASRProvider",
+    "OpenRouterDirectorBrain",
     "ProductionLog",
     "PublishKit",
     "SceneKind",
@@ -43,4 +79,9 @@ __all__ = [
     "VisionReviewPass",
     "WholeVideoReview",
     "director_scenes_to_storyboard",
+    "gather_research_sources",
+    "parse_and_repair_json",
+    "resolve_live_asr_provider",
+    "resolve_live_music_provider",
+    "resolve_live_tts_provider",
 ]

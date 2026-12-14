@@ -1,33 +1,46 @@
 """Sandboxed motion-graphics scene compiler and renderer (NEVER Remotion).
 
-Owner rule: we build our own sandboxed HTML5-Canvas / SVG / creative-spec motion renderer and NEVER use
+Owner rule: we build our own sandboxed HTML5-Canvas / SVG / JS `frame(t, api)` motion renderer and NEVER use
 Remotion (paid company license). Every director-written scene script is statically audited before execution:
   - Remotion imports or APIs are rejected immediately.
-  - Network APIs (`fetch`, `XMLHttpRequest`, `WebSocket`, `http://`, `https://`), `eval`, `Function`,
-    `child_process`, and filesystem APIs are rejected.
-  - Headless Chromium documents are wrapped with a strict no-network Content-Security-Policy
-    (`default-src 'none'; connect-src 'none'; ...`) and bounded via `proc.run_bounded(timeout=..., cpu_limit=True)`.
-  - Ops lesson (j): when the work directory lives on an external/USB volume (`/Volumes/...`), Chromium
-    staging and temporary frames are written to local SSD (`VS_AGENTIC_DIRECTOR_LOCAL_TMP_DIR` or
-    `tempfile.gettempdir()`) to prevent USB-drive Chromium hangs, then copied back to the output directory.
+  - Network APIs (`fetch`, `XMLHttpRequest`, `WebSocket`, `http://`, `https://`, `ws://`, `wss://`),
+    `eval`, `Function`, `child_process`, filesystem APIs, and `</script` escapes are rejected.
+  - Headless Chromium documents are wrapped with a strict zero-network Content-Security-Policy
+    (`default-src 'none'; connect-src 'none'; ...`), Chromium egress blackhole flags, and bounded via
+    `proc.run_bounded(timeout=..., cpu_limit=True)`.
+  - Ops lesson (j): when the work directory or Playwright browser binary lives on an external/USB volume
+    (`/Volumes/...`), staging and temporary frames (and browser binaries if needed) are placed on local SSD
+    (`VS_AGENTIC_DIRECTOR_LOCAL_TMP_DIR` or `tempfile.gettempdir()`) to prevent USB-drive Chromium hangs,
+    then final outputs are copied back to `output_dir`.
+  - `VS_AGENTIC_DIRECTOR_RENDERER=chromium|pillow|auto` selects the execution backend (default `chromium`
+    whenever Playwright/Chromium is installed; `pillow` remains the offline/test fallback).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from PIL import Image, ImageDraw, ImageFont
 
 from video_studio import proc
 from video_studio.agentic_director.models import StoryboardScene, StyleFrame
+
+RendererChoice = Literal["chromium", "pillow"]
+ChromiumCaptureFn = Callable[[Path, Path, int, int, int, int, float], int]
+
+_CAPTURE_SCRIPT = Path(__file__).resolve().parent / "_chromium_capture.py"
 
 # Owner policy: NEVER Remotion.
 _REMOTION_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -36,6 +49,8 @@ _REMOTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bAbsoluteFill\b"),
     re.compile(r"\buseCurrentFrame\b"),
     re.compile(r"\buseVideoConfig\b"),
+    re.compile(r"\bOffthreadVideo\b"),
+    re.compile(r"\bstaticFile\s*\("),
 )
 
 # No network / no escape inside director-generated motion-graphics code.
@@ -46,22 +61,47 @@ _FORBIDDEN_CODE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("EventSource", re.compile(r"\bEventSource\b")),
     ("sendBeacon", re.compile(r"\bsendBeacon\b")),
     ("external URL", re.compile(r"https?://", re.IGNORECASE)),
+    ("WebSocket URL", re.compile(r"wss?://", re.IGNORECASE)),
+    ("file URL", re.compile(r"file://", re.IGNORECASE)),
     ("dynamic import()", re.compile(r"\bimport\s*\(")),
+    ("importScripts()", re.compile(r"\bimportScripts\s*\(")),
     ("eval()", re.compile(r"\beval\s*\(")),
     ("Function constructor", re.compile(r"\bnew\s+Function\b")),
     ("Node child_process", re.compile(r"\bchild_process\b")),
-    ("Node fs module", re.compile(r"""require\s*\(\s*['"]fs['"]\s*\)""")),
+    ("Node fs module", re.compile(r"""require\s*\(\s*['"](?:node:)?fs['"]\s*\)""")),
+    ("Node network module", re.compile(r"""require\s*\(\s*['"](?:node:)?(?:http|https|net|dns|tls)['"]\s*\)""")),
+    ("window.open()", re.compile(r"\bwindow\.open\s*\(")),
+    ("script tag escape", re.compile(r"</script", re.IGNORECASE)),
+)
+
+_ENTRY_POINT_RE = re.compile(
+    r"(?:\bfunction\s+(?:frame|renderScene)\s*\(|\b(?:const|let|var)\s+(?:frame|renderScene)\s*=|\bwindow\.(?:frame|renderScene)\s*=)"
 )
 
 SANDBOX_CSP = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-    "img-src data:; connect-src 'none'; worker-src 'none'; child-src 'none'; "
+    "img-src data: blob: file:; connect-src 'none'; worker-src 'none'; child-src 'none'; "
     "frame-src 'none'; object-src 'none'; form-action 'none'"
 )
 
 
 class MotionSandboxError(ValueError):
     """Raised when director motion-graphics code violates sandbox or licensing rules."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        console_errors: list[str] | None = None,
+        exceptions: list[str] | None = None,
+        log_entries: list[str] | None = None,
+        stage: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.console_errors: list[str] = list(console_errors or [])
+        self.exceptions: list[str] = list(exceptions or [])
+        self.log_entries: list[str] = list(log_entries or [])
+        self.stage: str | None = stage
 
 
 @dataclass(frozen=True)
@@ -75,7 +115,7 @@ class MotionRenderArtifact:
     html_bundle_path: Path | None = None
 
 
-def validate_motion_code(code: str) -> None:
+def validate_motion_code(code: str, *, require_entry: bool = False) -> None:
     """Enforce no-Remotion and no-network/no-escape sandbox rules on director-generated motion code."""
     if not code or not code.strip():
         raise MotionSandboxError("motion-graphics scene code cannot be empty")
@@ -85,16 +125,21 @@ def validate_motion_code(code: str) -> None:
         if pat.search(code):
             raise MotionSandboxError(
                 "Remotion is forbidden by owner license policy; "
-                "write HTML5 Canvas / SVG / graphics creative_spec code instead."
+                "write self-contained HTML5 Canvas / SVG + JS frame(t, api) code instead."
             )
     for label, pat in _FORBIDDEN_CODE_PATTERNS:
         if pat.search(code):
             raise MotionSandboxError(f"Motion-graphics sandbox violation: {label} is forbidden (offline, no-network).")
+    if require_entry and not _ENTRY_POINT_RE.search(code):
+        raise MotionSandboxError(
+            "Motion-graphics scene code must define `function frame(t, api)` "
+            "(or `function renderScene(ctx, t, frameIdx, params)`)."
+        )
 
 
 def is_external_volume(path: Path) -> bool:
     """True when `path` resides on a mounted external/USB volume (e.g. macOS `/Volumes/...`)."""
-    resolved = str(path.resolve())
+    resolved = str(path.resolve()) if path.exists() else str(path)
     return resolved.startswith("/Volumes/") or resolved.startswith("/media/") or resolved.startswith("/mnt/")
 
 
@@ -112,6 +157,152 @@ def resolve_local_staging_dir(output_dir: Path, configured_tmp: Path | None = No
     return stage, False
 
 
+def _is_executable_file(path: Path) -> bool:
+    try:
+        resolved = path.resolve(strict=True)
+        if not resolved.is_file():
+            return False
+        if os.name == "posix" and not (resolved.stat().st_mode & 0o111):
+            return False
+        return os.access(resolved, os.X_OK)
+    except OSError:
+        return False
+
+
+def _playwright_browser_roots() -> list[Path]:
+    roots: list[Path] = []
+    explicit = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+    if explicit:
+        roots.append(Path(explicit))
+    home = os.environ.get("HOME", "").strip()
+    if home:
+        roots.append(Path(home) / "Library" / "Caches" / "ms-playwright")
+        xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+        roots.append((Path(xdg) if xdg else Path(home) / ".cache") / "ms-playwright")
+    return [r for r in roots if r.is_dir()]
+
+
+def _playwright_chromium_candidates() -> list[tuple[Path, bool]]:
+    """Return `(executable_path, is_headless_shell)` pairs found in Playwright browser caches."""
+    candidates: list[tuple[Path, bool]] = []
+    for root in _playwright_browser_roots():
+        # Prefer newest revision first (reverse lexicographical on directory name)
+        for entry in sorted(root.iterdir(), key=lambda p: p.name, reverse=True):
+            if not entry.is_dir():
+                continue
+            if entry.name.startswith("chromium_headless_shell-"):
+                for rel in (
+                    "chrome-headless-shell-mac-arm64/chrome-headless-shell",
+                    "chrome-headless-shell-mac-x64/chrome-headless-shell",
+                    "chrome-headless-shell-linux64/chrome-headless-shell",
+                    "chrome-linux/headless_shell",
+                ):
+                    p = entry / rel
+                    if _is_executable_file(p):
+                        candidates.append((p, True))
+            elif entry.name.startswith("chromium-"):
+                for rel in (
+                    "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+                    "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+                    "chrome-linux/chrome",
+                ):
+                    p = entry / rel
+                    if _is_executable_file(p):
+                        candidates.append((p, False))
+    return candidates
+
+
+def discover_chromium_executable() -> tuple[Path, bool] | None:
+    """Locate an installed Chromium executable `(path, is_headless_shell)` suitable for sandboxed capture.
+
+    Order:
+    1. Explicit `VS_CHROMIUM_EXECUTABLE` env var.
+    2. Playwright Chromium / `chrome-headless-shell` (local SSD first, else external volume — automatically
+       staged to local SSD by `stage_chromium_to_local_ssd` per Fable ops lesson j).
+    3. System Chromium / Chrome fallback when Playwright browsers are not installed.
+    """
+    override = os.environ.get("VS_CHROMIUM_EXECUTABLE", "").strip()
+    if override:
+        p = Path(override)
+        if _is_executable_file(p):
+            is_shell = "headless-shell" in p.name or "headless_shell" in p.name
+            return p.resolve(), is_shell
+        return None
+
+    pw_candidates = _playwright_chromium_candidates()
+    # Prefer local-SSD Playwright headless shell / Chromium first, then any Playwright headless shell / Chromium
+    # (which `stage_chromium_to_local_ssd` copies once to local SSD so USB launches never hang).
+    pw_sorted = sorted(
+        pw_candidates,
+        key=lambda item: (is_external_volume(item[0]), not item[1]),
+    )
+    if pw_sorted:
+        path, is_shell = pw_sorted[0]
+        return path.resolve(), is_shell
+
+    system_candidates = [
+        Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+        Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+    ]
+    for bin_name in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable"):
+        found = shutil.which(bin_name)
+        if found:
+            system_candidates.append(Path(found))
+    for path in system_candidates:
+        if _is_executable_file(path):
+            return path.resolve(), False
+    return None
+
+
+def stage_chromium_to_local_ssd(executable: Path, local_tmp_dir: Path | None = None) -> tuple[Path, bool]:
+    """If `executable` resides on an external USB volume, copy its bundle to local SSD cache (Fable lesson j)."""
+    if not is_external_volume(executable):
+        return executable, False
+    cache_root = (local_tmp_dir or Path(tempfile.gettempdir())) / "vs-director-chromium-cache"
+    cache_root.mkdir(parents=True, exist_ok=True)
+    # Copy the parent bundle dir (e.g. chrome-headless-shell-mac-arm64) so sibling .dylib/.pak files stay next to it.
+    bundle_dir = executable.parent
+    digest = hashlib.sha256(str(bundle_dir).encode("utf-8")).hexdigest()[:12]
+    target_dir = cache_root / f"{bundle_dir.name}-{digest}"
+    target_exe = target_dir / executable.name
+    if not _is_executable_file(target_exe):
+        tmp_dir = cache_root / f".tmp-{digest}-{os.getpid()}"
+        if tmp_dir.exists():
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        shutil.copytree(bundle_dir, tmp_dir, symlinks=True)
+        if target_dir.exists():
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        else:
+            os.replace(tmp_dir, target_dir)
+    return target_exe, True
+
+
+def is_chromium_available() -> bool:
+    """True when a usable Playwright or local Chromium executable is installed."""
+    return discover_chromium_executable() is not None
+
+
+def resolve_motion_renderer(
+    configured: str | None = None,
+    *,
+    offline_fixture: bool = False,
+) -> RendererChoice:
+    """Resolve active motion renderer (`chromium` or `pillow`) honoring `VS_AGENTIC_DIRECTOR_RENDERER`."""
+    raw = (configured if configured is not None else os.environ.get("VS_AGENTIC_DIRECTOR_RENDERER", "")).strip().lower()
+    if raw == "pillow":
+        return "pillow"
+    if raw == "chromium":
+        return "chromium"
+    # "auto" or unset: pillow for fast offline fixtures; chromium by default whenever Playwright/Chromium is installed.
+    if offline_fixture:
+        return "pillow"
+    return "chromium" if is_chromium_available() else "pillow"
+
+
+def _html_escape_attr(text: str) -> str:
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
 def build_sandboxed_html(
     scene_code: str,
     *,
@@ -119,36 +310,227 @@ def build_sandboxed_html(
     width: int,
     height: int,
     fps: int,
+    duration_s: float = 4.0,
+    word_timings: list[dict[str, Any]] | None = None,
+    cue_anchors: list[dict[str, Any]] | None = None,
+    style_frame: StyleFrame | None = None,
+    source_line: str | None = None,
+    ai_badge_text: str | None = None,
+    base_image_data_uri: str | None = None,
+    base_image_src: str | None = None,
 ) -> str:
-    """Wrap validated director canvas JS in a deterministic, zero-network HTML5 Canvas document."""
+    """Wrap validated director Canvas/SVG JS in a deterministic, zero-network HTML5 runtime document.
+
+    Provides our own tiny Fable 5.2-inspired `frame(t, api)` runtime (word-cue timestamps, easing helpers,
+    hemicycle layout, Canvas 2D + SVG layers, Source bar, AI-GENERATED pill) with zero external dependencies
+    and NEVER Remotion. Also remains backward-compatible with legacy `renderScene(ctx, t, frameIdx, params)`.
+    """
     validate_motion_code(scene_code)
-    params_json = json.dumps(params, sort_keys=True).replace("</", "<\\/")
+    palette = (
+        dict(style_frame.palette)
+        if style_frame is not None
+        else {
+            "bg": "#0B1120",
+            "panel": "#1E293B",
+            "accent": "#F59E0B",
+            "accent2": "#38BDF8",
+            "ink": "#F8FAFC",
+            "muted": "#94A3B8",
+        }
+    )
+    bg_color = palette.get("bg", "#0B1120")
+    accent_color = palette.get("accent", "#F59E0B")
+
+    def _safe_json(obj: Any) -> str:
+        return json.dumps(obj, sort_keys=True, ensure_ascii=False).replace("</", "<\\/")
+
+    params_json = _safe_json(params)
+    words_json = _safe_json(word_timings or [])
+    cues_json = _safe_json(cue_anchors or [])
+    palette_json = _safe_json(palette)
+
+    effective_base_src = base_image_src or base_image_data_uri
+    bg_img_html = (
+        f'<img id="base-image" src="{_html_escape_attr(effective_base_src)}" alt="" '
+        f'style="position:absolute;inset:0;width:{width}px;height:{height}px;'
+        f'object-fit:cover;transform-origin:center center;z-index:0;" />'
+        if effective_base_src
+        else ""
+    )
+    ai_badge_html = (
+        f'<div id="vs-ai-badge" style="position:absolute;right:{max(42, int(width * 0.04))}px;'
+        f"top:{max(32, int(height * 0.04))}px;z-index:20;background:rgba(11,14,20,0.9);"
+        f"border:2px solid {_html_escape_attr(accent_color)};border-radius:10px;padding:7px 16px;"
+        f"font:700 {max(14, int(min(width, height) * 0.019))}px/1.2 "
+        f"-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;"
+        f'letter-spacing:2px;color:#F8FAFC;">{_html_escape_attr(ai_badge_text)}</div>'
+        if ai_badge_text
+        else ""
+    )
+    source_html = (
+        f'<div id="vs-source-line" style="position:absolute;left:{max(48, int(width * 0.05))}px;'
+        f"bottom:{max(20, int(height * 0.025))}px;z-index:20;background:rgba(11,14,20,0.88);"
+        f"border-radius:8px;padding:6px 14px;max-width:{width - 2 * max(48, int(width * 0.05))}px;"
+        f"white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+        f"font:600 {max(14, int(min(width, height) * 0.018))}px/1.3 "
+        f"-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;"
+        f'color:#E2E8F0;">Source: {_html_escape_attr(source_line[:140])}</div>'
+        if source_line
+        else ""
+    )
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="{SANDBOX_CSP}" />
   <style>
-    html, body {{ margin: 0; padding: 0; overflow: hidden; background: #0B0E14; }}
-    canvas {{ display: block; width: {width}px; height: {height}px; }}
+    * {{ box-sizing: border-box; }}
+    html, body {{
+      margin: 0; padding: 0; width: {width}px; height: {height}px;
+      overflow: hidden; background: {bg_color};
+    }}
+    #stage-wrap {{ position: relative; width: {width}px; height: {height}px; overflow: hidden; }}
+    #stage {{ position: absolute; inset: 0; display: block; width: {width}px; height: {height}px; z-index: 5; }}
+    #svg-stage {{
+      position: absolute; inset: 0; width: {width}px; height: {height}px;
+      z-index: 10; pointer-events: none;
+    }}
   </style>
 </head>
 <body>
-  <canvas id="stage" width="{width}" height="{height}"></canvas>
+  <div id="stage-wrap">
+    {bg_img_html}
+    <canvas id="stage" width="{width}" height="{height}"></canvas>
+    <svg id="svg-stage" viewBox="0 0 {width} {height}" width="{width}" height="{height}"></svg>
+    {ai_badge_html}
+    {source_html}
+  </div>
   <script>
     "use strict";
+    // Defense-in-depth runtime lockdown behind CSP + Chromium network blackhole.
+    (function() {{
+      const lock = (obj, k, v) => {{
+        try {{ Object.defineProperty(obj, k, {{ value: v, writable: false, configurable: false }}); }} catch (_) {{}}
+      }};
+      lock(window, "fetch", () => Promise.reject(new Error("fetch blocked by motion sandbox")));
+      lock(window, "XMLHttpRequest", function() {{ throw new Error("XHR blocked by motion sandbox"); }});
+      lock(window, "WebSocket", function() {{ throw new Error("WebSocket blocked by motion sandbox"); }});
+      lock(window, "EventSource", function() {{ throw new Error("EventSource blocked by motion sandbox"); }});
+      lock(window, "Worker", function() {{ throw new Error("Worker blocked by motion sandbox"); }});
+      lock(window, "open", () => null);
+      if (window.navigator) {{ lock(window.navigator, "sendBeacon", () => false); }}
+    }})();
+
     window.__VS_PARAMS__ = {params_json};
+    window.__VS_WORDS__ = {words_json};
+    window.__VS_CUES__ = {cues_json};
+    window.__VS_PALETTE__ = {palette_json};
     window.__VS_FPS__ = {int(fps)};
     window.__VS_WIDTH__ = {int(width)};
     window.__VS_HEIGHT__ = {int(height)};
+    window.__VS_DURATION__ = {float(duration_s):.4f};
+
     const canvas = document.getElementById("stage");
     const ctx = canvas.getContext("2d");
-    {scene_code}
-    window.__vsRenderFrame = function(frameIdx) {{
-      const t = frameIdx / window.__VS_FPS__;
-      if (typeof renderScene === "function") {{
-        renderScene(ctx, t, frameIdx, window.__VS_PARAMS__);
+    const svg = document.getElementById("svg-stage");
+
+    const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+    const lin = (t, a, b, from = 0, to = 1) => {{
+      if (b === a) return t >= b ? to : from;
+      const p = clamp((t - a) / (b - a), 0, 1);
+      return from + (to - from) * p;
+    }};
+    const ramp = (t, a, b, from = 0, to = 1) => {{
+      const p = lin(t, a, b, 0, 1);
+      const e = 1 - Math.pow(1 - p, 3);
+      return from + (to - from) * e;
+    }};
+    const io = (t, a, b, from = 0, to = 1) => {{
+      const p = lin(t, a, b, 0, 1);
+      const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+      return from + (to - from) * e;
+    }};
+    const pop = (t, at, d = 0.45) => {{
+      const p = lin(t, at, at + d, 0, 1);
+      const c1 = 1.6, c3 = c1 + 1;
+      return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+    }};
+    const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("en-US");
+    const hemi = (n, rows = 9, r0 = 0.38, r1 = 1.0) => {{
+      const total = Math.max(1, Math.round(n));
+      const rc = Math.max(1, Math.round(rows));
+      const radii = Array.from({{ length: rc }}, (_, i) => rc === 1 ? r1 : r0 + ((r1 - r0) * i) / (rc - 1));
+      const sum = radii.reduce((a, b) => a + b, 0) || 1;
+      const counts = radii.map((r) => Math.max(1, Math.round((total * r) / sum)));
+      let diff = total - counts.reduce((a, b) => a + b, 0);
+      for (let i = rc - 1; diff !== 0; i = (i - 1 + rc) % rc) {{
+        if (counts[i] + Math.sign(diff) >= 1) {{ counts[i] += Math.sign(diff); diff -= Math.sign(diff); }}
       }}
+      const pts = [];
+      counts.forEach((c, i) => {{
+        for (let k = 0; k < c; k++) {{
+          const a = Math.PI - (Math.PI * (k + 0.5)) / c;
+          pts.push({{ x: Math.cos(a) * radii[i], y: -Math.sin(a) * radii[i], a, r: radii[i] }});
+        }}
+      }});
+      return pts.sort((p, q) => q.a - p.a || p.r - q.r);
+    }};
+    const cueAt = (word, fallbackS = 0.5) => {{
+      if (!word) return fallbackS;
+      const needle = String(word).toLowerCase();
+      for (const c of window.__VS_CUES__) {{
+        if (String(c.cue_word || "").toLowerCase().includes(needle)) return Number(c.start_s);
+      }}
+      for (const w of window.__VS_WORDS__) {{
+        if (String(w.word || "").toLowerCase().includes(needle)) return Number(w.start_s);
+      }}
+      return fallbackS;
+    }};
+
+    const VS = {{
+      ctx,
+      canvas,
+      svg,
+      width: window.__VS_WIDTH__,
+      height: window.__VS_HEIGHT__,
+      fps: window.__VS_FPS__,
+      duration: window.__VS_DURATION__,
+      frameIdx: 0,
+      t: 0,
+      params: window.__VS_PARAMS__,
+      words: window.__VS_WORDS__,
+      cues: window.__VS_CUES__,
+      palette: window.__VS_PALETTE__,
+      clamp,
+      lin,
+      ramp,
+      io,
+      pop,
+      fmt,
+      hemi,
+      cueAt,
+    }};
+    window.VS = VS;
+
+    {scene_code}
+
+    window.__vsRenderFrame = function(frameIdx) {{
+      const idx = Math.max(0, Math.trunc(Number(frameIdx) || 0));
+      const t = idx / window.__VS_FPS__;
+      VS.frameIdx = idx;
+      VS.t = t;
+      if (typeof frame === "function") {{
+        frame(t, VS);
+      }} else if (typeof window.frame === "function") {{
+        window.frame(t, VS);
+      }} else if (typeof renderScene === "function") {{
+        renderScene(ctx, t, idx, window.__VS_PARAMS__);
+      }}
+    }};
+    window.__vsSeek = function(tSeconds) {{
+      const idx = Math.max(0, Math.round(Number(tSeconds || 0) * window.__VS_FPS__));
+      window.__vsRenderFrame(idx);
     }};
     window.__vsRenderFrame(0);
   </script>
@@ -197,9 +579,7 @@ def render_data_graphic_frame(
     out_path: Path,
     base_image: Path | None = None,
 ) -> Path:
-    """Render one crisp code-drawn data-graphic or labelled AI-illustration frame (exact numbers,
-    on-screen source line on every data scene, high-contrast dark pill AI-GENERATED badge when AI).
-    """
+    """Offline/test Pillow fallback renderer (crisp code-drawn data graphics + Source bar + AI-GENERATED badge)."""
     bg = style_frame.palette.get("bg", "#0B1120")
     panel = style_frame.palette.get("panel", "#1E293B")
     accent = style_frame.palette.get("accent", "#F59E0B")
@@ -221,12 +601,10 @@ def render_data_graphic_frame(
     body_font = _load_font(max(18, int(min(width, height) * 0.025)))
     small_font = _load_font(max(14, int(min(width, height) * 0.019)))
 
-    # Subtle scrim for readability over illustrations
     if base_image is not None:
         draw.rectangle([(0, 0), (width, int(height * 0.22))], fill=(11, 14, 20, 195))
         draw.rectangle([(0, int(height * 0.84)), (width, height)], fill=(11, 14, 20, 210))
 
-    # Title bar (single or 2 short lines, never overlapping content)
     max_title_chars = 38 if width >= height else 22
     title_lines = _wrap_text(scene.title, max_title_chars)[:2]
     y_cursor = pad_y
@@ -234,10 +612,8 @@ def render_data_graphic_frame(
         draw.text((pad_x, y_cursor), line, fill=ink, font=title_font)
         y_cursor += max(32, int(min(width, height) * 0.052))
 
-    # Accent underline
     draw.rectangle([(pad_x, y_cursor + 4), (pad_x + int(width * 0.22), y_cursor + 10)], fill=accent)
 
-    # Render data graphic body according to data_spec
     spec = scene.data_spec or {}
     chart_type = str(spec.get("chart_type") or ("counter" if scene.kind == "code_graphics" else "card"))
     eased = min(1.0, max(0.0, 1.0 - math.pow(1.0 - progress, 3)))
@@ -276,7 +652,6 @@ def render_data_graphic_frame(
                 val_text = str(item.get("display") or f"{int(round(val * eased)):,}")
                 draw.text((bar_left + bar_w + 14, ry + 6), val_text, fill=ink, font=body_font)
         elif chart_type == "map_dots":
-            # Crisp grid/dot-unit chart (e.g. 1 dot = 10,000 people or seat count)
             total_dots = int(spec.get("total_dots", 40))
             highlight_dots = int(spec.get("highlight_dots", 12))
             cols = 10 if width >= height else 6
@@ -295,7 +670,6 @@ def render_data_graphic_frame(
             caption = str(spec.get("legend") or f"{total_dots} units")
             draw.text((pad_x, content_bottom - 34), caption, fill=muted, font=body_font)
         else:
-            # Animated stat counter + kinetic headline
             target_num = float(spec.get("target_number", 435))
             suffix = str(spec.get("suffix", ""))
             prefix = str(spec.get("prefix", ""))
@@ -313,7 +687,6 @@ def render_data_graphic_frame(
             for idx, line in enumerate(_wrap_text(subtitle, 46 if width >= height else 26)[:3]):
                 draw.text((pad_x + 40, content_top + 180 + idx * 36), line, fill=ink, font=body_font)
 
-    # Fable (c, g): High-contrast dark pill AI-GENERATED badge on AI assets (readable on bright art).
     if scene.ai_generated:
         badge_text = scene.ai_badge_text or "ILLUSTRATION · AI-GENERATED"
         bbox = draw.textbbox((0, 0), badge_text, font=small_font)
@@ -326,7 +699,6 @@ def render_data_graphic_frame(
         draw.rounded_rectangle([(bx1, by1), (bx2, by2)], radius=10, fill=(11, 14, 20, 232), outline=accent, width=2)
         draw.text((bx1 + 14, by1 + 7), badge_text, fill="#F8FAFC", font=small_font)
 
-    # Fable learning (b) & (c): On-screen source line on every data scene (and archived/real-person scenes).
     source_text = scene.source_line or scene.licensed_media_source
     if source_text:
         src_label = f"Source: {source_text}"
@@ -343,6 +715,233 @@ def render_data_graphic_frame(
     return out_path
 
 
+_STILL_SCENE_CODE = """
+function frame(t, api) {
+  const { ctx, width, height, duration, palette, params, clamp, ramp } = api;
+  const baseImg = document.getElementById("base-image");
+  const dur = Math.max(1, Number(duration) || 4);
+  const prog = clamp(t / dur, 0, 1);
+
+  if (baseImg) {
+    const scale = 1.0 + 0.04 * prog;
+    baseImg.style.transform = `scale(${scale.toFixed(5)})`;
+    ctx.clearRect(0, 0, width, height);
+  } else {
+    ctx.fillStyle = palette.bg || "#0B1120";
+    ctx.fillRect(0, 0, width, height);
+    ctx.save();
+    ctx.strokeStyle = "rgba(248,250,252,0.05)";
+    ctx.lineWidth = 1;
+    const step = 96;
+    const offsetY = (t * 5) % step;
+    for (let x = 0; x < width; x += step) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
+    }
+    for (let y = offsetY; y < height; y += step) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  const topH = Math.round(height * 0.22);
+  const botY = Math.round(height * 0.84);
+  const gTop = ctx.createLinearGradient(0, 0, 0, topH);
+  gTop.addColorStop(0, "rgba(11,14,20,0.88)");
+  gTop.addColorStop(1, "rgba(11,14,20,0)");
+  ctx.fillStyle = gTop;
+  ctx.fillRect(0, 0, width, topH);
+  const gBot = ctx.createLinearGradient(0, botY, 0, height);
+  gBot.addColorStop(0, "rgba(11,14,20,0)");
+  gBot.addColorStop(1, "rgba(11,14,20,0.92)");
+  ctx.fillStyle = gBot;
+  ctx.fillRect(0, botY, width, height - botY);
+
+  const padX = Math.max(48, Math.round(width * 0.05));
+  const padY = Math.max(42, Math.round(height * 0.05));
+  const titleSize = Math.max(26, Math.round(Math.min(width, height) * 0.045));
+  const alpha = ramp(t, 0.05, 0.45);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = palette.ink || "#F8FAFC";
+  ctx.font = `800 ${titleSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+  ctx.fillText(String(params.title || "").slice(0, 56), padX, padY + titleSize);
+  ctx.fillStyle = palette.accent || "#F59E0B";
+  ctx.fillRect(padX, padY + titleSize + 14, Math.round(width * 0.18 * alpha), 6);
+
+  if (!baseImg) {
+    const bodyText = String(params.narration || "").trim();
+    if (bodyText) {
+      const bodySize = Math.max(22, Math.round(Math.min(width, height) * 0.032));
+      ctx.font = `600 ${bodySize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.fillStyle = palette.ink || "#F8FAFC";
+      const maxW = width - padX * 2;
+      const words = bodyText.split(/\\s+/);
+      const lines = [];
+      let cur = "";
+      for (const w of words) {
+        const trial = cur ? `${cur} ${w}` : w;
+        if (cur && ctx.measureText(trial).width > maxW) {
+          lines.push(cur);
+          cur = w;
+        } else {
+          cur = trial;
+        }
+      }
+      if (cur) lines.push(cur);
+      const startY = Math.round(height * 0.42);
+      lines.slice(0, 5).forEach((ln, idx) => {
+        ctx.fillText(ln, padX, startY + idx * Math.round(bodySize * 1.45));
+      });
+    }
+  }
+  ctx.restore();
+}
+""".strip()
+
+STILL_SCENE_CODE = _STILL_SCENE_CODE
+
+
+def _sanitized_chromium_env(stage_dir: Path) -> dict[str, str]:
+    """Minimal environment for headless Chromium capture: never leaks API keys or secrets."""
+    return {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(stage_dir),
+        "TMPDIR": str(stage_dir),
+        "LANG": "en_US.UTF-8",
+    }
+
+
+def _run_chromium_capture_bounded(
+    html_path: Path,
+    frames_dir: Path,
+    *,
+    stage_dir: Path,
+    width: int,
+    height: int,
+    fps: int,
+    total_frames: int,
+    timeout_s: float,
+    local_tmp_dir: Path | None = None,
+) -> int:
+    discovered = discover_chromium_executable()
+    if discovered is None:
+        raise MotionSandboxError(
+            "Headless Chromium renderer requested (VS_AGENTIC_DIRECTOR_RENDERER=chromium) "
+            "but no Playwright Chromium or Chrome binary was found."
+        )
+    exe_path, is_headless_shell = discovered
+    staged_exe, _ = stage_chromium_to_local_ssd(exe_path, local_tmp_dir=local_tmp_dir)
+
+    user_data_dir = stage_dir / "chromium_profile"
+    error_report_path = stage_dir / "capture_error.json"
+    if error_report_path.exists():
+        error_report_path.unlink(missing_ok=True)
+    cfg_path = stage_dir / "capture_cfg.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "executable": str(staged_exe),
+                "is_headless_shell": is_headless_shell,
+                "html_path": str(html_path),
+                "frames_dir": str(frames_dir),
+                "user_data_dir": str(user_data_dir),
+                "error_report_path": str(error_report_path),
+                "width": width,
+                "height": height,
+                "fps": fps,
+                "total_frames": total_frames,
+                "timeout_s": timeout_s,
+            }
+        ),
+        encoding="utf-8",
+    )
+    try:
+        res = proc.run_bounded(
+            [sys.executable, str(_CAPTURE_SCRIPT), str(cfg_path)],
+            timeout=timeout_s + 10.0,
+            cpu_limit=True,
+            env=_sanitized_chromium_env(stage_dir),
+            text=True,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise MotionSandboxError(
+            f"Headless Chromium frame capture timed out after {timeout_s:.1f}s",
+            stage="timeout",
+        ) from exc
+    if res.returncode != 0:
+        report: dict[str, Any] = {}
+        if error_report_path.is_file():
+            try:
+                parsed = json.loads(error_report_path.read_text(encoding="utf-8"))
+                if isinstance(parsed, dict):
+                    report = parsed
+            except (OSError, ValueError):
+                report = {}
+        tail = (res.stderr or res.stdout)[-800:]
+        raise MotionSandboxError(
+            f"Headless Chromium frame capture failed (exit {res.returncode}): {tail}",
+            console_errors=list(report.get("console_errors") or []),
+            exceptions=list(report.get("exceptions") or []),
+            log_entries=list(report.get("log_entries") or []),
+            stage=str(report.get("stage") or "capture"),
+        )
+    captured = sorted(frames_dir.glob("frame_*.png"))
+    if len(captured) < total_frames:
+        raise MotionSandboxError(
+            f"Headless Chromium produced {len(captured)} frames, expected {total_frames}",
+            stage="capture",
+        )
+    return len(captured)
+
+
+def _encode_png_sequence_to_mp4(
+    frames_dir: Path,
+    out_mp4: Path,
+    *,
+    width: int,
+    height: int,
+    fps: int,
+    dur: float,
+    timeout_s: float,
+) -> None:
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-framerate",
+        str(fps),
+        "-i",
+        str(frames_dir / "frame_%06d.png"),
+        "-vf",
+        (
+            f"fps={fps},scale={width}:{height}:in_range=pc:out_range=tv:out_color_matrix=bt709,"
+            "format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        ),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-color_range",
+        "tv",
+        "-colorspace",
+        "bt709",
+        "-color_primaries",
+        "bt709",
+        "-color_trc",
+        "bt709",
+        "-t",
+        f"{dur:.3f}",
+        "-an",
+        str(out_mp4),
+    ]
+    res = proc.run_bounded(cmd, timeout=timeout_s, cpu_limit=True, text=True)
+    if res.returncode != 0 or not out_mp4.is_file():
+        raise MotionSandboxError(f"ffmpeg PNG-sequence encode failed ({res.returncode}): {res.stderr[-400:]}")
+
+
 def render_motion_scene(
     scene: StoryboardScene,
     style_frame: StyleFrame,
@@ -353,15 +952,28 @@ def render_motion_scene(
     fps: int = 30,
     local_tmp_dir: Path | None = None,
     timeout_s: float = 120.0,
+    renderer: str | None = None,
+    offline_fixture: bool = False,
+    chromium_capture_fn: ChromiumCaptureFn | None = None,
 ) -> MotionRenderArtifact:
     """Validate and render a scene to a bounded MP4 clip + half-res review frames.
 
-    Always stages temp files on local SSD when `output_dir` is on an external USB volume (Fable ops lesson j),
-    uses `proc.run_bounded` with timeout & CPU limits for ffmpeg, and never invokes Remotion.
+    - In `chromium` mode (default when Playwright/Chromium is installed and not `offline_fixture`),
+      executes the validated HTML5 Canvas/SVG + JS `frame(t, api)` bundle frame-by-frame in sandboxed
+      headless Chromium (zero-network CSP, local-SSD staging, `proc.run_bounded` limits) to PNG frames -> ffmpeg.
+    - In `pillow` mode (`VS_AGENTIC_DIRECTOR_RENDERER=pillow` or offline/test fallback), draws crisp
+      keyframes with Pillow and assembles via bounded ffmpeg.
+    - Never invokes Remotion.
     """
     html_bundle_path: Path | None = None
     if scene.motion_code:
         validate_motion_code(scene.motion_code)
+
+    chosen_renderer: RendererChoice = (
+        "chromium"
+        if chromium_capture_fn is not None and (renderer or "").strip().lower() != "pillow"
+        else resolve_motion_renderer(renderer, offline_fixture=offline_fixture)
+    )
 
     staging_dir, used_local_ssd = resolve_local_staging_dir(output_dir, local_tmp_dir)
     scene_stage = staging_dir / scene.scene_id
@@ -369,25 +981,115 @@ def render_motion_scene(
     final_scene_dir = output_dir / "scenes" / scene.scene_id
     final_scene_dir.mkdir(parents=True, exist_ok=True)
 
+    dur = max(1.0, float(scene.target_duration_s))
+    base_img = Path(scene.asset_path) if scene.asset_path and Path(scene.asset_path).is_file() else None
+    base_image_src: str | None = None
+    if base_img is not None:
+        ext = base_img.suffix.lower() if base_img.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") else ".png"
+        base_filename = f"{scene.scene_id}_v{scene.revision}_base{ext}"
+        shutil.copy2(base_img, scene_stage / base_filename)
+        shutil.copy2(base_img, final_scene_dir / base_filename)
+        base_image_src = f"./{base_filename}"
+
+    effective_code = scene.motion_code or (_STILL_SCENE_CODE if chosen_renderer == "chromium" else None)
+
     try:
-        if scene.motion_code:
+        if effective_code:
             html_doc = build_sandboxed_html(
-                scene.motion_code,
-                params={"scene_id": scene.scene_id, "title": scene.title, "data": scene.data_spec},
+                effective_code,
+                params={
+                    "scene_id": scene.scene_id,
+                    "title": scene.title,
+                    "narration": scene.narration_text,
+                    "source_line": scene.source_line or scene.licensed_media_source,
+                    "data": scene.data_spec,
+                },
                 width=width,
                 height=height,
                 fps=fps,
+                duration_s=dur,
+                word_timings=scene.word_timings,
+                cue_anchors=scene.cue_anchors,
+                style_frame=style_frame,
+                source_line=scene.source_line or scene.licensed_media_source,
+                ai_badge_text=(scene.ai_badge_text or "ILLUSTRATION · AI-GENERATED") if scene.ai_generated else None,
+                base_image_src=base_image_src,
             )
             html_bundle_path = final_scene_dir / f"{scene.scene_id}_v{scene.revision}.html"
             html_bundle_path.write_text(html_doc, encoding="utf-8")
+            stage_html = scene_stage / f"{scene.scene_id}_v{scene.revision}.html"
+            stage_html.write_text(html_doc, encoding="utf-8")
+        else:
+            stage_html = None
 
-        base_img = Path(scene.asset_path) if scene.asset_path and Path(scene.asset_path).is_file() else None
+        rev_w, rev_h = max(320, width // 2), max(180, height // 2)
+        review_frames: list[Path] = []
+        stage_mp4 = scene_stage / f"{scene.scene_id}_v{scene.revision}.mp4"
 
-        # Render 3 keyframe stills (opening, mid-cue, peak) for crisp motion + half-res vision review.
+        if chosen_renderer == "chromium" and stage_html is not None:
+            frames_dir = scene_stage / "frames"
+            frames_dir.mkdir(parents=True, exist_ok=True)
+            total_frames = max(1, int(round(dur * fps)))
+            # A fixed cap fails long scenes on a loaded machine (live run 2026-12-14: 120s at frame 308).
+            per_frame_s = float(os.environ.get("VS_AGENTIC_DIRECTOR_FRAME_BUDGET_S", "0.75"))
+            timeout_s = max(timeout_s, 30.0 + total_frames * per_frame_s)
+            if chromium_capture_fn is not None:
+                captured_count = chromium_capture_fn(
+                    stage_html, frames_dir, width, height, fps, total_frames, timeout_s
+                )
+            else:
+                captured_count = _run_chromium_capture_bounded(
+                    stage_html,
+                    frames_dir,
+                    stage_dir=scene_stage,
+                    width=width,
+                    height=height,
+                    fps=fps,
+                    total_frames=total_frames,
+                    timeout_s=timeout_s,
+                    local_tmp_dir=local_tmp_dir,
+                )
+            if captured_count < 1:
+                raise MotionSandboxError("Chromium capture produced 0 frames")
+
+            # Sample 3 half-res review frames (15%, 55%, 95%) for vision-critic contact sheets.
+            sample_indices = sorted(
+                {
+                    min(captured_count - 1, max(0, int(round((captured_count - 1) * frac))))
+                    for frac in (0.15, 0.55, 0.95)
+                }
+            )
+            for idx, frame_idx in enumerate(sample_indices):
+                src_png = frames_dir / f"frame_{frame_idx:06d}.png"
+                rev_path = final_scene_dir / f"review_v{scene.revision}_{idx}.jpg"
+                with Image.open(src_png) as im:
+                    im.convert("RGB").resize((rev_w, rev_h)).save(rev_path, format="JPEG", quality=84)
+                review_frames.append(rev_path)
+
+            _encode_png_sequence_to_mp4(
+                frames_dir,
+                stage_mp4,
+                width=width,
+                height=height,
+                fps=fps,
+                dur=dur,
+                timeout_s=timeout_s,
+            )
+            final_mp4 = final_scene_dir / f"{scene.scene_id}_v{scene.revision}.mp4"
+            shutil.copy2(stage_mp4, final_mp4)
+            return MotionRenderArtifact(
+                scene_id=scene.scene_id,
+                clip_path=final_mp4,
+                review_frames=review_frames,
+                staging_dir=staging_dir,
+                used_local_ssd_staging=used_local_ssd,
+                renderer_kind="html_canvas_chromium",
+                html_bundle_path=html_bundle_path,
+            )
+
+        # Pillow offline/test fallback: render 3 keyframe stills -> bounded ffmpeg concat.
         key_progress = (0.15, 0.55, 0.95)
         full_frames: list[Path] = []
-        review_frames: list[Path] = []
-        rev_w, rev_h = max(320, width // 2), max(180, height // 2)
         for idx, prog in enumerate(key_progress):
             f_path = scene_stage / f"key_{idx}.png"
             render_data_graphic_frame(
@@ -400,14 +1102,11 @@ def render_motion_scene(
                 base_image=base_img,
             )
             full_frames.append(f_path)
-            # Half-res review frame (Fable g)
             rev_path = final_scene_dir / f"review_v{scene.revision}_{idx}.jpg"
             with Image.open(f_path) as im:
                 im.resize((rev_w, rev_h)).save(rev_path, format="JPEG", quality=84)
             review_frames.append(rev_path)
 
-        # Assemble scene clip via bounded ffmpeg subprocess (concat keyframe segments -> TV-range yuv420p)
-        dur = max(1.0, float(scene.target_duration_s))
         seg_dur = round(dur / len(full_frames), 4)
         concat_txt = scene_stage / "frames.txt"
         lines: list[str] = []
@@ -417,7 +1116,6 @@ def render_motion_scene(
         lines.append(f"file '{full_frames[-1].as_posix()}'")
         concat_txt.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-        stage_mp4 = scene_stage / f"{scene.scene_id}_v{scene.revision}.mp4"
         cmd = [
             "ffmpeg",
             "-y",

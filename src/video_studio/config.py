@@ -160,10 +160,12 @@ class Settings(BaseSettings):
     agentic_director_model: str = "anthropic/claude-opus-5.5"
     agentic_director_vision_model: str = "anthropic/claude-opus-5.5"
     agentic_director_max_usd_free: float = Field(default=1.00, ge=0, le=50)
+    agentic_director_max_usd_creator: float = Field(default=5.00, ge=0, le=100)
     agentic_director_max_usd_pro: float = Field(default=15.00, ge=0, le=200)
     agentic_director_max_usd_business: float = Field(default=50.00, ge=0, le=1000)
     agentic_director_max_review_passes: int = Field(default=3, ge=1, le=5)
     agentic_director_local_tmp_dir: Path | None = None
+    agentic_director_renderer: Literal["auto", "chromium", "pillow"] = "auto"
     # Swappable premium media providers for Agentic Director (commercial-licensed models only).
     higgsfield_api_key_id: str = Field(default="", repr=False)
     higgsfield_api_key_secret: str = Field(default="", repr=False)
@@ -209,6 +211,7 @@ class Settings(BaseSettings):
     # and "enforce" (hard HTTP 429 rejection across paid endpoints).
     spend_cap_mode: Literal["warn", "enforce"] = "warn"
     spend_cap_free_monthly_usd: float | None = Field(default=None, ge=0)
+    spend_cap_creator_monthly_usd: float | None = Field(default=None, ge=0)
     spend_cap_pro_monthly_usd: float | None = Field(default=None, ge=0)
     spend_cap_business_monthly_usd: float | None = Field(default=None, ge=0)
     # Configurable Studio usage unit prices (USD per unit). Unset (None) reports null + reason (no fixed prices).
@@ -219,18 +222,22 @@ class Settings(BaseSettings):
     studio_usd_per_media_minute: float | None = Field(default=None, ge=0)
     # Optional per-plan overrides for synchronous heavy-subprocess concurrency (defaults in quotas.PLANS).
     cpu_ops_free_max: int | None = Field(default=None, ge=1, le=64)
+    cpu_ops_creator_max: int | None = Field(default=None, ge=1, le=64)
     cpu_ops_pro_max: int | None = Field(default=None, ge=1, le=64)
     cpu_ops_business_max: int | None = Field(default=None, ge=1, le=64)
     # Optional per-plan overrides for max video duration and max export resolution (VS-08-013).
     max_video_seconds_free: int | None = Field(default=None, ge=10, le=3600)
+    max_video_seconds_creator: int | None = Field(default=None, ge=10, le=3600)
     max_video_seconds_pro: int | None = Field(default=None, ge=10, le=3600)
     max_video_seconds_business: int | None = Field(default=None, ge=10, le=7200)
     max_export_resolution_free: Literal["1080p", "1440p", "2160p"] | None = None
+    max_export_resolution_creator: Literal["1080p", "1440p", "2160p"] | None = None
     max_export_resolution_pro: Literal["1080p", "1440p", "2160p"] | None = None
     max_export_resolution_business: Literal["1080p", "1440p", "2160p"] | None = None
     # Paid LLM calls per tenant per billing period for POST /v1/scripts and POST /v1/research (UPS-694). Every
     # attempted call counts, failed ones included; 0 turns that plan's calls off.
     llm_calls_free_monthly: int = Field(default=20, ge=0)
+    llm_calls_creator_monthly: int = Field(default=100, ge=0)
     llm_calls_pro_monthly: int = Field(default=300, ge=0)
     llm_calls_business_monthly: int = Field(default=3000, ge=0)
     agent_max_usd_per_run: float = Field(default=0.25, gt=0)
@@ -355,7 +362,9 @@ class Settings(BaseSettings):
         repr=False,
         validation_alias=AliasChoices("VS_POLAR_WEBHOOK_SECRET", "POLAR_WEBHOOK_SECRET", "polar_webhook_secret"),
     )
-    # Polar product IDs mapped to plans as JSON ({"pro":"...","business":"..."}) or pro=...,business=...
+    # Polar product IDs mapped to plans/packs as JSON ({"creator":"...","creator_annual":"...","pro":"...",
+    # "pro_annual":"...","business":"...","business_annual":"...","topup_s":"...","topup_m":"...",
+    # "topup_l":"...","self_hosted":"..."}) or key=product_id pairs.
     polar_product_ids: str = Field(
         default="",
         validation_alias=AliasChoices("VS_POLAR_PRODUCT_IDS", "POLAR_PRODUCT_IDS", "polar_product_ids"),

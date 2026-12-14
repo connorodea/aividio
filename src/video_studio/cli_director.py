@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 FORMATS: tuple[str, ...] = ("16:9", "9:16")
+MUSIC_MODES: tuple[str, ...] = ("auto", "fal", "cc0", "off")
 DECISIONS: tuple[str, ...] = ("approve", "reject", "revise")
 LOG_SECTIONS: tuple[str, ...] = (
     "all",
@@ -71,6 +72,7 @@ def _run(args: argparse.Namespace) -> int:
         "duration_s": args.duration,
         "voice_model": args.voice_model,
         "voice_id": args.voice,
+        "music_mode": args.music,
         "max_review_passes": args.max_review_passes,
         "research_confirmed": bool(args.research_confirmed),
         "allow_colab": bool(args.allow_colab),
@@ -248,6 +250,12 @@ def register(sub: argparse._SubParsersAction) -> None:
     )
     p.add_argument("--voice-model", dest="voice_model", default="fal-ai/gemini-tts:gemini-2.5-pro-tts")
     p.add_argument("--voice", default="Charon", help="Stock synthetic voice id (no marketplace clones)")
+    p.add_argument(
+        "--music",
+        default="auto",
+        choices=MUSIC_MODES,
+        help="Act music bed mode: auto (fal elevenlabs/music with CC0 fallback), fal, cc0, or off",
+    )
     p.add_argument("--max-review-passes", dest="max_review_passes", type=int, default=3)
     p.add_argument("--research-confirmed", dest="research_confirmed", action="store_true")
     p.add_argument("--allow-colab", dest="allow_colab", action="store_true", help="Owner-only Colab GPU backend")

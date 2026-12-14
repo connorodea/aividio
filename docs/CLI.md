@@ -1123,10 +1123,14 @@ video-studio voicebox delete --yes [--json]
 
 ### Billing (`billing`)
 
-Create Stripe checkout and customer portal URLs (`/v1/billing/checkout`, `/v1/billing/portal`). Prints the URL and never opens a browser when `--no-input`, `--json`, or non-TTY (pass `--open` in an interactive TTY to open in your browser):
+Inspect the live plan/top-up/license catalog, monitor render minutes and AI credit usage, buy one-time credit top-up packs, or create Polar/Stripe checkout and customer portal URLs (`/v1/billing/plans`, `/v1/billing/usage`, `/v1/billing/status`, `/v1/billing/topup`, `/v1/billing/checkout`, `/v1/billing/portal`). All subcommands support `--json` and `--format table|json|jsonl` (Whop style) and never prompt or open a browser when `--yes`, `--no-input`, `--json`, or non-TTY (pass `--open` in an interactive TTY to open in your browser):
 
 ```bash
-video-studio billing checkout --plan pro [--open] [--no-input] [--json]
+video-studio billing plans [--kind subscription|topup|license] [--interval month|year|one_time] [--url URL] [--json]
+video-studio billing usage [--month YYYY-MM] [--ledger-limit 20] [--json]
+video-studio billing topup topup_s [--open] [--yes] [--no-input] [--json]
+video-studio billing status [--json]
+video-studio billing checkout --plan creator [--interval year] [--open] [--no-input] [--json]
 video-studio billing portal [--open] [--no-input] [--json]
 ```
 
@@ -2509,7 +2513,7 @@ video-studio opportunities delete <report_id> --yes --json
 Run the frontier-model Agentic Director production mode (`/v1/director/runs`) with open task planning, evergreen/cutoff topic gate, pre-narration independent fact-check, code-drawn sandboxed HTML5 Canvas motion graphics (never Remotion), swappable premium generators (Higgsfield, fal.ai, Gemini, owner-only Colab GPU), per-scene audio QC + multi-act ducked mix, pixel vision critic with bounded retries, publish-grade TV-range `yuv420p` `bt709` master kit, and human approval gate:
 
 ```bash
-video-studio director run "Why the U.S. House has been frozen at 435 seats since 1929" --format 16:9 --duration 300 --style "Editorial Engraving" --budget 10 [--provider fal --provider higgsfield] [--voice Charon] [--offline-fixture] [--json]
+video-studio director run "Why the U.S. House has been frozen at 435 seats since 1929" --format 16:9 --duration 300 --style "Editorial Engraving" --budget 10 [--provider fal --provider higgsfield] [--voice-model fal-ai/gemini-tts:gemini-2.5-pro-tts] [--voice Charon] [--music auto|fal|cc0|off] [--offline-fixture] [--json]
 video-studio director list [--status awaiting_approval] [--limit 50] [--json]
 video-studio director status <run_id> [--events] [--after 0] [--json]
 video-studio director log <run_id> [--section all|topic_gate|factcheck|critiques|costs|audio|publish|not_verified] [--json]
@@ -2518,4 +2522,11 @@ video-studio director download <run_id> output.mp4 -o ./final.mp4 [--json]
 ```
 
 - Supports both 16:9 long-form (`1920x1080`, up to 720 s) and 9:16 shorts (`1080x1920`, up to 90 s).
+- Live `OpenRouterDirectorBrain` implements all `DirectorBrain` methods (`plan_tasks`, `design_style_frame`, `write_beat_sheet`, `write_motion_code`, `refine_scene`) with strict JSON schemas, error-guided retries, per-call `CostBudget` reservation, and sandboxed headless Chromium execution (`VS_AGENTIC_DIRECTOR_RENDERER=chromium|pillow|auto`; defaults to `chromium` when Playwright Chromium is installed, with Pillow as the offline/test fallback).
+- Live audio, music, and fact-check paths:
+  - Per-scene narration via `fal-ai/gemini-tts:gemini-2.5-pro-tts` (default paid fal, dedicated `style_instructions` field never spoken), Fish Audio (`fish_audio:s2-pro`), Deepgram Aura (`deepgram:aura-2-thalia-en`), or paid Gemini (`gemini:gemini-2.5-pro-tts`) — stock synthetic voices only, single model per video, Whisper word alignment (`fal-ai/whisper` or local `WhisperAligner`), bounded transcript-mismatch rerecording, pace normalize + `-17 LUFS` per-scene QC.
+  - Multi-act music beds via `fal-ai/elevenlabs/music` (commercial license recorded) with bundled CC0 1.0 fallback (`--music auto|fal|cc0|off`), mixed with side-chain ducking + `apad` + `-14 LUFS` master via the unified `video_studio.audio_polish` path.
+  - Live `IndependentFactChecker` using `video_studio.research` (OpenAlex, Crossref, VS-12-005 `ApprovedWebPageAdapter`) + OpenRouter LLM verifier on the app key, rewriting narrowed/corrected beats before narration.
+- For standalone in-process live runs without starting the HTTP server:
+  `uv run python scripts/director_live_run.py --brief "..." --format 16:9 --duration 180 --budget 15 --voice-model fal-ai/gemini-tts:gemini-2.5-pro-tts --voice Charon --music auto --out-dir ./var/director-live-run [--json]`
 - Every command calls the live HTTP API via `Client`, supports `--json` (one JSON document on stdout, nothing else), never prompts when `--yes` / `--no-input` / `--json` / non-TTY is active, and exits with semantic non-zero codes on error. Details: `docs/AGENTIC_DIRECTOR.md`.

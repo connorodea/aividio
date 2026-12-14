@@ -121,7 +121,10 @@ def current_usage(
 
 def admit(db: Session, tenant_id: uuid.UUID, now: datetime, *, requested_ms: int = 0, renders: bool = True) -> Decision:
     """Lock the tenant row so concurrent requests are admitted one at a time, then decide."""
+    from video_studio.billing import active_credit_balance
+
     tenant = lock_tenant(db, tenant_id)
+    topup_bonus_s = active_credit_balance(db, tenant.id, now=now)["bonus_render_seconds"]
     return check_admission(
         plan_for(tenant),
         current_usage(db, tenant, now, include_reserved=True),
@@ -129,6 +132,7 @@ def admit(db: Session, tenant_id: uuid.UUID, now: datetime, *, requested_ms: int
         anchor_day=tenant.created_at.day,
         requested_ms=requested_ms,
         renders=renders,
+        bonus_render_seconds=topup_bonus_s,
     )
 
 
@@ -139,7 +143,14 @@ QUEUE_DEPTH_PER_SLOT = 10
 ESTIMATED_VIDEO_SECONDS = 60
 
 
-def bulk_rejection(plan: Plan, usage: Usage, new_jobs: int, *, reserved_ms: tuple[int, ...] = ()) -> str | None:
+def bulk_rejection(
+    plan: Plan,
+    usage: Usage,
+    new_jobs: int,
+    *,
+    reserved_ms: tuple[int, ...] = (),
+    bonus_render_seconds: int = 0,
+) -> str | None:
     """Reason to refuse queueing `new_jobs` more jobs, or None when they fit the plan."""
     pending = usage.jobs_running + new_jobs
     if pending > plan.max_concurrent_jobs * QUEUE_DEPTH_PER_SLOT:
@@ -147,10 +158,13 @@ def bulk_rejection(plan: Plan, usage: Usage, new_jobs: int, *, reserved_ms: tupl
             f"too many queued jobs: {pending} would exceed this plan's limit of "
             f"{plan.max_concurrent_jobs * QUEUE_DEPTH_PER_SLOT}"
         )
+    if plan.unlimited_renders:
+        return None
     for duration in reserved_ms:
         usage = charge(usage, duration)
     estimated = pending - usage.jobs_reserved - len(reserved_ms)
     estimate = min(plan.max_video_seconds, ESTIMATED_VIDEO_SECONDS)
-    if usage.render_seconds_used + estimated * estimate > plan.monthly_render_seconds:
+    effective_limit = plan.monthly_render_seconds + max(0, int(bonus_render_seconds))
+    if usage.render_seconds_used + estimated * estimate > effective_limit:
         return "these jobs would exceed the monthly render quota"
     return None

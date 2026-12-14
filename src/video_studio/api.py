@@ -198,13 +198,15 @@ def current_tenant(
         if tenant is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
         if tenant.billing_status != "active":
+            pricing_url = f"{get_settings().web_origin}/pricing"
             raise HTTPException(
                 status.HTTP_402_PAYMENT_REQUIRED,
                 {
                     "code": "payment_required",
                     "message": f"an active subscription is required (status: {tenant.billing_status})",
                     "billing_status": tenant.billing_status,
-                    "pricing_url": f"{get_settings().web_origin}/pricing",
+                    "pricing_url": pricing_url,
+                    "upgrade_url": pricing_url,
                 },
             )
     return tenant_id
@@ -1002,6 +1004,10 @@ def create_job(
     from video_studio.spend import require_spend_capacity
 
     require_spend_capacity(db, get_settings(), tenant_id, operation="jobs.create", rollback_on_deny=True)
+    if body.visuals == "ai" or body.quality_tier in ("high", "ultra"):
+        from video_studio.billing import check_ai_credit_entitlement
+
+        check_ai_credit_entitlement(db, get_settings(), tenant_id, operation="jobs.create", rollback_on_deny=True)
     if body.source_upload_id is not None:
         job = _upload_job(db, tenant_id, body, idempotency_key)
     else:
@@ -2791,15 +2797,17 @@ def export_job(job_id: uuid.UUID, body: ExportRequest, tenant_id: TenantId, db: 
 
 class CheckoutRequest(BaseModel):
     plan: str
+    interval: Literal["month", "year"] | None = None
     success_path: str | None = Field(default=None, max_length=200)
     cancel_path: str | None = Field(default=None, max_length=200)
 
     @field_validator("plan")
     @classmethod
     def _paid_plan(cls, v: str) -> str:
-        if v not in ("pro", "business"):
-            raise ValueError("plan must be pro or business")
-        return v
+        from video_studio.billing import normalize_checkout_plan
+
+        catalog_key, _internal, _iv = normalize_checkout_plan(v)
+        return catalog_key
 
     @field_validator("success_path", "cancel_path")
     @classmethod
@@ -2813,17 +2821,44 @@ class CheckoutRequest(BaseModel):
 
 class PublicCheckoutRequest(BaseModel):
     plan: str = "pro"
+    interval: Literal["month", "year"] | None = None
     success_path: str | None = Field(default=None, max_length=200)
     customer_email: str | None = Field(default=None, max_length=320)
 
     @field_validator("plan")
     @classmethod
     def _paid_plan(cls, v: str) -> str:
-        if v not in ("pro", "business"):
-            raise ValueError("plan must be pro or business")
-        return v
+        from video_studio.billing import normalize_checkout_plan
+
+        catalog_key, _internal, _iv = normalize_checkout_plan(v)
+        return catalog_key
 
     @field_validator("success_path")
+    @classmethod
+    def _relative_path(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if not v.startswith("/") or v.startswith("//") or any(ch in v for ch in ("\r", "\n", "\\", " ")):
+            raise ValueError("return path must be a relative path starting with /")
+        return v
+
+
+class TopupCheckoutRequest(BaseModel):
+    pack: str
+    success_path: str | None = Field(default=None, max_length=200)
+    cancel_path: str | None = Field(default=None, max_length=200)
+
+    @field_validator("pack")
+    @classmethod
+    def _valid_pack(cls, v: str) -> str:
+        from video_studio.billing import normalize_topup_pack
+
+        norm = normalize_topup_pack(v)
+        if norm is None:
+            raise ValueError("pack must be one of topup_s, topup_m, or topup_l (aliases: s, m, l)")
+        return norm
+
+    @field_validator("success_path", "cancel_path")
     @classmethod
     def _relative_path(cls, v: str | None) -> str | None:
         if v is None:
@@ -2878,8 +2913,11 @@ def _customer_id(db: Session, tenant: Tenant, stripe) -> str:
 
 
 @app.get("/v1/billing/plans")
-def billing_plans() -> list[dict]:
-    """Configured subscription plans and their quota limits (live cached Polar prices, never hard-coded)."""
+def billing_plans(
+    kind: Literal["subscription", "topup", "license"] | None = None,
+    interval: Literal["month", "year", "one_time"] | None = None,
+) -> list[dict]:
+    """Configured plans, top-up packs, and self-hosted license with live cached Polar prices (never hard-coded)."""
     from video_studio.billing import billing_plans_catalog
 
     s = get_settings()
@@ -2889,18 +2927,38 @@ def billing_plans() -> list[dict]:
             polar_client = _polar()
         except HTTPException:
             polar_client = None
-    return billing_plans_catalog(s, polar_client=polar_client)
+    return billing_plans_catalog(s, polar_client=polar_client, kind=kind, interval=interval)
+
+
+@app.get("/v1/billing/usage")
+def billing_usage(
+    tenant_id: TenantId,
+    db: DbSession,
+    month: Annotated[str | None, Query(description="YYYY-MM, UTC; default this month")] = None,
+    ledger_limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> dict:
+    """Caller's billing usage: render minutes, AI credits, active top-up balances, and recent credit ledger."""
+    from video_studio.billing import tenant_billing_usage
+
+    try:
+        return tenant_billing_usage(db, get_settings(), tenant_id, month=month, ledger_limit=ledger_limit)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "month must look like 2026-12") from exc
 
 
 @app.get("/v1/billing/status")
 def billing_status(tenant_id: TenantId, db: DbSession) -> dict:
     """Caller's billing status, plan, limits and usage (always accessible while authenticated, even when unpaid)."""
+    from video_studio.billing import active_credit_balance
     from video_studio.quotas import allowed_resolutions_for_plan, next_period_start
     from video_studio.usage import current_usage, plan_for
 
+    now_ts = utcnow()
     tenant = db.get(Tenant, tenant_id)
-    plan, usage = plan_for(tenant), current_usage(db, tenant, utcnow())
+    plan, usage = plan_for(tenant), current_usage(db, tenant, now_ts)
+    topup = active_credit_balance(db, tenant.id, now=now_ts)
     s = get_settings()
+    pricing_url = f"{s.web_origin}/pricing"
     return {
         "tenant_id": str(tenant.id),
         "name": tenant.name,
@@ -2911,7 +2969,10 @@ def billing_status(tenant_id: TenantId, db: DbSession) -> dict:
         "billing_status": tenant.billing_status,
         "active": tenant.billing_status == "active",
         "has_billing_account": bool(tenant.polar_customer_id or tenant.stripe_customer_id),
-        "pricing_url": f"{s.web_origin}/pricing",
+        "pricing_url": pricing_url,
+        "upgrade_url": pricing_url,
+        "topup_credits_balance": topup["credits"],
+        "bonus_render_seconds": topup["bonus_render_seconds"],
         "limits": {
             "monthly_render_seconds": plan.monthly_render_seconds,
             "max_concurrent_jobs": plan.max_concurrent_jobs,
@@ -2936,7 +2997,7 @@ def billing_public_checkout(body: PublicCheckoutRequest, request: Request) -> di
     """Start a Polar hosted checkout without requiring an account form beforehand (IP rate-limited)."""
     from video_studio.auth import normalize_email
     from video_studio.auth_api import _enforce_auth_rate_limit
-    from video_studio.billing import BillingError, parse_polar_product_ids
+    from video_studio.billing import BillingError, normalize_checkout_plan, parse_polar_product_ids
 
     _enforce_auth_rate_limit(request, "public_checkout")
     s = get_settings()
@@ -2945,12 +3006,16 @@ def billing_public_checkout(body: PublicCheckoutRequest, request: Request) -> di
             status.HTTP_400_BAD_REQUEST,
             "public checkout requires VS_PAYMENTS_PROVIDER=polar; sign in first for Stripe checkout",
         )
+    try:
+        catalog_key, internal_plan, resolved_interval = normalize_checkout_plan(body.plan, interval=body.interval)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     polar = _polar()
     products = parse_polar_product_ids(s.polar_product_ids)
-    product_id = products.get(body.plan)
+    product_id = products.get(catalog_key)
     if not product_id:
         raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, f"Polar product ID for plan {body.plan!r} is not configured"
+            status.HTTP_503_SERVICE_UNAVAILABLE, f"Polar product ID for plan {catalog_key!r} is not configured"
         )
     customer_email: str | None = None
     if body.customer_email:
@@ -2965,7 +3030,7 @@ def billing_public_checkout(body: PublicCheckoutRequest, request: Request) -> di
             product_id,
             success_url,
             customer_email=customer_email,
-            metadata={"plan": body.plan},
+            metadata={"plan": internal_plan, "catalog_key": catalog_key, "interval": resolved_interval},
             return_url=return_url,
         )
     except BillingError as exc:
@@ -2974,26 +3039,35 @@ def billing_public_checkout(body: PublicCheckoutRequest, request: Request) -> di
     url = checkout.get("url")
     if not isinstance(url, str) or not url:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, BILLING_REFUSED)
-    audit("billing.public_checkout_started", provider="polar", plan=body.plan)
-    return {"url": url, "checkout_id": checkout.get("id"), "provider": "polar"}
+    audit("billing.public_checkout_started", provider="polar", plan=catalog_key)
+    return {"url": url, "checkout_id": checkout.get("id"), "provider": "polar", "plan": catalog_key}
 
 
 @app.post("/v1/billing/checkout")
 def billing_checkout(body: CheckoutRequest, tenant_id: TenantId, request: Request, db: DbSession) -> dict:
-    from video_studio.billing import BillingError, parse_polar_product_ids, resolve_plan_price_id
+    from video_studio.billing import (
+        BillingError,
+        normalize_checkout_plan,
+        parse_polar_product_ids,
+        resolve_plan_price_id,
+    )
     from video_studio.db import User
 
     _require_owner_role(request)
+    try:
+        catalog_key, internal_plan, resolved_interval = normalize_checkout_plan(body.plan, interval=body.interval)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 
     tenant = db.get(Tenant, tenant_id)
     s = get_settings()
     if s.payments_provider == "polar":
         polar = _polar()
         products = parse_polar_product_ids(s.polar_product_ids)
-        product_id = products.get(body.plan)
+        product_id = products.get(catalog_key)
         if not product_id:
             raise HTTPException(
-                status.HTTP_503_SERVICE_UNAVAILABLE, f"Polar product ID for plan {body.plan!r} is not configured"
+                status.HTTP_503_SERVICE_UNAVAILABLE, f"Polar product ID for plan {catalog_key!r} is not configured"
             )
         owner = db.execute(select(User).where(User.tenant_id == tenant_id).limit(1)).scalar_one_or_none()
         success_url = _polar_success_url(s, body.success_path)
@@ -3003,7 +3077,12 @@ def billing_checkout(body: CheckoutRequest, tenant_id: TenantId, request: Reques
                 product_id,
                 success_url,
                 customer_email=owner.email if owner is not None else None,
-                metadata={"tenant_id": str(tenant_id), "plan": body.plan},
+                metadata={
+                    "tenant_id": str(tenant_id),
+                    "plan": internal_plan,
+                    "catalog_key": catalog_key,
+                    "interval": resolved_interval,
+                },
                 external_customer_id=str(tenant_id),
                 return_url=return_url,
             )
@@ -3013,29 +3092,86 @@ def billing_checkout(body: CheckoutRequest, tenant_id: TenantId, request: Reques
         url = checkout.get("url")
         if not isinstance(url, str) or not url:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, BILLING_REFUSED)
-        audit("billing.checkout_started", provider="polar", plan=body.plan)
-        return {"url": url, "checkout_id": checkout.get("id"), "provider": "polar"}
+        audit("billing.checkout_started", provider="polar", plan=catalog_key)
+        return {"url": url, "checkout_id": checkout.get("id"), "provider": "polar", "plan": catalog_key}
 
     stripe = _stripe()
     success_url = f"{s.web_origin}{body.success_path}" if body.success_path else s.billing_success_url
     cancel_url = f"{s.web_origin}{body.cancel_path}" if body.cancel_path else s.billing_cancel_url
     try:
         customer = _customer_id(db, tenant, stripe)
-        price_id = resolve_plan_price_id(stripe, body.plan, s)
+        price_id = resolve_plan_price_id(stripe, catalog_key, s, interval=resolved_interval)
         url = stripe.create_checkout_session(
             customer,
             price_id,
             success_url,
             cancel_url,
             str(tenant_id),
-            f"checkout-{tenant_id}-{body.plan}-{uuid.uuid4().hex[:8]}",
-            plan=body.plan,
+            f"checkout-{tenant_id}-{catalog_key}-{uuid.uuid4().hex[:8]}",
+            plan=internal_plan,
         )
     except BillingError as exc:
         log.warning("billing checkout refused (HTTP %s): %s", exc.status, exc)  # Stripe's text can repeat the name sent
         raise HTTPException(exc.status, BILLING_REFUSED) from exc
-    audit("billing.checkout_started", provider="stripe", plan=body.plan)
+    audit("billing.checkout_started", provider="stripe", plan=catalog_key)
     return {"url": url}
+
+
+@app.post("/v1/billing/topup")
+def billing_topup(body: TopupCheckoutRequest, tenant_id: TenantId, request: Request, db: DbSession) -> dict:
+    """Create a one-time Polar hosted checkout session for a credit top-up pack (topup_s, topup_m, topup_l)."""
+    from video_studio.billing import TOPUP_PACKS, BillingError, parse_polar_product_ids
+    from video_studio.db import User
+
+    _require_owner_role(request)
+    pack = TOPUP_PACKS[body.pack]
+    s = get_settings()
+    if s.payments_provider != "polar":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "credit top-up checkout requires VS_PAYMENTS_PROVIDER=polar",
+        )
+    polar = _polar()
+    products = parse_polar_product_ids(s.polar_product_ids)
+    product_id = products.get(pack.id)
+    if not product_id:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            f"Polar product ID for top-up pack {pack.id!r} is not configured",
+        )
+    owner = db.execute(select(User).where(User.tenant_id == tenant_id).limit(1)).scalar_one_or_none()
+    success_url = _polar_success_url(s, body.success_path)
+    return_url = f"{s.web_origin}{body.cancel_path}" if body.cancel_path else f"{s.web_origin}/pricing#topups"
+    try:
+        checkout = polar.create_checkout(
+            product_id,
+            success_url,
+            customer_email=owner.email if owner is not None else None,
+            metadata={
+                "tenant_id": str(tenant_id),
+                "pack_id": pack.id,
+                "catalog_key": pack.id,
+                "kind": "topup",
+            },
+            external_customer_id=str(tenant_id),
+            return_url=return_url,
+        )
+    except BillingError as exc:
+        log.warning("polar topup checkout refused (HTTP %s): %s", exc.status, exc)
+        raise HTTPException(exc.status, BILLING_REFUSED) from exc
+    url = checkout.get("url")
+    if not isinstance(url, str) or not url:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, BILLING_REFUSED)
+    audit("billing.topup_checkout_started", provider="polar", pack=pack.id)
+    return {
+        "url": url,
+        "checkout_id": checkout.get("id"),
+        "provider": "polar",
+        "pack": pack.id,
+        "credits": pack.credits,
+        "ai_allowance_usd": pack.ai_allowance_usd,
+        "bonus_render_seconds": pack.bonus_render_seconds,
+    }
 
 
 @app.post("/v1/billing/portal")
@@ -3385,6 +3521,52 @@ def _apply_polar_event(event: dict, webhook_id: str) -> dict:
             return None
 
         if event_type == "order.paid":
+            if info.get("kind") == "topup" and info.get("pack_id"):
+                from video_studio.billing import record_credit_topup_grant
+
+                tenant = _resolve_existing_tenant()
+                if tenant is None:
+                    return {"received": True, "applied": False}
+                if info["customer_id"] and not tenant.polar_customer_id:
+                    tenant.polar_customer_id = info["customer_id"]
+                order_key = info.get("order_id") or webhook_id
+                entry, created = record_credit_topup_grant(
+                    db,
+                    tenant_id=tenant.id,
+                    provider="polar",
+                    external_order_id=order_key,
+                    pack_id=info["pack_id"],
+                    product_id=info["product_id"],
+                    webhook_event_id=webhook_id,
+                    meta={"event_type": event_type, "customer_id": info["customer_id"]},
+                )
+                if not created or entry is None:
+                    return {
+                        "received": True,
+                        "applied": False,
+                        "replayed": True,
+                        "kind": "topup",
+                        "pack": info["pack_id"],
+                        "order_id": order_key,
+                    }
+                applied_tid, applied_plan = str(tenant.id), tenant.plan
+                audit(
+                    "billing.polar_topup_credited",
+                    tenant=applied_tid,
+                    pack=entry.pack_id,
+                    order_id=order_key,
+                    credits=entry.credits_delta,
+                )
+                return {
+                    "received": True,
+                    "applied": True,
+                    "kind": "topup",
+                    "pack": entry.pack_id,
+                    "order_id": order_key,
+                    "credits_granted": entry.credits_delta,
+                    "bonus_render_seconds": entry.bonus_render_seconds,
+                    "plan": applied_plan,
+                }
             try:
                 tenant, _ = provision_polar_account(
                     db,
@@ -3421,6 +3603,35 @@ def _apply_polar_event(event: dict, webhook_id: str) -> dict:
                 return {"received": True, "applied": False}
             if not info["refund_full"]:
                 return {"received": True, "applied": False}
+            if info.get("order_id"):
+                from video_studio.billing import record_credit_topup_refund
+
+                clawback, clawed = record_credit_topup_refund(
+                    db,
+                    tenant_id=tenant.id,
+                    provider="polar",
+                    external_order_id=info["order_id"],
+                    webhook_event_id=webhook_id,
+                    meta={"event_type": event_type},
+                )
+                if clawback is not None:
+                    refunded_tid = str(tenant.id)
+                    if clawed:
+                        audit(
+                            "billing.polar_topup_refunded",
+                            tenant=refunded_tid,
+                            order_id=info["order_id"],
+                            credits_delta=clawback.credits_delta,
+                        )
+                    return {
+                        "received": True,
+                        "applied": clawed,
+                        "replayed": not clawed,
+                        "kind": "topup_refund",
+                        "order_id": info["order_id"],
+                        "credits_delta": clawback.credits_delta,
+                        "plan": tenant.plan,
+                    }
             tenant.billing_status = "cancelled"
             tenant.plan = "free"
             if tenant.polar_subscription_id:

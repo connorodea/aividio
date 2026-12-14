@@ -7080,3 +7080,64 @@ class Client:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(resp.content)
         return out
+
+    # ---------- Billing v2 (/v1/billing/plans, /v1/billing/usage, /v1/billing/topup) ----------
+
+    def billing_plans_catalog(
+        self,
+        *,
+        kind: str | None = None,
+        interval: str | None = None,
+    ) -> list[dict]:
+        """Fetch configured plans, top-up packs, and self-hosted license via GET /v1/billing/plans."""
+        params: dict[str, object] = {}
+        if kind:
+            params["kind"] = kind
+        if interval:
+            params["interval"] = interval
+        return self._check(self._get("/v1/billing/plans", params=params or None))
+
+    def billing_usage(
+        self,
+        *,
+        month: str | None = None,
+        ledger_limit: int = 20,
+    ) -> dict:
+        """Fetch caller's render minutes, AI credits, active top-ups, and ledger via GET /v1/billing/usage."""
+        params: dict[str, object] = {"ledger_limit": ledger_limit}
+        if month:
+            params["month"] = month
+        return self._check(self._get("/v1/billing/usage", params=params))
+
+    def billing_topup(
+        self,
+        pack: str,
+        *,
+        success_path: str | None = None,
+        cancel_path: str | None = None,
+    ) -> dict:
+        """Start a one-time Polar checkout session for a credit top-up pack via POST /v1/billing/topup."""
+        body: dict[str, object] = {"pack": pack}
+        if success_path is not None:
+            body["success_path"] = success_path
+        if cancel_path is not None:
+            body["cancel_path"] = cancel_path
+        return self._check(self.http.post("/v1/billing/topup", json=body))
+
+    def billing_checkout_v2(
+        self,
+        plan: str,
+        *,
+        interval: str | None = None,
+        success_path: str | None = None,
+        cancel_path: str | None = None,
+    ) -> dict:
+        """Start a subscription or self-hosted license checkout via POST /v1/billing/checkout."""
+        body: dict[str, object] = {"plan": plan}
+        if interval is not None:
+            body["interval"] = interval
+        if success_path is not None:
+            body["success_path"] = success_path
+        if cancel_path is not None:
+            body["cancel_path"] = cancel_path
+        return self._check(self.http.post("/v1/billing/checkout", json=body))

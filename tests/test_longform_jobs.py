@@ -512,14 +512,15 @@ class TestLongformApiGraphqlMcp:
         tid_a, h_a = make_tenant("lf-iso-a", plan="pro")
         _, h_b = make_tenant("lf-iso-b", plan="pro")
 
-        # Monthly quota enforcement: consume 5800s of pro's 6000s monthly render quota
+        # Monthly quota enforcement: leave 200s remaining in pro's monthly render quota
+        pro_consumed_ms = (PLANS["pro"].monthly_render_seconds - 200) * 1000
         with session_scope() as db:
             db.add(
                 Job(
                     tenant_id=uuid.UUID(tid_a),
                     topic="prior month usage",
                     status=JobStatus.SUCCEEDED,
-                    result={"duration_ms": 5_800_000},
+                    result={"duration_ms": pro_consumed_ms},
                     finished_at=utcnow() - timedelta(minutes=2),
                 )
             )

@@ -27,8 +27,10 @@ def monthly_llm_calls(settings: Settings, plan_name: str) -> int:
     """The plan's monthly call budget from config. Unknown plans get the free budget, as plan_for does."""
     budgets = {
         "free": settings.llm_calls_free_monthly,
+        "creator": settings.llm_calls_creator_monthly,
         "pro": settings.llm_calls_pro_monthly,
         "business": settings.llm_calls_business_monthly,
+        "self_hosted": settings.llm_calls_business_monthly,
     }
     return budgets.get(plan_name, settings.llm_calls_free_monthly)
 

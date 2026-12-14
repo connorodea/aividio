@@ -125,7 +125,7 @@ def test_plan_change_unknown_lookup_key():
 
 
 def test_plan_lookup_keys_values():
-    assert set(PLAN_LOOKUP_KEYS.values()) == {"pro", "business"}
+    assert set(PLAN_LOOKUP_KEYS.values()) == {"creator", "pro", "business", "self_hosted"}
 
 
 def make_client(handler):

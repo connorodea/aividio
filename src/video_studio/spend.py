@@ -107,6 +107,7 @@ def any_spend_cap_configured(settings: Settings) -> bool:
     """Return True when any plan has a configured unified monthly USD spend cap."""
     if (
         settings.spend_cap_free_monthly_usd is not None
+        or settings.spend_cap_creator_monthly_usd is not None
         or settings.spend_cap_pro_monthly_usd is not None
         or settings.spend_cap_business_monthly_usd is not None
     ):
@@ -122,6 +123,7 @@ def plan_spend_cap_usd(settings: Settings, plan_name: str) -> tuple[float | None
     plan = PLANS.get(plan_name, PLANS["free"])
     by_plan = {
         "free": settings.spend_cap_free_monthly_usd,
+        "creator": settings.spend_cap_creator_monthly_usd,
         "pro": settings.spend_cap_pro_monthly_usd,
         "business": settings.spend_cap_business_monthly_usd,
     }
@@ -139,6 +141,7 @@ def cpu_ops_limit(settings: Settings, plan_name: str) -> int:
     plan = PLANS.get(plan_name, PLANS["free"])
     overrides = {
         "free": settings.cpu_ops_free_max,
+        "creator": settings.cpu_ops_creator_max,
         "pro": settings.cpu_ops_pro_max,
         "business": settings.cpu_ops_business_max,
     }
@@ -261,27 +264,31 @@ def check_unified_cap_in_session(
             over_cap=False,
         )
 
-    cap_micros = to_micros_ceil(cap_usd)
+    from video_studio.billing import active_credit_balance
+
+    topup_micros = int(active_credit_balance(db, tenant_id, now=cur)["ai_allowance_micros"])
+    cap_micros = to_micros_ceil(cap_usd) + topup_micros
+    effective_cap_usd = round(cap_micros / MICROS, 6)
     exceeded = (used_micros + requested_micros > cap_micros) if requested_micros > 0 else (used_micros >= cap_micros)
     if not exceeded:
         return SpendCheckResult(
             allowed=True,
             mode=settings.spend_cap_mode,
             plan=plan_name,
-            cap_usd=cap_usd,
+            cap_usd=effective_cap_usd,
             cap_reason=None,
             used_usd=used_usd,
             over_cap=False,
         )
 
     decision = check_spend_cap(
-        cap_usd,
+        effective_cap_usd,
         used_micros / MICROS,
         cur,
         requested_usd=requested_micros / MICROS,
     )
     retry_after_s = decision.retry_after_s or 60
-    reason = decision.reason or f"monthly spend quota exceeded (${used_usd:.6f} of ${cap_usd:.4f} USD)"
+    reason = decision.reason or f"monthly spend quota exceeded (${used_usd:.6f} of ${effective_cap_usd:.4f} USD)"
 
     if settings.spend_cap_mode == "enforce":
         audit(
@@ -290,13 +297,13 @@ def check_unified_cap_in_session(
             plan=plan_name,
             operation=operation,
             used_usd=used_usd,
-            cap_usd=cap_usd,
+            cap_usd=effective_cap_usd,
         )
         raise TenantSpendCapExceeded(
             reason,
             retry_after_s=retry_after_s,
             used_usd=used_usd,
-            cap_usd=cap_usd,
+            cap_usd=effective_cap_usd,
             plan=plan_name,
             operation=operation,
         )
@@ -307,20 +314,20 @@ def check_unified_cap_in_session(
         plan=plan_name,
         operation=operation,
         used_usd=used_usd,
-        cap_usd=cap_usd,
+        cap_usd=effective_cap_usd,
     )
     log.warning(
         "tenant %s exceeded monthly spend cap (mode=warn): used=$%.6f cap=$%.4f op=%s",
         tenant_id,
         used_usd,
-        cap_usd,
+        effective_cap_usd,
         operation,
     )
     return SpendCheckResult(
         allowed=True,
         mode="warn",
         plan=plan_name,
-        cap_usd=cap_usd,
+        cap_usd=effective_cap_usd,
         cap_reason=None,
         used_usd=used_usd,
         over_cap=True,
@@ -516,11 +523,15 @@ def account_spend_summary(
     total_charged_usd = round(total_charged_micros / MICROS, 6)
 
     if cap_usd is not None:
-        cap_micros = to_micros_ceil(cap_usd)
+        from video_studio.billing import active_credit_balance
+
+        topup_micros = int(active_credit_balance(db, tenant_id, now=cur)["ai_allowance_micros"])
+        cap_micros = to_micros_ceil(cap_usd) + topup_micros
+        effective_cap_usd = round(cap_micros / MICROS, 6)
         remaining_usd: float | None = round(max(0, cap_micros - total_charged_micros) / MICROS, 6)
         utilization_pct: float | None = (
-            round((total_charged_usd / cap_usd) * 100.0, 2)
-            if cap_usd > 0
+            round((total_charged_usd / effective_cap_usd) * 100.0, 2)
+            if effective_cap_usd > 0
             else (100.0 if total_charged_micros > 0 else 0.0)
         )
         over_cap = total_charged_micros >= cap_micros

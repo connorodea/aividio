@@ -118,7 +118,7 @@ Follow these steps to wire up Polar sandbox checkout locally or on staging (no r
 | `VS_POLAR_ENV` (`POLAR_ENV`) | `sandbox` | Polar API environment: `sandbox` (`https://sandbox-api.polar.sh`) or `production` (`https://api.polar.sh`, only allowed in `VS_ENV=production`). |
 | `VS_POLAR_ACCESS_TOKEN` (`POLAR_ACCESS_TOKEN`) | *(empty)* | Polar Organization Access Token. Billing stays disabled until set. |
 | `VS_POLAR_WEBHOOK_SECRET` (`POLAR_WEBHOOK_SECRET`) | *(empty)* | Standard Webhooks signing secret for `POST /v1/billing/polar/webhook`. Required in production when `VS_POLAR_ACCESS_TOKEN` is set. |
-| `VS_POLAR_PRODUCT_IDS` (`POLAR_PRODUCT_IDS`) | *(empty)* | Plan-to-Polar-product mapping as JSON (`{"pro":"...","business":"..."}`) or `pro=...,business=...`. |
+| `VS_POLAR_PRODUCT_IDS` (`POLAR_PRODUCT_IDS`) | *(empty)* | Catalog-to-Polar-product mapping as JSON (`{"creator":"...","creator_annual":"...","pro":"...","pro_annual":"...","business":"...","business_annual":"...","topup_s":"...","topup_m":"...","topup_l":"...","self_hosted":"..."}`) or `key=id` pairs. |
 | `VS_STRIPE_SECRET_KEY` | *(empty)* | Legacy Stripe secret key (`sk_test_...` in dev/test, `sk_live_...` in production). |
 | `VS_STRIPE_WEBHOOK_SECRET` | *(empty)* | Legacy Stripe webhook signing secret (`whsec_...`). |
 | `VS_STRIPE_PRICE_PRO` / `VS_STRIPE_PRICE_BUSINESS` | *(empty)* | Explicit legacy Stripe Price IDs. |
@@ -131,18 +131,41 @@ Follow these steps to wire up Polar sandbox checkout locally or on staging (no r
 
 ## Auth & Billing Endpoints
 
-- `GET /v1/billing/plans` — public plan catalog with live cached Polar prices and quota limits.
-- `GET /v1/billing/status` — authenticated plan, provider, `billing_status`, `active`, limits, and usage (exempt from 402).
+- `GET /v1/billing/plans` — public catalog of hosted plans (`free`, `creator`, `pro`, `business`, monthly + annual), one-time credit top-up packs (`topup_s`, `topup_m`, `topup_l`), and `self_hosted` commercial license with live cached Polar prices (never hard-coded) and quota/credit entitlements. Supports `?kind=subscription|topup|license` and `?interval=month|year|one_time`.
+- `GET /v1/billing/usage` — authenticated workspace billing usage: render minutes used vs plan + active top-up bonus render seconds, AI credits used vs plan + unexpired top-up credits, per-source spend breakdown, and recent `billing_credit_ledger` entries (exempt from 402).
+- `GET /v1/billing/status` — authenticated plan, provider, `billing_status`, `active`, top-up balances, limits, and usage (exempt from 402).
 - `POST /v1/billing/public-checkout` — public Polar checkout start (no account form before paying; IP rate-limited).
-- `POST /v1/billing/checkout` — authenticated Polar or Stripe checkout start.
+- `POST /v1/billing/checkout` — authenticated Polar or Stripe checkout start (supports `creator`, `pro`, `business`, `*_annual`, `self_hosted`, plus `interval: month|year`).
+- `POST /v1/billing/topup` — authenticated one-time Polar checkout for credit top-up packs (`topup_s`, `topup_m`, `topup_l`; 12-month rollover).
 - `POST /v1/billing/portal` — Polar Customer Portal or Stripe Billing Portal session.
-- `POST /v1/billing/polar/webhook` — Standard Webhooks signed Polar webhook receiver.
+- `POST /v1/billing/polar/webhook` — Standard Webhooks signed Polar webhook receiver (idempotent subscription updates + idempotent `billing_credit_ledger` top-up grants/refund clawbacks keyed on Polar `order_id`).
 - `POST /v1/billing/webhook` — signed legacy Stripe webhook receiver.
 - `POST /v1/auth/welcome/exchange` — server-verify Polar `checkout_id`, issue `vs_session` cookie, email magic sign-in link.
 - `POST /v1/auth/magic-link/request` — request a single-use passwordless magic sign-in link (`202` anti-enumeration).
 - `POST /v1/auth/magic-link/verify` — consume magic link atomically and set `vs_session` cookie.
 - `GET /v1/auth/me` — authenticated account and billing status (exempt from 402).
 - `POST /v1/auth/logout` — revoke session and clear `vs_session` cookie.
+
+## Pricing & Billing v2 Plan Quotas (VS-10-002)
+
+Approved from `docs/audits/2026-12-13-cost-and-pricing-proposal.md` (retail prices live solely in Polar / config, never hard-coded in source):
+
+| Tier | Render Minutes / Mo | Max Video Length | Max Resolution | Included AI Credits (`1 cr = $0.01`) | Concurrency |
+|---|---:|---:|---|---:|---:|
+| `free` | 5 min (300 s) | 60 s | 1080p | 10 ($0.10) | 1 |
+| `creator` | 60 min (3,600 s) | 3 min (180 s) | 1080p | 450 ($4.50) | 2 |
+| `pro` | 200 min (12,000 s) | 10 min (600 s) | 1440p (2K) | 1,300 ($13.00) | 3 |
+| `business` | 600 min (36,000 s) | 30 min (1,800 s) | 2160p (4K) | 3,200 ($32.00) | 10 |
+| `self_hosted` | Unlimited | 30 min (1,800 s) | 2160p (4K) | BYOK | 10 |
+
+One-time Top-Up Packs (12-month rollover, idempotent per Polar order ID in `billing_credit_ledger`):
+- `topup_s`: +400 AI credits ($4.00) + 30 bonus render minutes (+1,800 s)
+- `topup_m`: +1,100 AI credits ($11.00) + 90 bonus render minutes (+5,400 s)
+- `topup_l`: +2,900 AI credits ($29.00) + 250 bonus render minutes (+15,000 s)
+
+CLI & MCP:
+- CLI (Whop style, `--json` / `--format table|json|jsonl`): `video-studio billing plans|usage|topup|status|checkout|portal`
+- MCP (read-only): `list_billing_plans`, `get_billing_status`, `get_billing_usage`
 
 ## Web Routes
 

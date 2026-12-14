@@ -57,6 +57,8 @@ class DirectorRunSpec:
     provider_preferences: list[str] = field(default_factory=lambda: ["fal", "higgsfield", "gemini"])
     voice_model: str = "fal-ai/gemini-tts:gemini-2.5-pro-tts"
     voice_id: str = "Charon"
+    music_mode: Literal["auto", "fal", "cc0", "off"] = "auto"
+    max_narration_attempts: int = 3
     knowledge_cutoff: str = "2026-06-01"
     max_review_passes: int = 3
     fps: int = 30
@@ -285,6 +287,12 @@ class SceneAudioQC:
     missing_words: list[str] = field(default_factory=list)
     spoken_style_prompt_detected: bool = False
     passed: bool = True
+    attempts: int = 1
+    rerecord_reasons: list[str] = field(default_factory=list)
+    tts_provider: str | None = None
+    tts_request_id: str | None = None
+    asr_provider: str | None = None
+    asr_request_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
