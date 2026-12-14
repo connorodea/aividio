@@ -80,6 +80,7 @@ class CaptionOptions(BaseModel):
     """Per-job choices for an uploaded video. Every field is optional."""
 
     style: str = cs.DEFAULT_STYLE
+    niche: str | None = Field(default=None, max_length=200, description="channel/topic niche used when style='auto'")
     remove_silences: bool = True
     silence_threshold_ms: int = Field(default=400, ge=200, le=3000, description="pauses at least this long are cut")
     silence_pace: Literal["natural", "fast", "extra_fast"] | None = Field(
@@ -156,9 +157,7 @@ class CaptionOptions(BaseModel):
     @field_validator("style")
     @classmethod
     def _known_style(cls, v: str) -> str:
-        from video_studio.caption_presets import is_known_caption_style
-
-        if v not in cs.STYLES and not is_known_caption_style(v):
+        if not cs.is_known_style(v):
             raise ValueError(f"unknown caption style; choose one of {', '.join(cs.STYLES)}")
         return v
 
@@ -721,7 +720,7 @@ def run_caption_pipeline(
     work = job_dir / "work"
     timeout = settings.render_timeout_s
     done_before = {s: sum(STAGE_WEIGHTS[x] for x in STAGES[: STAGES.index(s)]) for s in STAGES}
-    spec = cs.get_style(options.style)
+    spec = cs.get_style(options.style, niche=options.niche)
 
     def report(stage: str, fraction: float, detail: str) -> None:
         on_progress(round(done_before[stage] + STAGE_WEIGHTS[stage] * fraction, 4), f"{stage}: {detail}")

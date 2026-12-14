@@ -782,7 +782,10 @@ def with_caption_choice(tl: Timeline, job_dir: Path, choice: CaptionChoice) -> T
 
     update: dict = {}
     if choice.style is not None:
-        update["caption_preset"] = CaptionPreset(style=choice.style, emoji=choice.emoji)
+        from video_studio import caption_styles as cs
+
+        resolved_style_id = cs.get_style(choice.style).id
+        update["caption_preset"] = CaptionPreset(style=resolved_style_id, emoji=choice.emoji)
     if choice.font_file is not None and choice.font_id and choice.font_sha256:
         if choice.font_file.is_file():
             rel = Path("fonts") / f"{choice.font_id}{choice.font_file.suffix.lower()}"

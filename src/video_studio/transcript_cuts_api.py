@@ -107,9 +107,9 @@ class TranscriptCutCreate(BaseModel):
     def _valid_style(cls, v: str | None) -> str | None:
         if v is None:
             return None
-        from video_studio.caption_styles import STYLES
+        from video_studio.caption_styles import STYLES, is_known_style
 
-        if v not in STYLES:
+        if not is_known_style(v):
             raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
         return v
 

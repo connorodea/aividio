@@ -266,10 +266,10 @@ def _local_caption_choice(args: argparse.Namespace):
         return None
     if emoji is not None and style is None:
         raise SystemExit("--caption-emoji needs --caption-style")
-    from video_studio.caption_styles import STYLES
+    from video_studio.caption_styles import STYLES, is_known_style
     from video_studio.pipeline import CaptionChoice
 
-    if style is not None and style not in STYLES:
+    if style is not None and not is_known_style(style):
         raise SystemExit(f"unknown caption style; choose one of {', '.join(STYLES)}")
     if font is None:
         return CaptionChoice(style=style, emoji=emoji)

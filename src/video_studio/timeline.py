@@ -295,7 +295,7 @@ class CaptionPreset(BaseModel):
 
     `emoji` None keeps the style's own setting."""
 
-    style: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+    style: str = Field(pattern=r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$")
     emoji: bool | None = None
 
 

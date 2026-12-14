@@ -161,6 +161,7 @@ class LegacyCaptionPreset:
         if anim == "static" and self.outline_width == 0:
             box_color = "#000000B4"
 
+        hi_colors = tuple(c.upper()[:7] for c in self.highlight_colors if c)
         return CaptionStyleSpec(
             id=style_id or self.slug,
             name=self.display_name,
@@ -178,6 +179,9 @@ class LegacyCaptionPreset:
             uppercase=self.uppercase,
             words_per_page=max(1, min(6, self.words_per_line)),
             emoji=False,
+            font_name=self.font_name,
+            highlight_colors=hi_colors,
+            word_gap_ms=max(0, min(2000, int(self.word_gap_ms))),
         )
 
     def to_summary_dict(self) -> dict[str, Any]:
@@ -1202,17 +1206,29 @@ def create_custom_caption_style(
     if "highlight_colors" in overrides:
         hc = overrides.pop("highlight_colors")
         if isinstance(hc, str):
-            overrides.setdefault("accent_color", hc)
+            norm_hc = hc.upper()
+            if not _HEX_COLOR_RE.match(norm_hc):
+                raise ValueError(f"invalid hex color for highlight_colors: {hc!r}")
+            spec_updates["highlight_colors"] = (norm_hc[:7],)
+            overrides.setdefault("accent_color", norm_hc[:7])
         elif isinstance(hc, (list, tuple)) and hc:
-            overrides.setdefault("accent_color", str(hc[0]))
+            cleaned_colors: list[str] = []
+            for item in hc:
+                col = str(item).upper()
+                if not _HEX_COLOR_RE.match(col):
+                    raise ValueError(f"invalid hex color for highlight_colors: {item!r}")
+                cleaned_colors.append(col[:7])
+            spec_updates["highlight_colors"] = tuple(cleaned_colors)
+            overrides.setdefault("accent_color", cleaned_colors[0])
     if "words_per_line" in overrides:
         overrides.setdefault("words_per_page", int(overrides.pop("words_per_line")))
     if "position" in overrides:
         pos = str(overrides.pop("position"))
         mb = int(overrides.pop("margin_bottom", 50))
         overrides.setdefault("y_ratio", _map_y_ratio(pos, mb))
-    else:
-        overrides.pop("margin_bottom", None)
+    elif "margin_bottom" in overrides:
+        mb = int(overrides.pop("margin_bottom"))
+        overrides.setdefault("y_ratio", _map_y_ratio("bottom", mb))
 
     for field in ("font_size", "text_color", "stroke_color", "stroke_width", "box_color", "max_width_ratio", "y_ratio"):
         if field in overrides:
@@ -1234,15 +1250,21 @@ def create_custom_caption_style(
         valid_anims = ("pop", "highlight", "sweep", "emoji", "boxed", "fade", "underline", "static", "bounce")
         spec_updates["animation"] = raw_anim if raw_anim in valid_anims else _map_animation(raw_anim, "word_color")
 
-    for field in ("uppercase", "words_per_page", "emoji"):
+    for field in ("uppercase", "words_per_page", "emoji", "font_name", "word_gap_ms", "keyword_highlight_mode"):
         if field in overrides and overrides[field] is not None:
             spec_updates[field] = overrides.pop(field)
 
     if overrides:
         raise ValueError(f"unknown caption style override field(s): {', '.join(sorted(overrides))}")
 
-    new_caption_style = spec.caption_style.model_copy(update=style_updates) if style_updates else spec.caption_style
-    return spec.model_copy(update={**spec_updates, "caption_style": new_caption_style})
+    new_caption_style = (
+        CaptionStyle.model_validate({**spec.caption_style.model_dump(), **style_updates})
+        if style_updates
+        else spec.caption_style
+    )
+    return CaptionStyleSpec.model_validate(
+        {**spec.model_dump(), **spec_updates, "caption_style": new_caption_style.model_dump()}
+    )
 
 
 def list_legacy_caption_presets() -> list[dict[str, Any]]:

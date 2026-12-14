@@ -30,6 +30,11 @@ FONT_MANIFEST_PATH = FONTS_DIR / "manifest.json"
 SYSTEM_FONTS_DIR = Path("/usr/share/fonts/aividio")
 CJK_FONT_FILENAME = "NotoSansCJKsc-Bold.otf"
 DEFAULT_FONT_PATH = FONTS_DIR / "DejaVuSans-Bold.ttf"
+MONTSERRAT_BOLD_FONT_PATH = FONTS_DIR / "Montserrat-Bold.ttf"
+MONTSERRAT_SEMIBOLD_FONT_PATH = FONTS_DIR / "Montserrat-SemiBold.ttf"
+_LATIN_ONLY_BUNDLED_FONTS = frozenset(
+    p.resolve() for p in (DEFAULT_FONT_PATH, MONTSERRAT_BOLD_FONT_PATH, MONTSERRAT_SEMIBOLD_FONT_PATH)
+)
 CJK_FONT_PATH = FONTS_DIR / CJK_FONT_FILENAME
 ARABIC_FONT_PATH = FONTS_DIR / "NotoSansArabic-Medium.ttf"
 HEBREW_FONT_PATH = FONTS_DIR / "NotoSansHebrew-Medium.ttf"
@@ -248,7 +253,7 @@ def select_font_path(
     """
     script = script_of(text, language)
     if preferred is not None and preferred.is_file():
-        if preferred.resolve() != DEFAULT_FONT_PATH.resolve() or script == "latin":
+        if preferred.resolve() not in _LATIN_ONLY_BUNDLED_FONTS or script == "latin":
             return preferred
     if script == "arabic" and ARABIC_FONT_PATH.is_file():
         return ARABIC_FONT_PATH

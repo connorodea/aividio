@@ -132,3 +132,139 @@ def test_bundled_montserrat_fonts_load_and_have_ofl_license():
     for p in (cp.MONTSERRAT_BOLD_PATH, cp.MONTSERRAT_SEMIBOLD_PATH):
         font = ImageFont.truetype(str(p), 48)
         assert font.getlength("Hello 123") > 0
+
+
+def test_unified_caption_catalog_validators_and_niche_auto():
+    import argparse
+
+    from video_studio import api, cli, custom_presets, presets
+
+    cat_ids = {row["id"] for row in cs.catalog()}
+    assert "pop" in cat_ids
+    assert "outline-bold" in cat_ids
+    assert "tiktok-viral" in cat_ids
+    assert "finance-serious" in cat_ids
+
+    # Direct JobCreate, PresetConfig, custom_presets, and CLI local choice all accept legacy presets
+    for style in ("outline_bold", "tiktok_viral", "auto"):
+        j = api.JobCreate(topic="Unified caption test", caption_style=style)
+        assert j.caption_style == style
+        pc = presets.PresetConfig(caption_style=style)
+        assert pc.caption_style == style
+        ccp = custom_presets._coerce_caption_preset({"style": style})
+        assert ccp is not None and ccp.style == style
+        choice = cli._local_caption_choice(
+            argparse.Namespace(caption_style=style, caption_emoji=None, caption_font_file=None)
+        )
+        assert choice is not None and choice.style == style
+
+    # CaptionOptions carries niche so 'auto' resolves to finance-serious instead of outline-bold
+    opts = CaptionOptions(style="auto", niche="finance")
+    assert cs.get_style(opts.style, niche=opts.niche).id == "finance-serious"
+
+
+def test_preset_font_timing_and_multi_highlight_colors_render_distinctly():
+    spec = cs.get_style("tiktok_viral")
+    assert spec.font_name == "Montserrat-Black"
+    assert spec.word_gap_ms == 40
+    assert spec.highlight_colors == ("#FF0050", "#00F2EA", "#FFFC00")
+
+    # Preview / draw_page uses bundled Montserrat, NOT DejaVu
+    page = cs.Page((Word("Make", 0, 300), Word("money", 300, 600)), 0, 1000)
+    with_preset_font = cs.draw_page(Image.new("RGBA", (540, 960)), page, spec, 400, 540, 960)
+    with_dejavu = cs.draw_page(Image.new("RGBA", (540, 960)), page, spec, 400, 540, 960, font_path=cs.FONT_PATH)
+    assert with_preset_font.tobytes() != with_dejavu.tobytes()
+
+    # Multi-color highlight cycles across word boundaries (#FF0050 on word 0, #00F2EA on word 1)
+    f0 = cs.draw_page(Image.new("RGBA", (540, 960)), page, spec, 100, 540, 960)
+    f1 = cs.draw_page(Image.new("RGBA", (540, 960)), page, spec, 420, 540, 960)
+    pink_0 = sum(1 for r, g, b, a in f0.getdata() if a > 180 and r > 220 and g < 40 and b > 50)
+    cyan_1 = sum(1 for r, g, b, a in f1.getdata() if a > 180 and r < 40 and g > 210 and b > 200)
+    assert pink_0 > 200, f"expected pink #FF0050 highlight on word 0, got {pink_0}"
+    assert cyan_1 > 200, f"expected cyan #00F2EA highlight on word 1, got {cyan_1}"
+
+    # Changing word_gap_ms from 40 to 500 changes the spec AND delays word 1's highlight boundary
+    slow_spec = cp.create_custom_caption_style("tiktok-slow", base="tiktok_viral", word_gap_ms=500)
+    assert slow_spec.word_gap_ms == 500
+    assert slow_spec != spec
+    f1_slow_early = cs.draw_page(Image.new("RGBA", (540, 960)), page, slow_spec, 420, 540, 960)
+    f1_slow_late = cs.draw_page(Image.new("RGBA", (540, 960)), page, slow_spec, 860, 540, 960)
+    assert f1_slow_early.tobytes() != f1_slow_late.tobytes()
+
+
+def test_custom_caption_overrides_validate_ranges_and_margin_only():
+    from pydantic import ValidationError
+
+    with pytest.raises((ValueError, ValidationError)):
+        cp.create_custom_caption_style("zero-words", base="pop", words_per_line=0)
+    with pytest.raises((ValueError, ValidationError)):
+        cp.create_custom_caption_style("too-many-words", base="pop", words_per_page=9)
+
+    low_margin = cp.create_custom_caption_style("margin-low", base="pop", margin_bottom=40)
+    high_margin = cp.create_custom_caption_style("margin-high", base="pop", margin_bottom=110)
+    assert high_margin.caption_style.y_ratio < low_margin.caption_style.y_ratio
+
+
+def test_montserrat_manifest_checksums_and_unsupported_script_fallback():
+    import hashlib
+    import json
+
+    from video_studio import text_shaping
+
+    manifest = json.loads(text_shaping.FONT_MANIFEST_PATH.read_text(encoding="utf-8"))
+    by_id = {entry["id"]: entry for entry in manifest["fonts"]}
+    for font_id, path in (
+        ("montserrat-bold", cp.MONTSERRAT_BOLD_PATH),
+        ("montserrat-semibold", cp.MONTSERRAT_SEMIBOLD_PATH),
+    ):
+        assert font_id in by_id, f"{font_id} missing from assets/fonts/manifest.json"
+        entry = by_id[font_id]
+        assert entry["storage"] == "bundled"
+        assert entry["license"] == "OFL-1.1"
+        assert entry["license_file"] == "OFL-Montserrat.txt"
+        assert entry["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+        assert entry["size_bytes"] == path.stat().st_size
+
+    # ASCII + Euro stays on Montserrat; Arabic and Chinese fall back away from Montserrat
+    assert text_shaping.select_font_path("Save €100 now", preferred=cp.MONTSERRAT_BOLD_PATH) == cp.MONTSERRAT_BOLD_PATH
+    assert (
+        text_shaping.select_font_path("مرحبا بالعالم", preferred=cp.MONTSERRAT_BOLD_PATH)
+        == text_shaping.ARABIC_FONT_PATH
+    )
+    assert text_shaping.select_font_path("你好世界", preferred=cp.MONTSERRAT_BOLD_PATH) != cp.MONTSERRAT_BOLD_PATH
+
+
+@pytest.mark.db
+def test_caption_styles_http_direct_job_and_finance_channel_auto(client, make_tenant, monkeypatch):
+    import uuid
+
+    queued: list[uuid.UUID] = []
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda job_id: queued.append(job_id))
+    monkeypatch.setattr("video_studio.voices.check_choice", lambda settings, voice: None)
+
+    _, headers = make_tenant("caption-unify")
+
+    # Catalog includes legacy styles and preview works for them
+    cat = client.get("/v1/caption-styles", headers=headers)
+    assert cat.status_code == 200
+    ids = {row["id"] for row in cat.json()}
+    assert {"pop", "outline-bold", "tiktok-viral", "finance-serious"} <= ids
+    prev = client.get("/v1/caption-styles/tiktok-viral/preview.png")
+    assert prev.status_code == 200 and prev.content[:4] == b"\x89PNG"
+
+    # Direct JobCreate accepts outline_bold and tiktok_viral
+    for style in ("outline_bold", "tiktok_viral"):
+        r = client.post("/v1/jobs", headers=headers, json={"topic": f"Direct {style}", "caption_style": style})
+        assert r.status_code == 202, r.text
+        assert r.json()["options"]["caption_style"] == style
+
+    # Finance channel with caption_style='auto' resolves using niche='finance' -> finance-serious
+    ch = client.post(
+        "/v1/channels",
+        headers=headers,
+        json={"slug": "fin-auto", "name": "Finance Auto", "config": {"niche": "finance", "caption_style": "auto"}},
+    )
+    assert ch.status_code == 201, ch.text
+    r_ch = client.post("/v1/jobs", headers=headers, json={"topic": "Fed rates", "channel_id": ch.json()["id"]})
+    assert r_ch.status_code == 202, r_ch.text
+    assert r_ch.json()["options"]["caption_style"] == "finance-serious"

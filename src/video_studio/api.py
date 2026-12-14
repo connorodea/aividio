@@ -476,9 +476,9 @@ class JobCreate(BaseModel):
     @field_validator("caption_style")
     @classmethod
     def _known_caption_style(cls, v: str | None) -> str | None:
-        from video_studio.caption_styles import STYLES
+        from video_studio.caption_styles import STYLES, is_known_style
 
-        if v is not None and v not in STYLES:
+        if v is not None and not is_known_style(v):
             raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
         return v
 
@@ -1436,6 +1436,10 @@ def _apply_channel(
     for key, value in defaults.items():
         if getattr(body, key) is None:
             setattr(body, key, value)
+    if body.caption_style is not None and body.caption_style.strip().lower() == "auto" and config.niche:
+        from video_studio.caption_styles import get_style
+
+        body.caption_style = get_style("auto", niche=config.niche).id
     if channel_transition is not None and "transition" not in body.model_fields_set and body.transition == "auto":
         body.transition = channel_transition
     if config.template is not None and "template" not in body.model_fields_set:

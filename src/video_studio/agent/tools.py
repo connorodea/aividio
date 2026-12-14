@@ -202,6 +202,7 @@ class BrollCutaway(_Params, ManualBroll):
 class CaptionUpload(_Params):
     upload_id: uuid.UUID
     style: str | None = Field(default=None, description="an id from list_caption_styles")
+    niche: str | None = Field(default=None, max_length=200, description="channel/topic niche used when style='auto'")
     remove_silences: bool = True
     silence_threshold_ms: int = Field(default=400, ge=200, le=3000, description="pauses at least this long are cut")
     silence_pace: Literal["natural", "fast", "extra_fast"] | None = Field(

@@ -51,6 +51,14 @@ class CaptionStyleSpec(BaseModel, frozen=True):
     words_per_page: int = Field(ge=1, le=6)
     # Draw a small icon above the caption for words like money, fast or idea (see EMOJI_KEYWORDS).
     emoji: bool = False
+    # Optional preset font family name (resolved via bundled fonts when no tenant font is uploaded).
+    font_name: str | None = None
+    # Optional multi-color highlight palette cycled across word indices; falls back to accent_color.
+    highlight_colors: tuple[str, ...] = ()
+    # Optional per-word stagger delay in milliseconds (e.g. legacy TikTok / Shorts word_gap_ms).
+    word_gap_ms: int = Field(default=0, ge=0, le=2000)
+    # "priority_keyword" highlights one priority keyword per page (Coin Financials treatment) across all frames.
+    keyword_highlight_mode: Literal["default", "priority_keyword"] = "default"
 
     @property
     def shows_emoji(self) -> bool:
@@ -293,34 +301,62 @@ STYLES: dict[str, CaptionStyleSpec] = {
 DEFAULT_STYLE = "pop"
 
 
-def get_style(style_id: str) -> CaptionStyleSpec:
+def is_known_style(style_id: str) -> bool:
+    """Return True if *style_id* is a native Studio style, legacy caption preset, alias, or niche."""
+    if not isinstance(style_id, str) or not style_id.strip():
+        return False
+    if style_id in STYLES:
+        return True
+    from video_studio.caption_presets import is_known_caption_style
+
+    return is_known_caption_style(style_id)
+
+
+def get_style(style_id: str, *, niche: str | None = None) -> CaptionStyleSpec:
     if style_id in STYLES:
         return STYLES[style_id]
     from video_studio.caption_presets import resolve_caption_style
 
-    return resolve_caption_style(style_id)
+    return resolve_caption_style(style_id, niche=niche)
+
+
+def _catalog_row(s: CaptionStyleSpec) -> dict:
+    return {
+        "id": s.id,
+        "name": s.name,
+        "description": s.description,
+        "caption_style": s.caption_style.model_dump(),
+        "animation": s.animation,
+        "accent_color": s.accent_color,
+        "font": s.font_name or FONT_NAME,
+        "uppercase": s.uppercase,
+        "words_per_page": s.words_per_page,
+        "position": s.position,
+        "box": s.caption_style.box_color is not None or s.animation == "boxed",
+        "emoji": s.shows_emoji,
+        "active_word": s.animation in ACTIVE_WORD_ANIMATIONS,
+    }
 
 
 def catalog() -> list[dict]:
-    """Caption styles in the same shape as GET /v1/templates, plus how each one looks and moves."""
-    return [
-        {
-            "id": s.id,
-            "name": s.name,
-            "description": s.description,
-            "caption_style": s.caption_style.model_dump(),
-            "animation": s.animation,
-            "accent_color": s.accent_color,
-            "font": FONT_NAME,
-            "uppercase": s.uppercase,
-            "words_per_page": s.words_per_page,
-            "position": s.position,
-            "box": s.caption_style.box_color is not None or s.animation == "boxed",
-            "emoji": s.shows_emoji,
-            "active_word": s.animation in ACTIVE_WORD_ANIMATIONS,
-        }
-        for s in STYLES.values()
-    ]
+    """Caption styles in the same shape as GET /v1/templates, plus how each one looks and moves.
+
+    Includes all native Studio styles first followed by non-colliding legacy presets resolved through
+    the same spec pipeline.
+    """
+    from video_studio.caption_presets import LEGACY_CAPTION_PRESETS
+
+    rows = [_catalog_row(s) for s in STYLES.values()]
+    seen_ids = set(STYLES)
+    seen_names = {s.name for s in STYLES.values()}
+    for preset in LEGACY_CAPTION_PRESETS.values():
+        spec = preset.to_style_spec()
+        if spec.id in seen_ids or spec.name in seen_names:
+            continue
+        seen_ids.add(spec.id)
+        seen_names.add(spec.name)
+        rows.append(_catalog_row(spec))
+    return rows
 
 
 # ---------- emoji accents ----------
@@ -652,6 +688,26 @@ def _draw_box(img: Image.Image, placed: Sequence[_Placed], size: int, color: str
         )
 
 
+def _effective_font_path(spec: CaptionStyleSpec, font_path: Path | None) -> Path | None:
+    """Resolve the font path for *spec*: explicit caller/tenant font wins, else spec.font_name bundled TTF."""
+    if font_path is not None:
+        return font_path
+    if spec.font_name:
+        from video_studio.caption_presets import resolve_bundled_font_path
+
+        resolved = resolve_bundled_font_path(spec.font_name)
+        if resolved != FONT_PATH:
+            return resolved
+    return None
+
+
+def _accent_for_word(spec: CaptionStyleSpec, word_index: int) -> tuple[int, int, int, int]:
+    if spec.highlight_colors:
+        color = spec.highlight_colors[word_index % len(spec.highlight_colors)]
+        return _rgba(color)
+    return _rgba(spec.accent_color)
+
+
 def draw_page(
     img: Image.Image,
     page: Page,
@@ -663,63 +719,81 @@ def draw_page(
 ) -> Image.Image:
     """Draw `page` as it looks at output time `t_ms` onto `img` (transparent, full frame)."""
     anim = spec.animation
-    started = [i for i, w in enumerate(page.words) if w.start_ms <= t_ms]
+    eff_font = _effective_font_path(spec, font_path)
+    gap_ms = spec.word_gap_ms
+    word_starts = [w.start_ms + i * gap_ms for i, w in enumerate(page.words)]
+    started = [i for i, ws in enumerate(word_starts) if ws <= t_ms]
     if anim in WORD_BY_WORD_ANIMATIONS:
         # Word-by-word styles show only the words spoken so far, centred as the line grows.
         page = Page(page.words[: len(started)], page.start_ms, page.end_ms)
+        word_starts = word_starts[: len(started)]
         if not page.words:
             return img
     if anim == "fade" and not started:
         return img
     texts = [_display(w.text, spec) for w in page.words]
-    placed, size = _layout(texts, spec, width, height, font_path)
+    placed, size = _layout(texts, spec, width, height, eff_font)
     base = _rgba(spec.caption_style.text_color)
-    accent = _rgba(spec.accent_color)
     active = started[-1] if started else None
+    priority_kw_idx: int | None = None
+    if spec.keyword_highlight_mode == "priority_keyword" and page.words:
+        from video_studio.video_style_presets import select_highlight_keyword_index
+
+        priority_kw_idx = select_highlight_keyword_index([w.text for w in page.words])
     if spec.caption_style.box_color:
         _draw_box(img, [placed[i] for i in started] if anim == "fade" else placed, size, spec.caption_style.box_color)
     if anim == "boxed" and active is not None:
         p = placed[active]
         pad_x, pad_y = size * 0.22, size * 0.16
-        pop = _curve((0.85, 1.08, 1.0), t_ms - page.words[active].start_ms)
+        pop = _curve((0.85, 1.08, 1.0), t_ms - word_starts[active])
         half_w, half_h = (p.width / 2 + pad_x) * pop, (size * 0.62 + pad_y) * pop
         ImageDraw.Draw(img).rounded_rectangle(
-            [p.cx - half_w, p.cy - half_h, p.cx + half_w, p.cy + half_h], radius=size * 0.22, fill=accent
+            [p.cx - half_w, p.cy - half_h, p.cx + half_w, p.cy + half_h],
+            radius=size * 0.22,
+            fill=_accent_for_word(spec, active),
         )
     if anim == "underline" and active is not None:
         p = placed[active]
-        grow = _curve(SLIDE_CURVE, t_ms - page.words[active].start_ms)
+        grow = _curve(SLIDE_CURVE, t_ms - word_starts[active])
         half = (p.width / 2 + size * 0.06) * grow
         y0 = p.cy + size * 0.5
         ImageDraw.Draw(img).rounded_rectangle(
-            [p.cx - half, y0, p.cx + half, y0 + max(4, size * 0.13)], radius=size * 0.06, fill=accent
+            [p.cx - half, y0, p.cx + half, y0 + max(4, size * 0.13)],
+            radius=size * 0.06,
+            fill=_accent_for_word(spec, active),
         )
     for i, (w, p) in enumerate(zip(page.words, placed, strict=True)):
-        since = t_ms - w.start_ms
+        since = t_ms - word_starts[i]
         keyword = is_keyword(w.text)
+        word_accent = _accent_for_word(spec, i)
         if anim in WORD_BY_WORD_ANIMATIONS:
             if since < 0:
                 continue
             curve = BOUNCE_CURVE if anim == "bounce" else POP_CURVE
-            _draw_word(img, p, size, accent if keyword else base, spec, _curve(curve, since), font_path)
+            _draw_word(img, p, size, word_accent if keyword else base, spec, _curve(curve, since), eff_font)
         elif anim == "highlight":
-            _draw_word(img, p, size, accent if i == active else base, spec, font_path=font_path)
+            if priority_kw_idx is not None:
+                is_hi = i == priority_kw_idx
+            else:
+                is_hi = i == active
+            _draw_word(img, p, size, word_accent if is_hi else base, spec, font_path=eff_font)
         elif anim == "underline":
-            _draw_word(img, p, size, base, spec, font_path=font_path)
+            _draw_word(img, p, size, base, spec, font_path=eff_font)
         elif anim == "static":
-            _draw_word(img, p, size, accent if keyword else base, spec, font_path=font_path)
+            is_hi = (i == priority_kw_idx) if priority_kw_idx is not None else keyword
+            _draw_word(img, p, size, word_accent if is_hi else base, spec, font_path=eff_font)
         elif anim == "fade":
-            _draw_word(img, p, size, base, spec, font_path=font_path, alpha=_curve(FADE_CURVE, since))
+            _draw_word(img, p, size, base, spec, font_path=eff_font, alpha=_curve(FADE_CURVE, since))
         elif anim == "boxed":
             fill = base if i == active or since >= 0 else _rgba("#FFFFFF", 0.55)
-            _draw_word(img, p, size, fill, spec, font_path=font_path)
+            _draw_word(img, p, size, fill, spec, font_path=eff_font)
         elif anim == "sweep":
-            _draw_word(img, p, size, base, spec, font_path=font_path)
+            _draw_word(img, p, size, base, spec, font_path=eff_font)
             span = max(1, w.end_ms - w.start_ms)
             frac = min(1.0, max(0.0, since / span))
             if frac > 0:
                 layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-                _draw_word(layer, p, size, accent, spec, font_path=font_path)
+                _draw_word(layer, p, size, word_accent, spec, font_path=eff_font)
                 cut = round(p.cx - p.width / 2 - size * 0.1 + (p.width + size * 0.2) * frac)
                 region = (0, 0, max(0, min(cut, img.width)), img.height)
                 if region[2] > 0:
@@ -729,7 +803,7 @@ def draw_page(
         if hits:
             i = hits[-1]
             icon_size = round(size * 1.7)
-            scale = _curve(BOUNCE_CURVE, t_ms - page.words[i].start_ms)
+            scale = _curve(BOUNCE_CURVE, t_ms - word_starts[i])
             px = round(icon_size * scale)
             if px > 4:
                 icon = draw_icon(icon_for(page.words[i].text), icon_size).resize((px, px), Image.Resampling.BILINEAR)
@@ -849,14 +923,15 @@ def _breakpoints(pages: Sequence[Page], spec: CaptionStyleSpec, hook: Hook | Non
     times: set[float] = {0, total_ms}
     for page in pages:
         times.update((page.start_ms, page.end_ms))
-        for w in page.words:
-            times.add(w.start_ms)
+        for i, w in enumerate(page.words):
+            ws = w.start_ms + i * spec.word_gap_ms
+            times.add(ws)
             if spec.animation not in ("static", "highlight", "sweep") or spec.shows_emoji:
-                times.update(w.start_ms + k * FRAME_MS for k in range(1, len(BOUNCE_CURVE) + 1))
+                times.update(ws + k * FRAME_MS for k in range(1, len(BOUNCE_CURVE) + 1))
             if spec.animation == "sweep":
                 span = max(1, w.end_ms - w.start_ms)
                 steps = max(1, min(12, round(span / 50)))
-                times.update(w.start_ms + span * k / steps for k in range(1, steps + 1))
+                times.update(ws + span * k / steps for k in range(1, steps + 1))
     if hook:
         times.update(k * FRAME_MS for k in range(5))
         times.update(hook.duration_ms - 300 + k * 50 for k in range(7))

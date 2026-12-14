@@ -44,9 +44,9 @@ class PresetError(ValueError):
 
 
 def _known_style(v: str | None) -> str | None:
-    from video_studio.caption_styles import STYLES
+    from video_studio.caption_styles import STYLES, is_known_style
 
-    if v is not None and v not in STYLES:
+    if v is not None and not is_known_style(v):
         raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
     return v
 
