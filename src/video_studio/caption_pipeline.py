@@ -156,7 +156,9 @@ class CaptionOptions(BaseModel):
     @field_validator("style")
     @classmethod
     def _known_style(cls, v: str) -> str:
-        if v not in cs.STYLES:
+        from video_studio.caption_presets import is_known_caption_style
+
+        if v not in cs.STYLES and not is_known_caption_style(v):
             raise ValueError(f"unknown caption style; choose one of {', '.join(cs.STYLES)}")
         return v
 

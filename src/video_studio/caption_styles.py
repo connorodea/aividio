@@ -294,10 +294,11 @@ DEFAULT_STYLE = "pop"
 
 
 def get_style(style_id: str) -> CaptionStyleSpec:
-    try:
+    if style_id in STYLES:
         return STYLES[style_id]
-    except KeyError:
-        raise KeyError(f"unknown caption style {style_id!r}; valid ids: {', '.join(STYLES)}") from None
+    from video_studio.caption_presets import resolve_caption_style
+
+    return resolve_caption_style(style_id)
 
 
 def catalog() -> list[dict]:

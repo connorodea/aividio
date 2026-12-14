@@ -136,9 +136,10 @@ class ChannelConfig(BaseModel):
     @field_validator("caption_style")
     @classmethod
     def _caption_style(cls, v: str | None) -> str | None:
+        from video_studio.caption_presets import is_known_caption_style
         from video_studio.caption_styles import STYLES
 
-        if v is not None and v not in STYLES:
+        if v is not None and v not in STYLES and not is_known_caption_style(v):
             raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
         return v
 
