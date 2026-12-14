@@ -122,6 +122,26 @@ def _sepia_filter(strength: float) -> str:
     return f"colorchannelmixer={rr:.4f}:{rg:.4f}:{rb:.4f}:0:{gr:.4f}:{gg:.4f}:{gb:.4f}:0:{br:.4f}:{bg:.4f}:{bb:.4f}:0"
 
 
+def letterbox_filter_expr(ratio: float) -> str:
+    """Build an aspect-aware FFmpeg drawbox letterbox filter that skips zero-height bars safely.
+
+    FFmpeg's ``drawbox`` interprets ``h=0`` as full frame height (painting the entire frame black).
+    When the frame is already equal to or wider than ``ratio`` (``ih - iw/ratio <= 1``), the box is
+    moved off-screen (``y=ih+1, h=1``) so the visible picture is untouched.
+    """
+    r = float(ratio)
+    bar = f"(ih-iw/{r:.4f})/2"
+    active = f"gt(ih-iw/{r:.4f}\\,1)"
+    return (
+        f"drawbox=x=0:y=if({active}\\,0\\,ih+1):w=iw:h=if({active}\\,{bar}\\,1):color=black:t=fill,"
+        f"drawbox=x=0:y=if({active}\\,ih-{bar}\\,ih+1):w=iw:h=if({active}\\,{bar}\\,1):color=black:t=fill"
+    )
+
+
+def _lerp(neutral: float, target: float, strength: float) -> float:
+    return neutral + (target - neutral) * strength
+
+
 def build_single_filter_expr(
     spec: ClipFilterSpec,
     *,
@@ -157,25 +177,55 @@ def build_single_filter_expr(
         angle = (math.pi / 4.0) * max(0.1, strength)
         return f"vignette=angle={angle:.5f}"
     if name == "cinematic":
+        s = max(0.05, min(1.0, strength))
+        b = _lerp(0.0, -0.05, s)
+        c = _lerp(1.0, 1.15, s)
+        sat = _lerp(1.0, 1.2, s)
+        gam = _lerp(1.0, 0.95, s)
+        rs, gs, bs = _lerp(0.0, -0.1, s), _lerp(0.0, -0.05, s), _lerp(0.0, 0.15, s)
+        rm, gm, bm = _lerp(0.0, 0.05, s), _lerp(0.0, -0.02, s), _lerp(0.0, 0.1, s)
+        rh, gh, bh = _lerp(0.0, 0.1, s), _lerp(0.0, 0.05, s), _lerp(0.0, -0.05, s)
+        toe = _lerp(0.05, 0.0, s)
         return (
-            "eq=brightness=-0.05:contrast=1.15:saturation=1.2:gamma=0.95,"
-            "colorbalance=rs=-0.1:gs=-0.05:bs=0.15:rm=0.05:gm=-0.02:bm=0.1:rh=0.1:gh=0.05:bh=-0.05,"
-            "curves=m='0/0 0.05/0 0.5/0.5 1/1'"
+            f"eq=brightness={b:.4f}:contrast={c:.4f}:saturation={sat:.4f}:gamma={gam:.4f},"
+            f"colorbalance=rs={rs:.4f}:gs={gs:.4f}:bs={bs:.4f}:rm={rm:.4f}:gm={gm:.4f}:bm={bm:.4f}"
+            f":rh={rh:.4f}:gh={gh:.4f}:bh={bh:.4f},"
+            f"curves=m='0/0 0.05/{toe:.4f} 0.5/0.5 1/1'"
         )
     if name == "vintage":
-        grain = max(1, int(round(12 * max(0.2, strength))))
+        s = max(0.05, min(1.0, strength))
+        sat = _lerp(1.0, 0.7, s)
+        c = _lerp(1.0, 0.9, s)
+        b = _lerp(0.0, 0.03, s)
+        gam = _lerp(1.0, 1.1, s)
+        rs, gs, bs = _lerp(0.0, 0.1, s), _lerp(0.0, 0.05, s), _lerp(0.0, -0.05, s)
+        rh, gh, bh = _lerp(0.0, 0.05, s), _lerp(0.0, 0.02, s), _lerp(0.0, -0.03, s)
+        lift = _lerp(0.0, 0.06, s)
+        mid = _lerp(0.5, 0.52, s)
+        hi = _lerp(1.0, 0.95, s)
+        grain = max(1, int(round(12 * s)))
         return (
-            "eq=saturation=0.7:contrast=0.9:brightness=0.03:gamma=1.1,"
-            "colorbalance=rs=0.1:gs=0.05:bs=-0.05:rh=0.05:gh=0.02:bh=-0.03,"
-            "curves=m='0/0.06 0.5/0.52 1/0.95',"
+            f"eq=saturation={sat:.4f}:contrast={c:.4f}:brightness={b:.4f}:gamma={gam:.4f},"
+            f"colorbalance=rs={rs:.4f}:gs={gs:.4f}:bs={bs:.4f}:rh={rh:.4f}:gh={gh:.4f}:bh={bh:.4f},"
+            f"curves=m='0/{lift:.4f} 0.5/{mid:.4f} 1/{hi:.4f}',"
             f"noise=c0s={grain}:c0f=t"
         )
     if name == "dark_moody":
-        angle = math.pi / 4.0
+        s = max(0.05, min(1.0, strength))
+        b = _lerp(0.0, -0.08, s)
+        c = _lerp(1.0, 1.3, s)
+        sat = _lerp(1.0, 0.8, s)
+        gam = _lerp(1.0, 0.85, s)
+        rs, gs, bs = _lerp(0.0, -0.05, s), _lerp(0.0, -0.05, s), _lerp(0.0, 0.1, s)
+        rm, gm, bm = _lerp(0.0, -0.03, s), _lerp(0.0, -0.02, s), _lerp(0.0, 0.08, s)
+        c15 = _lerp(0.15, 0.05, s)
+        c50 = _lerp(0.5, 0.45, s)
+        c85 = _lerp(0.85, 0.9, s)
+        angle = (math.pi / 4.0) * max(0.1, s)
         return (
-            "eq=brightness=-0.08:contrast=1.3:saturation=0.8:gamma=0.85,"
-            "colorbalance=rs=-0.05:gs=-0.05:bs=0.1:rm=-0.03:gm=-0.02:bm=0.08,"
-            "curves=m='0/0 0.15/0.05 0.5/0.45 0.85/0.9 1/1',"
+            f"eq=brightness={b:.4f}:contrast={c:.4f}:saturation={sat:.4f}:gamma={gam:.4f},"
+            f"colorbalance=rs={rs:.4f}:gs={gs:.4f}:bs={bs:.4f}:rm={rm:.4f}:gm={gm:.4f}:bm={bm:.4f},"
+            f"curves=m='0/0 0.15/{c15:.4f} 0.5/{c50:.4f} 0.85/{c85:.4f} 1/1',"
             f"vignette=angle={angle:.5f}"
         )
     if name == "film_grain":
@@ -183,10 +233,7 @@ def build_single_filter_expr(
         return f"noise=c0s={noise_s}:c0f=t+u,eq=contrast=1.02"
     if name == "letterbox":
         ratio = spec.aspect_ratio if spec.aspect_ratio is not None else 2.35
-        return (
-            f"drawbox=x=0:y=0:w=iw:h=max(0\\,(ih-iw/{ratio:.4f})/2):color=black:t=fill,"
-            f"drawbox=x=0:y=ih-max(0\\,(ih-iw/{ratio:.4f})/2):w=iw:h=max(0\\,(ih-iw/{ratio:.4f})/2):color=black:t=fill"
-        )
+        return letterbox_filter_expr(ratio)
     if name == "lut":
         assert spec.lut_id is not None
         lut_file = resolve_lut_path(spec.lut_id, effects_dir=effects_dir, local_luts=local_luts)

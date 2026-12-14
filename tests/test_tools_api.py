@@ -237,3 +237,38 @@ def test_storage_sign_verify_tool_run_kind_isolation():
         sign("secret-key", tid, jid, "../escape.mp4", 60, kind=TOOL_RUN_KIND)
     with pytest.raises(SigningError, match="expired"):
         verify("secret-key", tool_tok, now=1061.0, kind=TOOL_RUN_KIND)
+
+
+@pytest.mark.db
+def test_post_recipe_keyframes_files_downloadable_via_http(client, make_tenant, tmp_path):
+    _, headers = make_tenant("keyframes-dl")
+    src = _make_mp4(tmp_path / "kf_src.mp4", duration=1.5)
+    uid = _upload_video(client, headers, src)
+
+    r_run = client.post(
+        "/v1/tools/post-recipe/runs",
+        headers=headers,
+        json={"inputs": {"video": uid}, "params": {"recipe": "keyframes", "count": 2}},
+    )
+    assert r_run.status_code == 202, r_run.text
+    job_id = r_run.json()["id"]
+
+    r_job = client.get(f"/v1/jobs/{job_id}", headers=headers)
+    assert r_job.status_code == 200
+    done = r_job.json()
+    assert done["status"] == "succeeded", done
+    assert len(done["result"]["files"]) == 2
+
+    # Both signed download links AND direct /v1/tools/runs/{job_id}/files/{filename} must return 200 PNGs
+    r_files = client.get(f"/v1/jobs/{job_id}/files", headers=headers)
+    assert r_files.status_code == 200, r_files.text
+    file_links = r_files.json()["files"]
+    assert len(file_links) == 2
+    for fname, signed_url in file_links.items():
+        dl_signed = client.get(signed_url.replace("http://testserver", ""))
+        assert dl_signed.status_code == 200, f"signed link 404 for {fname}"
+        assert dl_signed.content[:4] == b"\x89PNG"
+
+        dl_direct = client.get(f"/v1/tools/runs/{job_id}/files/{fname}", headers=headers)
+        assert dl_direct.status_code == 200, f"tool file endpoint 404 for {fname}"
+        assert dl_direct.content[:4] == b"\x89PNG"

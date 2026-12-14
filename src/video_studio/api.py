@@ -101,7 +101,7 @@ _ENTITLEMENT_EXEMPT_EXACT = frozenset({"/health", "/ready", "/llms.txt", "/metri
 def _entitlement_exempt(path: str) -> bool:
     if path in _ENTITLEMENT_EXEMPT_EXACT:
         return True
-    if path == "/v1/media/items" or path.startswith("/v1/media/items/"):
+    if path == "/v1/media/resolve" or path == "/v1/media/items" or path.startswith("/v1/media/items/"):
         return False
     for prefix in _ENTITLEMENT_EXEMPT_PREFIXES:
         if path == prefix or path.startswith(prefix if prefix.endswith("/") else f"{prefix}/"):
@@ -3868,28 +3868,6 @@ def job_files(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> Download
     return DownloadLinks(expires_in=s.signed_url_ttl_s, files=links)
 
 
-@app.get("/v1/media/{token}")
-def media(token: str) -> FileResponse:
-    s = get_settings()
-    media_type: str | None = None
-    try:
-        tenant_id, job_id, name = verify(s.signing_secret, token)
-        media_type = DOWNLOADABLE[name]
-    except SigningError as exc:
-        if str(exc) != "wrong token kind":
-            raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
-        try:
-            tenant_id, job_id, name = verify(s.signing_secret, token, kind="tool_run")
-        except SigningError as tool_exc:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, str(tool_exc)) from tool_exc
-    path = job_dir(s.data_dir, tenant_id, job_id) / name
-    if not path.is_file() or path.is_symlink():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
-    if media_type is None:
-        media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
-    return FileResponse(path, media_type=media_type, filename=name)
-
-
 # Upload routes live in their own module; imported last because it uses TenantId and DbSession from here.
 from video_studio.agent_api import router as _agent_router  # noqa: E402
 from video_studio.agent_cost_api import router as _agent_cost_router  # noqa: E402
@@ -3985,6 +3963,31 @@ app.include_router(_clips_router)
 app.include_router(_asset_router)
 app.include_router(_avatars_router)
 app.include_router(_media_library_router)
+
+
+@app.get("/v1/media/{token}")
+def media(token: str) -> FileResponse:
+    """Download a finished job or tool-run output file using its short-lived signed token."""
+    s = get_settings()
+    media_type: str | None = None
+    try:
+        tenant_id, job_id, name = verify(s.signing_secret, token)
+        media_type = DOWNLOADABLE[name]
+    except SigningError as exc:
+        if str(exc) != "wrong token kind":
+            raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+        try:
+            tenant_id, job_id, name = verify(s.signing_secret, token, kind="tool_run")
+        except SigningError as tool_exc:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, str(tool_exc)) from tool_exc
+    path = job_dir(s.data_dir, tenant_id, job_id) / name
+    if not path.is_file() or path.is_symlink():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    if media_type is None:
+        media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    return FileResponse(path, media_type=media_type, filename=name)
+
+
 app.include_router(_broll_router())
 app.include_router(_gdrive_router)
 app.include_router(_auth_router)

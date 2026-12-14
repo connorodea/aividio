@@ -231,7 +231,9 @@ def add_letterbox(
     if bar_h == 0:
         shutil.copy2(src, dst)
         return dst
-    vf = f"drawbox=x=0:y=0:w=iw:h={bar_h}:color=black:t=fill,drawbox=x=0:y=ih-{bar_h}:w=iw:h={bar_h}:color=black:t=fill"
+    from video_studio.render_filters import letterbox_filter_expr
+
+    vf = letterbox_filter_expr(target_ratio)
     _run_ffmpeg(
         [
             "-i",
@@ -339,8 +341,18 @@ def create_transition_recipe(
     )
 
     args = ["-i", str(src_a), "-i", str(src_b)]
-    if has_aud_a and has_aud_b:
-        fc = f"{v_filter};[0:a][1:a]acrossfade=d={trans_dur:.3f}[a]"
+    if has_aud_a or has_aud_b:
+        a_chain = (
+            "[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[aa]"
+            if has_aud_a
+            else f"anullsrc=r=44100:cl=stereo,atrim=duration={dur_a:.3f},asetpts=PTS-STARTPTS[aa]"
+        )
+        b_chain = (
+            "[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[ab]"
+            if has_aud_b
+            else f"anullsrc=r=44100:cl=stereo,atrim=duration={dur_b:.3f},asetpts=PTS-STARTPTS[ab]"
+        )
+        fc = f"{v_filter};{a_chain};{b_chain};[aa][ab]acrossfade=d={trans_dur:.3f}[a]"
         args += [
             "-filter_complex",
             fc,

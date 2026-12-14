@@ -293,3 +293,129 @@ def test_audio_spectrogram_cli_and_registered_tools(tmp_path: Path) -> None:
     assert insp_out.data["video"]["width"] == 640
     kf_out = recipe_tool.run({"video": vid}, {"recipe": "keyframes", "count": 2}, tmp_path / "tool_kf")
     assert len(kf_out.files) == 2
+    # Keyframes must be written in out_dir root so HTTP tool file downloads resolve them
+    for kf_path in kf_out.files:
+        assert kf_path.parent == tmp_path / "tool_kf"
+
+
+def test_letterbox_filter_preserves_picture_at_equal_narrow_and_wide_ratios(tmp_path: Path) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+    white_src = tmp_path / "white_640x360.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=white:s=640x360:r=15:d=0.5",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            str(white_src),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+
+    for ratio, expect_bars in ((16 / 9, False), (1.5, False), (2.35, True)):
+        expr = build_single_filter_expr(ClipFilterSpec(name="letterbox", aspect_ratio=ratio))
+        out_png = tmp_path / f"lb_{ratio:.2f}.png"
+        subprocess.run(
+            [ffmpeg, "-hide_banner", "-y", "-i", str(white_src), "-vf", expr, "-frames:v", "1", str(out_png)],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        with Image.open(out_png) as img:
+            rgb = img.convert("RGB")
+            center = rgb.getpixel((320, 180))
+            top_bar = rgb.getpixel((320, 8))
+            assert all(c > 220 for c in center), f"ratio={ratio} erased center picture: {center}"
+            if expect_bars:
+                assert all(c < 25 for c in top_bar), f"ratio={ratio} missing top black bar: {top_bar}"
+            else:
+                assert all(c > 220 for c in top_bar), f"ratio={ratio} unexpectedly painted top bar: {top_bar}"
+
+
+def test_transition_recipe_preserves_audio_when_one_clip_is_silent(tmp_path: Path) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+    with_sound = _make_clip(tmp_path / "sound.mp4", duration_s=1.2, width=320, height=180, freq_hz=440.0)
+    silent = tmp_path / "silent.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x442266:s=320x180:r=30:d=1.2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            str(silent),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+
+    for label, first, second in (("sound_then_silent", with_sound, silent), ("silent_then_sound", silent, with_sound)):
+        out = post_recipes.create_transition_recipe(
+            first, second, tmp_path / f"trans_{label}.mp4", kind="zoom", duration_s=0.3
+        )
+        info = probe(out)
+        audio_streams = [s for s in info["streams"] if s.get("codec_type") == "audio"]
+        assert audio_streams, f"{label} dropped audio track"
+        vol = subprocess.run(
+            [ffmpeg, "-hide_banner", "-i", str(out), "-af", "volumedetect", "-f", "null", "-"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        assert "mean_volume:" in vol.stderr
+        assert "-91.0 dB" not in vol.stderr
+
+
+def test_grade_strength_scales_and_all_post_tools_registered(tmp_path: Path) -> None:
+    for grade in ("cinematic", "vintage", "dark_moody"):
+        low = build_single_filter_expr(ClipFilterSpec(name=grade, strength=0.05))  # type: ignore[arg-type]
+        high = build_single_filter_expr(ClipFilterSpec(name=grade, strength=1.0))  # type: ignore[arg-type]
+        assert low != high, f"{grade} ignored strength parameter"
+
+    a = _make_clip(tmp_path / "ta.mp4", duration_s=1.2, width=320, height=180)
+    b = _make_clip(tmp_path / "tb.mp4", duration_s=1.2, width=320, height=180, color="0x662222", freq_hz=587.33)
+
+    trans_out = get_tool("post-transition").run(
+        {"video_a": a, "video_b": b}, {"kind": "glitch", "duration_s": 0.3}, tmp_path / "t_trans"
+    )
+    assert len(trans_out.files) == 1 and trans_out.files[0].is_file()
+
+    split_out = get_tool("post-split-screen").run({"left": a, "right": b}, {"style": "vertical"}, tmp_path / "t_split")
+    assert len(split_out.files) == 1 and split_out.files[0].is_file()
+
+    card_out = get_tool("post-title-card").run(
+        {}, {"title": "Intro", "subtitle": "Sub", "duration_s": 0.8, "width": 320, "height": 180}, tmp_path / "t_card"
+    )
+    assert len(card_out.files) == 1 and card_out.files[0].is_file()
+
+    lt_out = get_tool("post-lower-third").run(
+        {}, {"name": "Host", "subtitle": "Guest", "duration_s": 0.8, "width": 320, "height": 180}, tmp_path / "t_lt"
+    )
+    assert len(lt_out.files) == 1 and lt_out.files[0].is_file()
+
+    snd_out = get_tool("post-soundscape").run({}, {"mood": "ambient", "duration_s": 1.0}, tmp_path / "t_snd")
+    assert len(snd_out.files) == 1 and snd_out.files[0].is_file()
