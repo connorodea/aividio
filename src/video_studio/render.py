@@ -918,9 +918,6 @@ def render(
         v_label = fxmod.video_graph(tl, fx, effects_root, "0:v", first_fx, fx_graph, fallback_root=asset_root)
         filters += fx_graph.filters
         fx_graph.filters = []
-    if tl.grade_filter:
-        filters.append(f"[{v_label}]{tl.grade_filter}[vgrade]")
-        v_label = "vgrade"
     if creative_inputs:
         filters.append(f"[{creative_index}:v]settb=1/{fps},setpts=N,format=yuva444p[creativealpha]")
         filters.append(

@@ -567,3 +567,94 @@ def test_yaml_brand_kit_import_to_video_with_timed_lower_third(client, make_tena
     assert _gold_pixels(0.100) == 0
     assert _gold_pixels(1.000) > 200
     assert _gold_pixels(2.100) == 0
+
+
+@pytest.mark.db
+def test_lower_thirds_idempotency_conflict_and_admission_validation(
+    client, make_tenant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Findings 10 & 12: lower_thirds changes return 409 on reused idempotency key; ignored combos return 422."""
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda _job_id: None)
+    _, headers = make_tenant("lt-idemp-admit")
+
+    # Finding 12: lower_thirds without a brand kit is rejected with 422
+    r_no_kit = client.post(
+        "/v1/jobs",
+        headers=headers,
+        json={
+            "topic": "No brand kit lower third",
+            "lower_thirds": [{"text": "Anna", "start_ms": 0, "duration_ms": 3000}],
+        },
+    )
+    assert r_no_kit.status_code == 422, r_no_kit.text
+
+    # Finding 12: lower_thirds on a social-post source job is rejected with 422
+    r_kit = client.post("/v1/brand-kits", headers=headers, json={"name": "Idemp Kit"})
+    assert r_kit.status_code == 201, r_kit.text
+    kit_id = r_kit.json()["id"]
+
+    r_source = client.post(
+        "/v1/jobs",
+        headers=headers,
+        json={
+            "source": {"kind": "social_post", "text": "Hello world from social post"},
+            "brand_kit_id": kit_id,
+            "lower_thirds": [{"text": "Anna", "start_ms": 0, "duration_ms": 3000}],
+        },
+    )
+    assert r_source.status_code == 422, r_source.text
+
+    # Finding 10: idempotency key returns same job on identical lower_thirds, 409 on text/timing/order changes
+    idem_headers = {**headers, "Idempotency-Key": "lt-key-001"}
+    base_payload = {
+        "topic": "Idempotent nameplate test",
+        "brand_kit_id": kit_id,
+        "lower_thirds": [
+            {"text": "Anna", "subtitle": "Host", "start_ms": 0, "duration_ms": 3000},
+            {"text": "Chris", "subtitle": "Guest", "start_ms": 3500, "duration_ms": 2000},
+        ],
+    }
+    r1 = client.post("/v1/jobs", headers=idem_headers, json=base_payload)
+    assert r1.status_code == 202, r1.text
+    r_same = client.post("/v1/jobs", headers=idem_headers, json=base_payload)
+    assert r_same.status_code == 202
+    assert r_same.json()["id"] == r1.json()["id"]
+
+    # Changed name -> 409
+    r_name = client.post(
+        "/v1/jobs",
+        headers=idem_headers,
+        json={
+            **base_payload,
+            "lower_thirds": [
+                {"text": "Bella", "subtitle": "Host", "start_ms": 0, "duration_ms": 3000},
+                {"text": "Chris", "subtitle": "Guest", "start_ms": 3500, "duration_ms": 2000},
+            ],
+        },
+    )
+    assert r_name.status_code == 409, r_name.text
+
+    # Changed timing -> 409
+    r_time = client.post(
+        "/v1/jobs",
+        headers=idem_headers,
+        json={
+            **base_payload,
+            "lower_thirds": [
+                {"text": "Anna", "subtitle": "Host", "start_ms": 250, "duration_ms": 3000},
+                {"text": "Chris", "subtitle": "Guest", "start_ms": 3500, "duration_ms": 2000},
+            ],
+        },
+    )
+    assert r_time.status_code == 409, r_time.text
+
+    # Swapped order -> 409
+    r_order = client.post(
+        "/v1/jobs",
+        headers=idem_headers,
+        json={
+            **base_payload,
+            "lower_thirds": list(reversed(base_payload["lower_thirds"])),
+        },
+    )
+    assert r_order.status_code == 409, r_order.text

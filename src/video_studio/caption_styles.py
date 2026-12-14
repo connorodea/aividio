@@ -737,7 +737,7 @@ def draw_page(
     active = started[-1] if started else None
     priority_kw_idx: int | None = None
     if spec.keyword_highlight_mode == "priority_keyword" and page.words:
-        from video_studio.video_style_presets import select_highlight_keyword_index
+        from video_studio.caption_presets import select_highlight_keyword_index
 
         priority_kw_idx = select_highlight_keyword_index([w.text for w in page.words])
     if spec.caption_style.box_color:

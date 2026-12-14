@@ -107,18 +107,11 @@ class ChannelConfig(BaseModel):
     )
     speed: float | None = Field(default=None, ge=0.7, le=1.3, allow_inf_nan=False)
     caption_style: str | None = None
-    transition: str | None = None
-    music: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[a-z0-9][a-z0-9._-]{0,127}$")
-    music_gain_db: float | None = Field(default=None, ge=-48.0, le=0.0, allow_inf_nan=False)
     brand_kit_id: uuid.UUID | None = None
     visual_style: str = Field(default="", max_length=500)
     style_bible: StyleBible | None = None
-    video_style: str | None = Field(default=None, min_length=2, max_length=64)
-    section_template: str | None = Field(default=None, min_length=2, max_length=64)
     format: Literal["short", "long"] = "short"
     duration_s: int = Field(default=45, ge=10, le=1800)
-    target_duration_min_s: int | None = Field(default=None, ge=10, le=1800)
-    target_duration_max_s: int | None = Field(default=None, ge=10, le=1800)
     research_sources: list[HttpUrl] = Field(default_factory=list, max_length=50)
     restrictions: list[Text] = Field(default_factory=list, max_length=50)
     calls_to_action: list[Text] = Field(default_factory=list, max_length=10)
@@ -157,44 +150,11 @@ class ChannelConfig(BaseModel):
             raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
         return v
 
-    @field_validator("transition")
-    @classmethod
-    def _transition(cls, v: str | None) -> str | None:
-        from video_studio.templates import TRANSITIONS
-
-        if v is not None and v not in TRANSITIONS:
-            raise ValueError(f"unknown transition; choose one of {', '.join(TRANSITIONS)}")
-        return v
-
-    @field_validator("video_style")
-    @classmethod
-    def _video_style(cls, v: str | None) -> str | None:
-        from video_studio.video_style_presets import is_known_video_style
-
-        if v is not None and not is_known_video_style(v):
-            raise ValueError(f"unknown video_style {v!r}")
-        return v
-
-    @field_validator("section_template")
-    @classmethod
-    def _section_template(cls, v: str | None) -> str | None:
-        from video_studio.section_templates import get_section_template
-
-        if v is not None:
-            return get_section_template(v).name
-        return v
-
     @model_validator(mode="after")
     def _limits(self) -> "ChannelConfig":
         s = self.spend
         if s.per_video_usd is not None and s.per_period_usd is not None and s.per_video_usd > s.per_period_usd:
             raise ValueError("spend.per_video_usd cannot be larger than spend.per_period_usd")
-        if (
-            self.target_duration_min_s is not None
-            and self.target_duration_max_s is not None
-            and self.target_duration_min_s > self.target_duration_max_s
-        ):
-            raise ValueError("target_duration_min_s cannot be larger than target_duration_max_s")
         if len({x.key for x in self.series}) != len(self.series):
             raise ValueError("series keys must be unique")
         return self
@@ -205,11 +165,7 @@ class ChannelConfig(BaseModel):
             "voice": self.voice,
             "speed": self.speed,
             "caption_style": self.caption_style,
-            "transition": self.transition,
-            "music": self.music,
             "brand_kit_id": self.brand_kit_id,
-            "video_style": self.video_style,
-            "section_template": self.section_template,
         }
         return {k: v for k, v in opts.items() if v is not None}
 

@@ -453,11 +453,6 @@ class JobCreate(BaseModel):
     music_duck: bool | None = None
     # Researched script mode (VS-15-004): "researched" forces fact-sheet + citation checks on non-medical topics.
     research_mode: Literal["auto", "researched"] | None = None
-    # Whole-video style preset, template, or Coin Financials treatment (G88, G89).
-    video_style: str | None = Field(default=None, min_length=2, max_length=64)
-    # Ordered script section template + optional target total duration (G87).
-    section_template: str | None = Field(default=None, min_length=2, max_length=64)
-    target_duration_s: float | None = Field(default=None, gt=0.0, le=7200.0)
     # Timed lower-third nameplate overlays rendered when a brand kit is applied to the job.
     lower_thirds: list[LowerThirdSpec] = Field(default_factory=list, max_length=20)
 
@@ -485,24 +480,6 @@ class JobCreate(BaseModel):
 
         if v is not None and not is_known_style(v):
             raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
-        return v
-
-    @field_validator("video_style")
-    @classmethod
-    def _known_video_style(cls, v: str | None) -> str | None:
-        from video_studio.video_style_presets import resolve_video_style
-
-        if v is not None:
-            return resolve_video_style(v).id
-        return v
-
-    @field_validator("section_template")
-    @classmethod
-    def _known_section_template(cls, v: str | None) -> str | None:
-        from video_studio.section_templates import get_section_template
-
-        if v is not None:
-            return get_section_template(v).name
         return v
 
     def caption_options(self) -> dict:
@@ -552,14 +529,8 @@ class JobCreate(BaseModel):
             raise ValueError("research_mode applies only to a topic job without script, source, or voiceover")
         if self.source_upload_id is not None and (self.visual_style is not None or self.quality_tier is not None):
             raise ValueError("visual_style and quality_tier apply only to a job made from a topic")
-        if self.source_upload_id is not None and (
-            self.video_style is not None or self.section_template is not None or self.target_duration_s is not None
-        ):
-            raise ValueError("video_style, section_template and target_duration_s apply only to a topic job")
-        if self.section_template is not None:
-            from video_studio.section_templates import allocate_section_durations
-
-            allocate_section_durations(self.section_template, target_duration_s=self.target_duration_s)
+        if self.lower_thirds and (self.source_upload_id is not None or self.source is not None):
+            raise ValueError("lower_thirds applies only to a topic, script, or voiceover job with a brand kit")
         if self.source_upload_id is not None and self.caption_options():
             raise ValueError("caption_style, caption_font and caption_emoji apply to generated videos; use captions")
         saved = self.channel_id or self.preset_id or self.brand_kit_id or self.brand_kit
@@ -626,9 +597,6 @@ class JobCreate(BaseModel):
             "visual_style": self.visual_style,
             "quality_tier": self.quality_tier,
             "research_mode": self.research_mode,
-            "video_style": self.video_style,
-            "section_template": self.section_template,
-            "target_duration_s": self.target_duration_s,
         }
         return {k: v for k, v in opts.items() if v is not None}
 
@@ -953,7 +921,6 @@ def create_job(
             if body.channel_id is not None:
                 # Compare against the profile version the first request used, not one edited since.
                 _apply_channel(db, tenant_id, body, version=(existing.options or {}).get("channel", {}).get("version"))
-            _apply_video_style(body)
             wanted_source = body.source_options().get("source")
             if (existing.options or {}).get("source") != wanted_source:
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different source")
@@ -985,12 +952,13 @@ def create_job(
                 "visuals",
                 "visual_style",
                 "quality_tier",
-                "video_style",
-                "section_template",
-                "target_duration_s",
             ):
                 if existing_opts.get(option) != wanted.get(option):
                     raise HTTPException(status.HTTP_409_CONFLICT, f"idempotency key reused with a different {option}")
+            existing_lt = list(existing_opts.get("lower_thirds") or [])
+            wanted_lt = [lt.model_dump(mode="json") for lt in body.lower_thirds]
+            if existing_lt != wanted_lt:
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with different lower_thirds")
             look_keys = ("transition", "effects", "music")
             if {k: (existing.options or {}).get(k) for k in look_keys} != {
                 k: body.look_options().get(k) for k in look_keys
@@ -1020,11 +988,14 @@ def create_job(
             return _out(existing)
     saved_presets = _apply_presets(db, tenant_id, body)
     channel = _apply_channel(db, tenant_id, body, saved_presets=saved_presets) if body.channel_id is not None else None
-    video_style_treatment = _apply_video_style(body)
+    if body.lower_thirds and body.brand_kit_id is None and body.brand_kit is None and "brand_kit" not in saved_presets:
+        raise _unprocessable("lower_thirds", "lower_thirds requires a brand_kit_id or brand_kit")
     resolved_tpl_pair = None
     if body.source_upload_id is None:
         resolved_tpl_pair = _resolve_template_obj(db, tenant_id, body.template)
         _tpl_obj = resolved_tpl_pair[1]
+        if body.lower_thirds and _tpl_obj.allows_longform:
+            raise _unprocessable("lower_thirds", "lower_thirds is not supported on long-form templates")
         if _tpl_obj.allows_longform or _tpl_obj.is_landscape:
             from video_studio.longform import LongformPlanRestrictionError, validate_template_and_plan_for_longform
             from video_studio.usage import plan_for
@@ -1104,10 +1075,6 @@ def create_job(
         }
         if style_snapshot is not None:
             options["_visual_style_snapshot"] = style_snapshot
-        elif video_style_treatment is not None and video_style_treatment.get("visual_style_spec"):
-            options["_visual_style_snapshot"] = video_style_treatment["visual_style_spec"]
-        if video_style_treatment is not None:
-            options["video_style_treatment"] = video_style_treatment
         if channel is not None:
             options["channel"] = channel
         if character_snapshot is not None:
@@ -1177,11 +1144,14 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
 
     saved_presets = _apply_presets(db, tenant_id, body)
     channel = _apply_channel(db, tenant_id, body, saved_presets=saved_presets) if body.channel_id is not None else None
-    _apply_video_style(body)
+    if body.lower_thirds and body.brand_kit_id is None and body.brand_kit is None and "brand_kit" not in saved_presets:
+        raise _unprocessable("lower_thirds", "lower_thirds requires a brand_kit_id or brand_kit")
     resolved_tpl_pair = None
     if body.source_upload_id is None:
         resolved_tpl_pair = _resolve_template_obj(db, tenant_id, body.template)
         _tpl_obj = resolved_tpl_pair[1]
+        if body.lower_thirds and _tpl_obj.allows_longform:
+            raise _unprocessable("lower_thirds", "lower_thirds is not supported on long-form templates")
         if _tpl_obj.allows_longform or _tpl_obj.is_landscape:
             from video_studio.longform import LongformPlanRestrictionError, validate_template_and_plan_for_longform
             from video_studio.usage import plan_for
@@ -1482,7 +1452,6 @@ def _apply_channel(
     defaults = config.job_defaults()
     if body.voiceover_upload_id is not None or (body.source is not None and body.source.kind == "audio"):
         defaults.pop("voice", None), defaults.pop("speed", None)
-    channel_transition = defaults.pop("transition", None)
     channel_brand_kit_id = defaults.pop("brand_kit_id", None)
     for key, value in defaults.items():
         if getattr(body, key) is None:
@@ -1491,8 +1460,6 @@ def _apply_channel(
         from video_studio.caption_styles import get_style
 
         body.caption_style = get_style("auto", niche=config.niche).id
-    if channel_transition is not None and "transition" not in body.model_fields_set and body.transition == "auto":
-        body.transition = channel_transition
     if config.template is not None and "template" not in body.model_fields_set:
         body.template = config.template
     if channel_brand_kit_id is not None and body.brand_kit_id is None and body.brand_kit is None:
@@ -1508,39 +1475,6 @@ def _apply_channel(
     if body.caption_emoji is not None and body.caption_style is None:
         raise _unprocessable("caption_emoji", "caption_emoji needs a caption_style (none set here or on the channel)")
     return channels.job_snapshot(profile, row)
-
-
-def _apply_video_style(body: JobCreate) -> dict | None:
-    """Resolve `body.video_style` via the dedicated whole-video resolver and fill unset job options in place.
-
-    Explicit request overrides always win. Built-in/tenant `visual_style` slugs remain untouched.
-    """
-    if body.video_style is None:
-        return None
-    from video_studio.video_style_presets import resolve_video_style
-    from video_studio.voices import check_choice
-
-    resolved = resolve_video_style(body.video_style)
-    body.video_style = resolved.id
-    if resolved.studio_template_id is not None and "template" not in body.model_fields_set:
-        body.template = resolved.studio_template_id
-    if resolved.visuals is not None and body.visuals is None:
-        body.visuals = resolved.visuals
-    if (
-        resolved.studio_voice is not None
-        and body.voice is None
-        and body.voiceover_upload_id is None
-        and not (body.source is not None and body.source.kind == "audio")
-    ):
-        if check_choice(get_settings(), resolved.studio_voice) is None:
-            body.voice = resolved.studio_voice
-    if resolved.music is not None and body.music is None:
-        body.music = resolved.music
-    if resolved.caption_style is not None and body.caption_style is None:
-        body.caption_style = resolved.caption_style
-    if resolved.transition is not None and "transition" not in body.model_fields_set and body.transition == "auto":
-        body.transition = resolved.transition
-    return resolved.model_dump(mode="json")
 
 
 def _unprocessable(field: str, msg: str) -> HTTPException:

@@ -2237,8 +2237,6 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                     or library_media is not None
                     or brand_kit_id is not None
                     or character_id is not None
-                    or bool((job.options or {}).get("section_template"))
-                    or bool((job.options or {}).get("video_style"))
                 )
                 and providers is not None
                 and providers.director is not None
@@ -2374,9 +2372,6 @@ def _execute(job_id: uuid.UUID, settings: Settings, providers: Providers | None,
                         or ("general" if opts_map.get("research_mode") == "researched" else None)
                     ),
                     research_rubric_threshold=opts_map.get("research_rubric_threshold"),
-                    section_template=opts_map.get("section_template"),
-                    target_duration_s=opts_map.get("target_duration_s"),
-                    video_style=opts_map.get("video_style"),
                     **({"captions": captions} if captions is not None else {}),
                 )
             if (

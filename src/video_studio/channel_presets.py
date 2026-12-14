@@ -2,13 +2,14 @@
 
 All built-in presets are **paused by default** (empty publishing cadence, no YouTube channel binding,
 no OAuth tokens, no secrets, and no bundled third-party brand images — tenants upload their own
-logo/watermark via the brand kit API). Importing a preset persists its mapped Studio voice,
-transition, music, duration range, and linked brand kit into the tenant's workspace so jobs created
-from that channel inherit every setting.
+logo/watermark via the brand kit API). Importing a preset persists its channel profile (niche,
+audience, tone, caption style, speed, template, and linked brand kit) without forcing server-specific
+TTS voices or unapplied production overrides onto jobs.
 """
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import uuid
@@ -18,10 +19,11 @@ from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from video_studio import channels
-from video_studio.brand_kit import BrandKit, brand_kit_root
+from video_studio.brand_kit import BrandKit, brand_kit_root, delete_brand_kit
 from video_studio.brand_kit_yaml import import_brand_kit_from_yaml
 from video_studio.caption_presets import LEGACY_CAPTION_ALIASES, is_known_caption_style
 from video_studio.channels import Cadence, ChannelConfig
@@ -30,6 +32,7 @@ from video_studio.db import ChannelProfile
 from video_studio.templates import TRANSITIONS
 
 _SLUG_CLEAN_RE = re.compile(r"[^a-z0-9-]+")
+log = logging.getLogger(__name__)
 _MUSIC_CLEAN_RE = re.compile(r"[^a-z0-9._-]+")
 _STUDIO_VOICE_RE = re.compile(r"^[a-z][fm]_[a-z0-9]+$")
 
@@ -70,6 +73,10 @@ _LEGACY_TRANSITION_MAP: dict[str, str] = {
 
 class ChannelPresetError(ValueError):
     """Raised when a channel preset key or YAML definition is invalid."""
+
+
+class ChannelPresetConflictError(ChannelPresetError):
+    """Raised when importing a channel preset would duplicate an existing tenant channel slug."""
 
 
 class ChannelPresetSpec(BaseModel):
@@ -228,17 +235,12 @@ def parse_legacy_channel_yaml(
         language=language,
         tone=tone,
         template=template,
-        voice=studio_voice,
+        voice=None,
         speed=speed,
         caption_style=caption_style,
-        transition=studio_transition,
-        music=studio_music,
-        music_gain_db=music_gain_db,
         visual_style=visual_style,
         format=fmt,
         duration_s=duration_s,
-        target_duration_min_s=target_min_s,
-        target_duration_max_s=target_max_s,
         # Paused by default: empty publishing cadence, no auto-posting
         cadence=Cadence(days=[], times=[]),
     )
@@ -537,18 +539,29 @@ def import_channel_preset(
 ) -> ChannelProfile:
     """Import a built-in paused channel preset into the tenant's ``ChannelProfile`` table.
 
-    Persists mapped production defaults (voice, transition, music, duration range) and creates +
-    links a tenant ``BrandKit`` when the preset defines brand settings. Always creates an unbound,
-    paused profile (``youtube_channel_id=None``, empty cadence, no OAuth).
+    Creates and links a tenant ``BrandKit`` when the preset defines brand settings, checking for
+    slug conflicts first and cleaning up any newly created brand kit if the profile insert fails.
+    Always creates an unbound, paused profile (``youtube_channel_id=None``, empty cadence, no OAuth).
     """
     preset = get_channel_preset(preset_key)
     target_slug = slug if slug is not None else preset.slug
     target_name = name if name is not None else preset.name
-    config = preset.config
 
+    existing_id = db.scalar(
+        select(ChannelProfile.id).where(
+            ChannelProfile.tenant_id == tenant_id,
+            ChannelProfile.slug == target_slug,
+        )
+    )
+    if existing_id is not None:
+        raise ChannelPresetConflictError("a channel with that slug already exists")
+
+    config = preset.config
+    created_kit: BrandKit | None = None
+    bk_root: Path | None = None
     if preset.brand_kit_yaml:
         bk_root = storage_root if storage_root is not None else brand_kit_root(get_settings().data_dir)
-        kit = import_brand_kit_from_yaml(
+        created_kit = import_brand_kit_from_yaml(
             bk_root,
             tenant_id=tenant_id,
             yaml_source=preset.brand_kit_yaml,
@@ -557,20 +570,31 @@ def import_channel_preset(
             is_default=False,
             allow_local_assets=False,
         )
-        config = config.model_copy(update={"brand_kit_id": kit.kit_id})
+        config = config.model_copy(update={"brand_kit_id": created_kit.kit_id})
 
-    return channels.create(
-        db,
-        tenant_id,
-        target_slug,
-        target_name,
-        config,
-        youtube_channel_id=None,
-    )
+    try:
+        profile = channels.create(
+            db,
+            tenant_id,
+            target_slug,
+            target_name,
+            config,
+            youtube_channel_id=None,
+        )
+        db.flush()
+    except Exception:
+        if created_kit is not None and bk_root is not None:
+            try:
+                delete_brand_kit(bk_root, tenant_id, created_kit.kit_id)
+            except Exception:
+                log.warning("failed to clean up brand kit %s after channel preset import failure", created_kit.kit_id)
+        raise
+    return profile
 
 
 __all__ = [
     "CHANNEL_PRESETS",
+    "ChannelPresetConflictError",
     "ChannelPresetError",
     "ChannelPresetSpec",
     "get_channel_preset",

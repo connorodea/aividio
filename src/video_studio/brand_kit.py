@@ -1873,20 +1873,18 @@ def apply_brand_kit_to_timeline(
             beat_sync=fx_beat_sync,
         )
 
-    return Timeline(
-        version=base.version,
-        width=base.width,
-        height=base.height,
-        fps=base.fps,
-        duration_ms=new_duration_ms,
-        assets=new_assets,
-        items=new_items,
-        caption_style=new_caption_style,
-        effects=new_effects,
-        cuts=shifted_cuts,
-        caption_preset=base.caption_preset,
-        caption_font=new_caption_font,
+    updated = base.model_copy(
+        update={
+            "duration_ms": new_duration_ms,
+            "assets": new_assets,
+            "items": new_items,
+            "caption_style": new_caption_style,
+            "effects": new_effects,
+            "cuts": shifted_cuts,
+            "caption_font": new_caption_font,
+        }
     )
+    return Timeline.model_validate(updated.model_dump(mode="json"))
 
 
 def render_branded_job(

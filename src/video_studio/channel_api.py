@@ -174,6 +174,9 @@ def import_channel_preset_endpoint(
             name=body.name if body is not None else None,
         )
         db.commit()
+    except channel_presets.ChannelPresetConflictError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     except channel_presets.ChannelPresetError as exc:
         db.rollback()
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc

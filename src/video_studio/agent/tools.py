@@ -125,24 +125,6 @@ class CreateJob(_Params):
         default=None,
         description="'researched' runs fact-sheet citation and claim verification on any non-medical topic",
     )
-    video_style: str | None = Field(
-        default=None,
-        min_length=2,
-        max_length=64,
-        description="whole-video look preset, video style template slug, or 'coin_financials'",
-    )
-    section_template: str | None = Field(
-        default=None,
-        min_length=2,
-        max_length=64,
-        description="ordered script section template name (e.g. shorts_viral, listicle_dark)",
-    )
-    target_duration_s: float | None = Field(
-        default=None,
-        gt=0.0,
-        le=7200.0,
-        description="target total duration in seconds when section_template is set",
-    )
     lower_thirds: list[api.LowerThirdSpec] = Field(
         default_factory=list,
         max_length=20,

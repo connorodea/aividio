@@ -10,7 +10,7 @@ per-field custom overrides.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -1143,9 +1143,7 @@ def resolve_caption_style(
         key = _normalize_key(raw)
         aliased = LEGACY_CAPTION_ALIASES.get(key, key)
         if key == "coin_financials":
-            from video_studio.video_style_presets import CoinFinancialsPreset
-
-            spec = CoinFinancialsPreset().to_caption_style_spec()
+            spec = _coin_financials_caption_style_spec()
         elif aliased in STYLES and prefer_studio:
             spec = STYLES[aliased]
         elif aliased in LEGACY_CAPTION_PRESETS:
@@ -1271,12 +1269,129 @@ def create_custom_caption_style(
     )
 
 
+COIN_FINANCIALS_PRIORITY_KEYWORDS: frozenset[str] = frozenset(
+    {
+        "money",
+        "bank",
+        "billion",
+        "trillion",
+        "million",
+        "dollar",
+        "wealth",
+        "crash",
+        "crisis",
+        "collapse",
+        "secret",
+        "hidden",
+        "power",
+        "control",
+        "federal",
+        "reserve",
+        "gold",
+        "debt",
+        "inflation",
+        "economy",
+        "market",
+        "stock",
+        "invest",
+        "profit",
+        "loss",
+        "trade",
+        "wall",
+        "street",
+        "government",
+        "central",
+        "tax",
+        "system",
+        "scheme",
+        "fraud",
+        "steal",
+        "war",
+        "risk",
+        "dangerous",
+        "warning",
+        "destroyed",
+        "massive",
+        "huge",
+        "incredible",
+        "shocking",
+        "terrifying",
+        "panic",
+        "ai",
+        "automated",
+        "technology",
+        "software",
+        "algorithm",
+        "data",
+        "wholesaling",
+        "property",
+        "real",
+        "estate",
+        "deal",
+        "contract",
+    }
+)
+
+
+def select_highlight_keyword_index(
+    words: Sequence[str],
+    *,
+    extra_keywords: Sequence[str] = (),
+) -> int:
+    """Pick the index of the most important word in a subtitle group to highlight.
+
+    Prioritizes financial/impact terms from ``COIN_FINANCIALS_PRIORITY_KEYWORDS`` plus any
+    caller-supplied ``extra_keywords``, then numeric tokens, then defaults to the last word.
+    Raises ``ValueError`` when *words* is empty.
+    """
+    if not words:
+        raise ValueError("words must not be empty")
+    extra = {w.strip().lower() for w in extra_keywords if w and w.strip()}
+    priority = COIN_FINANCIALS_PRIORITY_KEYWORDS | extra
+    for idx, word in enumerate(words):
+        cleaned = re.sub(r"^[^\w]+|[^\w]+$", "", word.lower())
+        if cleaned in priority:
+            return idx
+    for idx, word in enumerate(words):
+        if any(ch.isdigit() for ch in word):
+            return idx
+    return len(words) - 1
+
+
+def _coin_financials_caption_style_spec() -> CaptionStyleSpec:
+    """Return the ``coin-financials`` caption style with priority gold keyword highlighting."""
+    base = STYLES["highlight"]
+    hi = "#FFD700"
+    return base.model_copy(
+        update={
+            "id": "coin-financials",
+            "name": "Coin Financials",
+            "description": "Bold white bottom-center captions with one gold-highlighted keyword.",
+            "caption_style": CaptionStyle(
+                font_size=max(36, min(140, round(42 * 1.45))),
+                text_color="#FFFFFF",
+                stroke_color="#000000",
+                stroke_width=8,
+                box_color=None,
+                y_ratio=0.72,
+            ),
+            "accent_color": hi,
+            "highlight_colors": (hi,),
+            "font_name": "Montserrat-Bold",
+            "words_per_page": 3,
+            "uppercase": False,
+            "keyword_highlight_mode": "priority_keyword",
+        }
+    )
+
+
 def list_legacy_caption_presets() -> list[dict[str, Any]]:
     """Return summary dicts for all 41 translated legacy caption presets."""
     return [preset.to_summary_dict() for preset in LEGACY_CAPTION_PRESETS.values()]
 
 
 __all__ = [
+    "COIN_FINANCIALS_PRIORITY_KEYWORDS",
     "DEFAULT_STYLE",
     "LEGACY_CAPTION_ALIASES",
     "LEGACY_CAPTION_PRESETS",
@@ -1292,4 +1407,5 @@ __all__ = [
     "resolve_bundled_font_path",
     "resolve_caption_style",
     "resolve_niche_caption_style",
+    "select_highlight_keyword_index",
 ]
