@@ -260,7 +260,7 @@ def detect_silence_gaps(
             segment_index=1,
             start_seconds=0.0,
             end_seconds=total_duration_s,
-            topic="full_audio",
+            topic="",
             energy_level="low",
             rms_dbfs=_window_rms_dbfs(samples, 0, len(samples)),
         )
@@ -442,7 +442,7 @@ def plan_segment_visuals(
             seg = segments[min(idx, len(segments) - 1)]
             cleaned_text = " ".join(seg.text.split())
             raw_topic = " ".join((seg.topic or "").split())
-            if re.fullmatch(r"section[_ ]+\d+", raw_topic, flags=re.IGNORECASE):
+            if re.fullmatch(r"(?:section[_ ]+\d+|full[_ ]+audio)", raw_topic, flags=re.IGNORECASE):
                 raw_topic = ""
             fallback_heading = raw_topic or (
                 cleaned_text if len(cleaned_text) <= 48 else " ".join(cleaned_text.split()[:6])
@@ -473,7 +473,7 @@ def plan_segment_visuals(
         vtype = visual_cycle[idx % len(visual_cycle)]
         cleaned_text = " ".join(seg.text.split())
         raw_topic = " ".join((seg.topic or "").split())
-        if re.fullmatch(r"section[_ ]+\d+", raw_topic, flags=re.IGNORECASE):
+        if re.fullmatch(r"(?:section[_ ]+\d+|full[_ ]+audio)", raw_topic, flags=re.IGNORECASE):
             raw_topic = ""
         heading = raw_topic or (cleaned_text if len(cleaned_text) <= 48 else " ".join(cleaned_text.split()[:6]))
         query = search_term(cleaned_text, heading) if (cleaned_text or heading) else ""

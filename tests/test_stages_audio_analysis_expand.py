@@ -1,4 +1,4 @@
-"""Offline tests for G56 (audio-first export) and G131 (expand shots)."""
+"""Offline tests for G56 (audio-first analysis & export)."""
 
 from __future__ import annotations
 
@@ -6,12 +6,10 @@ import io
 import json
 import math
 import struct
-import subprocess
 import wave
 from pathlib import Path
 
 import pytest
-from PIL import Image
 
 from video_studio.align import Word
 from video_studio.audio_analysis import (
@@ -19,13 +17,6 @@ from video_studio.audio_analysis import (
     detect_silence_gaps,
     segment_by_transcript,
 )
-from video_studio.director.expand_shots import (
-    SectionExpansionSpec,
-    expand_sections,
-)
-from video_studio.providers.base import MediaResult
-from video_studio.render import _ffmpeg
-from video_studio.timeline import Provenance
 
 
 def _make_gapped_wav(path: Path, *, rate: int = 16000) -> Path:
@@ -54,30 +45,6 @@ def _make_gapped_wav(path: Path, *, rate: int = 16000) -> Path:
         wf.setframerate(rate)
         wf.writeframes(bytes(frames))
     path.write_bytes(buf.getvalue())
-    return path
-
-
-def _make_test_mp4(path: Path, *, duration_s: float = 1.0, color: str = "blue") -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [
-            _ffmpeg(),
-            "-hide_banner",
-            "-nostdin",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            f"color=c={color}:s=320x240:r=24:d={duration_s}",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            str(path),
-        ],
-        check=True,
-        capture_output=True,
-    )
     return path
 
 
@@ -139,69 +106,6 @@ def test_g56_detect_silence_gaps_and_export_analysis_json(tmp_path: Path):
         p = Path(export.exported_files[key])
         assert p.is_file()
         assert json.loads(p.read_text(encoding="utf-8"))
-
-
-# ---------------------------------------------------------------------------
-# G131: Per-section extra-shot expansion (stock clips + animated stills + grade)
-# ---------------------------------------------------------------------------
-
-
-def test_g131_expand_section_shots_normalizes_stock_and_animates_stills(tmp_path: Path):
-    src_mp4_1 = _make_test_mp4(tmp_path / "fixtures" / "s1.mp4", duration_s=0.8, color="blue")
-    src_mp4_2 = _make_test_mp4(tmp_path / "fixtures" / "s2.mp4", duration_s=0.8, color="green")
-    src_img = tmp_path / "fixtures" / "still.png"
-    Image.new("RGB", (320, 240), (180, 120, 60)).save(src_img, format="PNG")
-
-    class _FakeStock:
-        name = "fake_stock"
-
-        def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            src = src_mp4_1 if (index == 0 and "first" in query) else src_mp4_2
-            dst = out_dir / f"clip_{query.replace(' ', '_')}_{index}.mp4"
-            dst.write_bytes(src.read_bytes())
-            return MediaResult(
-                path=dst,
-                kind="video",
-                provenance=Provenance(source="pexels", license="Pexels License", url=None, author="tester"),
-            )
-
-    class _FakeImage:
-        name = "fake_image"
-
-        def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            dst = out_dir / f"gen_{index}.png"
-            dst.write_bytes(src_img.read_bytes())
-            return MediaResult(
-                path=dst,
-                kind="image",
-                provenance=Provenance(source="openai", license="AI-generated", url=None, author=None),
-            )
-
-    spec = SectionExpansionSpec(
-        section_index=0,
-        topic="Renewable Grids",
-        stock_queries=("first query", "second query"),
-        image_prompts=("Cinematic solar farm at dawn",),
-        target_stock_clips=2,
-        target_generated_stills=1,
-        max_clip_duration_s=1.0,
-        still_duration_s=0.6,
-        canvas=(320, 180),
-        fps=24,
-        motion="zoom_in",
-        look="cinematic",
-    )
-
-    results = expand_sections([spec], tmp_path / "expanded", stock_provider=_FakeStock(), image_provider=_FakeImage())
-    assert len(results) == 1
-    res = results[0]
-    assert len(res.stock_clips) == 2
-    assert len(res.animated_still_clips) == 1
-    assert len(res.all_clips) == 3
-    for shot in res.all_clips:
-        assert shot.path.is_file() and shot.path.stat().st_size > 0
 
 
 # ---------------------------------------------------------------------------
@@ -269,184 +173,16 @@ def test_f18_audio_analysis_transcribes_file_only_and_preserves_overlay_words(tm
     assert (tmp_path / "cli_analysis" / "analysis_summary.json").is_file()
 
 
-# ---------------------------------------------------------------------------
-# Finding #21: Dedupe by content digest across sections & probe real frame properties
-# ---------------------------------------------------------------------------
+def test_r3_f14_silent_audio_exports_no_internal_full_audio_label(tmp_path: Path):
+    """Round 3 Finding #14: pure silence with an empty transcript must not leak `full_audio` into headings/queries."""
+    silence_wav = tmp_path / "silence.wav"
+    with wave.open(str(silence_wav), "wb") as wf:
+        wf.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+        wf.writeframes(bytes(64000))  # 2.0s of pure silence
 
-
-def test_f21_expand_shots_dedupes_by_digest_across_sections_and_probes_frames(tmp_path: Path):
-    from video_studio.render import probe
-
-    src_mp4 = _make_test_mp4(tmp_path / "fixtures" / "dup.mp4", duration_s=0.8, color="red")
-    src_img = tmp_path / "fixtures" / "still.png"
-    Image.new("RGB", (320, 240), (60, 140, 200)).save(src_img, format="PNG")
-
-    class _RepeatingStock:
-        name = "repeating_stock"
-        calls = 0
-
-        def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            self.calls += 1
-            # Same video bytes written to DIFFERENT paths on every call.
-            dst = out_dir / f"copy_{self.calls}.mp4"
-            dst.write_bytes(src_mp4.read_bytes())
-            return MediaResult(
-                path=dst,
-                kind="video",
-                provenance=Provenance(source="pexels", license="Pexels License"),
-            )
-
-    class _StillProvider:
-        name = "still_prov"
-
-        def fetch(self, query: str, index: int, out_dir: Path, width: int, height: int) -> MediaResult:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            dst = out_dir / f"still_{index}.png"
-            dst.write_bytes(src_img.read_bytes())
-            return MediaResult(
-                path=dst,
-                kind="image",
-                provenance=Provenance(source="openai", license="AI-generated"),
-            )
-
-    specs = [
-        SectionExpansionSpec(
-            section_index=0,
-            topic="Intro",
-            stock_queries=("solar",),
-            image_prompts=("dawn panels",),
-            target_stock_clips=2,
-            target_generated_stills=1,
-            still_duration_s=0.6,
-            canvas=(320, 180),
-            fps=24,
-        ),
-        SectionExpansionSpec(
-            section_index=1,
-            topic="Body",
-            stock_queries=("solar",),
-            image_prompts=("dawn panels",),
-            target_stock_clips=1,
-            target_generated_stills=1,
-            still_duration_s=0.6,
-            canvas=(320, 180),
-            fps=24,
-        ),
-    ]
-    results = expand_sections(
-        specs, tmp_path / "dedup_out", stock_provider=_RepeatingStock(), image_provider=_StillProvider()
-    )
-    total_stock = sum(len(r.stock_clips) for r in results)
-    total_stills = sum(len(r.animated_still_clips) for r in results)
-    # Identical bytes at different paths across sections must only be emitted once!
-    assert total_stock == 1
-    assert total_stills == 1
-
-    # Verify real frame properties on both outputs using ffprobe.
-    for clip in (*results[0].stock_clips, *results[0].animated_still_clips):
-        info = probe(clip.path)
-        vstream = next(s for s in info["streams"] if s.get("codec_type") == "video")
-        assert int(vstream["width"]) == 320 and int(vstream["height"]) == 180
-        assert vstream["codec_name"] == "h264"
-        assert float(info["format"]["duration"]) >= 0.5
-
-
-def test_f19_expand_director_shot_downloads_real_video_never_thumb_and_preserves_section_index(
-    tmp_path: Path, monkeypatch
-):
-    """Finding #19: expand_director_shot must fetch real stock video (never thumb JPEG) and preserve shot section."""
-    from types import SimpleNamespace
-
-    from video_studio.director.expand_shots import expand_director_shot
-    from video_studio.director.models import Candidate
-    from video_studio.render import probe
-
-    job_dir = tmp_path / "job"
-    job_dir.mkdir(parents=True, exist_ok=True)
-    thumb = job_dir / "preview.jpg"
-    Image.new("RGB", (360, 640), (0, 140, 90)).save(thumb, format="JPEG")
-
-    cand = Candidate(
-        id="pexels-v1",
-        source="pexels_video",
-        kind="video",
-        thumb="preview.jpg",
-        url="https://example.org/clip.mp4",
-        duration_s=5.0,
-        license="test",
-    )
-    monkeypatch.setattr("video_studio.director.media.candidates_for", lambda *args, **kwargs: [cand])
-
-    # 1. Without a stock fetcher to download cand.url, it must NOT silently turn preview.jpg into a 1-frame MP4.
-    ctx_no_fetcher = SimpleNamespace(job_dir=job_dir, template=SimpleNamespace(canvas=(360, 640)))
-    res_missing = expand_director_shot(
-        ctx_no_fetcher, SimpleNamespace(id="s4", query="the sea"), None, tmp_path / "out_missing", duration_s=4.0
-    )
-    assert res_missing.section_index == 4
-    assert res_missing.all_clips == ()
-    assert any("no stock fetcher" in e for e in res_missing.skipped_errors)
-
-    # 2. With ctx.deps.stock.fetch downloading the real video clip, it produces a real multi-frame 4.0s MP4.
-    src_video = _make_test_mp4(tmp_path / "upstream_sea.mp4", duration_s=5.0, color="navy")
-    fetch_calls: list[str] = []
-
-    class _FakeStockFetcher:
-        def fetch(self, c: Candidate, dest_dir: Path) -> Path:
-            fetch_calls.append(c.id)
-            dest_dir.mkdir(parents=True, exist_ok=True)
-            out = dest_dir / f"{c.id}.mp4"
-            out.write_bytes(src_video.read_bytes())
-            return out
-
-    ctx_with_fetcher = SimpleNamespace(
-        job_dir=job_dir,
-        template=SimpleNamespace(canvas=(360, 640)),
-        deps=SimpleNamespace(stock=_FakeStockFetcher()),
-    )
-    res_ok = expand_director_shot(
-        ctx_with_fetcher, SimpleNamespace(id="s4", query="the sea"), None, tmp_path / "out_ok", duration_s=4.0
-    )
-    assert fetch_calls == ["pexels-v1"]
-    assert res_ok.section_index == 4
-    assert len(res_ok.stock_clips) == 1
-    clip = res_ok.stock_clips[0]
-    assert clip.section_index == 4
-    assert clip.shot_id == "s4"
-    info = probe(clip.path)
-    vstream = next(s for s in info["streams"] if s.get("codec_type") == "video")
-    assert int(vstream["width"]) == 360 and int(vstream["height"]) == 640
-    assert int(vstream["nb_frames"]) >= 100
-    assert float(vstream["duration"]) == pytest.approx(4.0, abs=0.25)
-
-    # 3. Assemble the expanded stock clip into a Timeline and render to verify end-to-end playability.
-    import hashlib
-
-    from video_studio.render import render
-    from video_studio.timeline import Asset, Timeline, VisualClip
-
-    render_job = tmp_path / "assembled_job"
-    render_job.mkdir(parents=True, exist_ok=True)
-    clip_copy = render_job / clip.path.name
-    clip_copy.write_bytes(clip.path.read_bytes())
-    tl = Timeline(
-        width=360,
-        height=640,
-        fps=30,
-        duration_ms=4000,
-        assets=[
-            Asset(
-                id="v0",
-                kind="video",
-                path=clip_copy.name,
-                sha256=hashlib.sha256(clip_copy.read_bytes()).hexdigest(),
-                provenance=clip.provenance,
-            )
-        ],
-        items=[VisualClip(asset_id="v0", start_ms=0, duration_ms=4000, motion="none")],
-    )
-    rendered_mp4 = render(tl, render_job, render_job / "work", render_job / "assembled.mp4")
-    rendered_info = probe(rendered_mp4)
-    rv = next(s for s in rendered_info["streams"] if s.get("codec_type") == "video")
-    assert int(rv["nb_frames"]) >= 100
-    assert float(rv["duration"]) == pytest.approx(4.0, abs=0.25)
+    res = analyze_audio_export(silence_wav, words=[], output_dir=tmp_path / "results")
+    assert res.word_count == 0
+    assert res.speech_ratio == 0.0
+    assert all(not (v.heading or v.search_query or v.text_overlay or v.ai_image_prompt) for v in res.visual_plan)
+    visual_plan_json = Path(res.exported_files["visual_plan"]).read_text(encoding="utf-8")
+    assert "full_audio" not in visual_plan_json

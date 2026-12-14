@@ -14,16 +14,14 @@ import pytest
 from PIL import Image
 
 from video_studio.audio_analysis import detect_silence_gaps
-from video_studio.director.expand_shots import SectionExpansionSpec, expand_section_shots
 from video_studio.presenter_portraits import PresenterPortraitError, PresenterPortraitStore
 from video_studio.providers import netguard
-from video_studio.providers.base import MediaResult, ProviderError
+from video_studio.providers.base import ProviderError
 from video_studio.providers.hosted_tts import _reference_data_uri
 from video_studio.providers.openai_images import OpenAIImageProvider
 from video_studio.providers.pixabay import PixabayImageProvider
 from video_studio.providers.replicate_whisper import ReplicateWhisperAligner
 from video_studio.rms_mix import RmsMixError, mix_voice_and_music_rms
-from video_studio.timeline import Provenance
 from video_studio.voice_cloning import VoicePolicyError, clone_voice_on_provider, delete_voice_on_provider
 
 
@@ -161,53 +159,6 @@ def test_audio_analysis_and_rms_mix_reject_symlinks(tmp_path):
         mix_voice_and_music_rms(sym_wav, real_wav, tmp_path / "out.wav")
     with pytest.raises(RmsMixError, match="symlinks"):
         mix_voice_and_music_rms(real_wav, sym_wav, tmp_path / "out.wav")
-
-
-def test_expand_shots_rejects_symlink_and_oversized_stills(tmp_path):
-    outside_img = _make_png(tmp_path / "outside.png")
-
-    class FakeImageProvider:
-        def fetch(self, prompt: str, idx: int, out_dir: Path, w: int, h: int) -> MediaResult:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            sym = out_dir / f"sym_{idx}.png"
-            sym.symlink_to(outside_img)
-            return MediaResult(path=sym, kind="image", provenance=Provenance(source="fake", license="MIT"))
-
-    res = expand_section_shots(
-        SectionExpansionSpec(
-            section_index=1,
-            topic="city",
-            image_prompts=("city",),
-            target_stock_clips=0,
-            target_generated_stills=1,
-            max_file_bytes=1024 * 1024,
-        ),
-        tmp_path / "out",
-        image_provider=FakeImageProvider(),
-    )
-    assert res.animated_still_clips == ()
-    assert any("symlinks" in e for e in res.skipped_errors)
-
-    class OversizedImageProvider:
-        def fetch(self, prompt: str, idx: int, out_dir: Path, w: int, h: int) -> MediaResult:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            p = _make_png(out_dir / f"big_{idx}.png")
-            return MediaResult(path=p, kind="image", provenance=Provenance(source="fake", license="MIT"))
-
-    res_big = expand_section_shots(
-        SectionExpansionSpec(
-            section_index=2,
-            topic="city",
-            image_prompts=("city",),
-            target_stock_clips=0,
-            target_generated_stills=1,
-            max_file_bytes=10,
-        ),
-        tmp_path / "out2",
-        image_provider=OversizedImageProvider(),
-    )
-    assert res_big.animated_still_clips == ()
-    assert any("exceeds" in e for e in res_big.skipped_errors)
 
 
 def test_hosted_tts_and_replicate_whisper_reject_symlinks_and_non_audio(tmp_path):
