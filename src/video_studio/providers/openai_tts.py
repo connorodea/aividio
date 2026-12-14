@@ -25,7 +25,20 @@ SAMPLE_RATE = 24000
 MAX_AUDIO_BYTES = 32 * 1024 * 1024
 
 MODELS = frozenset({"tts-1", "tts-1-hd", "gpt-4o-mini-tts"})
-OPENAI_VOICES: tuple[str, ...] = (
+# Model-specific OpenAI voice catalogs (per OpenAI TTS API documentation).
+# `tts-1` and `tts-1-hd` support 9 voices; `gpt-4o-mini-tts` adds `ballad` and `verse`.
+CLASSIC_TTS_VOICES: tuple[str, ...] = (
+    "alloy",
+    "ash",
+    "coral",
+    "echo",
+    "fable",
+    "onyx",
+    "nova",
+    "sage",
+    "shimmer",
+)
+GPT4O_MINI_TTS_VOICES: tuple[str, ...] = (
     "alloy",
     "ash",
     "ballad",
@@ -38,11 +51,26 @@ OPENAI_VOICES: tuple[str, ...] = (
     "shimmer",
     "verse",
 )
-_CLASSIC_VOICES = frozenset(OPENAI_VOICES)
+OPENAI_VOICES: tuple[str, ...] = GPT4O_MINI_TTS_VOICES
+MODEL_VOICES: dict[str, tuple[str, ...]] = {
+    "tts-1": CLASSIC_TTS_VOICES,
+    "tts-1-hd": CLASSIC_TTS_VOICES,
+    "gpt-4o-mini-tts": GPT4O_MINI_TTS_VOICES,
+}
+
+
+def voices_for_model(model: str = DEFAULT_MODEL) -> tuple[str, ...]:
+    """Return the exact OpenAI TTS voice IDs supported by `model`."""
+    cleaned = (model or DEFAULT_MODEL).strip()
+    voices = MODEL_VOICES.get(cleaned)
+    if voices is None:
+        raise ProviderError(f"openai tts: unsupported model {model!r}", retryable=False)
+    return voices
 
 
 def list_openai_voices(*, model: str = DEFAULT_MODEL) -> list[dict[str, Any]]:
-    """Return the fixed catalog of OpenAI TTS voices."""
+    """Return the model-specific catalog of OpenAI TTS voices."""
+    allowed = voices_for_model(model)
     return [
         {
             "voice_id": voice,
@@ -51,7 +79,7 @@ def list_openai_voices(*, model: str = DEFAULT_MODEL) -> list[dict[str, Any]]:
             "model": model,
             "license": "Commercial API (OpenAI Audio Speech)",
         }
-        for voice in OPENAI_VOICES
+        for voice in allowed
     ]
 
 
@@ -98,9 +126,11 @@ class OpenAITTS:
             raise ProviderError("openai tts: VS_OPENAI_API_KEY is not set", retryable=False)
         if not isinstance(self.model, str) or self.model not in MODELS:
             raise ProviderError(f"openai tts: unsupported model {self.model!r}", retryable=False)
-        if not isinstance(self.voice, str) or self.voice not in _CLASSIC_VOICES:
+        allowed_voices = voices_for_model(self.model)
+        if not isinstance(self.voice, str) or self.voice not in allowed_voices:
             raise ProviderError(
-                f"openai tts: unsupported voice {self.voice!r}; choose one of {', '.join(OPENAI_VOICES)}",
+                f"openai tts: unsupported voice {self.voice!r} for model {self.model!r}; "
+                f"choose one of {', '.join(allowed_voices)}",
                 retryable=False,
             )
         if (

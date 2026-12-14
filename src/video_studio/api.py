@@ -979,7 +979,7 @@ def create_job(
             except LongformPlanRestrictionError as exc:
                 raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
     character_snapshot = _resolve_character(tenant_id, body) if body.character_id is not None else None
-    _check_voice(db, tenant_id, body.voice)
+    _check_voice(db, tenant_id, body.voice, speed=body.speed)
     style_snapshot = _resolve_job_visual_style_and_tier(db, tenant_id, body)
     if body.webhook_url is not None:
         from video_studio.webhooks import target_problem
@@ -1130,7 +1130,7 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
                 raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
     if body.character_id is not None:
         _resolve_character(tenant_id, body)
-    _check_voice(db, tenant_id, body.voice)
+    _check_voice(db, tenant_id, body.voice, speed=body.speed)
     _resolve_job_visual_style_and_tier(db, tenant_id, body)
     if body.webhook_url is not None:
         from video_studio.webhooks import target_problem
@@ -1768,25 +1768,35 @@ def _voice_problem(problem: str, voice: str | None) -> HTTPException:
     return _unprocessable("voice", problem)
 
 
-def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None) -> None:
+def _check_voice(db: Session, tenant_id: uuid.UUID, voice: str | None, *, speed: float | None = None) -> None:
     from video_studio import voice_cloning, voicebox
     from video_studio.providers.base import ProviderError
-    from video_studio.voices import check_choice
+    from video_studio.voices import check_choice, check_speed_for_provider
 
+    settings = get_settings()
     if voice is not None and voice.startswith(voice_cloning.CUSTOM_PREFIX):
         uid = voice_cloning.custom_voice_uuid(voice)
-        if uid is None or voice_cloning.get_owned_voice(db, tenant_id, uid) is None:
+        row = voice_cloning.get_owned_voice(db, tenant_id, uid) if uid is not None else None
+        if row is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "custom voice not found")
+        eff_provider, _ = voice_cloning.resolve_custom_voice_narration(row, settings)
+        speed_problem = check_speed_for_provider(eff_provider, speed)
+        if speed_problem:
+            raise _unprocessable("speed", speed_problem)
         return
     try:
         if voice is not None and voice.startswith(voicebox.PREFIX):
-            problem = voicebox.check_choice(get_settings(), db, tenant_id, voice)
+            problem = voicebox.check_choice(settings, db, tenant_id, voice)
         else:
-            problem = check_choice(get_settings(), voice)
+            problem = check_choice(settings, voice)
     except ProviderError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     if problem:
         raise _voice_problem(problem, voice)
+    if not (voice is not None and voice.startswith(voicebox.PREFIX)):
+        speed_problem = check_speed_for_provider(settings.tts_provider, speed)
+        if speed_problem:
+            raise _unprocessable("speed", speed_problem)
 
 
 @app.get("/v1/voices")
@@ -2294,7 +2304,7 @@ def create_batch(body: BatchCreate, tenant_id: TenantId, db: DbSession) -> Batch
     _require_storage()
     saved_presets = _apply_presets(db, tenant_id, body)
     template, tpl_obj = _resolve_template_obj(db, tenant_id, body.template)
-    _check_voice(db, tenant_id, body.voice)
+    _check_voice(db, tenant_id, body.voice, speed=body.speed)
     if body.caption_font is not None:
         from video_studio.caption_api import owned_font
 

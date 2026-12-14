@@ -464,3 +464,207 @@ def test_p0_cross_tenant_private_elevenlabs_voice_cannot_be_listed_or_used(clien
             budget=CostBudget(max_usd=1.0),
             cache_dir=tmp_path / "cache",
         )
+
+
+def test_r3_f7_openai_model_specific_voice_catalog_roundtrip(client, make_tenant, monkeypatch, tmp_path: Path):
+    """Round 3 Finding #7: one model-specific OpenAI catalog drives listing, job/channel validation, and synthesis."""
+    from video_studio.config import get_settings
+    from video_studio.providers.openai_tts import CLASSIC_TTS_VOICES, GPT4O_MINI_TTS_VOICES, OpenAITTS
+
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda *a, **kw: None)
+    wav_bytes = _make_wav(tmp_path / "oa.wav").read_bytes()
+
+    for model_name, expected_voices, disallowed in (
+        ("tts-1-hd", CLASSIC_TTS_VOICES, ("ballad", "verse")),
+        ("gpt-4o-mini-tts", GPT4O_MINI_TTS_VOICES, ()),
+    ):
+        cfg = get_settings().model_copy(
+            update={"tts_provider": "openai", "openai_api_key": "fixture", "openai_tts_model": model_name}
+        )
+        monkeypatch.setattr("video_studio.api.get_settings", lambda c=cfg: c)
+        monkeypatch.setattr("video_studio.channel_api.get_settings", lambda c=cfg: c)
+
+        _, list_hdr = make_tenant(f"oa-{model_name}-list")
+        listed = [v["id"] for v in client.get("/v1/voices", headers=list_hdr).json() if v.get("provider") == "openai"]
+        assert listed == [f"openai:{v}" for v in expected_voices]
+
+        with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, content=wav_bytes))) as http:
+            hdr = list_hdr
+            for i, vid in enumerate(listed):
+                if i > 0 and i % 6 == 0:
+                    _, hdr = make_tenant(f"oa-{model_name}-{i}")
+                jr = client.post("/v1/jobs", headers=hdr, json={"topic": f"Garden care {model_name} {i}", "voice": vid})
+                cr = client.post(
+                    "/v1/channels",
+                    headers=hdr,
+                    json={"name": f"Proj {model_name} {i}", "slug": f"proj-{model_name}-{i}", "config": {"voice": vid}},
+                )
+                assert jr.status_code == 202, f"{model_name} {vid}: {jr.text}"
+                assert cr.status_code == 201, f"{model_name} {vid}: {cr.text}"
+                out = OpenAITTS("fixture", voice=vid, model=model_name, client=http).synthesize(
+                    "Test", tmp_path / f"{model_name}_{i}.wav"
+                )
+                assert out.is_file()
+
+            _, bad_hdr = make_tenant(f"oa-{model_name}-bad")
+            for bad in disallowed:
+                bad_id = f"openai:{bad}"
+                assert bad_id not in listed
+                assert (
+                    client.post(
+                        "/v1/jobs", headers=bad_hdr, json={"topic": "Garden care bad", "voice": bad_id}
+                    ).status_code
+                    == 422
+                )
+                assert (
+                    client.post(
+                        "/v1/channels",
+                        headers=bad_hdr,
+                        json={"name": f"Bad {bad}", "slug": f"bad-{model_name}-{bad}", "config": {"voice": bad_id}},
+                    ).status_code
+                    == 422
+                )
+                with pytest.raises(ProviderError, match="unsupported voice"):
+                    OpenAITTS("fixture", voice=bad_id, model=model_name, client=http).synthesize(
+                        "Test", tmp_path / f"bad_{bad}.wav"
+                    )
+
+
+def test_r3_f8_replicate_whisper_compute_time_billing_cap_refusal_and_reconciliation(tmp_path: Path):
+    """Round 3 Finding #8: Replicate Whisper reserves enforceable L40S compute upper bound ($0.000975/s),
+    refuses unenforceable low caps before HTTP, keeps prediction ID, and reconciles `metrics.predict_time`."""
+    wav = _make_wav(tmp_path / "two.wav", duration_s=2.0)
+
+    # 1. Cap $0.002 cannot cover L40S compute upper bound ($0.0312 for 32s) -> refused with ZERO HTTP calls.
+    calls: list[str] = []
+
+    def handler_measured(req: httpx.Request) -> httpx.Response:
+        calls.append("POST")
+        return httpx.Response(
+            200,
+            json={
+                "id": "prediction-1",
+                "status": "succeeded",
+                "metrics": {"predict_time": 6.0},
+                "output": {"chunks": [{"text": "Hello", "timestamp": [0, 1]}]},
+            },
+        )
+
+    tight_cfg = Settings(_env_file=None, replicate_api_token="fixture", replicate_max_usd_per_job=0.002)
+    tight_budget = CostBudget(max_usd=0.002, provider="replicate", model="whisper")
+    with httpx.Client(transport=httpx.MockTransport(handler_measured)) as http:
+        with pytest.raises(ProviderError, match="budget cap exceeded"):
+            TranscribeTool(settings=tight_cfg, http_client=http, budget=tight_budget).run(
+                {"audio": wav}, {"backend": "replicate"}, tmp_path / "tight_out"
+            )
+    assert calls == []
+
+    # 2. Sufficient cap ($0.10): reserves upper bound, reconciles 6.0s compute -> $0.00585, preserves prediction-1.
+    ok_cfg = Settings(_env_file=None, replicate_api_token="fixture", replicate_max_usd_per_job=0.10)
+    ok_budget = CostBudget(max_usd=0.10, provider="replicate", model="whisper")
+    with httpx.Client(transport=httpx.MockTransport(handler_measured)) as http:
+        out = TranscribeTool(settings=ok_cfg, http_client=http, budget=ok_budget).run(
+            {"audio": wav}, {"backend": "replicate"}, tmp_path / "ok_out"
+        )
+    assert calls == ["POST"]
+    assert out.data["cost_estimate"]["unit"] == "compute_second"
+    assert out.data["cost_estimate"]["unit_price_usd"] == pytest.approx(0.000975)
+    assert out.data["cost_estimate"]["actual_usd"] == pytest.approx(0.00585)
+    assert out.data["cost_estimate"]["provider_request_id"] == "prediction-1"
+    assert ok_budget.confirmed_spent_usd == pytest.approx(0.00585)
+    assert ok_budget.spent_usd == pytest.approx(0.00585)
+    entries = list(ok_budget._mem_entries.values())
+    assert len(entries) == 1
+    assert entries[0].state == "settled"
+    assert entries[0].provider_request_id == "prediction-1"
+
+    # 3. Missing metrics.predict_time -> never settle audio-length guess; hold upper bound as uncertain with ID.
+    def handler_unmeasured(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "id": "prediction-2",
+                "status": "succeeded",
+                "output": {"chunks": [{"text": "Hello", "timestamp": [0, 1]}]},
+            },
+        )
+
+    unc_budget = CostBudget(max_usd=0.10, provider="replicate", model="whisper")
+    with httpx.Client(transport=httpx.MockTransport(handler_unmeasured)) as http:
+        out_unc = TranscribeTool(settings=ok_cfg, http_client=http, budget=unc_budget).run(
+            {"audio": wav}, {"backend": "replicate"}, tmp_path / "unc_out"
+        )
+    assert out_unc.data["cost_estimate"]["actual_usd"] is None
+    assert out_unc.data["cost_estimate"]["provider_request_id"] == "prediction-2"
+    assert unc_budget.confirmed_spent_usd == 0.0
+    assert unc_budget.reserved_usd == pytest.approx(32.0 * 0.000975)
+    unc_entries = list(unc_budget._mem_entries.values())
+    assert unc_entries[0].state == "uncertain"
+    assert unc_entries[0].actual_micros is None
+    assert unc_entries[0].provider_request_id == "prediction-2"
+
+
+def test_r3_f11_elevenlabs_speed_bounds_validated_before_queueing_and_transport(
+    client, make_tenant, monkeypatch, tmp_path: Path
+):
+    """Round 3 Finding #11: ElevenLabs accepts [0.7, 1.2] and refuses out-of-range speed locally before HTTP."""
+    from video_studio.config import get_settings
+    from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
+
+    sent_speeds: list[float] = []
+
+    def el_handler(req: httpx.Request) -> httpx.Response:
+        sent_speeds.append(json.loads(req.content)["voice_settings"]["speed"])
+        return httpx.Response(200, content=b"\x10\x00" * 2400)
+
+    # 1. Direct ElevenLabsTTS boundaries: 0.7 and 1.2 pass; 0.69, 1.21, 1.3 raise before transport.
+    with httpx.Client(transport=httpx.MockTransport(el_handler)) as http:
+        for ok_speed in (0.7, 1.2):
+            out = ElevenLabsTTS("fixture", voice_id="narrator", speed=ok_speed, client=http).synthesize(
+                "Test", tmp_path / f"ok_{ok_speed}.wav"
+            )
+            assert out.is_file()
+        for bad_speed in (0.69, 1.21, 1.3):
+            with pytest.raises(ProviderError, match="between 0.7 and 1.2"):
+                ElevenLabsTTS("fixture", voice_id="narrator", speed=bad_speed, client=http).synthesize(
+                    "Test", tmp_path / f"bad_{bad_speed}.wav"
+                )
+    assert sent_speeds == [0.7, 1.2]
+
+    # 2. API jobs, channels, and TTSTool reject speed=1.3 locally (422 / ToolInputError) and accept 0.7 / 1.2.
+    cfg = get_settings().model_copy(
+        update={
+            "tts_provider": "elevenlabs",
+            "elevenlabs_api_key": "fixture",
+            "elevenlabs_voice_id": "el_shared",
+        }
+    )
+    monkeypatch.setattr("video_studio.api.get_settings", lambda: cfg)
+    monkeypatch.setattr("video_studio.channel_api.get_settings", lambda: cfg)
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda *a, **kw: None)
+    _, hdr = make_tenant()
+
+    assert client.post("/v1/jobs", headers=hdr, json={"topic": "Speed ok low", "speed": 0.7}).status_code == 202
+    assert client.post("/v1/jobs", headers=hdr, json={"topic": "Speed ok high", "speed": 1.2}).status_code == 202
+    assert client.post("/v1/jobs", headers=hdr, json={"topic": "Speed too fast", "speed": 1.3}).status_code == 422
+
+    assert (
+        client.post(
+            "/v1/channels", headers=hdr, json={"name": "Ch OK", "slug": "ch-el-ok", "config": {"speed": 1.2}}
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/v1/channels", headers=hdr, json={"name": "Ch Fast", "slug": "ch-el-fast", "config": {"speed": 1.3}}
+        ).status_code
+        == 422
+    )
+
+    with httpx.Client(transport=httpx.MockTransport(el_handler)) as http:
+        tool = TTSTool(settings=cfg, http_client=http)
+        with pytest.raises(ToolInputError):
+            tool.run({}, {"text": "Hello", "provider": "elevenlabs", "speed": 1.3}, tmp_path / "tool_fast")
+        with pytest.raises(ToolInputError):
+            tool.run({}, {"text": "Hello", "provider": "auto", "speed": 1.3}, tmp_path / "tool_auto_fast")
+    assert sent_speeds == [0.7, 1.2]

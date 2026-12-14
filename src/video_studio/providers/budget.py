@@ -75,8 +75,9 @@ MODEL_PRICING: dict[str, dict[str, Any]] = {
     },
     "replicate:wan-video/wan-2.2-s2v": {"unit": "second", "unit_price_usd": 0.10},
     "replicate:vaibhavs10/incredibly-fast-whisper:c6433aab18b7318bbae316495f1a097fc067deef7d59dc2f33e45077ae5956c7": {
-        "unit": "second",
-        "unit_price_usd": 0.0005,
+        "unit": "compute_second",
+        "unit_price_usd": 0.000975,
+        "hardware": "nvidia-l40s",
     },
     "openai:dall-e-3": {
         "unit": "image",

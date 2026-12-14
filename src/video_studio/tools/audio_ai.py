@@ -1069,9 +1069,51 @@ class TranscribeTool(Tool):
                     ]
                 )
             model = params.get("model") or settings.replicate_whisper_model or DEFAULT_REPLICATE_WHISPER_MODEL
+            duration_ms = _probe_duration_ms(src_path)
+            duration_s = duration_ms / 1000.0 if duration_ms > 0 else None
+            probe_aligner = ReplicateWhisperAligner(settings.replicate_api_token or "test-key", model=model)
+            est_obj = probe_aligner.estimate_cost(duration_s)
+            if est_obj.estimated_usd is None or est_obj.unit_price_usd is None or est_obj.quantity is None:
+                raise ProviderError(
+                    f"transcribe: cannot bound L40S compute cost for Replicate model {model!r}; refusing unpriced upload",
+                    retryable=False,
+                )
+            upper_bound_usd = float(est_obj.estimated_usd)
+            upper_bound_compute_s = float(est_obj.quantity)
+            cost_estimate = {
+                **est_obj.to_dict(),
+                "upper_bound_usd": upper_bound_usd,
+                "upper_bound_compute_s": upper_bound_compute_s,
+            }
+            server_cap = float(settings.replicate_max_usd_per_job)
+            request_cap = float(params["max_cost_usd"]) if params.get("max_cost_usd") is not None else None
+            effective_cap = min(server_cap, request_cap) if request_cap is not None else server_cap
+            if self._budget is not None:
+                effective_cap = min(effective_cap, float(self._budget.max_usd))
+            if upper_bound_usd > effective_cap:
+                raise ProviderError(
+                    "transcribe: Replicate budget cap exceeded: Whisper L40S compute upper bound "
+                    f"(${upper_bound_usd:.6f} for {upper_bound_compute_s:g}s at ${est_obj.unit_price_usd:.6f}/s) "
+                    f"exceeds cap ${effective_cap:.6f}; refusing call because limit cannot be enforced",
+                    retryable=False,
+                )
+            budget = self._budget or CostBudget(max_usd=effective_cap, provider="replicate", model=model)
+            try:
+                reservation = budget.reserve(
+                    upper_bound_usd,
+                    what=f"transcribe:replicate:{model}",
+                    provider="replicate",
+                    model=model,
+                )
+            except BudgetCapExceeded as exc:
+                raise ProviderError(f"transcribe: Replicate budget cap exceeded: {exc}", retryable=False) from exc
+
             rep_client = (
                 ReplicateClient(
-                    settings.replicate_api_token or "test-key", client=self._http_client, poll_interval_s=0.0
+                    settings.replicate_api_token or "test-key",
+                    client=self._http_client,
+                    poll_interval_s=0.0,
+                    timeout_s=upper_bound_compute_s,
                 )
                 if self._http_client is not None
                 else None
@@ -1081,41 +1123,67 @@ class TranscribeTool(Tool):
                 model=model,
                 client=rep_client,
             )
-            duration_ms = _probe_duration_ms(src_path)
-            est_obj = aligner.estimate_cost(duration_ms / 1000.0 if duration_ms > 0 else None)
-            if est_obj.estimated_usd is None:
-                raise ProviderError(
-                    f"transcribe: cannot estimate cost for Replicate model {model!r}; refusing unpriced upload",
-                    retryable=False,
-                )
-            cost_estimate = est_obj.to_dict()
-            server_cap = float(settings.replicate_max_usd_per_job)
-            request_cap = float(params["max_cost_usd"]) if params.get("max_cost_usd") is not None else None
-            effective_cap = min(server_cap, request_cap) if request_cap is not None else server_cap
-            if est_obj.estimated_usd > effective_cap:
-                raise ProviderError(
-                    f"transcribe: Replicate budget cap exceeded (${est_obj.estimated_usd:.6f} > ${effective_cap:.6f})",
-                    retryable=False,
-                )
-            budget = self._budget or CostBudget(max_usd=effective_cap, provider="replicate", model=model)
+
+            def _record_prediction_id(pred: dict[str, Any]) -> None:
+                nonlocal reservation
+                pid = pred.get("id") if isinstance(pred, dict) else None
+                if isinstance(pid, str) and pid.strip():
+                    reservation = budget.record_request(reservation, pid.strip())
+
             try:
-                reservation = budget.reserve(
-                    est_obj.estimated_usd,
-                    what=f"transcribe:replicate:{model}",
-                    provider="replicate",
-                    model=model,
+                aligned_words = aligner.words(
+                    src_path,
+                    language=language,
+                    timeout_s=upper_bound_compute_s,
+                    on_prediction_created=_record_prediction_id,
                 )
-            except BudgetCapExceeded as exc:
-                raise ProviderError(f"transcribe: Replicate budget cap exceeded: {exc}", retryable=False) from exc
-            try:
-                aligned_words = aligner.words(src_path, language=language)
             except ProviderError as exc:
-                if not exc.retryable:
+                if not exc.retryable and not aligner.last_prediction_id:
                     budget.release(reservation, note=str(exc)[:100])
                 else:
-                    budget.mark_uncertain(reservation, note=str(exc)[:100])
+                    budget.mark_uncertain(
+                        reservation,
+                        note=str(exc)[:100],
+                        provider_request_id=aligner.last_prediction_id,
+                    )
                 raise
-            budget.settle(reservation, est_obj.estimated_usd)
+
+            pred_id = aligner.last_prediction_id
+            predict_time_s = aligner.last_predict_time_s
+            if predict_time_s is not None:
+                actual_usd = round(predict_time_s * float(est_obj.unit_price_usd), 6)
+                budget.settle(
+                    reservation,
+                    actual_usd,
+                    provider_request_id=pred_id,
+                    provider_meta={
+                        "predict_time_s": predict_time_s,
+                        "unit": "compute_second",
+                        "unit_price_usd": est_obj.unit_price_usd,
+                        "hardware": "nvidia-l40s",
+                        "cost_basis": "measured_predict_time",
+                    },
+                )
+                cost_estimate["actual_usd"] = actual_usd
+                cost_estimate["predict_time_s"] = predict_time_s
+                cost_estimate["cost_basis"] = "measured_predict_time"
+            else:
+                # Replicate did not return `metrics.predict_time`: never settle an audio-length guess as
+                # actual spend; keep the upper-bound reservation held fail-closed with the prediction ID.
+                budget.mark_uncertain(
+                    reservation,
+                    note="replicate prediction missing metrics.predict_time",
+                    provider_request_id=pred_id,
+                    provider_meta={
+                        "upper_bound_usd": upper_bound_usd,
+                        "upper_bound_compute_s": upper_bound_compute_s,
+                        "cost_basis": "estimated_upper_bound",
+                    },
+                )
+                cost_estimate["actual_usd"] = None
+                cost_estimate["cost_basis"] = "estimated_upper_bound"
+            if pred_id:
+                cost_estimate["provider_request_id"] = pred_id
             transcript = studio_transcript.Transcript(
                 words=tuple(eo.Word(w.text, w.start_ms, w.end_ms) for w in aligned_words),
                 language=aligner.language or language,
@@ -1300,6 +1368,14 @@ class TTSTool(Tool):
         )
         _validate_enum(params, "output_format", SPEECH_OUTPUT_FORMATS, errors)
         _validate_number(params, "speed", 0.5, 2.0, errors)
+        if params.get("provider") == "elevenlabs" and "speed" in params:
+            from video_studio.voices import check_speed_for_provider
+
+            raw_speed = params["speed"]
+            if isinstance(raw_speed, (int, float)) and not isinstance(raw_speed, bool):
+                sp_err = check_speed_for_provider("elevenlabs", float(raw_speed))
+                if sp_err:
+                    errors.append({"path": "params.speed", "message": sp_err})
 
         voice = params.get("voice")
         if voice is not None and (not isinstance(voice, str) or not voice.strip() or len(voice) > 128):
@@ -1364,12 +1440,16 @@ class TTSTool(Tool):
                 lang=kokoro_language_for(chosen_voice),
             )
 
-        if provider_name == "elevenlabs" and voice is not None:
-            from video_studio.voices import check_elevenlabs_voice_allowed
+        if provider_name == "elevenlabs":
+            from video_studio.voices import check_elevenlabs_voice_allowed, check_speed_for_provider
 
-            problem = check_elevenlabs_voice_allowed(settings, voice)
-            if problem is not None:
-                raise ProviderError(f"tts: {problem}", retryable=False)
+            speed_problem = check_speed_for_provider("elevenlabs", speed)
+            if speed_problem is not None:
+                raise ToolInputError([{"path": "params.speed", "message": speed_problem}])
+            if voice is not None:
+                problem = check_elevenlabs_voice_allowed(settings, voice)
+                if problem is not None:
+                    raise ProviderError(f"tts: {problem}", retryable=False)
 
         from video_studio.pipeline import build_tts_provider
 

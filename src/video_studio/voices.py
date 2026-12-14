@@ -106,8 +106,8 @@ VOICE_ID_PATTERN = (
     r"|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
     r"|fish:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
     r"|elevenlabs:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
-    r"|openai:(?:alloy|echo|fable|onyx|nova|shimmer)"
-    r"|(?:alloy|echo|fable|onyx|nova|shimmer)"
+    r"|openai:(?:alloy|ash|ballad|coral|echo|fable|onyx|nova|sage|shimmer|verse)"
+    r"|(?:alloy|ash|ballad|coral|echo|fable|onyx|nova|sage|shimmer|verse)"
     r"|(?:fal|replicate):[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
     r")$"
 )
@@ -256,13 +256,17 @@ def check_choice(settings: Settings, voice_id: str | None) -> str | None:
             return "invalid Fish Audio voice reference; expected fish:<reference_id>"
         return None
     if provider == "openai":
-        from video_studio.providers.openai_tts import OPENAI_VOICES
+        from video_studio.providers.openai_tts import voices_for_model
 
         if ":" in voice_id and not voice_id.startswith("openai:"):
             return "voice prefix does not match the server's openai TTS provider; use openai:<voice>"
         cleaned = voice_id.removeprefix("openai:")
-        if cleaned not in OPENAI_VOICES:
-            return f"unknown OpenAI voice; choose one of {', '.join(sorted(OPENAI_VOICES))}"
+        allowed = voices_for_model(settings.openai_tts_model)
+        if cleaned not in allowed:
+            return (
+                f"unknown OpenAI voice for model {settings.openai_tts_model!r}; "
+                f"choose one of {', '.join(sorted(allowed))}"
+            )
         return None
     if provider == "elevenlabs":
         return check_elevenlabs_voice_allowed(settings, voice_id)
@@ -276,6 +280,18 @@ def check_choice(settings: Settings, voice_id: str | None) -> str | None:
         return None
     # espeak / deepgram: mapping a named voice onto them would silently give the user a voice they did not pick.
     return f"voice needs the kokoro TTS provider; this server narrates with {provider}"
+
+
+def check_speed_for_provider(provider: str, speed: float | None) -> str | None:
+    """Validate `speed` against provider-specific limits before queueing or calling the provider."""
+    if speed is None:
+        return None
+    if provider == "elevenlabs":
+        from video_studio.providers.elevenlabs_tts import MAX_SPEED, MIN_SPEED
+
+        if not MIN_SPEED <= speed <= MAX_SPEED:
+            return f"ElevenLabs TTS supports speed between {MIN_SPEED} and {MAX_SPEED}"
+    return None
 
 
 _LOCKS: dict[str, threading.Lock] = {}

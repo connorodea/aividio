@@ -257,7 +257,9 @@ def test_g63_replicate_whisper_aligner_and_transcribe_tool(tmp_path: Path):
 
         assert [w.text for w in words] == ["Video", "Studio"]
         assert aligner.language == "en"
-        assert estimate.estimated_usd == pytest.approx(0.001)
+        assert estimate.unit == "compute_second"
+        assert estimate.unit_price_usd == pytest.approx(0.000975)
+        assert estimate.estimated_usd == pytest.approx(32.0 * 0.000975)
         assert estimate.provider == "replicate"
 
         settings = Settings(_env_file=None, replicate_api_token="rep-token")

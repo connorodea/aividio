@@ -106,24 +106,52 @@ def _lookup(authorized_user: dict) -> str:
 
 
 def _validate_channel_voice(db, tenant_id: uuid.UUID, config: channels.ChannelConfig | None) -> None:
-    if config is None or config.voice is None:
+    if config is None:
         return
     from video_studio import voice_cloning
-    from video_studio.voices import check_elevenlabs_voice_allowed
+    from video_studio.providers.openai_tts import OPENAI_VOICES, voices_for_model
+    from video_studio.voices import check_elevenlabs_voice_allowed, check_speed_for_provider
 
+    settings = get_settings()
     voice = config.voice
-    if voice.startswith(voice_cloning.CUSTOM_PREFIX):
-        uid = voice_cloning.custom_voice_uuid(voice)
-        if uid is None or voice_cloning.get_owned_voice(db, tenant_id, uid) is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "custom voice not found")
-        return
-    if voice.startswith("elevenlabs:"):
-        problem = check_elevenlabs_voice_allowed(get_settings(), voice)
-        if problem is not None:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                [{"type": "value_error", "loc": ["body", "config", "voice"], "msg": problem}],
-            )
+    eff_provider = settings.tts_provider
+    if voice is not None:
+        if voice.startswith(voice_cloning.CUSTOM_PREFIX):
+            uid = voice_cloning.custom_voice_uuid(voice)
+            row = voice_cloning.get_owned_voice(db, tenant_id, uid) if uid is not None else None
+            if row is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "custom voice not found")
+            eff_provider, _ = voice_cloning.resolve_custom_voice_narration(row, settings)
+        elif voice.startswith("elevenlabs:"):
+            problem = check_elevenlabs_voice_allowed(settings, voice)
+            if problem is not None:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    [{"type": "value_error", "loc": ["body", "config", "voice"], "msg": problem}],
+                )
+            eff_provider = "elevenlabs"
+        elif voice.startswith("openai:") or (settings.tts_provider == "openai" and voice in OPENAI_VOICES):
+            cleaned = voice.removeprefix("openai:")
+            allowed = voices_for_model(settings.openai_tts_model)
+            if cleaned not in allowed:
+                problem = (
+                    f"unknown OpenAI voice for model {settings.openai_tts_model!r}; "
+                    f"choose one of {', '.join(sorted(allowed))}"
+                )
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    [{"type": "value_error", "loc": ["body", "config", "voice"], "msg": problem}],
+                )
+            eff_provider = "openai"
+        elif voice.startswith("voicebox:"):
+            eff_provider = "voicebox"
+
+    speed_problem = check_speed_for_provider(eff_provider, config.speed)
+    if speed_problem is not None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            [{"type": "value_error", "loc": ["body", "config", "speed"], "msg": speed_problem}],
+        )
 
 
 @router.post("/v1/channels", status_code=status.HTTP_201_CREATED, response_model=ChannelOut)

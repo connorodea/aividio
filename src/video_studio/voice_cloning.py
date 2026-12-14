@@ -1408,13 +1408,18 @@ def synthesize_custom_voice_to_path(
                     "voice-studio: VS_ELEVENLABS_API_KEY is not configured for this cloned voice",
                     retryable=False,
                 )
-            from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
+            from video_studio.providers.elevenlabs_tts import MAX_SPEED, MIN_SPEED, ElevenLabsTTS
 
+            el_speed = (
+                float(speed)
+                if speed is not None
+                else max(MIN_SPEED, min(MAX_SPEED, effective_speed))
+            )
             el_tts = ElevenLabsTTS(
                 settings.elevenlabs_api_key,
                 voice_id=ext_voice_id,
                 model=settings.elevenlabs_tts_model,
-                speed=effective_speed,
+                speed=el_speed,
             )
             el_tts.synthesize(text, raw_wav)
             used_external_engine = True

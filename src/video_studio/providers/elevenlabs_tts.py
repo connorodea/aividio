@@ -25,6 +25,8 @@ API_BASE = "https://api.elevenlabs.io/v1"
 DEFAULT_MODEL = "eleven_multilingual_v2"
 SAMPLE_RATE = 24000
 MAX_AUDIO_BYTES = 32 * 1024 * 1024
+MIN_SPEED = 0.7
+MAX_SPEED = 1.2
 _VOICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,128}$")
 
 
@@ -152,7 +154,7 @@ class ElevenLabsTTS:
             ("stability", self.stability, 0.0, 1.0),
             ("similarity_boost", self.similarity_boost, 0.0, 1.0),
             ("style", self.style, 0.0, 1.0),
-            ("speed", self.speed, 0.5, 2.0),
+            ("speed", self.speed, MIN_SPEED, MAX_SPEED),
         ):
             if (
                 isinstance(val, bool)

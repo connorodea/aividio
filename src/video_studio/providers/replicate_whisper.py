@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
-from collections.abc import Mapping
+import math
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,21 @@ DEFAULT_REPLICATE_WHISPER_MODEL = (
 )
 APPROVED_REPLICATE_WHISPER_MODELS: frozenset[str] = frozenset({DEFAULT_REPLICATE_WHISPER_MODEL})
 MAX_AUDIO_INPUT_BYTES = 50 * 1024 * 1024
+# Replicate bills `vaibhavs10/incredibly-fast-whisper` by Nvidia L40S GPU compute time ($0.000975/s),
+# NOT audio duration. Because `POST /v1/predictions` uses `Prefer: wait=10` and cold starts cannot be
+# interrupted reliably below 30s, we reserve an enforceable compute-time upper bound and reconcile actual
+# `metrics.predict_time` after completion.
+MIN_COMPUTE_UPPER_BOUND_S = 30.0
+MAX_COMPUTE_UPPER_BOUND_S = 300.0
+
+
+def compute_upper_bound_seconds(audio_duration_s: float | None) -> float | None:
+    """Return an enforceable L40S GPU compute-time upper bound (seconds) for `audio_duration_s`, or None."""
+    if audio_duration_s is None or isinstance(audio_duration_s, bool):
+        return None
+    if not isinstance(audio_duration_s, (int, float)) or not math.isfinite(audio_duration_s) or audio_duration_s <= 0:
+        return None
+    return min(MAX_COMPUTE_UPPER_BOUND_S, max(MIN_COMPUTE_UPPER_BOUND_S, float(math.ceil(audio_duration_s)) + 30.0))
 
 _ISO_TO_WHISPER_LANGUAGE: dict[str, str] = {
     "en": "english",
@@ -175,6 +191,8 @@ class ReplicateWhisperAligner:
         self.batch_size = batch_size
         self._client = client
         self.language: str | None = None
+        self.last_prediction_id: str | None = None
+        self.last_predict_time_s: float | None = None
 
     def estimate_cost(
         self,
@@ -182,12 +200,13 @@ class ReplicateWhisperAligner:
         *,
         pricing_overrides: Mapping[str, dict[str, Any] | None] | None = None,
     ) -> CostEstimate:
-        """Estimate Replicate Whisper cost from canonical `MODEL_PRICING` keyed by exact pinned version."""
+        """Estimate worst-case Replicate Whisper L40S compute cost from `MODEL_PRICING` keyed by exact pinned version."""
+        upper_bound_s = compute_upper_bound_seconds(duration_s)
         return estimate_model_cost(
             "replicate",
             self.model,
-            quantity=duration_s,
-            expected_unit="second",
+            quantity=upper_bound_s,
+            expected_unit="compute_second",
             pricing_overrides=pricing_overrides,
         )
 
@@ -198,7 +217,11 @@ class ReplicateWhisperAligner:
         language: str | None = None,
         task: str = "transcribe",
         allowed_root: Path | None = None,
+        timeout_s: float | None = None,
+        on_prediction_created: Callable[[dict[str, Any]], None] | None = None,
     ) -> list[Word]:
+        self.last_prediction_id = None
+        self.last_predict_time_s = None
         try:
             path = require_regular_file(
                 audio_path,
@@ -233,10 +256,35 @@ class ReplicateWhisperAligner:
         if norm_lang:
             payload["language"] = norm_lang
 
+        def _on_created(pred: dict[str, Any]) -> None:
+            pid = pred.get("id") if isinstance(pred, dict) else None
+            if isinstance(pid, str) and pid.strip():
+                self.last_prediction_id = pid.strip()
+            if on_prediction_created is not None:
+                on_prediction_created(pred)
+
+        def _on_completed(pred: dict[str, Any]) -> None:
+            if not isinstance(pred, dict):
+                return
+            pid = pred.get("id")
+            if isinstance(pid, str) and pid.strip():
+                self.last_prediction_id = pid.strip()
+            metrics = pred.get("metrics")
+            if isinstance(metrics, dict):
+                pt = metrics.get("predict_time")
+                if isinstance(pt, (int, float)) and not isinstance(pt, bool) and math.isfinite(pt) and pt >= 0:
+                    self.last_predict_time_s = float(pt)
+
         owns = self._client is None
-        client = self._client or ReplicateClient(self._api_token)
+        effective_timeout = float(timeout_s) if (timeout_s is not None and timeout_s > 0) else MAX_COMPUTE_UPPER_BOUND_S
+        client = self._client or ReplicateClient(self._api_token, timeout_s=effective_timeout)
         try:
-            output = client.run(self.model, payload)
+            output = client.run(
+                self.model,
+                payload,
+                on_prediction_created=_on_created,
+                on_prediction_completed=_on_completed,
+            )
         finally:
             if owns:
                 client.close()
