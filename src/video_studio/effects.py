@@ -602,6 +602,32 @@ def has_audio(fx: Effects) -> bool:
     return bool(fx.sfx or fx.music)
 
 
+def _music_duration_ms(asset: EffectAsset, file_path: Path) -> int | None:
+    if asset.duration_ms is not None:
+        return asset.duration_ms
+    if not file_path.is_file() or file_path.is_symlink():
+        return None
+    try:
+        import wave
+
+        with wave.open(str(file_path), "rb") as wf:
+            rate = wf.getframerate()
+            if rate > 0:
+                return round(wf.getnframes() * 1000 / rate)
+    except Exception:
+        pass
+    try:
+        from video_studio.render import probe
+
+        info = probe(file_path)
+        dur = float((info.get("format") or {}).get("duration") or 0.0)
+        if dur > 0:
+            return round(dur * 1000)
+    except Exception:
+        pass
+    return None
+
+
 def audio_graph(
     tl: Timeline,
     fx: Effects,
@@ -632,9 +658,10 @@ def audio_graph(
     if music:
         path = str(_asset_file(fx, music.asset_id, root, fallback_root))
         music_asset = fx.asset(music.asset_id)
+        music_dur_ms = _music_duration_ms(music_asset, Path(path))
         loop_args = (
             ["-stream_loop", "-1"]
-            if music_asset.duration_ms is not None and music_asset.duration_ms < tl.duration_ms + music.offset_ms
+            if music_dur_ms is not None and music_dur_ms < tl.duration_ms + music.offset_ms
             else []
         )
         idx = first_input + graph.add_input(

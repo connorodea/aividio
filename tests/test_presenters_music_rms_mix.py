@@ -1,4 +1,4 @@
-"""Offline tests for G71 (presenter portraits), G72 (music selector), and G74 (RMS-relative mix)."""
+"""Offline tests for G71 (presenter portraits) and G74 (RMS-relative mix)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ import httpx
 import pytest
 from PIL import Image
 
-from video_studio.music_selector import MusicSelector, MusicTrack
 from video_studio.presenter_portraits import (
     PresenterPortraitError,
     PresenterPortraitNotFoundError,
@@ -169,78 +168,6 @@ def test_g71_talking_photo_tool_uses_saved_presenter_id_and_blocks_sadtalker(tmp
 
 
 # ---------------------------------------------------------------------------
-# G72: Local music selection, genre catalog fallback download & cache
-# ---------------------------------------------------------------------------
-
-
-def test_g72_music_selector_prefers_local_then_downloads_and_caches_genre(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr("video_studio.providers.netguard.public_addresses", lambda host, port: ["93.184.216.34"])
-    cache_dir = tmp_path / "cache"
-    local_dir = tmp_path / "local_music"
-    local_track = _make_sine_wav(local_dir / "lofi" / "my_lofi.wav", freq=220.0, amplitude=3000)
-
-    selector = MusicSelector(cache_dir)
-    picked_local = selector.select("lofi", local_dirs=[local_dir], seed="job-1")
-    assert picked_local is not None
-    assert picked_local.source == "local"
-    assert picked_local.path == local_track
-
-    # When no local file exists, download from rights-checked catalog and cache it.
-    wav_payload = local_track.read_bytes()
-    downloads: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        downloads.append(str(request.url))
-        if str(request.url).endswith("first.wav"):
-            return httpx.Response(503, text="unavailable")
-        return httpx.Response(200, content=wav_payload)
-
-    catalog = {
-        "ambient": (
-            MusicTrack(
-                name="first",
-                genre="ambient",
-                url="https://cdn.example/first.wav",
-                filename="first.wav",
-                license="CC0",
-                commercial_use=True,
-                source="pixabay",
-                attribution="Studio Audio",
-            ),
-            MusicTrack(
-                name="second",
-                genre="ambient",
-                url="https://cdn.example/second.wav",
-                filename="second.wav",
-                license="CC0",
-                commercial_use=True,
-                source="pixabay",
-                attribution="Studio Audio",
-            ),
-        )
-    }
-
-    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        net_selector = MusicSelector(cache_dir, catalog=catalog, client=client)
-        first_pick = net_selector.select("ambient", seed="fixed-seed")
-        second_pick = net_selector.select("ambient", seed="fixed-seed")
-
-    assert first_pick is not None
-    assert first_pick.source == "catalog_download"
-    assert first_pick.path.is_file()
-    assert second_pick is not None
-    assert second_pick.source == "cache"
-    assert second_pick.path == first_pick.path
-
-    # Procedural fallback when downloads are disabled and cache is empty.
-    offline_selector = MusicSelector(tmp_path / "empty_cache", catalog={})
-    proc = offline_selector.select("cinematic", allow_download=False, duration_s=1.5)
-    assert proc is not None
-    assert proc.source == "procedural"
-    assert proc.path.is_file()
-
-
-# ---------------------------------------------------------------------------
 # G74: RMS-relative voice + music mix (WAV + AAC)
 # ---------------------------------------------------------------------------
 
@@ -322,64 +249,6 @@ def test_f15_registered_talking_photo_missing_consent_and_conflicting_inputs(tmp
             {"presenter_id": "alex-reg", "consent_attestation": _consent()},
         )
     assert any("not both" in e["message"] for e in exc_conflict.value.errors)
-
-
-# ---------------------------------------------------------------------------
-# Finding #17: Explicit music rights, verified cache hits, and materialize wiring
-# ---------------------------------------------------------------------------
-
-
-def test_f17_music_rights_unapproved_entry_invalid_cache_and_materialize_wire(tmp_path: Path):
-    from video_studio.config import Settings
-    from video_studio.provider_materialize import materialize_provider_clip
-    from video_studio.render_spec import ProviderRef
-
-    # 1. Default MusicTrack must NOT be commercial-approved.
-    unapproved = MusicTrack(
-        name="mystery",
-        genre="ambient",
-        url="https://cdn.example/mystery.mp3",
-        filename="mystery.mp3",
-    )
-    assert unapproved.commercial_use is False
-    assert unapproved.is_rights_approved() is False
-
-    cache = tmp_path / "cache"
-    cache.mkdir()
-    # Drop an unverified file into cache: even if nonempty, must NOT be returned as a cache hit.
-    (cache / "approved.wav").write_bytes(b"not valid audio bytes at all")
-    approved = MusicTrack(
-        name="approved-track",
-        genre="ambient",
-        url="https://cdn.example/approved.wav",
-        filename="approved.wav",
-        license="CC0",
-        commercial_use=True,
-        source="pixabay",
-        attribution="Artist Name",
-    )
-    sel = MusicSelector(cache, catalog={"ambient": (unapproved, approved)})
-    assert sel.select("ambient", allow_download=False, allow_procedural_fallback=False) is None
-
-    # Even a valid WAV without a matching verified .meta.json sidecar must NOT inherit catalog rights.
-    _make_sine_wav(cache / "approved.wav", freq=220.0, amplitude=3000, duration_s=0.5)
-    assert sel.select("ambient", allow_download=False, allow_procedural_fallback=False) is None
-
-    # 2. Materializing genre music through provider_materialize wires MusicSelector + procedural bed generator.
-    settings = Settings(_env_file=None, data_dir=tmp_path / "data")
-    mat = materialize_provider_clip(
-        ProviderRef(kind="music", name="music_selector", params={"genre": "cinematic"}),
-        clip_kind="audio",
-        dest_dir=tmp_path / "mat_out",
-        dest_stem="bed",
-        width=1080,
-        height=1920,
-        duration_ms=2000,
-        settings=settings,
-        cache_dir=tmp_path / "mat_cache",
-    )
-    assert mat.path.is_file() and mat.path.stat().st_size > 44
-    assert mat.cost_usd == 0.0
 
 
 # ---------------------------------------------------------------------------

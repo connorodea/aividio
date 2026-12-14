@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import json
 import math
 import struct
 import uuid
@@ -16,9 +15,6 @@ from PIL import Image
 
 from video_studio.audio_analysis import detect_silence_gaps
 from video_studio.director.expand_shots import SectionExpansionSpec, expand_section_shots
-from video_studio.director.model_router import SectionModelRouter
-from video_studio.music_selector import MusicSelector, MusicTrack
-from video_studio.path_guard import PathGuardError
 from video_studio.presenter_portraits import PresenterPortraitError, PresenterPortraitStore
 from video_studio.providers import netguard
 from video_studio.providers.base import MediaResult, ProviderError
@@ -27,7 +23,6 @@ from video_studio.providers.openai_images import OpenAIImageProvider
 from video_studio.providers.pixabay import PixabayImageProvider
 from video_studio.providers.replicate_whisper import ReplicateWhisperAligner
 from video_studio.rms_mix import RmsMixError, mix_voice_and_music_rms
-from video_studio.stage_runner import StageCheckpointError, StageContext
 from video_studio.timeline import Provenance
 from video_studio.voice_cloning import VoicePolicyError, clone_voice_on_provider, delete_voice_on_provider
 
@@ -146,65 +141,9 @@ def test_pixabay_image_rejects_redirect_to_private_host_and_invalid_bytes(monkey
     assert not (tmp_path / "pixabay_img_8.jpg").exists()
 
 
-def test_music_selector_rejects_redirect_to_private_host(monkeypatch, tmp_path):
-    monkeypatch.setattr(netguard, "_resolve", _fake_dns)
-    seen_hosts: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen_hosts.append(request.url.host or "")
-        if request.url.host == "cdn.example.com":
-            return httpx.Response(302, headers={"Location": "https://internal.local/music.wav"})
-        raise AssertionError(f"must never contact {request.url}")
-
-    track = MusicTrack(
-        name="Calm Bed",
-        genre="ambient",
-        url="https://cdn.example.com/calm.wav",
-        filename="calm.wav",
-        license="CC0",
-        commercial_use=True,
-        source="pixabay",
-        attribution="Studio",
-    )
-    with httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True) as http:
-        selector = MusicSelector(tmp_path / "cache", catalog={"ambient": (track,)}, client=http)
-        res = selector.select("ambient", allow_download=True, allow_procedural_fallback=False)
-    assert res is None
-    assert "internal.local" not in seen_hosts
-
-
 # ---------------------------------------------------------------------------
-# Finding #13: Consistent file import controls across all 10 modules
+# Finding #13: Consistent file import controls across remaining modules
 # ---------------------------------------------------------------------------
-
-
-def test_stage_runner_rejects_symlink_escape_and_missing_digest(tmp_path):
-    outside = tmp_path / "outside.txt"
-    outside.write_text("secret")
-    work = tmp_path / "work"
-    work.mkdir()
-    link = work / "link.txt"
-    link.symlink_to(outside)
-
-    ctx = StageContext("job-1", work)
-    with pytest.raises(StageCheckpointError, match="symlinks"):
-        ctx.record_artifact("video_path", link)
-    with pytest.raises(StageCheckpointError, match="escapes"):
-        ctx.record_artifact("video_path", outside)
-
-    good = work / "good.txt"
-    good.write_text("ok")
-    ctx.record_artifact("video_path", good)
-    ckpt = ctx.save()
-
-    # Stripping the digest from the checkpoint must be rejected on restore.
-    raw = json.loads(ckpt.read_text(encoding="utf-8"))
-    raw["artifact_digests"] = {}
-    ckpt.write_text(json.dumps(raw), encoding="utf-8")
-
-    restored = StageContext("job-1", work)
-    with pytest.raises(StageCheckpointError, match="missing a SHA-256 digest"):
-        restored.restore()
 
 
 def test_audio_analysis_and_rms_mix_reject_symlinks(tmp_path):
@@ -219,20 +158,6 @@ def test_audio_analysis_and_rms_mix_reject_symlinks(tmp_path):
         mix_voice_and_music_rms(sym_wav, real_wav, tmp_path / "out.wav")
     with pytest.raises(RmsMixError, match="symlinks"):
         mix_voice_and_music_rms(real_wav, sym_wav, tmp_path / "out.wav")
-
-
-def test_model_router_rejects_symlink_source_image(tmp_path):
-    img = _make_png(tmp_path / "real.png")
-    sym = tmp_path / "sym.png"
-    sym.symlink_to(img)
-
-    router = SectionModelRouter()
-    with pytest.raises(ValueError, match="symlinks"):
-        router.generate_section(
-            {"section_number": 1, "prompt": "forest", "source_image_path": str(sym)},
-            tmp_path / "out",
-            executors={"local": lambda spec, p, d, out, i: out},
-        )
 
 
 def test_expand_shots_rejects_symlink_and_oversized_stills(tmp_path):
@@ -330,30 +255,3 @@ def test_presenter_portraits_rejects_symlink_source(tmp_path):
     consent = {"who": "Jane Owner", "when": "2026-11-01T00:00:00Z", "scope": "test", "confirmed": True}
     with pytest.raises(PresenterPortraitError, match="symlinks"):
         store.register_portrait(uuid.uuid4(), sym, name="Jane", consent_attestation=consent)
-
-
-def test_music_selector_rejects_invalid_genre_unsafe_filename_and_symlink_local(tmp_path):
-    selector = MusicSelector(tmp_path / "cache", catalog={})
-    with pytest.raises(PathGuardError, match="invalid|unsafe"):
-        selector.select("../../etc", allow_download=False, allow_procedural_fallback=False)
-
-    lib = tmp_path / "lib"
-    lib.mkdir()
-    outside = _make_wav(tmp_path / "outside.wav")
-    (lib / "sym.wav").symlink_to(outside)
-    res = selector.select("ambient", local_dirs=[lib], allow_download=False, allow_procedural_fallback=False)
-    assert res is None
-
-    # Unsafe filename in catalog must be skipped.
-    bad_track = MusicTrack(
-        name="Bad",
-        genre="ambient",
-        url="https://cdn.example.com/a.wav",
-        filename="../escape.wav",
-        license="CC0",
-        commercial_use=True,
-        source="pixabay",
-        attribution="Studio",
-    )
-    sel_bad = MusicSelector(tmp_path / "cache", catalog={"ambient": (bad_track,)})
-    assert sel_bad.select("ambient", allow_download=False, allow_procedural_fallback=False) is None

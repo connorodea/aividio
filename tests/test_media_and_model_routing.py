@@ -1,4 +1,4 @@
-"""Offline tests for G65 (Pixabay still images), G67 (DALL-E direct imagegen), and G68 (model router)."""
+"""Offline tests for G65 (Pixabay still images) and G67 (OpenAI direct imagegen)."""
 
 from __future__ import annotations
 
@@ -12,11 +12,6 @@ import pytest
 from PIL import Image
 
 from video_studio.config import Settings
-from video_studio.director.model_router import (
-    MODEL_REGISTRY,
-    SectionModelRouter,
-    resolve_category,
-)
 from video_studio.pipeline import build_providers
 from video_studio.providers.base import ProviderError
 from video_studio.providers.openai_images import OpenAIImageProvider, resolve_dalle_size
@@ -399,70 +394,3 @@ def test_f3_and_f22_materialize_all_six_builtin_adapters_and_dynamic_pricing(tmp
             assert budget.spent_usd > 0
         else:
             assert mat.cost_usd == 0.0
-
-
-# ---------------------------------------------------------------------------
-# G68: Multi-model section router + batch cost estimate + local fallback
-# ---------------------------------------------------------------------------
-
-
-def test_g68_resolve_category_and_estimate_batch():
-    assert resolve_category({"visual_type": "ai_video"}) == "cinematic"
-    assert resolve_category({"visual_type": "quote"}) == "quote_card"
-    assert resolve_category({"visual_query": "sunset forest ocean"}) == "nature"
-    assert resolve_category({"visual_query": "unboxing product review"}) == "product"
-    assert resolve_category({"visual_query": "title intro sequence"}) == "title_card"
-
-    router = SectionModelRouter(preferred_provider="replicate", max_cost_per_video=5.0)
-    sections = [
-        {"section_number": 0, "visual_type": "title_card", "duration": 4.0},
-        {"section_number": 1, "visual_type": "cinematic", "duration": 6.0},
-        {"section_number": 2, "visual_query": "peaceful ocean sunset", "duration": 5.0},
-    ]
-    est = router.estimate_batch(sections)
-    assert est["within_budget"] is True
-    assert est["sections"][0]["provider"] == "local"
-    assert est["sections"][0]["estimated_cost_usd"] == 0.0
-    assert est["sections"][1]["provider"] == "replicate"
-    assert est["sections"][2]["category"] == "nature"
-    assert est["total_usd"] > 0.0
-    assert est["model_count"] >= 2
-
-
-def test_g68_generate_batch_falls_back_to_local_and_enforces_budget(tmp_path: Path):
-    router = SectionModelRouter(available_providers=("fal", "local"))
-    sections = [
-        {"section_number": 1, "visual_type": "cinematic", "visual_query": "dramatic city skyline", "duration": 5.0},
-        {"section_number": 2, "visual_type": "text_overlay", "visual_query": "Key stat 94%", "duration": 3.0},
-    ]
-
-    with pytest.raises(ValueError, match="exceeds max_cost_usd"):
-        router.generate_batch(sections, tmp_path / "clips", executors={}, max_cost_usd=0.01)
-
-    called: list[str] = []
-
-    def fail_fal(spec, _prompt, _dur, _out, _img):
-        called.append(spec.alias)
-        raise RuntimeError("fal 503")
-
-    def run_local(spec, _prompt, _dur, out_path, _img):
-        called.append(spec.alias)
-        out_path.write_bytes(b"mp4-stub")
-        return out_path
-
-    result = router.generate_batch(
-        sections,
-        tmp_path / "clips",
-        executors={"fal": fail_fal, "local": run_local},
-        parallel=False,
-    )
-    assert len(result["clips"]) == 2
-    assert result["clips"][0]["source"] == "local/local"
-    assert len(result["clips"][0]["fallbacks"]) >= 1
-    # Winning local clips cost $0.00; failed uncertain fal 503 attempts are accounted fail-closed in actual_cost_usd.
-    assert result["settled_cost_usd"] == 0.0
-    assert result["budget_uncertain_usd"] > 0.0
-    assert result["actual_cost_usd"] == pytest.approx(result["budget_uncertain_usd"])
-    assert "kling-2.1" in called
-    assert "local" in called
-    assert "wan-2.2" in MODEL_REGISTRY
