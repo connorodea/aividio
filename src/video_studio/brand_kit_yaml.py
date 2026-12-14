@@ -19,6 +19,7 @@ import yaml
 from video_studio.brand_kit import (
     BrandClipInput,
     BrandColorsSpec,
+    BrandFontInput,
     BrandKit,
     BrandKitValidationError,
     LogoWatermarkInput,
@@ -29,6 +30,7 @@ from video_studio.brand_kit import (
     normalize_watermark_position,
     upsert_brand_kit,
 )
+from video_studio.timeline import Provenance
 
 
 @dataclass(frozen=True)
@@ -199,6 +201,39 @@ def validate_brand_kit_yaml(parsed: ParsedBrandKitYaml, *, base_dir: Path | None
     return issues
 
 
+def _resolve_brand_font_input(
+    font_name: str,
+    *,
+    base_dir: Path | None,
+    allow_local_assets: bool,
+) -> BrandFontInput | None:
+    cleaned = str(font_name or "").strip()
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if lower.endswith((".ttf", ".otf")) or "/" in cleaned or "\\" in cleaned:
+        if not allow_local_assets:
+            raise BrandKitValidationError("local filesystem font paths are not allowed in inline YAML imports")
+        font_p = _resolve_asset_path(cleaned, base_dir)
+        if not font_p.is_file():
+            return None
+        return BrandFontInput(
+            data=font_p,
+            filename=font_p.name,
+            provenance=Provenance(source="brand-kit-yaml", license="customer-owned"),
+        )
+    from video_studio.caption_presets import resolve_bundled_font_path
+
+    resolved = resolve_bundled_font_path(cleaned)
+    if not resolved.is_file():
+        return None
+    return BrandFontInput(
+        data=resolved,
+        filename=resolved.name,
+        provenance=Provenance(source="bundled-font", license="OFL-1.1"),
+    )
+
+
 def import_brand_kit_from_yaml(
     storage_root: Path,
     *,
@@ -209,6 +244,7 @@ def import_brand_kit_from_yaml(
     slug: str | None = None,
     is_default: bool = False,
     strict_assets: bool = False,
+    allow_local_assets: bool = True,
 ) -> BrandKit:
     """Import a YAML brand kit (or channel profile's brand block) into Studio's tenant BrandKitStore."""
     if isinstance(yaml_source, ParsedBrandKitYaml):
@@ -221,13 +257,25 @@ def import_brand_kit_from_yaml(
         if base_dir is None:
             base_dir = src_path.parent
 
+    if not allow_local_assets:
+        for label, raw in (
+            ("logo_path", parsed.logo_path),
+            ("watermark_path", parsed.watermark_path),
+            ("intro_video_path", parsed.intro_video_path),
+            ("outro_video_path", parsed.outro_video_path),
+        ):
+            if raw:
+                raise BrandKitValidationError(
+                    f"{label} local filesystem paths are not allowed in inline YAML imports; upload assets via API"
+                )
+
     if strict_assets:
         issues = validate_brand_kit_yaml(parsed, base_dir=base_dir)
         if issues:
             raise BrandKitValidationError("; ".join(issues))
 
     logo_in: LogoWatermarkInput | None = None
-    if parsed.logo_path:
+    if allow_local_assets and parsed.logo_path:
         logo_p = _resolve_asset_path(parsed.logo_path, base_dir)
         if logo_p.is_file():
             logo_in = LogoWatermarkInput(
@@ -239,7 +287,7 @@ def import_brand_kit_from_yaml(
             )
 
     watermark_in: LogoWatermarkInput | None = None
-    if parsed.watermark_path:
+    if allow_local_assets and parsed.watermark_path:
         wm_p = _resolve_asset_path(parsed.watermark_path, base_dir)
         if wm_p.is_file():
             watermark_in = LogoWatermarkInput(
@@ -251,16 +299,22 @@ def import_brand_kit_from_yaml(
             )
 
     intro_in: BrandClipInput | None = None
-    if parsed.intro_video_path:
+    if allow_local_assets and parsed.intro_video_path:
         intro_p = _resolve_asset_path(parsed.intro_video_path, base_dir)
         if intro_p.is_file():
             intro_in = BrandClipInput(data=intro_p, filename=intro_p.name)
 
     outro_in: BrandClipInput | None = None
-    if parsed.outro_video_path:
+    if allow_local_assets and parsed.outro_video_path:
         outro_p = _resolve_asset_path(parsed.outro_video_path, base_dir)
         if outro_p.is_file():
             outro_in = BrandClipInput(data=outro_p, filename=outro_p.name)
+
+    font_in = _resolve_brand_font_input(
+        parsed.caption_font or parsed.heading_font,
+        base_dir=base_dir,
+        allow_local_assets=allow_local_assets,
+    )
 
     return upsert_brand_kit(
         storage_root,
@@ -272,6 +326,7 @@ def import_brand_kit_from_yaml(
         watermark=watermark_in,
         lower_third=parsed.lower_third,
         colors=parsed.colors,
+        font=font_in,
         intro_clip=intro_in,
         outro_clip=outro_in,
     )

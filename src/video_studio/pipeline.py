@@ -1253,6 +1253,7 @@ def run_pipeline(
     job_id: object | None = None,
     library_media: dict | None = None,
     brand_kit_id: object | None = None,
+    lower_thirds: tuple[dict, ...] = (),
     speaker_tts_factory: Callable[[str, float], TTSProvider] | None = None,
     character_id: object | None = None,
     character_identity_hash: str | None = None,
@@ -1550,8 +1551,23 @@ def run_pipeline(
         if captions is not None:
             tl = with_caption_choice(tl, job_dir, captions)
         if brand_kit_id is not None and tenant_id is not None:
-            from video_studio.brand_kit import BrandKitError, apply_brand_kit_to_timeline, brand_kit_root
+            from video_studio.brand_kit import (
+                BrandKitError,
+                LowerThirdOverlay,
+                apply_brand_kit_to_timeline,
+                brand_kit_root,
+            )
 
+            lt_overlays = [
+                LowerThirdOverlay(
+                    text=str(item["text"]),
+                    subtitle=str(item.get("subtitle") or ""),
+                    start_ms=int(item.get("start_ms", 0)),
+                    duration_ms=int(item.get("duration_ms", 3000)),
+                )
+                for item in lower_thirds
+                if isinstance(item, dict) and item.get("text")
+            ]
             try:
                 tl = apply_brand_kit_to_timeline(
                     brand_kit_root(settings.data_dir),
@@ -1559,6 +1575,7 @@ def run_pipeline(
                     timeline=tl,
                     job_dir=job_dir,
                     kit_id=str(brand_kit_id),
+                    lower_third_overlays=lt_overlays,
                 )
             except BrandKitError as exc:
                 raise RenderError(str(exc)) from exc

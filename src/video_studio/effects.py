@@ -450,12 +450,20 @@ def video_graph(
         else:
             idx = first_input + graph.add_input("-stream_loop", "-1", "-i", path)
         chain = f"[{idx}:v]{norm},trim=end_frame={total},{retime}"
+        enable = ""
+        if o.start_ms is not None or o.duration_ms is not None:
+            s_sec = (o.start_ms or 0) / 1000.0
+            if o.duration_ms is not None:
+                e_sec = s_sec + o.duration_ms / 1000.0
+                enable = f":enable='between(t,{s_sec:.3f},{e_sec:.3f})'"
+            else:
+                enable = f":enable='gte(t,{s_sec:.3f})'"
         if o.blend == "alpha":
             f.append(f"{chain},format=gbrap,colorchannelmixer=aa={o.opacity:.3f}[ov{i}]")
-            f.append(f"[{cur}][ov{i}]overlay=format=gbrp:eof_action=pass[fxo{i}]")
+            f.append(f"[{cur}][ov{i}]overlay=format=gbrp:eof_action=pass{enable}[fxo{i}]")
         else:
             f.append(f"{chain},format=gbrp[ov{i}]")
-            f.append(f"[{cur}][ov{i}]blend=all_mode={o.blend}:all_opacity={o.opacity:.3f}[fxo{i}]")
+            f.append(f"[{cur}][ov{i}]blend=all_mode={o.blend}:all_opacity={o.opacity:.3f}{enable}[fxo{i}]")
         cur = f"fxo{i}"
     f.append(f"[{cur}]format=yuv420p[fxv]")
     return "fxv"

@@ -178,12 +178,14 @@ class TransitionFx(BaseModel):
 
 
 class OverlayFx(BaseModel):
-    """A texture (grain, dust, VHS noise, film frame) looped over the whole video."""
+    """A texture (grain, dust, VHS noise, film frame) or timed graphic (e.g. lower third) over the video."""
 
     asset_id: str
     blend: Blend
     opacity: float = Field(gt=0, le=1)
     still: bool = False
+    start_ms: int | None = Field(default=None, ge=0)
+    duration_ms: int | None = Field(default=None, gt=0)
 
 
 class SfxFx(BaseModel):

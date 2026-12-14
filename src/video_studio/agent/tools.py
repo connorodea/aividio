@@ -125,6 +125,11 @@ class CreateJob(_Params):
         default=None,
         description="'researched' runs fact-sheet citation and claim verification on any non-medical topic",
     )
+    lower_thirds: list[api.LowerThirdSpec] = Field(
+        default_factory=list,
+        max_length=20,
+        description="timed brand-kit lower-third nameplate overlays",
+    )
 
 
 class Nothing(_Params):

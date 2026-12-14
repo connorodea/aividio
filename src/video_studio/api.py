@@ -386,6 +386,15 @@ QualityTier = Annotated[
 ]
 
 
+class LowerThirdSpec(BaseModel):
+    """A timed brand-kit lower-third nameplate overlay placed on the generated video."""
+
+    text: str = Field(min_length=1, max_length=120)
+    subtitle: str = Field(default="", max_length=160)
+    start_ms: int = Field(default=0, ge=0)
+    duration_ms: int = Field(default=3000, ge=200, le=30000)
+
+
 class JobCreate(BaseModel):
     topic: str | None = Field(default=None, min_length=3, max_length=500)
     template: str = "bold"
@@ -444,6 +453,8 @@ class JobCreate(BaseModel):
     music_duck: bool | None = None
     # Researched script mode (VS-15-004): "researched" forces fact-sheet + citation checks on non-medical topics.
     research_mode: Literal["auto", "researched"] | None = None
+    # Timed lower-third nameplate overlays rendered when a brand kit is applied to the job.
+    lower_thirds: list[LowerThirdSpec] = Field(default_factory=list, max_length=20)
 
     @field_validator("webhook_url")
     @classmethod
@@ -1049,6 +1060,8 @@ def create_job(
             options["channel"] = channel
         if character_snapshot is not None:
             options["character"] = character_snapshot
+        if body.lower_thirds:
+            options["lower_thirds"] = [lt.model_dump(mode="json") for lt in body.lower_thirds]
         options.update(saved_presets)
         if template not in TEMPLATES:
             options["_custom_template"] = tpl_obj.model_dump(mode="json")

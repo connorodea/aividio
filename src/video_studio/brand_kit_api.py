@@ -76,6 +76,15 @@ class BrandKitCreate(BaseModel):
     lower_third: LowerThirdStyleIn | None = None
 
 
+class BrandKitYamlImportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    yaml: str = Field(min_length=1, max_length=65536)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    slug: str | None = Field(default=None, max_length=80)
+    is_default: bool = False
+
+
 class BrandKitPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -311,6 +320,37 @@ def create_brand_kit(body: BrandKitCreate, tenant_id: TenantId) -> BrandKitOut:
     except bk.BrandKitError as exc:
         raise _handle_bk_error(exc) from exc
     audit("brand_kit.created", kit_id=str(kit.kit_id), is_default=kit.is_default)
+    return _kit_out(kit)
+
+
+@router.post("/v1/brand-kits/import-yaml", status_code=status.HTTP_201_CREATED, response_model=BrandKitOut)
+def import_brand_kit_yaml(body: BrandKitYamlImportIn, tenant_id: TenantId) -> BrandKitOut:
+    """Import a brand kit from inline YAML (colors, fonts, lower-third defaults; upload binary assets via PUT)."""
+    import yaml as pyyaml
+
+    from video_studio.brand_kit_yaml import import_brand_kit_from_yaml
+
+    try:
+        loaded = pyyaml.safe_load(body.yaml)
+    except pyyaml.YAMLError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"invalid YAML: {exc}") from exc
+    if loaded is None:
+        loaded = {}
+    if not isinstance(loaded, dict):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "brand kit YAML root must be a mapping")
+    try:
+        kit = import_brand_kit_from_yaml(
+            _storage_root(),
+            tenant_id=tenant_id,
+            yaml_source=loaded,
+            name=body.name,
+            slug=body.slug,
+            is_default=body.is_default,
+            allow_local_assets=False,
+        )
+    except bk.BrandKitError as exc:
+        raise _handle_bk_error(exc) from exc
+    audit("brand_kit.imported_yaml", kit_id=str(kit.kit_id), is_default=kit.is_default)
     return _kit_out(kit)
 
 

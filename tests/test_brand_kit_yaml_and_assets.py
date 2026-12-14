@@ -259,6 +259,26 @@ def test_brand_kit_separate_logo_watermark_and_lower_third_render(tmp_path: Path
     assert meta["audio_codec"] == "aac"
     assert meta["duration_ms"] >= 1800
 
+    # Verify lower third appears ONLY during its requested [200ms, 1600ms] window
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+
+    def _gold_lt_pixels(at_s: float) -> int:
+        frame_png = tmp_path / f"lt_frame_{int(at_s * 1000)}.png"
+        subprocess.run(
+            [ffmpeg, "-hide_banner", "-y", "-ss", f"{at_s:.3f}", "-i", str(mp4_path), "-frames:v", "1", str(frame_png)],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        with Image.open(frame_png) as img:
+            band = img.convert("RGB").crop((0, 1400, 1080, 1920))
+            return sum(1 for r, g, b in band.getdata() if r > 200 and g > 170 and b < 120)
+
+    assert _gold_lt_pixels(0.067) == 0, "lower third must not appear before start_ms"
+    assert _gold_lt_pixels(0.800) > 300, "lower third must be visible during [start_ms, start_ms + duration_ms]"
+    assert _gold_lt_pixels(1.900) == 0, "lower third must disappear after start_ms + duration_ms"
+
     # Delete removes both logo and watermark blobs
     delete_brand_kit(storage, tenant_id=tenant_id, kit_id=kit.kit_id)
 
@@ -335,6 +355,8 @@ def test_brand_kit_yaml_parses_standalone_and_nested_channel_blocks(tmp_path: Pa
     )
     assert imported.logo is not None
     assert imported.watermark is not None
+    assert imported.font is not None
+    assert "montserrat" in imported.font.family.lower()
     assert BrandKitStore(storage).get(tenant_id=tenant_id, kit_id=imported.kit_id).slug == "studio-brand"
 
     # Path traversal rejected
@@ -452,3 +474,96 @@ def test_typed_channel_assets_upload_resolve_and_tenant_isolation(tmp_path: Path
     assert resolve_watermark(storage, tenant_id=tenant_b, name="channel_mark") is None
     with pytest.raises(MediaLibraryNotFoundError):
         get_media_item(storage, tenant_b, sfx_item.media_id)
+
+
+@pytest.mark.db
+def test_yaml_brand_kit_import_to_video_with_timed_lower_third(client, make_tenant, tmp_path: Path) -> None:
+    _, headers = make_tenant("yaml-to-video")
+    yaml_text = "\n".join(
+        [
+            "name: Studio YAML Kit",
+            "colors:",
+            "  text: '#FFFFFF'",
+            "  secondary: '#000000'",
+            "  accent: '#FFE14D'",
+            "  background: '#0A0A0AC0'",
+            "fonts:",
+            "  caption: Montserrat-Bold",
+            "lower_third_style:",
+            "  bg_color: '#0A0A0ACC'",
+            "  text_color: '#FFE14D'",
+            "  font: Montserrat-Bold",
+            "  font_size: 40",
+            "  position: bottom_left",
+            "  padding: 20",
+            "  margin_bottom: 80",
+        ]
+    )
+
+    # HTTP YAML import rejects local filesystem asset paths (SSRF/traversal safety)
+    r_bad = client.post(
+        "/v1/brand-kits/import-yaml",
+        headers=headers,
+        json={"yaml": "name: Bad\nlogo_path: /etc/passwd\n"},
+    )
+    assert r_bad.status_code == 422
+
+    r_imp = client.post(
+        "/v1/brand-kits/import-yaml",
+        headers=headers,
+        json={"yaml": yaml_text, "slug": "studio-yaml-kit", "is_default": True},
+    )
+    assert r_imp.status_code == 201, r_imp.text
+    kit_out = r_imp.json()
+    kit_id = kit_out["id"]
+    assert kit_out["font"] is not None
+    assert "montserrat" in kit_out["font"]["family"].lower()
+
+    # Submit a job referencing the YAML-imported kit + timed lower-third text
+    r_job = client.post(
+        "/v1/jobs",
+        headers=headers,
+        json={
+            "topic": "YAML brand kit lower third test",
+            "script": "Welcome to our studio demo today. Every frame looks crisp.",
+            "template": "bold",
+            "brand_kit_id": kit_id,
+            "lower_thirds": [
+                {"text": "Guest Speaker", "subtitle": "Founder", "start_ms": 500, "duration_ms": 1200},
+            ],
+        },
+    )
+    assert r_job.status_code == 202, r_job.text
+    job_id = r_job.json()["id"]
+    done = client.get(f"/v1/jobs/{job_id}", headers=headers).json()
+    assert done["status"] == "succeeded", done
+
+    files_resp = client.get(f"/v1/jobs/{job_id}/files", headers=headers).json()["files"]
+    tl = client.get(files_resp["timeline.json"].removeprefix("http://testserver")).json()
+    assert tl["caption_font"] is not None
+    assert "montserrat" in tl["caption_font"]["name"].lower()
+    lt_overlays = [ov for ov in (tl.get("effects") or {}).get("overlays", []) if ov.get("start_ms") is not None]
+    assert len(lt_overlays) == 1
+    assert lt_overlays[0]["start_ms"] == 500
+    assert lt_overlays[0]["duration_ms"] == 1200
+
+    mp4_path = tmp_path / "yaml_run.mp4"
+    mp4_path.write_bytes(client.get(files_resp["output.mp4"].removeprefix("http://testserver")).content)
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+
+    def _gold_pixels(at_s: float) -> int:
+        frame = tmp_path / f"yaml_f_{int(at_s * 1000)}.png"
+        subprocess.run(
+            [ffmpeg, "-hide_banner", "-y", "-ss", f"{at_s:.3f}", "-i", str(mp4_path), "-frames:v", "1", str(frame)],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        with Image.open(frame) as img:
+            band = img.convert("RGB").crop((0, 1400, 1080, 1920))
+            return sum(1 for r, g, b in band.getdata() if r > 200 and g > 170 and b < 120)
+
+    assert _gold_pixels(0.100) == 0
+    assert _gold_pixels(1.000) > 200
+    assert _gold_pixels(2.100) == 0

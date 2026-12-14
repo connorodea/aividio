@@ -1721,7 +1721,14 @@ def apply_brand_kit_to_timeline(
         if base.effects
         else []
     )
-    fx_overlays: list[OverlayFx] = list(base.effects.overlays) if base.effects else []
+    fx_overlays: list[OverlayFx] = (
+        [
+            o.model_copy(update={"start_ms": o.start_ms + intro_ms}) if o.start_ms is not None else o
+            for o in base.effects.overlays
+        ]
+        if base.effects
+        else []
+    )
     fx_sfx: list[SfxFx] = (
         [x.model_copy(update={"start_ms": x.start_ms + intro_ms}) for x in base.effects.sfx] if base.effects else []
     )
@@ -1847,6 +1854,8 @@ def apply_brand_kit_to_timeline(
                     blend="alpha",
                     opacity=1.0,
                     still=True,
+                    start_ms=intro_ms + lt.start_ms,
+                    duration_ms=lt.duration_ms,
                 )
             )
 
