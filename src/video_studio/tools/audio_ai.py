@@ -40,16 +40,9 @@ from video_studio.film_sfx import SFX_DEFAULT_DURATION_S, SFX_DEFAULT_PITCH_HZ, 
 from video_studio.pipeline import ESPEAK_BASE_WPM
 from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.providers.base import ProviderError, TTSProvider
-from video_studio.providers.deepgram_tts import DEFAULT_MODEL as DEEPGRAM_TTS_DEFAULT_MODEL
-from video_studio.providers.deepgram_tts import DeepgramTTS
-from video_studio.providers.elevenlabs_tts import ElevenLabsTTS
 from video_studio.providers.fal import FalClient
-from video_studio.providers.fish_audio_tts import MODELS as FISH_TTS_MODELS
-from video_studio.providers.fish_audio_tts import FishAudioTTS, resolve_fish_voice
-from video_studio.providers.hosted_tts import FalTTS, ReplicateTTS
 from video_studio.providers.kokoro_proc import KokoroProcessTTS
 from video_studio.providers.offline import EspeakTTS
-from video_studio.providers.openai_tts import OpenAITTS
 from video_studio.providers.replicate import ReplicateClient
 from video_studio.providers.replicate_whisper import (
     DEFAULT_REPLICATE_WHISPER_MODEL,
@@ -879,7 +872,9 @@ class TranscribeTool(Tool):
             errors.append({"path": "params.initial_prompt", "message": "must be a string up to 500 characters"})
 
         max_cost = params.get("max_cost_usd")
-        if max_cost is not None and (isinstance(max_cost, bool) or not isinstance(max_cost, (int, float)) or max_cost < 0):
+        if max_cost is not None and (
+            isinstance(max_cost, bool) or not isinstance(max_cost, (int, float)) or max_cost < 0
+        ):
             errors.append({"path": "params.max_cost_usd", "message": "must be a non-negative number"})
 
         if params.get("backend") == "replicate":
@@ -1341,7 +1336,16 @@ class TTSTool(Tool):
             if configured_ready.get(settings.tts_provider):
                 provider_name = settings.tts_provider
             else:
-                for candidate in ("deepgram", "fish_audio", "openai", "elevenlabs", "fal", "replicate", "kokoro", "espeak"):
+                for candidate in (
+                    "deepgram",
+                    "fish_audio",
+                    "openai",
+                    "elevenlabs",
+                    "fal",
+                    "replicate",
+                    "kokoro",
+                    "espeak",
+                ):
                     if configured_ready[candidate]:
                         provider_name = candidate
                         break

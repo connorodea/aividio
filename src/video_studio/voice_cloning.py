@@ -43,10 +43,10 @@ from sqlalchemy.orm import Session
 
 from video_studio import ingest, voicebox
 from video_studio.audio import SAMPLE_RATE, wav_duration_ms
-from video_studio.path_guard import PathGuardError, require_regular_file, require_safe_dir_under, require_safe_slug
 from video_studio.config import Settings
 from video_studio.db import CustomVoice
 from video_studio.dubbing import ConsentAttestation
+from video_studio.path_guard import PathGuardError, require_regular_file, require_safe_dir_under, require_safe_slug
 from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.providers.base import ProviderError
 from video_studio.render import _ffmpeg

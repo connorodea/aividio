@@ -315,7 +315,9 @@ def build_director_executors(
                 res = prov.fetch(prompt or "scene", 0, Path(scratch), w, h)
                 animate_still_ken_burns(res.path, out_path, duration_s=duration_s, canvas=canvas, fps=fps)
             est = prov.estimate_cost(f"{w}x{h}")
-            return ModelExecutionReceipt(path=out_path, actual_usd=float(est.estimated_usd or spec.estimate_cost(duration_s)))
+            return ModelExecutionReceipt(
+                path=out_path, actual_usd=float(est.estimated_usd or spec.estimate_cost(duration_s))
+            )
 
         executors["openai"] = _openai_executor
 

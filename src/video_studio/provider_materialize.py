@@ -189,7 +189,9 @@ def estimate_provider_cost_usd(
         if provider_kind == "tts":
             model = (ref.model or settings.replicate_tts_model).strip().lower()
             chars = max(1, len(ref.prompt or ""))
-            return estimate_model_cost("replicate", model, quantity=float(chars), expected_unit="character").estimated_usd
+            return estimate_model_cost(
+                "replicate", model, quantity=float(chars), expected_unit="character"
+            ).estimated_usd
     if name == "openrouter_image" and provider_kind == "image":
         return float(settings.openrouter_image_max_usd_per_image)
     if name == "fal":

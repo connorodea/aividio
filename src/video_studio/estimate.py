@@ -226,7 +226,8 @@ def _estimate_media(
                 provider="dalle",
                 estimated_usd=None,
                 max_usd=None,
-                reason=est.reason or f"no unit pricing configured for OpenAI image model {settings.openai_image_model!r}",
+                reason=est.reason
+                or f"no unit pricing configured for OpenAI image model {settings.openai_image_model!r}",
             )
         if scenes is None:
             return ComponentCostOut(

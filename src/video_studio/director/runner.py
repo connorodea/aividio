@@ -193,7 +193,7 @@ def resolve_director_job_type(
     *,
     upload_approved: bool = False,
 ) -> tuple[str | None, tuple[str, ...]]:
-    """Map a legacy or Studio `job_type` to Director's `(until_stage, director_stages)` while enforcing upload approval."""
+    """Map a legacy or Studio `job_type` to Director stages while enforcing upload approval."""
     from video_studio.stage_runner import StageApprovalError, resolve_job_type_plan
 
     plan = resolve_job_type_plan(job_type)

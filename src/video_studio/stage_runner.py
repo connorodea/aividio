@@ -15,10 +15,10 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-
-from video_studio.path_guard import PathGuardError, require_regular_file, require_safe_slug
 from pathlib import Path
 from typing import Any
+
+from video_studio.path_guard import PathGuardError, require_regular_file, require_safe_slug
 
 CHECKPOINT_FILENAME = "stage_checkpoint.json"
 
@@ -170,7 +170,9 @@ class StageContext:
     def record_artifact(self, key: str, path: Path) -> Path:
         try:
             safe_key = require_safe_slug(key, label="artifact key")
-            resolved = require_regular_file(path, allowed_root=self.work_dir, allow_empty=True, label=f"artifact {safe_key!r}")
+            resolved = require_regular_file(
+                path, allowed_root=self.work_dir, allow_empty=True, label=f"artifact {safe_key!r}"
+            )
         except PathGuardError as exc:
             raise StageCheckpointError(str(exc)) from exc
         rel = str(resolved.relative_to(Path(self.work_dir).resolve()))
@@ -218,9 +220,7 @@ class StageContext:
         """Load saved checkpoint progress, rejecting cross-job, cross-channel, or tampered files."""
         target = self.checkpoint_path()
         try:
-            checked_target = require_regular_file(
-                target, allowed_root=self.work_dir, label="stage checkpoint"
-            )
+            checked_target = require_regular_file(target, allowed_root=self.work_dir, label="stage checkpoint")
         except PathGuardError as exc:
             raise StageCheckpointError(f"no valid saved checkpoint found at {target}: {exc}") from exc
         try:
@@ -308,7 +308,8 @@ class StageRunner:
             )
         if stage_name == "upload" and plan is not None and plan.private_only and context.upload_privacy != "private":
             raise StageApprovalError(
-                f"job_type {plan.job_type!r} enforces private_only uploads (got upload_privacy={context.upload_privacy!r})"
+                f"job_type {plan.job_type!r} enforces private_only uploads "
+                f"(got upload_privacy={context.upload_privacy!r})"
             )
 
     def run_stage(
@@ -440,7 +441,7 @@ def build_studio_stage_handlers(
     *,
     uploader: StageHandler | None = None,
 ) -> dict[str, StageHandler]:
-    """Bind Video Studio's real script, narration, captions, music, media, timeline, render, thumbnail, and upload stages."""
+    """Bind Video Studio's real script, narration, captions, music, media, timeline, render, thumbnail, and upload."""
     from video_studio.audio import wav_duration_ms
     from video_studio.captions import cues_for_sentence, to_srt
     from video_studio.config import get_settings

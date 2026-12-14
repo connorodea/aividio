@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import array
 import json
+import logging
 import math
 import os
 import re
@@ -32,6 +33,7 @@ DEFAULT_MIN_SEGMENT_S = 10.0
 DEFAULT_PAUSE_THRESHOLD_S = 0.3
 DEFAULT_MAX_SEGMENT_S = 60.0
 _WINDOW_MS = 20
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -546,12 +548,10 @@ def analyze_audio_export(
                 min_s=min_silence_duration_s,
             )
             silence_gaps = [
-                SilenceGap(start_seconds=a / 1000.0, end_seconds=b / 1000.0, duration_seconds=(b - a) / 1000.0)
-                for a, b in ff_silences
-                if b > a
+                SilenceGap(start_seconds=a / 1000.0, end_seconds=b / 1000.0) for a, b in ff_silences if b > a
             ]
-        except Exception:  # noqa: BLE001
-            pass
+        except (RuntimeError, OSError, ValueError) as exc:
+            log.debug("ffmpeg silence fallback unavailable for %s: %s", src, exc)
 
     resolved_words: list[dict[str, Any]] = []
     if words is not None:

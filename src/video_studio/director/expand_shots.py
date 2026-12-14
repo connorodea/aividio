@@ -205,7 +205,9 @@ def animate_still_ken_burns(
         fps=max(12, min(60, fps)),
         duration_ms=max(500, int(round(dur * 1000))),
         assets=[Asset(id="img0", kind="image", path="still.png", sha256="0" * 64, provenance=dummy_prov)],
-        items=[VisualClip(asset_id="img0", start_ms=0, duration_ms=max(500, int(round(dur * 1000))), motion=valid_motion)],  # type: ignore[arg-type]
+        items=[
+            VisualClip(asset_id="img0", start_ms=0, duration_ms=max(500, int(round(dur * 1000))), motion=valid_motion)
+        ],  # type: ignore[arg-type]
     )
     clip = dummy_tl.items[0]
     assert isinstance(clip, VisualClip)
@@ -425,7 +427,9 @@ def expand_director_shot(
         if not full.is_absolute():
             full = Path(ctx.job_dir) / full
         try:
-            checked = require_regular_file(full, allowed_root=ctx.job_dir, max_bytes=DEFAULT_MAX_FILE_BYTES, label="director candidate")
+            checked = require_regular_file(
+                full, allowed_root=ctx.job_dir, max_bytes=DEFAULT_MAX_FILE_BYTES, label="director candidate"
+            )
         except PathGuardError as exc:
             errors.append(str(exc))
             continue

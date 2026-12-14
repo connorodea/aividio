@@ -529,7 +529,9 @@ def test_f12_stage_runner_real_stages_resume_and_upload_approval_refusal(tmp_pat
 
     # 4. Production CLI `production stages` executes real stage and refuses unapproved upload_only.
     monkeypatch.setattr("video_studio.config.get_settings", lambda: settings)
-    rc_ok = cli_main(["production", "stages", str(tmp_path / "cli_run"), "--job-type", "script_only", "--topic", "Stars"])
+    rc_ok = cli_main(
+        ["production", "stages", str(tmp_path / "cli_run"), "--job-type", "script_only", "--topic", "Stars"]
+    )
     assert rc_ok == 0
     assert (tmp_path / "cli_run" / "script.json").is_file()
     rc_denied = cli_main(["production", "stages", str(tmp_path / "cli_run"), "--job-type", "upload_only"])
@@ -562,7 +564,7 @@ def test_f18_audio_analysis_transcribes_file_only_and_preserves_overlay_words(tm
     ]
     monkeypatch.setattr(
         "video_studio.voiceover.whisper_transcribe",
-        lambda settings, duration_ms: (lambda path: mock_words),
+        lambda settings, duration_ms: lambda path: mock_words,
     )
 
     out_dir = tmp_path / "analysis_out"
@@ -645,7 +647,9 @@ def test_f21_expand_shots_dedupes_by_digest_across_sections_and_probes_frames(tm
             fps=24,
         ),
     ]
-    results = expand_sections(specs, tmp_path / "dedup_out", stock_provider=_RepeatingStock(), image_provider=_StillProvider())
+    results = expand_sections(
+        specs, tmp_path / "dedup_out", stock_provider=_RepeatingStock(), image_provider=_StillProvider()
+    )
     total_stock = sum(len(r.stock_clips) for r in results)
     total_stills = sum(len(r.animated_still_clips) for r in results)
     # Identical bytes at different paths across sections must only be emitted once!

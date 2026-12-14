@@ -244,7 +244,9 @@ class PresenterPortraitStore:
             raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} not found")
         img_name = data.get("image_filename")
         try:
-            safe_img_name = require_safe_filename(img_name, label="portrait image filename") if isinstance(img_name, str) else ""
+            safe_img_name = (
+                require_safe_filename(img_name, label="portrait image filename") if isinstance(img_name, str) else ""
+            )
         except PathGuardError as exc:
             raise PresenterPortraitNotFoundError(f"presenter portrait {portrait_id!r} is invalid") from exc
         if not safe_img_name:

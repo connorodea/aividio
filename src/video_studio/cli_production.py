@@ -170,7 +170,15 @@ def register(sub: argparse._SubParsersAction) -> None:
     stages.add_argument(
         "--job-type",
         default="script_only",
-        choices=("full_pipeline", "script_only", "tts_only", "video_only", "thumbnail_only", "upload_only", "clip_from_source"),
+        choices=(
+            "full_pipeline",
+            "script_only",
+            "tts_only",
+            "video_only",
+            "thumbnail_only",
+            "upload_only",
+            "clip_from_source",
+        ),
         help="Stage plan to run",
     )
     stages.add_argument("--stage", help="Execute one named stage instead of a full plan")
@@ -180,7 +188,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     stages.set_defaults(func=_run_stages)
     analyze = group.add_parser("analyze-audio", help="Transcribe and analyze an audio file into reviewable JSON plans")
     analyze.add_argument("audio_path", type=Path, help="Path to the input narration audio file")
-    analyze.add_argument("--output-dir", type=Path, help="Directory to write transcript.json, visual_plan.json, and analysis_summary.json")
+    analyze.add_argument(
+        "--output-dir",
+        type=Path,
+        help="Directory to write transcript.json, visual_plan.json, and analysis_summary.json",
+    )
     analyze.add_argument("--silence-threshold-db", type=float, default=-40.0, help="Silence threshold in dBFS")
     analyze.add_argument("--min-silence-s", type=float, default=0.5, help="Minimum silence gap duration in seconds")
     analyze.set_defaults(func=_run_analyze_audio)

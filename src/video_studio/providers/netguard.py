@@ -144,7 +144,9 @@ def download_public_https_bytes(
                         if not location:
                             raise ProviderError(f"{label}: redirect missing Location header", retryable=False)
                         if hop >= max_redirects:
-                            raise ProviderError(f"{label}: exceeded maximum redirects ({max_redirects})", retryable=False)
+                            raise ProviderError(
+                                f"{label}: exceeded maximum redirects ({max_redirects})", retryable=False
+                            )
                         next_url = urljoin(current, location)
                         require_public_https(next_url)
                         current = next_url

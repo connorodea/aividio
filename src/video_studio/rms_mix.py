@@ -231,10 +231,14 @@ def compute_relative_music_gain_db(
 
         voice_rms = 0.0
         if voice_src is not None:
-            vo_wav = _decode_to_pcm_wav(voice_src, scratch_dir / "voice.wav", sample_rate=sample_rate, channels=channels)
+            vo_wav = _decode_to_pcm_wav(
+                voice_src, scratch_dir / "voice.wav", sample_rate=sample_rate, channels=channels
+            )
             _vo_params, vo_samples = _read_pcm_16(vo_wav)
             if vo_samples:
-                voice_rms = measure_active_rms(vo_samples, silence_threshold=silence_threshold, max_samples=window_samples)
+                voice_rms = measure_active_rms(
+                    vo_samples, silence_threshold=silence_threshold, max_samples=window_samples
+                )
                 if voice_rms <= 0.0:
                     voice_rms = measure_rms(vo_samples, max_samples=window_samples)
 

@@ -97,7 +97,8 @@ def read_voices_file(path: Path) -> list[Voice]:
     return _CACHE[key]
 
 
-# Shared regex for API & channel voice identifiers across Kokoro, Voicebox, custom, Fish, OpenAI, ElevenLabs, fal, Replicate.
+# Shared regex for API & channel voice identifiers across Kokoro, Voicebox, custom, Fish, OpenAI,
+# ElevenLabs, fal, and Replicate.
 VOICE_ID_PATTERN = (
     r"^("
     r"[a-z][fm]_[a-z0-9]+"

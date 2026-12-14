@@ -226,7 +226,8 @@ def test_f4_unified_visual_selection_and_pricing_with_and_without_openai_key():
     est_stock = _estimate_media("topic", resolved_stock.used, scenes=3, settings=with_key)
     assert est_stock.provider == "stock" and est_stock.estimated_usd == 0.0 and est_stock.max_usd == 0.0
 
-    # 2. Without OpenAI key: explicit stock succeeds without key; explicit ai falls back to stock; default fails on build.
+    # 2. Without OpenAI key: explicit stock succeeds without key; explicit ai falls back to stock;
+    # default fails on build.
     cat_off = visuals_catalog(without_key)
     assert cat_off["options"][0]["available"] is False
 
@@ -341,17 +342,32 @@ def test_f3_and_f22_materialize_all_six_builtin_adapters_and_dynamic_pricing(tmp
 
     # Finding #22: estimates vary by length, image size, and model, and unknown returns None.
     short_tts = estimate_provider_cost_usd("tts", ProviderRef(kind="tts", name="openai", prompt="Hi"), settings)
-    long_tts = estimate_provider_cost_usd("tts", ProviderRef(kind="tts", name="openai", prompt="Hello " * 120), settings)
+    long_tts = estimate_provider_cost_usd(
+        "tts", ProviderRef(kind="tts", name="openai", prompt="Hello " * 120), settings
+    )
     assert short_tts is not None and long_tts is not None and long_tts > short_tts
 
-    sq_img = estimate_provider_cost_usd("image", ProviderRef(kind="image", name="dalle", prompt="x"), settings, width=1024, height=1024)
-    port_img = estimate_provider_cost_usd("image", ProviderRef(kind="image", name="dalle", prompt="x"), settings, width=1080, height=1920)
+    sq_img = estimate_provider_cost_usd(
+        "image", ProviderRef(kind="image", name="dalle", prompt="x"), settings, width=1024, height=1024
+    )
+    port_img = estimate_provider_cost_usd(
+        "image", ProviderRef(kind="image", name="dalle", prompt="x"), settings, width=1080, height=1920
+    )
     mini_img = estimate_provider_cost_usd(
-        "image", ProviderRef(kind="image", name="dalle", model="gpt-image-1-mini", prompt="x"), settings, width=1024, height=1024
+        "image",
+        ProviderRef(kind="image", name="dalle", model="gpt-image-1-mini", prompt="x"),
+        settings,
+        width=1024,
+        height=1024,
     )
     assert sq_img is not None and port_img is not None and mini_img is not None
     assert port_img > sq_img > mini_img
-    assert estimate_provider_cost_usd("tts", ProviderRef(kind="tts", name="openai", model="unknown-model", prompt="Hi"), settings) is None
+    assert (
+        estimate_provider_cost_usd(
+            "tts", ProviderRef(kind="tts", name="openai", model="unknown-model", prompt="Hi"), settings
+        )
+        is None
+    )
 
     # Finding #3: materialize all 6 previously unimplemented builtin adapters through CostBudget.
     cases = [

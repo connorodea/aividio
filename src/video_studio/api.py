@@ -56,6 +56,7 @@ from video_studio.storage import (
     verify,
 )
 from video_studio.telemetry import init_telemetry
+from video_studio.voices import VOICE_ID_PATTERN
 
 log = logging.getLogger(__name__)
 BILLING_REFUSED = "the billing provider could not complete this request; retry later"
@@ -349,8 +350,6 @@ def rotate_key(tenant_id: TenantId, key_id: uuid.UUID, request: Request, db: DbS
 
 # Resolved at creation time to the tenant's recommended template (GET /v1/recommendations).
 AUTO_TEMPLATE = "auto"
-
-from video_studio.voices import VOICE_ID_PATTERN
 
 # A voice id from GET /v1/voices: a Kokoro voice ("bf_emma"), provider voice ("fish:<ref>", "openai:nova",
 # "elevenlabs:<id>", "fal:<key>", "replicate:<key>"), a profile on the tenant's own Voicebox

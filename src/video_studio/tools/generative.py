@@ -1771,7 +1771,9 @@ class TalkingPhotoTool(_HostedToolMixin, Tool):
         for candidate_name in ("portrait.png", "portrait.jpg", "portrait.webp", "reference.png", "reference.jpg"):
             cand = cdir / candidate_name
             try:
-                return require_regular_file(cand, allowed_root=cdir, max_bytes=MAX_IMAGE_BYTES, label="character portrait")
+                return require_regular_file(
+                    cand, allowed_root=cdir, max_bytes=MAX_IMAGE_BYTES, label="character portrait"
+                )
             except PathGuardError:
                 continue
         return None
