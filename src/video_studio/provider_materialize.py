@@ -183,6 +183,21 @@ def _resolve_effective_ref_settings(
     return model, voice, speed, (params or None), effective_seed
 
 
+def _normalize_prompt(prompt: str | None) -> str:
+    """Normalize a provider prompt once so hashing, pricing, and dispatch all observe the exact same text."""
+    return (prompt or "").strip()
+
+
+def _normalize_ref(ref: ProviderRef) -> ProviderRef:
+    """Return a ProviderRef whose prompt is stripped once before hashing, pricing, and dispatch."""
+    if ref.prompt is None:
+        return ref
+    normalized = _normalize_prompt(ref.prompt)
+    if normalized == ref.prompt:
+        return ref
+    return ref.model_copy(update={"prompt": normalized})
+
+
 def compute_content_hash(
     ref: ProviderRef,
     *,
@@ -196,8 +211,9 @@ def compute_content_hash(
     settings: Settings | None = None,
 ) -> str:
     """Compute a tenant-scoped deterministic SHA-256 content hash for cache keying and budget idempotency."""
+    norm_ref = _normalize_ref(ref)
     eff_model, eff_voice, eff_speed, eff_params, eff_seed = _resolve_effective_ref_settings(
-        ref,
+        norm_ref,
         provider_kind=provider_kind,
         settings=settings,
         seed=seed,
@@ -207,9 +223,9 @@ def compute_content_hash(
         "tenant": str(tenant_id) if tenant_id is not None else "local",
         "clip_kind": clip_kind,
         "provider_kind": provider_kind,
-        "name": ref.name,
+        "name": norm_ref.name,
         "model": eff_model,
-        "prompt": ref.prompt,
+        "prompt": norm_ref.prompt,
         "voice": eff_voice,
         "speed": eff_speed,
         "params": eff_params,
@@ -255,8 +271,8 @@ def estimate_provider_cost_usd(
     if name == "fal" and provider_kind in ("image", "video"):
         return None
     if name == "deepgram" and provider_kind == "tts":
-        prompt_text = ref.prompt or ""
-        if not prompt_text.strip():
+        prompt_text = _normalize_prompt(ref.prompt)
+        if not prompt_text:
             return None
         chars = max(1, len(prompt_text))
         return round(max(0.001, chars * 0.000015), 6)
@@ -264,11 +280,11 @@ def estimate_provider_cost_usd(
         model = (ref.model or settings.fish_audio_tts_model).strip().lower()
         if model in ("s2.1-pro-free", "s3-pro-free"):
             return 0.0
-        prompt_text = ref.prompt or ""
-        if not prompt_text.strip():
+        prompt_text = _normalize_prompt(ref.prompt)
+        if not prompt_text:
             return None
-        chars = max(1, len(prompt_text))
-        return round(max(0.001, chars * 0.000015), 6)
+        utf8_bytes = max(1, len(prompt_text.encode("utf-8")))
+        return round(max(0.001, utf8_bytes * 0.000015), 6)
     # Unknown rate: never fabricate a fixed fallback dollar amount.
     return None
 
@@ -499,7 +515,7 @@ def _dispatch_builtin_provider(
 ) -> ProviderDispatchResult:
     """Dispatch to an existing adapter in ``video_studio.providers.*``."""
     name = ref.name
-    prompt = (ref.prompt or "").strip()
+    prompt = _normalize_prompt(ref.prompt)
 
     if provider_kind == "image":
         if name == "procedural":
@@ -759,6 +775,8 @@ def materialize_provider_clip(
     problem = validate_provider_ref(clip_kind, ref, allow_custom_providers=override is not None)
     if problem is not None:
         raise RenderError(problem)
+
+    ref = _normalize_ref(ref)
 
     content_hash = compute_content_hash(
         ref,
