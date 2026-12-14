@@ -37,12 +37,10 @@ from video_studio.audio import wav_duration_ms
 from video_studio.config import Settings
 from video_studio.diarize import supported_wav_labels
 from video_studio.film_sfx import SFX_DEFAULT_DURATION_S, SFX_DEFAULT_PITCH_HZ, SFX_PRESETS
-from video_studio.pipeline import ESPEAK_BASE_WPM
 from video_studio.proc import OutputLimitExceeded, run_bounded
 from video_studio.providers.base import ProviderError, TTSProvider
 from video_studio.providers.fal import FalClient
 from video_studio.providers.kokoro_proc import KokoroProcessTTS
-from video_studio.providers.offline import EspeakTTS
 from video_studio.providers.replicate import ReplicateClient
 from video_studio.providers.replicate_whisper import (
     DEFAULT_REPLICATE_WHISPER_MODEL,

@@ -67,6 +67,7 @@ def _normalize_whisper_language(language: str | None) -> str | None:
     base = cleaned.split("-", 1)[0]
     return _ISO_TO_WHISPER_LANGUAGE.get(base, cleaned)
 
+
 _MIME_BY_SUFFIX: dict[str, str] = {
     ".wav": "audio/wav",
     ".mp3": "audio/mpeg",

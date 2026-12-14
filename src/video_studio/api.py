@@ -1858,7 +1858,8 @@ def voice_preview(
             if match is not None and match.get("preview_available") is False:
                 raise HTTPException(
                     status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    "voice preview is not available for remote provider voices; check preview_available in GET /v1/voices",
+                    "voice preview is not available for remote provider voices; "
+                    "check preview_available in GET /v1/voices",
                 )
             raise HTTPException(status.HTTP_404_NOT_FOUND, "voice not found")
         path = preview(settings, voice)

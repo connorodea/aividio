@@ -607,7 +607,7 @@ def test_f2_f3_explicit_destination_consent_no_silent_external_send_and_strict_c
     )
     assert res_no_tok.status_code == 503
 
-    # 4. With token, Replicate clone succeeds and records actual engine/license; removing token or altering bytes fails clearly.
+    # 4. With token, Replicate clone succeeds and records engine/license; removing token or altering bytes fails.
     rep_cfg = base.model_copy(update={"replicate_api_token": "rep-secret"})
     monkeypatch.setattr("video_studio.voice_cloning_api.get_settings", lambda: rep_cfg)
     res_rep = client.post(

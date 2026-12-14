@@ -290,9 +290,7 @@ def build_consent_phrase(
     """
     cleaned_ext = (external_provider or "").strip().lower() or None
     if cleaned_ext is not None and cleaned_ext not in _EXTERNAL_PROVIDER_LABELS:
-        raise VoicePolicyError(
-            f"unsupported external_provider {external_provider!r}; use 'elevenlabs' or 'replicate'"
-        )
+        raise VoicePolicyError(f"unsupported external_provider {external_provider!r}; use 'elevenlabs' or 'replicate'")
     cleaned_name = " ".join((speaker_name or "").split())[:120]
     if cleaned_name:
         check_no_impersonation(cleaned_name, field="speaker_name")
@@ -354,7 +352,8 @@ def verify_consent_phrase_match(
         if cleaned_ext is not None:
             raise VoicePolicyError(
                 f"consent_phrase_id is not bound to external_provider={cleaned_ext!r}; "
-                f"request a destination-specific phrase from GET /v1/voice-studio/consent-phrase?external_provider={cleaned_ext}"
+                "request a destination-specific phrase from "
+                f"GET /v1/voice-studio/consent-phrase?external_provider={cleaned_ext}"
             )
         raise VoicePolicyError(
             "consent_phrase_id does not match this account's issued consent phrase; "

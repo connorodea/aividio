@@ -118,7 +118,7 @@ def test_f8_api_voices_list_and_job_voice_inheritance(client, make_tenant, monke
     _, owner = make_tenant()
     _, other = make_tenant()
 
-    # 1. Server configured for OpenAI exposes OpenAI voices with preview_available=False and validates job/channel voice.
+    # 1. Server configured for OpenAI exposes voices with preview_available=False and validates job/channel voice.
     oa_settings = Settings(_env_file=None, tts_provider="openai", openai_api_key="oa-key")
     monkeypatch.setattr("video_studio.api.get_settings", lambda: oa_settings)
 
@@ -142,7 +142,7 @@ def test_f8_api_voices_list_and_job_voice_inheritance(client, make_tenant, monke
     fallback_job = client.post("/v1/jobs", json={"topic": "How tides work"}, headers=owner)
     assert fallback_job.status_code == 202, fallback_job.text
 
-    # 2. Server configured for Fish Audio accepts channel inheritance with fish: voice without listing remote account voices.
+    # 2. Server configured for Fish Audio accepts channel inheritance with fish: voice without listing account voices.
     fish_settings = Settings(_env_file=None, tts_provider="fish_audio", fish_api_key="fish-key")
     monkeypatch.setattr("video_studio.api.get_settings", lambda: fish_settings)
     fish_voices = client.get("/v1/voices", headers=owner)
@@ -190,12 +190,16 @@ def test_f9_tts_tool_auto_and_director_default_voice(tmp_path: Path):
 
     # Finding #17: ElevenLabs key alone without VS_ELEVENLABS_VOICE_ID is NOT ready for auto selection;
     # explicit espeak voice and speed must be preserved.
-    el_no_voice = Settings(_env_file=None, tts_provider="elevenlabs", elevenlabs_api_key="fixture", elevenlabs_voice_id="")
+    el_no_voice = Settings(
+        _env_file=None, tts_provider="elevenlabs", elevenlabs_api_key="fixture", elevenlabs_voice_id=""
+    )
     el_tool = TTSTool(settings=el_no_voice)
     auto_name, _auto_prov = el_tool._build_provider("auto", voice=None, model=None, speed=1.0, settings=el_no_voice)
     assert auto_name != "elevenlabs"
 
-    espeak_name, espeak_prov = el_tool._build_provider("espeak", voice="en-gb", model=None, speed=1.2, settings=el_no_voice)
+    espeak_name, espeak_prov = el_tool._build_provider(
+        "espeak", voice="en-gb", model=None, speed=1.2, settings=el_no_voice
+    )
     assert espeak_name == "espeak"
     assert espeak_prov.voice == "en-gb"
     assert espeak_prov.wpm == round(172 * 1.2)
@@ -460,4 +464,3 @@ def test_p0_cross_tenant_private_elevenlabs_voice_cannot_be_listed_or_used(clien
             budget=CostBudget(max_usd=1.0),
             cache_dir=tmp_path / "cache",
         )
-
