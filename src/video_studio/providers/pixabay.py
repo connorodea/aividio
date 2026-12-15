@@ -258,10 +258,24 @@ class PixabayMediaProvider:
 
         results: list[dict[str, Any]] = []
         for hit in hits:
-            if not isinstance(hit, dict) or not isinstance(hit.get("id"), int):
+            if not isinstance(hit, dict) or isinstance(hit.get("id"), bool) or not isinstance(hit.get("id"), int):
                 continue
             download_url = hit.get("largeImageURL") or hit.get("webformatURL") or ""
             if not isinstance(download_url, str) or not download_url:
+                continue
+            raw_w = hit.get("imageWidth")
+            if raw_w is None:
+                raw_w = hit.get("webformatWidth")
+            raw_h = hit.get("imageHeight")
+            if raw_h is None:
+                raw_h = hit.get("webformatHeight")
+            if isinstance(raw_w, bool) or isinstance(raw_h, bool):
+                continue
+            try:
+                width_px, height_px = int(raw_w), int(raw_h)
+            except (OverflowError, TypeError, ValueError):
+                continue
+            if width_px <= 0 or height_px <= 0:
                 continue
             user = hit.get("user") if isinstance(hit.get("user"), str) and hit.get("user") else "Unknown"
             page_url = hit.get("pageURL") if isinstance(hit.get("pageURL"), str) else ""
@@ -271,8 +285,8 @@ class PixabayMediaProvider:
                     "source_id": hit["id"],
                     "url": page_url,
                     "download_url": download_url,
-                    "width": int(hit.get("imageWidth") or hit.get("webformatWidth") or 0),
-                    "height": int(hit.get("imageHeight") or hit.get("webformatHeight") or 0),
+                    "width": width_px,
+                    "height": height_px,
                     "source": "pixabay",
                     "author": user,
                     "attribution": f"Image by {user} on Pixabay",

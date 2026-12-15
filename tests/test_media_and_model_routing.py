@@ -94,6 +94,29 @@ def test_g65_pixabay_image_redacts_key_on_error():
     assert "secret-pix-key" not in str(exc.value)
 
 
+def test_r5_p2_8_pixabay_skips_malformed_dimensions_and_keeps_valid_hits():
+    """Round 5 P2 #8: malformed hit dimensions must be skipped per hit rather than discarding valid photos."""
+
+    def respond(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "hits": [
+                    {"id": 1, "imageWidth": "unknown", "imageHeight": 512, "largeImageURL": "https://example.org/1.png"},
+                    {"id": 3, "imageWidth": 0, "imageHeight": 512, "largeImageURL": "https://example.org/3.png"},
+                    {"id": 4, "imageWidth": True, "imageHeight": 512, "largeImageURL": "https://example.org/4.png"},
+                    {"id": 2, "imageWidth": 512, "imageHeight": 512, "largeImageURL": "https://example.org/2.png"},
+                ]
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        provider = PixabayMediaProvider("fixture", client=client)
+        hits = provider.search_images("coastal")
+    assert [item["id"] for item in hits] == ["2"]
+    assert hits[0]["width"] == 512 and hits[0]["height"] == 512
+
+
 def test_g65_materialize_pixabay_image_through_cost_budget(tmp_path: Path, monkeypatch):
     from video_studio.provider_materialize import materialize_provider_clip
     from video_studio.providers.budget import CostBudget

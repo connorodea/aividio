@@ -120,8 +120,9 @@ def _format_http_error(exc: httpx.HTTPError, redact: Callable[[str], str] | None
     return redact(msg) if redact is not None else msg
 
 
-def download_public_https_bytes(
+def download_public_https_to_file(
     url: str,
+    dest: Path,
     *,
     max_bytes: int,
     client: httpx.Client | None = None,
@@ -129,8 +130,14 @@ def download_public_https_bytes(
     timeout: httpx.Timeout | None = None,
     label: str = "download",
     redact: Callable[[str], str] | None = None,
-) -> bytes:
-    """Bounded HTTPS downloader that validates every initial and redirect destination via `require_public_https`."""
+    validator: Callable[[Path], None] | None = None,
+) -> Path:
+    """Stream `url` directly to a temporary file with per-hop SSRF validation, verify via `validator`,
+    and atomically promote to `dest` without buffering the full payload in memory."""
+    target = Path(dest)
+    if target.is_symlink():
+        raise ProviderError(f"{label}: target path must not be a symlink", retryable=False)
+    target.parent.mkdir(parents=True, exist_ok=True)
     current = url
     owns_client = client is None
     http = client or httpx.Client(timeout=timeout or httpx.Timeout(60.0, connect=10.0), follow_redirects=False)
@@ -157,56 +164,31 @@ def download_public_https_bytes(
                     declared = response.headers.get("content-length", "")
                     if declared.isascii() and declared.isdecimal() and int(declared) > max_bytes:
                         raise ProviderError(f"{label}: exceeds {max_bytes} bytes", retryable=False)
-                    buf = bytearray()
-                    for chunk in response.iter_bytes():
-                        buf.extend(chunk)
-                        if len(buf) > max_bytes:
-                            raise ProviderError(f"{label}: exceeds {max_bytes} bytes", retryable=False)
-                    if not buf:
-                        raise ProviderError(f"{label}: empty download response", retryable=False)
-                    return bytes(buf)
+                    fd, tmp_name = tempfile.mkstemp(
+                        prefix=f".{target.stem}-", suffix=target.suffix or ".tmp", dir=target.parent
+                    )
+                    tmp = Path(tmp_name)
+                    try:
+                        written = 0
+                        with os.fdopen(fd, "wb") as fh:
+                            for chunk in response.iter_bytes():
+                                if not chunk:
+                                    continue
+                                written += len(chunk)
+                                if written > max_bytes:
+                                    raise ProviderError(f"{label}: exceeds {max_bytes} bytes", retryable=False)
+                                fh.write(chunk)
+                        if written == 0:
+                            raise ProviderError(f"{label}: empty download response", retryable=False)
+                        if validator is not None:
+                            validator(tmp)
+                        os.replace(tmp, target)
+                        return target
+                    finally:
+                        tmp.unlink(missing_ok=True)
             except httpx.HTTPError as exc:
                 raise ProviderError(f"{label} failed: {_format_http_error(exc, redact)}", retryable=True) from exc
         raise ProviderError(f"{label}: exceeded maximum redirects ({max_redirects})", retryable=False)
     finally:
         if owns_client:
             http.close()
-
-
-def download_public_https_to_file(
-    url: str,
-    dest: Path,
-    *,
-    max_bytes: int,
-    client: httpx.Client | None = None,
-    max_redirects: int = DEFAULT_MAX_REDIRECTS,
-    timeout: httpx.Timeout | None = None,
-    label: str = "download",
-    redact: Callable[[str], str] | None = None,
-    validator: Callable[[Path], None] | None = None,
-) -> Path:
-    """Download `url` with per-hop SSRF validation, verify content via `validator`, and atomically promote to `dest`."""
-    target = Path(dest)
-    if target.is_symlink():
-        raise ProviderError(f"{label}: target path must not be a symlink", retryable=False)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    raw = download_public_https_bytes(
-        url,
-        max_bytes=max_bytes,
-        client=client,
-        max_redirects=max_redirects,
-        timeout=timeout,
-        label=label,
-        redact=redact,
-    )
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.stem}-", suffix=target.suffix or ".tmp", dir=target.parent)
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(raw)
-        if validator is not None:
-            validator(tmp)
-        os.replace(tmp, target)
-        return target
-    finally:
-        tmp.unlink(missing_ok=True)

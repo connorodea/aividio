@@ -176,3 +176,61 @@ def test_f12_path_guard_unrooted_parent_symlink_and_portrait_manifest_symlink(tm
     with pytest.raises(PresenterPortraitNotFoundError):
         store.get_portrait(tid, "jane-1")
     assert store.list_portraits(tid) == []
+
+
+def test_r5_p2_9_download_public_https_to_file_streams_chunks_without_full_buffering(monkeypatch, tmp_path):
+    """Round 5 P2 #9: file downloads stream chunks straight to a temp file, never calling the in-memory
+    bytes helper, and abort mid-stream when max_bytes is exceeded."""
+    monkeypatch.setattr(netguard, "_resolve", _fake_dns)
+
+    chunks_read = 0
+
+    class _ChunkedStream(httpx.SyncByteStream):
+        def __init__(self, chunks: list[bytes]) -> None:
+            self._chunks = chunks
+
+        def __iter__(self):
+            nonlocal chunks_read
+            for chunk in self._chunks:
+                chunks_read += 1
+                yield chunk
+
+    payload_chunks = [b"chunk-1-", b"chunk-2-", b"chunk-3"]
+
+    def ok_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_ChunkedStream(payload_chunks))
+
+    out_ok = tmp_path / "video.mp4"
+    with httpx.Client(transport=httpx.MockTransport(ok_handler)) as http:
+        res = netguard.download_public_https_to_file(
+            "https://cdn.example.com/video.mp4",
+            out_ok,
+            max_bytes=1024,
+            client=http,
+            label="chunked test",
+        )
+    assert res == out_ok
+    assert out_ok.read_bytes() == b"".join(payload_chunks)
+    assert chunks_read == 3
+
+    # Oversized stream aborts mid-stream without consuming trailing chunks or leaving a partial file.
+    chunks_read = 0
+    oversized = [b"a" * 6, b"b" * 6, b"c" * 6, b"d" * 6]
+
+    def big_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_ChunkedStream(oversized))
+
+    out_big = tmp_path / "too_big.mp4"
+    with httpx.Client(transport=httpx.MockTransport(big_handler)) as http:
+        with pytest.raises(ProviderError, match="exceeds 10 bytes"):
+            netguard.download_public_https_to_file(
+                "https://cdn.example.com/big.mp4",
+                out_big,
+                max_bytes=10,
+                client=http,
+                label="oversized stream",
+            )
+    assert chunks_read == 2
+    assert not out_big.exists()
+    assert list(tmp_path.glob(".too_big*")) == []
+
