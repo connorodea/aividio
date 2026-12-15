@@ -115,6 +115,25 @@ def measure_rms(samples: array.array, *, max_samples: int | None = None) -> floa
     return math.sqrt(sq_sum / limit)
 
 
+def _measure_looped_rms(samples: array.array, total_samples: int) -> float:
+    """Compute unweighted RMS across the exact `total_samples` sequence produced by looping `samples`."""
+    n = len(samples)
+    if n <= 0 or total_samples <= 0:
+        return 0.0
+    full_loops, rem = divmod(total_samples, n)
+    sq_sum = 0.0
+    if full_loops > 0:
+        loop_sq = 0.0
+        for val in samples:
+            loop_sq += float(val) * float(val)
+        sq_sum += full_loops * loop_sq
+    if rem > 0:
+        for idx in range(rem):
+            val = samples[idx]
+            sq_sum += float(val) * float(val)
+    return math.sqrt(sq_sum / total_samples)
+
+
 def _decode_to_pcm_wav(src: Path, dest: Path, *, sample_rate: int, channels: int, timeout_s: int = 120) -> Path:
     cmd = [
         _ffmpeg(),
@@ -517,7 +536,7 @@ def mix_voice_and_music_rms(
     voice_rms = measure_active_rms(vo_samples, silence_threshold=silence_threshold, max_samples=window_samples)
     if voice_rms <= 0.0:
         voice_rms = measure_rms(vo_samples, max_samples=window_samples)
-    music_rms = measure_rms(mu_samples, max_samples=window_samples)
+    music_rms = _measure_looped_rms(mu_samples, len(vo_samples))
 
     if music_rms > 0.0 and voice_rms > 0.0:
         music_scale = min(max_scale, (voice_rms * target_ratio) / music_rms)

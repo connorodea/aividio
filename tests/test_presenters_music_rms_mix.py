@@ -577,3 +577,60 @@ def test_r5_p1_3_prior_portrait_survives_manifest_write_failure(tmp_path: Path, 
     assert store.get_portrait(tid, "host").sha256 == updated.sha256
     assert not before.image_path.exists()
 
+
+def test_r5_p2_5_standalone_rms_mix_measures_only_mixed_and_looped_music(tmp_path: Path):
+    """Round 5 P2 #5: standalone RMS mix must measure the exact music samples mixed (including
+    truncation of unmixed music tails and looped partial tails) so saved WAV matches reported dB."""
+    import array as _array
+
+    def _tone(freq: float, amp: int, n_samples: int) -> list[int]:
+        return [round(amp * math.sin(2.0 * math.pi * freq * k / 24000.0)) for k in range(n_samples)]
+
+    def _write_pcm(path: Path, samples: list[int]) -> Path:
+        with wave.open(str(path), "wb") as wf:
+            wf.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+            wf.writeframes(_array.array("h", samples).tobytes())
+        return path
+
+    def _read_pcm(path: Path) -> _array.array:
+        with wave.open(str(path), "rb") as wf:
+            return _array.array("h", wf.readframes(wf.getnframes()))
+
+    # 1. Music with a louder unmixed second half must yield the same measured level as the 1s music.
+    voice_1s = _tone(440.0, 8000, 24000)
+    voice_1s_wav = _write_pcm(tmp_path / "speech_1s.wav", voice_1s)
+    music_1s = _tone(220.0, 2000, 24000)
+    for label, bed in [("exact", music_1s), ("long_tail", music_1s + _tone(220.0, 20000, 24000))]:
+        out = mix_voice_and_music_rms(
+            voice_1s_wav,
+            _write_pcm(tmp_path / f"{label}.wav", bed),
+            tmp_path / f"{label}_mixed.wav",
+            relative_db=-20.0,
+        )
+        samples = _read_pcm(out.wav_path)
+        assert len(samples) == len(voice_1s) and out.clipped_samples == 0
+        measured_db = 10.0 * math.log10(
+            sum((x - y) ** 2 for x, y in zip(samples, voice_1s, strict=True)) / sum(y * y for y in voice_1s)
+        )
+        assert measured_db == pytest.approx(out.achieved_relative_db, abs=0.25)
+        assert measured_db == pytest.approx(-20.0, abs=0.25)
+
+    # 2. Looped music with a louder second half + final partial loop (1.5s voice over 1.0s music).
+    voice_15s = _tone(440.0, 8000, 36000)
+    voice_15s_wav = _write_pcm(tmp_path / "speech_15s.wav", voice_15s)
+    uneven_loop = _tone(220.0, 1500, 12000) + _tone(220.0, 15000, 12000)
+    out_loop = mix_voice_and_music_rms(
+        voice_15s_wav,
+        _write_pcm(tmp_path / "uneven_loop.wav", uneven_loop),
+        tmp_path / "loop_mixed.wav",
+        relative_db=-20.0,
+    )
+    samples_loop = _read_pcm(out_loop.wav_path)
+    assert len(samples_loop) == len(voice_15s) and out_loop.clipped_samples == 0
+    measured_loop_db = 10.0 * math.log10(
+        sum((x - y) ** 2 for x, y in zip(samples_loop, voice_15s, strict=True)) / sum(y * y for y in voice_15s)
+    )
+    assert measured_loop_db == pytest.approx(out_loop.achieved_relative_db, abs=0.25)
+    assert measured_loop_db == pytest.approx(-20.0, abs=0.25)
+
+
