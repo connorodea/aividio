@@ -13,7 +13,6 @@ import stat
 from pathlib import Path
 
 SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-SAFE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
 
 class PathGuardError(ValueError):
@@ -34,16 +33,6 @@ def require_safe_filename(name: str, *, label: str = "filename") -> str:
     cleaned = name.strip()
     if cleaned in ("", ".", "..") or not SAFE_FILENAME_RE.fullmatch(cleaned):
         raise PathGuardError(f"{label}: unsafe filename {name!r}")
-    return cleaned
-
-
-def require_safe_slug(name: str, *, label: str = "name") -> str:
-    """Validate a lowercase slug (e.g., genre or record id) with no path syntax."""
-    if not isinstance(name, str) or "\x00" in name or "/" in name or "\\" in name:
-        raise PathGuardError(f"{label}: invalid {label}")
-    cleaned = name.strip().lower()
-    if not SAFE_SLUG_RE.fullmatch(cleaned):
-        raise PathGuardError(f"{label}: unsafe {label} {name!r}")
     return cleaned
 
 

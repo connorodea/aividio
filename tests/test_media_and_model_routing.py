@@ -102,7 +102,12 @@ def test_r5_p2_8_pixabay_skips_malformed_dimensions_and_keeps_valid_hits():
             200,
             json={
                 "hits": [
-                    {"id": 1, "imageWidth": "unknown", "imageHeight": 512, "largeImageURL": "https://example.org/1.png"},
+                    {
+                        "id": 1,
+                        "imageWidth": "unknown",
+                        "imageHeight": 512,
+                        "largeImageURL": "https://example.org/1.png",
+                    },
                     {"id": 3, "imageWidth": 0, "imageHeight": 512, "largeImageURL": "https://example.org/3.png"},
                     {"id": 4, "imageWidth": True, "imageHeight": 512, "largeImageURL": "https://example.org/4.png"},
                     {"id": 2, "imageWidth": 512, "imageHeight": 512, "largeImageURL": "https://example.org/2.png"},

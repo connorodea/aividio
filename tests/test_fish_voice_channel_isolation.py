@@ -81,7 +81,9 @@ def test_r5_p1_4_fish_rejects_kokoro_voice_explicit_and_inherited(client, make_t
 
     # Explicit voice on POST /v1/jobs: fish: accepted, bare Kokoro ID rejected.
     assert (
-        client.post("/v1/jobs", headers=owner, json={"topic": "Pelicans at the coast", "voice": "fish:harbor"}).status_code
+        client.post(
+            "/v1/jobs", headers=owner, json={"topic": "Pelicans at the coast", "voice": "fish:harbor"}
+        ).status_code
         == 202
     )
     assert (
@@ -104,4 +106,3 @@ def test_r5_p1_4_fish_rejects_kokoro_voice_explicit_and_inherited(client, make_t
         ).status_code
         == 422
     )
-

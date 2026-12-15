@@ -228,4 +228,3 @@ def test_r5_p2_6_and_7_partial_reordered_visual_plan_and_single_word_wps():
     assert [p.heading for p in reordered] == ["Calm Ocean", "Rising Tides"]
     assert (reordered[0].start_seconds, reordered[0].end_seconds) == (0.0, 0.5)
     assert (reordered[1].start_seconds, reordered[1].end_seconds) == (1.5, 2.0)
-

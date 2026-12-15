@@ -632,5 +632,3 @@ def test_r5_p2_5_standalone_rms_mix_measures_only_mixed_and_looped_music(tmp_pat
     )
     assert measured_loop_db == pytest.approx(out_loop.achieved_relative_db, abs=0.25)
     assert measured_loop_db == pytest.approx(-20.0, abs=0.25)
-
-
