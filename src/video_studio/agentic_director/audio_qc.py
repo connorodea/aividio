@@ -17,12 +17,29 @@ import math
 import re
 import struct
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from video_studio import audio_polish, proc
 from video_studio.agentic_director.models import AudioQCReport, SceneAudioQC, StoryboardScene
+
+
+def media_timeout(base_s: float) -> float:
+    """Scale an ffmpeg/ffprobe time limit for loaded machines.
+
+    Live run 4 (2026-12-14) died when a 120 s limit expired on a VO concat under load ~100.
+    VS_AGENTIC_DIRECTOR_TIMEOUT_SCALE (default 5) multiplies every Director media-tool limit.
+    """
+    import os
+
+    try:
+        scale = float(os.environ.get("VS_AGENTIC_DIRECTOR_TIMEOUT_SCALE", "5"))
+    except ValueError:
+        scale = 5.0
+    return float(base_s) * max(1.0, scale)
+
 
 TARGET_WPM_MIN = 132.0
 TARGET_WPM_MAX = 158.0
@@ -301,6 +318,12 @@ def normalize_scene_audio(
     style_instructions: str | None = None,
     raw_duration_s: float,
     timeout_s: float = 60.0,
+    attempts: int = 1,
+    rerecord_reasons: list[str] | None = None,
+    tts_provider: str | None = None,
+    tts_request_id: str | None = None,
+    asr_provider: str | None = None,
+    asr_request_id: str | None = None,
 ) -> tuple[Path, list[dict[str, Any]], float, SceneAudioQC]:
     """Per-scene Audio QC: transcript diff, pace normalize (132-158 wpm, max +-13%), and -17 LUFS gain."""
     diff = diff_transcript_vs_script(
@@ -337,7 +360,7 @@ def normalize_scene_audio(
         "pcm_s16le",
         str(paced_wav),
     ]
-    res = proc.run_bounded(cmd, timeout=timeout_s, cpu_limit=True, text=True)
+    res = proc.run_bounded(cmd, timeout=media_timeout(timeout_s), cpu_limit=True, text=True)
     if res.returncode != 0 or not paced_wav.is_file():
         raise RuntimeError(f"Scene audio QC ffmpeg failed for {scene.scene_id}: {res.stderr[-300:]}")
 
@@ -366,6 +389,12 @@ def normalize_scene_audio(
         missing_words=diff.missing_words,
         spoken_style_prompt_detected=diff.spoken_style_prompt_detected,
         passed=diff.passed,
+        attempts=max(1, int(attempts)),
+        rerecord_reasons=list(rerecord_reasons or []),
+        tts_provider=tts_provider,
+        tts_request_id=tts_request_id,
+        asr_provider=asr_provider,
+        asr_request_id=asr_request_id,
     )
     return out_wav, scaled_timings, new_duration, qc
 
@@ -381,6 +410,8 @@ def mix_master_audio(
     single_model_consistent: bool,
     scene_qcs: list[SceneAudioQC],
     timeout_s: float = 120.0,
+    music_bed_fn: Callable[[int, str, float, Path], dict[str, Any]] | None = None,
+    include_music: bool = True,
 ) -> tuple[Path, AudioQCReport]:
     """Build the master audio mix: VO bus + multi-act music beds + side-chain ducking + apad + SFX + -14 LUFS."""
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -410,7 +441,7 @@ def mix_master_audio(
             "pcm_s16le",
             str(vo_raw),
         ],
-        timeout=timeout_s,
+        timeout=media_timeout(timeout_s),
         cpu_limit=True,
         text=True,
     )
@@ -434,54 +465,59 @@ def mix_master_audio(
         cursor += dur
     total_dur = max(1.0, cursor)
 
-    # 2. Synthesize distinct music bed per act (Fable f: music beds per story act, not one long track)
+    # 2. Generate or synthesize distinct music bed per act (Fable f/step 10: music beds per story act, never one track)
     act_beds: list[dict[str, Any]] = []
     bed_paths: list[Path] = []
-    for act_idx in sorted(act_spans):
-        span = act_spans[act_idx]
-        bed_dur = max(1.0, (span["end_s"] - span["start_s"]) + 0.6)
-        bed_path = work_dir / f"music_act_{act_idx}.wav"
-        synthesize_act_music_bed(act_idx, span["mood"], bed_dur, bed_path)
-        bed_paths.append(bed_path)
-        act_beds.append(
-            {
+    music_full = work_dir / "music_full.wav"
+    if include_music:
+        for act_idx in sorted(act_spans):
+            span = act_spans[act_idx]
+            bed_dur = max(1.0, (span["end_s"] - span["start_s"]) + 0.6)
+            bed_path = work_dir / f"music_act_{act_idx}.wav"
+            bed_meta: dict[str, Any] = {}
+            if music_bed_fn is not None:
+                bed_meta = dict(music_bed_fn(act_idx, span["mood"], bed_dur, bed_path) or {})
+            else:
+                synthesize_act_music_bed(act_idx, span["mood"], bed_dur, bed_path)
+            bed_paths.append(bed_path)
+            entry = {
                 "act_index": act_idx,
                 "mood": span["mood"],
                 "start_s": round(span["start_s"], 3),
                 "end_s": round(span["end_s"], 3),
                 "path": str(bed_path),
             }
-        )
+            entry.update(bed_meta)
+            act_beds.append(entry)
 
-    music_concat_txt = work_dir / "music_concat.txt"
-    music_concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in bed_paths) + "\n", encoding="utf-8")
-    music_full = work_dir / "music_full.wav"
-    res = proc.run_bounded(
-        [
-            "ffmpeg",
-            "-y",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(music_concat_txt),
-            "-t",
-            f"{total_dur + 0.5:.3f}",
-            "-ar",
-            str(SAMPLE_RATE),
-            "-ac",
-            "2",
-            "-c:a",
-            "pcm_s16le",
-            str(music_full),
-        ],
-        timeout=timeout_s,
-        cpu_limit=True,
-        text=True,
-    )
-    if res.returncode != 0:
-        raise RuntimeError(f"Music concat failed: {res.stderr[-300:]}")
+        music_concat_txt = work_dir / "music_concat.txt"
+        music_concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in bed_paths) + "\n", encoding="utf-8")
+        res = proc.run_bounded(
+            [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(music_concat_txt),
+                "-t",
+                f"{total_dur + 0.5:.3f}",
+                "-ar",
+                str(SAMPLE_RATE),
+                "-ac",
+                "2",
+                "-c:a",
+                "pcm_s16le",
+                str(music_full),
+            ],
+            timeout=media_timeout(timeout_s),
+            cpu_limit=True,
+            text=True,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"Music concat failed: {res.stderr[-300:]}")
 
     # 3. Synthesize one procedural SFX accent and mix VO bus + side-chain ducked music (with apad!) + SFX,
     # then run final EBU R128 loudness normalization via the shared ``video_studio.audio_polish`` engine.
@@ -489,26 +525,33 @@ def mix_master_audio(
     first_delay_ms = int(round((sfx_cues[0]["at_s"] if sfx_cues else 0.1) * 1000))
     pre_norm_wav = work_dir / "master_pre_norm.wav"
 
-    # VO chain (HPF 80Hz, 2.5:1 comp, presence EQ) + apad so sidechaincompress NEVER terminates music early!
-    filter_complex = (
-        f"[0:a]highpass=f=80,acompressor=threshold=-18dB:ratio=2.5:attack=15:release=180,"
-        f"equalizer=f=3200:t=q:w=1.2:g=2,apad=pad_dur=0.5,asplit=2[vo_mix][vo_sc];"
-        f"[1:a]volume=-13.5dB[mus_bed];"
-        f"[mus_bed][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=250[mus_duck];"
-        f"[2:a]aformat=channel_layouts=stereo,adelay={first_delay_ms}|{first_delay_ms},volume=-10dB[sfx_in];"
-        f"[vo_mix][mus_duck][sfx_in]amix=inputs=3:duration=first:normalize=0,"
-        f"atrim=duration={total_dur:.3f}[outa]"
-    )
+    if include_music:
+        # VO chain (HPF 80Hz, 2.5:1 comp, presence EQ) + apad so sidechaincompress NEVER terminates music early!
+        filter_complex = (
+            f"[0:a]highpass=f=80,acompressor=threshold=-18dB:ratio=2.5:attack=15:release=180,"
+            f"equalizer=f=3200:t=q:w=1.2:g=2,apad=pad_dur=0.5,asplit=2[vo_mix][vo_sc];"
+            f"[1:a]volume=-13.5dB[mus_bed];"
+            f"[mus_bed][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=250[mus_duck];"
+            f"[2:a]aformat=channel_layouts=stereo,adelay={first_delay_ms}|{first_delay_ms},volume=-10dB[sfx_in];"
+            f"[vo_mix][mus_duck][sfx_in]amix=inputs=3:duration=first:normalize=0,"
+            f"atrim=duration={total_dur:.3f}[outa]"
+        )
+        mix_inputs = ["-i", str(vo_raw), "-i", str(music_full), "-i", str(sfx_boom)]
+    else:
+        filter_complex = (
+            f"[0:a]highpass=f=80,acompressor=threshold=-18dB:ratio=2.5:attack=15:release=180,"
+            f"equalizer=f=3200:t=q:w=1.2:g=2,apad=pad_dur=0.5[vo_mix];"
+            f"[1:a]aformat=channel_layouts=stereo,adelay={first_delay_ms}|{first_delay_ms},volume=-10dB[sfx_in];"
+            f"[vo_mix][sfx_in]amix=inputs=2:duration=first:normalize=0,"
+            f"atrim=duration={total_dur:.3f}[outa]"
+        )
+        mix_inputs = ["-i", str(vo_raw), "-i", str(sfx_boom)]
+
     res = proc.run_bounded(
         [
             "ffmpeg",
             "-y",
-            "-i",
-            str(vo_raw),
-            "-i",
-            str(music_full),
-            "-i",
-            str(sfx_boom),
+            *mix_inputs,
             "-filter_complex",
             filter_complex,
             "-map",
@@ -521,7 +564,7 @@ def mix_master_audio(
             "pcm_s16le",
             str(pre_norm_wav),
         ],
-        timeout=timeout_s,
+        timeout=media_timeout(timeout_s),
         cpu_limit=True,
         text=True,
     )
@@ -547,7 +590,7 @@ def mix_master_audio(
         scenes=list(scene_qcs),
         act_music_beds=act_beds,
         sfx_cues=sfx_cues,
-        sidechain_ducked=True,
+        sidechain_ducked=include_music,
         apad_applied=True,
         master_lufs=master_lufs,
         master_peak_dbtp=master_peak,

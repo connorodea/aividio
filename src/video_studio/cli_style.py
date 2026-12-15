@@ -222,6 +222,22 @@ _CURATED_EXAMPLES: dict[str, tuple[str, ...]] = {
         "video-studio keys revoke <key-id>                         # Confirm interactively and revoke",
         "video-studio keys revoke <key-id> --yes --json            # Revoke without prompting",
     ),
+    "billing plans": (
+        "video-studio billing plans                                # List all plans, top-ups, and licenses",
+        "video-studio billing plans --kind topup --format json     # List top-up packs as JSON",
+    ),
+    "billing usage": (
+        "video-studio billing usage                                # Show render minutes, AI credits & top-ups",
+        "video-studio billing usage --month 2026-12 --json         # Emit billing usage as JSON",
+    ),
+    "billing topup": (
+        "video-studio billing topup topup_s --yes --json           # Create Polar checkout URL for Top-Up S",
+        "video-studio billing topup --pack topup_m --open          # Open Top-Up M checkout in browser",
+    ),
+    "billing checkout": (
+        "video-studio billing checkout creator --json              # Start Creator monthly checkout",
+        "video-studio billing checkout pro --interval year --json  # Start Pro annual checkout",
+    ),
     "sources url": (
         "video-studio sources url https://example.com/article --json # Queue video from article URL",
         "video-studio sources url https://example.com/post --wait    # Wait for render completion",

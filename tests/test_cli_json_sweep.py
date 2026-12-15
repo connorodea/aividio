@@ -1698,9 +1698,71 @@ def _sweep_http_handler(req: httpx.Request) -> httpx.Response:
     if path in ("/v1/auth/password-reset/request", "/v1/auth/password-reset/confirm"):
         return httpx.Response(200, json={"ok": True})
     if path == "/v1/billing/plans":
-        return httpx.Response(200, json=[{"id": "pro", "name": "Pro", "price_display": "$29/mo", "limits": {}}])
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "pro",
+                    "kind": "subscription",
+                    "name": "Pro",
+                    "price_display": "$79",
+                    "interval": "month",
+                    "limits": {},
+                }
+            ],
+        )
     if path == "/v1/billing/status":
         return httpx.Response(200, json={"tenant_id": "t1", "plan": "pro", "status": "active", "active": True})
+    if path == "/v1/billing/usage":
+        return httpx.Response(
+            200,
+            json={
+                "tenant_id": "t1",
+                "name": "Acme",
+                "plan": "pro",
+                "billing_status": "active",
+                "active": True,
+                "month": "2026-12",
+                "render": {
+                    "used_seconds": 60,
+                    "plan_limit_seconds": 12000,
+                    "topup_bonus_seconds": 0,
+                    "effective_limit_seconds": 12000,
+                    "remaining_seconds": 11940,
+                    "unlimited": False,
+                    "jobs_running": 0,
+                    "max_concurrent_jobs": 3,
+                },
+                "ai_credits": {
+                    "plan_included_credits": 1300,
+                    "topup_credits_balance": 0,
+                    "effective_limit_credits": 1300,
+                    "used_credits": 10,
+                    "used_usd": 0.1,
+                    "remaining_credits": 1290,
+                    "byok": False,
+                },
+                "topups": {
+                    "active_credits": 0,
+                    "active_usd": 0.0,
+                    "active_bonus_render_seconds": 0,
+                    "entries_count": 0,
+                    "ledger": [],
+                },
+            },
+        )
+    if path == "/v1/billing/topup":
+        return httpx.Response(
+            200,
+            json={
+                "url": "https://sandbox.polar.sh/checkout/topup_1",
+                "checkout_id": "chk_topup_1",
+                "provider": "polar",
+                "pack": "topup_s",
+                "credits": 400,
+                "bonus_render_seconds": 1800,
+            },
+        )
 
     # Ingest transforms, Serve assets, and tenant destinations
     if path == "/v1/ingest/transforms":
@@ -4805,6 +4867,8 @@ SWEEP_COMMANDS: list[tuple[str, Any]] = [
     ),
     ("billing status", lambda f: ["billing", "status", "--json"]),
     ("billing plans", lambda f: ["billing", "plans", "--json"]),
+    ("billing usage", lambda f: ["billing", "usage", "--json"]),
+    ("billing topup", lambda f: ["billing", "topup", "topup_s", "--yes", "--json"]),
     # Ingest transforms, Serve asset registry, and tenant destinations
     ("ingest transform", lambda f: ["ingest", "transform", "--upload-id", "u1", "--cfr-proxy", "--json"]),
     ("serve list", lambda f: ["serve", "list", "--json"]),

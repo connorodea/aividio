@@ -392,7 +392,7 @@ def test_gate_sh_service_probe_skips_docker_when_host_services_listen(tmp_path: 
         capture_output=True,
         text=True,
         check=False,
-        timeout=15,
+        timeout=120,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "DOCKER_WAS_CALLED" not in proc.stderr

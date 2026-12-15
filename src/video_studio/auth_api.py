@@ -552,7 +552,11 @@ def welcome_exchange(
     plan = polar_plan_for_product_id(product_id, settings)
     if plan is None:
         meta_plan = metadata.get("plan")
-        plan = meta_plan if isinstance(meta_plan, str) and meta_plan in ("pro", "business") else "pro"
+        plan = (
+            meta_plan
+            if isinstance(meta_plan, str) and meta_plan in ("creator", "pro", "business", "self_hosted")
+            else "pro"
+        )
 
     try:
         tenant, user = provision_polar_account(

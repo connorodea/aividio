@@ -112,6 +112,114 @@ COMMERCIAL_LICENSES: dict[str, ModelLicenseRecord] = {
         estimated_usd=0.80,
         notes="Instrumental act-based music beds",
     ),
+    "fish_audio:s1": ModelLicenseRecord(
+        provider="fish_audio",
+        model="s1",
+        license_name="Fish Audio Commercial API ToS (stock synthetic voice)",
+        commercial_allowed=True,
+        unit="1k_chars",
+        estimated_usd=0.015,
+        notes="Stock synthetic TTS via Fish Audio Speak v1",
+    ),
+    "fish_audio:s2-pro": ModelLicenseRecord(
+        provider="fish_audio",
+        model="s2-pro",
+        license_name="Fish Audio Commercial API ToS (stock synthetic voice)",
+        commercial_allowed=True,
+        unit="1k_chars",
+        estimated_usd=0.015,
+        notes="Stock synthetic TTS via Fish Audio Speak v1",
+    ),
+    "fish_audio:s2.1-pro": ModelLicenseRecord(
+        provider="fish_audio",
+        model="s2.1-pro",
+        license_name="Fish Audio Commercial API ToS (stock synthetic voice)",
+        commercial_allowed=True,
+        unit="1k_chars",
+        estimated_usd=0.015,
+        notes="Stock synthetic TTS via Fish Audio Speak v1",
+    ),
+    "fish_audio:s2.1-pro-free": ModelLicenseRecord(
+        provider="fish_audio",
+        model="s2.1-pro-free",
+        license_name="Fish Audio Developer API ToS (stock synthetic voice)",
+        commercial_allowed=True,
+        unit="1k_chars",
+        estimated_usd=0.0,
+        notes="Developer tier stock synthetic TTS via Fish Audio Speak v1",
+    ),
+    "fish_audio:drama-3": ModelLicenseRecord(
+        provider="fish_audio",
+        model="drama-3",
+        license_name="Fish Audio Commercial API ToS (stock synthetic voice)",
+        commercial_allowed=True,
+        unit="1k_chars",
+        estimated_usd=0.015,
+        notes="Stock synthetic TTS via Fish Audio Speak v1",
+    ),
+    "deepgram:aura-2-thalia-en": ModelLicenseRecord(
+        provider="deepgram",
+        model="aura-2-thalia-en",
+        license_name="Deepgram Commercial API ToS (Aura-2 stock synthetic voice)",
+        commercial_allowed=True,
+        unit="1k_chars",
+        estimated_usd=0.03,
+        notes="Stock synthetic Aura-2 voice via Deepgram /v1/speak",
+    ),
+    "deepgram:aura-2-orion-en": ModelLicenseRecord(
+        provider="deepgram",
+        model="aura-2-orion-en",
+        license_name="Deepgram Commercial API ToS (Aura-2 stock synthetic voice)",
+        commercial_allowed=True,
+        unit="1k_chars",
+        estimated_usd=0.03,
+        notes="Stock synthetic Aura-2 voice via Deepgram /v1/speak",
+    ),
+    "deepgram:aura-2-apollo-en": ModelLicenseRecord(
+        provider="deepgram",
+        model="aura-2-apollo-en",
+        license_name="Deepgram Commercial API ToS (Aura-2 stock synthetic voice)",
+        commercial_allowed=True,
+        unit="1k_chars",
+        estimated_usd=0.03,
+        notes="Stock synthetic Aura-2 voice via Deepgram /v1/speak",
+    ),
+    "gemini:gemini-2.5-pro-tts": ModelLicenseRecord(
+        provider="gemini",
+        model="gemini-2.5-pro-tts",
+        license_name="Google Gemini API Paid Commercial Terms (TTS)",
+        commercial_allowed=True,
+        unit="1k_chars",
+        estimated_usd=0.08,
+        notes="Paid Gemini TTS with separate systemInstruction (never spoken)",
+    ),
+    "gemini:gemini-2.5-flash-preview-tts": ModelLicenseRecord(
+        provider="gemini",
+        model="gemini-2.5-flash-preview-tts",
+        license_name="Google Gemini API Paid Commercial Terms (Flash TTS)",
+        commercial_allowed=True,
+        unit="1k_chars",
+        estimated_usd=0.04,
+        notes="Paid Gemini Flash TTS with separate systemInstruction (never spoken)",
+    ),
+    "cc0:bundled-ambient-pulse": ModelLicenseRecord(
+        provider="cc0",
+        model="bundled-ambient-pulse",
+        license_name="CC0-1.0 (original work, Video Studio)",
+        commercial_allowed=True,
+        unit="track",
+        estimated_usd=0.0,
+        notes="Bundled CC0 1.0 fallback instrumental music bed",
+    ),
+    "cc0:procedural-act-bed": ModelLicenseRecord(
+        provider="cc0",
+        model="procedural-act-bed",
+        license_name="CC0-1.0 (original procedural synthesis, Video Studio)",
+        commercial_allowed=True,
+        unit="track",
+        estimated_usd=0.0,
+        notes="Procedural fallback instrumental music bed",
+    ),
     "gemini:gemini-2.5-flash-image": ModelLicenseRecord(
         provider="gemini",
         model="gemini-2.5-flash-image",
@@ -231,6 +339,7 @@ STOCK_SYNTHETIC_VOICES: frozenset[str] = frozenset(
         "am_adam",
         "espeak-en",
         "offline-charon",
+        "fish-default",
     }
 )
 
@@ -402,19 +511,24 @@ def _reserve_and_settle(
         request_id, actual_usd, out_path = execute()
     except ProviderError as exc:
         if reservation is not None and budget is not None:
+            target = reservation if hasattr(reservation, "idempotency_key") else str(reservation.request_id)
             if exc.retryable:
-                budget.mark_uncertain(reservation, reason=str(exc))
+                budget.mark_uncertain(target, reason=str(exc))
             else:
-                budget.release(reservation, reason=str(exc))
+                budget.release(target, reason=str(exc))
         raise
     except Exception as exc:
         if reservation is not None and budget is not None:
-            budget.release(reservation, reason=str(exc))
+            target = reservation if hasattr(reservation, "idempotency_key") else str(reservation.request_id)
+            budget.release(target, reason=str(exc))
         raise
 
     if reservation is not None and budget is not None:
-        budget.record_request(reservation, provider_request_id=request_id, provider_meta=license_meta)
-        budget.settle(reservation, actual_usd, provider_request_id=request_id, provider_meta=license_meta)
+        if hasattr(reservation, "idempotency_key"):
+            budget.record_request(reservation, provider_request_id=request_id, provider_meta=license_meta)
+            budget.settle(reservation, actual_usd, provider_request_id=request_id, provider_meta=license_meta)
+        else:
+            budget.settle(str(reservation.request_id), actual_usd, provider_request_id=request_id)
 
     cost_log.append(
         CostLogEntry(

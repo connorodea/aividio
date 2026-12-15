@@ -346,12 +346,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--json", action="store_true", help="Print raw JSON to stdout")
     p.set_defaults(func=_auth_reset_confirm)
 
-    bill_sub = cli.subcommands(sub, "billing", help="Subscription status, plans, Stripe checkout and billing portal")
+    bill_sub = cli.subcommands(
+        sub,
+        "billing",
+        help="Plans, usage, credit top-ups, Polar/Stripe checkout and billing portal",
+    )
     p = bill_sub.add_parser("status", help="Show subscription plan and billing status")
     p.add_argument("--json", action="store_true", help="Print raw JSON to stdout")
     p.set_defaults(func=_billing_status)
-
-    p = bill_sub.add_parser("plans", help="List available subscription plans")
-    p.add_argument("--url", help="API base URL")
-    p.add_argument("--json", action="store_true", help="Print raw JSON to stdout")
-    p.set_defaults(func=_billing_plans)
