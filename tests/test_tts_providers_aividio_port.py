@@ -101,27 +101,66 @@ def test_g58_fish_audio_voice_listing_errors():
             list_licensed_voices("fish-key", client=client)
 
 
-def test_r4_f12_renderspec_normalizes_prompt_once_before_pricing_hashing_and_sending(tmp_path: Path, monkeypatch):
-    """Round 4 Finding #12: leading/trailing whitespace is stripped once before pricing, hashing, and sending,
-    with character-counted (Deepgram) and UTF-8 byte-counted (Fish Audio) estimates matching the sent payload."""
+def test_r5_f1_and_r4_f12_renderspec_pricing_parity_and_prompt_normalization(tmp_path: Path, monkeypatch):
+    """Round 5 Finding #1 & #10 + Round 4 Finding #12: RenderSpec public quotes and reservation estimates
+    match origin/main for paid narration and fal clips, keep free Fish models at $0.0, and strip prompt
+    whitespace once before pricing, hashing, and sending."""
+    from types import SimpleNamespace
+
     from video_studio.config import Settings
     from video_studio.provider_materialize import (
         compute_content_hash,
         estimate_provider_cost_usd,
         materialize_provider_clip,
+        validate_provider_ref,
     )
     from video_studio.providers.budget import CostBudget
     from video_studio.providers.deepgram_tts import DeepgramTTS
-    from video_studio.render_spec import ProviderRef
+    from video_studio.render_spec import ProviderRef, _clip_provider_cost
 
     cfg = Settings(_env_file=None, deepgram_api_key="dg-key", fish_api_key="fish-key")
 
-    # 1. Character-counted (Deepgram) and UTF-8 byte-counted (Fish Audio) estimates ignore stripped padding.
-    clean_text = "café " * 30
-    clean_text = clean_text.strip()
-    padded_text = f"   {clean_text}   "
-    assert len(clean_text.encode("utf-8")) > len(clean_text)
+    # 1. Public RenderSpec quotes report unknown (None) for Deepgram, Fish Audio, and fal (origin/main parity).
+    for name, kind, model, prompt in [
+        ("deepgram", "tts", None, "x" * 100),
+        ("fish_audio", "tts", "s2.1-pro", "é" * 100),
+        ("fish_audio", "tts", "s2.1-pro-free", "a" * 100),
+        ("fish_audio", "tts", "s3-pro-free", "a" * 100),
+        ("fal", "image", None, "river"),
+        ("fal", "video", None, "river"),
+    ]:
+        ref = ProviderRef(name=name, kind=kind, model=model, prompt=prompt)
+        clip = SimpleNamespace(kind="audio" if kind == "tts" else kind, provider=ref)
+        pub = _clip_provider_cost("/clip", clip, cfg)
+        assert pub.cost_usd is None
+        assert validate_provider_ref(clip.kind, ref) is None
 
+    # 2. Reservation estimates match origin/main character-based rates (including multibyte Fish Audio)
+    #    and origin/main fal rates, while free Fish models reserve $0.0 and ignore stripped padding.
+    assert estimate_provider_cost_usd("tts", ProviderRef(kind="tts", name="deepgram", prompt="x" * 100), cfg) == 0.0015
+    assert (
+        estimate_provider_cost_usd(
+            "tts", ProviderRef(kind="tts", name="fish_audio", model="s2.1-pro", prompt="é" * 100), cfg
+        )
+        == 0.0015
+    )
+    assert (
+        estimate_provider_cost_usd(
+            "tts", ProviderRef(kind="tts", name="fish_audio", model="s2.1-pro-free", prompt="a" * 100), cfg
+        )
+        == 0.0
+    )
+    assert (
+        estimate_provider_cost_usd(
+            "tts", ProviderRef(kind="tts", name="fish_audio", model="s3-pro-free", prompt="a" * 100), cfg
+        )
+        == 0.0
+    )
+    assert estimate_provider_cost_usd("image", ProviderRef(kind="image", name="fal", prompt="river"), cfg) == 0.003
+    assert estimate_provider_cost_usd("video", ProviderRef(kind="video", name="fal", prompt="river"), cfg) == 0.05
+
+    clean_text = ("café " * 30).strip()
+    padded_text = f"   {clean_text}   "
     dg_clean = ProviderRef(kind="tts", name="deepgram", prompt=clean_text)
     dg_padded = ProviderRef(kind="tts", name="deepgram", prompt=padded_text)
     assert estimate_provider_cost_usd("tts", dg_padded, cfg) == estimate_provider_cost_usd("tts", dg_clean, cfg)
@@ -130,12 +169,9 @@ def test_r4_f12_renderspec_normalizes_prompt_once_before_pricing_hashing_and_sen
     fish_clean = ProviderRef(kind="tts", name="fish_audio", model="s2.1-pro", prompt=clean_text)
     fish_padded = ProviderRef(kind="tts", name="fish_audio", model="s2.1-pro", prompt=padded_text)
     assert estimate_provider_cost_usd("tts", fish_padded, cfg) == estimate_provider_cost_usd("tts", fish_clean, cfg)
-    assert estimate_provider_cost_usd("tts", fish_padded, cfg) == pytest.approx(
-        round(len(clean_text.encode("utf-8")) * 0.000015, 6)
-    )
-    assert estimate_provider_cost_usd("tts", fish_padded, cfg) > estimate_provider_cost_usd("tts", dg_padded, cfg)
+    assert estimate_provider_cost_usd("tts", fish_padded, cfg) == pytest.approx(round(len(clean_text) * 0.000015, 6))
 
-    # 2. Content hash is identical for padded vs stripped prompts -> cache hit on second call; provider gets stripped.
+    # 3. Content hash is identical for padded vs stripped prompts -> cache hit on second call; provider gets stripped.
     h_clean = compute_content_hash(
         dg_clean, tenant_id=None, clip_kind="audio", provider_kind="tts", width=1080, height=1920, duration_ms=1000
     )

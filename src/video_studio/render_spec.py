@@ -1090,9 +1090,6 @@ def _clip_provider_cost(
     pointer: str,
     clip: ClipSpec,
     settings: Settings,
-    *,
-    width: int = 1080,
-    height: int = 1920,
 ) -> ProviderCostItem:
     provider_ref = getattr(clip, "provider", None)
     if provider_ref is None:
@@ -1106,12 +1103,41 @@ def _clip_provider_cost(
             cost_usd=0.0,
         )
 
-    from video_studio.provider_materialize import estimate_provider_cost_usd, resolve_provider_kind
-
     name = provider_ref.name
-    try:
-        pkind = resolve_provider_kind(clip.kind, provider_ref)
-    except ValueError as exc:
+    if name in _FREE_PROVIDERS:
+        return ProviderCostItem(
+            pointer=pointer,
+            provider=name,
+            kind=clip.kind,
+            unit="clip",
+            quantity=1.0,
+            unit_price_usd=0.0,
+            cost_usd=0.0,
+        )
+
+    if name == "replicate":
+        if clip.kind == "image":
+            price = float(settings.replicate_image_price_usd)
+            return ProviderCostItem(
+                pointer=pointer,
+                provider=name,
+                kind=clip.kind,
+                unit="image",
+                quantity=1.0,
+                unit_price_usd=price,
+                cost_usd=round(price, 6),
+            )
+        if clip.kind == "video":
+            price = float(settings.replicate_video_price_usd)
+            return ProviderCostItem(
+                pointer=pointer,
+                provider=name,
+                kind=clip.kind,
+                unit="clip",
+                quantity=1.0,
+                unit_price_usd=price,
+                cost_usd=round(price, 6),
+            )
         return ProviderCostItem(
             pointer=pointer,
             provider=name,
@@ -1120,32 +1146,41 @@ def _clip_provider_cost(
             quantity=1.0,
             unit_price_usd=None,
             cost_usd=None,
-            reason=str(exc),
+            reason=f"pricing unknown for provider '{name}' ({clip.kind})",
         )
 
-    est = estimate_provider_cost_usd(pkind, provider_ref, settings, width=width, height=height)
-    unit = "image" if pkind == "image" else "clip"
-    if est is not None:
-        rounded = round(float(est), 6)
+    if name == "openrouter_image":
+        if clip.kind == "image":
+            price = float(settings.openrouter_image_max_usd_per_image)
+            return ProviderCostItem(
+                pointer=pointer,
+                provider=name,
+                kind=clip.kind,
+                unit="image",
+                quantity=1.0,
+                unit_price_usd=price,
+                cost_usd=round(price, 6),
+            )
         return ProviderCostItem(
             pointer=pointer,
             provider=name,
             kind=clip.kind,
-            unit=unit,
+            unit="clip",
             quantity=1.0,
-            unit_price_usd=rounded,
-            cost_usd=rounded,
+            unit_price_usd=None,
+            cost_usd=None,
+            reason=f"pricing unknown for provider '{name}' ({clip.kind})",
         )
 
     return ProviderCostItem(
         pointer=pointer,
         provider=name,
         kind=clip.kind,
-        unit=unit,
+        unit="clip",
         quantity=1.0,
         unit_price_usd=None,
         cost_usd=None,
-        reason=f"pricing unknown for provider '{name}' ({pkind})",
+        reason=f"pricing unknown for provider '{name}'",
     )
 
 
@@ -1184,15 +1219,7 @@ def estimate_render_spec(
     breakdown: list[ProviderCostItem] = []
     for ti, track in enumerate(spec.tracks):
         for ci, clip in enumerate(track.clips):
-            breakdown.append(
-                _clip_provider_cost(
-                    json_pointer("tracks", ti, "clips", ci),
-                    clip,
-                    cfg,
-                    width=spec.output.width,
-                    height=spec.output.height,
-                )
-            )
+            breakdown.append(_clip_provider_cost(json_pointer("tracks", ti, "clips", ci), clip, cfg))
 
     unknown_reasons = list(dict.fromkeys(item.reason for item in breakdown if item.cost_usd is None and item.reason))
     if unknown_reasons:

@@ -268,23 +268,20 @@ def estimate_provider_cost_usd(
             return float(settings.replicate_video_price_usd)
     if name == "openrouter_image" and provider_kind == "image":
         return float(settings.openrouter_image_max_usd_per_image)
-    if name == "fal" and provider_kind in ("image", "video"):
-        return None
+    if name == "fal":
+        if provider_kind == "image":
+            return min(float(settings.fal_max_usd_per_job), float(settings.replicate_image_price_usd))
+        if provider_kind == "video":
+            return min(float(settings.fal_max_usd_per_job), float(settings.replicate_video_price_usd))
     if name == "deepgram" and provider_kind == "tts":
-        prompt_text = _normalize_prompt(ref.prompt)
-        if not prompt_text:
-            return None
-        chars = max(1, len(prompt_text))
+        chars = max(1, len(_normalize_prompt(ref.prompt)))
         return round(max(0.001, chars * 0.000015), 6)
     if name == "fish_audio" and provider_kind == "tts":
         model = (ref.model or settings.fish_audio_tts_model).strip().lower()
         if model in ("s2.1-pro-free", "s3-pro-free"):
             return 0.0
-        prompt_text = _normalize_prompt(ref.prompt)
-        if not prompt_text:
-            return None
-        utf8_bytes = max(1, len(prompt_text.encode("utf-8")))
-        return round(max(0.001, utf8_bytes * 0.000015), 6)
+        chars = max(1, len(_normalize_prompt(ref.prompt)))
+        return round(max(0.001, chars * 0.000015), 6)
     # Unknown rate: never fabricate a fixed fallback dollar amount.
     return None
 
