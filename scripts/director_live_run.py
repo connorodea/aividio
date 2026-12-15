@@ -86,7 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="repair_model",
         default=None,
         help=(
-            "OpenRouter repair/refine model after the first Opus draft "
+            "OpenRouter repair/refine model after first Opus draft "
             "(default: VS_AGENTIC_DIRECTOR_REPAIR_MODEL or anthropic/claude-sonnet-5.5)"
         ),
     )
@@ -309,6 +309,7 @@ def run_live_director(
         "spent_usd": result.spent_usd,
         "cost_per_finished_minute_usd": plog.get("cost_per_finished_minute_usd"),
         "cost_by_step": plog.get("cost_by_step", {}),
+        "pacing_summary": plog.get("pacing_summary", {}),
         "output_dir": result.output_dir,
         "artifact_manifest": result.artifact_manifest,
         "events_count": len(events),
@@ -372,6 +373,7 @@ def main(
         "finished_duration_s": result.production_log.get("finished_duration_s"),
         "cost_per_finished_minute_usd": result.production_log.get("cost_per_finished_minute_usd"),
         "cost_by_step": result.production_log.get("cost_by_step", {}),
+        "pacing_summary": result.production_log.get("pacing_summary", {}),
         "output_dir": result.output_dir,
         "artifact_manifest": result.artifact_manifest,
         "not_verified": result.production_log.get("not_verified", []),

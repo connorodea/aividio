@@ -36,6 +36,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 from video_studio import proc
 from video_studio.agentic_director.models import StoryboardScene, StyleFrame
+from video_studio.agentic_director.pacing import (
+    apply_ken_burns_pillow,
+    can_parallax_split,
+    choose_ken_burns_preset,
+    inspect_scene_pacing_frames,
+    max_reveal_duration_s,
+    select_pacing_sample_indices,
+)
 
 RendererChoice = Literal["chromium", "pillow"]
 ChromiumCaptureFn = Callable[[Path, Path, int, int, int, int, float], int]
@@ -183,6 +191,7 @@ class MotionRenderArtifact:
     renderer_kind: str  # "html_canvas_chromium" | "canvas_code_cpu"
     html_bundle_path: Path | None = None
     runtime_defects: list[str] = field(default_factory=list)
+    pacing_metrics: dict[str, Any] = field(default_factory=dict)
 
 
 def validate_motion_code(code: str, *, require_entry: bool = False) -> None:
@@ -388,6 +397,7 @@ def build_sandboxed_html(
     ai_badge_text: str | None = None,
     base_image_data_uri: str | None = None,
     base_image_src: str | None = None,
+    parallax_split: bool = False,
 ) -> str:
     """Wrap validated director Canvas/SVG JS in a deterministic, zero-network HTML5 runtime document.
 
@@ -425,11 +435,24 @@ def build_sandboxed_html(
     palette_json = _safe_json(palette)
 
     effective_base_src = base_image_src or base_image_data_uri
+    max_reveal_s = max_reveal_duration_s(duration_s)
+    parallax_active = bool(parallax_split and effective_base_src)
     bg_img_html = (
         f'<img id="base-image" src="{_html_escape_attr(effective_base_src)}" alt="" '
         f'style="position:absolute;inset:0;width:{width}px;height:{height}px;'
-        f'object-fit:cover;transform-origin:center center;z-index:0;" />'
+        f'object-fit:cover;transform-origin:center center;will-change:transform;z-index:0;" />'
         if effective_base_src
+        else ""
+    )
+    parallax_img_html = (
+        f'<img id="base-image-parallax" src="{_html_escape_attr(effective_base_src)}" alt="" '
+        f'style="position:absolute;inset:0;width:{width}px;height:{height}px;'
+        f"object-fit:cover;transform-origin:center center;will-change:transform;z-index:1;opacity:0.72;"
+        f"-webkit-mask-image:radial-gradient(ellipse 52% 52% at 50% 48%, rgba(0,0,0,0.92) 0%, "
+        f"rgba(0,0,0,0.42) 55%, rgba(0,0,0,0) 100%);"
+        f"mask-image:radial-gradient(ellipse 52% 52% at 50% 48%, rgba(0,0,0,0.92) 0%, "
+        f'rgba(0,0,0,0.42) 55%, rgba(0,0,0,0) 100%);" />'
+        if parallax_active
         else ""
     )
     ai_badge_html = (
@@ -476,6 +499,7 @@ def build_sandboxed_html(
 <body>
   <div id="stage-wrap">
     {bg_img_html}
+    {parallax_img_html}
     <canvas id="stage" width="{width}" height="{height}"></canvas>
     <svg id="svg-stage" viewBox="0 0 {width} {height}" width="{width}" height="{height}"></svg>
     {ai_badge_html}
@@ -505,6 +529,8 @@ def build_sandboxed_html(
     window.__VS_WIDTH__ = {int(width)};
     window.__VS_HEIGHT__ = {int(height)};
     window.__VS_DURATION__ = {float(duration_s):.4f};
+    window.__VS_MAX_REVEAL__ = {float(max_reveal_s):.4f};
+    window.__VS_PARALLAX__ = {"true" if parallax_active else "false"};
 
     const canvas = document.getElementById("stage");
     const ctx = canvas.getContext("2d");
@@ -564,6 +590,51 @@ def build_sandboxed_html(
       const p = lin(t, at, at + d, 0, 1);
       const c1 = 1.6, c3 = c1 + 1;
       return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+    }};
+    // Entrance reveal helper guaranteed to finish by min(1.2s, 25% of scene duration).
+    const maxReveal = window.__VS_MAX_REVEAL__;
+    const reveal = (t, delayFrac = 0, durFrac = 1) => {{
+      const startS = clamp(delayFrac, 0, 0.7) * maxReveal;
+      const span = clamp(durFrac, 0.15, 1) * (maxReveal - startS);
+      const endS = Math.max(startS + 0.08, Math.min(maxReveal, startS + span));
+      return ramp(t, startS, endS, 0, 1);
+    }};
+    // Smooth eased Ken Burns + optional parallax transform (bounded to never expose edges).
+    const kenBurns = (t, preset = "push_right", parallax = false) => {{
+      const dur = Math.max(0.5, Number(window.__VS_DURATION__) || 4);
+      const p = clamp(t / dur, 0, 1);
+      const sineEase = 0.5 - 0.5 * Math.cos(Math.PI * p);
+      const e = 0.35 * p + 0.65 * sineEase;
+      let scale = 1.07 + 0.11 * e;
+      let tx = -0.024 + 0.048 * e;
+      let ty = 0.010 - 0.022 * e;
+      if (preset === "push_left") {{
+        scale = 1.07 + 0.11 * e; tx = 0.024 - 0.048 * e; ty = -0.010 + 0.022 * e;
+      }} else if (preset === "pull_up") {{
+        scale = 1.18 - 0.11 * e; tx = -0.018 + 0.036 * e; ty = 0.020 - 0.040 * e;
+      }} else if (preset === "pan_right") {{
+        scale = 1.12 + 0.05 * e; tx = -0.034 + 0.068 * e; ty = -0.008 + 0.016 * e;
+      }} else if (preset === "pan_left") {{
+        scale = 1.12 + 0.05 * e; tx = 0.034 - 0.068 * e; ty = 0.008 - 0.016 * e;
+      }}
+      const maxShift = Math.max(0, (scale - 1) * 0.44);
+      tx = clamp(tx, -maxShift, maxShift);
+      ty = clamp(ty, -maxShift, maxShift);
+      let pScale = scale, pTx = tx, pTy = ty;
+      if (parallax) {{
+        pScale = scale + 0.035 + 0.025 * e;
+        const pMax = Math.max(0, (pScale - 1) * 0.44);
+        pTx = clamp(tx * 1.45, -pMax, pMax);
+        pTy = clamp(ty * 1.45, -pMax, pMax);
+      }}
+      return {{
+        scale, tx, ty,
+        txPx: tx * window.__VS_WIDTH__,
+        tyPx: ty * window.__VS_HEIGHT__,
+        parallaxScale: pScale,
+        parallaxTxPx: pTx * window.__VS_WIDTH__,
+        parallaxTyPx: pTy * window.__VS_HEIGHT__,
+      }};
     }};
     // Never default missing/undefined/NaN numbers to 0: render nothing and log "missing value".
     const fmt = (n) => {{
@@ -773,6 +844,9 @@ def build_sandboxed_html(
       height: window.__VS_HEIGHT__,
       fps: window.__VS_FPS__,
       duration: window.__VS_DURATION__,
+      maxReveal: window.__VS_MAX_REVEAL__,
+      revealEnd: window.__VS_MAX_REVEAL__,
+      parallaxEnabled: window.__VS_PARALLAX__,
       frameIdx: 0,
       t: 0,
       params: window.__VS_PARAMS__,
@@ -784,6 +858,8 @@ def build_sandboxed_html(
       ramp,
       io,
       pop,
+      reveal,
+      kenBurns,
       fmt,
       num,
       bindValue,
@@ -860,8 +936,10 @@ def render_data_graphic_frame(
     out_path: Path,
     base_image: Path | None = None,
     defects_out: list[str] | None = None,
+    duration_s: float | None = None,
+    parallax: bool = False,
 ) -> Path:
-    """Offline/test Pillow fallback renderer (crisp code-drawn data graphics + Source bar + AI-GENERATED badge)."""
+    """Offline/test Pillow fallback renderer (crisp code-drawn data graphics, Ken Burns stills + Source/AI chrome)."""
     bg = style_frame.palette.get("bg", "#0B1120")
     panel = style_frame.palette.get("panel", "#1E293B")
     accent = style_frame.palette.get("accent", "#F59E0B")
@@ -869,8 +947,25 @@ def render_data_graphic_frame(
     ink = style_frame.palette.get("ink", "#F8FAFC")
     muted = style_frame.palette.get("muted", "#94A3B8")
 
+    spec = scene.data_spec or {}
+    dur = max(1.0, float(duration_s if duration_s is not None else scene.target_duration_s))
+    t_s = max(0.0, min(dur, float(progress) * dur))
+    rev_end = max_reveal_duration_s(dur)
+    reveal_p = max(0.0, min(1.0, t_s / max(0.12, rev_end)))
+    eased = min(1.0, max(0.0, 1.0 - math.pow(1.0 - reveal_p, 3)))
+    preset = choose_ken_burns_preset(scene.scene_id, spec.get("motion_preset"))
+    split_strategy = str(spec.get("split_visual_strategy") or "")
+
     if base_image is not None and base_image.is_file():
-        img = Image.open(base_image).convert("RGB").resize((width, height))
+        with Image.open(base_image) as raw_im:
+            img = apply_ken_burns_pillow(
+                raw_im,
+                width=width,
+                height=height,
+                progress=progress,
+                preset=preset,
+                parallax=parallax,
+            )
     else:
         img = Image.new("RGB", (width, height), bg)
 
@@ -886,8 +981,11 @@ def render_data_graphic_frame(
     small_font = _load_font(max(14, int(min(width, height) * 0.019)))
 
     if base_image is not None:
-        draw.rectangle([(0, 0), (width, int(height * 0.22))], fill=(11, 14, 20, 195))
-        draw.rectangle([(0, int(height * 0.84)), (width, height)], fill=(11, 14, 20, 210))
+        if split_strategy == "still_callout_card":
+            draw.rectangle([(0, 0), (width, height)], fill=(11, 14, 20, 155))
+        else:
+            draw.rectangle([(0, 0), (width, int(height * 0.22))], fill=(11, 14, 20, 195))
+            draw.rectangle([(0, int(height * 0.84)), (width, height)], fill=(11, 14, 20, 210))
 
     max_title_w = max(80, width - 2 * pad_x)
     max_title_chars = 38 if width >= height else 22
@@ -910,17 +1008,45 @@ def render_data_graphic_frame(
         draw.text((pad_x, y_cursor), line, fill=ink, font=title_font)
         y_cursor += max(title_px + 8, int(min(width, height) * 0.052))
 
-    draw.rectangle([(pad_x, y_cursor + 4), (pad_x + int(width * 0.22), y_cursor + 10)], fill=accent)
+    # Accent underline finishes entrance by max_reveal_s and subtly tracks playback progress thereafter.
+    bar_w = max(24, int(width * (0.18 + 0.14 * max(0.0, min(1.0, float(progress)))) * max(0.35, eased)))
+    draw.rectangle([(pad_x, y_cursor + 4), (pad_x + bar_w, y_cursor + 10)], fill=accent)
 
-    spec = scene.data_spec or {}
     chart_type = str(spec.get("chart_type") or ("counter" if scene.kind == "code_graphics" else "card"))
-    eased = min(1.0, max(0.0, 1.0 - math.pow(1.0 - progress, 3)))
 
     content_top = y_cursor + 36
     content_bottom = height - pad_y - 72
     content_h = max(120, content_bottom - content_top)
 
-    if scene.kind == "code_graphics":
+    if split_strategy == "still_callout_card" and scene.kind != "code_graphics":
+        # Code-drawn editorial callout / data / pull-quote card layered cleanly over the moving still.
+        card_top = max(content_top + 16, int(height * 0.30))
+        card_bot = min(content_bottom - 12, int(height * 0.78))
+        card_x1 = pad_x
+        card_x2 = width - pad_x
+        draw.rounded_rectangle(
+            [(card_x1, card_top), (card_x2, card_bot)],
+            radius=16,
+            fill=(15, 23, 42, 224),
+            outline=accent,
+            width=3,
+        )
+        draw.rectangle([(card_x1 + 4, card_top + 16), (card_x1 + 14, card_bot - 16)], fill=accent)
+        kicker = str(spec.get("callout_kicker") or "KEY DETAIL").upper()
+        draw.text((card_x1 + 36, card_top + 24), kicker, fill=accent, font=small_font)
+        inner_y = card_top + 56
+        callout_stat = spec.get("callout_stat")
+        if callout_stat:
+            draw.text((card_x1 + 36, inner_y), str(callout_stat), fill=ink, font=big_font)
+            inner_y += max(56, int(min(width, height) * 0.115))
+        quote_txt = str(spec.get("callout_quote") or scene.narration_text[:160])
+        quote_lines = _wrap_text(quote_txt, 46 if width >= height else 24)[:4]
+        for q_idx, q_line in enumerate(quote_lines):
+            draw.text((card_x1 + 36, inner_y + q_idx * 34), q_line, fill=ink, font=body_font)
+        # Subtle progress accent rail inside the card so every beat stays visually alive.
+        rail_w = max(24, int((card_x2 - card_x1 - 72) * max(0.08, min(1.0, float(progress)))))
+        draw.rectangle([(card_x1 + 36, card_bot - 22), (card_x1 + 36 + rail_w, card_bot - 14)], fill=accent2)
+    elif scene.kind == "code_graphics":
         if chart_type == "bar":
             items = spec.get("items") or [
                 {"label": "1789", "value": 65},
@@ -996,6 +1122,13 @@ def render_data_graphic_frame(
             subtitle = str(spec.get("subtitle") or scene.narration_text[:96])
             for idx, line in enumerate(_wrap_text(subtitle, 46 if width >= height else 26)[:3]):
                 draw.text((pad_x + 40, content_top + 180 + idx * 36), line, fill=ink, font=body_font)
+            # Continuous subtle progress sweep inside card so long scenes maintain living motion.
+            rail_x1 = pad_x + 40
+            rail_x2 = width - pad_x - 40
+            rail_y = content_bottom - 38
+            draw.rectangle([(rail_x1, rail_y), (rail_x2, rail_y + 8)], fill=(15, 23, 42, 220))
+            fill_w = max(16, int((rail_x2 - rail_x1) * max(0.08, min(1.0, float(progress)))))
+            draw.rectangle([(rail_x1, rail_y), (rail_x1 + fill_w, rail_y + 8)], fill=accent2)
 
     if scene.ai_generated:
         badge_text = scene.ai_badge_text or "ILLUSTRATION · AI-GENERATED"
@@ -1027,23 +1160,44 @@ def render_data_graphic_frame(
 
 _STILL_SCENE_CODE = """
 function frame(t, api) {
-  const { ctx, width, height, duration, palette, params, clamp, ramp } = api;
+  const { ctx, width, height, duration, palette, params, clamp, reveal, kenBurns } = api;
   const baseImg = document.getElementById("base-image");
+  const parallaxImg = document.getElementById("base-image-parallax");
   const dur = Math.max(1, Number(duration) || 4);
   const prog = clamp(t / dur, 0, 1);
+  const data = (params && params.data) || {};
+  const preset = String(data.motion_preset || "push_right");
+  const hasParallax = Boolean(parallaxImg);
 
   if (baseImg) {
-    const scale = 1.0 + 0.04 * prog;
-    baseImg.style.transform = `scale(${scale.toFixed(5)})`;
+    const kb = typeof kenBurns === "function"
+      ? kenBurns(t, preset, hasParallax)
+      : {
+          scale: 1.07 + 0.11 * prog,
+          txPx: (-0.024 + 0.048 * prog) * width,
+          tyPx: (0.010 - 0.022 * prog) * height,
+          parallaxScale: 1.12 + 0.12 * prog,
+          parallaxTxPx: (-0.032 + 0.064 * prog) * width,
+          parallaxTyPx: (0.014 - 0.028 * prog) * height,
+        };
+    const bx = kb.txPx.toFixed(2);
+    const by = kb.tyPx.toFixed(2);
+    baseImg.style.transform = `translate3d(${bx}px, ${by}px, 0) scale(${kb.scale.toFixed(5)})`;
+    if (parallaxImg) {
+      const px = kb.parallaxTxPx.toFixed(2);
+      const py = kb.parallaxTyPx.toFixed(2);
+      const ps = kb.parallaxScale.toFixed(5);
+      parallaxImg.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${ps})`;
+    }
     ctx.clearRect(0, 0, width, height);
   } else {
     ctx.fillStyle = palette.bg || "#0B1120";
     ctx.fillRect(0, 0, width, height);
     ctx.save();
-    ctx.strokeStyle = "rgba(248,250,252,0.05)";
+    ctx.strokeStyle = "rgba(248,250,252,0.06)";
     ctx.lineWidth = 1;
     const step = 96;
-    const offsetY = (t * 5) % step;
+    const offsetY = (t * 14) % step;
     for (let x = 0; x < width; x += step) {
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
     }
@@ -1074,7 +1228,8 @@ function frame(t, api) {
   const padX = Math.max(48, safe.left);
   const padY = Math.max(42, safe.top);
   const titleSize = Math.max(26, Math.round(Math.min(width, height) * 0.045));
-  const alpha = ramp(t, 0.05, 0.45);
+  const rev = typeof reveal === "function" ? reveal(t, 0, 0.75) : clamp(t / Math.min(0.75, dur * 0.25), 0, 1);
+  const alpha = 0.35 + 0.65 * rev;
   ctx.save();
   ctx.globalAlpha = alpha;
   const usedTitleSize = typeof api.drawTitle === "function"
@@ -1093,7 +1248,8 @@ function frame(t, api) {
         return titleSize;
       })();
   ctx.fillStyle = palette.accent || "#F59E0B";
-  ctx.fillRect(padX, padY + usedTitleSize + 14, Math.round(width * 0.18 * alpha), 6);
+  const ruleW = Math.round(width * (0.16 + 0.14 * prog) * Math.max(0.35, rev));
+  ctx.fillRect(padX, padY + usedTitleSize + 14, ruleW, 6);
 
   if (!baseImg) {
     const bodyText = String(params.narration || "").trim();
@@ -1125,7 +1281,137 @@ function frame(t, api) {
 }
 """.strip()
 
+_CALLOUT_STILL_SCENE_CODE = """
+function frame(t, api) {
+  const { ctx, width, height, duration, palette, params, clamp, reveal, kenBurns } = api;
+  const baseImg = document.getElementById("base-image");
+  const parallaxImg = document.getElementById("base-image-parallax");
+  const dur = Math.max(1, Number(duration) || 4);
+  const prog = clamp(t / dur, 0, 1);
+  const data = (params && params.data) || {};
+  const preset = String(data.motion_preset || "push_left");
+  const hasParallax = Boolean(parallaxImg);
+
+  if (baseImg) {
+    const kb = typeof kenBurns === "function"
+      ? kenBurns(t, preset, hasParallax)
+      : {
+          scale: 1.10 + 0.08 * prog,
+          txPx: (0.022 - 0.044 * prog) * width,
+          tyPx: (-0.010 + 0.020 * prog) * height,
+          parallaxScale: 1.15 + 0.08 * prog,
+          parallaxTxPx: (0.030 - 0.060 * prog) * width,
+          parallaxTyPx: (-0.014 + 0.028 * prog) * height,
+        };
+    const bx = kb.txPx.toFixed(2);
+    const by = kb.tyPx.toFixed(2);
+    baseImg.style.transform = `translate3d(${bx}px, ${by}px, 0) scale(${kb.scale.toFixed(5)})`;
+    if (parallaxImg) {
+      const px = kb.parallaxTxPx.toFixed(2);
+      const py = kb.parallaxTyPx.toFixed(2);
+      const ps = kb.parallaxScale.toFixed(5);
+      parallaxImg.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${ps})`;
+    }
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = "rgba(11, 14, 20, 0.56)";
+    ctx.fillRect(0, 0, width, height);
+  } else {
+    ctx.fillStyle = palette.bg || "#0B1120";
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  const safe = api.safeArea || {
+    top: Math.ceil(height * 0.05),
+    left: Math.ceil(width * 0.05),
+    right: width - Math.ceil(width * 0.05),
+    bottom: height - Math.max(72, Math.ceil(height * 0.07)),
+  };
+  const padX = Math.max(48, safe.left);
+  const padY = Math.max(42, safe.top);
+  const rev = typeof reveal === "function" ? reveal(t, 0, 0.85) : clamp(t / Math.min(0.85, dur * 0.25), 0, 1);
+  const alpha = 0.35 + 0.65 * rev;
+  const slideY = Math.round((1 - rev) * 18);
+
+  const titleSize = Math.max(24, Math.round(Math.min(width, height) * 0.042));
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const usedTitleSize = typeof api.drawTitle === "function"
+    ? api.drawTitle(String(data.callout_headline || params.title || "").slice(0, 72), {
+        x: padX,
+        y: padY,
+        size: titleSize,
+        weight: "800",
+        fontFamily: 'Georgia, "Times New Roman", serif',
+        color: palette.ink || "#F8FAFC",
+      })
+    : titleSize;
+  ctx.fillStyle = palette.accent || "#F59E0B";
+  ctx.fillRect(padX, padY + usedTitleSize + 12, Math.round(width * 0.22 * Math.max(0.4, rev)), 6);
+
+  // Code-drawn callout / data / pull-quote card layered cleanly over the still.
+  const cardX = padX;
+  const cardW = Math.max(240, width - padX * 2);
+  const cardY = Math.max(padY + usedTitleSize + 44, Math.round(height * 0.30)) + slideY;
+  const cardH = Math.max(180, Math.min(Math.round(height * 0.46), safe.bottom - cardY - 20));
+  ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
+  ctx.fillRect(cardX, cardY, cardW, cardH);
+  ctx.strokeStyle = palette.accent || "#F59E0B";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(cardX, cardY, cardW, cardH);
+  ctx.fillStyle = palette.accent || "#F59E0B";
+  ctx.fillRect(cardX, cardY, 10, cardH);
+
+  const kicker = String(data.callout_kicker || "KEY DETAIL").toUpperCase();
+  const kickerSize = Math.max(16, Math.round(Math.min(width, height) * 0.022));
+  ctx.fillStyle = palette.accent || "#F59E0B";
+  ctx.font = `700 ${kickerSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  ctx.textBaseline = "top";
+  ctx.fillText(kicker, cardX + 36, cardY + 24, cardW - 72);
+
+  let textY = cardY + 24 + kickerSize + 18;
+  const statText = data.callout_stat ? String(data.callout_stat) : "";
+  if (statText) {
+    const statSize = Math.max(42, Math.round(Math.min(width, height) * 0.09));
+    ctx.fillStyle = palette.ink || "#F8FAFC";
+    ctx.font = `900 ${statSize}px Georgia, "Times New Roman", serif`;
+    ctx.fillText(statText, cardX + 36, textY, cardW - 72);
+    textY += Math.round(statSize * 1.15);
+  }
+
+  const quote = String(data.callout_quote || params.narration || "").trim();
+  const bodySize = Math.max(20, Math.round(Math.min(width, height) * 0.030));
+  ctx.fillStyle = palette.ink || "#F8FAFC";
+  ctx.font = `600 ${bodySize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  const maxLineW = cardW - 76;
+  const words = quote.split(/\\s+/).filter(Boolean);
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    const trial = cur ? `${cur} ${w}` : w;
+    if (cur && ctx.measureText(trial).width > maxLineW) {
+      lines.push(cur);
+      cur = w;
+    } else {
+      cur = trial;
+    }
+  }
+  if (cur) lines.push(cur);
+  lines.slice(0, 4).forEach((ln, idx) => {
+    ctx.fillText(ln, cardX + 36, textY + idx * Math.round(bodySize * 1.4), maxLineW);
+  });
+
+  // Living accent progress rail inside the card so continuous motion stays visible.
+  const railW = Math.max(24, Math.round((cardW - 72) * Math.max(0.08, prog)));
+  ctx.fillStyle = "rgba(148, 163, 184, 0.28)";
+  ctx.fillRect(cardX + 36, cardY + cardH - 24, cardW - 72, 7);
+  ctx.fillStyle = palette.accent2 || "#38BDF8";
+  ctx.fillRect(cardX + 36, cardY + cardH - 24, railW, 7);
+  ctx.restore();
+}
+""".strip()
+
 STILL_SCENE_CODE = _STILL_SCENE_CODE
+CALLOUT_STILL_SCENE_CODE = _CALLOUT_STILL_SCENE_CODE
 
 
 def _sanitized_chromium_env(stage_dir: Path) -> dict[str, str]:
@@ -1322,6 +1608,7 @@ def render_motion_scene(
 
     dur = max(1.0, float(scene.target_duration_s))
     base_img = Path(scene.asset_path) if scene.asset_path and Path(scene.asset_path).is_file() else None
+    parallax_ok = can_parallax_split(base_img)
     base_image_src: str | None = None
     if base_img is not None:
         ext = base_img.suffix.lower() if base_img.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") else ".png"
@@ -1330,7 +1617,9 @@ def render_motion_scene(
         shutil.copy2(base_img, final_scene_dir / base_filename)
         base_image_src = f"./{base_filename}"
 
-    effective_code = scene.motion_code or (_STILL_SCENE_CODE if chosen_renderer == "chromium" else None)
+    split_strategy = str((scene.data_spec or {}).get("split_visual_strategy") or "")
+    default_still_code = _CALLOUT_STILL_SCENE_CODE if split_strategy == "still_callout_card" else _STILL_SCENE_CODE
+    effective_code = scene.motion_code or (default_still_code if chosen_renderer == "chromium" else None)
     clean_source = normalize_source_line(scene.source_line or scene.licensed_media_source) or None
 
     try:
@@ -1354,6 +1643,7 @@ def render_motion_scene(
                 source_line=clean_source,
                 ai_badge_text=(scene.ai_badge_text or "ILLUSTRATION · AI-GENERATED") if scene.ai_generated else None,
                 base_image_src=base_image_src,
+                parallax_split=parallax_ok,
             )
             html_bundle_path = final_scene_dir / f"{scene.scene_id}_v{scene.revision}.html"
             html_bundle_path.write_text(html_doc, encoding="utf-8")
@@ -1393,6 +1683,23 @@ def render_motion_scene(
             if captured_count < 1:
                 raise MotionSandboxError("Chromium capture produced 0 frames")
 
+            # Deterministic pixel pacing check (frame-to-frame motion + ink coverage after 0.8 s).
+            pacing_indices = select_pacing_sample_indices(captured_count, fps, step_s=0.5)
+            pacing_samples = [
+                (round(f_idx / max(1, fps), 4), frames_dir / f"frame_{f_idx:06d}.png")
+                for f_idx in pacing_indices
+                if (frames_dir / f"frame_{f_idx:06d}.png").is_file()
+            ]
+            pacing_defects, pacing_metrics = inspect_scene_pacing_frames(
+                pacing_samples,
+                scene_id=scene.scene_id,
+                duration_s=dur,
+                exclude_top_right_badge=bool(scene.ai_generated),
+            )
+            for pd in pacing_defects:
+                if pd not in runtime_defects:
+                    runtime_defects.append(pd)
+
             # Sample 3 half-res review frames (15%, 55%, 95%) for vision-critic contact sheets.
             sample_indices = sorted(
                 {
@@ -1427,10 +1734,13 @@ def render_motion_scene(
                 renderer_kind="html_canvas_chromium",
                 html_bundle_path=html_bundle_path,
                 runtime_defects=runtime_defects,
+                pacing_metrics=pacing_metrics,
             )
 
-        # Pillow offline/test fallback: render 3 keyframe stills -> bounded ffmpeg concat.
-        key_progress = (0.15, 0.55, 0.95)
+        # Pillow offline/test fallback: render evenly-spaced keyframes (<= 1.5 s per step) -> bounded ffmpeg concat.
+        num_keys = max(3, min(16, int(math.ceil(dur / 1.5)) + 1))
+        key_times = [round(dur * i / (num_keys - 1), 4) for i in range(num_keys)]
+        key_progress = [max(0.08, min(1.0, t_s / dur)) if i > 0 else 0.08 for i, t_s in enumerate(key_times)]
         full_frames: list[Path] = []
         pillow_defects: list[str] = []
         for idx, prog in enumerate(key_progress):
@@ -1444,10 +1754,28 @@ def render_motion_scene(
                 out_path=f_path,
                 base_image=base_img,
                 defects_out=pillow_defects,
+                duration_s=dur,
+                parallax=parallax_ok,
             )
             full_frames.append(f_path)
+
+        pacing_samples_pillow = list(zip(key_times, full_frames, strict=True))
+        pacing_defects_p, pacing_metrics_p = inspect_scene_pacing_frames(
+            pacing_samples_pillow,
+            scene_id=scene.scene_id,
+            duration_s=dur,
+            exclude_top_right_badge=bool(scene.ai_generated),
+        )
+        for pd in pacing_defects_p:
+            if pd not in pillow_defects:
+                pillow_defects.append(pd)
+
+        # Sample 3 half-res review frames (closest to 15%, 55%, 95%) for contact sheets.
+        last_idx = len(full_frames) - 1
+        rev_indices = sorted({min(last_idx, max(0, int(round(last_idx * frac)))) for frac in (0.15, 0.55, 0.95)})
+        for idx, k_idx in enumerate(rev_indices):
             rev_path = final_scene_dir / f"review_v{scene.revision}_{idx}.jpg"
-            with Image.open(f_path) as im:
+            with Image.open(full_frames[k_idx]) as im:
                 im.resize((rev_w, rev_h)).save(rev_path, format="JPEG", quality=84)
             review_frames.append(rev_path)
 
@@ -1510,6 +1838,7 @@ def render_motion_scene(
             renderer_kind="canvas_code_cpu",
             html_bundle_path=html_bundle_path,
             runtime_defects=pillow_defects,
+            pacing_metrics=pacing_metrics_p,
         )
     finally:
         if used_local_ssd and staging_dir.exists():

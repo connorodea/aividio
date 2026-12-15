@@ -434,6 +434,7 @@ class ProductionLog:
     whole_video_review: WholeVideoReview | None = None
     publish_kit: PublishKit | None = None
     cost_log: list[CostLogEntry] = field(default_factory=list)
+    pacing_summary: dict[str, Any] | None = None
     decisions: list[dict[str, Any]] = field(default_factory=list)
     not_verified: list[str] = field(default_factory=list)
     ops_notes: list[str] = field(default_factory=list)
@@ -462,6 +463,14 @@ class ProductionLog:
         return round(self.total_cost_usd / (dur / 60.0), 6)
 
     def to_dict(self) -> dict[str, Any]:
+        pacing_doc = self.pacing_summary
+        if pacing_doc is None:
+            from video_studio.agentic_director.pacing import build_pacing_summary
+
+            pacing_doc = build_pacing_summary(
+                self.scenes,
+                total_duration_s=self.finished_duration_s,
+            )
         return {
             "run_id": self.run_id,
             "model": self.model,
@@ -480,6 +489,7 @@ class ProductionLog:
             "total_cost_usd": self.total_cost_usd,
             "finished_duration_s": self.finished_duration_s,
             "cost_per_finished_minute_usd": self.cost_per_finished_minute_usd,
+            "pacing_summary": pacing_doc,
             "decisions": list(self.decisions),
             "not_verified": list(self.not_verified),
             "ops_notes": list(self.ops_notes),

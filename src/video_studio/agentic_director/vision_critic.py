@@ -28,6 +28,12 @@ from video_studio.agentic_director.models import (
     StyleFrame,
     WholeVideoReview,
 )
+from video_studio.agentic_director.pacing import (
+    MAX_EMPTY_FRAME_S,
+    MAX_STATIC_HOLD_S,
+    MIN_INK_COVERAGE,
+    inspect_scene_pacing_frames,
+)
 from video_studio.providers.budget import CostBudget
 
 CRITIQUE_DIMENSIONS: tuple[str, ...] = (
@@ -565,11 +571,19 @@ class DeterministicVisionCritic:
         *,
         min_contrast_ratio: float = MIN_CONTRAST_RATIO,
         check_edge_clipping: bool = True,
+        check_pacing: bool = True,
+        max_static_hold_s: float = MAX_STATIC_HOLD_S,
+        max_empty_after_s: float = MAX_EMPTY_FRAME_S,
+        min_ink_coverage: float = MIN_INK_COVERAGE,
     ) -> None:
         # Maps (pass_number, scene_id) -> (defects, action, fix_notes)
         self.scripted_failures = dict(scripted_failures or {})
         self.min_contrast_ratio = float(min_contrast_ratio)
         self.check_edge_clipping = bool(check_edge_clipping)
+        self.check_pacing = bool(check_pacing)
+        self.max_static_hold_s = float(max_static_hold_s)
+        self.max_empty_after_s = float(max_empty_after_s)
+        self.min_ink_coverage = float(min_ink_coverage)
 
     def critique_scene(
         self,
@@ -609,7 +623,7 @@ class DeterministicVisionCritic:
                 frame_paths=[str(p) for p in frame_paths],
             )
 
-        # Real pixel sanity checks on rendered frames: presence, non-black, WCAG contrast, edge clipping.
+        # Real pixel sanity checks on rendered frames: presence, non-black, WCAG contrast, edge clipping, pacing.
         run_edge_check = self.check_edge_clipping and (scene.kind == "code_graphics" or not scene.asset_path)
         defects, _metrics = inspect_frame_pixels(
             frame_paths,
@@ -617,6 +631,30 @@ class DeterministicVisionCritic:
             check_edge_clipping=run_edge_check,
             exclude_top_right_badge=bool(scene.ai_generated),
         )
+        if self.check_pacing and frame_paths:
+            dur = max(1.0, float(scene.target_duration_s))
+            if len(frame_paths) == 3:
+                fracs = (0.15, 0.55, 0.95)
+            elif len(frame_paths) == 1:
+                fracs = (0.55,)
+            else:
+                fracs = tuple(i / max(1, len(frame_paths) - 1) for i in range(len(frame_paths)))
+            ts_samples: list[tuple[float, Path | Image.Image]] = [
+                (round(dur * f, 4), fp) for f, fp in zip(fracs, frame_paths, strict=True) if fp.is_file()
+            ]
+            if ts_samples:
+                p_defects, _ = inspect_scene_pacing_frames(
+                    ts_samples,
+                    scene_id=scene.scene_id,
+                    duration_s=dur,
+                    max_static_hold_s=self.max_static_hold_s,
+                    max_empty_after_s=self.max_empty_after_s,
+                    min_ink_coverage=self.min_ink_coverage,
+                    exclude_top_right_badge=bool(scene.ai_generated),
+                )
+                for pd in p_defects:
+                    if pd not in defects:
+                        defects.append(pd)
 
         passed = not defects
         if passed:
@@ -628,13 +666,15 @@ class DeterministicVisionCritic:
             )
             has_low_contrast = any(d.startswith("low_contrast:") for d in defects)
             has_edge_clip = any(d.startswith("edge_clipped_text:") for d in defects)
+            has_static_hold = any(d.startswith("static_hold_exceeded:") for d in defects)
+            has_near_empty = any(d.startswith("near_empty_after_0.8s:") for d in defects)
             scores = {
                 "relevance": 4.0 if has_black_or_missing else 8.4,
                 "composition": 4.0 if has_black_or_missing else (5.0 if has_edge_clip else 8.2),
                 "legibility": 4.0 if (has_black_or_missing or has_low_contrast) else 8.2,
                 "consistency": 4.0 if has_black_or_missing else 8.0,
-                "pacing": 4.0 if has_black_or_missing else 8.2,
-                "hook_strength": 4.0 if has_black_or_missing else 8.0,
+                "pacing": 4.0 if has_black_or_missing else (4.5 if (has_static_hold or has_near_empty) else 8.2),
+                "hook_strength": 4.0 if has_black_or_missing else (4.5 if has_near_empty else 8.0),
             }
             notes_parts: list[str] = []
             if has_black_or_missing:
@@ -647,7 +687,25 @@ class DeterministicVisionCritic:
                 notes_parts.append(
                     "Move text inside title-safe margins (>= 5% from edges) so nothing touches frame edge"
                 )
+            if has_static_hold:
+                notes_parts.append(
+                    f"Eliminate static hold > {self.max_static_hold_s:.1f}s with continuous eased Ken Burns, "
+                    "parallax, or progressive animation"
+                )
+            if has_near_empty:
+                notes_parts.append(
+                    f"Finish entrance animations by min(1.2s, 25% of scene) so frame is never near-empty "
+                    f"after {self.max_empty_after_s:.1f}s"
+                )
             fix_notes = "; ".join(notes_parts) or "Fix pixel review defects"
+        only_pacing_defects = bool(defects) and all(
+            d.startswith("static_hold_exceeded:") or d.startswith("near_empty_after_0.8s:") for d in defects
+        )
+        action = (
+            "keep"
+            if passed
+            else ("re_edit" if (scene.kind == "code_graphics" or only_pacing_defects) else "regenerate")
+        )
         return FrameCritique(
             pass_number=pass_number,
             scene_id=scene.scene_id,
@@ -655,7 +713,7 @@ class DeterministicVisionCritic:
             overall_score=round(sum(scores.values()) / len(scores), 2),
             defects=defects,
             passed=passed,
-            action="keep" if passed else ("re_edit" if scene.kind == "code_graphics" else "regenerate"),
+            action=action,
             fix_notes=fix_notes,
             frame_paths=[str(p) for p in frame_paths],
         )
