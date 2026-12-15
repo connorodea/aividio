@@ -30,12 +30,26 @@ def fish_voice_id_of(voice: str | None) -> str | None:
 
 
 def resolve_fish_voice(channel_voice: str | None, fallback_voice: str | None) -> str | None:
-    """Resolve the effective Fish Audio reference ID: channel override first, then server fallback."""
-    chosen = fish_voice_id_of(channel_voice) if channel_voice is not None else None
-    if chosen:
-        return chosen
+    """Resolve the effective Fish Audio reference ID: explicit override first, then server fallback.
+
+    Kokoro voice IDs (e.g. ``af_heart``) and non-``fish:`` prefixed voices are never forwarded as Fish
+    reference IDs; they fall back to ``fallback_voice``.
+    """
+    if isinstance(channel_voice, str) and channel_voice.strip():
+        raw = channel_voice.strip()
+        if raw.startswith(FISH_VOICE_PREFIX):
+            chosen = raw[len(FISH_VOICE_PREFIX) :].strip()
+            if chosen:
+                return chosen
+        else:
+            from video_studio.voices import parse_voice_id
+
+            if ":" in raw or parse_voice_id(raw) is not None:
+                log.warning("ignoring non-fish voice %r on fish_audio provider; using server default", raw)
+            else:
+                return raw
     fallback = fish_voice_id_of(fallback_voice) if fallback_voice is not None else None
-    return fallback or None
+    return fallback.strip() if isinstance(fallback, str) and fallback.strip() else None
 
 
 def list_licensed_voices(

@@ -149,8 +149,8 @@ def check_choice(settings: Settings, voice_id: str | None) -> str | None:
             return "unknown voice; GET /v1/voices lists the installed voices"  # the id is the caller's, not repeated
         return None
     if provider == "fish_audio":
-        if ":" in voice_id and not voice_id.startswith("fish:"):
-            return "voice prefix does not match the server's fish_audio TTS provider; use fish:<reference_id>"
+        if not voice_id.startswith("fish:"):
+            return "voice needs the fish: prefix on a fish_audio server; use fish:<reference_id>"
         ref = voice_id.removeprefix("fish:")
         if not _FISH_REF_RE.fullmatch(ref):
             return "invalid Fish Audio voice reference; expected fish:<reference_id>"

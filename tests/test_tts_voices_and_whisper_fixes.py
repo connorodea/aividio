@@ -55,3 +55,53 @@ def test_g58_api_fish_channel_inheritance_and_custom_voice_isolation(client, mak
         ).status_code
         == 404
     )
+
+
+def test_r5_p1_4_fish_rejects_kokoro_voice_explicit_and_inherited(client, make_tenant, monkeypatch):
+    """Round 5 P1 #4: Fish Audio requires `fish:` on API and channel voice selections while keeping
+    raw reference IDs for the server default."""
+    from video_studio.providers.fish_audio_tts import resolve_fish_voice
+
+    fish_cfg = Settings(
+        _env_file=None,
+        tts_provider="fish_audio",
+        fish_api_key="fixture",
+        fish_audio_voice="raw_server_ref",
+    )
+    assert voices.check_choice(fish_cfg, "fish:harbor") is None
+    assert voices.check_choice(fish_cfg, "af_heart") is not None
+    assert voices.check_choice(fish_cfg, "harbor") is not None
+    assert resolve_fish_voice("fish:harbor", "raw_server_ref") == "harbor"
+    assert resolve_fish_voice(None, "raw_server_ref") == "raw_server_ref"
+    assert resolve_fish_voice("af_heart", "raw_server_ref") == "raw_server_ref"
+
+    monkeypatch.setattr("video_studio.worker.enqueue", lambda *a, **kw: None)
+    monkeypatch.setattr("video_studio.api.get_settings", lambda: fish_cfg)
+    _, owner = make_tenant()
+
+    # Explicit voice on POST /v1/jobs: fish: accepted, bare Kokoro ID rejected.
+    assert (
+        client.post("/v1/jobs", headers=owner, json={"topic": "Pelicans at the coast", "voice": "fish:harbor"}).status_code
+        == 202
+    )
+    assert (
+        client.post("/v1/jobs", headers=owner, json={"topic": "Pelicans at the coast", "voice": "af_heart"}).status_code
+        == 422
+    )
+
+    # Inherited channel voice on POST /v1/jobs: Kokoro channel voice rejected on Fish server.
+    kokoro_chan = client.post(
+        "/v1/channels",
+        headers=owner,
+        json={"name": "Kokoro Channel", "slug": "kokoro-chan", "config": {"voice": "af_heart"}},
+    )
+    assert kokoro_chan.status_code == 201, kokoro_chan.text
+    assert (
+        client.post(
+            "/v1/jobs",
+            headers=owner,
+            json={"topic": "Pelicans at the coast", "channel_id": kokoro_chan.json()["id"]},
+        ).status_code
+        == 422
+    )
+
