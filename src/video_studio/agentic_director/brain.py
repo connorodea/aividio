@@ -31,15 +31,22 @@ from video_studio.agentic_director.models import (
     StyleFrame,
     TaskItem,
 )
-from video_studio.agentic_director.motion_sandbox import MotionSandboxError, validate_motion_code
+from video_studio.agentic_director.motion_sandbox import (
+    MotionSandboxError,
+    normalize_source_line,
+    validate_motion_code,
+)
 from video_studio.providers.budget import CostBudget
 
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_COMMERCIAL_LICENSE = "OpenRouter Commercial API ToS (Anthropic/Frontier Model)"
+DEFAULT_REPAIR_MODEL = "anthropic/claude-sonnet-5.5"
 
-# Conservative Opus-class fallback rates (USD per 1M tokens) used only when OpenRouter omits `usage.cost`.
+# Conservative fallback rates (USD per 1M tokens) used only when OpenRouter omits `usage.cost`.
 DEFAULT_INPUT_USD_PER_MTOK = 15.0
 DEFAULT_OUTPUT_USD_PER_MTOK = 75.0
+SONNET_INPUT_USD_PER_MTOK = 3.0
+SONNET_OUTPUT_USD_PER_MTOK = 15.0
 DEFAULT_ESTIMATED_USD_PER_CALL = 0.08
 DEFAULT_VISION_ESTIMATED_USD_PER_CALL = 0.06
 
@@ -352,6 +359,7 @@ def openrouter_chat_json(
     *,
     api_key: str,
     model: str,
+    repair_model: str | None = None,
     operation: str,
     schema_name: str,
     schema_model: type[BaseModel],
@@ -388,6 +396,7 @@ def openrouter_chat_json(
 
     try:
         for attempt in range(max_retries + 1):
+            active_model = (repair_model or model) if attempt >= 1 else model
             call_key = f"{idempotency_prefix}:{operation}:a{attempt}:{uuid.uuid4().hex[:8]}"
             reservation = None
             if budget is not None:
@@ -395,7 +404,7 @@ def openrouter_chat_json(
                     estimated_usd,
                     operation,
                     provider="openrouter",
-                    model=model,
+                    model=active_model,
                     idempotency_key=call_key,
                 )
 
@@ -403,7 +412,7 @@ def openrouter_chat_json(
                 _schema_response_format(schema_name, schema_model) if use_json_schema else {"type": "json_object"}
             )
             payload = {
-                "model": model,
+                "model": active_model,
                 "temperature": 0.2,
                 "response_format": response_format,
                 "messages": messages,
@@ -459,7 +468,13 @@ def openrouter_chat_json(
                 raise BrainParseError(f"OpenRouter returned non-JSON HTTP body during {operation}") from exc
 
             request_id = str(resp_json.get("id") or resp.headers.get("x-request-id") or f"or_{uuid.uuid4().hex[:12]}")
-            settled_usd = estimate_openrouter_cost_usd(resp_json, fallback_usd=estimated_usd)
+            is_sonnet = "sonnet" in active_model.lower()
+            settled_usd = estimate_openrouter_cost_usd(
+                resp_json,
+                fallback_usd=estimated_usd,
+                input_usd_per_mtok=SONNET_INPUT_USD_PER_MTOK if is_sonnet else DEFAULT_INPUT_USD_PER_MTOK,
+                output_usd_per_mtok=SONNET_OUTPUT_USD_PER_MTOK if is_sonnet else DEFAULT_OUTPUT_USD_PER_MTOK,
+            )
             if reservation is not None and budget is not None:
                 _budget_settle(
                     budget,
@@ -472,7 +487,7 @@ def openrouter_chat_json(
                 cost_log.append(
                     CostLogEntry(
                         provider="openrouter",
-                        model=model,
+                        model=active_model,
                         operation=operation,
                         estimated_usd=estimated_usd,
                         settled_usd=settled_usd,
@@ -534,6 +549,7 @@ class OpenRouterDirectorBrain:
         api_key: str,
         *,
         model_name: str = "anthropic/claude-opus-5.5",
+        repair_model: str = DEFAULT_REPAIR_MODEL,
         http_client: httpx.Client | None = None,
         budget: CostBudget | None = None,
         cost_log: list[CostLogEntry] | None = None,
@@ -546,6 +562,7 @@ class OpenRouterDirectorBrain:
             raise BrainError("OpenRouterDirectorBrain requires a non-empty api_key")
         self.api_key = api_key.strip()
         self.model_name = model_name
+        self.repair_model = (repair_model or DEFAULT_REPAIR_MODEL).strip()
         self._http = http_client
         self._budget = budget
         self._cost_log = cost_log
@@ -579,10 +596,12 @@ class OpenRouterDirectorBrain:
         system: str,
         payload: dict[str, Any],
         extra_validator: Any | None = None,
+        model_override: str | None = None,
     ) -> Any:
         return openrouter_chat_json(
             api_key=self.api_key,
-            model=self.model_name,
+            model=model_override or self.model_name,
+            repair_model=self.repair_model,
             operation=operation,
             schema_name=schema_name,
             schema_model=schema_model,
@@ -702,7 +721,7 @@ class OpenRouterDirectorBrain:
                 narration=b.narration,
                 scene_kind=b.scene_kind,
                 visual_intent=b.visual_intent,
-                source_line=b.source_line,
+                source_line=normalize_source_line(b.source_line) or None,
                 data_spec=b.data_spec,
                 depicts_real_person=b.depicts_real_person,
                 licensed_media_source=b.licensed_media_source,
@@ -770,13 +789,20 @@ class OpenRouterDirectorBrain:
         def _validate_code(model: MotionCodeSchema) -> None:
             validate_motion_code(model.code, require_entry=True)
 
+        is_repair = bool(defects or fix_notes or runtime_error or console_errors or scene.revision > 1)
+        op_name = (
+            f"director.write_motion_code_repair:{scene.scene_id}:v{scene.revision}"
+            if is_repair
+            else f"director.write_motion_code:{scene.scene_id}:v{scene.revision}"
+        )
         parsed: MotionCodeSchema = self._call_schema(
-            operation=f"director.write_motion_code:{scene.scene_id}:v{scene.revision}",
+            operation=op_name,
             schema_name="director_motion_code",
             schema_model=MotionCodeSchema,
             system=system,
             payload=payload,
             extra_validator=_validate_code,
+            model_override=self.repair_model if is_repair else None,
         )
         return parsed.code.strip()
 
@@ -840,6 +866,7 @@ class OpenRouterDirectorBrain:
                 "fix_notes": fix_notes,
                 "style_frame": sf.to_dict(),
             },
+            model_override=self.repair_model,
         )
         scene.title = parsed.title
         scene.visual_prompt = parsed.visual_prompt

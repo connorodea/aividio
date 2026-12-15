@@ -4,6 +4,7 @@ and publish-grade master kit.
 """
 
 from video_studio.agentic_director.brain import (
+    DEFAULT_REPAIR_MODEL,
     BrainError,
     BrainParseError,
     OpenRouterDirectorBrain,
@@ -43,9 +44,27 @@ from video_studio.agentic_director.models import (
     TopicGateResult,
     VisionReviewPass,
     WholeVideoReview,
+    normalize_cost_step,
+    summarize_step_costs,
+)
+from video_studio.agentic_director.motion_sandbox import (
+    compute_title_safe_box,
+    format_bound_number,
+    normalize_source_line,
+    parse_bound_number,
+)
+from video_studio.agentic_director.vision_critic import (
+    MIN_CONTRAST_RATIO,
+    check_frame_edge_clipping,
+    inspect_frame_pixels,
+    measure_frame_contrast,
+    relative_luminance,
+    wcag_contrast_ratio,
 )
 
 __all__ = [
+    "DEFAULT_REPAIR_MODEL",
+    "MIN_CONTRAST_RATIO",
     "AgenticDirectorEngine",
     "AudioQCReport",
     "BeatItem",
@@ -78,10 +97,21 @@ __all__ = [
     "TopicGateResult",
     "VisionReviewPass",
     "WholeVideoReview",
+    "check_frame_edge_clipping",
+    "compute_title_safe_box",
     "director_scenes_to_storyboard",
+    "format_bound_number",
     "gather_research_sources",
+    "inspect_frame_pixels",
+    "measure_frame_contrast",
+    "normalize_cost_step",
+    "normalize_source_line",
     "parse_and_repair_json",
+    "parse_bound_number",
+    "relative_luminance",
     "resolve_live_asr_provider",
     "resolve_live_music_provider",
     "resolve_live_tts_provider",
+    "summarize_step_costs",
+    "wcag_contrast_ratio",
 ]

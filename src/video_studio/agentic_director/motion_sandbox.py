@@ -28,7 +28,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -84,6 +84,75 @@ SANDBOX_CSP = (
     "frame-src 'none'; object-src 'none'; form-action 'none'"
 )
 
+SAFE_TOP_RATIO = 0.05
+SAFE_X_RATIO = 0.05
+_SOURCE_PREFIX_RE = re.compile(r"^\s*(?:sources?\s*:\s*)+", re.IGNORECASE)
+
+
+def normalize_source_line(text: str | None) -> str:
+    """Strip any leading 'Source:' / 'Sources:' prefix (case-insensitive, repeated) and whitespace."""
+    if not text:
+        return ""
+    return _SOURCE_PREFIX_RE.sub("", str(text).strip()).strip()
+
+
+def compute_title_safe_box(width: int, height: int) -> dict[str, int]:
+    """Return canonical title-safe margins: top >= 5% height, left/right >= 5% width, bottom clear of Source bar."""
+    safe_top = max(1, math.ceil(height * SAFE_TOP_RATIO))
+    safe_left = max(1, math.ceil(width * SAFE_X_RATIO))
+    safe_right = max(safe_left + 40, width - safe_left)
+    safe_bottom = max(safe_top + 40, height - max(72, math.ceil(height * 0.07)))
+    return {
+        "top": safe_top,
+        "left": safe_left,
+        "right": safe_right,
+        "bottom": safe_bottom,
+        "max_width": max(40, safe_right - safe_left),
+    }
+
+
+def _record_missing_value(defects: list[str] | None) -> None:
+    if defects is not None and "missing value" not in defects:
+        defects.append("missing value")
+
+
+def parse_bound_number(
+    value: Any,
+    *,
+    field_name: str = "value",
+    defects: list[str] | None = None,
+) -> float | None:
+    """Parse a bound numeric value strictly; missing/None/blank/bool/NaN/Inf NEVER default to 0."""
+    del field_name
+    if value is None or isinstance(value, bool):
+        _record_missing_value(defects)
+        return None
+    if isinstance(value, str) and not value.strip():
+        _record_missing_value(defects)
+        return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        _record_missing_value(defects)
+        return None
+    if not math.isfinite(num):
+        _record_missing_value(defects)
+        return None
+    return num
+
+
+def format_bound_number(
+    value: Any,
+    *,
+    field_name: str = "value",
+    defects: list[str] | None = None,
+) -> str:
+    """Format a bound numeric value for display; returns empty string and records 'missing value' if invalid."""
+    num = parse_bound_number(value, field_name=field_name, defects=defects)
+    if num is None:
+        return ""
+    return f"{int(round(num)):,}"
+
 
 class MotionSandboxError(ValueError):
     """Raised when director motion-graphics code violates sandbox or licensing rules."""
@@ -113,6 +182,7 @@ class MotionRenderArtifact:
     used_local_ssd_staging: bool
     renderer_kind: str  # "html_canvas_chromium" | "canvas_code_cpu"
     html_bundle_path: Path | None = None
+    runtime_defects: list[str] = field(default_factory=list)
 
 
 def validate_motion_code(code: str, *, require_entry: bool = False) -> None:
@@ -344,7 +414,12 @@ def build_sandboxed_html(
     def _safe_json(obj: Any) -> str:
         return json.dumps(obj, sort_keys=True, ensure_ascii=False).replace("</", "<\\/")
 
-    params_json = _safe_json(params)
+    clean_source = normalize_source_line(source_line)
+    clean_params = dict(params)
+    if "source_line" in clean_params and isinstance(clean_params["source_line"], str):
+        clean_params["source_line"] = normalize_source_line(clean_params["source_line"]) or None
+
+    params_json = _safe_json(clean_params)
     words_json = _safe_json(word_timings or [])
     cues_json = _safe_json(cue_anchors or [])
     palette_json = _safe_json(palette)
@@ -374,8 +449,8 @@ def build_sandboxed_html(
         f"white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
         f"font:600 {max(14, int(min(width, height) * 0.018))}px/1.3 "
         f"-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;"
-        f'color:#E2E8F0;">Source: {_html_escape_attr(source_line[:140])}</div>'
-        if source_line
+        f'color:#E2E8F0;">Source: {_html_escape_attr(clean_source[:140])}</div>'
+        if clean_source
         else ""
     )
 
@@ -435,6 +510,40 @@ def build_sandboxed_html(
     const ctx = canvas.getContext("2d");
     const svg = document.getElementById("svg-stage");
 
+    const __vsDefectSet = new Set();
+    window.__VS_DEFECTS__ = [];
+    window.__VS_DEFECT_DETAILS__ = [];
+    const __vsRecordDefect = (code, detail) => {{
+      const key = String(code || "runtime_defect");
+      if (!__vsDefectSet.has(key)) {{
+        __vsDefectSet.add(key);
+        window.__VS_DEFECTS__.push(key);
+      }}
+      if (detail && window.__VS_DEFECT_DETAILS__.length < 32) {{
+        window.__VS_DEFECT_DETAILS__.push(`${{key}}: ${{String(detail).slice(0, 160)}}`);
+      }}
+    }};
+
+    const SAFE_TOP = Math.ceil(window.__VS_HEIGHT__ * 0.05);
+    const SAFE_LEFT = Math.ceil(window.__VS_WIDTH__ * 0.05);
+    const SAFE_RIGHT = Math.max(SAFE_LEFT + 40, window.__VS_WIDTH__ - SAFE_LEFT);
+    const SAFE_BOTTOM_PAD = Math.max(72, Math.ceil(window.__VS_HEIGHT__ * 0.07));
+    const SAFE_BOTTOM = Math.max(SAFE_TOP + 40, window.__VS_HEIGHT__ - SAFE_BOTTOM_PAD);
+    const safeArea = Object.freeze({{
+      top: SAFE_TOP,
+      left: SAFE_LEFT,
+      right: SAFE_RIGHT,
+      bottom: SAFE_BOTTOM,
+      width: SAFE_RIGHT - SAFE_LEFT,
+      height: SAFE_BOTTOM - SAFE_TOP,
+    }});
+
+    const isValidNum = (v) => {{
+      if (v === null || v === undefined || v === "" || typeof v === "boolean") return false;
+      const n = Number(v);
+      return Number.isFinite(n);
+    }};
+
     const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
     const lin = (t, a, b, from = 0, to = 1) => {{
       if (b === a) return t >= b ? to : from;
@@ -456,7 +565,175 @@ def build_sandboxed_html(
       const c1 = 1.6, c3 = c1 + 1;
       return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
     }};
-    const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("en-US");
+    // Never default missing/undefined/NaN numbers to 0: render nothing and log "missing value".
+    const fmt = (n) => {{
+      if (!isValidNum(n)) {{
+        __vsRecordDefect("missing value", `fmt(${{String(n)}})`);
+        return "";
+      }}
+      return Math.round(Number(n)).toLocaleString("en-US");
+    }};
+    const num = (n) => {{
+      if (!isValidNum(n)) {{
+        __vsRecordDefect("missing value", `num(${{String(n)}})`);
+        return null;
+      }}
+      return Number(n);
+    }};
+    const bindValue = (key, sourceObj) => {{
+      const root = sourceObj || (window.__VS_PARAMS__ && window.__VS_PARAMS__.data) || {{}};
+      const val = root && Object.prototype.hasOwnProperty.call(root, key) ? root[key] : undefined;
+      if (!isValidNum(val)) {{
+        __vsRecordDefect("missing value", `bindValue(${{String(key)}})`);
+        return null;
+      }}
+      return Number(val);
+    }};
+
+    // Runtime title-safe & missing-value guard wrapping CanvasRenderingContext2D text calls.
+    (function() {{
+      const origFillText = ctx.fillText.bind(ctx);
+      const origStrokeText = ctx.strokeText.bind(ctx);
+      const missingTokenRe = /(?:^\\s*(?:NaN|undefined|null)\\s*$|\\b(?:NaN|undefined)\\b)/i;
+      const fontSizeRe = /(\\d+(?:\\.\\d+)?)px/;
+
+      function drawGuarded(origFn, text, x, y, maxWidth) {{
+        if (text === null || text === undefined || (typeof text === "number" && !Number.isFinite(text))) {{
+          __vsRecordDefect("missing value", `canvas_text(${{String(text)}})`);
+          return;
+        }}
+        const str = String(text);
+        if (!str.length) return;
+        if (missingTokenRe.test(str)) {{
+          __vsRecordDefect("missing value", `canvas_text(${{str.slice(0, 48)}})`);
+          return;
+        }}
+
+        const origFont = ctx.font;
+        const m = typeof ctx.getTransform === "function"
+          ? ctx.getTransform()
+          : {{ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }};
+        const axisAligned = Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6 && m.a > 0 && m.d > 0;
+        let drawX = Number(x) || 0;
+        let drawY = Number(y) || 0;
+        let usedShiftTransform = false;
+
+        try {{
+          // 1. Auto-shrink font size to fit safe horizontal bounds (never clip horizontally).
+          const fMatch = fontSizeRe.exec(origFont);
+          let curPx = fMatch ? parseFloat(fMatch[1]) : 16;
+          if (axisAligned && fMatch && curPx > 10) {{
+            const canvasX = m.a * drawX + m.e;
+            const align = ctx.textAlign || "start";
+            let availCanvasW = safeArea.width;
+            if (align === "center") {{
+              const halfL = Math.max(20, canvasX - SAFE_LEFT);
+              const halfR = Math.max(20, SAFE_RIGHT - canvasX);
+              availCanvasW = Math.max(40, Math.min(safeArea.width, 2 * Math.min(halfL, halfR)));
+            }} else if (align === "right" || align === "end") {{
+              availCanvasW = Math.max(40, Math.min(canvasX, SAFE_RIGHT) - SAFE_LEFT);
+            }} else {{
+              availCanvasW = Math.max(40, SAFE_RIGHT - Math.max(canvasX, SAFE_LEFT));
+            }}
+            if (maxWidth !== undefined && Number.isFinite(Number(maxWidth)) && Number(maxWidth) > 0) {{
+              availCanvasW = Math.min(availCanvasW, Number(maxWidth) * m.a);
+            }}
+            const measuredCanvasW = ctx.measureText(str).width * m.a;
+            if (measuredCanvasW > availCanvasW) {{
+              let nextPx = Math.max(10, Math.floor(curPx * (availCanvasW / measuredCanvasW) * 0.98));
+              ctx.font = origFont.replace(fontSizeRe, `${{nextPx}}px`);
+              while (ctx.measureText(str).width * m.a > availCanvasW && nextPx > 10) {{
+                nextPx -= 1;
+                ctx.font = origFont.replace(fontSizeRe, `${{nextPx}}px`);
+              }}
+              curPx = nextPx;
+            }}
+          }}
+
+          // 2. Enforce title-safe top margin: never draw text above y = SAFE_TOP (5% height).
+          const met = ctx.measureText(str);
+          const tb = ctx.textBaseline || "alphabetic";
+          let ascent = (typeof met.actualBoundingBoxAscent === "number" && Number.isFinite(met.actualBoundingBoxAscent))
+            ? Math.max(0, met.actualBoundingBoxAscent)
+            : (tb === "top" || tb === "hanging" ? 0 : (tb === "middle" ? curPx * 0.5 : curPx * 0.85));
+          if (axisAligned) {{
+            const canvasTop = m.d * (drawY - ascent) + m.f;
+            if (canvasTop < SAFE_TOP) {{
+              drawY = (SAFE_TOP - m.f) / m.d + ascent;
+            }}
+          }} else {{
+            const wLocal = met.width || 0;
+            const rawDesc = met.actualBoundingBoxDescent;
+            const descent = (typeof rawDesc === "number" && Number.isFinite(rawDesc))
+              ? Math.max(0, rawDesc)
+              : curPx * 0.2;
+            const align = ctx.textAlign || "start";
+            const x0 = align === "center"
+              ? drawX - wLocal / 2
+              : (align === "right" || align === "end" ? drawX - wLocal : drawX);
+            const x1 = x0 + wLocal;
+            const y0 = drawY - ascent;
+            const y1 = drawY + descent;
+            const ys = [
+              m.b * x0 + m.d * y0 + m.f,
+              m.b * x1 + m.d * y0 + m.f,
+              m.b * x0 + m.d * y1 + m.f,
+              m.b * x1 + m.d * y1 + m.f,
+            ];
+            const minCanvasY = Math.min(...ys);
+            if (minCanvasY < SAFE_TOP) {{
+              ctx.save();
+              ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f + (SAFE_TOP - minCanvasY));
+              usedShiftTransform = true;
+            }}
+          }}
+
+          if (maxWidth !== undefined) {{
+            origFn(str, drawX, drawY, maxWidth);
+          }} else {{
+            origFn(str, drawX, drawY);
+          }}
+        }} finally {{
+          if (usedShiftTransform) {{
+            ctx.restore();
+          }}
+          ctx.font = origFont;
+        }}
+      }}
+
+      ctx.fillText = function(text, x, y, maxWidth) {{
+        drawGuarded(origFillText, text, x, y, maxWidth);
+      }};
+      ctx.strokeText = function(text, x, y, maxWidth) {{
+        drawGuarded(origStrokeText, text, x, y, maxWidth);
+      }};
+    }})();
+
+    const drawTitle = (text, opts = {{}}) => {{
+      const str = String(text || "").trim();
+      if (!str) return 0;
+      const x = Math.max(SAFE_LEFT, Number(opts.x !== undefined ? opts.x : SAFE_LEFT));
+      const maxW = Math.max(60, Math.min(SAFE_RIGHT - x, Number(opts.maxWidth || (SAFE_RIGHT - x))));
+      const defaultSz = Math.min(window.__VS_WIDTH__, window.__VS_HEIGHT__) * 0.048;
+      const baseSize = Math.max(16, Math.round(Number(opts.size || defaultSz)));
+      const weight = opts.weight || "700";
+      const family = opts.fontFamily || 'Georgia, "Times New Roman", serif';
+      const color = opts.color || (window.__VS_PALETTE__ && window.__VS_PALETTE__.ink) || "#F8FAFC";
+      ctx.save();
+      let sz = baseSize;
+      ctx.font = `${{weight}} ${{sz}}px ${{family}}`;
+      while (ctx.measureText(str).width > maxW && sz > 12) {{
+        sz -= 1;
+        ctx.font = `${{weight}} ${{sz}}px ${{family}}`;
+      }}
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = color;
+      const y = Math.max(SAFE_TOP, Number(opts.y !== undefined ? opts.y : SAFE_TOP));
+      ctx.fillText(str, x, y, maxW);
+      ctx.restore();
+      return sz;
+    }};
     const hemi = (n, rows = 9, r0 = 0.38, r1 = 1.0) => {{
       const total = Math.max(1, Math.round(n));
       const rc = Math.max(1, Math.round(rows));
@@ -508,6 +785,10 @@ def build_sandboxed_html(
       io,
       pop,
       fmt,
+      num,
+      bindValue,
+      safeArea,
+      drawTitle,
       hemi,
       cueAt,
     }};
@@ -578,6 +859,7 @@ def render_data_graphic_frame(
     progress: float,
     out_path: Path,
     base_image: Path | None = None,
+    defects_out: list[str] | None = None,
 ) -> Path:
     """Offline/test Pillow fallback renderer (crisp code-drawn data graphics + Source bar + AI-GENERATED badge)."""
     bg = style_frame.palette.get("bg", "#0B1120")
@@ -593,10 +875,12 @@ def render_data_graphic_frame(
         img = Image.new("RGB", (width, height), bg)
 
     draw = ImageDraw.Draw(img, "RGBA")
-    pad_x = max(48, int(width * 0.05))
-    pad_y = max(42, int(height * 0.05))
+    safe_box = compute_title_safe_box(width, height)
+    pad_x = max(48, safe_box["left"])
+    safe_top = safe_box["top"]
+    pad_y = max(42, safe_top)
 
-    title_font = _load_font(max(24, int(min(width, height) * 0.044)))
+    base_title_px = max(24, int(min(width, height) * 0.044))
     big_font = _load_font(max(44, int(min(width, height) * 0.11)))
     body_font = _load_font(max(18, int(min(width, height) * 0.025)))
     small_font = _load_font(max(14, int(min(width, height) * 0.019)))
@@ -605,12 +889,26 @@ def render_data_graphic_frame(
         draw.rectangle([(0, 0), (width, int(height * 0.22))], fill=(11, 14, 20, 195))
         draw.rectangle([(0, int(height * 0.84)), (width, height)], fill=(11, 14, 20, 210))
 
+    max_title_w = max(80, width - 2 * pad_x)
     max_title_chars = 38 if width >= height else 22
     title_lines = _wrap_text(scene.title, max_title_chars)[:2]
-    y_cursor = pad_y
+    # Auto-shrink title font to fit within safe horizontal width.
+    title_px = base_title_px
+    title_font = _load_font(title_px)
+    while title_px > 12:
+        widest = max((draw.textbbox((0, 0), ln, font=title_font)[2] for ln in title_lines), default=0)
+        if widest <= max_title_w:
+            break
+        title_px = max(12, title_px - 2)
+        title_font = _load_font(title_px)
+
+    y_cursor = max(pad_y, safe_top)
     for line in title_lines:
+        bbox = draw.textbbox((pad_x, y_cursor), line, font=title_font)
+        if bbox[1] < safe_top:
+            y_cursor += safe_top - bbox[1]
         draw.text((pad_x, y_cursor), line, fill=ink, font=title_font)
-        y_cursor += max(32, int(min(width, height) * 0.052))
+        y_cursor += max(title_px + 8, int(min(width, height) * 0.052))
 
     draw.rectangle([(pad_x, y_cursor + 4), (pad_x + int(width * 0.22), y_cursor + 10)], fill=accent)
 
@@ -629,28 +927,36 @@ def render_data_graphic_frame(
                 {"label": "1913", "value": 435},
                 {"label": "2026", "value": 435},
             ]
-            max_val = max(float(it.get("value", 1)) for it in items) or 1.0
+            parsed_vals = [
+                parse_bound_number(it.get("value"), field_name="items.value", defects=defects_out) for it in items
+            ]
+            finite_vals = [v for v in parsed_vals if v is not None]
+            max_val = max(finite_vals, default=1.0) or 1.0
             row_h = max(44, int(content_h / max(1, len(items) + 1)))
             bar_left = pad_x + int(width * 0.22)
             bar_max_w = max(120, width - bar_left - pad_x - 120)
             for idx, item in enumerate(items[:6]):
                 ry = content_top + idx * row_h + 12
-                val = float(item.get("value", 0))
-                bar_w = max(8, int(bar_max_w * (val / max_val) * eased))
+                val = parsed_vals[idx]
                 draw.text((pad_x, ry + 6), str(item.get("label", ""))[:18], fill=ink, font=body_font)
                 draw.rounded_rectangle(
                     [(bar_left, ry), (bar_left + bar_max_w, ry + row_h - 16)],
                     radius=6,
                     fill=panel,
                 )
+                if val is None:
+                    # Missing/NaN value: never render as 0; render nothing and let defect trigger refine.
+                    continue
+                bar_w = max(8, int(bar_max_w * (val / max_val) * eased))
                 color = accent if idx == len(items) - 1 else accent2
                 draw.rounded_rectangle(
                     [(bar_left, ry), (bar_left + bar_w, ry + row_h - 16)],
                     radius=6,
                     fill=color,
                 )
-                val_text = str(item.get("display") or f"{int(round(val * eased)):,}")
-                draw.text((bar_left + bar_w + 14, ry + 6), val_text, fill=ink, font=body_font)
+                val_text = str(item.get("display") or format_bound_number(val * eased, defects=defects_out))
+                if val_text:
+                    draw.text((bar_left + bar_w + 14, ry + 6), val_text, fill=ink, font=body_font)
         elif chart_type == "map_dots":
             total_dots = int(spec.get("total_dots", 40))
             highlight_dots = int(spec.get("highlight_dots", 12))
@@ -670,11 +976,11 @@ def render_data_graphic_frame(
             caption = str(spec.get("legend") or f"{total_dots} units")
             draw.text((pad_x, content_bottom - 34), caption, fill=muted, font=body_font)
         else:
-            target_num = float(spec.get("target_number", 435))
+            has_explicit_counter = "target_number" in spec or spec.get("chart_type") == "counter"
+            raw_target = spec.get("target_number") if has_explicit_counter else 435
+            target_num = parse_bound_number(raw_target, field_name="target_number", defects=defects_out)
             suffix = str(spec.get("suffix", ""))
             prefix = str(spec.get("prefix", ""))
-            cur_num = int(round(target_num * eased))
-            big_text = f"{prefix}{cur_num:,}{suffix}"
             draw.rounded_rectangle(
                 [(pad_x, content_top + 12), (width - pad_x, content_bottom - 20)],
                 radius=16,
@@ -682,7 +988,11 @@ def render_data_graphic_frame(
                 outline=accent,
                 width=3,
             )
-            draw.text((pad_x + 40, content_top + 48), big_text, fill=accent, font=big_font)
+            if target_num is not None:
+                cur_text = format_bound_number(target_num * eased, defects=defects_out)
+                if cur_text:
+                    big_text = f"{prefix}{cur_text}{suffix}"
+                    draw.text((pad_x + 40, content_top + 48), big_text, fill=accent, font=big_font)
             subtitle = str(spec.get("subtitle") or scene.narration_text[:96])
             for idx, line in enumerate(_wrap_text(subtitle, 46 if width >= height else 26)[:3]):
                 draw.text((pad_x + 40, content_top + 180 + idx * 36), line, fill=ink, font=body_font)
@@ -699,7 +1009,7 @@ def render_data_graphic_frame(
         draw.rounded_rectangle([(bx1, by1), (bx2, by2)], radius=10, fill=(11, 14, 20, 232), outline=accent, width=2)
         draw.text((bx1 + 14, by1 + 7), badge_text, fill="#F8FAFC", font=small_font)
 
-    source_text = scene.source_line or scene.licensed_media_source
+    source_text = normalize_source_line(scene.source_line or scene.licensed_media_source)
     if source_text:
         src_label = f"Source: {source_text}"
         bbox = draw.textbbox((0, 0), src_label, font=small_font)
@@ -756,17 +1066,34 @@ function frame(t, api) {
   ctx.fillStyle = gBot;
   ctx.fillRect(0, botY, width, height - botY);
 
-  const padX = Math.max(48, Math.round(width * 0.05));
-  const padY = Math.max(42, Math.round(height * 0.05));
+  const safe = api.safeArea || {
+    top: Math.ceil(height * 0.05),
+    left: Math.ceil(width * 0.05),
+    right: width - Math.ceil(width * 0.05),
+  };
+  const padX = Math.max(48, safe.left);
+  const padY = Math.max(42, safe.top);
   const titleSize = Math.max(26, Math.round(Math.min(width, height) * 0.045));
   const alpha = ramp(t, 0.05, 0.45);
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.fillStyle = palette.ink || "#F8FAFC";
-  ctx.font = `800 ${titleSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-  ctx.fillText(String(params.title || "").slice(0, 56), padX, padY + titleSize);
+  const usedTitleSize = typeof api.drawTitle === "function"
+    ? api.drawTitle(String(params.title || "").slice(0, 72), {
+        x: padX,
+        y: padY,
+        size: titleSize,
+        weight: "800",
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        color: palette.ink || "#F8FAFC",
+      })
+    : (() => {
+        ctx.fillStyle = palette.ink || "#F8FAFC";
+        ctx.font = `800 ${titleSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.fillText(String(params.title || "").slice(0, 56), padX, padY + titleSize);
+        return titleSize;
+      })();
   ctx.fillStyle = palette.accent || "#F59E0B";
-  ctx.fillRect(padX, padY + titleSize + 14, Math.round(width * 0.18 * alpha), 6);
+  ctx.fillRect(padX, padY + usedTitleSize + 14, Math.round(width * 0.18 * alpha), 6);
 
   if (!baseImg) {
     const bodyText = String(params.narration || "").trim();
@@ -822,7 +1149,7 @@ def _run_chromium_capture_bounded(
     total_frames: int,
     timeout_s: float,
     local_tmp_dir: Path | None = None,
-) -> int:
+) -> tuple[int, list[str]]:
     discovered = discover_chromium_executable()
     if discovered is None:
         raise MotionSandboxError(
@@ -834,8 +1161,11 @@ def _run_chromium_capture_bounded(
 
     user_data_dir = stage_dir / "chromium_profile"
     error_report_path = stage_dir / "capture_error.json"
+    meta_report_path = stage_dir / "capture_meta.json"
     if error_report_path.exists():
         error_report_path.unlink(missing_ok=True)
+    if meta_report_path.exists():
+        meta_report_path.unlink(missing_ok=True)
     cfg_path = stage_dir / "capture_cfg.json"
     cfg_path.write_text(
         json.dumps(
@@ -846,6 +1176,7 @@ def _run_chromium_capture_bounded(
                 "frames_dir": str(frames_dir),
                 "user_data_dir": str(user_data_dir),
                 "error_report_path": str(error_report_path),
+                "meta_report_path": str(meta_report_path),
                 "width": width,
                 "height": height,
                 "fps": fps,
@@ -891,7 +1222,15 @@ def _run_chromium_capture_bounded(
             f"Headless Chromium produced {len(captured)} frames, expected {total_frames}",
             stage="capture",
         )
-    return len(captured)
+    runtime_defects: list[str] = []
+    if meta_report_path.is_file():
+        try:
+            meta = json.loads(meta_report_path.read_text(encoding="utf-8"))
+            if isinstance(meta, dict) and isinstance(meta.get("runtime_defects"), list):
+                runtime_defects = [str(d) for d in meta["runtime_defects"] if str(d).strip()]
+        except (OSError, ValueError):
+            runtime_defects = []
+    return len(captured), runtime_defects
 
 
 def _encode_png_sequence_to_mp4(
@@ -992,6 +1331,7 @@ def render_motion_scene(
         base_image_src = f"./{base_filename}"
 
     effective_code = scene.motion_code or (_STILL_SCENE_CODE if chosen_renderer == "chromium" else None)
+    clean_source = normalize_source_line(scene.source_line or scene.licensed_media_source) or None
 
     try:
         if effective_code:
@@ -1001,7 +1341,7 @@ def render_motion_scene(
                     "scene_id": scene.scene_id,
                     "title": scene.title,
                     "narration": scene.narration_text,
-                    "source_line": scene.source_line or scene.licensed_media_source,
+                    "source_line": clean_source,
                     "data": scene.data_spec,
                 },
                 width=width,
@@ -1011,7 +1351,7 @@ def render_motion_scene(
                 word_timings=scene.word_timings,
                 cue_anchors=scene.cue_anchors,
                 style_frame=style_frame,
-                source_line=scene.source_line or scene.licensed_media_source,
+                source_line=clean_source,
                 ai_badge_text=(scene.ai_badge_text or "ILLUSTRATION · AI-GENERATED") if scene.ai_generated else None,
                 base_image_src=base_image_src,
             )
@@ -1033,12 +1373,13 @@ def render_motion_scene(
             # A fixed cap fails long scenes on a loaded machine (live run 2026-12-14: 120s at frame 308).
             per_frame_s = float(os.environ.get("VS_AGENTIC_DIRECTOR_FRAME_BUDGET_S", "0.75"))
             timeout_s = max(timeout_s, 30.0 + total_frames * per_frame_s)
+            runtime_defects: list[str] = []
             if chromium_capture_fn is not None:
                 captured_count = chromium_capture_fn(
                     stage_html, frames_dir, width, height, fps, total_frames, timeout_s
                 )
             else:
-                captured_count = _run_chromium_capture_bounded(
+                captured_count, runtime_defects = _run_chromium_capture_bounded(
                     stage_html,
                     frames_dir,
                     stage_dir=scene_stage,
@@ -1085,11 +1426,13 @@ def render_motion_scene(
                 used_local_ssd_staging=used_local_ssd,
                 renderer_kind="html_canvas_chromium",
                 html_bundle_path=html_bundle_path,
+                runtime_defects=runtime_defects,
             )
 
         # Pillow offline/test fallback: render 3 keyframe stills -> bounded ffmpeg concat.
         key_progress = (0.15, 0.55, 0.95)
         full_frames: list[Path] = []
+        pillow_defects: list[str] = []
         for idx, prog in enumerate(key_progress):
             f_path = scene_stage / f"key_{idx}.png"
             render_data_graphic_frame(
@@ -1100,6 +1443,7 @@ def render_motion_scene(
                 progress=prog,
                 out_path=f_path,
                 base_image=base_img,
+                defects_out=pillow_defects,
             )
             full_frames.append(f_path)
             rev_path = final_scene_dir / f"review_v{scene.revision}_{idx}.jpg"
@@ -1165,6 +1509,7 @@ def render_motion_scene(
             used_local_ssd_staging=used_local_ssd,
             renderer_kind="canvas_code_cpu",
             html_bundle_path=html_bundle_path,
+            runtime_defects=pillow_defects,
         )
     finally:
         if used_local_ssd and staging_dir.exists():

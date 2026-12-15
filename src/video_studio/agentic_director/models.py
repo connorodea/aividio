@@ -53,12 +53,14 @@ class DirectorRunSpec:
     benchmark_profile: dict[str, Any] = field(default_factory=dict)
     budget_usd: float = 10.0
     model: str = "anthropic/claude-opus-5.5"
+    repair_model: str = "anthropic/claude-sonnet-5.5"
     vision_model: str = "anthropic/claude-opus-5.5"
     provider_preferences: list[str] = field(default_factory=lambda: ["fal", "higgsfield", "gemini"])
     voice_model: str = "fal-ai/gemini-tts:gemini-2.5-pro-tts"
     voice_id: str = "Charon"
     music_mode: Literal["auto", "fal", "cc0", "off"] = "auto"
     max_narration_attempts: int = 3
+    max_repairs_per_scene: int = 2
     knowledge_cutoff: str = "2026-06-01"
     max_review_passes: int = 3
     fps: int = 30
@@ -359,10 +361,69 @@ class CostLogEntry:
         return asdict(self)
 
 
+def normalize_cost_step(operation: str) -> str:
+    """Group per-call cost operations into stable production-step buckets for reporting."""
+    op = (operation or "unknown").strip()
+    base = op.split(":", 1)[0]
+    mapping = {
+        "director.plan_tasks": "plan_tasks",
+        "director.design_style_frame": "design_style_frame",
+        "director.write_beat_sheet": "write_beat_sheet",
+        "director.write_motion_code": "write_motion_code",
+        "director.write_motion_code_repair": "write_motion_code_repair",
+        "director.refine_scene": "refine_scene",
+        "director.factcheck": "factcheck",
+        "factcheck": "factcheck",
+        "vision.critique_scene": "vision_critique",
+        "vision.review_whole_video": "vision_whole_video",
+        "tts": "narration_tts",
+        "narration": "narration_tts",
+        "asr": "narration_asr",
+        "whisper": "narration_asr",
+        "music": "music",
+        "generate_image": "assets",
+        "generate_video": "assets",
+        "image": "assets",
+    }
+    if base in mapping:
+        return mapping[base]
+    for prefix, step_name in mapping.items():
+        if base.startswith(prefix):
+            return step_name
+    return base or "unknown"
+
+
+def summarize_step_costs(cost_log: list[CostLogEntry]) -> dict[str, dict[str, Any]]:
+    """Aggregate per-call `CostLogEntry` rows into per-step call counts, USD totals, and models used."""
+    buckets: dict[str, dict[str, Any]] = {}
+    for entry in cost_log:
+        step = normalize_cost_step(entry.operation)
+        row = buckets.get(step)
+        if row is None:
+            row = {"calls": 0, "settled_usd": 0.0, "estimated_usd": 0.0, "models": set()}
+            buckets[step] = row
+        row["calls"] += 1
+        row["settled_usd"] += float(entry.settled_usd)
+        row["estimated_usd"] += float(entry.estimated_usd)
+        if entry.model:
+            row["models"].add(str(entry.model))
+    out: dict[str, dict[str, Any]] = {}
+    for step in sorted(buckets):
+        row = buckets[step]
+        out[step] = {
+            "calls": int(row["calls"]),
+            "settled_usd": round(float(row["settled_usd"]), 6),
+            "estimated_usd": round(float(row["estimated_usd"]), 6),
+            "models": sorted(row["models"]),
+        }
+    return out
+
+
 @dataclass
 class ProductionLog:
     run_id: str
     model: str
+    repair_model: str | None = None
     topic_gate: TopicGateResult | None = None
     factcheck: FactCheckReport | None = None
     style_frame: StyleFrame | None = None
@@ -381,10 +442,30 @@ class ProductionLog:
     def total_cost_usd(self) -> float:
         return round(sum(e.settled_usd for e in self.cost_log), 6)
 
+    @property
+    def cost_by_step(self) -> dict[str, dict[str, Any]]:
+        return summarize_step_costs(self.cost_log)
+
+    @property
+    def finished_duration_s(self) -> float:
+        if self.publish_kit and isinstance(self.publish_kit.master_probe, dict):
+            dur = self.publish_kit.master_probe.get("duration_s")
+            if isinstance(dur, (int, float)) and dur > 0:
+                return round(float(dur), 3)
+        return round(sum(max(0.0, float(s.target_duration_s)) for s in self.scenes), 3)
+
+    @property
+    def cost_per_finished_minute_usd(self) -> float | None:
+        dur = self.finished_duration_s
+        if dur <= 0:
+            return None
+        return round(self.total_cost_usd / (dur / 60.0), 6)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "run_id": self.run_id,
             "model": self.model,
+            "repair_model": self.repair_model,
             "topic_gate": self.topic_gate.to_dict() if self.topic_gate else None,
             "factcheck": self.factcheck.to_dict() if self.factcheck else None,
             "style_frame": self.style_frame.to_dict() if self.style_frame else None,
@@ -395,7 +476,10 @@ class ProductionLog:
             "whole_video_review": self.whole_video_review.to_dict() if self.whole_video_review else None,
             "publish_kit": self.publish_kit.to_dict() if self.publish_kit else None,
             "cost_log": [c.to_dict() for c in self.cost_log],
+            "cost_by_step": self.cost_by_step,
             "total_cost_usd": self.total_cost_usd,
+            "finished_duration_s": self.finished_duration_s,
+            "cost_per_finished_minute_usd": self.cost_per_finished_minute_usd,
             "decisions": list(self.decisions),
             "not_verified": list(self.not_verified),
             "ops_notes": list(self.ops_notes),

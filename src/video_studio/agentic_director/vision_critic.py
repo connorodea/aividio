@@ -39,6 +39,208 @@ CRITIQUE_DIMENSIONS: tuple[str, ...] = (
     "hook_strength",
 )
 
+# WCAG 2.1 AA large-text / broadcast graphics minimum luminance contrast ratio.
+MIN_CONTRAST_RATIO: float = 3.0
+
+# Precomputed sRGB 0..255 -> linear channel LUT for fast WCAG 2.1 relative luminance.
+_SRGB_LUT: tuple[float, ...] = tuple(
+    (c / 255.0) / 12.92 if (c / 255.0) <= 0.03928 else (((c / 255.0) + 0.055) / 1.055) ** 2.4 for c in range(256)
+)
+
+
+def relative_luminance(r: int, g: int, b: int) -> float:
+    """WCAG 2.1 relative luminance in [0.0, 1.0] for an 8-bit sRGB triple."""
+    return 0.2126 * _SRGB_LUT[r] + 0.7152 * _SRGB_LUT[g] + 0.0722 * _SRGB_LUT[b]
+
+
+def wcag_contrast_ratio(lum1: float, lum2: float) -> float:
+    """WCAG 2.1 luminance contrast ratio in [1.0, 21.0]."""
+    hi, lo = (lum1, lum2) if lum1 >= lum2 else (lum2, lum1)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def measure_frame_contrast(
+    frame_path: Path,
+    *,
+    exclude_bottom_ratio: float = 0.08,
+    exclude_top_right_badge: bool = False,
+) -> float:
+    """Measure WCAG-style foreground-vs-background luminance ratio on a rendered frame.
+
+    Excludes the bottom Source bar (default 8% of height) and optionally the top-right AI badge
+    corner so runtime chrome never masks a faint/low-contrast main scene (e.g. live run 3 S01).
+    """
+    with Image.open(frame_path) as im:
+        rgb = im.convert("RGB")
+        w, h = rgb.size
+        if w > 320 or h > 180:
+            rgb = rgb.resize((min(w, 320), min(h, 180)))
+            w, h = rgb.size
+        crop_h = max(1, int(round(h * (1.0 - max(0.0, min(0.3, exclude_bottom_ratio))))))
+        rgb = rgb.crop((0, 0, w, crop_h))
+        w, h = rgb.size
+        raw = rgb.tobytes()
+
+    badge_x0 = int(w * 0.68)
+    badge_y1 = int(h * 0.14)
+    lums: list[float] = []
+    lut = _SRGB_LUT
+    for y in range(h):
+        row_off = y * w * 3
+        in_badge_y = exclude_top_right_badge and y < badge_y1
+        for x in range(w):
+            if in_badge_y and x >= badge_x0:
+                continue
+            off = row_off + x * 3
+            lums.append(0.2126 * lut[raw[off]] + 0.7152 * lut[raw[off + 1]] + 0.0722 * lut[raw[off + 2]])
+
+    if not lums:
+        return 1.0
+    lums.sort()
+    n = len(lums)
+    bg_l = lums[n // 2]
+    # Use 99.5th / 0.5th percentile (~250+ px on 320x166) so sparse crisp headlines register
+    # while genuinely faint scenes (e.g. live run 3 S01 at ~1.77:1) still fail below 3.0:1.
+    hi_l = lums[min(n - 1, int(n * 0.995))]
+    lo_l = lums[max(0, int(n * 0.005))]
+    return round(max(wcag_contrast_ratio(hi_l, bg_l), wcag_contrast_ratio(lo_l, bg_l)), 3)
+
+
+def check_frame_edge_clipping(
+    frame_path: Path,
+    *,
+    edge_ratio: float = 0.015,
+    contrast_threshold: float = 2.5,
+    rgb_delta_threshold: float = 45.0,
+) -> list[str]:
+    """Deterministically detect high-contrast text/graphics touching the frame edge.
+
+    Inspects the outer `edge_ratio` strip (default 1.5% of frame width/height — strictly outside
+    the 2.5% Source bar, 4% AI badge, and 5% title-safe margin) for foreground pixels that touch
+    the very edge without being a full-bleed uniform border or photograph.
+    Returns a list of edge names (subset of ['top', 'bottom', 'left', 'right']).
+    """
+    with Image.open(frame_path) as im:
+        rgb = im.convert("RGB")
+        w, h = rgb.size
+        if w > 480 or h > 270:
+            scale = min(480.0 / w, 270.0 / h)
+            rgb = rgb.resize((max(32, int(round(w * scale))), max(32, int(round(h * scale)))))
+            w, h = rgb.size
+        raw = rgb.tobytes()
+
+    lut = _SRGB_LUT
+    # Estimate dominant background color from a subsampled grid across the frame.
+    step_x = max(1, w // 32)
+    step_y = max(1, h // 18)
+    rs: list[int] = []
+    gs: list[int] = []
+    bs: list[int] = []
+    for y in range(0, h, step_y):
+        row_off = y * w * 3
+        for x in range(0, w, step_x):
+            off = row_off + x * 3
+            rs.append(raw[off])
+            gs.append(raw[off + 1])
+            bs.append(raw[off + 2])
+    rs.sort()
+    gs.sort()
+    bs.sort()
+    mid = len(rs) // 2
+    bg_r, bg_g, bg_b = rs[mid], gs[mid], bs[mid]
+    bg_l = 0.2126 * lut[bg_r] + 0.7152 * lut[bg_g] + 0.0722 * lut[bg_b]
+    min_manhattan = rgb_delta_threshold * 1.5
+
+    def _is_fg(x: int, y: int) -> bool:
+        off = (y * w + x) * 3
+        r, g, b = raw[off], raw[off + 1], raw[off + 2]
+        if abs(r - bg_r) + abs(g - bg_g) + abs(b - bg_b) < min_manhattan:
+            return False
+        lum = 0.2126 * lut[r] + 0.7152 * lut[g] + 0.0722 * lut[b]
+        return wcag_contrast_ratio(lum, bg_l) >= contrast_threshold
+
+    edge_y = max(2, int(round(h * edge_ratio)))
+    edge_x = max(2, int(round(w * edge_ratio)))
+    clipped: list[str] = []
+
+    def _check_strip(coords: list[tuple[int, int]], outer_coords: list[tuple[int, int]]) -> bool:
+        if not coords or not outer_coords:
+            return False
+        fg_total = sum(1 for x, y in coords if _is_fg(x, y))
+        fg_outer = sum(1 for x, y in outer_coords if _is_fg(x, y))
+        if fg_outer < 4:
+            return False
+        ratio = fg_total / len(coords)
+        outer_ratio = fg_outer / len(outer_coords)
+        # Compact high-contrast strokes touching the edge (not a solid full-bleed photo/border).
+        return ratio < 0.75 and outer_ratio < 0.80
+
+    top_all = [(x, y) for y in range(edge_y) for x in range(w)]
+    top_outer = [(x, y) for y in range(max(2, edge_y // 2)) for x in range(w)]
+    if _check_strip(top_all, top_outer):
+        clipped.append("top")
+
+    bot_all = [(x, y) for y in range(h - edge_y, h) for x in range(w)]
+    bot_outer = [(x, y) for y in range(h - max(2, edge_y // 2), h) for x in range(w)]
+    if _check_strip(bot_all, bot_outer):
+        clipped.append("bottom")
+
+    left_all = [(x, y) for y in range(h) for x in range(edge_x)]
+    left_outer = [(x, y) for y in range(h) for x in range(max(2, edge_x // 2))]
+    if _check_strip(left_all, left_outer):
+        clipped.append("left")
+
+    right_all = [(x, y) for y in range(h) for x in range(w - edge_x, w)]
+    right_outer = [(x, y) for y in range(h) for x in range(w - max(2, edge_x // 2), w)]
+    if _check_strip(right_all, right_outer):
+        clipped.append("right")
+
+    return clipped
+
+
+def inspect_frame_pixels(
+    frame_paths: list[Path],
+    *,
+    min_contrast_ratio: float = MIN_CONTRAST_RATIO,
+    check_edge_clipping: bool = True,
+    exclude_top_right_badge: bool = False,
+) -> tuple[list[str], dict[str, Any]]:
+    """Run deterministic pixel QC on sampled scene frames: presence, non-black, WCAG contrast, edge clipping."""
+    defects: list[str] = []
+    per_frame_contrast: dict[str, float] = {}
+    clipped_edges: dict[str, list[str]] = {}
+
+    for fp in frame_paths:
+        if not fp.is_file():
+            defects.append(f"missing_review_frame:{fp.name}")
+            continue
+        with Image.open(fp) as im:
+            extrema = im.convert("L").getextrema()
+            if extrema[1] <= 5:
+                defects.append(f"all_black_frame:{fp.name}")
+                per_frame_contrast[fp.name] = 1.0
+                continue
+
+        ratio = measure_frame_contrast(fp, exclude_top_right_badge=exclude_top_right_badge)
+        per_frame_contrast[fp.name] = ratio
+        if ratio < min_contrast_ratio:
+            defects.append(f"low_contrast:{fp.name}:ratio={ratio:.2f}<{min_contrast_ratio:.1f}")
+
+        if check_edge_clipping:
+            edges = check_frame_edge_clipping(fp)
+            if edges:
+                clipped_edges[fp.name] = edges
+                for edge in edges:
+                    defects.append(f"edge_clipped_text:{edge}:{fp.name}")
+
+    metrics: dict[str, Any] = {
+        "min_contrast_ratio_threshold": min_contrast_ratio,
+        "min_contrast_ratio_seen": min(per_frame_contrast.values()) if per_frame_contrast else None,
+        "per_frame_contrast": per_frame_contrast,
+        "clipped_edges": clipped_edges,
+    }
+    return defects, metrics
+
 
 def build_contact_sheet(
     frame_paths: list[Path],
@@ -59,20 +261,23 @@ def build_contact_sheet(
 
     c = max(1, min(cols, len(valid)))
     rows = max(1, math.ceil(len(valid) / c))
-    sheet = Image.new("RGB", (c * tile_width, rows * tile_height), "#090D16")
+    header_h = 24
+    cell_h = tile_height + header_h
+    sheet = Image.new("RGB", (c * tile_width, rows * cell_h), "#090D16")
     draw = ImageDraw.Draw(sheet)
 
     for idx, fpath in enumerate(valid):
         row = idx // c
         col = idx % c
         x0 = col * tile_width
-        y0 = row * tile_height
+        y0 = row * cell_h
+        label = labels[idx] if labels and idx < len(labels) else fpath.stem
+        # Place tile label in a dedicated header strip above the frame so it never obscures scene titles.
+        draw.rectangle([(x0, y0), (x0 + tile_width - 1, y0 + header_h - 1)], fill="#0B0E14")
+        draw.text((x0 + 10, y0 + 6), label[:40], fill="#F8FAFC")
         with Image.open(fpath) as im:
             thumb = im.convert("RGB").resize((tile_width, tile_height))
-            sheet.paste(thumb, (x0, y0))
-        label = labels[idx] if labels and idx < len(labels) else fpath.stem
-        draw.rectangle([(x0 + 4, y0 + 4), (x0 + min(tile_width - 4, 240), y0 + 26)], fill="#0B0E14")
-        draw.text((x0 + 10, y0 + 8), label[:32], fill="#F8FAFC")
+            sheet.paste(thumb, (x0, y0 + header_h))
 
     sheet.save(out_path, format="JPEG", quality=85)
     return out_path
@@ -350,12 +555,21 @@ class DeterministicVisionCritic:
     """Deterministic vision critic for offline fixture runs and tests.
 
     Supports scripted defects per `(pass_number, scene_id)` so tests can deterministically exercise
-    a failing pixel critique that triggers scene regeneration or motion-code re-edit.
+    a failing pixel critique that triggers scene regeneration or motion-code re-edit, plus real
+    pixel checks (missing/black frames, WCAG luminance contrast, and edge-clipped text detection).
     """
 
-    def __init__(self, scripted_failures: dict[tuple[int, str], tuple[list[str], str, str]] | None = None) -> None:
+    def __init__(
+        self,
+        scripted_failures: dict[tuple[int, str], tuple[list[str], str, str]] | None = None,
+        *,
+        min_contrast_ratio: float = MIN_CONTRAST_RATIO,
+        check_edge_clipping: bool = True,
+    ) -> None:
         # Maps (pass_number, scene_id) -> (defects, action, fix_notes)
         self.scripted_failures = dict(scripted_failures or {})
+        self.min_contrast_ratio = float(min_contrast_ratio)
+        self.check_edge_clipping = bool(check_edge_clipping)
 
     def critique_scene(
         self,
@@ -375,7 +589,9 @@ class DeterministicVisionCritic:
             scores = {
                 "relevance": 6.0 if "off_topic" in " ".join(defects) else 8.4,
                 "composition": 5.5 if any("overlap" in d or "clipped" in d for d in defects) else 8.2,
-                "legibility": 5.2 if any("unreadable" in d or "wrapped" in d for d in defects) else 8.5,
+                "legibility": 5.2
+                if any("unreadable" in d or "wrapped" in d or "contrast" in d for d in defects)
+                else 8.5,
                 "consistency": 8.0,
                 "pacing": 8.3,
                 "hook_strength": 8.1,
@@ -393,19 +609,45 @@ class DeterministicVisionCritic:
                 frame_paths=[str(p) for p in frame_paths],
             )
 
-        # Real pixel sanity check on the rendered frames (verify non-empty, non-black frames)
-        defects: list[str] = []
-        for fp in frame_paths:
-            if not fp.is_file():
-                defects.append(f"missing_review_frame:{fp.name}")
-                continue
-            with Image.open(fp) as im:
-                extrema = im.convert("L").getextrema()
-                if extrema[1] <= 5:
-                    defects.append(f"all_black_frame:{fp.name}")
+        # Real pixel sanity checks on rendered frames: presence, non-black, WCAG contrast, edge clipping.
+        run_edge_check = self.check_edge_clipping and (scene.kind == "code_graphics" or not scene.asset_path)
+        defects, _metrics = inspect_frame_pixels(
+            frame_paths,
+            min_contrast_ratio=self.min_contrast_ratio,
+            check_edge_clipping=run_edge_check,
+            exclude_top_right_badge=bool(scene.ai_generated),
+        )
 
         passed = not defects
-        scores = {d: (8.8 if passed else 4.0) for d in CRITIQUE_DIMENSIONS}
+        if passed:
+            scores = {d: 8.8 for d in CRITIQUE_DIMENSIONS}
+            fix_notes = ""
+        else:
+            has_black_or_missing = any(
+                d.startswith("all_black_frame:") or d.startswith("missing_review_frame:") for d in defects
+            )
+            has_low_contrast = any(d.startswith("low_contrast:") for d in defects)
+            has_edge_clip = any(d.startswith("edge_clipped_text:") for d in defects)
+            scores = {
+                "relevance": 4.0 if has_black_or_missing else 8.4,
+                "composition": 4.0 if has_black_or_missing else (5.0 if has_edge_clip else 8.2),
+                "legibility": 4.0 if (has_black_or_missing or has_low_contrast) else 8.2,
+                "consistency": 4.0 if has_black_or_missing else 8.0,
+                "pacing": 4.0 if has_black_or_missing else 8.2,
+                "hook_strength": 4.0 if has_black_or_missing else 8.0,
+            }
+            notes_parts: list[str] = []
+            if has_black_or_missing:
+                notes_parts.append("Replace black/missing frame")
+            if has_low_contrast:
+                notes_parts.append(
+                    f"Increase foreground luminance contrast above {self.min_contrast_ratio:.1f}:1 vs background"
+                )
+            if has_edge_clip:
+                notes_parts.append(
+                    "Move text inside title-safe margins (>= 5% from edges) so nothing touches frame edge"
+                )
+            fix_notes = "; ".join(notes_parts) or "Fix pixel review defects"
         return FrameCritique(
             pass_number=pass_number,
             scene_id=scene.scene_id,
@@ -414,7 +656,7 @@ class DeterministicVisionCritic:
             defects=defects,
             passed=passed,
             action="keep" if passed else ("re_edit" if scene.kind == "code_graphics" else "regenerate"),
-            fix_notes="" if passed else "Replace black/missing frame",
+            fix_notes=fix_notes,
             frame_paths=[str(p) for p in frame_paths],
         )
 

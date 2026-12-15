@@ -55,6 +55,7 @@ from video_studio.agentic_director.motion_sandbox import (
     ChromiumCaptureFn,
     MotionRenderArtifact,
     MotionSandboxError,
+    normalize_source_line,
     render_motion_scene,
     validate_motion_code,
 )
@@ -73,6 +74,7 @@ from video_studio.agentic_director.vision_critic import (
     VisionCriticProtocol,
     build_contact_sheet,
     build_final_overview_sheet,
+    inspect_frame_pixels,
 )
 from video_studio.config import Settings, get_settings
 from video_studio.providers.budget import BudgetCapExceeded, CostBudget
@@ -208,29 +210,48 @@ function frame(t, api) {
   }
   ctx.restore();
 
-  const padX = Math.max(56, Math.round(width * 0.055));
-  const padY = Math.max(48, Math.round(height * 0.06));
+  const safe = api.safeArea || {
+    top: Math.ceil(height * 0.05),
+    left: Math.ceil(width * 0.05),
+    right: width - Math.ceil(width * 0.05),
+  };
+  const padX = Math.max(56, safe.left);
+  const padY = Math.max(48, safe.top);
   const titleSize = Math.max(30, Math.round(Math.min(width, height) * 0.052));
   const headAlpha = ramp(t, 0.05, 0.45);
   ctx.save();
   ctx.globalAlpha = headAlpha;
-  ctx.fillStyle = ink;
-  ctx.font = `800 ${titleSize}px Georgia, "Times New Roman", serif`;
-  ctx.fillText(String(params.title || "Data Beat").slice(0, 48), padX, padY + titleSize);
+  const usedTitleSize = typeof api.drawTitle === "function"
+    ? api.drawTitle(String(params.title || "Data Beat").slice(0, 72), {
+        x: padX,
+        y: padY,
+        size: titleSize,
+        weight: "800",
+        fontFamily: 'Georgia, "Times New Roman", serif',
+        color: ink,
+      })
+    : (() => {
+        ctx.fillStyle = ink;
+        ctx.font = `800 ${titleSize}px Georgia, "Times New Roman", serif`;
+        ctx.fillText(String(params.title || "Data Beat").slice(0, 48), padX, padY + titleSize);
+        return titleSize;
+      })();
   ctx.fillStyle = accent;
-  ctx.fillRect(padX, padY + titleSize + 14, Math.round(width * 0.22 * headAlpha), 6);
+  ctx.fillRect(padX, padY + usedTitleSize + 14, Math.round(width * 0.22 * headAlpha), 6);
   ctx.restore();
 
   const data = params.data || {};
   const chartType = String(data.chart_type || "counter");
-  const contentTop = padY + titleSize + 54;
+  const contentTop = padY + usedTitleSize + 54;
   const contentBottom = height - 96;
   const contentH = Math.max(160, contentBottom - contentTop);
   const cueT = cueAt(data.cue_word, 0.2);
 
   if (chartType === "bar" && Array.isArray(data.items) && data.items.length > 0) {
     const items = data.items.slice(0, 6);
-    const maxVal = Math.max(1, ...items.map((it) => Number(it.value) || 0));
+    const parsedVals = items.map((it) => (typeof api.num === "function" ? api.num(it.value) : Number(it.value)));
+    const finiteVals = parsedVals.filter((v) => typeof v === "number" && Number.isFinite(v));
+    const maxVal = Math.max(1, ...(finiteVals.length ? finiteVals : [1]));
     const rowH = Math.max(54, Math.floor(contentH / (items.length + 0.5)));
     const barLeft = padX + Math.round(width * 0.22);
     const barMaxW = Math.max(160, width - barLeft - padX - 180);
@@ -238,17 +259,19 @@ function frame(t, api) {
       const startAt = Math.max(0.15, cueT * 0.5 + idx * 0.22);
       const p = io(t, startAt, startAt + 0.75);
       const ry = contentTop + idx * rowH + 12;
-      const val = Number(item.value) || 0;
+      const val = parsedVals[idx];
       ctx.fillStyle = ink;
       ctx.font = `700 ${Math.max(20, Math.round(rowH * 0.38))}px -apple-system, BlinkMacSystemFont, sans-serif`;
       ctx.fillText(String(item.label || "").slice(0, 18), padX, ry + Math.round(rowH * 0.48));
       ctx.fillStyle = panel;
       ctx.fillRect(barLeft, ry + 4, barMaxW, rowH - 22);
+      if (val === null || !Number.isFinite(val)) return;
       ctx.fillStyle = idx === items.length - 1 ? accent : accent2;
       ctx.fillRect(barLeft, ry + 4, Math.max(6, Math.round(barMaxW * (val / maxVal) * p)), rowH - 22);
       ctx.fillStyle = ink;
       const barEnd = barLeft + Math.round(barMaxW * (val / maxVal) * p);
-      ctx.fillText(String(item.display || fmt(val * p)), barEnd + 16, ry + Math.round(rowH * 0.48));
+      const displayTxt = item.display ? String(item.display) : fmt(val * p);
+      if (displayTxt) ctx.fillText(displayTxt, barEnd + 16, ry + Math.round(rowH * 0.48));
     });
   } else if (chartType === "map_dots" || chartType === "hemicycle") {
     const total = Math.max(8, Math.min(500, Number(data.total_dots) || 40));
@@ -272,9 +295,11 @@ function frame(t, api) {
       ctx.fillText(String(data.legend).slice(0, 72), padX, contentBottom - 16);
     }
   } else {
-    const targetNum = Number(data.target_number || 435);
+    const hasCounterSpec = Object.prototype.hasOwnProperty.call(data, "target_number") || data.chart_type === "counter";
+    const rawTarget = hasCounterSpec ? data.target_number : 435;
+    const targetNum = typeof api.num === "function" ? api.num(rawTarget) : Number(rawTarget);
     const p = io(t, Math.max(0.1, cueT * 0.35), Math.max(0.9, cueT + 0.8));
-    const cur = fmt(targetNum * p);
+    const cur = targetNum !== null && Number.isFinite(targetNum) ? fmt(targetNum * p) : "";
     const prefix = String(data.prefix || "");
     const suffix = String(data.suffix || "");
     ctx.fillStyle = panel;
@@ -283,9 +308,11 @@ function frame(t, api) {
     ctx.lineWidth = 3;
     ctx.strokeRect(padX, contentTop + 16, width - 2 * padX, contentH - 36);
     const bigSize = Math.max(64, Math.round(Math.min(width, height) * 0.14));
-    ctx.fillStyle = accent;
-    ctx.font = `900 ${bigSize}px Georgia, "Times New Roman", serif`;
-    ctx.fillText(`${prefix}${cur}${suffix}`, padX + 44, contentTop + bigSize + 44);
+    if (cur) {
+      ctx.fillStyle = accent;
+      ctx.font = `900 ${bigSize}px Georgia, "Times New Roman", serif`;
+      ctx.fillText(`${prefix}${cur}${suffix}`, padX + 44, contentTop + bigSize + 44);
+    }
     const subtitle = String(data.subtitle || params.narration || "").slice(0, 96);
     ctx.fillStyle = ink;
     ctx.font = "600 28px -apple-system, BlinkMacSystemFont, sans-serif";
@@ -714,6 +741,7 @@ class AgenticDirectorEngine:
             return OpenRouterDirectorBrain(
                 self.settings.openrouter_api_key.strip(),
                 model_name=spec.model,
+                repair_model=spec.repair_model or self.settings.agentic_director_repair_model,
                 budget=budget,
                 cost_log=cost_log,
                 run_id=run_id,
@@ -762,6 +790,8 @@ class AgenticDirectorEngine:
         fallback_records: dict[str, dict[str, Any]],
         generate_initial_code: bool = True,
         max_repair_attempts: int = 2,
+        scene_repairs_used: dict[str, int] | None = None,
+        max_repairs_per_scene: int = 2,
         stage: str = "motion_graphics",
     ) -> MotionRenderArtifact:
         """Render a scene with bounded error-guided repair (max 2 attempts) and deterministic still fallback.
@@ -834,22 +864,45 @@ class AgenticDirectorEngine:
                 captured_exceptions = list(exc.exceptions)
 
         # Bounded repair loop: feed captured console errors + exceptions + failing code back to write_motion_code
+        used_so_far = scene_repairs_used.get(scene.scene_id, 0) if scene_repairs_used is not None else 0
+        remaining_repairs = (
+            min(max_repair_attempts, max(0, max_repairs_per_scene - used_so_far))
+            if scene_repairs_used is not None
+            else max_repair_attempts
+        )
         can_repair = (
             not budget_halted
-            and max_repair_attempts > 0
+            and remaining_repairs > 0
             and (
                 scene.kind == "code_graphics"
                 or (scene.motion_code is not None and scene.motion_code.strip() != _STILL_SCENE_CODE.strip())
             )
         )
+        if (
+            not can_repair
+            and not budget_halted
+            and scene_repairs_used is not None
+            and used_so_far >= max_repairs_per_scene
+        ):
+            log.decisions.append(
+                {
+                    "stage": stage,
+                    "scene_id": scene.scene_id,
+                    "action": "scene_repair_cap_reached",
+                    "cap": max_repairs_per_scene,
+                    "repairs_used": used_so_far,
+                }
+            )
         if can_repair:
-            for repair_idx in range(1, max_repair_attempts + 1):
+            for repair_idx in range(1, remaining_repairs + 1):
                 repairs_tried = repair_idx
+                if scene_repairs_used is not None:
+                    scene_repairs_used[scene.scene_id] = scene_repairs_used.get(scene.scene_id, 0) + 1
                 err_summary = str(last_error)
                 diag_errors = [*captured_exceptions, *captured_console_errors]
                 repair_defects = ["motion_runtime_error", *[e[:180] for e in diag_errors[:4]]]
                 repair_notes = (
-                    f"Motion sandbox/Chromium execution failed (repair attempt {repair_idx}/{max_repair_attempts}): "
+                    f"Motion sandbox/Chromium execution failed (repair attempt {repair_idx}/{remaining_repairs}): "
                     f"{err_summary[:800]}. Fix the JavaScript runtime/registration error while preserving "
                     "`function frame(t, api)` and zero-network sandbox rules."
                 )
@@ -975,11 +1028,12 @@ class AgenticDirectorEngine:
 
         # Enforce Fable (e) & (j) voice policy up front before any paid work runs
         voice_policy = VoicePolicyValidator(spec.voice_model, spec.voice_id)
-        log = ProductionLog(run_id=rid, model=spec.model)
+        log = ProductionLog(run_id=rid, model=spec.model, repair_model=spec.repair_model)
 
         brain = self._resolve_brain(spec, budget=cost_budget, cost_log=log.cost_log, run_id=rid)
         critic = self._resolve_vision_critic(spec, budget=cost_budget, cost_log=log.cost_log, run_id=rid)
         log.model = brain.model_name
+        log.repair_model = getattr(brain, "repair_model", spec.repair_model)
         media = self.media_provider or resolve_media_provider(
             self.settings,
             preferences=spec.provider_preferences,
@@ -1088,7 +1142,7 @@ class AgenticDirectorEngine:
                 title=beat.title,
                 narration_text=beat.narration,
                 target_duration_s=round(per_scene_target, 3),
-                source_line=beat.source_line,
+                source_line=normalize_source_line(beat.source_line) or None,
                 ai_generated=is_ai,
                 ai_badge_text="ILLUSTRATION · AI-GENERATED" if is_ai else None,
                 depicts_real_person=beat.depicts_real_person,
@@ -1318,6 +1372,9 @@ class AgenticDirectorEngine:
         _start_task("motion_graphics")
         scene_clips: dict[str, Path] = {}
         fallback_records: dict[str, dict[str, Any]] = {}
+        scene_repairs_used: dict[str, int] = {}
+        scene_runtime_defects: dict[str, list[str]] = {}
+        max_repairs_per_scene = max(0, int(spec.max_repairs_per_scene))
         used_ssd_staging = False
         renderers_used: set[str] = set()
         for scene in scenes:
@@ -1333,13 +1390,16 @@ class AgenticDirectorEngine:
                 emit=_emit,
                 fallback_records=fallback_records,
                 generate_initial_code=True,
-                max_repair_attempts=2,
+                max_repair_attempts=max_repairs_per_scene,
+                scene_repairs_used=scene_repairs_used,
+                max_repairs_per_scene=max_repairs_per_scene,
                 stage="motion_graphics",
             )
             renderers_used.add(art.renderer_kind)
             used_ssd_staging = used_ssd_staging or art.used_local_ssd_staging
             scene.review_frame_paths = [str(p) for p in art.review_frames]
             scene_clips[scene.scene_id] = art.clip_path
+            scene_runtime_defects[scene.scene_id] = list(art.runtime_defects)
         if used_ssd_staging:
             log.ops_notes.append(
                 "External volume detected; staged temporary render files on local SSD (Fable ops lesson j)."
@@ -1398,6 +1458,30 @@ class AgenticDirectorEngine:
                         }
                     )
                     break
+                # Merge deterministic runtime data-binding defects (e.g. "missing value") and pixel checks.
+                extra_defects: list[str] = list(scene_runtime_defects.get(scene.scene_id) or [])
+                if not isinstance(critic, DeterministicVisionCritic):
+                    det_defects, _det_metrics = inspect_frame_pixels(
+                        frame_paths,
+                        check_edge_clipping=(scene.kind == "code_graphics" or not scene.asset_path),
+                        exclude_top_right_badge=bool(scene.ai_generated),
+                    )
+                    extra_defects.extend(det_defects)
+                if extra_defects:
+                    added_any = False
+                    for defect_item in extra_defects:
+                        if defect_item not in critique.defects:
+                            critique.defects.append(defect_item)
+                            added_any = True
+                    if added_any:
+                        critique.passed = False
+                        critique.action = "re_edit" if scene.kind == "code_graphics" else "regenerate"
+                        if "missing value" in extra_defects:
+                            mv_note = "Fix missing/undefined/NaN numeric binding so every number renders cleanly."
+                            if mv_note not in critique.fix_notes:
+                                critique.fix_notes = (
+                                    f"{critique.fix_notes}; {mv_note}".strip("; ") if critique.fix_notes else mv_note
+                                )
                 if scene.scene_id in fallback_records:
                     fb = fallback_records[scene.scene_id]
                     if "motion_fallback_still_scene" not in critique.defects:
@@ -1424,6 +1508,20 @@ class AgenticDirectorEngine:
                     },
                 )
                 if not critique.passed and pass_num < spec.max_review_passes and scene.scene_id not in fallback_records:
+                    used_repairs = scene_repairs_used.get(scene.scene_id, 0)
+                    if used_repairs >= max_repairs_per_scene:
+                        log.decisions.append(
+                            {
+                                "stage": "pixel_review",
+                                "pass": pass_num,
+                                "scene_id": scene.scene_id,
+                                "action": "scene_repair_cap_reached",
+                                "cap": max_repairs_per_scene,
+                                "repairs_used": used_repairs,
+                            }
+                        )
+                        continue
+                    scene_repairs_used[scene.scene_id] = used_repairs + 1
                     try:
                         if brain_refine_takes_sf:
                             brain.refine_scene(scene, critique.defects, critique.fix_notes, style_frame=style_frame)
@@ -1491,11 +1589,14 @@ class AgenticDirectorEngine:
                         emit=_emit,
                         fallback_records=fallback_records,
                         generate_initial_code=False,
-                        max_repair_attempts=2,
+                        max_repair_attempts=max_repairs_per_scene,
+                        scene_repairs_used=scene_repairs_used,
+                        max_repairs_per_scene=max_repairs_per_scene,
                         stage="pixel_review",
                     )
                     scene.review_frame_paths = [str(p) for p in art.review_frames]
                     scene_clips[scene.scene_id] = art.clip_path
+                    scene_runtime_defects[scene.scene_id] = list(art.runtime_defects)
                     if scene.scene_id in fallback_records:
                         fb = fallback_records[scene.scene_id]
                         if "motion_fallback_still_scene" not in critique.defects:
@@ -1530,7 +1631,11 @@ class AgenticDirectorEngine:
                         )
 
             log.vision_passes.append(review_pass)
-            if review_pass.all_passed or review_pass.budget_halted:
+            if (
+                review_pass.all_passed
+                or review_pass.budget_halted
+                or (not review_pass.scenes_regenerated and not review_pass.scenes_reedited)
+            ):
                 break
         _finish_task(
             "pixel_review",

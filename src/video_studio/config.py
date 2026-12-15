@@ -158,6 +158,7 @@ class Settings(BaseSettings):
     # (defaults to anthropic/claude-opus-5.5 via OpenRouter), swappable premium generators, pixel vision critic,
     # and human approval gate.
     agentic_director_model: str = "anthropic/claude-opus-5.5"
+    agentic_director_repair_model: str = "anthropic/claude-sonnet-5.5"
     agentic_director_vision_model: str = "anthropic/claude-opus-5.5"
     agentic_director_max_usd_free: float = Field(default=1.00, ge=0, le=50)
     agentic_director_max_usd_creator: float = Field(default=5.00, ge=0, le=100)
