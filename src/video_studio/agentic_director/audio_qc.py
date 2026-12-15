@@ -25,6 +25,22 @@ from typing import Any
 from video_studio import audio_polish, proc
 from video_studio.agentic_director.models import AudioQCReport, SceneAudioQC, StoryboardScene
 
+
+def media_timeout(base_s: float) -> float:
+    """Scale an ffmpeg/ffprobe time limit for loaded machines.
+
+    Live run 4 (2026-12-14) died when a 120 s limit expired on a VO concat under load ~100.
+    VS_AGENTIC_DIRECTOR_TIMEOUT_SCALE (default 5) multiplies every Director media-tool limit.
+    """
+    import os
+
+    try:
+        scale = float(os.environ.get("VS_AGENTIC_DIRECTOR_TIMEOUT_SCALE", "5"))
+    except ValueError:
+        scale = 5.0
+    return float(base_s) * max(1.0, scale)
+
+
 TARGET_WPM_MIN = 132.0
 TARGET_WPM_MAX = 158.0
 TARGET_WPM_MID = 145.0
@@ -344,7 +360,7 @@ def normalize_scene_audio(
         "pcm_s16le",
         str(paced_wav),
     ]
-    res = proc.run_bounded(cmd, timeout=timeout_s, cpu_limit=True, text=True)
+    res = proc.run_bounded(cmd, timeout=media_timeout(timeout_s), cpu_limit=True, text=True)
     if res.returncode != 0 or not paced_wav.is_file():
         raise RuntimeError(f"Scene audio QC ffmpeg failed for {scene.scene_id}: {res.stderr[-300:]}")
 
@@ -425,7 +441,7 @@ def mix_master_audio(
             "pcm_s16le",
             str(vo_raw),
         ],
-        timeout=timeout_s,
+        timeout=media_timeout(timeout_s),
         cpu_limit=True,
         text=True,
     )
@@ -496,7 +512,7 @@ def mix_master_audio(
                 "pcm_s16le",
                 str(music_full),
             ],
-            timeout=timeout_s,
+            timeout=media_timeout(timeout_s),
             cpu_limit=True,
             text=True,
         )
@@ -548,7 +564,7 @@ def mix_master_audio(
             "pcm_s16le",
             str(pre_norm_wav),
         ],
-        timeout=timeout_s,
+        timeout=media_timeout(timeout_s),
         cpu_limit=True,
         text=True,
     )

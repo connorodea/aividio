@@ -87,7 +87,7 @@ def backend(tmp_path: Path, env: dict[str, str] | None = None) -> AnimationUnlim
     return AnimationUnlimitedBackend(command=[str(make_au(tmp_path))], env=base if env is None else env)
 
 
-def run(be, topic: str, tmp_path: Path, *, cancel=lambda: False, timeout_s: int = 30, **req):
+def run(be, topic: str, tmp_path: Path, *, cancel=lambda: False, timeout_s: int = 300, **req):
     events: list[tuple[float, str]] = []
     result = be.generate(
         AnimationRequest(topic=topic, **req),

@@ -420,7 +420,10 @@ def test_openrouter_director_brain_implements_all_methods_with_budget_ledger_and
     assert "uncluttered top-right" in (scene_ai.visual_prompt or "")
 
     assert len(calls) == 6
-    assert all(c["model"] == "anthropic/claude-opus-5.5" for c in calls)
+    # First 4 calls (plan, style, beat_sheet, first draft write_motion_code) stay on Opus;
+    # repair/refine calls switch to the configured repair model (default anthropic/claude-sonnet-5.5).
+    assert all(c["model"] == "anthropic/claude-opus-5.5" for c in calls[:4])
+    assert all(c["model"] == "anthropic/claude-sonnet-5.5" for c in calls[4:])
     assert len(cost_log) == 6
     assert all(e.provider == "openrouter" and e.commercial_allowed and e.provider_request_id for e in cost_log)
     expected_spent = round(0.01 + 0.01 + 0.02 + 0.015 + 0.015 + 0.01, 6)

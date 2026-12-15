@@ -13,6 +13,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 
 from video_studio import proc
+from video_studio.agentic_director.audio_qc import media_timeout
 from video_studio.agentic_director.models import (
     DirectorFormat,
     FactCheckReport,
@@ -41,7 +42,7 @@ def probe_video(mp4_path: Path, *, timeout_s: float = 30.0) -> dict[str, Any]:
         "-show_streams",
         str(mp4_path),
     ]
-    res = proc.run_bounded(cmd, timeout=timeout_s, cpu_limit=True, text=True)
+    res = proc.run_bounded(cmd, timeout=media_timeout(timeout_s), cpu_limit=True, text=True)
     if res.returncode != 0:
         raise PublishMasterRejectedError(f"ffprobe failed on {mp4_path}: {res.stderr[-300:]}")
     raw = json.loads(res.stdout)
@@ -85,7 +86,7 @@ def detect_black_frames(mp4_path: Path, *, timeout_s: float = 60.0) -> int:
         "null",
         "-",
     ]
-    res = proc.run_bounded(cmd, timeout=timeout_s, cpu_limit=True, text=True)
+    res = proc.run_bounded(cmd, timeout=media_timeout(timeout_s), cpu_limit=True, text=True)
     return len(re.findall(r"black_start:", res.stderr))
 
 
@@ -199,7 +200,7 @@ def encode_publish_master(
         "-shortest",
         str(out_mp4),
     ]
-    res = proc.run_bounded(cmd, timeout=timeout_s, cpu_limit=True, text=True)
+    res = proc.run_bounded(cmd, timeout=media_timeout(timeout_s), cpu_limit=True, text=True)
     if res.returncode != 0 or not out_mp4.is_file():
         raise PublishMasterRejectedError(f"Publish master encode failed: {res.stderr[-400:]}")
 

@@ -450,7 +450,38 @@ def capture_frames(cfg: dict[str, Any]) -> int:
                         log_entries=cdp.log_entries,
                     )
 
+        meta_report = cfg.get("meta_report_path")
+
+        def _write_runtime_meta() -> None:
+            if not meta_report:
+                return
+            defects: list[str] = []
+            details: list[str] = []
+            with contextlib.suppress(RuntimeError, TimeoutError):
+                ev_meta = cdp.call(
+                    "Runtime.evaluate",
+                    {
+                        "expression": (
+                            "({defects: Array.isArray(window.__VS_DEFECTS__) ? window.__VS_DEFECTS__ : [], "
+                            "details: Array.isArray(window.__VS_DEFECT_DETAILS__) ? window.__VS_DEFECT_DETAILS__ : []})"
+                        ),
+                        "returnByValue": True,
+                    },
+                    session_id=sid,
+                    timeout_s=5.0,
+                )
+                val = ev_meta.get("result", {}).get("result", {}).get("value") or {}
+                if isinstance(val, dict):
+                    defects = [str(x) for x in (val.get("defects") or []) if str(x).strip()]
+                    details = [str(x) for x in (val.get("details") or []) if str(x).strip()]
+            with contextlib.suppress(OSError):
+                Path(str(meta_report)).write_text(
+                    json.dumps({"runtime_defects": defects, "runtime_defect_details": details}, indent=2),
+                    encoding="utf-8",
+                )
+
         if preflight_only:
+            _write_runtime_meta()
             return 0
 
         for frame_idx in range(total_frames):
@@ -497,6 +528,7 @@ def capture_frames(cfg: dict[str, Any]) -> int:
             png_bytes = base64.b64decode(shot["result"]["data"])
             (frames_dir / f"frame_{frame_idx:06d}.png").write_bytes(png_bytes)
 
+        _write_runtime_meta()
         return total_frames
     finally:
         with contextlib.suppress(OSError):

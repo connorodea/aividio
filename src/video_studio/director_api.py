@@ -352,6 +352,7 @@ async def create_director_run(
         benchmark_profile=dict(body.benchmark_profile or {}),
         budget_usd=requested_budget,
         model=chosen_model,
+        repair_model=settings.agentic_director_repair_model or "anthropic/claude-sonnet-5.5",
         vision_model=settings.agentic_director_vision_model or chosen_model,
         provider_preferences=list(body.providers),
         voice_model=body.voice_model,

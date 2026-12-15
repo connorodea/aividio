@@ -82,6 +82,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="OpenRouter director model (default: VS_AGENTIC_DIRECTOR_MODEL or anthropic/claude-opus-5.5)",
     )
     p.add_argument(
+        "--repair-model",
+        dest="repair_model",
+        default=None,
+        help=(
+            "OpenRouter repair/refine model after first Opus draft "
+            "(default: VS_AGENTIC_DIRECTOR_REPAIR_MODEL or anthropic/claude-sonnet-5.5)"
+        ),
+    )
+    p.add_argument(
         "--vision-model",
         dest="vision_model",
         default=None,
@@ -177,6 +186,9 @@ def run_live_director(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     chosen_model = (args.model or cfg.agentic_director_model or "anthropic/claude-opus-5.5").strip()
+    chosen_repair_model = (
+        getattr(args, "repair_model", None) or cfg.agentic_director_repair_model or "anthropic/claude-sonnet-5.5"
+    ).strip()
     chosen_vision = (args.vision_model or cfg.agentic_director_vision_model or chosen_model).strip()
     style_profile = {"name": args.style} if args.style else {}
 
@@ -187,6 +199,7 @@ def run_live_director(
         style_profile=style_profile,
         budget_usd=float(args.budget),
         model=chosen_model,
+        repair_model=chosen_repair_model,
         vision_model=chosen_vision,
         provider_preferences=list(args.providers) if args.providers else ["fal", "higgsfield", "gemini"],
         voice_model=args.voice_model,
@@ -216,6 +229,7 @@ def run_live_director(
         brain = OpenRouterDirectorBrain(
             api_key,
             model_name=chosen_model,
+            repair_model=chosen_repair_model,
             http_client=http_client,
         )
         critic = OpenRouterVisionCritic(
@@ -279,16 +293,23 @@ def run_live_director(
         emit_event=_on_event,
         research_confirmed=bool(args.research_confirmed),
     )
+    plog = result.production_log
     summary = {
         "run_id": result.run_id,
         "status": result.status,
         "stage": result.stage,
         "model": chosen_model,
+        "repair_model": chosen_repair_model,
         "vision_model": chosen_vision,
+        "max_repairs_per_scene": spec.max_repairs_per_scene,
         "format": spec.format,
         "target_duration_s": spec.target_duration_s,
+        "finished_duration_s": plog.get("finished_duration_s"),
         "budget_usd": spec.budget_usd,
         "spent_usd": result.spent_usd,
+        "cost_per_finished_minute_usd": plog.get("cost_per_finished_minute_usd"),
+        "cost_by_step": plog.get("cost_by_step", {}),
+        "pacing_summary": plog.get("pacing_summary", {}),
         "output_dir": result.output_dir,
         "artifact_manifest": result.artifact_manifest,
         "events_count": len(events),
@@ -349,6 +370,10 @@ def main(
         "status": result.status,
         "stage": result.stage,
         "spent_usd": result.spent_usd,
+        "finished_duration_s": result.production_log.get("finished_duration_s"),
+        "cost_per_finished_minute_usd": result.production_log.get("cost_per_finished_minute_usd"),
+        "cost_by_step": result.production_log.get("cost_by_step", {}),
+        "pacing_summary": result.production_log.get("pacing_summary", {}),
         "output_dir": result.output_dir,
         "artifact_manifest": result.artifact_manifest,
         "not_verified": result.production_log.get("not_verified", []),

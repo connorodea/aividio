@@ -40,6 +40,8 @@ if mode=='sleep':
     helper=subprocess.Popen(['sleep','90'])
     (root/'processes').write_text(f'{os.getpid()} {helper.pid}')
     helper.wait()
+    if helper.returncode == 0:
+        (root/'sleep-finished').write_text('the peer outlived its deadline')
 elif mode=='fail':
     sys.exit(41)
 elif mode=='short':
@@ -345,8 +347,9 @@ def test_timeout_and_signal_reap_stream_processes(peer, synthetic, monkeypatch, 
         "--host",
         "M1Desktop",
         "--timeout",
-        # The deadline also covers ffprobe and the peer's cold start, which took ~3 s under load; leave headroom.
-        "8" if stop == "timeout" else "60",
+        # The deadline also covers ffprobe and the peer's cold start: ~3 s normally, far more when a full sharded
+        # gate saturates the machine. It must still fire long before the peer's sleep ends.
+        "30" if stop == "timeout" else "60",
     ]
     with log.open("wb") as output:
         runner = subprocess.Popen(
@@ -355,18 +358,20 @@ def test_timeout_and_signal_reap_stream_processes(peer, synthetic, monkeypatch, 
             stderr=subprocess.STDOUT,
         )
     try:
-        end = time.monotonic() + 30
+        end = time.monotonic() + 300
         while not (peer / "processes").is_file() and time.monotonic() < end and runner.poll() is None:
             time.sleep(0.05)
         assert (peer / "processes").is_file(), log.read_text(errors="replace")
         if stop == "SIGTERM":
             runner.send_signal(signal.SIGTERM)
-        code = runner.wait(timeout=60)
+        code = runner.wait(timeout=300)
         assert code == (143 if stop == "SIGTERM" else 1), log.read_text(errors="replace")
         for pid in (peer / "processes").read_text().split():
             proc = subprocess.run(["ps", "-p", pid, "-o", "stat="], capture_output=True, text=True)
             assert not proc.stdout.strip() or proc.stdout.strip().startswith("Z")
         assert not out.exists() and not list(peer.glob(".studio-proxy-*")), log.read_text(errors="replace")
+        # The deadline or the signal must stop the peer, not the end of its 90 s sleep.
+        assert not (peer / "sleep-finished").exists(), log.read_text(errors="replace")
     finally:
         if runner.poll() is None:
             runner.kill()
