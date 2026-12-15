@@ -1190,8 +1190,10 @@ time.sleep(60)
                 job,
                 timeline,
                 tmp_path / "out.mp4",
-                timeout_s=0.1,
-                startup_timeout_s=0.1,
+                # Long enough for the shim's cold Python start to spawn and record its child under a loaded gate;
+                # the shim then sleeps 60 s, so the timeout still fires and must kill what it spawned.
+                timeout_s=10.0,
+                startup_timeout_s=10.0,
                 python=fake_python,
                 executable=fake_exe,
             )
