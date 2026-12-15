@@ -188,30 +188,6 @@ class PresenterPortraitStore:
         pdir = self._portrait_dir(tid, pid)
         pdir.mkdir(parents=True, exist_ok=True)
         try:
-            dest_img = reject_symlink_target(
-                pdir / f"portrait{ALLOWED_FORMATS[fmt]}",
-                allowed_root=pdir,
-                label="portrait destination",
-            )
-        except PathGuardError as exc:
-            raise PresenterPortraitError(str(exc)) from exc
-        shutil.copyfile(src, dest_img)
-        digest = _sha256_file(dest_img)
-        created_at = datetime.now(UTC).isoformat()
-
-        manifest = {
-            "portrait_id": pid,
-            "tenant_id": tid,
-            "name": cleaned_name,
-            "description": cleaned_desc,
-            "image_filename": dest_img.name,
-            "sha256": digest,
-            "width": w,
-            "height": h,
-            "consent_attestation": consent,
-            "created_at": created_at,
-        }
-        try:
             manifest_path = reject_symlink_target(
                 pdir / "manifest.json",
                 allowed_root=pdir,
@@ -219,15 +195,69 @@ class PresenterPortraitStore:
             )
         except PathGuardError as exc:
             raise PresenterPortraitError(str(exc)) from exc
-        fd, tmp_name = tempfile.mkstemp(prefix=".manifest-", suffix=".json", dir=pdir)
-        tmp = Path(tmp_name)
+
+        prev_image_name: str | None = None
+        if manifest_path.is_file() and not manifest_path.is_symlink():
+            try:
+                prev_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+                raw_prev = prev_data.get("image_filename") if isinstance(prev_data, dict) else None
+                if isinstance(raw_prev, str) and raw_prev:
+                    prev_image_name = require_safe_filename(raw_prev, label="portrait image filename")
+            except (OSError, ValueError, PathGuardError):
+                prev_image_name = None
+
+        image_filename = f"portrait-{uuid.uuid4().hex[:12]}{ALLOWED_FORMATS[fmt]}"
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(manifest, fh, indent=2, sort_keys=True)
-                fh.write("\n")
-            os.replace(tmp, manifest_path)
+            dest_img = reject_symlink_target(
+                pdir / image_filename,
+                allowed_root=pdir,
+                label="portrait destination",
+            )
+        except PathGuardError as exc:
+            raise PresenterPortraitError(str(exc)) from exc
+
+        manifest_replaced = False
+        try:
+            shutil.copyfile(src, dest_img)
+            digest = _sha256_file(dest_img)
+            created_at = datetime.now(UTC).isoformat()
+
+            manifest = {
+                "portrait_id": pid,
+                "tenant_id": tid,
+                "name": cleaned_name,
+                "description": cleaned_desc,
+                "image_filename": dest_img.name,
+                "sha256": digest,
+                "width": w,
+                "height": h,
+                "consent_attestation": consent,
+                "created_at": created_at,
+            }
+            fd, tmp_name = tempfile.mkstemp(prefix=".manifest-", suffix=".json", dir=pdir)
+            tmp = Path(tmp_name)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(manifest, fh, indent=2, sort_keys=True)
+                    fh.write("\n")
+                os.replace(tmp, manifest_path)
+                manifest_replaced = True
+            finally:
+                tmp.unlink(missing_ok=True)
         finally:
-            tmp.unlink(missing_ok=True)
+            if not manifest_replaced:
+                dest_img.unlink(missing_ok=True)
+
+        if prev_image_name and prev_image_name != dest_img.name:
+            try:
+                old_img = reject_symlink_target(
+                    pdir / prev_image_name,
+                    allowed_root=pdir,
+                    label="prior portrait image",
+                )
+                old_img.unlink(missing_ok=True)
+            except (OSError, PathGuardError):
+                pass
 
         return PresenterPortrait(
             portrait_id=pid,

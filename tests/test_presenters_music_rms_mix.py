@@ -528,3 +528,52 @@ def test_f20_render_graph_honors_audio_clip_gain_db_and_multi_clip_mix(tmp_path:
         )
 
     assert 20.0 * math.log10(_amp_m(220.0) / _amp_m(440.0)) == pytest.approx(-20.0, abs=1.0)
+
+
+def test_r5_p1_3_prior_portrait_survives_manifest_write_failure(tmp_path: Path, monkeypatch):
+    """Round 5 P1 #3: a failed portrait update must leave the prior portrait image and manifest intact."""
+    tid = uuid.uuid4()
+    store = PresenterPortraitStore(tmp_path / "data")
+    blue = _make_png(tmp_path / "blue.png", size=(128, 128), color=(20, 60, 220))
+    green = _make_png(tmp_path / "green.png", size=(128, 128), color=(20, 200, 60))
+
+    before = store.register_portrait(
+        tid,
+        blue,
+        name="Studio Host",
+        portrait_id="host",
+        consent_attestation=_consent(),
+    )
+    original_bytes = before.image_path.read_bytes()
+
+    def fail_replace(*_args, **_kwargs):
+        raise OSError("mock write failure")
+
+    with monkeypatch.context() as mp:
+        mp.setattr("video_studio.presenter_portraits.os.replace", fail_replace)
+        with pytest.raises(OSError, match="mock write failure"):
+            store.register_portrait(
+                tid,
+                green,
+                name="Studio Host",
+                portrait_id="host",
+                consent_attestation=_consent(),
+            )
+
+    assert before.image_path.read_bytes() == original_bytes
+    loaded = store.get_portrait(tid, "host")
+    assert loaded.sha256 == before.sha256
+    assert loaded.image_path == before.image_path
+
+    # A subsequent healthy update succeeds, swaps to the new digest, and cleans up the old image file.
+    updated = store.register_portrait(
+        tid,
+        green,
+        name="Studio Host",
+        portrait_id="host",
+        consent_attestation=_consent(),
+    )
+    assert updated.sha256 != before.sha256
+    assert store.get_portrait(tid, "host").sha256 == updated.sha256
+    assert not before.image_path.exists()
+
