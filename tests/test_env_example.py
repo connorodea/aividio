@@ -148,19 +148,3 @@ def test_render_alertmanager_variables_are_covered_by_production_templates(tmp_p
         proc = subprocess.run(["bash", str(render_sh)], capture_output=True, text=True, check=False)
         assert proc.returncode == 0, proc.stderr
         assert (tmp_path / "alertmanager.yml").is_file()
-
-
-def test_r3_f15_env_example_marks_direct_openai_image_generation_unavailable():
-    """Round 3 Finding #15: `.env.example` must not advertise disabled OpenAI `dalle` image generation."""
-    from video_studio.pipeline import ai_visuals_available, default_visuals
-    from video_studio.providers.openai_images import APPROVED_MODELS
-
-    text = EXAMPLE.read_text(encoding="utf-8")
-    assert "dalle generates stills using VS_OPENAI_API_KEY" not in text
-    assert "\nVS_OPENAI_IMAGE_MODEL=gpt-image-1" not in text
-    assert "unavailable" in text.lower()
-    assert APPROVED_MODELS == frozenset()
-
-    cfg = Settings(_env_file=None, media_provider="dalle", openai_api_key="fixture")
-    assert ai_visuals_available(cfg) is False
-    assert default_visuals(cfg) == "stock"

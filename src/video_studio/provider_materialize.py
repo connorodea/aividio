@@ -33,7 +33,7 @@ from video_studio.timeline import Provenance
 ProviderKind = Literal["tts", "image", "video", "music"]
 
 SUPPORTED_PROVIDERS: dict[ProviderKind, frozenset[str]] = {
-    "image": frozenset({"procedural", "openrouter_image", "replicate", "fal", "pexels", "pixabay", "dalle"}),
+    "image": frozenset({"procedural", "openrouter_image", "replicate", "fal", "pexels", "pixabay"}),
     "video": frozenset({"procedural", "pexels", "pixabay", "replicate", "fal"}),
     "tts": frozenset({"espeak", "kokoro", "fish_audio", "deepgram"}),
     "music": frozenset({"procedural", "effects_pack", "local"}),
@@ -159,16 +159,7 @@ def _resolve_effective_ref_settings(
             elif ref.name == "espeak":
                 voice = voice or "en-us"
         elif provider_kind == "image":
-            if ref.name == "dalle":
-                from video_studio.providers.openai_images import resolve_image_quality
-
-                model = model or settings.openai_image_model
-                raw_q = params.get("quality") or settings.openai_image_quality
-                try:
-                    params["quality"] = resolve_image_quality(str(raw_q), model=model)
-                except ProviderError:
-                    params["quality"] = str(raw_q)
-            elif ref.name == "openrouter_image":
+            if ref.name == "openrouter_image":
                 model = model or settings.openrouter_image_model
             elif ref.name == "replicate":
                 model = model or settings.replicate_image_model
@@ -250,17 +241,6 @@ def estimate_provider_cost_usd(
     name = ref.name
     if name in FREE_PROVIDERS:
         return 0.0
-    if name == "dalle" and provider_kind == "image":
-        from video_studio.providers.openai_images import OpenAIImageProvider
-
-        model = ref.model or settings.openai_image_model
-        raw_quality = (ref.params or {}).get("quality")
-        quality = str(raw_quality) if raw_quality else settings.openai_image_quality
-        try:
-            est = OpenAIImageProvider("pricing", model=model, quality=quality).estimate_cost(f"{width}x{height}")
-        except ProviderError:
-            return None
-        return est.estimated_usd
     if name == "replicate":
         if provider_kind == "image":
             return float(settings.replicate_image_price_usd)
@@ -568,24 +548,6 @@ def _dispatch_builtin_provider(
             ) as prov:
                 res = prov.fetch(prompt, seed % 100, work_dir, width, height)
             return ProviderDispatchResult(path=res.path, kind="image", provenance=res.provenance)
-        if name == "dalle":
-            if not settings.openai_api_key:
-                raise ProviderError("dalle: VS_OPENAI_API_KEY is not configured", retryable=False)
-            from video_studio.providers.openai_images import OpenAIImageProvider
-
-            model = ref.model or settings.openai_image_model
-            raw_quality = (ref.params or {}).get("quality")
-            quality = str(raw_quality) if raw_quality else settings.openai_image_quality
-            prov = OpenAIImageProvider(settings.openai_api_key, model=model, quality=quality)
-            res = prov.fetch(prompt, seed % 100, work_dir, width, height)
-            return ProviderDispatchResult(
-                path=res.path,
-                kind="image",
-                provenance=res.provenance,
-                actual_usd=None,
-                provider_request_id=None,
-                provider_meta={"model": prov.model, "quality": prov.quality, "cost_basis": "estimated"},
-            )
         if name == "pixabay":
             if not settings.pixabay_api_key:
                 raise ProviderError("pixabay: VS_PIXABAY_API_KEY is not configured", retryable=False)

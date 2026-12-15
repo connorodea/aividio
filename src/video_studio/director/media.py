@@ -480,49 +480,6 @@ class ReplicateImages:
         return out, cost
 
 
-class OpenAIImages:
-    """Direct OpenAI image generator adapter for the director pipeline."""
-
-    name = "dalle"
-    max_batch = 1
-
-    def __init__(self, api_key: str, *, model: str = "gpt-image-1", quality: str = "medium", client=None) -> None:
-        from video_studio.providers.openai_images import OpenAIImageProvider
-
-        self._provider = OpenAIImageProvider(api_key, model=model, quality=quality, client=client)
-
-    def available(self) -> bool:
-        try:
-            return self._provider.verify_model_available()
-        except ProviderError:
-            return False
-
-    def generate(
-        self, prompt: str, n: int, dest_dir: Path, tag: str, *, canvas: Canvas = VERTICAL_CANVAS
-    ) -> tuple[list[Candidate], float]:
-        w, h = canvas
-        dest = dest_dir / f"openai-{tag}-0.png"
-        res = self._provider.generate(prompt, size=f"{w}x{h}", output_path=dest)
-        thumb = save_thumb(dest.read_bytes(), dest_dir / "thumbs" / f"openai-{tag}-0.jpg", canvas)
-        with Image.open(dest) as im:
-            rw, rh = im.size
-        est = self._provider.estimate_cost(f"{w}x{h}")
-        cost = float(est.estimated_usd or 0.0)
-        return [
-            Candidate(
-                id=f"openai-{tag}-0",
-                source=self.name,
-                kind="image",
-                thumb=str(thumb),
-                path=str(dest),
-                width=rw,
-                height=rh,
-                license=res.provenance.license,
-                model=self._provider.model,
-            )
-        ], cost
-
-
 class OpenRouterImages:
     """Text-to-image through OpenRouter's chat API (Gemini image models), one image per request. The AI fallback
     when Replicate and fal.ai are unavailable; about $0.035 an image (2026-10-25), so a job asks for one image per AI

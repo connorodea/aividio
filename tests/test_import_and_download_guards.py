@@ -17,7 +17,6 @@ from video_studio.audio_analysis import detect_silence_gaps
 from video_studio.presenter_portraits import PresenterPortraitError, PresenterPortraitStore
 from video_studio.providers import netguard
 from video_studio.providers.base import ProviderError
-from video_studio.providers.openai_images import OpenAIImageProvider
 from video_studio.providers.pixabay import PixabayImageProvider
 from video_studio.rms_mix import RmsMixError, mix_voice_and_music_rms
 
@@ -54,31 +53,6 @@ def _fake_dns(host: str, port: int, **_: object):
 # ---------------------------------------------------------------------------
 # Finding #14: Per-hop redirect SSRF protection & image decode verification
 # ---------------------------------------------------------------------------
-
-
-def test_openai_image_rejects_redirect_to_private_host(monkeypatch, tmp_path):
-    from video_studio.providers import openai_images
-
-    monkeypatch.setattr(openai_images, "APPROVED_MODELS", frozenset({"gpt-image-1"}))
-    monkeypatch.setattr(netguard, "_resolve", _fake_dns)
-    seen_hosts: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen_hosts.append(request.url.host or "")
-        if request.method == "GET" and request.url.path == "/v1/models/gpt-image-1":
-            return httpx.Response(200, json={"id": "gpt-image-1"})
-        if request.url.path == "/v1/images/generations":
-            return httpx.Response(200, json={"data": [{"url": "https://cdn.example.com/img.png"}]})
-        if request.url.host == "cdn.example.com":
-            return httpx.Response(302, headers={"Location": "https://127.0.0.1/secret.png"})
-        raise AssertionError(f"must never contact redirected private host {request.url}")
-
-    with httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True) as http:
-        prov = OpenAIImageProvider("test-key", model="gpt-image-1", client=http)
-        with pytest.raises(ProviderError, match="non-public address"):
-            prov.generate("sunset", output_path=tmp_path / "out.png")
-
-    assert "127.0.0.1" not in seen_hosts
 
 
 def test_pixabay_image_rejects_redirect_to_private_host_and_invalid_bytes(monkeypatch, tmp_path):
