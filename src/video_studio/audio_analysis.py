@@ -311,9 +311,11 @@ def _extract_key_terms(text: str, limit: int = 5) -> list[str]:
 
 
 def _estimate_pacing_energy(word_count: int, duration_s: float) -> tuple[float, str]:
-    if duration_s <= 0.0 or word_count < 2:
+    if duration_s <= 0.0 or word_count <= 0:
         return 0.0, "medium"
     wps = word_count / duration_s
+    if word_count < 2:
+        return wps, "medium"
     if wps > 3.2:
         return wps, "high"
     if wps < 1.9:
@@ -435,40 +437,9 @@ def plan_segment_visuals(
     if not segments:
         return []
 
-    if llm_visual_planner is not None:
-        raw_plan = llm_visual_planner([s.to_dict() for s in segments])
-        out: list[SegmentVisualPlan] = []
-        for idx, item in enumerate(raw_plan):
-            seg = segments[min(idx, len(segments) - 1)]
-            cleaned_text = " ".join(seg.text.split())
-            raw_topic = " ".join((seg.topic or "").split())
-            if re.fullmatch(r"(?:section[_ ]+\d+|full[_ ]+audio)", raw_topic, flags=re.IGNORECASE):
-                raw_topic = ""
-            fallback_heading = raw_topic or (
-                cleaned_text if len(cleaned_text) <= 48 else " ".join(cleaned_text.split()[:6])
-            )
-            fallback_query = search_term(cleaned_text, fallback_heading) if (cleaned_text or fallback_heading) else ""
-            out.append(
-                SegmentVisualPlan(
-                    section_number=int(item.get("section_number", seg.segment_index)),
-                    heading=str(item.get("heading") or fallback_heading),
-                    start_seconds=seg.start_seconds,
-                    end_seconds=seg.end_seconds,
-                    duration_seconds=seg.duration_seconds,
-                    visual_type=str(item.get("visual_type") or "stock_video"),
-                    search_query=str(item.get("search_query") or fallback_query),
-                    ai_image_prompt=str(item.get("ai_image_prompt") or ""),
-                    mood=str(item.get("mood") or seg.energy_level),
-                    energy_level=seg.energy_level,
-                    text_overlay=str(item.get("text_overlay") or ""),
-                    transition_to_next=str(item.get("transition_to_next") or "crossfade"),
-                )
-            )
-        return out
-
     visual_cycle = ("stock_video", "stock_image", "ai_image")
     mood_by_energy = {"high": "dynamic energetic", "medium": "clear informative", "low": "calm contemplative"}
-    plans: list[SegmentVisualPlan] = []
+    default_plans: list[SegmentVisualPlan] = []
     for idx, seg in enumerate(segments):
         vtype = visual_cycle[idx % len(visual_cycle)]
         cleaned_text = " ".join(seg.text.split())
@@ -490,7 +461,7 @@ def plan_segment_visuals(
         else:
             overlay = ""
         transition = "cut" if seg.energy_level == "high" else "crossfade"
-        plans.append(
+        default_plans.append(
             SegmentVisualPlan(
                 section_number=seg.segment_index,
                 heading=heading,
@@ -506,7 +477,49 @@ def plan_segment_visuals(
                 transition_to_next=transition,
             )
         )
-    return plans
+
+    if llm_visual_planner is None:
+        return default_plans
+
+    raw_plan = llm_visual_planner([s.to_dict() for s in segments])
+    valid_section_nums = {seg.segment_index for seg in segments}
+    planned_by_section: dict[int, dict[str, Any]] = {}
+    for item in raw_plan:
+        if not isinstance(item, dict):
+            continue
+        raw_sec = item.get("section_number")
+        if isinstance(raw_sec, bool):
+            continue
+        try:
+            sec_num = int(raw_sec)
+        except (TypeError, ValueError):
+            continue
+        if sec_num in valid_section_nums and sec_num not in planned_by_section:
+            planned_by_section[sec_num] = item
+
+    merged: list[SegmentVisualPlan] = []
+    for seg, default in zip(segments, default_plans, strict=True):
+        item = planned_by_section.get(seg.segment_index)
+        if item is None:
+            merged.append(default)
+            continue
+        merged.append(
+            SegmentVisualPlan(
+                section_number=seg.segment_index,
+                heading=str(item.get("heading") or default.heading),
+                start_seconds=seg.start_seconds,
+                end_seconds=seg.end_seconds,
+                duration_seconds=seg.duration_seconds,
+                visual_type=str(item.get("visual_type") or "stock_video"),
+                search_query=str(item.get("search_query") or default.search_query),
+                ai_image_prompt=str(item.get("ai_image_prompt") or ""),
+                mood=str(item.get("mood") or seg.energy_level),
+                energy_level=seg.energy_level,
+                text_overlay=str(item.get("text_overlay") or ""),
+                transition_to_next=str(item.get("transition_to_next") or "crossfade"),
+            )
+        )
+    return merged
 
 
 def _atomic_write_json(path: Path, payload: Any) -> Path:

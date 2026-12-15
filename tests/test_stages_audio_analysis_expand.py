@@ -186,3 +186,46 @@ def test_r3_f14_silent_audio_exports_no_internal_full_audio_label(tmp_path: Path
     assert all(not (v.heading or v.search_query or v.text_overlay or v.ai_image_prompt) for v in res.visual_plan)
     visual_plan_json = Path(res.exported_files["visual_plan"]).read_text(encoding="utf-8")
     assert "full_audio" not in visual_plan_json
+
+
+def test_r5_p2_6_and_7_partial_reordered_visual_plan_and_single_word_wps():
+    """Round 5 P2 #6 & #7: partial/reordered LLM visual plans match by section_number and fill
+    missing sections from the default plan; single-word segments compute words_per_second."""
+    from video_studio.audio_analysis import plan_segment_visuals
+
+    # P2 #7: Single word over 0.5s reports 2.0 words_per_second with neutral "medium" energy.
+    one_word_segs = segment_by_transcript([{"word": "ocean", "start": 0.0, "end": 0.5}])
+    assert len(one_word_segs) == 1
+    assert one_word_segs[0].words_per_second == pytest.approx(2.0)
+    assert one_word_segs[0].energy_level == "medium"
+
+    # P2 #6: Partial plan returning only section 2 places it at 1.5-2.0s and fills section 1 from default.
+    segs = segment_by_transcript(
+        [{"word": "ocean", "start": 0.0, "end": 0.5}, {"word": "tides", "start": 1.5, "end": 2.0}]
+    )
+    assert len(segs) == 2
+
+    partial = plan_segment_visuals(segs, llm_visual_planner=lambda _: [{"section_number": 2, "heading": "Tides"}])
+    assert len(partial) == 2
+    assert partial[0].section_number == 1
+    assert partial[0].start_seconds == pytest.approx(0.0)
+    assert partial[0].end_seconds == pytest.approx(0.5)
+    assert partial[1].section_number == 2
+    assert partial[1].heading == "Tides"
+    assert partial[1].start_seconds == pytest.approx(1.5)
+    assert partial[1].end_seconds == pytest.approx(2.0)
+
+    # Reordered plan ([section 2, section 1]) + unknown section number keeps exact segment timestamps & order.
+    reordered = plan_segment_visuals(
+        segs,
+        llm_visual_planner=lambda _: [
+            {"section_number": 99, "heading": "Bogus"},
+            {"section_number": 2, "heading": "Rising Tides"},
+            {"section_number": 1, "heading": "Calm Ocean"},
+        ],
+    )
+    assert [p.section_number for p in reordered] == [1, 2]
+    assert [p.heading for p in reordered] == ["Calm Ocean", "Rising Tides"]
+    assert (reordered[0].start_seconds, reordered[0].end_seconds) == (0.0, 0.5)
+    assert (reordered[1].start_seconds, reordered[1].end_seconds) == (1.5, 2.0)
+
