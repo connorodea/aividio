@@ -121,7 +121,9 @@ class MagicClipsCreate(BaseModel):
             raise ValueError("send at most one of srt or segments")
         if self.min_seconds > self.max_seconds:
             raise ValueError("min_seconds is above max_seconds")
-        if self.caption_style is not None and self.caption_style not in CAPTION_STYLES:
+        from video_studio.caption_styles import is_known_style
+
+        if self.caption_style is not None and not is_known_style(self.caption_style):
             raise ValueError(f"unknown caption_style {self.caption_style!r}; valid ids: {', '.join(CAPTION_STYLES)}")
         if self.name is not None:
             if "\x00" in self.name:

@@ -237,3 +237,181 @@ def test_storage_sign_verify_tool_run_kind_isolation():
         sign("secret-key", tid, jid, "../escape.mp4", 60, kind=TOOL_RUN_KIND)
     with pytest.raises(SigningError, match="expired"):
         verify("secret-key", tool_tok, now=1061.0, kind=TOOL_RUN_KIND)
+
+
+@pytest.mark.db
+def test_post_recipe_keyframes_files_downloadable_via_http(client, make_tenant, tmp_path):
+    _, headers = make_tenant("keyframes-dl")
+    src = _make_mp4(tmp_path / "kf_src.mp4", duration=1.5)
+    uid = _upload_video(client, headers, src)
+
+    r_run = client.post(
+        "/v1/tools/post-recipe/runs",
+        headers=headers,
+        json={"inputs": {"video": uid}, "params": {"recipe": "keyframes", "count": 2}},
+    )
+    assert r_run.status_code == 202, r_run.text
+    job_id = r_run.json()["id"]
+
+    r_job = client.get(f"/v1/jobs/{job_id}", headers=headers)
+    assert r_job.status_code == 200
+    done = r_job.json()
+    assert done["status"] == "succeeded", done
+    assert len(done["result"]["files"]) == 2
+
+    # Both signed download links AND direct /v1/tools/runs/{job_id}/files/{filename} must return 200 PNGs
+    r_files = client.get(f"/v1/jobs/{job_id}/files", headers=headers)
+    assert r_files.status_code == 200, r_files.text
+    file_links = r_files.json()["files"]
+    assert len(file_links) == 2
+    for fname, signed_url in file_links.items():
+        dl_signed = client.get(signed_url.replace("http://testserver", ""))
+        assert dl_signed.status_code == 200, f"signed link 404 for {fname}"
+        assert dl_signed.content[:4] == b"\x89PNG"
+
+        dl_direct = client.get(f"/v1/tools/runs/{job_id}/files/{fname}", headers=headers)
+        assert dl_direct.status_code == 200, f"tool file endpoint 404 for {fname}"
+        assert dl_direct.content[:4] == b"\x89PNG"
+
+
+@pytest.mark.db
+def test_post_title_card_and_lower_third_every_advertised_style_succeeds_and_rejects_invalid(
+    client, make_tenant, tmp_path
+):
+    """Finding 7: every advertised style runs through the worker and downloads; invalid styles/durations 422."""
+    from video_studio.render import probe
+
+    _, headers = make_tenant("post-card-styles")
+
+    # Fetch advertised schemas from GET /v1/tools
+    tools_by_name = {t["name"]: t for t in client.get("/v1/tools", headers=headers).json()}
+    title_styles = tools_by_name["post-title-card"]["params_schema"]["properties"]["style"]["enum"]
+    lt_styles = tools_by_name["post-lower-third"]["params_schema"]["properties"]["style"]["enum"]
+    assert title_styles == ["cinematic", "modern", "minimal"]
+    assert lt_styles == ["modern", "classic"]
+
+    # Rejected invalid styles and sub-minimum duration (< 0.6s) return 422 BEFORE HTTP 202
+    assert (
+        client.post(
+            "/v1/tools/post-title-card/runs",
+            headers=headers,
+            json={"inputs": {}, "params": {"title": "Ava", "style": "bold", "duration_s": 0.8}},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/v1/tools/post-title-card/runs",
+            headers=headers,
+            json={"inputs": {}, "params": {"title": "Ava", "style": "cinematic", "duration_s": 0.3}},
+        ).status_code
+        == 422
+    )
+    for bad_lt_style in ("news", "minimal"):
+        assert (
+            client.post(
+                "/v1/tools/post-lower-third/runs",
+                headers=headers,
+                json={"inputs": {}, "params": {"name": "Ava", "style": bad_lt_style, "duration_s": 0.8}},
+            ).status_code
+            == 422
+        )
+    assert (
+        client.post(
+            "/v1/tools/post-lower-third/runs",
+            headers=headers,
+            json={"inputs": {}, "params": {"name": "Ava", "style": "modern", "duration_s": 0.3}},
+        ).status_code
+        == 422
+    )
+
+    # Every advertised title-card style succeeds and produces downloadable MP4 with matching duration
+    for style in title_styles:
+        r_run = client.post(
+            "/v1/tools/post-title-card/runs",
+            headers=headers,
+            json={
+                "inputs": {},
+                "params": {"title": "Ava", "style": style, "duration_s": 0.8, "width": 320, "height": 180},
+            },
+        )
+        assert r_run.status_code == 202, f"title-card {style}: {r_run.text}"
+        jid = r_run.json()["id"]
+        done = client.get(f"/v1/jobs/{jid}", headers=headers).json()
+        assert done["status"] == "succeeded", f"title-card {style}: {done}"
+        dl = client.get(f"/v1/tools/runs/{jid}/files/title_card.mp4", headers=headers)
+        assert dl.status_code == 200
+        out_p = tmp_path / f"tc_{style}.mp4"
+        out_p.write_bytes(dl.content)
+        dur = float(probe(out_p)["format"]["duration"])
+        assert abs(dur - 0.8) < 0.15, f"title-card {style} duration={dur}"
+
+    # Every advertised lower-third style succeeds and produces downloadable MP4 with matching duration
+    for style in lt_styles:
+        r_run = client.post(
+            "/v1/tools/post-lower-third/runs",
+            headers=headers,
+            json={
+                "inputs": {},
+                "params": {"name": "Ava", "style": style, "duration_s": 0.8, "width": 320, "height": 180},
+            },
+        )
+        assert r_run.status_code == 202, f"lower-third {style}: {r_run.text}"
+        jid = r_run.json()["id"]
+        done = client.get(f"/v1/jobs/{jid}", headers=headers).json()
+        assert done["status"] == "succeeded", f"lower-third {style}: {done}"
+        dl = client.get(f"/v1/tools/runs/{jid}/files/lower_third.mp4", headers=headers)
+        assert dl.status_code == 200
+        out_p = tmp_path / f"lt_{style}.mp4"
+        out_p.write_bytes(dl.content)
+        dur = float(probe(out_p)["format"]["duration"])
+        assert abs(dur - 0.8) < 0.15, f"lower-third {style} duration={dur}"
+
+
+@pytest.mark.db
+def test_post_recipe_letterbox_rejects_invalid_ratios_before_queueing_and_title_card_overflow(
+    client, make_tenant, tmp_path: Path
+):
+    """Round-3 Findings 3 & 8: invalid letterbox ratios and un-fittable title cards 422 before queueing."""
+    _, headers = make_tenant("post-r3-validation")
+    vid_path = _make_mp4(tmp_path / "in.mp4")
+    upload_id = _upload_video(client, headers, vid_path)
+
+    # Finding 8: invalid ratios must return field-specific 422 before queueing
+    for bad_ratio in ("16:0", "wide", "-16:9", "16:9:1", "0.05", "99:1", ""):
+        r_bad = client.post(
+            "/v1/tools/post-recipe/runs",
+            headers=headers,
+            json={"inputs": {"video": upload_id}, "params": {"recipe": "letterbox", "ratio": bad_ratio}},
+        )
+        assert r_bad.status_code == 422, f"ratio={bad_ratio!r} returned {r_bad.status_code}: {r_bad.text}"
+        assert "ratio" in r_bad.text.lower(), f"ratio={bad_ratio!r} missing field name in 422: {r_bad.text}"
+
+    # Valid ratio 16:9 still queues (202) and succeeds
+    r_ok = client.post(
+        "/v1/tools/post-recipe/runs",
+        headers=headers,
+        json={"inputs": {"video": upload_id}, "params": {"recipe": "letterbox", "ratio": "16:9"}},
+    )
+    assert r_ok.status_code == 202, r_ok.text
+    done = client.get(f"/v1/jobs/{r_ok.json()['id']}", headers=headers).json()
+    assert done["status"] == "succeeded", done
+
+    # Finding 3: text that cannot fit a 160x160 canvas is rejected with 422 before queueing
+    r_overflow = client.post(
+        "/v1/tools/post-title-card/runs",
+        headers=headers,
+        json={
+            "inputs": {},
+            "params": {
+                "title": "W" * 160,
+                "subtitle": "S" * 200,
+                "duration_s": 0.8,
+                "style": "modern",
+                "width": 160,
+                "height": 160,
+            },
+        },
+    )
+    assert r_overflow.status_code == 422, f"overflowing title card returned {r_overflow.status_code}: {r_overflow.text}"
+    assert "title" in r_overflow.text.lower()

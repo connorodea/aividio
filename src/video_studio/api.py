@@ -101,7 +101,7 @@ _ENTITLEMENT_EXEMPT_EXACT = frozenset({"/health", "/ready", "/llms.txt", "/metri
 def _entitlement_exempt(path: str) -> bool:
     if path in _ENTITLEMENT_EXEMPT_EXACT:
         return True
-    if path == "/v1/media/items" or path.startswith("/v1/media/items/"):
+    if path == "/v1/media/resolve" or path == "/v1/media/items" or path.startswith("/v1/media/items/"):
         return False
     for prefix in _ENTITLEMENT_EXEMPT_PREFIXES:
         if path == prefix or path.startswith(prefix if prefix.endswith("/") else f"{prefix}/"):
@@ -388,6 +388,15 @@ QualityTier = Annotated[
 ]
 
 
+class LowerThirdSpec(BaseModel):
+    """A timed brand-kit lower-third nameplate overlay placed on the generated video."""
+
+    text: str = Field(min_length=1, max_length=120)
+    subtitle: str = Field(default="", max_length=160)
+    start_ms: int = Field(default=0, ge=0)
+    duration_ms: int = Field(default=3000, ge=200, le=30000)
+
+
 class JobCreate(BaseModel):
     topic: str | None = Field(default=None, min_length=3, max_length=500)
     template: str = "bold"
@@ -446,6 +455,8 @@ class JobCreate(BaseModel):
     music_duck: bool | None = None
     # Researched script mode (VS-15-004): "researched" forces fact-sheet + citation checks on non-medical topics.
     research_mode: Literal["auto", "researched"] | None = None
+    # Timed lower-third nameplate overlays rendered when a brand kit is applied to the job.
+    lower_thirds: list[LowerThirdSpec] = Field(default_factory=list, max_length=20)
 
     @field_validator("webhook_url")
     @classmethod
@@ -467,9 +478,9 @@ class JobCreate(BaseModel):
     @field_validator("caption_style")
     @classmethod
     def _known_caption_style(cls, v: str | None) -> str | None:
-        from video_studio.caption_styles import STYLES
+        from video_studio.caption_styles import STYLES, is_known_style
 
-        if v is not None and v not in STYLES:
+        if v is not None and not is_known_style(v):
             raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
         return v
 
@@ -520,6 +531,8 @@ class JobCreate(BaseModel):
             raise ValueError("research_mode applies only to a topic job without script, source, or voiceover")
         if self.source_upload_id is not None and (self.visual_style is not None or self.quality_tier is not None):
             raise ValueError("visual_style and quality_tier apply only to a job made from a topic")
+        if self.lower_thirds and (self.source_upload_id is not None or self.source is not None):
+            raise ValueError("lower_thirds applies only to a topic, script, or voiceover job with a brand kit")
         if self.source_upload_id is not None and self.caption_options():
             raise ValueError("caption_style, caption_font and caption_emoji apply to generated videos; use captions")
         saved = self.channel_id or self.preset_id or self.brand_kit_id or self.brand_kit
@@ -898,7 +911,9 @@ def create_job(
                     raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different brand_kit")
             else:
                 wanted_bk = body.brand_kit_id or (body.brand_kit if isinstance(body.brand_kit, uuid.UUID) else None)
-                if used_bk != (str(wanted_bk) if wanted_bk else None) or existing_bk.get("requested") == "default":
+                if existing_bk.get("from_channel") and wanted_bk is None:
+                    pass
+                elif used_bk != (str(wanted_bk) if wanted_bk else None) or existing_bk.get("requested") == "default":
                     raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different brand_kit")
             used_char = ((existing.options or {}).get("character") or {}).get("id")
             if used_char != (str(body.character_id) if body.character_id else None):
@@ -932,9 +947,20 @@ def create_job(
                     if isinstance(snap, dict) and snap.get("id") == wanted["visual_style"]:
                         if wanted.get("quality_tier") is None and snap.get("default_quality_tier") is not None:
                             wanted["quality_tier"] = snap.get("default_quality_tier")
-            for option in ("voice", "speed", "voiceover_upload_id", "visuals", "visual_style", "quality_tier"):
+            for option in (
+                "voice",
+                "speed",
+                "voiceover_upload_id",
+                "visuals",
+                "visual_style",
+                "quality_tier",
+            ):
                 if existing_opts.get(option) != wanted.get(option):
                     raise HTTPException(status.HTTP_409_CONFLICT, f"idempotency key reused with a different {option}")
+            existing_lt = list(existing_opts.get("lower_thirds") or [])
+            wanted_lt = [lt.model_dump(mode="json") for lt in body.lower_thirds]
+            if existing_lt != wanted_lt:
+                raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with different lower_thirds")
             look_keys = ("transition", "effects", "music")
             if {k: (existing.options or {}).get(k) for k in look_keys} != {
                 k: body.look_options().get(k) for k in look_keys
@@ -963,11 +989,14 @@ def create_job(
                 raise HTTPException(status.HTTP_409_CONFLICT, "idempotency key reused with a different template")
             return _out(existing)
     saved_presets = _apply_presets(db, tenant_id, body)
-    channel = _apply_channel(db, tenant_id, body) if body.channel_id is not None else None
+    channel = _apply_channel(db, tenant_id, body, saved_presets=saved_presets) if body.channel_id is not None else None
+    _require_lower_thirds_brand_kit(body, saved_presets)
     resolved_tpl_pair = None
     if body.source_upload_id is None:
         resolved_tpl_pair = _resolve_template_obj(db, tenant_id, body.template)
         _tpl_obj = resolved_tpl_pair[1]
+        if body.lower_thirds and _tpl_obj.allows_longform:
+            raise _unprocessable("lower_thirds", "lower_thirds is not supported on long-form templates")
         if _tpl_obj.allows_longform or _tpl_obj.is_landscape:
             from video_studio.longform import LongformPlanRestrictionError, validate_template_and_plan_for_longform
             from video_studio.usage import plan_for
@@ -1055,6 +1084,8 @@ def create_job(
             options["channel"] = channel
         if character_snapshot is not None:
             options["character"] = character_snapshot
+        if body.lower_thirds:
+            options["lower_thirds"] = [lt.model_dump(mode="json") for lt in body.lower_thirds]
         options.update(saved_presets)
         if template not in TEMPLATES:
             options["_custom_template"] = tpl_obj.model_dump(mode="json")
@@ -1117,11 +1148,14 @@ def estimate_job(body: JobCreate, tenant_id: TenantId, db: DbSession) -> JobEsti
     from video_studio.usage import current_usage, plan_for
 
     saved_presets = _apply_presets(db, tenant_id, body)
-    channel = _apply_channel(db, tenant_id, body) if body.channel_id is not None else None
+    channel = _apply_channel(db, tenant_id, body, saved_presets=saved_presets) if body.channel_id is not None else None
+    _require_lower_thirds_brand_kit(body, saved_presets)
     resolved_tpl_pair = None
     if body.source_upload_id is None:
         resolved_tpl_pair = _resolve_template_obj(db, tenant_id, body.template)
         _tpl_obj = resolved_tpl_pair[1]
+        if body.lower_thirds and _tpl_obj.allows_longform:
+            raise _unprocessable("lower_thirds", "lower_thirds is not supported on long-form templates")
         if _tpl_obj.allows_longform or _tpl_obj.is_landscape:
             from video_studio.longform import LongformPlanRestrictionError, validate_template_and_plan_for_longform
             from video_studio.usage import plan_for
@@ -1395,9 +1429,16 @@ def _apply_presets(db: Session, tenant_id: uuid.UUID, body: "JobCreate | BatchCr
     return snapshots
 
 
-def _apply_channel(db: Session, tenant_id: uuid.UUID, body: JobCreate, version: int | None = None) -> dict:
+def _apply_channel(
+    db: Session,
+    tenant_id: uuid.UUID,
+    body: JobCreate,
+    version: int | None = None,
+    saved_presets: dict | None = None,
+) -> dict:
     """Fill the request's unset production options from the channel profile's current version, in place, and
     return the snapshot the job stores. The job keeps these values even if the profile is edited later."""
+    from video_studio import brand_kit as bk
     from video_studio import channels
 
     profile = channels.owned(db, tenant_id, body.channel_id)
@@ -1415,14 +1456,41 @@ def _apply_channel(db: Session, tenant_id: uuid.UUID, body: JobCreate, version: 
     defaults = config.job_defaults()
     if body.voiceover_upload_id is not None or (body.source is not None and body.source.kind == "audio"):
         defaults.pop("voice", None), defaults.pop("speed", None)
+    channel_brand_kit_id = defaults.pop("brand_kit_id", None)
     for key, value in defaults.items():
         if getattr(body, key) is None:
             setattr(body, key, value)
+    if body.caption_style is not None and body.caption_style.strip().lower() == "auto" and config.niche:
+        from video_studio.caption_styles import get_style
+
+        body.caption_style = get_style("auto", niche=config.niche).id
     if config.template is not None and "template" not in body.model_fields_set:
         body.template = config.template
+    if channel_brand_kit_id is not None and body.brand_kit_id is None and body.brand_kit is None:
+        body.brand_kit_id = channel_brand_kit_id
+        if saved_presets is not None and "brand_kit" not in saved_presets:
+            try:
+                kit = bk.get_brand_kit(bk.brand_kit_root(get_settings().data_dir), tenant_id, channel_brand_kit_id)
+                snap = _brand_kit_store_snapshot(kit)
+                snap["from_channel"] = True
+                saved_presets["brand_kit"] = snap
+            except bk.BrandKitNotFoundError:
+                pass
     if body.caption_emoji is not None and body.caption_style is None:
         raise _unprocessable("caption_emoji", "caption_emoji needs a caption_style (none set here or on the channel)")
     return channels.job_snapshot(profile, row)
+
+
+def _require_lower_thirds_brand_kit(body: JobCreate, saved_presets: dict) -> None:
+    """Require the same resolved brand_kit_store snapshot that the worker needs to render lower thirds."""
+    if not body.lower_thirds:
+        return
+    bk_meta = saved_presets.get("brand_kit")
+    if not isinstance(bk_meta, dict) or bk_meta.get("source") != "brand_kit_store" or not bk_meta.get("id"):
+        raise _unprocessable(
+            "lower_thirds",
+            "lower_thirds requires an existing tenant brand kit from /v1/brand-kits",
+        )
 
 
 def _unprocessable(field: str, msg: str) -> HTTPException:
@@ -4079,28 +4147,6 @@ def job_files(job_id: uuid.UUID, tenant_id: TenantId, db: DbSession) -> Download
     return DownloadLinks(expires_in=s.signed_url_ttl_s, files=links)
 
 
-@app.get("/v1/media/{token}")
-def media(token: str) -> FileResponse:
-    s = get_settings()
-    media_type: str | None = None
-    try:
-        tenant_id, job_id, name = verify(s.signing_secret, token)
-        media_type = DOWNLOADABLE[name]
-    except SigningError as exc:
-        if str(exc) != "wrong token kind":
-            raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
-        try:
-            tenant_id, job_id, name = verify(s.signing_secret, token, kind="tool_run")
-        except SigningError as tool_exc:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, str(tool_exc)) from tool_exc
-    path = job_dir(s.data_dir, tenant_id, job_id) / name
-    if not path.is_file() or path.is_symlink():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
-    if media_type is None:
-        media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
-    return FileResponse(path, media_type=media_type, filename=name)
-
-
 # Upload routes live in their own module; imported last because it uses TenantId and DbSession from here.
 from video_studio.agent_api import router as _agent_router  # noqa: E402
 from video_studio.agent_cost_api import router as _agent_cost_router  # noqa: E402
@@ -4205,6 +4251,31 @@ app.include_router(_clips_router)
 app.include_router(_asset_router)
 app.include_router(_avatars_router)
 app.include_router(_media_library_router)
+
+
+@app.get("/v1/media/{token}")
+def media(token: str) -> FileResponse:
+    """Download a finished job or tool-run output file using its short-lived signed token."""
+    s = get_settings()
+    media_type: str | None = None
+    try:
+        tenant_id, job_id, name = verify(s.signing_secret, token)
+        media_type = DOWNLOADABLE[name]
+    except SigningError as exc:
+        if str(exc) != "wrong token kind":
+            raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+        try:
+            tenant_id, job_id, name = verify(s.signing_secret, token, kind="tool_run")
+        except SigningError as tool_exc:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, str(tool_exc)) from tool_exc
+    path = job_dir(s.data_dir, tenant_id, job_id) / name
+    if not path.is_file() or path.is_symlink():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
+    if media_type is None:
+        media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    return FileResponse(path, media_type=media_type, filename=name)
+
+
 app.include_router(_broll_router())
 app.include_router(_gdrive_router)
 app.include_router(_auth_router)

@@ -157,23 +157,34 @@ def _doctor(args: argparse.Namespace) -> int:
         client = None  # run_doctor reports "logged in" as a failed check
     checks = run_doctor(client)
     failed = [c for c in checks if not c.ok]
+    include_media = bool(getattr(args, "media", False))
+    media_report = None
+    if include_media:
+        from video_studio.media_precheck import format_media_report, media_dependency_report
+
+        media_report = media_dependency_report()
+    overall_ok = (not failed) and (media_report.ok if media_report is not None else True)
     if cli_output.is_json(args):
-        cli_output.emit_json(
-            {
-                "ok": not failed,
-                "passed": len(checks) - len(failed),
-                "total": len(checks),
-                "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in checks],
-            }
-        )
-        return 1 if failed else 0
+        payload = {
+            "ok": overall_ok,
+            "passed": len(checks) - len(failed),
+            "total": len(checks),
+            "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in checks],
+        }
+        if media_report is not None:
+            payload["media"] = media_report.to_dict()
+        cli_output.emit_json(payload)
+        return 0 if overall_ok else 1
     if not cli_output.is_quiet(args):
         console = cli._console()
         for c in checks:
             mark = "[green]PASS[/]" if c.ok else "[red]FAIL[/]"
             console.print(f"{mark}  {c.name}  [dim]{c.detail}[/]")
         console.print(f"{len(checks) - len(failed)}/{len(checks)} checks passed")
-    return 1 if failed else 0
+        if media_report is not None:
+            console.print("")
+            console.print(format_media_report(media_report))
+    return 0 if overall_ok else 1
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -186,4 +197,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     sp.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="print the raw JSON")
     sp.set_defaults(func=_account_spend)
     p = sub.add_parser("doctor", help="Check the API, its dependencies and local tools; exit 1 if any fails")
+    p.add_argument(
+        "--media",
+        action="store_true",
+        help="include local media tool versions, FFmpeg codecs/filters, ImageMagick formats, and missing capabilities",
+    )
     p.set_defaults(func=_doctor)

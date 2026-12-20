@@ -44,6 +44,28 @@ class BrandColorsIn(BaseModel):
     y_ratio: float | None = Field(default=None, ge=0.0, le=1.0, allow_inf_nan=False)
 
 
+class LowerThirdStyleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bg_color: str = "#000000CC"
+    text_color: str = "#FFFFFF"
+    font_name: str = "Montserrat-Bold"
+    font_size: int = Field(default=36, ge=14, le=120)
+    position: bk.LowerThirdPosition = "bottom-left"
+    padding: int = Field(default=20, ge=0, le=100)
+    margin_bottom: int = Field(default=80, ge=0, le=400)
+
+
+class LowerThirdStyleOut(BaseModel):
+    bg_color: str
+    text_color: str
+    font_name: str
+    font_size: int
+    position: bk.LowerThirdPosition
+    padding: int
+    margin_bottom: int
+
+
 class BrandKitCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -51,6 +73,16 @@ class BrandKitCreate(BaseModel):
     slug: str | None = Field(default=None, max_length=80)
     is_default: bool = False
     colors: BrandColorsIn | None = None
+    lower_third: LowerThirdStyleIn | None = None
+
+
+class BrandKitYamlImportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    yaml: str = Field(min_length=1, max_length=65536)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    slug: str | None = Field(default=None, max_length=80)
+    is_default: bool = False
 
 
 class BrandKitPatch(BaseModel):
@@ -60,11 +92,18 @@ class BrandKitPatch(BaseModel):
     slug: str | None = Field(default=None, max_length=80)
     is_default: bool | None = None
     colors: BrandColorsIn | None = None
+    lower_third: LowerThirdStyleIn | None = None
     logo_position: bk.WatermarkPosition | None = None
     logo_opacity: float | None = Field(default=None, ge=0.05, le=1.0, allow_inf_nan=False)
     logo_scale_width_ratio: float | None = Field(default=None, ge=0.05, le=0.40, allow_inf_nan=False)
     logo_margin_px: int | None = Field(default=None, ge=0, le=240)
+    watermark_position: bk.WatermarkPosition | None = None
+    watermark_opacity: float | None = Field(default=None, ge=0.05, le=1.0, allow_inf_nan=False)
+    watermark_scale_width_ratio: float | None = Field(default=None, ge=0.05, le=0.40, allow_inf_nan=False)
+    watermark_margin_px: int | None = Field(default=None, ge=0, le=240)
     clear_logo: bool = False
+    clear_watermark: bool = False
+    clear_lower_third: bool = False
     clear_font: bool = False
     clear_intro: bool = False
     clear_outro: bool = False
@@ -122,6 +161,8 @@ class BrandKitOut(BaseModel):
     slug: str
     is_default: bool
     logo: LogoWatermarkOut | None
+    watermark: LogoWatermarkOut | None = None
+    lower_third: LowerThirdStyleOut | None = None
     colors: BrandColorsOut
     font: BrandFontOut | None
     intro_clip: BrandClipOut | None
@@ -130,29 +171,33 @@ class BrandKitOut(BaseModel):
     updated_at: datetime
 
 
+def _logo_out(spec: bk.LogoWatermarkSpec | None) -> LogoWatermarkOut | None:
+    if spec is None:
+        return None
+    return LogoWatermarkOut(
+        asset_id=spec.asset_id,
+        canonical_ext=spec.canonical_ext,
+        sha256=spec.sha256,
+        size_bytes=spec.size_bytes,
+        width=spec.width,
+        height=spec.height,
+        has_alpha=spec.has_alpha,
+        position=spec.position,
+        opacity=spec.opacity,
+        scale_width_ratio=spec.scale_width_ratio,
+        margin_px=spec.margin_px,
+    )
+
+
 def _kit_out(kit: bk.BrandKit) -> BrandKitOut:
     return BrandKitOut(
         id=kit.kit_id,
         name=kit.name,
         slug=kit.slug,
         is_default=kit.is_default,
-        logo=(
-            LogoWatermarkOut(
-                asset_id=kit.logo.asset_id,
-                canonical_ext=kit.logo.canonical_ext,
-                sha256=kit.logo.sha256,
-                size_bytes=kit.logo.size_bytes,
-                width=kit.logo.width,
-                height=kit.logo.height,
-                has_alpha=kit.logo.has_alpha,
-                position=kit.logo.position,
-                opacity=kit.logo.opacity,
-                scale_width_ratio=kit.logo.scale_width_ratio,
-                margin_px=kit.logo.margin_px,
-            )
-            if kit.logo is not None
-            else None
-        ),
+        logo=_logo_out(kit.logo),
+        watermark=_logo_out(kit.watermark),
+        lower_third=(LowerThirdStyleOut(**kit.lower_third.to_dict()) if kit.lower_third is not None else None),
         colors=BrandColorsOut(
             primary_text_color=kit.colors.primary_text_color,
             stroke_color=kit.colors.stroke_color,
@@ -261,6 +306,7 @@ async def _read_stream_bounded(request: Request, max_bytes: int, label: str) -> 
 def create_brand_kit(body: BrandKitCreate, tenant_id: TenantId) -> BrandKitOut:
     """Create a tenant-scoped brand kit with colors and metadata; attach logo, font, intro and outro via PUT."""
     colors = _merge_colors(bk.BrandColorsSpec(), body.colors)
+    lt_spec = bk.LowerThirdStyleSpec(**body.lower_third.model_dump()) if body.lower_third is not None else None
     try:
         kit = bk.upsert_brand_kit(
             _storage_root(),
@@ -269,10 +315,42 @@ def create_brand_kit(body: BrandKitCreate, tenant_id: TenantId) -> BrandKitOut:
             slug=body.slug,
             is_default=body.is_default,
             colors=colors,
+            lower_third=lt_spec,
         )
     except bk.BrandKitError as exc:
         raise _handle_bk_error(exc) from exc
     audit("brand_kit.created", kit_id=str(kit.kit_id), is_default=kit.is_default)
+    return _kit_out(kit)
+
+
+@router.post("/v1/brand-kits/import-yaml", status_code=status.HTTP_201_CREATED, response_model=BrandKitOut)
+def import_brand_kit_yaml(body: BrandKitYamlImportIn, tenant_id: TenantId) -> BrandKitOut:
+    """Import a brand kit from inline YAML (colors, fonts, lower-third defaults; upload binary assets via PUT)."""
+    import yaml as pyyaml
+
+    from video_studio.brand_kit_yaml import import_brand_kit_from_yaml
+
+    try:
+        loaded = pyyaml.safe_load(body.yaml)
+    except pyyaml.YAMLError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"invalid YAML: {exc}") from exc
+    if loaded is None:
+        loaded = {}
+    if not isinstance(loaded, dict):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "brand kit YAML root must be a mapping")
+    try:
+        kit = import_brand_kit_from_yaml(
+            _storage_root(),
+            tenant_id=tenant_id,
+            yaml_source=loaded,
+            name=body.name,
+            slug=body.slug,
+            is_default=body.is_default,
+            allow_local_assets=False,
+        )
+    except bk.BrandKitError as exc:
+        raise _handle_bk_error(exc) from exc
+    audit("brand_kit.imported_yaml", kit_id=str(kit.kit_id), is_default=kit.is_default)
     return _kit_out(kit)
 
 
@@ -309,6 +387,7 @@ def patch_brand_kit(kit_id: str, body: BrandKitPatch, tenant_id: TenantId) -> Br
     try:
         existing = bk.get_brand_kit(root, tenant_id, kit_id)
         colors = _merge_colors(existing.colors, body.colors)
+        lt_spec = bk.LowerThirdStyleSpec(**body.lower_third.model_dump()) if body.lower_third is not None else None
         kit = bk.upsert_brand_kit(
             root,
             tenant_id=tenant_id,
@@ -318,7 +397,10 @@ def patch_brand_kit(kit_id: str, body: BrandKitPatch, tenant_id: TenantId) -> Br
             is_default=bool(body.is_default) if body.is_default is not None else False,
             unset_default=body.is_default is False,
             colors=colors,
+            lower_third=lt_spec,
             clear_logo=body.clear_logo,
+            clear_watermark=body.clear_watermark,
+            clear_lower_third=body.clear_lower_third,
             clear_font=body.clear_font,
             clear_intro=body.clear_intro,
             clear_outro=body.clear_outro,
@@ -326,6 +408,10 @@ def patch_brand_kit(kit_id: str, body: BrandKitPatch, tenant_id: TenantId) -> Br
             logo_opacity=body.logo_opacity,
             logo_scale_width_ratio=body.logo_scale_width_ratio,
             logo_margin_px=body.logo_margin_px,
+            watermark_position=body.watermark_position,
+            watermark_opacity=body.watermark_opacity,
+            watermark_scale_width_ratio=body.watermark_scale_width_ratio,
+            watermark_margin_px=body.watermark_margin_px,
         )
     except bk.BrandKitError as exc:
         raise _handle_bk_error(exc) from exc
@@ -387,6 +473,51 @@ async def upload_brand_kit_logo(
     except bk.BrandKitError as exc:
         raise _handle_bk_error(exc) from exc
     audit("brand_kit.logo_updated", kit_id=str(kit.kit_id), position=position, opacity=opacity)
+    return _kit_out(kit)
+
+
+@router.put("/v1/brand-kits/{kit_id}/watermark", response_model=BrandKitOut)
+async def upload_brand_kit_watermark(
+    kit_id: str,
+    request: Request,
+    tenant_id: TenantId,
+    filename: Annotated[str, Query(min_length=1, max_length=200)] = "watermark.png",
+    position: Annotated[bk.WatermarkPosition, Query()] = "bottom-right",
+    opacity: Annotated[float, Query(ge=0.05, le=1.0)] = 0.3,
+    scale_width_ratio: Annotated[float, Query(ge=0.05, le=0.40)] = 0.08,
+    margin_px: Annotated[int, Query(ge=0, le=240)] = 48,
+) -> BrandKitOut:
+    """Upload or replace the brand kit's independent RGBA watermark overlay (raw PNG/WebP/JPEG bytes)."""
+    root = _storage_root()
+    try:
+        existing = await run_in_threadpool(bk.get_brand_kit, root, tenant_id, kit_id)
+    except bk.BrandKitError as exc:
+        raise _handle_bk_error(exc) from exc
+    data = await _read_stream_bounded(request, bk.MAX_LOGO_BYTES, "watermark")
+    wm_in = bk.LogoWatermarkInput(
+        data=data,
+        filename=filename,
+        position=position,
+        opacity=opacity,
+        scale_width_ratio=scale_width_ratio,
+        margin_px=margin_px,
+    )
+
+    def _save() -> bk.BrandKit:
+        return bk.upsert_brand_kit(
+            root,
+            tenant_id=tenant_id,
+            kit_id=existing.kit_id,
+            name=existing.name,
+            slug=existing.slug,
+            watermark=wm_in,
+        )
+
+    try:
+        kit = await run_in_threadpool(_save)
+    except bk.BrandKitError as exc:
+        raise _handle_bk_error(exc) from exc
+    audit("brand_kit.watermark_updated", kit_id=str(kit.kit_id), position=position, opacity=opacity)
     return _kit_out(kit)
 
 

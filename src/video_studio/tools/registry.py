@@ -43,6 +43,13 @@ TOOLS: dict[str, str] = {
     "object-remove": "video_studio.tools.generative:ObjectRemoveTool",
     "object-remove-video": "video_studio.tools.generative:ObjectRemoveVideoTool",
     "talking-photo": "video_studio.tools.generative:TalkingPhotoTool",
+    "post-recipe": "video_studio.tools.post_tools:PostRecipeTool",
+    "post-transition": "video_studio.tools.post_tools:PostTransitionTool",
+    "post-split-screen": "video_studio.tools.post_tools:PostSplitScreenTool",
+    "post-title-card": "video_studio.tools.post_tools:PostTitleCardTool",
+    "post-lower-third": "video_studio.tools.post_tools:PostLowerThirdTool",
+    "post-soundscape": "video_studio.tools.post_tools:PostSoundscapeTool",
+    "audio-spectrogram": "video_studio.tools.post_tools:AudioSpectrogramTool",
 }
 # fmt: on
 

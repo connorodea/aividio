@@ -16,11 +16,11 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from video_studio import channels
+from video_studio import channel_presets, channels
 from video_studio.api import DbSession, TenantId
 from video_studio.config import get_settings
 from video_studio.db import ChannelProfile, ChannelProfileVersion, utcnow
@@ -123,6 +123,84 @@ def list_channels(tenant_id: TenantId, db: DbSession) -> list[ChannelOut]:
         select(ChannelProfile).where(ChannelProfile.tenant_id == tenant_id).order_by(ChannelProfile.slug)
     ).scalars()
     return [_out(db, p) for p in rows]
+
+
+class ChannelPresetImportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slug: str | None = Field(default=None, pattern=channels.SLUG)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("name must not be blank")
+        return cleaned
+
+
+class ChannelPresetOut(BaseModel):
+    key: str
+    slug: str
+    name: str
+    description: str
+    paused: Literal[True] = True
+    config: dict
+    production_defaults: dict
+
+
+@router.get("/v1/channels/presets", response_model=list[ChannelPresetOut])
+def list_channel_presets_endpoint(tenant_id: TenantId) -> list[ChannelPresetOut]:
+    _ = tenant_id
+    return [
+        ChannelPresetOut(
+            key=p.key,
+            slug=p.slug,
+            name=p.name,
+            description=p.description,
+            paused=p.paused,
+            config=p.config.model_dump(mode="json"),
+            production_defaults=p.production_defaults,
+        )
+        for p in channel_presets.list_channel_presets()
+    ]
+
+
+@router.post("/v1/channels/presets/{preset_key}/import", status_code=status.HTTP_201_CREATED, response_model=ChannelOut)
+def import_channel_preset_endpoint(
+    preset_key: str,
+    tenant_id: TenantId,
+    db: DbSession,
+    body: ChannelPresetImportIn | None = None,
+) -> ChannelOut:
+    try:
+        profile = channel_presets.import_channel_preset(
+            db,
+            tenant_id,
+            preset_key,
+            slug=body.slug if body is not None else None,
+            name=body.name if body is not None else None,
+        )
+        db.commit()
+    except channel_presets.ChannelPresetConflictError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except channel_presets.ChannelPresetError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "a channel with that slug already exists") from exc
+    except Exception:
+        db.rollback()
+        raise
+    audit("channel.preset_imported", channel_id=str(profile.id), preset=preset_key)
+    return _out(db, profile)
 
 
 @router.get("/v1/channels/{profile_id}", response_model=ChannelOut)

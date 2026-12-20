@@ -2077,6 +2077,14 @@ YouTube refused the lookup (a fixed message; the reason goes to the server log o
 
 Forget the credential. Responses: `204`; `404`.
 
+### `GET /v1/channels/presets`
+
+List built-in starter channel presets (`default`, `podcastclippings`, `spiritrising`) with their paused `ChannelConfig` defaults (`niche`, `audience`, `tone`, `template`, `caption_style`, `speed`, `format`, `duration_s`) and advisory legacy `production_defaults`. Presets are never bound to any external YouTube channel or schedule. Responses: `200` list of preset summaries.
+
+### `POST /v1/channels/presets/{preset_key}/import`
+
+Import one built-in starter channel preset into the authenticated tenant as a paused, unbound `ChannelProfile` (`youtube_channel_id: null`, empty cadence), optionally creating and linking a matching tenant brand kit (with no bundled logo; upload your own via `PUT /v1/brand-kits/{kit_id}/logo`). Optional body: `slug`, `name`. Responses: `201` `ChannelOut`; `404` unknown preset key; `409` duplicate channel slug.
+
 ## Commissioning
 
 Commissioning turns channel evidence into concept commissions that a person reviews before any production starts.
@@ -2933,6 +2941,14 @@ Soft-delete an owned media library asset, unlink its local cached file, and purg
 Parameters: `Authorization` header; path `media_id` (uuid).
 
 Responses: `200` — `{"deleted": true, "media_id": "<uuid>"}`; `404` — unknown, already deleted, or another tenant's asset.
+
+### `GET /v1/media/resolve`
+
+Resolve the newest owned media library asset matching a required `category` and optional `name` or `tag` filter. Returns `404` when no matching asset belongs to the authenticated tenant.
+
+Parameters: `Authorization` header; query `category` (`image|clip|logo|music|transition|overlay|sound_effect|intro|outro|watermark`, required), `name` (optional), `tag` (optional).
+
+Responses: `200` — resolved `MediaItemOut`; `404` — no matching owned asset; `422` — missing or invalid `category`.
 
 ### `GET /v1/media/{token}`
 
@@ -4020,6 +4036,18 @@ Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant ki
 Upload or replace a brand kit's outro bumper video clip (raw MP4, MOV, WebM, or MKV bytes as the request body; 0.5–15 s, up to 250 MiB, verified via process-isolated `ffprobe`). Query parameter: `filename`.
 
 Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant kit id; `413` — exceeds 250 MiB; `422` — unsupported codec/container or out-of-range duration.
+
+### `PUT /v1/brand-kits/{kit_id}/watermark`
+
+Upload or replace a brand kit's RGBA watermark overlay (raw PNG, WebP, or JPEG bytes as the request body; up to 25 MiB, <= 4096 px, <= 25 MP). Query parameters: `filename`, `position` (`top-left`, `top-right`, `bottom-left`, `bottom-right`, `top-center`), `opacity` (`0.05..1.0`), `scale_width_ratio` (`0.05..0.40`), `margin_px` (`0..240`).
+
+Responses: `200` — updated `BrandKitOut`; `404` — unknown or cross-tenant kit id; `413` — exceeds 25 MiB; `422` — corrupt/unsupported image or invalid placement.
+
+### `POST /v1/brand-kits/import-yaml`
+
+Import a brand kit from inline YAML configuration (colors, bundled font names, caption styling, and lower-third defaults) into the authenticated tenant's brand kit store. Local filesystem asset paths in inline HTTP YAML payloads are rejected for SSRF/path-traversal safety; upload binary logos/watermarks separately. Body: `yaml` (required string), optional `name`, `slug`, `is_default`.
+
+Responses: `201` — created `BrandKitOut`; `422` — invalid YAML, unsupported asset path, or validation error.
 ## Visual style presets & model quality tiers
 
 ### `GET /v1/visual-styles`

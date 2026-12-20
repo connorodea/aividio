@@ -399,6 +399,7 @@ def run_tool(
         )
     try:
         _validate_params(body.params, tool.params_schema)
+        tool.validate_params(body.params)
     except ToolInputError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 

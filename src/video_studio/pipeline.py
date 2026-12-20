@@ -982,7 +982,10 @@ def with_caption_choice(tl: Timeline, job_dir: Path, choice: CaptionChoice) -> T
 
     update: dict = {}
     if choice.style is not None:
-        update["caption_preset"] = CaptionPreset(style=choice.style, emoji=choice.emoji)
+        from video_studio import caption_styles as cs
+
+        resolved_style_id = cs.get_style(choice.style).id
+        update["caption_preset"] = CaptionPreset(style=resolved_style_id, emoji=choice.emoji)
     if choice.font_file is not None and choice.font_id and choice.font_sha256:
         if choice.font_file.is_file():
             rel = Path("fonts") / f"{choice.font_id}{choice.font_file.suffix.lower()}"
@@ -1488,6 +1491,7 @@ def run_pipeline(
     job_id: object | None = None,
     library_media: dict | None = None,
     brand_kit_id: object | None = None,
+    lower_thirds: tuple[dict, ...] = (),
     speaker_tts_factory: Callable[[str, float], TTSProvider] | None = None,
     character_id: object | None = None,
     character_identity_hash: str | None = None,
@@ -1809,9 +1813,26 @@ def run_pipeline(
             tl = add_news_sources_card(tl, parsed_sources)
         if captions is not None:
             tl = with_caption_choice(tl, job_dir, captions)
+        if lower_thirds and (brand_kit_id is None or tenant_id is None):
+            raise RenderError("lower_thirds requires a resolved tenant brand kit")
         if brand_kit_id is not None and tenant_id is not None:
-            from video_studio.brand_kit import BrandKitError, apply_brand_kit_to_timeline, brand_kit_root
+            from video_studio.brand_kit import (
+                BrandKitError,
+                LowerThirdOverlay,
+                apply_brand_kit_to_timeline,
+                brand_kit_root,
+            )
 
+            lt_overlays = [
+                LowerThirdOverlay(
+                    text=str(item["text"]),
+                    subtitle=str(item.get("subtitle") or ""),
+                    start_ms=int(item.get("start_ms", 0)),
+                    duration_ms=int(item.get("duration_ms", 3000)),
+                )
+                for item in lower_thirds
+                if isinstance(item, dict) and item.get("text")
+            ]
             try:
                 tl = apply_brand_kit_to_timeline(
                     brand_kit_root(settings.data_dir),
@@ -1819,6 +1840,7 @@ def run_pipeline(
                     timeline=tl,
                     job_dir=job_dir,
                     kit_id=str(brand_kit_id),
+                    lower_third_overlays=lt_overlays,
                 )
             except BrandKitError as exc:
                 raise RenderError(str(exc)) from exc

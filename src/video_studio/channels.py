@@ -107,6 +107,7 @@ class ChannelConfig(BaseModel):
     )
     speed: float | None = Field(default=None, ge=0.7, le=1.3, allow_inf_nan=False)
     caption_style: str | None = None
+    brand_kit_id: uuid.UUID | None = None
     visual_style: str = Field(default="", max_length=500)
     style_bible: StyleBible | None = None
     format: Literal["short", "long"] = "short"
@@ -142,9 +143,10 @@ class ChannelConfig(BaseModel):
     @field_validator("caption_style")
     @classmethod
     def _caption_style(cls, v: str | None) -> str | None:
+        from video_studio.caption_presets import is_known_caption_style
         from video_studio.caption_styles import STYLES
 
-        if v is not None and v not in STYLES:
+        if v is not None and v not in STYLES and not is_known_caption_style(v):
             raise ValueError(f"unknown caption style; choose one of {', '.join(STYLES)}")
         return v
 
@@ -159,7 +161,12 @@ class ChannelConfig(BaseModel):
 
     def job_defaults(self) -> dict:
         """The production options a new job inherits (only the ones the profile sets)."""
-        opts = {"voice": self.voice, "speed": self.speed, "caption_style": self.caption_style}
+        opts = {
+            "voice": self.voice,
+            "speed": self.speed,
+            "caption_style": self.caption_style,
+            "brand_kit_id": self.brand_kit_id,
+        }
         return {k: v for k, v in opts.items() if v is not None}
 
 

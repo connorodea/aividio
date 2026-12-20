@@ -303,7 +303,7 @@ def _coerce_caption_preset(preset: CaptionPreset | Mapping[str, Any] | None) -> 
         )
     except (ValidationError, TypeError) as exc:
         raise PresetValidationError(f"invalid caption_preset: {exc}") from exc
-    if cp.style not in caption_styles.STYLES:
+    if not caption_styles.is_known_style(cp.style):
         raise PresetValidationError(f"unknown caption_preset style {cp.style!r}")
     return cp
 

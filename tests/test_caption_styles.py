@@ -26,7 +26,11 @@ def test_catalog_has_the_template_schema_plus_animation():
         assert set(row["caption_style"]) == set(template_catalog()[0]["caption_style"])
         assert row["animation"] in typing.get_args(cs.Animation)
         assert row["position"] in ("upper", "middle", "lower") and isinstance(row["box"], bool)
-        assert row["font"] == cs.FONT_NAME and isinstance(row["emoji"], bool)
+        if row["id"] in cs.STYLES:
+            assert row["font"] == cs.FONT_NAME
+        else:
+            assert isinstance(row["font"], str) and bool(row["font"])
+        assert isinstance(row["emoji"], bool)
         assert re.fullmatch(r"#[0-9A-F]{6}", row["accent_color"])
 
 
