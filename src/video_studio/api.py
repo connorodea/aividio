@@ -56,6 +56,7 @@ from video_studio.storage import (
     verify,
 )
 from video_studio.telemetry import init_telemetry
+from video_studio.voices import VOICE_ID_PATTERN
 
 log = logging.getLogger(__name__)
 BILLING_REFUSED = "the billing provider could not complete this request; retry later"
@@ -352,18 +353,15 @@ def rotate_key(tenant_id: TenantId, key_id: uuid.UUID, request: Request, db: DbS
 # Resolved at creation time to the tenant's recommended template (GET /v1/recommendations).
 AUTO_TEMPLATE = "auto"
 
-# A voice id from GET /v1/voices: a Kokoro voice ("bf_emma"), a profile on the tenant's own Voicebox
-# ("voicebox:<profile id>"), or a tenant-private cloned/designed voice ("custom:<uuid>").
-# Whether it exists is checked per request (see _check_voice).
+# A voice id from GET /v1/voices: a Kokoro voice ("bf_emma"), a Fish Audio reference ("fish:<ref>"),
+# a profile on the tenant's own Voicebox ("voicebox:<profile id>"), or a tenant-private cloned/designed voice
+# ("custom:<uuid>"). Whether it exists is checked per request (see _check_voice).
 VoiceId = Annotated[
     str | None,
     Field(
         min_length=4,
         max_length=80,
-        pattern=(
-            r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
-            r"|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
-        ),
+        pattern=VOICE_ID_PATTERN,
     ),
 ]
 # Kokoro speed: 1.0 is the voice's natural pace. None keeps the template's pace.

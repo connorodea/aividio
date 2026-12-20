@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from video_studio.db import ChannelProfile, ChannelProfileVersion, utcnow
 from video_studio.director.models import StyleBible
+from video_studio.voices import VOICE_ID_PATTERN
 
 SLUG = r"^[a-z0-9][a-z0-9-]{1,47}$"
 # YouTube channel ids are "UC" + 22 url-safe base64 characters.
@@ -100,10 +101,7 @@ class ChannelConfig(BaseModel):
     template: str | None = None
     voice: str | None = Field(
         default=None,
-        pattern=(
-            r"^([a-z][fm]_[a-z0-9]+|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
-            r"|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
-        ),
+        pattern=VOICE_ID_PATTERN,
     )
     speed: float | None = Field(default=None, ge=0.7, le=1.3, allow_inf_nan=False)
     caption_style: str | None = None

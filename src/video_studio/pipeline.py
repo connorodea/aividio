@@ -312,15 +312,17 @@ def uses_director(settings: Settings) -> bool:
 
 def _tts_factory(settings: Settings):
     def make(voice: str | None, speed: float) -> TTSProvider:
-        from video_studio.providers.offline import EspeakTTS
-
         if settings.tts_provider == "kokoro":
-            return _kokoro(settings, voice, speed)
+            return _kokoro(settings, voice or settings.kokoro_voice, speed)
         if settings.tts_provider == "fish_audio":
-            return _fish_audio(settings, voice or settings.fish_audio_voice or None, speed)
+            from video_studio.providers.fish_audio_tts import resolve_fish_voice
+
+            return _fish_audio(settings, resolve_fish_voice(voice, settings.fish_audio_voice), speed)
         if settings.tts_provider == "deepgram":
             return _deepgram(settings, speed)
-        return EspeakTTS(words_per_minute=round(ESPEAK_BASE_WPM * speed))
+        from video_studio.providers.offline import EspeakTTS
+
+        return EspeakTTS(words_per_minute=max(80, min(450, round(ESPEAK_BASE_WPM * speed))))
 
     return make
 
@@ -339,7 +341,11 @@ def _fish_audio(settings: Settings, voice: str | None, speed: float) -> TTSProvi
     # Deepgram is the backup voice when its key is set. Without the key, a Fish failure ends the job plainly.
     backup = _deepgram(settings, speed) if settings.deepgram_api_key else None
     return FishAudioTTS(
-        settings.fish_api_key, voice=voice, model=settings.fish_audio_tts_model, speed=speed, backup=backup
+        settings.fish_api_key,
+        voice=voice,
+        model=settings.fish_audio_tts_model,
+        speed=speed,
+        backup=backup,
     )
 
 
@@ -566,9 +572,11 @@ def build_providers(
             resolved_speed,
         )
     elif settings.tts_provider == "fish_audio":
+        from video_studio.providers.fish_audio_tts import resolve_fish_voice
+
         tts = _fish_audio(
             settings,
-            voice or settings.fish_audio_voice or None,
+            resolve_fish_voice(voice, settings.fish_audio_voice),
             resolved_speed,
         )
     elif settings.tts_provider == "deepgram":

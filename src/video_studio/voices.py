@@ -97,6 +97,18 @@ def read_voices_file(path: Path) -> list[Voice]:
     return _CACHE[key]
 
 
+# Shared regex for API & channel voice identifiers across Kokoro, Voicebox, custom, and Fish Audio references.
+VOICE_ID_PATTERN = (
+    r"^("
+    r"[a-z][fm]_[a-z0-9]+"
+    r"|voicebox:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+    r"|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|fish:[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+    r")$"
+)
+_FISH_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
 def installed(settings: Settings) -> list[Voice]:
     """Voices a job can choose. Empty unless the server narrates with Kokoro and its voices file is present."""
     if settings.tts_provider != "kokoro":
@@ -131,12 +143,20 @@ def check_choice(settings: Settings, voice_id: str | None) -> str | None:
     """Why a job cannot use this voice on this server, or None when it can (or no voice was asked for)."""
     if voice_id is None:
         return None
-    if settings.tts_provider != "kokoro":
-        # Mapping Kokoro voices onto espeak would silently give the user a voice they did not pick.
-        return f"voice needs the kokoro TTS provider; this server narrates with {settings.tts_provider}"
-    if find(settings, voice_id) is None:
-        return "unknown voice; GET /v1/voices lists the installed voices"  # the id is the caller's, not repeated
-    return None
+    provider = settings.tts_provider
+    if provider == "kokoro":
+        if find(settings, voice_id) is None:
+            return "unknown voice; GET /v1/voices lists the installed voices"  # the id is the caller's, not repeated
+        return None
+    if provider == "fish_audio":
+        if not voice_id.startswith("fish:"):
+            return "voice needs the fish: prefix on a fish_audio server; use fish:<reference_id>"
+        ref = voice_id.removeprefix("fish:")
+        if not _FISH_REF_RE.fullmatch(ref):
+            return "invalid Fish Audio voice reference; expected fish:<reference_id>"
+        return None
+    # espeak / deepgram: mapping a named voice onto them would silently give the user a voice they did not pick.
+    return f"voice needs the kokoro TTS provider; this server narrates with {provider}"
 
 
 _LOCKS: dict[str, threading.Lock] = {}

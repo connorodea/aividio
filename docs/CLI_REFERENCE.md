@@ -2,7 +2,7 @@
 
 # Video Studio CLI Reference
 
-Auto-generated reference for all **767** `video-studio` commands.
+Auto-generated reference for all **768** `video-studio` commands.
 For live machine-readable discovery, run `video-studio commands --json`.
 To regenerate this file after changing any CLI parser, run `video-studio commands --markdown --write`.
 
@@ -124,7 +124,7 @@ Global flags work both before and after any subcommand.
 | [`pilot-register`](#pilot-register) | 1 | [server] Register a verified pilot package as a job and a publication awaiting review |
 | [`post-analytics`](#post-analytics) | 6 | Pull YouTube, TikTok, and Instagram post metrics into A/B experiments and stats |
 | [`presets`](#presets) | 6 | Saved presets and brand kits: list, create, show, update, delete |
-| [`production`](#production) | 6 | Plan a video sequence with AI production agents |
+| [`production`](#production) | 7 | Plan a video sequence with AI production agents |
 | [`public-tools`](#public-tools) | 10 | Free public tools: script generator, hook generator, 9:16 safe-zone checker, SRT/VTT converter |
 | [`publications`](#publications) | 9 | YouTube publications (docs/PUBLICATIONS.md): list, show, create, edit, submit, approve, cancel, ... |
 | [`publish`](#publish) | 1 | Upload a finished video to YouTube (Short or regular video) |
@@ -7336,6 +7336,21 @@ video-studio presets update <preset-id> --json
 ## production
 
 Plan a video sequence with AI production agents
+
+### `video-studio production analyze-audio`
+
+Transcribe and analyze an audio file into reviewable JSON plans
+
+```bash
+video-studio production analyze-audio <audio-path> --json
+```
+
+| Argument | Type | Required | Default | Choices | Help |
+|---|---|---|---|---|---|
+| `audio_path` | `path` | yes | — | — | Path to the input narration audio file |
+| `--output-dir` | `path` | no | — | — | Directory to write transcript.json, visual_plan.json, and analysis_summary.json |
+| `--silence-threshold-db` | `number` | no | `-40.0` | — | Silence threshold in dBFS |
+| `--min-silence-s` | `number` | no | `0.5` | — | Minimum silence gap duration in seconds |
 
 ### `video-studio production capture`
 

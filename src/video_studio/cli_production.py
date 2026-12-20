@@ -80,6 +80,29 @@ def _run_import_mpt(args: argparse.Namespace) -> int:
     return run_mpt(args)
 
 
+def _run_analyze_audio(args: argparse.Namespace) -> int:
+    import json
+
+    from video_studio.audio_analysis import analyze_audio_export
+    from video_studio.config import get_settings
+    from video_studio.path_guard import PathGuardError
+    from video_studio.providers.base import ProviderError
+
+    try:
+        result = analyze_audio_export(
+            args.audio_path,
+            output_dir=args.output_dir,
+            silence_threshold_db=args.silence_threshold_db,
+            min_silence_duration_s=args.min_silence_s,
+            settings=get_settings(),
+        )
+    except (PathGuardError, ProviderError, FileNotFoundError, RuntimeError, ValueError, OSError) as exc:
+        print(f"production analyze-audio: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result.to_dict(), indent=2))
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     group = subcommands(sub, "production", help="Plan a video sequence with AI production agents")
     motion = group.add_parser("motion-cuts", help="Apply Claude Motion cue windows between scenes")
@@ -94,6 +117,16 @@ def register(sub: argparse._SubParsersAction) -> None:
     mpt.add_argument("--variant", type=int, default=1, help="Combined video number, starting at 1")
     mpt.add_argument("--render", action="store_true", help="Render and verify the imported timeline as output.mp4")
     mpt.set_defaults(func=_run_import_mpt)
+    analyze = group.add_parser("analyze-audio", help="Transcribe and analyze an audio file into reviewable JSON plans")
+    analyze.add_argument("audio_path", type=Path, help="Path to the input narration audio file")
+    analyze.add_argument(
+        "--output-dir",
+        type=Path,
+        help="Directory to write transcript.json, visual_plan.json, and analysis_summary.json",
+    )
+    analyze.add_argument("--silence-threshold-db", type=float, default=-40.0, help="Silence threshold in dBFS")
+    analyze.add_argument("--min-silence-s", type=float, default=0.5, help="Minimum silence gap duration in seconds")
+    analyze.set_defaults(func=_run_analyze_audio)
     plan = group.add_parser("plan", help="Research, write and storyboard a sequence with one image style")
     configure_plan(plan)
     plan.set_defaults(func=_run)

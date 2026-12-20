@@ -610,6 +610,32 @@ def has_audio(fx: Effects) -> bool:
     return bool(fx.sfx or fx.music)
 
 
+def _music_duration_ms(asset: EffectAsset, file_path: Path) -> int | None:
+    if asset.duration_ms is not None:
+        return asset.duration_ms
+    if not file_path.is_file() or file_path.is_symlink():
+        return None
+    try:
+        import wave
+
+        with wave.open(str(file_path), "rb") as wf:
+            rate = wf.getframerate()
+            if rate > 0:
+                return round(wf.getnframes() * 1000 / rate)
+    except (OSError, wave.Error, EOFError) as exc:
+        log.debug("wav duration probe skipped for %s: %s", file_path.name, exc)
+    try:
+        from video_studio.render import probe
+
+        info = probe(file_path)
+        dur = float((info.get("format") or {}).get("duration") or 0.0)
+        if dur > 0:
+            return round(dur * 1000)
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError) as exc:
+        log.debug("ffprobe duration probe failed for %s: %s", file_path.name, exc)
+    return None
+
+
 def audio_graph(
     tl: Timeline,
     fx: Effects,
@@ -640,16 +666,60 @@ def audio_graph(
     if music:
         path = str(_asset_file(fx, music.asset_id, root, fallback_root))
         music_asset = fx.asset(music.asset_id)
+        music_dur_ms = _music_duration_ms(music_asset, Path(path))
         loop_args = (
             ["-stream_loop", "-1"]
-            if music_asset.duration_ms is not None and music_asset.duration_ms < tl.duration_ms + music.offset_ms
+            if music_dur_ms is not None and music_dur_ms < tl.duration_ms + music.offset_ms
             else []
         )
         idx = first_input + graph.add_input(
             *loop_args, "-ss", f"{music.offset_ms / 1000:.3f}", "-t", f"{total_s:.3f}", "-i", path
         )
+        effective_gain_db = music.gain_db
+        if music.relative_rms_db is not None:
+            from video_studio.rms_mix import (
+                RmsMixError,
+                SpeechClipMixInput,
+                compute_timeline_relative_music_gain_db,
+            )
+            from video_studio.timeline import AudioClip
+
+            asset_by_id = {a.id: a for a in tl.assets}
+            base_dir = fallback_root if fallback_root is not None else root
+            speech_inputs: list[SpeechClipMixInput] = []
+            for clip in tl.items:
+                if not isinstance(clip, AudioClip):
+                    continue
+                asset = asset_by_id.get(clip.asset_id)
+                if asset is None:
+                    continue
+                cand = Path(asset.path)
+                if not cand.is_absolute() and base_dir is not None:
+                    cand = base_dir / cand
+                if cand.is_file() and not cand.is_symlink():
+                    speech_inputs.append(
+                        SpeechClipMixInput(
+                            path=cand,
+                            start_ms=clip.start_ms,
+                            duration_ms=clip.duration_ms,
+                            gain_db=clip.gain_db,
+                        )
+                    )
+            try:
+                effective_gain_db = compute_timeline_relative_music_gain_db(
+                    speech_inputs,
+                    Path(path),
+                    relative_db=music.relative_rms_db,
+                    music_offset_ms=music.offset_ms,
+                    timeline_duration_ms=tl.duration_ms,
+                    loop_music=bool(loop_args),
+                )
+            except RmsMixError:
+                effective_gain_db = music.relative_rms_db
         fade_out = max(total_s - 1.5, 0)
-        f.append(f"[{idx}:a]{fmt},volume={music.gain_db}dB,afade=t=in:d=0.6,afade=t=out:st={fade_out:.3f}:d=1.5[mus]")
+        f.append(
+            f"[{idx}:a]{fmt},volume={effective_gain_db:.2f}dB,afade=t=in:d=0.6,afade=t=out:st={fade_out:.3f}:d=1.5[mus]"
+        )
         if duck:
             f.append("[mus][sps]sidechaincompress=threshold=0.02:ratio=8:attack=15:release=350[musd]")
             labels.append("[musd]")

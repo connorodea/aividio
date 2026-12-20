@@ -126,6 +126,69 @@ def validate_provider_ref(
     return None
 
 
+def _resolve_effective_ref_settings(
+    ref: ProviderRef,
+    *,
+    provider_kind: ProviderKind,
+    settings: Settings | None,
+    seed: int,
+) -> tuple[str | None, str | None, float | None, dict[str, Any] | None, int | None]:
+    """Resolve all effective model, voice, speed, quality/params, and seed values before cache hashing."""
+    model = ref.model
+    voice = ref.voice
+    speed = ref.speed
+    params = dict(ref.params) if ref.params else {}
+    effective_seed: int | None = (
+        seed if (ref.name == "procedural" or provider_kind in ("image", "video", "music")) else None
+    )
+
+    if settings is not None:
+        if provider_kind == "tts":
+            if speed is None:
+                speed = 1.0
+            if ref.name == "fish_audio":
+                from video_studio.providers.fish_audio_tts import resolve_fish_voice
+
+                model = model or settings.fish_audio_tts_model
+                voice = resolve_fish_voice(voice, settings.fish_audio_voice)
+            elif ref.name == "deepgram":
+                model = model or voice or settings.deepgram_tts_model
+                voice = model
+            elif ref.name == "kokoro":
+                voice = voice or settings.kokoro_voice
+            elif ref.name == "espeak":
+                voice = voice or "en-us"
+        elif provider_kind == "image":
+            if ref.name == "openrouter_image":
+                model = model or settings.openrouter_image_model
+            elif ref.name == "replicate":
+                model = model or settings.replicate_image_model
+            elif ref.name == "fal":
+                model = model or settings.fal_image_model
+        elif provider_kind == "video":
+            if ref.name == "replicate":
+                model = model or settings.replicate_video_model
+            elif ref.name == "fal":
+                model = model or settings.fal_video_model
+
+    return model, voice, speed, (params or None), effective_seed
+
+
+def _normalize_prompt(prompt: str | None) -> str:
+    """Normalize a provider prompt once so hashing, pricing, and dispatch all observe the exact same text."""
+    return (prompt or "").strip()
+
+
+def _normalize_ref(ref: ProviderRef) -> ProviderRef:
+    """Return a ProviderRef whose prompt is stripped once before hashing, pricing, and dispatch."""
+    if ref.prompt is None:
+        return ref
+    normalized = _normalize_prompt(ref.prompt)
+    if normalized == ref.prompt:
+        return ref
+    return ref.model_copy(update={"prompt": normalized})
+
+
 def compute_content_hash(
     ref: ProviderRef,
     *,
@@ -136,23 +199,31 @@ def compute_content_hash(
     height: int,
     duration_ms: int,
     seed: int = 0,
+    settings: Settings | None = None,
 ) -> str:
     """Compute a tenant-scoped deterministic SHA-256 content hash for cache keying and budget idempotency."""
+    norm_ref = _normalize_ref(ref)
+    eff_model, eff_voice, eff_speed, eff_params, eff_seed = _resolve_effective_ref_settings(
+        norm_ref,
+        provider_kind=provider_kind,
+        settings=settings,
+        seed=seed,
+    )
     payload = {
-        "v": 1,
+        "v": 2,
         "tenant": str(tenant_id) if tenant_id is not None else "local",
         "clip_kind": clip_kind,
         "provider_kind": provider_kind,
-        "name": ref.name,
-        "model": ref.model,
-        "prompt": ref.prompt,
-        "voice": ref.voice,
-        "speed": ref.speed,
-        "params": ref.params,
+        "name": norm_ref.name,
+        "model": eff_model,
+        "prompt": norm_ref.prompt,
+        "voice": eff_voice,
+        "speed": eff_speed,
+        "params": eff_params,
         "width": width if provider_kind in ("image", "video") else None,
         "height": height if provider_kind in ("image", "video") else None,
         "duration_ms": duration_ms if provider_kind in ("video", "music") else None,
-        "seed": seed if ref.name == "procedural" else None,
+        "seed": eff_seed,
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -162,8 +233,11 @@ def estimate_provider_cost_usd(
     provider_kind: ProviderKind,
     ref: ProviderRef,
     settings: Settings,
-) -> float:
-    """Return conservative worst-case USD reservation cost for one provider materialization call."""
+    *,
+    width: int = 1080,
+    height: int = 1920,
+) -> float | None:
+    """Return model- and input-aware USD estimate for one provider call, or `None` when rates are unknown."""
     name = ref.name
     if name in FREE_PROVIDERS:
         return 0.0
@@ -180,16 +254,16 @@ def estimate_provider_cost_usd(
         if provider_kind == "video":
             return min(float(settings.fal_max_usd_per_job), float(settings.replicate_video_price_usd))
     if name == "deepgram" and provider_kind == "tts":
-        chars = max(1, len(ref.prompt or ""))
+        chars = max(1, len(_normalize_prompt(ref.prompt)))
         return round(max(0.001, chars * 0.000015), 6)
     if name == "fish_audio" and provider_kind == "tts":
-        model = ref.model or settings.fish_audio_tts_model
-        if model == "s2.1-pro-free":
+        model = (ref.model or settings.fish_audio_tts_model).strip().lower()
+        if model in ("s2.1-pro-free", "s3-pro-free"):
             return 0.0
-        chars = max(1, len(ref.prompt or ""))
+        chars = max(1, len(_normalize_prompt(ref.prompt)))
         return round(max(0.001, chars * 0.000015), 6)
-    # Conservative fallback for custom paid stubs/providers so budget caps always engage.
-    return 0.01
+    # Unknown rate: never fabricate a fixed fallback dollar amount.
+    return None
 
 
 def _cache_dir_for_tenant(base_cache_dir: Path, tenant_id: uuid.UUID | None) -> Path:
@@ -418,7 +492,7 @@ def _dispatch_builtin_provider(
 ) -> ProviderDispatchResult:
     """Dispatch to an existing adapter in ``video_studio.providers.*``."""
     name = ref.name
-    prompt = (ref.prompt or "").strip()
+    prompt = _normalize_prompt(ref.prompt)
 
     if provider_kind == "image":
         if name == "procedural":
@@ -474,6 +548,23 @@ def _dispatch_builtin_provider(
             ) as prov:
                 res = prov.fetch(prompt, seed % 100, work_dir, width, height)
             return ProviderDispatchResult(path=res.path, kind="image", provenance=res.provenance)
+        if name == "pixabay":
+            if not settings.pixabay_api_key:
+                raise ProviderError("pixabay: VS_PIXABAY_API_KEY is not configured", retryable=False)
+            from video_studio.providers.pixabay import PixabayImageProvider
+
+            with PixabayImageProvider(settings.pixabay_api_key) as prov:
+                res = prov.fetch(prompt, seed % 100, work_dir, width, height)
+            stem = res.path.stem
+            source_id = stem.removeprefix("pixabay_img_") if stem.startswith("pixabay_img_") else stem
+            return ProviderDispatchResult(
+                path=res.path,
+                kind="image",
+                provenance=res.provenance,
+                actual_usd=0.0,
+                provider_request_id=f"pixabay:{source_id}",
+                provider_meta={"source_id": source_id},
+            )
 
     if provider_kind == "video":
         if name == "procedural":
@@ -578,10 +669,10 @@ def _dispatch_builtin_provider(
         if name == "fish_audio":
             if not settings.fish_api_key:
                 raise ProviderError("fish_audio: VS_FISH_API_KEY is not configured", retryable=False)
-            from video_studio.providers.fish_audio_tts import FishAudioTTS
+            from video_studio.providers.fish_audio_tts import FishAudioTTS, resolve_fish_voice
 
             model = ref.model or settings.fish_audio_tts_model
-            voice = ref.voice or (settings.fish_audio_voice or None)
+            voice = resolve_fish_voice(ref.voice, settings.fish_audio_voice)
             tts = FishAudioTTS(settings.fish_api_key, voice=voice, model=model, speed=speed)
             out_wav = tts.synthesize(prompt, wav_out)
             return ProviderDispatchResult(
@@ -590,6 +681,7 @@ def _dispatch_builtin_provider(
                 provenance=Provenance(
                     source="fish_audio", license="generated", engine="fish_audio", voice=voice or model, speed=speed
                 ),
+                actual_usd=0.0 if model.endswith("-free") else None,
             )
 
     if provider_kind == "music":
@@ -643,6 +735,8 @@ def materialize_provider_clip(
     if problem is not None:
         raise RenderError(problem)
 
+    ref = _normalize_ref(ref)
+
     content_hash = compute_content_hash(
         ref,
         tenant_id=tenant_id,
@@ -652,6 +746,7 @@ def materialize_provider_clip(
         height=height,
         duration_ms=duration_ms,
         seed=seed,
+        settings=cfg,
     )
 
     base_cache = cache_dir if cache_dir is not None else (cfg.data_dir / "provider-cache")
@@ -663,7 +758,21 @@ def materialize_provider_clip(
         return hit
 
     # 2. Enforce persistent/in-memory CostBudget reservation BEFORE any provider call leaves the process.
-    est_usd = estimate_provider_cost_usd(pkind, ref, cfg)
+    est_usd = estimate_provider_cost_usd(pkind, ref, cfg, width=width, height=height)
+    if est_usd is None:
+        if override is None:
+            raise RenderError(
+                f"cannot estimate cost for {pkind}:{ref.name} (model={ref.model!r}); refusing unpriced provider call"
+            )
+        reserve_usd = 0.0
+    else:
+        reserve_usd = est_usd
+    eff_model, _eff_voice, _eff_speed, _eff_params, _eff_seed = _resolve_effective_ref_settings(
+        ref,
+        provider_kind=pkind,
+        settings=cfg,
+        seed=seed,
+    )
     active_budget = budget
     if active_budget is None:
         default_cap = max(float(cfg.replicate_max_usd_per_job), float(cfg.openrouter_image_max_usd_per_job), 1.0)
@@ -673,17 +782,17 @@ def materialize_provider_clip(
             tenant_id=tenant_id,
             job_id=job_id,
             provider=ref.name,
-            model=ref.model or "default",
+            model=eff_model or ref.model or "default",
         )
 
     idem_key = active_budget.make_key("materialize", pkind, ref.name, content_hash[:24])
     try:
         reservation = active_budget.reserve(
-            est_usd,
+            reserve_usd,
             what=f"render_spec:{pkind}:{ref.name}",
             idempotency_key=idem_key,
             provider=ref.name,
-            model=ref.model or "default",
+            model=eff_model or ref.model or "default",
             input_hash=content_hash,
         )
     except BudgetCapExceeded as exc:
@@ -753,7 +862,7 @@ def materialize_provider_clip(
         shutil.copyfile(result.path, staged)
         digest = _sha256_file(staged)
 
-        actual_usd = est_usd if result.actual_usd is None else float(result.actual_usd)
+        actual_usd = reserve_usd if result.actual_usd is None else float(result.actual_usd)
         settled = active_budget.settle(
             reservation,
             actual_usd,
@@ -764,7 +873,7 @@ def materialize_provider_clip(
         enriched_prov = result.provenance.model_copy(
             update={
                 "provider": ref.name,
-                "model": ref.model or result.provenance.model,
+                "model": eff_model or ref.model or result.provenance.model,
                 "content_hash": content_hash,
                 "cached": False,
                 "reservation_id": res_id,
